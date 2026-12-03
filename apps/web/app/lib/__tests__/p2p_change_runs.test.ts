@@ -64,6 +64,7 @@ const action = (kind: ChangeAction['kind'], over: Partial<ChangeAction> = {}): C
   seconds: 0,
   minutes: 0,
   text: '',
+  forSeconds: 0,
   ...over,
 })
 
@@ -97,7 +98,7 @@ const recorder = (s: Summary) => {
 }
 
 describe('what a runner changes', () => {
-  test('roles, channels and paused joins are carried; timed forms and approval windows are not', () => {
+  test('roles, channels, paused joins and timed forms are carried; approval windows are not', () => {
     for (const kind of [
       'add_role',
       'remove_role',
@@ -122,10 +123,13 @@ describe('what a runner changes', () => {
         { aid: 'g', type: 'require_approval', minutes: 60 },
       ],
     })
-    expect(actions.map(a => [a.aid, a.channel])).toEqual([
-      ['a', null],
-      ['e', null],
-      ['f', CH],
+    expect(actions.map(a => [a.aid, a.channel, a.forSeconds])).toEqual([
+      ['a', null, 0],
+      ['b', null, 60],
+      ['c', CH, 60],
+      ['d', null, 30],
+      ['e', null, 0],
+      ['f', CH, 0],
     ])
   })
 
@@ -191,6 +195,24 @@ describe('what a runner changes', () => {
     expect(done(action('add_role', { role: 'fans' }))).toBe(true)
     expect(done(action('remove_role', { role: 'fans' }))).toBe(false)
     expect(done(action('pause_joins', { minutes: 15 }))).toBe(true)
+  })
+
+  test('a timed lock, slow mode or role says when it ends and what was there before', async () => {
+    await loadAutomation()
+    const s = {
+      ...summary(6),
+      channels: { [CH]: { name: 'general', kind: 'text', pos: 0, slow: 4 } },
+    } as unknown as Summary
+    const { cx, ops } = recorder(s)
+    const run = (a: ChangeAction) => carryChange(cx, 'r', runOn(s), a)
+    expect(await run(action('lock_channel', { forSeconds: 60 }))).toBe('done')
+    expect(await run(action('slowmode', { seconds: 30, forSeconds: 90 }))).toBe('done')
+    expect(await run(action('add_role', { role: 'fans', forSeconds: 600 }))).toBe('done')
+    expect(ops.map(o => o.c.via)).toEqual([
+      { auto: 'd1', until: NOW + 60_000, was: 0 },
+      { auto: 'd1', until: NOW + 90_000, was: 4 },
+      { auto: 'd1', until: NOW + 600_000, was: 0 },
+    ])
   })
 
   test('a toggle is resolved when the event comes and never flips back', async () => {

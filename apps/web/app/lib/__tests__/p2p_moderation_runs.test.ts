@@ -83,7 +83,7 @@ describe('what a runner may carry out', () => {
     expect(mayCarry(runOn(summary(5), 'dan'), action('hold'))).toBe(true)
     expect(mayCarry(runOn(summary(5), 'carol'), action('kick'))).toBe(false)
     expect(mayCarry(runOn(summary(5), 'dan'), action('kick'))).toBe(true)
-    expect(mayCarry(runOn(summary(5), 'dan'), action('ban', { thenUnban: true }))).toBe(false)
+    expect(mayCarry(runOn(summary(5), 'dan'), action('ban', { thenUnban: true }))).toBe(true)
   })
 
   test('a hold takes the Member role and a strip the roles below both sides, each op naming its doc', async () => {
@@ -108,6 +108,13 @@ describe('what a runner may carry out', () => {
       'refused'
     )
     expect(ops).toEqual([])
+    expect(await carryOut(cx, 'r', runOn(s, 'dan'), action('ban', { thenUnban: true }), 'd1')).toBe(
+      'done'
+    )
+    expect(ops[0]).toMatchObject({
+      t: 'ban',
+      c: { to: 'dan', via: { auto: 'd1', until: 1_700_000_000_000 } },
+    })
   })
 
   test('the effect of a kick, ban, timeout and hold is seen once it is in the room', async () => {
@@ -126,6 +133,14 @@ describe('what a runner may carry out', () => {
     } as unknown as Summary
     for (const kind of ['kick', 'ban', 'hold', 'strip_roles'] as const)
       expect(await effectOf(cx, runOn(after, 'dan'), 'r', action(kind))).toBe(true)
+    const left = {
+      ...s,
+      members: { ...s.members, dan: { ...s.members.dan, m: 'leave', roles: [] } },
+    } as unknown as Summary
+    const soft = action('ban', { thenUnban: true })
+    expect(await effectOf(cx, run, 'r', soft)).toBe(false)
+    expect(await effectOf(cx, runOn(left, 'dan'), 'r', soft)).toBe(true)
+    expect(await effectOf(cx, runOn(left, 'dan'), 'r', action('ban'))).toBe(false)
   })
 })
 

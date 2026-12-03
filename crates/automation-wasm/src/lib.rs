@@ -13,7 +13,7 @@ use rchat_automation::runner::{self, Post};
 use rchat_automation::schedule::{Clock, Day};
 use rchat_automation::template::{self, Vars};
 use rchat_automation::validate;
-use rchat_automation::{grants, keywords, links, regex};
+use rchat_automation::{grants, keywords, links, regex, undo};
 use rchat_perms::Mask;
 use rchat_perms::rules::from_wire;
 use serde::{Deserialize, Serialize};
@@ -263,6 +263,17 @@ pub fn automation_collapse(posts: &str) -> String {
         .collect();
     let posts: Vec<Post> = stored.iter().map(|p| p.post.clone()).collect();
     write(&runner::collapse(&posts, |p| valid.contains(p.id.as_str())))
+}
+
+/// The timed changes of a P2P room whose undo still owns their object: `touches` are the
+/// changes of those objects in the order they took effect, each timed one naming its op.
+#[wasm_bindgen]
+pub fn automation_undo_owners(touches: &str) -> String {
+    let touches = read::<Vec<undo::Touch<String>>>(touches).unwrap_or_default();
+    let marks = undo::replay(touches);
+    let mut owners: Vec<&String> = marks.owners().collect();
+    owners.sort();
+    write(&owners)
 }
 
 /// The index of the first entry of `list` that matches `text` outside the allow list.

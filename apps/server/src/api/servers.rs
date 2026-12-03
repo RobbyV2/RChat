@@ -52,6 +52,7 @@ use crate::api::{
     page_bounds, placeholders, require_guest_ok, unique_capped, user_from, user_ref, user_refs,
     valid_color,
 };
+use crate::automations::marks::{self, Restore, Undo};
 use crate::db::channels;
 use crate::db::roles::{self, LockedRole};
 use crate::db::{ChannelKind, Db, NO_PERMANENT_HASH, User, lock_server, now, shift_member_count};
@@ -5119,6 +5120,19 @@ pub(crate) async fn patch_channel(
     if !ended.is_empty() {
         super::follows::changed_channels(state, Some(id), ended).await?;
     }
+    announce_channel(state, server, id, before, &old_name).await
+}
+
+/// Tells the server of a channel's change after it committed: `channel_perms_changed` and the
+/// voice room's check when a restriction changed (`before` is how they were), then
+/// `channel_renamed` when the name changed from `old_name`, otherwise `channel_updated`.
+async fn announce_channel(
+    state: &AppState,
+    server: String,
+    id: i64,
+    before: Restrict,
+    old_name: &str,
+) -> Result<Channel, ApiError> {
     let row = sqlx::query(
         "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish FROM channels WHERE id = $1",
     )
@@ -5150,6 +5164,75 @@ pub(crate) async fn patch_channel(
         },
     });
     Ok(channel)
+}
+
+/// What an undo of a channel change came to.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Restored {
+    Done,
+    /// Its marker was not its own: someone changed the channel since.
+    Changed,
+    /// The channel is gone.
+    Gone,
+    /// The channel was so already.
+    Already,
+}
+
+/// Puts back what an automation's timed lock or slow mode found in channel `id` of `server`, as
+/// `actor`, while undo job `job` still owns its marker `key`: audited and announced as the
+/// channel update the endpoint makes.
+pub(crate) async fn restore_channel(
+    state: &AppState,
+    actor: &audit::Actor,
+    server: &str,
+    key: &str,
+    job: i64,
+    put: &Restore,
+) -> Result<Restored, ApiError> {
+    let id = match put {
+        Restore::Lock { channel, .. } | Restore::Slow { channel, .. } => *channel,
+        Restore::Role { .. } | Restore::Ban { .. } => return Ok(Restored::Gone),
+    };
+    let mut tx = state.db.begin().await?;
+    let Some(taken) = marks::take(&mut tx, key, job).await? else {
+        return Ok(Restored::Changed);
+    };
+    let Some(old) = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT c.name, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END FROM channels c WHERE c.id = $1 AND c.server = $2",
+        private_sql()
+    )))
+    .bind(id)
+    .bind(server)
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        tx.commit().await?;
+        return Ok(Restored::Gone);
+    };
+    let (name, slow): (String, i64) = (old.try_get(0)?, old.try_get(1)?);
+    let before = Restrict::read(&old, 2)?;
+    let private = old.try_get::<i64, _>(4)? != 0;
+    let changes = match put {
+        Restore::Lock { to, .. } => Details::new().change("restrict_send", before.send, *to),
+        Restore::Slow { to, .. } => Details::new().change("slowmode_seconds", slow, *to),
+        Restore::Role { .. } | Restore::Ban { .. } => Details::new(),
+    };
+    if !changes.has_changes() {
+        tx.commit().await?;
+        return Ok(Restored::Already);
+    }
+    channels::restore(&mut tx, &taken, id, put).await?;
+    let at = ChannelRef { id, name, private };
+    audit::record(
+        &mut tx,
+        audit::channel_entry(server, actor, audit::Action::ChannelUpdate, &at)
+            .details(changes.channel(&at)),
+    )
+    .await?;
+    tx.commit().await?;
+    let old_name = at.name;
+    announce_channel(state, server.to_string(), id, before, &old_name).await?;
+    Ok(Restored::Done)
 }
 
 /// Delete a channel
@@ -5496,6 +5579,8 @@ pub(crate) async fn ban_in(
     if changed {
         crate::db::members::ban(&mut *conn, ban, by, t, *expires_at, reason.as_deref()).await?;
     }
+    ban.mark(&mut *conn, &rchat_automation::undo::ban_key(key, target))
+        .await?;
     let by = actor.by();
     let by = by.as_deref().unwrap_or(crate::automations::produce::STAFF);
     let ended = end_membership(
@@ -7208,7 +7293,7 @@ pub(crate) async fn assign_role(
     }
     let actor = actor.staff_if(access.site_admin() && !gives(member, own));
     let by = (target != user.username).then_some(user.username.as_str());
-    let added = assign_in(&mut tx, &locked, &actor, &target, by).await?;
+    let added = assign_in(&mut tx, &locked, &actor, &target, by, None).await?;
     tx.commit().await?;
     if added > 0 {
         announce_member_roles(&state, &key, &target).await;
@@ -7303,15 +7388,23 @@ pub(crate) async fn unassign_role(
 
 /// Gives the locked role to `target`, `by` someone else when named, and records it as `actor`
 /// when they didn't hold it: the rows added. Assigning by hand and an automation's grant both
-/// go through it.
+/// go through it; `undo` places the marker of a timed grant, any other grant ends the undo that
+/// owned the role.
 pub(crate) async fn assign_in(
     tx: &mut AnyConnection,
     role: &roles::LockedRole,
     actor: &audit::Actor,
     target: &str,
     by: Option<&str>,
+    undo: Option<&Undo>,
 ) -> Result<u64, ApiError> {
     let added = roles::assign(&mut *tx, role, target, by).await?;
+    marks::touch(
+        &mut *tx,
+        &rchat_automation::undo::role_key(role.server(), target, role.id()),
+        undo,
+    )
+    .await?;
     if added > 0 {
         record_role_member(
             tx,
@@ -7327,8 +7420,8 @@ pub(crate) async fn assign_in(
 }
 
 /// Takes role `id` of `server` from `target`, `by` someone else when named, and records it as
-/// `actor` when they held it: the rows removed. Taking a role by hand and an automation's
-/// removal both go through it.
+/// `actor` when they held it: the rows removed, ending the undo that owned the role. Taking a
+/// role by hand and an automation's removal both go through it.
 pub(crate) async fn unassign_in(
     tx: &mut AnyConnection,
     server: &str,
@@ -7338,6 +7431,12 @@ pub(crate) async fn unassign_in(
     by: Option<&str>,
 ) -> Result<u64, ApiError> {
     let removed = revoke_role(&mut *tx, server, target, id, by).await?;
+    marks::touch(
+        &mut *tx,
+        &rchat_automation::undo::role_key(server, target, id),
+        None,
+    )
+    .await?;
     if removed > 0 {
         record_role_member(tx, server, actor, audit::Action::RoleUnassign, id, target).await?;
     }

@@ -1,6 +1,9 @@
 //! Moderation writes on one member, each made only with the decision to moderate them.
 
+use rchat_automation::undo;
+
 use crate::api::access::grants::{Acting, BanMembers, Lifted, TimeoutMembers};
+use crate::automations::marks;
 
 /// Bans the member until `expires_at` (`None`: until lifted), replacing a ban they hold.
 pub(crate) async fn ban(
@@ -62,12 +65,15 @@ pub(crate) async fn lift_timeout(
     .await
 }
 
-/// Lifts the ban, unless someone else has set it since the decision. `false` when nothing was
-/// lifted.
-pub(crate) async fn unban(
-    conn: &mut sqlx::AnyConnection,
-    lifted: &Lifted<'_>,
-) -> sqlx::Result<bool> {
+/// Lifts the ban, unless someone else has set it since the decision, and ends the undo that
+/// owned it. `false` when nothing was lifted.
+pub(crate) async fn unban(conn: &mut sqlx::AnyConnection, lifted: &Lifted) -> sqlx::Result<bool> {
+    marks::touch(
+        &mut *conn,
+        &undo::ban_key(lifted.server(), lifted.target()),
+        None,
+    )
+    .await?;
     Ok(sqlx::query(
         "DELETE FROM server_bans WHERE server = $1 AND username = $2 AND COALESCE(banned_by, '') = $3",
     )

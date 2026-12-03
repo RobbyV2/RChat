@@ -159,13 +159,14 @@ export async function moderationLog(
   }
 }
 
-// The automation actions each op kind can be.
+// The automation actions each op kind can be, or undo.
 const RAN_AS: Record<string, string[]> = {
   kick: ['kick'],
   ban: ['ban'],
+  unban: ['ban'],
   timeout: ['timeout'],
   assign: ['add_role', 'toggle_role'],
-  revoke: ['hold', 'strip_roles', 'remove_role', 'toggle_role'],
+  revoke: ['hold', 'strip_roles', 'remove_role', 'toggle_role', 'add_role'],
   chperm: ['lock_channel', 'unlock_channel'],
   channel: ['slowmode', 'rename_channel'],
   joins: ['pause_joins'],

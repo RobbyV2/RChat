@@ -71,9 +71,7 @@ async fn an_automation_locks_slows_and_renames_a_channel_as_itself_within_the_me
                 json!([
                     {"aid": "l", "type": "lock_channel"},
                     {"aid": "s", "type": "slowmode", "seconds": 30},
-                    {"aid": "r", "type": "rename_channel", "channel": w.general, "text": "lobby"},
-                    {"aid": "lt", "type": "lock_channel", "for_seconds": 60},
-                    {"aid": "st", "type": "slowmode", "seconds": 5, "for_seconds": 60}
+                    {"aid": "r", "type": "rename_channel", "channel": w.general, "text": "lobby"}
                 ]),
             ),
         )
@@ -86,9 +84,7 @@ async fn an_automation_locks_slows_and_renames_a_channel_as_itself_within_the_me
             json!([
                 {"aid": "l", "why": "cant_act", "target": "bob"},
                 {"aid": "s", "why": "cant_act", "target": "bob"},
-                {"aid": "r", "why": "cant_act", "target": "bob"},
-                {"aid": "lt", "why": "not_built"},
-                {"aid": "st", "why": "not_built"}
+                {"aid": "r", "why": "cant_act", "target": "bob"}
             ]),
             "bob can't manage channels"
         );
@@ -192,10 +188,7 @@ async fn an_automation_gives_and_takes_roles_as_itself() {
             Some("alice"),
             admitted(
                 "Give",
-                json!([
-                    {"aid": "g", "type": "add_role", "role": fans},
-                    {"aid": "t", "type": "add_role", "role": fans, "for_seconds": 60}
-                ]),
+                json!([{"aid": "g", "type": "add_role", "role": fans}]),
             ),
         )
         .await;
@@ -205,7 +198,6 @@ async fn an_automation_gives_and_takes_roles_as_itself() {
         assert!(holds(&w, "carol", fans).await);
         let detail = last_run(&w, give).await.1;
         assert_eq!(detail["done"], json!(["g"]));
-        assert_eq!(detail["skipped"], json!([{"aid": "t", "why": "not_built"}]));
         assert_eq!(audits(&w, "role.assign", give).await, 1);
         let (_, _, details) = audited(&w, "role.assign").await;
         assert_eq!(details["role"]["id"], json!(fans));

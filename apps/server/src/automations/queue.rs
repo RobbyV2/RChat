@@ -137,7 +137,7 @@ impl Cause {
         self.0.len() <= Cause::MAX && seen.len() == self.0.len()
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         serde_json::to_string(&self.0).unwrap_or_else(|_| "[]".into())
     }
 
@@ -472,8 +472,8 @@ pub async fn run_due(state: &AppState) -> sqlx::Result<usize> {
 
 /// Deletes what the engine no longer needs: dedupe keys past their time, effects older than
 /// `EFFECTS_KEEP`, runs older than `AUTOMATION_RUNS_KEEP_DAYS` or past `RUNS_KEPT` of their
-/// automation, and `event`, `schedule` and `fanout` jobs `EXPIRES` past due (each of an
-/// automation with a run that says so). `undo`, `finish`, `onboarding`, `personal` and
+/// automation, undo markers whose job is gone, and `event`, `schedule` and `fanout` jobs
+/// `EXPIRES` past due (each of an automation with a run that says so). `undo`, `finish`, `onboarding`, `personal` and
 /// `owner_check` jobs stay.
 pub async fn sweep(db: &Db, limits: &Limits, t: i64) -> sqlx::Result<u64> {
     let mut total = expire(db, t - EXPIRES).await?;
@@ -496,6 +496,7 @@ pub async fn sweep(db: &Db, limits: &Limits, t: i64) -> sqlx::Result<u64> {
     )
     .await?;
     total += trim_runs(db).await?;
+    total += super::marks::sweep(db).await?;
     Ok(total)
 }
 

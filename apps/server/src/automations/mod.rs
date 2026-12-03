@@ -5,6 +5,7 @@ pub mod cache;
 pub mod chain;
 pub mod exec;
 pub mod facts;
+pub mod marks;
 pub mod members;
 pub mod produce;
 pub mod queue;

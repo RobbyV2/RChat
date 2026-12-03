@@ -24,6 +24,7 @@ import {
   renderTemplate,
   selfService,
   topoOrder,
+  undoOwners,
   unload,
   validateP2p,
   type Want,
@@ -293,6 +294,21 @@ for (const [name, build] of builds)
       expect(run(P.ManageChannels, P.ManageChannels)).toBe(true)
       expect(run(P.ManageChannels, 0)).toBe(false)
       expect(run(0, P.ManageChannels)).toBe(false)
+    })
+
+    test('the undos a replay of timed changes leaves owed', async () => {
+      await load()
+      const lock = { kind: 'lock' as const, channel: 'c1' }
+      const role = { kind: 'role' as const, server: 'r', user: 'u', role: 'fans' }
+      expect(
+        undoOwners([
+          { object: lock, undo: 'a' },
+          { object: role, undo: 'b' },
+          { object: lock },
+          { object: { kind: 'ban', server: 'r', user: 'v' }, undo: 'c' },
+        ])
+      ).toEqual(['b', 'c'])
+      expect(undoOwners([])).toEqual([])
     })
 
     test('order, collapse and doc validation', async () => {

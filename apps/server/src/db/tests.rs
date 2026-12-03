@@ -11394,6 +11394,7 @@ async fn automations_are_added_to_an_old_database_and_keep_its_servers_and_audit
     on_each_database("automations_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
+            "DROP TABLE automation_marks",
             "DROP TABLE automation_runs",
             "DROP TABLE automation_jobs",
             "DROP TABLE automations",
@@ -11581,6 +11582,65 @@ async fn automation_posts_are_added_to_an_old_database_and_keep_its_messages() {
             }
             close(&db).await;
         }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn automation_marks_are_added_to_an_old_database_and_keep_its_undo_jobs() {
+    on_each_database("automation_marks_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE automation_marks",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)",
+            "INSERT INTO automations(server, name, body, owner, created_at, updated_at) VALUES('club', 'Lockdown', '{}', 'alice', 9, 9)",
+            "INSERT INTO automation_jobs(server, automation_id, kind, payload, due_at, created_at) SELECT 'club', id, 'undo', '{}', 20, 10 FROM automations",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::AUTOMATION_MARKS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM automation_jobs WHERE kind = 'undo' AND server = 'club' AND due_at = 20").await,
+                1,
+                "{round}: the undo job keeps its row"
+            );
+            for index in [
+                "idx_automation_marks_job",
+                "idx_automation_marks_automation",
+                "idx_automation_marks_server",
+            ] {
+                assert_eq!(index_count(&db, index).await, 1, "{round}: {index}");
+            }
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM automation_marks").await,
+                round,
+                "{round}: the table is there and keeps what was written"
+            );
+            if round == 0 {
+                let sql = "INSERT INTO automation_marks(key, job_id, automation_id, server, at) SELECT 'lock:1', j.id, j.automation_id, 'club', 30 FROM automation_jobs j";
+                sqlx::query(sql).execute(&db).await.expect(sql);
+            }
+            close(&db).await;
+        }
+        let db = open_started(Some(&url)).await.expect("open");
+        sqlx::query("DELETE FROM automations")
+            .execute(&db)
+            .await
+            .expect("delete");
+        assert_eq!(
+            count(&db, "SELECT COUNT(*) FROM automation_marks WHERE automation_id IS NULL AND key = 'lock:1'").await,
+            1,
+            "a marker outlives its automation"
+        );
+        close(&db).await;
     })
     .await;
 }

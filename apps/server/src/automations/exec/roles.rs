@@ -3,7 +3,8 @@
 //! may hand out now (below their rank, within their bits and channel access); otherwise the
 //! action is skipped as above what the automation can give. A run a member's act set off also
 //! gives only self-service roles and needs that member's rights for the rest
-//! (`access::grant_of`, `access::revoke_of`, `access::may_run`).
+//! (`access::grant_of`, `access::revoke_of`, `access::may_run`). A role given for a time queues
+//! its undo with the grant.
 
 use rchat_automation::access;
 use rchat_automation::eval::Id;
@@ -21,6 +22,7 @@ use crate::api::access::grants::{self, Acting};
 use crate::api::access::perms::Perm;
 use crate::api::access::{Proof, ranks, resolve_server};
 use crate::api::{ApiError, servers};
+use crate::automations::marks::Restore;
 use crate::db::lock_server;
 
 /// How many roles one automation gives or takes of one member within a minute.
@@ -29,14 +31,11 @@ pub const ROLE_CHANGES_PER_MINUTE: u32 = 10;
 /// Carries out role action `i`.
 pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Acted, ApiError> {
     let aid = run.automation.actions.get(i).map_or("", |a| a.aid.as_str());
-    let (role, add) = match kind {
-        ActionKind::AddRole { role, for_seconds } => match for_seconds {
-            0 => (role, true),
-            _ => return Ok(Acted::Skipped(Skip::NotBuilt)),
-        },
-        ActionKind::RemoveRole { role } => (role, false),
+    let (role, add, seconds) = match kind {
+        ActionKind::AddRole { role, for_seconds } => (role, true, *for_seconds),
+        ActionKind::RemoveRole { role } => (role, false, 0),
         ActionKind::ToggleRole { role } => match toggled(run, aid) {
-            Some(add) => (role, add),
+            Some(add) => (role, add, 0),
             None => return Ok(Acted::Skipped(Skip::Gone)),
         },
         ActionKind::Block { .. }
@@ -78,7 +77,7 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         RoleRef::Id(Id::Str(_)) => return Ok(Acted::Skipped(Skip::Gone)),
         RoleRef::Arg { .. } => return Ok(Acted::Skipped(Skip::NotBuilt)),
     };
-    Box::pin(change(run, i, id, add)).await
+    Box::pin(change(run, i, id, add, seconds)).await
 }
 
 /// Whether the job resolved `toggle_role` `aid` to give the role (`true`) or take it, from the
@@ -87,7 +86,15 @@ fn toggled(run: &Run<'_>, aid: &str) -> Option<bool> {
     run.job.payload.get("toggles")?.get(aid)?.as_bool()
 }
 
-async fn change(run: &Run<'_>, i: usize, id: i64, add: bool) -> Result<Acted, ApiError> {
+/// Gives role `id` to the event's member or takes it; a role given for `seconds` > 0 is taken
+/// back then, unless someone gives or takes it before.
+async fn change(
+    run: &Run<'_>,
+    i: usize,
+    id: i64,
+    add: bool,
+    seconds: u32,
+) -> Result<Acted, ApiError> {
     let Some(target) = member_of(run).filter(|t| member_name(t)) else {
         return Ok(Acted::Skipped(Skip::Gone));
     };
@@ -179,7 +186,22 @@ async fn change(run: &Run<'_>, i: usize, id: i64, add: bool) -> Result<Acted, Ap
                     Ok(locked) => locked,
                     Err(e) => return refused(e),
                 };
-            servers::assign_in(&mut tx, &locked, assign.actor(), &target, by.as_deref()).await?
+            let undo = (seconds > 0).then(|| {
+                let put = Restore::Role {
+                    user: target.clone(),
+                    role: id,
+                };
+                run.undo(i, put, i64::from(seconds))
+            });
+            servers::assign_in(
+                &mut tx,
+                &locked,
+                assign.actor(),
+                &target,
+                by.as_deref(),
+                undo.as_ref(),
+            )
+            .await?
         }
         false => {
             servers::unassign_in(

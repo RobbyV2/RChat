@@ -12,7 +12,8 @@ import { carry, type Carried } from './runner'
 // The moderation actions of an automation doc as a runner carries them out on an event: within
 // the doc author's rights and the runner's (`mayRun`, the shared rule), through the room's own
 // ops, each op saying which doc it ran (`via`). A kick, ban, timeout, hold or role strip acts on
-// the event's member, a delete on the event's message.
+// the event's member, a delete on the event's message. A softban's ban says in its `via` that it
+// ends at once, and the runners lift it (`undo_runs.ts`).
 
 export type ModKind = 'kick' | 'ban' | 'timeout' | 'hold' | 'strip_roles' | 'delete_message'
 
@@ -112,7 +113,7 @@ export const mayCarry = (r: ModRun, a: ModAction): boolean => {
   )
   switch (a.kind) {
     case 'ban':
-      return ranks && !a.thenUnban
+      return ranks
     case 'timeout':
       return ranks && joined && timeouts(r.s.rules)
     case 'hold':
@@ -134,7 +135,9 @@ export async function effectOf(cx: ServerCtx, r: ModRun, room: string, a: ModAct
     case 'kick':
       return membershipOf(r.s, target) !== 'join'
     case 'ban':
-      return membershipOf(r.s, target) === 'ban'
+      return a.thenUnban
+        ? membershipOf(r.s, target) !== 'join'
+        : membershipOf(r.s, target) === 'ban'
     case 'timeout':
       return (r.s.members[target]?.timeoutUntil ?? -Infinity) > cx.clock.now()
     case 'hold':
@@ -170,7 +173,8 @@ export async function carryOut(
         break
       case 'ban': {
         const wipe = a.purgeH > 0 && both(MESSAGES)
-        await ban(cx, room, target, undefined, wipe, wipe ? { purgeH: a.purgeH } : {}, doc)
+        const via = a.thenUnban ? { auto: doc, until: cx.clock.now() } : doc
+        await ban(cx, room, target, undefined, wipe, wipe ? { purgeH: a.purgeH } : {}, via)
         break
       }
       case 'timeout':

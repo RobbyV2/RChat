@@ -4,7 +4,7 @@ import { roomPauseContent, type RoomPause } from '../../invite_rules'
 import { FILE_KEEP_TEXT, fileKeepContent, fileKeepOk } from '../file_expiry'
 import { VISITORS_FULL_TEXT, visitorsContent, type VisitorsChange } from '../visitors'
 import { reasonField } from '../../audit_format'
-import { viaField } from '../automation_via'
+import { type Via, viaField } from '../automation_via'
 import { isRecord } from '../../bytes'
 import { deviceCertOk, genesisBundle, genesisSrv } from '../acl/binding'
 import { aclContentOk, checkedUnder, knownRules, RULES_VERSION, textOnlyRules } from '../acl/rules'
@@ -617,7 +617,7 @@ export function editChannel(
   room: string,
   id: string,
   patch: ChannelPatch,
-  via?: string
+  via?: Via
 ) {
   const cur = channelOf(cx.sumOf(room), id)
   if (!cur) throw new ServerError('Unknown channel')
@@ -642,7 +642,7 @@ export function editChannel(
 }
 
 // A channel overwrite (`chperm`): `subj` is `r:<role>` or `u:<ik>`; allow and deny 0
-// clear it. `via`: the automation doc a runner changes it for.
+// clear it. `via`: the automation doc a runner changes it for, and when it is undone.
 export function setOverwrite(
   cx: ServerCtx,
   room: string,
@@ -651,7 +651,7 @@ export function setOverwrite(
   allow: number,
   deny: number,
   reason?: string,
-  via?: string
+  via?: Via
 ) {
   return cx.emit(room, 'chperm', () => ({
     ch,

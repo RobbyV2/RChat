@@ -9,6 +9,7 @@ use super::ServerAccess;
 use super::perms::Perm;
 use crate::api::ApiError;
 use crate::api::audit::Actor;
+use crate::automations::marks::{self, Undo};
 use crate::db::Db;
 
 mod sealed {
@@ -78,6 +79,8 @@ pub struct Acting<B: Bit> {
     server: String,
     target: String,
     actor: Actor,
+    /// The undo of an automation's timed change, whose marker the change places.
+    undo: Option<Undo>,
     _bit: PhantomData<fn() -> B>,
 }
 
@@ -88,8 +91,23 @@ impl<B: Bit> Acting<B> {
             server: allowed.server().to_string(),
             target: allowed.target().to_string(),
             actor: Actor::automation(allowed.acts()),
+            undo: None,
             _bit: PhantomData,
         }
+    }
+
+    /// What an automation's run was allowed to do for a time, until `undo` takes it back.
+    pub fn timed(allowed: &crate::automations::exec::Allowed<B>, undo: Undo) -> Acting<B> {
+        Acting {
+            undo: Some(undo),
+            ..Acting::automated(allowed)
+        }
+    }
+
+    /// The change of the object `key` this decision makes, on its transaction: the marker of a
+    /// timed change's undo is placed, any other change removes the marker.
+    pub async fn mark(&self, conn: &mut sqlx::AnyConnection, key: &str) -> sqlx::Result<()> {
+        marks::touch(conn, key, self.undo.as_ref()).await
     }
 
     pub fn server(&self) -> &str {
@@ -111,6 +129,8 @@ impl<B: Bit> Acting<B> {
 pub struct Managing<'a, B: Bit> {
     access: &'a ServerAccess,
     actor: Actor,
+    /// The undo of an automation's timed change, whose marker the change places.
+    undo: Option<Undo>,
     _bit: PhantomData<fn() -> B>,
 }
 
@@ -131,8 +151,27 @@ impl<'a, B: Bit> Managing<'a, B> {
         (access.name() == placed.server()).then(|| Managing {
             access,
             actor: Actor::automation(placed.acts()),
+            undo: None,
             _bit: PhantomData,
         })
+    }
+
+    /// What an automation's run was allowed to do for a time, until `undo` takes it back.
+    pub fn timed(
+        access: &'a ServerAccess,
+        placed: &crate::automations::exec::Placed<B>,
+        undo: Undo,
+    ) -> Option<Managing<'a, B>> {
+        Managing::automated(access, placed).map(|m| Managing {
+            undo: Some(undo),
+            ..m
+        })
+    }
+
+    /// The change of the object `key` this decision makes, on its transaction: the marker of a
+    /// timed change's undo is placed, any other change removes the marker.
+    pub async fn mark(&self, conn: &mut sqlx::AnyConnection, key: &str) -> sqlx::Result<()> {
+        marks::touch(conn, key, self.undo.as_ref()).await
     }
 
     pub fn access(&self) -> &'a ServerAccess {
@@ -148,12 +187,14 @@ impl<'a, B: Bit> Managing<'a, B> {
     }
 }
 
-/// The decision that the viewer may lift the ban of `target` that `banner` set: Ban, and a rank
-/// that lets them (`ServerAccess::lifts_from`). Only `Granted::lift` makes one.
-pub struct Lifted<'a> {
-    granted: &'a Granted<'a, BanMembers>,
+/// The decision that the ban of `target` that `banner` set is lifted: by a viewer with Ban and a
+/// rank that lets them (`ServerAccess::lifts_from`, `Granted::lift`), or by the undo of the
+/// softban that set it while its marker was its own (`Lifted::undone`).
+pub struct Lifted {
+    server: String,
     target: String,
     banner: Option<String>,
+    actor: Actor,
 }
 
 /// The decision that the viewer may make invites here: of every kind with Manage invites, or
@@ -279,6 +320,7 @@ impl<'a, B: Bit> Granted<'a, B> {
         Managing {
             access: self.access,
             actor: self.actor.clone(),
+            undo: None,
             _bit: PhantomData,
         }
     }
@@ -310,7 +352,7 @@ impl<'a, B: Bit> Granted<'a, B> {
 impl<'a> Granted<'a, BanMembers> {
     /// Lifting the ban of `target`, as it stands now. The delete must still find the ban set by
     /// the same banner (`Lifted::banner`).
-    pub async fn lift(&self, db: &Db, target: &str) -> Result<Lifted<'_>, ApiError> {
+    pub async fn lift(&self, db: &Db, target: &str) -> Result<Lifted, ApiError> {
         let banner: Option<String> =
             sqlx::query("SELECT banned_by FROM server_bans WHERE server = $1 AND username = $2")
                 .bind(self.server())
@@ -322,18 +364,35 @@ impl<'a> Granted<'a, BanMembers> {
                 .flatten();
         match self.access.lifts_from(db, banner.as_deref()).await? {
             true => Ok(Lifted {
-                granted: self,
+                server: self.server().to_string(),
                 target: target.to_string(),
                 banner,
+                actor: self.actor.clone(),
             }),
             false => Err(ApiError::perm("You can't lift this ban", "rank")),
         }
     }
 }
 
-impl Lifted<'_> {
+impl Lifted {
+    /// The undo of a softban lifting the ban `banner` set on `target` in `server`, as `actor`.
+    pub fn undone(
+        _: &marks::Taken,
+        server: &str,
+        target: &str,
+        banner: &str,
+        actor: Actor,
+    ) -> Lifted {
+        Lifted {
+            server: server.to_string(),
+            target: target.to_string(),
+            banner: Some(banner.to_string()),
+            actor,
+        }
+    }
+
     pub fn server(&self) -> &str {
-        self.granted.server()
+        &self.server
     }
 
     pub fn target(&self) -> &str {
@@ -346,7 +405,7 @@ impl Lifted<'_> {
     }
 
     pub fn actor(&self) -> &Actor {
-        self.granted.actor()
+        &self.actor
     }
 }
 
@@ -373,6 +432,7 @@ impl<'a, B: Bit> Moderated<'a, B> {
             server: self.server().to_string(),
             target: self.target.clone(),
             actor: self.actor.clone(),
+            undo: None,
             _bit: PhantomData,
         }
     }

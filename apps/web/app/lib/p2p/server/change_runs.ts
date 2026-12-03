@@ -4,6 +4,7 @@ import { parseRoomPause, roomPaused } from '../../invite_rules'
 import { canView, EVERYONE, SEND } from '../acl/rules'
 import type { Summary } from '../acl/summary'
 import { mayRun, mayRunHere, needsOf, selfService, type Standing } from '../automation_runner'
+import type { Via } from '../automation_via'
 import { clip } from '../rate'
 import { chanFactsOf, channelOf, memberOf, permsOf, rankOf, roleRank } from '../state'
 import type { ServerCtx } from './context'
@@ -16,7 +17,8 @@ import { carry, type Carried } from './runner'
 // event: within the doc author's rights and the runner's (`mayRun`, the shared rule), through the
 // room's own ops, each op saying which doc it ran (`via`). Roles go to and from the event's
 // member; locks deny @everyone sending in the channel; slow mode and names are the channel's
-// own; paused joins are the room's `joins` register. Timed forms wait for their undo.
+// own; paused joins are the room's `joins` register. A timed lock, slow mode or role says in its
+// `via` when it ends and what was there before, and the runners undo it then (`undo_runs.ts`).
 
 export type ChangeKind =
   | 'add_role'
@@ -37,6 +39,8 @@ export interface ChangeAction {
   seconds: number
   minutes: number
   text: string
+  // How long a lock, slow mode or role lasts; 0 for good.
+  forSeconds: number
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
@@ -45,17 +49,13 @@ const str = (v: unknown) => (typeof v === 'string' ? v : null)
 // The channel a place names: `{channel: id}`, or the event's own for `here` or none.
 const placeOf = (v: unknown) => (isRecord(v) ? str(v.channel) : null)
 
-// Whether a runner carries out `a` now: the timed forms need an undo this build has not.
-const built = (a: Record<string, unknown>) => num(a.for_seconds) === 0
-
 // The actions of a doc a runner carries out as changes.
 export const changeActions = (body: Record<string, unknown>): ChangeAction[] =>
   (Array.isArray(body.actions) ? body.actions : []).flatMap(a =>
     isRecord(a) &&
     typeof a.type === 'string' &&
     typeof a.aid === 'string' &&
-    carry(a.type) === 'change' &&
-    built(a)
+    carry(a.type) === 'change'
       ? [
           {
             aid: a.aid,
@@ -65,6 +65,10 @@ export const changeActions = (body: Record<string, unknown>): ChangeAction[] =>
             seconds: num(a.seconds),
             minutes: num(a.minutes),
             text: typeof a.text === 'string' ? a.text : '',
+            forSeconds:
+              a.type === 'lock_channel' || a.type === 'slowmode' || a.type === 'add_role'
+                ? num(a.for_seconds)
+                : 0,
           },
         ]
       : []
@@ -223,11 +227,13 @@ export async function carryChange(
   if (changeDone(cx, room, r, a)) return 'skipped'
   const ch = channelFor(r, a)
   const give = gives(r, a)
+  const timed = (was = 0): Via =>
+    a.forSeconds > 0 ? { auto: r.doc, until: cx.clock.now() + a.forSeconds * 1000, was } : r.doc
   try {
     if (give !== null) {
       const target = r.event.member?.name as string
       const role = a.role as string
-      if (give) await assignRole(cx, room, target, role, undefined, r.doc)
+      if (give) await assignRole(cx, room, target, role, undefined, timed())
       else await revokeRole(cx, room, target, role, undefined, r.doc)
       return 'done'
     }
@@ -247,13 +253,16 @@ export async function carryChange(
           lock ? o.allow & ~SEND : o.allow,
           lock ? o.deny | SEND : o.deny & ~SEND,
           undefined,
-          r.doc
+          lock ? timed() : r.doc
         )
         break
       }
-      case 'slowmode':
-        await editChannel(cx, room, ch as string, { slow: a.seconds }, r.doc)
+      case 'slowmode': {
+        const was = channelOf(r.s, ch as string)?.slow
+        const before = typeof was === 'number' && was > 0 ? was : 0
+        await editChannel(cx, room, ch as string, { slow: a.seconds }, timed(before))
         break
+      }
       case 'rename_channel': {
         const key = `${room}\n${ch}`
         const last = stateOf(cx).renamed.get(key)

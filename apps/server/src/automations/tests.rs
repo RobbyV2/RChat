@@ -1638,26 +1638,9 @@ async fn an_automation_kicks_as_itself_for_its_owner() {
 }
 
 #[tokio::test]
-async fn an_automation_bans_with_a_purge_and_leaves_softbans_until_undo_exists() {
+async fn an_automation_bans_with_a_purge() {
     for w in worlds("auto_mod_ban").await {
         mods_also(&w, Perm::BanMembers as i64).await;
-        let soft = save(
-            &w,
-            Some("bob"),
-            honeypot(&w, json!([{"aid": "s", "type": "ban", "then_unban": true}])),
-        )
-        .await;
-        send(&w, "carol", w.general, "first").await;
-        queue::run_due(&w.state).await.expect("run");
-        let (outcome, detail) = last_run(&w, soft).await;
-        assert_eq!(outcome, "skipped");
-        assert_eq!(detail["skipped"], json!([{"aid": "s", "why": "not_built"}]));
-        assert!(member(&w, "carol").await);
-        exec(
-            w.db(),
-            &format!("DELETE FROM automations WHERE id = {soft}"),
-        )
-        .await;
         let id = save(
             &w,
             Some("bob"),
@@ -2461,3 +2444,4 @@ async fn a_guard_deletes_an_automation_post_as_the_member_its_run_answered_to() 
 }
 
 mod changes;
+mod undo;

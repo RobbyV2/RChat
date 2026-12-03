@@ -454,7 +454,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// `automation_effects`, `automation_runs`).
 /// 111: when a DM message disappears (`messages.expires_at`).
 /// 112: the cause of each automation post (`automation_posts`).
-pub const SCHEMA_VERSION: i64 = 112;
+/// 113: undo markers of automations' timed changes (`automation_marks`).
+pub const SCHEMA_VERSION: i64 = 113;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -506,6 +507,9 @@ pub(super) const AUTOMATION_QUEUE_VERSION: i64 = 110;
 /// The schema version that keeps the cause of automation posts.
 #[cfg(test)]
 pub(super) const AUTOMATION_POSTS_VERSION: i64 = 112;
+/// The schema version that has undo markers.
+#[cfg(test)]
+pub(super) const AUTOMATION_MARKS_VERSION: i64 = 113;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.

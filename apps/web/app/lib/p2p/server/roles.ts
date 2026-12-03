@@ -28,7 +28,7 @@ import { ServerError, NO_ROOM_TEXT, newRolePos, type Outgoing, type Retired } fr
 import { ROLE_LOOKS, type RoleSum } from '../acl/summary'
 import { clip } from '../rate'
 import { reasonField } from '../../audit_format'
-import { viaField } from '../automation_via'
+import { type Via, viaField } from '../automation_via'
 
 // A new role goes to the bottom of the list.
 export async function createRole(
@@ -129,14 +129,14 @@ export function deleteRole(cx: ServerCtx, room: string, role: string, reason?: s
   return cx.emit(room, 'role_del', () => ({ role, ...reasonField(reason) }))
 }
 
-// `via`: the automation doc a runner gives it for.
+// `via`: the automation doc a runner gives it for, and when it is taken back.
 export function assignRole(
   cx: ServerCtx,
   room: string,
   ik: string,
   role: string,
   reason?: string,
-  via?: string
+  via?: Via
 ) {
   return cx.emit(room, 'assign', () => ({ to: ik, role, ...reasonField(reason), ...viaField(via) }))
 }
@@ -208,7 +208,7 @@ export function ban(
   reason?: string,
   wipe = false,
   terms: { seconds?: number; purgeH?: number } = {},
-  via?: string
+  via?: Via
 ) {
   const next = timedBans(cx.sumOf(room).rules)
   return cx.emit(
@@ -229,8 +229,9 @@ export function ban(
   )
 }
 
-export function unban(cx: ServerCtx, room: string, ik: string) {
-  return cx.emit(room, 'unban', () => ({ to: ik }))
+// `via`: the automation doc whose softban a runner lifts.
+export function unban(cx: ServerCtx, room: string, ik: string, via?: string) {
+  return cx.emit(room, 'unban', () => ({ to: ik, ...viaField(via) }))
 }
 
 // Times a member out for `seconds` from the time it is signed, in rooms whose rules read

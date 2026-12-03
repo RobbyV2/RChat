@@ -1,8 +1,12 @@
 //! Channel writes, each made with the Manage channels decision of the channel's server: a
-//! member's grant or an automation's run.
+//! member's grant or an automation's run. A change of the send restriction or slow mode places
+//! the undo marker of an automation's timed change and ends any other undo of it.
+
+use rchat_automation::undo;
 
 use crate::api::access::ResolvedChannel;
 use crate::api::access::grants::{ManageChannels, Managing};
+use crate::automations::marks::{self, Restore};
 
 /// An on or off column of a channel.
 #[derive(Clone, Copy)]
@@ -44,7 +48,7 @@ pub(crate) async fn set_topic(
 
 pub(crate) async fn set_slowmode(
     conn: &mut sqlx::AnyConnection,
-    _: &Managing<'_, ManageChannels>,
+    manage: &Managing<'_, ManageChannels>,
     channel: &ResolvedChannel,
     seconds: i64,
 ) -> sqlx::Result<()> {
@@ -53,7 +57,7 @@ pub(crate) async fn set_slowmode(
         .bind(channel.key())
         .execute(&mut *conn)
         .await?;
-    Ok(())
+    manage.mark(conn, &undo::slow_key(channel.id())).await
 }
 
 pub(crate) async fn set_user_limit(
@@ -102,7 +106,7 @@ pub(crate) async fn set_follows_max(
 
 pub(crate) async fn set_flag(
     conn: &mut sqlx::AnyConnection,
-    _: &Managing<'_, ManageChannels>,
+    manage: &Managing<'_, ManageChannels>,
     channel: &ResolvedChannel,
     column: Flag,
     on: bool,
@@ -118,6 +122,36 @@ pub(crate) async fn set_flag(
         .bind(i64::from(on))
         .bind(channel.key())
         .execute(&mut *conn)
+        .await?;
+    match column {
+        Flag::RestrictSend => manage.mark(conn, &undo::lock_key(channel.id())).await,
+        Flag::Sensitive | Flag::MemberPosts | Flag::TextOnly | Flag::RestrictView => Ok(()),
+    }
+}
+
+/// Puts back the channel's send restriction or slow mode as an automation's timed change found
+/// it, for the undo that still owned it.
+pub(crate) async fn restore(
+    conn: &mut sqlx::AnyConnection,
+    _: &marks::Taken,
+    channel: i64,
+    put: &Restore,
+) -> sqlx::Result<()> {
+    let (sql, value) = match put {
+        Restore::Lock { to, .. } => (
+            "UPDATE channels SET restrict_send = $1 WHERE id = $2",
+            i64::from(*to),
+        ),
+        Restore::Slow { to, .. } => (
+            "UPDATE channels SET slowmode_seconds = $1 WHERE id = $2",
+            *to,
+        ),
+        Restore::Role { .. } | Restore::Ban { .. } => return Ok(()),
+    };
+    sqlx::query(sql)
+        .bind(value)
+        .bind(channel)
+        .execute(conn)
         .await?;
     Ok(())
 }

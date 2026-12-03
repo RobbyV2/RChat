@@ -5,6 +5,7 @@ mod channels;
 mod moderation;
 mod posts;
 mod roles;
+mod undo;
 
 pub use channels::{Placed, RENAME_EVERY};
 pub use moderation::Allowed;
@@ -26,7 +27,8 @@ use sqlx::{AnyConnection, Row};
 use super::Metered;
 use super::cache::{Entry, Status};
 use super::chain::{self, Chain};
-use super::queue::{EXPIRES, Job, Kind};
+use super::marks::{Record, Restore, Undo};
+use super::queue::{EXPIRES, Job, Kind, NewJob};
 use crate::api::Settings;
 use crate::api::access::switches::On;
 use crate::api::access::{member_views, plain_member_perms_in};
@@ -94,6 +96,9 @@ pub enum Skip {
     /// Its target changed too often: a channel renamed within 10 minutes, or 10 role changes of
     /// one member by the automation within a minute.
     Cap,
+    /// What it would undo changed since: a person, or another change of the automations, took
+    /// it over.
+    Changed,
 }
 
 /// What a run came to, as `automation_runs.outcome` keeps it.
@@ -153,6 +158,9 @@ pub struct Detail {
     /// Each condition's result, in the order the body numbers them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub conditions: Vec<Checked>,
+    /// The first action left for a later job by its delay, by `aid`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub later: Option<String>,
 }
 
 impl Detail {
@@ -387,9 +395,8 @@ pub async fn run(state: &AppState, job: &Job, now: i64) -> RunOutcome {
         Kind::OwnerCheck => Box::pin(owner_check(state, job)).await,
         Kind::Fanout if job.due_at < now - EXPIRES => Ok(RunOutcome::Done),
         Kind::Fanout => Box::pin(super::produce::fan_out(state, job)).await,
-        Kind::Undo | Kind::Finish | Kind::Onboarding | Kind::Personal => {
-            Box::pin(kept(state, job, now)).await
-        }
+        Kind::Undo => Box::pin(undo::run(state, job, now)).await,
+        Kind::Finish | Kind::Onboarding | Kind::Personal => Box::pin(kept(state, job, now)).await,
     };
     ran.unwrap_or_else(|e| RunOutcome::Retry(e.to_string()))
 }
@@ -487,6 +494,14 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
             return Ok(RunOutcome::Done);
         }
     };
+    let Some(resume) = Resume::of(job, body, now) else {
+        let detail = Detail {
+            why: Some(Skip::Gone),
+            ..Detail::of(job)
+        };
+        record(&mut conn, id, now, Outcome::Skipped, &detail, false).await?;
+        return Ok(RunOutcome::Done);
+    };
     let mut ev = match job.kind {
         Kind::Event => Some(event_of(job)),
         Kind::Schedule
@@ -510,6 +525,10 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
     }
     let mut conn = state.db.acquire().await?;
     let verdict = match &mut ev {
+        Some(ev) if resume.later => {
+            super::facts::load(&mut conn, state, &server, ev).await?;
+            None
+        }
         Some(ev) => {
             Some(Box::pin(evaluate(state, &mut conn, &server, id, body, compiled, ev)).await?)
         }
@@ -532,7 +551,9 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         record_on(state, id, now, Outcome::Skipped, &detail, false).await?;
         return Ok(RunOutcome::Done);
     }
-    if let Some(metered) = Box::pin(metered(state, &server, job, body, now)).await? {
+    if !resume.later
+        && let Some(metered) = Box::pin(metered(state, &server, job, body, now)).await?
+    {
         return Ok(metered);
     }
     let caused = (!job.cause.ids().is_empty()).then(|| super::produce::answers(&job.payload));
@@ -563,7 +584,12 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         ..Detail::of(job)
     };
     let mut outcome = Outcome::Ok;
-    for (i, action) in body.actions.iter().enumerate() {
+    for (i, action) in body.actions.iter().enumerate().skip(resume.from) {
+        if action.after > resume.waited {
+            later(state, &server, id, job, action, &resume, now).await?;
+            detail.later = Some(action.aid.clone());
+            break;
+        }
         let needs = validate::needs_of(&action.kind);
         if !needs.met_by(owner.bits) {
             let why = lacks(&owner, needs);
@@ -590,11 +616,88 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
     }
     if outcome == Outcome::Ok && detail.done.is_empty() && !detail.errors.is_empty() {
         outcome = Outcome::Failed;
-    } else if outcome == Outcome::Ok && detail.done.is_empty() && !detail.skipped.is_empty() {
+    } else if outcome == Outcome::Ok
+        && detail.done.is_empty()
+        && detail.later.is_none()
+        && !detail.skipped.is_empty()
+    {
         outcome = Outcome::Skipped;
     }
     record_on(state, id, now, outcome, &detail, true).await?;
     Ok(RunOutcome::Done)
+}
+
+/// Where a run picks up: the first run of an event or a slot at its first action, or the job of
+/// a delayed action at that action, `waited` seconds after the run began at `start`.
+struct Resume {
+    from: usize,
+    start: i64,
+    waited: u32,
+    /// Whether this is the job of a delayed action: the automation fired already.
+    later: bool,
+}
+
+impl Resume {
+    /// `None` when the action the job waited for is gone from the automation.
+    fn of(job: &Job, body: &Automation, now: i64) -> Option<Resume> {
+        let Some(aid) = job.payload.get("from") else {
+            return Some(Resume {
+                from: 0,
+                start: now,
+                waited: 0,
+                later: false,
+            });
+        };
+        let from = body
+            .actions
+            .iter()
+            .position(|a| Some(a.aid.as_str()) == aid.as_str())?;
+        Some(Resume {
+            from,
+            start: job.payload.get("start")?.as_i64()?,
+            waited: u32::try_from(job.payload.get("waited")?.as_u64()?).ok()?,
+            later: true,
+        })
+    }
+}
+
+/// Queues the rest of a run from `action`, due `action.after` seconds after the run began (within
+/// `AUTOMATION_DELAY_MAX_DAYS`), with the event, its cause chain and the member it answers to.
+async fn later(
+    state: &AppState,
+    server: &str,
+    id: i64,
+    job: &Job,
+    action: &Action,
+    resume: &Resume,
+    now: i64,
+) -> sqlx::Result<bool> {
+    let after = i64::from(action.after).min(state.limits.automation_delay_max_days * 86_400);
+    let mut payload = job.payload.clone();
+    payload["from"] = action.aid.clone().into();
+    payload["start"] = resume.start.into();
+    payload["waited"] = action.after.into();
+    let dedupe = format!(
+        "{id}:{}:after:{}",
+        event_key(job).unwrap_or_else(|| job.id.to_string()),
+        action.aid
+    );
+    let mut conn = state.db.acquire().await?;
+    super::queue::insert(
+        &mut conn,
+        &NewJob {
+            server: Some(server),
+            username: job.username.as_deref(),
+            automation: Some(id),
+            kind: job.kind,
+            payload: &payload,
+            cause: &job.cause,
+            due_at: resume.start + after,
+            dedupe: Some(&dedupe),
+        },
+        now,
+    )
+    .await
 }
 
 /// How long a run of a posting automation waits for room in the server's bucket.
@@ -734,8 +837,8 @@ async fn owner_check(state: &AppState, job: &Job) -> sqlx::Result<RunOutcome> {
     Ok(RunOutcome::Done)
 }
 
-/// `undo`, `finish`, `onboarding` and `personal` jobs: they run whatever the automation's status,
-/// owner or Pause all say. None of their kinds is built yet; the run says so.
+/// `finish`, `onboarding` and `personal` jobs: they run whatever the automation's status, owner
+/// or Pause all say. None of their kinds is built yet; the run says so.
 async fn kept(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOutcome> {
     if let Some(id) = job.automation {
         let detail = Detail {
@@ -767,6 +870,30 @@ pub struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// The undo of action `i`'s timed change, `seconds` after the run: it puts back `put`, with
+    /// the run's cause chain and the member it answers to.
+    pub(super) fn undo(&self, i: usize, put: Restore, seconds: i64) -> Undo {
+        let record = Record {
+            undo: put,
+            aid: self
+                .automation
+                .actions
+                .get(i)
+                .map_or_else(String::new, |a| a.aid.clone()),
+            automation: self.acts.id,
+            name: self.acts.name.clone(),
+            owner: self.acts.owner.clone(),
+            answers: self.chain.answers.clone(),
+        };
+        Undo::new(
+            self.server,
+            self.acts.id,
+            record,
+            self.chain.cause.clone(),
+            self.at + seconds,
+        )
+    }
+
     /// Whether the owner views the channel `kind` reads or acts in now (the event's for `Here`).
     async fn views(&self, kind: &ActionKind) -> sqlx::Result<bool> {
         let here = self.ev.and_then(|e| e.channel.clone());

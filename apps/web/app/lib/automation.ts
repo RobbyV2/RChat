@@ -36,6 +36,7 @@ export interface AutomationModule {
   automation_keywords_find(text: string, list: string, allow: string): number | undefined
   automation_regex_check(pattern: string): string | undefined
   automation_links(text: string): string
+  automation_undo_owners(touches: string): string
   automation_render(text: string, vars: string): string
   automation_missing(config: string, facts: string): string | undefined
   automation_press(input: string): string
@@ -264,6 +265,23 @@ export type FoundLink = { url: string; host: string; invite: boolean }
 
 export const linksIn = (text: string): FoundLink[] =>
   jsonOr(rules().automation_links(text), found, [])
+
+// An object a timed change owns until its undo (`crates/automation` `undo::Object`).
+export type UndoObject =
+  | { kind: 'ban'; server: string; user: string }
+  | { kind: 'lock'; channel: string }
+  | { kind: 'slow'; channel: string }
+  | { kind: 'role'; server: string; user: string; role: string }
+
+// One change of an object, in the order they took effect: a timed change names its op.
+export interface UndoTouch {
+  object: UndoObject
+  undo?: string
+}
+
+// The ops of timed changes whose undo still owns their object: no change of it came after.
+export const undoOwners = (touches: readonly UndoTouch[]): string[] =>
+  jsonOr(rules().automation_undo_owners(JSON.stringify(touches)), arr(str()), [])
 
 export interface TemplateVars {
   name: string

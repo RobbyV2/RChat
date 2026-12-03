@@ -19,6 +19,7 @@ use crate::api::access::perms::Perm;
 use crate::api::access::{plain_member_perms_in, ranks};
 use crate::api::onboarding::waiting::{self, Holder};
 use crate::api::{ApiError, servers, timeouts};
+use crate::automations::marks::Restore;
 use crate::automations::queue;
 
 /// The decision that a run may use `B` on `target` in its server now: the owner holds the bits
@@ -214,10 +215,7 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         ActionKind::Ban {
             purge_hours,
             then_unban,
-        } => match then_unban {
-            true => Ok(Acted::Skipped(Skip::NotBuilt)),
-            false => Box::pin(ban(run, i, i64::from(*purge_hours))).await,
-        },
+        } => Box::pin(ban(run, i, i64::from(*purge_hours), *then_unban)).await,
         ActionKind::Timeout { seconds } => timeout(run, i, i64::from(*seconds)).await,
         ActionKind::Hold { reason } => hold(run, i, reason).await,
         ActionKind::StripRoles => strip_roles(run, i).await,
@@ -290,7 +288,9 @@ async fn kick(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
     Ok(Acted::Done)
 }
 
-async fn ban(run: &Run<'_>, i: usize, purge_hours: i64) -> Result<Acted, ApiError> {
+/// Bans the event's member, purging what they wrote in the last `purge_hours`. A softban lifts
+/// the ban at once through its undo, unless someone bans or unbans them first.
+async fn ban(run: &Run<'_>, i: usize, purge_hours: i64, soft: bool) -> Result<Acted, ApiError> {
     let Some(target) = member_of(run) else {
         return Ok(Acted::Skipped(Skip::Gone));
     };
@@ -301,7 +301,16 @@ async fn ban(run: &Run<'_>, i: usize, purge_hours: i64) -> Result<Acted, ApiErro
         Ok(allowed) => allowed,
         Err(acted) => return Ok(acted),
     };
-    let ban = Acting::automated(&allowed);
+    let ban = match soft {
+        false => Acting::automated(&allowed),
+        true => {
+            let put = Restore::Ban {
+                user: target.clone(),
+                by: run.owner.name.clone(),
+            };
+            Acting::timed(&allowed, run.undo(i, put, 0))
+        }
+    };
     let t = run.state.clock.unix();
     let banned = sqlx::query("SELECT 1 FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)")
         .bind(run.server)

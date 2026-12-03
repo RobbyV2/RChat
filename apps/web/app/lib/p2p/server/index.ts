@@ -84,6 +84,7 @@ import * as codes from './codes'
 import * as reports from './reports'
 import * as admission from './admission'
 import * as runner from './runner'
+import { undoDue } from './undo_runs'
 import type { ReportStatus } from '../../reports'
 import type { RoomPause } from '../../invite_rules'
 import * as devices from './devices'
@@ -475,7 +476,8 @@ export class Servers {
   }
 
   // Every gossip tick: joins that wait, held events that are due, invites redeemed and never
-  // used, and bans that stood long enough for what the banned member wrote to be purged.
+  // used, timed changes of automations that are due their undo, and bans that stood long enough
+  // for what the banned member wrote to be purged.
   private tick() {
     const now = this.clock.now()
     if (now - this.filesSweptAt >= SWEEP_MS) {
@@ -496,6 +498,7 @@ export class Servers {
       void this.lapseRedeems(r.id).catch(() => {})
       if (rt?.vouch.size) this.vouch(r.id, rt, now)
       if (rt?.mods.length) void this.runMods(r.id)
+      if (!r.legacy) void undoDue(ctx(this), r.id).catch(() => {})
       if (!rt || r.legacy) continue
       storage.tick(ctx(this), r, rt, now)
     }

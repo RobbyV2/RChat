@@ -1,6 +1,7 @@
 //! Locks, slow mode, renames, paused joins and the approval window, each through the internal
 //! function its endpoint uses, done as the automation for its owner. A run a member's act set off
-//! also needs that member's bits (`access::may_run`). The timed forms wait for their undo.
+//! also needs that member's bits (`access::may_run`). A timed lock or slow mode queues its undo
+//! with the change.
 
 use std::marker::PhantomData;
 
@@ -14,6 +15,7 @@ use crate::api::access::grants::{self, Bit, Managing};
 use crate::api::access::{Proof, resolve_channel, resolve_server};
 use crate::api::servers::{ChannelPatch, patch_channel};
 use crate::api::{ApiError, JoinPause, invites_pause};
+use crate::automations::marks::Restore;
 
 /// The decision that a run may use `B` on its server itself now: the owner holds the bits, and
 /// the member the run answers to holds them too (`access::may_run`). Only `placed` makes one.
@@ -61,21 +63,18 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         ActionKind::LockChannel {
             channel,
             for_seconds,
-        } => match for_seconds {
-            0 => Box::pin(change(run, i, channel, Change::Send(true))).await,
-            _ => Ok(Acted::Skipped(Skip::NotBuilt)),
-        },
+        } => Box::pin(change(run, i, channel, Change::Send(true), *for_seconds)).await,
         ActionKind::UnlockChannel { channel } => {
-            Box::pin(change(run, i, channel, Change::Send(false))).await
+            Box::pin(change(run, i, channel, Change::Send(false), 0)).await
         }
         ActionKind::Slowmode {
             channel,
             seconds,
             for_seconds,
-        } => match for_seconds {
-            0 => Box::pin(change(run, i, channel, Change::Slow(i64::from(*seconds)))).await,
-            _ => Ok(Acted::Skipped(Skip::NotBuilt)),
-        },
+        } => {
+            let slow = Change::Slow(i64::from(*seconds));
+            Box::pin(change(run, i, channel, slow, *for_seconds)).await
+        }
         ActionKind::RenameChannel { channel, text } => {
             let place = Place::Channel(channel.clone());
             let Some(id) = channel_of(run, &place) else {
@@ -87,6 +86,7 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
                 i,
                 &place,
                 Change::Name(name.trim().to_string()),
+                0,
             ))
             .await
         }
@@ -137,7 +137,15 @@ enum Change {
 
 /// Makes `change` to the channel at `place` through the channel update the endpoint uses, with
 /// the owner's access to it: as the automation, audited and announced as a manager's change.
-async fn change(run: &Run<'_>, i: usize, place: &Place, change: Change) -> Result<Acted, ApiError> {
+/// For `seconds` > 0 the lock or slow mode is put back as it was then, unless someone changes it
+/// before.
+async fn change(
+    run: &Run<'_>,
+    i: usize,
+    place: &Place,
+    change: Change,
+    seconds: u32,
+) -> Result<Acted, ApiError> {
     let Some(id) = channel_of(run, place) else {
         return Ok(Acted::Skipped(Skip::Gone));
     };
@@ -172,7 +180,25 @@ async fn change(run: &Run<'_>, i: usize, place: &Place, change: Change) -> Resul
         Ok(allowed) => allowed,
         Err(acted) => return Ok(acted),
     };
-    let Some(manage) = Managing::automated(channel.server(), &allowed) else {
+    let put = match (&change, seconds) {
+        (_, 0) | (Change::Name(_), _) => None,
+        (Change::Send(_), _) => Some(Restore::Lock {
+            channel: id,
+            to: send != 0,
+        }),
+        (Change::Slow(_), _) => Some(Restore::Slow {
+            channel: id,
+            to: slow,
+        }),
+    };
+    let manage = match put {
+        None => Managing::automated(channel.server(), &allowed),
+        Some(put) => {
+            let undo = run.undo(i, put, i64::from(seconds));
+            Managing::timed(channel.server(), &allowed, undo)
+        }
+    };
+    let Some(manage) = manage else {
         return Ok(Acted::Skipped(Skip::Unseen));
     };
     let (patch, claim) = match change {
