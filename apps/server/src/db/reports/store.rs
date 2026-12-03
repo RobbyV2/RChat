@@ -1,15 +1,17 @@
 use serde_json::{Value, json};
 use sqlx::{AnyConnection, Row};
 
-use super::forms::StoredAnswer;
 use super::limits::{Caps, Class, allowed};
 use super::query::visible;
 use super::snapshot::Snapshot;
 use super::text::{self, BLANK_DETAIL, Text};
-use super::{Audience, Destination, ModAction, MutedReporter, Placed, ReportKind, Status};
 use crate::api::access::ReportScope;
 use crate::api::audit::{
     self, Action, ChannelRef, Details, Entry, Target, TargetKind, like_escape,
+};
+use crate::api::reports::forms::StoredAnswer;
+use crate::api::reports::{
+    Audience, Destination, ModAction, MutedReporter, Placed, ReportKind, Status,
 };
 use crate::api::{
     ApiError, LIST_PAGE, Paged, decode_cursor, encode_cursor, instance_audit, user_from, user_refs,
@@ -21,7 +23,7 @@ use crate::db::{Db, delete_batched};
 const FORGET_BATCH: i64 = 200;
 
 /// A report about to be stored.
-pub(super) struct NewReport<'a> {
+pub(crate) struct NewReport<'a> {
     pub dest: Destination<'a>,
     pub placed: &'a Placed,
     pub reporter: &'a str,
@@ -64,7 +66,7 @@ async fn muted(
 /// cap of `caps`. One transaction: it writes the reporter's pace row first, so the reports an
 /// account sends at once, also through other copies of the server, are counted one after the
 /// other.
-pub(super) async fn insert(
+pub(crate) async fn insert(
     db: &Db,
     report: NewReport<'_>,
     class: Class<'_>,
@@ -155,7 +157,7 @@ pub(super) async fn insert(
 }
 
 /// Adds a line to the history of report `id`.
-pub(super) async fn event(
+pub(crate) async fn event(
     conn: &mut AnyConnection,
     id: i64,
     actor: Option<&str>,
@@ -200,7 +202,7 @@ async fn noted(
 }
 
 /// A change to one report.
-pub(super) struct Change {
+pub(crate) struct Change {
     pub id: i64,
     /// The new status and, for `resolved`, what was done.
     pub status: Option<(Status, Option<ModAction>)>,
@@ -210,7 +212,7 @@ pub(super) struct Change {
 
 /// What a change to reports is logged as.
 #[derive(Clone, Copy)]
-pub(super) enum Noted {
+pub(crate) enum Noted {
     Status,
     Assign,
     Note,
@@ -366,7 +368,7 @@ fn object(detail: &[(&str, Value)]) -> Value {
 }
 
 /// Applies `change` by `actor` at `t` on `conn`, with its history lines and audit entries.
-pub(super) async fn change(
+pub(crate) async fn change(
     db: &Db,
     conn: &mut AnyConnection,
     scope: &ReportScope,
@@ -439,7 +441,7 @@ pub(super) async fn change(
 }
 
 /// Adds the note `text` by `actor` to the history of report `id`.
-pub(super) async fn note(
+pub(crate) async fn note(
     db: &Db,
     scope: &ReportScope,
     actor: &str,
@@ -474,8 +476,8 @@ pub(super) async fn note(
 /// Passes the server report `id` on to the instance as a copy that keeps the target, the
 /// content, the reason, the reporter and their note and answers. `false` when it was passed
 /// on before: there is never a second copy.
-pub(super) async fn escalate(
-    _on: &super::On<'_, super::InstanceReports>,
+pub(crate) async fn escalate(
+    _on: &crate::api::access::switches::On<'_, rchat_settings::features::InstanceReports>,
     db: &Db,
     scope: &ReportScope,
     actor: &str,
@@ -578,7 +580,7 @@ pub(super) async fn escalate(
 }
 
 /// Who must not learn that report `id` changed.
-pub(super) async fn audience(db: &Db, id: i64) -> Result<Audience, ApiError> {
+pub(crate) async fn audience(db: &Db, id: i64) -> Result<Audience, ApiError> {
     let row =
         sqlx::query("SELECT target_user, channel_id, channel_private FROM reports WHERE id = $1")
             .bind(id)
@@ -605,7 +607,7 @@ fn audience_of(row: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<Audience> {
 
 /// Closes every report of `scope` about `target` that is open or in review and that the
 /// viewer can see, in one statement, and answers who must not learn of each. Logged once.
-pub(super) async fn resolve_all(
+pub(crate) async fn resolve_all(
     db: &Db,
     scope: &ReportScope,
     actor: &str,
@@ -778,7 +780,7 @@ pub(crate) async fn mute(
 
 /// Who `ban_owner` bans for the server `server`: its creator, or with `given` that account
 /// when it is the creator or one of the server's admins. `None` when there is nobody to ban.
-pub(super) async fn server_owner(
+pub(crate) async fn server_owner(
     db: &Db,
     server: &str,
     given: Option<&str>,

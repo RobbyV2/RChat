@@ -1,7 +1,7 @@
 use sqlx::{AnyConnection, Row};
 
-use super::ReportKind;
 use crate::api::ApiError;
+use crate::api::reports::ReportKind;
 use crate::limits::Limits;
 
 pub(crate) use rchat_reports::caps::{Caps, Class};

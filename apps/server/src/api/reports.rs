@@ -1,12 +1,10 @@
 pub mod export;
 pub mod forms;
-mod limits;
-mod query;
-pub mod snapshot;
-mod store;
 #[cfg(test)]
 mod tests;
-mod text;
+
+pub(crate) use crate::db::reports::snapshot;
+use crate::db::reports::{limits, query, store, text};
 
 pub(crate) use query::{groups as groups_in, list as list_in, open_count, reporter_known};
 pub(crate) use store::{forget_user, purge_server, sweep};
@@ -109,13 +107,13 @@ impl ReportKind {
     }
 }
 
-enum Destination<'a> {
+pub(crate) enum Destination<'a> {
     Server(On<'a, ServerReports>),
     Instance(On<'a, InstanceReports>),
 }
 
 impl Destination<'_> {
-    fn kind(&self) -> ReportKind {
+    pub(crate) fn kind(&self) -> ReportKind {
         match self {
             Self::Server(_on) => ReportKind::Server,
             Self::Instance(_on) => ReportKind::Instance,
@@ -237,22 +235,22 @@ pub struct Created {
 }
 
 /// A resolved target with what the report's row keeps of it.
-struct Placed {
-    base: Base,
-    target_kind: &'static str,
-    target_key: String,
-    target_user: Option<String>,
+pub(crate) struct Placed {
+    pub(crate) base: Base,
+    pub(crate) target_kind: &'static str,
+    pub(crate) target_key: String,
+    pub(crate) target_user: Option<String>,
     /// The server it happened in: name and display name.
-    server: Option<(String, String)>,
-    message_id: Option<i64>,
-    channel_id: Option<i64>,
-    channel_private: bool,
-    dm_id: Option<i64>,
+    pub(crate) server: Option<(String, String)>,
+    pub(crate) message_id: Option<i64>,
+    pub(crate) channel_id: Option<i64>,
+    pub(crate) channel_private: bool,
+    pub(crate) dm_id: Option<i64>,
     /// The reported member's first role there.
-    role: Option<(i64, String)>,
-    snapshot: Snapshot,
+    pub(crate) role: Option<(i64, String)>,
+    pub(crate) snapshot: Snapshot,
     /// The reveal behind an encrypted message's snapshot.
-    franking: Option<String>,
+    pub(crate) franking: Option<String>,
 }
 
 /// Who must not learn that a report changed: the account it is about, and for a server's report
@@ -283,23 +281,6 @@ fn hide(e: ApiError) -> ApiError {
         true => e,
         false => not_found(),
     }
-}
-
-async fn first_role(
-    db: &Db,
-    server: &str,
-    username: &str,
-) -> Result<Option<(i64, String)>, ApiError> {
-    use sqlx::Row;
-    let row = sqlx::query("SELECT r.id, r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1 AND ur.username = $2 ORDER BY r.id LIMIT 1")
-        .bind(server)
-        .bind(username)
-        .fetch_optional(db)
-        .await?;
-    Ok(match &row {
-        Some(r) => Some((r.try_get(0)?, r.try_get(1)?)),
-        None => None,
-    })
 }
 
 async fn place(
@@ -356,7 +337,7 @@ async fn place(
                         )),
                         channel_id: Some(channel.id()),
                         channel_private: private,
-                        role: first_role(db, server.name(), scope.author()).await?,
+                        role: crate::db::roles::first_of(db, server.key(), scope.author()).await?,
                         snapshot: Snapshot {
                             context: snapshot::context(db, id, spot, &since, context).await?,
                             message: Some(message),
@@ -419,7 +400,7 @@ async fn place(
                 channel_id: None,
                 channel_private: false,
                 dm_id: None,
-                role: first_role(db, access.name(), &name).await?,
+                role: crate::db::roles::first_of(db, access.key(), &name).await?,
                 snapshot: Snapshot {
                     user: Some(SnapUser::of(&member)),
                     ..Snapshot::default()

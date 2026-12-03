@@ -15,6 +15,7 @@ pub(crate) mod p2p_hooks;
 mod pool;
 pub(crate) mod purge;
 pub(crate) mod replica;
+pub(crate) mod reports;
 pub(crate) mod roles;
 mod schema;
 mod secrets;

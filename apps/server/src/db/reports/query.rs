@@ -4,15 +4,15 @@ use serde_json::Value;
 use sqlx::Row;
 use sqlx::any::AnyRow;
 
-use super::export::ExportRow;
-use super::forms::{FieldKind, StoredAnswer};
 use super::snapshot::Snapshot;
 use super::text::{Text, detail_of};
-use super::{
+use crate::api::access::{ReportMode, ReportScope, not_found, report_scope};
+use crate::api::reports::export::ExportRow;
+use crate::api::reports::forms::{FieldKind, StoredAnswer};
+use crate::api::reports::{
     GroupBy, ModAction, ReportDetail, ReportEvent, ReportGroup, ReportKind, ReportQuery, ReportRow,
     Status, invalid,
 };
-use crate::api::access::{ReportMode, ReportScope, not_found, report_scope};
 use crate::api::{
     ApiError, LIST_PAGE, OFFSET_MAX, Paged, UserRef, cursor_int, decode_cursor, encode_cursor,
     user_from, user_refs,
@@ -32,33 +32,33 @@ enum Bind {
 }
 
 /// A `WHERE` clause over `reports r` and its values, in placeholder order.
-pub(super) struct Clause {
+pub(crate) struct Clause {
     sql: String,
     binds: Vec<Bind>,
 }
 
 impl Clause {
-    pub(super) fn int(&mut self, value: i64) -> String {
+    pub(crate) fn int(&mut self, value: i64) -> String {
         self.binds.push(Bind::Int(value));
         format!("${}", self.binds.len())
     }
 
-    pub(super) fn text(&mut self, value: &str) -> String {
+    pub(crate) fn text(&mut self, value: &str) -> String {
         self.binds.push(Bind::Text(value.to_string()));
         format!("${}", self.binds.len())
     }
 
-    pub(super) fn and(&mut self, condition: String) {
+    pub(crate) fn and(&mut self, condition: String) {
         self.sql.push_str(" AND ");
         self.sql.push_str(&condition);
     }
 
-    pub(super) fn sql(&self) -> &str {
+    pub(crate) fn sql(&self) -> &str {
         &self.sql
     }
 
     /// Runs `sql`, which holds this clause, on `conn`.
-    pub(super) async fn run(
+    pub(crate) async fn run(
         self,
         conn: &mut sqlx::AnyConnection,
         sql: String,
@@ -88,7 +88,7 @@ impl Clause {
 /// The reports `scope` shows: its kind and server, never a report about the viewer, and
 /// nothing from a channel the viewer can't see (the audit log's rule: a channel closed to them,
 /// or a private channel that no longer exists).
-pub(super) fn visible(scope: &ReportScope) -> Clause {
+pub(crate) fn visible(scope: &ReportScope) -> Clause {
     let mut clause = Clause {
         sql: String::new(),
         binds: Vec::new(),

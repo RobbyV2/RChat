@@ -3,6 +3,7 @@
 use sqlx::Row;
 
 use crate::api::access::keys::ServerKey;
+use crate::db::Db;
 
 /// A role of one server, locked at the permissions and mention setting the change was decided
 /// on. Only `lock_version` makes one.
@@ -149,4 +150,21 @@ pub(crate) async fn assign(
         crate::automations::members::role(conn, &role.server, username, role.id, true, by).await?;
     }
     Ok(added)
+}
+
+/// The id and name of the first role `username` holds in the server.
+pub(crate) async fn first_of(
+    db: &Db,
+    server: ServerKey<'_>,
+    username: &str,
+) -> sqlx::Result<Option<(i64, String)>> {
+    let row = sqlx::query("SELECT r.id, r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1 AND ur.username = $2 ORDER BY r.id LIMIT 1")
+        .bind(server)
+        .bind(username)
+        .fetch_optional(db)
+        .await?;
+    Ok(match &row {
+        Some(r) => Some((r.try_get(0)?, r.try_get(1)?)),
+        None => None,
+    })
 }

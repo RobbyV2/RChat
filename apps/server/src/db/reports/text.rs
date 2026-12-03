@@ -10,16 +10,16 @@ use crate::crypt::copies::{Opener, REPORT_EVENTS, REPORTS, Sealer};
 use crate::db::Db;
 
 /// What the plain columns of a sealed report hold.
-pub(super) const BLANK_SNAPSHOT: &str = "{}";
-pub(super) const BLANK_ANSWERS: &str = "[]";
+pub(crate) const BLANK_SNAPSHOT: &str = "{}";
+pub(crate) const BLANK_ANSWERS: &str = "[]";
 /// What the plain column of a sealed history line holds.
-pub(super) const BLANK_DETAIL: &str = "{}";
+pub(crate) const BLANK_DETAIL: &str = "{}";
 /// The refusal of a change that needs the text of a report whose record does not open.
-pub(super) const UNREADABLE: &str = "This report can't be opened";
+pub(crate) const UNREADABLE: &str = "This report can't be opened";
 
 /// A report's text, as its plain columns hold it when it is stored plain.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Text {
+pub(crate) struct Text {
     pub snapshot: String,
     pub answers: String,
     pub note: Option<String>,
@@ -95,7 +95,7 @@ impl Text {
 
 /// The detail of the history line `id`: its record opened, else its plain column. A record that
 /// does not open reads as an empty detail.
-pub(super) fn detail_of(opener: &Opener, id: i64, record: Option<&[u8]>, plain: String) -> String {
+pub(crate) fn detail_of(opener: &Opener, id: i64, record: Option<&[u8]>, plain: String) -> String {
     match record {
         Some(record) => opener
             .text(REPORT_EVENTS, &id.to_string(), record)
@@ -105,12 +105,12 @@ pub(super) fn detail_of(opener: &Opener, id: i64, record: Option<&[u8]>, plain: 
 }
 
 /// The record of the detail of the history line `id`.
-pub(super) fn detail_record(sealer: &Sealer, id: i64, detail: &str) -> Vec<u8> {
+pub(crate) fn detail_record(sealer: &Sealer, id: i64, detail: &str) -> Vec<u8> {
     sealer.seal(REPORT_EVENTS, &id.to_string(), detail.as_bytes())
 }
 
 /// The place the content of a report came from: its DM, else its server, else only the site.
-pub(super) fn source_of(server: Option<&str>, dm: Option<i64>) -> Source<'_> {
+pub(crate) fn source_of(server: Option<&str>, dm: Option<i64>) -> Source<'_> {
     match (dm, server) {
         (Some(dm), _) => Source::Dm(dm),
         (None, Some(server)) => Source::Server(server),
@@ -120,7 +120,7 @@ pub(super) fn source_of(server: Option<&str>, dm: Option<i64>) -> Source<'_> {
 
 /// The sealer of what is written about the report `id` now: while the place its content came
 /// from stores content sealed, or while the report itself is stored sealed. `None` otherwise.
-pub(super) async fn sealer_of(
+pub(crate) async fn sealer_of(
     db: &Db,
     conn: &mut AnyConnection,
     id: i64,
@@ -145,7 +145,7 @@ pub(super) async fn sealer_of(
 }
 
 /// Writes the record of the report `id`, which was inserted with blank columns.
-pub(super) async fn store_record(
+pub(crate) async fn store_record(
     conn: &mut AnyConnection,
     id: i64,
     record: Vec<u8>,
