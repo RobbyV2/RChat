@@ -17,7 +17,7 @@ import { LOCAL, type Local } from '../limits'
 import { accountLimits, instanceLocal, userLimitsKey, withChoice } from '../user_limits'
 import type { Preview } from '../files'
 import type { TabLeader } from '../leader'
-import type { P2pNode, Presence, Status } from '../node'
+import type { P2pNode, Presence, SasView, Status } from '../node'
 import type { Calls, CallView } from '../calls'
 import type { LetIn, SearchHit, ServerView, Servers } from '../server'
 import type { IdentityScope } from './scope'
@@ -38,7 +38,7 @@ import {
 
 export type P2pDialog =
   | { kind: 'add'; tab?: 'scan' | 'paste' | 'mine' }
-  | { kind: 'verify'; ik: string }
+  | { kind: 'verify'; ik: string; tab?: 'number' | 'show' | 'scan' | 'emoji' }
   | { kind: 'rename'; ik: string }
   | { kind: 'contact'; ik: string }
   | { kind: 'enable' }
@@ -175,6 +175,8 @@ export interface P2pState {
   card: string | null
   contacts: Contact[]
   presence: Record<string, Presence>
+  // The emoji check under way with a contact.
+  sas: SasView | null
   paused: boolean
   // The P2P home replaces the instance sidebar and pane while open.
   home: boolean
@@ -456,6 +458,7 @@ export const initialPeerState = (): P2pState => ({
   card: null,
   contacts: [],
   presence: {},
+  sas: null,
   paused: false,
   home: false,
   dmList: false,

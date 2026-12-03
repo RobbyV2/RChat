@@ -25,6 +25,8 @@ When the instance has end-to-end encryption on, each browser you sign in on beco
 
 Settings → Sessions → Encryption devices lists them with a fingerprint of each key. Its menus rename a device or revoke it (lost or no longer used); revoking a lost one also offers Make a new encryption key. Only approved devices can read keeps new devices out of every conversation until you approve them. Sign out all other sessions, and changing your password, can also remove the other devices' encryption access.
 
+Verify, in a member's or a DM's menu, checks another person's key: compare the safety number, scan each other's code, or, with both of you online, compare emoji. Verified people get a green shield by their name, and a red banner in your DMs with them if their key changes. The dialog lists their devices; Block device holds your messages while that device is in the conversation. Send only to verified devices, under Encryption devices, holds messages while anyone in the conversation isn't verified.
+
 Signing in again in the same browser reuses its device. Tick Shared computer at sign-in on a computer others use: its keys open only while that session lasts, and the server revokes the device when the session ends. Without it, the keys stay in that browser after the session ends, until the device is used again, revoked, or unused for `E2EE_DEVICE_IDLE_DAYS` (default 90).
 
 ## Backup phrase

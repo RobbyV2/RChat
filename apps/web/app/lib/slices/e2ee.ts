@@ -2,13 +2,14 @@
 // session and the instance has encryption on, it keeps the device's groups in sync, answers the
 // delivery service's requests and keeps its KeyPackages stocked. The groups' states show here.
 import { sendTo } from '../asks'
-import type { Device, ReAuthBody } from '../api/gen'
+import type { Device, ReAuthBody, UserRef } from '../api/gen'
 import { statusOf } from '../api_errors'
 import type { AccountSession } from '../client/session'
 import { e2eeApi, treeOf } from '../e2ee/api'
 import {
   approveByQr,
   approveQr,
+  certified,
   checkScan,
   deviceLabel,
   makeNewKey,
@@ -25,8 +26,25 @@ import {
   type DevicesDeps,
   type Revoked,
 } from '../e2ee/devices'
-import { directoryTrust, type Holds } from '../e2ee/leaf_policy'
+import { type Holds } from '../e2ee/leaf_policy'
 import { mls, scopeOf, type Mls } from '../e2ee/mls_client'
+import { E2EE_PREFS, e2eePrefsSetting, type E2eePrefs } from '../e2ee/prefs'
+import {
+  incomingSas,
+  parseSasFrame,
+  startSas,
+  type Sas,
+  type SasDeps,
+  type SasState,
+} from '../e2ee/sas'
+import {
+  stateOf,
+  trustBook,
+  type AccountTrust,
+  type TrustBook,
+  type TrustRecord,
+} from '../e2ee/trust'
+import { b64u, unb64u } from '../e2ee/bytes'
 import { sync, type GroupStatus, type Progress, type Sync, type SyncApi } from '../e2ee/sync'
 import { limitsOf } from '../instance_limits'
 import type { RChatState } from '../store_types'
@@ -56,6 +74,28 @@ export interface E2eeState {
   // An approval arrived that didn't come from the device that read this one's code.
   badApproval: boolean
   dialog: E2eeDialog | null
+  // The account's key as the directory lists it.
+  ownAek: string | null
+  // What this device trusts about other accounts, by username.
+  trust: Record<string, TrustRecord>
+  // The emoji check under way with another account, or the one that just ended.
+  verify: VerifyView | null
+  prefs: E2eePrefs
+}
+
+export interface VerifyView {
+  peer: string
+  txn: string
+  state: SasState
+  emoji: number[] | null
+  reason: string | null
+}
+
+// Another account's key and devices as this device sees them.
+export interface PeerView {
+  aek: string
+  trust: AccountTrust
+  devices: Device[]
 }
 
 // The encryption dialogs: making the account's key, the code this pending device shows,
@@ -68,6 +108,9 @@ export type E2eeDialog =
   | { kind: 'revoke'; id: string; label: string | null }
   | { kind: 'rename'; id: string; label: string | null }
   | { kind: 'new_key' }
+  | { kind: 'verify'; user: UserRef; tab?: VerifyTab }
+
+export type VerifyTab = 'number' | 'show' | 'scan' | 'emoji'
 
 export const E2EE_EMPTY: E2eeState = {
   groups: {},
@@ -83,6 +126,10 @@ export const E2EE_EMPTY: E2eeState = {
   ask: null,
   badApproval: false,
   dialog: null,
+  ownAek: null,
+  trust: {},
+  verify: null,
+  prefs: E2EE_PREFS,
 }
 
 export interface E2eeActions {
@@ -103,6 +150,17 @@ export interface E2eeActions {
   e2eeRename(deviceId: string, label: string): Promise<void>
   // Renews this device's keys in the encrypted group of DM `dm`.
   e2eeRotateNow(dm: number): Promise<void>
+  // `username`'s key and devices, read again from the directory.
+  e2eePeer(username: string): Promise<PeerView | null>
+  // Marks `username`'s key `aek` verified, after comparing numbers or scanning their code.
+  e2eeMarkVerified(username: string, aek: string): Promise<void>
+  e2eeVerifyStart(username: string): void
+  e2eeVerifyAccept(): void
+  e2eeVerifyConfirm(): void
+  e2eeVerifyCancel(): void
+  e2eeVerifyDismiss(): void
+  e2eeBlockDevice(username: string, device: string, on: boolean): Promise<void>
+  e2eeVerifiedOnly(on: boolean): void
 }
 
 // What should show on every screen of an approved device: unapproved devices of the account a
@@ -130,7 +188,10 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     owned: boolean
     username: string
     device: string
+    book: TrustBook
   } | null = null
+  // The emoji check under way.
+  let sas: Sas | null = null
   let starting: string | null = null
   // The account this tab found without a device; it looks again when asked to (`refresh`).
   let idle: string | null = null
@@ -196,6 +257,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     patch(e => ({
       ...e,
       own: dir.devices,
+      ownAek: dir.identity_pub,
       approvedOnly: dir.account?.approved_only ?? false,
       holdsKey: held !== null && held.pub === dir.identity_pub,
       keyAlarm,
@@ -232,6 +294,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     watch?.()
     watch = null
     starting = null
+    sas?.cancel()
+    sas = null
     if (!running) return
     running.sync.stop()
     running.mls.close()
@@ -319,8 +383,22 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       patch(e => ({ ...e, device: bound }))
       await followApproval(engine, username, bound.id, bound.state === 'active')
       await readOwn(engine, username).catch(() => {})
+      const book = trustBook(
+        { all: () => engine!.trust(), put: r => engine!.putTrust(r) },
+        () => acct.time.now(),
+        trust => patch(e => ({ ...e, trust }))
+      )
+      await book.load().catch(() => {})
+      patch(e => ({ ...e, prefs: e2eePrefsSetting.read(acct.conn, username) }))
       const s = sync({
-        ds: api,
+        ds: {
+          ...api,
+          directory: async u => {
+            const dir = await api.directory(u)
+            if (dir && u !== username) await book.see(u, dir).catch(() => {})
+            return dir
+          },
+        },
         mls: engine,
         self: { username, device: device.id },
         site: () => {
@@ -336,7 +414,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         refreshSite: async () => {
           await get().loadInstance(undefined, 'no-cache')
         },
-        trust: directoryTrust,
+        trust: book.view,
         now: () => acct.time.now(),
         wait: ms => new Promise(resolve => acct.time.after(ms, () => resolve())),
         status: (gid, st) =>
@@ -355,7 +433,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         engine.close()
         return
       }
-      running = { sync: s, mls: engine, scope, owned: false, username, device: device.id }
+      running = { sync: s, mls: engine, scope, owned: false, username, device: device.id, book }
       starting = null
       await takeOver()
     } catch {
@@ -416,12 +494,93 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       const r = running
       r?.sync.directoryChanged(ev.username)
       if (r && ev.username === r.username) void readOwn(r.mls, r.username).catch(() => {})
+      else if (r?.book.get(ev.username))
+        void devicesApi
+          .directory(ev.username)
+          .then(dir => r.book.see(ev.username, dir))
+          .catch(() => {})
     },
     e2ee_approval: ev => {
       const r = running
       if (r && ev.device_id === r.device) void approved(r)
     },
+    e2ee_verify: ev => {
+      const r = running
+      if (!r || ev.from === r.username) return
+      const f = parseSasFrame(ev.payload)
+      if (!f) return
+      if (ev.to_device !== null && ev.to_device !== r.device) {
+        // Another device of this account took the check up.
+        if (sas?.txn === ev.txn && sas.state() === 'incoming') {
+          sas = null
+          patch(e => ({ ...e, verify: null }))
+        }
+        return
+      }
+      if (f.kind === 'start') {
+        if (sas && live(sas)) return
+        void sasDeps(r, ev.from).then(d => {
+          if (!d || (sas && live(sas))) return
+          sas = incomingSas(d, f, ev.device)
+          showSas()
+        })
+        return
+      }
+      if (sas && sas.txn === ev.txn && sas.peer === ev.from) sas.onFrame(f, ev.device)
+    },
   } satisfies Handlers
+
+  const live = (x: Sas) => x.state() !== 'verified' && x.state() !== 'failed'
+
+  const showSas = () =>
+    patch(e => ({
+      ...e,
+      verify: sas
+        ? {
+            peer: sas.peer,
+            txn: sas.txn,
+            state: sas.state(),
+            emoji: sas.emoji(),
+            reason: sas.reason(),
+          }
+        : null,
+    }))
+
+  // What an emoji check with `peer` runs on: this approved device's keys, and the peer's
+  // devices as the directory lists them, certified under the key this device trusts for them.
+  const sasDeps = async (r: NonNullable<typeof running>, peer: string): Promise<SasDeps | null> => {
+    const st = get().e2ee
+    const own = await r.mls.device().catch(() => null)
+    const aek = st.ownAek ? unb64u(st.ownAek) : null
+    const sig = own ? unb64u(own.signaturePub) : null
+    if (st.device?.state !== 'active' || !aek || !sig) return null
+    return {
+      me: { username: r.username, device: r.device, aek, signaturePub: sig },
+      peer,
+      send: (payload, toDevice, txn) =>
+        void acct.conn.ws.sendVerify({
+          type: 'e2ee_verify',
+          to: peer,
+          device: toDevice,
+          txn,
+          payload,
+        }),
+      keys: async device => {
+        const dir = await devicesApi.directory(peer).catch(() => null)
+        if (!dir) return null
+        await r.book.see(peer, dir).catch(() => {})
+        const key = r.book.get(peer)?.first_aek
+        const dev = dir.devices.find(d => d.id === device)
+        const pub = dev ? unb64u(dev.signature_pub) : null
+        const k = key ? unb64u(key) : null
+        if (!dev || dev.state === 'revoked' || !key || !k || !pub) return null
+        return certified(peer, dev, key) ? { aek: k, signaturePub: pub } : null
+      },
+      time: acct.time,
+      changed: showSas,
+      verified: aek => void r.book.verify(peer, b64u(aek)).catch(() => {}),
+    }
+  }
 
   // This pending device was approved: it takes the key the approving device left.
   const approved = async (r: NonNullable<typeof running>) => {
@@ -513,6 +672,46 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       const s = owned()
       const gid = s?.groupOf(`d:${dm}`)
       if (s && gid) await s.rotateNow(gid)
+    },
+    e2eePeer: async username => {
+      const r = running
+      if (!r) return null
+      const dir = await devicesApi.directory(username)
+      if (username !== r.username) await r.book.see(username, dir)
+      const rec = r.book.get(username)
+      const aek = rec?.first_aek ?? dir.identity_pub
+      if (!aek) return null
+      return { aek, trust: rec ? stateOf(rec, aek) : 'unverified', devices: dir.devices }
+    },
+    e2eeMarkVerified: async (username, aek) => {
+      await running?.book.verify(username, aek)
+    },
+    e2eeVerifyStart: username => {
+      const r = running
+      if (!r || (sas && live(sas))) return
+      void sasDeps(r, username).then(d => {
+        if (!d || (sas && live(sas))) return
+        sas = startSas(d)
+        showSas()
+      })
+    },
+    e2eeVerifyAccept: () => sas?.accept(),
+    e2eeVerifyConfirm: () => sas?.confirm(),
+    e2eeVerifyCancel: () => sas?.cancel(),
+    e2eeVerifyDismiss: () => {
+      if (sas && live(sas)) sas.cancel()
+      sas = null
+      showSas()
+    },
+    e2eeBlockDevice: async (username, device, on) => {
+      await running?.book.block(username, device, on)
+    },
+    e2eeVerifiedOnly: on => {
+      const username = get().me?.username
+      if (!username) return
+      const prefs = { ...get().e2ee.prefs, verifiedOnly: on }
+      e2eePrefsSetting.write(acct.conn, prefs, username)
+      patch(e => ({ ...e, prefs }))
     },
   }
 

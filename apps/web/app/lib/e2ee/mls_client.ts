@@ -46,6 +46,8 @@ const CALLS = [
   'identity',
   'marks',
   'noteMarks',
+  'trust',
+  'putTrust',
   'newIdentity',
   'certifySelf',
   'rotateTo',

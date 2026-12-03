@@ -52,6 +52,7 @@ import {
   type Cert,
   type Profile,
   type Revocation,
+  keyBytes,
 } from './keys'
 import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
@@ -65,6 +66,14 @@ import {
   verifyCode,
 } from './safety'
 import { realClock, Session, type Clock, type Limits as SessionLimits, type Pipe } from './session'
+import {
+  incomingSas,
+  parseSasFrame,
+  startSas,
+  type Sas,
+  type SasDeps,
+  type SasState,
+} from '../e2ee/sas'
 import { malformed, unentitled } from './strike'
 
 // A P2P node: this browser's identity, its contacts and its sessions with them. It listens on
@@ -159,6 +168,15 @@ export interface NodeView {
   // When we saw signs that another device uses this identity.
   alertAt: number | null
   badge: OwnBadge | null
+  // The emoji check under way with a contact, or the one that just ended.
+  sas: SasView | null
+}
+
+export interface SasView {
+  ik: string
+  state: SasState
+  emoji: number[] | null
+  reason: string | null
 }
 
 export interface NodeDeps {
@@ -532,6 +550,14 @@ export class P2pNode {
       movingAt: this.self.moving?.at ?? null,
       alertAt: this.self.alert ?? null,
       badge: this.self.badge ?? null,
+      sas: this.sas
+        ? {
+            ik: this.sas.peer,
+            state: this.sas.state(),
+            emoji: this.sas.emoji(),
+            reason: this.sas.reason(),
+          }
+        : null,
     }
   }
 
@@ -874,6 +900,7 @@ export class P2pNode {
     s.onClose((_, why) => this.closed(s, why))
     s.on('profile', m => this.onProfile(m, s))
     s.on('verified', m => this.onVerified(m, s))
+    s.on('sas', m => this.onSas(m, s))
     s.on('yours', m => this.onYours(m, s))
     for (const x of this.exts) x.attach(s)
     s.start()
@@ -1299,6 +1326,87 @@ export class P2pNode {
     this.verifyNonces.delete(c.ik)
     const now = this.clock.now()
     await this.update(c.ik, cur => (cur ? markVerified(cur, now) : null))
+  }
+
+  // ----- Emoji checks: the contact's identity and device keys, MACed under the shared secret -----
+
+  private sas: Sas | null = null
+
+  private sasLive() {
+    const st = this.sas?.state()
+    return st !== undefined && st !== 'verified' && st !== 'failed'
+  }
+
+  private sasDeps(ik: string): SasDeps | null {
+    const aek = keyBytes(this.ik)
+    const dk = keyBytes(this.dk)
+    const peer = keyBytes(ik)
+    if (!aek || !dk || !peer || this.contacts.get(ik)?.state !== 'mutual') return null
+    return {
+      me: { username: this.ik, device: this.dk, aek, signaturePub: dk },
+      peer: ik,
+      send: (f, toDevice, txn) => {
+        for (const s of this.sessionsOf(ik))
+          if (toDevice === null || s.remote?.dk === toDevice)
+            void s.send({ t: 'sas', txn, f }).catch(() => {})
+      },
+      keys: async device => {
+        const s = this.sessionsOf(ik).find(x => x.remote?.dk === device)
+        const pub = s ? keyBytes(device) : null
+        return pub ? { aek: peer, signaturePub: pub } : null
+      },
+      time: {
+        after: (ms, fn) => {
+          const h = this.clock.set(fn, ms)
+          return () => this.clock.clear(h)
+        },
+      },
+      changed: () => this.changed(),
+      verified: () => void this.markVerified(ik).catch(() => {}),
+    }
+  }
+
+  sasStart(ik: string) {
+    if (this.sasLive()) return
+    const d = this.sasDeps(ik)
+    if (!d) return
+    this.sas = startSas(d)
+    this.changed()
+  }
+
+  sasAccept() {
+    this.sas?.accept()
+  }
+
+  sasConfirm() {
+    this.sas?.confirm()
+  }
+
+  sasCancel() {
+    this.sas?.cancel()
+  }
+
+  sasDismiss() {
+    if (this.sasLive()) this.sas?.cancel()
+    this.sas = null
+    this.changed()
+  }
+
+  // A step of an emoji check from a contact's device. Frames this version doesn't know are
+  // ignored without a strike.
+  private onSas(m: Message, s: Session) {
+    const r = s.remote
+    const f = parseSasFrame(m.f)
+    if (!r || !f || typeof m.txn !== 'string') return
+    if (f.kind === 'start') {
+      if (this.sasLive()) return
+      const d = this.sasDeps(r.ik)
+      const next = d && incomingSas(d, f, r.dk)
+      if (!next) return
+      this.sas = next
+      return this.changed()
+    }
+    if (this.sas?.txn === m.txn && this.sas.peer === r.ik) this.sas.onFrame(f, r.dk)
   }
 
   private sessionsOf(ik: string) {

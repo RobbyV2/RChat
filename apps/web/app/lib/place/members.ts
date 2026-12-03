@@ -25,8 +25,10 @@ import { defineFeature, notInDms } from './feature'
 import { derived, fromStore, type Live } from './live'
 import { time } from '../platform/time'
 import { bridgeLabel } from '../p2p/bridge_label'
+import { accountMark, type TrustMark } from '../trust_marks'
+import { trustOf } from '../e2ee/trust'
 
-type Shield = ReturnType<typeof shieldOf> | 'unverified'
+type Shield = TrustMark
 
 // One member row of a hosted server or a P2P room.
 export interface MemberEntry {
@@ -141,6 +143,7 @@ const hostedList = (s: RChatState, server: string) => {
     s.me !== null,
     parts.names,
     parts.rest,
+    s.e2ee.trust,
   ] as const
 }
 
@@ -155,7 +158,19 @@ const hosted = ({
   const act = () => store.getState()
   const list = derived(
     fromStore(store, s => hostedList(s, server), sameParts),
-    ([detail, cache, info, inter, hoisted, timeouts, why, signedIn, names, rest]): MemberList => {
+    ([
+      detail,
+      cache,
+      info,
+      inter,
+      hoisted,
+      timeouts,
+      why,
+      signedIn,
+      names,
+      rest,
+      trust,
+    ]): MemberList => {
       if (!detail) return plain('loading', server)
       if (why !== null) return plain('hidden', server, why)
       if (detail.member_count > 0 && (!cache || (cache.loading && !cache.list.length)))
@@ -185,7 +200,7 @@ const hosted = ({
             timeout: timeouts?.[m.username] ?? null,
             chip: null,
             note: null,
-            shield: null,
+            shield: accountMark(trustOf(trust, m.username)),
             opens: { kind: 'profile', user: m, server },
             menu: signedIn ? { kind: 'member', user: m, server, where: 'list' } : null,
           },

@@ -10,6 +10,7 @@ import { ViewActorTag } from './view_actor'
 import { SessionNoticeBanner } from './session_notice'
 import { DeletionBanner } from './account_deletion'
 import { E2eeBanners } from './e2ee/device_alarm'
+import { SasRequest } from './p2p/sas_request'
 import { LabelText } from './instance_badge'
 import { NoticeStack } from './notice_stack'
 import { time } from '../lib/platform/time'
@@ -64,6 +65,7 @@ function AccountBanners() {
       {!error && !toast && <TemporaryPassword />}
       {!error && !toast && <DeletionBanner className={bannerLook} />}
       {!error && !toast && <E2eeBanners />}
+      {!error && !toast && !modal && <SasRequest />}
       {error && (
         <div role="alert" className={`${bannerLook} bg-error-container text-on-error-container`}>
           <ViewActorTag />

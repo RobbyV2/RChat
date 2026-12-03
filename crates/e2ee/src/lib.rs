@@ -2,6 +2,7 @@
 
 pub mod client;
 pub mod codec;
+pub mod derive;
 pub mod ds;
 pub mod envelope;
 pub mod ephemeral;

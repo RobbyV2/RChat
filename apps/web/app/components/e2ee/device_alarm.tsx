@@ -11,6 +11,9 @@ import { longPress } from '../context_menu'
 import { LinkButton } from '../controls'
 import { Row } from '../layout'
 import { ViewActorTag } from '../view_actor'
+import { Name } from '../name'
+import { personName } from '../../lib/names'
+import { asAccount, pictured } from '../../lib/people'
 
 const dateOf = (secs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(secs * 1000)
@@ -27,9 +30,40 @@ export function E2eeBanners() {
   const e2ee = useStore(s => s.e2ee)
   const list = useMemo(() => alarms(e2ee), [e2ee])
   const openE2ee = useStore(s => s.e2eeDialog)
+  const incoming = useStore(s => (s.e2ee.verify?.state === 'incoming' ? s.e2ee.verify.peer : null))
+  const known = useStore(s =>
+    incoming ? (s.dms.find(d => d.other.username === incoming)?.other ?? null) : null
+  )
+  const notNow = useStore(s => s.e2eeVerifyCancel)
   if (covered) return null
+  const peer = incoming ? (known ?? pictured(incoming, null, 'unknown')) : null
   return (
     <>
+      {peer && (
+        <div
+          role="status"
+          data-e2ee-verify-request
+          className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
+        >
+          <Row gap="md" lineGap="2xs" wrap justify="center">
+            <ViewActorTag />
+            <span className="min-w-0">
+              <Name of={personName(asAccount(peer, 'dm'))} /> wants to verify encryption keys with
+              you
+            </span>
+            <LinkButton
+              onClick={() => openE2ee({ kind: 'verify', user: peer, tab: 'emoji' })}
+              tone="inherit"
+              underlined
+            >
+              Compare emoji
+            </LinkButton>
+            <LinkButton onClick={notNow} tone="inherit" underlined>
+              Not now
+            </LinkButton>
+          </Row>
+        </div>
+      )}
       {setup === 'needs_key' && (
         <div
           role="status"

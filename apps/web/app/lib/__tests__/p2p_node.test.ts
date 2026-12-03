@@ -229,6 +229,29 @@ describe('P2P node', () => {
     await removeP2pDb(a.db)
   })
 
+  test('an emoji check over the session marks both sides', async () => {
+    const { out, clock } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    await befriend(a, b, clock)
+    a.sasStart(b.ik)
+    await waitFor(() => b.view().sas?.state === 'incoming', 'request at B')
+    expect(b.view().sas?.ik).toBe(a.ik)
+    b.sasAccept()
+    await waitFor(
+      () => a.view().sas?.state === 'compare' && b.view().sas?.state === 'compare',
+      'emoji on both sides'
+    )
+    expect(a.view().sas?.emoji).toEqual(b.view().sas?.emoji ?? [])
+    expect(a.view().sas?.emoji).toHaveLength(7)
+    a.sasConfirm()
+    b.sasConfirm()
+    await waitFor(() => a.contact(b.ik)?.verified === true, 'verified at A')
+    await waitFor(() => b.contact(a.ik)?.verified === true, 'verified at B')
+    expect(a.view().sas?.state).toBe('verified')
+    a.sasDismiss()
+    expect(a.view().sas).toBeNull()
+  })
+
   test('QR verification marks both sides', async () => {
     const { out, clock } = await setup(['Alice', 'Bob'])
     const [a, b] = out.map(x => x.node)

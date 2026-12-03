@@ -17,7 +17,7 @@ An account can show an account badge on its P2P identity ("Confirmed as alice@ho
 
 Add contact takes another person's code (Show my code shows yours, also as a QR code). The contact gets a request and sees it the next time you are both online. Accepting it makes you contacts, and you can start a P2P DM. Requests from people you haven't added land in Message requests, where you accept, ignore or block them.
 
-Verify a contact by comparing safety numbers or scanning each other's QR code. A contact who shows a new key is marked "New key: verify before you trust it".
+Verify a contact by comparing safety numbers, scanning each other's QR code, or, with both of you online, comparing emoji. A contact who shows a new key is marked "New key: verify before you trust it".
 
 ## P2P servers
 

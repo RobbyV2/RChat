@@ -22,14 +22,14 @@ const REASONS: Record<string, string> = {
   replaced: 'replaced',
 }
 
-const markOf = (d: Device) =>
+export const markOf = (d: Device) =>
   d.state === 'pending'
     ? 'Unapproved'
     : d.state === 'revoked'
       ? `Revoked${d.revoked_reason ? ` (${REASONS[d.revoked_reason] ?? d.revoked_reason})` : ''}`
       : undefined
 
-const metaOf = (d: Device) =>
+export const metaOf = (d: Device) =>
   [
     deviceFingerprint(d.signature_pub),
     `added ${day(d.created_at)}`,
@@ -49,6 +49,8 @@ export function EncryptionSection() {
   const openE2ee = useStore(s => s.e2eeDialog)
   const setError = useStore(s => s.setError)
   const switchOnly = useStore(s => s.e2eeApprovedOnly)
+  const verifiedOnly = useStore(s => s.e2ee.prefs.verifiedOnly)
+  const setVerifiedOnly = useStore(s => s.e2eeVerifiedOnly)
   if (!on) return null
   const shown = own.filter(d => d.kind === 'device')
   const menu = (d: Device) => (x: number, y: number) =>
@@ -115,6 +117,13 @@ export function EncryptionSection() {
               onClick={() => void switchOnly(!approvedOnly).catch(e => setError(errorText(e)))}
             />
           )}
+          <SwitchRow
+            checked={verifiedOnly}
+            label="Send only to verified devices"
+            hint="Messages wait while someone in the conversation isn't verified, or has a device that isn't approved or that you blocked."
+            hintId="e2ee-verified-only"
+            onClick={() => setVerifiedOnly(!verifiedOnly)}
+          />
           <Row gap="sm" wrap>
             <Button onClick={() => openE2ee({ kind: 'new_key' })}>Make a new encryption key</Button>
           </Row>

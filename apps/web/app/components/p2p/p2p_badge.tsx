@@ -13,15 +13,9 @@ import { useAccount } from '../../lib/client/react'
 import { shownUser } from '../../lib/people'
 import { roomLookOf } from '../../lib/server_profile'
 import type { AvatarKind } from '../../lib/types'
-import {
-  BadgeAlert,
-  BadgeCheck,
-  BadgeX,
-  Shield,
-  ShieldAlert,
-  ShieldCheck,
-  Waypoints,
-} from 'lucide-react'
+import { BadgeAlert, BadgeCheck, BadgeX, Waypoints } from 'lucide-react'
+import { markText } from '../../lib/trust_marks'
+import { TrustShield } from '../trust_mark'
 import type { Shield as ShieldKind } from '../../lib/p2p/contacts'
 import type { Presence } from '../../lib/p2p/node'
 import { badgeState, type BadgeSlot, type BadgeState } from '../../lib/p2p/badge'
@@ -54,37 +48,9 @@ export function P2pBadge({ label = 'P2P', title }: { label?: string; title?: str
   )
 }
 
-const SHIELD = {
-  verified: { Icon: ShieldCheck, cls: 'text-status-green', text: 'Verified' },
-  warning: { Icon: ShieldAlert, cls: 'text-error', text: 'Identity warning' },
-  unverified: { Icon: Shield, cls: 'text-on-surface-variant', text: 'Not verified' },
-} as const
+export const shieldText = (kind: ShieldKind) => markText(kind)
 
-export const shieldText = (kind: ShieldKind) => SHIELD[kind].text
-
-export function ContactShield({
-  kind,
-  size = 16,
-  id,
-}: {
-  kind: ShieldKind
-  size?: number
-  id?: string
-}) {
-  const { Icon, cls, text } = SHIELD[kind]
-  return (
-    <span
-      id={id}
-      title={text}
-      aria-label={text}
-      role="img"
-      data-shield={kind}
-      className={`shrink-0 ${cls}`}
-    >
-      <Icon size={size} />
-    </span>
-  )
-}
+export const ContactShield = TrustShield
 
 const DOT = {
   online: { cls: 'bg-status-green', text: 'Online' },

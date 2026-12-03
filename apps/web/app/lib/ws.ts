@@ -2,6 +2,7 @@ import { nextAttempt, reconnectDelay, type ReconnectTimings } from './backoff'
 import { DEFAULT_LIMITS } from './instance_limits'
 import type { RoomVoiceMsg, VoiceMsg, WsEvent, WsStatus } from './types'
 import type { TypingMsg } from './typing'
+import type { ClientMsg } from './api/gen'
 import { TO_REQUEST, type Secret } from './secret'
 import { cause, label, logError, logWarn } from './log'
 import { time } from './platform/time'
@@ -201,6 +202,11 @@ export class WsClient {
 
   sendTyping(msg: TypingMsg) {
     this.send(msg)
+  }
+
+  // One step of verifying another account, relayed to its devices.
+  sendVerify(msg: Extract<ClientMsg, { type: 'e2ee_verify' }>): boolean {
+    return this.send(msg)
   }
 
   private send(payload: unknown) {

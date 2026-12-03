@@ -869,7 +869,7 @@ function P2pDialogsBody() {
     case 'add':
       return <AddContactDialog initial={dialog.tab} />
     case 'verify':
-      return <VerifyDialog ik={dialog.ik} />
+      return <VerifyDialog ik={dialog.ik} tab={dialog.tab} />
     case 'contact':
       return <ContactDialog key={dialog.ik} ik={dialog.ik} />
     case 'rename':

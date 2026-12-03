@@ -1,4 +1,15 @@
-import { KeyRound, Pencil, RefreshCw, ShieldCheck, ShieldX, Smartphone } from 'lucide-react'
+import {
+  Ban,
+  BadgeCheck,
+  CircleCheck,
+  Hash,
+  KeyRound,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+  ShieldX,
+  Smartphone,
+} from 'lucide-react'
 import type { RChatState } from '../store_types'
 import type { Action, ActionCtx } from './types'
 
@@ -11,6 +22,18 @@ const otherOf = (ctx: ActionCtx) => {
   const d = deviceOf(ctx)
   return d && d.id !== ctx.s.e2ee.device?.id ? d : null
 }
+
+// Another account to verify: a member, a DM's other person, never oneself.
+const peerOf = (ctx: ActionCtx) => {
+  const t = ctx.target
+  const u = t.kind === 'member' ? t.user : t.kind === 'dm' && !t.dm.is_self ? t.dm.other : null
+  const s = ctx.s
+  if (!u || u.username === s.me?.username || s.guest || s.settings.e2ee !== true) return null
+  return s.e2ee.device ? u : null
+}
+
+const peerDeviceOf = (ctx: ActionCtx) =>
+  ctx.target.kind === 'e2ee_peer_device' ? ctx.target : null
 
 const pendingOthers = (s: RChatState) =>
   s.e2ee.own.some(d => d.state === 'pending' && d.id !== s.e2ee.device?.id)
@@ -105,6 +128,79 @@ export const e2eeActions: Action[] = [
         void acct.store
           .getState()
           .e2eeRotateNow(dm.id)
+          .catch(() => {})
+    },
+  },
+  {
+    id: 'e2ee_verify_person',
+    title: 'Verify',
+    keywords: ['encryption', 'verify', 'emoji', 'trust'],
+    icon: BadgeCheck,
+    scope: 'member',
+    targets: ['member', 'dm'],
+    order: 470,
+    available: ctx => peerOf(ctx) !== null,
+    run: ctx => {
+      const u = peerOf(ctx)
+      if (u) ctx.acct.store.getState().e2eeDialog({ kind: 'verify', user: u, tab: 'emoji' })
+    },
+  },
+  {
+    id: 'e2ee_safety_number',
+    title: 'Safety number',
+    keywords: ['encryption', 'verify', 'fingerprint', 'trust'],
+    icon: Hash,
+    scope: 'member',
+    targets: ['member', 'dm'],
+    order: 471,
+    available: ctx => peerOf(ctx) !== null,
+    run: ctx => {
+      const u = peerOf(ctx)
+      if (u) ctx.acct.store.getState().e2eeDialog({ kind: 'verify', user: u, tab: 'number' })
+    },
+  },
+  {
+    id: 'e2ee_verified_only',
+    title: 'Send only to verified devices',
+    keywords: ['encryption', 'verify', 'devices'],
+    icon: CircleCheck,
+    scope: 'global',
+    slash: 'verifiedonly',
+    available: ({ s }) => s.e2ee.device !== null && s.settings.e2ee === true,
+    checked: ({ s }) => s.e2ee.prefs.verifiedOnly,
+    run: ({ acct, s }) => acct.store.getState().e2eeVerifiedOnly(!s.e2ee.prefs.verifiedOnly),
+  },
+  {
+    id: 'e2ee_block_device',
+    title: 'Block device',
+    icon: Ban,
+    scope: 'global',
+    targets: ['e2ee_peer_device'],
+    order: 110,
+    available: ctx => !!peerDeviceOf(ctx) && !peerDeviceOf(ctx)?.blocked,
+    run: ctx => {
+      const d = peerDeviceOf(ctx)
+      if (d)
+        void ctx.acct.store
+          .getState()
+          .e2eeBlockDevice(d.username, d.id, true)
+          .catch(() => {})
+    },
+  },
+  {
+    id: 'e2ee_unblock_device',
+    title: 'Unblock device',
+    icon: ShieldCheck,
+    scope: 'global',
+    targets: ['e2ee_peer_device'],
+    order: 110,
+    available: ctx => !!peerDeviceOf(ctx)?.blocked,
+    run: ctx => {
+      const d = peerDeviceOf(ctx)
+      if (d)
+        void ctx.acct.store
+          .getState()
+          .e2eeBlockDevice(d.username, d.id, false)
           .catch(() => {})
     },
   },

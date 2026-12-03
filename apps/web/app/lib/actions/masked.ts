@@ -55,6 +55,7 @@ const ROWS: Record<Target['kind'], boolean> = {
   p2p_webhook: true,
   p2p_out_webhook: true,
   e2ee_device: false,
+  e2ee_peer_device: false,
   p2p_message: true,
   p2p_pin_line: true,
   p2p_call: false,

@@ -7,7 +7,7 @@ import { deleteDB, openDB, type IDBPDatabase } from 'idb'
 import { cat, lp, u64, utf8 } from './bytes'
 
 export const DB_PREFIX = 'rchat_e2ee:'
-const VERSION = 1
+const VERSION = 2
 const STRICT = { durability: 'strict' } as const
 
 // A secret as stored: AES-GCM under the device's local key, bound to what it is.
@@ -91,10 +91,13 @@ export const dbName = (scope: string) => `${DB_PREFIX}${scope}`
 
 export const openStore = (scope: string): Promise<E2eeDb> =>
   openDB(dbName(scope), VERSION, {
-    upgrade(db) {
-      db.createObjectStore('meta')
-      db.createObjectStore('groups', { keyPath: 'gid' })
-      db.createObjectStore('exports', { keyPath: ['gid', 'epoch'] })
+    upgrade(db, from) {
+      if (from < 1) {
+        db.createObjectStore('meta')
+        db.createObjectStore('groups', { keyPath: 'gid' })
+        db.createObjectStore('exports', { keyPath: ['gid', 'epoch'] })
+      }
+      if (from < 2) db.createObjectStore('trust', { keyPath: 'username' })
     },
   })
 
@@ -409,3 +412,13 @@ export const openAsk = async (key: CryptoKey, device: string, row: AskRow) => ({
 
 export const readAsk = (db: E2eeDb) => readMeta<AskRow>(db, 'ask')
 export const writeAsk = (db: E2eeDb, row: AskRow | null) => writeMeta(db, 'ask', row)
+
+// What this device trusts about other accounts, one record per username.
+export const readTrust = async (db: E2eeDb): Promise<unknown[]> =>
+  tx(db, ['trust'], 'readonly').objectStore('trust').getAll()
+
+export const writeTrust = async (db: E2eeDb, rows: readonly { username: string }[]) => {
+  const t = tx(db, ['trust'], 'readwrite')
+  for (const r of rows) await t.objectStore('trust').put(r)
+  await t.done
+}

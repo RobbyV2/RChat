@@ -8,6 +8,10 @@ use rchat_e2ee::codec::{
     Audience, Kind, RChatGroup, account_bytes, bind_bytes, cert_bytes, hex, replace_bytes,
     revoke_bytes, rotate_bytes, unhex, verify, viewset_hash,
 };
+use rchat_e2ee::derive::{
+    SasSide, fingerprint, safety_number, sas_bytes, sas_commit, sas_emoji, sas_mac, sas_mac_key,
+    sas_shared, sas_start_bytes, sas_transcript,
+};
 use rchat_e2ee::envelope::{
     Aad, Envelope, Row, content_key, frank, open, scope_secret, seal, sig_input,
 };
@@ -455,9 +459,89 @@ fn v13(i: &Value) -> Value {
     json!({ "hashes": hashes })
 }
 
+fn v4_inputs() -> Value {
+    json!({ "cases": [
+        { "a": "alice", "a_aek": hex(&[0x11; 32]), "b": "bob", "b_aek": hex(&[0x22; 32]) },
+        { "a": "Zed", "a_aek": hex(&(0..32).collect::<Vec<u8>>()), "b": "amy", "b_aek": hex(&(32..64).collect::<Vec<u8>>()) },
+    ] })
+}
+
+fn v4(i: &Value) -> Value {
+    let out: Vec<Value> = i["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let (a, b) = (key32(c, "a_aek"), key32(c, "b_aek"));
+            json!({
+                "a_fingerprint": fingerprint(&a, text(c, "a")),
+                "b_fingerprint": fingerprint(&b, text(c, "b")),
+                "safety_number": safety_number((text(c, "a"), &a), (text(c, "b"), &b)),
+            })
+        })
+        .collect();
+    json!({ "cases": out })
+}
+
+fn v5_inputs() -> Value {
+    json!({
+        "a_secret": hex(&[0x0a; 32]),
+        "b_secret": hex(&[0x0b; 32]),
+        "txn": hex(&(0..16).collect::<Vec<u8>>()),
+        "a_user": "alice",
+        "a_device": "0123456789abcdef0123456789abcdef",
+        "b_user": "bob",
+        "b_device": "fedcba9876543210fedcba9876543210",
+        "a_aek": hex(&[0x11; 32]),
+        "a_signature_pub": hex(&[0x12; 32]),
+        "b_aek": hex(&[0x21; 32]),
+        "b_signature_pub": hex(&[0x22; 32]),
+    })
+}
+
+fn v5(i: &Value) -> Value {
+    let (a_sk, b_sk) = (key32(i, "a_secret"), key32(i, "b_secret"));
+    let a_pub = x25519_dalek::x25519(a_sk, x25519_dalek::X25519_BASEPOINT_BYTES);
+    let b_pub = x25519_dalek::x25519(b_sk, x25519_dalek::X25519_BASEPOINT_BYTES);
+    let txn: [u8; 16] = unhex(text(i, "txn")).unwrap().try_into().unwrap();
+    let start = sas_start_bytes(&txn, text(i, "a_user"), text(i, "a_device")).unwrap();
+    let a = SasSide {
+        username: text(i, "a_user"),
+        device: text(i, "a_device"),
+        eph_pub: &a_pub,
+    };
+    let b = SasSide {
+        username: text(i, "b_user"),
+        device: text(i, "b_device"),
+        eph_pub: &b_pub,
+    };
+    let t = sas_transcript(&txn, &a, &b).unwrap();
+    let shared = sas_shared(&a_sk, &b_pub);
+    assert_eq!(shared, sas_shared(&b_sk, &a_pub));
+    let sas = sas_bytes(&shared, &txn, &t);
+    let k = sas_mac_key(&shared, &txn, &t).unwrap();
+    let mac = |label: &str, key: &str| hex(&sas_mac(&k, label, &key32(i, key)).unwrap());
+    json!({
+        "a_eph_pub": hex(&a_pub),
+        "b_eph_pub": hex(&b_pub),
+        "start_bytes": hex(&start),
+        "commit": hex(&sas_commit(&a_pub, &start)),
+        "transcript": hex(&t),
+        "sas": hex(&sas),
+        "emoji": sas_emoji(&sas).to_vec(),
+        "mac_key": hex(&k),
+        "a_mac_aek": mac("aek", "a_aek"),
+        "a_mac_device": mac("device", "a_signature_pub"),
+        "b_mac_aek": mac("aek", "b_aek"),
+        "b_mac_device": mac("device", "b_signature_pub"),
+    })
+}
+
 type Vector = (&'static str, fn() -> Value, fn(&Value) -> Value);
 
-const VECTORS: [Vector; 8] = [
+const VECTORS: [Vector; 10] = [
+    ("v4", v4_inputs, v4),
+    ("v5", v5_inputs, v5),
     ("v1", v1_inputs, v1),
     ("v2", v2_inputs, v2),
     ("v3", v3_inputs, v3),

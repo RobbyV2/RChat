@@ -36,8 +36,11 @@ import {
   type LeafInterval,
   type LocalKeys,
   type Marks,
+  readTrust,
+  writeTrust,
 } from './storage'
 import {
+  anything,
   arr,
   bool,
   choice,
@@ -50,6 +53,7 @@ import {
   type Infer,
   type Schema,
 } from '../schema'
+import { TRUST_RECORD, merge, type TrustRecord } from './trust'
 import { e2eeModule, loadE2ee, type E2eeWasm, type MlsCommit, type MlsDevice } from './wasm'
 
 export interface DeviceInfo {
@@ -168,7 +172,15 @@ const BUNDLE = obj({
   items_keys: arr(obj({ version: int(), key: str() })),
   backup_version: orNull(int()),
   phrase_pub: orNull(str()),
+  trust: opt(arr(anything, { max: 10_000 })),
 })
+
+// The records that read as trust records; others are left out.
+const trustRows = (rows: readonly unknown[]): TrustRecord[] =>
+  rows.flatMap(r => {
+    const p = TRUST_RECORD.parse(r)
+    return p.ok ? [p.value] : []
+  })
 const NO_IDENTITY = 'This device has no encryption key'
 
 const key32 = (t: string) => {
@@ -498,6 +510,13 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     async noteMarks(identitySeq: number, accountAt: number): Promise<void> {
       await raise(opened(), identitySeq, accountAt)
     },
+    // What this device trusts about other accounts.
+    async trust(): Promise<TrustRecord[]> {
+      return trustRows(await readTrust(opened().db))
+    },
+    async putTrust(r: TrustRecord): Promise<void> {
+      await writeTrust(opened().db, trustRows([r]))
+    },
     // Makes the first identity key of account `username`, held here until `keepIdentity`;
     // answers it with the account record it signs at `at` (server seconds).
     async newIdentity(username: string, at: number, approvedOnly = false) {
@@ -651,7 +670,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
             items_keys: [],
             backup_version: null,
             phrase_pub: null,
-            trust: [],
+            trust: trustRows(await readTrust(opened().db)),
           })
         )
         const wasm = await deps.wasm(base)
@@ -706,6 +725,14 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       }
       await writeIdentity(o.db, await sealIdentity(sealing, row.id, identityPub, identitySeq, sk))
       sk.fill(0)
+      const local = new Map(trustRows(await readTrust(o.db)).map(r => [r.username, r]))
+      await writeTrust(
+        o.db,
+        trustRows(b.trust ?? []).map(r => {
+          const have = local.get(r.username)
+          return have ? merge(have, r) : r
+        })
+      )
       await writeAsk(o.db, null)
       await raise(o, identitySeq, 0)
       return 'installed'

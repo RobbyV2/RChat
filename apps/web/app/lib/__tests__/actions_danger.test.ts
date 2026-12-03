@@ -71,6 +71,8 @@ const PLAIN: Record<string, string> = {
     'chooses where join and leave messages go; another channel can be chosen again',
   p2p_channel_system_here:
     'chooses where join and leave messages go; another channel can be chosen again',
+  e2ee_block_device:
+    'holds your own sends while that device is in the conversation; Unblock device lifts it',
 }
 
 test('every action that changes standing or cannot be undone is marked as danger', () => {

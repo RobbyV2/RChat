@@ -10,6 +10,7 @@ import { QrScan } from '../p2p/qr_scan'
 import { QrCode } from '../share_controls'
 import { SignInLinks } from '../sso/sign_in_methods'
 import { Dialog, FieldError, fieldCls } from '../ui'
+import { VerifyPerson } from './verify_person'
 
 const dateOf = (secs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
@@ -358,6 +359,8 @@ export function E2eeDialogs() {
       return <Rename key={d.id} id={d.id} label={d.label} onClose={closeDialog} />
     case 'new_key':
       return <NewKey onClose={closeDialog} />
+    case 'verify':
+      return <VerifyPerson key={d.user.username} user={d.user} tab={d.tab} onClose={closeDialog} />
     default:
       return null
   }

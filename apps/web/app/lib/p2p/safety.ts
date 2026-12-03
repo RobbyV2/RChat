@@ -3,28 +3,17 @@ import { isRecord } from '../bytes'
 import { b64u, bytesOf, canonical, concat, fromB64u, parseCanonical, utf8 } from './canonical'
 import { isKeyId, keyBytes } from './keys'
 import { LOCAL, type Local } from './limits'
+import { fingerprint, groupsOf } from '../safety_number'
 import { NONCE_LEN } from './acl/rules'
 
-// Safety numbers (Signal's construction): per identity, SHA-512 iterated 5200 times over the
-// version and the key, cut to 30 digits; the pair's number is both halves sorted by key, 60
-// digits in 12 groups of 5. Both sides compute the same number.
+// Safety numbers (Signal's construction): per identity, SHA-512 over the version, the key and a
+// fixed label, then the shared rounds; the pair's number is both halves sorted by key. Both
+// sides compute the same number.
 
-const ITERATIONS = 5200
 const VERSION = new Uint8Array([0, 0])
 const STABLE = utf8('rchat-p2p')
 
-const half = (ik: Uint8Array) => {
-  let h = sha512(concat(VERSION, ik, STABLE))
-  for (let i = 0; i < ITERATIONS; i += 1) h = sha512(concat(h, ik))
-  let digits = ''
-  for (let c = 0; c < 6; c += 1) {
-    const at = c * 5
-    let n = 0
-    for (let j = 0; j < 5; j += 1) n = n * 256 + h[at + j]
-    digits += String(n % 100000).padStart(5, '0')
-  }
-  return digits
-}
+const half = (ik: Uint8Array) => fingerprint(sha512(concat(VERSION, ik, STABLE)), ik)
 
 const cache = new Map<string, string>()
 
@@ -48,7 +37,7 @@ export const safetyDigits = (a: string, b: string, lim: Cache = LOCAL.misc) => {
 }
 
 export const safetyGroups = (a: string, b: string, lim: Cache = LOCAL.misc) =>
-  safetyDigits(a, b, lim).match(/.{5}/g) ?? []
+  groupsOf(safetyDigits(a, b, lim))
 
 // ----- QR verification -----
 

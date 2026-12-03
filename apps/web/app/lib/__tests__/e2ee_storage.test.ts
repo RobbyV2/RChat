@@ -8,9 +8,11 @@ import {
   openStore,
   readDevice,
   readGroup,
+  readTrust,
   sharedLocalKey,
   wipe,
   writeMerge,
+  writeTrust,
   type E2eeDb,
   type EpochExport,
   type GroupRecord,
@@ -192,4 +194,33 @@ describe('encryption storage', () => {
     expect(await gone.start(s, true)).toBeNull()
     await gone.forget()
   })
+})
+
+test('trust records keep across an upgrade from the first storage version', async () => {
+  const { openDB } = await import('idb')
+  const name = scope()
+  const v1 = await openDB(`rchat_e2ee:${name}`, 1, {
+    upgrade(db) {
+      db.createObjectStore('meta')
+      db.createObjectStore('groups', { keyPath: 'gid' })
+      db.createObjectStore('exports', { keyPath: ['gid', 'epoch'] })
+    },
+  })
+  await v1.put('meta', { v: 1, identitySeq: 3, accountAt: 0 }, 'marks')
+  v1.close()
+  const db = await openStore(name)
+  expect(await db.get('meta', 'marks')).toEqual({ v: 1, identitySeq: 3, accountAt: 0 })
+  const row = {
+    username: 'bob',
+    first_aek: 'k',
+    identity_seq: 1,
+    account_at: 0,
+    approved_only: false,
+    acked_devices: [],
+    blocked_devices: ['d'],
+  }
+  await writeTrust(db, [row])
+  expect(await readTrust(db)).toEqual([row])
+  db.close()
+  await wipe(name)
 })

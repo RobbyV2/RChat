@@ -85,7 +85,6 @@ export const IGNORED = [
   'reports_changed',
   'tokens_revoked',
   'user_shown',
-  'e2ee_verify',
   'e2ee_call',
   'e2ee_annotation',
   'e2ee_annotation_removed',

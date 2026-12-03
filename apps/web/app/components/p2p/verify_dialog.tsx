@@ -1,46 +1,41 @@
 'use client'
-import { Covered } from '../covered'
 import { Name, useNameLabel } from '../name'
 import { p2pName, unnamed } from '../../lib/names'
-import { Button, Tab } from '../controls'
-import { Grid, Row, Stack, Surface } from '../layout'
+import { Button } from '../controls'
+import { Row, Stack, Surface } from '../layout'
+import { EmojiPanel, VerifyPanels, type VerifyMode, type VerifyResult } from '../verify_dialog'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
 import { useMemo, useState } from 'react'
-import { Eye } from 'lucide-react'
 import { useStore } from '../../lib/store'
 
 import { displayName, shieldOf, warningText } from '../../lib/p2p/contacts'
 import { fingerprint } from '../../lib/p2p/keys'
 import { safetyGroups } from '../../lib/p2p/safety'
-import { QrCode } from '../share_code'
-import { Dialog, FieldError, fieldCls } from '../ui'
+import { Dialog } from '../ui'
 import { ContactShield, shieldText } from './p2p_badge'
-import { QrScan } from './qr_scan'
 
-type Mode = 'number' | 'show' | 'scan'
+const MODES: readonly VerifyMode[] = ['number', 'show', 'scan', 'emoji']
 
-function VerifyDialogBody({ ik }: { ik: string }) {
+function VerifyDialogBody({ ik, tab }: { ik: string; tab?: VerifyMode }) {
   const identity = useP2pApp()!
   const { p2p } = identity
 
   const contact = useP2p(s => s.contacts.find(c => c.ik === ik))
   const me = useP2p(s => s.ik)
+  const sas = useP2p(s => s.sas)
   const all = useP2p(s => s.contacts)
   const streamer = useStore(s => s.streamer)
-  const [mode, setMode] = useState<Mode>('number')
-  const [shown, setShown] = useState(false)
-  const [paste, setPaste] = useState('')
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [mode, setMode] = useState<VerifyMode>(tab ?? 'number')
+  const [result, setResult] = useState<VerifyResult | null>(null)
   const code = useMemo(() => (mode === 'show' ? p2p.verifyCode(ik) : null), [mode, ik])
   const groups = useMemo(() => (me ? safetyGroups(me, ik, p2p.limits().misc) : []), [me, ik])
   const lookalike = contact?.warning ? all.find(c => c.ik === contact.warning) : undefined
   const called = useNameLabel(p2pName(lookalike ? displayName(lookalike) : ''), 'a contact')
   if (!contact || !me) return null
   const shield = shieldOf(contact)
-  const hidden = streamer && !shown
 
   const scanned = async (text: string) => {
     const r = await p2p.scanVerify(ik, text)
@@ -63,91 +58,44 @@ function VerifyDialogBody({ ik }: { ik: string }) {
             </p>
           </Surface>
         )}
-        <Row role="tablist" gap="2xs" align="stretch">
-          {(
-            [
-              ['number', 'Safety number'],
-              ['show', 'Show my code'],
-              ['scan', 'Scan their code'],
-            ] as [Mode, string][]
-          ).map(([key, label]) => (
-            <Tab
-              key={key}
-              selected={mode === key}
-              onClick={() => {
-                setMode(key)
-                setResult(null)
-              }}
-            >
-              {label}
-            </Tab>
-          ))}
-        </Row>
-        {hidden && mode !== 'scan' ? (
-          <Button onClick={() => setShown(true)} place="w-fit">
-            <Eye size={16} />
-            Show code
-          </Button>
-        ) : mode === 'number' ? (
-          <Stack gap="sm">
-            <p className="text-sm text-on-surface-variant">
+        <VerifyPanels
+          modes={MODES}
+          mode={mode}
+          onMode={m => {
+            setMode(m)
+            setResult(null)
+          }}
+          groups={groups}
+          keyLine={<>Their key {fingerprint(ik)}</>}
+          numberNote={
+            <>
               Compare these numbers with <Name of={p2pName(displayName(contact))} />, in person or
               on a call. If they match, nobody is in between.
-            </p>
-            <Covered
-              what="secret"
-              as="div"
-              data-safety-number
-              look="font-mono text-base tracking-wider"
-            >
-              <Surface pad="lg" tone="base" radius="lg">
-                <Grid cols={4} gap="2xs">
-                  {groups.map((g, i) => (
-                    <span key={i}>{g}</span>
-                  ))}
-                </Grid>
-              </Surface>
-            </Covered>
-            <Covered what="secret" as="p" look="font-mono text-2xs text-on-surface-variant">
-              Their key {fingerprint(ik)}
-            </Covered>
-          </Stack>
-        ) : mode === 'show' ? (
-          <Stack gap="sm">
-            <p className="text-sm text-on-surface-variant">
+            </>
+          }
+          showNote={
+            <>
               Let <Name of={p2pName(displayName(contact))} /> scan this. When it matches, you both
               see each other as verified.
-            </p>
-            {code && <QrCode text={code} label="Your verification code" size="lg" />}
-          </Stack>
-        ) : (
-          <Stack gap="sm">
-            <QrScan label="Camera view for a verification code" onCode={t => void scanned(t)} />
-            <p className="text-xs text-on-surface-variant">
-              Paste a code only if it reached you in person or over a channel you trust.
-            </p>
-            <Row gap="sm" align="stretch">
-              <input
-                value={paste}
-                onChange={e => setPaste(e.target.value)}
-                placeholder="Or paste their code (rcv1.…)"
-                aria-label="Verification code"
-                className={`${fieldCls} font-mono text-xs md:text-xs`}
-              />
-              <Button onClick={() => void scanned(paste)} disabled={!paste.trim()}>
-                Check
-              </Button>
-            </Row>
-          </Stack>
-        )}
-        {result &&
-          (result.ok ? (
-            <p role="status" className="text-sm text-status-green">
-              {result.text}
-            </p>
-          ) : (
-            <FieldError message={result.text} />
-          ))}
+            </>
+          }
+          code={code}
+          pastePlaceholder="Or paste their code (rcv1.…)"
+          onScan={t => void scanned(t)}
+          emoji={
+            <EmojiPanel
+              name={<Name of={p2pName(displayName(contact))} />}
+              view={sas?.ik === ik ? sas : null}
+              onStart={() => p2p.sasStart(ik)}
+              onAccept={p2p.sasAccept}
+              onConfirm={p2p.sasConfirm}
+              onCancel={p2p.sasCancel}
+              onRetry={p2p.sasDismiss}
+            />
+          }
+          hidden={streamer}
+          result={result}
+        />
         <Row gap="sm" justify="end" wrap>
           <Button onClick={p2p.closeDialog}>Close</Button>
           {!contact.verified && (

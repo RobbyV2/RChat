@@ -4,6 +4,7 @@ import { Name } from './name'
 import { asAccount } from '../lib/people'
 import { personName } from '../lib/names'
 import { StoredLock } from './storage_settings'
+import { AccountTrustMark, DmTrustBanner } from './e2ee/dm_trust'
 import { ViewActorTag } from './view_actor'
 import { useP2pApp } from '../lib/client/p2p_react'
 
@@ -448,6 +449,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
             place="min-w-0"
           >
             <DmPeer other={dm.other} />
+            {!dm.is_self && <AccountTrustMark username={dm.other.username} />}
             {hostedDmSeal(dm.seal, settings).on && <StoredLock />}
             {dm.is_self && (
               <Surface
@@ -498,6 +500,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
       {view?.kind === 'channel' && channel?.kind === 'text' && !shut && (
         <FollowNotice channel={String(channel.id)} name={channel.name} />
       )}
+      {dm && <DmTrustBanner dm={dm} />}
       {shut && view?.kind === 'channel' ? (
         <StaffShut channel={view.channelId} />
       ) : isVoice && view?.kind === 'channel' ? (
