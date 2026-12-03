@@ -133,7 +133,9 @@ pub(crate) async fn sealer_of(
         Some(row) => (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?),
         None => (None, None, None),
     };
-    if let Some(sealer) = copy_sealer_of(db, conn, source_of(server.as_deref(), dm)).await? {
+    if let Some(sealer) =
+        copy_sealer_of(&crate::db::ring(db), conn, source_of(server.as_deref(), dm)).await?
+    {
         return Ok(Some(sealer));
     }
     match sealed {

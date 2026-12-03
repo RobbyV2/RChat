@@ -1277,7 +1277,7 @@ pub(crate) async fn add_option(
         return Err(ApiError::invalid("Options must be different", "options"));
     }
     let writer = match scope {
-        Some(scope) => crate::api::seal::writer_of(db, &mut tx, scope).await?,
+        Some(scope) => crate::api::seal::writer_of(&crate::db::ring(db), &mut tx, scope).await?,
         None => None,
     };
     insert_option(

@@ -40,7 +40,7 @@ pub(crate) async fn seal_row(db: &Db, id: i64, earlier: bool) -> Result<bool, Ap
     if floors.floor().is_none_or(|from| id < from && !earlier) {
         return Ok(false);
     }
-    let Some(writer) = writer(db, &mut tx, scope, floors).await? else {
+    let Some(writer) = writer(&crate::db::ring(db), &mut tx, scope, floors).await? else {
         return Ok(false);
     };
     let author: String = row.try_get(2)?;

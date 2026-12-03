@@ -3086,7 +3086,14 @@ async fn queue(state: &AppState, hook: i64, fact: &Fact) -> Result<(), ApiError>
         false => db.begin().await?,
     };
     let sealer = match &payload {
-        Some(_) => seal::copy_sealer_of(db, &mut tx, seal::Source::Server(fact.server())).await?,
+        Some(_) => {
+            seal::copy_sealer_of(
+                &crate::db::ring(db),
+                &mut tx,
+                seal::Source::Server(fact.server()),
+            )
+            .await?
+        }
         None => None,
     };
     let plain = match &sealer {

@@ -178,7 +178,8 @@ pub(super) async fn kept(
     let record: Option<Vec<u8>> = r.try_get(10)?;
     let written = match &record {
         Some(record) => {
-            let opener = copies::Opener::on(db, conn, Some(record.as_slice())).await?;
+            let opener =
+                copies::Opener::on(crate::db::ring(db), conn, Some(record.as_slice())).await?;
             opener
                 .text(
                     copies::ONBOARDING,
@@ -403,9 +404,12 @@ async fn write_kept(
     kept: &Kept,
     now: i64,
 ) -> Result<(), ApiError> {
-    let sealer =
-        crate::api::seal::copy_sealer_of(db, conn, crate::api::seal::Source::Server(server))
-            .await?;
+    let sealer = crate::api::seal::copy_sealer_of(
+        &crate::db::ring(db),
+        conn,
+        crate::api::seal::Source::Server(server),
+    )
+    .await?;
     let written = Written {
         answers: kept.answers.clone(),
         application: kept.application.clone(),

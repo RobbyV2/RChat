@@ -686,7 +686,9 @@ pub(crate) async fn put_at(
         .bind(version)
         .execute(&mut *tx)
         .await?;
-    let sealer = crate::api::seal::copy_sealer_of(&state.db, &mut tx, Source::Site).await?;
+    let sealer =
+        crate::api::seal::copy_sealer_of(&crate::db::ring(&state.db), &mut tx, Source::Site)
+            .await?;
     let record = sealer
         .map(|sealer| sealer.seal(BACKUPS, &backup_binding(username, ik, version), &data.data));
     store_backup(

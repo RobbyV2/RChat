@@ -45,7 +45,7 @@ pub(super) async fn insert(
     mime: &str,
     plain: Files,
 ) -> Result<(), ApiError> {
-    let sealer = seal::copy_sealer_of(db, conn, source(server)).await?;
+    let sealer = seal::copy_sealer_of(&crate::db::ring(db), conn, source(server)).await?;
     let (files, key) = match &sealer {
         Some(sealer) => (sealed(sealer, id, &plain), Some(i64::from(sealer.key_id()))),
         None => (plain, None),
@@ -161,7 +161,8 @@ pub(crate) async fn seal_plain(db: &Db, id: &str, server: Option<&str>) -> Resul
         true => db.begin_with("BEGIN IMMEDIATE").await?,
         false => db.begin().await?,
     };
-    let Some(sealer) = seal::copy_sealer_of(db, &mut tx, source(server)).await? else {
+    let Some(sealer) = seal::copy_sealer_of(&crate::db::ring(db), &mut tx, source(server)).await?
+    else {
         return Ok(());
     };
     row.rewrite(&mut tx, id, &row.files, Some(&sealer)).await?;

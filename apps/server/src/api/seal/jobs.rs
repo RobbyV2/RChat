@@ -959,7 +959,8 @@ async fn server_bios(db: &Db, target: &Target, direction: Direction) -> Result<(
                     if !sealers.contains_key(server) {
                         let mut conn = db.acquire().await?;
                         let source = super::Source::Server(server);
-                        let sealer = super::copy_sealer_of(db, &mut conn, source).await?;
+                        let sealer =
+                            super::copy_sealer_of(&crate::db::ring(db), &mut conn, source).await?;
                         sealers.insert(server.clone(), sealer);
                     }
                     let Some(Some(sealer)) = sealers.get(server) else {
@@ -1061,7 +1062,7 @@ async fn extras(state: &AppState, direction: Direction) -> Result<(), ApiError> 
 async fn seal_bios(db: &Db) -> Result<(), ApiError> {
     let mut conn = db.acquire().await?;
     let floors = super::copy_place(&mut conn, is_sqlite(db), super::Source::Site).await?;
-    let Some(sealer) = super::copy_sealer(db, &mut conn, floors).await? else {
+    let Some(sealer) = super::copy_sealer(&crate::db::ring(db), &mut conn, floors).await? else {
         return Ok(());
     };
     drop(conn);

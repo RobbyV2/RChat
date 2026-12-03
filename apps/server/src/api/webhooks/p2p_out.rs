@@ -491,7 +491,7 @@ async fn queue(
         true => db.begin_with("BEGIN IMMEDIATE").await?,
         false => db.begin().await?,
     };
-    let sealer = seal::copy_sealer_of(db, &mut tx, seal::Source::Site).await?;
+    let sealer = seal::copy_sealer_of(&crate::db::ring(db), &mut tx, seal::Source::Site).await?;
     let plain = match &sealer {
         Some(_) => None,
         None => Some(text.as_str()),

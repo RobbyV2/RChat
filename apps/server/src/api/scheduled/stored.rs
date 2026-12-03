@@ -130,7 +130,7 @@ pub(super) async fn store(
     draft: &Draft,
 ) -> Result<(), ApiError> {
     let writer = match scope {
-        Some(scope) => seal::writer_of(db, conn, scope).await?,
+        Some(scope) => seal::writer_of(&crate::db::ring(db), conn, scope).await?,
         None => None,
     };
     let record = writer
@@ -204,7 +204,7 @@ async fn seal_row(db: &Db, id: i64) -> Result<bool, ApiError> {
     let Some(scope) = Scope::of(row.try_get(0)?, row.try_get(1)?) else {
         return Ok(false);
     };
-    let Some(writer) = seal::writer_of(db, &mut tx, scope).await? else {
+    let Some(writer) = seal::writer_of(&crate::db::ring(db), &mut tx, scope).await? else {
         return Ok(false);
     };
     let author: String = row.try_get(2)?;

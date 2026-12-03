@@ -292,14 +292,14 @@ pub(crate) async fn copy_place(
 /// The sealer of a copy in the state `floors`: `None` while nothing seals it. A sealed place
 /// without a key refuses the write.
 pub(crate) async fn copy_sealer(
-    db: &Db,
+    ring: &Ring,
     conn: &mut AnyConnection,
     floors: Floors,
 ) -> Result<Option<copies::Sealer>, ApiError> {
     if floors.floor().is_none() {
         return Ok(None);
     }
-    match copies::Sealer::of(&crate::db::ring(db), conn).await {
+    match copies::Sealer::of(ring, conn).await {
         Ok(Some(sealer)) => Ok(Some(sealer)),
         Ok(None) => Err(ApiError::keys(NEEDS_KEY)),
         Err(e) => Err(ApiError::internal(e)),
@@ -308,18 +308,19 @@ pub(crate) async fn copy_sealer(
 
 /// `copy_place` and `copy_sealer` in one step.
 pub(crate) async fn copy_sealer_of(
-    db: &Db,
+    ring: &Ring,
     conn: &mut AnyConnection,
     source: Source<'_>,
 ) -> Result<Option<copies::Sealer>, ApiError> {
-    let floors = copy_place(conn, is_sqlite(db), source).await?;
-    copy_sealer(db, conn, floors).await
+    let sqlite = conn.backend_name() != "PostgreSQL";
+    let floors = copy_place(conn, sqlite, source).await?;
+    copy_sealer(ring, conn, floors).await
 }
 
 /// The writer of a place in the state `floors`: `None` while nothing seals it. A sealed place
 /// without a key refuses the write.
 pub(crate) async fn writer(
-    db: &Db,
+    ring: &Ring,
     conn: &mut AnyConnection,
     scope: Scope,
     floors: Floors,
@@ -327,7 +328,7 @@ pub(crate) async fn writer(
     if floors.floor().is_none() {
         return Ok(None);
     }
-    match Writer::of(&crate::db::ring(db), conn, scope).await {
+    match Writer::of(ring, conn, scope).await {
         Ok(Some(writer)) => Ok(Some(writer)),
         Ok(None) => Err(ApiError::keys(NEEDS_KEY)),
         Err(e) => Err(ApiError::internal(e)),
@@ -336,12 +337,13 @@ pub(crate) async fn writer(
 
 /// `place` and `writer` in one step.
 pub(crate) async fn writer_of(
-    db: &Db,
+    ring: &Ring,
     conn: &mut AnyConnection,
     scope: Scope,
 ) -> Result<Option<Writer>, ApiError> {
-    let floors = place(conn, is_sqlite(db), scope).await?;
-    writer(db, conn, scope, floors).await
+    let sqlite = conn.backend_name() != "PostgreSQL";
+    let floors = place(conn, sqlite, scope).await?;
+    writer(ring, conn, scope, floors).await
 }
 
 /// What the plain columns of a message hold: its text while it is stored plain, blanks beside

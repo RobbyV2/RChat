@@ -102,7 +102,7 @@ pub(crate) async fn insert(
     let snapshot = serde_json::to_string(&placed.snapshot).map_err(ApiError::internal)?;
     let answers = serde_json::to_string(answers).map_err(ApiError::internal)?;
     let source = text::source_of(server, placed.dm_id);
-    let sealer = crate::api::seal::copy_sealer_of(db, &mut tx, source).await?;
+    let sealer = crate::api::seal::copy_sealer_of(&crate::db::ring(db), &mut tx, source).await?;
     let kept = Text {
         snapshot,
         answers,
@@ -259,7 +259,7 @@ async fn channel_of(
         Some(name) => name,
         None => {
             let record: Option<Vec<u8>> = row.try_get(4)?;
-            let opener = Opener::on(db, conn, record.as_deref()).await?;
+            let opener = Opener::on(crate::db::ring(db), conn, record.as_deref()).await?;
             let plain = Text {
                 snapshot: row.try_get(3)?,
                 ..Text::default()
@@ -505,7 +505,7 @@ pub(crate) async fn escalate(
         answers: row.try_get(1)?,
         note: row.try_get(2)?,
     };
-    let opener = Opener::on(db, &mut tx, record.as_deref()).await?;
+    let opener = Opener::on(crate::db::ring(db), &mut tx, record.as_deref()).await?;
     let kept = match &record {
         Some(record) => Text::open(&opener, id, record).ok_or_else(|| {
             ApiError::conflict(axum::http::StatusCode::BAD_REQUEST, text::UNREADABLE)
@@ -855,7 +855,12 @@ async fn forget_sealed(db: &Db, conn: &mut AnyConnection, username: &str) -> sql
             .bind(FORGET_BATCH)
             .fetch_all(&mut *conn)
             .await?;
-        let opener = Opener::on(db, conn, rows.iter().map(|(_, r)| r.as_slice())).await?;
+        let opener = Opener::on(
+            crate::db::ring(db),
+            conn,
+            rows.iter().map(|(_, r)| r.as_slice()),
+        )
+        .await?;
         for (id, record) in &rows {
             after = *id;
             let Some(kept) = Text::open(&opener, *id, record) else {

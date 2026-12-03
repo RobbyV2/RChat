@@ -1427,8 +1427,12 @@ pub(crate) async fn patch_me(
     if let Some(text) = &bio {
         let sealer = match text {
             Some(_) => {
-                crate::api::seal::copy_sealer_of(&state.db, &mut tx, crate::api::seal::Source::Site)
-                    .await?
+                crate::api::seal::copy_sealer_of(
+                    &crate::db::ring(&state.db),
+                    &mut tx,
+                    crate::api::seal::Source::Site,
+                )
+                .await?
             }
             None => None,
         };

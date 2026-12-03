@@ -1619,7 +1619,7 @@ pub(super) async fn place_writer(
     if text_only && rich {
         return Err(crate::api::access::switches::text_only());
     }
-    let writer = crate::api::seal::writer(db, tx, scope, floors).await?;
+    let writer = crate::api::seal::writer(&crate::db::ring(db), tx, scope, floors).await?;
     Ok((text_only, writer))
 }
 

@@ -340,7 +340,7 @@ async fn stored_on(
     Ok(match row {
         Some(r) => {
             let record: Option<Vec<u8>> = r.try_get(7)?;
-            let opener = copies::Opener::on(db, conn, record.as_deref()).await?;
+            let opener = copies::Opener::on(crate::db::ring(db), conn, record.as_deref()).await?;
             stored_row(&r, server, username, &opener)?
         }
         None => Stored::default(),
@@ -566,7 +566,9 @@ async fn store(
         locked_until,
     } = profile;
     let sealer = match bio {
-        Some(_) => seal::copy_sealer_of(db, conn, seal::Source::Server(server)).await?,
+        Some(_) => {
+            seal::copy_sealer_of(&crate::db::ring(db), conn, seal::Source::Server(server)).await?
+        }
         None => None,
     };
     let (plain, record) = match (bio, &sealer) {

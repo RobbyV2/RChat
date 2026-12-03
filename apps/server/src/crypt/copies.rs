@@ -177,11 +177,10 @@ impl Opener {
 
     /// `of` on the caller's connection, for a caller inside a transaction.
     pub async fn on<'a>(
-        db: &Db,
+        ring: Arc<Ring>,
         conn: &mut AnyConnection,
         records: impl IntoIterator<Item = &'a [u8]>,
     ) -> sqlx::Result<Opener> {
-        let ring = crate::db::ring(db);
         for id in wanted(&ring, records) {
             ring.key_by_id_on(conn, id)
                 .await
