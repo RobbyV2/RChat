@@ -1011,7 +1011,10 @@ body {
 }
 
 .voice-stage-clear {
-  padding-bottom: 5rem;
+  padding-bottom: max(
+    5rem,
+    calc(var(--stage-bar, 0px) + 2 * var(--space-md) + env(safe-area-inset-bottom, 0px))
+  );
 }
 
 /* Incoming and ongoing calls, stacked under the top of the app. */

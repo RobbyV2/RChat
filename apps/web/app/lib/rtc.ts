@@ -53,7 +53,13 @@ import type { Cancel } from './clock'
 import { gateMic, type MicGateView } from './mic_gate'
 import { e2eeSupported, frameConfig, protectReceiver, protectSender } from './sfu/e2ee'
 import type { FrameKeys, FrameSource } from './sfu/keys'
-import type { SfuEvents, SfuLink } from './sfu/client'
+import {
+  bestQuality,
+  type Quality,
+  type SfuEvents,
+  type SfuLink,
+  type VideoSource,
+} from './sfu/client'
 import { TransportHold, transportFor, type Transport } from './sfu/switch'
 
 // The keys a call's links seal and open frames with: senders per source, and the frames of one
@@ -181,13 +187,14 @@ export interface SfuPlan {
 }
 
 // A call's link to the media server, while it uses it. `up` once joined; `tracks` holds the
-// microphone of each participant heard through it.
+// microphone of each participant heard through it, and `video` its camera and screen.
 interface ServerLink {
   link: SfuLink
   session: string
   mic: MediaStreamTrack
   up: boolean
   tracks: Map<string, MediaStreamTrack>
+  video: Map<string, Partial<Record<VideoSource, MediaStreamTrack>>>
 }
 
 export type RtcOptions = ({ signaler: Signaler } | { send: (msg: VoiceMsg) => unknown }) & {
@@ -243,6 +250,7 @@ export class RtcManager {
   private restartDebounceMs: number
   private readonly sfuPlan: SfuPlan | undefined
   private server: ServerLink | null = null
+  private views = new Map<symbol, ReadonlyMap<string, Quality>>()
   private hold = new TransportHold()
   private holdWake: Cancel | null = null
   onChange: () => void = () => {}
@@ -481,7 +489,8 @@ export class RtcManager {
       this.openServer(plan, target)
     } else if (use && !this.server) this.openServer(plan, target)
     else if (!use && this.server) this.dropServer()
-    this.server?.link.refresh?.()
+    this.server?.link.refresh()
+    this.wish()
     const wake = this.hold.wakeAt(want, now)
     if (wake !== null) this.holdWake = time().after(wake - now, () => this.route())
   }
@@ -494,13 +503,17 @@ export class RtcManager {
     let server: ServerLink | null = null
     const live = () => server !== null && this.server === server && this.target === target
     const events: SfuEvents = {
-      track: (user, t) => {
+      track: (user, t, source) => {
         if (!live() || !server) return
-        server.tracks.set(user, t)
+        if (source === 'audio') server.tracks.set(user, t)
+        else if (source === 'screen_audio') return
+        else server.video.set(user, { ...server.video.get(user), [source]: t })
         this.reroute(user)
       },
       gone: user => {
-        if (!live() || !server?.tracks.delete(user)) return
+        if (!live() || !server) return
+        const had = server.video.delete(user)
+        if (!server.tracks.delete(user) && !had) return
         this.reroute(user)
       },
       ended: () => {
@@ -510,7 +523,14 @@ export class RtcManager {
       },
     }
     const session = plan.session?.(target) ?? ''
-    server = { link: plan.open(target, events), session, mic, up: false, tracks: new Map() }
+    server = {
+      link: plan.open(target, events),
+      session,
+      mic,
+      up: false,
+      tracks: new Map(),
+      video: new Map(),
+    }
     this.server = server
     const opened = server
     opened.link
@@ -519,6 +539,9 @@ export class RtcManager {
         if (this.server !== opened) return
         opened.up = true
         for (const user of opened.tracks.keys()) this.reroute(user)
+        void this.sendVideo('camera')
+        void this.sendVideo('screen')
+        this.wish()
         this.onChange()
       })
       .catch(() => events.ended())
@@ -535,18 +558,65 @@ export class RtcManager {
     this.onChange()
   }
 
-  // Puts `user`'s microphone where it goes now: through the server while both are on it, else
-  // over the mesh link.
+  // Puts `user`'s microphone, camera and screen where they go now: through the server while
+  // both are on it, else over the mesh link.
   private reroute(user: string) {
     const peer = this.peers.get(user)
     if (!peer) return
     const mic = peer.slots.mic
-    if (mic)
-      void peer.steps
-        .run(() => setOutputTrack(peer.pc, mic.sender, this.trackFor('mic', peer)))
-        .catch(this.failed(user, peer, 'rtc route'))
+    void peer.steps
+      .run(async () => {
+        if (mic) await setOutputTrack(peer.pc, mic.sender, this.trackFor('mic', peer))
+        await this.placeVideo(peer)
+        await this.placeScreen(peer)
+      })
+      .catch(this.failed(user, peer, 'rtc route'))
     this.hear(user, peer)
     this.onChange()
+  }
+
+  // Whether `peer` gets our media through the server.
+  private viaServer(peer: Peer) {
+    return this.server?.up === true && this.server.tracks.has(peer.user)
+  }
+
+  // A copy of our camera or screen to the server, while we are on it. A screen goes within the
+  // budget of this device's share setting, as on a link.
+  private async sendVideo(source: VideoSource) {
+    const server = this.server
+    if (!server?.up) return
+    const track = source === 'camera' ? this.videoTrack : (this.screen?.video ?? null)
+    const copy = track?.clone() ?? null
+    if (source === 'camera' || !track || !copy) {
+      await server.link.send(source, copy).catch(() => {})
+      return
+    }
+    const target = this.shareFrom.target()
+    if ('contentHint' in copy) copy.contentHint = track.contentHint
+    await server.link.send(source, copy, sender => tuneScreen(sender, target)).catch(() => {})
+  }
+
+  // The cameras `view` draws now, each at most at a quality (null: it closed). The media server
+  // sends only the video some view draws, of what we watch.
+  show(view: symbol, cameras: ReadonlyMap<string, Quality> | null) {
+    if (cameras) this.views.set(view, cameras)
+    else this.views.delete(view)
+    this.wish()
+  }
+
+  // Which video we want from the server: the cameras drawn that we watch, each at the best
+  // quality a view draws it at, and the screens we watch while a view is open.
+  private wish() {
+    const server = this.server
+    if (!server?.up) return
+    const cameras = new Map<string, Quality>()
+    const screens = new Set<string>()
+    for (const [user, peer] of this.peers) {
+      const q = bestQuality([...this.views.values()].map(v => v.get(user)))
+      if (q !== null && peer.watch.viewing('camera')) cameras.set(user, q)
+      if (this.views.size > 0 && peer.watch.viewing('screen')) screens.add(user)
+    }
+    server.link.show({ cameras, screens })
   }
 
   peer(user: string): PeerView | undefined {
@@ -564,6 +634,7 @@ export class RtcManager {
       this.hear(user, peer)
       peer.send({ watch })
       this.follow(peer)
+      this.wish()
       this.onChange()
     })
   }
@@ -688,7 +759,9 @@ export class RtcManager {
     const capture = this.screen
     if (!capture) return
     const target = this.shareFrom.target()
-    void retuneCapture(capture, target)
+    void retuneCapture(capture, target).then(() => {
+      if (this.screen === capture) void this.sendVideo('screen')
+    })
     void this.each('rtc share', peer =>
       peer.steps.run(async () => {
         const sender = peer.slots.screen?.sender
@@ -714,6 +787,7 @@ export class RtcManager {
       }
     }
     await this.each('rtc camera', peer => peer.steps.run(() => this.placeVideo(peer)))
+    await this.sendVideo('camera')
     for (const peer of this.peers.values()) peer.send(this.mediaStatus())
     this.onChange()
   }
@@ -740,6 +814,7 @@ export class RtcManager {
       }
     this.onChange()
     await this.each('rtc share', peer => peer.steps.run(() => this.placeScreen(peer)))
+    await this.sendVideo('screen')
     for (const peer of this.peers.values()) peer.send(this.mediaStatus())
     this.onChange()
   }
@@ -782,11 +857,12 @@ export class RtcManager {
   private trackFor(slot: Slot, peer: Peer): MediaStreamTrack | null {
     if (this.withheld.has(peer.user)) return null
     if (slot === 'mic')
-      return this.server?.up && this.server.tracks.has(peer.user)
-        ? null
-        : (this.local?.getAudioTracks()[0] ?? null)
-    if (slot === 'cam') return peer.watch.sends('camera', this.cameraId) ? this.videoTrack : null
-    if (peer.watch.sends('screen', this.shareId))
+      return this.viaServer(peer) ? null : (this.local?.getAudioTracks()[0] ?? null)
+    // Camera and screen video reach a peer on the media server through it.
+    const relayed = slot !== 'screenAudio' && this.viaServer(peer)
+    if (slot === 'cam')
+      return !relayed && peer.watch.sends('camera', this.cameraId) ? this.videoTrack : null
+    if (!relayed && peer.watch.sends('screen', this.shareId))
       return (slot === 'screenAudio' ? this.screen?.audio : this.screen?.video) ?? null
     // A still picture for someone who is not watching: the picture for a moment, never the audio.
     return slot === 'screen' && peer.turn.sending ? (this.screen?.video ?? null) : null
@@ -1063,8 +1139,18 @@ export class RtcManager {
       )
     }
     const mic = this.server?.tracks.get(user) ?? pick('mic')
-    peer.stream = syncStream(peer.stream, [mic, pick('cam')])
-    peer.screen = syncStream(peer.screen, [pick('screen'), pick('screenAudio')])
+    const relayed = this.server?.up ? this.server.video.get(user) : undefined
+    const via = (slot: 'cam' | 'screen', t: MediaStreamTrack | undefined) =>
+      t
+        ? this.choices.track(
+            slot,
+            t,
+            peer.remoteSid == null,
+            peer.watch.viewing(slot === 'cam' ? 'camera' : 'screen')
+          )
+        : pick(slot)
+    peer.stream = syncStream(peer.stream, [mic, via('cam', relayed?.camera)])
+    peer.screen = syncStream(peer.screen, [via('screen', relayed?.screen), pick('screenAudio')])
     if (mic && mic !== peer.heard) {
       peer.heard = mic
       this.detector.watch(user, new MediaStream([mic]))
@@ -1119,7 +1205,10 @@ export class RtcManager {
     peer.camOn = cam === true && this.choices.receives('cam', legacy)
     peer.screenOn = screenOn
     const watch = peer.watch.offer(peer.camOn, screenOn, status.sources)
-    if (watch) peer.send({ watch })
+    if (watch) {
+      peer.send({ watch })
+      this.wish()
+    }
     peer.shareId = peer.watch.available.screen
     this.follow(peer)
   }

@@ -44,3 +44,7 @@ A direct connection shows both sides the other's IP address. A peer can always s
 The instance's operator decides what it offers: public STUN servers (`PUBLIC_STUN`), the built-in STUN and TURN relay on its own UDP ports (`RELAY_ENABLED`), other STUN or TURN servers (`ICE_SERVERS`), and a media server that forwards streams in larger calls (`SFU_ENABLED`, then the `FEATURE_SFU` switch). All of them are off by default.
 
 With the media server on, calls with more people than **Use the server relay for calls above** (Settings → Peer-to-peer → Advanced, 5 by default) send each person's audio to it once. In voice channels of P2P servers, only people signed in on the same instance meet there, and the app encrypts every frame with keys the instance never gets. Everyone else stays connected directly.
+
+Cameras go to the media server in three qualities. It sends each person the cameras and screens they watch, each camera in the quality that fits its tile and their connection.
+
+A call with more people than **Show in a call at most** (Settings → Peer-to-peer → Advanced, 6 by default) shows the people who spoke last and counts the others.

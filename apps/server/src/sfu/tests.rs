@@ -6,7 +6,11 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use str0m::change::{SdpAnswer, SdpOffer};
-use str0m::media::{Direction, MediaKind, MediaTime, Mid};
+use str0m::format::Codec;
+use str0m::media::{
+    Direction, Frequency, KeyframeRequestKind, MediaKind, MediaTime, Mid, Rid, Simulcast,
+    SimulcastLayer,
+};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc};
 use tokio::net::UdpSocket;
@@ -32,21 +36,63 @@ fn p2p(n: u8) -> SfuTarget {
     SfuTarget::P2p { rid: [n; 32] }
 }
 
-/// What one test participant got: frames by the sender's id, and the signals it saw.
+/// What one test participant got: audio frames by the sender's id, video frames by the
+/// sender's id and track id, the video m-lines opened to it and their stream ids, the keyframe
+/// requests it got as a publisher (by rid), and the signals it saw.
 #[derive(Default)]
 struct Got {
     frames: HashMap<Sid, Vec<Vec<u8>>>,
+    video: HashMap<(Sid, String), Vec<Vec<u8>>>,
+    video_lines: Vec<(Sid, String)>,
+    video_streams: Vec<String>,
+    asked: Vec<Option<String>>,
     errors: Vec<super::Refusal>,
     peers: Vec<(Sid, Option<String>)>,
     gone: Vec<Sid>,
 }
 
+/// What a test participant publishes besides its audio: a camera m-line with these simulcast
+/// rids (none for one encoding), then a screen m-line.
+#[derive(Clone, Copy)]
+struct Publish {
+    camera: Option<&'static [&'static str]>,
+    screen: bool,
+}
+
+const AUDIO: Publish = Publish {
+    camera: None,
+    screen: false,
+};
+const CAMERA: Publish = Publish {
+    camera: Some(&[]),
+    screen: false,
+};
+const SIMULCAST: &[&str] = &["l", "m", "h"];
+const CAMERA_M: usize = 1;
+const SCREEN_M: usize = 2;
+
+/// What a test participant sends.
+enum Out {
+    Audio(Vec<u8>, Option<i8>),
+    Video {
+        m: usize,
+        rid: Option<&'static str>,
+        data: Vec<u8>,
+    },
+    /// A keyframe request for the track `track` of `from` it gets.
+    Pli {
+        from: Sid,
+        track: String,
+    },
+}
+
 /// A participant in the same process: a str0m peer with its own UDP socket, which publishes
-/// one audio track.
+/// one audio track and what `Publish` adds.
 struct Client {
     sid: Sid,
+    mids: Vec<Mid>,
     got: Arc<Mutex<Got>>,
-    send: mpsc::UnboundedSender<Vec<u8>>,
+    send: mpsc::UnboundedSender<Out>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -61,29 +107,65 @@ fn client_rtc() -> Rtc {
         .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
         .clear_codecs()
         .enable_opus(true, false)
+        .enable_vp8(true)
         .build(Instant::now().into_std())
 }
 
-/// A client's peer connection with one sending audio m-line, and its offer.
-async fn offerer() -> (Rtc, UdpSocket, str0m::change::SdpPendingOffer, String, Mid) {
+/// A client's peer connection with its sending m-lines (audio first), and its offer.
+async fn offerer(
+    publish: Publish,
+) -> (
+    Rtc,
+    UdpSocket,
+    str0m::change::SdpPendingOffer,
+    String,
+    Vec<Mid>,
+) {
     let socket = UdpSocket::bind("127.0.0.1:0").await.expect("udp");
     let mut rtc = client_rtc();
     rtc.add_local_candidate(
         Candidate::host(socket.local_addr().expect("addr"), "udp").expect("candidate"),
     );
     let mut change = rtc.sdp_api();
-    let mid = change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
+    let mut mids = vec![change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None)];
+    if let Some(rids) = publish.camera {
+        let simulcast = (!rids.is_empty()).then(|| {
+            let mut s = Simulcast::new();
+            for rid in rids {
+                s.add_send_layer(SimulcastLayer::new(rid));
+            }
+            s
+        });
+        mids.push(change.add_media(MediaKind::Video, Direction::SendOnly, None, None, simulcast));
+    }
+    if publish.screen {
+        mids.push(change.add_media(MediaKind::Video, Direction::SendOnly, None, None, None));
+    }
     let (offer, pending) = change.apply().expect("offer");
-    (rtc, socket, pending, offer.to_sdp_string(), mid)
+    (rtc, socket, pending, offer.to_sdp_string(), mids)
+}
+
+/// The publisher a forwarded track's stream id names: its `sid`, before `-screen` on a screen.
+fn publisher(stream: &str) -> Sid {
+    stream
+        .split('-')
+        .next()
+        .and_then(|sid| sid.parse().ok())
+        .unwrap_or(0)
 }
 
 async fn join(sfu: &Arc<Sfu>, user: &str, target: SfuTarget) -> Client {
-    let (mut rtc, socket, pending, offer, mid) = offerer().await;
+    join_with(sfu, user, target, AUDIO).await
+}
+
+async fn join_with(sfu: &Arc<Sfu>, user: &str, target: SfuTarget, publish: Publish) -> Client {
+    join_as(sfu, Admitted::fixture(user, target), publish).await
+}
+
+async fn join_as(sfu: &Arc<Sfu>, admitted: Admitted, publish: Publish) -> Client {
+    let (mut rtc, socket, pending, offer, mids) = offerer(publish).await;
     let (out, signals) = mpsc::channel(super::SIGNALS);
-    let (sid, answer) = sfu
-        .join(Admitted::fixture(user, target), offer, out)
-        .await
-        .expect("joined");
+    let (sid, answer) = sfu.join(admitted, offer, out).await.expect("joined");
     let answer = SdpAnswer::from_sdp_string(&answer).expect("answer");
     rtc.sdp_api()
         .accept_answer(pending, answer)
@@ -94,13 +176,14 @@ async fn join(sfu: &Arc<Sfu>, user: &str, target: SfuTarget) -> Client {
         rtc,
         socket,
         Arc::clone(sfu),
-        (sid, mid),
+        (sid, mids.clone()),
         signals,
         sends,
         Arc::clone(&got),
     ));
     Client {
         sid,
+        mids,
         got,
         send,
         task,
@@ -111,14 +194,16 @@ async fn drive(
     mut rtc: Rtc,
     socket: UdpSocket,
     sfu: Arc<Sfu>,
-    (sid, sending): (Sid, Mid),
+    (sid, mids): (Sid, Vec<Mid>),
     mut signals: mpsc::Receiver<Signal>,
-    mut sends: mpsc::UnboundedReceiver<Vec<u8>>,
+    mut sends: mpsc::UnboundedReceiver<Out>,
     got: Arc<Mutex<Got>>,
 ) {
     let local = socket.local_addr().expect("addr");
     let mut buf = vec![0u8; 2048];
     let mut sent_at: u64 = 0;
+    let started = Instant::now();
+    let mut lines: Vec<Mid> = Vec::new();
     loop {
         let wake = loop {
             match rtc.poll_output() {
@@ -127,16 +212,33 @@ async fn drive(
                     let _ = socket.try_send_to(&t.contents, t.destination);
                 }
                 Ok(Output::Event(Event::MediaData(d))) => {
-                    let from = rtc
-                        .media(d.mid)
-                        .and_then(|m| m.stream_id().parse::<Sid>().ok())
-                        .unwrap_or(0);
-                    got.lock()
-                        .expect("got")
-                        .frames
-                        .entry(from)
-                        .or_default()
-                        .push(d.data.to_vec());
+                    let Some(media) = rtc.media(d.mid) else {
+                        continue;
+                    };
+                    let from = publisher(media.stream_id());
+                    let mut got = got.lock().expect("got");
+                    match media.kind() {
+                        MediaKind::Audio => got.frames.entry(from).or_default(),
+                        MediaKind::Video => got
+                            .video
+                            .entry((from, media.track_id().to_string()))
+                            .or_default(),
+                    }
+                    .push(d.data.to_vec());
+                }
+                Ok(Output::Event(Event::MediaAdded(added))) => {
+                    lines.push(added.mid);
+                    if let (MediaKind::Video, Some(media)) = (added.kind, rtc.media(added.mid)) {
+                        let from = publisher(media.stream_id());
+                        let track = media.track_id().to_string();
+                        let mut got = got.lock().expect("got");
+                        got.video_streams.push(media.stream_id().to_string());
+                        got.video_lines.push((from, track));
+                    }
+                }
+                Ok(Output::Event(Event::KeyframeRequest(req))) => {
+                    let rid = req.rid.map(|r| r.to_string());
+                    got.lock().expect("got").asked.push(rid);
                 }
                 Ok(Output::Event(_)) => {}
                 Err(_) => return,
@@ -164,21 +266,54 @@ async fn drive(
                     Signal::Answer(_) | Signal::Left => {}
                 }
             }
-            data = sends.recv() => {
-                let Some(data) = data else { return };
-                let pt = rtc
-                    .writer(sending)
-                    .and_then(|w| w.payload_params().next().map(|p| p.pt()));
-                if let Some(pt) = pt
-                    && let Some(writer) = rtc.writer(sending)
-                {
-                    sent_at += 960;
-                    let _ = writer.write(
-                        pt,
-                        Instant::now().into_std(),
-                        MediaTime::new(sent_at, str0m::media::Frequency::FORTY_EIGHT_KHZ),
-                        data,
-                    );
+            out = sends.recv() => {
+                let Some(out) = out else { return };
+                let now = Instant::now().into_std();
+                match out {
+                    Out::Audio(data, level) => {
+                        let pt = rtc
+                            .writer(mids[0])
+                            .and_then(|w| w.payload_params().next().map(|p| p.pt()));
+                        if let Some(pt) = pt
+                            && let Some(writer) = rtc.writer(mids[0])
+                        {
+                            sent_at += 960;
+                            let writer = match level {
+                                Some(level) => writer.audio_level(level, true),
+                                None => writer,
+                            };
+                            let at = MediaTime::new(sent_at, Frequency::FORTY_EIGHT_KHZ);
+                            let _ = writer.write(pt, now, at, data);
+                        }
+                    }
+                    Out::Video { m, rid, data } => {
+                        let pt = rtc.writer(mids[m]).and_then(|w| {
+                            w.payload_params()
+                                .find(|p| p.spec().codec == Codec::Vp8)
+                                .map(|p| p.pt())
+                        });
+                        if let Some(pt) = pt
+                            && let Some(writer) = rtc.writer(mids[m])
+                        {
+                            let ticks = started.elapsed().as_micros() as u64 * 9 / 100;
+                            let writer = match rid {
+                                Some(rid) => writer.rid(Rid::from(rid)),
+                                None => writer,
+                            };
+                            let at = MediaTime::new(ticks, Frequency::NINETY_KHZ);
+                            let _ = writer.write(pt, now, at, data);
+                        }
+                    }
+                    Out::Pli { from, track } => {
+                        let line = lines.iter().copied().find(|m| {
+                            rtc.media(*m).is_some_and(|media| {
+                                publisher(media.stream_id()) == from && media.track_id() == track
+                            })
+                        });
+                        if let Some(mut writer) = line.and_then(|m| rtc.writer(m)) {
+                            let _ = writer.request_keyframe(None, KeyframeRequestKind::Pli);
+                        }
+                    }
                 }
             }
             () = tokio::time::sleep_until(wake) => {
@@ -201,6 +336,28 @@ impl Client {
     fn errors(&self) -> Vec<super::Refusal> {
         self.got.lock().expect("got").errors.clone()
     }
+
+    /// The video frames it got of `from`'s m-line `m`.
+    fn video_from(&self, from: &Client, m: usize) -> Vec<Vec<u8>> {
+        self.got
+            .lock()
+            .expect("got")
+            .video
+            .get(&(from.sid, from.mids[m].to_string()))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The keyframe requests it got as a publisher for `rid`.
+    fn asked(&self, rid: Option<&str>) -> usize {
+        self.got
+            .lock()
+            .expect("got")
+            .asked
+            .iter()
+            .filter(|r| r.as_deref() == rid)
+            .count()
+    }
 }
 
 /// Sends a frame from `from` every 20 ms until `done` holds; the ceiling bounds only a failing
@@ -210,7 +367,7 @@ async fn send_until(from: &Client, frame: &[u8], mut done: impl FnMut() -> bool)
     let mut sent = 0;
     while !done() {
         assert!(Instant::now() < ceiling, "the frames never arrived");
-        let _ = from.send.send(frame.to_vec());
+        let _ = from.send.send(Out::Audio(frame.to_vec(), None));
         sent += 1;
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -252,6 +409,348 @@ async fn audio_reaches_others_not_the_sender() {
     assert!(sfu.counters().await.forwarded > 0);
 }
 
+/// What one test participant keeps sending: audio at a level, or video frames on each
+/// encoding of an m-line.
+enum Feed<'a> {
+    Audio(&'a Client, i8),
+    Video(&'a Client, usize, &'static [&'static str]),
+}
+
+/// A VP8 frame: a keyframe or not by its payload header, then a tag and a count.
+fn vp8(keyframe: bool, tag: u8, n: u8) -> Vec<u8> {
+    let mut frame = vec![u8::from(!keyframe), tag, n];
+    frame.resize(64, 0);
+    frame
+}
+
+fn is_keyframe(frame: &[u8]) -> bool {
+    frame[0] & 1 == 0
+}
+
+/// Sends every feed each 20 ms until `done` holds. Each video encoding starts with a keyframe
+/// and sends one after each keyframe request for it, as an encoder does. The ceiling bounds only
+/// a failing run.
+async fn feed_until(feeds: &[Feed<'_>], mut done: impl FnMut() -> bool) {
+    let ceiling = Instant::now() + Duration::from_secs(20);
+    let mut answered: HashMap<(Sid, usize, Option<&str>), usize> = HashMap::new();
+    let mut n: u8 = 0;
+    while !done() {
+        assert!(Instant::now() < ceiling, "the frames never arrived");
+        n = n.wrapping_add(1);
+        for feed in feeds {
+            match feed {
+                Feed::Audio(c, level) => {
+                    let _ = c.send.send(Out::Audio(b"voice".to_vec(), Some(*level)));
+                }
+                Feed::Video(c, m, rids) => {
+                    let encs: Vec<Option<&'static str>> = match rids {
+                        [] => vec![None],
+                        rids => rids.iter().map(|r| Some(*r)).collect(),
+                    };
+                    for rid in encs {
+                        let asked = c.asked(rid);
+                        let seen = answered.entry((c.sid, *m, rid)).or_insert(usize::MAX);
+                        let keyframe = *seen != asked;
+                        *seen = asked;
+                        let tag = rid.map_or(b'o', |r| r.as_bytes()[0]);
+                        let data = vp8(keyframe, tag, n);
+                        let _ = c.send.send(Out::Video { m: *m, rid, data });
+                    }
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Feeds until `to` got `n` more audio frames of `from`. Feeds listed before the audio of `from`
+/// have arrived by then, or never will.
+async fn feed_past(feeds: &[Feed<'_>], from: &Client, to: &Client, n: usize) {
+    let seen = to.frames_from(from.sid);
+    feed_until(feeds, || to.frames_from(from.sid) >= seen + n).await;
+}
+
+#[tokio::test]
+async fn a_camera_reaches_others_once_it_sends() {
+    let sfu = Arc::new(Sfu::start(&config()).await.expect("sfu"));
+    let a = join_with(&sfu, "ann", p2p(1), CAMERA).await;
+    let b = join(&sfu, "bo", p2p(1)).await;
+    send_until(&a, b"hello", || b.frames_from(a.sid) > 0).await;
+    assert!(
+        b.got.lock().expect("got").video_lines.is_empty(),
+        "no m-line for a camera that sends nothing"
+    );
+    let feeds = [Feed::Video(&a, CAMERA_M, &[])];
+    feed_until(&feeds, || b.video_from(&a, CAMERA_M).len() >= 5).await;
+    let c = join(&sfu, "cy", p2p(1)).await;
+    feed_until(&feeds, || c.video_from(&a, CAMERA_M).len() >= 5).await;
+    for viewer in [&b, &c] {
+        let frames = viewer.video_from(&a, CAMERA_M);
+        assert!(is_keyframe(&frames[0]), "it starts at a keyframe");
+        assert!(
+            frames.iter().all(|f| f.len() == 64 && f[1] == b'o'),
+            "payloads go out unchanged"
+        );
+        let lines = viewer.got.lock().expect("got").video_lines.clone();
+        assert_eq!(lines, [(a.sid, a.mids[CAMERA_M].to_string())]);
+    }
+    assert!(a.video_from(&a, CAMERA_M).is_empty());
+    let counters = sfu.counters().await;
+    assert!(counters.video_forwarded >= 10, "{counters:?}");
+}
+
+/// A publishes a simulcast camera; B, whose estimate is held at `bps`, gets its low layer.
+async fn simulcast_call(sfu: &Arc<Sfu>, bps: u64) -> (Client, Client) {
+    let a = join_with(
+        sfu,
+        "ann",
+        p2p(1),
+        Publish {
+            camera: Some(SIMULCAST),
+            screen: false,
+        },
+    )
+    .await;
+    let b = join(sfu, "bo", p2p(1)).await;
+    sfu.estimate(b.sid, bps).await;
+    let feeds = [Feed::Video(&a, CAMERA_M, SIMULCAST)];
+    feed_until(&feeds, || b.video_from(&a, CAMERA_M).len() >= 10).await;
+    let frames = b.video_from(&a, CAMERA_M);
+    assert!(is_keyframe(&frames[0]));
+    assert!(frames.iter().all(|f| f[1] == b'l'), "only the low layer");
+    (a, b)
+}
+
+#[tokio::test]
+async fn the_layer_rises_with_the_estimate_at_a_keyframe() {
+    let sfu = Arc::new(Sfu::start(&config()).await.expect("sfu"));
+    let (a, b) = simulcast_call(&sfu, 100_000).await;
+    assert_eq!(a.asked(Some("h")), 0);
+    sfu.estimate(b.sid, 10_000_000).await;
+    let feeds = [Feed::Video(&a, CAMERA_M, SIMULCAST)];
+    feed_until(&feeds, || {
+        b.video_from(&a, CAMERA_M)
+            .iter()
+            .filter(|f| f[1] == b'h')
+            .count()
+            >= 5
+    })
+    .await;
+    assert!(
+        a.asked(Some("h")) >= 1,
+        "the publisher is asked for a keyframe"
+    );
+    let frames = b.video_from(&a, CAMERA_M);
+    let first_high = frames.iter().position(|f| f[1] == b'h').expect("high");
+    assert!(
+        is_keyframe(&frames[first_high]),
+        "the switch is at a keyframe"
+    );
+    assert!(frames[..first_high].iter().all(|f| f[1] == b'l'));
+    assert!(frames[first_high..].iter().all(|f| f[1] == b'h'));
+    assert_eq!(a.asked(Some("m")), 0);
+    let counters = sfu.counters().await;
+    assert!(counters.layer_switches >= 2, "{counters:?}");
+    assert!(counters.keyframe_requests >= 2, "{counters:?}");
+}
+
+#[tokio::test]
+async fn a_subscribers_keyframe_request_reaches_the_publisher_for_its_layer() {
+    let sfu = Arc::new(Sfu::start(&config()).await.expect("sfu"));
+    let (a, b) = simulcast_call(&sfu, 100_000).await;
+    let feeds = [Feed::Video(&a, CAMERA_M, SIMULCAST)];
+    let settled = Instant::now() + Duration::from_millis(600);
+    feed_until(&feeds, || Instant::now() >= settled).await;
+    let before = a.asked(Some("l"));
+    let track = a.mids[CAMERA_M].to_string();
+    let _ = b.send.send(Out::Pli { from: a.sid, track });
+    feed_until(&feeds, || a.asked(Some("l")) > before).await;
+    assert_eq!((a.asked(Some("m")), a.asked(Some("h"))), (0, 0));
+}
+
+#[tokio::test]
+async fn last_n_forwards_the_cameras_of_recent_speakers_and_every_screen() {
+    let sfu = Arc::new(Sfu::start(&config()).await.expect("sfu"));
+    let c = join_with(&sfu, "cy", p2p(1), CAMERA).await;
+    let a = join_with(&sfu, "ann", p2p(1), CAMERA).await;
+    let b = join_with(&sfu, "bo", p2p(1), CAMERA).await;
+    let s = join_with(
+        &sfu,
+        "sam",
+        p2p(1),
+        Publish {
+            camera: Some(&[]),
+            screen: true,
+        },
+    )
+    .await;
+    let d = join(&sfu, "di", p2p(1)).await;
+    sfu.layers(d.sid, super::Layers::parse(Some(&json!(2)), None, None))
+        .await;
+    let voices = [
+        Feed::Audio(&a, -10),
+        Feed::Audio(&b, -12),
+        Feed::Audio(&c, -127),
+    ];
+    feed_until(&voices, || {
+        d.frames_from(a.sid) > 0 && d.frames_from(b.sid) > 0 && d.frames_from(c.sid) > 0
+    })
+    .await;
+    let all = [
+        Feed::Audio(&a, -10),
+        Feed::Audio(&b, -12),
+        Feed::Audio(&c, -127),
+        Feed::Video(&a, CAMERA_M, &[]),
+        Feed::Video(&b, CAMERA_M, &[]),
+        Feed::Video(&s, SCREEN_M, &[]),
+        Feed::Video(&c, CAMERA_M, &[]),
+    ];
+    feed_until(&all, || {
+        d.video_from(&a, CAMERA_M).len() >= 5
+            && d.video_from(&b, CAMERA_M).len() >= 5
+            && d.video_from(&s, SCREEN_M).len() >= 5
+            && a.video_from(&c, CAMERA_M).len() >= 5
+    })
+    .await;
+    assert!(d.video_from(&c, CAMERA_M).is_empty(), "c never spoke");
+    let off = json!([{ "sid": a.sid, "q": "off" }]);
+    let layers = super::Layers::parse(Some(&json!(2)), None, Some(&off));
+    sfu.layers(d.sid, layers).await;
+    let quiet = Instant::now() + Duration::from_millis(300);
+    feed_until(&all, || Instant::now() >= quiet).await;
+    let (from_a, from_b) = (
+        d.video_from(&a, CAMERA_M).len(),
+        d.video_from(&b, CAMERA_M).len(),
+    );
+    feed_until(&all, || d.video_from(&b, CAMERA_M).len() >= from_b + 10).await;
+    assert_eq!(
+        d.video_from(&a, CAMERA_M).len(),
+        from_a,
+        "a camera turned off stops"
+    );
+    assert!(d.video_from(&c, CAMERA_M).is_empty());
+    assert!(d.video_from(&s, CAMERA_M).is_empty());
+}
+
+#[tokio::test]
+async fn a_viewer_gets_only_the_video_it_asked_for() {
+    let sfu = Arc::new(Sfu::start(&config()).await.expect("sfu"));
+    let both = Publish {
+        camera: Some(&[]),
+        screen: true,
+    };
+    let a = join_with(&sfu, "ann", p2p(1), both).await;
+    let b = join_with(&sfu, "bo", p2p(1), both).await;
+    let d = join(&sfu, "di", p2p(1)).await;
+    let e = join(&sfu, "eve", p2p(1)).await;
+    let want = json!([
+        { "sid": a.sid, "q": "h" },
+        { "sid": b.sid, "q": "h", "screen": true },
+    ]);
+    let layers = super::Layers::parse(None, Some(&json!("off")), Some(&want));
+    sfu.layers(d.sid, layers).await;
+    let all = [
+        Feed::Video(&a, CAMERA_M, &[]),
+        Feed::Video(&a, SCREEN_M, &[]),
+        Feed::Video(&b, CAMERA_M, &[]),
+        Feed::Video(&b, SCREEN_M, &[]),
+    ];
+    feed_until(&all, || {
+        d.video_from(&a, CAMERA_M).len() >= 5
+            && d.video_from(&b, SCREEN_M).len() >= 5
+            && [
+                (&a, CAMERA_M),
+                (&a, SCREEN_M),
+                (&b, CAMERA_M),
+                (&b, SCREEN_M),
+            ]
+            .iter()
+            .all(|(from, m)| e.video_from(from, *m).len() >= 5)
+    })
+    .await;
+    assert!(d.video_from(&a, SCREEN_M).is_empty(), "a screen not named");
+    assert!(d.video_from(&b, CAMERA_M).is_empty(), "a camera not named");
+    let streams = |c: &Client| {
+        let mut lines = c.got.lock().expect("got").video_streams.clone();
+        lines.sort();
+        lines
+    };
+    let named = [
+        format!("{}", a.sid),
+        format!("{}-screen", a.sid),
+        format!("{}", b.sid),
+        format!("{}-screen", b.sid),
+    ];
+    let mut named = named.to_vec();
+    named.sort();
+    assert_eq!(streams(&e), named, "a screen's stream id says so");
+}
+
+#[tokio::test]
+async fn video_goes_out_only_while_the_call_lets_its_sender_publish_it() {
+    let sfu = Arc::new(Sfu::start(&config()).await.expect("sfu"));
+    let both = Publish {
+        camera: Some(&[]),
+        screen: true,
+    };
+    let ann = || Admitted::fixture("ann", p2p(1));
+    let a = join_as(&sfu, ann().sending(false, true), both).await;
+    let b = join(&sfu, "bo", p2p(1)).await;
+    let all = [
+        Feed::Video(&a, CAMERA_M, &[]),
+        Feed::Video(&a, SCREEN_M, &[]),
+        Feed::Audio(&a, -10),
+    ];
+    feed_until(&all, || b.video_from(&a, SCREEN_M).len() >= 10).await;
+    assert!(b.video_from(&a, CAMERA_M).is_empty());
+    let lines = b.got.lock().expect("got").video_lines.clone();
+    assert_eq!(
+        lines,
+        [(a.sid, a.mids[SCREEN_M].to_string())],
+        "no m-line for video it may not publish"
+    );
+    assert!(sfu.counters().await.withheld > 0);
+
+    sfu.readmit(a.sid, ann()).await;
+    feed_until(&all, || b.video_from(&a, CAMERA_M).len() >= 5).await;
+    assert!(is_keyframe(&b.video_from(&a, CAMERA_M)[0]));
+
+    let got = |b: &Client| {
+        (
+            b.video_from(&a, CAMERA_M).len(),
+            b.video_from(&a, SCREEN_M).len(),
+        )
+    };
+    sfu.readmit(a.sid, ann().sending(false, false)).await;
+    sfu.counters().await;
+    feed_past(&all, &a, &b, 10).await;
+    let before = got(&b);
+    feed_past(&all, &a, &b, 10).await;
+    assert_eq!(got(&b), before, "nothing once it may publish no video");
+
+    sfu.readmit(a.sid, Admitted::fixture("zed", p2p(1))).await;
+    sfu.readmit(a.sid, Admitted::fixture("ann", p2p(2))).await;
+    sfu.counters().await;
+    feed_past(&all, &a, &b, 10).await;
+    assert_eq!(
+        got(&b),
+        before,
+        "another account's or call's admission changes nothing"
+    );
+
+    sfu.readmit(a.sid, ann()).await;
+    feed_until(&all, || {
+        let now = got(&b);
+        now.0 >= before.0 + 5 && now.1 >= before.1 + 5
+    })
+    .await;
+    assert!(
+        is_keyframe(&b.video_from(&a, CAMERA_M)[before.0])
+            && is_keyframe(&b.video_from(&a, SCREEN_M)[before.1]),
+        "after a gap each starts at a keyframe again"
+    );
+}
+
 #[tokio::test]
 async fn user_bandwidth_cap_drops_excess() {
     let sfu = Arc::new(
@@ -267,7 +766,7 @@ async fn user_bandwidth_cap_drops_excess() {
     let frame = vec![7u8; 600];
     send_until(&a, &frame, || b.frames_from(a.sid) > 0).await;
     for _ in 0..50 {
-        let _ = a.send.send(frame.clone());
+        let _ = a.send.send(Out::Audio(frame.clone(), None));
     }
     let ceiling = Instant::now() + Duration::from_secs(10);
     while sfu.counters().await.dropped == 0 {
@@ -323,7 +822,7 @@ async fn a_full_call_and_a_busy_account_are_refused() {
     );
     let _a = join(&sfu, "ann", p2p(1)).await;
     let _b = join(&sfu, "bo", p2p(1)).await;
-    let (_, _, _, offer, _) = offerer().await;
+    let (_, _, _, offer, _) = offerer(AUDIO).await;
     let (out, _signals) = mpsc::channel(super::SIGNALS);
     let refused = sfu
         .join(Admitted::fixture("cy", p2p(1)), offer, out)
@@ -334,14 +833,14 @@ async fn a_full_call_and_a_busy_account_are_refused() {
     for n in 2..1 + super::room::USER_SESSIONS as u8 {
         held.push(join(&sfu, "ann", p2p(n)).await);
     }
-    let (_, _, _, offer, _) = offerer().await;
+    let (_, _, _, offer, _) = offerer(AUDIO).await;
     let (out, _signals) = mpsc::channel(super::SIGNALS);
     let refused = sfu
         .join(Admitted::fixture("ann", p2p(99)), offer, out)
         .await
         .expect_err("busy");
     assert_eq!(refused, super::Refusal::TooMany);
-    let (_, _, _, offer, _) = offerer().await;
+    let (_, _, _, offer, _) = offerer(AUDIO).await;
     let (out, _signals) = mpsc::channel(super::SIGNALS);
     let refused = sfu
         .join(Admitted::fixture("ann", p2p(1)), "v=0".into(), out)
@@ -422,7 +921,7 @@ async fn next_frame(ws: &mut Ws) -> Value {
 }
 
 async fn join_frame(ws: &mut Ws, target: Value) -> Value {
-    let (_, _, _, offer, _) = offerer().await;
+    let (_, _, _, offer, _) = offerer(AUDIO).await;
     let frame = json!({ "type": "join", "target": target, "sdp": offer, "extra": 1 });
     ws.send(T::text(frame.to_string())).await.expect("join");
     next_frame(ws).await
@@ -548,6 +1047,134 @@ async fn not_in_voice_is_refused() {
             break;
         }
     }
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn video_needs_what_its_signals_need() {
+    use super::video::Role;
+    use crate::api::access::perms::held;
+    let (state, path, _addr) = sfu_state("sfu_video_rights").await;
+    for name in ["ann", "bo"] {
+        account(&state, name).await;
+    }
+    let (voice, dm) = voice_world(&state).await;
+    let bo = crate::db::get_user(&state.db, "bo")
+        .await
+        .expect("read")
+        .expect("bo");
+    let may = async |target: SfuTarget| {
+        let admitted = super::signal::admit(&state, Some(&bo), target)
+            .await
+            .expect("admitted");
+        (admitted.sends(Role::Camera), admitted.sends(Role::Screen))
+    };
+    let site = async |video: bool, screen_share: bool| {
+        let sets = json!({ "video": video, "screen_share": screen_share });
+        crate::api::test_util::site_sets(&state, sets).await;
+    };
+    let in_voice = || SfuTarget::Voice { channel_id: voice };
+
+    state.hub.voice_join("bo", 7, "hall", voice).await;
+    assert_eq!(may(in_voice()).await, (true, true));
+    let rule = async |deny: u64| {
+        let clear =
+            format!("DELETE FROM channel_perms WHERE channel_id = {voice} AND subject = 'u:bo'");
+        let store = format!(
+            "INSERT INTO channel_perms(channel_id, subject, allow, deny) SELECT {voice}, 'u:bo', 0, {deny} WHERE {deny} <> 0"
+        );
+        for sql in [clear, store] {
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&state.db)
+                .await
+                .expect("rule");
+        }
+    };
+    rule(held::VIDEO).await;
+    assert_eq!(
+        may(in_voice()).await,
+        (false, false),
+        "no Video permission in the channel"
+    );
+    rule(0).await;
+    let time_out = async |until: i64| {
+        sqlx::query("INSERT INTO member_timeouts(server, username, until, created_at) VALUES('hall', 'bo', $1, 0) ON CONFLICT(server, username) DO UPDATE SET until = excluded.until")
+            .bind(until)
+            .execute(&state.db)
+            .await
+            .expect("timeout");
+    };
+    time_out(crate::db::now() + 600).await;
+    assert_eq!(
+        may(in_voice()).await,
+        (false, false),
+        "timed out in the server"
+    );
+    time_out(0).await;
+    assert_eq!(may(in_voice()).await, (true, true));
+    site(true, false).await;
+    assert_eq!(
+        [may(in_voice()).await, may(p2p(1)).await],
+        [(true, false); 2]
+    );
+    site(false, true).await;
+    assert_eq!(
+        [may(in_voice()).await, may(p2p(1)).await],
+        [(false, true); 2]
+    );
+    site(true, true).await;
+
+    state
+        .hub
+        .call_start(
+            "ann",
+            3,
+            dm,
+            vec!["ann".into(), "bo".into()],
+            crate::ws::CallKind::Rtc,
+            true,
+            1,
+            None,
+        )
+        .await
+        .expect("ringing");
+    state
+        .hub
+        .call_accept("bo", 8, dm, None)
+        .await
+        .expect("answered");
+    let in_call = || SfuTarget::Dm { dm_id: dm };
+    assert_eq!(may(in_call()).await, (true, true));
+    site(true, false).await;
+    assert_eq!(may(in_call()).await, (true, false));
+    site(false, true).await;
+    assert_eq!(may(in_call()).await, (false, true));
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn bad_layers_frames_keep_the_socket() {
+    let (state, path, addr) = sfu_state("sfu_layers").await;
+    let ann = account(&state, "ann").await;
+    let mut ws = dial(addr, Some(&ann)).await;
+    let p2p = json!({ "kind": "p2p", "rid": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE" });
+    assert_eq!(join_frame(&mut ws, p2p).await["type"], "joined");
+    let frames = [
+        json!({ "type": "layers", "last": "two", "want": 5, "extra": 1 }),
+        json!({ "type": "layers", "last": -1, "want": [{ "sid": "a" }, 7, { "q": "h" }] }),
+        json!({ "type": "layers", "want": [{ "sid": 1, "q": "best" }] }),
+        json!({ "type": "layers", "last": 2, "want": [{ "sid": 1, "q": "l", "more": [] }] }),
+        json!({ "type": "layers", "last": 1e3 }),
+        json!({ "type": "layers", "rest": 7, "want": [{ "sid": 1, "q": "h", "screen": "yes" }] }),
+        json!({ "type": "layers", "rest": "off", "want": [{ "sid": 1, "q": "h", "screen": true }] }),
+    ];
+    for frame in frames {
+        ws.send(T::text(frame.to_string())).await.expect("layers");
+    }
+    ws.send(T::text(json!({ "type": "leave" }).to_string()))
+        .await
+        .expect("leave");
+    assert_eq!(next_frame(&mut ws).await["type"], "left");
     done(state, path).await;
 }
 

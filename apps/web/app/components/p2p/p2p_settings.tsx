@@ -451,6 +451,7 @@ function AdvancedLimits() {
         {LIMIT_ROWS.map(([f, label]) => select(f, label))}
         {select('hiddenPauseMs', 'Keep syncing in the background on phones')}
         {relayOffered && select('sfuAt', 'Use the server relay for calls above')}
+        {select('lastN', 'Show in a call at most')}
         <Row gap="sm" justify="between" wrap>
           <p className="text-xs text-on-surface-variant">{LIMITS_LATER}</p>
           <Button

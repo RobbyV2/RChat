@@ -9,6 +9,8 @@ import {
   gridPages,
   fmtDuration,
   keepFocus,
+  lastSpeakers,
+  tileQuality,
   linkQuality,
   maxColumns,
   spokenDuration,
@@ -203,5 +205,42 @@ describe('auto-focus', () => {
     expect(autoFocus(joined.seen, [mine, { key: 'bob:screen', id: 'r2', own: false }]).focus).toBe(
       null
     )
+  })
+})
+
+describe('tileQuality', () => {
+  test('a tile takes the smallest camera layer that fills it', () => {
+    expect(tileQuality(90)).toBe('l')
+    expect(tileQuality(270)).toBe('l')
+    expect(tileQuality(271)).toBe('m')
+    expect(tileQuality(540)).toBe('m')
+    expect(tileQuality(541)).toBe('h')
+    expect(tileQuality(107, 3)).toBe('l')
+    expect(tileQuality(186, 2)).toBe('m')
+    expect(tileQuality(300, 2)).toBe('h')
+    expect(tileQuality(300, 0.5)).toBe('m')
+  })
+})
+
+describe('lastSpeakers', () => {
+  const id = (x: string) => x
+  test('up to n everyone shows, past it the last speakers in their usual order', () => {
+    const people = ['me', 'a', 'b', 'c', 'd', 'e']
+    expect(lastSpeakers(people, id, new Map(), 6)).toEqual({ shown: people, more: 0 })
+    const spoke = new Map([
+      ['d', 30],
+      ['a', 10],
+      ['e', 20],
+    ])
+    expect(lastSpeakers(people, id, spoke, 3)).toEqual({ shown: ['a', 'd', 'e'], more: 3 })
+    expect(lastSpeakers(people, id, spoke, 3, p => p === 'me')).toEqual({
+      shown: ['me', 'd', 'e'],
+      more: 3,
+    })
+    expect(lastSpeakers(people, id, new Map(), 2)).toEqual({ shown: ['me', 'a'], more: 4 })
+    expect(lastSpeakers(people, id, spoke, 1, p => p === 'me' || p === 'b')).toEqual({
+      shown: ['me', 'b'],
+      more: 4,
+    })
   })
 })

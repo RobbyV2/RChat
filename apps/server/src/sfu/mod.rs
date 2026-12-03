@@ -8,6 +8,7 @@ mod room;
 pub mod signal;
 #[cfg(test)]
 mod tests;
+mod video;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -23,6 +24,7 @@ use crate::api::error::Cap;
 pub use config::SfuConfig;
 pub(crate) use signal::Admitted;
 pub use signal::SfuTarget;
+pub(crate) use video::Layers;
 
 /// A participant's id in the media server, unique in the process.
 pub type Sid = u64;
@@ -82,7 +84,12 @@ pub(crate) enum Signal {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counters {
     pub forwarded: u64,
+    pub video_forwarded: u64,
+    pub layer_switches: u64,
+    pub keyframe_requests: u64,
     pub dropped: u64,
+    /// Video frames of participants their call's rules don't let publish it.
+    pub withheld: u64,
     pub quiet: u64,
     pub refused_streams: u64,
     pub send_errors: u64,
@@ -107,6 +114,19 @@ enum Cmd {
     },
     Leave {
         sid: Sid,
+    },
+    Layers {
+        sid: Sid,
+        layers: Layers,
+    },
+    Readmit {
+        sid: Sid,
+        admitted: Admitted,
+    },
+    #[cfg(test)]
+    Estimate {
+        sid: Sid,
+        bps: u64,
     },
     Counters {
         reply: oneshot::Sender<Counters>,
@@ -186,6 +206,22 @@ impl Sfu {
         let _ = self.tx.send(Cmd::Leave { sid }).await;
     }
 
+    /// Sets which video, and how good, the participant wants.
+    pub(crate) async fn layers(&self, sid: Sid, layers: Layers) {
+        let _ = self.tx.send(Cmd::Layers { sid, layers }).await;
+    }
+
+    /// Takes the participant's admission as the access rules give it now.
+    pub(crate) async fn readmit(&self, sid: Sid, admitted: Admitted) {
+        let _ = self.tx.send(Cmd::Readmit { sid, admitted }).await;
+    }
+
+    /// Holds the bandwidth estimate toward the participant at `bps`.
+    #[cfg(test)]
+    pub(crate) async fn estimate(&self, sid: Sid, bps: u64) {
+        let _ = self.tx.send(Cmd::Estimate { sid, bps }).await;
+    }
+
     /// What it counted so far.
     pub async fn counters(&self) -> Counters {
         let (reply, counters) = oneshot::channel();
@@ -208,8 +244,9 @@ impl Drop for Sfu {
 async fn run(mut core: room::Core, socket: Arc<UdpSocket>, mut rx: mpsc::Receiver<Cmd>) {
     let mut buf = vec![0u8; 2048];
     loop {
-        core.settle();
-        let wake = core.next_wake(tokio::time::Instant::now().into_std());
+        let now = tokio::time::Instant::now().into_std();
+        core.settle(now);
+        let wake = core.next_wake(now);
         tokio::select! {
             biased;
             cmd = rx.recv() => match cmd {
@@ -246,6 +283,10 @@ fn command(core: &mut room::Core, cmd: Cmd) {
         Cmd::Answer { sid, sdp } => core.answered(sid, &sdp),
         Cmd::Offer { sid, sdp } => core.offered(sid, &sdp),
         Cmd::Leave { sid } => core.remove(sid, false),
+        Cmd::Layers { sid, layers } => core.layers(sid, layers),
+        Cmd::Readmit { sid, admitted } => core.readmit(sid, admitted),
+        #[cfg(test)]
+        Cmd::Estimate { sid, bps } => core.fix_estimate(sid, bps),
         Cmd::Counters { reply } => {
             let _ = reply.send(core.counters);
         }

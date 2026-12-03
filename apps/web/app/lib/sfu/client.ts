@@ -1,6 +1,8 @@
 import { frameConfig, protectReceiver, protectSender } from './e2ee'
 import type { FrameKeys, FrameSource } from './keys'
 import { isRecord } from '../bytes'
+import type { Cancel } from '../clock'
+import { time } from '../platform/time'
 import { jsonObject, jsonOr } from '../schema'
 
 // What a call through the media server belongs to, as the server's `join` frame names it.
@@ -17,6 +19,59 @@ export type HostedSfuTarget = Exclude<SfuTargetJson, { kind: 'p2p' }>
 export interface SfuKeys extends FrameKeys {
   from?(sid: string): FrameKeys
 }
+
+// What a client asks of the server's video for it: at most quality `q` of one participant's
+// camera, or of its screen, and `rest` of every video track without an entry ('off': none).
+export type Quality = 'h' | 'm' | 'l' | 'off'
+export interface Layers {
+  rest: Quality
+  want: { sid: number; q: Quality; screen?: true }[]
+}
+
+// The camera goes out in three layers, low to high; the server forwards one to each listener.
+export const SIMULCAST: RTCRtpEncodingParameters[] = [
+  { rid: 'l', scaleResolutionDownBy: 4, maxBitrate: 150_000 },
+  { rid: 'm', scaleResolutionDownBy: 2, maxBitrate: 500_000 },
+  { rid: 'h', maxBitrate: 1_500_000 },
+]
+
+export type VideoSource = 'camera' | 'screen'
+
+// Sets a sender's budget once its track is in place.
+export type SenderTune = (sender: RTCRtpSender) => Promise<void>
+
+const RANK: Record<Quality, number> = { off: 0, l: 1, m: 2, h: 3 }
+
+// The best of some wishes for one track; null when nobody wants it.
+export const bestQuality = (wishes: readonly (Quality | undefined)[]): Quality | null => {
+  let best: Quality = 'off'
+  for (const q of wishes) if (q !== undefined && RANK[q] > RANK[best]) best = q
+  return best === 'off' ? null : best
+}
+
+// Whose track a forwarded one is, by its stream id: the publisher's `sid`, then `-screen` on
+// what belongs to its screen. Anything else after the `sid` is a kind this client doesn't know.
+export const readStream = (
+  kind: string,
+  stream: string
+): { sid: string; source: FrameSource } | null => {
+  const [sid, role, ...more] = stream.split('-')
+  if (!/^\d+$/.test(sid) || more.length > 0) return null
+  const audio = kind === 'audio'
+  if (role === undefined) return { sid, source: audio ? 'audio' : 'camera' }
+  return role === 'screen' ? { sid, source: audio ? 'screen_audio' : 'screen' } : null
+}
+
+// What a call shows of the others' video: each camera at most at a quality, and the screens it
+// watches. The server sends nothing else.
+export interface VideoWishes {
+  cameras: ReadonlyMap<string, Quality>
+  screens: ReadonlySet<string>
+}
+
+// Wishes the server takes per `layers` frame, and how often a call sends one at most.
+const LAYERS_MAX = 256
+export const LAYERS_EVERY_MS = 250
 
 // Why a connection to the media server ended: it was left, the server refused or dropped it, or
 // its socket closed.
@@ -88,13 +143,15 @@ export class SfuClient {
   private keys: SfuKeys | undefined
   private steps: Promise<void> = Promise.resolve()
   private owned: MediaStreamTrack[] = []
-  private trackCbs: ((from: string, t: MediaStreamTrack) => void)[] = []
+  private trackCbs: ((from: string, t: MediaStreamTrack, source: FrameSource) => void)[] = []
   private peerCbs: ((sid: string, user: string | null) => void)[] = []
   private goneCbs: ((sid: string) => void)[] = []
   private endCbs: ((end: SfuEnd) => void)[] = []
   private joined: { done: () => void; fail: (e: Error) => void } | null = null
   private ended = false
   private audio: RTCRtpTransceiver | null = null
+  private video: Record<VideoSource, RTCRtpTransceiver> | null = null
+  private sent: Partial<Record<VideoSource, MediaStreamTrack>> = {}
   sid: string | null = null
 
   constructor(
@@ -102,7 +159,7 @@ export class SfuClient {
     private config: RTCConfiguration = {}
   ) {}
 
-  onTrack(cb: (from: string, t: MediaStreamTrack) => void) {
+  onTrack(cb: (from: string, t: MediaStreamTrack, source: FrameSource) => void) {
     this.trackCbs.push(cb)
   }
 
@@ -130,20 +187,27 @@ export class SfuClient {
     })
     this.pc = pc
     this.audio = pc.addTransceiver('audio', { direction: 'sendonly' })
+    this.video = {
+      camera: pc.addTransceiver('video', { direction: 'sendonly', sendEncodings: SIMULCAST }),
+      screen: pc.addTransceiver('video', { direction: 'sendonly' }),
+    }
     // Chromium runs a sender's transform only when it is there before the first negotiation.
     if (keys)
       try {
         protectSender(this.audio.sender, keys.forSender('audio'))
+        protectSender(this.video.camera.sender, keys.forSender('camera'))
+        protectSender(this.video.screen.sender, keys.forSender('screen'))
       } catch (e) {
         pc.close()
         this.pc = null
         return Promise.reject(e instanceof Error ? e : new Error(String(e)))
       }
     pc.ontrack = e => {
-      const from = e.streams[0]?.id
+      const stream = e.streams[0]?.id
+      const from = stream === undefined ? null : readStream(e.track.kind, stream)
       const keys = this.keys
-      if (keys) protectReceiver(e.receiver, (from && keys.from?.(from)) || keys)
-      if (from) for (const cb of this.trackCbs) cb(from, e.track)
+      if (keys) protectReceiver(e.receiver, (from && keys.from?.(from.sid)) || keys)
+      if (from) for (const cb of this.trackCbs) cb(from.sid, e.track, from.source)
     }
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') this.end({ why: 'closed' })
@@ -181,6 +245,28 @@ export class SfuClient {
   async stats(): Promise<Iterable<unknown> | null> {
     const report = await this.pc?.getStats()
     return report ? [...report.values()] : null
+  }
+
+  // Sends `track` (the client owns it from now on) as the camera or the screen, or nothing.
+  // `tune` then sets what its sender may spend.
+  async send(source: VideoSource, track: MediaStreamTrack | null, tune?: SenderTune) {
+    const t = this.video?.[source]
+    if (!t || this.ended) {
+      track?.stop()
+      return
+    }
+    const old = this.sent[source]
+    if (track) this.sent[source] = track
+    else delete this.sent[source]
+    await t.sender.replaceTrack(track)
+    old?.stop()
+    if (track && tune) await tune(t.sender)
+  }
+
+  // What this listener wants of the others' video, once it joined.
+  layers(l: Layers) {
+    if (this.ended || this.sid === null) return
+    this.ws?.send(JSON.stringify({ type: 'layers', ...l }))
   }
 
   leave() {
@@ -243,6 +329,8 @@ export class SfuClient {
     if (joined) joined.fail(new Error(end.why === 'refused' ? end.message : 'The call ended'))
     for (const t of this.owned) t.stop()
     this.owned = []
+    for (const t of Object.values(this.sent)) t.stop()
+    this.sent = {}
     for (const t of this.pc?.getReceivers() ?? []) t.track.stop()
     this.pc?.close()
     if (this.ws) {
@@ -254,19 +342,26 @@ export class SfuClient {
   }
 }
 
-// What a call needs from the media server: join with the microphone, and leave.
+// What a call needs from the media server: join with the microphone, send and ask for video,
+// and leave.
 export interface SfuLink {
   join(mic: MediaStreamTrack): Promise<void>
   leave(): void
+  // Sends a copy of the camera or the screen through the server (null: stops it), within the
+  // budget `tune` gives its sender.
+  send(source: VideoSource, track: MediaStreamTrack | null, tune?: SenderTune): Promise<void>
+  // The video the call shows now; the server sends only that.
+  show(wishes: VideoWishes): void
   // Names tracks whose participant became known since they arrived.
-  refresh?(): void
+  refresh(): void
   // The stats of the connection to the server; null before it is up.
   stats?(): Promise<Iterable<unknown> | null>
 }
 
-// What the media server tells a call: someone's microphone arrived or left, or the server is gone.
+// What the media server tells a call: someone's microphone, camera or screen arrived, someone
+// left, or the server is gone.
 export interface SfuEvents {
-  track(user: string, t: MediaStreamTrack): void
+  track(user: string, t: MediaStreamTrack, source: FrameSource): void
   gone(user: string): void
   ended(): void
 }
@@ -297,29 +392,73 @@ export function sfuLink(
   opts: SfuLinkOptions = {}
 ): SfuLink {
   const users = new Map<string, string>()
-  const waiting = new Map<string, MediaStreamTrack>()
+  const waiting = new Map<string, [MediaStreamTrack, FrameSource][]>()
+  const seen = new Set<string>()
   const named = (sid: string) => users.get(sid) ?? opts.userOf?.(sid) ?? null
-  client.onPeer((sid, user) => {
-    if (user === null) return
-    users.set(sid, user)
-    const t = waiting.get(sid)
-    if (t) {
-      waiting.delete(sid)
-      events.track(user, t)
+  let wishes: VideoWishes | null = null
+  let up = false
+  let sent = ''
+  let sentAt = -Infinity
+  let due: Cancel | null = null
+  // Tells the server the wishes in its own ids, when they changed, at most every so often.
+  const tell = () => {
+    if (!wishes || !up || due) return
+    const wait = sentAt + LAYERS_EVERY_MS - time().now()
+    if (wait > 0) {
+      due = time().after(wait, () => {
+        due = null
+        tell()
+      })
+      return
     }
-  })
-  client.onTrack((sid, t) => {
+    const want: Layers['want'] = []
+    for (const sid of seen) {
+      const user = named(sid)
+      if (user === null) continue
+      const q = wishes.cameras.get(user)
+      if (q !== undefined && q !== 'off') want.push({ sid: Number(sid), q })
+      if (wishes.screens.has(user)) want.push({ sid: Number(sid), q: 'h', screen: true })
+    }
+    const frame: Layers = { rest: 'off', want: want.slice(0, LAYERS_MAX) }
+    const key = JSON.stringify(frame)
+    if (key === sent) return
+    sent = key
+    sentAt = time().now()
+    client.layers(frame)
+  }
+  const flush = (sid: string) => {
     const user = named(sid)
-    if (user) events.track(user, t)
-    else waiting.set(sid, t)
+    const held = waiting.get(sid)
+    if (!user || !held) return
+    waiting.delete(sid)
+    for (const [t, source] of held) events.track(user, t, source)
+  }
+  client.onPeer((sid, user) => {
+    seen.add(sid)
+    if (user !== null) {
+      users.set(sid, user)
+      flush(sid)
+    }
+    tell()
+  })
+  client.onTrack((sid, t, source) => {
+    seen.add(sid)
+    const user = named(sid)
+    if (user) events.track(user, t, source)
+    else waiting.set(sid, [...(waiting.get(sid) ?? []), [t, source]])
+    tell()
   })
   client.onGone(sid => {
+    seen.delete(sid)
     waiting.delete(sid)
     const user = named(sid)
     users.delete(sid)
     if (user) events.gone(user)
   })
   client.onEnd(end => {
+    up = false
+    due?.()
+    due = null
     if (end.why !== 'left') events.ended()
   })
   return {
@@ -329,16 +468,19 @@ export function sfuLink(
         await client.join(target, opts.keys)
       } else await client.join(target, opts.keys)
       await client.publish(mic, 'audio')
+      up = true
+      tell()
     },
     leave: () => client.leave(),
     stats: () => client.stats(),
     refresh: () => {
-      for (const [sid, t] of waiting) {
-        const user = named(sid)
-        if (!user) continue
-        waiting.delete(sid)
-        events.track(user, t)
-      }
+      for (const sid of [...waiting.keys()]) flush(sid)
+      tell()
+    },
+    send: (source, track, tune) => client.send(source, track, tune),
+    show: next => {
+      wishes = next
+      tell()
     },
   }
 }

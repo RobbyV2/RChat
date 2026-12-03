@@ -20,7 +20,8 @@ const INDEX_MAX = 2 ** 22
 const PEER_IDS_MAX = 4
 const SENDERS_MAX = 8
 const DERIVED_MAX = 256
-const SPARES = 2
+// A join guards its audio, camera and screen senders at once.
+const SPARES = 3
 
 export const p2pKeyId = (index: number, generation: number) => index * 256 + (generation % 256)
 

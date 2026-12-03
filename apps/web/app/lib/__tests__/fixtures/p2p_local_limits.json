@@ -180,6 +180,7 @@
   "voice.fitAudio": 8,
   "voice.fitVideo": 4,
   "voice.sfuAt": 5,
+  "voice.lastN": 6,
   "calls.ringMs": 30000,
   "calls.ringGraceMs": 5000,
   "calls.ringsPerMin": 5,

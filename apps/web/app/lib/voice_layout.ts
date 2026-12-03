@@ -75,6 +75,33 @@ export const endedShares = (
     who => now.present.includes(who) && !now.sharing.includes(who)
   )
 
+// Past `n` people, the stage shows the `n` who spoke last (and those `keep` names, like your own
+// tile), in their usual order; the others are counted. Nobody heard yet ranks by that order.
+export const lastSpeakers = <T>(
+  people: readonly T[],
+  key: (p: T) => string,
+  spokeAt: ReadonlyMap<string, number>,
+  n: number,
+  keep: (p: T) => boolean = () => false
+): { shown: T[]; more: number } => {
+  if (people.length <= n) return { shown: [...people], more: 0 }
+  const kept = people.filter(keep)
+  const ranked = people
+    .map((p, i) => ({ p, i, at: spokeAt.get(key(p)) ?? -Infinity }))
+    .filter(r => !keep(r.p))
+    .sort((x, y) => y.at - x.at || x.i - y.i)
+    .slice(0, Math.max(0, n - kept.length))
+  const pick = new Set<T>([...kept, ...ranked.map(r => r.p)])
+  return { shown: people.filter(p => pick.has(p)), more: people.length - pick.size }
+}
+
+// The camera layer a tile of this height (CSS pixels, at `density` device pixels each) needs:
+// the low layer is a quarter of the camera's height and the middle one half of it.
+export const tileQuality = (height: number, density = 1): 'l' | 'm' | 'h' => {
+  const px = height * Math.min(Math.max(density, 1), 2)
+  return px <= 270 ? 'l' : px <= 540 ? 'm' : 'h'
+}
+
 export interface LiveShare {
   key: string
   id: string

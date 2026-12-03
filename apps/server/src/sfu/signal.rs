@@ -13,15 +13,17 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use utoipa::ToSchema;
 
-use super::{Refusal, SIGNALS, Sfu, Sid, Signal};
-use crate::api::access::switches::On;
-use crate::api::access::{Proof, not_found, resolve_channel, resolve_dm};
+use super::video::Role;
+use super::{Layers, Refusal, SIGNALS, Sfu, Sid, Signal};
+use crate::api::access::perms::held;
+use crate::api::access::switches::{On, Switches};
+use crate::api::access::{Proof, acting_refusal, not_found, resolve_channel, resolve_dm};
 use crate::api::error::Reason;
 use crate::api::{ApiError, Settings, user_for_token};
 use crate::db::{ChannelKind, User};
 use crate::limits::bucket::{Policy, Single};
 use crate::state::AppState;
-use rchat_settings::features::{Calls, P2pFeature, Sfu as SfuFeature};
+use rchat_settings::features::{Calls, P2pFeature, ScreenShare, Sfu as SfuFeature, Video};
 
 /// What a call through the media server belongs to.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
@@ -53,13 +55,31 @@ fn rid_in<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; 32], D::Error> {
         .ok_or_else(|| serde::de::Error::custom("rid is 32 bytes in base64url"))
 }
 
-/// A participant the access rules let into a call. Only `admit` makes one, and the media
-/// server takes nobody without it.
+/// The video the rules of a call let a participant publish.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Sends {
+    camera: bool,
+    screen: bool,
+}
+
+impl Sends {
+    /// What the switches `at` leave on, for someone who holds the right to video there.
+    fn at(switches: &Switches, video: bool) -> Sends {
+        Sends {
+            camera: video && switches.on::<Video>().is_ok(),
+            screen: video && switches.on::<ScreenShare>().is_ok(),
+        }
+    }
+}
+
+/// A participant the access rules let into a call, and the video they let it publish. Only
+/// `admit` makes one, and the media server takes nobody, and forwards no video, without it.
 #[derive(Debug)]
 pub(crate) struct Admitted {
     user: String,
     target: SfuTarget,
     shown: bool,
+    sends: Sends,
 }
 
 impl Admitted {
@@ -77,18 +97,40 @@ impl Admitted {
         self.shown.then_some(self.user.as_str())
     }
 
+    /// Whether the call's rules let it publish video of `role`.
+    pub(super) fn sends(&self, role: Role) -> bool {
+        match role {
+            Role::Camera => self.sends.camera,
+            Role::Screen => self.sends.screen,
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn fixture(user: &str, target: SfuTarget) -> Admitted {
         Admitted {
             user: user.to_string(),
             shown: !matches!(target, SfuTarget::P2p { .. }),
             target,
+            sends: Sends {
+                camera: true,
+                screen: true,
+            },
         }
+    }
+
+    /// The same participant, allowed to publish this video only.
+    #[cfg(test)]
+    pub(crate) fn sending(mut self, camera: bool, screen: bool) -> Admitted {
+        self.sends = Sends { camera, screen };
+        self
     }
 }
 
 /// Lets `user` into a call of `target`, or refuses with a uniform 404: guests, a switched-off
-/// media server or call kind, a channel or DM the gate hides, and someone not in the call.
+/// media server or call kind, a channel or DM the gate hides, and someone not in the call. In a
+/// voice channel, camera and screen need what their signals need there: the Video permission,
+/// no timeout, and the channel's Video and Screen share switches. Elsewhere the site's switches
+/// decide.
 pub(crate) async fn admit(
     state: &AppState,
     user: Option<&User>,
@@ -97,23 +139,28 @@ pub(crate) async fn admit(
     let user = user.ok_or_else(not_found)?;
     let settings = Settings::cached(&state.read()).await;
     On::<SfuFeature>::at_site(&settings).ok_or_else(not_found)?;
-    let shown = match &target {
+    let (shown, sends) = match &target {
         SfuTarget::Voice { channel_id } => {
             On::<Calls>::at_site(&settings).ok_or_else(not_found)?;
             let channel = resolve_channel(&state.read(), *channel_id, Some(user), &Proof::none())
                 .await
                 .map_err(|_| not_found())?;
+            let server = channel.server().name();
             let here = channel.kind() == ChannelKind::Voice
-                && crate::ws::calls::in_voice(
-                    state,
-                    channel.server().name(),
-                    *channel_id,
-                    &user.username,
-                );
+                && crate::ws::calls::in_voice(state, server, *channel_id, &user.username);
             if !here {
                 return Err(not_found());
             }
-            true
+            let acts = acting_refusal(&state.db, server, &user.username)
+                .await
+                .map_err(|_| not_found())?
+                .is_none();
+            let rights = channel
+                .member_rights(&state.db)
+                .await
+                .map_err(|_| not_found())?;
+            let video = acts && rights.holds(held::VIDEO);
+            (true, Sends::at(&channel.switches(&settings), video))
         }
         SfuTarget::Dm { dm_id } => {
             On::<Calls>::at_site(&settings).ok_or_else(not_found)?;
@@ -123,29 +170,29 @@ pub(crate) async fn admit(
             if !crate::ws::calls::in_call(state, *dm_id, &user.username) {
                 return Err(not_found());
             }
-            true
+            (true, Sends::at(&Switches::site(&settings), true))
         }
         SfuTarget::P2p { rid: _ } => {
             On::<P2pFeature>::at_site(&settings).ok_or_else(not_found)?;
-            false
+            (false, Sends::at(&Switches::site(&settings), true))
         }
     };
     Ok(Admitted {
         user: user.username.clone(),
         target,
         shown,
+        sends,
     })
 }
 
-/// Whether the session and access that let `joined` in still hold.
-async fn still(state: &AppState, token: &str, joined: &Joined) -> bool {
+/// The admission of `joined` as its session and the access rules say now; none once they no
+/// longer let it in.
+async fn still(state: &AppState, token: &str, joined: &Joined) -> Option<Admitted> {
     match user_for_token(state, token).await {
         Ok(Some(user)) if user.username == joined.user => {
-            admit(state, Some(&user), joined.target.clone())
-                .await
-                .is_ok()
+            admit(state, Some(&user), joined.target.clone()).await.ok()
         }
-        Ok(_) | Err(_) => false,
+        Ok(_) | Err(_) => None,
     }
 }
 
@@ -167,6 +214,14 @@ enum ClientFrame {
         sdp: String,
     },
     Leave,
+    Layers {
+        #[serde(default)]
+        last: Option<serde_json::Value>,
+        #[serde(default)]
+        rest: Option<serde_json::Value>,
+        #[serde(default)]
+        want: Option<serde_json::Value>,
+    },
     #[serde(other)]
     Other,
 }
@@ -233,17 +288,22 @@ const FRAMES_PER_SEC: f64 = 10.0;
 
 /// Signaling for calls through the media server.
 ///
-/// Off (404) unless `SFU_ENABLED` is on and this process has the `sfu` role. Frames are JSON objects tagged by `type`; unknown types and
-/// fields are ignored. The client sends `auth` `{token}` first, then `join`
-/// `{target, sdp}` with its SDP offer (`target` is `{"kind": "voice", "channel_id": n}`,
-/// `{"kind": "dm", "dm_id": n}` or `{"kind": "p2p", "rid": "<base64url of 32 bytes>"}`),
-/// `answer` `{sdp}` to each server offer, `offer` `{sdp}` to renegotiate, and `leave`. The
-/// server sends `joined` `{sid, sdp}` with its answer, `offer` `{sdp}` when tracks are added
-/// or removed, `answer` `{sdp}`, `peer` `{sid, user}` for each other participant (`user` is
-/// null in P2P calls; each forwarded track's stream id is the sender's `sid`), `gone`
-/// `{sid}`, `error` `{message}` and `left`. A voice channel needs the account in it, a DM
-/// call needs the account in the answered call, and P2P calls need an account; anything else
-/// is `Not found`. Frames are at most 64 KiB.
+/// Off (404) unless `SFU_ENABLED` is on and this process has the `sfu` role. Frames are JSON
+/// objects tagged by `type`; unknown types and fields are ignored. The client sends `auth`
+/// `{token}` first, then `join` `{target, sdp}` with its SDP offer (`target` is
+/// `{"kind": "voice", "channel_id": n}`, `{"kind": "dm", "dm_id": n}` or
+/// `{"kind": "p2p", "rid": "<base64url of 32 bytes>"}`), `answer` `{sdp}` to each server offer,
+/// `offer` `{sdp}` to renegotiate, `layers` `{rest, want, last}` for the video it gets, and
+/// `leave`. In `layers`, a `want` entry `{sid, q}` caps one sender's camera and
+/// `{sid, q, screen: true}` its screen (`q` is `h`, `m`, `l` or `off`), video without an entry
+/// gets `rest` (`h` when absent), and `last` limits cameras to those of that many most recent
+/// speakers. The server sends `joined` `{sid, sdp}` with its answer, `offer` `{sdp}` when
+/// tracks are added or removed, `answer` `{sdp}`, `peer` `{sid, user}` for each other
+/// participant (`user` is null in P2P calls; each forwarded track's stream id is the sender's
+/// `sid`, followed by `-screen` for a screen), `gone` `{sid}`, `error` `{message}` and `left`.
+/// A voice channel needs the account in it, a DM call needs the account in the answered call,
+/// and P2P calls need an account; anything else is `Not found`. Video is forwarded only from
+/// participants the call lets publish it. Frames are at most 64 KiB.
 #[utoipa::path(get, path = "/api/v1/sfu/ws", tag = "Realtime", responses((status = 101, description = "WebSocket upgrade"), (status = 404, description = "The media server does not run here", body = crate::api::ApiErrorBody)), security(()))]
 pub async fn sfu_socket(
     State(state): State<AppState>,
@@ -359,11 +419,14 @@ async fn session(state: AppState, sfu: Arc<Sfu>, mut socket: WebSocket) {
             }
             _ = recheck.tick(), if joined.is_some() => {
                 let (Some(j), Some(token)) = (&joined, &token) else { continue };
-                if !Box::pin(still(&state, token, j)).await {
-                    sfu.leave(j.sid).await;
-                    joined = None;
-                    if !send(&mut socket, &ServerFrame::Left).await {
-                        break;
+                match Box::pin(still(&state, token, j)).await {
+                    Some(admitted) => sfu.readmit(j.sid, admitted).await,
+                    None => {
+                        sfu.leave(j.sid).await;
+                        joined = None;
+                        if !send(&mut socket, &ServerFrame::Left).await {
+                            break;
+                        }
                     }
                 }
             }
@@ -429,6 +492,13 @@ async fn client_frame(
             if let Some(j) = joined.take() {
                 sfu.leave(j.sid).await;
                 return send(socket, &ServerFrame::Left).await;
+            }
+            true
+        }
+        ClientFrame::Layers { last, rest, want } => {
+            if let Some(j) = joined {
+                let layers = Layers::parse(last.as_ref(), rest.as_ref(), want.as_ref());
+                sfu.layers(j.sid, layers).await;
             }
             true
         }

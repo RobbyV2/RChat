@@ -46,6 +46,7 @@ export const p2pSfu = (deps: {
       })
       const link = sfuLink(client, { kind: 'p2p', rid }, events, { keys: sealed, userOf })
       return {
+        ...link,
         join: async mic => {
           if (!e2eeSupported()) throw new Error('Encoded transforms are not supported')
           await keys.ready()
@@ -56,7 +57,6 @@ export const p2pSfu = (deps: {
           link.leave()
           if (client.sid !== null) voice.sfuJoined(rid, null)
         },
-        refresh: () => link.refresh?.(),
       }
     },
   }

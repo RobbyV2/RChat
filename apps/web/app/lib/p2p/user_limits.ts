@@ -7,7 +7,7 @@ import { jsonObject, jsonOr } from '../schema'
 // What one account runs P2P with: the instance's P2P_LIMITS (its `local.` names), then the
 // user's own overrides from Settings > Peer-to-peer > Advanced, each clamped to its range. Read
 // once per P2P start. The overrides are stored per account: { v: 1, roomBytes?, serverBytes?,
-// totalBytes?, hiddenPauseMs?, sfuAt? }, only where they differ from the instance's value.
+// totalBytes?, hiddenPauseMs?, sfuAt?, lastN? }, only where they differ from the instance's value.
 
 export const USER_LIMITS = {
   roomBytes: 'dag.roomBytes',
@@ -15,6 +15,7 @@ export const USER_LIMITS = {
   totalBytes: 'dag.totalBytes',
   hiddenPauseMs: 'node.hiddenPauseMs',
   sfuAt: 'voice.sfuAt',
+  lastN: 'voice.lastN',
 } as const
 
 export type UserField = keyof typeof USER_LIMITS
@@ -26,6 +27,7 @@ export interface UserLimits {
   totalBytes?: number
   hiddenPauseMs?: number
   sfuAt?: number
+  lastN?: number
 }
 
 const FIELDS = Object.keys(USER_LIMITS) as UserField[]
@@ -40,6 +42,7 @@ const CHOICES: Record<UserField, readonly number[]> = {
   totalBytes: [256, 512, 1024, 2048, 4096, 16_384, 65_536].map(n => n * MIB),
   hiddenPauseMs: [1, 5, 15, 60, 4 * 60, 24 * 60].map(n => n * MIN),
   sfuAt: [2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 50],
+  lastN: [2, 4, 6, 9, 12, 16, 25],
 }
 
 const clamp = (name: string, v: number) => {
@@ -139,7 +142,7 @@ export const limitChoices = (f: UserField, def: number, cur = def) =>
   [...new Set([...CHOICES[f], def, cur].map(v => clamp(USER_LIMITS[f], v)))].sort((a, b) => a - b)
 
 export const limitText = (f: UserField, v: number) =>
-  f === 'sfuAt'
+  f === 'sfuAt' || f === 'lastN'
     ? plural(v, 'person', 'people')
     : f !== 'hiddenPauseMs'
       ? fmtSize(v)

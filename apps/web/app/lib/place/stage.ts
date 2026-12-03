@@ -10,6 +10,7 @@ import { peerVoiceFull } from '../p2p/roles'
 import type { VoiceUser } from '../p2p/voice'
 import { asAccount } from '../people'
 import type { RtcManager } from '../rtc'
+import type { Quality } from '../sfu/client'
 import type { WatchControl } from '../media_watch'
 import { channelCan, hostedVoiceFull, voiceHushedIn, voiceMutedIn } from '../selectors'
 import type { RChatState } from '../store_types'
@@ -96,6 +97,9 @@ interface StageMedia {
   own: (quiet: boolean) => SeatMedia
   seat: (who: string, quiet: boolean, hidden: boolean) => SeatMedia
   share: (who: string, self: boolean, hidden: boolean) => ShareMedia
+  // The cameras the stage `view` draws while the reader is in it, each at most at a quality
+  // (null: it draws none). A call through the media server gets only those.
+  show: (view: symbol, cameras: ReadonlyMap<string, Quality> | null) => void
   join: () => void
 }
 
@@ -269,6 +273,7 @@ const hostedVoice = (place: HostedServer, channel: string | null): StageMedia =>
     seat: (who, quiet, hidden) =>
       rtcSeat(rtc, id !== null && store.getState().voice?.channelId === id, who, quiet, hidden),
     share: (who, self, hidden) => rtcShare(rtc, who, self, hidden),
+    show: (view, cameras) => rtc.show(view, cameras),
     join: () => {
       if (id !== null) void store.getState().joinVoice(server, id)
     },
@@ -371,6 +376,7 @@ const hostedCall = (place: HostedDm): StageMedia => {
         picture: watch && !watch.watching ? p2p.remotePicture : null,
       }
     },
+    show: (view, cameras) => rtc.show(view, cameras),
     join: () => {},
   }
 }
@@ -453,6 +459,7 @@ const roomVoice = (place: P2pRoom, channel: string | null): StageMedia => {
     own: quiet => rtcOwn(app.callRtc, useP2p.getState().me ?? '', quiet),
     seat: (who, quiet, hidden) => rtcSeat(app.callRtc, get().joined, who, quiet, hidden),
     share: (who, self, hidden) => rtcShare(app.callRtc, who, self, hidden),
+    show: (view, cameras) => app.callRtc.show(view, cameras),
     join: () => void app.p2pVoice.join(room, ch),
   }
 }
@@ -531,6 +538,7 @@ const contactCall = (place: P2pDm): StageMedia => {
     own: quiet => rtcOwn(app.callRtc, useP2p.getState().me ?? '', quiet),
     seat: (who, quiet, hidden) => rtcSeat(app.callRtc, get().joined, who, quiet, hidden),
     share: (who, self, hidden) => rtcShare(app.callRtc, who, self, hidden),
+    show: (view, cameras) => app.callRtc.show(view, cameras),
     join: () => {},
   }
 }

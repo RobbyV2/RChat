@@ -117,6 +117,12 @@ describe('P2P frame keys', () => {
     expect(await opens(ben, await seal(three, 3, 0n))).not.toBeNull()
   })
 
+  test('a join can guard its audio, camera and screen at once', async () => {
+    const keys = await party(new ManualClock())
+    const senders = (['audio', 'camera', 'screen'] as const).map(s => keys.forSender(s))
+    expect(new Set(senders.map(s => s.current().key)).size).toBe(3)
+  })
+
   test('a transform that starts while a rotation runs moves to the new secret too', async () => {
     const clock = new ManualClock()
     const ann = await party(clock)
@@ -208,5 +214,10 @@ describe('P2P calls on the media server', () => {
     await link.join(mic).catch(() => (refused = true))
     expect(refused).toBe(true)
     expect(sockets).toBe(0)
+    // The link hands video to its client, which owns a track it can't send and stops it.
+    let stopped = false
+    const camera = { kind: 'video', stop: () => (stopped = true) } as unknown as MediaStreamTrack
+    await link.send('camera', camera)
+    expect(stopped).toBe(true)
   })
 })

@@ -17,9 +17,11 @@ import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type ReactNode,
   type RefObject,
 } from 'react'
@@ -71,8 +73,10 @@ import {
   fitGrid,
   gridPages,
   keepFocus,
+  lastSpeakers,
   screenKey,
   stageTiles,
+  tileQuality,
   toggleFocus,
   type LinkQuality,
   type LiveShare,
@@ -104,7 +108,9 @@ import {
 } from '../lib/timeouts'
 import { useStable } from '../lib/stable_key'
 import { time } from '../lib/platform/time'
+import { instanceLocal, limitsFor } from '../lib/p2p/user_limits'
 import type { Cancel } from '../lib/clock'
+import type { Quality } from '../lib/sfu/client'
 import { Button, CallButton, CardButton, Hotspot, IconButton, LinkButton, Pill } from './controls'
 import { FUNCTIONAL } from '../lib/motion/functional'
 import { plays, playsOnly } from '../lib/motion/play'
@@ -264,6 +270,52 @@ interface TileData {
   picture?: string | null
   // A share that ended while the reader watched it.
   ended?: boolean
+  // The tile that counts the people the stage leaves out.
+  more?: number
+}
+
+const MORE_KEY = '\0more'
+
+// How tall a tile of the strip beside a focused one is at most, in CSS pixels.
+const STRIP_HEIGHT = 90
+
+// How many people the stage shows: the cameras of the last speakers.
+function useLastN() {
+  const { conn } = useAccount()
+  const me = useStore(s => s.me?.username ?? null)
+  const info = useStore(s => s.instance)
+  return useMemo(
+    () => (me ? limitsFor(me, conn) : instanceLocal(info)).voice.lastN,
+    [me, conn, info]
+  )
+}
+
+function MoreTile({
+  count,
+  width,
+  height,
+  compact,
+}: {
+  count: number
+  width?: number
+  height?: number
+  compact: boolean
+}) {
+  return (
+    <div
+      data-tile-more
+      style={{ width, height }}
+      className={`flex shrink-0 items-center justify-center rounded-xl bg-surface-container-high text-on-surface-variant select-none ${
+        width === undefined && height === undefined
+          ? compact
+            ? 'aspect-video w-32 sm:w-40'
+            : 'h-full w-full'
+          : ''
+      }`}
+    >
+      <span className="text-lg font-semibold">{count} more</span>
+    </div>
+  )
 }
 
 export function LiveBadge({
@@ -796,7 +848,7 @@ function StageHeader({
   )
 }
 
-const RELAY_TITLE = 'Server relay: audio goes through the server, not to each person'
+const RELAY_TITLE = 'Server relay: audio and video go through the server, not to each person'
 
 const QUALITY: Record<LinkQuality, { label: string; cls: string; Icon: typeof Signal }> = {
   good: { label: 'Voice Connected', cls: 'text-status-green', Icon: Signal },
@@ -852,12 +904,22 @@ function CallLine() {
 
 // How far a P2P voice mesh goes, past `voice.fitAudio` people (`fitVideo` with video). Joining
 // is never blocked.
-export function MeshNotice({ users, at }: { users: readonly VoiceUser[]; at: 'stage' | 'dock' }) {
+// What a P2P voice channel says once it holds more people than device-to-device links carry
+// well. A call that goes through the server relay says nothing.
+export function MeshNotice({
+  users,
+  at,
+  relayed,
+}: {
+  users: readonly VoiceUser[]
+  at: 'stage' | 'dock'
+  relayed: boolean
+}) {
   const identity = useP2pApp()
   const p2pApp = identity?.p2p
 
   const fit = p2pApp?.limits().voice
-  if (!fit) return null
+  if (!fit || relayed) return null
   if (
     !pastFit(
       users.length,
@@ -1087,7 +1149,7 @@ function VoiceDockBody() {
             />
           </Row>
         </Surface>
-        {roomVoice && <MeshNotice users={users} at="dock" />}
+        {roomVoice && <MeshNotice users={users} at="dock" relayed={relay} />}
         <CallControls size="sm" />
       </Stack>
     </Surface>
@@ -1215,10 +1277,24 @@ function Stage({
       sharing: false,
     }
   }
-  const live = stageTiles(
-    people.map(p => (screenOf(p) === null ? p : { ...p, sharing: true })),
-    screenOf
+  const seats = people.map(p => (screenOf(p) === null ? p : { ...p, sharing: true }))
+  const speakers = useStable(seats.filter(p => p.speaking).map(p => p.key))
+  const [spokeAt, setSpokeAt] = useState<ReadonlyMap<string, number>>(() => new Map())
+  useEffect(() => {
+    if (speakers.length === 0) return
+    const at = time().now()
+    setSpokeAt(old => new Map([...old, ...speakers.map((k): [string, number] => [k, at])]))
+  }, [speakers])
+  const lastN = useLastN()
+  const picked = lastSpeakers(
+    seats,
+    p => p.key,
+    new Map([...spokeAt, ...speakers.map((k): [string, number] => [k, Infinity])]),
+    lastN,
+    p => p.key === self
   )
+  const shown = new Set(picked.shown)
+  const live = stageTiles(seats, screenOf).filter(t => t.screen || shown.has(t))
   // Shares that ended while the reader watched them keep a tile that says so.
   const [ended, setEnded] = useState<readonly string[]>([])
   const sharingNow = useStable(live.filter(t => t.screen).map(t => t.user.username))
@@ -1247,6 +1323,17 @@ function Stage({
       })),
     ...live,
   ]
+  const left = seats.find(p => !shown.has(p))
+  if (left && picked.more > 0)
+    tiles.push({
+      ...left,
+      key: MORE_KEY,
+      stream: null,
+      hasVideo: false,
+      speaking: false,
+      screen: false,
+      more: picked.more,
+    })
   // With automatic watching, each new share is watched once; stopping it stays stopped.
   const watchStreams = useDisplay(s => s.display.watchStreams)
   useEffect(() => {
@@ -1278,6 +1365,7 @@ function Stage({
     })
   }
   const head = st.head
+  const relayed = useCall()?.state.relay ?? false
   const callDm = useStore(s => (s.call?.kind === 'rtc' ? s.call.dmId : null))
   const dmOfCall = useStore(s =>
     callDm === null ? null : (s.dms.find(d => d.id === callDm) ?? null)
@@ -1350,32 +1438,79 @@ function Stage({
   const anyVideo = tiles.some(t => t.hasVideo)
   const bar = useRef<HTMLDivElement>(null)
   const { idle, wake } = useIdle(joined && anyVideo && !coarse, bar)
+  // The controls float over the stage's end: the stage keeps their height clear.
+  const [barHeight, setBarHeight] = useState(0)
+  useLayoutEffect(() => {
+    const el = bar.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(() => setBarHeight(el.offsetHeight))
+    watch.observe(el)
+    setBarHeight(el.offsetHeight)
+    return () => watch.disconnect()
+  }, [joined])
   const fit = fitGrid(tiles.length, box.width, box.height)
   const pages = gridPages(tiles.length, box)
   const focused = focus === null ? undefined : tiles.find(t => t.key === focus)
   const others = tiles.filter(t => t.key !== focus)
+  const paged = coarse && pages.count > 1
 
-  const tile = (t: TileData, mode: 'grid' | 'focus' | 'strip', grid = fit) => (
-    <Tile
-      key={t.key}
-      tile={t}
-      playbackPlace={
-        joined && t.user.username !== self && !t.pending && !t.ended ? place : undefined
-      }
-      server={server}
-      focused={mode === 'focus'}
-      compact={mode === 'strip'}
-      width={mode === 'grid' ? grid.width : undefined}
-      height={mode === 'grid' ? grid.height : undefined}
-      onToggle={() => {
-        firstTile.current = tiles.findIndex(item => item.key === t.key)
-        refocus.current = t.key
-        setFocus(toggleFocus(focus, t.key))
-      }}
-      adding={watchedNow.length > 0}
-      onClose={t.ended ? () => setEnded(ended.filter(who => who !== t.user.username)) : undefined}
-    />
+  // The others' cameras the stage draws, each with the layer its tile's size needs.
+  const density = typeof window === 'undefined' ? 1 : window.devicePixelRatio
+  const tileHeight = (t: TileData) =>
+    focused
+      ? t.key === focused.key
+        ? box.height
+        : STRIP_HEIGHT
+      : paged
+        ? fitGrid(pages.size, box.width, box.height).height
+        : fit.height
+  const drawn = useStable(
+    joined
+      ? tiles.flatMap((t): [string, Quality][] =>
+          t.screen || t.more || t.pending || t.key === self
+            ? []
+            : [[t.key, tileQuality(tileHeight(t), density)]]
+        )
+      : null
   )
+  const [view] = useState(() => Symbol('stage'))
+  useEffect(() => {
+    if (drawn) stage.show(view, new Map(drawn))
+  }, [stage, view, drawn])
+  useEffect(() => {
+    if (joined) return () => stage.show(view, null)
+  }, [stage, view, joined])
+
+  const tile = (t: TileData, mode: 'grid' | 'focus' | 'strip', grid = fit) =>
+    t.more ? (
+      <MoreTile
+        key={t.key}
+        count={t.more}
+        compact={mode === 'strip'}
+        width={mode === 'grid' ? grid.width : undefined}
+        height={mode === 'grid' ? grid.height : undefined}
+      />
+    ) : (
+      <Tile
+        key={t.key}
+        tile={t}
+        playbackPlace={
+          joined && t.user.username !== self && !t.pending && !t.ended ? place : undefined
+        }
+        server={server}
+        focused={mode === 'focus'}
+        compact={mode === 'strip'}
+        width={mode === 'grid' ? grid.width : undefined}
+        height={mode === 'grid' ? grid.height : undefined}
+        onToggle={() => {
+          firstTile.current = tiles.findIndex(item => item.key === t.key)
+          refocus.current = t.key
+          setFocus(toggleFocus(focus, t.key))
+        }}
+        adding={watchedNow.length > 0}
+        onClose={t.ended ? () => setEnded(ended.filter(who => who !== t.user.username)) : undefined}
+      />
+    )
 
   return (
     <div
@@ -1443,11 +1578,12 @@ function Stage({
           <ChannelTopic channel={st.topic} variant="voice" />
         </Surface>
       )}
-      {st.mesh && <MeshNotice users={st.mesh} at="stage" />}
+      {st.mesh && <MeshNotice users={st.mesh} at="stage" relayed={joined && relayed} />}
       {head?.kind === 'dm' && !head.direct && callDm !== null && <CallNotices dm={callDm} />}
       <div
         ref={area}
         {...playsOnly('call.tile')}
+        style={{ '--stage-bar': `${barHeight}px` } as CSSProperties}
         className={`voice-stage min-h-0 flex-1 overflow-y-auto ${
           st.clear ? 'voice-stage-clear' : ''
         }`}
@@ -1466,7 +1602,7 @@ function Stage({
               </Row>
             )}
           </Stack>
-        ) : coarse && pages.count > 1 ? (
+        ) : paged ? (
           <VoicePages
             tiles={tiles}
             pages={pages}

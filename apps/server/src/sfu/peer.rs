@@ -1,18 +1,143 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use str0m::bwe::Bitrate;
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 use str0m::media::{Direction, MediaKind, Mid};
 use str0m::{Event, Output, Rtc};
 use tokio::sync::mpsc;
 
 use super::signal::Admitted;
+use super::video::{self, Asks, Pick, Recency, Role, Source, Wish};
 use super::{Sid, Signal};
+
+/// How long a subscriber's bandwidth share holds before it is worked out again.
+const SHARE_EVERY: Duration = Duration::from_millis(250);
+
+/// One track a peer publishes.
+pub(super) struct TrackIn {
+    pub mid: Mid,
+    pub media: InMedia,
+}
+
+pub(super) enum InMedia {
+    Audio,
+    Video { role: Role, source: Source },
+}
+
+impl TrackIn {
+    pub fn kind(&self) -> MediaKind {
+        match self.media {
+            InMedia::Audio => MediaKind::Audio,
+            InMedia::Video { .. } => MediaKind::Video,
+        }
+    }
+
+    /// Whether others get it yet: audio at once, video after its first frame.
+    pub fn started(&self) -> bool {
+        match &self.media {
+            InMedia::Audio => true,
+            InMedia::Video { role: _, source } => source.started(),
+        }
+    }
+}
 
 /// One forwarded track: `from` (a publisher's track) to this peer, on its own m-line.
 pub(super) struct TrackOut {
     pub from: (Sid, Mid),
-    pub kind: MediaKind,
+    pub media: OutMedia,
     pub state: OutState,
+}
+
+pub(super) enum OutMedia {
+    Audio,
+    Video { role: Role, pick: Pick },
+}
+
+impl OutMedia {
+    pub fn of(track: &TrackIn) -> OutMedia {
+        match track.media {
+            InMedia::Audio => OutMedia::Audio,
+            InMedia::Video { role, source: _ } => OutMedia::Video {
+                role,
+                pick: Pick::default(),
+            },
+        }
+    }
+
+    fn kind(&self) -> MediaKind {
+        match self {
+            OutMedia::Audio => MediaKind::Audio,
+            OutMedia::Video { .. } => MediaKind::Video,
+        }
+    }
+
+    /// The stream id a forwarded track of `publisher` goes out under: its `sid`, and for a
+    /// screen `-screen` after it.
+    fn stream(&self, publisher: Sid) -> String {
+        match self {
+            OutMedia::Audio
+            | OutMedia::Video {
+                role: Role::Camera,
+                pick: _,
+            } => publisher.to_string(),
+            OutMedia::Video {
+                role: Role::Screen,
+                pick: _,
+            } => format!("{publisher}-screen"),
+        }
+    }
+}
+
+/// What the bandwidth toward a subscriber is known to be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Estimate {
+    #[default]
+    None,
+    Measured(u64),
+    #[cfg(test)]
+    Fixed(u64),
+}
+
+/// How a peer receives video: what it asked for, and its bandwidth.
+#[derive(Debug, Default)]
+pub(super) struct Sub {
+    pub asks: Asks,
+    estimate: Estimate,
+    share: Option<(Instant, Option<u64>)>,
+    desired: u64,
+}
+
+impl Sub {
+    pub fn measured(&mut self, bps: u64) {
+        match self.estimate {
+            Estimate::None | Estimate::Measured(_) => {
+                self.estimate = Estimate::Measured(bps);
+                self.share = None;
+            }
+            #[cfg(test)]
+            Estimate::Fixed(_) => {}
+        }
+    }
+
+    #[cfg(test)]
+    pub fn fix(&mut self, bps: u64) {
+        self.estimate = Estimate::Fixed(bps);
+        self.share = None;
+    }
+
+    pub fn asked(&mut self, layers: video::Layers) {
+        self.asks.apply(layers);
+        self.share = None;
+    }
+
+    fn bps(&self) -> Option<u64> {
+        match self.estimate {
+            Estimate::None => None,
+            Estimate::Measured(bps) => Some(bps),
+            #[cfg(test)]
+            Estimate::Fixed(bps) => Some(bps),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,8 +170,9 @@ pub(super) struct Peer {
     pub connected: bool,
     pub dead: bool,
     /// The tracks it publishes.
-    pub tracks_in: Vec<(Mid, MediaKind)>,
+    pub tracks_in: Vec<TrackIn>,
     pub tracks_out: Vec<TrackOut>,
+    pub sub: Sub,
     pending: Option<SdpPendingOffer>,
 }
 
@@ -75,6 +201,7 @@ impl Peer {
             dead: false,
             tracks_in: Vec::new(),
             tracks_out: Vec::new(),
+            sub: Sub::default(),
             pending: None,
         }
     }
@@ -118,10 +245,10 @@ impl Peer {
             match track.state {
                 OutState::ToOpen => {
                     let mid = change.add_media(
-                        track.kind,
+                        track.media.kind(),
                         Direction::SendOnly,
-                        Some(track.from.0.to_string()),
-                        None,
+                        Some(track.media.stream(track.from.0)),
+                        Some(track.from.1.to_string()),
                         None,
                     );
                     track.state = OutState::Negotiating(mid);
@@ -163,6 +290,7 @@ impl Peer {
         }
         self.tracks_out
             .retain(|t| !matches!(t.state, OutState::NegotiatingStop(_)));
+        self.sub.share = None;
     }
 
     /// Answers an offer of the participant. It replaces the server's own offer, which goes out
@@ -200,6 +328,7 @@ impl Peer {
                 OutState::ToStop(_) | OutState::NegotiatingStop(_) => true,
             }
         });
+        self.sub.share = None;
         ended
     }
 
@@ -215,6 +344,97 @@ impl Peer {
                 | OutState::ToStop(_)
                 | OutState::NegotiatingStop(_) => None,
             })
+    }
+
+    /// The open m-line that carries the video `from` here, and what it gets of it.
+    pub fn video_out(&mut self, from: (Sid, Mid)) -> Option<(Mid, &mut Pick)> {
+        self.tracks_out
+            .iter_mut()
+            .find(|t| t.from == from)
+            .and_then(|t| match (&mut t.media, t.state) {
+                (OutMedia::Video { role: _, pick }, OutState::Open(m)) => Some((m, pick)),
+                (OutMedia::Audio, _)
+                | (
+                    OutMedia::Video { .. },
+                    OutState::ToOpen
+                    | OutState::Negotiating(_)
+                    | OutState::ToStop(_)
+                    | OutState::NegotiatingStop(_),
+                ) => None,
+            })
+    }
+
+    /// The video track forwarded here on `mid`, and the encoding it gets of it.
+    pub fn video_on(&self, mid: Mid) -> Option<((Sid, Mid), video::Enc)> {
+        self.tracks_out
+            .iter()
+            .find_map(|t| match (&t.media, t.state) {
+                (OutMedia::Video { role: _, pick }, OutState::Open(m)) if m == mid => {
+                    pick.current().map(|enc| (t.from, enc))
+                }
+                _ => None,
+            })
+    }
+
+    /// The video track `mid` it publishes.
+    pub fn video_in(&mut self, mid: Mid) -> Option<(Role, &mut Source)> {
+        self.tracks_in
+            .iter_mut()
+            .find(|t| t.mid == mid)
+            .and_then(|t| match &mut t.media {
+                InMedia::Video { role, source } => Some((*role, source)),
+                InMedia::Audio => None,
+            })
+    }
+
+    /// What each camera it gets may use of its bandwidth, worked out again at most every
+    /// `SHARE_EVERY`. It also tells the bandwidth estimator what the wanted video needs.
+    pub fn share(&mut self, recency: &Recency, now: Instant) -> Option<u64> {
+        if let Some((at, share)) = self.sub.share
+            && now.saturating_duration_since(at) < SHARE_EVERY
+        {
+            return share;
+        }
+        let (mut audio, mut screens, mut cameras, mut wanted) = (0, 0, 0, 0);
+        for t in self.tracks_out.iter().filter(|t| t.live()) {
+            match &t.media {
+                OutMedia::Audio => audio += 1,
+                OutMedia::Video {
+                    role: Role::Screen,
+                    pick: _,
+                } => match self.sub.asks.wish(t.from.0, Role::Screen) {
+                    Wish::Up(_) => screens += 1,
+                    Wish::Off => {}
+                },
+                OutMedia::Video {
+                    role: Role::Camera,
+                    pick: _,
+                } => {
+                    let publisher = t.from.0;
+                    let shown = recency.camera_live(publisher, now)
+                        && recency.within(self.sub.asks.last, self.sid, publisher);
+                    match self.sub.asks.wish(publisher, Role::Camera) {
+                        Wish::Up(cap) if shown => {
+                            cameras += 1;
+                            wanted += cap.bps();
+                        }
+                        Wish::Up(_) | Wish::Off => {}
+                    }
+                }
+            }
+        }
+        let share = video::share(self.sub.bps(), audio, screens, cameras);
+        self.sub.share = Some((now, share));
+        let desired = wanted
+            + screens as u64 * video::HIGH_BPS
+            + audio.min(super::forward::LOUDEST) as u64 * video::AUDIO_BPS;
+        if desired != self.sub.desired {
+            self.sub.desired = desired;
+            self.rtc
+                .bwe()
+                .set_bitrate(Bitrate::ZERO, Bitrate::bps(desired));
+        }
+        share
     }
 
     /// Live streams it gets.

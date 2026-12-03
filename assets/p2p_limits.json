@@ -182,6 +182,7 @@
     "voice.fitAudio": [8, 2, 1000],
     "voice.fitVideo": [4, 2, 1000],
     "voice.sfuAt": [5, 2, 1000],
+    "voice.lastN": [6, 1, 100],
     "calls.ringMs": [30000, 10000, 300000],
     "calls.ringGraceMs": [5000, 1000, 60000],
     "calls.ringsPerMin": [5, 1, 100],

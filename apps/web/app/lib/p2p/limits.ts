@@ -352,6 +352,9 @@ const DEFAULTS = {
     fitVideo: 4,
     // Calls of more people than this go through the instance's media server, when it has one.
     sfuAt: 5,
+    // A call shows this many people, those who spoke last; the media server sends only their
+    // cameras.
+    lastN: 6,
   },
   calls: {
     ringMs: 30_000,
@@ -750,6 +753,7 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
     fitAudio: [2, 1000],
     fitVideo: [2, 1000],
     sfuAt: [2, 1000],
+    lastN: [1, 100],
   },
   calls: {
     ringMs: [10_000, 5 * MIN],

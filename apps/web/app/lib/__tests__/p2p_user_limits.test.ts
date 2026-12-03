@@ -99,6 +99,7 @@ describe('user P2P limits', () => {
       totalBytes: 4 * GIB,
       hiddenPauseMs: 15 * 60_000,
       sfuAt: 3,
+      lastN: 4,
     })
     expect([
       l.dag.roomBytes,
@@ -106,13 +107,15 @@ describe('user P2P limits', () => {
       l.dag.totalBytes,
       l.node.hiddenPauseMs,
       l.voice.sfuAt,
-    ]).toEqual([64 * MIB, 2 * GIB, 4 * GIB, 15 * 60_000, 3])
+      l.voice.lastN,
+    ]).toEqual([64 * MIB, 2 * GIB, 4 * GIB, 15 * 60_000, 3, 4])
     expect(USER_LIMITS).toEqual({
       roomBytes: 'dag.roomBytes',
       serverBytes: 'dag.serverBytes',
       totalBytes: 'dag.totalBytes',
       hiddenPauseMs: 'node.hiddenPauseMs',
       sfuAt: 'voice.sfuAt',
+      lastN: 'voice.lastN',
     })
   })
 

@@ -1337,6 +1337,9 @@ const fakeServer = (at: number, extra: Partial<SfuPlan> = {}) => {
     mic: MediaStreamTrack | null
     left: boolean
     session: string
+    sent: [string, unknown][]
+    tuned: string[]
+    shown: { cameras: string[]; screens: string[] }[]
   }[] = []
   const plan: SfuPlan = {
     offered: () => true,
@@ -1345,7 +1348,15 @@ const fakeServer = (at: number, extra: Partial<SfuPlan> = {}) => {
     ...extra,
     open: (target, events) => {
       const session = extra.session?.(target) ?? ''
-      const link = { events, mic: null as MediaStreamTrack | null, left: false, session }
+      const link = {
+        events,
+        mic: null as MediaStreamTrack | null,
+        left: false,
+        session,
+        sent: [] as [string, unknown][],
+        tuned: [] as string[],
+        shown: [] as { cameras: string[]; screens: string[] }[],
+      }
       links.push(link)
       return {
         join: async mic => {
@@ -1354,6 +1365,17 @@ const fakeServer = (at: number, extra: Partial<SfuPlan> = {}) => {
         leave: () => {
           link.left = true
         },
+        send: async (source, track, tune) => {
+          link.sent.push([source, track])
+          if (tune) link.tuned.push(source)
+        },
+        show: ({ cameras, screens }) => {
+          link.shown.push({
+            cameras: [...cameras].map(([u, q]) => `${u}:${q}`).sort(),
+            screens: [...screens].sort(),
+          })
+        },
+        refresh: () => {},
       }
     },
   }
@@ -1396,13 +1418,13 @@ describe('the media server', () => {
     expect(link.mic).not.toBeNull()
     expect(link.mic as unknown).not.toBe(local(alice))
     const fromBob = new FakeTrack('audio') as unknown as MediaStreamTrack
-    link.events.track('bob', fromBob)
+    link.events.track('bob', fromBob, 'audio')
     await settle()
     expect(alice.transport()).toBe('hybrid')
     expect(micTo(alice, 'bob')).toBeNull()
     expect(micTo(alice, 'carol')).toBe(local(alice))
     expect(heardMic(alice, 'bob')).toBe(fromBob)
-    link.events.track('carol', new FakeTrack('audio') as unknown as MediaStreamTrack)
+    link.events.track('carol', new FakeTrack('audio') as unknown as MediaStreamTrack, 'audio')
     await settle()
     expect(alice.transport()).toBe('sfu')
     expect(micTo(alice, 'carol')).toBeNull()
@@ -1412,8 +1434,8 @@ describe('the media server', () => {
     const { alice, servers } = await call(2)
     const [link] = servers[0].links
     const relayed = [new FakeTrack('audio'), new FakeTrack('audio')]
-    link.events.track('bob', relayed[0] as unknown as MediaStreamTrack)
-    link.events.track('carol', relayed[1] as unknown as MediaStreamTrack)
+    link.events.track('bob', relayed[0] as unknown as MediaStreamTrack, 'audio')
+    link.events.track('carol', relayed[1] as unknown as MediaStreamTrack, 'audio')
     await settle()
     expect(alice.transport()).toBe('sfu')
     link.events.ended()
@@ -1439,7 +1461,7 @@ describe('the media server', () => {
   test('falling to the threshold leaves the server after the hold-down', async () => {
     const { alice, servers } = await call(2)
     const [link] = servers[0].links
-    link.events.track('bob', new FakeTrack('audio') as unknown as MediaStreamTrack)
+    link.events.track('bob', new FakeTrack('audio') as unknown as MediaStreamTrack, 'audio')
     await settle(HOLD_MS)
     alice.sync(['alice', 'bob'])
     await settle(HOLD_MS / 2)
@@ -1455,7 +1477,7 @@ describe('the media server', () => {
     const mesh = new Set(['carol'])
     const { alice, servers } = await call(2, { peerOk: (_t, user) => !mesh.has(user) })
     const [link] = servers[0].links
-    link.events.track('bob', new FakeTrack('audio') as unknown as MediaStreamTrack)
+    link.events.track('bob', new FakeTrack('audio') as unknown as MediaStreamTrack, 'audio')
     await settle()
     expect(alice.transport()).toBe('hybrid')
     expect(micTo(alice, 'bob')).toBeNull()
@@ -1479,6 +1501,57 @@ describe('the media server', () => {
       ['one', true],
       ['two', false],
     ])
+  })
+
+  test('the camera goes up once as a copy, and video comes down only where it is drawn and watched', async () => {
+    const { alice, bob, servers } = await call(2)
+    const [link] = servers[0].links
+    link.events.track('bob', new FakeTrack('audio') as unknown as MediaStreamTrack, 'audio')
+    link.events.track('carol', new FakeTrack('audio') as unknown as MediaStreamTrack, 'audio')
+    await settle()
+    expect(link.shown.at(-1)).toEqual({ cameras: [], screens: [] })
+    await alice.camera(true)
+    await settle()
+    const [source, copy] = link.sent.at(-1)!
+    expect(source).toBe('camera')
+    expect(copy instanceof FakeTrack && copy !== (alice.videoTrack as unknown)).toBe(true)
+
+    await Promise.all([bob.camera(true), bob.share(true)])
+    await settle()
+    const going = servers[1].links[0].sent.filter(s => s[1] !== null).map(s => s[0])
+    expect(going.sort()).toEqual(['camera', 'screen'])
+    expect(servers[1].links[0].tuned).toEqual(['screen'])
+    const stage = Symbol('stage')
+    alice.show(
+      stage,
+      new Map([
+        ['bob', 'l'],
+        ['carol', 'h'],
+      ])
+    )
+    expect(link.shown.at(-1)).toEqual({ cameras: [], screens: [] })
+    alice.watchControl('bob', 'camera')?.set(true)
+    alice.watchControl('bob', 'screen')?.set(true)
+    expect(link.shown.at(-1)).toEqual({ cameras: ['bob:l'], screens: ['bob'] })
+    const pane = Symbol('pane')
+    alice.show(pane, new Map([['bob', 'm']]))
+    expect(link.shown.at(-1)).toEqual({ cameras: ['bob:m'], screens: ['bob'] })
+    alice.show(pane, null)
+    expect(link.shown.at(-1)).toEqual({ cameras: ['bob:l'], screens: ['bob'] })
+
+    const camBob = new FakeTrack('video')
+    link.events.track('bob', camBob as unknown as MediaStreamTrack, 'camera')
+    await settle()
+    expect(pcOf(alice, 'bob')?.transceivers[2].sender.track).toBe(null)
+    expect(alice.peer('bob')?.stream?.getVideoTracks()[0] === (camBob as unknown)).toBe(true)
+
+    await bob.camera(false)
+    await settle()
+    expect(link.shown.at(-1)).toEqual({ cameras: [], screens: ['bob'] })
+    alice.show(stage, null)
+    expect(link.shown.at(-1)).toEqual({ cameras: [], screens: [] })
+    await alice.camera(false)
+    expect(link.sent.at(-1)).toEqual(['camera', null])
   })
 })
 
