@@ -11,13 +11,17 @@ import {
   Pencil,
   Phone,
   PhoneCall,
+  PhoneOff,
   RefreshCw,
+  Repeat,
   ShieldCheck,
   ShieldX,
   Smartphone,
   Upload,
 } from 'lucide-react'
 import { backupOffered, dmLockOf, dmSendOf } from '../slices/e2ee'
+import { e2eeSupported } from '../sfu/e2ee'
+import { notAName } from '../names'
 import type { RChatState } from '../store_types'
 import type { Action, ActionCtx } from './types'
 
@@ -306,7 +310,7 @@ export const e2eeActions: Action[] = [
     order: 465,
     available: ctx => {
       const dm = dmOf(ctx)
-      return !!dm && ctx.s.call === null && ctx.s.e2eeCallChoice(dm.id) !== null
+      return !!dm && ctx.s.call === null && ctx.s.e2eeCallChoice(dm.id) !== null && e2eeSupported()
     },
     run: ctx => {
       const dm = dmOf(ctx)
@@ -323,7 +327,12 @@ export const e2eeActions: Action[] = [
     order: 466,
     available: ctx => {
       const dm = dmOf(ctx)
-      return !!dm && ctx.s.call === null && ctx.s.e2eeCallChoice(dm.id) !== null
+      return (
+        !!dm &&
+        ctx.s.call === null &&
+        ctx.s.e2eeCallChoice(dm.id) !== null &&
+        !ctx.s.e2ee.prefs.requireEncryptedCalls
+      )
     },
     run: ctx => {
       const dm = dmOf(ctx)
@@ -344,6 +353,37 @@ export const e2eeActions: Action[] = [
       return !!dm && call?.dm === dm.id && call.mode === 'e2ee' && call.ring === null
     },
     run: ctx => void ctx.acct.store.getState().e2eeCallRekey(),
+  },
+  {
+    id: 'e2ee_call_switch_mode',
+    title: 'Switch call mode',
+    keywords: ['encryption', 'call', 'plain', 'encrypted', 'unencrypted'],
+    icon: Repeat,
+    scope: 'dm',
+    targets: ['dm'],
+    order: 468,
+    label: ({ s }) =>
+      notAName(
+        s.e2ee.call?.switchTo === 'plain' ? 'Switch call to plain' : 'Switch call to encrypted'
+      ),
+    available: ctx => {
+      const dm = dmOf(ctx)
+      const call = ctx.s.e2ee.call
+      return !!dm && call?.dm === dm.id && call.ring === null && call.switchTo !== null
+    },
+    run: ctx => void ctx.acct.store.getState().e2eeCallSwitch(),
+  },
+  {
+    id: 'e2ee_require_encrypted_calls',
+    title: 'Require encrypted calls',
+    keywords: ['encryption', 'call', 'dm', 'plain'],
+    icon: PhoneOff,
+    scope: 'global',
+    slash: 'encryptedcalls',
+    available: ({ s }) => s.e2ee.device !== null && s.settings.e2ee === true,
+    checked: ({ s }) => s.e2ee.prefs.requireEncryptedCalls,
+    run: ({ acct, s }) =>
+      acct.store.getState().e2eeRequireEncryptedCalls(!s.e2ee.prefs.requireEncryptedCalls),
   },
   {
     id: 'e2ee_dm_default',

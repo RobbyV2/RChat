@@ -19,6 +19,8 @@ When the instance has end-to-end encryption on and the other person has set it u
 
 When encrypted messages work in a DM, calls there are encrypted too: the call button follows the DM's lock, and Encrypted call or Plain call in the DM's menu picks one. Each side's app signs what kind of call it is, and the incoming call shows Encrypted or Not encrypted only once that signature checks out. In an encrypted call every sound and video frame is encrypted on your device with keys the server never has. Refresh call keys, in the DM's menu during the call, changes them for both of you. A call can be open in one tab of a browser at a time.
 
+Switch call mode, in the DM's menu during the call, turns an encrypted call plain or a plain one encrypted. A browser that can't encrypt calls joins an encrypted call plain. When the other side goes plain, you send nothing until you pick Continue, or you Leave; while it lasts the call shows who made it plain. When they switch back or their app stops answering for 30 seconds, the call is encrypted again with new keys. Require encrypted calls (Settings, under Encryption devices, or `/encryptedcalls`) leaves you only Leave when a DM call goes plain.
+
 ## Disappearing messages
 
 The timer beside the message box in a DM, or Disappearing messages in the DM's menu, sets how long your next messages there stay: 5 minutes, 1 hour, 8 hours, 1 day, 1 week or 30 days. The choice is kept per DM on this device. A message with a timer shows a timer icon; when its time is up the server deletes it and every device deletes its copy. This works in plain, encrypted and P2P DMs. In an encrypted message the timer is signed, and the keys that open it are deleted on each device soon after.

@@ -640,7 +640,11 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     | 'acceptCall'
     | 'declineCall'
     | 'hangupCall'
+    | 'callLinks'
   > = {
+    callLinks: (dmId, links) => {
+      if (get().call?.dmId === dmId && rtc.active()) rtc.relink(links)
+    },
     joinVoice: (server, channelId) =>
       act(async () => {
         const { voice, settings } = get()
@@ -757,7 +761,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
           p2p.endMedia()
           if (choice) placed = await get().e2eeCallPlace(dmId, mode ?? choice)
           if (!claim.current()) return
-          await rtc.join(me.username, { dmId }, get().selfAudio.muted, placed?.keys ?? null)
+          await rtc.join(me.username, { dmId }, get().selfAudio.muted, placed?.links ?? null)
           applyMic()
           if (!claim.current()) return
           if (video && !(await rtc.camera(true))) {
@@ -859,7 +863,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
             p2p.endMedia()
             answered = await get().e2eeCallAnswer(call.dmId)
             if (!claim.current()) return
-            await rtc.join(me.username, { dmId: call.dmId }, get().selfAudio.muted, answered.keys)
+            await rtc.join(me.username, { dmId: call.dmId }, get().selfAudio.muted, answered.links)
           }
           applyMic()
         } catch (e) {

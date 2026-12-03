@@ -52,6 +52,8 @@ export function EncryptionSection() {
   const switchOnly = useStore(s => s.e2eeApprovedOnly)
   const verifiedOnly = useStore(s => s.e2ee.prefs.verifiedOnly)
   const setVerifiedOnly = useStore(s => s.e2eeVerifiedOnly)
+  const requireCalls = useStore(s => s.e2ee.prefs.requireEncryptedCalls)
+  const setRequireCalls = useStore(s => s.e2eeRequireEncryptedCalls)
   if (!on) return null
   const shown = own.filter(d => d.kind === 'device')
   const menu = (d: Device) => (x: number, y: number) =>
@@ -124,6 +126,13 @@ export function EncryptionSection() {
             hint="Messages wait while someone in the conversation isn't verified, or has a device that isn't approved or that you blocked."
             hintId="e2ee-verified-only"
             onClick={() => setVerifiedOnly(!verifiedOnly)}
+          />
+          <SwitchRow
+            checked={requireCalls}
+            label="Require encrypted calls"
+            hint="In DMs, a call that switches to plain can only be left."
+            hintId="e2ee-require-calls"
+            onClick={() => setRequireCalls(!requireCalls)}
           />
           <BackupStatus />
           <Row gap="sm" wrap>

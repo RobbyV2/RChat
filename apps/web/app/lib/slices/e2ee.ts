@@ -18,7 +18,8 @@ import { e2eeApi, treeOf } from '../e2ee/api'
 import { parseCallFrame, wireFrame, type SeenOffers } from '../e2ee/call_frames'
 import { defaultChoice, type DmCallChoice } from '../e2ee/call_mode'
 import { dmCalls, type DmCallView } from '../e2ee/dm_call'
-import type { LinkKeys } from '../rtc'
+import type { CallLinks } from '../rtc'
+import { e2eeSupported } from '../sfu/e2ee'
 import {
   approveByQr,
   approveQr,
@@ -356,18 +357,24 @@ export interface E2eeActions {
   // How a call in DM `dm` goes when its frames apply: the DM's default mode; null for a call
   // without frames (a side without a device, or encryption off).
   e2eeCallChoice(dm: number): DmCallChoice | null
-  // Signs the offer of a call in `dm`: the links' keys (null for a plain call), and the offer to
-  // send once the server knows the call.
+  // Signs the offer of a call in `dm`: how its links carry media (no keys for a plain call), and
+  // the offer to send once the server knows the call.
   e2eeCallPlace(
     dm: number,
     choice: DmCallChoice
-  ): Promise<{ keys: LinkKeys | null; sendOffer: () => Promise<unknown> } | null>
-  // Answers the ringing call in `dm`: the links' keys and the signed answer to send.
-  e2eeCallAnswer(dm: number): Promise<{ keys: LinkKeys | null; sendAnswer: () => Promise<unknown> }>
+  ): Promise<{ links: CallLinks; sendOffer: () => Promise<unknown> } | null>
+  // Answers the ringing call in `dm`: how its links carry media and the signed answer to send.
+  e2eeCallAnswer(dm: number): Promise<{ links: CallLinks; sendAnswer: () => Promise<unknown> }>
   // The call ended here: its keys are wiped.
   e2eeCallEnd(): void
   // "Refresh call keys".
   e2eeCallRekey(): Promise<boolean>
+  // "Switch call mode": plain by choice, or back to encrypted.
+  e2eeCallSwitch(): Promise<boolean>
+  // Continue the call without end-to-end encryption, as the plain prompt asks.
+  e2eeCallConsent(): Promise<void>
+  // "Require encrypted calls" in DMs, on this device.
+  e2eeRequireEncryptedCalls(on: boolean): void
   // Forwards encrypted message `m` to `to` as `e2eeForwardMode` says, with its file unless
   // `files` is false.
   e2eeForward(m: Message, to: ForwardTarget, files: boolean): Promise<void>
@@ -535,6 +542,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   let calls: ReturnType<typeof dmCalls> | null = null
   let callsFor: object | null = null
   const seenOffers: SeenOffers = new Map()
+  // Since when the realtime connection is up, for a call's return to encrypted.
+  let upSince: number | null = null
   const epochSubs = new Set<(gid: string) => void>()
   // The emoji check under way.
   let sas: Sas | null = null
@@ -924,6 +933,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   // Starts or stops with the session, the switch and the connection; a reconnect reads every
   // group's log again and tops the KeyPackages up.
   const follow = (s: RChatState, prev: RChatState) => {
+    if (s.wsStatus !== 'green') upSince = null
+    else if (upSince === null) upSince = acct.time.now()
     const username = s.me?.username
     if (username && !s.guest && localFor !== username) {
       localFor = username
@@ -994,6 +1005,11 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       wait,
       show: v => patch(e => ({ ...e, call: v })),
       seen: seenOffers,
+      supported: e2eeSupported,
+      requireEncrypted: () => get().e2ee.prefs.requireEncryptedCalls,
+      links: (dm, links) => get().callLinks(dm, links),
+      every: (ms, fn) => acct.time.every(ms, fn),
+      connectedSince: () => upSince,
     })
     return calls
   }
@@ -1597,25 +1613,38 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       if (!dm || dm.is_self || !running) return null
       const how = dmSendOf(s, dm, true)
       if (!('send' in how) || how.send !== 'encrypted') return null
-      return defaultChoice(localOf(s.e2ee.modes, dmId))
+      return e2eeSupported() ? defaultChoice(localOf(s.e2ee.modes, dmId)) : 'plain'
     },
     e2eeCallPlace: async (dmId, choice) => {
       const peer = get().dms.find(d => d.id === dmId)?.other.username
       const c = callsOf()
       if (!c || !peer) return null
       const placed = await c.place(dmId, peer, choice)
-      return { keys: placed.keys, sendOffer: placed.sendOffer }
+      return { links: placed.links, sendOffer: placed.sendOffer }
     },
     e2eeCallAnswer: async dmId => {
       const c = callsOf()
-      if (!c) return { keys: null, sendAnswer: async () => null }
+      if (!c)
+        return { links: { keys: null, plain: [], withheld: [] }, sendAnswer: async () => null }
+      const ring = get().e2ee.call?.ring
       const a = await c.answer(dmId)
-      if (a.keys === null && get().e2ee.call?.ring === 'ring_encrypted')
+      if (a.links.keys === null && ring === 'ring_encrypted' && e2eeSupported())
         throw new Error('Waiting for encryption keys')
       return a
     },
     e2eeCallEnd: () => calls?.end(),
     e2eeCallRekey: async () => (await calls?.rekey()) ?? false,
+    e2eeCallSwitch: async () => (await calls?.switchMode()) ?? false,
+    e2eeCallConsent: async () => {
+      await calls?.consent()
+    },
+    e2eeRequireEncryptedCalls: on => {
+      const username = get().me?.username
+      if (!username) return
+      const prefs = { ...get().e2ee.prefs, requireEncryptedCalls: on }
+      e2eePrefsSetting.write(acct.conn, prefs, username)
+      patch(e => ({ ...e, prefs }))
+    },
     e2eeForwardMode: to => {
       const s = get()
       if (to.kind !== 'dm') return 'plain'
@@ -1781,6 +1810,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       patch(e => ({ ...e, prefs }))
     },
   }
+
 
   return {
     handlers,

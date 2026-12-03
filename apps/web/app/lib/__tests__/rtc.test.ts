@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
-import { JoinAborted, RtcManager, type SfuPlan } from '../rtc'
+import { JoinAborted, RtcManager, type CallLinks, type LinkKeys, type SfuPlan } from '../rtc'
+import { endFrameWorker } from '../sfu/e2ee'
 import type { SfuEvents } from '../sfu/client'
 import { HOLD_MS, RETRY_MS } from '../sfu/switch'
 import type { RtcPayload, VoiceMsg } from '../types'
@@ -1192,5 +1193,104 @@ describe('the media server', () => {
     expect(link.left).toBe(true)
     expect(alice.transport()).toBe('mesh')
     expect(micTo(alice, 'bob')).toBe(local(alice))
+  })
+})
+
+describe('sealed and plain links', () => {
+  const saved = { Script: g.RTCRtpScriptTransform, Worker: g.Worker }
+  beforeEach(() => {
+    g.RTCRtpScriptTransform = class {
+      constructor(
+        public worker: unknown,
+        public job: { sframe: string }
+      ) {}
+    }
+    g.Worker = class {
+      postMessage() {}
+      terminate() {}
+    }
+  })
+  afterEach(() => {
+    endFrameWorker()
+    g.RTCRtpScriptTransform = saved.Script
+    g.Worker = saved.Worker
+  })
+
+  const keys = (): LinkKeys => {
+    const frames = {
+      forSender: () => ({ current: () => KEY, onRotate: () => () => {} }),
+      get: () => null,
+      onRotate: () => () => {},
+    }
+    return { forSender: frames.forSender, from: () => frames }
+  }
+  const KEY = { id: 1, instance: new Uint8Array(12), key: {} as CryptoKey }
+  type Link = { pc: FakePC; slots: Record<string, FakeTransceiver> }
+  const linkOf = (m: RtcManager, user: string) =>
+    (m as unknown as { peers: Map<string, Link> }).peers.get(user)
+  const sealedTo = (m: RtcManager, user: string) => {
+    const link = linkOf(m, user)!
+    const ts = Object.values(link.slots)
+    return ts.length > 0 && ts.every(t => (t.sender as { transform?: unknown }).transform)
+  }
+
+  async function call(links: { alice: CallLinks; bob: CallLinks }) {
+    const alice = manager('alice')
+    const bob = manager('bob')
+    await alice.join('alice', { dmId: 7 }, false, links.alice)
+    await bob.join('bob', { dmId: 7 }, false, links.bob)
+    alice.sync(['alice', 'bob'])
+    bob.sync(['alice', 'bob'])
+    await settle()
+    return { alice, bob }
+  }
+
+  test('a link changing between sealed and plain is made again, and the other side follows', async () => {
+    const k = { alice: keys(), bob: keys() }
+    const { alice, bob } = await call({
+      alice: { keys: k.alice, plain: [], withheld: [] },
+      bob: { keys: k.bob, plain: [], withheld: [] },
+    })
+    expect(connected(alice, 'bob') && connected(bob, 'alice')).toBe(true)
+    expect(sealedTo(alice, 'bob') && sealedTo(bob, 'alice')).toBe(true)
+    const before = { alice: pcOf(alice, 'bob'), bob: pcOf(bob, 'alice') }
+    alice.relink({ keys: k.alice, plain: ['bob'], withheld: ['bob'] })
+    await settle()
+    expect(pcOf(alice, 'bob')).not.toBe(before.alice)
+    expect(pcOf(bob, 'alice')).not.toBe(before.bob)
+    expect(before.alice?.connectionState).toBe('closed')
+    expect(sealedTo(alice, 'bob')).toBe(false)
+    expect(sealedTo(bob, 'alice')).toBe(true)
+    expect(micTo(alice, 'bob')).toBeNull()
+    const made = FakePC.all.length
+    bob.relink({ keys: k.bob, plain: ['alice'], withheld: [] })
+    await settle()
+    expect(sealedTo(bob, 'alice')).toBe(false)
+    expect(connected(alice, 'bob') && connected(bob, 'alice')).toBe(true)
+    alice.relink({ keys: k.alice, plain: ['bob'], withheld: [] })
+    await settle()
+    expect(FakePC.all.length).toBe(made + 2)
+    expect(micTo(alice, 'bob')).toBe(local(alice))
+    alice.relink({ keys: k.alice, plain: [], withheld: [] })
+    bob.relink({ keys: k.bob, plain: [], withheld: [] })
+    await settle()
+    expect(sealedTo(alice, 'bob') && sealedTo(bob, 'alice')).toBe(true)
+    expect(connected(alice, 'bob') && connected(bob, 'alice')).toBe(true)
+    expect(micTo(alice, 'bob')).toBe(local(alice))
+    expect(errors).toEqual([])
+  })
+
+  test('a plain call that gets keys seals every link', async () => {
+    const { alice, bob } = await call({
+      alice: { keys: null, plain: [], withheld: [] },
+      bob: { keys: null, plain: [], withheld: [] },
+    })
+    expect(sealedTo(alice, 'bob')).toBe(false)
+    alice.relink({ keys: keys(), plain: [], withheld: [] })
+    bob.relink({ keys: keys(), plain: [], withheld: [] })
+    await settle()
+    expect(sealedTo(alice, 'bob') && sealedTo(bob, 'alice')).toBe(true)
+    expect(connected(alice, 'bob') && connected(bob, 'alice')).toBe(true)
+    expect(alice.encrypted).toBe(true)
   })
 })

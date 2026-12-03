@@ -86,6 +86,7 @@ import { UserAvatar } from './user_avatar'
 import { ProfileButton } from './profile_card'
 import { CallDuration, CallType, DirectBadge } from './call_buttons'
 import { COARSE_QUERY, longPress, useMedia } from './context_menu'
+import { openActionMenu } from '../lib/actions/menu'
 import { Anchored, Dialog, Masked, useEscape, useOwn } from './ui'
 import { Row, Stack, Surface, Inset } from './layout'
 import { CameraViewSettings, PttStatus, TalkButton } from './voice_input'
@@ -1160,6 +1161,10 @@ function Stage({
   }
   const head = st.head
   const callDm = useStore(s => (s.call?.kind === 'rtc' ? s.call.dmId : null))
+  const dmOfCall = useStore(s =>
+    callDm === null ? null : (s.dms.find(d => d.id === callDm) ?? null)
+  )
+  const acct = useAccount()
 
   const [focusRaw, setFocus] = useState<string | null>(null)
   const focus = keepFocus(
@@ -1270,7 +1275,15 @@ function Stage({
       )}
       {head?.kind === 'dm' && (
         <Surface pad="lg" inset="bar" tone="plain" radius="none" place="shrink-0">
-          <div className="text-xs text-on-surface-variant">
+          <div
+            className="text-xs text-on-surface-variant"
+            {...(dmOfCall && !head.direct
+              ? longPress((x, y) =>
+                  openActionMenu(x, y, { kind: 'dm', dm: dmOfCall, where: 'header' }, {}, acct)
+                )
+              : {})}
+            data-call-head
+          >
             <Row gap="sm">
               <span
                 aria-hidden

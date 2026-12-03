@@ -55,6 +55,14 @@ export interface LinkKeys {
   from(username: string): FrameKeys
 }
 
+// How a call's links carry media: sealed with `keys` (none: every link is plain), except the
+// links to the people in `plain`, which carry plain media; nothing is sent to `withheld`.
+export interface CallLinks {
+  keys: LinkKeys | null
+  plain: readonly string[]
+  withheld: readonly string[]
+}
+
 const SOURCE_OF: Record<Slot, FrameSource> = {
   mic: 'audio',
   cam: 'camera',
@@ -198,6 +206,8 @@ export class RtcManager {
   private detector: Detector
   private signaler: Signaler
   private frames: LinkKeys | null = null
+  private plainTo = new Set<string>()
+  private withheld = new Set<string>()
   private readonly protectedLinks = new WeakSet<RTCRtpTransceiver>()
   private readonly ice: (user: string) => RTCConfiguration
   private readonly gate: MicGateView
@@ -217,7 +227,8 @@ export class RtcManager {
   constructor(opts: RtcOptions) {
     this.signaler = 'signaler' in opts ? opts.signaler : wsSignaler(opts.send)
     // A sealed call's links are made so their frames can be transformed.
-    this.ice = user => (this.frames ? { ...opts.ice(user), ...frameConfig() } : opts.ice(user))
+    this.ice = user =>
+      this.sealed(user) ? { ...opts.ice(user), ...frameConfig() } : opts.ice(user)
     this.mediaFor = opts.mediaFor
     this.gate = opts.gate
     this.detector = opts.detector ?? new SpeakingDetector()
@@ -263,10 +274,10 @@ export class RtcManager {
     return user === this.me ? this.localSpeaking : (this.peers.get(user)?.speaking ?? false)
   }
 
-  // `frames`: every link of the call seals and opens its media with these keys.
-  async join(me: string, target: RtcTarget, muted = false, frames: LinkKeys | null = null) {
+  // `links`: how the call's links seal their media.
+  async join(me: string, target: RtcTarget, muted = false, links: CallLinks | null = null) {
     this.leave()
-    this.frames = frames
+    this.setLinks(links)
     const gen = this.gen
     const local = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((e: unknown) => {
       const voice = target.channelId !== undefined || target.ch !== undefined
@@ -319,7 +330,7 @@ export class RtcManager {
     this.shareId = null
     this.me = null
     this.target = null
-    this.frames = null
+    this.setLinks(null)
     this.muted = false
     this.localSpeaking = false
     this.onChange()
@@ -329,11 +340,61 @@ export class RtcManager {
     return this.frames !== null
   }
 
+  private setLinks(links: CallLinks | null) {
+    this.frames = links?.keys ?? null
+    this.plainTo = new Set(links?.plain)
+    this.withheld = new Set(links?.withheld)
+  }
+
+  // Whether the link with `user` seals its media.
+  private sealed(user: string) {
+    return this.frames !== null && !this.plainTo.has(user)
+  }
+
+  // Changes how the call's links carry media. A frame transform can't be added to or taken from
+  // a link that already runs, so when any link changes between sealed and plain, every link is
+  // made again under a new session; the other side follows the new session.
+  relink(links: CallLinks) {
+    const target = this.target
+    if (!target) return
+    const was = new Map([...this.peers.keys()].map(u => [u, this.sealed(u)]))
+    const keysChanged = links.keys !== this.frames
+    const held = this.withheld
+    this.setLinks(links)
+    if (keysChanged || [...was].some(([u, sealed]) => sealed !== this.sealed(u))) {
+      this.sid = newSid()
+      for (const [user, peer] of [...this.peers]) {
+        this.detector.unwatch(user)
+        this.close(peer)
+        this.peers.delete(user)
+        this.connect(user, target).send({ muted: this.muted, ...this.mediaStatus() })
+      }
+      this.route()
+      this.onChange()
+      return
+    }
+    for (const user of new Set([...held, ...this.withheld])) {
+      if (held.has(user) === this.withheld.has(user)) continue
+      const peer = this.peers.get(user)
+      if (!peer) continue
+      void peer.steps
+        .run(async () => {
+          if (!this.current(user, peer)) return
+          for (const slot of SLOTS) {
+            const t = peer.slots[slot]
+            if (t) await setOutputTrack(peer.pc, t.sender, this.trackFor(slot, peer))
+          }
+        })
+        .catch(this.failed(user, peer, 'rtc withhold'))
+    }
+    this.onChange()
+  }
+
   // Seals what a slot sends and opens what it receives from `user`, once per transceiver, before
   // any media flows on it.
   private guard(user: string, slot: Slot, t: RTCRtpTransceiver) {
     const frames = this.frames
-    if (!frames || this.protectedLinks.has(t)) return
+    if (!frames || !this.sealed(user) || this.protectedLinks.has(t)) return
     this.protectedLinks.add(t)
     protectSender(t.sender, frames.forSender(SOURCE_OF[slot]))
     protectReceiver(t.receiver, frames.from(user))
@@ -616,6 +677,7 @@ export class RtcManager {
   // The microphone follows the call. Each other track needs this viewer's
   // request for this capture, including the audio belonging to a shared screen.
   private trackFor(slot: Slot, peer: Peer): MediaStreamTrack | null {
+    if (this.withheld.has(peer.user)) return null
     if (slot === 'mic')
       return this.server?.up && this.server.tracks.has(peer.user)
         ? null
@@ -742,7 +804,7 @@ export class RtcManager {
       this.onChange()
     }
     pc.ontrack = e => {
-      if (this.frames && peer.polite) {
+      if (this.sealed(user) && peer.polite) {
         const all = pc.getTransceivers()
         const at = slotLayout(
           all.map(t => t.receiver.track.kind),
@@ -871,13 +933,12 @@ export class RtcManager {
         fresh.push(t)
       }
     }
-    const user = [...this.peers].find(([, p]) => p === peer)?.[0]
     for (const slot of SLOTS) {
       const t = peer.slots[slot]
       if (!t) continue
-      if (user !== undefined) this.guard(user, slot, t)
-      // An encrypted call never puts media on a sender without its frame transform.
-      if (this.frames && !this.protectedLinks.has(t)) continue
+      this.guard(peer.user, slot, t)
+      // A sealed link never puts media on a sender without its frame transform.
+      if (this.sealed(peer.user) && !this.protectedLinks.has(t)) continue
       if (fresh.includes(t)) {
         t.direction = 'sendrecv'
         if (this.local && slot !== 'screenAudio') t.sender.setStreams?.(this.local)

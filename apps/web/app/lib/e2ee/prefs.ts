@@ -7,9 +7,15 @@ export interface E2eePrefs {
   verifiedOnly: boolean
   // Turning on the key backup was offered once and put off.
   backupAsked: boolean
+  // DM calls never fall back to plain: a plain switch can only be left.
+  requireEncryptedCalls: boolean
 }
 
-export const E2EE_PREFS: E2eePrefs = { verifiedOnly: false, backupAsked: false }
+export const E2EE_PREFS: E2eePrefs = {
+  verifiedOnly: false,
+  backupAsked: false,
+  requireEncryptedCalls: false,
+}
 
 export const e2eePrefsKey = (username: string) => `rchat_e2ee_prefs:${username}`
 
@@ -23,9 +29,13 @@ export function parseE2eePrefs(raw: string | null): E2eePrefs {
   if (!data || data.v !== 1) return E2EE_PREFS
   const verifiedOnly = bool.parse(data.verifiedOnly)
   const backupAsked = bool.parse(data.backupAsked)
+  const requireEncryptedCalls = bool.parse(data.requireEncryptedCalls)
   return {
     verifiedOnly: verifiedOnly.ok ? verifiedOnly.value : E2EE_PREFS.verifiedOnly,
     backupAsked: backupAsked.ok ? backupAsked.value : E2EE_PREFS.backupAsked,
+    requireEncryptedCalls: requireEncryptedCalls.ok
+      ? requireEncryptedCalls.value
+      : E2EE_PREFS.requireEncryptedCalls,
   }
 }
 

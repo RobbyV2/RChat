@@ -1,13 +1,21 @@
 // A hosted DM call's signed frames and keys on this device: the offer or answer it signs, the
-// frames it checks, and the MLS call keys its links use while the call is encrypted.
+// frames it checks, the MLS call keys its links use while the call is encrypted, and the plain
+// fallback with its consent, heartbeats and return.
 import {
+  acked,
   emptyCall,
+  expirePlain,
   hex16,
+  HEARTBEAT_MS,
+  livePlain,
+  moveTo,
   noteOffer,
   OFFER_RING_MS,
   reduce,
   REKEY_GAP_MS,
+  returnTarget,
   signCall,
+  soloMove,
   valid,
   type CallBody,
   type CallFrame,
@@ -26,6 +34,19 @@ import {
   type CallMls,
 } from './frame_keys'
 import type { Scope } from './envelope'
+import type { CallLinks } from '../rtc'
+import type { Cancel } from '../clock'
+
+// Someone in the call switched it to plain: this device asks before it sends them anything.
+export interface PlainAsk {
+  user: string
+  device: string
+  reason: 'unsupported' | 'chosen'
+  // They switched again in this call; this device consented already and acked again.
+  repeat: boolean
+  // This account requires encrypted calls, so it can only leave.
+  refused: boolean
+}
 
 export interface DmCallView {
   dm: number
@@ -34,7 +55,20 @@ export interface DmCallView {
   ring: OfferRing | null
   waiting: boolean
   unverified: string[]
+  // The people whose plain mode keeps the call from being end-to-end encrypted.
+  plainBy: string[]
+  ask: PlainAsk | null
+  // Where "Switch call mode" takes the call now, when it can.
+  switchTo: 'plain' | 'encrypted' | null
+  // The call is end-to-end encrypted again after a plain episode.
+  again: boolean
 }
+
+export const CANT_JOIN = "This browser can't join encrypted calls here."
+// How often a call checks its plain modes for a stopped heartbeat.
+export const CHECK_MS = 5_000
+// How long "end-to-end encrypted again" shows.
+const AGAIN_MS = 10_000
 
 export interface DmCallDeps {
   me: { username: string; device: string }
@@ -51,6 +85,15 @@ export interface DmCallDeps {
   wait(ms: number): Promise<void>
   show(v: DmCallView | null): void
   seen: SeenOffers
+  // Whether this device can seal call frames.
+  supported(): boolean
+  // This account refuses the plain fallback in DM calls.
+  requireEncrypted(): boolean
+  // How the call's links carry media now.
+  links(dm: number, links: CallLinks): void
+  every(ms: number, fn: () => void): Cancel
+  // Since when this device's realtime connection is up; null while it is down.
+  connectedSince(): number | null
 }
 
 const KEYS_WAIT_MS = 20_000
@@ -70,16 +113,33 @@ interface Live {
   view: DmCallView
   participants: Participant[]
   rekeyAt: number
+  // The call's media runs here with the links last handed out.
+  joined: boolean
+  pushed: string
+  pushedKeys: unknown
+  beat: Cancel | null
+  tick: Cancel | null
+  // Plain devices this device consented to in this call.
+  consented: Set<string>
+  hadPlain: boolean
+  againAt: number
 }
+
+const NO_VIEW = { plainBy: [], ask: null, switchTo: null, again: false }
 
 export function dmCalls(deps: DmCallDeps) {
   let live: Live | null = null
   // Frames that came before the call they belong to was known here.
   const early: { from: string; device: string; frame: CallFrame }[] = []
 
+  const shown = new WeakMap<Live, string>()
   const show = (l: Live | null, patch: Partial<DmCallView> = {}) => {
-    if (l) l.view = { ...l.view, ...patch }
-    deps.show(l ? l.view : null)
+    if (!l) return deps.show(null)
+    l.view = { ...l.view, ...patch }
+    const text = JSON.stringify(l.view)
+    if (shown.get(l) === text) return
+    shown.set(l, text)
+    deps.show(l.view)
   }
 
   const viewOf = (l: Live): CallView => ({
@@ -146,6 +206,8 @@ export function dmCalls(deps: DmCallDeps) {
     const l = live
     live = null
     early.length = 0
+    l?.beat?.()
+    l?.tick?.()
     l?.keys?.dispose()
     l?.lock?.release()
     deps.show(null)
@@ -165,25 +227,198 @@ export function dmCalls(deps: DmCallDeps) {
       ring: null,
       keys: null,
       lock: null,
-      view: { dm, mode: 'legacy', ring: null, waiting: false, unverified: [] },
+      view: { dm, mode: 'legacy', ring: null, waiting: false, unverified: [], ...NO_VIEW },
       participants: [],
       rekeyAt: 0,
+      joined: false,
+      pushed: '',
+      pushedKeys: null,
+      beat: null,
+      tick: null,
+      consented: new Set(),
+      hadPlain: false,
+      againAt: 0,
       ...extra,
     }
     live = l
+    l.tick = deps.every(CHECK_MS, () => check(l))
     l.participants = [...(await deps.devices(deps.me.username)), ...(await deps.devices(peer))]
     return l
   }
 
-  const check = async (l: Live, from: string, device: string, frame: CallFrame) => {
+  const checked = async (l: Live, from: string, device: string, frame: CallFrame) => {
     const pub = await deps.signerOf(from, device)
     return valid(frame, pub, viewOf(l))
+  }
+
+  const moved = (l: Live, before: number) => {
+    if (l.state.modeSeq > before) l.keys?.setModeSeq(l.state.modeSeq, true)
   }
 
   const apply = (l: Live, b: Parsed) => {
     const before = l.state.modeSeq
     l.state = reduce(l.state, b, viewOf(l))
-    if (l.state.modeSeq > before) l.keys?.setModeSeq(l.state.modeSeq, true)
+    moved(l, before)
+  }
+
+  const userOf = (l: Live, device: string) =>
+    l.participants.find(p => p.device === device)?.username ?? null
+  const peerDevices = (l: Live) =>
+    l.participants.filter(p => p.username === l.peer).map(p => p.device)
+  const approved = (l: Live) => l.participants.some(p => p.device === deps.me.device && p.approved)
+
+  // Sealed links unless someone is plain: a plain device's links are plain, and carry its media
+  // once the other side acked; the other side sends nothing until it consented.
+  const linksOf = (l: Live): CallLinks => {
+    const lp = livePlain(l.state, deps.now())
+    const keys = l.keys
+    if (lp.has(deps.me.device)) {
+      const ok = peerDevices(l).some(d => acked(l.state, deps.me.device, d))
+      return { keys, plain: [l.peer], withheld: ok ? [] : [l.peer] }
+    }
+    const theirs = peerDevices(l).filter(d => lp.has(d))
+    if (!theirs.length) return { keys, plain: [], withheld: [] }
+    return theirs.every(d => acked(l.state, d, deps.me.device))
+      ? { keys, plain: [l.peer], withheld: [] }
+      : { keys, plain: [], withheld: [l.peer] }
+  }
+
+  const switchOf = (l: Live, lp: ReturnType<typeof livePlain>): DmCallView['switchTo'] => {
+    if (l.ring !== null || l.view.mode === 'legacy' || !deps.supported()) return null
+    const mine = lp.get(deps.me.device)
+    if (mine) return mine.reason === 'chosen' ? 'encrypted' : null
+    if ([...lp.values()].some(p => p.reason === 'unsupported')) return null
+    if (lp.size || l.state.mode === 'plain') return 'encrypted'
+    return l.keys && approved(l) && !deps.requireEncrypted() ? 'plain' : null
+  }
+
+  const stopBeat = (l: Live) => {
+    l.beat?.()
+    l.beat = null
+  }
+
+  // The view and the links after any change.
+  const refresh = (l: Live) => {
+    if (live !== l) return
+    const now = deps.now()
+    const lp = livePlain(l.state, now)
+    if (!lp.has(deps.me.device)) stopBeat(l)
+    const legacy = l.view.mode === 'legacy'
+    const mode = legacy ? 'legacy' : lp.size || l.state.mode === 'plain' ? 'plain' : 'e2ee'
+    let again = l.view.again && now - l.againAt < AGAIN_MS
+    if (mode === 'plain') {
+      l.hadPlain = true
+      again = false
+    } else if (mode === 'e2ee' && l.hadPlain) {
+      l.hadPlain = false
+      l.againAt = now
+      again = true
+    }
+    const ask = l.view.ask && lp.has(l.view.ask.device) ? l.view.ask : null
+    show(l, {
+      mode,
+      plainBy: [...new Set([...lp.keys()].map(d => userOf(l, d) ?? ''))].filter(Boolean),
+      ask,
+      switchTo: switchOf(l, lp),
+      again,
+    })
+    if (!l.joined) return
+    const links = linksOf(l)
+    const key = JSON.stringify([!!links.keys, links.plain, links.withheld])
+    if (key === l.pushed && links.keys === l.pushedKeys) return
+    l.pushed = key
+    l.pushedKeys = links.keys
+    deps.links(l.dm, links)
+  }
+
+  const joined = (l: Live, links: CallLinks) => {
+    l.joined = true
+    l.pushed = JSON.stringify([!!links.keys, links.plain, links.withheld])
+    l.pushedKeys = links.keys
+    return links
+  }
+
+  const signAndApply = async (l: Live, kind: CallBody['kind'], extra: Record<string, unknown>) => {
+    const b = await sendSigned(l, kind, extra)
+    if (b && live === l) apply(l, b)
+    return b
+  }
+
+  const startBeat = (l: Live) => {
+    l.beat ??= deps.every(HEARTBEAT_MS, () => {
+      void signAndApply(l, 'heartbeat', {}).then(() => refresh(l))
+    })
+  }
+
+  const goPlain = async (l: Live, reason: 'unsupported' | 'chosen') => {
+    const b = await signAndApply(l, 'plain', { reason, mode_seq: l.state.modeSeq })
+    if (b) startBeat(l)
+    refresh(l)
+    return !!b
+  }
+
+  const ack = async (l: Live, device: string) => {
+    const p = l.state.plain.get(device)
+    if (!p) return
+    const b = await signAndApply(l, 'ack_plain', { plain_device: device, plain_seq: p.seq })
+    if (b) l.consented.add(device)
+    refresh(l)
+  }
+
+  const groupFor = async (l: Live, create: boolean) => {
+    const until = deps.now() + KEYS_WAIT_MS
+    let at = await deps.group(l.dm, create)
+    while (!at && live === l && deps.now() < until) {
+      show(l, { waiting: true })
+      await deps.wait(500)
+      at = await deps.group(l.dm, false)
+    }
+    return live === l ? at : null
+  }
+
+  // The last plain mode ended: back to encrypted at the return target, signed by an approved
+  // device, and moved to alone only when this device stayed connected through the timeout.
+  const returnToEncrypted = async (l: Live) => {
+    const to = returnTarget(l.state)
+    if (soloMove(deps.connectedSince(), deps.now())) {
+      const before = l.state.modeSeq
+      l.state = moveTo(l.state, to)
+      moved(l, before)
+    }
+    if (approved(l)) await signAndApply(l, 'encrypted', { mode_seq: to })
+    refresh(l)
+  }
+
+  const check = (l: Live) => {
+    if (live !== l) return
+    const { state, ended } = expirePlain(l.state, deps.now(), () => true)
+    l.state = state
+    if (ended.length && !state.plain.size && l.keys) void returnToEncrypted(l)
+    refresh(l)
+  }
+
+  // What this device does about a valid frame from the other side.
+  const react = async (l: Live, b: Parsed) => {
+    if (b.kind === 'plain' && l.state.plain.get(b.device)?.seq === b.seq && b.reason) {
+      const ask: PlainAsk = {
+        user: userOf(l, b.device) ?? l.peer,
+        device: b.device,
+        reason: b.reason,
+        repeat: l.consented.has(b.device),
+        refused: deps.requireEncrypted(),
+      }
+      show(l, { ask })
+      if (ask.repeat && !ask.refused) await ack(l, b.device)
+    }
+    if ((b.kind === 'encrypted' || b.kind === 'rekey') && !l.keys && l.state.mode === 'e2ee') {
+      if (!deps.supported()) {
+        if (!l.state.plain.has(deps.me.device)) await goPlain(l, 'unsupported')
+      } else {
+        const gid = await groupFor(l, false)
+        if (gid && live === l && !l.keys) await keysFor(l, gid)
+      }
+    }
+    refresh(l)
   }
 
   return {
@@ -191,6 +426,7 @@ export function dmCalls(deps: DmCallDeps) {
     // when encrypted. Answers the links' keys (null for a plain call) and sends the offer once
     // the server knows the call (`sendOffer`).
     async place(dm: number, peer: string, choice: DmCallChoice) {
+      if (choice === 'encrypted' && !deps.supported()) throw new Error(CANT_JOIN)
       const l = await start(dm, peer)
       l.state = emptyCall(l.callId, 0, choice === 'encrypted' ? 'e2ee' : 'plain')
       show(l, { mode: l.state.mode })
@@ -206,7 +442,7 @@ export function dmCalls(deps: DmCallDeps) {
       const nonce = hex16()
       l.sent.add(nonce)
       return {
-        keys,
+        links: joined(l, { keys, plain: [], withheld: [] }),
         sendOffer: () =>
           sendSigned(l, 'offer', {
             mode: l.state.mode,
@@ -225,7 +461,7 @@ export function dmCalls(deps: DmCallDeps) {
         if (from === deps.me.username) return
         const fresh = await start(dm, peer, { callId: '' })
         if (live !== fresh) return
-        const b = await check(fresh, from, device, { ...frame })
+        const b = await checked(fresh, from, device, { ...frame })
         const view = viewOf(fresh)
         const offer = b && b.kind === 'offer' ? b : null
         if (!offer) {
@@ -246,18 +482,21 @@ export function dmCalls(deps: DmCallDeps) {
         show(fresh, { ring: fresh.ring, mode: fresh.state.mode })
         return
       }
-      const b = await check(l, from, device, frame)
+      const b = await checked(l, from, device, frame)
       if (!b || live !== l) return
       apply(l, b)
       if (b.kind === 'answer') show(l, { mode: l.state.mode })
+      await react(l, b)
     },
 
     // Answers the ringing call: its keys (null for a plain or legacy call) and the signed answer.
+    // A browser that can't seal frames answers an encrypted call plain: it signs `plain` after
+    // the answer and sends nothing until the caller consents.
     async answer(
       dm: number
-    ): Promise<{ keys: CallKeys | null; sendAnswer: () => Promise<Parsed | null> }> {
+    ): Promise<{ links: CallLinks; sendAnswer: () => Promise<Parsed | null> }> {
       const l = live
-      const none = { keys: null, sendAnswer: async () => null }
+      const none = { links: { keys: null, plain: [], withheld: [] }, sendAnswer: async () => null }
       if (!l || l.dm !== dm) return none
       const offer = l.offer
       if (!offer) {
@@ -265,29 +504,63 @@ export function dmCalls(deps: DmCallDeps) {
         return none
       }
       let keys: CallKeys | null = null
-      if (offer.mode === 'e2ee') {
-        const gid = await deps.group(dm, false)
-        const until = deps.now() + KEYS_WAIT_MS
-        let at = gid
-        while (!at && live === l && deps.now() < until) {
-          show(l, { waiting: true })
-          await deps.wait(500)
-          at = await deps.group(dm, false)
-        }
+      const unsupported = offer.mode === 'e2ee' && !deps.supported()
+      if (unsupported && deps.requireEncrypted()) throw new Error(CANT_JOIN)
+      if (offer.mode === 'e2ee' && !unsupported) {
+        const at = await groupFor(l, false)
         if (!at) throw new Error('Waiting for encryption keys')
         keys = await keysFor(l, at)
       }
+      l.ring = null
       show(l, { ring: null })
+      const links = joined(
+        l,
+        unsupported
+          ? { keys: null, plain: [l.peer], withheld: [l.peer] }
+          : { keys, plain: [], withheld: [] }
+      )
       return {
-        keys,
-        sendAnswer: () =>
-          sendSigned(l, 'answer', {
+        links,
+        sendAnswer: async () => {
+          const a = await sendSigned(l, 'answer', {
             mode: offer.mode,
             dm_id: dm,
             to: l.peer,
             offer_nonce: offer.nonce,
-          }),
+          })
+          if (a && unsupported) await goPlain(l, 'unsupported')
+          refresh(l)
+          return a
+        },
       }
+    },
+
+    // "Switch call mode": to plain by choice, or back to encrypted (making the DM's group and
+    // keys first when the call started plain).
+    async switchMode() {
+      const l = live
+      if (!l) return false
+      const to = l.view.switchTo
+      if (to === 'plain') return goPlain(l, 'chosen')
+      if (to !== 'encrypted') return false
+      if (!l.keys) {
+        const gid = await groupFor(l, true)
+        if (!gid || live !== l) return false
+        if (!l.keys && !(await keysFor(l, gid))) return false
+      }
+      const b = await signAndApply(l, 'encrypted', { mode_seq: returnTarget(l.state) })
+      refresh(l)
+      return !!b
+    },
+
+    // The answer to the consent prompt: continue without end-to-end encryption, or just close
+    // a repeat notice.
+    async consent() {
+      const l = live
+      const ask = l?.view.ask
+      if (!l || !ask) return
+      show(l, { ask: null })
+      if (!ask.repeat && !ask.refused) await ack(l, ask.device)
     },
 
     // "Refresh call keys": new keys for everyone in the call, at most once a minute.
@@ -298,8 +571,7 @@ export function dmCalls(deps: DmCallDeps) {
       if (t - l.rekeyAt < REKEY_GAP_MS) return false
       l.rekeyAt = t
       const next = l.state.modeSeq + 1
-      const b = await sendSigned(l, 'rekey', { mode_seq: next })
-      if (b) apply(l, b)
+      const b = await signAndApply(l, 'rekey', { mode_seq: next })
       return !!b
     },
 

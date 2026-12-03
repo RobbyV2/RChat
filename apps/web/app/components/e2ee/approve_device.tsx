@@ -12,6 +12,7 @@ import { SignInLinks } from '../sso/sign_in_methods'
 import { Dialog, FieldError, fieldCls } from '../ui'
 import { VerifyPerson } from './verify_person'
 import { HoldSheet, IntroDialog } from './dm_lock'
+import { CallConsent } from './call_consent'
 import { BackupOn, PhraseApprove } from './backup'
 import { ExportKeys, ForgetKeys, ImportKeys } from './keys_file_dialog'
 import { PhraseInput } from '../backup_phrase/phrase_input'
@@ -370,6 +371,7 @@ export function E2eeDialogs() {
       <E2eeDialog />
       <HoldSheet />
       <IntroDialog />
+      <CallConsent />
     </>
   )
 }

@@ -5,23 +5,33 @@ import { fileURLToPath } from 'node:url'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { hex, unhex } from '../e2ee/bytes'
 import {
+  acked,
   callSigInput,
   emptyCall,
+  expirePlain,
   joinFrom,
+  livePlain,
+  moveTo,
   noteOffer,
   parseCallFrame,
   wireFrame,
   reduce,
+  returnTarget,
   signCall,
+  soloMove,
   valid,
+  HEARTBEAT_MS,
+  LIVE_MS,
   type CallBody,
   type CallFrame,
+  type CallState,
   type CallView,
 } from '../e2ee/call_frames'
 import { defaultChoice, onOffer } from '../e2ee/call_mode'
-import { dmCalls, type DmCallView } from '../e2ee/dm_call'
+import { CANT_JOIN, dmCalls, type DmCallView } from '../e2ee/dm_call'
 import { frameKeyBytes, callSecret, type CallMls } from '../e2ee/frame_keys'
-import { flush } from '../clock'
+import type { CallLinks } from '../rtc'
+import { flush, ManualTime } from '../clock'
 
 const v17 = JSON.parse(
   readFileSync(
@@ -227,9 +237,146 @@ describe('call frames', () => {
   })
 })
 
+describe('plain mode', () => {
+  const v = view({ callId: CALL })
+  const at = async (
+    who: typeof ALICE,
+    kind: CallBody['kind'],
+    extra: Record<string, unknown>,
+    seq: number,
+    ts = T,
+    w = v
+  ) => valid(await frame(who, kind, extra, seq, ts), who.pub, w)!
+  const plainAt = (who: typeof ALICE, seq: number, reason = 'unsupported', ts = T, w = v) =>
+    at(who, 'plain', { reason, mode_seq: 0 }, seq, ts, w)
+  const ackAt = (who: typeof ALICE, of: typeof ALICE, plainSeq: number, seq: number) =>
+    at(who, 'ack_plain', { plain_device: of.device, plain_seq: plainSeq }, seq)
+
+  test('consent, acks for the current plain only, heartbeats, and the end of the mode', async () => {
+    let s = reduce(emptyCall(CALL), await plainAt(BOB, 1), v)
+    expect(s.mode).toBe('plain')
+    expect([...livePlain(s, T).keys()]).toEqual([BOB.device])
+    expect(acked(s, BOB.device, ALICE.device)).toBe(false)
+    s = reduce(s, await ackAt(ALICE, BOB, 9, 1), v)
+    expect(acked(s, BOB.device, ALICE.device)).toBe(false)
+    s = reduce(s, await ackAt(ALICE, BOB, 1, 2), v)
+    expect(acked(s, BOB.device, ALICE.device)).toBe(true)
+    const later = view({ callId: CALL, now: T + 20_000 })
+    s = reduce(s, await at(BOB, 'heartbeat', {}, 2, T + 20_000, later), later)
+    expect(livePlain(s, T + 45_000).size).toBe(1)
+    expect(expirePlain(s, T + 45_000, () => true).ended).toEqual([])
+    expect(expirePlain(s, T + 45_000, d => d !== BOB.device).ended).toEqual([BOB.device])
+    const { state, ended } = expirePlain(s, T + 20_000 + LIVE_MS + 1, () => true)
+    expect(ended).toEqual([BOB.device])
+    expect(state.plain.size).toBe(0)
+    expect(state.acks.size).toBe(0)
+  })
+
+  test('a second plain needs a new ack, and two plain participants each need theirs', async () => {
+    let s = reduce(emptyCall(CALL), await plainAt(BOB, 1), v)
+    s = reduce(s, await ackAt(ALICE, BOB, 1, 1), v)
+    s = reduce(s, await plainAt(BOB, 2, 'chosen'), v)
+    expect(s.plain.get(BOB.device)).toMatchObject({ reason: 'chosen', seq: 2 })
+    expect(acked(s, BOB.device, ALICE.device)).toBe(false)
+    s = reduce(s, await ackAt(ALICE, BOB, 2, 2), v)
+    s = reduce(s, await plainAt(ALICE, 3, 'chosen'), v)
+    expect(livePlain(s, T).size).toBe(2)
+    expect(acked(s, ALICE.device, BOB.device)).toBe(false)
+    expect(acked(s, BOB.device, ALICE.device)).toBe(true)
+  })
+
+  test('a device is plain only from its own plain and a live heartbeat; kept plain stays valid', async () => {
+    const late = view({ callId: CALL, now: T + 3_600_000 })
+    const old = await frame(BOB, 'plain', { reason: 'unsupported', mode_seq: 0 }, 1)
+    const ack = await frame(ALICE, 'ack_plain', { plain_device: BOB.device, plain_seq: 1 }, 1)
+    expect(valid(old, BOB.pub, late)).not.toBeNull()
+    expect(valid(ack, ALICE.pub, late)).not.toBeNull()
+    let s = joinFrom(
+      [
+        { frame: old, pub: BOB.pub },
+        { frame: ack, pub: ALICE.pub },
+      ],
+      [],
+      late
+    )
+    expect(s.plain.has(BOB.device)).toBe(true)
+    expect(livePlain(s, late.now).size).toBe(0)
+    const beat = await frame(BOB, 'heartbeat', {}, 2, late.now - 10_000)
+    s = reduce(s, valid(beat, BOB.pub, late)!, late)
+    expect(livePlain(s, late.now).size).toBe(1)
+    const claim = await frame(ALICE, 'state', { mode_seq: 0, mode: 'plain', proof: null }, 2)
+    expect(livePlain(reduce(emptyCall(CALL), valid(claim, ALICE.pub, v)!, v), T).size).toBe(0)
+  })
+
+  test('replayed_heartbeat_never_revives', async () => {
+    const beat = await frame(BOB, 'heartbeat', {}, 2, T)
+    let s = reduce(emptyCall(CALL), await plainAt(BOB, 1), v)
+    s = reduce(s, valid(beat, BOB.pub, v)!, v)
+    s = expirePlain(s, T + LIVE_MS + 1, () => true).state
+    const again = view({ callId: CALL, now: T + LIVE_MS + 1 })
+    expect(valid(beat, BOB.pub, again)).toBeNull()
+    expect(reduce(s, valid(beat, BOB.pub, v)!, again)).toBe(s)
+    expect(livePlain(s, again.now).size).toBe(0)
+  })
+
+  test('encrypted_ends_chosen_plain_mode, from either side, and waits while unsupported is live', async () => {
+    let s = reduce(emptyCall(CALL), await plainAt(BOB, 1, 'chosen'), v)
+    s = reduce(s, await ackAt(ALICE, BOB, 1, 1), v)
+    const fromBob = reduce(s, await at(BOB, 'encrypted', { mode_seq: 1 }, 2), v)
+    const fromAlice = reduce(s, await at(ALICE, 'encrypted', { mode_seq: 1 }, 2), v)
+    for (const x of [fromBob, fromAlice]) {
+      expect(x.mode).toBe('e2ee')
+      expect(x.modeSeq).toBe(1)
+      expect(x.plain.size).toBe(0)
+      expect(x.acks.size).toBe(0)
+    }
+    const u = reduce(emptyCall(CALL), await plainAt(BOB, 1), v)
+    const refused = reduce(u, await at(ALICE, 'encrypted', { mode_seq: 1 }, 1), v)
+    expect(refused.modeSeq).toBe(0)
+    expect(refused.plain.size).toBe(1)
+    expect(returnTarget(refused)).toBe(2)
+  })
+
+  test('return_target_converges whether or not changes were accepted', async () => {
+    const frames = [
+      await at(ALICE, 'encrypted', { mode_seq: 3 }, 1),
+      await at(ALICE, 'rekey', { mode_seq: 4 }, 2),
+      await at(ALICE, 'rekey', { mode_seq: 6 }, 3, T + 10_000),
+      await plainAt(BOB, 1),
+      await at(ALICE, 'encrypted', { mode_seq: 7 }, 4),
+    ]
+    const walk = (order: typeof frames) =>
+      order.reduce<CallState>((s, b) => reduce(s, b, v), emptyCall(CALL))
+    const a = walk(frames)
+    const b = walk([frames[3], frames[0], frames[1], frames[2], frames[4]])
+    expect(a.modeSeq).toBe(4)
+    expect(returnTarget(a)).toBe(8)
+    expect(returnTarget(b)).toBe(8)
+    expect(returnTarget(moveTo(a, 8))).toBe(9)
+    expect(moveTo(a, 8)).toMatchObject({ modeSeq: 8, mode: 'e2ee' })
+    expect(moveTo(a, 3)).toBe(a)
+  })
+
+  test('solo_move_only_with_connected_socket', () => {
+    expect(soloMove(null, T)).toBe(false)
+    expect(soloMove(T - LIVE_MS + 1, T)).toBe(false)
+    expect(soloMove(T - LIVE_MS, T)).toBe(true)
+  })
+})
+
 // Two devices' call controllers wired through a relay that hands each frame to the other side.
-const pair = (wire: (from: 'alice' | 'bob', f: CallFrame) => CallFrame | null = (_, f) => f) => {
+const pair = (
+  wire: (from: 'alice' | 'bob', f: CallFrame) => CallFrame | null = (_, f) => f,
+  opts: {
+    time?: ManualTime
+    supported?: Partial<Record<'alice' | 'bob', boolean>>
+    require?: Partial<Record<'alice' | 'bob', boolean>>
+    connected?: number | null
+  } = {}
+) => {
+  const time = opts.time ?? new ManualTime(T)
   const shown: Record<string, DmCallView | null> = { alice: null, bob: null }
+  const links: Record<string, CallLinks[]> = { alice: [], bob: [] }
   const mls = (who: typeof ALICE): CallMls & { sign(m: Uint8Array): Promise<Uint8Array> } => ({
     sign: who.sign,
     callWatch: async () => {},
@@ -282,14 +429,23 @@ const pair = (wire: (from: 'alice' | 'bob', f: CallFrame) => CallFrame | null = 
       group: async () => 'aa'.repeat(16),
       onEpoch: () => () => {},
       ever: () => false,
-      now: () => T,
+      now: () => time.now(),
       wait: () => flush(),
       show: v => (shown[who.username] = v),
       seen: new Map(),
+      supported: () => opts.supported?.[who.username as 'alice' | 'bob'] ?? true,
+      requireEncrypted: () => opts.require?.[who.username as 'alice' | 'bob'] ?? false,
+      links: (_dm, l) => links[who.username].push(l),
+      every: (ms, fn) => time.every(ms, fn),
+      connectedSince: () => (opts.connected === undefined ? T - 60_000 : opts.connected),
     })
   sides.alice = make(ALICE, 'bob')
   sides.bob = make(BOB, 'alice')
-  return { ...sides, shown }
+  const last = (who: 'alice' | 'bob') => {
+    const l = links[who].at(-1)
+    return l && { keys: l.keys !== null, plain: l.plain, withheld: l.withheld }
+  }
+  return { ...sides, shown, links, last, time }
 }
 const settle = async () => {
   for (let i = 0; i < 30; i++) await flush()
@@ -299,12 +455,12 @@ describe('DM calls', () => {
   test('dm_plain_offer_is_signed_and_answered_without_prompt', async () => {
     const p = pair()
     const placed = await p.alice.place(7, 'bob', 'plain')
-    expect(placed.keys).toBeNull()
+    expect(placed.links.keys).toBeNull()
     await placed.sendOffer()
     await settle()
     expect(p.shown.bob).toMatchObject({ mode: 'plain', ring: 'ring_plain' })
     const a = await p.bob.answer(7)
-    expect(a.keys).toBeNull()
+    expect(a.links.keys).toBeNull()
     await a.sendAnswer()
     await settle()
     expect(p.shown.bob).toMatchObject({ mode: 'plain', ring: null })
@@ -314,20 +470,20 @@ describe('DM calls', () => {
   test('an encrypted offer gives both sides keys, and a rekey moves both', async () => {
     const p = pair()
     const placed = await p.alice.place(7, 'bob', 'encrypted')
-    expect(placed.keys).not.toBeNull()
+    expect(placed.links.keys).not.toBeNull()
     await placed.sendOffer()
     await settle()
     expect(p.shown.bob).toMatchObject({ mode: 'e2ee', ring: 'ring_encrypted' })
     const a = await p.bob.answer(7)
     await a.sendAnswer()
     await settle()
-    const sender = placed.keys!.forSender('audio')
+    const sender = placed.links.keys!.forSender('audio')
     const k0 = sender.current()
     expect(await p.alice.rekey()).toBe(true)
     await settle()
     expect(sender.current().id).not.toBe(k0.id)
     expect(await p.alice.rekey()).toBe(false)
-    const bobKeys = a.keys!
+    const bobKeys = a.links.keys!
     bobKeys.from('alice').get(sender.current().id, sender.current().instance)
     await settle()
     expect(bobKeys.from('alice').get(sender.current().id, sender.current().instance)).not.toBeNull()
@@ -347,5 +503,151 @@ describe('DM calls', () => {
     expect(p.shown.bob?.ring).toBe('ask_unverified')
     expect(p.shown.bob?.mode).toBe('legacy')
     p.alice.end()
+  })
+
+  const call = async (p: ReturnType<typeof pair>, mode: 'encrypted' | 'plain' = 'encrypted') => {
+    const placed = await p.alice.place(7, 'bob', mode)
+    await placed.sendOffer()
+    await settle()
+    const a = await p.bob.answer(7)
+    await a.sendAnswer()
+    await settle()
+    return { placed, answered: a }
+  }
+  const pass = (p: ReturnType<typeof pair>, ms: number) => p.time.pass(ms, () => false, settle)
+  const SEALED = { keys: true, plain: [], withheld: [] }
+
+  test('encrypted_from_either_side_after_chosen_plain: consent, plain links, and back', async () => {
+    const beats: string[] = []
+    const p = pair((from, f) => {
+      if (f.body.includes('"heartbeat"')) beats.push(from)
+      return f
+    })
+    await call(p)
+    expect(p.shown.alice?.switchTo).toBe('plain')
+    expect(await p.alice.switchMode()).toBe(true)
+    await settle()
+    expect(p.last('alice')).toEqual({ keys: true, plain: ['bob'], withheld: ['bob'] })
+    expect(p.last('bob')).toEqual({ keys: true, plain: [], withheld: ['alice'] })
+    expect(p.shown.bob).toMatchObject({
+      mode: 'plain',
+      plainBy: ['alice'],
+      ask: { user: 'alice', reason: 'chosen', repeat: false, refused: false },
+    })
+    await p.bob.consent()
+    await settle()
+    expect(p.shown.bob?.ask).toBeNull()
+    expect(p.last('bob')).toEqual({ keys: true, plain: ['alice'], withheld: [] })
+    expect(p.last('alice')).toEqual({ keys: true, plain: ['bob'], withheld: [] })
+    await pass(p, 2 * LIVE_MS)
+    expect(beats.length).toBe(Math.floor((2 * LIVE_MS) / HEARTBEAT_MS))
+    expect(p.shown.bob).toMatchObject({ mode: 'plain', plainBy: ['alice'] })
+    expect(p.shown.bob?.switchTo).toBe('encrypted')
+    expect(await p.bob.switchMode()).toBe(true)
+    await settle()
+    expect(p.last('alice')).toEqual(SEALED)
+    expect(p.last('bob')).toEqual(SEALED)
+    expect(p.shown.alice).toMatchObject({
+      mode: 'e2ee',
+      plainBy: [],
+      again: true,
+      switchTo: 'plain',
+    })
+    const sent = beats.length
+    await pass(p, 2 * LIVE_MS)
+    expect(beats.length).toBe(sent)
+    expect(p.shown.alice?.again).toBe(false)
+    p.alice.end()
+    p.bob.end()
+  })
+
+  test('a browser that cannot encrypt answers plain, and the call returns when its heartbeats stop', async () => {
+    let drop = false
+    const p = pair((from, f) => (from === 'bob' && drop ? null : f), { supported: { bob: false } })
+    const placed = await p.alice.place(7, 'bob', 'encrypted')
+    await placed.sendOffer()
+    await settle()
+    const a = await p.bob.answer(7)
+    expect(a.links).toEqual({ keys: null, plain: ['alice'], withheld: ['alice'] })
+    await a.sendAnswer()
+    await settle()
+    expect(p.shown.alice?.ask).toMatchObject({ user: 'bob', reason: 'unsupported' })
+    expect(p.shown.alice?.switchTo).toBeNull()
+    expect(p.shown.bob).toMatchObject({ mode: 'plain', switchTo: null })
+    expect(p.last('alice')).toEqual({ keys: true, plain: [], withheld: ['bob'] })
+    await p.alice.consent()
+    await settle()
+    expect(p.last('alice')).toEqual({ keys: true, plain: ['bob'], withheld: [] })
+    expect(p.last('bob')).toEqual({ keys: false, plain: ['alice'], withheld: [] })
+    const sender = placed.links.keys!.forSender('audio')
+    const before = sender.current().id
+    drop = true
+    await pass(p, LIVE_MS + 10_000)
+    expect(p.shown.alice).toMatchObject({ mode: 'e2ee', plainBy: [], again: true })
+    expect(p.last('alice')).toEqual(SEALED)
+    await pass(p, 2_000)
+    expect(sender.current().id).not.toBe(before)
+    p.alice.end()
+    p.bob.end()
+  })
+
+  test('Require encrypted calls refuses the fallback on either side', async () => {
+    const p = pair(undefined, { require: { bob: true } })
+    await call(p)
+    expect(p.shown.bob?.switchTo).toBeNull()
+    await p.alice.switchMode()
+    await settle()
+    expect(p.shown.bob?.ask).toMatchObject({ refused: true })
+    await p.bob.consent()
+    await settle()
+    expect(p.last('bob')).toEqual({ keys: true, plain: [], withheld: ['alice'] })
+    expect(p.last('alice')).toEqual({ keys: true, plain: ['bob'], withheld: ['bob'] })
+    p.alice.end()
+    p.bob.end()
+    const q = pair(undefined, { supported: { bob: false }, require: { bob: true } })
+    const placed = await q.alice.place(7, 'bob', 'encrypted')
+    await placed.sendOffer()
+    await settle()
+    const refusal = (e: unknown) => (e instanceof Error ? e.message : null)
+    expect(await q.bob.answer(7).then(() => null, refusal)).toBe(CANT_JOIN)
+    expect(await q.bob.place(7, 'alice', 'encrypted').then(() => null, refusal)).toBe(CANT_JOIN)
+    q.alice.end()
+  })
+
+  test('a repeat plain from the same person is acked without asking again', async () => {
+    const p = pair()
+    await call(p)
+    await p.alice.switchMode()
+    await settle()
+    await p.bob.consent()
+    await settle()
+    await p.alice.switchMode()
+    await settle()
+    expect(p.last('bob')).toEqual(SEALED)
+    expect(p.shown.alice?.switchTo).toBe('plain')
+    await p.alice.switchMode()
+    await settle()
+    expect(p.shown.bob?.ask).toMatchObject({ repeat: true })
+    expect(p.last('bob')).toEqual({ keys: true, plain: ['alice'], withheld: [] })
+    expect(p.last('alice')).toEqual({ keys: true, plain: ['bob'], withheld: [] })
+    await p.bob.consent()
+    expect(p.shown.bob?.ask).toBeNull()
+    p.alice.end()
+    p.bob.end()
+  })
+
+  test('an upgrade makes keys on both sides of a plain call', async () => {
+    const p = pair()
+    await call(p, 'plain')
+    expect(p.shown.alice).toMatchObject({ mode: 'plain', switchTo: 'encrypted', plainBy: [] })
+    expect(p.shown.bob?.switchTo).toBe('encrypted')
+    expect(await p.alice.switchMode()).toBe(true)
+    await settle()
+    expect(p.last('alice')).toEqual(SEALED)
+    expect(p.last('bob')).toEqual(SEALED)
+    expect(p.shown.alice).toMatchObject({ mode: 'e2ee', switchTo: 'plain' })
+    expect(p.shown.bob).toMatchObject({ mode: 'e2ee', switchTo: 'plain' })
+    p.alice.end()
+    p.bob.end()
   })
 })

@@ -999,6 +999,8 @@ export interface RChatState extends E2eeActions {
   canStartCall: (dmId: number) => boolean
   // `mode`: a call with signed frames in that mode instead of the DM's default.
   startCall: (dmId: number, video: boolean, mode?: 'encrypted' | 'plain') => Promise<void>
+  // How the links of the call in `dmId` carry media now (sealed, plain, withheld).
+  callLinks: (dmId: number, links: import('./rtc').CallLinks) => void
   startP2pCall: (dmId: number, video: boolean, relay?: RelayChoice) => Promise<void>
   setCallRoute: (route: CallRoute) => void
   acceptCall: () => Promise<void>

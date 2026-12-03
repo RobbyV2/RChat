@@ -195,11 +195,19 @@ export const noteOffer = (
   if (b.nonce) seen.set(`n:${b.nonce}`, now)
 }
 
+// A participant's plain mode: why, its `plain` frame's seq, and when (on the receiver's clock) its
+// last live heartbeat came.
+export interface PlainMode {
+  reason: 'unsupported' | 'chosen'
+  seq: number
+  lastBeat: number
+}
+
 export interface CallState {
   callId: string | null
   modeSeq: number
   mode: 'e2ee' | 'plain'
-  plain: Map<string, { reason: 'unsupported' | 'chosen'; seq: number; lastBeat: number }>
+  plain: Map<string, PlainMode>
   acks: Map<string, Set<string>>
   seqs: Map<string, number>
   rekeys: Map<string, number>
@@ -222,11 +230,28 @@ export const emptyCall = (
   highest: modeSeq,
 })
 
+const liveAt = (p: PlainMode, now: number) => now - p.lastBeat <= LIVE_MS
+
+// The participants in plain mode at `now`: each signed its own `plain` and a heartbeat came
+// within LIVE_MS.
+export const livePlain = (s: CallState, now: number) =>
+  new Map([...s.plain].filter(([, p]) => liveAt(p, now)))
+
 const unsupportedLive = (s: CallState, now: number) =>
-  [...s.plain.values()].some(p => p.reason === 'unsupported' && now - p.lastBeat <= LIVE_MS)
+  [...livePlain(s, now).values()].some(p => p.reason === 'unsupported')
+
+// Whether `by` consented to the current plain mode of `device`.
+export const acked = (s: CallState, device: string, by: string) =>
+  s.acks.get(device)?.has(by) ?? false
+
+const endPlain = (s: CallState, device: string) => {
+  s.plain.delete(device)
+  s.acks.delete(device)
+}
 
 // The call state after a valid frame `b`. Frames out of order per device, a second rekey
-// within a minute, and mode changes that don't raise mode_seq change nothing.
+// within a minute, and mode changes that don't raise mode_seq change nothing, though every
+// well-signed mode change counts toward the return target.
 export const reduce = (s: CallState, b: Parsed, v: CallView): CallState => {
   const last = s.seqs.get(b.device)
   if (last !== undefined && b.seq <= last) return s
@@ -253,36 +278,71 @@ export const reduce = (s: CallState, b: Parsed, v: CallView): CallState => {
       return next
     case 'rekey': {
       const at = s.rekeys.get(b.device)
-      if (at !== undefined && b.ts - at < REKEY_GAP_MS) return { ...next, highest: s.highest }
+      if (at !== undefined && b.ts - at < REKEY_GAP_MS) return next
       next.rekeys.set(b.device, b.ts)
       if (b.mode_seq !== undefined && b.mode_seq > next.modeSeq) next.modeSeq = b.mode_seq
       return next
     }
     case 'encrypted':
-      if (unsupportedLive(s, v.now)) return { ...next, highest: s.highest }
+      if (unsupportedLive(s, v.now)) return next
       if (b.mode_seq !== undefined && b.mode_seq > next.modeSeq) {
         next.modeSeq = b.mode_seq
         next.mode = 'e2ee'
-        for (const [d, p] of next.plain) if (p.reason === 'chosen') next.plain.delete(d)
+        for (const [d, p] of s.plain) if (p.reason === 'chosen') endPlain(next, d)
       }
       return next
     case 'plain':
-      if (b.reason) next.plain.set(b.device, { reason: b.reason, seq: b.seq, lastBeat: b.ts })
+      if (!b.reason) return next
+      endPlain(next, b.device)
+      next.plain.set(b.device, {
+        reason: b.reason,
+        seq: b.seq,
+        lastBeat: Math.abs(b.ts - v.now) <= LIVE_MS ? v.now : -Infinity,
+      })
       next.mode = 'plain'
       return next
     case 'heartbeat': {
       const p = next.plain.get(b.device)
-      if (p) next.plain.set(b.device, { ...p, lastBeat: Math.max(p.lastBeat, b.ts) })
+      if (p) next.plain.set(b.device, { ...p, lastBeat: v.now })
       return next
     }
-    case 'ack_plain':
-      if (b.plain_device)
+    case 'ack_plain': {
+      const p = b.plain_device ? next.plain.get(b.plain_device) : undefined
+      if (b.plain_device && p && p.seq === b.plain_seq)
         next.acks.set(b.plain_device, new Set([...(next.acks.get(b.plain_device) ?? []), b.device]))
       return next
+    }
     case 'state':
       return next
   }
 }
+
+// Ends the plain modes at `now` whose heartbeat stopped or whose device left the call.
+export const expirePlain = (
+  s: CallState,
+  now: number,
+  present: (device: string) => boolean
+): { state: CallState; ended: string[] } => {
+  const ended = [...s.plain].filter(([d, p]) => !liveAt(p, now) || !present(d)).map(([d]) => d)
+  if (!ended.length) return { state: s, ended }
+  const state = { ...s, plain: new Map(s.plain), acks: new Map(s.acks) }
+  for (const d of ended) endPlain(state, d)
+  return { state, ended }
+}
+
+// The mode_seq a call returns to encrypted at once its last plain mode ended: one above every
+// well-signed mode change, never below the current one. Every client gets the same value from
+// the same frames.
+export const returnTarget = (s: CallState) => Math.max(s.highest + 1, s.modeSeq)
+
+// Whether a client may move to the return target on its own at a heartbeat timeout: only when
+// its socket stayed connected for the whole timeout.
+export const soloMove = (connectedSince: number | null, now: number) =>
+  connectedSince !== null && now - connectedSince >= LIVE_MS
+
+// The state after this client moved to `to` itself.
+export const moveTo = (s: CallState, to: number): CallState =>
+  to > s.modeSeq ? { ...s, modeSeq: to, mode: 'e2ee', highest: Math.max(s.highest, to) } : s
 
 // A joiner's state from the kept frames, walked in order, then members' state frames, which
 // raise it only through the signed frame each carries as its proof.

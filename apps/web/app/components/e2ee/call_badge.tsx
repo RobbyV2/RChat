@@ -40,6 +40,21 @@ export function CallNotices({ dm }: { dm: number }) {
   const call = useStore(s => (s.e2ee.call?.dm === dm ? s.e2ee.call : null))
   if (!call) return null
   const lines = [
+    ...(call.plainBy.length
+      ? [
+          <span key="p" data-call-plain>
+            This call is not end-to-end encrypted (because of{' '}
+            {call.plainBy.map((u, i) => (
+              <span key={u}>
+                {i > 0 && ', '}
+                <Name of={handleName(u)} />
+              </span>
+            ))}
+            )
+          </span>,
+        ]
+      : []),
+    ...(call.again ? [<span key="g">This call is end-to-end encrypted again</span>] : []),
     ...(call.waiting ? [<span key="w">{WAITING_FOR_KEYS}</span>] : []),
     ...(call.ring === 'ask_unverified' ? [<span key="a">{ASK_UNVERIFIED}</span>] : []),
     ...call.unverified.map(u => (
