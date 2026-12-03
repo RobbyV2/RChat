@@ -527,6 +527,17 @@ fn spawn_jobs(state: &AppState, held: &mut Held) {
             }
         }
     });
+    let devices = state.clone();
+    held.spawn(async move {
+        let mut interval =
+            tokio::time::interval(Duration::from_secs(crate::e2ee::sessions::CHECK_SECS));
+        loop {
+            interval.tick().await;
+            if holds(&devices, "e2ee-sessions", Duration::from_secs(55)).await {
+                crate::e2ee::sessions::ended(&devices).await;
+            }
+        }
+    });
     let rosters = state.clone();
     held.spawn(async move {
         let mut interval =

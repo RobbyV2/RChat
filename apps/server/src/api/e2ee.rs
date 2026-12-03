@@ -18,6 +18,8 @@ pub mod upkeep;
 pub mod welcomes;
 
 #[cfg(test)]
+mod approval_tests;
+#[cfg(test)]
 mod commit_tests;
 #[cfg(test)]
 mod driver_tests;

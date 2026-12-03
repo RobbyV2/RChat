@@ -105,6 +105,9 @@ pub struct RevokeSession {
 pub struct SignOutOthers {
     /// A phrase signs purpose `sign_out_sessions` and context `*`.
     reauth: ReAuthBody,
+    /// `true` also removes the end-to-end encryption access of the account's other devices.
+    #[serde(default)]
+    remove_e2ee: bool,
 }
 
 /// Acknowledge a particular sign-in alert.
@@ -400,6 +403,11 @@ pub(crate) async fn sign_out_others(
         .await?;
     tx.commit().await?;
     revoked(&state, owner.account);
+    if req.remove_e2ee {
+        let own = crate::api::e2ee::device_of_token(&state.db, &session.token).await?;
+        crate::e2ee::sessions::revoke_others(&state, owner.account, own.as_deref()).await?;
+    }
+    crate::e2ee::sessions::ended(&state).await;
     Ok(ok())
 }
 

@@ -59,6 +59,10 @@
     "bus": "{\"type\":\"dm_updated\",\"dm_id\":1,\"dm_users\":[\"s\"],\"seal\":{\"on\":true,\"forced\":true,\"own\":true,\"server_forced\":true}}",
     "client": "{\"type\":\"dm_updated\",\"dm_id\":1,\"dm_users\":[\"s\"],\"seal\":{\"on\":true,\"forced\":true,\"own\":true,\"server_forced\":true}}"
   },
+  "e2ee_approval": {
+    "bus": "{\"type\":\"e2ee_approval\",\"device_id\":\"s\",\"username\":\"s\"}",
+    "client": "{\"type\":\"e2ee_approval\",\"device_id\":\"s\"}"
+  },
   "e2ee_commit_request": {
     "bus": "{\"type\":\"e2ee_commit_request\",\"group\":\"s\",\"epoch\":1,\"after\":1,\"refs\":[\"s\"],\"reason\":\"s\",\"deadline\":1,\"device_id\":\"s\",\"username\":\"s\"}",
     "client": "{\"type\":\"e2ee_commit_request\",\"group\":\"s\",\"epoch\":1,\"after\":1,\"refs\":[\"s\"],\"reason\":\"s\",\"deadline\":1,\"device_id\":\"s\"}"

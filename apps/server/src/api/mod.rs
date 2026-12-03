@@ -2996,6 +2996,7 @@ pub fn routes(
             )
             .route("/e2ee/me/identity", put(e2ee::devices::put_identity))
             .route("/e2ee/devices", post(e2ee::devices::register_device))
+            .route("/e2ee/devices/{id}/approve", post(e2ee::devices::approve))
             .route("/servers/{name}/guest_access", post(servers::guest_access))
             .route("/widgets/{id}/guest-access", post(widgets::guest_access))
             .route("/servers", post(servers::create_server))
@@ -3231,6 +3232,9 @@ fn api_routes(
             "/e2ee/devices/{id}/keypackages",
             post(e2ee::devices::upload_keypackages),
         )
+        .route("/e2ee/devices/{id}/approval", get(e2ee::devices::approval))
+        .route("/e2ee/devices/{id}/revoke", post(e2ee::devices::revoke))
+        .route("/e2ee/devices/{id}/share", get(e2ee::devices::share))
         .route(
             "/e2ee/users/{username}/devices",
             get(e2ee::devices::user_devices),

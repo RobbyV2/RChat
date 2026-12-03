@@ -11071,6 +11071,191 @@
         ]
       }
     },
+    "/api/v1/e2ee/devices/{id}/approval": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Fetch this device's approval bundle",
+        "description": "The bundle the approving device left, once: later calls answer 404. Only the session bound\nto the device. Requires a bearer token. General rate-limit bucket.",
+        "operationId": "e2ee_approval",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approval"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no bundle waits for this session's device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/devices/{id}/approve": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Approve a device",
+        "description": "Makes a pending device of the account active with its certificate. Either an active device\nof the account approves it and leaves the sealed bundle `secrets` for it (`e2ee_approval`\ntells it), or the pending device approves itself with a backup phrase proof (purpose\n`approve_device`, context `<device id>:<signature_pub>`; nothing else proves it). Emits\n`e2ee_device`. Requires a bearer token. Strict and general rate-limit buckets.",
+        "operationId": "e2ee_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`That signature doesn't verify` (the certificate), a bundle over 64 KiB, or not exactly one way to approve; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, or `Wrong backup phrase`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no pending device of your account with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/e2ee/devices/{id}/bind": {
       "get": {
         "tags": [
@@ -11325,6 +11510,191 @@
           },
           "404": {
             "description": "`Not found`: not a live device of your account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/devices/{id}/revoke": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Revoke a device",
+        "description": "This session's own device signs out with no proof: its groups drop it with their next\nhousekeeping commit. Another device of the account needs a record signed by the identity\nkey or a `reauth`, and its groups drop it at once. Revoked devices stay listed as tombstones.\nNever paced. Emits `e2ee_device`. Requires a bearer token. General rate-limit bucket.",
+        "operationId": "e2ee_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No proof for another device, `That signature doesn't verify`, or a reason other than `lost` or `retired`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no live device of your account with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket, or less than 3 seconds since this session's last try",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/devices/{id}/share": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Fetch this shared computer's share",
+        "description": "Only the session bound to a device marked as a shared computer. The server deletes the share\nwhen that session ends. Requires a bearer token. General rate-limit bucket.",
+        "operationId": "e2ee_share",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The share",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Share"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: not a shared device bound to this session",
             "content": {
               "application/json": {
                 "schema": {
@@ -44413,6 +44783,50 @@
           }
         }
       },
+      "Approval": {
+        "type": "object",
+        "description": "An approval bundle.",
+        "required": [
+          "secrets"
+        ],
+        "properties": {
+          "secrets": {
+            "type": "string",
+            "description": "The sealed bundle, base64url without padding."
+          }
+        }
+      },
+      "ApproveReq": {
+        "type": "object",
+        "description": "Approving a pending device of the account.",
+        "required": [
+          "cert"
+        ],
+        "properties": {
+          "cert": {
+            "$ref": "#/components/schemas/Cert",
+            "description": "The device's certificate by the account identity key."
+          },
+          "reauth": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReAuthBody",
+                "description": "For an approval by the device itself: a backup phrase proof with purpose\n`approve_device` and context `<device id>:<signature_pub>`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secrets": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an approval by another device: the sealed bundle the new device opens, base64url\nwithout padding, at most 64 KiB."
+          }
+        }
+      },
       "Assertion": {
         "type": "object",
         "description": "A signed identity assertion.",
@@ -54582,6 +54996,10 @@
                 "type": "null"
               }
             ]
+          },
+          "remove_e2ee": {
+            "type": "boolean",
+            "description": "`true` also removes the end-to-end encryption access of the account's other devices."
           }
         }
       },
@@ -57567,6 +57985,60 @@
           "created_by": {
             "type": "string",
             "description": "The username whose live invite links go."
+          }
+        }
+      },
+      "RevokeRecord": {
+        "type": "object",
+        "description": "A revoke record signed by the account identity key.",
+        "required": [
+          "at",
+          "sig"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when it was signed."
+          },
+          "sig": {
+            "type": "string",
+            "description": "The identity key's signature over `lp(\"rchat device revoke v1\") || lp(username) ||\nlp(device_id) || u64 at`, base64url without padding."
+          }
+        }
+      },
+      "RevokeReq": {
+        "type": "object",
+        "description": "Revoking a device.",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`lost` or `retired`; ignored for this session's own device, which signs out."
+          },
+          "reauth": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReAuthBody",
+                "description": "Proof for another device: purpose `revoke_device`, the device id as context."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "record": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RevokeRecord",
+                "description": "Proof for another device: a record signed by the identity key, or `reauth`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -61760,6 +62232,19 @@
           }
         }
       },
+      "Share": {
+        "type": "object",
+        "description": "A shared computer's share.",
+        "required": [
+          "share"
+        ],
+        "properties": {
+          "share": {
+            "type": "string",
+            "description": "The 32 bytes the device's local keys open with, base64url without padding."
+          }
+        }
+      },
       "SharedConfig": {
         "type": "object",
         "description": "The config string behind a share link.",
@@ -61820,6 +62305,10 @@
           "reauth": {
             "$ref": "#/components/schemas/ReAuthBody",
             "description": "A phrase signs purpose `sign_out_sessions` and context `*`."
+          },
+          "remove_e2ee": {
+            "type": "boolean",
+            "description": "`true` also removes the end-to-end encryption access of the account's other devices."
           }
         }
       },
@@ -66483,6 +66972,25 @@
                 "type": "string",
                 "enum": [
                   "e2ee_create_request"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The pending encryption device `device_id` was approved by another device, whose bundle\nwaits for it. To the apps of its account that announced `e2ee1`.",
+            "required": [
+              "device_id",
+              "type"
+            ],
+            "properties": {
+              "device_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_approval"
                 ]
               }
             }

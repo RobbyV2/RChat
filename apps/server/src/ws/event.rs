@@ -849,6 +849,14 @@ pub enum WsEvent {
         #[schema(ignore)]
         username: String,
     },
+    /// The pending encryption device `device_id` was approved by another device, whose bundle
+    /// waits for it. To the apps of its account that announced `e2ee1`.
+    E2eeApproval {
+        device_id: String,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        username: String,
+    },
     /// The encryption device `device_id` holds `count` usable KeyPackages, under half its
     /// stock: it uploads more. To the account's connections that announced `e2ee1`.
     E2eeKeypackagesLow {
@@ -910,6 +918,7 @@ impl WsEvent {
                 | WsEvent::E2eeWelcome { .. }
                 | WsEvent::E2eeCommitRequest { .. }
                 | WsEvent::E2eeCreateRequest { .. }
+                | WsEvent::E2eeApproval { .. }
         )
     }
 }

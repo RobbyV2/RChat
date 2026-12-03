@@ -1131,3 +1131,291 @@ pub(crate) async fn upload_keypackages(
     keypackages::warn_low(&state, &session.user.username, &id, t).await?;
     Ok(Json(KeyPackageCount { count }))
 }
+
+/// Approving a pending device of the account.
+#[derive(Deserialize, ToSchema)]
+pub struct ApproveReq {
+    /// The device's certificate by the account identity key.
+    pub cert: Cert,
+    /// For an approval by another device: the sealed bundle the new device opens, base64url
+    /// without padding, at most 64 KiB.
+    #[serde(default)]
+    pub secrets: Option<String>,
+    /// For an approval by the device itself: a backup phrase proof with purpose
+    /// `approve_device` and context `<device id>:<signature_pub>`.
+    #[serde(default)]
+    pub reauth: Option<ReAuthBody>,
+}
+
+/// Most bytes of an approval bundle.
+pub const SECRETS_MAX: usize = 64 * 1024;
+const APPROVE_HOW: &str =
+    "Approve from an approved device with secrets, or on this device with the backup phrase";
+
+/// Approve a device
+///
+/// Makes a pending device of the account active with its certificate. Either an active device
+/// of the account approves it and leaves the sealed bundle `secrets` for it (`e2ee_approval`
+/// tells it), or the pending device approves itself with a backup phrase proof (purpose
+/// `approve_device`, context `<device id>:<signature_pub>`; nothing else proves it). Emits
+/// `e2ee_device`. Requires a bearer token. Strict and general rate-limit buckets.
+#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/approve", tag = "End-to-end encryption", operation_id = "e2ee_approve", params(("id" = String, Path, description = "Device id")), request_body = ApproveReq, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "`That signature doesn't verify` (the certificate), a bundle over 64 KiB, or not exactly one way to approve", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, or `Wrong backup phrase`", body = ApiErrorBody), (status = 404, description = "`Not found`: no pending device of your account with this id", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn approve(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+    Json(req): Json<ApproveReq>,
+) -> Result<Json<DeviceOut>, ApiError> {
+    let db = &state.db;
+    let username = session.user.username.clone();
+    let row = sqlx::query("SELECT signature_pub, history_pub FROM e2ee_devices WHERE id = $1 AND username = $2 AND kind = 'device' AND state = 'pending'")
+        .bind(&id)
+        .bind(&username)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(crate::api::access::not_found)?;
+    let (signature_pub, history_pub): (String, String) = (row.try_get(0)?, row.try_get(1)?);
+    let account =
+        sqlx::query("SELECT identity_pub, identity_seq FROM e2ee_accounts WHERE username = $1")
+            .bind(&username)
+            .fetch_optional(db)
+            .await?
+            .ok_or_else(|| ApiError::invalid(BAD_SIG, "cert"))?;
+    let (identity_pub, seq): (String, i64) = (account.try_get(0)?, account.try_get(1)?);
+    cert_ok(
+        &username,
+        &id,
+        &signature_pub,
+        &history_pub,
+        &key32(&identity_pub, "identity_pub")?,
+        seq,
+        &req.cert,
+    )?;
+    let caller = super::bound_device(db, &session.token).await?;
+    let secrets = match (caller, req.secrets, req.reauth) {
+        (Some(by), Some(secrets), None) if by.state == "active" && by.id != id => {
+            let bytes = URL_SAFE_NO_PAD
+                .decode(&secrets)
+                .map_err(|_| ApiError::invalid(APPROVE_HOW, "secrets"))?;
+            if bytes.len() > SECRETS_MAX {
+                return Err(ApiError::invalid(
+                    "An approval bundle is at most 64 KiB",
+                    "secrets",
+                ));
+            }
+            Some(bytes)
+        }
+        (Some(by), None, Some(reauth)) if by.id == id => {
+            check(
+                &state,
+                &session,
+                ReAuth::try_from(reauth)?,
+                Purpose::ApproveDevice {
+                    device: format!("{id}:{signature_pub}"),
+                },
+            )
+            .await?;
+            None
+        }
+        (_, _, _) => return Err(ApiError::invalid(APPROVE_HOW, "reauth")),
+    };
+    let t = state.clock.unix();
+    let mut tx = db.begin().await?;
+    let done = sqlx::query("UPDATE e2ee_devices SET state = 'active', approved_at = $3, cert = $4, approval = $5 WHERE id = $1 AND username = $2 AND state = 'pending'")
+        .bind(&id)
+        .bind(&username)
+        .bind(t)
+        .bind(serde_json::to_string(&req.cert).map_err(ApiError::internal)?)
+        .bind(secrets.clone())
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if done != 1 {
+        return Err(crate::api::access::not_found());
+    }
+    let device = device_row(&mut tx, &id, true)
+        .await?
+        .ok_or_else(crate::api::access::not_found)?;
+    tx.commit().await?;
+    if secrets.is_some() {
+        state.hub.broadcast(WsEvent::E2eeApproval {
+            device_id: id.clone(),
+            username: username.clone(),
+        });
+    }
+    crate::e2ee::sessions::announce(&state, &username, &[(id, "active")]).await?;
+    Ok(Json(DeviceOut { device }))
+}
+
+/// An approval bundle.
+#[derive(Serialize, ToSchema)]
+pub struct Approval {
+    /// The sealed bundle, base64url without padding.
+    pub secrets: String,
+}
+
+/// Fetch this device's approval bundle
+///
+/// The bundle the approving device left, once: later calls answer 404. Only the session bound
+/// to the device. Requires a bearer token. General rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/e2ee/devices/{id}/approval", tag = "End-to-end encryption", operation_id = "e2ee_approval", params(("id" = String, Path, description = "Device id")), responses((status = 200, description = "The bundle", body = Approval), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no bundle waits for this session's device", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn approval(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+) -> Result<Json<Approval>, ApiError> {
+    let key = secret_key(&session.token);
+    let bundle: Option<Option<Vec<u8>>> =
+        sqlx::query_scalar("SELECT approval FROM e2ee_devices WHERE id = $1 AND session = $2")
+            .bind(&id)
+            .bind(&key)
+            .fetch_optional(&state.db)
+            .await?;
+    let Some(Some(bytes)) = bundle else {
+        return Err(crate::api::access::not_found());
+    };
+    let taken = sqlx::query("UPDATE e2ee_devices SET approval = NULL WHERE id = $1 AND session = $2 AND approval IS NOT NULL")
+        .bind(&id)
+        .bind(&key)
+        .execute(&state.db)
+        .await?
+        .rows_affected();
+    match taken {
+        1 => Ok(Json(Approval {
+            secrets: URL_SAFE_NO_PAD.encode(bytes),
+        })),
+        _ => Err(crate::api::access::not_found()),
+    }
+}
+
+/// A revoke record signed by the account identity key.
+#[derive(Deserialize, ToSchema)]
+pub struct RevokeRecord {
+    /// Unix seconds when it was signed.
+    pub at: i64,
+    /// The identity key's signature over `lp("rchat device revoke v1") || lp(username) ||
+    /// lp(device_id) || u64 at`, base64url without padding.
+    pub sig: String,
+}
+
+/// Revoking a device.
+#[derive(Deserialize, ToSchema)]
+pub struct RevokeReq {
+    /// `lost` or `retired`; ignored for this session's own device, which signs out.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Proof for another device: a record signed by the identity key, or `reauth`.
+    #[serde(default)]
+    pub record: Option<RevokeRecord>,
+    /// Proof for another device: purpose `revoke_device`, the device id as context.
+    #[serde(default)]
+    pub reauth: Option<ReAuthBody>,
+}
+
+/// Revoke a device
+///
+/// This session's own device signs out with no proof: its groups drop it with their next
+/// housekeeping commit. Another device of the account needs a record signed by the identity
+/// key or a `reauth`, and its groups drop it at once. Revoked devices stay listed as tombstones.
+/// Never paced. Emits `e2ee_device`. Requires a bearer token. General rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/revoke", tag = "End-to-end encryption", operation_id = "e2ee_revoke", params(("id" = String, Path, description = "Device id")), request_body = RevokeReq, responses((status = 200, description = "Revoked", body = crate::api::OkResp), (status = 400, description = "No proof for another device, `That signature doesn't verify`, or a reason other than `lost` or `retired`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`", body = ApiErrorBody), (status = 404, description = "`Not found`: no live device of your account with this id", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn revoke(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+    Json(req): Json<RevokeReq>,
+) -> Result<Json<crate::api::OkResp>, ApiError> {
+    let db = &state.db;
+    let username = session.user.username.clone();
+    own_device(db, &session, &id).await?;
+    let own = super::bound_device(db, &session.token)
+        .await?
+        .is_some_and(|d| d.id == id);
+    let reason = match own {
+        true => "signout".to_string(),
+        false => {
+            let reason = req.reason.unwrap_or_else(|| "lost".to_string());
+            if reason != "lost" && reason != "retired" {
+                return Err(ApiError::invalid(
+                    "reason must be lost or retired",
+                    "reason",
+                ));
+            }
+            match (req.record, req.reauth) {
+                (Some(record), None) => {
+                    let identity_pub: String = sqlx::query_scalar(
+                        "SELECT identity_pub FROM e2ee_accounts WHERE username = $1",
+                    )
+                    .bind(&username)
+                    .fetch_optional(db)
+                    .await?
+                    .ok_or_else(|| ApiError::invalid(BAD_SIG, "record"))?;
+                    let at = u64::try_from(record.at)
+                        .map_err(|_| ApiError::invalid(BAD_SIG, "record"))?;
+                    let bytes = rchat_e2ee::codec::revoke_bytes(&username, &id, at)
+                        .map_err(|_| ApiError::invalid(BAD_SIG, "record"))?;
+                    if !rchat_e2ee::codec::verify(
+                        &key32(&identity_pub, "identity_pub")?,
+                        &bytes,
+                        &sig64(&record.sig, "record")?,
+                    ) {
+                        return Err(ApiError::invalid(BAD_SIG, "record"));
+                    }
+                }
+                (None, Some(reauth)) => {
+                    check(
+                        &state,
+                        &session,
+                        ReAuth::try_from(reauth)?,
+                        Purpose::RevokeDevice { device: id.clone() },
+                    )
+                    .await?;
+                }
+                (_, _) => {
+                    return Err(ApiError::invalid(
+                        "Revoking another device needs a signed record or a confirmation",
+                        "record",
+                    ));
+                }
+            }
+            reason
+        }
+    };
+    let mut conn = db.acquire().await?;
+    let done =
+        crate::e2ee::sessions::revoke(&mut conn, &username, &id, &reason, state.clock.unix())
+            .await?;
+    drop(conn);
+    if done {
+        crate::e2ee::sessions::announce(&state, &username, &[(id, "revoked")]).await?;
+    }
+    Ok(crate::api::ok())
+}
+
+/// A shared computer's share.
+#[derive(Serialize, ToSchema)]
+pub struct Share {
+    /// The 32 bytes the device's local keys open with, base64url without padding.
+    pub share: String,
+}
+
+/// Fetch this shared computer's share
+///
+/// Only the session bound to a device marked as a shared computer. The server deletes the share
+/// when that session ends. Requires a bearer token. General rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/e2ee/devices/{id}/share", tag = "End-to-end encryption", operation_id = "e2ee_share", params(("id" = String, Path, description = "Device id")), responses((status = 200, description = "The share", body = Share), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a shared device bound to this session", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn share(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+) -> Result<Json<Share>, ApiError> {
+    let share: Option<Option<String>> = sqlx::query_scalar("SELECT share FROM e2ee_devices WHERE id = $1 AND session = $2 AND shared = 1 AND state <> 'revoked'")
+        .bind(&id)
+        .bind(secret_key(&session.token))
+        .fetch_optional(&state.db)
+        .await?;
+    match share {
+        Some(Some(share)) => Ok(Json(Share { share })),
+        Some(None) | None => Err(crate::api::access::not_found()),
+    }
+}

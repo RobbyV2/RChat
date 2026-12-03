@@ -530,6 +530,10 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             deadline: _,
             device_id: _,
             username,
+        }
+        | WsEvent::E2eeApproval {
+            device_id: _,
+            username,
         } => to(vec![Target::User(username)]),
         WsEvent::E2eeDevice {
             username,

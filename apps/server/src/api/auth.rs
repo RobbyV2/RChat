@@ -179,6 +179,9 @@ pub struct PasswordChange {
     new: Secret,
     /// `false` also removes the account's backup phrase. Omit or `true` to keep it.
     keep_recovery: Option<bool>,
+    /// `true` also removes the end-to-end encryption access of the account's other devices.
+    #[serde(default)]
+    remove_e2ee: bool,
 }
 
 fn word_set(username: &str) -> Vec<String> {
@@ -1080,6 +1083,7 @@ async fn change_password_at(
         reauth,
         new,
         keep_recovery,
+        remove_e2ee,
     } = req;
     let Secret {
         password: new_password,
@@ -1175,6 +1179,11 @@ async fn change_password_at(
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: user.username.clone(),
     });
+    if remove_e2ee {
+        let own = crate::api::e2ee::device_of_token(&state.db, &token).await?;
+        crate::e2ee::sessions::revoke_others(state, &user.username, own.as_deref()).await?;
+    }
+    crate::e2ee::sessions::ended(state).await;
     Ok(ok())
 }
 
@@ -1206,6 +1215,7 @@ pub(crate) async fn logout(
         state.hub.broadcast(WsEvent::TokensRevoked {
             username: user.username.clone(),
         });
+        crate::e2ee::sessions::ended(&state).await;
     }
     let mut end_session_url = None;
     if let Some(provider) = revoked.and_then(|id| state.sso.provider(&id))
@@ -2472,6 +2482,7 @@ mod tests {
                 reauth: None,
                 new,
                 keep_recovery: None,
+                remove_e2ee: false,
             },
             t,
         )
@@ -2499,6 +2510,7 @@ mod tests {
                 reauth: None,
                 new,
                 keep_recovery: None,
+                remove_e2ee: false,
             }),
         )
         .await
@@ -2594,6 +2606,7 @@ mod tests {
                         reauth: None,
                         new: text(new),
                         keep_recovery: keep,
+                        remove_e2ee: false,
                     },
                     t,
                 )

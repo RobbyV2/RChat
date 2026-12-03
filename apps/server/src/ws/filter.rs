@@ -1033,6 +1033,10 @@ pub(super) fn wants(
             deadline: _,
             device_id: _,
             username,
+        }
+        | WsEvent::E2eeApproval {
+            device_id: _,
+            username,
         } => Some(username.as_str()) == me,
         WsEvent::E2eeHandshake {
             group: _,

@@ -23,6 +23,7 @@ pub mod holds;
 pub mod keypackages;
 pub mod log;
 pub mod policy;
+pub mod sessions;
 pub mod store;
 pub mod trees;
 

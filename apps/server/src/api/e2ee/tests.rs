@@ -72,10 +72,10 @@ pub(super) fn session(state: &AppState, name: &str, token: &str, age: i64) -> Se
 }
 
 /// An account identity key.
-struct Aek(SigningKey);
+pub(super) struct Aek(SigningKey);
 
 impl Aek {
-    fn new(seed: u8) -> Aek {
+    pub(super) fn new(seed: u8) -> Aek {
         Aek(SigningKey::from_bytes(&[seed; 32]))
     }
 
@@ -83,7 +83,7 @@ impl Aek {
         b64(self.0.verifying_key().as_bytes())
     }
 
-    fn sign(&self, msg: &[u8]) -> String {
+    pub(super) fn sign(&self, msg: &[u8]) -> String {
         b64(&self.0.sign(msg).to_bytes())
     }
 
@@ -91,7 +91,7 @@ impl Aek {
         json!({"approved_only": false, "at": at, "sig": self.sign(&account_bytes(name, false, at as u64).expect("bytes"))})
     }
 
-    fn cert(&self, name: &str, device: &Dev, seq: i64) -> Value {
+    pub(super) fn cert(&self, name: &str, device: &Dev, seq: i64) -> Value {
         let issued_at = 5;
         let bytes = cert_bytes(
             Kind::Device,
@@ -161,7 +161,7 @@ impl Dev {
     }
 }
 
-async fn set_identity(
+pub(super) async fn set_identity(
     state: &AppState,
     session: Session,
     aek: &Aek,
@@ -766,6 +766,10 @@ fn every_e2ee_route_is_documented() {
         ("/api/v1/e2ee/groups/{gid}/rejoin", "post"),
         ("/api/v1/e2ee/groups/{gid}/problem", "post"),
         ("/api/v1/e2ee/groups/{gid}/members", "get"),
+        ("/api/v1/e2ee/devices/{id}/approve", "post"),
+        ("/api/v1/e2ee/devices/{id}/approval", "get"),
+        ("/api/v1/e2ee/devices/{id}/revoke", "post"),
+        ("/api/v1/e2ee/devices/{id}/share", "get"),
     ] {
         let op = &doc["paths"][path][method];
         assert_eq!(
