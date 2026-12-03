@@ -32,6 +32,8 @@ import { KeyScope } from './keys'
 import { time } from '../platform/time'
 import { micGate } from '../mic_gate'
 import { hostedSfu } from '../sfu/hosted'
+import { shareSource } from '../screen_share'
+import { limitsOf } from '../instance_limits'
 
 export type AccountId = string
 
@@ -109,17 +111,19 @@ export class AccountSession {
     }
     this.keys = new KeyScope(conn, () => this.username)
     this.ice = createIceCache(conn)
+    const screen = shareSource(() => limitsOf(this.store?.getState().instance ?? null).screen_share)
     this.rtc = createRtc(
       conn,
       this.ice,
       micGate,
+      screen,
       hostedSfu(conn, this.ice, () => ({
         me: this.username,
         sfuOn: this.store?.getState().settings.sfu === true,
       }))
     )
     this.relays = createRelayBook(this.ice)
-    this.files = new P2pManager(conn, this.ice, this.relays, micGate)
+    this.files = new P2pManager(conn, this.ice, this.relays, micGate, screen)
     this.media = createMediaSrc(this)
     this.invites = createInviteCache(this)
     this.rooms = createRoomVisits({

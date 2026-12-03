@@ -54236,6 +54236,10 @@
             "description": "Most scheduled messages one account can have waiting: by default 100\n(`SCHEDULED_PER_ACCOUNT`); 0 for no cap.",
             "example": 100
           },
+          "screen_share": {
+            "$ref": "#/components/schemas/ScreenShareLimits",
+            "description": "What a screen share in a call may send at most. Older servers send none."
+          },
           "servers_per_account": {
             "type": "integer",
             "format": "int64",
@@ -62276,6 +62280,38 @@
           "failed",
           "paused"
         ]
+      },
+      "ScreenShareLimits": {
+        "type": "object",
+        "description": "What a screen share in a call may send at most on this instance. Clients keep their quality\nchoices inside it, in hosted calls and in the P2P calls of the accounts signed in here.",
+        "required": [
+          "max_height",
+          "max_fps",
+          "max_kbps"
+        ],
+        "properties": {
+          "max_fps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Most frames per second: by default 60 (`SCREEN_SHARE_MAX_FPS`).",
+            "example": 60,
+            "minimum": 0
+          },
+          "max_height": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tallest picture, in pixels: by default 1440 (`SCREEN_SHARE_MAX_HEIGHT`).",
+            "example": 1440,
+            "minimum": 0
+          },
+          "max_kbps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Most kilobits per second sent to each viewer: by default 12000 (`SCREEN_SHARE_MAX_KBPS`).",
+            "example": 12000,
+            "minimum": 0
+          }
+        }
       },
       "SealJob": {
         "type": "object",

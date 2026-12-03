@@ -8,7 +8,7 @@ import { useStageBox, VoicePages } from './voice_pages'
 import dynamic from 'next/dynamic'
 import type { Anchor } from './ui'
 import { Covered } from './covered'
-import { p2pName, roomName, serverName, labelWith } from '../lib/names'
+import { p2pName, roomName, serverName, labelWith, unnamed } from '../lib/names'
 import { asAccount, shownUser } from '../lib/people'
 import { personName } from '../lib/names'
 import { Name, useNameLabels } from './name'
@@ -33,8 +33,6 @@ import {
   MoreVertical,
   Phone,
   PhoneOff,
-  ScreenShare,
-  ScreenShareOff,
   Server,
   User,
   Signal,
@@ -43,7 +41,6 @@ import {
   Video,
   VideoOff,
   Volume2,
-  VolumeOff,
   Play,
   Eye,
   EyeOff,
@@ -78,8 +75,9 @@ import {
   type LinkQuality,
   type LiveShare,
 } from '../lib/voice_layout'
-import { canShareScreen } from '../lib/screen'
+import { CallShareSetup, ShareControl } from './screen_share'
 import { VOICE_STATUS_ON, voiceStatus, type VoiceStatus } from '../lib/voice_status'
+import { useWindowFocused } from '../lib/window_focus'
 import { VoiceStatusIcons } from './voice_status'
 import type { UserRef } from '../lib/types'
 import { UserAvatar } from './user_avatar'
@@ -150,8 +148,6 @@ function useCallMedia() {
     deafened: here?.deafened ?? false,
     muted: here?.muted ?? false,
     camera: here?.camera ?? false,
-    sharing: here?.sharing ?? false,
-    audioNote: here?.audioNote ?? false,
     quality: here?.quality ?? 'connecting',
     relay: here?.relay ?? false,
   }
@@ -182,15 +178,22 @@ function VideoView({
   hidden,
   mirror,
   contain,
+  paused,
 }: {
   stream: MediaStream
   hidden: boolean
   mirror: boolean
   contain: boolean
+  // Holds the picture on its last frame.
+  paused: boolean
 }) {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
-    if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream
+    const video = ref.current
+    if (!video) return
+    if (video.srcObject !== stream) video.srcObject = stream
+    if (paused) video.pause()
+    else if (video.paused) void video.play().catch(() => {})
   })
   return (
     <video
@@ -242,6 +245,8 @@ interface TileData {
   local?: boolean
   // In a P2P call, whether the tile is your own: people there go by their P2P identity.
   own?: boolean
+  // The reader's own screen share, shown back to them.
+  ownShare?: boolean
 }
 
 export function LiveBadge({
@@ -325,6 +330,8 @@ export function Tile({
   const cameraButton = useRef<HTMLButtonElement>(null)
   const volumeLabel = screen ? 'Stream volume' : 'User volume'
   const watch = tile.watch
+  const windowFocused = useWindowFocused()
+  const previewPaused = !!tile.ownShare && hasVideo && !windowFocused
   const showAt = playbackPlace
     ? (x: number, y: number) => setVolumeAnchor({ point: { x, y }, from: volumeButton.current })
     : null
@@ -354,7 +361,31 @@ export function Tile({
       }`}
     >
       {stream && !hiddenCamera && (
-        <VideoView stream={stream} hidden={!hasVideo} mirror={mirror} contain={focused || screen} />
+        <VideoView
+          stream={stream}
+          hidden={!hasVideo}
+          mirror={mirror}
+          contain={focused || screen}
+          paused={previewPaused}
+        />
+      )}
+      {previewPaused && (
+        <Surface
+          data-share-paused
+          tone="plain"
+          pad={compact ? 'xs' : 'md'}
+          gap="2xs"
+          align="center"
+          justify="center"
+          radius="none"
+          look="bg-scrim/70 text-center text-white"
+          place="pointer-events-none absolute inset-0"
+        >
+          <span className={compact ? 'text-2xs' : 'text-sm font-medium'}>
+            {compact ? 'Preview paused' : 'Preview paused to save resources'}
+          </span>
+          {!compact && <span className="text-xs opacity-80">Your stream is still live</span>}
+        </Surface>
       )}
       {screen && (
         <span
@@ -574,7 +605,7 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
   const ends = usePeerTimeoutEnds(state?.timeoutEnds ?? undefined)
   if (!here || !state?.connected) return null
   const { call } = here
-  const { can, camera, sharing, deafened } = state
+  const { can, camera, deafened } = state
   const listed = state.listed || ends !== null
   // A mute listed for someone who holds Speak is a timeout's.
   const timedOut = ends !== null || (state.listed && can.speak)
@@ -594,11 +625,10 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
   const off = <const T extends string, const O extends string>(timed: T, on: O) =>
     !can.video ? NO_VIDEO : timedOut ? timed : on
   const camTitle = off(TIMED_OUT_CAMERA, camera ? 'Turn off camera' : 'Turn on camera')
-  const shareTitle = off(TIMED_OUT_SHARE, sharing ? 'Stop sharing' : 'Share screen')
+  const shareOff = off(TIMED_OUT_SHARE, 'Share screen')
   const toggleMute = call.toggleMute
   const toggleDeafen = call.toggleDeafen
   const toggleCamera = call.toggleCamera
-  const toggleShare = call.toggleShare
   const lg = size === 'lg'
   const leave = call.leave
   const inVoice = state.channel
@@ -639,15 +669,12 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
             onClick={() => void toggleCamera()}
           />
         )}
-        {state.screenAllowed && canShareScreen() && (
-          <CallButton
-            icon={sharing ? ScreenShareOff : ScreenShare}
-            tone={sharing ? 'on' : 'idle'}
+        {state.screenAllowed && (
+          <ShareControl
+            call={call}
+            state={state}
             size={lg ? 'lg' : 'bar'}
-            label={shareTitle}
-            pressed={sharing}
-            disabled={sightless}
-            onClick={() => void toggleShare()}
+            off={sightless ? unnamed(shareOff) : null}
           />
         )}
         {lg && (
@@ -998,62 +1025,6 @@ function useIdle(enabled: boolean, bar: RefObject<HTMLDivElement | null>) {
   return { idle: enabled && idle, wake }
 }
 
-function SharePill() {
-  const { sharing, audioNote } = useCallMedia()
-  const toggleShare = useStore(s => s.toggleShare)
-  if (!sharing) return null
-  return (
-    <Surface pad="lg" inset="bar" tone="plain" radius="none" align="center" place="shrink-0">
-      <Surface
-        role="status"
-        pad="sm"
-        inset="chip"
-        tone="high"
-        radius="none"
-        elevation={2}
-        text="sm"
-        look={audioNote ? 'rounded-3xl' : 'rounded-full'}
-        place="max-w-full min-w-0"
-      >
-        <Row gap="sm">
-          <span aria-hidden className="relative flex h-2.5 w-2.5 shrink-0">
-            <span className={`absolute inset-0 rounded-full bg-danger/60 ${FUNCTIONAL.ring}`} />
-            <span className="relative h-2.5 w-2.5 rounded-full bg-danger" />
-          </span>
-          <Stack as="span" gap="none">
-            <Row as="span" gap="xs">
-              <Monitor size={15} aria-hidden className="shrink-0 text-on-surface-variant" />
-              <span className="truncate">You&apos;re sharing your screen</span>
-            </Row>
-            {audioNote && (
-              <Row
-                as="span"
-                gap="xs"
-                data-share-audio-note
-                title="This browser can't keep the call's own sound out of system audio, so it isn't sent, or everyone would hear an echo. Share a tab to include its audio."
-              >
-                <VolumeOff size={13} aria-hidden className="shrink-0 text-on-surface-variant" />
-                <span className="truncate text-xs leading-4 text-on-surface-variant">
-                  System audio isn&apos;t shared on this browser
-                </span>
-              </Row>
-            )}
-          </Stack>
-          <Button
-            title="Stop sharing"
-            onClick={() => void toggleShare()}
-            place="shrink-0"
-            variant="filled-danger"
-            icon={ScreenShareOff}
-          >
-            Stop
-          </Button>
-        </Row>
-      </Surface>
-    </Surface>
-  )
-}
-
 export function VoiceGrid({
   place,
   channel = null,
@@ -1138,6 +1109,7 @@ function Stage({
       ownCamera: false,
       screen: true,
       shareId: share.id,
+      ownShare: u === self,
     }
   }
   const tiles = stageTiles(people, screenOf)
@@ -1323,7 +1295,6 @@ function Stage({
       )}
       {st.mesh && <MeshNotice users={st.mesh} at="stage" />}
       {head?.kind === 'dm' && !head.direct && callDm !== null && <CallNotices dm={callDm} />}
-      {joined && <SharePill />}
       <div
         ref={area}
         {...playsOnly('call.tile')}
@@ -1418,6 +1389,7 @@ export function CallBanner() {
     <>
       <CallOwner>
         <VoiceAudio />
+        <CallShareSetup />
       </CallOwner>
       <CallCameraPreview />
       <div

@@ -809,14 +809,22 @@ export function CallButton<
   pressed,
   type = 'button',
   place,
+  ref,
   ...rest
 }: NativeButton &
   Placed<S> &
-  Labelled<L, T> & { icon: LucideIcon; tone?: CallTone; size?: CallSize; pressed?: boolean }) {
+  Labelled<L, T> & {
+    icon: LucideIcon
+    tone?: CallTone
+    size?: CallSize
+    pressed?: boolean
+    ref?: Ref<HTMLButtonElement>
+  }) {
   return (
     <button
       type={type}
       {...rest}
+      ref={ref}
       {...tooltipText(tooltip ?? label)}
       aria-label={label}
       aria-pressed={pressed}

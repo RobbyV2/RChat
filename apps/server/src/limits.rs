@@ -172,6 +172,9 @@ pub struct Limits {
     pub embed_cache_days: i64,
     pub voice_idle_secs: i64,
     pub voice_room_max: usize,
+    pub screen_share_max_height: u32,
+    pub screen_share_max_fps: u32,
+    pub screen_share_max_kbps: u32,
     pub relay_user_allocations: u32,
     pub relay_max_allocations: Option<u32>,
     pub relay_user_kib_per_sec: u64,
@@ -499,6 +502,9 @@ impl Limits {
             embed_cache_days: e.get(&st::EMBED_CACHE_DAYS)?,
             voice_idle_secs: e.get(&st::VOICE_IDLE_SECS)?,
             voice_room_max: e.get(&st::VOICE_ROOM_MAX)?,
+            screen_share_max_height: e.get(&st::SCREEN_SHARE_MAX_HEIGHT)?,
+            screen_share_max_fps: e.get(&st::SCREEN_SHARE_MAX_FPS)?,
+            screen_share_max_kbps: e.get(&st::SCREEN_SHARE_MAX_KBPS)?,
             relay_user_allocations: e.get(&st::RELAY_USER_ALLOCATIONS)?,
             relay_max_allocations: e.opt(&st::RELAY_MAX_ALLOCATIONS)?,
             relay_user_kib_per_sec: e.get(&st::RELAY_USER_KIB_PER_SEC)?,
@@ -703,6 +709,9 @@ impl Limits {
             embed_cache_days,
             voice_idle_secs,
             voice_room_max,
+            screen_share_max_height,
+            screen_share_max_fps,
+            screen_share_max_kbps,
             relay_user_allocations,
             relay_max_allocations,
             relay_user_kib_per_sec,
@@ -996,6 +1005,15 @@ impl Limits {
             (&st::EMBED_CACHE_DAYS.setting, set(embed_cache_days)),
             (&st::VOICE_IDLE_SECS.setting, set(voice_idle_secs)),
             (&st::VOICE_ROOM_MAX.setting, set(voice_room_max)),
+            (
+                &st::SCREEN_SHARE_MAX_HEIGHT.setting,
+                set(screen_share_max_height),
+            ),
+            (&st::SCREEN_SHARE_MAX_FPS.setting, set(screen_share_max_fps)),
+            (
+                &st::SCREEN_SHARE_MAX_KBPS.setting,
+                set(screen_share_max_kbps),
+            ),
             (
                 &st::RELAY_USER_ALLOCATIONS.setting,
                 set(relay_user_allocations),
@@ -1659,6 +1677,43 @@ mod tests {
         ] {
             let e = load(&[(name, value.to_string())]).expect_err(name);
             assert!(e.to_string().contains(name), "{e}");
+        }
+    }
+
+    #[test]
+    fn the_instance_publishes_its_screen_share_caps() {
+        use crate::instance::{Limits as Published, ScreenShareLimits};
+        assert_eq!(
+            Published::of(&Limits::default()).screen_share,
+            ScreenShareLimits {
+                max_height: 1440,
+                max_fps: 60,
+                max_kbps: 12_000,
+            }
+        );
+        let set = load(&[
+            ("SCREEN_SHARE_MAX_HEIGHT", "2160".to_string()),
+            ("SCREEN_SHARE_MAX_FPS", "120".to_string()),
+            ("SCREEN_SHARE_MAX_KBPS", "50000".to_string()),
+        ])
+        .expect("in range");
+        assert_eq!(
+            Published::of(&set).screen_share,
+            ScreenShareLimits {
+                max_height: 2160,
+                max_fps: 120,
+                max_kbps: 50_000,
+            }
+        );
+        for (name, value) in [
+            ("SCREEN_SHARE_MAX_HEIGHT", "239"),
+            ("SCREEN_SHARE_MAX_FPS", "121"),
+            ("SCREEN_SHARE_MAX_KBPS", "50001"),
+        ] {
+            assert!(
+                load(&[(name, value.to_string())]).is_err(),
+                "{name}={value}"
+            );
         }
     }
 

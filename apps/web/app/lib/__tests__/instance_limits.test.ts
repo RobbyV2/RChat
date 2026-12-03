@@ -62,7 +62,23 @@ describe('instance limits', () => {
         rotations_per_day: 1,
         message_chars: 4000,
       },
+      screen_share: { height: 1440, fps: 60, kbps: 12_000 },
     })
+  })
+
+  test('the screen share caps a server sends are taken, missing and bad ones default', () => {
+    expect(limitsOf(info).screen_share).toBe(DEFAULT_LIMITS.screen_share)
+    const sent = (screen_share: unknown) =>
+      limitsOf({ ...info, limits: { ...info.limits, screen_share } } as unknown as InstanceInfo)
+        .screen_share
+    expect(sent({ max_height: 2160, max_fps: 120, max_kbps: 50_000 })).toEqual({
+      height: 2160,
+      fps: 120,
+      kbps: 50_000,
+    })
+    expect(sent({ max_height: 720 })).toEqual({ height: 720, fps: 60, kbps: 12_000 })
+    expect(sent({ max_height: 0, max_fps: -5, max_kbps: 'x' })).toBe(DEFAULT_LIMITS.screen_share)
+    for (const bad of [null, 'x', 7, []]) expect(sent(bad)).toBe(DEFAULT_LIMITS.screen_share)
   })
 
   test('older servers give the default e2ee limits', () => {

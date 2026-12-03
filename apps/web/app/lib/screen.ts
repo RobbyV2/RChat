@@ -1,4 +1,10 @@
 import { mediaError } from './rules'
+import {
+  DEFAULT_SHARE_CAPS,
+  DEFAULT_SHARE_OPTIONS,
+  shareTarget,
+  type ShareTarget,
+} from './screen_options'
 
 // Screen capture shared by the hub-relayed and the P2P call paths.
 
@@ -12,20 +18,34 @@ export async function captureCamera(video: true | MediaTrackConstraints) {
   return camera
 }
 
-export const SCREEN_BITRATE = 2_500_000
-export const SCREEN_FPS = 30
-
-const SCREEN_VIDEO: MediaTrackConstraints = {
-  width: { max: 1920 },
-  height: { max: 1080 },
-  frameRate: { ideal: SCREEN_FPS, max: SCREEN_FPS },
-}
+// The picture a capture is kept under.
+const videoLimits = (target: ShareTarget): MediaTrackConstraints => ({
+  width: { max: target.width },
+  height: { max: target.height },
+  frameRate: { ideal: target.fps, max: target.fps },
+})
 
 export interface ScreenCapture {
   video: MediaStreamTrack
   audio: MediaStreamTrack | null
   // System audio was left out by the echo rule below, so the sharer is told.
   audioNote: boolean
+}
+
+// What a call reads of this device's share setting: the picture and budget of a share started
+// now, whether its audio is asked for, and when either changes.
+export interface ShareSource {
+  target(): ShareTarget
+  audio(): boolean
+  subscribe(changed: () => void): () => void
+}
+
+// A share with the default quality that never changes, for calls that start no share of their
+// own (a guest's seat).
+export const PLAIN_SHARE: ShareSource = {
+  target: () => shareTarget(DEFAULT_SHARE_OPTIONS, DEFAULT_SHARE_CAPS),
+  audio: () => DEFAULT_SHARE_OPTIONS.audio,
+  subscribe: () => () => {},
 }
 
 export function stopScreen(capture: ScreenCapture) {
@@ -72,6 +92,9 @@ export interface ShareAudioFacts {
   canRestrict: boolean
 }
 
+// What the sharer is told when the system's audio was left out of a share.
+export const AUDIO_LEFT_OUT = "System audio isn't shared on this browser"
+
 // Tells if the share audio is sent, and if the sharer gets a note that system audio is not
 // sent. Any capture other than a tab can carry all system output, our playback of the call
 // included. If the browser does not confirm that it left our playback out, the audio would echo
@@ -96,29 +119,59 @@ async function restricts(audio: MediaStreamTrack) {
   return settings(audio).restrictOwnAudio === true
 }
 
-const canRestrict = () => {
+type Supported = MediaTrackSupportedConstraints & {
+  restrictOwnAudio?: boolean
+  suppressLocalAudioPlayback?: boolean
+}
+
+const supported = (): Supported => {
   try {
-    const supported = navigator.mediaDevices.getSupportedConstraints?.() as
-      (MediaTrackSupportedConstraints & { restrictOwnAudio?: boolean }) | undefined
-    return supported?.restrictOwnAudio === true
+    return (navigator.mediaDevices.getSupportedConstraints?.() as Supported | undefined) ?? {}
   } catch {
-    return false
+    return {}
   }
 }
 
-// Asks for a screen, window or tab with its audio where the browser offers
-// it. Older browsers that reject the richer options get a plain request.
-// Resolves to null when the user closes the picker.
-export async function captureScreen(): Promise<ScreenCapture | null> {
+const canRestrict = () => supported().restrictOwnAudio === true
+
+// Whether this browser can hand over a tab's or the system's audio with a capture at all: the
+// ones that can name the display audio constraints among those they support.
+export const canShareAudio = () => {
+  if (!canShareScreen()) return false
+  const known = supported()
+  return known.restrictOwnAudio === true || known.suppressLocalAudioPlayback === true
+}
+
+// The content hint and picture limits of `target` on a running capture.
+export async function retuneCapture(capture: ScreenCapture, target: ShareTarget) {
+  if ('contentHint' in capture.video) capture.video.contentHint = target.hint
+  if (typeof capture.video.applyConstraints !== 'function') return
+  try {
+    await capture.video.applyConstraints(videoLimits(target))
+  } catch {
+    // The capture keeps the picture it has.
+  }
+}
+
+// Asks for a screen, window or tab kept under `target`, with its audio when `withAudio` and the
+// browser offers it. The picker lets the sharer move to another tab or window without stopping.
+// Older browsers that reject the richer options get a plain request. Resolves to null when the
+// user closes the picker.
+export async function captureScreen(
+  target: ShareTarget,
+  withAudio: boolean
+): Promise<ScreenCapture | null> {
   const md = navigator.mediaDevices
   let media: MediaStream
   try {
     media = await md
       .getDisplayMedia({
-        video: SCREEN_VIDEO,
-        audio: SCREEN_AUDIO,
-        systemAudio: 'include',
+        video: videoLimits(target),
+        audio: withAudio ? SCREEN_AUDIO : false,
+        systemAudio: withAudio ? 'include' : 'exclude',
         selfBrowserSurface: 'exclude',
+        surfaceSwitching: 'include',
+        monitorTypeSurfaces: 'include',
       } as DisplayMediaStreamOptions)
       .catch((e: unknown) => {
         if (e instanceof TypeError) return md.getDisplayMedia({ video: true })
@@ -133,16 +186,13 @@ export async function captureScreen(): Promise<ScreenCapture | null> {
     for (const t of media.getTracks()) t.stop()
     return null
   }
-  if ('contentHint' in video) video.contentHint = 'detail'
+  if ('contentHint' in video) video.contentHint = target.hint
   let audio: MediaStreamTrack | null = media.getAudioTracks()[0] ?? null
   const surface = settings(video).displaySurface
   const restricted = audio !== null && surface !== 'browser' && (await restricts(audio))
-  const plan = shareAudio({
-    surface,
-    audio: audio !== null,
-    restricted,
-    canRestrict: canRestrict(),
-  })
+  const plan = withAudio
+    ? shareAudio({ surface, audio: audio !== null, restricted, canRestrict: canRestrict() })
+    : { keep: false, note: false }
   if (audio && !plan.keep) {
     audio.stop()
     audio = null
@@ -151,10 +201,11 @@ export async function captureScreen(): Promise<ScreenCapture | null> {
   return { video, audio, audioNote: plan.note }
 }
 
-// Caps the encoder for a screen sender and keeps text sharp, not smooth, when bandwidth is low.
-// Each step applies separately, so if a browser rejects one, the other still applies. Without
-// setParameters, or before negotiation, the sender uses defaults.
-export async function tuneScreen(sender: RTCRtpSender) {
+// Gives a screen sender the budget of `target`, and what it keeps when bandwidth is low: the
+// picture's size for text and detail, its frame rate for motion. Each step applies separately, so
+// if a browser rejects one, the other still applies. Without setParameters, or before
+// negotiation, the sender uses defaults.
+export async function tuneScreen(sender: RTCRtpSender, target: ShareTarget) {
   if (typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function')
     return
   const apply = async (edit: (params: RTCRtpSendParameters) => boolean) => {
@@ -167,15 +218,15 @@ export async function tuneScreen(sender: RTCRtpSender) {
   }
   await apply(params => {
     const [enc] = params.encodings ?? []
-    if (!enc || (enc.maxBitrate === SCREEN_BITRATE && enc.maxFramerate === SCREEN_FPS)) return false
-    enc.maxBitrate = SCREEN_BITRATE
-    enc.maxFramerate = SCREEN_FPS
+    if (!enc || (enc.maxBitrate === target.bitrate && enc.maxFramerate === target.fps)) return false
+    enc.maxBitrate = target.bitrate
+    enc.maxFramerate = target.fps
     return true
   })
   await apply(params => {
     const p = params as RTCRtpSendParameters & { degradationPreference?: string }
-    if (!p.encodings?.length || p.degradationPreference === 'maintain-resolution') return false
-    p.degradationPreference = 'maintain-resolution'
+    if (!p.encodings?.length || p.degradationPreference === target.degradation) return false
+    p.degradationPreference = target.degradation
     return true
   })
 }

@@ -1,5 +1,6 @@
 import { SETTING_DEFAULTS as D } from './admin/rows.gen'
 import type { E2eeLimits } from './api/gen'
+import { DEFAULT_SHARE_CAPS, type ShareCaps } from './screen_options'
 import type { InstanceInfo } from './types'
 import { VOICE_USER_LIMIT_MAX } from './voice_capacity'
 
@@ -26,6 +27,8 @@ export interface ClientLimits {
   // Seconds an uploaded file stays by default (servers may choose otherwise).
   media_retention_secs: number
   e2ee: E2eeLimits
+  // What a screen share sends at most.
+  screen_share: Readonly<ShareCaps>
 }
 
 // The longest text that fits the largest encrypted envelope.
@@ -62,12 +65,13 @@ export const DEFAULT_LIMITS: Readonly<ClientLimits> = Object.freeze({
   session_idle_secs: 0,
   media_retention_secs: 86400,
   e2ee: DEFAULT_E2EE,
+  screen_share: DEFAULT_SHARE_CAPS,
 })
 
-type NumberKey = Exclude<keyof ClientLimits, 'e2ee'>
+type NumberKey = Exclude<keyof ClientLimits, 'e2ee' | 'screen_share'>
 
 const KEYS = (Object.keys(DEFAULT_LIMITS) as (keyof ClientLimits)[]).filter(
-  (key): key is NumberKey => key !== 'e2ee'
+  (key): key is NumberKey => key !== 'e2ee' && key !== 'screen_share'
 )
 
 const E2EE_KEYS = Object.keys(DEFAULT_E2EE) as (keyof E2eeLimits)[]
@@ -92,6 +96,21 @@ const e2eeOf = (sent: unknown, messageChars: number): E2eeLimits => {
   return limits
 }
 
+// The share caps a server sent, each missing or bad one its default.
+const shareCapsOf = (sent: unknown): Readonly<ShareCaps> => {
+  const from = record(sent)
+  const cap = (v: unknown, fallback: number) => (usable(v) && v >= 1 ? Math.floor(v) : fallback)
+  const caps = {
+    height: cap(from.max_height, DEFAULT_SHARE_CAPS.height),
+    fps: cap(from.max_fps, DEFAULT_SHARE_CAPS.fps),
+    kbps: cap(from.max_kbps, DEFAULT_SHARE_CAPS.kbps),
+  }
+  const same = (Object.keys(caps) as (keyof ShareCaps)[]).every(
+    key => caps[key] === DEFAULT_SHARE_CAPS[key]
+  )
+  return same ? DEFAULT_SHARE_CAPS : caps
+}
+
 let last: { info: InstanceInfo | null; limits: ClientLimits } | null = null
 
 // The same info gives the same object, so selectors can return it.
@@ -104,6 +123,7 @@ export const limitsOf = (info: InstanceInfo | null): ClientLimits => {
     if (usable(v)) limits[key] = v
   }
   limits.e2ee = e2eeOf(from.e2ee, limits.message_chars)
+  limits.screen_share = shareCapsOf(from.screen_share)
   last = { info, limits }
   return limits
 }

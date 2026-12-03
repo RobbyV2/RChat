@@ -6,6 +6,13 @@ import { HOLD_MS, RETRY_MS } from '../sfu/switch'
 import type { RtcPayload, VoiceMsg } from '../types'
 import { advance, drain } from './fixtures'
 import { MicGate, OPEN_GATE, type MicGateView } from '../mic_gate'
+import { PLAIN_SHARE, type ShareSource } from '../screen'
+import {
+  DEFAULT_SHARE_CAPS,
+  DEFAULT_SHARE_OPTIONS,
+  shareTarget,
+  type ShareOptions,
+} from '../screen_options'
 import { ManualTime } from '../clock'
 import { DEFAULT_VOICE_INPUT } from '../voice_input'
 
@@ -57,9 +64,16 @@ class FakeStream {
 
 class FakeSender {
   streamId: string | null = null
+  params: { encodings: { maxBitrate?: number; maxFramerate?: number }[] } = { encodings: [{}] }
   constructor(public track: FakeTrack | null) {}
   async replaceTrack(track: FakeTrack | null) {
     this.track = track
+  }
+  getParameters() {
+    return structuredClone(this.params)
+  }
+  async setParameters(next: FakeSender['params']) {
+    this.params = structuredClone(next)
   }
   setStreams(...streams: FakeStream[]) {
     this.streamId = streams[0]?.id ?? null
@@ -356,12 +370,19 @@ const realError = console.error
 
 function manager(
   name: string,
-  opts: { connectTimeoutMs?: number; graceMs?: number; gate?: MicGateView; sfu?: SfuPlan } = {}
+  opts: {
+    connectTimeoutMs?: number
+    graceMs?: number
+    gate?: MicGateView
+    sfu?: SfuPlan
+    screen?: ShareSource
+  } = {}
 ) {
   const m = new RtcManager({
     sfu: opts.sfu,
     ice: () => ({ iceServers: [] }),
     gate: opts.gate ?? OPEN_GATE,
+    screen: opts.screen ?? PLAIN_SHARE,
     detector: { ...quiet },
     connectTimeoutMs: opts.connectTimeoutMs ?? 60_000,
     graceMs: opts.graceMs ?? 60_000,
@@ -860,7 +881,7 @@ describe('screen share', () => {
     expect(pc.transceivers[0].sender.track === (alice.screen?.audio as unknown)).toBe(true)
     expect(pc.transceivers[2].sender.track === alice.videoTrack).toBe(true)
     expect(pc.transceivers[3].sender.track === (alice.screen?.video as unknown)).toBe(true)
-    expect(alice.screen?.video.contentHint).toBe('detail')
+    expect(alice.screen?.video.contentHint).toBe('text')
     const seen = bob.peer('alice')
     expect(seen?.camOn).toBe(true)
     expect(seen?.screenOn).toBe(true)
@@ -917,6 +938,84 @@ describe('screen share', () => {
     expect(
       pcOf(alice, 'bob')?.transceivers[3].sender.track === (alice.screen?.video as unknown)
     ).toBe(true)
+  })
+
+  test('changing what is shared keeps the share and the people watching it', async () => {
+    display(true)
+    const { alice, bob } = await pair()
+    await alice.share(true)
+    await settle()
+    bob.watchControl('alice', 'screen')?.set(true)
+    await settle()
+    const first = alice.screen as unknown as { video: FakeTrack; audio: FakeTrack }
+    const id = alice.shareId
+    await alice.changeShare()
+    await settle()
+    const next = alice.screen as unknown as { video: FakeTrack; audio: FakeTrack }
+    expect(next === first).toBe(false)
+    expect(first.video.stopped && first.audio.stopped).toBe(true)
+    expect(alice.shareId).toBe(id)
+    expect(bob.peer('alice')?.shareId).toBe(id)
+    expect(bob.watchControl('alice', 'screen')?.watching).toBe(true)
+    const pc = pcOf(alice, 'bob') as FakePC
+    expect(pc.transceivers[3].sender.track === next.video).toBe(true)
+    expect(pc.transceivers[0].sender.track === next.audio).toBe(true)
+    expect(offersFrom('alice')).toHaveLength(0)
+    expect(rollbacks()).toBe(0)
+  })
+
+  test('a closed picker while changing leaves the share as it is', async () => {
+    display(false)
+    const { alice, bob } = await pair()
+    await alice.share(true)
+    await settle()
+    const first = alice.screen
+    const nav = g.navigator as { mediaDevices: Record<string, unknown> }
+    nav.mediaDevices.getDisplayMedia = async () => {
+      throw Object.assign(new Error('closed'), { name: 'AbortError' })
+    }
+    await alice.changeShare()
+    await settle()
+    expect(alice.screen === first).toBe(true)
+    expect((first?.video as unknown as FakeTrack).stopped).toBe(false)
+    expect(bob.peer('alice')?.screenOn).toBe(true)
+    await alice.share(false)
+    await alice.changeShare()
+    expect(alice.sharing).toBe(false)
+  })
+
+  test('a running share follows the share setting of the device', async () => {
+    display(false)
+    let options: ShareOptions = { ...DEFAULT_SHARE_OPTIONS }
+    const listeners = new Set<() => void>()
+    const screen: ShareSource = {
+      target: () => shareTarget(options, DEFAULT_SHARE_CAPS),
+      audio: () => options.audio,
+      subscribe: fn => {
+        listeners.add(fn)
+        return () => void listeners.delete(fn)
+      },
+    }
+    const alice = manager('alice', { screen })
+    const bob = manager('bob')
+    await alice.join('alice', { channelId: 5 })
+    await bob.join('bob', { channelId: 5 })
+    alice.sync(['alice', 'bob'])
+    bob.sync(['alice', 'bob'])
+    await settle()
+    await alice.share(true)
+    await settle()
+    bob.watchControl('alice', 'screen')?.set(true)
+    await settle()
+    const sender = (pcOf(alice, 'bob') as FakePC).transceivers[3].sender
+    expect(sender.params.encodings[0]).toEqual({ maxBitrate: 4_500_000, maxFramerate: 30 })
+    options = { ...options, preset: 'smooth' }
+    for (const fn of listeners) fn()
+    await settle()
+    expect(alice.screen?.video.contentHint).toBe('motion')
+    expect(sender.params.encodings[0]).toEqual({ maxBitrate: 6_000_000, maxFramerate: 60 })
+    alice.leave()
+    expect(listeners.size).toBe(0)
   })
 
   test('leaving stops the capture, and a share that resolves after leaving is dropped', async () => {

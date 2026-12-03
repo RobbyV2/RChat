@@ -23,6 +23,8 @@ export interface CallState extends MediaSelection {
   relay: boolean
   camera: boolean
   sharing: boolean
+  // The share carries the audio of what is shared.
+  sharingAudio: boolean
   // A screen share's audio did not come along: the share says so.
   audioNote: boolean
   // The reader's own switches.
@@ -53,6 +55,8 @@ export interface Call {
   toggleDeafen: () => void
   toggleCamera: () => Promise<void>
   toggleShare: () => Promise<void>
+  // Asks for something else to share in place of the running share.
+  changeShare: () => Promise<void>
 }
 
 const NONE: readonly string[] = []
@@ -68,6 +72,7 @@ const idle = (channel: boolean): CallState => ({
   sharing: false,
   cameraAllowed: false,
   screenAllowed: false,
+  sharingAudio: false,
   audioNote: false,
   muted: false,
   deafened: false,
@@ -97,6 +102,7 @@ const accountActions = (account: AccountSession) => ({
   toggleDeafen: () => account.store.getState().toggleDeafen(),
   toggleCamera: () => account.store.getState().toggleCamera(),
   toggleShare: () => account.store.getState().toggleShare(),
+  changeShare: () => account.store.getState().changeShare(),
 })
 
 const hostedVoice = ({ account, server }: HostedServer): Call => {
@@ -134,6 +140,7 @@ const hostedVoice = ({ account, server }: HostedServer): Call => {
           relay: rtc.transport() !== 'mesh',
           camera: rtc.videoTrack !== null,
           sharing: rtc.sharing,
+          sharingAudio: rtc.sharingAudio,
           audioNote: rtc.audioNote,
           muted: s.selfAudio.muted,
           deafened: s.selfAudio.deafened,
@@ -182,6 +189,7 @@ const hostedCall = ({ account, dmId }: HostedDm): Call => {
           relay: !peer && rtc.transport() !== 'mesh',
           camera: peer ? p2p.camOn : rtc.videoTrack !== null,
           sharing: peer ? p2p.shareOn : rtc.sharing,
+          sharingAudio: peer ? p2p.sharingAudio : rtc.sharingAudio,
           audioNote: peer ? p2p.audioNote : rtc.audioNote,
           muted: self.muted,
           deafened: self.deafened,
@@ -222,6 +230,7 @@ const peerMedia = (app: P2pApp) => {
     relay: rtc.transport() !== 'mesh',
     camera: rtc.videoTrack !== null,
     sharing: rtc.sharing,
+    sharingAudio: rtc.sharingAudio,
     audioNote: rtc.audioNote,
   }
 }

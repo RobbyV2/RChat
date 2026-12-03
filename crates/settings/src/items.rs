@@ -319,6 +319,9 @@ settings! {
     VOICE_IDLE_SECS: Number<i64> = number(60, 5, 86_400);
     FOLLOWS_PER_CHANNEL: Number<i64> = number(50, 0, 10_000).live("follows_per_channel");
     VOICE_ROOM_MAX: Number<usize> = number(25, 0, 10_000);
+    SCREEN_SHARE_MAX_HEIGHT: Number<u32> = number(1440, 240, 2160);
+    SCREEN_SHARE_MAX_FPS: Number<u32> = number(60, 15, 120);
+    SCREEN_SHARE_MAX_KBPS: Number<u32> = number(12_000, 300, 50_000);
     FEATURE_CALLS: Switch = switch(true).live("calls");
     SFU_ENABLED: Switch = switch(false);
     FEATURE_SFU: Switch = switch(false).live("sfu");

@@ -1003,6 +1003,8 @@ export interface RChatState extends E2eeActions {
   applyMic: () => void
   toggleCamera: () => Promise<void>
   toggleShare: () => Promise<void>
+  // Asks for something else to share in place of the running share.
+  changeShare: () => Promise<void>
   canStartCall: (dmId: number) => boolean
   // `mode`: a call with signed frames in that mode instead of the DM's default.
   startCall: (dmId: number, video: boolean, mode?: 'encrypted' | 'plain') => Promise<void>

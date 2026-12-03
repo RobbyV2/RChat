@@ -503,6 +503,9 @@ pub struct Limits {
     #[serde(default)]
     #[schema(example = 25)]
     pub voice_room_max: usize,
+    /// What a screen share in a call may send at most. Older servers send none.
+    #[serde(default)]
+    pub screen_share: ScreenShareLimits,
     /// Most followed channels per text channel. Zero sets no site limit.
     #[serde(default = "crate::api::default_follows_per_channel")]
     pub follows_per_channel: i64,
@@ -592,6 +595,37 @@ pub struct Limits {
     pub e2ee: E2eeLimits,
 }
 
+/// What a screen share in a call may send at most on this instance. Clients keep their quality
+/// choices inside it, in hosted calls and in the P2P calls of the accounts signed in here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ScreenShareLimits {
+    /// Tallest picture, in pixels: by default 1440 (`SCREEN_SHARE_MAX_HEIGHT`).
+    #[schema(example = 1440)]
+    pub max_height: u32,
+    /// Most frames per second: by default 60 (`SCREEN_SHARE_MAX_FPS`).
+    #[schema(example = 60)]
+    pub max_fps: u32,
+    /// Most kilobits per second sent to each viewer: by default 12000 (`SCREEN_SHARE_MAX_KBPS`).
+    #[schema(example = 12000)]
+    pub max_kbps: u32,
+}
+
+impl Default for ScreenShareLimits {
+    fn default() -> ScreenShareLimits {
+        ScreenShareLimits::of(&crate::limits::Limits::default())
+    }
+}
+
+impl ScreenShareLimits {
+    pub fn of(limits: &crate::limits::Limits) -> ScreenShareLimits {
+        ScreenShareLimits {
+            max_height: limits.screen_share_max_height,
+            max_fps: limits.screen_share_max_fps,
+            max_kbps: limits.screen_share_max_kbps,
+        }
+    }
+}
+
 /// Limits of end-to-end encryption on this instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ToSchema)]
 pub struct E2eeLimits {
@@ -666,6 +700,7 @@ impl Limits {
         Limits {
             message_chars: limits.message_max_chars,
             voice_room_max: limits.voice_room_max,
+            screen_share: ScreenShareLimits::of(limits),
             follows_per_channel: crate::api::default_follows_per_channel(),
             follows_per_server: crate::api::default_follows_per_server(),
             followers_per_channel: crate::api::default_followers_per_channel(),

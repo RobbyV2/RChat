@@ -1142,6 +1142,12 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&VOICE_IDLE_SECS.setting, "60"),
         n("# Most people in one voice channel, 0 to 10000. 0 means no limit."),
         shown(&VOICE_ROOM_MAX.setting, "25"),
+        n("# Tallest screen share in pixels, 240 to 2160."),
+        shown(&SCREEN_SHARE_MAX_HEIGHT.setting, "1440"),
+        n("# Most frames per second of a screen share, 15 to 120."),
+        shown(&SCREEN_SHARE_MAX_FPS.setting, "60"),
+        n("# Most kilobits per second one screen share sends to each viewer, 300 to 50000."),
+        shown(&SCREEN_SHARE_MAX_KBPS.setting, "12000"),
     ],
     &[
         n("# Calls"),

@@ -8,6 +8,7 @@ import { getHomeSession, useStore, resetSessionCaches } from '../store'
 import { SELF_AUDIO_IDLE, toggleDeafenAudio, toggleMicAudio, type SelfAudio } from '../voice_layout'
 import { ChannelPermBit, type VoiceMsg } from '../types'
 import { TIMED_OUT_CAMERA, TIMED_OUT_SHARE } from '../timeouts'
+import { AUDIO_LEFT_OUT } from '../screen'
 import {
   dmWith,
   drain,
@@ -955,6 +956,36 @@ describe('timeouts in voice', () => {
     expect(tracks.length).toBe(asked)
     expect(rtc.videoTrack).toBeNull()
     expect(rtc.sharing).toBe(false)
+  })
+
+  test("a share that leaves the system's audio out tells the sharer when it starts", async () => {
+    useStore.setState({ me: me('alice', { servers: [summary()] }), toast: null })
+    await st().joinVoice('lounge', 1)
+    const live = rtc as unknown as {
+      screen: unknown
+      share: (on: boolean) => Promise<void>
+      changeShare: () => Promise<void>
+    }
+    const { share, changeShare } = live
+    const capture = () => ({
+      video: { kind: 'video', enabled: true, stop: () => {} },
+      audio: null,
+      audioNote: true,
+    })
+    live.share = on => Promise.resolve(void (live.screen = on ? capture() : null))
+    live.changeShare = () => Promise.resolve(void (live.screen = capture()))
+    try {
+      await st().toggleShare()
+      expect(st().toast?.text).toBe(AUDIO_LEFT_OUT)
+      useStore.setState({ toast: null })
+      await st().changeShare()
+      expect(st().toast).toBeNull()
+      await st().toggleShare()
+      expect(rtc.sharing).toBe(false)
+      expect(st().toast).toBeNull()
+    } finally {
+      Object.assign(live, { share, changeShare, screen: null })
+    }
   })
 
   test("the member's own timeout follows the seconds left, not their clock", () => {

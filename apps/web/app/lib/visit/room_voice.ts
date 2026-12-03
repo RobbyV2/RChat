@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { RoomVoiceUser, WsEvent } from '../api/gen'
 import { audibleStreams } from '../guest_voice'
 import { micGate } from '../mic_gate'
+import { PLAIN_SHARE } from '../screen'
 import type { RoomVoiceMsg, RtcPayload } from '../realtime_types'
 import { JoinAborted, RtcManager } from '../rtc'
 
@@ -58,6 +59,7 @@ export class RoomVoiceSeat {
       },
       ice: () => this.config,
       gate: micGate,
+      screen: PLAIN_SHARE,
       mediaFor: () => ({ cameraAllowed: false, screenAllowed: false }),
     })
     this.rtc.onChange = () => this.view.setState(s => ({ tick: s.tick + 1 }))

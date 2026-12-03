@@ -1674,6 +1674,7 @@ export interface Limits {
   reconnect_floor_ms: number
   resync_jitter_ms: number
   scheduled_per_account: number
+  screen_share?: ScreenShareLimits
   servers_per_account: number
   session_idle_secs: number
   session_max_age_secs: number
@@ -3259,6 +3260,12 @@ export interface ScheduledPlace {
 }
 
 export type ScheduledStatus = 'waiting' | 'sending' | 'failed' | 'paused'
+
+export interface ScreenShareLimits {
+  max_fps: number
+  max_height: number
+  max_kbps: number
+}
 
 export interface SealJob {
   created_at: number
@@ -5207,6 +5214,7 @@ export interface Decoded {
   ScheduledPatch: ScheduledPatch
   ScheduledPlace: ScheduledPlace
   ScheduledStatus: ScheduledStatus
+  ScreenShareLimits: ScreenShareLimits
   SealJob: SealJob
   SealReq: SealReq
   SealView: SealView
@@ -5575,7 +5583,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   LayoutCategory: ref((): Schema<LayoutCategory> => obj({ channels: arr(int()), id: int(), name: str(), style: opt(ref(() => decode.CategoryStyle)) }) as Schema<LayoutCategory>),
   LayoutReq: ref((): Schema<LayoutReq> => obj({ categories: arr(ref(() => decode.CategoryOrder)), separators: opt(nullable(arr(ref(() => decode.SeparatorPlace)))), uncategorized: arr(int()), version: int() }) as Schema<LayoutReq>),
   Level: ref((): Schema<Level> => choice('friends', 'shared', 'public_servers', 'everyone') as Schema<Level>),
-  Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), catch_up_delay_ms: int(), e2ee: opt(ref(() => decode.E2eeLimits)), follow_deliveries_per_minute: opt(int()), followers_per_channel: opt(int()), follows_per_channel: opt(int()), follows_per_server: opt(int()), media_retention_secs: int(), message_chars: int(), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
+  Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), catch_up_delay_ms: int(), e2ee: opt(ref(() => decode.E2eeLimits)), follow_deliveries_per_minute: opt(int()), followers_per_channel: opt(int()), follows_per_channel: opt(int()), follows_per_server: opt(int()), media_retention_secs: int(), message_chars: int(), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), screen_share: opt(ref(() => decode.ScreenShareLimits)), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
   Link: ref((): Schema<Link> => obj({ label: str(), url: str() }) as Schema<Link>),
   LinkPreview: ref((): Schema<LinkPreview> => obj({ description: orNull(str()), image: orNull(str()), site_name: orNull(str()), title: orNull(str()), url: str() }) as Schema<LinkPreview>),
   LinkPreviewsReq: ref((): Schema<LinkPreviewsReq> => obj({ urls: arr(str()) }) as Schema<LinkPreviewsReq>),
@@ -5812,6 +5820,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ScheduledPatch: ref((): Schema<ScheduledPatch> => obj({ at: opt(nullable(int())), content: opt(nullable(str())), remove_reply: opt(bool), resume: opt(bool) }) as Schema<ScheduledPatch>),
   ScheduledPlace: ref((): Schema<ScheduledPlace> => obj({ channel_name: orNull(str()), dm_user: orNull(ref(() => decode.UserRef)), server: orNull(str()), server_name: orNull(str()) }) as Schema<ScheduledPlace>),
   ScheduledStatus: ref((): Schema<ScheduledStatus> => choice('waiting', 'sending', 'failed', 'paused') as Schema<ScheduledStatus>),
+  ScreenShareLimits: ref((): Schema<ScreenShareLimits> => obj({ max_fps: int(), max_height: int(), max_kbps: int() }) as Schema<ScreenShareLimits>),
   SealJob: ref((): Schema<SealJob> => obj({ created_at: int(), direction: ref(() => decode.Direction), done: int(), finished_at: orNull(int()), from: opt(int()), id: int(), place: str(), state: ref(() => decode.JobState), upto: int() }) as Schema<SealJob>),
   SealReq: ref((): Schema<SealReq> => obj({ on: bool }) as Schema<SealReq>),
   SealView: ref((): Schema<SealView> => obj({ forced: bool, on: bool, own: opt(bool), server_forced: opt(bool) }) as Schema<SealView>),

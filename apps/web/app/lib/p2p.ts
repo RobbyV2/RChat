@@ -38,10 +38,12 @@ import {
 import {
   captureCamera,
   captureScreen,
+  retuneCapture,
   stopScreen,
   syncStream,
   tuneScreen,
   type ScreenCapture,
+  type ShareSource,
 } from './screen'
 import { cause, logError } from './log'
 import { time } from './platform/time'
@@ -546,6 +548,7 @@ export class P2pManager {
   remoteSpeaking = false
   private detector = new SpeakingDetector()
   private offGate: Cancel | null = null
+  private offShare: Cancel | null = null
   onChange: () => void = () => {}
   onError: (message: string) => void = () => {}
 
@@ -553,7 +556,8 @@ export class P2pManager {
     private readonly conn: InstanceConnection,
     private readonly iceCache: IceCache,
     private readonly relays: RelayBook,
-    private readonly gate: MicGateView
+    private readonly gate: MicGateView,
+    private readonly shareFrom: ShareSource
   ) {
     this.detector.onSpeak = (id, speaking) => {
       if (id === 'local') this.localSpeaking = speaking
@@ -1642,6 +1646,11 @@ export class P2pManager {
     return this.screen?.audioNote ?? false
   }
 
+  // The share carries the audio of what is shared.
+  get sharingAudio(): boolean {
+    return this.screen?.audio != null
+  }
+
   async startMedia(muted = false) {
     this.endMedia()
     const gen = this.gen
@@ -1656,6 +1665,7 @@ export class P2pManager {
     this.offGate = this.gate.subscribe(() =>
       gateMic(this.local?.getAudioTracks()[0], this.muted, this.gate)
     )
+    this.offShare = this.shareFrom.subscribe(() => this.retune())
     this.muted = muted
     const canvas = document.createElement('canvas')
     canvas.width = 2
@@ -1746,7 +1756,8 @@ export class P2pManager {
             if (!sender) return
             const track = this.trackFor(slot)
             await setOutputTrack(pc, sender, track)
-            if (slot === 'screen' && track && track === this.screen?.video) await tuneScreen(sender)
+            if (slot === 'screen' && track && track === this.screen?.video)
+              await tuneScreen(sender, this.shareFrom.target())
           })
         )
       })
@@ -1803,21 +1814,51 @@ export class P2pManager {
     if (!this.local) return
     if (this.shareOn) return this.stopShare()
     await this.choices.screen.pick(
-      captureScreen,
+      () => this.capture(),
+      capture => this.startShare(capture, captureId()),
+      stopScreen
+    )
+  }
+
+  // Asks for something else to share and puts it in place of the running share. The other side
+  // keeps watching; a closed picker leaves the share as it is.
+  async changeShare() {
+    if (!this.local || !this.shareOn) return
+    await this.choices.screen.pick(
+      () => this.capture(),
       capture => {
-        capture.video.onended = () => {
-          if (this.screen === capture) this.stopShare()
-        }
-        this.screen = capture
-        this.screenView = new MediaStream([capture.video])
-        this.shareId = captureId()
-        this.shareOn = true
-        this.place('cam', 'screen', 'screenAudio')
-        this.sendCam()
-        this.onChange()
+        const id = this.shareId
+        if (!this.screen || id === null) return stopScreen(capture)
+        stopScreen(this.screen)
+        this.startShare(capture, id)
       },
       stopScreen
     )
+  }
+
+  private capture() {
+    return captureScreen(this.shareFrom.target(), this.shareFrom.audio())
+  }
+
+  private startShare(capture: ScreenCapture, id: string) {
+    capture.video.onended = () => {
+      if (this.screen === capture) this.stopShare()
+    }
+    this.screen = capture
+    this.screenView = new MediaStream([capture.video])
+    this.shareId = id
+    this.shareOn = true
+    this.place('cam', 'screen', 'screenAudio')
+    this.sendCam()
+    this.onChange()
+  }
+
+  // A running share takes the picture and budget this device's share setting names now.
+  private retune() {
+    const capture = this.screen
+    if (!capture) return
+    void retuneCapture(capture, this.shareFrom.target())
+    this.place('screen')
   }
 
   private stopShare() {
@@ -2056,6 +2097,8 @@ export class P2pManager {
     this.remoteSpeaking = false
     this.offGate?.()
     this.offGate = null
+    this.offShare?.()
+    this.offShare = null
     for (const track of this.local?.getTracks() ?? []) track.stop()
     this.placeholder?.stop()
     this.placeholder = null

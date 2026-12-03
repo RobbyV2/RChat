@@ -20,6 +20,7 @@ import type { Session } from '../p2p/session'
 import { keyId, newKeyPair, signCert, signRevocation } from '../p2p/keys'
 import { frameOf, known } from './helpers/frames'
 import { OPEN_GATE } from '../mic_gate'
+import { PLAIN_SHARE } from '../screen'
 
 // Well-formed ids: a room (32 bytes) and a call (16 bytes), b64u.
 const ROOM_X = 'r'.repeat(42) + 'A'
@@ -116,6 +117,7 @@ describe('signaler contract', () => {
       send: msg => sent.push(msg),
       ice: () => ({ iceServers: [] }),
       gate: OPEN_GATE,
+      screen: PLAIN_SHARE,
     })
     const s = (m as unknown as { signaler: Signaler }).signaler
     s.send('bob', { dmId: 3 }, { muted: true })

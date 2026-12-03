@@ -4271,6 +4271,33 @@
         "name": "VOICE_ROOM_MAX",
         "set": false,
         "value": "25"
+      },
+      {
+        "note": "# Tallest screen share in pixels, 240 to 2160."
+      },
+      {
+        "env": "SCREEN_SHARE_MAX_HEIGHT",
+        "name": "SCREEN_SHARE_MAX_HEIGHT",
+        "set": false,
+        "value": "1440"
+      },
+      {
+        "note": "# Most frames per second of a screen share, 15 to 120."
+      },
+      {
+        "env": "SCREEN_SHARE_MAX_FPS",
+        "name": "SCREEN_SHARE_MAX_FPS",
+        "set": false,
+        "value": "60"
+      },
+      {
+        "note": "# Most kilobits per second one screen share sends to each viewer, 300 to 50000."
+      },
+      {
+        "env": "SCREEN_SHARE_MAX_KBPS",
+        "name": "SCREEN_SHARE_MAX_KBPS",
+        "set": false,
+        "value": "12000"
       }
     ],
     [
@@ -7436,6 +7463,30 @@
       "kind": "number",
       "max": 10000,
       "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 1440,
+      "env": "SCREEN_SHARE_MAX_HEIGHT",
+      "kind": "number",
+      "max": 2160,
+      "min": 240,
+      "scope": "start"
+    },
+    {
+      "default": 60,
+      "env": "SCREEN_SHARE_MAX_FPS",
+      "kind": "number",
+      "max": 120,
+      "min": 15,
+      "scope": "start"
+    },
+    {
+      "default": 12000,
+      "env": "SCREEN_SHARE_MAX_KBPS",
+      "kind": "number",
+      "max": 50000,
+      "min": 300,
       "scope": "start"
     },
     {

@@ -6,12 +6,12 @@ import { linkQuality, type LinkQuality } from './voice_layout'
 import {
   captureCamera,
   captureScreen,
+  retuneCapture,
   stopScreen,
-  SCREEN_BITRATE,
-  SCREEN_FPS,
   syncStream,
   tuneScreen,
   type ScreenCapture,
+  type ShareSource,
 } from './screen'
 import {
   CandidateQueue,
@@ -182,6 +182,8 @@ export type RtcOptions = ({ signaler: Signaler } | { send: (msg: VoiceMsg) => un
   ice: (user: string) => RTCConfiguration
   // Push to talk: the microphone sends only while this is open.
   gate: MicGateView
+  // How this device shares a screen, inside what the call's instance lets a share send.
+  screen: ShareSource
   mediaFor?: (target: RtcTarget) => MediaSelection
   detector?: Detector
   connectTimeoutMs?: number
@@ -217,6 +219,8 @@ export class RtcManager {
   private readonly ice: (user: string) => RTCConfiguration
   private readonly gate: MicGateView
   private offGate: Cancel | null = null
+  private readonly shareFrom: ShareSource
+  private offShare: Cancel | null = null
   private connectTimeoutMs: number
   private graceMs: number
   private restartDebounceMs: number
@@ -236,6 +240,7 @@ export class RtcManager {
       this.sealed(user) ? { ...opts.ice(user), ...frameConfig() } : opts.ice(user)
     this.mediaFor = opts.mediaFor
     this.gate = opts.gate
+    this.shareFrom = opts.screen
     this.detector = opts.detector ?? new SpeakingDetector()
     this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS
     this.graceMs = opts.graceMs ?? RECOVER_GRACE_MS
@@ -271,6 +276,11 @@ export class RtcManager {
     return this.screen?.audioNote ?? false
   }
 
+  // The share carries the audio of what is shared.
+  get sharingAudio(): boolean {
+    return this.screen?.audio != null
+  }
+
   anyShare(): boolean {
     return this.screen !== null || [...this.peers.values()].some(p => p.screenOn)
   }
@@ -297,6 +307,7 @@ export class RtcManager {
       gateMic(this.local?.getAudioTracks()[0], this.muted, this.gate)
       gateMic(this.server?.mic, this.muted, this.gate)
     })
+    this.offShare = this.shareFrom.subscribe(() => this.retune())
     this.muted = muted
     this.me = me
     this.sid = newSid()
@@ -318,6 +329,8 @@ export class RtcManager {
     this.choices.cancelPickers()
     this.offGate?.()
     this.offGate = null
+    this.offShare?.()
+    this.offShare = null
     this.detector.clear()
     this.dropServer()
     this.hold.reset()
@@ -603,7 +616,43 @@ export class RtcManager {
       return
     }
     if (!this.target || this.screen) return
-    await this.choices.screen.pick(captureScreen, capture => this.setScreen(capture), stopScreen)
+    await this.choices.screen.pick(
+      () => this.capture(),
+      capture => this.setScreen(capture),
+      stopScreen
+    )
+  }
+
+  // Asks for something else to share and puts it in place of the running share. The people
+  // watching keep watching; a closed picker leaves the share as it is.
+  async changeShare() {
+    if (!this.target || !this.screen) return
+    await this.choices.screen.pick(
+      () => this.capture(),
+      async capture => {
+        if (this.screen) await this.setScreen(capture, true)
+        else stopScreen(capture)
+      },
+      stopScreen
+    )
+  }
+
+  private capture() {
+    return captureScreen(this.shareFrom.target(), this.shareFrom.audio())
+  }
+
+  // A running share takes the picture and budget this device's share setting names now.
+  private retune() {
+    const capture = this.screen
+    if (!capture) return
+    const target = this.shareFrom.target()
+    void retuneCapture(capture, target)
+    void this.each('rtc share', peer =>
+      peer.steps.run(async () => {
+        const sender = peer.slots.screen?.sender
+        if (sender?.track) await tuneScreen(sender, target)
+      })
+    )
   }
 
   // Camera and screen each have their own slot, negotiated up front, so
@@ -635,12 +684,13 @@ export class RtcManager {
     )
   }
 
-  private async setScreen(capture: ScreenCapture | null) {
+  // `keep`: the capture takes the place of the running one, as the same share.
+  private async setScreen(capture: ScreenCapture | null, keep = false) {
     const old = this.screen
     if (old && old !== capture) stopScreen(old)
     this.screen = capture
     this.screenStream = capture ? new MediaStream([capture.video]) : null
-    this.shareId = capture ? captureId() : null
+    this.shareId = capture ? ((keep ? this.shareId : null) ?? captureId()) : null
     if (capture)
       capture.video.onended = () => {
         if (this.screen === capture) void this.setScreen(null)
@@ -659,7 +709,7 @@ export class RtcManager {
       })
     )
     const screen = peer.slots.screen
-    if (screen?.sender.track) await tuneScreen(screen.sender)
+    if (screen?.sender.track) await tuneScreen(screen.sender, this.shareFrom.target())
   }
 
   private mediaStatus() {
@@ -784,8 +834,10 @@ export class RtcManager {
       const local = this.local
       for (const slot of SLOTS) {
         const streams = local && slot !== 'screenAudio' ? [local] : []
-        const sendEncodings =
-          slot === 'screen' ? [{ maxBitrate: SCREEN_BITRATE, maxFramerate: SCREEN_FPS }] : undefined
+        const share = slot === 'screen' ? this.shareFrom.target() : null
+        const sendEncodings = share
+          ? [{ maxBitrate: share.bitrate, maxFramerate: share.fps }]
+          : undefined
         const t = pc.addTransceiver(this.trackFor(slot, peer) ?? SLOT_KIND[slot], {
           direction: 'sendrecv',
           streams,
@@ -956,7 +1008,8 @@ export class RtcManager {
       const track = this.trackFor(slot, peer)
       await setOutputTrack(pc, t.sender, track)
     }
-    if (peer.slots.screen?.sender.track) await tuneScreen(peer.slots.screen.sender)
+    if (peer.slots.screen?.sender.track)
+      await tuneScreen(peer.slots.screen.sender, this.shareFrom.target())
     await this.placeVideo(peer)
   }
 
@@ -1087,11 +1140,13 @@ export const createRtc = (
   conn: InstanceConnection,
   ice: IceCache,
   gate: MicGateView,
+  screen: ShareSource,
   sfu?: SfuPlan
 ) =>
   new RtcManager({
     signaler: wsSignaler(msg => conn.ws.sendVoice(msg)),
     ice: () => ice.config(),
     gate,
+    screen,
     sfu,
   })

@@ -15,6 +15,10 @@ Use the speaker button on someone's tile to adjust how loud they sound or choose
 
 Choose **Watch camera** or **Watch stream** on a tile to receive that person's video. Watching a screen also plays its shared audio. Choose **Stop watching** on the same tile to keep talking with just the microphones. Each new share starts with its own Watch button. Select someone's **LIVE** badge in the channel list to open their screen tile. Choose **Watch stream** there to receive the share.
 
+The share button asks for a quality before the first share: **Sharp text** (1080p at 30 FPS), **Smooth** (1440p at 60 FPS) or **Custom** with a resolution and frame rate of your choice. **Share audio** sends the sound of the shared tab or screen where the browser supports it. During a share, the same button opens a menu with **Stop sharing**, **Change what you share** and the quality, which applies to the running share. The device remembers these choices. The site caps every share with `SCREEN_SHARE_MAX_HEIGHT` (1440 by default), `SCREEN_SHARE_MAX_FPS` (60) and `SCREEN_SHARE_MAX_KBPS` (12000).
+
+Your own share tile pauses its preview while the app's window is in the background. The share keeps running for everyone watching.
+
 A voice room or call with one person left ends after `VOICE_IDLE_SECS` (60 by default). The site admin can turn calls through the instance off (`FEATURE_CALLS`), which also ends running calls. P2P calls follow the P2P switch (`FEATURE_P2P`).
 
 The site, server or voice channel can turn cameras and screen sharing off separately. When either is turned off during a call, the app stops sharing and showing that media. In direct calls, the site makes those choices.

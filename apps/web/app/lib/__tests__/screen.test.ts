@@ -1,5 +1,23 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { captureScreen, SCREEN_BITRATE, SCREEN_FPS, shareAudio, tuneScreen } from '../screen'
+import {
+  canShareAudio,
+  captureScreen as capture,
+  PLAIN_SHARE,
+  retuneCapture,
+  shareAudio,
+  tuneScreen,
+  type ScreenCapture,
+} from '../screen'
+import {
+  DEFAULT_SHARE_CAPS,
+  DEFAULT_SHARE_OPTIONS,
+  shareTarget,
+  type ShareTarget,
+} from '../screen_options'
+
+const TEXT = PLAIN_SHARE.target()
+const SMOOTH = shareTarget({ ...DEFAULT_SHARE_OPTIONS, preset: 'smooth' }, DEFAULT_SHARE_CAPS)
+const captureScreen = (target: ShareTarget = TEXT, audio = true) => capture(target, audio)
 
 interface Params {
   encodings: { maxBitrate?: number; maxFramerate?: number }[]
@@ -7,7 +25,7 @@ interface Params {
 }
 
 function sender(opts: { encodings?: number; preset?: boolean; rejectDegradation?: boolean } = {}) {
-  const enc = opts.preset ? { maxBitrate: SCREEN_BITRATE, maxFramerate: SCREEN_FPS } : {}
+  const enc = opts.preset ? { maxBitrate: TEXT.bitrate, maxFramerate: TEXT.fps } : {}
   let params: Params = {
     encodings: Array.from({ length: opts.encodings ?? 1 }, () => ({ ...enc })),
   }
@@ -32,36 +50,43 @@ function sender(opts: { encodings?: number; preset?: boolean; rejectDegradation?
 describe('tuneScreen', () => {
   test('caps bitrate and frame rate and keeps resolution', async () => {
     const s = sender()
-    await tuneScreen(s as unknown as RTCRtpSender)
-    expect(s.params.encodings[0]).toEqual({ maxBitrate: SCREEN_BITRATE, maxFramerate: SCREEN_FPS })
+    await tuneScreen(s as unknown as RTCRtpSender, TEXT)
+    expect(s.params.encodings[0]).toEqual({ maxBitrate: 4_500_000, maxFramerate: 30 })
     expect(s.params.degradationPreference).toBe('maintain-resolution')
   })
 
   test('a browser that rejects the degradation preference gets the caps', async () => {
     const s = sender({ rejectDegradation: true })
-    await tuneScreen(s as unknown as RTCRtpSender)
-    expect(s.params.encodings[0].maxBitrate).toBe(SCREEN_BITRATE)
+    await tuneScreen(s as unknown as RTCRtpSender, TEXT)
+    expect(s.params.encodings[0].maxBitrate).toBe(TEXT.bitrate)
     expect(s.params.degradationPreference).toBeUndefined()
   })
 
   test('caps set up front get the degradation preference, once', async () => {
     const s = sender({ preset: true })
-    await tuneScreen(s as unknown as RTCRtpSender)
+    await tuneScreen(s as unknown as RTCRtpSender, TEXT)
     expect(s.params.degradationPreference).toBe('maintain-resolution')
     const after = s.sets
     expect(after).toBe(1)
-    await tuneScreen(s as unknown as RTCRtpSender)
+    await tuneScreen(s as unknown as RTCRtpSender, TEXT)
     expect(s.sets).toBe(after)
   })
 
   test('a sender that is not negotiated yet is left alone', async () => {
     const s = sender({ encodings: 0 })
-    await tuneScreen(s as unknown as RTCRtpSender)
+    await tuneScreen(s as unknown as RTCRtpSender, TEXT)
     expect(s.sets).toBe(0)
   })
 
   test('a browser without setParameters is left alone', async () => {
-    await tuneScreen({} as RTCRtpSender)
+    await tuneScreen({} as RTCRtpSender, TEXT)
+  })
+
+  test('a smooth share keeps its frame rate, and a changed budget is set again', async () => {
+    const s = sender({ preset: true })
+    await tuneScreen(s as unknown as RTCRtpSender, SMOOTH)
+    expect(s.params.encodings[0]).toEqual({ maxBitrate: 6_000_000, maxFramerate: 60 })
+    expect(s.params.degradationPreference).toBe('maintain-framerate')
   })
 })
 
@@ -116,15 +141,17 @@ describe('captureScreen', () => {
     const audio = new Track('audio')
     display(() => media([video, audio]))
     const got = await captureScreen()
-    const { audio: wanted, systemAudio, selfBrowserSurface } = asked[0] as Record<string, unknown>
-    expect({ wanted, systemAudio, selfBrowserSurface }).toEqual({
-      wanted: { restrictOwnAudio: true, suppressLocalAudioPlayback: false },
+    expect(asked[0]).toEqual({
+      video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30, max: 30 } },
+      audio: { restrictOwnAudio: true, suppressLocalAudioPlayback: false },
       systemAudio: 'include',
       selfBrowserSurface: 'exclude',
+      surfaceSwitching: 'include',
+      monitorTypeSurfaces: 'include',
     })
     expect(got?.video === (video as unknown)).toBe(true)
     expect(got?.audio === (audio as unknown)).toBe(true)
-    expect(video.contentHint).toBe('detail')
+    expect(video.contentHint).toBe('text')
     expect(audio.contentHint).toBe('music')
   })
 
@@ -208,6 +235,49 @@ describe('captureScreen', () => {
       expect(audio.stopped).toBe(false)
       expect(got?.audioNote).toBe(false)
     }
+  })
+
+  test('a share without audio asks for none and gives no note', async () => {
+    const video = new Track('video', { displaySurface: 'monitor' })
+    const audio = new Track('audio', { restrictOwnAudio: false })
+    display(() => media([video, audio]))
+    const got = await captureScreen(SMOOTH, false)
+    const { video: limits, audio: wanted, systemAudio } = asked[0] as Record<string, unknown>
+    expect(limits).toEqual({
+      width: { max: 2560 },
+      height: { max: 1440 },
+      frameRate: { ideal: 60, max: 60 },
+    })
+    expect({ wanted, systemAudio }).toEqual({ wanted: false, systemAudio: 'exclude' })
+    expect(got?.audio).toBe(null)
+    expect(audio.stopped).toBe(true)
+    expect(got?.audioNote).toBe(false)
+    expect(video.contentHint).toBe('motion')
+  })
+
+  test('a running capture takes a new hint and picture limits', async () => {
+    const video = new Track('video')
+    await retuneCapture(
+      { video, audio: null, audioNote: false } as unknown as ScreenCapture,
+      SMOOTH
+    )
+    expect(video.contentHint).toBe('motion')
+    expect(video.constraints).toEqual({
+      width: { max: 2560 },
+      height: { max: 1440 },
+      frameRate: { ideal: 60, max: 60 },
+    })
+  })
+
+  test('share audio is offered only where the browser names the display audio constraints', () => {
+    display(() => media([]))
+    expect(canShareAudio()).toBe(false)
+    display(() => media([]), { suppressLocalAudioPlayback: true })
+    expect(canShareAudio()).toBe(true)
+    display(() => media([]), { restrictOwnAudio: true })
+    expect(canShareAudio()).toBe(true)
+    g.navigator = { mediaDevices: { getSupportedConstraints: () => ({ restrictOwnAudio: true }) } }
+    expect(canShareAudio()).toBe(false)
   })
 
   test('a capture without video is stopped and dropped', async () => {

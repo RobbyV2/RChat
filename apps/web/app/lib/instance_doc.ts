@@ -1,5 +1,5 @@
 // An instance's document, read from this and other instances (older ones too).
-import type { AuthInfo, E2eeLimits, Features } from './api/gen'
+import type { AuthInfo, E2eeLimits, Features, ScreenShareLimits } from './api/gen'
 
 // Older sites omit optional capabilities. They default to allowing P2P attachments.
 export type InstanceFeatures = Pick<
@@ -19,6 +19,7 @@ export interface InstanceLimits {
   upload_bytes: number
   avatar_upload_bytes?: number
   voice_room_max?: number
+  screen_share?: ScreenShareLimits
   media_retention_secs: number
   page_size: number
   assertion_ttl_secs: number

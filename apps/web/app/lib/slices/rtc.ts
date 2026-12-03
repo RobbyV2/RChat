@@ -13,6 +13,7 @@ import { claimApp, type CallClaim } from '../client/calls'
 import { HostedDm, HostedServer } from '../place/place'
 import { DENIED_CALL, hidesIp } from '../relays'
 import { JoinAborted } from '../rtc'
+import { AUDIO_LEFT_OUT } from '../screen'
 import { CAN_ALL } from '../channel_perms'
 import {
   channelCan,
@@ -426,6 +427,16 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     const claim = client.calls.current()
     if (claim?.account === acct) return claimApp(claim)
   }
+  const audioLeftOut = () =>
+    rtc.audioNote || p2p.audioNote || (peerMedia()?.callRtc.audioNote ?? false)
+  // Runs a step that starts or swaps a share, and tells the sharer when it left the system's
+  // audio out.
+  const sharing = (step: () => Promise<void>) =>
+    act(async () => {
+      const told = audioLeftOut()
+      await step()
+      if (!told && audioLeftOut()) get().showToast(AUDIO_LEFT_OUT)
+    })
   const applyMedia = (s: RChatState) => {
     const v = s.voice
     if (rtc.active())
@@ -633,6 +644,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     | 'applyMic'
     | 'toggleCamera'
     | 'toggleShare'
+    | 'changeShare'
     | 'canStartCall'
     | 'startCall'
     | 'startP2pCall'
@@ -720,7 +732,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         await rtc.camera(on)
       }),
     toggleShare: () =>
-      act(async () => {
+      sharing(async () => {
         const owner = client.calls.current()
         if (owner?.account === acct) {
           if (owner.place.kind === 'p2pRoom') return await owner.place.app.p2pVoice.share()
@@ -731,6 +743,16 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         if (on && !voiceCan().video) throw new Error(NO_VIDEO)
         if (on && timedOutInVoice()) throw new Error(TIMED_OUT_SHARE)
         await rtc.share(on)
+      }),
+    changeShare: () =>
+      sharing(async () => {
+        const owner = client.calls.current()
+        if (owner?.account === acct) {
+          if (owner.place.kind === 'p2pRoom') return await owner.place.app.p2pVoice.changeShare()
+          if (owner.place.kind === 'p2pDm') return await owner.place.app.p2pCall.changeShare()
+        }
+        if (attempt?.kind === 'p2p') return await p2p.changeShare()
+        await rtc.changeShare()
       }),
 
     canStartCall: dmId => {

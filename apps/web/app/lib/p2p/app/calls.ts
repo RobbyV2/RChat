@@ -13,6 +13,8 @@ import { time } from '../../platform/time'
 import { micGate } from '../../mic_gate'
 import { guestIdOf, guestLeg } from '../voice_guests'
 import { p2pSfu } from '../../sfu/p2p'
+import { shareSource } from '../../screen_share'
+import { limitsOf } from '../../instance_limits'
 
 export const CALL_ELSEWHERE = 'Call in another tab.'
 
@@ -112,6 +114,7 @@ export function createCallsPart(
           : state.servers.voice.config()
         : (state.calls?.config() ?? { iceServers: [], iceTransportPolicy: 'relay' }),
     gate: micGate,
+    screen: shareSource(() => limitsOf(scope.owner.store.getState().instance).screen_share),
     sfu: p2pSfu({
       conn: scope.owner.conn,
       ice: scope.owner.ice,
@@ -211,6 +214,7 @@ export function createCallsPart(
       }
       p2pVoice.videoChanged()
     },
+    changeShare: () => callRtc.changeShare().catch(callFailed),
   }
 
   // Our timeout in the room of the voice channel we are in: the mic limits are applied when it
@@ -271,6 +275,7 @@ export function createCallsPart(
         callFailed(e)
       }
     },
+    changeShare: () => callRtc.changeShare().catch(callFailed),
   }
 
   // Bursts of changes (a backfill) reload the view once.
