@@ -674,20 +674,14 @@ pub(crate) fn anonymous_key(pepper: &[u8], id: i64, username: &str, since: i64) 
     format!("a2:{}", hex::encode(mac.finalize().into_bytes()))
 }
 
-/// The stored form of a voter: the username, or for anonymous polls `anonymous_key`. Callers
-/// inside a transaction load the pepper before it starts (SQLite has one writer connection).
-async fn voter_key(
-    db: &Db,
-    anonymous: bool,
-    id: i64,
-    username: &str,
-    since: i64,
-) -> Result<String, ApiError> {
-    if !anonymous {
-        return Ok(username.to_string());
+/// The stored form of a voter: the username, or for anonymous polls `anonymous_key` under the
+/// pepper, which a caller reads before its transaction starts (SQLite has one writer
+/// connection).
+fn voter_key(pepper: &[u8], anonymous: bool, id: i64, username: &str, since: i64) -> String {
+    match anonymous {
+        true => anonymous_key(pepper, id, username, since),
+        false => username.to_string(),
     }
-    let pepper = crate::db::pepper(db).await?;
-    Ok(anonymous_key(&pepper, id, username, since))
 }
 
 /// Polls as everyone who can read them sees them: counts only when they are public.
@@ -768,11 +762,12 @@ pub(crate) async fn personalize(
     if live.is_empty() {
         return Ok(());
     }
+    let pepper = crate::db::pepper(db).await?;
     let mut keys = Vec::with_capacity(live.len());
     for (id, anonymous) in &live {
         keys.push((
             *id,
-            voter_key(db, *anonymous, *id, &user.username, user.created_at).await?,
+            voter_key(&pepper, *anonymous, *id, &user.username, user.created_at),
         ));
     }
     let cond: Vec<String> = (0..keys.len())
@@ -1106,7 +1101,7 @@ pub(crate) async fn vote(
     let switches = resolved.switches(&settings);
     let right = resolved.vote_right(&state.db, &switches).await?;
     let db = &state.db;
-    crate::db::pepper(db).await?;
+    let pepper = crate::db::pepper(db).await?;
     let mut tx = db.begin().await?;
     let def = lock_poll(db, &mut tx, id).await?;
     if def.closed(state.clock.unix()) {
@@ -1123,7 +1118,7 @@ pub(crate) async fn vote(
         req.value,
     )
     .ok_or_else(invalid_vote)?;
-    let key = voter_key(db, def.anonymous, id, &user.username, user.created_at).await?;
+    let key = voter_key(&pepper, def.anonymous, id, &user.username, user.created_at);
     let before: Ballot = store::ballot(&mut tx, &right, &key).await?;
     let mut sorted = rows.clone();
     sorted.sort_by_key(|(o, v)| (*v, *o));
@@ -1172,7 +1167,7 @@ pub(crate) async fn retract_vote(
     let switches = resolved.switches(&settings);
     let right = resolved.vote_right(&state.db, &switches).await?;
     let db = &state.db;
-    crate::db::pepper(db).await?;
+    let pepper = crate::db::pepper(db).await?;
     let mut tx = db.begin().await?;
     let def = lock_poll(db, &mut tx, id).await?;
     if def.closed(state.clock.unix()) {
@@ -1184,7 +1179,7 @@ pub(crate) async fn retract_vote(
             "Votes in this poll cannot be changed",
         ));
     }
-    let key = voter_key(db, def.anonymous, id, &user.username, user.created_at).await?;
+    let key = voter_key(&pepper, def.anonymous, id, &user.username, user.created_at);
     let removed = store::retract(&mut tx, &right, &key).await?;
     if removed {
         bump(&mut tx, id).await?;
@@ -1573,7 +1568,8 @@ pub(crate) async fn voter_results(
 ) -> Option<PollResults> {
     let defs = defs(db, &[id]).await.ok()?;
     let tally = tallies(db, &defs, &[id], None).await.ok()?.remove(&id)?;
-    let key = voter_key(db, anonymous, id, username, since).await.ok()?;
+    let pepper = crate::db::pepper(db).await.ok()?;
+    let key = voter_key(&pepper, anonymous, id, username, since);
     match tally.keys.as_ref()?.contains(&key) {
         true => Some(tally.results.clone()),
         false => None,
