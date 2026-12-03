@@ -288,6 +288,7 @@ pub(crate) async fn put_group(
         .await?;
     tx.commit().await?;
     Views::shared().wrote(db, &gid, 0, blob);
+    after_epoch(&state, &gid).await;
     Ok(Json(EpochOut { epoch: 0 }))
 }
 
@@ -558,6 +559,16 @@ pub(super) async fn sync_leaves(
     Ok((added, removed))
 }
 
+/// Brings a group that moved to a new epoch back to its target, re-arming what the commit left
+/// out.
+pub(super) async fn after_epoch(state: &AppState, gid: &str) {
+    if let Err(e) =
+        crate::e2ee::driver::changed(state, crate::e2ee::driver::Change::Group { gid }).await
+    {
+        tracing::warn!("an encryption group could not be reconciled: {}", e.error());
+    }
+}
+
 /// Checks and logs a member commit of `device`: every check runs before any write, and the
 /// writes run in one short transaction.
 pub(crate) async fn accept_commit(
@@ -711,6 +722,7 @@ pub(crate) async fn accept_commit(
     .bind(now)
     .execute(&mut *tx)
     .await?;
+    crate::e2ee::driver::consume(&mut tx, gid, &req.refs).await?;
     for r in &req.refs {
         sqlx::query("DELETE FROM e2ee_pending WHERE group_id = $1 AND proposal_ref = $2")
             .bind(gid)
@@ -748,6 +760,7 @@ pub(crate) async fn accept_commit(
         let budget = i64::from(state.limits.e2ee_tree_store_mib) * 1024 * 1024;
         crate::e2ee::trees::prune(db, gid, budget).await?;
     }
+    after_epoch(state, gid).await;
     Ok(Accepted {
         epoch: new_epoch,
         id,

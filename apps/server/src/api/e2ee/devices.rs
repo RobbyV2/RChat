@@ -696,10 +696,15 @@ pub(crate) async fn register_device(
         .map_err(|wait| pace_wait(wait, TOO_MANY_CHANGES))?;
     let key = secret_key(&session.token);
     let mut tx = state.db.begin().await?;
-    let bound = sqlx::query("SELECT 1 FROM e2ee_devices WHERE (session = $1 AND state <> 'revoked') OR id = $2 OR signature_pub = $3")
+    let replacing = replaces
+        .as_ref()
+        .map(|r| r.device_id.as_str())
+        .unwrap_or("");
+    let bound = sqlx::query("SELECT 1 FROM e2ee_devices WHERE (session = $1 AND state <> 'revoked' AND id <> $4) OR id = $2 OR signature_pub = $3")
         .bind(&key)
         .bind(&device_id)
         .bind(&signature_pub)
+        .bind(replacing)
         .fetch_optional(&mut *tx)
         .await?;
     if bound.is_some() {
@@ -797,6 +802,11 @@ pub(crate) async fn register_device(
     }
     announce_device(&state, &username, &device_id, device_state).await;
     keypackages::warn_low(&state, &username, &device_id, t).await?;
+    crate::e2ee::driver::changed(
+        &state,
+        crate::e2ee::driver::Change::Device { user: &username },
+    )
+    .await?;
     Ok(Json(DeviceOut { device }))
 }
 

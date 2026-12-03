@@ -181,13 +181,13 @@ async fn a_late_add_joins_a_small_group_by_itself() {
             ..Limits::default()
         }));
         let t = state.clock.unix();
-        sqlx::query("INSERT INTO e2ee_pending(group_id, device_id, op, urgent, reason, due_at, created_at) VALUES($1, $2, 'add', 1, 'join', 0, $3)")
+        sqlx::query("UPDATE e2ee_pending SET created_at = $3 WHERE group_id = $1 AND device_id = $2 AND op = 'add'")
             .bind(&gid)
             .bind(&bob.id)
             .bind(t)
             .execute(&state.db)
             .await
-            .expect("pending");
+            .expect("the driver's Add, just made");
         assert_eq!(
             error(join(&state, &bob, "bob", &gid).await),
             Some((StatusCode::BAD_REQUEST, "Commit not allowed".to_string())),

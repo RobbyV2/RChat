@@ -514,6 +514,21 @@ fn spawn_jobs(state: &AppState, held: &mut Held) {
             }
         }
     });
+    let rosters = state.clone();
+    held.spawn(async move {
+        let mut interval =
+            tokio::time::interval(Duration::from_secs(crate::e2ee::driver::SWEEP_SECS));
+        let mut after = String::new();
+        loop {
+            interval.tick().await;
+            if holds(&rosters, "e2ee-reconcile", Duration::from_secs(55)).await {
+                match crate::e2ee::driver::sweep(&rosters, &after).await {
+                    Ok(next) => after = next.unwrap_or_default(),
+                    Err(e) => tracing::warn!("encryption reconcile failed: {}", e.error()),
+                }
+            }
+        }
+    });
     let sessions = state.clone();
     held.spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60));

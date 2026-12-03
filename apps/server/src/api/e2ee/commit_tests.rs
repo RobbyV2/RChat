@@ -23,7 +23,19 @@ pub(super) struct Issued {
     pub(super) id: i64,
 }
 
+/// The Add of `dev` for `epoch`: the one the driver issued for a registered device, else one
+/// issued here.
 pub(super) async fn issue_add(state: &AppState, gid: &str, epoch: i64, dev: &mut Dev) -> Issued {
+    let issued = sqlx::query_as::<_, (String, i64, Vec<u8>)>("SELECT p.proposal_ref, h.id, h.data FROM e2ee_pending p JOIN e2ee_handshakes h ON h.group_id = p.group_id AND h.proposal_ref = p.proposal_ref WHERE p.group_id = $1 AND p.device_id = $2 AND p.epoch = $3")
+        .bind(gid)
+        .bind(&dev.id)
+        .bind(epoch)
+        .fetch_optional(&state.db)
+        .await
+        .expect("pending");
+    if let Some((r#ref, id, message)) = issued {
+        return Issued { message, r#ref, id };
+    }
     let kp = URL_SAFE_NO_PAD
         .decode(dev.packages(1, false, state.clock.unix(), 56).remove(0))
         .expect("package");

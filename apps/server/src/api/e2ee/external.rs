@@ -228,6 +228,7 @@ pub(crate) async fn external_commit(
     tx.commit().await?;
     Views::shared().wrote(db, &gid, new_epoch, blob);
     announce(&state, &gid, id, req.epoch, "external", &commit).await;
+    super::groups::after_epoch(&state, &gid).await;
     Ok(Json(ExternalOut {
         epoch: new_epoch,
         id,
