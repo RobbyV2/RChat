@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use axum::Json;
 use axum::Router;
 use axum::routing::get;
@@ -764,8 +766,19 @@ fn admin_fields(doc: &mut utoipa::openapi::OpenApi) {
     me.required.push("is_site_admin".to_string());
 }
 
-async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
-    Json(ApiDoc::openapi())
+/// The stack of the thread the served document is built on. An optimized build makes the whole
+/// document in one frame of more than 2 MiB, and the frame grows with the routes.
+const BUILD_STACK: usize = 64 * 1024 * 1024;
+
+/// The served document, built once on a thread of its own, so no thread that starts the server
+/// or answers a request holds that frame.
+static SERVED: LazyLock<utoipa::openapi::OpenApi> = LazyLock::new(|| {
+    crate::threads::run("api-document", BUILD_STACK, ApiDoc::openapi)
+        .expect("a thread to build the API document")
+});
+
+async fn openapi_json() -> Json<&'static utoipa::openapi::OpenApi> {
+    Json(&*SERVED)
 }
 
 fn swagger_on(value: Option<&str>) -> bool {
@@ -775,11 +788,14 @@ fn swagger_on(value: Option<&str>) -> bool {
     )
 }
 
+/// The document's routes. The document is built here, before any request asks for it.
 pub fn routes(swagger_ui: Option<&str>) -> Router<AppState> {
+    let served = LazyLock::force(&SERVED);
     let router = Router::new().route("/openapi.json", get(openapi_json));
     match swagger_on(swagger_ui) {
-        true => router
-            .merge(SwaggerUi::new("/swagger-ui").url("/api/v1/openapi.json", ApiDoc::openapi())),
+        true => {
+            router.merge(SwaggerUi::new("/swagger-ui").url("/api/v1/openapi.json", served.clone()))
+        }
         false => router,
     }
 }
@@ -795,6 +811,27 @@ pub(crate) mod tests {
     use super::{AdminDoc, ApiDoc, swagger_on};
     use crate::api::auth::Me;
     use crate::db::AvatarKind;
+
+    /// Less stack than building the served document takes.
+    const SMALL_STACK: usize = 256 * 1024;
+
+    #[test]
+    fn the_routes_and_the_served_document_are_made_on_a_thread_too_small_to_build_it() {
+        let paths = std::thread::Builder::new()
+            .stack_size(SMALL_STACK)
+            .spawn(|| {
+                let _routes = super::routes(None);
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .expect("runtime");
+                let axum::Json(served) = runtime.block_on(super::openapi_json());
+                served.paths.paths.len()
+            })
+            .expect("a thread")
+            .join()
+            .expect("the routes and the document");
+        assert_eq!(paths, ApiDoc::openapi().paths.paths.len());
+    }
 
     const NO_ERROR_RESPONSE: [(&str, &str, &str); 6] = [
         (

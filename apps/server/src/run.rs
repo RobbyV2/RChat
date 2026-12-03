@@ -159,7 +159,7 @@ impl Running {
 /// A failed start leaves nothing running.
 pub async fn start(config: AppConfig, opts: RunOptions) -> anyhow::Result<Running> {
     let mut held = Held::default();
-    match boot(&config, opts, &mut held).await {
+    match Box::pin(boot(&config, opts, &mut held)).await {
         Ok((addr, state, stop, serving)) => Ok(Running {
             addr,
             state,

@@ -244,14 +244,13 @@ fn spawn(
     started: mpsc::Sender<Result<SocketAddr, String>>,
     stop: oneshot::Receiver<()>,
 ) -> std::io::Result<JoinHandle<()>> {
-    std::thread::Builder::new()
+    rust_next::threads::thread()
         .name(THREAD.into())
         .spawn(move || {
             let ended = catch_unwind(AssertUnwindSafe(|| {
-                let runtime = tokio::runtime::Builder::new_multi_thread()
+                let runtime = rust_next::threads::runtime()
                     .worker_threads(workers())
                     .thread_name(THREAD)
-                    .enable_all()
                     .build()
                     .map_err(|e| format!("Can't start the server: {e}"))?;
                 let served = runtime.block_on(serve(

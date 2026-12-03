@@ -18,3 +18,6 @@ disallowed-methods = [
   { path = "tracing_subscriber::fmt::init", reason = "the log filter is built in bin/server.rs" },
   { path = "tracing_subscriber::fmt::try_init", reason = "the log filter is built in bin/server.rs" },
 ]
+disallowed-macros = [
+  { path = "tokio::main", reason = "the server's threads come from src/threads.rs" },
+]

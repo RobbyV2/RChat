@@ -45,8 +45,13 @@ fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    let runtime = rust_next::threads::runtime().build()?;
+    rust_next::threads::block_on(&runtime, "server", command_line)?
+}
+
+/// Does what the command line asks for: a command, or the server until it is told to stop.
+async fn command_line() -> anyhow::Result<()> {
     rust_next::env_file::load(".env.local")?;
     rust_next::env_file::load(".env")?;
 

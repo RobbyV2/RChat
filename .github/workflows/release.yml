@@ -99,6 +99,27 @@ jobs:
           TARGETS: ${{ matrix.targets }}
         run: |
           for target in ${TARGETS//,/ }; do cargo build --release --bin server --target "$target"; done
+      # The server as built for this runner starts here and reports ready.
+      - name: Start
+        env:
+          TARGETS: ${{ matrix.targets }}
+          APP_MODE: api-only
+          SERVER_PORT: '3480'
+        run: |
+          server="$PWD/target/${TARGETS%%,*}/release/server"
+          mkdir start && cd start
+          "$server" > server.log 2>&1 &
+          pid=$!
+          for _ in $(seq 60); do
+            if curl -sf http://127.0.0.1:3480/api/ready > /dev/null; then
+              kill "$pid"
+              exit 0
+            fi
+            sleep 1
+          done
+          kill "$pid" || true
+          cat server.log
+          exit 1
       - name: Package
         env:
           NAME: ${{ matrix.name }}
