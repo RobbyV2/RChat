@@ -105,6 +105,7 @@ export class Ix {
   banEv = new Map<string, number[]>()
   unbanEv = new Map<string, number[]>()
   timeoutEv = new Map<string, number[]>()
+  adminEv = new Map<string, number[]>()
   roleCreate = new Map<string, number>()
   roleDel = new Map<string, number[]>()
   bitW = new Map<string, Map<number, BitW>>()
@@ -239,6 +240,9 @@ export class Ix {
         break
       case 'timeout':
         if (typeof c.to === 'string') pushM(this.timeoutEv, c.to, i)
+        break
+      case 'admin':
+        if (typeof c.to === 'string') pushM(this.adminEv, c.to, i)
         break
       case 'role_create':
         this.roleCreate.set(id, i)

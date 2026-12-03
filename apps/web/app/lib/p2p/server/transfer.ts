@@ -3,6 +3,7 @@ import { parseP2pMemberList } from '../../member_list'
 import { genesisBundle } from '../acl/binding'
 import { lockState, RESET_FIELDS } from '../../profile_reset'
 import {
+  adminRules,
   carriedBits,
   carriedRule,
   knownRules,
@@ -300,6 +301,16 @@ export const CARRY_MEMBER_REGISTERS: readonly CarryMemberRegister[] = [
       return { to: ik, until, ...(now.timeoutReason ? { reason: now.timeoutReason } : {}) }
     },
     has: (cur, ik) => cur.members[ik]?.timeoutUntil !== undefined,
+  },
+  {
+    // An admin who still is one, in a copy whose rules have admins.
+    type: 'admin',
+    content: (was, ik, old, cur) => {
+      const a = was.admins?.[ik]
+      if (!a || !adminRules(cur.rules) || !old.members[ik]?.admin) return null
+      return { to: ik, on: true, bits: a.bits, ...(a.adm ? { adm: true } : {}) }
+    },
+    has: (cur, ik) => cur.members[ik]?.admin !== undefined,
   },
 ]
 

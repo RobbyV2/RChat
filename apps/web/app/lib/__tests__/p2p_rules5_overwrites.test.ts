@@ -69,7 +69,7 @@ const decide = (F: FactsQ & ChanFacts, e: AclEv) => authCore(e, simpleCtx(F, e.a
 
 describe('channel overwrites under rules 5', () => {
   test('a rules version this app does not decide under reads as the current one', () => {
-    expect([2, 4, 5, 3, 6, null, '5'].map(rulesOf)).toEqual([2, 4, 5, 5, 5, 5, 5])
+    expect([2, 4, 5, 3, 7, null, '5'].map(rulesOf)).toEqual([2, 4, 5, 6, 6, 6, 6])
     expect(RULES_NEXT).toBe(RULES_TEXT_ONLY + 1)
   })
 

@@ -15,7 +15,15 @@ import {
   type StIdx,
 } from './facts'
 import { EMPTY, Ix } from './reach'
-import { EVERYONE, evalLimits, introduces, rkey, type AclContent, type Rank } from './rules'
+import {
+  EVERYONE,
+  evalLimits,
+  introduces,
+  rkey,
+  type AclContent,
+  type AdminFact,
+  type Rank,
+} from './rules'
 
 // The packed state codec: snapshot and subset views of an evaluation, packed
 // statuses in chunked bitsets and ordinals, their deltas, and the facts views over them.
@@ -168,6 +176,15 @@ class SnapFacts implements Facts {
         T => this.V.timeoutOf(T) !== undefined,
         T => this.V.timeoutOf(T),
         () => this.full().timeouts as ReadonlyMap<string, number>
+      )
+    )
+  }
+  get admins() {
+    return this.one('admins', () =>
+      lazyMap(
+        T => this.V.adminOf(T) !== undefined,
+        T => this.V.adminOf(T),
+        () => this.full().admins as ReadonlyMap<string, AdminFact>
       )
     )
   }

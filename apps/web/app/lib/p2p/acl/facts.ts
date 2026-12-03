@@ -20,6 +20,10 @@ import {
 } from '../../profile_reset'
 import {
   textOnlyRules,
+  adminOfContent,
+  adminRules,
+  ADMIN_RANK,
+  type AdminFact,
   ALL,
   BOT,
   changesProfile,
@@ -125,6 +129,8 @@ export interface FactsQ {
   codeDead: Has<string>
   // When each member's timeout ends (ms), while one is in force.
   timeouts: Get<string, number>
+  // The room's admins, in rooms whose rules have them.
+  admins?: Get<string, AdminFact>
 }
 
 // The whole state, with the registers.
@@ -198,6 +204,7 @@ export interface Facts extends FactsQ {
   codeOk: RSet<string>
   codeDead: RSet<string>
   timeouts: RMap<string, number>
+  admins: RMap<string, AdminFact>
   from: string | undefined
 }
 
@@ -252,6 +259,7 @@ export function inFactsScope<T>(f: () => T): T {
 }
 
 const NOBITS: ReadonlyMap<number, BitW> = new Map()
+const NO_OWNERS: ReadonlySet<string> = new Set()
 
 // Two exact computations of one value, each giving up (undefined) past a number of steps: the
 // first, then the second, with budgets growing fourfold, so the cost is within a constant of the
@@ -300,6 +308,26 @@ export function timeoutWrite(
     (ix.timeoutEv.get(T) ?? EMPTY).filter(x => (ix.isD[x] ? eff(x) : live(x)))
   )
   return !r || timeoutEnds(ix.ev[r.win]) ? undefined : r.win
+}
+
+// T's admin, in rooms whose rules have admins: the winner of the register over the effective
+// `admin` writes that take something and the live ones that give, while it gives T a mask and
+// no effective removal of T came after it.
+export function adminWrite(
+  ix: Ix,
+  T: string,
+  live: (x: number) => boolean,
+  eff: (x: number) => boolean
+): AdminFact | undefined {
+  const rules = ix.ev[ix.genesis]?.c.rules
+  if (!adminRules(rules)) return undefined
+  const r = registerOf(
+    ix,
+    (ix.adminEv.get(T) ?? EMPTY).filter(x => (ix.isD[x] ? eff(x) : live(x)))
+  )
+  if (!r) return undefined
+  if ((ix.remEv.get(T) ?? EMPTY).some(d => eff(d) && !ix.before(d, r.win))) return undefined
+  return adminOfContent(ix.ev[r.win].c, rulesOf(rules))
 }
 
 // A view: (event set E, void set, effective denies) as predicates over event indices. Every fact
@@ -695,6 +723,7 @@ export abstract class View {
   }
   perms(P: string): number {
     if (this.ix.owners.has(P)) return ALL
+    if (this.adminOf(P)) return permsQ(this.facts(), P)
     let m = this.bits(EVERYONE) ?? 0
     for (const R of this.holds(P)) m |= this.bits(R) ?? 0
     return m
@@ -705,6 +734,7 @@ export abstract class View {
   rank(P: string): Rank {
     if (this.ix.owners.has(P)) return TOP
     if (!this.mem(P)) return NEG
+    if (this.adminOf(P)) return ADMIN_RANK
     let r: Rank = BOT
     for (const R of this.holds(P)) {
       const q = this.rankOf(R)
@@ -841,6 +871,16 @@ export abstract class View {
       x => this.effIn(x)
     )
     return w === undefined ? undefined : timeoutEnd(this.ix.ev[w])
+  }
+  // T's admin (`adminWrite`), while T is a member.
+  adminOf(T: string): AdminFact | undefined {
+    if (!this.mem(T)) return undefined
+    return adminWrite(
+      this.ix,
+      T,
+      x => this.live(x),
+      x => this.effIn(x)
+    )
   }
   // T's latest profile write. One whose author, in its own admission state, may not set a room
   // profile under the room's rules shows nothing set for the room: it reads as a write of no
@@ -1174,11 +1214,7 @@ export abstract class View {
         const ch = facts.channels.get(c.ch)
         if (!ch || ch.gone || (ch.kind !== undefined && ch.kind !== 'text')) continue
       }
-      if (
-        !managesHooks(facts, e.a, facts.rules) ||
-        this.metaDenied(x, hookManagerBits(facts.rules))
-      )
-        continue
+      if (!managesHooks(facts, e.a) || this.metaDenied(x, hookManagerBits(facts.rules))) continue
       const previous = valid
         .filter(i => ix.before(i, x))
         .sort(byTime)
@@ -1360,13 +1396,29 @@ export abstract class View {
       for (const d of ix.revokeEv.get(`${e.a}|${X}`) ?? EMPTY) if (conc(d)) lost.add(X)
     }
     const kept = held.filter(X => !lost.has(X))
-    let perms = (St.bits.get(EVERYONE) ?? 0) & ~(off.get(EVERYONE) ?? 0)
+    const after = (X: string) => (St.bits.get(X) ?? 0) & ~(off.get(X) ?? 0)
+    let perms = after(EVERYONE)
     let me: Rank = BOT
     for (const X of kept) {
-      perms |= (St.bits.get(X) ?? 0) & ~(off.get(X) ?? 0)
+      perms |= after(X)
       const r: Rank = [Math.min(St.pos.get(X) ?? -1, down.get(X) ?? Infinity), X]
       if (gt(r, me)) me = r
     }
+    const admin = St.admins?.get(e.a)
+    if (admin && !(ix.adminEv.get(e.a) ?? EMPTY).some(d => ix.isD[d] && conc(d)))
+      return {
+        perms: permsQ(
+          {
+            owners: NO_OWNERS,
+            bits: { get: after },
+            holds: { get: () => kept },
+            admins: { get: () => admin },
+            rules: St.rules,
+          },
+          e.a
+        ),
+        me: ADMIN_RANK,
+      }
     return { perms, me }
   }
   // Store: the register over the live `store` writes whose Authority holds in their own admission
@@ -1441,6 +1493,7 @@ export abstract class View {
       codeOk: { has: c => this.codeOk(c) },
       codeDead: { has: c => this.codeDead(c) },
       timeouts: { get: T => this.timeoutOf(T) },
+      admins: { get: T => this.adminOf(T) },
     }
     return (this.lf = lf)
   }
@@ -1571,6 +1624,11 @@ export function fullFacts(V: View): Facts {
     const until = V.timeoutOf(T)
     if (until !== undefined) timeouts.set(T, until)
   }
+  const admins = new Map<string, AdminFact>()
+  for (const T of ix.adminEv.keys()) {
+    const a = V.adminOf(T)
+    if (a) admins.set(T, a)
+  }
   return {
     rules: V.rules,
     owners: new Set(ix.owners),
@@ -1623,6 +1681,7 @@ export function fullFacts(V: View): Facts {
     codeOk,
     codeDead,
     timeouts,
+    admins,
     from: fromOf(ix),
   }
 }
@@ -1717,6 +1776,7 @@ const EMPTY_FACTS: Facts = {
   codeOk: new Set(),
   codeDead: new Set(),
   timeouts: new Map(),
+  admins: new Map(),
   from: undefined,
 }
 

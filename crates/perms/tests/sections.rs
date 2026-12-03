@@ -31,6 +31,7 @@ struct P2p5 {
 #[derive(Deserialize)]
 struct P2p6 {
     channel: Vec<ChannelCase>,
+    edits: Vec<EditCase>,
 }
 
 #[derive(Deserialize)]
@@ -317,6 +318,13 @@ fn rules_6_channel_cases() {
             c.name
         );
         assert_eq!(got, wire6(got), "{}", c.name);
+    }
+}
+
+#[test]
+fn rules_6_edit_cases() {
+    for c in cases().p2p6.edits {
+        assert_eq!(edit_case(&c, &wire6), c.out, "{}", c.name);
     }
 }
 

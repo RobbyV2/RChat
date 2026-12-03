@@ -15110,6 +15110,79 @@
         "who": "member",
         "roles": ["ViewChannels", "SendMessages"],
         "out": ["ViewChannels", "SendMessages"]
+      },
+      {
+        "name": "an admin holds the management bits given and the base bits of their roles",
+        "who": "admin",
+        "mask": ["Kick", "DeleteMessages", "PinMessages"],
+        "roles": ["OPEN"],
+        "out": ["OPEN", "DeleteMessages", "PinMessages"]
+      },
+      {
+        "name": "an admin's roles count only for their base bits",
+        "who": "admin",
+        "mask": ["Kick"],
+        "roles": ["OPEN", "DeleteMessages"],
+        "out": ["OPEN"]
+      },
+      {
+        "name": "an everyone overwrite denies Create polls in one channel",
+        "who": "member",
+        "roles": ["OPEN"],
+        "ev": { "deny": ["CreatePolls"] },
+        "out": ["OPEN", "-CreatePolls"]
+      },
+      {
+        "name": "restricting sending takes Create polls with it",
+        "who": "member",
+        "roles": ["OPEN"],
+        "restrict": 2,
+        "out": ["OPEN", "-SEND_GROUP"]
+      },
+      {
+        "name": "Manage channels passes Create polls",
+        "who": "member",
+        "roles": ["ManageChannels", "ViewChannels"],
+        "ev": { "deny": ["CreatePolls"] },
+        "out": ["OPEN", "BypassSlowmode"]
+      }
+    ],
+    "edits": [
+      {
+        "name": "a manager allows Create polls and Read history",
+        "actor": ["OPEN", "BypassSlowmode"],
+        "exempt": false,
+        "before": null,
+        "after": { "allow": ["CreatePolls", "ReadHistory"] },
+        "subject_ok": true,
+        "out": 0
+      },
+      {
+        "name": "a manager without Create polls cannot allow it",
+        "actor": ["ViewChannels", "SendMessages"],
+        "exempt": false,
+        "before": null,
+        "after": { "allow": ["CreatePolls"] },
+        "subject_ok": true,
+        "out": 1
+      },
+      {
+        "name": "denying Read history needs nothing more",
+        "actor": ["ViewChannels"],
+        "exempt": false,
+        "before": null,
+        "after": { "deny": ["ReadHistory"] },
+        "subject_ok": true,
+        "out": 0
+      },
+      {
+        "name": "lifting a deny of Create polls counts as granting it",
+        "actor": ["ViewChannels", "SendMessages"],
+        "exempt": false,
+        "before": { "deny": ["CreatePolls"] },
+        "after": null,
+        "subject_ok": true,
+        "out": 1
       }
     ]
   }

@@ -478,12 +478,14 @@ describe('size and layering', () => {
 })
 
 describe('who sets up automations in a room', () => {
-  test('owners, Manage server holders and Manage automations holders', async () => {
+  test('owners and Manage automations holders, and before rules 6 Manage server holders', async () => {
     const { automationManagerBits, managesAutomations, P } = await import('../p2p/acl/rules')
     const { ensurePerms } = await import('./helpers/perms')
     await ensurePerms()
-    expect(automationManagerBits()).toBe(P.ManageServer | (1 << 30))
-    const facts = {
+    expect(automationManagerBits(5)).toBe(P.ManageServer | (1 << 30))
+    expect(automationManagerBits(6)).toBe(1 << 30)
+    const at = (rules: number) => ({
+      rules,
       owners: new Set(['olive']),
       bits: new Map([
         ['hosts', P.ManageServer],
@@ -496,9 +498,9 @@ describe('who sets up automations in a room', () => {
         ['bo', new Set(['bots'])],
         ['mo', new Set(['mods'])],
       ]),
-    }
-    expect(
-      ['olive', 'hana', 'bo', 'mo', 'nobody'].map(who => managesAutomations(facts, who))
-    ).toEqual([true, true, true, false, false])
+    })
+    const who = ['olive', 'hana', 'bo', 'mo', 'nobody']
+    expect(who.map(x => managesAutomations(at(5), x))).toEqual([true, true, true, false, false])
+    expect(who.map(x => managesAutomations(at(6), x))).toEqual([true, false, true, false, false])
   })
 })

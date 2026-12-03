@@ -5,7 +5,7 @@ import type { PeerGroups } from '../group_mentions'
 import type { P2pPic } from '../pictures'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { isRecord } from '../../bytes'
-import type { Rank } from '../acl/rules'
+import type { AdminFact, Rank } from '../acl/rules'
 import type { OverSum } from '../acl/summary'
 import type { RoomExtras } from '../../profile_fields'
 import type { LockState } from '../../profile_reset'
@@ -226,7 +226,7 @@ export const CLOSED_TEXT = 'This server is closed to new members.'
 export const newShortId = () => b64u(randomBytes(8))
 
 // What @everyone may do in a new server (`everyoneBits` of the rules, as wire bits).
-export const EVERYONE_BITS = 5206848
+export const EVERYONE_BITS = 38794048
 
 export interface ServerArrival {
   room: string
@@ -303,6 +303,10 @@ export interface MemberView {
   // Timed out: when it ends (ms). The reason only for those who may time members out.
   timeoutUntil?: number
   timeoutReason?: string
+  // An admin: the management bits they were given and whether they manage admins.
+  admin?: AdminFact
+  // What we may do about their admin: make them one, change their permissions, take it away.
+  adminActs?: { appoint: boolean; set: boolean; revoke: boolean }
   // Their roles, the highest first, and the highest (the member list groups by it).
   roles: string[]
   top: string | null
@@ -647,6 +651,7 @@ export const RESIGN_ACL = [
   'role_del',
   'assign',
   'revoke',
+  'admin',
   'channel',
   'chperm',
   'settings',

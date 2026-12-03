@@ -7,7 +7,7 @@ import { callMediaChoices } from '../../features/switches'
 import { registeredSwitches } from '../../features/parts'
 import { placePresence } from '../../place_presence'
 import type { RichEmbed } from '../../types'
-import { knownRules } from '../acl/rules'
+import { knownRules, type AdminFact } from '../acl/rules'
 import { emptySummary, type SumDelta, type Summary } from '../acl/summary'
 import type { Carried, PackedRec, Plan } from '../acl_room'
 import { aimedAt, capped, refitFull, type DevChain, type Inserted, type StoreLimits } from '../dag'
@@ -43,6 +43,7 @@ import {
   membershipOf,
   membersOf,
   MOD_BITS,
+  mayGiveAdmin,
   P,
   type HistoryVis,
   type SystemContent,
@@ -1739,6 +1740,15 @@ export class Servers {
   // `seconds` 0 ends the member's timeout.
   timeout(room: string, ik: string, seconds: number, reason?: string) {
     return roles.timeout(ctx(this), room, ik, seconds, reason)
+  }
+
+  setAdmin(room: string, ik: string, admin: AdminFact | null, reason?: string) {
+    return roles.setAdmin(ctx(this), room, ik, admin, reason)
+  }
+
+  // Whether we may make `ik` an admin with the canonical mask `mask`, or change theirs to it.
+  mayGiveAdmin(room: string, ik: string, mask: bigint) {
+    return mayGiveAdmin(this.sumOf(room), this.me, ik, mask)
   }
 
   leave(room: string) {

@@ -201,6 +201,7 @@ export const actParts = (t: string, to?: string, ends = false): { act: string; w
     assign: 'Give a role to',
     revoke: 'Take a role from',
     profile_reset: 'Reset the server profile of',
+    admin: 'Change the admin permissions of',
   }
   const plain: Record<string, string> = {
     code: 'Make an invite code',
@@ -286,6 +287,10 @@ export const effectHolds = (
         ? until === undefined || until <= now
         : until === timeoutEnd({ ts, c })
     }
+    case 'admin':
+      return c.on === true
+        ? to?.admin?.bits === c.bits && to?.admin?.adm === (c.adm === true)
+        : !!to && !to.admin
     case 'assign':
       return !!to && to.roles.includes(role)
     case 'revoke':

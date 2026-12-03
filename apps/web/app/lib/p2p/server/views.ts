@@ -3,7 +3,7 @@ import { peerPoll } from '../polls'
 import { shownPreviews } from '../sender_previews'
 import { visibleCards } from '../embed_removal'
 import { groupRows, shownGroups } from '../group_mentions'
-import { embedsShow, hookManagerBits } from '../acl/rules'
+import { adminRules, embedsShow, hookManagerBits } from '../acl/rules'
 import { roomHooks } from '../hooks'
 import { withAlts } from '../../alt_text'
 import { mayUnban, outranks as above } from '../../perms'
@@ -35,6 +35,7 @@ import type { Local } from '../limits'
 import {
   can,
   chanFactsOf,
+  adminActsOf,
   channelMaskOf,
   channelPermsOf,
   channelsOf,
@@ -188,7 +189,15 @@ export function roleViews(
   }))
 }
 
+// What we may do about a member's admin, when we may do anything.
+const adminActsIn = (s: Summary, me: string, m: { ik: string; m: Membership }) => {
+  if (m.m !== 'join' || !adminRules(s.rules)) return {}
+  const acts = adminActsOf(s, me, m.ik)
+  return acts.appoint || acts.set || acts.revoke ? { adminActs: acts } : {}
+}
+
 // A server's view: a pure function of its room record, summary and runtime record.
+
 export function serverView(
   room: string,
   r: RoomRecord,
@@ -243,6 +252,8 @@ export function serverView(
             ...(timer && m.timeoutReason !== undefined ? { timeoutReason: m.timeoutReason } : {}),
           }
         : {}),
+      ...(m.m === 'join' && m.admin ? { admin: m.admin } : {}),
+      ...adminActsIn(s, env.me, m),
       roles: m.m === 'join' ? sortRoles(m.roles, at) : [],
       top: m.m === 'join' ? topRoleOf(s, m.ik) : null,
       ...(m.m === 'join' && m.joinTs !== undefined ? { joinedAt: m.joinTs } : {}),

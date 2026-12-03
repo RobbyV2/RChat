@@ -100,7 +100,7 @@ interface Cases {
     configured: { webhook: MaskList; read_link: MaskList }
   }
   p2p5: { channel: ChannelCase[]; edits: EditCase[] }
-  p2p6: { channel: ChannelCase[] }
+  p2p6: { channel: ChannelCase[]; edits: EditCase[] }
   p2p4: {
     channel_bits: { bit: number; out: string }[]
     channel_worlds: string[]
@@ -430,6 +430,12 @@ for (const [name, build] of builds)
       await load()
       for (const c of cases.p2p5.edits)
         expect([c.name, editCase(c, wire5)]).toEqual([c.name, REFUSALS[c.out]])
+    })
+
+    test('rules-6 edit cases', async () => {
+      await load()
+      for (const c of cases.p2p6.edits)
+        expect([c.name, editCase(c, wire6)]).toEqual([c.name, REFUSALS[c.out]])
     })
 
     test('the everyone stage and the channel bit table follow the rules', async () => {

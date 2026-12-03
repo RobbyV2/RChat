@@ -26,6 +26,7 @@ const LOGGED = new Set([
   'role_meta',
   'assign',
   'revoke',
+  'admin',
   'channel',
   'chperm',
   'category',

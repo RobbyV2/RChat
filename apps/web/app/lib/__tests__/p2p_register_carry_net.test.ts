@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { genesisBundle } from '../p2p/acl/binding'
-import { carriedBits, carriedRule, P, RULES_NEXT, TIMEOUT } from '../p2p/acl/rules'
+import { carriedBits, carriedRule, P, RULES_VERSION, TIMEOUT } from '../p2p/acl/rules'
 import type { Summary } from '../p2p/acl/summary'
 import { b64u, randomBytes } from '../p2p/canonical'
 import { blankRoom } from '../p2p/dag'
@@ -148,7 +148,7 @@ describe('what a room upgrade carries of the registers', () => {
     expect(s.chcats[chan]).toMatchObject({ cat, sync: true })
     expect(s.members[c.node.ik]?.reset?.lock?.fields).toContain('bio')
   }, 300_000)
-  test('a room of rules 4 upgraded by its owner is a rules-5 room where roles and channel rules hold what they covered', async () => {
+  test('a room of rules 4 upgraded by its owner is a room of the current rules where roles and channel rules hold what they covered', async () => {
     const clock = new ManualClock()
     const a = await makeMember(new Hub(), 'Alice', clock)
     const author = a.node.author()!
@@ -202,7 +202,7 @@ describe('what a room upgrade carries of the registers', () => {
       120_000
     )
     const s = sumOf(a, next)
-    expect(s.rules).toBe(RULES_NEXT)
+    expect(s.rules).toBe(RULES_VERSION)
     expect(s.everyone).toBe(carriedBits(P.ViewChannel | P.SendMessages, true, 4))
     const role = Object.values(s.roles)[0]
     expect(role.bits).toBe(carriedBits(P.ManageMessages | P.Kick, false, 4))
@@ -226,7 +226,7 @@ describe('what a room upgrade carries of the registers', () => {
     const d = await makeMember(hub, 'Dave', clock)
     const room = await a.servers.create('Club')
     for (const m of [b, c, d]) await joinWithCode(clock, a, room, m)
-    expect(sumOf(a, room).rules).toBe(RULES_NEXT)
+    expect(sumOf(a, room).rules).toBe(RULES_VERSION)
     await a.servers.timeout(room, c.node.ik, 86_400, 'spam')
     await a.servers.ban(room, d.node.ik, 'ads', false, { seconds: 7 * 86_400 })
     const was = sumOf(a, room)

@@ -407,6 +407,8 @@ const KNOWN_ACL: readonly string[] = [
   'proof',
   'upgrade',
   'migrate',
+  'admin',
+  'join_mode',
 ]
 
 // A proof side as the ACL core reads it (acl/admit.ts ProofHeader), from a verified signed core.

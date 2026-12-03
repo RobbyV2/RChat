@@ -18,7 +18,7 @@ import { BanExpiry } from '../ban_expiry'
 import type { P2pStore, RoomRecord, ServerCache } from '../db'
 import { loadDmThread, loadDmThreadAround, loadDmThreads, type P2pMessage } from '../dm'
 import { cacheKey } from '../dag'
-import { knownRules, rulesOf } from '../acl/rules'
+import { knownRules, rulesOf, type AdminFact } from '../acl/rules'
 import { countedInRoom } from '../group_mentions'
 import { countedView } from '../group_counts'
 import { cachedSummary } from '../server/load'
@@ -1192,6 +1192,15 @@ export function createServersPart(
       withServers(s =>
         s.moderate(room, { act: 'Remove the timeout of', who: ik }, () => s.timeout(room, ik, 0))
       ),
+    mayGiveAdmin: (room: string, ik: string, mask: bigint) =>
+      state.servers?.mayGiveAdmin(room, ik, mask) ?? false,
+    // Answers why it failed (null when it worked), for the dialog that shows it.
+    setAdmin: (room: string, ik: string, admin: AdminFact | null) =>
+      tryServers(s =>
+        s.moderate(room, { act: 'Change the admin permissions of', who: ik }, () =>
+          s.setAdmin(room, ik, admin)
+        )
+      ),
     applyAnyway: (room: string, id: number) => state.servers?.applyAnyway(room, id),
     cancelMod: (room: string, id: number) => state.servers?.cancelMod(room, id),
     inviteAgain: (room: string, by: string) => withServers(s => s.inviteAgain(room, by)),
@@ -1206,7 +1215,7 @@ export function createServersPart(
     async transfer(room: string, ik: string) {
       if (ik === useP2p.getState().me) {
         const ok = await withServers(s => s.transfer(room, ik).then(() => true))
-        if (ok) p2pHost.toast('Server upgraded. Open the new copy to enable text-only channels.')
+        if (ok) p2pHost.toast('Server upgraded. Open the new copy to use what it adds.')
         return
       }
       const co = (useP2p.getState().servers[room]?.owners.length ?? 1) > 1

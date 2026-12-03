@@ -1,4 +1,12 @@
-import { BAN_REASON_MAX, skipsSlowMode, timedBans, timeouts, TIMEOUT_MAX_MS } from '../acl/rules'
+import {
+  adminRules,
+  BAN_REASON_MAX,
+  skipsSlowMode,
+  timedBans,
+  timeouts,
+  TIMEOUT_MAX_MS,
+  type AdminFact,
+} from '../acl/rules'
 import { cacheKey, countOf, moveCounts, storedSize } from '../dag'
 import { CANT_TEXT } from '../flows'
 import { cleanName } from '../keys'
@@ -202,6 +210,24 @@ export function timeout(cx: ServerCtx, room: string, ik: string, seconds: number
     to: ik,
     until: Math.max(cx.clock.now(), plan.ts) + ms,
     ...(reason && ms > 0 ? { reason: [...reason].slice(0, BAN_REASON_MAX).join('') } : {}),
+  }))
+}
+
+// Makes `ik` an admin with the management bits `bits` (wire) and, with `adm`, Manage admins;
+// null takes their admin away. Only in rooms whose rules have admins.
+export function setAdmin(
+  cx: ServerCtx,
+  room: string,
+  ik: string,
+  admin: AdminFact | null,
+  reason?: string
+) {
+  if (!adminRules(cx.sumOf(room).rules)) throw new ServerError(CANT_TEXT)
+  return cx.emit(room, 'admin', () => ({
+    to: ik,
+    on: admin !== null,
+    ...(admin ? { bits: admin.bits, ...(admin.adm ? { adm: true } : {}) } : {}),
+    ...reasonField(reason),
   }))
 }
 

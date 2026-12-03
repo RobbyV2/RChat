@@ -18,10 +18,14 @@ import {
   mayRevokeInvite,
   mayUnassign,
   mayUnban,
+  mayAdmin,
   outranks as above,
+  registry,
+  serverBits,
   toWire,
   type Actor,
   type Rank as PermRank,
+  type Who,
 } from '../../perms'
 
 // The rules of P2P server ACL events: event classes, the Authority column (what
@@ -69,18 +73,21 @@ export const CHANGE_PROFILE = 4194304
 export const ALL = 0x7fffffff
 export const MODBITS = KICK | BAN | ROLES | CHANNELS | SERVER | MESSAGES
 export const EVERYONE = 'everyone'
-export const RULES_VERSION = 5
+export const RULES_VERSION = 6
 // The rules version text-only channels come with.
 export const RULES_TEXT_ONLY = 4
 // The rules version from which channel permissions follow the hosted semantics, and bans,
 // timeouts and profiles have permissions and terms of their own.
 export const RULES_NEXT = 5
-// Admission for polls begins with the next owner-signed room upgrade.
+// The rules version from which a poll needs Create polls.
 export const RULES_POLLS = 6
 // The rules version from which reading a channel's earlier messages is a permission of its own.
 export const RULES_HISTORY = 6
+// The rules version from which a room has admins (`admin`), a closed room takes in nobody new
+// (`join_mode`), and reports, webhooks and automations are managed by their own permission.
+export const RULES_ADMINS = 6
 export const knownRules = (rules: unknown) =>
-  rules === 2 || rules === RULES_TEXT_ONLY || rules === RULES_VERSION
+  rules === 2 || rules === RULES_TEXT_ONLY || rules === RULES_NEXT || rules === RULES_VERSION
 // The rules version permissions are decided under: a room's own, or the current one.
 export const rulesOf = (rules: unknown): number =>
   knownRules(rules) ? (rules as number) : RULES_VERSION
@@ -97,63 +104,80 @@ export const changesProfile = (
   F: Pick<FactsQ, 'owners' | 'bits' | 'holds'>,
   a: string
 ) => !atNext(rules) || (permsQ(F, a) & CHANGE_PROFILE) !== 0
-const wireOf = (...names: string[]) =>
+const wireAt = (rules: number, ...names: string[]) =>
   toWire(
     names.map(bit).reduce((a, b) => a | b, 0n),
-    RULES_NEXT
+    rules
   )
+const wireOf = (...names: string[]) => wireAt(RULES_NEXT, ...names)
+// Whether a room of these rules has admins, closed rooms and managers of their own.
+export const adminRules = (rules: unknown) => typeof rules === 'number' && rules >= RULES_ADMINS
 // What sending covered and what viewing covered before channels had bits of their own, as wire
 // bits of the rules that have them.
 export const followManagerBits = () => SERVER | wireOf('ManageWebhooks')
 export const managesFollows = (facts: Pick<FactsQ, 'owners' | 'bits' | 'holds'>, who: string) =>
   facts.owners.has(who) || (permsQ(facts, who) & followManagerBits()) !== 0
-// Who sets up a room's onboarding and automations: an owner, a holder of Manage server or a
-// holder of Manage automations.
-export const automationManagerBits = () => SERVER | wireOf('ManageAutomations')
-export const managesAutomations = (facts: Pick<FactsQ, 'owners' | 'bits' | 'holds'>, who: string) =>
-  facts.owners.has(who) || (permsQ(facts, who) & automationManagerBits()) !== 0
-// Who manages a room's webhooks: owners and Manage webhooks; in rooms on rules before
-// RULES_POLLS, Manage server too.
+// The bits that make a manager of a room's reports, webhooks or automations besides owners:
+// their own permission, and in rooms on rules before RULES_ADMINS also what stood in for it
+// (Kick, Ban or Manage messages for reports, Manage server for the others).
+export const reportManagerBits = (rules: unknown) =>
+  adminRules(rules) ? wireOf('ManageReports') : KICK | BAN | MESSAGES | wireOf('ManageReports')
 export const hookManagerBits = (rules: unknown) =>
-  typeof rules === 'number' && rules >= RULES_POLLS
-    ? wireOf('ManageWebhooks')
-    : SERVER | wireOf('ManageWebhooks')
-export const managesHooks = (
-  facts: Pick<FactsQ, 'owners' | 'bits' | 'holds'>,
-  who: string,
-  rules: unknown
-) => facts.owners.has(who) || (permsQ(facts, who) & hookManagerBits(rules)) !== 0
+  adminRules(rules) ? wireOf('ManageWebhooks') : SERVER | wireOf('ManageWebhooks')
+export const automationManagerBits = (rules: unknown) =>
+  adminRules(rules) ? wireOf('ManageAutomations') : SERVER | wireOf('ManageAutomations')
+type ManagerFacts = Pick<FactsQ, 'owners' | 'bits' | 'holds' | 'rules' | 'admins'>
+export const managesReports = (facts: ManagerFacts, who: string) =>
+  facts.owners.has(who) || (permsQ(facts, who) & reportManagerBits(facts.rules)) !== 0
+export const managesHooks = (facts: ManagerFacts, who: string) =>
+  facts.owners.has(who) || (permsQ(facts, who) & hookManagerBits(facts.rules)) !== 0
+export const managesAutomations = (facts: ManagerFacts, who: string) =>
+  facts.owners.has(who) || (permsQ(facts, who) & automationManagerBits(facts.rules)) !== 0
 const sendGroup = () => wireOf('AddReactions', 'AttachFiles', 'EmbedLinks', 'StartThreads')
 const viewGroup = () => wireOf('Connect', 'Speak', 'Video')
+const polls = () => wireAt(RULES_POLLS, 'CreatePolls')
 
 // The bits a role or @everyone holds in a copy of the current rules made from a room of the
 // rules `from`, so that everyone can do there what they could before. Coming from rules that
 // had no bits for them: Send messages brings reactions, files, links and threads; View
 // channels brings voice and video; Manage messages brings pins; Manage messages or Manage
 // channels brings the slow mode bypass; Manage roles brings giving roles; Kick brings timeouts
-// and profile resets; and @everyone may change their server profile.
+// and profile resets; and @everyone may change their server profile. Coming from rules before
+// RULES_ADMINS: @everyone may create polls and read history, Kick, Ban or Manage messages brings
+// Manage reports, and Manage server brings Manage webhooks and Manage automations.
 export const carriedBits = (bits: number, everyone: boolean, from: unknown): number => {
-  if (atNext(from)) return bits
   let out = bits
-  if (everyone) out |= CHANGE_PROFILE
-  if (bits & SEND) out |= sendGroup()
-  if (bits & VIEW) out |= viewGroup()
-  if (bits & MESSAGES) out |= wireOf('PinMessages')
-  if (bits & (MESSAGES | CHANNELS)) out |= wireOf('BypassSlowmode')
-  if (bits & ROLES) out |= wireOf('AssignRoles')
-  if (bits & KICK) out |= TIMEOUT | PROFILES
+  if (!atNext(from)) {
+    if (everyone) out |= CHANGE_PROFILE
+    if (bits & SEND) out |= sendGroup()
+    if (bits & VIEW) out |= viewGroup()
+    if (bits & MESSAGES) out |= wireOf('PinMessages')
+    if (bits & (MESSAGES | CHANNELS)) out |= wireOf('BypassSlowmode')
+    if (bits & ROLES) out |= wireOf('AssignRoles')
+    if (bits & KICK) out |= TIMEOUT | PROFILES
+  }
+  if (!adminRules(from)) {
+    if (everyone) out |= wireAt(RULES_ADMINS, 'CreatePolls', 'ReadHistory')
+    if (bits & (KICK | BAN | MESSAGES)) out |= wireOf('ManageReports')
+    if (bits & SERVER) out |= wireOf('ManageWebhooks', 'ManageAutomations')
+  }
   return out >>> 0
 }
 
 // A channel rule carried the same way: what it allowed or denied of sending and viewing, it
-// allows or denies of what they covered.
+// allows or denies of what they covered; coming from rules before RULES_POLLS, sending covers
+// polls.
 export const carriedRule = (
   o: { allow: number; deny: number },
   from: unknown
 ): { allow: number; deny: number } => {
-  if (atNext(from)) return o
+  if (adminRules(from)) return o
+  const next = atNext(from)
   const wider = (m: number) =>
-    (m | (m & SEND ? sendGroup() : 0) | (m & VIEW ? viewGroup() : 0)) >>> 0
+    (m |
+      (m & SEND ? polls() | (next ? 0 : sendGroup()) : 0) |
+      (!next && m & VIEW ? viewGroup() : 0)) >>>
+    0
   return { allow: wider(o.allow), deny: wider(o.deny) }
 }
 
@@ -310,15 +334,68 @@ export function rankOf(F: FactsQ, R: string): Rank {
 export function rank(F: FactsQ, P: string): Rank {
   if (F.owners.has(P)) return TOP
   if (!F.mem.has(P)) return NEG
+  if (F.admins?.get(P)) return ADMIN_RANK
   let r: Rank = BOT
   for (const R of F.holds.get(P) ?? []) if (gt(rankOf(F, R), r)) r = rankOf(F, R)
   return r
 }
-export function permsQ(F: Pick<FactsQ, 'owners' | 'bits' | 'holds'>, P: string): number {
-  if (F.owners.has(P)) return ALL
-  let m = F.bits.get(EVERYONE) ?? 0
+
+// An admin of a room (`admin`): the management bits it was given (wire) and whether it may
+// manage admins. What admins hold and how they rank are the shared rules' (an admin's roles count
+// only for what @everyone may start with); admins rank above every role and never above each
+// other.
+export interface AdminFact {
+  bits: number
+  adm: boolean
+}
+export const ADMIN_POS = Number.MAX_VALUE
+export const ADMIN_RANK: Rank = [ADMIN_POS, '']
+let mgmt: bigint | null = null
+// The management bits: every hosted bit @everyone does not start with.
+const managementBits = () =>
+  (mgmt ??= registry()
+    .filter(b => !b.everyone && b.hosted === 'live')
+    .reduce((m, b) => m | b.value, 0n))
+// An admin's mask as the shared rules read it; 0 when it carries nothing.
+export const adminMaskOf = (a: AdminFact, rules: number) =>
+  (fromWire(a.bits, rules) & managementBits()) | (a.adm ? bit('ManageAdmins') : 0n)
+// The admin fact an `admin` event gives, or undefined when it gives nothing.
+export const adminOfContent = (
+  c: Record<string, unknown>,
+  rules: number
+): AdminFact | undefined => {
+  if (c.on !== true) return undefined
+  const a = { bits: isMask(c.bits) ? (c.bits as number) : 0, adm: c.adm === true }
+  return adminMaskOf(a, rules) === 0n ? undefined : a
+}
+
+type PermFacts = Pick<FactsQ, 'owners' | 'bits' | 'holds' | 'admins'> &
+  Partial<Pick<FactsQ, 'rules'>>
+
+const rolesOf = (F: PermFacts, P: string) => {
+  let m = 0
   for (const R of F.holds.get(P) ?? []) m |= F.bits.get(R) ?? 0
   return m
+}
+// Who P is as the shared rules read it, with what @everyone holds for them (canonical).
+function whoOf(F: PermFacts, P: string, rules: number, everyone: number): [Who, bigint] {
+  if (F.owners.has(P)) return [{ kind: 'owner' }, 0n]
+  const roles = rolesOf(F, P)
+  const admin = F.admins?.get(P)
+  if (!admin) return [{ kind: 'member', roles: fromWire(everyone | roles, rules) }, 0n]
+  return [
+    { kind: 'admin', mask: adminMaskOf(admin, rules), roles: fromWire(roles, rules) },
+    fromWire(everyone, rules),
+  ]
+}
+
+export function permsQ(F: PermFacts, P: string): number {
+  if (F.owners.has(P)) return ALL
+  const everyone = F.bits.get(EVERYONE) ?? 0
+  if (!F.admins?.get(P)) return everyone | rolesOf(F, P)
+  const rules = rulesOf(F.rules)
+  const [who, ev] = whoOf(F, P, rules, everyone)
+  return toWire(serverBits(who, ev, rules), rules, everyone | rolesOf(F, P))
 }
 export const perms = permsQ
 
@@ -372,11 +449,13 @@ export const CONTENT_POLL_STATE = 'c:poll_state'
 export const tiered = (r: Rank): PermRank =>
   r[0] === Infinity
     ? { tier: 'owner' }
-    : r[0] === -Infinity
-      ? { tier: 'outside' }
-      : r[0] === -1 && r[1] === ''
-        ? { tier: 'plain' }
-        : { tier: 'role', pos: r[0], tie: r[1] }
+    : r[0] === ADMIN_POS
+      ? { tier: 'admin' }
+      : r[0] === -Infinity
+        ? { tier: 'outside' }
+        : r[0] === -1 && r[1] === ''
+          ? { tier: 'plain' }
+          : { tier: 'role', pos: r[0], tie: r[1] }
 
 // Wire bits as the shared rules read them: the mask of the bits these rules know, and the rest.
 const split = (wire: number, rules: number) => {
@@ -420,6 +499,11 @@ export function authCore(e: AclEv, x: AuthCtx, rules = rulesOf(x.rules)): boolea
   const outranks = (r: Rank) => above(tiered(x.me), tiered(r))
   const actor = (): Actor => ({ rank: tiered(x.me), bits: held().mask })
   const at = (r: Rank): Actor => ({ rank: tiered(r), bits: 0n })
+  // The author as the shared admin rules read it: Manage admins is an admin's own flag.
+  const adminActor = (): Actor => ({
+    rank: tiered(x.me),
+    bits: held().mask | (Fr.admins?.get(a)?.adm ? bit('ManageAdmins') : 0n),
+  })
   const moderates = (need: number, to: string) =>
     mayModerate(actor(), at(x.rankT(to)), fromWire(need, rules), false)
   const manages = (r: Rank) => managesRole(actor(), tiered(r))
@@ -542,6 +626,20 @@ export function authCore(e: AclEv, x: AuthCtx, rules = rulesOf(x.rules)): boolea
     case 'upgrade':
     case 'migrate':
       return isMem && Fr.owners.has(a)
+    case 'admin': {
+      if (!adminRules(Fr.rules)) return isMem
+      if (!isMem || typeof c.to !== 'string' || Fr.owners.has(c.to)) return false
+      const old = Fo.admins?.get(c.to)
+      const was = old ? adminMaskOf(old, rules) : 0n
+      const next = adminOfContent(c, rules)
+      if (!next) return c.to === a || mayAdmin('revoke', adminActor(), tiered(x.rankT(c.to)), was)
+      const mask = adminMaskOf(next, rules)
+      return old
+        ? mayAdmin('set', adminActor(), tiered(x.rankT(c.to)), mask, was)
+        : mayAdmin('appoint', adminActor(), tiered(x.rankT(c.to)), mask)
+    }
+    case 'join_mode':
+      return isMem && (!adminRules(Fr.rules) || Fr.owners.has(a) || has(SERVER))
     case CONTENT_REDACT: {
       if (!isMem) return false
       if (c.to === a || Fr.owners.has(a)) return true
@@ -585,7 +683,7 @@ export function guards(e: AclEv, F: Facts, L: Agreed): boolean {
   const holds = (T: string, R: string) => F.holds.get(T)?.has(R) ?? false
   switch (e.t) {
     case 'add':
-      return c.to !== a && !F.mem.has(c.to) && !F.pending.has(c.to)
+      return c.to !== a && !F.mem.has(c.to) && !F.pending.has(c.to) && !closedRoom(F)
     case 'uninvite':
       return F.pending.has(c.to)
     case 'join':
@@ -616,7 +714,19 @@ export function guards(e: AclEv, F: Facts, L: Agreed): boolean {
       // Deleting it takes it from everyone, so the same holds there.
       return holds(c.to, c.role) && mayLift(F, a, c.role)
     case 'code':
-      return typeof c.h === 'string'
+      return typeof c.h === 'string' && !closedRoom(F)
+    case 'admin': {
+      if (!adminRules(F.rules)) return true
+      const next = adminOfContent(c, rulesOf(F.rules))
+      if (!next) return F.admins.has(c.to)
+      const old = F.admins.get(c.to)
+      return (
+        c.to !== a &&
+        F.mem.has(c.to) &&
+        !F.owners.has(c.to) &&
+        (old === undefined || old.bits !== next.bits || old.adm !== next.adm)
+      )
+    }
     case 'code_revoke':
       return c.code !== undefined && F.codes.has(c.code)
     case 'profile':
@@ -669,6 +779,20 @@ export function guards(e: AclEv, F: Facts, L: Agreed): boolean {
   }
 }
 
+// Whether a room of rules that read it is closed: its join mode takes in nobody new.
+const closedRoom = (F: Pick<Facts, 'rules' | 'joinMode'>) =>
+  adminRules(F.rules) && F.joinMode?.mode === 'closed'
+
+// Whether an `admin` event of a room of rules that read it takes something from its target: it
+// ends their admin, or its mask leaves out part of the one they hold.
+const lowersAdmin = (e: AclEv, F: FactsQ) => {
+  const rules = rulesOf(F.rules)
+  const old = F.admins?.get(e.c.to)
+  const next = adminOfContent(e.c, rules)
+  if (!next) return true
+  return old !== undefined && (adminMaskOf(old, rules) & ~adminMaskOf(next, rules)) !== 0n
+}
+
 // Whether role `R` has an overwrite in a live channel with a deny, or an allow short of
 // ViewChannel and SendMessages: the rows that hold its holders back there.
 export const restricts = (F: Pick<Facts, 'overwrites' | 'channels'>, R: string) => {
@@ -687,22 +811,24 @@ const mayLift = (F: Facts, a: string, R: string) =>
   !restricts(F, R) || F.owners.has(a) || (permsQ(F, a) & CHANNELS) !== 0
 
 // What channel permissions read (the page reads them from its summary too).
-export type ChanFacts = Pick<FactsQ, 'owners' | 'bits' | 'holds'> &
+export type ChanFacts = Pick<FactsQ, 'owners' | 'bits' | 'holds' | 'admins'> &
   Pick<Facts, 'overwrites' | 'channels' | 'rules'>
 
 // P's canonical mask in channel `ch` under `rules`.
 function maskIn(
-  F: Pick<FactsQ, 'owners' | 'bits' | 'holds'>,
+  F: PermFacts,
   chan: ChanReader,
   P: string,
   ch: string,
   rules: number,
-  timedOut = false
+  timedOut = false,
+  everyone = F.bits.get(EVERYONE) ?? 0
 ): bigint {
   const c = chan.channel(ch)
-  return maskUnder(
-    permsQ(F, P),
-    F.owners.has(P),
+  const [who, ev] = whoOf(F, P, rules, everyone)
+  return channelMaskOf(
+    who,
+    ev,
     {
       everyone: chan.overwrite(ch, `r:${EVERYONE}`),
       roles: [...(F.holds.get(P) ?? [])].flatMap(R => chan.overwrite(ch, `r:${R}`) ?? []),
@@ -715,24 +841,22 @@ function maskIn(
 }
 
 type WireRow = { allow?: number; deny?: number } | undefined
+type Rows = { everyone: WireRow; roles: WireRow[]; member: WireRow }
+type Place = { restrictView: boolean; restrictSend: boolean }
 
-// What a member holding `bits` (wire; an owner holds every bit) has in a channel or category
-// under its rules for @everyone, the member's roles and the member (wire rows), as admission
-// reads it and as the editors check a rule change before it is made. `timedOut`: the member is
-// timed out, which rules that read timeouts leave with what a timeout keeps.
-export const maskUnder = (
-  bits: number,
-  owner: boolean,
-  rows: { everyone: WireRow; roles: WireRow[]; member: WireRow },
-  place: { restrictView: boolean; restrictSend: boolean },
+const channelMaskOf = (
+  who: Who,
+  everyone: bigint,
+  rows: Rows,
+  place: Place,
   rules: number,
-  timedOut = false
-): bigint => {
+  timedOut: boolean
+) => {
   const row = (o: WireRow) =>
     o && { allow: fromWire(o.allow ?? 0, rules), deny: fromWire(o.deny ?? 0, rules) }
   return channelMask(
-    owner ? { kind: 'owner' } : { kind: 'member', roles: fromWire(bits, rules) },
-    0n,
+    who,
+    everyone,
     {
       everyone: row(rows.everyone),
       restrictView: place.restrictView,
@@ -745,9 +869,30 @@ export const maskUnder = (
   )
 }
 
+// What a member holding `bits` (wire; an owner holds every bit) has in a channel or category
+// under its rules for @everyone, the member's roles and the member (wire rows), as admission
+// reads it and as the editors check a rule change before it is made. `timedOut`: the member is
+// timed out, which rules that read timeouts leave with what a timeout keeps.
+export const maskUnder = (
+  bits: number,
+  owner: boolean,
+  rows: Rows,
+  place: Place,
+  rules: number,
+  timedOut = false
+): bigint =>
+  channelMaskOf(
+    owner ? { kind: 'owner' } : { kind: 'member', roles: fromWire(bits, rules) },
+    0n,
+    rows,
+    place,
+    rules,
+    timedOut
+  )
+
 // Whether P holds the permission `name` of the shared rules in channel `ch`.
 const heldBy = (
-  F: Pick<FactsQ, 'owners' | 'bits' | 'holds'>,
+  F: PermFacts,
   chan: ChanReader | undefined,
   P: string,
   ch: unknown,
@@ -847,21 +992,8 @@ export function readsHistory(
   if (rules < RULES_HISTORY) return !joined
   if (F.owners.has(P)) return true
   const history = toWire(bit('ReadHistory'), rules)
-  let bits = (F.bits.get(EVERYONE) ?? 0) & (joined ? ~history : ALL)
-  for (const R of F.holds.get(P) ?? []) bits |= F.bits.get(R) ?? 0
-  const chan = readerOf(F)
-  const c = chan.channel(ch)
-  const mask = maskUnder(
-    bits,
-    false,
-    {
-      everyone: chan.overwrite(ch, `r:${EVERYONE}`),
-      roles: [...(F.holds.get(P) ?? [])].flatMap(R => chan.overwrite(ch, `r:${R}`) ?? []),
-      member: chan.overwrite(ch, `u:${P}`),
-    },
-    { restrictView: c?.restrict_view === true, restrictSend: c?.restrict_send === true },
-    rules
-  )
+  const everyone = (F.bits.get(EVERYONE) ?? 0) & (joined ? ~history : ALL)
+  const mask = maskIn(F, readerOf(F), P, ch, rules, false, everyone)
   return (toWire(mask, rules) & history) !== 0
 }
 // Whether P is sent everything of every live channel.
@@ -1077,6 +1209,9 @@ export function classify(e: AclEv, F: FactsQ): { cls: Cls; self: boolean } {
       return { cls: e.c.on ? 'G' : 'D', self: false }
     case 'timeout':
       return { cls: !atNext(F.rules) ? 'A' : timeoutEnds(e) ? 'G' : 'D', self: false }
+    case 'admin':
+      if (!adminRules(F.rules)) return { cls: 'A', self: false }
+      return lowersAdmin(e, F) ? { cls: 'D', self: e.c.to === e.a } : { cls: 'G', self: false }
     case 'profile':
     case 'settings':
     case 'channel':
@@ -1113,6 +1248,10 @@ export function target(
         : { kind: 'self', who: e.a }
     case 'revoke':
       return e.c.to === e.a ? { kind: 'self', who: e.a } : { kind: 'member', who: e.c.to }
+    case 'admin':
+      return adminRules(F.rules) && typeof e.c.to === 'string' && e.c.to !== e.a
+        ? { kind: 'member', who: e.c.to }
+        : { kind: 'self', who: e.a }
     case 'role_move':
     case 'role_bits':
     case 'role_del':
@@ -1210,6 +1349,13 @@ const NEXT_SCHEMA: Record<string, Record<string, Kind>> = {
 }
 const NEXT_REQUIRED: Record<string, string[]> = {
   timeout: ['to', 'until'],
+}
+// Read from RULES_ADMINS on.
+const ADMIN_SCHEMA: Record<string, Record<string, Kind>> = {
+  admin: { to: 'str', on: 'bool', bits: 'mask', adm: 'bool' },
+}
+const ADMIN_REQUIRED: Record<string, string[]> = {
+  admin: ['to', 'on'],
 }
 const REQUIRED: Record<string, string[]> = {
   add: ['to'],
@@ -1353,6 +1499,12 @@ export function aclContentOk(t: string, c: unknown, rules?: number | null): c is
     for (const [f, k] of Object.entries(NEXT_SCHEMA[t] ?? {}))
       if (c[f] !== undefined && !KINDS[k](c[f])) return false
     if (t === 'timeout' && !reasonFits(c.reason)) return false
+  }
+  if (adminRules(rules)) {
+    for (const f of ADMIN_REQUIRED[t] ?? []) if (c[f] === undefined) return false
+    for (const [f, k] of Object.entries(ADMIN_SCHEMA[t] ?? {}))
+      if (c[f] !== undefined && !KINDS[k](c[f])) return false
+    if (t === 'admin' && !reasonFits(c.reason)) return false
   }
   if (t === 'genesis')
     return (

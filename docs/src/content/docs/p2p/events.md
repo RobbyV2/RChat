@@ -41,7 +41,7 @@ Defined in `event_v2.ts`. A P2P server is the DAG that grows from its genesis ev
 | `prev`, `cprev`  | Content parents in display order, and the device's previous content event.       |
 | `ts`, `ch`       | The time and the content hash.                                                   |
 
-Tags: `rchat-p2p-ev2` and `rchat-p2p-sig2`. Content events are `msg`, `edit`, `redact`, `react`, `pin`, `call` and `move`, posted in a channel. ACL events cover membership (`add`, `uninvite`, `join`, `leave`, `kick`, `ban`, `unban`, `timeout`), roles (`role_create`, `role_move`, `role_bits`, `role_del`, `assign`), channels and their permissions (`channel`, `chperm`), invite codes (`code`, `code_revoke`), settings and profiles (`settings`, `profile`) and keys (`device_add`, `device_revoke`, `primary_rotate`, `revoke`, `upgrade`, `migrate`).
+Tags: `rchat-p2p-ev2` and `rchat-p2p-sig2`. Content events are `msg`, `edit`, `redact`, `react`, `pin`, `call` and `move`, posted in a channel. ACL events cover membership (`add`, `uninvite`, `join`, `leave`, `kick`, `ban`, `unban`, `timeout`), roles (`role_create`, `role_move`, `role_bits`, `role_del`, `assign`), admins (`admin`), how people join (`join_mode`), channels and their permissions (`channel`, `chperm`), invite codes (`code`, `code_revoke`), settings and profiles (`settings`, `profile`) and keys (`device_add`, `device_revoke`, `primary_rotate`, `revoke`, `upgrade`, `migrate`).
 
 Admission computes authority from the event's position in the ACL DAG: whether the author held the permission (see the [permission bits](/docs/reference/permissions/)) at the ACL heads in `ap`. A member who is timed out can still delete in a channel, and nothing else. Concurrent ACL changes resolve the same way on every device.
 

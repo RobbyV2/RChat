@@ -137,6 +137,7 @@ test('the actions marked as danger', () => {
     'p2p_member_profile_reset',
     'p2p_member_withdraw',
     'p2p_member_transfer',
+    'p2p_member_revoke_admin',
     'p2p_member_revoke_invites',
     'p2p_member_ban',
     'p2p_member_timeout',

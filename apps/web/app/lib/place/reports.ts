@@ -6,7 +6,8 @@ import type { P2pApp } from '../p2p/app/runtime'
 import { shownUser } from '../people'
 import { viewCan } from '../p2p/roles'
 import type { ReportAbout as RoomAbout } from '../p2p/server/reports'
-import { MOD_BITS, P, REPORTS } from '../p2p/state'
+import { reportManagerBits } from '../p2p/acl/rules'
+import { P } from '../p2p/state'
 import {
   formFor,
   formIdOf,
@@ -258,7 +259,7 @@ const peer = (app: P2pApp, room: string): Reports => {
       ([v, rev, open]): ReportsState => {
         if (!v) return WAITING
         const joined = v.me === 'join'
-        const canManage = joined && viewCan(v, MOD_BITS | REPORTS)
+        const canManage = joined && viewCan(v, reportManagerBits(v.rules))
         if (joined)
           count.want(rev, async () =>
             canManage

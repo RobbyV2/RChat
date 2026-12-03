@@ -1,4 +1,4 @@
-import { RULES_NEXT, RULES_TEXT_ONLY, RULES_VERSION } from './p2p/acl/rules'
+import { RULES_ADMINS, RULES_NEXT, RULES_TEXT_ONLY, RULES_VERSION } from './p2p/acl/rules'
 
 // The upgrade of a P2P server to the current rules, as its settings offer it: a new copy its
 // owner signs, which members follow.
@@ -15,6 +15,15 @@ export const upgradeChanges = (rules: number): string[] => [
         'Separate permissions for pins, skipping slow mode, giving roles, timeouts and profile resets',
         'Member timeouts and bans that end by themselves',
         'A permission for changing your own server profile',
+      ]
+    : []),
+  ...(rules < RULES_ADMINS
+    ? [
+        'A Create polls permission for each channel',
+        'A Read history permission for each channel',
+        'Admins, with the permissions you give them',
+        'A closed server lets nobody new in',
+        'Separate permissions for managing reports, webhooks and automations',
       ]
     : []),
 ]

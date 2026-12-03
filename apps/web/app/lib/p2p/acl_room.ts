@@ -39,6 +39,7 @@ import {
   aclContentOk,
   type AclContent,
   type AclEv,
+  type AdminFact,
   type Cls,
   type Rank,
   type Rec,
@@ -415,6 +416,8 @@ export interface Carried {
   store?: AclContent | null
   resets?: Record<string, ResetFact>
   timeouts?: Record<string, number>
+  // Each admin's mask.
+  admins?: Record<string, AdminFact>
 }
 
 export interface Purgeable {

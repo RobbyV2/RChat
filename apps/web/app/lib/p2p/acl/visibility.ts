@@ -448,9 +448,7 @@ export class ContentView {
     if (!mark) return null
     const F = this.stateOf(m).facts
     const hook = hookOf(F.hooks.get(mark.hook))
-    return hook && hook.keeper === m.a && hook.ch === chOf(m) && managesHooks(F, m.a, F.rules)
-      ? hook
-      : null
+    return hook && hook.keeper === m.a && hook.ch === chOf(m) && managesHooks(F, m.a) ? hook : null
   }
 
   // The guest a message posts for: its `g`, when its author is a bridge the room lists in St(m),

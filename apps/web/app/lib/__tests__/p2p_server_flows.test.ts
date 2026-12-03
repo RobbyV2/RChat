@@ -975,7 +975,9 @@ describe('transfer', () => {
       5_000,
       60_000
     )
-    expect(Object.values(s.roles).map(r => r.bits)).toContain(32)
+    expect(Object.values(s.roles).map(r => r.bits)).toContain(
+      carriedBits(32, false, RULES_TEXT_ONLY)
+    )
     expect(role).not.toBe('')
     // The old copy's messages show above the new one's, read-only.
     await c.servers.send(next, { ch, body: 'new' })

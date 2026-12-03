@@ -154,7 +154,7 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
             <Name data-p2p-member-global of={p2pName(global, self)} look="truncate text-xs" />
           )}
           <span className="text-xs text-on-surface-variant">
-            {m.owner ? 'Owner' : m.m === 'join' ? 'Member' : 'Invited'}
+            {m.owner ? 'Owner' : m.admin ? 'Admin' : m.m === 'join' ? 'Member' : 'Invited'}
           </span>
         </span>
         {(m.ik === me || can(v, P.TimeoutMembers)) && <PeerTimeoutBadge m={m} />}

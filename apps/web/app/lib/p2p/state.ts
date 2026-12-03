@@ -1,8 +1,11 @@
 import { validVoiceLimit } from '../voice_capacity'
 import { bytesOf } from './canonical'
-import { bit, fromWire, hasBit, outranks as above } from '../perms'
+import { bit, fromWire, hasBit, mayAdmin, outranks as above, type Actor } from '../perms'
 import {
+  adminMaskOf,
+  adminRules,
   automationManagerBits,
+  reportManagerBits,
   CHANGE_PROFILE,
   channelPerms,
   textOnlyChannel,
@@ -117,7 +120,7 @@ export const can = (s: Summary, ik: string, bits: number) => (permsOf(s, ik) & b
 
 // Whether `ik` may manage automations and onboarding: an owner, or a member holding the bits.
 export const managesAutomationsIn = (s: Summary, ik: string) =>
-  isOwner(s, ik) || can(s, ik, automationManagerBits())
+  isOwner(s, ik) || can(s, ik, automationManagerBits(s.rules))
 
 export const rankOf = (s: Summary, ik: string): Rank => s.members[ik]?.rank ?? [-Infinity, '']
 
@@ -128,6 +131,51 @@ export const outranks = (s: Summary, ik: string, other: string) =>
 // Whether `ik` manages role `id`: Manage roles and a rank above the role.
 export const managesRoleOf = (s: Summary, ik: string, id: string) =>
   managesAt(permsOf(s, ik), rankOf(s, ik), roleRank(s, id), rulesOf(s.rules))
+
+// `ik` as the shared admin rules read them: Manage admins is an admin's own flag.
+const adminActorOf = (s: Summary, ik: string): Actor => ({
+  rank: tiered(rankOf(s, ik)),
+  bits:
+    fromWire(permsOf(s, ik), rulesOf(s.rules)) |
+    (s.members[ik]?.admin?.adm ? bit('ManageAdmins') : 0n),
+})
+
+// What `me` may do about the admin of `ik`, a member who is not an owner, in a room whose rules
+// have admins: make them one (with some mask), change their mask, or take it away.
+export const adminActsOf = (s: Summary, me: string, ik: string) => {
+  const none = { appoint: false, set: false, revoke: false }
+  if (
+    !adminRules(s.rules) ||
+    me === ik ||
+    membershipOf(s, me) !== 'join' ||
+    membershipOf(s, ik) !== 'join' ||
+    isOwner(s, ik)
+  )
+    return none
+  const manages = isOwner(s, me) || s.members[me]?.admin?.adm === true
+  const cur = s.members[ik].admin
+  if (!cur) return { ...none, appoint: manages }
+  const mask = adminMaskOf(cur, rulesOf(s.rules))
+  const actor = adminActorOf(s, me)
+  const target = tiered(rankOf(s, ik))
+  return {
+    appoint: false,
+    set: manages && mayAdmin('set', actor, target, mask, mask),
+    revoke: mayAdmin('revoke', actor, target, mask),
+  }
+}
+
+// Whether `me` may make `ik` an admin with the mask `mask`, or change theirs to it.
+export const mayGiveAdmin = (s: Summary, me: string, ik: string, mask: bigint) => {
+  const acts = adminActsOf(s, me, ik)
+  if (mask === 0n || (!acts.appoint && !acts.set)) return false
+  const actor = adminActorOf(s, me)
+  const target = tiered(rankOf(s, ik))
+  const cur = s.members[ik].admin
+  return cur
+    ? mayAdmin('set', actor, target, mask, adminMaskOf(cur, rulesOf(s.rules)))
+    : mayAdmin('appoint', actor, target, mask)
+}
 
 // Any of these opens the member search of a server under its rules, the bit that resets server
 // profiles there among them (Kick stands in for it up to rules 4).
@@ -231,9 +279,10 @@ export const MOD_BITS = P.Kick | P.Ban | P.ManageMessages
 // Manage reports on the wire: a display bit, held by owners.
 export const REPORTS = 268435456
 
-// Whether `ik` gets the room's reports: an owner, a moderator or a holder of Manage reports.
+// Whether `ik` gets the room's reports: an owner or a holder of Manage reports (in rooms on
+// earlier rules, a moderator too).
 export const managesReports = (s: Summary, ik: string) =>
-  membershipOf(s, ik) === 'join' && can(s, ik, MOD_BITS | REPORTS)
+  membershipOf(s, ik) === 'join' && can(s, ik, reportManagerBits(s.rules))
 
 // The summary as channel permissions read it (acl/rules.ts channelPerms).
 // Built once per summary (summaries are replaced, never changed): search and every page load ask.
@@ -248,6 +297,7 @@ const buildChanFacts = (s: Summary): ChanFacts => ({
   owners: new Set(s.owners),
   bits: { get: (R: string) => (R === EVERYONE ? s.everyone : s.roles[R]?.bits) },
   holds: { get: (ik: string) => (s.members[ik]?.m === 'join' ? s.members[ik].roles : undefined) },
+  admins: { get: (ik: string) => (s.members[ik]?.m === 'join' ? s.members[ik].admin : undefined) },
   overwrites: new Map(
     Object.entries(s.overwrites ?? {}).map(([ch, o]) => [
       ch,

@@ -21,6 +21,7 @@ import {
   rkey,
   target,
   TOP,
+  ADMIN_RANK,
   authCore,
   type AclEv,
   type AuthCtx,
@@ -491,6 +492,7 @@ export class FastEval extends Equiv {
   // An upper bound of rank(P) in every view of S.
   rankBound(P: string): Rank {
     if (this.ix.owners.has(P)) return TOP
+    if (this.ix.adminEv.has(P)) return ADMIN_RANK
     let r: Rank = BOT
     for (const R of this.ix.everHeld.get(P) ?? []) {
       const q: Rank = [this.maxPosOf(R), R]
@@ -503,7 +505,8 @@ export class FastEval extends Equiv {
   private highByRole = new Map<string, number[]>()
   private noteEffective(d: number) {
     const e = this.ix.ev[d]
-    if (e.t === 'kick' || e.t === 'ban' || e.t === 'revoke') pushM(this.highByTarget, e.c.to, d)
+    if (e.t === 'kick' || e.t === 'ban' || e.t === 'revoke' || e.t === 'admin')
+      pushM(this.highByTarget, e.c.to, d)
     else if (e.t === 'leave') pushM(this.highByTarget, e.a, d)
     else if (e.t === 'role_move' || e.t === 'role_bits' || e.t === 'role_del')
       pushM(this.highByRole, e.c.role, d)
@@ -1235,6 +1238,7 @@ export class FastEval extends Equiv {
     switch (e.t) {
       case 'kick':
       case 'revoke':
+      case 'admin':
         opsOf(c.to)
         codesOf(c.to)
         break

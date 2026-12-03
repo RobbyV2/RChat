@@ -19,6 +19,7 @@ import {
   timeoutEnd,
   timeoutReason,
   type AclContent,
+  type AdminFact,
   type Rank,
 } from './rules'
 
@@ -74,6 +75,8 @@ export interface MemberSum {
   timeoutUntil?: number
   timeoutBy?: string
   timeoutReason?: string
+  // A member who is an admin: the management bits given and whether they manage admins.
+  admin?: AdminFact
   // An invitee whose invites are all a non-owner's that no third member acknowledged yet: its
   // join waits (W3(e)).
   waits?: true
@@ -657,6 +660,8 @@ function memberSum(src: SummarySource, ik: string): MemberSum | undefined {
     devs: [...(F.devs.get(ik) ?? [])],
     profile: F.profile.get(ik) ?? null,
   }
+  const admin = m === 'join' ? F.admins.get(ik) : undefined
+  if (admin) sum.admin = { bits: admin.bits, adm: admin.adm }
   if (m === 'leave' || m === 'ban') {
     let last = -1
     for (const d of ix.remEv.get(ik) ?? []) if (fe.isEffI(d) && d > last) last = d

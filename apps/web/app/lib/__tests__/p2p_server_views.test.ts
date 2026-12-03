@@ -57,10 +57,12 @@ describe('server views', () => {
     const base = { m: 'join' as const, online: true, contact: false, waits: false, myInvite: false }
     const plain = { ...base, unban: false, roles: [], top: null, joined: true }
     const coded = { ...plain, via: 'code' }
+    const appoint = { adminActs: { appoint: true, set: false, revoke: false } }
     expect(rows(a, members, room, roles)).toEqual([
       { ...plain, ik: 'Alice', name: 'Alice', owner: true, below: false },
       {
         ...coded,
+        ...appoint,
         ik: 'Bob',
         name: 'Bob',
         owner: false,
@@ -69,9 +71,15 @@ describe('server views', () => {
         roles: ['Moderator'],
         top: 'Moderator',
       },
-      { ...coded, ik: 'Carol', name: 'Carol', owner: false, below: true, resetProfile: true },
-      { ...coded, ik: 'Dave', name: 'Dave', owner: false, below: true, resetProfile: true },
-      { ...coded, ik: 'Erin', name: 'Erin', owner: false, below: true, resetProfile: true },
+      ...['Carol', 'Dave', 'Erin'].map(n => ({
+        ...coded,
+        ...appoint,
+        ik: n,
+        name: n,
+        owner: false,
+        below: true,
+        resetProfile: true as const,
+      })),
     ])
     expect(rows(b, members, room, roles)).toEqual([
       { ...plain, ik: 'Alice', name: 'Alice', owner: true, below: false },

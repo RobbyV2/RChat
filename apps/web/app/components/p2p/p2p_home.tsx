@@ -53,6 +53,7 @@ import { UnreadEdges } from '../unread_edges'
 import { VerifyDialog } from './verify_dialog'
 import { P2pFolderDialog, ServerInviteDialog, ServerNewDialog } from './p2p_invite_dialog'
 import { ProfileResetDialog, ServerProfileDialog } from './p2p_server_profile'
+import { P2pAdminDialog } from './p2p_admin'
 import { ServerSettingsDialog } from './p2p_server_settings'
 import { PermsDialog } from './p2p_server_roles'
 import { ChannelFeaturesDialog } from '../features_section'
@@ -889,6 +890,10 @@ function P2pDialogsBody() {
           room={dialog.room}
           ik={dialog.ik}
         />
+      )
+    case 'admin':
+      return (
+        <P2pAdminDialog key={`${dialog.room}\n${dialog.ik}`} room={dialog.room} ik={dialog.ik} />
       )
     case 'channel_features':
       return (

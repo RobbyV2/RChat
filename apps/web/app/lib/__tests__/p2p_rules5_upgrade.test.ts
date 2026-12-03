@@ -36,20 +36,28 @@ const wire = (...names: string[]) =>
   )
 const SEND_GROUP = wire('AddReactions', 'AttachFiles', 'EmbedLinks', 'StartThreads')
 const VIEW_GROUP = wire('Connect', 'Speak', 'Video')
+const six = (...names: string[]) =>
+  toWire(
+    names.map(bit).reduce((a, b) => a | b, 0n),
+    RULES_VERSION
+  )
+// What an upgrade to rules 6 adds on top.
+const SIX = () =>
+  six('CreatePolls', 'ReadHistory', 'ManageReports', 'ManageWebhooks', 'ManageAutomations')
 
 describe('the current rules', () => {
-  test('are rules 5, and rooms of rules 2 and 4 are read', () => {
-    expect([RULES_VERSION, RULES_NEXT, RULES_TEXT_ONLY]).toEqual([5, 5, 4])
+  test('rooms of rules 2, 4, 5 and 6 are read', () => {
+    expect([RULES_VERSION, RULES_NEXT, RULES_TEXT_ONLY]).toEqual([6, 5, 4])
     expect([2, 3, 4, 5, 6, '5', null].map(knownRules)).toEqual([
       true,
       false,
       true,
       true,
-      false,
+      true,
       false,
       false,
     ])
-    expect([2, 4, 5, 3, undefined].map(rulesOf)).toEqual([2, 4, 5, 5, 5])
+    expect([2, 4, 5, 3, undefined].map(rulesOf)).toEqual([2, 4, 5, 6, 6])
     expect([2, 4, 5, null].map(textOnlyRules)).toEqual([false, true, true, false])
   })
 
@@ -64,7 +72,14 @@ describe('the current rules', () => {
   test('everyone in a new server views, sends, reacts, attaches, talks and changes their profile', () => {
     expect(EVERYONE_BITS).toBe(everyoneBits())
     expect(EVERYONE_BITS).toBe(
-      (P.Invite | P.ViewChannel | P.SendMessages | SEND_GROUP | VIEW_GROUP | CHANGE_PROFILE) >>> 0
+      (P.Invite |
+        P.ViewChannel |
+        P.SendMessages |
+        SEND_GROUP |
+        VIEW_GROUP |
+        CHANGE_PROFILE |
+        six('CreatePolls', 'ReadHistory')) >>>
+        0
     )
     expect(EVERYONE_BITS & (P.ManageChannels | P.Kick | wire('PinMessages'))).toBe(0)
   })
@@ -72,7 +87,7 @@ describe('the current rules', () => {
 
 describe('what an upgrade to rules 5 gives roles and channel rules', () => {
   test('each bit brings what it covered before', () => {
-    const got = (bits: number, everyone = false) => carriedBits(bits, everyone, 4)
+    const got = (bits: number, everyone = false) => (carriedBits(bits, everyone, 4) & ~SIX()) >>> 0
     expect(got(0)).toBe(0)
     expect(got(0, true)).toBe(CHANGE_PROFILE)
     expect(got(P.SendMessages)).toBe((P.SendMessages | SEND_GROUP) >>> 0)
@@ -86,25 +101,26 @@ describe('what an upgrade to rules 5 gives roles and channel rules', () => {
     expect(got(P.Ban | P.Invite | P.ManageServer | P.MentionEveryone)).toBe(
       P.Ban | P.Invite | P.ManageServer | P.MentionEveryone
     )
-    expect(carriedBits(P.SendMessages, true, 2)).toBe(
+    expect((carriedBits(P.SendMessages, true, 2) & ~SIX()) >>> 0).toBe(
       (P.SendMessages | SEND_GROUP | CHANGE_PROFILE) >>> 0
     )
   })
 
-  test('a room of rules 5 is carried as it is', () => {
-    expect(carriedBits(P.SendMessages | P.Kick, true, RULES_NEXT)).toBe(P.SendMessages | P.Kick)
+  test('a room of the current rules is carried as it is', () => {
+    expect(carriedBits(P.SendMessages | P.Kick, true, RULES_VERSION)).toBe(P.SendMessages | P.Kick)
     const rule = { allow: P.SendMessages, deny: P.ViewChannel }
-    expect(carriedRule(rule, RULES_NEXT)).toBe(rule)
+    expect(carriedRule(rule, RULES_VERSION)).toBe(rule)
   })
 
   test('a channel rule allows or denies what sending and viewing covered', () => {
+    const polls = six('CreatePolls')
     expect(carriedRule({ allow: P.SendMessages, deny: 0 }, 4)).toEqual({
-      allow: (P.SendMessages | SEND_GROUP) >>> 0,
+      allow: (P.SendMessages | SEND_GROUP | polls) >>> 0,
       deny: 0,
     })
     expect(carriedRule({ allow: P.ViewChannel, deny: P.SendMessages }, 4)).toEqual({
       allow: (P.ViewChannel | VIEW_GROUP) >>> 0,
-      deny: (P.SendMessages | SEND_GROUP) >>> 0,
+      deny: (P.SendMessages | SEND_GROUP | polls) >>> 0,
     })
     expect(carriedRule({ allow: 0, deny: 0 }, 2)).toEqual({ allow: 0, deny: 0 })
   })
@@ -280,9 +296,10 @@ describe('a timed-out member under rules 5', () => {
 
 describe('the upgrade offer', () => {
   test('is for servers of earlier rules, and lists what each gains', () => {
-    expect([2, 4, 5].map(upgradeOffered)).toEqual([true, true, false])
-    expect(upgradeChanges(5)).toEqual([])
-    expect(upgradeChanges(4)).toHaveLength(4)
+    expect([2, 4, 5, 6].map(upgradeOffered)).toEqual([true, true, true, false])
+    expect(upgradeChanges(6)).toEqual([])
+    expect(upgradeChanges(5)).toHaveLength(5)
+    expect(upgradeChanges(4)).toHaveLength(9)
     expect(upgradeChanges(2)).toEqual(['Text-only channels', ...upgradeChanges(4)])
     for (const line of [...upgradeChanges(2), UPGRADE_KEEPS]) expect(line).not.toContain('—')
   })

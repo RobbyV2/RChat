@@ -8,6 +8,7 @@ import {
   introduces,
   type AclContent,
   type AclEv,
+  type AdminFact,
 } from './acl/rules'
 import {
   categoriesOf,
@@ -38,6 +39,10 @@ const standing = (t: string, c: AclContent, F: EvalResult['facts']) => {
       return F.ban.has(to)
     case 'timeout':
       return F.timeouts.get(to) === c.until
+    case 'admin': {
+      const now = F.admins.get(to)
+      return c.on === true ? now?.bits === c.bits && now?.adm === (c.adm === true) : !now
+    }
     case 'uninvite':
       return !F.mem.has(to) && !F.invited.get(to)?.length
     case 'revoke':
@@ -135,6 +140,7 @@ export function carried(cx: RoomCtx, up: string): Carried | null {
     store: F.store ?? null,
     resets: Object.assign(dict<ResetFact>(), Object.fromEntries(F.profileReset)),
     timeouts: Object.assign(dict<number>(), Object.fromEntries(F.timeouts)),
+    admins: Object.assign(dict<AdminFact>(), Object.fromEntries(F.admins)),
   }
 }
 

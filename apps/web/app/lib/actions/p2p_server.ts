@@ -29,6 +29,9 @@ import {
   LogOut,
   Send,
   Settings,
+  ShieldCheck,
+  ShieldMinus,
+  ShieldPlus,
   Trash2,
   UserCheck,
   UserPlus,
@@ -52,7 +55,8 @@ import {
 } from '../p2p/roles'
 import { stepRole } from '../hierarchy'
 import { ownsP2pServer, type MemberView, type RoleView, type ServerView } from '../p2p/server/types'
-import { MOD_BITS, P, REPORTS } from '../p2p/state'
+import { reportManagerBits } from '../p2p/acl/rules'
+import { P } from '../p2p/state'
 import { editsRoomProfile } from '../server_profile_editor'
 import { peerTimeout } from '../timeouts'
 import {
@@ -356,7 +360,7 @@ export const peerServer = identityActions(identity => {
       order: 215,
       available: ctx => {
         const t = serverOf(ctx)
-        return !!t && can(t.v, MOD_BITS | REPORTS)
+        return !!t && can(t.v, reportManagerBits(t.v.rules))
       },
       run: ctx => {
         const t = serverOf(ctx)
@@ -924,6 +928,51 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = memberOf(ctx)
         if (t) ctx.acct.store.getState().askConfirm(transferRequest(t.v, t.m, ctx.acct))
+      },
+    },
+    {
+      id: 'p2p_member_make_admin',
+      title: 'Make Admin',
+      icon: ShieldPlus,
+      ...onMember,
+      order: 421,
+      available: ctx => memberOf(ctx)?.m.adminActs?.appoint === true,
+      run: ctx => {
+        const t = memberOf(ctx)
+        if (t) identity().p2p.openDialog({ kind: 'admin', room: t.v.id, ik: t.m.ik })
+      },
+    },
+    {
+      id: 'p2p_member_admin_perms',
+      title: 'Admin Permissions',
+      icon: ShieldCheck,
+      ...onMember,
+      order: 422,
+      available: ctx => memberOf(ctx)?.m.adminActs?.set === true,
+      run: ctx => {
+        const t = memberOf(ctx)
+        if (t) identity().p2p.openDialog({ kind: 'admin', room: t.v.id, ik: t.m.ik })
+      },
+    },
+    {
+      id: 'p2p_member_revoke_admin',
+      title: 'Revoke Admin',
+      icon: ShieldMinus,
+      danger: true,
+      ...onMember,
+      order: 423,
+      available: ctx => memberOf(ctx)?.m.adminActs?.revoke === true,
+      run: ctx => {
+        const t = memberOf(ctx)
+        if (!t) return
+        ctx.acct.store.getState().askConfirm({
+          title: 'Revoke Admin',
+          body: `Take admin away from ${who(t.m.name, ctx.acct)}? They keep their roles.`,
+          confirm: 'Revoke',
+          action: identity().inIdentity(() => {
+            void identity().p2pServer.setAdmin(t.v.id, t.m.ik, null)
+          }),
+        })
       },
     },
     {

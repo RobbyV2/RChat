@@ -42,7 +42,7 @@ const room = (rules: number, everyone: number, role: number, quiet: Rows = {}): 
   }) as unknown as ChanFacts
 
 test('up to rules 5 the room setting decides for everyone', () => {
-  expect(RULES_VERSION).toBeLessThan(RULES_HISTORY)
+  expect(RULES_VERSION).toBe(RULES_HISTORY)
   const F = room(5, wire(5, 'ViewChannels', 'SendMessages'), 0)
   for (const who of ['o', 'm', 'n']) {
     expect([who, readsHistory(F, who, 'open', false, 5)]).toEqual([who, true])
