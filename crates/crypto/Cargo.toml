@@ -7,19 +7,43 @@ repository = "https://github.com/RobbyV2/RChat"
 description = "Every key exchange, signature and cipher the app uses, chosen by role from one table of suites"
 
 [dependencies]
-aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "zeroize"] }
-argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
-chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
-curve25519-dalek = { version = "5", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }
-ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "fast", "zeroize"] }
+aes-gcm = { version = "0.11", default-features = false, features = [
+  "aes",
+  "alloc",
+  "zeroize",
+] }
+argon2 = { version = "0.6", default-features = false, features = [
+  "alloc",
+  "zeroize",
+] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = [
+  "alloc",
+  "zeroize",
+] }
+curve25519-dalek = { version = "5", default-features = false, features = [
+  "alloc",
+  "precomputed-tables",
+  "zeroize",
+] }
+ed25519-dalek = { version = "3", default-features = false, features = [
+  "alloc",
+  "fast",
+  "zeroize",
+] }
 getrandom = "0.4"
 hkdf = "0.13"
 hmac = "0.13"
-ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc", "zeroize"] }
+ml-dsa = { version = "0.1.2", default-features = false, features = [
+  "alloc",
+  "zeroize",
+] }
 sha2 = "0.11"
 subtle = "2.6"
 x-wing = { version = "0.1.1", features = ["zeroize"] }
-x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
+x25519-dalek = { version = "3", default-features = false, features = [
+  "static_secrets",
+  "zeroize",
+] }
 zeroize = "1.8"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -27,9 +51,15 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 hex = "0.4.3"
-hpke-rs = { version = "0.7", default-features = false, features = ["hazmat", "experimental"] }
+hpke-rs = { version = "0.7", default-features = false, features = [
+  "hazmat",
+  "experimental",
+] }
 hpke-rs-crypto = "0.7"
 hpke-rs-rust-crypto = { version = "0.7", features = ["experimental"] }
-ml-kem = { version = "0.3.4", default-features = false, features = ["alloc", "hazmat"] }
+ml-kem = { version = "0.3.4", default-features = false, features = [
+  "alloc",
+  "hazmat",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
