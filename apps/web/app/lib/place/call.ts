@@ -19,6 +19,8 @@ export interface CallState extends MediaSelection {
   channel: boolean
   connected: boolean
   quality: LinkQuality
+  // Audio goes through the instance's media server.
+  relay: boolean
   camera: boolean
   sharing: boolean
   // A screen share's audio did not come along: the share says so.
@@ -61,6 +63,7 @@ const idle = (channel: boolean): CallState => ({
   channel,
   connected: false,
   quality: 'connecting',
+  relay: false,
   camera: false,
   sharing: false,
   cameraAllowed: false,
@@ -128,6 +131,7 @@ const hostedVoice = ({ account, server }: HostedServer): Call => {
           connected: rtc.active(),
           ...callMediaChoices(hostedSwitches(s, server, voice.channelId)),
           quality: rtc.quality(),
+          relay: rtc.transport() !== 'mesh',
           camera: rtc.videoTrack !== null,
           sharing: rtc.sharing,
           audioNote: rtc.audioNote,
@@ -175,6 +179,7 @@ const hostedCall = ({ account, dmId }: HostedDm): Call => {
           live: true,
           connected: peer ? p2p.mediaActive() : rtc.active(),
           quality: peer ? (p2p.remote ? 'good' : 'connecting') : rtc.quality(),
+          relay: !peer && rtc.transport() !== 'mesh',
           camera: peer ? p2p.camOn : rtc.videoTrack !== null,
           sharing: peer ? p2p.shareOn : rtc.sharing,
           audioNote: peer ? p2p.audioNote : rtc.audioNote,
@@ -214,6 +219,7 @@ const peerMedia = (app: P2pApp) => {
   return {
     connected: rtc.active(),
     quality: rtc.quality() ?? 'connecting',
+    relay: rtc.transport() !== 'mesh',
     camera: rtc.videoTrack !== null,
     sharing: rtc.sharing,
     audioNote: rtc.audioNote,

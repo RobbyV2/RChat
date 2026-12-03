@@ -7,13 +7,14 @@ import { jsonObject, jsonOr } from '../schema'
 // What one account runs P2P with: the instance's P2P_LIMITS (its `local.` names), then the
 // user's own overrides from Settings > Peer-to-peer > Advanced, each clamped to its range. Read
 // once per P2P start. The overrides are stored per account: { v: 1, roomBytes?, serverBytes?,
-// totalBytes?, hiddenPauseMs? }, only where they differ from the instance's value.
+// totalBytes?, hiddenPauseMs?, sfuAt? }, only where they differ from the instance's value.
 
 export const USER_LIMITS = {
   roomBytes: 'dag.roomBytes',
   serverBytes: 'dag.serverBytes',
   totalBytes: 'dag.totalBytes',
   hiddenPauseMs: 'node.hiddenPauseMs',
+  sfuAt: 'voice.sfuAt',
 } as const
 
 export type UserField = keyof typeof USER_LIMITS
@@ -24,6 +25,7 @@ export interface UserLimits {
   serverBytes?: number
   totalBytes?: number
   hiddenPauseMs?: number
+  sfuAt?: number
 }
 
 const FIELDS = Object.keys(USER_LIMITS) as UserField[]
@@ -37,6 +39,7 @@ const CHOICES: Record<UserField, readonly number[]> = {
   serverBytes: [256, 512, 768, 1024, 2048, 4096, 16_384, 65_536].map(n => n * MIB),
   totalBytes: [256, 512, 1024, 2048, 4096, 16_384, 65_536].map(n => n * MIB),
   hiddenPauseMs: [1, 5, 15, 60, 4 * 60, 24 * 60].map(n => n * MIN),
+  sfuAt: [2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 50],
 }
 
 const clamp = (name: string, v: number) => {
@@ -136,13 +139,15 @@ export const limitChoices = (f: UserField, def: number, cur = def) =>
   [...new Set([...CHOICES[f], def, cur].map(v => clamp(USER_LIMITS[f], v)))].sort((a, b) => a - b)
 
 export const limitText = (f: UserField, v: number) =>
-  f !== 'hiddenPauseMs'
-    ? fmtSize(v)
-    : v % HOUR === 0
-      ? plural(v / HOUR, 'hour')
-      : v % MIN === 0
-        ? plural(v / MIN, 'minute')
-        : plural(Math.round(v / 1000), 'second')
+  f === 'sfuAt'
+    ? plural(v, 'person', 'people')
+    : f !== 'hiddenPauseMs'
+      ? fmtSize(v)
+      : v % HOUR === 0
+        ? plural(v / HOUR, 'hour')
+        : v % MIN === 0
+          ? plural(v / MIN, 'minute')
+          : plural(Math.round(v / 1000), 'second')
 
 export const withChoice = (list: readonly number[], v: number) =>
   [...new Set([...list, v])].sort((a, b) => a - b)

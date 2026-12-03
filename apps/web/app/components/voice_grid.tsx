@@ -35,6 +35,7 @@ import {
   PhoneOff,
   ScreenShare,
   ScreenShareOff,
+  Server,
   User,
   Signal,
   SignalLow,
@@ -102,7 +103,7 @@ import {
 import { useStable } from '../lib/stable_key'
 import { time } from '../lib/platform/time'
 import type { Cancel } from '../lib/clock'
-import { Button, CallButton, CardButton, Hotspot, IconButton, LinkButton } from './controls'
+import { Button, CallButton, CardButton, Hotspot, IconButton, LinkButton, Pill } from './controls'
 import { FUNCTIONAL } from '../lib/motion/functional'
 import { plays, playsOnly } from '../lib/motion/play'
 
@@ -151,6 +152,7 @@ function useCallMedia() {
     sharing: here?.sharing ?? false,
     audioNote: here?.audioNote ?? false,
     quality: here?.quality ?? 'connecting',
+    relay: here?.relay ?? false,
   }
 }
 
@@ -601,6 +603,11 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
   const inVoice = state.channel
   return (
     <Stack gap="sm" align={lg ? 'center' : 'stretch'} place={lg ? undefined : 'w-full'}>
+      {lg && state.relay && (
+        <Pill title={RELAY_TITLE} data-relay>
+          Server relay
+        </Pill>
+      )}
       {!muted && <TalkButton showStatus={lg} />}
       <Row gap={lg ? 'md' : 'xs'} place={lg ? undefined : 'w-full'}>
         <CallButton
@@ -703,6 +710,8 @@ function StageHeader({
     </Surface>
   )
 }
+
+const RELAY_TITLE = 'Server relay: audio goes through the server, not to each person'
 
 const QUALITY: Record<LinkQuality, { label: string; cls: string; Icon: typeof Signal }> = {
   good: { label: 'Voice Connected', cls: 'text-status-green', Icon: Signal },
@@ -836,7 +845,7 @@ function VoiceDockBody() {
   const peerCall = identity?.p2pCall
 
   const account = useAccount()
-  const { voice, call, roomCall, roomVoice, connected, quality } = useCallMedia()
+  const { voice, call, roomCall, roomVoice, connected, quality, relay } = useCallMedia()
   const contactName = useP2p(s => (roomCall ? contactNameOf(s, roomCall.peer) : ''))
   const sv = useP2p(s => (roomVoice ? s.servers[roomVoice.room] : undefined))
   const ownSv = useP2p(s => ownsP2pServer(sv, s.me))
@@ -880,6 +889,16 @@ function VoiceDockBody() {
                   {status.label}
                 </p>
                 <PttStatus />
+                {relay && (
+                  <span
+                    role="img"
+                    aria-label={RELAY_TITLE}
+                    title={RELAY_TITLE}
+                    className="flex shrink-0 text-on-surface-variant"
+                  >
+                    <Server size={14} aria-hidden />
+                  </span>
+                )}
               </Row>
               <span className="flex max-w-full min-w-0 text-xs leading-tight">
                 <LinkButton

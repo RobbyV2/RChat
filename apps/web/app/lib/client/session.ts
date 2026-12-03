@@ -31,6 +31,7 @@ import { AccountTabLock } from './tab_lock'
 import { KeyScope } from './keys'
 import { time } from '../platform/time'
 import { micGate } from '../mic_gate'
+import { hostedSfu } from '../sfu/hosted'
 
 export type AccountId = string
 
@@ -108,7 +109,15 @@ export class AccountSession {
     }
     this.keys = new KeyScope(conn, () => this.username)
     this.ice = createIceCache(conn)
-    this.rtc = createRtc(conn, this.ice, micGate)
+    this.rtc = createRtc(
+      conn,
+      this.ice,
+      micGate,
+      hostedSfu(conn, this.ice, () => ({
+        me: this.username,
+        sfuOn: this.store?.getState().settings.sfu === true,
+      }))
+    )
     this.relays = createRelayBook(this.ice)
     this.files = new P2pManager(conn, this.ice, this.relays, micGate)
     this.media = createMediaSrc(this)

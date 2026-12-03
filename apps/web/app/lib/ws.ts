@@ -99,6 +99,12 @@ export class WsClient {
     this.endpoints = endpoints
   }
 
+  // The session credential the realtime connection signs in with, for the media server's own
+  // socket.
+  credential(): Secret | null {
+    return this.token
+  }
+
   start(token: Secret | null) {
     this.stop()
     this.stopped = false

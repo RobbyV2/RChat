@@ -383,6 +383,19 @@ export class InstanceConnection {
     return this.api.socket(`${gateway.replace(/\/ws$/, '/p2p/pipe')}?${query}`)
   }
 
+  // A socket to the instance's media server signaling, signed in as the realtime connection is:
+  // its first frame carries the session credential.
+  sfuSocket(): WebSocket {
+    const url = versionedUrl(this.ends.url(), this.api.prefix).replace(/\/ws$/, '/sfu/ws')
+    const ws = this.api.socket(url)
+    ws.addEventListener('open', () =>
+      ws.send(
+        JSON.stringify({ type: 'auth', token: this.ws.credential()?.reveal(TO_REQUEST) ?? null })
+      )
+    )
+    return ws
+  }
+
   // Where a realtime connection to this instance goes, for another client than `ws`.
   get socketEndpoints(): WsEndpoints {
     return this.pinned

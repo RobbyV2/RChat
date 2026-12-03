@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
-import { JoinAborted, RtcManager } from '../rtc'
+import { JoinAborted, RtcManager, type SfuPlan } from '../rtc'
+import type { SfuEvents } from '../sfu/client'
+import { HOLD_MS, RETRY_MS } from '../sfu/switch'
 import type { RtcPayload, VoiceMsg } from '../types'
 import { advance, drain } from './fixtures'
 import { MicGate, OPEN_GATE, type MicGateView } from '../mic_gate'
@@ -19,6 +21,9 @@ class FakeTrack extends EventTarget {
   }
   stop() {
     this.stopped = true
+  }
+  clone() {
+    return new FakeTrack(this.kind)
   }
   // A captured video reads as a tab, whose audio is always shared.
   getSettings() {
@@ -350,9 +355,10 @@ const realError = console.error
 
 function manager(
   name: string,
-  opts: { connectTimeoutMs?: number; graceMs?: number; gate?: MicGateView } = {}
+  opts: { connectTimeoutMs?: number; graceMs?: number; gate?: MicGateView; sfu?: SfuPlan } = {}
 ) {
   const m = new RtcManager({
+    sfu: opts.sfu,
     ice: () => ({ iceServers: [] }),
     gate: opts.gate ?? OPEN_GATE,
     detector: { ...quiet },
@@ -1070,5 +1076,121 @@ describe('screen share', () => {
     expect(pcOf(alice, 'carol')?.transceivers[2].sender.track === alice.videoTrack).toBe(true)
     expect(carol.peer('alice')?.camOn).toBe(true)
     expect(errors.some(e => e[0] === 'rtc step' && e[1] === 'rtc_watch')).toBe(true)
+  })
+})
+
+// A media server that takes every call above `at` people; each link it opens is kept for the test
+// to drive.
+const fakeServer = (at: number) => {
+  const links: { events: SfuEvents; mic: MediaStreamTrack | null; left: boolean }[] = []
+  const plan: SfuPlan = {
+    offered: () => true,
+    at: () => at,
+    e2ee: () => 'none',
+    open: (_target, events) => {
+      const link = { events, mic: null as MediaStreamTrack | null, left: false }
+      links.push(link)
+      return {
+        join: async mic => {
+          link.mic = mic
+        },
+        leave: () => {
+          link.left = true
+        },
+      }
+    },
+  }
+  return { plan, links }
+}
+
+type Slots = { slots: { mic?: { sender: FakeSender } } }
+const micTo = (m: RtcManager, user: string): unknown =>
+  (m as unknown as { peers: Map<string, Slots> }).peers.get(user)?.slots.mic?.sender.track ?? null
+const local = (m: RtcManager): unknown => m.local?.getAudioTracks()[0] ?? null
+const heardMic = (m: RtcManager, user: string): unknown => m.peer(user)?.stream?.getAudioTracks()[0]
+
+describe('the media server', () => {
+  async function call(at: number) {
+    const servers = ['alice', 'bob', 'carol'].map(() => fakeServer(at))
+    const [alice, bob, carol] = ['alice', 'bob', 'carol'].map((name, i) =>
+      manager(name, { sfu: servers[i].plan })
+    )
+    for (const [m, name] of [
+      [alice, 'alice'],
+      [bob, 'bob'],
+      [carol, 'carol'],
+    ] as const)
+      await m.join(name, { channelId: 5 })
+    for (const m of [alice, bob, carol]) m.sync(['alice', 'bob', 'carol'])
+    await settle()
+    return { alice, bob, carol, servers }
+  }
+
+  test('a call at its threshold stays on the mesh', async () => {
+    const { alice, servers } = await call(3)
+    expect(servers[0].links).toHaveLength(0)
+    expect(alice.transport()).toBe('mesh')
+    expect(micTo(alice, 'bob')).toBe(local(alice))
+  })
+
+  test('above it the microphone goes up once, and each voice comes from the server', async () => {
+    const { alice, servers } = await call(2)
+    const [link] = servers[0].links
+    expect(link.mic).not.toBeNull()
+    expect(link.mic as unknown).not.toBe(local(alice))
+    const fromBob = new FakeTrack('audio') as unknown as MediaStreamTrack
+    link.events.track('bob', fromBob)
+    await settle()
+    expect(alice.transport()).toBe('hybrid')
+    expect(micTo(alice, 'bob')).toBeNull()
+    expect(micTo(alice, 'carol')).toBe(local(alice))
+    expect(heardMic(alice, 'bob')).toBe(fromBob)
+    link.events.track('carol', new FakeTrack('audio') as unknown as MediaStreamTrack)
+    await settle()
+    expect(alice.transport()).toBe('sfu')
+    expect(micTo(alice, 'carol')).toBeNull()
+  })
+
+  test('when the server refuses or drops the call, every voice is back on the mesh at once', async () => {
+    const { alice, servers } = await call(2)
+    const [link] = servers[0].links
+    const relayed = [new FakeTrack('audio'), new FakeTrack('audio')]
+    link.events.track('bob', relayed[0] as unknown as MediaStreamTrack)
+    link.events.track('carol', relayed[1] as unknown as MediaStreamTrack)
+    await settle()
+    expect(alice.transport()).toBe('sfu')
+    link.events.ended()
+    await settle()
+    expect(alice.transport()).toBe('mesh')
+    expect(link.left).toBe(true)
+    expect((link.mic as unknown as FakeTrack).stopped).toBe(true)
+    for (const user of ['bob', 'carol']) {
+      expect(micTo(alice, user)).toBe(local(alice))
+      const heard = heardMic(alice, user)
+      expect(heard instanceof FakeTrack).toBe(true)
+      expect(relayed).not.toContain(heard as FakeTrack)
+    }
+    alice.sync(['alice', 'bob', 'carol', 'dan'])
+    await settle(RETRY_MS / 2)
+    expect(servers[0].links).toHaveLength(1)
+    await settle(RETRY_MS)
+    alice.sync(['alice', 'bob', 'carol', 'dan'])
+    await settle()
+    expect(servers[0].links).toHaveLength(2)
+  })
+
+  test('falling to the threshold leaves the server after the hold-down', async () => {
+    const { alice, servers } = await call(2)
+    const [link] = servers[0].links
+    link.events.track('bob', new FakeTrack('audio') as unknown as MediaStreamTrack)
+    await settle(HOLD_MS)
+    alice.sync(['alice', 'bob'])
+    await settle(HOLD_MS / 2)
+    expect(link.left).toBe(false)
+    expect(micTo(alice, 'bob')).toBeNull()
+    await settle(HOLD_MS)
+    expect(link.left).toBe(true)
+    expect(alice.transport()).toBe('mesh')
+    expect(micTo(alice, 'bob')).toBe(local(alice))
   })
 })

@@ -350,6 +350,8 @@ const DEFAULTS = {
     keepMax: 40,
     fitAudio: 8,
     fitVideo: 4,
+    // Calls of more people than this go through the instance's media server, when it has one.
+    sfuAt: 5,
   },
   calls: {
     ringMs: 30_000,
@@ -747,6 +749,7 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
     keepMax: [4, 512],
     fitAudio: [2, 1000],
     fitVideo: [2, 1000],
+    sfuAt: [2, 1000],
   },
   calls: {
     ringMs: [10_000, 5 * MIN],

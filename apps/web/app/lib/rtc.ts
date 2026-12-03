@@ -43,8 +43,10 @@ import { cause, label, logError } from './log'
 import { time } from './platform/time'
 import type { Cancel } from './clock'
 import { gateMic, type MicGateView } from './mic_gate'
-import { frameConfig, protectReceiver, protectSender } from './sfu/e2ee'
+import { e2eeSupported, frameConfig, protectReceiver, protectSender } from './sfu/e2ee'
 import type { FrameKeys, FrameSource } from './sfu/keys'
+import type { SfuEvents, SfuLink } from './sfu/client'
+import { TransportHold, transportFor, type Transport } from './sfu/switch'
 
 // The keys a call's links seal and open frames with: senders per source, and the frames of one
 // peer per link.
@@ -96,6 +98,7 @@ export class JoinAborted extends Error {
 type Timer = Cancel
 
 interface Peer {
+  user: string
   pc: RTCPeerConnection
   target: RtcTarget
   polite: boolean
@@ -141,6 +144,26 @@ interface Detector {
   clear(): void
 }
 
+// The instance's media server as one call sees it.
+export interface SfuPlan {
+  // Whether the server can carry calls of `target` now: the instance offers it and it is on.
+  offered(target: RtcTarget): boolean
+  // The server is used above this many people.
+  at(): number
+  // Whether the call's frames must be sealed end to end before they leave the device.
+  e2ee(target: RtcTarget): 'none' | 'required'
+  open(target: RtcTarget, events: SfuEvents): SfuLink
+}
+
+// A call's link to the media server, while it uses it. `up` once joined; `tracks` holds the
+// microphone of each participant heard through it.
+interface ServerLink {
+  link: SfuLink
+  mic: MediaStreamTrack
+  up: boolean
+  tracks: Map<string, MediaStreamTrack>
+}
+
 export type RtcOptions = ({ signaler: Signaler } | { send: (msg: VoiceMsg) => unknown }) & {
   // The instance ICE config or the relay plan resolved for a P2P call, for the leg with `user`.
   ice: (user: string) => RTCConfiguration
@@ -151,6 +174,7 @@ export type RtcOptions = ({ signaler: Signaler } | { send: (msg: VoiceMsg) => un
   connectTimeoutMs?: number
   graceMs?: number
   restartDebounceMs?: number
+  sfu?: SfuPlan
 }
 
 export class RtcManager {
@@ -181,6 +205,10 @@ export class RtcManager {
   private connectTimeoutMs: number
   private graceMs: number
   private restartDebounceMs: number
+  private readonly sfuPlan: SfuPlan | undefined
+  private server: ServerLink | null = null
+  private hold = new TransportHold()
+  private holdWake: Cancel | null = null
   onChange: () => void = () => {}
   // What the room's roster says about a peer's mic: a connection starts from it and follows it
   // until the peer says its state itself.
@@ -188,13 +216,15 @@ export class RtcManager {
 
   constructor(opts: RtcOptions) {
     this.signaler = 'signaler' in opts ? opts.signaler : wsSignaler(opts.send)
-    this.ice = opts.ice
+    // A sealed call's links are made so their frames can be transformed.
+    this.ice = user => (this.frames ? { ...opts.ice(user), ...frameConfig() } : opts.ice(user))
     this.mediaFor = opts.mediaFor
     this.gate = opts.gate
     this.detector = opts.detector ?? new SpeakingDetector()
     this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS
     this.graceMs = opts.graceMs ?? RECOVER_GRACE_MS
     this.restartDebounceMs = opts.restartDebounceMs ?? RESTART_DEBOUNCE_MS
+    this.sfuPlan = opts.sfu
     this.detector.onSpeak = (id, speaking) => {
       if (id === this.me) this.localSpeaking = speaking
       else {
@@ -247,9 +277,10 @@ export class RtcManager {
       throw new JoinAborted()
     }
     gateMic(local.getAudioTracks()[0], muted, this.gate)
-    this.offGate = this.gate.subscribe(() =>
+    this.offGate = this.gate.subscribe(() => {
       gateMic(this.local?.getAudioTracks()[0], this.muted, this.gate)
-    )
+      gateMic(this.server?.mic, this.muted, this.gate)
+    })
     this.muted = muted
     this.me = me
     this.sid = newSid()
@@ -272,6 +303,8 @@ export class RtcManager {
     this.offGate?.()
     this.offGate = null
     this.detector.clear()
+    this.dropServer()
+    this.hold.reset()
     for (const peer of this.peers.values()) this.close(peer)
     this.peers.clear()
     this.retired.clear()
@@ -315,6 +348,102 @@ export class RtcManager {
     for (const user of wanted) {
       if (!this.peers.has(user)) this.connect(user, this.target)
     }
+    this.route()
+    this.onChange()
+  }
+
+  // How this call's media goes now.
+  transport(): Transport {
+    const server = this.server
+    if (!server?.up) return 'mesh'
+    return [...this.peers.keys()].every(u => server.tracks.has(u)) ? 'sfu' : 'hybrid'
+  }
+
+  // Moves the call to or from the media server when the number of people crossed its threshold,
+  // at most once per hold-down.
+  private route() {
+    const plan = this.sfuPlan
+    const target = this.target
+    this.holdWake?.()
+    this.holdWake = null
+    if (!plan || !target) return
+    const want =
+      transportFor({
+        count: this.peers.size + 1,
+        at: plan.at(),
+        // The server link has no frame keys of its own: a sealed call stays on its links.
+        sfu: plan.offered(target) && this.frames === null,
+        peersOk: [...this.peers.keys()].map(() => true),
+        e2ee: plan.e2ee(target),
+        e2eeOk: e2eeSupported(),
+      }) !== 'mesh'
+    const now = time().now()
+    const use = this.hold.decide(want, now)
+    if (use && !this.server) this.openServer(plan, target)
+    else if (!use && this.server) this.dropServer()
+    const wake = this.hold.wakeAt(want, now)
+    if (wake !== null) this.holdWake = time().after(wake - now, () => this.route())
+  }
+
+  private openServer(plan: SfuPlan, target: RtcTarget) {
+    const source = this.local?.getAudioTracks()[0]
+    if (!source) return
+    const mic = source.clone()
+    gateMic(mic, this.muted, this.gate)
+    let server: ServerLink | null = null
+    const live = () => server !== null && this.server === server && this.target === target
+    const events: SfuEvents = {
+      track: (user, t) => {
+        if (!live() || !server) return
+        server.tracks.set(user, t)
+        this.reroute(user)
+      },
+      gone: user => {
+        if (!live() || !server?.tracks.delete(user)) return
+        this.reroute(user)
+      },
+      ended: () => {
+        if (!live()) return
+        this.hold.failed(time().now())
+        this.dropServer()
+      },
+    }
+    server = { link: plan.open(target, events), mic, up: false, tracks: new Map() }
+    this.server = server
+    const opened = server
+    opened.link
+      .join(mic)
+      .then(() => {
+        if (this.server !== opened) return
+        opened.up = true
+        for (const user of opened.tracks.keys()) this.reroute(user)
+        this.onChange()
+      })
+      .catch(() => events.ended())
+  }
+
+  // Leaves the media server; every peer gets and sends its microphone over the mesh again.
+  private dropServer() {
+    const server = this.server
+    if (!server) return
+    this.server = null
+    server.link.leave()
+    server.mic.stop()
+    for (const user of server.tracks.keys()) this.reroute(user)
+    this.onChange()
+  }
+
+  // Puts `user`'s microphone where it goes now: through the server while both are on it, else
+  // over the mesh link.
+  private reroute(user: string) {
+    const peer = this.peers.get(user)
+    if (!peer) return
+    const mic = peer.slots.mic
+    if (mic)
+      void peer.steps
+        .run(() => setOutputTrack(peer.pc, mic.sender, this.trackFor('mic', peer)))
+        .catch(this.failed(user, peer, 'rtc route'))
+    this.hear(user, peer)
     this.onChange()
   }
 
@@ -354,6 +483,7 @@ export class RtcManager {
   setMuted(muted: boolean) {
     this.muted = muted
     gateMic(this.local?.getAudioTracks()[0], muted, this.gate)
+    gateMic(this.server?.mic, muted, this.gate)
     for (const peer of this.peers.values()) peer.send({ muted })
     this.onChange()
   }
@@ -486,7 +616,10 @@ export class RtcManager {
   // The microphone follows the call. Each other track needs this viewer's
   // request for this capture, including the audio belonging to a shared screen.
   private trackFor(slot: Slot, peer: Peer): MediaStreamTrack | null {
-    if (slot === 'mic') return this.local?.getAudioTracks()[0] ?? null
+    if (slot === 'mic')
+      return this.server?.up && this.server.tracks.has(peer.user)
+        ? null
+        : (this.local?.getAudioTracks()[0] ?? null)
     if (slot === 'cam') return peer.watch.sends('camera', this.cameraId) ? this.videoTrack : null
     if (!peer.watch.sends('screen', this.shareId)) return null
     return (slot === 'screenAudio' ? this.screen?.audio : this.screen?.video) ?? null
@@ -539,10 +672,9 @@ export class RtcManager {
   }
 
   private connect(user: string, target: RtcTarget): Peer {
-    const pc = new RTCPeerConnection(
-      this.frames ? { ...this.ice(user), ...frameConfig() } : this.ice(user)
-    )
+    const pc = new RTCPeerConnection(this.ice(user))
     const peer: Peer = {
+      user,
       pc,
       target,
       polite: (this.me ?? '') < user,
@@ -711,7 +843,7 @@ export class RtcManager {
         slot === 'mic' || peer.watch.viewing(slot === 'cam' ? 'camera' : 'screen')
       )
     }
-    const mic = pick('mic')
+    const mic = this.server?.tracks.get(user) ?? pick('mic')
     peer.stream = syncStream(peer.stream, [mic, pick('cam')])
     peer.screen = syncStream(peer.screen, [pick('screen'), pick('screenAudio')])
     if (mic && mic !== peer.heard) {
@@ -880,9 +1012,15 @@ export class RtcManager {
   }
 }
 
-export const createRtc = (conn: InstanceConnection, ice: IceCache, gate: MicGateView) =>
+export const createRtc = (
+  conn: InstanceConnection,
+  ice: IceCache,
+  gate: MicGateView,
+  sfu?: SfuPlan
+) =>
   new RtcManager({
     signaler: wsSignaler(msg => conn.ws.sendVoice(msg)),
     ice: () => ice.config(),
     gate,
+    sfu,
   })

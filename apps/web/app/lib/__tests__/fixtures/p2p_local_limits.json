@@ -179,6 +179,7 @@
   "voice.keepMax": 40,
   "voice.fitAudio": 8,
   "voice.fitVideo": 4,
+  "voice.sfuAt": 5,
   "calls.ringMs": 30000,
   "calls.ringGraceMs": 5000,
   "calls.ringsPerMin": 5,

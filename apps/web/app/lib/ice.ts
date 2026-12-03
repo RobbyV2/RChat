@@ -339,3 +339,8 @@ export const probeAddress = (
       .catch(() => finish('unknown'))
   })
 }
+
+// The one peer connection of a call through the instance's media server: the instance ICE
+// config, with what the call's frame transforms need.
+export const openSfuPeer = (ice: IceCache, extra: RTCConfiguration = {}) =>
+  new RTCPeerConnection({ ...ice.config(), ...extra })

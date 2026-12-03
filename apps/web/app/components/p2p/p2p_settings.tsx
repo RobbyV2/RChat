@@ -405,6 +405,7 @@ function AdvancedLimits() {
 
   const account = useP2p(s => s.account)
   const info = useStore(s => s.instance)
+  const relayOffered = useStore(s => s.instance?.sfu === true && s.settings.sfu === true)
   const focus = useStore(
     s => s.activeDialog?.kind === 'settings' && s.activeDialog.focus === 'p2p_limits'
   )
@@ -449,6 +450,7 @@ function AdvancedLimits() {
         <p className="text-xs text-on-surface-variant">Storage on this device</p>
         {LIMIT_ROWS.map(([f, label]) => select(f, label))}
         {select('hiddenPauseMs', 'Keep syncing in the background on phones')}
+        {relayOffered && select('sfuAt', 'Use the server relay for calls above')}
         <Row gap="sm" justify="between" wrap>
           <p className="text-xs text-on-surface-variant">{LIMITS_LATER}</p>
           <Button
