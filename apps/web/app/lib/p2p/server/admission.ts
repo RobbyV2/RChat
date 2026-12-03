@@ -1,4 +1,5 @@
 import { isRecord } from '../../bytes'
+import { ONBOARDING_RUN } from '../../automation_device'
 import {
   assembleOnboarding,
   checkAnswers,
@@ -8,18 +9,20 @@ import {
   type OnbAnswers,
   type OnbPart,
 } from '../../automation'
-import { onboardingOf } from '../automation_docs'
+import { onboardingOf, type Docs } from '../automation_docs'
+import { mayAdmit } from '../automation_runner'
 import { serverWire } from '../db'
 import type { Message } from '../frames'
 import { liveCerts, peerId } from '../keys'
 import type { Session } from '../session'
-import { can, memberOf, membershipOf } from '../state'
-import { ROLES } from '../acl/rules'
+import { can, memberOf, membershipOf, permsOf, rankOf, roleRank } from '../state'
+import { ROLES, rulesOf } from '../acl/rules'
 import type { Summary } from '../acl/summary'
 import { malformed, unentitled, volume } from '../strike'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import { assignRole, revokeRole } from './roles'
+import { take, type Turn } from './runner'
 import { ServerError } from './types'
 
 // Admission to a P2P server whose onboarding names a Member role: a member without it waits.
@@ -58,14 +61,18 @@ const ID_MAX = 16
 const IN = 0
 const PENDING = 1
 
-// The server's onboarding config from the docs that apply.
-export async function configOf(cx: ServerCtx, room: string): Promise<Record<string, unknown>> {
-  const parts = onboardingOf(await roomDocs(cx, room))
+const assembled = (docs: Docs): Record<string, unknown> => {
+  const parts = onboardingOf(docs)
   return assembleOnboarding(
     Object.fromEntries(
       ONB_PARTS.flatMap((p: OnbPart) => (parts[p] ? [[p, parts[p]]] : []))
     ) as Partial<Record<OnbPart, unknown>>
   )
+}
+
+// The server's onboarding config from the docs that apply.
+export async function configOf(cx: ServerCtx, room: string): Promise<Record<string, unknown>> {
+  return assembled(await roomDocs(cx, room))
 }
 
 // The role that lets members in, when onboarding is on and names one the server has.
@@ -141,18 +148,24 @@ const offer = async (cx: ServerCtx, s: Session, a: OnbAnswer) => {
   return reply?.t === 'onb_answered' && reply.room === a.room && reply.ok === true
 }
 
-// Sends `a` to the online members who give roles until one lets us in.
+// Sends `a` to one device of each online member who gives roles: those whose devices run the
+// server's onboarding take turns letting us in. Whether one took it.
 const deliver = async (cx: ServerCtx, a: OnbAnswer) => {
   const s = cx.sumOf(a.room)
+  let took = false
   for (const ik of cx.joinedOthers(a.room)) {
     if (!admits(s, ik)) continue
     const d = cx.deps.node.anyDevicesOf(ik)
     for (const cert of d ? liveCerts(d.certs, d.revocations) : []) {
       const ses = await cx.deps.node.dialPeer(peerId(cert.dk), { rci: a.room })
-      if (ses?.remote?.ik === ik && (await offer(cx, ses, a))) return true
+      if (ses?.remote?.ik !== ik) continue
+      if (await offer(cx, ses, a)) {
+        took = true
+        break
+      }
     }
   }
-  return false
+  return took
 }
 
 // This device's own answer in `room`, kept until it is let in.
@@ -362,9 +375,10 @@ export async function onAnswer(cx: ServerCtx, m: Message, s: Session) {
   const st = cx.sumOf(room)
   if (cx.myMembership(room) !== 'join' || !admits(st, cx.me)) return reply(false)
   if (membershipOf(st, r.ik) !== 'join') return s.strike(unentitled('onb_answer'))
-  const config = await configOf(cx, room).catch(() => null)
+  const docs = await roomDocs(cx, room).catch(() => null)
+  const config = docs ? assembled(docs) : null
   const role = config ? memberRole(config, st) : null
-  if (!config || !role) return reply(false)
+  if (!docs || !config || !role) return reply(false)
   if (!waits(st, role, r.ik)) return reply(true)
   const read = checkAnswers(config, answers)
   if ('problems' in read) return reply(false)
@@ -379,10 +393,42 @@ export async function onAnswer(cx: ServerCtx, m: Message, s: Session) {
       left.map(x => String(x.kind))
     )
   }
-  try {
-    await cx.emit(room, 'assign', () => ({ to: r.ik, role }))
-  } catch {
-    return reply(false)
-  }
-  reply(true)
+  const turn = admission(cx, room, r.ik, role, docs.onboarding.requirements?.author ?? null)
+  const taken = take(cx, turn)
+  const first = await Promise.race([taken, Promise.resolve(null)])
+  reply(first === null || first === 'busy' || first === 'acted' || first === 'seen')
+  void taken.then(() => cx.changed(room))
 }
+
+const standingOf = (s: Summary, ik: string) => ({ bits: permsOf(s, ik), rank: rankOf(s, ik) })
+
+// Letting `ik` in by giving them the Member role, for the onboarding saved by `author`: this
+// device's turn among the members online who give roles, within both the author's authority and
+// its own.
+export const admission = (
+  cx: ServerCtx,
+  room: string,
+  ik: string,
+  role: string,
+  author: string | null
+): Turn => ({
+  room,
+  event: `onb\n${ik}`,
+  authors: author ? [author] : [],
+  automation: ONBOARDING_RUN,
+  locked: false,
+  pausable: false,
+  moderation: false,
+  allowed: s =>
+    author !== null &&
+    mayAdmit(
+      standingOf(s, author),
+      standingOf(s, cx.me),
+      { rank: rankOf(s, ik) },
+      { rank: roleRank(s, role), bits: s.roles[role]?.bits ?? 0 },
+      rulesOf(s.rules)
+    ),
+  eligible: (s, x) => admits(s, x),
+  done: s => !waits(s, role, ik),
+  act: () => cx.emit(room, 'assign', () => ({ to: ik, role })).then(() => {}),
+})

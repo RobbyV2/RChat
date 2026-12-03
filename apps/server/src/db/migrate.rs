@@ -449,7 +449,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 108: guest sessions of published P2P rooms (`room_guest_sessions`).
 /// 109: server automations (`automations`, `servers.automations_paused`,
 /// `servers.automations_version`, `audit_log.automation_id`).
-pub const SCHEMA_VERSION: i64 = 109;
+/// 110: the automation queue and its records (`automation_jobs`, `automation_dedupe`,
+/// `automation_effects`, `automation_runs`).
+pub const SCHEMA_VERSION: i64 = 110;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -495,6 +497,9 @@ pub(super) const ONBOARDING_VERSION: i64 = 103;
 /// The schema version that adds server automations.
 #[cfg(test)]
 pub(super) const AUTOMATIONS_VERSION: i64 = 109;
+/// The schema version that adds the automation queue.
+#[cfg(test)]
+pub(super) const AUTOMATION_QUEUE_VERSION: i64 = 110;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.

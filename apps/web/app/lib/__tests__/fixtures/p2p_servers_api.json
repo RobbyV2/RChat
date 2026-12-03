@@ -185,6 +185,7 @@
     "revokeRole",
     "roomLockOf",
     "roomProfileOf",
+    "runnables",
     "saveFrame",
     "search",
     "send",

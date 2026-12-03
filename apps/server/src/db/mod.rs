@@ -418,5 +418,15 @@ pub fn now() -> i64 {
     crate::clock::Clock::system().unix()
 }
 
+/// The database's time in Unix seconds, which every copy of the instance shares whatever its
+/// own clock says.
+pub async fn db_now(conn: &mut AnyConnection) -> sqlx::Result<i64> {
+    let sql = match conn.backend_name() {
+        "PostgreSQL" => "SELECT CAST(extract(epoch from now()) AS BIGINT)",
+        _ => "SELECT CAST(unixepoch() AS INTEGER)",
+    };
+    sqlx::query(sql).fetch_one(conn).await?.try_get(0)
+}
+
 #[cfg(test)]
 mod tests;

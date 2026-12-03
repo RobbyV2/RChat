@@ -3541,6 +3541,7 @@ async fn stale_rows_are_swept() {
             e2ee_handshakes: 0,
             e2ee_welcomes: 0,
             e2ee_expired: 0,
+            automations: 0,
         }
     );
     assert_eq!(
@@ -11392,6 +11393,8 @@ async fn automations_are_added_to_an_old_database_and_keep_its_servers_and_audit
     on_each_database("automations_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
+            "DROP TABLE automation_runs",
+            "DROP TABLE automation_jobs",
             "DROP TABLE automations",
             "DROP INDEX idx_audit_log_automation",
             "ALTER TABLE audit_log DROP COLUMN automation_id",
@@ -11444,6 +11447,85 @@ async fn automations_are_added_to_an_old_database_and_keep_its_servers_and_audit
                     count(&db, "SELECT COUNT(*) FROM automations WHERE enabled = 1 AND kit IS NULL AND events = 0 AND guard = 0 AND owner IS NULL AND status = 'ok' AND status_detail IS NULL AND runs = 0 AND last_run_at IS NULL").await,
                     1,
                     "the defaults of a new automation"
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_automation_queue_is_added_to_an_old_database_and_keeps_its_automations() {
+    on_each_database("automation_queue_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE automation_runs",
+            "DROP TABLE automation_effects",
+            "DROP TABLE automation_dedupe",
+            "DROP TABLE automation_jobs",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)",
+            "INSERT INTO automations(server, name, body, owner, runs, last_run_at, created_at, updated_at) VALUES('club', 'Welcome', '{}', 'alice', 4, 5, 9, 9)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::AUTOMATION_QUEUE_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM automations WHERE server = 'club' AND name = 'Welcome' AND owner = 'alice' AND runs = 4 AND last_run_at = 5 AND status = 'ok'").await,
+                1,
+                "{round}: the automation keeps its row"
+            );
+            for index in [
+                "idx_automation_jobs_due",
+                "idx_automation_jobs_dedupe",
+                "idx_automation_jobs_server",
+                "idx_automation_jobs_automation",
+                "idx_automation_jobs_username",
+                "idx_automation_dedupe_until",
+                "idx_automation_effects_at",
+                "idx_automation_runs_automation",
+                "idx_automation_runs_at",
+            ] {
+                assert_eq!(index_count(&db, index).await, 1, "{round}: {index}");
+            }
+            for table in [
+                "automation_jobs",
+                "automation_dedupe",
+                "automation_effects",
+                "automation_runs",
+            ] {
+                assert_eq!(
+                    count(&db, &format!("SELECT COUNT(*) FROM {table}")).await,
+                    round,
+                    "{round}: {table} keeps what was written"
+                );
+            }
+            if round == 0 {
+                for sql in [
+                    "INSERT INTO automation_jobs(server, automation_id, kind, due_at, created_at) SELECT 'club', id, 'event', 10, 10 FROM automations",
+                    "INSERT INTO automation_dedupe(key, until) VALUES('1:member_joined:bob', 20)",
+                    "INSERT INTO automation_effects(key, at) VALUES('1:member_joined:bob:a', 20)",
+                    "INSERT INTO automation_runs(automation_id, at, outcome) SELECT id, 20, 'ok' FROM automations",
+                ] {
+                    sqlx::query(sql).execute(&db).await.expect(sql);
+                }
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM automation_jobs WHERE payload = '{}' AND cause = '[]' AND claimed_by IS NULL AND claimed_until = 0 AND attempts = 0 AND dedupe IS NULL AND username IS NULL").await,
+                    1,
+                    "the defaults of a new job"
+                );
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM automation_runs WHERE detail = '{}'").await,
+                    1,
+                    "the defaults of a new run"
                 );
             }
             close(&db).await;

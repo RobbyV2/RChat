@@ -577,6 +577,10 @@ export interface ServerDeps {
   audio?: () => { muted: boolean; deafened: boolean }
   // Whether we let in people who come with the room's link.
   letIn?: () => LetIn
+  // "Run automations on this device", as this account chose it for this identity.
+  automations?: () => import('../../automation_device').DeviceRuns
+  // This device would run automations of `authors` in `room` and asks the member first.
+  askAutomations?: (room: string, authors: string[]) => void
   // How we chose to show in a room, and whether the account appears offline everywhere else.
   statusChoice?: (room: string) => import('../../place_presence').StatusChoice
   appearsOffline?: () => boolean

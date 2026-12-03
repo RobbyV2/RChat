@@ -88,6 +88,7 @@ export function createAccountPart(
     put,
     readAuto,
     readLetIn,
+    readRuns,
     readStatus,
     readHome,
     readOn,
@@ -463,6 +464,11 @@ export function createAccountPart(
         attachments: () => !p2pHost.textOnly(),
         ownFeatureChoices,
         letIn: () => readLetIn(username),
+        automations: () => readRuns(username),
+        askAutomations: (room: string, authors: string[]) => {
+          if (useP2p.getState().dialog) return
+          useP2p.setState({ dialog: { kind: 'automation_consent', room, authors } })
+        },
         statusChoice: (room: string) => readStatus(username)[room] ?? 'default',
         appearsOffline: () => owner.store.getState().me?.appear_offline === true,
       },

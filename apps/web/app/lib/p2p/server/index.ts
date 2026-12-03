@@ -83,6 +83,7 @@ import * as transfer from './transfer'
 import * as codes from './codes'
 import * as reports from './reports'
 import * as admission from './admission'
+import * as runner from './runner'
 import type { ReportStatus } from '../../reports'
 import type { RoomPause } from '../../invite_rules'
 import * as devices from './devices'
@@ -2077,6 +2078,11 @@ export class Servers {
   // Where this identity stands in `room` by the server's onboarding.
   myAdmission(room: string) {
     return admission.myAdmission(ctx(this), room)
+  }
+
+  // What this device may run of `room`'s automations, with who saved each.
+  runnables(room: string) {
+    return runner.runnables(ctx(this), room)
   }
 
   // The members of `room` who wait to be let in, with the answers this device got from them.

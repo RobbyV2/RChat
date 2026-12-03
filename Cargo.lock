@@ -6787,6 +6787,7 @@ version = "0.3.0"
 dependencies = [
  "age",
  "anyhow",
+ "arc-swap",
  "argon2",
  "async-trait",
  "aws-lc-rs",

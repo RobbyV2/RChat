@@ -1,4 +1,5 @@
 pub mod api;
+pub mod automations;
 pub mod bounded;
 pub mod bus;
 pub mod clock;

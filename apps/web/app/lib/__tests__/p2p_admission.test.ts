@@ -12,6 +12,11 @@ import type { MyOnboarding, ServerOnboarding, WaitingMember } from '../api/gen'
 import { memberRole, missingFor, waits } from '../p2p/server/admission'
 import type { Summary } from '../p2p/acl/summary'
 import { runGate } from '../p2p/member_gate'
+import { consent, NO_RUNS, type DeviceRuns } from '../automation_device'
+import { ROLES, rulesOf } from '../p2p/acl/rules'
+import { bit, toWire } from '../perms'
+import { order } from '../p2p/automation_runner'
+import { serverWire } from '../p2p/db'
 import {
   general,
   Hub,
@@ -20,6 +25,7 @@ import {
   ManualClock,
   pump,
   stopAll,
+  type Member,
 } from './p2p_server_net'
 
 const config = (role: string, lobby: string): OnboardingConfig => ({
@@ -161,6 +167,93 @@ describe('a hosted member', () => {
     const outside = { ...api, serverOnboarding: async () => ({}) as ServerOnboarding }
     expect((await hostedJoinSteps(outside, 'club').mine()).state).toBe('in')
   })
+})
+
+describe('admission through the runners of a P2P server', () => {
+  afterEach(() => stopAll())
+
+  const assigns = async (m: Member, room: string, to: string, role: string) =>
+    (
+      await m.store.db.getAllFromIndex(
+        'events',
+        'room_type_sort',
+        IDBKeyRange.bound([room, 'assign', ''], [room, 'assign', '\uffff'])
+      )
+    ).filter(r => {
+      const c = serverWire(r).c as Record<string, unknown> | undefined
+      return r.aseq !== undefined && c?.to === to && c.role === role
+    })
+
+  test('of two moderators online, only the one whose turn comes first gives the role, and a device runs only with its setting on and the author agreed to', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    let bobRuns: DeviceRuns = NO_RUNS
+    const asked: string[][] = []
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock, {
+      servers: {
+        automations: () => bobRuns,
+        askAutomations: (_room, authors) => void asked.push(authors),
+      },
+    })
+    const cora = await makeMember(hub, 'Cora', clock)
+    const dan = await makeMember(hub, 'Dan', clock)
+    const room = await a.servers.create('Guild')
+    const lobby = general(a, room)
+    await joinWithCode(clock, a, room, b)
+    const gate = await runGate(
+      a.servers,
+      room,
+      { role: null, name: 'Member', waitingRooms: [lobby], talk: false },
+      10
+    )
+    const give = (ROLES | toWire(bit('AssignRoles'), rulesOf(a.servers.sumOf(room).rules))) >>> 0
+    const mods = await a.servers.createRole(room, { name: 'Mods', color: 0x2e7d32, bits: give })
+    await a.servers.assignRole(room, b.node.ik, mods)
+    await a.servers.moveRole(room, mods, a.servers.sumOf(room).roles[gate.role].pos + 10)
+    expect('ok' in (await p2pOnboarding(a.servers, room).save(config(gate.role, lobby)))).toBe(true)
+    const sees = (m: Member, other: Member) => m.servers.gossip.online(room).has(other.node.ik)
+    await pump(
+      clock,
+      () =>
+        sees(a, b) &&
+        sees(b, a) &&
+        b.servers.sumOf(room).members[b.node.ik]?.roles.includes(mods) === true,
+      'Alice and Bob see each other online, Bob gives roles',
+      1_000
+    )
+    const runner = (m: Member, ik: string) =>
+      order(`onb\n${ik}`, [a.node.ik, b.node.ik])[0] === m.node.ik
+
+    // Bob's device has not agreed to run Alice's onboarding: it asks, and Alice's lets Cora in.
+    await joinWithCode(clock, a, room, cora)
+    const coraSteps = p2pJoinSteps(cora.servers, room)
+    await pump(clock, async () => (await coraSteps.mine()).state === 'pending', 'Cora waits')
+    await coraSteps.agree(1)
+    void coraSteps.answer({ why: ['art'] })
+    const isIn = (m: Member) => () =>
+      a.servers.sumOf(room).members[m.node.ik]?.roles.includes(gate.role) === true
+    await pump(clock, isIn(cora), 'Cora is let in', 250)
+    expect(asked.some(x => x.length === 1 && x[0] === a.node.ik)).toBe(true)
+    const coraAssigns = await assigns(a, room, cora.node.ik, gate.role)
+    expect(coraAssigns.map(r => r.sender)).toEqual([a.node.ik])
+
+    // Agreed: both devices run it, and only the first in the order gives Dan the role.
+    bobRuns = consent(NO_RUNS, room, a.node.ik)
+    await joinWithCode(clock, a, room, dan)
+    const danSteps = p2pJoinSteps(dan.servers, room)
+    await pump(clock, async () => (await danSteps.mine()).state === 'pending', 'Dan waits')
+    await danSteps.agree(1)
+    await danSteps.answer({ why: ['music'] })
+    await pump(clock, isIn(dan), 'Dan is let in', 250)
+    let turns = 0
+    await pump(clock, () => ++turns > 40, 'every turn passes', 500)
+    const first = runner(a, dan.node.ik) ? a : b
+    for (const m of [a, b])
+      expect((await assigns(m, room, dan.node.ik, gate.role)).map(r => r.sender)).toEqual([
+        first.node.ik,
+      ])
+  }, 180_000)
 })
 
 describe('the waiting list of a P2P server', () => {

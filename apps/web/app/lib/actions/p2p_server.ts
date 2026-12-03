@@ -14,6 +14,7 @@ import { viewingActions } from './viewing'
 import {
   AppWindow,
   Bell,
+  Bot,
   BellOff,
   CheckCheck,
   Copy,
@@ -382,6 +383,22 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = serverOf(ctx)
         if (t) identity().p2p.openDialog({ kind: 'server_settings', room: t.v.id })
+      },
+    },
+    {
+      id: 'p2p_server_automations_device',
+      title: 'Run automations on this device',
+      keywords: ['automations', 'runner', 'device'],
+      icon: Bot,
+      ...onServer,
+      order: 212,
+      available: ctx => {
+        const t = serverOf(ctx)
+        return !!t && t.v.me === 'join' && (ownsP2pServer(t.v, me()) || can(t.v, P.ManageRoles))
+      },
+      run: ctx => {
+        const t = serverOf(ctx)
+        if (t) identity().p2p.openDialog({ kind: 'automation_device', room: t.v.id })
       },
     },
     {

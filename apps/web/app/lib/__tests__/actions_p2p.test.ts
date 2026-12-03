@@ -373,6 +373,7 @@ describe("a P2P server's menu (rail tile and header)", () => {
       'Notification settings',
       'Invite People',
       'Server Settings',
+      'Run automations on this device',
       'Reports',
       'Edit Server Profile',
       'Create Category',

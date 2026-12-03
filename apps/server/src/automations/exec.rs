@@ -1,0 +1,579 @@
+//! Running a claimed job: the checks before an automation runs, its owner's authority before
+//! each action, the actions, and the run it leaves in `automation_runs`.
+
+use rchat_automation::model::{Action, ActionKind, Automation};
+use rchat_automation::onboarding::Gate;
+use rchat_automation::validate::{self, Needs};
+use rchat_perms::Mask;
+use rchat_settings::features::Automations;
+use serde::Serialize;
+use sqlx::{AnyConnection, Row};
+
+use super::cache::{Entry, Status};
+use super::queue::{Cause, EXPIRES, Job, Kind};
+use crate::api::Settings;
+use crate::api::access::plain_member_perms_in;
+use crate::api::access::switches::On;
+use crate::db::{db_now, lock_server};
+use crate::state::AppState;
+use crate::ws::WsEvent;
+
+/// How a run left its job.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RunOutcome {
+    /// Done with it: the job goes.
+    Done,
+    /// It can't run yet (its switch is off): the job waits as it was.
+    Wait,
+    /// Something failed that may pass: the job is tried again later.
+    Retry(String),
+}
+
+/// Why an automation or one of its actions did not run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Skip {
+    /// It is switched off.
+    Disabled,
+    /// Its body no longer passes the shared rules.
+    Invalid,
+    /// Its owner lacks a right it needs, is held or is gone.
+    PausedOwner,
+    /// Pause all is on and it isn't locked.
+    PausedAll,
+    /// Its cause chain is too long or comes back to it.
+    Loop,
+    /// The event waited longer than a day.
+    Expired,
+    /// The event made more jobs than `AUTOMATION_JOBS_PER_EVENT`.
+    EventCap,
+    /// The server had `AUTOMATION_JOBS_PER_SERVER` jobs queued.
+    QueueFull,
+    /// This kind of action or job doesn't run yet.
+    NotBuilt,
+}
+
+/// What a run came to, as `automation_runs.outcome` keeps it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Ok,
+    Skipped,
+    Paused,
+    Failed,
+    Expired,
+}
+
+impl Outcome {
+    pub fn name(self) -> &'static str {
+        match self {
+            Outcome::Ok => "ok",
+            Outcome::Skipped => "skipped",
+            Outcome::Paused => "paused",
+            Outcome::Failed => "failed",
+            Outcome::Expired => "expired",
+        }
+    }
+}
+
+/// An action that did not run, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Skipped {
+    pub aid: String,
+    pub why: Skip,
+}
+
+/// What `automation_runs.detail` keeps of a run.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Detail {
+    /// The job's kind.
+    pub job: &'static str,
+    /// The event's key, for an event job.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    /// Why the whole run was skipped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<Skip>,
+    /// The actions done, by `aid`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub done: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<Skipped>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<String>,
+    /// Why the automation paused during the run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused: Option<String>,
+}
+
+impl Detail {
+    fn of(job: &Job) -> Detail {
+        Detail {
+            job: job.kind.name(),
+            event: event_key(job),
+            ..Detail::default()
+        }
+    }
+}
+
+/// The key of the event a job is for, from its payload.
+pub fn event_key(job: &Job) -> Option<String> {
+    job.payload
+        .get("key")
+        .and_then(|k| k.as_str())
+        .map(str::to_string)
+}
+
+/// Writes a run of `automation` (when it still exists), counting it in `automations.runs` when
+/// `counted`.
+pub async fn record(
+    conn: &mut AnyConnection,
+    automation: i64,
+    at: i64,
+    outcome: Outcome,
+    detail: &Detail,
+    counted: bool,
+) -> sqlx::Result<()> {
+    let text = serde_json::to_string(detail).unwrap_or_else(|_| "{}".into());
+    sqlx::query("INSERT INTO automation_runs(automation_id, at, outcome, detail) SELECT $1, $2, $3, $4 WHERE EXISTS(SELECT 1 FROM automations WHERE id = $1)")
+        .bind(automation)
+        .bind(at)
+        .bind(outcome.name())
+        .bind(text)
+        .execute(&mut *conn)
+        .await?;
+    if counted {
+        sqlx::query("UPDATE automations SET runs = runs + 1, last_run_at = $2 WHERE id = $1")
+            .bind(automation)
+            .bind(at)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn record_on(
+    state: &AppState,
+    automation: i64,
+    at: i64,
+    outcome: Outcome,
+    detail: &Detail,
+    counted: bool,
+) -> sqlx::Result<()> {
+    let mut conn = state.db.acquire().await?;
+    record(&mut conn, automation, at, outcome, detail, counted).await
+}
+
+/// The run of a job whose every try failed.
+pub async fn failed(state: &AppState, job: &Job, why: &str) -> sqlx::Result<()> {
+    let Some(automation) = job.automation else {
+        return Ok(());
+    };
+    let mut conn = state.db.acquire().await?;
+    let now = db_now(&mut conn).await?;
+    let detail = Detail {
+        errors: vec![why.to_string()],
+        ..Detail::of(job)
+    };
+    record(&mut conn, automation, now, Outcome::Failed, &detail, true).await
+}
+
+/// The run of an `event` or `schedule` job dropped past due.
+pub async fn expired(conn: &mut AnyConnection, job: &Job, now: i64) -> sqlx::Result<()> {
+    let Some(automation) = job.automation else {
+        return Ok(());
+    };
+    let detail = Detail {
+        why: Some(Skip::Expired),
+        ..Detail::of(job)
+    };
+    record(conn, automation, now, Outcome::Expired, &detail, false).await
+}
+
+/// The decision that an automation's owner may act for it now: a member, not held, with these
+/// bits as a member (never staff powers). Only `owner_of` makes one.
+pub struct Owner {
+    pub name: String,
+    pub bits: Mask,
+}
+
+pub const OWNER_GONE: &str = "Its owner is gone";
+
+/// The owner of `entry` in `server`, or why it can't act: gone (no owner, or no longer a member)
+/// or held. A member who waits for the first time or is locked by the rules keeps their rights.
+async fn owner_of(
+    conn: &mut AnyConnection,
+    server: &str,
+    entry: &Entry,
+) -> sqlx::Result<Result<Owner, String>> {
+    let Some(name) = &entry.owner else {
+        return Ok(Err(OWNER_GONE.into()));
+    };
+    let gate: Option<i64> =
+        sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
+            .bind(server)
+            .bind(name)
+            .fetch_optional(&mut *conn)
+            .await?
+            .map(|r| r.try_get(0))
+            .transpose()?;
+    let held = |g: i64| {
+        u8::try_from(g)
+            .ok()
+            .and_then(|v| Gate::try_from(v).ok())
+            .unwrap_or(Gate::Held)
+            == Gate::Held
+    };
+    Ok(match gate {
+        None => Err(OWNER_GONE.into()),
+        Some(g) if held(g) => Err(format!("{name} is held in the waiting room")),
+        Some(_) => Ok(Owner {
+            bits: plain_member_perms_in(&mut *conn, server, name).await? as Mask,
+            name: name.clone(),
+        }),
+    })
+}
+
+fn lacks(owner: &Owner, needs: Needs) -> String {
+    format!(
+        "{} doesn't have {}",
+        owner.name,
+        needs.lacking(owner.bits).names().join(", ")
+    )
+}
+
+/// Moves automation `id` of `server` from `from` to `to`, bumps the server's version and tells
+/// every copy. False when it wasn't at `from`.
+async fn restatus(
+    state: &AppState,
+    server: &str,
+    id: i64,
+    from: &str,
+    to: &str,
+    detail: Option<&str>,
+) -> sqlx::Result<bool> {
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let moved = sqlx::query(
+        "UPDATE automations SET status = $1, status_detail = $2 WHERE id = $3 AND server = $4 AND status = $5",
+    )
+    .bind(to)
+    .bind(detail)
+    .bind(id)
+    .bind(server)
+    .bind(from)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        == 1;
+    let version = match moved {
+        true => Some(
+            sqlx::query("UPDATE servers SET automations_version = automations_version + 1 WHERE name = $1 RETURNING automations_version")
+                .bind(server)
+                .fetch_one(&mut *tx)
+                .await?
+                .try_get::<i64, _>(0)?,
+        ),
+        false => None,
+    };
+    tx.commit().await?;
+    if let Some(version) = version {
+        state.automations.cache.forget(server);
+        state.hub.broadcast(WsEvent::AutomationsChanged {
+            server: server.to_string(),
+            version,
+        });
+    }
+    Ok(moved)
+}
+
+/// Pauses automation `id` because of its owner.
+async fn pause(state: &AppState, server: &str, id: i64, why: &str) -> sqlx::Result<bool> {
+    restatus(state, server, id, "ok", "paused_owner", Some(why)).await
+}
+
+/// Queues an `owner_check` for every automation `username` owns in `server`, on the caller's
+/// transaction: the member and role changes that can change an owner's rights call it.
+pub async fn queue_owner_checks(
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+) -> sqlx::Result<u64> {
+    let now = db_now(&mut *conn).await?;
+    Ok(sqlx::query("INSERT INTO automation_jobs(server, username, automation_id, kind, due_at, created_at) SELECT server, owner, id, 'owner_check', $3, $3 FROM automations WHERE server = $1 AND owner = $2")
+        .bind(server)
+        .bind(username)
+        .bind(now)
+        .execute(conn)
+        .await?
+        .rows_affected())
+}
+
+/// Runs a claimed job. `now` is the database's time at the claim.
+pub async fn run(state: &AppState, job: &Job, now: i64) -> RunOutcome {
+    let ran = match job.kind {
+        Kind::Event | Kind::Schedule => Box::pin(automation(state, job, now)).await,
+        Kind::OwnerCheck => Box::pin(owner_check(state, job)).await,
+        Kind::Undo | Kind::Finish | Kind::Onboarding | Kind::Personal => {
+            Box::pin(kept(state, job, now)).await
+        }
+    };
+    ran.unwrap_or_else(|e| RunOutcome::Retry(e.to_string()))
+}
+
+/// What the job's automation is, read through the cache: `None` when the job has no server or
+/// automation any more.
+async fn entry_of(
+    state: &AppState,
+    conn: &mut AnyConnection,
+    job: &Job,
+) -> sqlx::Result<Option<(String, std::sync::Arc<super::cache::Rules>, i64)>> {
+    let (Some(server), Some(id)) = (&job.server, job.automation) else {
+        return Ok(None);
+    };
+    let caps = state.limits.automation_caps();
+    let Some(rules) = state.automations.cache.rules(conn, &caps, server).await? else {
+        return Ok(None);
+    };
+    Ok(rules.get(id).is_some().then(|| (server.clone(), rules, id)))
+}
+
+/// A run of an automation for an event or a schedule slot.
+async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOutcome> {
+    let settings = Settings::cached(&state.db).await;
+    let Some(on) = On::<Automations>::at_site(&settings) else {
+        return Ok(RunOutcome::Wait);
+    };
+    if job.kind.expires() && job.due_at < now - EXPIRES {
+        let mut conn = state.db.acquire().await?;
+        expired(&mut conn, job, now).await?;
+        return Ok(RunOutcome::Done);
+    }
+    let mut conn = state.db.acquire().await?;
+    let Some((server, rules, id)) = entry_of(state, &mut conn, job).await? else {
+        return Ok(RunOutcome::Done);
+    };
+    let Some(entry) = rules.get(id) else {
+        return Ok(RunOutcome::Done);
+    };
+    let skipped = |why: Skip| Detail {
+        why: Some(why),
+        ..Detail::of(job)
+    };
+    let skip = match (entry.enabled, entry.status, &entry.rules) {
+        (false, _, _) => Some(Skip::Disabled),
+        (true, Status::PausedOwner, _) => Some(Skip::PausedOwner),
+        (true, Status::Invalid | Status::Unknown, _) => Some(Skip::Invalid),
+        (true, Status::Ok, None) => {
+            drop(conn);
+            restatus(
+                state,
+                &server,
+                id,
+                "ok",
+                "invalid",
+                Some("It no longer passes the checks"),
+            )
+            .await?;
+            record_on(
+                state,
+                id,
+                now,
+                Outcome::Skipped,
+                &skipped(Skip::Invalid),
+                false,
+            )
+            .await?;
+            return Ok(RunOutcome::Done);
+        }
+        (true, Status::Ok, Some(_)) if rules.paused && !entry.locked() => Some(Skip::PausedAll),
+        (true, Status::Ok, Some(_)) if !job.cause.sound() || job.cause.ids().contains(&id) => {
+            Some(Skip::Loop)
+        }
+        (true, Status::Ok, Some(_)) => None,
+    };
+    if let Some(why) = skip {
+        record(&mut conn, id, now, Outcome::Skipped, &skipped(why), false).await?;
+        return Ok(RunOutcome::Done);
+    }
+    let Some((body, _)) = entry.live() else {
+        return Ok(RunOutcome::Done);
+    };
+    let standing = owner_of(&mut conn, &server, entry).await?;
+    drop(conn);
+    let owner = match standing {
+        Ok(owner) => owner,
+        Err(why) => {
+            pause(state, &server, id, &why).await?;
+            let detail = Detail {
+                paused: Some(why),
+                ..Detail::of(job)
+            };
+            record_on(state, id, now, Outcome::Paused, &detail, false).await?;
+            return Ok(RunOutcome::Done);
+        }
+    };
+    let run = Run {
+        state,
+        server: &server,
+        automation: body,
+        owner: &owner,
+        job,
+        cause: job.cause.then(id),
+        _on: &on,
+    };
+    let mut detail = Detail::of(job);
+    let mut outcome = Outcome::Ok;
+    for action in &body.actions {
+        let needs = validate::needs_of(&action.kind);
+        if !needs.met_by(owner.bits) {
+            let why = lacks(&owner, needs);
+            pause(state, &server, id, &why).await?;
+            detail.paused = Some(why);
+            outcome = Outcome::Paused;
+            break;
+        }
+        match Box::pin(act(&run, action)).await {
+            Acted::Done => detail.done.push(action.aid.clone()),
+            Acted::Skipped(why) => detail.skipped.push(Skipped {
+                aid: action.aid.clone(),
+                why,
+            }),
+        }
+    }
+    if outcome == Outcome::Ok && detail.done.is_empty() && !detail.skipped.is_empty() {
+        outcome = Outcome::Skipped;
+    }
+    record_on(state, id, now, outcome, &detail, true).await?;
+    Ok(RunOutcome::Done)
+}
+
+/// Pauses or resumes an automation by its owner's rights now. Only an automation paused for its
+/// owner resumes; an invalid one stays as it is.
+async fn owner_check(state: &AppState, job: &Job) -> sqlx::Result<RunOutcome> {
+    let mut conn = state.db.acquire().await?;
+    let Some((server, rules, id)) = entry_of(state, &mut conn, job).await? else {
+        return Ok(RunOutcome::Done);
+    };
+    let Some(entry) = rules.get(id) else {
+        return Ok(RunOutcome::Done);
+    };
+    let Some((body, _)) = &entry.rules else {
+        return Ok(RunOutcome::Done);
+    };
+    let needs = validate::needs(body);
+    let standing = owner_of(&mut conn, &server, entry).await?;
+    drop(conn);
+    match (entry.status, standing) {
+        (Status::PausedOwner, Ok(owner)) if needs.met_by(owner.bits) => {
+            restatus(state, &server, id, "paused_owner", "ok", None).await?;
+        }
+        (Status::Ok, Ok(owner)) if !needs.met_by(owner.bits) => {
+            pause(state, &server, id, &lacks(&owner, needs)).await?;
+        }
+        (Status::Ok, Err(why)) => {
+            pause(state, &server, id, &why).await?;
+        }
+        (Status::Ok | Status::PausedOwner | Status::Invalid | Status::Unknown, _) => {}
+    }
+    Ok(RunOutcome::Done)
+}
+
+/// `undo`, `finish`, `onboarding` and `personal` jobs: they run whatever the automation's status,
+/// owner or Pause all say. None of their kinds is built yet; the run says so.
+async fn kept(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOutcome> {
+    if let Some(id) = job.automation {
+        let detail = Detail {
+            why: Some(Skip::NotBuilt),
+            ..Detail::of(job)
+        };
+        record_on(state, id, now, Outcome::Skipped, &detail, false).await?;
+    }
+    Ok(RunOutcome::Done)
+}
+
+/// One run of an automation as its owner, within the cause chain its actions pass on.
+pub struct Run<'a> {
+    pub state: &'a AppState,
+    pub server: &'a str,
+    pub automation: &'a Automation,
+    pub owner: &'a Owner,
+    pub job: &'a Job,
+    /// The cause of every event this run's actions make.
+    pub cause: Cause,
+    _on: &'a On<'a, Automations>,
+}
+
+/// What one action came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Acted {
+    Done,
+    Skipped(Skip),
+}
+
+/// Carries out one action after its owner's authority was checked.
+async fn act(run: &Run<'_>, action: &Action) -> Acted {
+    match &action.kind {
+        ActionKind::Block { .. }
+        | ActionKind::DeleteMessage
+        | ActionKind::Timeout { .. }
+        | ActionKind::Kick
+        | ActionKind::Ban { .. }
+        | ActionKind::Hold { .. }
+        | ActionKind::Quarantine { .. }
+        | ActionKind::StripRoles => moderation(run, action),
+        ActionKind::AddRole { .. }
+        | ActionKind::RemoveRole { .. }
+        | ActionKind::ToggleRole { .. } => roles(run, action),
+        ActionKind::Notify { .. }
+        | ActionKind::Reply { .. }
+        | ActionKind::SendMessage { .. }
+        | ActionKind::React { .. }
+        | ActionKind::StartThread { .. }
+        | ActionKind::Pin
+        | ActionKind::Log { .. }
+        | ActionKind::Alert { .. }
+        | ActionKind::Report { .. }
+        | ActionKind::PostPanel { .. }
+        | ActionKind::Repost
+        | ActionKind::Sticky => posts(run, action),
+        ActionKind::LockChannel { .. }
+        | ActionKind::UnlockChannel { .. }
+        | ActionKind::Slowmode { .. }
+        | ActionKind::RenameChannel { .. }
+        | ActionKind::DeleteOlder { .. }
+        | ActionKind::PauseJoins { .. }
+        | ActionKind::RequireApproval { .. } => channels(run, action),
+        ActionKind::CounterAdd { .. }
+        | ActionKind::CounterSet { .. }
+        | ActionKind::WebhookOut { .. }
+        | ActionKind::OpenTicket
+        | ActionKind::CreateRoom
+        | ActionKind::PostGiveaway => kits(run, action),
+    }
+}
+
+/// Timeouts, kicks, bans, holds and blocks.
+fn moderation(_run: &Run<'_>, _action: &Action) -> Acted {
+    Acted::Skipped(Skip::NotBuilt)
+}
+
+/// Roles given and taken.
+fn roles(_run: &Run<'_>, _action: &Action) -> Acted {
+    Acted::Skipped(Skip::NotBuilt)
+}
+
+/// Posts, replies, reactions, pins, logs and alerts.
+fn posts(_run: &Run<'_>, _action: &Action) -> Acted {
+    Acted::Skipped(Skip::NotBuilt)
+}
+
+/// Channel and server changes.
+fn channels(_run: &Run<'_>, _action: &Action) -> Acted {
+    Acted::Skipped(Skip::NotBuilt)
+}
+
+/// Counters, outgoing webhooks, tickets, rooms and giveaways.
+fn kits(_run: &Run<'_>, _action: &Action) -> Acted {
+    Acted::Skipped(Skip::NotBuilt)
+}

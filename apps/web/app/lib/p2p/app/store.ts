@@ -24,6 +24,7 @@ import type { IdentityScope } from './scope'
 import type { DeviceSchedule } from '../scheduled'
 import type { ScheduledItem } from '../../scheduled'
 import { jsonObject, jsonOr } from '../../schema'
+import { NO_RUNS, parseRuns, runsText, type DeviceRuns } from '../../automation_device'
 import {
   parseStoredChoices,
   storedChoicesDoc,
@@ -46,6 +47,10 @@ export type P2pDialog =
   | { kind: 'server_invite'; room: string; ch?: string }
   | { kind: 'server_settings'; room: string; tab?: ServerTab }
   | { kind: 'server_profile'; room: string }
+  // "Run automations on this device" of a server, and the question before this device first runs
+  // automations saved by `authors` there.
+  | { kind: 'automation_device'; room: string }
+  | { kind: 'automation_consent'; room: string; authors: string[] }
   | { kind: 'profile_reset'; room: string; ik: string }
   | { kind: 'admin'; room: string; ik: string }
   | { kind: 'channel_features'; room: string; ch: string; fromSettings?: true }
@@ -381,6 +386,10 @@ export const autoKey = (username: string) => `rchat_p2p_auto:${username}`
 // server.
 export const letInKey = (username: string) => `rchat_p2p_let_in:${username}`
 
+// "Run automations on this device" per account: by P2P server, whether this device runs its
+// automations, whose it agreed to run and which it leaves to other devices (automation_device.ts).
+export const runsKey = (username: string) => `rchat_p2p_automations:${username}`
+
 export const parseLetIn = (raw: string | null): LetIn => {
   const v = raw ? (jsonOr(raw, jsonObject, null) as { v?: unknown; on?: unknown } | null) : null
   return v?.v === 1 && (v.on === 'on' || v.on === 'off' || v.on === 'auto') ? v.on : 'auto'
@@ -671,6 +680,20 @@ export function createStorePart(scope: IdentityScope) {
     writeLocal(scope.scoped(letInKey(username)), JSON.stringify({ v: 1, on }))
   }
 
+  const readRuns = (username: string | null): DeviceRuns => {
+    if (!username) return NO_RUNS
+    try {
+      return parseRuns(readLocal(scope.scoped(runsKey(username))))
+    } catch {
+      return NO_RUNS
+    }
+  }
+
+  const writeRuns = (username: string | null, runs: DeviceRuns) => {
+    if (!username || !scope.current(username)) return
+    writeLocal(scope.scoped(runsKey(username)), runsText(runs))
+  }
+
   const readStatus = (username: string | null): StoredChoices => {
     if (!username) return {}
     try {
@@ -723,6 +746,8 @@ export function createStorePart(scope: IdentityScope) {
     readAuto,
     readLetIn,
     writeLetIn,
+    readRuns,
+    writeRuns,
     readStatus,
     writeStatus,
     chatScope,

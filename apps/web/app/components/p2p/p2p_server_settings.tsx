@@ -37,6 +37,7 @@ import { Button } from '../controls'
 import { sharedSection } from '../settings_sections'
 import { OverviewSection } from '../overview_section'
 import { MemberSearchSection } from '../member_search_section'
+import { AutomationDeviceSetting, runsAutomations } from './automation_device'
 import { P2pMemberListSettings } from './p2p_member_list'
 import { P2pVisitorsSection } from './p2p_visitors'
 
@@ -70,6 +71,7 @@ function Overview({ v }: { v: ServerView }) {
         <p className="text-sm">Member list</p>
         <P2pMemberListSettings v={v} />
       </Stack>
+      {runsAutomations(v, me) && <AutomationDeviceSetting v={v} />}
       <Note>
         This server is stored on its members&apos; devices. {v.joined}{' '}
         {v.joined === 1 ? 'member' : 'members'}, {v.online} online now.

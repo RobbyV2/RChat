@@ -208,6 +208,34 @@ export const pressLive = (seen: number, now: number) => now - seen <= PRESS_MAX_
 // fits in the other half, given the ops this runner made in the rate's window.
 export const roomForPanelOp = (recent: number, rate: number) => (recent + 1) * 2 <= rate
 
+// Whether a runner that made `recent` ACL ops in the rate's window may make one more: kicks and
+// bans up to its whole rate, everything else up to half of it.
+export const withinRate = (recent: number, rate: number, moderation: boolean) =>
+  moderation ? recent + 1 <= rate : roomForPanelOp(recent, rate)
+
+// Why a runner that would act on an event stands down: the server's automations are paused and
+// this one isn't locked, the doc's author and the runner don't both cover the action, or the op
+// would cut into the share of the runner's ACL rate kept for kicks and bans.
+export type StandDown = 'paused' | 'authority' | 'rate'
+
+export interface RunCheck {
+  paused: boolean
+  locked: boolean
+  allowed: boolean
+  recent: number
+  rate: number
+  moderation: boolean
+}
+
+export const standsDown = (c: RunCheck): StandDown | null =>
+  c.paused && !c.locked
+    ? 'paused'
+    : !c.allowed
+      ? 'authority'
+      : !withinRate(c.recent, c.rate, c.moderation)
+        ? 'rate'
+        : null
+
 // An ACL event about a member, as far as welcome and leave messages read it. `grandfathered`:
 // an assign the onboarding wizard sent for a member already there. `held`: the member held the
 // role before this assign (a second runner's duplicate).

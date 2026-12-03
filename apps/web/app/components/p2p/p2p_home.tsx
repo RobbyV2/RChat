@@ -1,5 +1,6 @@
 'use client'
 
+import { AutomationConsentDialog, AutomationDeviceDialog } from './automation_device'
 import { PersonalNote } from '../personal_note'
 import { PictureMenu } from '../picture_menu'
 import { Covered } from '../covered'
@@ -883,6 +884,16 @@ function P2pDialogsBody() {
       return <ServerSettingsDialog key={dialog.room} room={dialog.room} tab={dialog.tab} />
     case 'server_profile':
       return <ServerProfileDialog key={dialog.room} room={dialog.room} />
+    case 'automation_device':
+      return <AutomationDeviceDialog key={dialog.room} room={dialog.room} />
+    case 'automation_consent':
+      return (
+        <AutomationConsentDialog
+          key={`${dialog.room}\n${dialog.authors.join(',')}`}
+          room={dialog.room}
+          authors={dialog.authors}
+        />
+      )
     case 'profile_reset':
       return (
         <ProfileResetDialog

@@ -367,6 +367,7 @@ async fn bump(conn: &mut sqlx::AnyConnection, server: &str) -> Result<i64, ApiEr
 }
 
 fn changed(state: &AppState, server: &str, version: i64) {
+    state.automations.cache.forget(server);
     state.hub.broadcast(WsEvent::AutomationsChanged {
         server: server.to_string(),
         version,

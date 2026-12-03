@@ -1,3 +1,5 @@
+import type { DeviceRuns } from '../../automation_device'
+import type { Runnable } from '../server/runner'
 import { guestLabel } from '../../guest_voice'
 import { guestIdOf } from '../voice_guests'
 import { roomSwitches } from '../../place/features'
@@ -1050,6 +1052,12 @@ export function createServersPart(
     // while this tab runs no servers.
     signedListing: (room: string, ts: number) =>
       state.servers ? state.servers.signedListing(room, ts) : undefined,
+    // "Run automations on this device", for this account's identity, and what this device may run
+    // of a room's automations.
+    automationRuns: () => state.readRuns(state.useP2p.getState().account),
+    setAutomationRuns: (runs: DeviceRuns) => state.writeRuns(state.useP2p.getState().account, runs),
+    runnables: (room: string): Promise<Runnable[]> =>
+      state.servers?.runnables(room) ?? Promise.resolve([]),
     // Whether this account's devices let in people who come with a room's link.
     letIn: () => state.readLetIn(state.useP2p.getState().account),
     setLetIn: (on: LetIn) => state.writeLetIn(state.useP2p.getState().account, on),
