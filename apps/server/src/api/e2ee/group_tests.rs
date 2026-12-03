@@ -219,6 +219,14 @@ async fn group_binding_checked_on_create() {
     .await
     .expect("seen");
     assert_eq!((seen.epoch, seen.pending_for_me), (0, false));
+    let dm: i64 = sqlx::query_scalar("SELECT id FROM dms WHERE user_a = 'alice'")
+        .fetch_one(&state.db)
+        .await
+        .expect("dm");
+    assert_eq!(
+        (seen.generation, seen.dm_id, seen.dm_users.clone()),
+        (1, Some(dm), vec!["alice".to_string(), "bob".to_string()])
+    );
     done(state, path).await;
 }
 

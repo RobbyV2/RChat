@@ -39,6 +39,7 @@ import { serversSlice } from './slices/servers'
 import { rtcSlice, withoutVoiceRooms } from './slices/rtc'
 import { BOOT_RETRY_MS, sessionSlice } from './slices/session'
 import { menuActions, uiSlice } from './slices/ui'
+import { E2EE_EMPTY, e2eeSlice } from './slices/e2ee'
 
 import { friendsInitial, friendsSlice } from './friends_store'
 import { pollsSlice } from './polls_store'
@@ -84,13 +85,6 @@ export const IGNORED = [
   'reports_changed',
   'tokens_revoked',
   'user_shown',
-  'e2ee_device',
-  'e2ee_identity',
-  'e2ee_keypackages_low',
-  'e2ee_handshake',
-  'e2ee_welcome',
-  'e2ee_commit_request',
-  'e2ee_create_request',
   'e2ee_approval',
   'e2ee_verify',
   'e2ee_call',
@@ -115,6 +109,8 @@ export function createChatStore(acct: AccountSession) {
   let sessionHub!: ReturnType<typeof sessionSlice>
   let bindRtcMedia!: () => () => void
   let followVoiceRights!: (s: RChatState, prev: RChatState) => void
+  let followE2ee!: (s: RChatState, prev: RChatState) => void
+  let stopE2ee!: () => void
   let unbindMedia: (() => void) | undefined
   const chatStore = createStore<RChatState>()((set, get) => {
     const { confirmDeleteMessage, noteMemberTimeouts, noteTimeout } = menuActions(
@@ -173,6 +169,10 @@ export function createChatStore(acct: AccountSession) {
         for (const id of ids) if (findMessage(id)) dropDeleted(id, threadRootId, server, false)
       },
     })
+
+    const e2eeHub = e2eeSlice(set, get, { acct })
+    followE2ee = e2eeHub.follow
+    stopE2ee = e2eeHub.forget
 
     const rtcHub = rtcSlice(set, get, { acct, act, fail, saveCallRoute })
     bindRtcMedia = rtcHub.bindMedia
@@ -404,6 +404,7 @@ export function createChatStore(acct: AccountSession) {
       messagesHub.handlers,
       rtcHub.handlers,
       sessionHub.handlers,
+      e2eeHub.handlers,
     ]
     type Routed =
       | keyof typeof presenceHub.handlers
@@ -412,11 +413,13 @@ export function createChatStore(acct: AccountSession) {
       | keyof typeof messagesHub.handlers
       | keyof typeof rtcHub.handlers
       | keyof typeof sessionHub.handlers
+      | keyof typeof e2eeHub.handlers
     const unrouted: Record<Exclude<WsEvent['type'], Routed | Ignored>, never> = {}
     void unrouted
     routed = tables
 
     return {
+      e2ee: E2EE_EMPTY,
       token: null,
       me: null,
       guest: false,
@@ -725,6 +728,7 @@ export function createChatStore(acct: AccountSession) {
   const unsubscribeStore = chatStore.subscribe((s, prev) => {
     if (s.servers !== prev.servers) hideClosedRoom(s)
     followVoiceRights(s, prev)
+    followE2ee(s, prev)
     updateSearchAccess(s, prev)
     if (s.settings !== prev.settings) sessionHub.p2pGate.settings(s.settings)
     if (
@@ -785,6 +789,7 @@ export function createChatStore(acct: AccountSession) {
       unbindMedia = undefined
       unsubscribeStore()
       unsubscribeViewing()
+      stopE2ee()
       sessionHub.dispose()
       clearConnectionCredentials()
       resetSessionCaches()

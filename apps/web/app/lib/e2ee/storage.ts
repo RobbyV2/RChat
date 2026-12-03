@@ -34,10 +34,18 @@ export interface LeafInterval {
   to: number | null
 }
 
-export interface GroupRecord {
+// What the page keeps track of for a group: the last handshake read, when the epoch started
+// and when this device last committed (server seconds).
+export interface GroupMeta {
   gid: string
-  blob: Uint8Array
   epoch: number
+  after: number
+  at: number
+  ownAt: number | null
+}
+
+export interface GroupRecord extends GroupMeta {
+  blob: Uint8Array
   exports: EpochExport[]
   leafMap: LeafInterval[]
   seen: { epoch: number; highestId: number; end: number | null }[]
@@ -56,9 +64,7 @@ export interface DeviceRow {
   packages: Sealed
 }
 
-interface StoredGroup {
-  gid: string
-  epoch: number
+interface StoredGroup extends GroupMeta {
   blob: Sealed
   leafMap: LeafInterval[]
   seen: GroupRecord['seen']
@@ -214,22 +220,37 @@ const sealExport = async (key: CryptoKey, gid: string, e: EpochExport): Promise<
 })
 
 // Writes a merge: the group's blob at its new epoch, the exports it brings (the new epoch's,
-// and the previous one with its end) and the leaf map's changes, in one transaction. A failure
-// leaves the previous epoch's record whole.
-export const writeMerge = async (db: E2eeDb, key: CryptoKey, rec: GroupRecord) => {
+// and the previous one with its end, or `closing` to end an epoch already kept) and the leaf
+// map's changes, in one transaction. A failure leaves the previous epoch's record whole.
+export const writeMerge = async (
+  db: E2eeDb,
+  key: CryptoKey,
+  rec: GroupRecord,
+  closing?: { epoch: number; end: number }
+) => {
   const group: StoredGroup = {
     gid: rec.gid,
     epoch: rec.epoch,
+    after: rec.after,
+    at: rec.at,
+    ownAt: rec.ownAt,
     blob: await seal(key, groupAad('blob', rec.gid, rec.epoch), rec.blob),
     leafMap: rec.leafMap,
     seen: rec.seen,
   }
   const exports = await Promise.all(rec.exports.map(e => sealExport(key, rec.gid, e)))
   const t = tx(db, ['groups', 'exports'], 'readwrite')
+  const ending = async () => {
+    if (!closing) return
+    const store = t.objectStore('exports')
+    const kept = (await store.get([rec.gid, closing.epoch])) as StoredExport | undefined
+    if (kept && kept.end === null) await store.put({ ...kept, end: closing.end })
+  }
   try {
     await Promise.all([
       t.objectStore('groups').put(group),
       ...exports.map(e => t.objectStore('exports').put(e)),
+      ending(),
     ])
   } catch (e) {
     void t.done.catch(() => {})
@@ -270,6 +291,9 @@ export const readGroup = async (
     return {
       gid,
       epoch: group.epoch,
+      after: group.after ?? 0,
+      at: group.at ?? 0,
+      ownAt: group.ownAt ?? null,
       blob: await unseal(key, groupAad('blob', gid, group.epoch), group.blob),
       exports,
       leafMap: group.leafMap,
@@ -282,3 +306,32 @@ export const readGroup = async (
 
 export const groupIds = async (db: E2eeDb): Promise<string[]> =>
   (await tx(db, ['groups'], 'readonly').objectStore('groups').getAllKeys()) as string[]
+
+// Every group's page-side facts, without opening anything sealed.
+export const groupMetas = async (db: E2eeDb): Promise<GroupMeta[]> => {
+  const rows = (await tx(db, ['groups'], 'readonly')
+    .objectStore('groups')
+    .getAll()) as Partial<StoredGroup>[]
+  return rows.flatMap(g =>
+    typeof g.gid === 'string' && typeof g.epoch === 'number'
+      ? [{ gid: g.gid, epoch: g.epoch, after: g.after ?? 0, at: g.at ?? 0, ownAt: g.ownAt ?? null }]
+      : []
+  )
+}
+
+// The group's leaf map and highest ids seen, kept as they are while its blob moves on.
+export const groupFacts = async (db: E2eeDb, gid: string) => {
+  const g = (await tx(db, ['groups'], 'readonly').objectStore('groups').get(gid)) as
+    StoredGroup | undefined
+  return g ? { meta: g as GroupMeta, leafMap: g.leafMap, seen: g.seen } : null
+}
+
+// Removes a group and every export kept for it.
+export const dropGroup = async (db: E2eeDb, gid: string) => {
+  const t = tx(db, ['groups', 'exports'], 'readwrite')
+  await Promise.all([
+    t.objectStore('groups').delete(gid),
+    t.objectStore('exports').delete(IDBKeyRange.bound([gid, 0], [gid, Number.MAX_SAFE_INTEGER])),
+  ])
+  await t.done
+}

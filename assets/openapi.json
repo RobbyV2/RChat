@@ -12043,7 +12043,7 @@
           "End-to-end encryption"
         ],
         "summary": "Upload KeyPackages",
-        "description": "Adds single-use KeyPackages to one of your devices, up to `E2EE_KEYPACKAGES_PER_DEVICE` (32)\nheld by default, and optionally replaces its last-resort one. Each is checked as at\nregistration. Emits `e2ee_keypackages_low` when fewer than half the stock stays usable.\nRequires a bearer token. General rate-limit bucket.",
+        "description": "Adds single-use KeyPackages to one of your devices, up to `E2EE_KEYPACKAGES_PER_DEVICE` (32)\nusable ones by default (those that outlast the kept log by a week; older ones stay until\nthey expire and don't count), and optionally replaces its last-resort one. Each is checked as at\nregistration. Emits `e2ee_keypackages_low` when fewer than half the stock stays usable.\nRequires a bearer token. General rate-limit bucket.",
         "operationId": "e2ee_upload_keypackages",
         "parameters": [
           {
@@ -13902,7 +13902,7 @@
           "End-to-end encryption"
         ],
         "summary": "List a person's encryption devices",
-        "description": "The account's identity key, account record, key changes and devices, 50 devices a page with\n`X-Next-Cursor`. Readable for your own account and for people you share a server or a DM\nwith; anyone else answers the same 404 as an account that doesn't exist. Device labels are\nshown only for your own. Requires a bearer token. General rate-limit bucket.",
+        "description": "The account's identity key, account record, key changes and devices, 50 devices a page with\n`X-Next-Cursor`. Readable for your own account and for people you share a server or a DM\nwith; anyone else answers the same 404 as an account that doesn't exist. Device labels are\nshown only for your own. The username `-` lists the compliance member's devices, whose\ncertificates the instance compliance key signs. Requires a bearer token. General rate-limit\nbucket.",
         "operationId": "e2ee_user_devices",
         "parameters": [
           {
@@ -50057,12 +50057,26 @@
         "description": "This session's device.",
         "required": [
           "id",
-          "state"
+          "state",
+          "keypackages"
         ],
         "properties": {
           "id": {
             "type": "string",
             "description": "Device id."
+          },
+          "keypackages": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Single-use KeyPackages the delivery service may still use: the device tops up when\nfewer than half `E2EE_KEYPACKAGES_PER_DEVICE` remain."
+          },
+          "last_resort_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds when its last-resort KeyPackage was uploaded; `null` without one."
           },
           "state": {
             "type": "string",
@@ -52160,6 +52174,8 @@
           "id",
           "space_id",
           "audience",
+          "generation",
+          "dm_users",
           "state",
           "epoch",
           "leaves",
@@ -52177,10 +52193,30 @@
             "type": "boolean",
             "description": "The compliance member is in the group."
           },
+          "dm_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The DM the group belongs to; `null` for a server's."
+          },
+          "dm_users": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The DM's participants: one for a DM with oneself, two otherwise; empty for a server's."
+          },
           "epoch": {
             "type": "integer",
             "format": "int64",
             "description": "The current epoch."
+          },
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The space's generation, as the group's binding names it."
           },
           "guests": {
             "type": "integer",

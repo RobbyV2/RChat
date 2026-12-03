@@ -31,6 +31,12 @@ pub struct GroupView {
     pub space_id: String,
     /// `dm`, `everyone` or `viewset`.
     pub audience: String,
+    /// The space's generation, as the group's binding names it.
+    pub generation: i64,
+    /// The DM the group belongs to; `null` for a server's.
+    pub dm_id: Option<i64>,
+    /// The DM's participants: one for a DM with oneself, two otherwise; empty for a server's.
+    pub dm_users: Vec<String>,
     /// `creating`, `live` or `closed`.
     pub state: String,
     /// The current epoch.
@@ -96,6 +102,18 @@ pub(crate) async fn get_group(
         .fetch_optional(db)
         .await?
         .is_some();
+    let space = sqlx::query("SELECT generation, dm_id FROM e2ee_spaces WHERE id = $1")
+        .bind(&group.space_id)
+        .fetch_one(db)
+        .await?;
+    let dm_id: Option<i64> = space.try_get(1)?;
+    let mut dm_users = match dm_id {
+        Some(dm) => crate::db::dms::pair(db, dm, false)
+            .await?
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    dm_users.dedup();
     let GroupRow {
         id,
         space_id,
@@ -112,6 +130,9 @@ pub(crate) async fn get_group(
         id,
         space_id,
         audience,
+        generation: space.try_get(0)?,
+        dm_id,
+        dm_users,
         state: group_state,
         epoch,
         leaves,

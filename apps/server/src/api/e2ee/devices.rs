@@ -176,6 +176,11 @@ pub struct DeviceState {
     pub id: String,
     /// `pending` or `active`.
     pub state: String,
+    /// Single-use KeyPackages the delivery service may still use: the device tops up when
+    /// fewer than half `E2EE_KEYPACKAGES_PER_DEVICE` remain.
+    pub keypackages: i64,
+    /// Unix seconds when its last-resort KeyPackage was uploaded; `null` without one.
+    pub last_resort_at: Option<i64>,
 }
 
 /// The account's key backup.
@@ -200,7 +205,8 @@ pub struct E2eeMe {
     pub backup: Option<BackupState>,
 }
 
-async fn me_of(db: &Db, username: &str, token: &str) -> Result<E2eeMe, ApiError> {
+async fn me_of(state: &AppState, username: &str, token: &str) -> Result<E2eeMe, ApiError> {
+    let db = &state.db;
     let account = sqlx::query("SELECT identity_pub, identity_seq, approved_only, account_sig, account_at FROM e2ee_accounts WHERE username = $1")
         .bind(username)
         .fetch_optional(db)
@@ -215,13 +221,28 @@ async fn me_of(db: &Db, username: &str, token: &str) -> Result<E2eeMe, ApiError>
             })
         })
         .transpose()?;
-    let device = super::bound_device(db, token)
+    let device = match super::bound_device(db, token)
         .await?
         .filter(|d| d.username == username)
-        .map(|d| DeviceState {
-            id: d.id,
-            state: d.state,
-        });
+    {
+        Some(d) => {
+            let now = state.clock.unix();
+            let usable = keypackages::usable(db, &state.limits, &d.id, now).await?;
+            let last_resort_at: Option<i64> = sqlx::query_scalar(
+                "SELECT MAX(created_at) FROM e2ee_keypackages WHERE device_id = $1 AND last_resort = 1",
+            )
+            .bind(&d.id)
+            .fetch_one(db)
+            .await?;
+            Some(DeviceState {
+                id: d.id,
+                state: d.state,
+                keypackages: usable,
+                last_resort_at,
+            })
+        }
+        None => None,
+    };
     let backup =
         sqlx::query("SELECT version, updated_at, bytes FROM e2ee_backups WHERE username = $1")
             .bind(username)
@@ -271,7 +292,7 @@ pub(crate) async fn get_me(
     AuthedSession(session): AuthedSession,
 ) -> Result<Json<E2eeMe>, ApiError> {
     Ok(Json(
-        me_of(&state.db, &session.user.username, &session.token).await?,
+        me_of(&state, &session.user.username, &session.token).await?,
     ))
 }
 
@@ -547,7 +568,7 @@ pub(crate) async fn put_account(
     if stored != 1 || record.at <= at {
         return Err(ApiError::invalid(OLDER_RECORD, "at"));
     }
-    Ok(Json(me_of(&state.db, username, &session.token).await?))
+    Ok(Json(me_of(&state, username, &session.token).await?))
 }
 
 /// The device a new one replaces, with that device's signature.
@@ -977,7 +998,9 @@ pub struct Directory {
 /// The account's identity key, account record, key changes and devices, 50 devices a page with
 /// `X-Next-Cursor`. Readable for your own account and for people you share a server or a DM
 /// with; anyone else answers the same 404 as an account that doesn't exist. Device labels are
-/// shown only for your own. Requires a bearer token. General rate-limit bucket.
+/// shown only for your own. The username `-` lists the compliance member's devices, whose
+/// certificates the instance compliance key signs. Requires a bearer token. General rate-limit
+/// bucket.
 #[utoipa::path(get, path = "/api/v1/e2ee/users/{username}/devices", tag = "End-to-end encryption", operation_id = "e2ee_user_devices", params(("username" = String, Path, description = "Username"), DirectoryQuery), responses((status = 200, description = "The directory page; `X-Next-Cursor` when there are more devices", body = Directory), (status = 400, description = "`Invalid cursor`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such account, or one you share no server or DM with; identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn user_devices(
     State(state): State<AppState>,
@@ -1028,12 +1051,13 @@ pub(crate) async fn user_devices(
             .collect::<sqlx::Result<Vec<_>>>()?,
     };
     let sql = format!(
-        "SELECT {DEVICE_COLS} FROM e2ee_devices WHERE username = $1 AND kind = 'device' AND id > $2 ORDER BY id LIMIT $3"
+        "SELECT {DEVICE_COLS} FROM e2ee_devices WHERE username = $1 AND kind = $4 AND id > $2 ORDER BY id LIMIT $3"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(peer.username())
         .bind(after.unwrap_or_default())
         .bind(PAGE + 1)
+        .bind(peer.device_kind())
         .fetch_all(db)
         .await?;
     let more = rows.len() as i64 > PAGE;
@@ -1082,7 +1106,8 @@ pub struct KeyPackageCount {
 /// Upload KeyPackages
 ///
 /// Adds single-use KeyPackages to one of your devices, up to `E2EE_KEYPACKAGES_PER_DEVICE` (32)
-/// held by default, and optionally replaces its last-resort one. Each is checked as at
+/// usable ones by default (those that outlast the kept log by a week; older ones stay until
+/// they expire and don't count), and optionally replaces its last-resort one. Each is checked as at
 /// registration. Emits `e2ee_keypackages_low` when fewer than half the stock stays usable.
 /// Requires a bearer token. General rate-limit bucket.
 #[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/keypackages", tag = "End-to-end encryption", operation_id = "e2ee_upload_keypackages", params(("id" = String, Path, description = "Device id")), request_body = KeyPackagesUp, responses((status = 200, description = "The device's stock", body = KeyPackageCount), (status = 400, description = "`That KeyPackage isn't valid for this device`, a wrong count, or `Too many KeyPackages`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a live device of your account", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
@@ -1117,7 +1142,8 @@ pub(crate) async fn upload_keypackages(
         checked.push(keypackages::check(kp, &owner, true, t, "last_resort")?);
     }
     let mut tx = state.db.begin().await?;
-    let held = keypackages::stocked(&mut tx, &id, t).await?;
+    let held =
+        keypackages::stocked(&mut tx, &id, keypackages::usable_after(&state.limits, t)).await?;
     if held as usize + req.keypackages.len() > stock {
         return Err(ApiError::limit(
             StatusCode::BAD_REQUEST,

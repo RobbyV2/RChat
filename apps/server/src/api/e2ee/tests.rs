@@ -612,20 +612,33 @@ async fn keypackages_are_checked_capped_and_warned_about() {
         bad()
     );
     assert_eq!(refused(upload(vec!["@@".to_string()], None).await), bad());
+    let Json(me) = get_me(
+        State(state.clone()),
+        crate::api::reauth::AuthedSession(session(&state, "finn", "t1", 0)),
+    )
+    .await
+    .expect("me");
+    let seen = me
+        .device
+        .map(|d| (d.keypackages, d.last_resort_at.is_some()));
+    assert_eq!(seen, Some((15, true)), "aging KeyPackages aren't usable");
+    assert_eq!(
+        upload(dev.packages(17, false, t, 56), None)
+            .await
+            .expect("aging KeyPackages leave room"),
+        49
+    );
     assert_eq!(
         refused(upload(dev.packages(1, false, t, 56), None).await),
         Some((StatusCode::BAD_REQUEST, "Too many KeyPackages".to_string()))
     );
-    sqlx::query(
-        "DELETE FROM e2ee_keypackages WHERE device_id = $1 AND last_resort = 0 AND expires_at < $2",
-    )
-    .bind(&dev.id)
-    .bind(t + 30 * 86_400)
-    .execute(&state.db)
-    .await
-    .expect("used up");
+    sqlx::query("DELETE FROM e2ee_keypackages WHERE device_id = $1 AND last_resort = 0")
+        .bind(&dev.id)
+        .execute(&state.db)
+        .await
+        .expect("used up");
     let slow = dev.packages(2, false, t - 3 * 3_600, 56);
-    assert_eq!(upload(slow, None).await.expect("a slow clock"), 17);
+    assert_eq!(upload(slow, None).await.expect("a slow clock"), 2);
     let resorted = dev.packages(1, true, t, 56).remove(0);
     upload(dev.packages(1, false, t, 56), Some(resorted))
         .await
@@ -702,6 +715,23 @@ async fn the_directory_is_for_people_sharing_a_space() {
         (&none["identity_pub"], &none["devices"]),
         (&Value::Null, &json!([]))
     );
+    sqlx::query("INSERT INTO e2ee_devices(id, username, kind, signature_pub, history_pub, cert, label, state, created_at, last_seen_at) VALUES($1, '-', 'compliance', 'k', 'k', '{}', 'Compliance', 'active', $2, $2)")
+        .bind("c".repeat(32))
+        .bind(t)
+        .execute(&state.db)
+        .await
+        .expect("compliance device");
+    let compliance = read("ivy", "-")
+        .await
+        .expect("anyone may check the compliance member");
+    assert_eq!(
+        (
+            &compliance["devices"][0]["kind"],
+            &compliance["identity_pub"]
+        ),
+        (&json!("compliance"), &Value::Null)
+    );
+    assert_eq!(compliance["devices"].as_array().map(Vec::len), Some(1));
     done(state, path).await;
 }
 

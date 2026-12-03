@@ -68,6 +68,9 @@ export interface WsEndpoints {
   timings?: () => ReconnectTimings
 }
 
+// What this app supports, announced at sign-in: `e2ee1` takes part in end-to-end encryption.
+const CAPS = ['e2ee1']
+
 export class WsClient {
   private ws: WebSocket | null = null
   private token: Secret | null = null
@@ -221,7 +224,7 @@ export class WsClient {
       this.connectTimer = null
       this.openedAt = time().now()
       this.limited = false
-      this.send({ type: 'auth', token: this.token?.reveal(TO_REQUEST) ?? null })
+      this.send({ type: 'auth', token: this.token?.reveal(TO_REQUEST) ?? null, caps: CAPS })
       if (this.token) this.send({ type: 'viewing', server: this.viewing })
       if (this.subs.size) this.sendSubscribe()
       if (this.rooms.length) this.send({ type: 'room_follow', publications: this.rooms })

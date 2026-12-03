@@ -121,7 +121,11 @@ test('two instances bootstrap the same username and route messages, badges and p
     for (const a of accounts) {
       const socket = sockets.get(a.conn.host)!
       socket.open()
-      expect(socket.frames[0]).toEqual({ type: 'auth', token: 'token-' + a.conn.host })
+      expect(socket.frames[0]).toEqual({
+        type: 'auth',
+        token: 'token-' + a.conn.host,
+        caps: ['e2ee1'],
+      })
       expect(a.store.getState().me?.display_name).toBe(a.conn.host)
       expect(a.identities.get()?.owner).toBe(a)
     }

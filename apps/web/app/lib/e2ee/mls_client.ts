@@ -1,24 +1,50 @@
 // The page's handle on the device's MLS engine. Every method runs in the worker of the tab that
 // owns the device (owner_tab.ts); the page never loads the encryption module.
 import { rulesBase } from '../perms_load'
-import type { DeviceInfo } from './engine'
+import type { Engine } from './engine'
 import { ownerFor, webOwnerEnv, type Owner, type OwnerEnv, type PortLike } from './owner_tab'
 
-export type { DeviceInfo } from './engine'
+export type { DeviceInfo, Joined, MemberLeaf, OwnCommit, StageOut, StagedCommit } from './engine'
 
-export interface Mls {
-  device(): Promise<DeviceInfo | null>
-  newDevice(username: string, shared: boolean, share?: string): Promise<DeviceInfo>
-  // Opens a shared computer's device with its session's share (base64url).
-  unlock(share: string): Promise<boolean>
-  // Signs with the device signature key; callers pass the labelled input.
-  sign(input: Uint8Array): Promise<Uint8Array>
-  keyPackages(n: number, lastResort: boolean, now: number, days: number): Promise<string[]>
-  // Wipes the keys, then the storage.
-  forget(): Promise<void>
+// The engine's calls as the page makes them: each runs in the worker of the tab that owns the
+// device. `start` runs as the owner's first call; `close` lets the owner go.
+type Calls = { [K in Exclude<keyof Engine, 'start' | 'close'>]: Engine[K] }
+
+const CALLS = [
+  'device',
+  'newDevice',
+  'unlock',
+  'sign',
+  'keyPackages',
+  'forget',
+  'groups',
+  'create',
+  'keep',
+  'stage',
+  'merge',
+  'discard',
+  'commit',
+  'confirm',
+  'joinWelcome',
+  'externalJoin',
+  'members',
+  'binding',
+  'noteSeen',
+  'drop',
+] as const satisfies readonly (keyof Calls)[]
+
+type Listed = (typeof CALLS)[number]
+const listed: Record<Exclude<keyof Calls, Listed>, never> = {}
+void listed
+
+export interface Mls extends Calls {
   isOwner(): boolean
   close(): void
 }
+
+// The scope an account's encryption state lives under on this browser profile: its instance
+// and its username.
+export const scopeOf = (origin: string, username: string) => `${origin}|${username}`
 
 // The worker that runs the engine: the app's one worker script, which serves `{e2ee}` requests.
 export const mlsWorker = (): PortLike => {
@@ -35,16 +61,13 @@ export const mlsWorker = (): PortLike => {
   }
 }
 
-const handle = (owner: Owner): Mls => ({
-  device: () => owner.call('device', []),
-  newDevice: (username, shared, share) => owner.call('newDevice', [username, shared, share]),
-  unlock: share => owner.call('unlock', [share]),
-  sign: input => owner.call('sign', [input]),
-  keyPackages: (n, lastResort, now, days) => owner.call('keyPackages', [n, lastResort, now, days]),
-  forget: () => owner.call('forget', []),
-  isOwner: () => owner.isOwner(),
-  close: () => owner.close(),
-})
+const handle = (owner: Owner): Mls =>
+  Object.assign(
+    Object.fromEntries(
+      CALLS.map(name => [name, (...args: unknown[]) => owner.call(name, args)])
+    ) as unknown as Calls,
+    { isOwner: () => owner.isOwner(), close: () => owner.close() }
+  )
 
 // The engine of the account `scope` (its instance and username) on this browser profile. Its
 // worker opens the storage first, wiping a shared computer's keys when `session` is false.

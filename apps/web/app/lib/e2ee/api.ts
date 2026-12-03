@@ -1,5 +1,5 @@
 // The end-to-end encryption routes of an instance, one request each, for `sendTo`.
-import { operation } from '../asks'
+import { asked, operation } from '../asks'
 import { ops } from '../api/gen'
 import type { ArgsOf } from '../api/ops'
 
@@ -68,6 +68,9 @@ export const e2eeApi = {
     operation(ops.e2ee_forward_plain, { path: { id }, body }),
 }
 
-// The tree of a group at an epoch is a download, not JSON: its path under the API base.
-export const treePath = (gid: string, epoch: number) =>
-  `/e2ee/groups/${encodeURIComponent(gid)}/tree?epoch=${epoch}`
+// The tree of a group at an epoch, as the download's bytes.
+export const treeOf = (gid: string, epoch: number) =>
+  asked(
+    operation(ops.e2ee_tree, { path: { gid }, query: { epoch } }),
+    async (res: Response) => new Uint8Array(await res.arrayBuffer())
+  )

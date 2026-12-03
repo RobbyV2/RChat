@@ -885,6 +885,8 @@ export interface DeviceOut {
 
 export interface DeviceState {
   id: string
+  keypackages: number
+  last_resort_at: number | null
   state: string
 }
 
@@ -1327,7 +1329,10 @@ export interface GroupPut {
 export interface GroupView {
   audience: string
   compliance: boolean
+  dm_id: number | null
+  dm_users: string[]
   epoch: number
+  generation: number
   guests: number
   id: string
   leaves: number
@@ -5426,7 +5431,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   DeviceCert: ref((): Schema<DeviceCert> => obj({ cert: ref(() => decode.Cert), device_id: str() }) as Schema<DeviceCert>),
   DeviceNew: ref((): Schema<DeviceNew> => obj({ cert: opt(nullable(ref(() => decode.Cert))), device_id: str(), history_pub: str(), keypackages: arr(str()), label: str(), last_resort: str(), replaces: opt(nullable(ref(() => decode.Replaces))), share: opt(nullable(str())), shared: opt(bool), signature_pub: str() }) as Schema<DeviceNew>),
   DeviceOut: ref((): Schema<DeviceOut> => obj({ device: ref(() => decode.Device) }) as Schema<DeviceOut>),
-  DeviceState: ref((): Schema<DeviceState> => obj({ id: str(), state: str() }) as Schema<DeviceState>),
+  DeviceState: ref((): Schema<DeviceState> => obj({ id: str(), keypackages: int(), last_resort_at: orNull(int()), state: str() }) as Schema<DeviceState>),
   Direction: ref((): Schema<Direction> => choice('seal', 'unseal') as Schema<Direction>),
   Directory: ref((): Schema<Directory> => obj({ account: orNull(ref(() => decode.AccountRecord)), devices: arr(ref(() => decode.Device)), identity_pub: orNull(str()), identity_seq: orNull(int()), rotations: arr(ref(() => decode.RotationRecord)) }) as Schema<Directory>),
   DismissSessionNotice: ref((): Schema<DismissSessionNotice> => obj({ id: str() }) as Schema<DismissSessionNotice>),
@@ -5497,7 +5502,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   GroupMention: ref((): Schema<GroupMention> => obj({ kind: ref(() => decode.GroupKind), role_id: orNull(int()) }) as Schema<GroupMention>),
   GroupPing: ref((): Schema<GroupPing> => obj({ kinds: arr(ref(() => decode.GroupKind)), message_id: int() }) as Schema<GroupPing>),
   GroupPut: ref((): Schema<GroupPut> => obj({ group_info: str(), tree: str() }) as Schema<GroupPut>),
-  GroupView: ref((): Schema<GroupView> => obj({ audience: str(), compliance: bool, epoch: int(), guests: int(), id: str(), leaves: int(), pending_for_me: bool, removal_pending: bool, space_id: str(), state: str() }) as Schema<GroupView>),
+  GroupView: ref((): Schema<GroupView> => obj({ audience: str(), compliance: bool, dm_id: orNull(int()), dm_users: arr(str()), epoch: int(), generation: int(), guests: int(), id: str(), leaves: int(), pending_for_me: bool, removal_pending: bool, space_id: str(), state: str() }) as Schema<GroupView>),
   GuestAccessReq: ref((): Schema<GuestAccessReq> => obj({ password: opt(nullable(str())) }) as Schema<GuestAccessReq>),
   GuestGrant: ref((): Schema<GuestGrant> => obj({ grant: orNull(str()) }) as Schema<GuestGrant>),
   GuestText: ref((): Schema<GuestText> => obj({ content: str(), reply_to: opt(nullable(int())), thread_root_id: opt(nullable(int())) }) as Schema<GuestText>),

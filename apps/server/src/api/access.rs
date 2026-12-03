@@ -3090,11 +3090,13 @@ fn not_root() -> ApiError {
     ApiError::invalid("Threads only start on top-level messages", "thread_root_id")
 }
 
-/// The viewer may read an account's encryption devices: it is the viewer's own, or the two
-/// share a server or a DM. Only `resolve_e2ee_peer` makes one.
+/// The viewer may read an account's encryption devices: it is the viewer's own, the two share
+/// a server or a DM, or it is the compliance member, whose devices every account may check.
+/// Only `resolve_e2ee_peer` makes one.
 pub struct E2eePeer {
     username: String,
     own: bool,
+    compliance: bool,
 }
 
 impl E2eePeer {
@@ -3106,19 +3108,36 @@ impl E2eePeer {
     pub fn own(&self) -> bool {
         self.own
     }
+
+    /// The `kind` of the devices listed under this name.
+    pub fn device_kind(&self) -> &'static str {
+        match self.compliance {
+            true => "compliance",
+            false => "device",
+        }
+    }
 }
 
-/// `username` as the viewer may see its encryption devices; the uniform 404 for an account
-/// that is missing, being deleted, or shares no server or DM with the viewer.
+/// `username` as the viewer may see its encryption devices (`-` names the compliance member);
+/// the uniform 404 for an account that is missing, being deleted, or shares no server or DM
+/// with the viewer.
 pub async fn resolve_e2ee_peer(
     db: &Db,
     viewer: &User,
     username: &str,
 ) -> Result<E2eePeer, ApiError> {
+    if username == rchat_e2ee::codec::NO_USERNAME {
+        return Ok(E2eePeer {
+            username: username.to_string(),
+            own: false,
+            compliance: true,
+        });
+    }
     if username == viewer.username {
         return Ok(E2eePeer {
             username: viewer.username.clone(),
             own: true,
+            compliance: false,
         });
     }
     let shared = sqlx::query(
@@ -3132,6 +3151,7 @@ pub async fn resolve_e2ee_peer(
         Some(_) => Ok(E2eePeer {
             username: username.to_string(),
             own: false,
+            compliance: false,
         }),
         None => Err(not_found()),
     }

@@ -316,6 +316,7 @@ export interface Paged<T> {
 }
 
 export interface RChatState {
+  e2ee: import('./slices/e2ee').E2eeState
   signInChoices?: { mark: object; username: string; links: import('./types').LinkedProvider[] }
   token: Sealed | null
   me: Me | null
