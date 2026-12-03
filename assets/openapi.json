@@ -947,6 +947,103 @@
         ]
       }
     },
+    "/api/v1/admin/e2ee/compliance/export": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Export the compliance archive",
+        "description": "The archived lines of the days from `from` to `to` (UTC, both included, at most 366 days)\nas one JSON-lines download, oldest day first. Each line is one message, edit, reaction, vote\nor poll close the compliance member read: `{at, server?, channel?, dm?, message_id, author,\ndevice, kind, inner}`. Only the copy that runs the compliance service (role `compliance`\nwith `E2EE_COMPLIANCE_KEY_FILE` and `E2EE_COMPLIANCE_DIR`) serves it; other copies answer 404.\nEach export is noted in the instance audit log. Site administrators only. General rate-limit\nbucket.",
+        "operationId": "admin_e2ee_compliance_export",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day, `YYYY-MM-DD` (UTC).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day, included, `YYYY-MM-DD` (UTC).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lines, as `application/x-ndjson`",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Days are YYYY-MM-DD` or `Pick a range of at most 366 days`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the caller is not a site administrator, or this copy runs no compliance service",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/e2ee/problems": {
       "get": {
         "tags": [

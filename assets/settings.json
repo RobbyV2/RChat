@@ -2232,7 +2232,7 @@
         "note": "# Many copies share one Postgres database and one Redis server (REDIS_URL on every copy, PEERJS_BUILTIN set to false, deploy/peer serving /peerjs). Upgrade all copies together."
       },
       {
-        "note": "# all, or a list of api, gateway, media, search, embeds, jobs, web, relay, sfu. Default: from APP_MODE."
+        "note": "# all, or a list of api, gateway, media, search, embeds, jobs, web, relay, sfu, compliance. Default: from APP_MODE."
       },
       {
         "env": "RCHAT_ROLES",
@@ -4922,6 +4922,24 @@
         "name": "E2EE_COMPLIANCE",
         "set": false,
         "value": "off"
+      },
+      {
+        "note": "# The compliance service's key file, made with fresh keys when missing. Set it with E2EE_COMPLIANCE_DIR on one copy with the compliance role."
+      },
+      {
+        "env": "E2EE_COMPLIANCE_KEY_FILE",
+        "name": "E2EE_COMPLIANCE_KEY_FILE",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# The folder the compliance archive writes one file a day to. Keep it on encrypted storage."
+      },
+      {
+        "env": "E2EE_COMPLIANCE_DIR",
+        "name": "E2EE_COMPLIANCE_DIR",
+        "set": false,
+        "value": ""
       }
     ],
     [
@@ -7915,6 +7933,16 @@
       "kind": "switch",
       "public": true,
       "scope": "live"
+    },
+    {
+      "env": "E2EE_COMPLIANCE_KEY_FILE",
+      "kind": "value",
+      "scope": "start"
+    },
+    {
+      "env": "E2EE_COMPLIANCE_DIR",
+      "kind": "value",
+      "scope": "start"
     },
     {
       "default": 64,

@@ -6022,6 +6022,7 @@ export const ops = {
   admin_delete_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/messages/{id}', ok: ref(() => decode.OkResp), paged: false }),
   admin_delete_server: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/servers/{name}', ok: ref(() => decode.OkResp), paged: false }),
   admin_delete_user: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/users/{username}', ok: ref(() => decode.OkResp), paged: false }),
+  admin_e2ee_compliance_export: op<never, { from: string; to: string }, never, never, false>({ method: 'GET', path: '/admin/e2ee/compliance/export', ok: null, paged: false }),
   admin_e2ee_problems: op<never, { offset?: number | null }, never, ProblemCount[], false>({ method: 'GET', path: '/admin/e2ee/problems', ok: arr(ref(() => decode.ProblemCount)), paged: false }),
   admin_encryption: op<never, never, never, AdminEncryption, false>({ method: 'GET', path: '/admin/encryption', ok: ref(() => decode.AdminEncryption), paged: false }),
   admin_export_reports: op<never, { scope?: string | null; server?: string | null; format?: Format | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, never, false>({ method: 'GET', path: '/admin/reports/export', ok: null, paged: false }),

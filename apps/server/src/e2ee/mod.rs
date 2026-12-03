@@ -18,6 +18,7 @@ use crate::db::{Db, pool_key};
 
 pub mod calls;
 pub mod committer;
+pub mod compliance;
 pub mod content;
 pub mod driver;
 pub mod frank;

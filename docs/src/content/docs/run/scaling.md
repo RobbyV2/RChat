@@ -11,19 +11,22 @@ One process with all roles fits most instances. For more load, run several copie
 
 `RCHAT_ROLES` (or `--roles`) is `all` or a comma list. Without it, `APP_MODE=full` runs every role and `APP_MODE=api-only` every role except `web`.
 
-| Role      | Serves                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------ |
-| `api`     | The REST API, SCIM, `/.well-known` and `/docs`.                                                              |
-| `gateway` | Realtime connections at `/api/v1/ws`.                                                                        |
-| `media`   | Uploads and downloads at `/api/v1/media`.                                                                    |
-| `search`  | Message and server search.                                                                                   |
-| `embeds`  | Link preview fetches.                                                                                        |
-| `jobs`    | Background work: sweeps of expired files and sessions, resumed deletions, voice timeouts, outgoing webhooks. |
-| `web`     | The web app (through the Next.js server) and `/docs`.                                                        |
-| `relay`   | The STUN and TURN relay, when `RELAY_ENABLED` is on.                                                         |
-| `sfu`     | The media server for calls, when `SFU_ENABLED` is on.                                                        |
+| Role         | Serves                                                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api`        | The REST API, SCIM, `/.well-known` and `/docs`.                                                                                                     |
+| `gateway`    | Realtime connections at `/api/v1/ws`.                                                                                                               |
+| `media`      | Uploads and downloads at `/api/v1/media`.                                                                                                           |
+| `search`     | Message and server search.                                                                                                                          |
+| `embeds`     | Link preview fetches.                                                                                                                               |
+| `jobs`       | Background work: sweeps of expired files and sessions, resumed deletions, voice timeouts, outgoing webhooks.                                        |
+| `web`        | The web app (through the Next.js server) and `/docs`.                                                                                               |
+| `relay`      | The STUN and TURN relay, when `RELAY_ENABLED` is on.                                                                                                |
+| `sfu`        | The media server for calls, when `SFU_ENABLED` is on.                                                                                               |
+| `compliance` | The compliance archive and its export at `/api/v1/admin/e2ee/compliance/export`, when `E2EE_COMPLIANCE_KEY_FILE` and `E2EE_COMPLIANCE_DIR` are set. |
 
 A process that runs only part of the backend refuses to start unless `DATABASE_URL` is Postgres and `REDIS_URL` is set. `/api/v1/health` and `/api/v1/ready` answer on every role.
+
+Set the two compliance settings on one copy only, and send `/api/v1/admin/e2ee/compliance/` to it. Keep its folder on encrypted storage.
 
 ## Shared state
 

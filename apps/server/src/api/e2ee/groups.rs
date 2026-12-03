@@ -714,6 +714,23 @@ pub(crate) async fn accept_commit(
     )
     .await?;
     let (added, removed) = sync_leaves(&mut tx, gid, &leaves, &merged, new_epoch).await?;
+    let compliance = |list: &[rchat_e2ee::client::Leaf]| {
+        list.iter().any(|l| l.identity.kind == Kind::Compliance)
+    };
+    if compliance(&merged) && !compliance(&leaves) {
+        let space: (String, i64) = sqlx::query_as("SELECT s.id, s.generation FROM e2ee_groups g JOIN e2ee_spaces s ON s.id = g.space_id WHERE g.id = $1")
+            .bind(gid)
+            .fetch_one(&mut *tx)
+            .await?;
+        crate::api::instance_audit::record_system(
+            &mut tx,
+            "e2ee_compliance_added",
+            Some("group"),
+            serde_json::json!({"space": space.0, "generation": space.1}),
+            now,
+        )
+        .await?;
+    }
     sqlx::query(
         "UPDATE e2ee_leaves SET last_commit_at = $3 WHERE group_id = $1 AND device_id = $2",
     )

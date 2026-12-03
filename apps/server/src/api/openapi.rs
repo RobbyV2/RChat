@@ -690,6 +690,7 @@ pub struct ApiDoc;
         super::admin::create_server_for,
         super::admin::overview,
         super::e2ee::upkeep::admin_problems,
+        super::e2ee::compliance::export,
         super::bridge::list_publications,
         super::bridge::remove_publication,
         super::admin::list_users,

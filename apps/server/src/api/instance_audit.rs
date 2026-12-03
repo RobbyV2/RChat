@@ -61,6 +61,19 @@ pub(crate) async fn record_cli(
     insert(conn, By::Cli, action, target, detail, t).await
 }
 
+/// Notes a change the server made on its own, such as the compliance member joining a group.
+/// Such an entry has no actor; `by: "system"` in its detail says so, and only this function
+/// writes that mark.
+pub(crate) async fn record_system(
+    conn: &mut sqlx::AnyConnection,
+    action: &str,
+    target: Option<&str>,
+    detail: Value,
+    t: i64,
+) -> sqlx::Result<()> {
+    insert(conn, By::System, action, target, detail, t).await
+}
+
 /// The detail key that marks an entry no account made.
 const BY: &str = "by";
 
@@ -69,6 +82,7 @@ enum By<'a> {
     Account(&'a str),
     Config,
     Cli,
+    System,
 }
 
 async fn insert(
@@ -94,6 +108,10 @@ async fn insert(
         }
         By::Cli => {
             fields.insert(BY.to_string(), Value::from("cli"));
+            None
+        }
+        By::System => {
+            fields.insert(BY.to_string(), Value::from("system"));
             None
         }
     };

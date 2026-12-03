@@ -25,6 +25,8 @@ pub struct AppState {
     pub(crate) follows: Arc<crate::api::follows::Runtime>,
     pub(crate) bridge: Arc<crate::api::bridge::Runtime>,
     pub clock: crate::clock::Clock,
+    /// The compliance archive, on the copy that runs the compliance service.
+    pub(crate) compliance: Option<Arc<crate::e2ee::compliance::Archive>>,
 }
 
 impl AppState {
@@ -54,6 +56,7 @@ impl AppState {
             follows: Arc::default(),
             bridge: Arc::default(),
             clock: crate::clock::Clock::system(),
+            compliance: None,
         }
         .with_limits(limits)
     }
@@ -67,6 +70,14 @@ impl AppState {
 
     pub fn with_sso(self, sso: Arc<crate::sso::Sso>) -> Self {
         Self { sso, ..self }
+    }
+
+    /// The same state with the compliance service's archive.
+    pub fn with_compliance(self, archive: Arc<crate::e2ee::compliance::Archive>) -> Self {
+        Self {
+            compliance: Some(archive),
+            ..self
+        }
     }
 
     /// The same state on `clock`.

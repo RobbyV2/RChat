@@ -3144,6 +3144,12 @@ pub fn routes(
             .route("/search", get(messages::search))
             .route("/server_search", get(servers::search_servers));
     }
+    if roles.compliance {
+        router = router.route(
+            "/admin/e2ee/compliance/export",
+            get(e2ee::compliance::export),
+        );
+    }
     router
         .layer(from_fn_with_state(state, staff_audit::with_request))
         .layer(from_fn(audit::with_reason))

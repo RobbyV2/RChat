@@ -387,6 +387,8 @@ settings! {
     E2EE_BACKUP_MAX_MIB: Number<u32> = number(64, 0, 4096);
     E2EE_ANNOTATIONS_PER_MESSAGE: Number<u32> = number(2000, 10, 100_000);
     E2EE_COMPLIANCE: Switch = switch(false).live("e2ee_compliance");
+    E2EE_COMPLIANCE_KEY_FILE: Value = value();
+    E2EE_COMPLIANCE_DIR: Value = value();
     P2P_BACKUP_MAX_MIB: Number<u32> = number(64, 0, 512);
     P2P_BACKUP_TOTAL_MIB: Number<u32> = number(256, 0, 1_048_576);
     FEATURE_P2P_BACKUP: Switch = switch(true).live("p2p_backup");

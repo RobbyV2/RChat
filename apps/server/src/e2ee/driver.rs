@@ -29,9 +29,10 @@ pub enum Change<'a> {
     Group { gid: &'a str },
 }
 
-/// The devices group `gid` should hold; `None` for groups the driver doesn't steer.
+/// The devices group `gid` should hold; `None` for groups the driver doesn't steer. A group
+/// declared with the compliance member holds its live device too.
 async fn target(db: &Db, gid: &str) -> sqlx::Result<Option<HashSet<String>>> {
-    let pair = sqlx::query("SELECT d.user_a, d.user_b FROM e2ee_groups g JOIN e2ee_spaces s ON s.id = g.space_id JOIN dms d ON d.id = s.dm_id WHERE g.id = $1 AND g.audience = 'dm'")
+    let pair = sqlx::query("SELECT d.user_a, d.user_b, g.compliance FROM e2ee_groups g JOIN e2ee_spaces s ON s.id = g.space_id JOIN dms d ON d.id = s.dm_id WHERE g.id = $1 AND g.audience = 'dm'")
         .bind(gid)
         .fetch_optional(db)
         .await?;
@@ -39,12 +40,19 @@ async fn target(db: &Db, gid: &str) -> sqlx::Result<Option<HashSet<String>>> {
         return Ok(None);
     };
     let (a, b): (String, String) = (pair.try_get(0)?, pair.try_get(1)?);
-    let rows: Vec<String> = sqlx::query_scalar("SELECT d.id FROM e2ee_devices d LEFT JOIN e2ee_accounts a ON a.username = d.username WHERE d.username IN ($1, $2) AND d.kind = 'device' AND d.state <> 'revoked' AND NOT (d.state = 'pending' AND COALESCE(a.approved_only, 0) <> 0) AND NOT EXISTS(SELECT 1 FROM e2ee_left l WHERE l.group_id = $3 AND l.device_id = d.id)")
+    let compliance = pair.try_get::<i64, _>(2)? != 0;
+    let mut rows: Vec<String> = sqlx::query_scalar("SELECT d.id FROM e2ee_devices d LEFT JOIN e2ee_accounts a ON a.username = d.username WHERE d.username IN ($1, $2) AND d.kind = 'device' AND d.state <> 'revoked' AND NOT (d.state = 'pending' AND COALESCE(a.approved_only, 0) <> 0) AND NOT EXISTS(SELECT 1 FROM e2ee_left l WHERE l.group_id = $3 AND l.device_id = d.id)")
         .bind(&a)
         .bind(&b)
         .bind(gid)
         .fetch_all(db)
         .await?;
+    if compliance {
+        let member: Option<String> = sqlx::query_scalar("SELECT id FROM e2ee_devices WHERE kind = 'compliance' AND state = 'active' ORDER BY created_at DESC, id LIMIT 1")
+            .fetch_optional(db)
+            .await?;
+        rows.extend(member);
+    }
     Ok(Some(rows.into_iter().collect()))
 }
 
@@ -130,7 +138,7 @@ async fn diff(state: &AppState, gid: &str, now: i64) -> Result<(), ApiError> {
             .execute(&mut *tx)
             .await?;
     }
-    sqlx::query("DELETE FROM e2ee_pending WHERE group_id = $1 AND op = 'add' AND proposal_ref IS NULL AND device_id NOT IN (SELECT id FROM e2ee_devices WHERE kind = 'device' AND state <> 'revoked')")
+    sqlx::query("DELETE FROM e2ee_pending WHERE group_id = $1 AND op = 'add' AND proposal_ref IS NULL AND device_id NOT IN (SELECT id FROM e2ee_devices WHERE kind IN ('device', 'compliance') AND state <> 'revoked')")
         .bind(gid)
         .execute(&mut *tx)
         .await?;

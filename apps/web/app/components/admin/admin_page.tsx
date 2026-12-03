@@ -24,6 +24,8 @@ import { ConfigSection, controlLabel } from './config'
 import { useConfigStore, useConfigSync } from './config_state'
 import { DangerSection } from './danger'
 import { EncryptionSection } from './encryption'
+import { ComplianceExport } from './compliance'
+import { COMPLIANCE_LINE, COMPLIANCE_TITLE } from '../../lib/admin_compliance'
 import { FeaturesSection } from './features'
 import { OverviewSection, OverviewSummary } from './overview'
 import { ServerPage, ServersSection } from './servers'
@@ -60,7 +62,12 @@ function Page() {
       servers: () => (item === null ? <ServersSection /> : <ServerPage key={item} name={item} />),
       audit: () => <AuditSection />,
       config: () => <ConfigSection />,
-      encryption: () => <EncryptionSection />,
+      encryption: () => (
+        <>
+          <EncryptionSection />
+          <ComplianceExport />
+        </>
+      ),
       danger: () => <DangerSection />,
     }
     return (Object.keys(SECTIONS) as AdminSection[]).map(id => ({
@@ -145,6 +152,12 @@ function Page() {
                         id: 'keys',
                         label: 'Encryption keys',
                         line: 'Where the keys come from, their fingerprints and the backup warning.',
+                      },
+                      {
+                        section: 'encryption',
+                        id: 'compliance',
+                        label: COMPLIANCE_TITLE,
+                        line: COMPLIANCE_LINE,
                       },
                     ]
                   : id === 'danger'

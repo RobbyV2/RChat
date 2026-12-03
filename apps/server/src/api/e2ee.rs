@@ -12,6 +12,7 @@ use crate::state::AppState;
 
 pub mod annotations;
 pub mod backup;
+pub mod compliance;
 pub mod devices;
 pub mod external;
 pub mod groups;
@@ -28,6 +29,8 @@ mod approval_tests;
 mod backup_tests;
 #[cfg(test)]
 mod commit_tests;
+#[cfg(test)]
+mod compliance_tests;
 #[cfg(test)]
 mod deletion_tests;
 #[cfg(test)]

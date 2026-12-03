@@ -30,6 +30,7 @@ pub struct Roles {
     pub web: bool,
     pub relay: bool,
     pub sfu: bool,
+    pub compliance: bool,
 }
 
 impl Default for Roles {
@@ -49,6 +50,7 @@ impl Roles {
         web: true,
         relay: true,
         sfu: true,
+        compliance: true,
     };
 
     pub const NONE: Roles = Roles {
@@ -61,6 +63,7 @@ impl Roles {
         web: false,
         relay: false,
         sfu: false,
+        compliance: false,
     };
 
     pub fn parse(spec: &str) -> anyhow::Result<Roles> {
@@ -77,8 +80,9 @@ impl Roles {
                 "web" => roles.web = true,
                 "relay" => roles.relay = true,
                 "sfu" => roles.sfu = true,
+                "compliance" => roles.compliance = true,
                 other => anyhow::bail!(
-                    "unknown role {other} (expected all, api, gateway, media, search, embeds, jobs, web, relay, sfu)"
+                    "unknown role {other} (expected all, api, gateway, media, search, embeds, jobs, web, relay, sfu, compliance)"
                 ),
             }
         }
@@ -99,6 +103,7 @@ impl Roles {
             web: _,
             relay: _,
             sfu: _,
+            compliance: _,
         } = *self;
         let backend = [api, gateway, media, search, embeds, jobs];
         backend.contains(&true) && backend.contains(&false)
@@ -115,6 +120,7 @@ impl Roles {
             web,
             relay,
             sfu,
+            compliance,
         } = *self;
         [
             (api, "api"),
@@ -126,6 +132,7 @@ impl Roles {
             (web, "web"),
             (relay, "relay"),
             (sfu, "sfu"),
+            (compliance, "compliance"),
         ]
         .into_iter()
         .filter_map(|(on, name)| on.then_some(name))
@@ -197,6 +204,8 @@ pub struct AppConfig {
     pub swagger_ui: Option<String>,
     /// `DOCS_DIR`.
     pub docs_dir: Option<String>,
+    /// `E2EE_COMPLIANCE_KEY_FILE` and `E2EE_COMPLIANCE_DIR`, set together.
+    pub e2ee_compliance: Option<crate::e2ee::compliance::Paths>,
     /// The PeerJS port the web build dials on the page's host (`NEXT_PUBLIC_PEERJS_PORT` without
     /// `NEXT_PUBLIC_PEERJS_HOST`), when this process is told.
     pub web_peerjs_port: Option<u16>,
@@ -403,6 +412,10 @@ impl AppConfig {
             )?,
             swagger_ui: e.value(&st::SWAGGER_UI),
             docs_dir: e.value(&st::DOCS_DIR),
+            e2ee_compliance: crate::e2ee::compliance::Paths::load(
+                e.value(&st::E2EE_COMPLIANCE_KEY_FILE),
+                e.value(&st::E2EE_COMPLIANCE_DIR),
+            )?,
             web_peerjs_port: match e.raw(&st::NEXT_PUBLIC_PEERJS_HOST.setting) {
                 Some(_) => None,
                 None => e
@@ -721,6 +734,16 @@ impl AppConfig {
                 self.roles.names().join(",")
             );
         }
+        let compliance_apart = self.roles.compliance && !self.roles.api;
+        if compliance_apart
+            && self.e2ee_compliance.is_some()
+            && !(postgres && self.redis_url.is_some())
+        {
+            anyhow::bail!(
+                "RCHAT_ROLES={} runs the compliance service without the api role, so it must share one Postgres (DATABASE_URL=postgres://...) and one Redis (REDIS_URL) with the api processes",
+                self.roles.names().join(",")
+            );
+        }
         if !self.roles.splits_backend() {
             return Ok(());
         }
@@ -843,7 +866,7 @@ pub struct CliOverrides {
 
     #[arg(
         long,
-        help = "Service roles: all, or a comma list of api, gateway, media, search, embeds, jobs, web, relay, sfu"
+        help = "Service roles: all, or a comma list of api, gateway, media, search, embeds, jobs, web, relay, sfu, compliance"
     )]
     pub roles: Option<String>,
 }
@@ -1730,7 +1753,7 @@ mod tests {
                 .splits_backend()
         );
         let err = Roles::parse("nope").unwrap_err().to_string();
-        assert!(err.contains("relay, sfu)"), "{err}");
+        assert!(err.contains("relay, sfu, compliance)"), "{err}");
         let mut set = env(&SHARED).unwrap();
         set.insert("RCHAT_ROLES".to_string(), "sfu".to_string());
         let config = AppConfig::load_from(&cli(None, None), Some(set)).unwrap();

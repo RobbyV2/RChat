@@ -374,6 +374,19 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     }
     crate::api::controls::config_applied(&state).await;
     crate::e2ee::started(&state.db).await;
+    let state = match (roles.compliance, &config.e2ee_compliance) {
+        (true, Some(paths)) => {
+            let service = crate::e2ee::compliance::Service::start(&state, paths.clone()).await?;
+            info!(
+                "the compliance service runs as device {}",
+                service.device_id()
+            );
+            let state = state.with_compliance(service.archive());
+            held.spawn(service.run(state.clone()));
+            state
+        }
+        (_, _) => state,
+    };
     let ticks = state.hub.clone();
     held.spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(1));

@@ -390,7 +390,7 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Many copies share one Postgres database and one Redis server (REDIS_URL on every copy, PEERJS_BUILTIN set to false, deploy/peer serving /peerjs). Upgrade all copies together.",
         ),
         n(
-            "# all, or a list of api, gateway, media, search, embeds, jobs, web, relay, sfu. Default: from APP_MODE.",
+            "# all, or a list of api, gateway, media, search, embeds, jobs, web, relay, sfu, compliance. Default: from APP_MODE.",
         ),
         shown(&RCHAT_ROLES.setting, "all"),
         n(
@@ -1340,6 +1340,14 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&E2EE_ANNOTATIONS_PER_MESSAGE.setting, "2000"),
         n("# Admin page: compliance archive in new encrypted spaces, on or off."),
         shown(&E2EE_COMPLIANCE.setting, "off"),
+        n(
+            "# The compliance service's key file, made with fresh keys when missing. Set it with E2EE_COMPLIANCE_DIR on one copy with the compliance role.",
+        ),
+        shown(&E2EE_COMPLIANCE_KEY_FILE.setting, ""),
+        n(
+            "# The folder the compliance archive writes one file a day to. Keep it on encrypted storage.",
+        ),
+        shown(&E2EE_COMPLIANCE_DIR.setting, ""),
     ],
     &[
         n("# P2P backups"),

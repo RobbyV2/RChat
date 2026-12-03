@@ -77,6 +77,8 @@ Never run an older release on a database that a newer release upgraded.
 
 Encrypted storage is off until a server or DM turns it on; set `ENCRYPTION_KEYS` (see `.env.local.example`) to keep the key off the server.
 
+The compliance archive runs on the one copy where `E2EE_COMPLIANCE_KEY_FILE` and `E2EE_COMPLIANCE_DIR` are set; keep that folder on encrypted storage.
+
 Back up SQLite with `server db backup <path> --recipient age1...` (an encrypted file; `server db restore` reads it); on Postgres use `pg_dump`.
 
 ### Sign-in (SSO)
