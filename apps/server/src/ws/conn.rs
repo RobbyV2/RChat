@@ -572,6 +572,17 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                         }
                         Ok(ClientMsg::Typing { scope }) => type_in(&state, &access, &mut typer, scope, true).await,
                         Ok(ClientMsg::TypingStop { scope }) => type_in(&state, &access, &mut typer, scope, false).await,
+                        Ok(ClientMsg::E2eeVerify { to, device, txn, payload }) => {
+                            if let (true, Some(user), Some(token)) = (access.e2ee, access.user.clone(), access.token.clone()) {
+                                let frame = crate::e2ee::calls::VerifyFrame { to, device, txn, payload };
+                                crate::e2ee::calls::verify(&state, (&user, &token), &mut access.e2ee_pace.0, frame).await;
+                            }
+                        }
+                        Ok(ClientMsg::E2eeCall { scope, payload }) => {
+                            if let (true, Some(user), Some(token)) = (access.e2ee, access.user.clone(), access.token.clone()) {
+                                crate::e2ee::calls::call(&state, (&user, &token), &mut access.e2ee_pace.1, (scope, payload)).await;
+                            }
+                        }
                         Ok(ClientMsg::Auth { token: _, caps: _ }) | Err(_) => {}
                         Ok(other) => {
                             let now = Instant::now();

@@ -92,6 +92,8 @@ export const IGNORED = [
   'e2ee_commit_request',
   'e2ee_create_request',
   'e2ee_approval',
+  'e2ee_verify',
+  'e2ee_call',
   'e2ee_annotation',
   'e2ee_annotation_removed',
 ] as const satisfies readonly WsEvent['type'][]

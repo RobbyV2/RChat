@@ -445,7 +445,17 @@ pub(super) async fn voice_msg(
             channel: _,
         }
         | ClientMsg::RoomVoiceLeave
-        | ClientMsg::RoomRtc { to: _, payload: _ } => Ok(()),
+        | ClientMsg::RoomRtc { to: _, payload: _ }
+        | ClientMsg::E2eeVerify {
+            to: _,
+            device: _,
+            txn: _,
+            payload: _,
+        }
+        | ClientMsg::E2eeCall {
+            scope: _,
+            payload: _,
+        } => Ok(()),
     }
 }
 
@@ -635,6 +645,12 @@ pub(super) async fn voice_cmd(
                 | ClientMsg::CallLeave { dm_id: _ }
                 | ClientMsg::CallDecline { dm_id: _ }
         );
+    if let ClientMsg::CallAccept { dm_id, .. } = &msg
+        && !access.e2ee
+        && state.hub.call_encrypted(*dm_id)
+    {
+        return Err(crate::e2ee::content::UPDATE_TO_JOIN_CALL.into());
+    }
     match (&access.user, &access.guest, access.retry.pending() && !held) {
         (Some(_), _, true) | (None, Some(_), true) => Err(RECONNECTING.into()),
         (Some(user), _, false) => voice_msg(state, user, conn, msg).await,

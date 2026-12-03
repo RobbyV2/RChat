@@ -882,6 +882,33 @@ pub enum WsEvent {
         #[schema(ignore)]
         username: String,
     },
+    /// A verification step from `from`'s device `device` to the account it was sent to, for
+    /// its device `to_device` when the sender named one. To that account's connections that
+    /// announced `e2ee1`.
+    E2eeVerify {
+        from: String,
+        device: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_device: Option<String>,
+        txn: String,
+        #[schema(value_type = Object)]
+        payload: serde_json::Value,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        username: String,
+    },
+    /// A signed call frame from `from`'s device `device` in the call of `scope` (`d:<dm id>`),
+    /// to the call's other participants that announced `e2ee1`; a joiner gets the kept ones.
+    E2eeCall {
+        scope: String,
+        from: String,
+        device: String,
+        #[schema(value_type = Object)]
+        payload: serde_json::Value,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        to: Vec<String>,
+    },
     /// The encryption device `device_id` holds `count` usable KeyPackages, under half its
     /// stock: it uploads more. To the account's connections that announced `e2ee1`.
     E2eeKeypackagesLow {
@@ -944,6 +971,8 @@ impl WsEvent {
                 | WsEvent::E2eeCommitRequest { .. }
                 | WsEvent::E2eeCreateRequest { .. }
                 | WsEvent::E2eeApproval { .. }
+                | WsEvent::E2eeVerify { .. }
+                | WsEvent::E2eeCall { .. }
                 | WsEvent::E2eeAnnotation { .. }
                 | WsEvent::E2eeAnnotationRemoved { .. }
         )

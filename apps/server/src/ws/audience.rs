@@ -282,7 +282,9 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         | WsEvent::E2eeWelcome { .. }
         | WsEvent::E2eeCommitRequest { .. }
         | WsEvent::E2eeCreateRequest { .. }
-        | WsEvent::E2eeApproval { .. } => Audience::Routed,
+        | WsEvent::E2eeApproval { .. }
+        | WsEvent::E2eeVerify { .. }
+        | WsEvent::E2eeCall { .. } => Audience::Routed,
         WsEvent::E2eeAnnotation { .. } | WsEvent::E2eeAnnotationRemoved { .. } => Audience::Routed,
         WsEvent::P2pHosted { .. } => Audience::Routed,
         WsEvent::P2pPeer { .. } => Audience::Routed,

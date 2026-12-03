@@ -75,6 +75,10 @@
     "bus": "{\"type\":\"e2ee_approval\",\"device_id\":\"s\",\"username\":\"s\"}",
     "client": "{\"type\":\"e2ee_approval\",\"device_id\":\"s\"}"
   },
+  "e2ee_call": {
+    "bus": "{\"type\":\"e2ee_call\",\"scope\":\"s\",\"from\":\"s\",\"device\":\"s\",\"payload\":{},\"to\":[\"s\"]}",
+    "client": "{\"type\":\"e2ee_call\",\"scope\":\"s\",\"from\":\"s\",\"device\":\"s\",\"payload\":{}}"
+  },
   "e2ee_commit_request": {
     "bus": "{\"type\":\"e2ee_commit_request\",\"group\":\"s\",\"epoch\":1,\"after\":1,\"refs\":[\"s\"],\"reason\":\"s\",\"deadline\":1,\"device_id\":\"s\",\"username\":\"s\"}",
     "client": "{\"type\":\"e2ee_commit_request\",\"group\":\"s\",\"epoch\":1,\"after\":1,\"refs\":[\"s\"],\"reason\":\"s\",\"deadline\":1,\"device_id\":\"s\"}"
@@ -98,6 +102,10 @@
   "e2ee_keypackages_low": {
     "bus": "{\"type\":\"e2ee_keypackages_low\",\"device_id\":\"s\",\"count\":1,\"username\":\"s\"}",
     "client": "{\"type\":\"e2ee_keypackages_low\",\"device_id\":\"s\",\"count\":1}"
+  },
+  "e2ee_verify": {
+    "bus": "{\"type\":\"e2ee_verify\",\"from\":\"s\",\"device\":\"s\",\"to_device\":\"s\",\"txn\":\"s\",\"payload\":{},\"username\":\"s\"}",
+    "client": "{\"type\":\"e2ee_verify\",\"from\":\"s\",\"device\":\"s\",\"to_device\":\"s\",\"txn\":\"s\",\"payload\":{}}"
   },
   "e2ee_welcome": {
     "bus": "{\"type\":\"e2ee_welcome\",\"id\":1,\"group\":\"s\",\"epoch\":1,\"device_id\":\"s\",\"username\":\"s\"}",

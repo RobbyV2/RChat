@@ -77,7 +77,7 @@ impl Room {
 pub(super) struct Call {
     pub(super) dm_users: Vec<String>,
     from: String,
-    occupants: Vec<(String, u64)>,
+    pub(super) occupants: Vec<(String, u64)>,
     active: bool,
     pub(super) kind: CallKind,
     #[serde(default)]
@@ -95,6 +95,9 @@ pub(super) struct Call {
     // The relay hosts each side of a P2P call declared; see `p2p::relay_hosts`.
     #[serde(default)]
     pub(super) relays: Vec<(String, Vec<String>)>,
+    // The end-to-end encrypted call frames a joiner gets; see `e2ee::calls::keep`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) kept: Vec<crate::e2ee::calls::Kept>,
 }
 
 impl Call {
@@ -919,6 +922,15 @@ fn stale_signal(replica: &Replica, ev: &WsEvent) -> bool {
             dm_id,
             payload: _,
         } => !replica.rtc_shared(from, to, *channel_id, *dm_id),
+        WsEvent::E2eeCall {
+            scope,
+            from,
+            device: _,
+            payload: _,
+            to: _,
+        } => !crate::e2ee::calls::dm_of(scope)
+            .and_then(|dm| replica.calls.get(&dm))
+            .is_some_and(|call| call.occupants.iter().any(|(u, _)| u == from)),
         _ => false,
     }
 }
@@ -1844,6 +1856,26 @@ impl Replica {
     fn side_effects(&mut self, ev: &WsEvent, t_ms: i64, extra: &mut Vec<WsEvent>) {
         let t = t_ms.div_euclid(1000);
         match ev {
+            WsEvent::E2eeCall {
+                scope,
+                from,
+                device,
+                payload,
+                to: _,
+            } => {
+                if let Some(call) =
+                    crate::e2ee::calls::dm_of(scope).and_then(|dm| self.calls.get_mut(&dm))
+                {
+                    crate::e2ee::calls::keep(
+                        &mut call.kept,
+                        crate::e2ee::calls::Kept {
+                            from: from.clone(),
+                            device: device.clone(),
+                            payload: payload.clone(),
+                        },
+                    );
+                }
+            }
             WsEvent::ServerRenamed { old_name, server } => {
                 self.rename_server(old_name, &server.name);
             }
@@ -2319,6 +2351,7 @@ impl Replica {
                     answered_at: 0,
                     peers,
                     relays: vec![(user_name, relays)],
+                    kept: Vec::new(),
                 };
                 evs.push(call_state(dm_id, &call, CallPhase::Ringing));
                 self.add_call(dm_id, call);
@@ -2360,6 +2393,7 @@ impl Replica {
                 }
                 call.occupants.push((user.clone(), conn));
                 evs.push(call_state(dm_id, call, CallPhase::Active));
+                evs.extend(crate::e2ee::calls::replay(dm_id, &call.kept, &user));
                 let res = Ok((call.log_id, call.dm_users.clone()));
                 link(&mut self.index.user_calls, user, dm_id);
                 res

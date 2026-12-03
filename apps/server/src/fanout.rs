@@ -535,7 +535,22 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
         | WsEvent::E2eeApproval {
             device_id: _,
             username,
+        }
+        | WsEvent::E2eeVerify {
+            from: _,
+            device: _,
+            to_device: _,
+            txn: _,
+            payload: _,
+            username,
         } => to(vec![Target::User(username)]),
+        WsEvent::E2eeCall {
+            scope: _,
+            from: _,
+            device: _,
+            payload: _,
+            to: list,
+        } => to(users(list)),
         WsEvent::E2eeDevice {
             username,
             device_id: _,

@@ -157,7 +157,17 @@ pub(super) async fn guest_voice(
             channel: _,
         }
         | ClientMsg::RoomVoiceLeave
-        | ClientMsg::RoomRtc { to: _, payload: _ } => Ok(()),
+        | ClientMsg::RoomRtc { to: _, payload: _ }
+        | ClientMsg::E2eeVerify {
+            to: _,
+            device: _,
+            txn: _,
+            payload: _,
+        }
+        | ClientMsg::E2eeCall {
+            scope: _,
+            payload: _,
+        } => Ok(()),
     }
 }
 

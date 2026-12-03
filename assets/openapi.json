@@ -48960,6 +48960,60 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "to",
+              "txn",
+              "payload",
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payload": {
+                "type": "object"
+              },
+              "to": {
+                "type": "string"
+              },
+              "txn": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_verify"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "scope",
+              "payload",
+              "type"
+            ],
+            "properties": {
+              "payload": {
+                "type": "object"
+              },
+              "scope": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_call"
+                ]
+              }
+            }
           }
         ]
       },
@@ -69521,6 +69575,74 @@
                 "type": "string",
                 "enum": [
                   "e2ee_approval"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A verification step from `from`'s device `device` to the account it was sent to, for\nits device `to_device` when the sender named one. To that account's connections that\nannounced `e2ee1`.",
+            "required": [
+              "from",
+              "device",
+              "txn",
+              "payload",
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "payload": {
+                "type": "object"
+              },
+              "to_device": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "txn": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_verify"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A signed call frame from `from`'s device `device` in the call of `scope` (`d:<dm id>`),\nto the call's other participants that announced `e2ee1`; a joiner gets the kept ones.",
+            "required": [
+              "scope",
+              "from",
+              "device",
+              "payload",
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "payload": {
+                "type": "object"
+              },
+              "scope": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_call"
                 ]
               }
             }

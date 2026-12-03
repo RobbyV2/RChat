@@ -425,6 +425,8 @@ pub(super) struct Access {
     pub(super) restricted: bool,
     /// The app announced `e2ee1`: it gets the `e2ee_*` events.
     pub(super) e2ee: bool,
+    /// Verification and call frames this connection relayed in the current minute.
+    pub(super) e2ee_pace: (crate::e2ee::calls::Minute, crate::e2ee::calls::Minute),
 }
 
 impl Access {
@@ -480,6 +482,7 @@ impl Access {
             password_expires: None,
             restricted: false,
             e2ee: false,
+            e2ee_pace: Default::default(),
         }
     }
 

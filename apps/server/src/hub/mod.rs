@@ -1119,6 +1119,42 @@ impl Hub {
         self.replica(|r| r.in_p2p_call(a, b))
     }
 
+    /// The others in the call of DM `dm_id`, when `user` is in it, ringing or answered.
+    pub fn call_others(&self, dm_id: i64, user: &str) -> Option<Vec<String>> {
+        self.replica(|r| {
+            let call = r.calls.get(&dm_id)?;
+            call.occupants.iter().any(|(u, _)| u == user).then(|| {
+                let mut others: Vec<String> = call
+                    .occupants
+                    .iter()
+                    .map(|(u, _)| u.clone())
+                    .filter(|u| u != user)
+                    .collect();
+                others.dedup();
+                others
+            })
+        })
+    }
+
+    /// Whether the call of DM `dm_id` was offered end-to-end encrypted.
+    pub fn call_encrypted(&self, dm_id: i64) -> bool {
+        self.replica(|r| {
+            r.calls
+                .get(&dm_id)
+                .is_some_and(|c| crate::e2ee::calls::encrypted(&c.kept))
+        })
+    }
+
+    /// The encrypted call frames kept for joiners of the call of DM `dm_id`.
+    pub fn kept_frames(&self, dm_id: i64) -> Vec<crate::e2ee::calls::Kept> {
+        self.replica(|r| {
+            r.calls
+                .get(&dm_id)
+                .map(|c| c.kept.clone())
+                .unwrap_or_default()
+        })
+    }
+
     /// The kind of the call in DM `dm_id`, while there is one.
     pub fn call_kind(&self, dm_id: i64) -> Option<CallKind> {
         self.replica(|r| r.calls.get(&dm_id).map(|c| c.kind))

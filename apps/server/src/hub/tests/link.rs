@@ -563,3 +563,72 @@ async fn copies_announce_their_build_and_keys_and_go_stale() {
     plain.announce_copy(true, true, Vec::new());
     assert!(plain.other_copies().is_empty());
 }
+
+#[tokio::test]
+async fn kept_call_state_survives_copy_restart() {
+    let bus = MemBus::new();
+    let (a, b) = (bus.join(), bus.join());
+    let alice = a.next_conn();
+    a.call_start(
+        "alice",
+        alice,
+        9,
+        dm_users(),
+        CallKind::Rtc,
+        false,
+        70,
+        None,
+    )
+    .await
+    .unwrap();
+    let frame = |kind: &str| WsEvent::E2eeCall {
+        scope: "d:9".to_string(),
+        from: "alice".to_string(),
+        device: "da".to_string(),
+        payload: serde_json::json!({"body": {"kind": kind, "mode": "e2ee", "call_id": "c", "seq": 1}, "sig": "s"}),
+        to: Vec::new(),
+    };
+    a.broadcast(frame("start"));
+    a.broadcast(frame("start"));
+    a.broadcast(frame("rekey"));
+    a.flush().await;
+    b.flush().await;
+    let kinds = |hub: &Hub| -> Vec<String> {
+        hub.kept_frames(9)
+            .iter()
+            .map(|k| k.payload["body"]["kind"].as_str().unwrap_or("").to_string())
+            .collect()
+    };
+    assert_eq!(kinds(&b), ["start", "rekey"]);
+    assert!(b.call_encrypted(9));
+    let (id, current) = b.snapshot().unwrap();
+    let (c, out) = Hub::replicated();
+    c.restore(&id, &current).unwrap();
+    bus.attach(c.clone(), out, Some(&id));
+    c.flush().await;
+    assert_eq!(kinds(&c), ["start", "rekey"]);
+    let mut rx_c = c.subscribe();
+    c.call_accept("bob", c.next_conn(), 9, None).await.unwrap();
+    let replayed: Vec<(String, Vec<String>)> = drain(&mut rx_c)
+        .into_iter()
+        .filter_map(|ev| match ev {
+            WsEvent::E2eeCall { payload, to, .. } => Some((
+                payload["body"]["kind"].as_str().unwrap_or("").to_string(),
+                to,
+            )),
+            _ => None,
+        })
+        .collect();
+    let bob = vec!["bob".to_string()];
+    assert_eq!(
+        replayed,
+        [
+            ("start".to_string(), bob.clone()),
+            ("rekey".to_string(), bob)
+        ]
+    );
+    a.call_end("alice", 9).await.unwrap();
+    a.flush().await;
+    c.flush().await;
+    assert!(kinds(&c).is_empty(), "the state goes with the call");
+}

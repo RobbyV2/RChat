@@ -189,6 +189,19 @@ pub(super) enum ClientMsg {
         #[schema(value_type = Object)]
         payload: serde_json::Value,
     },
+    E2eeVerify {
+        to: String,
+        #[serde(default)]
+        device: Option<String>,
+        txn: String,
+        #[schema(value_type = Object)]
+        payload: serde_json::Value,
+    },
+    E2eeCall {
+        scope: String,
+        #[schema(value_type = Object)]
+        payload: serde_json::Value,
+    },
 }
 
 impl ClientMsg {

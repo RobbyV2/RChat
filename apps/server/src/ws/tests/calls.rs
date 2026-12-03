@@ -2799,3 +2799,34 @@ async fn voice_follows_the_servers_calls_switch() {
     join().await.expect("on again");
     crate::api::test_util::done(state, path).await;
 }
+
+#[tokio::test]
+async fn old_client_encrypted_call_refused() {
+    let (state, path) = crate::api::test_util::temp_state("e2ee_old_client_call").await;
+    let users = vec!["alice".to_string(), "bob".to_string()];
+    state
+        .hub
+        .call_start("alice", 1, 9, users, CallKind::Rtc, false, 70, None)
+        .await
+        .expect("ringing");
+    state.hub.broadcast(WsEvent::E2eeCall {
+        scope: "d:9".to_string(),
+        from: "alice".to_string(),
+        device: "da".to_string(),
+        payload: serde_json::json!({"body": {"kind": "offer", "mode": "e2ee"}, "sig": "s"}),
+        to: Vec::new(),
+    });
+    let accept = || ClientMsg::CallAccept {
+        attempt_id: None,
+        dm_id: 9,
+        peer_id: None,
+        relays: Vec::new(),
+    };
+    let mut access = Access::new(Some(s("bob")), false, set(&[]));
+    let old = crate::ws::calls::voice_cmd(&state, &access, 2, accept()).await;
+    assert_eq!(old, Err(crate::e2ee::content::UPDATE_TO_JOIN_CALL.into()));
+    access.e2ee = true;
+    let new = crate::ws::calls::voice_cmd(&state, &access, 2, accept()).await;
+    assert_ne!(new, Err(crate::e2ee::content::UPDATE_TO_JOIN_CALL.into()));
+    crate::api::test_util::done(state, path).await;
+}

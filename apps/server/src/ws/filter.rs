@@ -1051,7 +1051,22 @@ pub(super) fn wants(
         | WsEvent::E2eeApproval {
             device_id: _,
             username,
+        }
+        | WsEvent::E2eeVerify {
+            from: _,
+            device: _,
+            to_device: _,
+            txn: _,
+            payload: _,
+            username,
         } => Some(username.as_str()) == me,
+        WsEvent::E2eeCall {
+            scope: _,
+            from: _,
+            device: _,
+            payload: _,
+            to,
+        } => me.is_some_and(|user| to.iter().any(|u| u == user)),
         WsEvent::E2eeAnnotation {
             server,
             channel_id: _,

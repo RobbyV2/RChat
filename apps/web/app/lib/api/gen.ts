@@ -680,6 +680,16 @@ export type ClientMsg = {
   payload: Record<string, unknown>
   to: string
   type: 'room_rtc'
+} | {
+  device: string | null
+  payload: Record<string, unknown>
+  to: string
+  txn: string
+  type: 'e2ee_verify'
+} | {
+  payload: Record<string, unknown>
+  scope: string
+  type: 'e2ee_call'
 }
 
 export interface CommitOut {
@@ -4657,6 +4667,19 @@ export type WsEvent = {
   device_id: string
   type: 'e2ee_approval'
 } | {
+  device: string
+  from: string
+  payload: Record<string, unknown>
+  to_device: string | null
+  txn: string
+  type: 'e2ee_verify'
+} | {
+  device: string
+  from: string
+  payload: Record<string, unknown>
+  scope: string
+  type: 'e2ee_call'
+} | {
   count: number
   device_id: string
   type: 'e2ee_keypackages_low'
@@ -5372,6 +5395,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     room_voice_join: obj({ channel: str(), publication: str(), type: choice('room_voice_join') }),
     room_voice_leave: obj({ type: choice('room_voice_leave') }),
     room_rtc: obj({ payload: jsonObject, to: str(), type: choice('room_rtc') }),
+    e2ee_verify: obj({ device: orNull(str()), payload: jsonObject, to: str(), txn: str(), type: choice('e2ee_verify') }),
+    e2ee_call: obj({ payload: jsonObject, scope: str(), type: choice('e2ee_call') }),
   }) as Schema<ClientMsg>),
   CommitOut: ref((): Schema<CommitOut> => obj({ epoch: int(), id: int() }) as Schema<CommitOut>),
   CommitReq: ref((): Schema<CommitReq> => obj({ after: int(), commit: str(), epoch: int(), group_info: str(), refs: opt(arr(str())), welcome: opt(nullable(str())) }) as Schema<CommitReq>),
@@ -5966,6 +5991,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     e2ee_commit_request: obj({ after: int(), deadline: int(), device_id: str(), epoch: int(), group: str(), reason: str(), refs: arr(str()), type: choice('e2ee_commit_request') }),
     e2ee_create_request: obj({ audience: str(), compliance: bool, deadline: int(), device_id: str(), group: str(), public: bool, space: str(), type: choice('e2ee_create_request') }),
     e2ee_approval: obj({ device_id: str(), type: choice('e2ee_approval') }),
+    e2ee_verify: obj({ device: str(), from: str(), payload: jsonObject, to_device: orNull(str()), txn: str(), type: choice('e2ee_verify') }),
+    e2ee_call: obj({ device: str(), from: str(), payload: jsonObject, scope: str(), type: choice('e2ee_call') }),
     e2ee_keypackages_low: obj({ count: int(), device_id: str(), type: choice('e2ee_keypackages_low') }),
     p2p_hosted: obj({ checked: arr(str()), key: str(), live: arr(str()), now: int(), peer_id: str(), type: choice('p2p_hosted') }),
     p2p_peer: obj({ error: orNull(str()), expires_at: orNull(int()), message_id: int(), peer_id: orNull(str()), relays: opt(arr(str())), token: orNull(str()), type: choice('p2p_peer') }),
