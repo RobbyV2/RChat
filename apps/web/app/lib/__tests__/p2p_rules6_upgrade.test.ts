@@ -34,6 +34,7 @@ import { p2pAutomations, p2pOnboarding } from '../automation_source'
 import { carriedOnboarding } from '../p2p/server/transfer'
 import { bit, toWire } from '../perms'
 import { loadPerms, wasmBuild } from './helpers/perms'
+import { loadAutomation } from './helpers/automation'
 import {
   Hub,
   joinWithCode,
@@ -368,6 +369,7 @@ describe('onboarding at an upgrade', () => {
 describe('automations at an upgrade', () => {
   test('a rules-5 room keeps its automations with the new role ids, and its pause', async () => {
     await loadPerms(wasmBuild)
+    await loadAutomation()
     const clock = new ManualClock()
     const hub = new Hub()
     const a = await makeMember(hub, 'Alice', clock)
