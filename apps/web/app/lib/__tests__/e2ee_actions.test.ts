@@ -72,6 +72,8 @@ beforeAll(() => {
   g.Worker = class {}
   g.RTCRtpScriptTransform = class {}
   registerAppActions()
+  // An account's stored DM choices load when it signs in, so it signs in before a test sets its own.
+  useStore.setState({ me: me('alice'), guest: false })
 })
 
 afterAll(() => {
