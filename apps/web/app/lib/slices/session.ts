@@ -63,6 +63,7 @@ import { NO_GROUP_PINGS } from '../group_pings'
 import { iceSetting } from '../ice'
 import { trustSite, linkPrefsSetting } from '../link_safety'
 import { DEFAULT_PREVIEW_MODE, previewModeSetting } from '../link_previews'
+import { NO_TIMERS, dmTimersSetting, withTimer } from '../disappearing'
 import { limitsOf } from '../instance_limits'
 import {
   fitsHome,
@@ -434,6 +435,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       linkPrefs: linkPrefsSetting.read(home, username),
       previewMode:
         username === null ? DEFAULT_PREVIEW_MODE : previewModeSetting.read(home, username),
+      dmTimers: username === null ? NO_TIMERS : dmTimersSetting.read(home, username),
     })
     void ice.setSignedIn(signedIn)
     p2pGate.account(signedIn ? username : null)
@@ -1712,6 +1714,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'setIceHelpers'
     | 'setLinkPrefs'
     | 'setPreviewMode'
+    | 'setDmTimer'
     | 'trustLinkSite'
     | 'setIceRelay'
     | 'saveRelays'
@@ -1853,6 +1856,13 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       if (username === undefined) return
       previewModeSetting.write(home, mode, username)
       set({ previewMode: mode })
+    },
+    setDmTimer: (key, timer) => {
+      const username = get().me?.username
+      if (username === undefined) return
+      const next = withTimer(dmTimersSetting.read(home, username), key, timer)
+      dmTimersSetting.write(home, next, username)
+      set({ dmTimers: next })
     },
     setLinkPrefs: prefs => {
       linkPrefsSetting.write(home, prefs, get().me?.username ?? null)

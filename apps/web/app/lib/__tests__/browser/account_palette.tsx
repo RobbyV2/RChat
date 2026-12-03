@@ -91,6 +91,7 @@ for (const account of [shown, owner]) {
       d1: [
         {
           id: 1,
+          expires_at: null,
           channel_id: null,
           dm_id: 1,
           thread_root_id: null,

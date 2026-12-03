@@ -2,7 +2,9 @@
 // open place's commands (place.ts), and adding or blocking the other person are member actions.
 
 import { ask, sendTo } from '../asks'
-import { ArrowDownUp, AtSign, ExternalLink, ListFilter, Lock, PinOff, X } from 'lucide-react'
+import { ArrowDownUp, AtSign, ExternalLink, ListFilter, Lock, PinOff, Timer, X } from 'lucide-react'
+import { TIMER_CHOICES, hostedTimerKey, timerFor, timerLabel } from '../disappearing'
+import type { ArgStep } from './types'
 import { DM_SORTS, clearDmFilters, dmListPrefs, filtersOn, type DmListPrefs } from '../dm_list'
 import type { NotifyScope } from '../notify'
 import { copyText } from '../clipboard'
@@ -145,7 +147,47 @@ const sealActions: Action[] = [
   },
 ]
 
+// How long new messages in a DM stay: a choice over the timers, the current one checked.
+export const timerStep = (current: (ctx: ActionCtx) => number): ArgStep => ({
+  kind: 'choice',
+  name: 'value',
+  prompt: 'Disappear after',
+  choices: ctx =>
+    TIMER_CHOICES.map(c => ({
+      value: String(c.value),
+      label: notAName(c.label),
+      radio: true,
+      checked: c.value === current(ctx),
+    })),
+})
+
+// The hosted DM of the menu or the open view.
+const timedDm = (ctx: ActionCtx) => {
+  if (!signedIn(ctx.s) || (ctx.target.kind === 'dm' && ctx.target.where === 'home')) return null
+  return ctx.dm ?? (ctx.target.kind === 'dm' ? ctx.target.dm : null)
+}
+
+const timerOfDm = (ctx: ActionCtx) => {
+  const dm = timedDm(ctx)
+  return dm ? timerFor(ctx.s.dmTimers, hostedTimerKey(dm.id)) : 0
+}
+
 export const dmActions: Action[] = [
+  {
+    id: 'disappearing_timer',
+    title: 'Disappearing messages',
+    icon: Timer,
+    ...onDm,
+    order: 470,
+    keywords: ['disappear', 'timer', 'expire', 'ephemeral'],
+    args: [timerStep(timerOfDm)],
+    available: ctx => timedDm(ctx) !== null,
+    subtitle: ctx => timerLabel(timerOfDm(ctx)),
+    run: (ctx, { value }) => {
+      const dm = timedDm(ctx)
+      if (dm) ctx.acct.store.getState().setDmTimer(hostedTimerKey(dm.id), Number(value))
+    },
+  },
   {
     id: 'dm_open',
     title: 'Open',

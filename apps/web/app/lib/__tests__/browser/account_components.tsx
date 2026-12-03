@@ -97,6 +97,7 @@ const server: ServerDetail = {
 }
 const copy: Message = {
   id: 8,
+  expires_at: null,
   channel_id: 1,
   dm_id: null,
   thread_root_id: null,

@@ -455,6 +455,7 @@ function peerCodeFixture() {
               key={i}
               message={{
                 id: 12,
+                expires_at: null,
                 channel_id: null,
                 dm_id: 1,
                 thread_root_id: null,

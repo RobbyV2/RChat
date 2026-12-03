@@ -91,6 +91,7 @@ export const withOlder = (list: RoomMessage[], older: RoomMessage[]): RoomMessag
 // the P2P server, without files or previews (nothing of it is fetched from outside).
 export const asVisitMessage = (m: RoomMessage, num: number): Message => ({
   id: num,
+  expires_at: null,
   channel_id: null,
   dm_id: null,
   thread_root_id: null,

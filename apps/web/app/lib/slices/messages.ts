@@ -1,4 +1,5 @@
 import { allowsAlert } from '../notify'
+import { hostedTimerKey, messageExpiry, timerFor } from '../disappearing'
 import { FORWARD_FILES_UNSUPPORTED, FORWARD_NO_TEXT } from '../forward'
 import { client } from '../client/client'
 import { altError, altText, altToSend, describable } from '../alt_text'
@@ -98,7 +99,7 @@ import {
 import { clockSample } from '../send_clock'
 import { type Sed, applySed, lastEditable } from '../sed'
 import { channelCan, scopeRule, userRefFor } from '../selectors'
-import { sealedEditable, sealedTextOf, sealedViewOf } from './e2ee'
+import { sealedEditable, sealedTextOf, sealedTimerOf, sealedViewOf } from './e2ee'
 import { imageFacts, sealFile } from '../e2ee/file_seal'
 import { hashBlob } from '../sha256'
 import {
@@ -917,10 +918,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     tempId = nextTempId(),
     prepare?: () => Promise<SendOpts>,
     noPreviews = false,
-    encrypted = false
+    encrypted = false,
+    timer = 0
   ) => {
     home.ws.ensureConnected()
     const key = view.kind === 'thread' ? threadKey(view.root) : viewKey(view)
+    const created = serverSeconds()
     enqueue({
       tempId,
       key,
@@ -935,7 +938,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         thread_root_id: view.kind === 'thread' ? view.root : null,
         author: me,
         content,
-        created_at: serverSeconds(),
+        created_at: created,
         reply_count: 0,
         media: null,
         embeds: [],
@@ -950,6 +953,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         poll: null,
         webhook: null,
         rich_embeds: cards,
+        expires_at: timer ? created + timer : null,
       },
       send: async opts => {
         const prepared = prepare ? await prepare() : opts
@@ -958,6 +962,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           ...sendReply(reply),
           ...(cards.length ? { embeds: cards } : {}),
           ...(noPreviews ? { no_previews: true } : {}),
+          ...(timer && view.kind === 'dm' ? { expires_in: timer } : {}),
         }
         if (view.kind === 'thread') return api.sendThreadMessage(view.root, content, extra)
         if (encrypted && view.kind === 'dm') {
@@ -973,7 +978,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
                 e2ee,
                 ...(file?.key.media_id ? { media_id: file.key.media_id } : {}),
               }),
-            file ? { file: file.key } : {}
+            { ...(file ? { file: file.key } : {}), ...(timer ? { exp: timer } : {}) }
           )
         }
         return view.kind === 'channel'
@@ -981,6 +986,38 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           : api.sendDmMessage(view.dmId, content, extra)
       },
     })
+  }
+
+  // When each timed DM message first came to this device, and the one wake-up for the next to go.
+  const received = new Map<number, number>()
+  let expiryWake: { at: number; cancel: () => void } | null = null
+  const sweepExpired = () => {
+    const s = get()
+    const now = Math.floor(acct.time.now() / 1000)
+    let next = Infinity
+    const gone: Message[] = []
+    for (const list of Object.values(s.messages))
+      for (const m of list) {
+        if (m.dm_id === null || m.id < 0 || (!m.expires_at && !m.e2ee?.timer)) continue
+        const at = received.get(m.id) ?? now
+        received.set(m.id, at)
+        const e = messageExpiry(m, at, sealedTimerOf(s, m))
+        if (!e) continue
+        if (e.at <= now) gone.push(m)
+        else next = Math.min(next, e.at)
+      }
+    for (const m of gone) {
+      received.delete(m.id)
+      dropDeleted(m.id, m.thread_root_id, null)
+    }
+    if (gone.length) get().e2eeForget(gone.map(m => m.id))
+    if (next === Infinity || (expiryWake && expiryWake.at <= next)) return
+    expiryWake?.cancel()
+    const cancel = acct.time.after((next - now) * 1000 + 250, () => {
+      expiryWake = null
+      sweepExpired()
+    })
+    expiryWake = { at: next, cancel }
   }
 
   const moveDmUp = (id: number, m?: Message) => {
@@ -1792,6 +1829,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     | 'loadMoreDms'
     | 'ensureDms'
     | 'closeDm'
+    | 'receivedAt'
+    | 'sweepExpired'
     | 'sendMessage'
     | 'postText'
     | 'editText'
@@ -1962,6 +2001,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       return sent
     },
 
+    receivedAt: id => received.get(id),
+    sweepExpired,
     sendMessage: (content, p2pExpiresIn, p2pRelay, cards = [], noPreviews = false, encrypted) => {
       const { view, me } = get()
       if (!view || !me) return
@@ -1985,7 +2026,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         undefined,
         undefined,
         noPreviews || !!encrypted,
-        !!encrypted && view.kind === 'dm'
+        !!encrypted && view.kind === 'dm',
+        view.kind === 'dm' ? timerFor(get().dmTimers, hostedTimerKey(view.dmId)) : 0
       )
     },
 
@@ -2266,6 +2308,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         p2pExpiresIn: null,
         msg: {
           id: tempId,
+          expires_at: null,
           channel_id: slowChannelId(get(), key),
           dm_id: kind === 'd' ? id : null,
           thread_root_id: kind === 't' ? id : null,

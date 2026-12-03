@@ -18,6 +18,7 @@ import type { PendingUpload } from './attachments'
 import type { Decision, RelayChoice, RelayPrefs } from './relays'
 import type { LinkPrefs, Site } from './link_safety'
 import type { PreviewMode } from './link_previews'
+import type { DmTimers } from './disappearing'
 import type { CallRoute } from './call_choice'
 import type { P2pApp } from './p2p/app/runtime'
 import type { ConfigDoc, SectionKey } from './config_transfer'
@@ -450,6 +451,8 @@ export interface RChatState extends E2eeActions {
   linkPrefs: LinkPrefs
   // Whether this account's instance is asked for link previews of P2P messages.
   previewMode: PreviewMode
+  // The timer each DM's next messages disappear after, chosen on this device.
+  dmTimers: DmTimers
   iceRelay: boolean
   relayPrefs: RelayPrefs
   // The relay host the consent prompt asks about, or null.
@@ -512,6 +515,7 @@ export interface RChatState extends E2eeActions {
   setIceHelpers: (on: boolean) => void
   setLinkPrefs: (prefs: LinkPrefs) => void
   setPreviewMode: (mode: PreviewMode) => void
+  setDmTimer: (key: string, timer: number) => void
   trustLinkSite: (site: Site) => void
   setIceRelay: (on: boolean) => void
   saveRelays: (next: RelayPrefs) => void
@@ -773,6 +777,10 @@ export interface RChatState extends E2eeActions {
     content: string,
     reply: Message | null
   ) => Promise<Message>
+  // When this device first held DM message `id`, in seconds; undefined before it was swept.
+  receivedAt: (id: number) => number | undefined
+  // Deletes the copies of DM messages whose timer ran out, and wakes again for the next one.
+  sweepExpired: () => void
   sendMessage: (
     content: string,
     p2pExpiresIn?: number | null,

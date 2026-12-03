@@ -151,6 +151,11 @@ pub struct SendReq {
     /// left out. Others see `content` as a line saying the message is encrypted.
     #[serde(default)]
     pub(crate) e2ee: Option<crate::api::e2ee::send::E2eeSend>,
+    /// Optional, DMs only: seconds until the message disappears for everyone, from 300, 3600,
+    /// 28800, 86400, 604800 and 2592000. The server deletes it then, and apps delete their
+    /// copies. With `e2ee` it must equal `e2ee.expires_in`. Left out for none.
+    #[serde(default)]
+    pub(crate) expires_in: Option<u32>,
 }
 
 impl SendReq {
@@ -170,6 +175,7 @@ impl SendReq {
             embeds: Vec::new(),
             no_previews: false,
             e2ee: None,
+            expires_in: None,
         }
     }
 }
@@ -425,6 +431,8 @@ pub(crate) async fn label_origins<'a>(
 pub(crate) const BODY_COL: usize = 42;
 /// Where `COLS` has `m.e2ee`.
 const E2EE_COL: usize = 44;
+/// Where `COLS` has `m.expires_at`.
+const EXPIRES_COL: usize = 45;
 
 fn row_message(
     r: &AnyRow,
@@ -582,6 +590,7 @@ fn row_message(
         e2ee: None,
         annotations: Vec::new(),
         annotations_more: false,
+        expires_at: r.try_get(EXPIRES_COL)?,
     })
 }
 
@@ -1660,6 +1669,7 @@ pub(in crate::api) async fn insert_message(
         embeds: _,
         no_previews: _,
         e2ee: _,
+        expires_in,
     } = req;
     let db = &state.db;
     let hook = match &source {
@@ -1859,6 +1869,14 @@ pub(in crate::api) async fn insert_message(
     if let Some(sealed) = sealed {
         sealed.store(&mut tx, id, t).await?;
     }
+    let expires_at = expires_in.map(|secs| t + i64::from(secs));
+    if let Some(at) = expires_at {
+        sqlx::query("UPDATE messages SET expires_at = $1 WHERE id = $2")
+            .bind(at)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
     let later = crate::api::media::sealed::at_send(
         db,
         &mut tx,
@@ -1948,6 +1966,7 @@ pub(in crate::api) async fn insert_message(
         e2ee,
         annotations: Vec::new(),
         annotations_more: false,
+        expires_at,
     }];
     attach_quotes(db, &mut msgs, &HistoryFloor::NONE).await?;
     attach_placeholders(db, &mut msgs).await?;
@@ -2440,6 +2459,7 @@ async fn insert_forward(
         e2ee: None,
         annotations: Vec::new(),
         annotations_more: false,
+        expires_at: None,
     }];
     attach_embeds(db, &mut msgs).await?;
     crate::api::polls::attach(db, &mut msgs).await?;
@@ -2510,6 +2530,37 @@ fn placed<'a>(dest: &'a Dest<'a>) -> (Place, PingScope<'a>) {
     }
 }
 
+/// The timer a message disappears after: in DMs only, from the timer set, never on a forward,
+/// and for an encrypted message the one its envelope carries.
+pub(crate) fn timer_of(
+    req: &SendReq,
+    place: &Place,
+    sealed: Option<&crate::api::e2ee::send::Sealed>,
+) -> Result<Option<u32>, ApiError> {
+    let sealed = sealed.map(|s| u32::try_from(s.timer).unwrap_or(0));
+    match (req.expires_in, sealed) {
+        (None, None) => Ok(None),
+        (asked, Some(timer)) if asked.is_none_or(|a| a == timer) => {
+            Ok((timer > 0).then_some(timer))
+        }
+        (_, Some(_)) => Err(ApiError::invalid("Timer mismatch", "expires_in")),
+        (Some(_), None) if req.forward_of.is_some() => {
+            Err(ApiError::invalid("A forward can't disappear", "expires_in"))
+        }
+        (Some(secs), None) => match place {
+            Place::Dm(_) if rchat_e2ee::ephemeral::TIMERS.contains(&secs) => Ok(Some(secs)),
+            Place::Dm(_) => Err(ApiError::invalid(
+                "Pick a timer from the list",
+                "expires_in",
+            )),
+            Place::Channel(_) | Place::Thread(_) => Err(ApiError::invalid(
+                "Only DM messages can disappear",
+                "expires_in",
+            )),
+        },
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn deliver(
     state: &AppState,
@@ -2527,6 +2578,7 @@ async fn deliver(
         Carried::Sealed(sealed) => (Some(*sealed), None),
         Carried::Revealed(revealed) => (None, Some(revealed)),
     };
+    req.expires_in = timer_of(&req, &place, sealed)?;
     if claim.is_some() && req.forward_of.is_some() {
         return Err(ApiError::invalid(
             "A scheduled message cannot be a forward",
@@ -3371,7 +3423,7 @@ pub(crate) async fn dm_messages(
 /// of a message you can read (see `SendReq`) and pings nobody. Quotes require Replies at the
 /// destination. Copies require Forwarding at both the source and the destination. General
 /// rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/dms/{id}/messages", tag = "Direct messages", operation_id = "send_dm_message", params(("id" = i64, Path, description = "DM conversation id")), request_body = SendReq, responses((status = 200, description = "The posted DM message; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "With `e2ee`: `Invalid envelope`, `Timer mismatch`, `Register this device first`, or a body with text, a poll, a forward, embeds or an attachment. Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such DM, you are not a participant, or a participant's account is being deleted; identical responses. With `e2ee`, also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 409, description = "With `e2ee` (reason `encryption`): `Stale epoch` (control `stale_epoch`, the group's `epoch`), `Removal pending` (control `removal_pending`, the committing `device`), `Waiting for the other side` (control `peer_pending` or `peer_no_keypackage`), or `Set up encryption first` (control `no_group`)", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket. Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/dms/{id}/messages", tag = "Direct messages", operation_id = "send_dm_message", params(("id" = i64, Path, description = "DM conversation id")), request_body = SendReq, responses((status = 200, description = "The posted DM message; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "With `e2ee`: `Invalid envelope`, `Timer mismatch`, `Register this device first`, or a body with text, a poll, a forward, embeds or an attachment. With `expires_in`: `Pick a timer from the list`, `Timer mismatch` (not the timer of `e2ee`) or `A forward can't disappear`. Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such DM, you are not a participant, or a participant's account is being deleted; identical responses. With `e2ee`, also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 409, description = "With `e2ee` (reason `encryption`): `Stale epoch` (control `stale_epoch`, the group's `epoch`), `Removal pending` (control `removal_pending`, the committing `device`), `Waiting for the other side` (control `peer_pending` or `peer_no_keypackage`), or `Set up encryption first` (control `no_group`)", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket. Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn send_dm(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -6474,6 +6526,7 @@ mod tests {
                 embeds: Vec::new(),
                 no_previews: false,
                 e2ee: None,
+                expires_in: None,
             }),
         )
         .await
@@ -6526,6 +6579,7 @@ mod tests {
                 embeds: Vec::new(),
                 no_previews: false,
                 e2ee: None,
+                expires_in: None,
             }),
         )
         .await
@@ -6594,6 +6648,7 @@ mod tests {
                 embeds: Vec::new(),
                 no_previews: false,
                 e2ee: None,
+                expires_in: None,
             }),
         )
         .await;
@@ -6716,6 +6771,7 @@ mod tests {
             no_previews: false,
 
             e2ee: None,
+            expires_in: None,
         }
     }
 
@@ -7167,6 +7223,7 @@ mod tests {
                     embeds: Vec::new(),
                     no_previews: false,
                     e2ee: None,
+                    expires_in: None,
                 }),
             )
         };
@@ -7200,6 +7257,7 @@ mod tests {
                     embeds: Vec::new(),
                     no_previews: false,
                     e2ee: None,
+                    expires_in: None,
                 }),
             )
         };
@@ -11437,6 +11495,7 @@ mod tests {
                         embeds: Vec::new(),
                         no_previews: false,
                         e2ee: None,
+                        expires_in: None,
                     }),
                 )
                 .await
@@ -11503,6 +11562,7 @@ mod tests {
             embeds: Vec::new(),
             no_previews: false,
             e2ee: None,
+            expires_in: None,
         };
         let user = Authed(mem_user(author, false));
         let sent = match to {
@@ -14565,6 +14625,7 @@ mod tests {
             embeds: Vec::new(),
             no_previews: false,
             e2ee: None,
+            expires_in: None,
         };
         let user = Authed(author);
         let sent = match to {
@@ -16086,6 +16147,7 @@ mod tests {
             embeds: Vec::new(),
             no_previews: false,
             e2ee: None,
+            expires_in: None,
         };
         send_channel_message(State(state.clone()), Path(cid), Authed(user), Json(req))
             .await

@@ -5,9 +5,10 @@
 // loss never hands back a state older than one the device already used.
 import { deleteDB, openDB, type IDBPDatabase } from 'idb'
 import { cat, lp, u64, utf8 } from './bytes'
+import type { Ratchet } from './windows'
 
 export const DB_PREFIX = 'rchat_e2ee:'
-const VERSION = 2
+const VERSION = 3
 const STRICT = { durability: 'strict' } as const
 
 // A secret as stored: AES-GCM under the device's local key, bound to what it is.
@@ -47,6 +48,8 @@ export interface GroupMeta {
 export interface GroupRecord extends GroupMeta {
   blob: Uint8Array
   exports: EpochExport[]
+  // The new epoch's window keys of disappearing messages; kept apart from the exports.
+  windows?: Ratchet[]
   leafMap: LeafInterval[]
   seen: { epoch: number; highestId: number; end: number | null }[]
 }
@@ -68,6 +71,10 @@ interface StoredGroup extends GroupMeta {
   blob: Sealed
   leafMap: LeafInterval[]
   seen: GroupRecord['seen']
+}
+
+interface StoredWindow extends Omit<Ratchet, 'key'> {
+  key: Sealed
 }
 
 interface StoredExport {
@@ -98,6 +105,7 @@ export const openStore = (scope: string): Promise<E2eeDb> =>
         db.createObjectStore('exports', { keyPath: ['gid', 'epoch'] })
       }
       if (from < 2) db.createObjectStore('trust', { keyPath: 'username' })
+      if (from < 3) db.createObjectStore('windows', { keyPath: ['gid', 'epoch', 'timer'] })
     },
   })
 
@@ -222,6 +230,61 @@ const sealExport = async (key: CryptoKey, gid: string, e: EpochExport): Promise<
   end: e.end,
 })
 
+const windowAad = (r: Pick<Ratchet, 'gid' | 'epoch' | 'timer' | 'window'>) =>
+  bound('rchat group window', utf8(r.gid), u64(r.epoch), u64(r.timer), u64(r.window))
+
+const sealWindow = async (key: CryptoKey, r: Ratchet): Promise<StoredWindow> => ({
+  ...r,
+  key: await seal(key, windowAad(r), r.key),
+})
+
+const windowRange = (gid: string) =>
+  IDBKeyRange.bound([gid, 0, 0], [gid, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER])
+
+// Every window key kept for a group; the ones that don't open are left out.
+export const readWindows = async (db: E2eeDb, key: CryptoKey, gid: string): Promise<Ratchet[]> => {
+  const rows = (await tx(db, ['windows'], 'readonly')
+    .objectStore('windows')
+    .getAll(windowRange(gid))) as StoredWindow[]
+  const out = await Promise.all(
+    rows.map(async (r): Promise<Ratchet | null> => {
+      try {
+        return { ...r, key: await unseal(key, windowAad(r), r.key) }
+      } catch {
+        return null
+      }
+    })
+  )
+  return out.filter((r): r is Ratchet => r !== null)
+}
+
+// The groups that keep window keys.
+export const windowGroups = async (db: E2eeDb): Promise<string[]> => {
+  const keys = (await tx(db, ['windows'], 'readonly').objectStore('windows').getAllKeys()) as [
+    string,
+    number,
+    number,
+  ][]
+  return [...new Set(keys.map(k => k[0]))]
+}
+
+// Keeps the window keys `put` and deletes the ones `gone` names, in one transaction.
+export const writeWindows = async (
+  db: E2eeDb,
+  key: CryptoKey,
+  put: readonly Ratchet[],
+  gone: readonly Pick<Ratchet, 'gid' | 'epoch' | 'timer'>[]
+) => {
+  const sealed = await Promise.all(put.map(r => sealWindow(key, r)))
+  const t = tx(db, ['windows'], 'readwrite')
+  const store = t.objectStore('windows')
+  await Promise.all([
+    ...sealed.map(r => store.put(r)),
+    ...gone.map(r => store.delete([r.gid, r.epoch, r.timer])),
+  ])
+  await t.done
+}
+
 // Writes a merge: the group's blob at its new epoch, the exports it brings (the new epoch's,
 // and the previous one with its end, or `closing` to end an epoch already kept) and the leaf
 // map's changes, in one transaction. A failure leaves the previous epoch's record whole.
@@ -242,17 +305,29 @@ export const writeMerge = async (
     seen: rec.seen,
   }
   const exports = await Promise.all(rec.exports.map(e => sealExport(key, rec.gid, e)))
-  const t = tx(db, ['groups', 'exports'], 'readwrite')
+  const windows = await Promise.all((rec.windows ?? []).map(r => sealWindow(key, r)))
+  const t = tx(db, ['groups', 'exports', 'windows'], 'readwrite')
   const ending = async () => {
     if (!closing) return
     const store = t.objectStore('exports')
     const kept = (await store.get([rec.gid, closing.epoch])) as StoredExport | undefined
     if (kept && kept.end === null) await store.put({ ...kept, end: closing.end })
+    const ratchets = t.objectStore('windows')
+    const open = (await ratchets.getAll(
+      IDBKeyRange.bound(
+        [rec.gid, closing.epoch, 0],
+        [rec.gid, closing.epoch, Number.MAX_SAFE_INTEGER]
+      )
+    )) as StoredWindow[]
+    await Promise.all(
+      open.filter(r => r.end === null).map(r => ratchets.put({ ...r, end: closing.end }))
+    )
   }
   try {
     await Promise.all([
       t.objectStore('groups').put(group),
       ...exports.map(e => t.objectStore('exports').put(e)),
+      ...windows.map(r => t.objectStore('windows').put(r)),
       ending(),
     ])
   } catch (e) {
@@ -354,6 +429,19 @@ export const addExports = async (
   return added
 }
 
+// Writes `exports` of `gid` over the ones kept.
+export const replaceExports = async (
+  db: E2eeDb,
+  key: CryptoKey,
+  gid: string,
+  exports: readonly EpochExport[]
+) => {
+  const sealed = await Promise.all(exports.map(e => sealExport(key, gid, e)))
+  const t = tx(db, ['exports'], 'readwrite')
+  await Promise.all(sealed.map(e => t.objectStore('exports').put(e)))
+  await t.done
+}
+
 // The groups that have exports, with or without a group record.
 export const exportGroups = async (db: E2eeDb): Promise<string[]> => {
   const keys = (await tx(db, ['exports'], 'readonly').objectStore('exports').getAllKeys()) as [
@@ -385,12 +473,13 @@ export const groupFacts = async (db: E2eeDb, gid: string) => {
   return g ? { meta: g as GroupMeta, leafMap: g.leafMap, seen: g.seen } : null
 }
 
-// Removes a group and every export kept for it.
+// Removes a group and every export and window key kept for it.
 export const dropGroup = async (db: E2eeDb, gid: string) => {
-  const t = tx(db, ['groups', 'exports'], 'readwrite')
+  const t = tx(db, ['groups', 'exports', 'windows'], 'readwrite')
   await Promise.all([
     t.objectStore('groups').delete(gid),
     t.objectStore('exports').delete(IDBKeyRange.bound([gid, 0], [gid, Number.MAX_SAFE_INTEGER])),
+    t.objectStore('windows').delete(windowRange(gid)),
   ])
   await t.done
 }

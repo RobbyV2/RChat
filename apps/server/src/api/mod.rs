@@ -1323,6 +1323,11 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schema(required = false)]
     pub annotations_more: bool,
+    /// Unix seconds when the message disappears: the server deletes it then and apps delete
+    /// their copies. Left out when it doesn't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub expires_at: Option<i64>,
 }
 
 /// The original of a forwarded message. The copy never changes when the original is edited or

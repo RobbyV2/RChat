@@ -96,6 +96,8 @@ export interface MsgContent {
   emb?: RichEmbed[]
   // Link previews the sender built, read only when shown (`shownPreviews`).
   prev?: unknown
+  // DMs: seconds until it disappears, read only when shown (`expiryMsOf`).
+  exp?: unknown
   // P2P servers: the channel, a mention of everyone (shown as one only when the sender may), and
   // the thread's root (a top-level message of the same channel).
   ch?: string

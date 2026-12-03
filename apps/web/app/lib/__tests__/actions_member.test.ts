@@ -358,6 +358,7 @@ test('a sidebar DM, unpinned and pinned', () => {
     ['Pin DM', false],
     ['Close DM', false],
     ['Add friend', false],
+    ['Disappearing messages', false],
     ['Block', false],
     ['Encrypt stored messages', true],
     ['Copy DM Link', false],
@@ -372,6 +373,7 @@ test('a sidebar DM, unpinned and pinned', () => {
     ['Unpin DM', false],
     ['Close DM', false],
     ['Add friend', false],
+    ['Disappearing messages', false],
     ['Block', false],
     ['Encrypt stored messages', true],
     ['Copy DM Link', false],
@@ -389,6 +391,7 @@ test('a sidebar DM, unpinned and pinned', () => {
     'Notification settings',
     'Unpin DM',
     'Close DM',
+    'Disappearing messages',
     'Encrypt stored messages',
     'Copy DM Link',
     'Copy DM ID',
@@ -490,6 +493,7 @@ const recorder = () => {
     'markScopesRead',
     'muteScope',
     'setNotifyLevel',
+    'setDmTimer',
     'openDm',
     'showToast',
   ]
@@ -632,7 +636,15 @@ test('each friend, request and DM row runs its action', async () => {
   ])
   const scope = { kind: 'dm', id: 9 }
   state({ unread: ['d9'] })
-  const sidebar = await effects(items(dmAt(bobDm)))
+  const all = await effects(items(dmAt(bobDm)))
+  const timed = (calls: Call[]) => calls[0]?.[0] === 'setDmTimer'
+  expect(all.filter(([, calls]) => timed(calls))).toEqual(
+    [0, 300, 3_600, 28_800, 86_400, 604_800, 2_592_000].map((t, i) => [
+      ['Off', '5 minutes', '1 hour', '8 hours', '1 day', '1 week', '30 days'][i],
+      [['setDmTimer', 'd:9', t]],
+    ])
+  )
+  const sidebar = all.filter(([, calls]) => !timed(calls))
   expect(sidebar.filter(([label]) => !/^\d|^Until/.test(label))).toEqual([
     ['Mark as read', [['markScopesRead', ['d9']]]],
     ['All messages', [['setNotifyLevel', scope, 'all']]],

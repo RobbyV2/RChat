@@ -1882,6 +1882,7 @@ export interface Message extends MessageExtra {
   edited_at: number | null
   embeds: Embed[]
   embeds_hidden?: boolean
+  expires_at: number | null
   follow?: MessageFollow
   forward: ForwardRef | null
   group_mentions?: GroupMention[]
@@ -3321,6 +3322,7 @@ export interface SendReq {
   content: string
   e2ee?: E2eeSend | null
   embeds?: RichEmbed[]
+  expires_in?: number | null
   forward_of?: number | null
   include_attachments?: boolean | null
   media_alt?: string | null
@@ -5590,7 +5592,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MemberSort: ref((): Schema<MemberSort> => choice('name', 'joined_desc', 'joined_asc', 'created_desc', 'created_asc') as Schema<MemberSort>),
   MemberTimeout: ref((): Schema<MemberTimeout> => obj({ reason: orNull(str()), remaining: int(), until: int() }) as Schema<MemberTimeout>),
   MentionKind: ref((): Schema<MentionKind> => choice('users', 'roles', 'everyone') as Schema<MentionKind>),
-  Message: ref((): Schema<Message> => obj({ annotations: opt(arr(ref(() => decode.Annotation))), annotations_more: opt(bool), author: ref(() => decode.UserRef), call: orNull(ref(() => decode.CallLog)), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), e2ee: opt(ref(() => decode.MessageE2ee)), edited_at: orNull(int()), embeds: arr(ref(() => decode.Embed)), embeds_hidden: opt(bool), follow: opt(ref(() => decode.MessageFollow)), forward: orNull(ref(() => decode.ForwardRef)), group_mentions: opt(arr(ref(() => decode.GroupMention))), id: int(), kind: str(), media: orNull(ref(() => decode.MediaRef)), no_previews: opt(bool), pin_message_id: orNull(int()), pinned_at: orNull(int()), poll: orNull(ref(() => decode.Poll)), publish_missed: opt(bool), published_at: opt(int()), reactions: opt(arr(ref(() => decode.Reaction))), reply_count: int(), reply_to: orNull(ref(() => decode.ReplyRef)), rich_embeds: opt(arr(ref(() => decode.RichEmbed))), thread_root_id: orNull(int()), unreadable: opt(bool), webhook: orNull(ref(() => decode.MessageWebhook)) }) as Schema<Message>),
+  Message: ref((): Schema<Message> => obj({ annotations: opt(arr(ref(() => decode.Annotation))), annotations_more: opt(bool), author: ref(() => decode.UserRef), call: orNull(ref(() => decode.CallLog)), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), e2ee: opt(ref(() => decode.MessageE2ee)), edited_at: orNull(int()), embeds: arr(ref(() => decode.Embed)), embeds_hidden: opt(bool), expires_at: orNull(int()), follow: opt(ref(() => decode.MessageFollow)), forward: orNull(ref(() => decode.ForwardRef)), group_mentions: opt(arr(ref(() => decode.GroupMention))), id: int(), kind: str(), media: orNull(ref(() => decode.MediaRef)), no_previews: opt(bool), pin_message_id: orNull(int()), pinned_at: orNull(int()), poll: orNull(ref(() => decode.Poll)), publish_missed: opt(bool), published_at: opt(int()), reactions: opt(arr(ref(() => decode.Reaction))), reply_count: int(), reply_to: orNull(ref(() => decode.ReplyRef)), rich_embeds: opt(arr(ref(() => decode.RichEmbed))), thread_root_id: orNull(int()), unreadable: opt(bool), webhook: orNull(ref(() => decode.MessageWebhook)) }) as Schema<Message>),
   MessageE2ee: ref((): Schema<MessageE2ee> => obj({ device: str(), env: str(), epoch: int(), expires_at: orNull(int()), frank: str(), group: str(), media: orNull(ref(() => decode.MediaRef)), sender_leaf: int(), timer: int() }) as Schema<MessageE2ee>),
   MessageFollow: ref((): Schema<MessageFollow> => obj({ channel: str(), follow_id: orNull(int()), published_at: int(), server: str(), source_id: orNull(int()) }) as Schema<MessageFollow>),
   MessageLocation: ref((): Schema<MessageLocation> => obj({ author: ref(() => decode.UserRef), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), forward: orNull(ref(() => decode.ForwardRef)), forwarded: bool, has_media: bool, id: int(), kind: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<MessageLocation>),
@@ -5810,7 +5812,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SecretReset: ref((): Schema<SecretReset> => obj({ url: opt(nullable(str())) }) as Schema<SecretReset>),
   SecretsReset: ref((): Schema<SecretsReset> => obj({ at: int(), secrets: arr(str()) }) as Schema<SecretsReset>),
   SeenReq: ref((): Schema<SeenReq> => obj({ pings_until: opt(nullable(int())) }) as Schema<SeenReq>),
-  SendReq: ref((): Schema<SendReq> => obj({ content: str(), e2ee: opt(nullable(ref(() => decode.E2eeSend))), embeds: opt(arr(ref(() => decode.RichEmbed))), forward_of: opt(nullable(int())), include_attachments: opt(nullable(bool)), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), no_previews: opt(bool), p2p: opt(nullable(ref(() => decode.P2pAttachment))), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), show_source: opt(nullable(bool)) }) as Schema<SendReq>),
+  SendReq: ref((): Schema<SendReq> => obj({ content: str(), e2ee: opt(nullable(ref(() => decode.E2eeSend))), embeds: opt(arr(ref(() => decode.RichEmbed))), expires_in: opt(nullable(int())), forward_of: opt(nullable(int())), include_attachments: opt(nullable(bool)), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), no_previews: opt(bool), p2p: opt(nullable(ref(() => decode.P2pAttachment))), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), show_source: opt(nullable(bool)) }) as Schema<SendReq>),
   Separator: ref((): Schema<Separator> => obj({ after: int(), category_id: orNull(int()), id: int(), label: str(), style: ref(() => decode.SeparatorStyle) }) as Schema<Separator>),
   SeparatorPatch: ref((): Schema<SeparatorPatch> => obj({ label: opt(nullable(str())), style: opt(nullable(ref(() => decode.SeparatorStyle))) }) as Schema<SeparatorPatch>),
   SeparatorPlace: ref((): Schema<SeparatorPlace> => obj({ after: int(), category_id: opt(nullable(int())), id: int() }) as Schema<SeparatorPlace>),

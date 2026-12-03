@@ -110,6 +110,8 @@ export interface InnerFrom {
   device: string
   now: number
   random?: (n: number) => Uint8Array
+  // The disappearing timer in seconds; none when left out.
+  exp?: number
 }
 
 // The fields every inner payload of kind `k` carries, with a new id and franking key.
@@ -121,7 +123,7 @@ export const innerOf = (k: string, o: InnerFrom, fields: Record<string, unknown>
     id: hex(random(16)),
     ts: o.now,
     from: { u: o.username, d: o.device },
-    exp: 0,
+    exp: o.exp ?? 0,
     fk: b64u(random(32)),
     ...fields,
   }

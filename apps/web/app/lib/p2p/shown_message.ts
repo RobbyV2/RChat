@@ -66,6 +66,7 @@ export const asMessage = (
   me: string
 ): Message => ({
   id: num,
+  expires_at: m.expiresAt ?? null,
   channel_id: null,
   dm_id: null,
   thread_root_id: null,

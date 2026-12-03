@@ -714,7 +714,8 @@ export function createDmsPart(
       room: string,
       text: string,
       emb: readonly RichEmbed[] = [],
-      prev: readonly SenderPreview[] = []
+      prev: readonly SenderPreview[] = [],
+      exp = 0
     ): Promise<boolean> {
       const current = currentSession()
       const body = text.trim()
@@ -751,7 +752,7 @@ export function createDmsPart(
       const msg = messageFor(targetOf(room), text, { reply, att, emb, prev })
       const id = await onTarget(
         room,
-        (d, r) => d.send(r, msg),
+        (d, r) => d.send(r, exp ? { ...msg, exp } : msg),
         (sv, r, ch) => sv.send(r, { ch, ...msg })
       )
       // A failed send keeps what it replied to.

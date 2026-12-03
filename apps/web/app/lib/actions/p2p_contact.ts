@@ -1,6 +1,16 @@
 // A P2P contact's menu: on the P2P page, in the contact's dialog and on Home's P2P card.
 
-import { Ban, Bell, BellOff, Lock, MessageCircle, Pencil, ShieldCheck, Trash2 } from 'lucide-react'
+import {
+  Ban,
+  Bell,
+  BellOff,
+  Lock,
+  MessageCircle,
+  Pencil,
+  ShieldCheck,
+  Timer,
+  Trash2,
+} from 'lucide-react'
 import {
   EARLIER_ACTION,
   EARLIER_CONFIRM,
@@ -13,6 +23,8 @@ import { muteEnd, mutedText, type NotifyScope } from '../notify'
 
 import { displayName, type Contact } from '../p2p/contacts'
 import { dmRoomId } from '../p2p/dm'
+import { p2pTimerKey, timerFor, timerLabel } from '../disappearing'
+import { timerStep } from './dm'
 import { openActionMenu } from './menu'
 import { muteStep, muteUntil, notifySettings } from './notify'
 import type { Action, ActionCtx } from './types'
@@ -118,7 +130,33 @@ export const peerContact = identityActions(identity => {
     },
   ]
 
+  // The P2P DM with the contact, for its timer.
+  const timedRoom = (ctx: ActionCtx) => {
+    const c = mutual(ctx)
+    const me = ctx.target.kind === 'p2p_contact' ? ctx.target.me : null
+    return c && me ? dmRoomId(me, c.ik) : null
+  }
+  const roomTimer = (ctx: ActionCtx) => {
+    const room = timedRoom(ctx)
+    return room ? timerFor(ctx.s.dmTimers, p2pTimerKey(room)) : 0
+  }
+
   const p2pContactActions: Action[] = [
+    {
+      id: 'p2p_dm_timer',
+      title: 'Disappearing messages',
+      icon: Timer,
+      ...onContact,
+      order: 470,
+      keywords: ['disappear', 'timer', 'expire', 'ephemeral'],
+      args: [timerStep(roomTimer)],
+      available: ctx => timedRoom(ctx) !== null,
+      subtitle: ctx => timerLabel(roomTimer(ctx)),
+      run: (ctx, { value }) => {
+        const room = timedRoom(ctx)
+        if (room) ctx.acct.store.getState().setDmTimer(p2pTimerKey(room), Number(value))
+      },
+    },
     {
       id: 'p2p_contact_message',
       title: 'Message',

@@ -27,6 +27,7 @@ import { COMPACT_TIME, compactTimeCls, groupPadCls, gutterTimeCls } from './grou
 import { Inset, Row } from './layout'
 import { MarkdownMessage } from './markdown_message'
 import { EncryptedBody, EncryptionMark } from './e2ee/dm_lock'
+import { DisappearMark } from './disappearing'
 import { Name } from './name'
 import type { Face } from '../lib/place/looks'
 import { useAuthor, useNameColor } from '../lib/place/use_looks'
@@ -512,6 +513,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
               <>
                 {props.lateAt !== undefined && <Late at={props.lateAt} />}
                 <EncryptionMark m={m} />
+                <DisappearMark m={m} />
                 {publication}
                 {status}
               </>
@@ -528,6 +530,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
                 {timeMeta(m.created_at)}
                 {props.lateAt !== undefined && <Late at={props.lateAt} />}
                 <EncryptionMark m={m} />
+                <DisappearMark m={m} />
                 {publication}
                 {status}
               </>
@@ -543,7 +546,13 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
             status={
               props.sent === 'pending'
                 ? status
-                : (publication ?? (m.e2ee ? <EncryptionMark m={m} /> : null))
+                : (publication ??
+                  (m.e2ee || m.expires_at ? (
+                    <>
+                      {m.e2ee && <EncryptionMark m={m} />}
+                      <DisappearMark m={m} />
+                    </>
+                  ) : null))
             }
           >
             {body}

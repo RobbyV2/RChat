@@ -47,7 +47,15 @@ import {
   sealBackup as sealBackupRow,
   writeBackup,
   writeUploaded,
+  readWindows,
+  replaceExports,
+  windowGroups,
+  writeWindows,
+  type GroupRecord,
 } from './storage'
+import { advance, firstRatchets, keyOf, windowNow, type Ratchet } from './windows'
+import { isTimer } from './ephemeral'
+import { time } from '../platform/time'
 import {
   EPOCHS,
   HEADER,
@@ -275,10 +283,11 @@ const read = <T>(text: string, schema: Schema<T>): T => {
   return out.value
 }
 
+// An epoch's exports as kept: its ephemeral root never is, only the window keys made from it.
 const exportOf = (x: Secrets, start: number): EpochExport => ({
   epoch: x.epoch,
   content: hexBytes(x.content),
-  ephemeral: hexBytes(x.ephemeral),
+  ephemeral: new Uint8Array(),
   call: hexBytes(x.call),
   start,
   end: null,
@@ -317,6 +326,8 @@ export interface EngineDeps {
   open: (scope: string) => Promise<E2eeDb>
   wipe: (scope: string) => Promise<void>
   keys?: () => Promise<LocalKeys>
+  // The device's own clock, in ms.
+  now?: () => number
 }
 
 export const webEngineDeps = (): EngineDeps => ({
@@ -371,8 +382,31 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       } catch {
         // A group that doesn't load is read again from the log or joined again.
       }
+      if (rec) await windowsFromRoots(o.db, o.sealing, rec)
     }
     o.mls = mls
+  }
+  // An ephemeral root kept by an earlier version: the current epoch's window keys are made from
+  // it, then every root is wiped.
+  const windowsFromRoots = async (db: E2eeDb, sealing: CryptoKey, rec: GroupRecord) => {
+    const rooted = rec.exports.filter(e => e.ephemeral.length)
+    if (!rooted.length) return
+    const cur = rooted.find(e => e.epoch === rec.epoch && e.end === null)
+    const have = await readWindows(db, sealing, rec.gid)
+    if (cur && !have.some(r => r.epoch === cur.epoch))
+      await writeWindows(
+        db,
+        sealing,
+        firstRatchets(rec.gid, cur.epoch, cur.ephemeral, cur.start, nowSecs()),
+        []
+      )
+    await replaceExports(
+      db,
+      sealing,
+      rec.gid,
+      rooted.map(e => ({ ...e, ephemeral: new Uint8Array() }))
+    )
+    rooted.forEach(e => e.ephemeral.fill(0))
   }
   const ready = async () => {
     const o = opened()
@@ -405,6 +439,27 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     }
     return known.get(epoch) ?? null
   }
+  const nowSecs = () => Math.floor((deps.now ? deps.now() : time().now()) / 1000)
+  // The window keys of a group as kept, stepped to now: keys whose time is up are deleted
+  // before anything is read from them.
+  const ratchets = async (o: Opened, sealing: CryptoKey, gid: string) => {
+    const kept = await readWindows(o.db, sealing, gid)
+    const now = nowSecs()
+    const live: Ratchet[] = []
+    const moved: Ratchet[] = []
+    const gone: Ratchet[] = []
+    for (const r of kept) {
+      const window = r.window
+      const next = advance(r, now)
+      if (!next) gone.push(r)
+      else {
+        live.push(next)
+        if (next.window !== window) moved.push(next)
+      }
+    }
+    if (moved.length || gone.length) await writeWindows(o.db, sealing, moved, gone)
+    return live
+  }
   // Keeps the group as the engine now holds it: its blob at the current epoch, that epoch's
   // secrets starting at `at`, the end of the epoch kept before, and the leaf map.
   const keepGroup = async (gid: string, at: number, after: number, own: boolean) => {
@@ -412,6 +467,9 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     const g = hexBytes(gid)
     const facts = await groupFacts(o.db, gid)
     const secrets = read(mls.exports(g), SECRETS)
+    const root = hexBytes(secrets.ephemeral)
+    const windows = firstRatchets(gid, secrets.epoch, root, at, nowSecs())
+    root.fill(0)
     const leaves = read(mls.members(g), LEAVES)
     const seen = o.seen.get(gid)
     const prevEpoch = facts?.meta.epoch
@@ -426,6 +484,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         ownAt: own ? at : (facts?.meta.ownAt ?? null),
         blob: mls.exportGroup(g),
         exports: [exportOf(secrets, at)],
+        windows,
         leafMap: nextLeafMap(facts?.leafMap ?? [], leaves, secrets.epoch),
         seen: [
           ...(facts?.seen ?? []),
@@ -1219,18 +1278,29 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       inner: Inner,
       about: { row: Row; target: number } = { row: 1, target: 0 }
     ): Promise<SealedContent | null> {
-      const { mls } = await ready()
+      const { o, mls, sealing } = await ready()
       const g = hexBytes(gid)
       const leaf = mls.ownLeaf(g)
       if (leaf === undefined) return null
       const secrets = read(mls.exports(g), SECRETS)
-      const root = hexBytes(secrets.content)
+      const timer = inner.exp
+      let root: Uint8Array | null = null
+      let window = 0
+      if (timer === 0) root = hexBytes(secrets.content)
+      else if (isTimer(timer)) {
+        const r = (await ratchets(o, sealing, gid)).find(
+          x => x.epoch === secrets.epoch && x.timer === timer
+        )
+        window = r ? windowNow(r, nowSecs()) : 0
+        root = r ? keyOf(r, window) : null
+      }
+      if (!root) return null
       const f: AadFields = {
         group: gid,
         epoch: secrets.epoch,
         leaf,
-        timer: 0,
-        window: 0,
+        timer,
+        window,
         row: about.row,
         scope,
         threadRoot: 0,
@@ -1248,9 +1318,29 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       signer: { pub: Uint8Array; username: string; device: string }
     ): Promise<OpenedContent | { ok: false; reason: 'missing_epoch' }> {
       const { o, sealing } = await ready()
+      if (f.timer !== 0) {
+        const r = (await ratchets(o, sealing, f.group)).find(
+          x => x.epoch === f.epoch && x.timer === f.timer
+        )
+        const key = r ? keyOf(r, f.window) : null
+        if (!key) return { ok: false, reason: 'missing_epoch' }
+        const out = await open({ root: key, env, f, frank, signer })
+        key.fill(0)
+        return out
+      }
       const root = await contentRoot(o, sealing, f.group, f.epoch)
       if (!root) return { ok: false, reason: 'missing_epoch' }
       return open({ root, env, f, frank, signer })
+    },
+    // Deletes the window keys whose time is up, by this device's clock. Answers how many
+    // groups still keep some.
+    async sweepWindows(): Promise<number> {
+      const { o, sealing } = await ready()
+      let kept = 0
+      for (const gid of await windowGroups(o.db)) {
+        if ((await ratchets(o, sealing, gid)).length) kept++
+      }
+      return kept
     },
     // `n` new KeyPackages (base64url), kept in storage before they are handed out.
     async keyPackages(n: number, lastResort: boolean, now: number, days: number) {

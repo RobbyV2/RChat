@@ -40,6 +40,13 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &["btree_gist", "intarray"],
     },
     OnlineIndex {
+        name: "idx_messages_expires",
+        table: "messages",
+        body: "ON messages(expires_at) WHERE expires_at IS NOT NULL",
+        replaces: &[],
+        extensions: &[],
+    },
+    OnlineIndex {
         name: "idx_messages_sealed_scan",
         table: "messages",
         body: "ON messages(channel_id, id) WHERE body IS NOT NULL AND grams IS NULL AND channel_id IS NOT NULL",

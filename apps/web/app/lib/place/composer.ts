@@ -1,4 +1,5 @@
 import { postGuestMessage } from './guest_message'
+import { p2pTimerKey, timerFor } from '../disappearing'
 import { hostedPostRefusal, hostedSlowMode } from '../hosted_slowmode'
 import { activeForward } from '../forward'
 import type { RChatState } from '../store_types'
@@ -1146,6 +1147,11 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       peerPreviews.set(app, drafts)
     }
     const previewsHeld = drafts
+    // The timer this P2P DM's next messages disappear after; none in rooms and threads.
+    const timerOf = () =>
+      place.kind === 'p2pDm' && list === 'main'
+        ? timerFor(place.account.store.getState().dmTimers, p2pTimerKey(room))
+        : 0
     // The rows of the list the composer writes to, where the answered message is looked up.
     const shown = shownOf(
       place.kind === 'p2pRoom' ? P2pRoom.open(app, room, list) : P2pDm.open(app, room, list)
@@ -1848,7 +1854,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         const mine = held && held.links === links ? held : undefined
         const { chip } = getPreviews()
         const go = (prev: readonly SenderPreview[]) =>
-          void p2pDm.send(key, linked, sent, prev).then(ok => {
+          void p2pDm.send(key, linked, sent, prev, timerOf()).then(ok => {
             if (!ok) return
             if (get().text === text) p2pDm.setDraft(key, '')
             if (cardsHeld.get(key) === sent) cardsHeld.set(key, [])

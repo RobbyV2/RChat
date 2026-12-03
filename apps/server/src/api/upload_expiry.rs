@@ -842,6 +842,7 @@ mod tests {
             embeds: Vec::new(),
             no_previews: false,
             e2ee: None,
+            expires_in: None,
         })
     }
 

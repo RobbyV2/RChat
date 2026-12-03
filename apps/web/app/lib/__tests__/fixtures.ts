@@ -97,6 +97,7 @@ export const media = (over: Partial<MessageMedia> = {}): MessageMedia => ({
 
 export const msg = (id: number, over: Partial<Message> = {}): Message => ({
   edited_at: null,
+  expires_at: null,
   forward: null,
   pin_message_id: null,
   pinned_at: null,

@@ -1385,6 +1385,7 @@ test("a contact's menu: mutual and pending", () => {
     'Notification settings',
     'Rename',
     'Verify',
+    'Disappearing messages',
     'Encrypt stored messages',
     'Block',
     'Remove',

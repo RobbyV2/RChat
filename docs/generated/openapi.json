@@ -5664,7 +5664,7 @@
             }
           },
           "400": {
-            "description": "With `e2ee`: `Invalid envelope`, `Timer mismatch`, `Register this device first`, or a body with text, a poll, a forward, embeds or an attachment. Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "With `e2ee`: `Invalid envelope`, `Timer mismatch`, `Register this device first`, or a body with text, a poll, a forward, embeds or an attachment. With `expires_in`: `Pick a timer from the list`, `Timer mismatch` (not the timer of `e2ee`) or `A forward can't disappear`. Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -48825,6 +48825,14 @@
             "type": "boolean",
             "description": "The author or a moderator hid the generated link previews. The author can show them again."
           },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds when the message disappears: the server deletes it then and apps delete\ntheir copies. Left out when it doesn't."
+          },
           "follow": {
             "$ref": "#/components/schemas/MessageFollow",
             "description": "The source of a message delivered from a followed channel."
@@ -55288,6 +55296,15 @@
               "$ref": "#/components/schemas/RichEmbed"
             },
             "description": "Optional rich embeds (cards, see `RichEmbed`), at most 5; the message may then have no\ntext. In server channels they need Embed links (`403 No permission to embed links in\nthis channel`), are refused in text-only channels (`400 This channel only accepts text`)\nand pass the profanity filter. Not with `poll` (`400 Polls cannot have embeds`); ignored\nwith `forward_of`."
+          },
+          "expires_in": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Optional, DMs only: seconds until the message disappears for everyone, from 300, 3600,\n28800, 86400, 604800 and 2592000. The server deletes it then, and apps delete their\ncopies. With `e2ee` it must equal `e2ee.expires_in`. Left out for none.",
+            "minimum": 0
           },
           "forward_of": {
             "type": [

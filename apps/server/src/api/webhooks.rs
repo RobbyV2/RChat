@@ -1495,6 +1495,7 @@ async fn post(
         embeds: Vec::new(),
         no_previews: false,
         e2ee: None,
+        expires_in: None,
     };
     let extra = HookPost {
         id: hook.id,

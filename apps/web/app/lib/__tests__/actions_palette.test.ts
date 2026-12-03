@@ -581,6 +581,7 @@ const OTHER_LOOKS: Record<string, string[][]> = {
   ],
 }
 const KEYWORDS: Record<string, string[]> = {
+  disappearing_timer: ['disappear', 'timer', 'expire', 'ephemeral'],
   scheduled_open: ['send later', 'schedule'],
   server_copy_link: ['copy', 'place', 'link', 'url'],
   thread_copy_link: ['copy', 'place', 'link', 'url'],
@@ -640,7 +641,7 @@ const ORDER: Record<string, string> = {
     'start_dm create_server add_instance join_server palette_help logout friends add_friends block',
     'accept_carol deny_carol unfriend_dave unblock_erin theme streamer avatars typing animations motion profanity',
     'spoilers appear_offline settings_settings settings_profile settings_sessions settings_general settings_notifications settings_privacy settings_sync settings_palette settings_information',
-    'scheduled_open',
+    'disappearing_timer scheduled_open',
   ].join(' '),
   homeState: [
     'inbox switch_account manage_accounts mark_all_read mark_dms_read start_dm create_server add_instance join_server palette_help logout',

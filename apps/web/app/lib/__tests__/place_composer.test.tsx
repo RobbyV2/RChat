@@ -346,7 +346,7 @@ placeContract(composer, (kind, world) => {
       expect(calls).toEqual([
         hosted
           ? [list === 'main' ? 'send' : 'reply', text, undefined, undefined, [], false]
-          : ['send', key, text, [], []],
+          : ['send', key, text, [], [], 0],
         ['draft', key, ''],
       ])
       calls.length = 0
@@ -360,7 +360,7 @@ placeContract(composer, (kind, world) => {
       expect(calls[0]).toEqual(
         hosted
           ? [list === 'main' ? 'send' : 'reply', text, undefined, undefined, [card], false]
-          : ['send', key, text, [card], []]
+          : ['send', key, text, [card], [], 0]
       )
       await Promise.resolve()
       expect(here.embeds.get().held).toEqual([])

@@ -75,11 +75,13 @@ describe("a P2P contact's menu", () => {
       'Notification settings',
       'Rename',
       'Verify',
+      'Disappearing messages',
       'Encrypt stored messages',
       'Block',
       'Remove',
     ])
     expect(items.map(i => !!i.danger)).toEqual([
+      false,
       false,
       false,
       false,

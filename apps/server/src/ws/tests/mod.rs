@@ -81,6 +81,7 @@ fn message() -> Message {
         e2ee: None,
         annotations: Vec::new(),
         annotations_more: false,
+        expires_at: None,
     }
 }
 

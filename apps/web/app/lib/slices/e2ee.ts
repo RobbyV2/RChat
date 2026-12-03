@@ -314,6 +314,8 @@ export interface E2eeActions {
   e2eeDmDefault(on: boolean): void
   // Opens an encrypted DM message on this device; `again` retries one that failed.
   e2eeOpen(m: Message, again?: boolean): void
+  // Drops what this tab opened of messages `ids`: they are gone.
+  e2eeForget(ids: readonly number[]): void
   // Seals `text` for DM `dm` and posts it with `post`, waiting while the group gets ready;
   // with `poll` the message is a poll asking `text`.
   e2eeSendDm(
@@ -321,7 +323,7 @@ export interface E2eeActions {
     text: string,
     replyTo: number | null,
     post: (e2ee: E2eeSend) => Promise<Message>,
-    extra?: { poll?: PollDef; file?: FileKey; fwd?: Forward }
+    extra?: { poll?: PollDef; file?: FileKey; fwd?: Forward; exp?: number }
   ): Promise<Message>
   // How a forward of encrypted message `m` goes to `to`: sealed for an encrypted DM, else as a
   // plain copy the server can read (which asks first).
@@ -401,6 +403,12 @@ export const sealedViewOf = (
 }
 
 // The text encrypted message `m` shows now: its newest edit, else what it was sent with.
+// The timer signed inside encrypted message `m`, once opened here.
+export const sealedTimerOf = (s: RChatState, m: Message): number | undefined => {
+  const shown = s.e2ee.shown[m.id]
+  return shown?.kind === 'ok' && typeof shown.inner.exp === 'number' ? shown.inner.exp : undefined
+}
+
 export const sealedTextOf = (s: RChatState, m: Message): string | null => {
   const shown = s.e2ee.shown[m.id]
   if (shown?.kind !== 'ok') return null
@@ -1154,7 +1162,12 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         const sealed = await r.mls.sealContent(gid, `d:${dm}`, made, about)
         if (sealed) {
           try {
-            return { out: await post({ env: sealed.env, frank: sealed.frank }), inner: made }
+            const timer = typeof made.exp === 'number' && made.exp > 0 ? made.exp : 0
+            const e2ee = { env: sealed.env, frank: sealed.frank }
+            return {
+              out: await post(timer ? { ...e2ee, expires_in: timer } : e2ee),
+              inner: made,
+            }
           } catch (e) {
             const why = refusalOf(e)
             if (why.status !== 409 || why.kind !== 'encryption') throw e
@@ -1365,6 +1378,16 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     },
     e2eeDmLock: (dm, on) => saveModes(m => withLocal(m, dm, { encrypt: on })),
     e2eeDmDefault: on => saveModes(m => ({ ...m, def: on })),
+    e2eeForget: ids =>
+      patch(e => {
+        const shown = { ...e.shown }
+        const notes = { ...e.notes }
+        for (const id of ids) {
+          delete shown[id]
+          delete notes[id]
+        }
+        return { ...e, shown, notes }
+      }),
     e2eeOpen: (m, again = false) => {
       const r = running
       const dm = m.dm_id
@@ -1521,7 +1544,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         { row: NOTE_ROW.edit, target: m.id },
         r =>
           noteInner(
-            { username: r.username, device: r.device, now: acct.time.now() },
+            { username: r.username, device: r.device, now: acct.time.now(), exp: m.e2ee?.timer },
             { kind: 'edit', text }
           ),
         e2ee => ask(e2eeApi.edit(m.id, e2ee)),
@@ -1537,7 +1560,11 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       const { out, inner } = await sealedPost(
         dm,
         { row: NOTE_ROW[body.kind], target: m.id },
-        r => noteInner({ username: r.username, device: r.device, now: acct.time.now() }, body),
+        r =>
+          noteInner(
+            { username: r.username, device: r.device, now: acct.time.now(), exp: m.e2ee?.timer },
+            body
+          ),
         e2ee => ask(e2eeApi.annotate(m.id, { kind: body.kind, ...e2ee })),
         false
       )

@@ -3541,6 +3541,7 @@ async fn stale_rows_are_swept() {
             e2ee_handshakes: 0,
             e2ee_welcomes: 0,
             e2ee_expired: 0,
+            expired_messages: 0,
             automations: 0,
         }
     );
@@ -11723,6 +11724,51 @@ async fn e2ee_schema_upgrades_from_previous() {
                         .is_err(),
                     "{round}: {refused}"
                 );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn message_expiry_is_added_to_an_old_database_and_keeps_its_messages() {
+    on_each_database("message_expiry_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP INDEX idx_messages_expires",
+            "ALTER TABLE messages DROP COLUMN expires_at",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'alice', 'fixture', 'text', 'identicon', 1), ('bob', 'bob', 'fixture', 'text', 'identicon', 1)",
+            "INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob')",
+            "INSERT INTO messages(dm_id, author, content, created_at) SELECT id, 'bob', 'kept in the DM', 5 FROM dms",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((SCHEMA_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM messages WHERE content = 'kept in the DM' AND created_at = 5 AND expires_at IS NULL").await,
+                1,
+                "{round}: the old message stays and never expires"
+            );
+            assert_eq!(index_count(&db, "idx_messages_expires").await, 1, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM messages WHERE expires_at IS NOT NULL").await,
+                round,
+                "{round}: the column keeps what was written"
+            );
+            if round == 0 {
+                sqlx::query("INSERT INTO messages(dm_id, author, content, created_at, expires_at) SELECT id, 'alice', 'gone soon', 6, 306 FROM dms")
+                    .execute(&db)
+                    .await
+                    .expect("timed");
             }
             close(&db).await;
         }

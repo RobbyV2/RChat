@@ -54,6 +54,7 @@ const CALLS = [
   'putTrust',
   'sealContent',
   'openContent',
+  'sweepWindows',
   'newIdentity',
   'certifySelf',
   'rotateTo',

@@ -87,6 +87,7 @@ import type { P2pNode } from './node'
 import { writable } from './contacts'
 import { LOCAL, type Local } from './limits'
 import { realClock, type Clock } from './session'
+import { expiryOf, isTimer } from '../disappearing'
 import { around, type PageOpts } from './jump'
 import { isQuotaError, Sync, type SyncLimits } from './sync'
 import { clip } from './rate'
@@ -190,7 +191,30 @@ export interface P2pMessage extends PeerEmbeds {
   slowHidden?: boolean
   // P2P servers: from the copy this one was transferred from, shown read-only.
   archived?: boolean
+  // DMs: when this device deletes it, in seconds.
+  expiresAt?: number
 }
+
+// When this device deletes its copy of a timed message, in ms: its sender's time or its arrival
+// here, whichever is earlier, plus its timer. Null without one.
+export const expiryMsOf = (r: Pick<EventRecord, 'type' | 'wire' | 'receivedAt'>) => {
+  if (r.type !== 'msg') return null
+  const exp = (r.wire.c as MsgContent | null)?.exp
+  return typeof exp === 'number' && isTimer(exp)
+    ? expiryOf(r.wire.ev.ts, exp * 1000, r.receivedAt)
+    : null
+}
+
+// A timed message waiting here for its copy to go.
+interface Expiring {
+  room: string
+  id: string
+  at: number
+}
+
+// Where the timed messages wait (`meta`), and how many are kept there at most.
+const EXPIRING = 'dm_expiring'
+const EXPIRING_MAX = 5000
 
 // What can be done with a shown message. One whose body isn't here ("Message unavailable") can't
 // be edited, answered, forwarded or copied.
@@ -335,6 +359,8 @@ export const deriveMessage = (
           edit ? String(ec?.body ?? '') : c.body,
           ec && Object.hasOwn(ec, 'prev') ? ec.prev : c.prev
         )
+  const expiresMs = expiryMsOf(msg)
+  if (expiresMs !== null && expiresMs <= (nowMs ?? time().now())) return null
   const o = outbox.get(msg.id)
   let reply: P2pMessage['reply'] = null
   if (c.reply) {
@@ -357,6 +383,7 @@ export const deriveMessage = (
     ...dmCards(msg, c, edit, related),
     ...(prev.length ? { prev } : {}),
     ...(visibility ? { embedsHidden: visibility.hidden, previewChange: visibility.id } : {}),
+    ...(expiresMs !== null ? { expiresAt: Math.floor(expiresMs / 1000) } : {}),
     reply,
     ...(poll ? { poll } : {}),
     mentions: c.fwd ? [] : (c.mentions ?? []),
@@ -1244,6 +1271,7 @@ export class Dms {
 
   private stored(room: string, from: string, added: Inserted[]) {
     this.files(added)
+    this.noteExpiring(added)
     void this.settleAddedPolls(room, added).catch(() => {})
     this.aimed(added.flatMap(a => (a.status === 'new' ? [a.rec] : [])))
     if (added.some(a => a.status === 'new' && a.rec.type === STORE_TYPE))
@@ -1340,6 +1368,7 @@ export class Dms {
     if (res.status === 'invalid') throw new DmError("Couldn't save the message")
     this.quota(false)
     this.files([res])
+    this.noteExpiring([res])
     if (res.status === 'new') {
       this.aimed([res.rec])
       if (type === 'msg') this.deps.onOwnMessage?.(rec.peer)
@@ -1349,6 +1378,77 @@ export class Dms {
     await this.settleAddedPolls(room, [res]).catch(() => {})
     this.changed(room)
     return id
+  }
+
+  // Timed messages among `added` wait for their copy to go.
+  private noteExpiring(added: Inserted[]) {
+    const fresh = added.flatMap(a => {
+      if (a.status !== 'new') return []
+      const at = expiryMsOf(a.rec)
+      return at === null ? [] : [{ room: a.rec.room, id: a.rec.id, at }]
+    })
+    if (fresh.length) void this.expireDue(fresh).catch(() => {})
+  }
+
+  private expiryTimer: unknown = null
+  private expiryWake = Infinity
+
+  // Deletes the copies of timed messages whose time is up (their text, edits and files; the
+  // header stays so the conversation's history still links up), and wakes for the next one.
+  async expireDue(fresh: readonly Expiring[] = []) {
+    const now = this.clock.now()
+    const tx = this.db.transaction(['meta', 'events', 'rooms'], 'readwrite')
+    tx.done.catch(() => {})
+    const meta = tx.objectStore('meta')
+    const events = tx.objectStore('events')
+    const rooms = tx.objectStore('rooms')
+    const kept = ((await meta.get(EXPIRING)) as Expiring[] | undefined) ?? []
+    const list = [...(Array.isArray(kept) ? kept : []), ...fresh].sort((a, b) => a.at - b.at)
+    const left = list.filter(e => e.at > now).slice(0, EXPIRING_MAX)
+    const saved = new Map<string, number>()
+    const freed = new Map<string, string[]>()
+    for (const e of list) {
+      if (e.at > now) break
+      const r = await events.get(e.id)
+      if (!r || r.room !== e.room || r.redacted) continue
+      const gone = [r, ...(await events.index('room_target').getAll([e.room, e.id]))].filter(
+        x => (x === r || (x.type === 'edit' && x.sender === r.sender)) && !x.redacted
+      )
+      for (const x of gone) {
+        const header = stripped(x)
+        saved.set(e.room, (saved.get(e.room) ?? 0) + storedSize(x.wire) - storedSize(header.wire))
+        await events.put(header)
+      }
+      freed.set(e.room, [...(freed.get(e.room) ?? []), ...(r.atts ?? [])])
+    }
+    let total = 0
+    for (const [room, bytes] of saved) {
+      const current = await rooms.get(room)
+      if (current) await rooms.put({ ...current, bytes: Math.max(0, (current.bytes ?? 0) - bytes) })
+      total += bytes
+    }
+    if (total) {
+      const before = (await meta.get(TOTAL_BYTES)) as number | undefined
+      await meta.put(Math.max(0, (before ?? 0) - total), TOTAL_BYTES)
+    }
+    await meta.put(left, EXPIRING)
+    await tx.done
+    for (const [room, atts] of freed) {
+      if (atts.length) void this.blobs.release(atts).catch(() => {})
+      this.changed(room)
+    }
+    const next = left[0]?.at ?? Infinity
+    if (next === Infinity || next >= this.expiryWake) return
+    if (this.expiryTimer !== null) this.clock.clear(this.expiryTimer)
+    this.expiryWake = next
+    this.expiryTimer = this.clock.set(
+      () => {
+        this.expiryTimer = null
+        this.expiryWake = Infinity
+        void this.expireDue().catch(() => {})
+      },
+      Math.max(0, next - now) + 250
+    )
   }
 
   // Our events still waiting that could never be accepted (made by an older version, for
@@ -1428,11 +1528,13 @@ export class Dms {
       prev?: readonly SenderPreview[]
       poll?: PollReq
       thread?: string
+      exp?: number
     }
   ) {
     const room = await this.live(w)
     const rec = await this.deps.store.room(room)
     const content: MsgContent = { body: msg.body }
+    if (msg.exp !== undefined && isTimer(msg.exp) && !msg.fwd) content.exp = msg.exp
     if (msg.thread) {
       const root = await this.db.get('events', msg.thread)
       const gone = root?.redacted || root?.purged

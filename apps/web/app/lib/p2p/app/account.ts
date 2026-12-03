@@ -776,6 +776,7 @@ export function createAccountPart(
       d.onArrive(a => parts.dms.arrived(a))
       d.onAimed(targets => parts.inbox.heldTouched(targets))
       void d.recheckOutbox().catch(() => {})
+      void d.expireDue().catch(() => {})
       void s
         .meta<PendingCall>(parts.calls.PENDING_CALL)
         .then(p => c.recover(p && typeof p === 'object' && typeof p.id === 'string' ? p : null))

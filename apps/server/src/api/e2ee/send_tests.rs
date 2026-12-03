@@ -337,3 +337,131 @@ async fn content_waits_for_the_other_side_and_for_removals() {
         .expect("sent once the removal landed");
     done(state, path).await;
 }
+
+#[tokio::test]
+async fn dm_messages_disappear_after_their_timer() {
+    let (state, path, gid, dm) = both("e2ee_disappear").await;
+    switch(&state, true).await;
+    let now = state.clock.unix();
+    let plain = post(
+        &state,
+        "alice",
+        "ta",
+        dm,
+        json!({"content": "soon gone", "expires_in": 300}),
+    )
+    .await
+    .expect("plain");
+    assert_eq!(plain.expires_at, Some(plain.created_at + 300));
+    let odd = post(
+        &state,
+        "alice",
+        "ta",
+        dm,
+        json!({"content": "odd", "expires_in": 301}),
+    )
+    .await;
+    assert_eq!(
+        refused(odd),
+        Some((
+            StatusCode::BAD_REQUEST,
+            "Pick a timer from the list".to_string()
+        ))
+    );
+    let start: i64 = sqlx::query_scalar("SELECT last_epoch_at FROM e2ee_groups WHERE id = $1")
+        .bind(&gid)
+        .fetch_one(&state.db)
+        .await
+        .expect("start");
+    let window = rchat_e2ee::ephemeral::window_of(
+        u64::try_from(start).expect("start"),
+        3_600,
+        u64::try_from(now).expect("now"),
+    );
+    let sealed = |outer: Value| {
+        let mut b = json!({"content": "", "e2ee": {"env": envelope(&gid, 1, 0, 3_600, window), "frank": FRANK, "expires_in": 3_600}});
+        if let (Value::Object(b), Value::Object(o)) = (&mut b, outer) {
+            b.extend(o);
+        }
+        b
+    };
+    let mismatch = post(
+        &state,
+        "alice",
+        "ta",
+        dm,
+        sealed(json!({"expires_in": 300})),
+    )
+    .await;
+    assert_eq!(
+        refused(mismatch),
+        Some((StatusCode::BAD_REQUEST, "Timer mismatch".to_string()))
+    );
+    let encrypted = post(&state, "alice", "ta", dm, sealed(json!({})))
+        .await
+        .expect("encrypted");
+    assert_eq!(encrypted.expires_at, Some(encrypted.created_at + 3_600));
+    assert_eq!(
+        encrypted.e2ee.as_ref().and_then(|e| e.expires_at),
+        encrypted.expires_at
+    );
+    let kept = post(&state, "alice", "ta", dm, json!({"content": "stays"}))
+        .await
+        .expect("kept");
+    assert_eq!(kept.expires_at, None);
+    let left = |t: i64| {
+        let state = state.clone();
+        async move {
+            crate::db::sweep_stale_at(&state.db, &state.limits, t)
+                .await
+                .expect("sweep");
+            sqlx::query_scalar::<_, i64>("SELECT id FROM messages WHERE dm_id = $1 ORDER BY id")
+                .bind(dm)
+                .fetch_all(&state.db)
+                .await
+                .expect("left")
+        }
+    };
+    assert_eq!(left(now + 200).await, vec![plain.id, encrypted.id, kept.id]);
+    assert_eq!(left(now + 400).await, vec![encrypted.id, kept.id]);
+    assert_eq!(left(now + 3_700).await, vec![kept.id]);
+    done(state, path).await;
+}
+
+#[test]
+fn only_dm_messages_take_a_timer() {
+    use crate::api::messages::{Place, SendReq, timer_of};
+    let timed = |secs: u32| SendReq {
+        expires_in: Some(secs),
+        ..SendReq::text("x".to_string(), None)
+    };
+    let msg = |e: Result<Option<u32>, ApiError>| e.map_err(|e| e.error().to_string());
+    assert_eq!(
+        msg(timer_of(&timed(300), &Place::Dm(1), None)),
+        Ok(Some(300))
+    );
+    assert_eq!(
+        msg(timer_of(&timed(300), &Place::Channel(1), None)),
+        Err("Only DM messages can disappear".to_string())
+    );
+    assert_eq!(
+        msg(timer_of(&timed(300), &Place::Thread(1), None)),
+        Err("Only DM messages can disappear".to_string())
+    );
+    let forward = SendReq {
+        forward_of: Some(3),
+        ..timed(300)
+    };
+    assert_eq!(
+        msg(timer_of(&forward, &Place::Dm(1), None)),
+        Err("A forward can't disappear".to_string())
+    );
+    assert_eq!(
+        msg(timer_of(
+            &SendReq::text("x".to_string(), None),
+            &Place::Dm(1),
+            None
+        )),
+        Ok(None)
+    );
+}

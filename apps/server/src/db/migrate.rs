@@ -250,6 +250,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("servers", "automations_paused {INT} NOT NULL DEFAULT 0"),
     ("servers", "automations_version {INT} NOT NULL DEFAULT 0"),
     ("audit_log", "automation_id {INT}"),
+    ("messages", "expires_at {INT}"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -451,7 +452,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// `servers.automations_version`, `audit_log.automation_id`).
 /// 110: the automation queue and its records (`automation_jobs`, `automation_dedupe`,
 /// `automation_effects`, `automation_runs`).
-pub const SCHEMA_VERSION: i64 = 110;
+/// 111: when a DM message disappears (`messages.expires_at`).
+pub const SCHEMA_VERSION: i64 = 111;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
