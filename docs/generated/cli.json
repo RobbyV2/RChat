@@ -29,7 +29,7 @@
       "value": "MODE"
     },
     {
-      "help": "Service roles: all, or a comma list of api, gateway, media, search, embeds, jobs, web, relay, sfu",
+      "help": "Service roles: all, or a comma list of api, gateway, media, search, embeds, jobs, web, relay, sfu, compliance",
       "id": "roles",
       "long": "roles",
       "positional": false,
