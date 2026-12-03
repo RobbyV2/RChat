@@ -3031,18 +3031,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const file =
         !closedCopy && m.kind !== 'pin' && !isSystem(m) && !m.content && !m.media?.spoiler
       const actor = shownActor(get, dm_id === null ? ev.server : null, m.author)
-      alertUser({
+      const alert = (body: string) => ({
         key: scope,
         actor,
         action: '',
-        body:
-          m.kind === 'pin'
-            ? 'Pinned a message'
-            : isSystem(m)
-              ? systemText(m)
-              : closedCopy
-                ? 'Forwarded message'
-                : m.content || (m.media?.spoiler ? '' : m.media?.filename) || 'Attachment',
+        body,
         file: file && !!m.media?.filename,
         server: dm_id === null ? (host?.display_name ?? null) : null,
         channel,
@@ -3056,6 +3049,19 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
             return get().openChannel(ev.server, channel_id, 'push', m.id)
         },
       })
+      const body =
+        m.kind === 'pin'
+          ? 'Pinned a message'
+          : isSystem(m)
+            ? systemText(m)
+            : closedCopy
+              ? 'Forwarded message'
+              : m.content || (m.media?.spoiler ? '' : m.media?.filename) || 'Attachment'
+      if (m.e2ee && get().e2ee.prefs.notifyText)
+        void get()
+          .e2eeNotifyBody(m)
+          .then(text => alertUser(alert(text ?? body)))
+      else alertUser(alert(body))
     },
     message_updated: ev => {
       const id = ev.message ? ev.message.id : ev.id

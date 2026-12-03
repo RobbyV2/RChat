@@ -591,6 +591,32 @@ describe('DM calls', () => {
     p.bob.end()
   })
 
+  test('after a suspend, a plain side refreshes its record before the other checks it', async () => {
+    for (const refresh of [true, false]) {
+      const p = pair(undefined, { supported: { bob: false } })
+      const placed = await p.alice.place(7, 'bob', 'encrypted')
+      await placed.sendOffer()
+      await settle()
+      const a = await p.bob.answer(7)
+      await a.sendAnswer()
+      await settle()
+      await p.alice.consent()
+      await settle()
+      expect(p.shown.alice).toMatchObject({ plainBy: ['bob'] })
+      // Both devices slept for 10 minutes: the clock moved, no timer ran.
+      p.time.set(p.time.now() + 600_000)
+      if (refresh) await p.bob.resume()
+      await settle()
+      await p.alice.resume()
+      await settle()
+      expect(p.shown.alice).toMatchObject(
+        refresh ? { plainBy: ['bob'], again: false } : { plainBy: [], again: true }
+      )
+      p.alice.end()
+      p.bob.end()
+    }
+  })
+
   test('Require encrypted calls refuses the fallback on either side', async () => {
     const p = pair(undefined, { require: { bob: true } })
     await call(p)

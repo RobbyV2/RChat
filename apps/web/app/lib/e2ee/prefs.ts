@@ -11,6 +11,8 @@ export interface E2eePrefs {
   requireEncryptedCalls: boolean
   // Opened encrypted messages join this device's search, in memory only.
   search: boolean
+  // Notifications of encrypted messages show their opened text, not only that one came.
+  notifyText: boolean
 }
 
 export const E2EE_PREFS: E2eePrefs = {
@@ -18,6 +20,7 @@ export const E2EE_PREFS: E2eePrefs = {
   backupAsked: false,
   requireEncryptedCalls: false,
   search: false,
+  notifyText: false,
 }
 
 export const e2eePrefsKey = (username: string) => `rchat_e2ee_prefs:${username}`
@@ -34,6 +37,7 @@ export function parseE2eePrefs(raw: string | null): E2eePrefs {
   const backupAsked = bool.parse(data.backupAsked)
   const requireEncryptedCalls = bool.parse(data.requireEncryptedCalls)
   const search = bool.parse(data.search)
+  const notifyText = bool.parse(data.notifyText)
   return {
     verifiedOnly: verifiedOnly.ok ? verifiedOnly.value : E2EE_PREFS.verifiedOnly,
     backupAsked: backupAsked.ok ? backupAsked.value : E2EE_PREFS.backupAsked,
@@ -41,6 +45,7 @@ export function parseE2eePrefs(raw: string | null): E2eePrefs {
       ? requireEncryptedCalls.value
       : E2EE_PREFS.requireEncryptedCalls,
     search: search.ok ? search.value : E2EE_PREFS.search,
+    notifyText: notifyText.ok ? notifyText.value : E2EE_PREFS.notifyText,
   }
 }
 

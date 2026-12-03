@@ -58,6 +58,41 @@ export const insertBlock = (xml: string, id: string, before: string, lines: stri
   return out.join('\n')
 }
 
+// The app's data never goes into Android's cloud backups or device transfers: end-to-end
+// encryption keys stay on the device that made them.
+const BACKUP_ATTRS: [string, string][] = [
+  ['android:allowBackup', 'false'],
+  ['android:fullBackupContent', 'false'],
+  ['android:dataExtractionRules', '@xml/rchat_data_rules'],
+]
+
+export const noBackup = (xml: string) => {
+  const at = xml.indexOf('<application')
+  if (at < 0) throw new Error('<application not found')
+  const end = xml.indexOf('>', at)
+  let tag = xml.slice(at, end)
+  for (const [name] of BACKUP_ATTRS) tag = tag.replace(new RegExp(`\\s+${name}="[^"]*"`), '')
+  const indent = xml.slice(xml.lastIndexOf('\n', at) + 1, at).match(/^\s*/)?.[0] ?? ''
+  const attrs = BACKUP_ATTRS.map(([name, value]) => `\n${indent}    ${name}="${value}"`).join('')
+  return xml.slice(0, at) + tag.trimEnd() + attrs + xml.slice(end)
+}
+
+const DOMAINS = ['root', 'file', 'database', 'sharedpref', 'external']
+
+export const dataRules = () => {
+  const excludes = DOMAINS.map(d => `        <exclude domain="${d}" path="." />`).join('\n')
+  return `<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+${excludes}
+    </cloud-backup>
+    <device-transfer>
+${excludes}
+    </device-transfer>
+</data-extraction-rules>
+`
+}
+
 const findFile = (dir: string, name: string): string | null => {
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry)
@@ -130,6 +165,11 @@ const android = () => {
       '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
     ])
   )
+
+  writeFileSync(manifest, noBackup(read(manifest)))
+  const xml = join(app, 'res', 'xml')
+  mkdirSync(xml, { recursive: true })
+  writeFileSync(join(xml, 'rchat_data_rules.xml'), dataRules())
 
   writeFileSync(
     manifest,

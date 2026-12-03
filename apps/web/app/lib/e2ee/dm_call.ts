@@ -575,6 +575,15 @@ export function dmCalls(deps: DmCallDeps) {
       return !!b
     },
 
+    // After the device slept: its own plain mode is announced again at once, then the others'
+    // are checked against the clock.
+    resume: async () => {
+      const l = live
+      if (!l) return
+      if (l.beat) await signAndApply(l, 'heartbeat', {})
+      check(l)
+    },
+
     end,
     current: () => live?.view ?? null,
   }

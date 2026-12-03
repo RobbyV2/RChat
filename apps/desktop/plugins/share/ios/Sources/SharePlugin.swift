@@ -18,6 +18,7 @@ class SharePlugin: Plugin {
 
   public override func load(webview: WKWebView) {
     self.webview = webview
+    SharePlugin.keepOutOfBackups()
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
       Unmanaged.passUnretained(self).toOpaque(), { _, observer, _, _, _ in
         guard let observer = observer else { return }
@@ -26,6 +27,21 @@ class SharePlugin: Plugin {
           plugin.webview?.evaluateJavaScript("window.dispatchEvent(new Event('rchat-incoming-share'))")
         }
       }, "io.github.robbyv2.rchat.incoming" as CFString, nil, .deliverImmediately)
+  }
+
+  // The app's data (the web view's storage and the app's own files) never goes into iCloud or
+  // computer backups: end-to-end encryption keys stay on the device that made them.
+  static func keepOutOfBackups() {
+    let files = FileManager.default
+    for library in files.urls(for: .libraryDirectory, in: .userDomainMask) {
+      for name in ["WebKit", "Application Support"] {
+        var url = library.appendingPathComponent(name, isDirectory: true)
+        try? files.createDirectory(at: url, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+      }
+    }
   }
 
   deinit {

@@ -56,6 +56,8 @@ export function EncryptionSection() {
   const setRequireCalls = useStore(s => s.e2eeRequireEncryptedCalls)
   const localSearch = useStore(s => s.e2ee.prefs.search)
   const setLocalSearch = useStore(s => s.e2eeLocalSearch)
+  const notifyText = useStore(s => s.e2ee.prefs.notifyText)
+  const setNotifyText = useStore(s => s.e2eeNotifyText)
   if (!on) return null
   const shown = own.filter(d => d.kind === 'device')
   const menu = (d: Device) => (x: number, y: number) =>
@@ -142,6 +144,13 @@ export function EncryptionSection() {
             hint="Messages you open join this device's search, in memory only. The server never searches them."
             hintId="e2ee-local-search"
             onClick={() => setLocalSearch(!localSearch)}
+          />
+          <SwitchRow
+            checked={notifyText}
+            label="Show message text in notifications"
+            hint="Notifications of encrypted messages show what they say. Off, they only say one came."
+            hintId="e2ee-notify-text"
+            onClick={() => setNotifyText(!notifyText)}
           />
           <BackupStatus />
           <Row gap="sm" wrap>

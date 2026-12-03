@@ -56,6 +56,8 @@ import { seed as phraseSeed } from '../backup_phrase'
 import { ask as asks } from '../asks'
 import { mls, scopeOf, type Mls } from '../e2ee/mls_client'
 import { E2EE_PREFS, e2eePrefsSetting, type E2eePrefs } from '../e2ee/prefs'
+import { RESUME_GAP_MS, resumed } from '../e2ee/resume'
+import { resumeAfter } from '../platform/background'
 import {
   incomingSas,
   parseSasFrame,
@@ -378,6 +380,11 @@ export interface E2eeActions {
   // "Search encrypted messages" on this device. Turning it on also turns on the palette index
   // (in memory) when it is off.
   e2eeLocalSearch(on: boolean): void
+  // "Show message text in notifications" for encrypted messages, on this device.
+  e2eeNotifyText(on: boolean): void
+  // The text a notification of encrypted message `m` shows: its opened text when this device
+  // shows text, else null (opened here first, waiting up to `NOTIFY_OPEN_MS`).
+  e2eeNotifyBody(m: Message): Promise<string | null>
   // Forwards encrypted message `m` to `to` as `e2eeForwardMode` says, with its file unless
   // `files` is false.
   e2eeForward(m: Message, to: ForwardTarget, files: boolean): Promise<void>
@@ -458,6 +465,9 @@ export const sealedTimerOf = (s: RChatState, m: Message): number | undefined => 
   const shown = s.e2ee.shown[m.id]
   return shown?.kind === 'ok' && typeof shown.inner.exp === 'number' ? shown.inner.exp : undefined
 }
+
+// How long a notification waits for its encrypted message to open.
+export const NOTIFY_OPEN_MS = 5_000
 
 export const sealedTextOf = (s: RChatState, m: Message): string | null => {
   const shown = s.e2ee.shown[m.id]
@@ -554,6 +564,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   // The account this tab found without a device; it looks again when asked to (`refresh`).
   let idle: string | null = null
   let upkeep: (() => void) | null = null
+  let resumeOff: (() => void) | null = null
   let watch: (() => void) | null = null
   // The next device this tab sets up is a shared computer.
   let sharedNext = false
@@ -760,6 +771,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     if (!local) followed.clear()
     calls?.end()
     calls = null
+    resumeOff?.()
+    resumeOff = null
     if (!running) return
     running.sync.stop()
     running.mls.close()
@@ -960,6 +973,17 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       void start(username)
       return
     }
+    resumeOff ??= resumeAfter(
+      RESUME_GAP_MS,
+      () =>
+        resumed({
+          owned: () => !!running?.owned,
+          connected: () => get().wsStatus === 'green',
+          reconnect: () => acct.conn.ws.reconnectAfterGap(),
+          call: () => calls,
+        }),
+      () => acct.time.now()
+    )
     if (prev.wsStatus !== 'green' && running.owned) void catchUp(running.sync)
   }
 
@@ -1658,6 +1682,31 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         acct.palettePrefs.setIndexMode('loaded')
         acct.indexer.setIndexModeNow('loaded')
       }
+    },
+    e2eeNotifyText: on => {
+      const username = get().me?.username
+      if (!username) return
+      const prefs = { ...get().e2ee.prefs, notifyText: on }
+      e2eePrefsSetting.write(acct.conn, prefs, username)
+      patch(e => ({ ...e, prefs }))
+    },
+    e2eeNotifyBody: async m => {
+      if (!m.e2ee || !get().e2ee.prefs.notifyText) return null
+      get().e2eeOpen(m)
+      const done = () => get().e2ee.shown[m.id]?.kind !== 'pending'
+      if (!done())
+        await new Promise<void>(resolve => {
+          const finish = () => {
+            off()
+            stopWait()
+            resolve()
+          }
+          const off = acct.store.subscribe(() => {
+            if (done()) finish()
+          })
+          const stopWait = acct.time.after(NOTIFY_OPEN_MS, finish)
+        })
+      return sealedTextOf(get(), m)
     },
     e2eeForwardMode: to => {
       const s = get()

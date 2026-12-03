@@ -36,6 +36,7 @@ const SLASH: [string, string, boolean][] = [
   ['Only approved devices can read', 'approvedonly', true],
   ['Require encrypted calls', 'encryptedcalls', true],
   ['Search encrypted messages', 'encryptedsearch', true],
+  ['Show message text in notifications', 'notifytext', true],
   ['Forget keys older than...', 'forgetkeys', false],
 ]
 

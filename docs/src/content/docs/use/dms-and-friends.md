@@ -17,6 +17,8 @@ When the instance has end-to-end encryption on and the other person has set it u
 
 The server never searches encrypted messages. Search encrypted messages (Settings, under Encryption devices, or `/encryptedsearch`) adds the messages you open on this device to the palette's search, in memory only, and turns the palette index on when it is off. In a DM that has had encrypted messages, Search (in the header, or Search this DM in the DM's menu) looks through that DM on this device.
 
+A notification of an encrypted message says Encrypted message. Show message text in notifications (Settings, under Encryption devices, or `/notifytext`) shows what it says instead.
+
 ## Encrypted calls
 
 When encrypted messages work in a DM, calls there are encrypted too: the call button follows the DM's lock, and Encrypted call or Plain call in the DM's menu picks one. Each side's app signs what kind of call it is, and the incoming call shows Encrypted or Not encrypted only once that signature checks out. In an encrypted call every sound and video frame is encrypted on your device with keys the server never has. Refresh call keys, in the DM's menu during the call, changes them for both of you. A call can be open in one tab of a browser at a time.

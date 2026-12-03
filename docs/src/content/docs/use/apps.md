@@ -25,6 +25,8 @@ The client-only web build lets people choose the instances they use when they op
 
 Stable releases and weekly pre-releases (`weekly-YYYY-MM-DD`, every Monday) are on GitHub Releases. `packaging/` holds manifests for AUR, Homebrew, Scoop and winget.
 
+The Android and iOS apps keep their data out of device backups and transfers, so encryption keys stay on the phone that made them.
+
 Settings → General → Desktop app offers Close to tray, Start on login, and Check for updates on start, with weekly builds as an option.
 
 ## Building them

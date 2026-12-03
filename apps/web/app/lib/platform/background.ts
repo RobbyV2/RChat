@@ -23,3 +23,39 @@ export const pausesHidden = (
   nav: Nav | undefined = typeof navigator === 'undefined' ? undefined : navigator,
   w: unknown = typeof window === 'undefined' ? undefined : window
 ) => mobileOs(w) !== null || mobileBrowser(nav)
+
+interface PageEvents {
+  visibilityState: string
+  addEventListener(type: string, fn: () => void): void
+  removeEventListener(type: string, fn: () => void): void
+}
+
+// Calls `onResume` with how long the page was away when it shows again after `gapMs` or more
+// hidden or frozen (a phone puts a hidden app to sleep). Times are read from `now`.
+export const resumeAfter = (
+  gapMs: number,
+  onResume: (awayMs: number) => void,
+  now: () => number,
+  doc: PageEvents | undefined = typeof document === 'undefined' ? undefined : document
+): (() => void) => {
+  if (!doc) return () => {}
+  let away: number | null = doc.visibilityState === 'visible' ? null : now()
+  const hide = () => {
+    away ??= now()
+  }
+  const show = () => {
+    if (away === null) return
+    const ms = now() - away
+    away = null
+    if (ms >= gapMs) onResume(ms)
+  }
+  const visibility = () => (doc.visibilityState === 'visible' ? show() : hide())
+  doc.addEventListener('visibilitychange', visibility)
+  doc.addEventListener('freeze', hide)
+  doc.addEventListener('resume', show)
+  return () => {
+    doc.removeEventListener('visibilitychange', visibility)
+    doc.removeEventListener('freeze', hide)
+    doc.removeEventListener('resume', show)
+  }
+}

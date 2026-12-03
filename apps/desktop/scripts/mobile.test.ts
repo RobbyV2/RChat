@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { iosShareProject } from './ios_share'
-import { insertBlock } from './mobile'
+import { dataRules, insertBlock, noBackup } from './mobile'
 
 const manifest = `<manifest>
     <uses-permission android:name="android.permission.INTERNET" />
@@ -35,6 +35,27 @@ describe('mobile project patches', () => {
 
   test('a missing anchor is an error', () => {
     expect(() => insertBlock(manifest, 'x', '<nothing', [])).toThrow()
+  })
+
+  test('the app keeps its data out of backups and transfers, once however often it runs', () => {
+    const backed = manifest.replace('<application', '<application android:allowBackup="true"')
+    const once = noBackup(backed)
+    expect(noBackup(once)).toBe(once)
+    expect(once).not.toContain('allowBackup="true"')
+    expect(once.split('\n').slice(2, 7)).toEqual([
+      '    <application',
+      '        android:label="RChat"',
+      '        android:allowBackup="false"',
+      '        android:fullBackupContent="false"',
+      '        android:dataExtractionRules="@xml/rchat_data_rules">',
+    ])
+    expect(() => noBackup('<manifest />')).toThrow()
+    const rules = dataRules()
+    for (const part of ['cloud-backup', 'device-transfer'])
+      for (const domain of ['root', 'file', 'database', 'sharedpref', 'external'])
+        expect(rules).toMatch(
+          new RegExp(`<${part}>[^]*<exclude domain="${domain}" path="\\." />[^]*</${part}>`)
+        )
   })
 })
 
