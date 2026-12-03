@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Hub, ManualClock } from './p2p_net'
@@ -57,16 +58,16 @@ describe('files of an encrypted P2P server', () => {
     // A file kept for a plain place stays plain while another room seals.
     const other = await a.servers.create('Open')
     const p = await fileOf(7, 2000, 'open.png')
-    await a.dms.blobs.putOwn(new Blob([p.data as BlobPart]), p.hashed, other)
+    await a.dms.blobs.putOwn(madeHere(new Blob([p.data as BlobPart])), p.hashed, other)
     expect((await a.dms.blobs.record(p.att.h))?.file instanceof Blob).toBe(true)
     // Sent into the sealed room, the same file is stored sealed from then on.
-    await a.dms.blobs.putOwn(new Blob([p.data as BlobPart]), p.hashed, room)
+    await a.dms.blobs.putOwn(madeHere(new Blob([p.data as BlobPart])), p.hashed, room)
     expect((await a.dms.blobs.record(p.att.h))?.file).toBeUndefined()
     expect((await parts(a, p.att.h)).map(x => x.sealed)).toEqual([true])
     expect(await opened(a, p.att.h)).toEqual(p.data)
 
     const f = await fileOf(3, 2 * 1024 * 1024 + 5, 'notes.bin')
-    await a.dms.blobs.putOwn(new Blob([f.data as BlobPart]), f.hashed, room)
+    await a.dms.blobs.putOwn(madeHere(new Blob([f.data as BlobPart])), f.hashed, room)
     const own = await a.dms.blobs.record(f.att.h)
     expect(own?.done).toBe(true)
     expect(own?.file).toBeUndefined()
@@ -93,7 +94,7 @@ describe('files of an encrypted P2P server', () => {
     await a.servers.setStore(room, false)
     await pump(clock, () => !b.store.sealing.room(room), 'bob follows again')
     const g = await fileOf(5, 1000, 'plain.bin')
-    await a.dms.blobs.putOwn(new Blob([g.data as BlobPart]), g.hashed, room)
+    await a.dms.blobs.putOwn(madeHere(new Blob([g.data as BlobPart])), g.hashed, room)
     expect((await a.dms.blobs.record(g.att.h))?.file instanceof Blob).toBe(true)
     expect(await parts(a, g.att.h)).toEqual([])
     expect(await opened(a, f.att.h)).toEqual(f.data)

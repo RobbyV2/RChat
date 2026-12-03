@@ -17,6 +17,7 @@ export async function buildDevBindings(root: string, output: string) {
     for (const crate of [
       'crates/wasm',
       'crates/picture-wasm',
+      'crates/media-strip-wasm',
       'crates/automation-wasm',
       'crates/crypto-wasm',
       'crates/e2ee-wasm',

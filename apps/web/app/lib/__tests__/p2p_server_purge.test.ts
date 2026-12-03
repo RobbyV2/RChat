@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import { describe, expect, test } from 'bun:test'
 import { signDeviceCert2 } from '../p2p/acl/binding'
 import { P } from '../p2p/acl/rules'
@@ -540,7 +541,7 @@ describe('eviction details', () => {
         }
         // Ours: an upload of ours in our own message.
         const own = await file('our upload')
-        await a.dms.blobs.putOwn(new Blob([own.bytes as BlobPart]), own.hashed)
+        await a.dms.blobs.putOwn(madeHere(new Blob([own.bytes as BlobPart])), own.hashed)
         const mine = await a.servers.send(room, { ch, body: 'ours', att: [own.att] })
         // Bob's: a file held here, once in two messages, once in one.
         const two = await file('carried twice')
@@ -844,7 +845,7 @@ describe('eviction details', () => {
         for (const x of [a, b]) await joinWithCode(clock, o, room, x)
         const bytes = new TextEncoder().encode('our upload')
         const hashed = await hashBytes(bytes)
-        await a.dms.blobs.putOwn(new Blob([bytes as BlobPart]), hashed)
+        await a.dms.blobs.putOwn(madeHere(new Blob([bytes as BlobPart])), hashed)
         const att = {
           h: hashed.h,
           size: bytes.length,

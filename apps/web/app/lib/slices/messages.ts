@@ -3,6 +3,7 @@ import { hostedTimerKey, messageExpiry, timerFor } from '../disappearing'
 import { FORWARD_FILES_UNSUPPORTED, FORWARD_NO_TEXT } from '../forward'
 import { client } from '../client/client'
 import { altError, altText, altToSend, describable } from '../alt_text'
+import { cleanFile, keepsPhotoDetails, type Cleaned } from '../photo_details'
 import type { AccountSession } from '../client/session'
 // Messages and DMs: the loaded windows with their tails and heads, live appends, quotes and
 // edits, pins, link cards, the outbox, embeds, P2P availability and the DM list.
@@ -1445,9 +1446,22 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     return true
   }
 
+  // A file being attached as it leaves this device: without its photo details unless the
+  // account keeps them. One that could not be made is tried again when it is asked for next.
+  const leaving = new WeakMap<File, Promise<Cleaned<File>>>()
+  const cleanOf = (file: File) => {
+    let sent = leaving.get(file)
+    if (!sent) {
+      sent = cleanFile(file, keepsPhotoDetails(home, get().me?.username))
+      sent.catch(() => leaving.delete(file))
+      leaving.set(file, sent)
+    }
+    return sent
+  }
+
   // Hashes of files being attached, started when the file is picked (see buildSendOpts).
   const attachHashes = new WeakMap<File, Promise<string>>()
-  const hashOf = (file: File) => {
+  const hashOf = (file: Cleaned<File>) => {
     let hash = attachHashes.get(file)
     if (!hash) {
       hash = hashBlob(file)
@@ -1455,6 +1469,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     }
     return hash
   }
+  const warmHash = (file: File) => void cleanOf(file).then(hashOf).catch(() => {})
 
   const p2pExpiry = (expiresIn: number | null | undefined) =>
     expiresIn == null ? null : Math.floor(acct.time.now() / 1000) + expiresIn
@@ -1464,8 +1479,9 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   const sealedUpload = async (pending: PendingUpload, place: string) => {
     if (pending.mode !== 'server') throw new Error("P2P files can't be encrypted yet")
     const max = limitsOf(get().instance).upload_bytes
-    const facts = await imageFacts(pending.file)
-    const { sealed, key } = await sealFile(pending.file, facts ?? {})
+    const sent = await cleanOf(pending.file)
+    const facts = await imageFacts(sent)
+    const { sealed, key } = await sealFile(sent, facts ?? {})
     if (sealed.size > max) throw new Error(tooLargeText(max))
     const uploaded = await api.uploadSealed(sealed, place)
     return { key: { ...key, media_id: uploaded.id } }
@@ -1482,15 +1498,16 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const relay = pending.relay ?? relayBook.prefs.choice
       await relayBook.check(relay)
       const id = newP2pId()
-      const sha256 = await hashOf(file)
-      await p2p.stage(id, file, p2pExpiry(p2pExpiresIn), sha256, relay)
+      const sent = await cleanOf(file)
+      const sha256 = await hashOf(sent)
+      await p2p.stage(id, sent, p2pExpiry(p2pExpiresIn), sha256, relay)
       return {
         opts: {
           media_spoiler: spoiler,
           ...(media_alt ? { media_alt } : {}),
           p2p: {
             filename: file.name,
-            size: file.size,
+            size: sent.size,
             mime: (file.type || 'application/octet-stream').slice(0, 255),
             sha256,
             p2p_id: id,
@@ -1506,7 +1523,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const panel = get().panel
       return panel?.kind === 'thread' && panel.root.id === root ? panel.root.channel_id : null
     })
-    const uploaded = await api.uploadMedia(file, place)
+    const keep = keepsPhotoDetails(home, get().me?.username)
+    const uploaded = await api.uploadMedia(file, place, { keep })
     return {
       opts: { media_id: uploaded.id, media_spoiler: spoiler, ...(media_alt ? { media_alt } : {}) },
       p2pId: null,
@@ -1627,7 +1645,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
               p2pId = id
               await p2p.stage(
                 id,
-                head.pending.file,
+                await cleanOf(head.pending.file),
                 p2pExpiry(head.p2pExpiresIn),
                 opts.p2p.sha256,
                 head.pending.relay ?? relayBook.prefs.choice
@@ -2695,7 +2713,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         fail(new Error(tooLargeText(max)))
         return
       }
-      if (file && get().settings.p2p_attachments) void hashOf(file).catch(() => {})
+      if (file && get().settings.p2p_attachments) warmHash(file)
       const { panel } = get()
       const root = panel?.kind === 'thread' && threadKey(panel.root.id) === key ? panel.root : null
       const scope = (root && messageKey(root.channel_id, root.dm_id)) ?? key
@@ -2723,7 +2741,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         const mode: UploadMode = cur.mode === 'server' ? 'p2p' : 'server'
         if (!attachModes(s.settings).includes(mode)) return {}
         if (mode === 'server' && cur.file.size > limitsOf(s.instance).upload_bytes) return {}
-        if (mode === 'p2p') void hashOf(cur.file).catch(() => {})
+        if (mode === 'p2p') warmHash(cur.file)
         return { pending: { ...s.pending, [key]: { ...cur, mode } } }
       }),
 

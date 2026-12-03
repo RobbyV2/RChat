@@ -99,6 +99,7 @@ const rig = () => {
   }
   const acct = {
     api,
+    conn: { scoped: (key: string) => `test:${key}` },
     lifetime: { live: <T>(p: Promise<T>) => p, sessionMark: () => 1 },
     time: new ManualTime(1_000_000),
   } as unknown as AccountSession

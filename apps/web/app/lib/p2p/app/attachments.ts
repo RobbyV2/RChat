@@ -6,6 +6,7 @@ import { assemble, EMPTY_VIEW, offText } from '../blobs'
 import type { Hashed } from '../hashing'
 import type { P2pFile } from '../pictures'
 import type { PictureScope } from '../picture_gate'
+import { cleanFile, DetailsStay, madeHere, type Cleaned } from '../../photo_details'
 import { ANIMATION_TYPE, AVATAR_IMAGES } from '../../avatar_images'
 import {
   checkedThumb,
@@ -303,7 +304,7 @@ export function createAttachmentsPart(
       const d = state.dms
       if (!d) return null
       const kept: P2pFile[] = []
-      for (const file of files) {
+      for (const file of files.map(madeHere)) {
         const hashed = await hashFile(file)
         await d.blobs.putOwn(file, hashed, undefined, true)
         await d.blobs.markPicture(hashed.h, scope)
@@ -346,17 +347,31 @@ export function createAttachmentsPart(
         const id = ++pendingSeq
         setPending(room, list => [
           ...list,
-          { id, file, spoiler: false, progress: 0, hashed: null, preview: null, error: null },
+          {
+            id,
+            file,
+            sent: null,
+            spoiler: false,
+            progress: 0,
+            hashed: null,
+            preview: null,
+            error: null,
+          },
         ])
         let last = 0
-        hashFile(file, n => {
-          if (n - last < 0.02 && n < 1) return
-          last = n
-          patchPending(room, id, { progress: n })
-        }).then(
-          hashed => patchPending(room, id, { hashed, progress: 1 }),
-          () => patchPending(room, id, { error: "Couldn't read this file" })
-        )
+        const hashing = (sent: Cleaned<File>) =>
+          hashFile(sent, n => {
+            if (n - last < 0.02 && n < 1) return
+            last = n
+            patchPending(room, id, { progress: n })
+          }).then(hashed => patchPending(room, id, { sent, hashed, progress: 1 }))
+        cleanFile(file, p2pHost.keepsPhotoDetails())
+          .then(hashing)
+          .catch((e: unknown) =>
+            patchPending(room, id, {
+              error: e instanceof DetailsStay ? e.message : "Couldn't read this file",
+            })
+          )
         void previewOf(file, state.limits.files).then(preview =>
           patchPending(room, id, { preview })
         )
@@ -391,13 +406,14 @@ export function createAttachmentsPart(
       const { file, spoiler, alt } = source
       const err = altError(alt ?? '')
       if (err) throw new Error(err)
+      const sent = await cleanFile(file, p2pHost.keepsPhotoDetails())
       const [hashed, preview] = await Promise.all([
-        hashFile(file),
+        hashFile(sent),
         previewOf(file, state.limits.files),
       ])
       if (!current() || !(await source.available()) || !current()) return null
       const att = descriptor(file, hashed, preview, spoiler, alt)
-      await d.blobs.putOwn(file, hashed, room.split('#')[0].split('/')[0])
+      await d.blobs.putOwn(sent, hashed, room.split('#')[0].split('/')[0])
       return current() ? att : null
     },
 
@@ -419,7 +435,7 @@ export function createAttachmentsPart(
         p2pHost.toast('Remove the files that could not be read.')
         return null
       }
-      if (list.some(p => !p.hashed || p.preview === null)) {
+      if (list.some(p => !p.hashed || !p.sent || p.preview === null)) {
         p2pHost.toast(PREPARING_TEXT)
         return null
       }
@@ -443,7 +459,8 @@ export function createAttachmentsPart(
       }
       try {
         const target = room.split('#')[0].split('/')[0]
-        for (const p of list) await d.blobs.putOwn(p.file, p.hashed as Hashed, target)
+        for (const p of list)
+          if (p.sent && p.hashed) await d.blobs.putOwn(p.sent, p.hashed, target)
       } catch (e) {
         p2pHost.toast(e instanceof Error ? e.message : String(e))
         return null

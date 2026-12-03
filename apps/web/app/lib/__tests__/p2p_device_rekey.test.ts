@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Hub, ManualClock } from './p2p_net'
@@ -52,7 +53,7 @@ describe("replacing this device's key", () => {
     const { hashBytes } = await import('../p2p/hashing')
     const data = new Uint8Array(3000).map((_, i) => (i * 5) % 251)
     const hashed = await hashBytes(data)
-    await a.dms.blobs.putOwn(new Blob([data as BlobPart]), hashed, room)
+    await a.dms.blobs.putOwn(madeHere(new Blob([data as BlobPart])), hashed, room)
     const att = {
       h: hashed.h,
       size: hashed.size,

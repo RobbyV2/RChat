@@ -1,5 +1,6 @@
 // Optimizes the wasm modules with the pinned binaryen, in place: the crypto and encryption
-// modules and the picture codec for speed, the rules modules for size. Runs after wasm-pack (`bun run
+// modules and the picture codec for speed, the rules modules and the photo details reader for
+// size. Runs after wasm-pack (`bun run
 // build:wasm`), which leaves its modules as rustc wrote them. The modules to optimize are the
 // arguments (for speed), or the ones in apps/web/public/wasm.
 import { $ } from 'bun'
@@ -17,6 +18,7 @@ export const OPTIMIZED = {
   rchat_picture_wasm: OPT_FLAGS,
   rust_next_wasm: SIZE_FLAGS,
   rchat_automation_wasm: SIZE_FLAGS,
+  rchat_media_strip_wasm: SIZE_FLAGS,
 } as const
 
 export const optimize = async (file: string, flags: readonly string[] = OPT_FLAGS) => {

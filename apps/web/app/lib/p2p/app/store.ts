@@ -1,3 +1,4 @@
+import type { Cleaned } from '../../photo_details'
 import type { P2pPic } from '../pictures'
 import type { ReplyPreference } from '../../reply_preference'
 import type { StoreRegister } from '../../sealing'
@@ -300,6 +301,8 @@ export interface P2pState {
 export interface PendingFile {
   id: number
   file: File
+  // The file as it leaves this device, once its photo details are out.
+  sent: Cleaned<File> | null
   spoiler: boolean
   // Hashing progress, 0..1.
   progress: number
@@ -328,6 +331,8 @@ export interface P2pHost {
   toast: (text: string, name?: string) => void
   // The instance is text and emoji only: no attachments anywhere, P2P ones included.
   textOnly: () => boolean
+  // The account keeps the details of the photos it sends.
+  keepsPhotoDetails: () => boolean
   // A timeout of ours started or ended in the voice channel we are in.
   micChanged: () => void
   // What happened in a room whose outgoing webhooks this identity keeps.
@@ -664,6 +669,7 @@ export function createStorePart(scope: IdentityScope) {
     typingOn: () => true,
     toast: () => {},
     textOnly: () => false,
+    keepsPhotoDetails: () => false,
     micChanged: () => {},
     roomEvents: () => {},
     outHooksChanged: () => {},

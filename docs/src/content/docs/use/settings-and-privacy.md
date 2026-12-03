@@ -10,7 +10,7 @@ Settings opens from the gear in the server rail, and a search finds any row. App
 | Section         | What it holds                                                                                                                                                                       |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Profile         | The signed-in account and the instance it is on, your profile, sign-in (password, sign-in methods, backup phrase, deleting the account) and the instance's details.                 |
-| Privacy         | Who can DM you and send you friend requests, who can see your profile, link warnings and blocked users.                                                                             |
+| Privacy         | Who can DM you and send you friend requests, who can see your profile, link warnings, photo details and blocked users.                                                              |
 | General         | Appear offline, typing indicators, the profanity display filter, spoilers, connection helpers and your relays, announcements, theme, animations, streamer mode and the desktop app. |
 | Notifications   | Alerts, quiet hours, device previews and notifications for servers, channels and DMs.                                                                                               |
 | Command palette | What the palette's search index keeps.                                                                                                                                              |
@@ -24,6 +24,7 @@ Settings opens from the gear in the server rail, and a search finds any row. App
 - Typing indicators (General): off hides when others type and stops sending yours.
 - Filter profanity (General): masks profanity in the messages and names you see, P2P chats included. It changes only what you see, never what is stored or sent.
 - Links (Privacy): a warning before outside links open, removal of tracking parameters, and domains you trust.
+- Keep photo details (Privacy): off by default. A photo you send loses its location, camera, times, comments and embedded thumbnail first. The picture, its colour profile, animation and orientation stay. This covers JPEG, PNG, WebP, GIF, HEIF, AVIF and JPEG XL files in channels, DMs, P2P chats and encrypted messages. Turn the switch on to send photos as they are.
 - Streamer mode (General): blurs server names, usernames and DM names until you hover over them. A banner says it is on, with **Turn off**.
 
 The instance may also filter profanity in server content before it is posted, when its admin turned that on. DMs, passwords and P2P content are never filtered by the instance.

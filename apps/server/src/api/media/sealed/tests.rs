@@ -82,7 +82,10 @@ async fn upload(state: &AppState, place: Option<Place>, name: &str, data: &[u8])
         &crate::api::access::switches::On::fixture(),
         name,
         "image/png",
-        data,
+        &crate::api::media::stored::Details::Remove
+            .stored_bytes(data)
+            .await
+            .expect("stored"),
         "alice",
         charge,
         0,

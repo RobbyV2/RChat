@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import { flush, waitUntil } from './helpers/test_clock'
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { createHash } from 'node:crypto'
@@ -374,7 +375,7 @@ describe('picture files made here', () => {
     const b = blobsOn(a, clock)
     const put = async (data: Uint8Array, picture: boolean) => {
       const h = await hashBytes(data)
-      await b.putOwn(new Blob([data as BlobPart]), h, undefined, picture)
+      await b.putOwn(madeHere(new Blob([data as BlobPart])), h, undefined, picture)
       if (picture) await b.markPicture(h.h, 'identity')
       return h.h
     }
@@ -419,8 +420,8 @@ describe('bulk transfers', () => {
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
     const bc = blobsOn(c, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
-    await bc.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
+    await bc.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik, c.node.ik] })
     await bb.download(att)
     await eventually(async () => !!(await bb.record(att.h))?.done, 'download')
@@ -448,8 +449,8 @@ describe('bulk transfers', () => {
     const ba = blobsOn(a, clock)
     const bc = blobsOn(c, clock)
     // Alice serves bytes that don't match the hashes she claims.
-    await ba.putOwn(new Blob([bad as BlobPart]), await hashBytes(data))
-    await bc.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([bad as BlobPart])), await hashBytes(data))
+    await bc.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik, c.node.ik] })
     await bb.download(att)
     await eventually(async () => !!(await bb.record(att.h))?.done, 'download')
@@ -467,7 +468,7 @@ describe('bulk transfers', () => {
     const data = bytes(5 * BLOCK + 99, 11)
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
     await bb.download(att)
     // Cut the pipe in the middle of a block, once two are stored.
@@ -509,7 +510,7 @@ describe('bulk transfers', () => {
     expect(bb.view(att.h, att.size).holders).toBe(0)
     bb.stop()
     // Alice gets the file; Bob's next start picks the download up again.
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const again = blobsOn(b, clock, { members: async () => [a.node.ik] })
     await again.resume()
     await eventually(async () => !!(await again.record(att.h))?.done, 'download')
@@ -525,7 +526,7 @@ describe('bulk transfers', () => {
     const data = bytes(2 * BLOCK, 3)
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
     expect(await bb.availability(att.h)).toBe(1)
     const link = bb.pipes[0]
@@ -559,7 +560,7 @@ describe('bulk transfers', () => {
     const data = bytes(2 * BLOCK, 4)
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
     expect(await bb.availability(att.h)).toBe(1)
     const link = bb.pipes[0]
@@ -610,7 +611,7 @@ describe('bulk transfers', () => {
     const files = [1, 2, 3, 4, 5].map(i => bytes(i < 4 ? 4 * BLOCK : 2000 * i, 60 + i))
     const atts: Attachment[] = []
     for (const f of files) {
-      await ba.putOwn(new Blob([f as BlobPart]), await hashBytes(f))
+      await ba.putOwn(madeHere(new Blob([f as BlobPart])), await hashBytes(f))
       atts.push(await attOf(f))
     }
     // All at once, as auto-download starts them.
@@ -639,7 +640,7 @@ describe('bulk transfers', () => {
     const bb = blobsOn(b, clock, { limits: bulk, members: async () => [a.node.ik] })
     const data = bytes(2 * BLOCK + 4 * BULK.chunk, 31)
     const att = await attOf(data)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     await bb.download(att)
     const struck = () => [...bb.pipes, ...ba.incoming].some(l => l.strikes > 0)
     await eventually(async () => struck() || !!(await bb.record(att.h))?.done, 'download')
@@ -657,7 +658,7 @@ describe('bulk transfers', () => {
     const data = bytes(4 * BLOCK, 71)
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
     expect(await bb.availability(att.h)).toBe(1)
     // Alice's frames stop after 20 (the has answer, the meta answer and some chunks).
@@ -688,7 +689,7 @@ describe('bulk transfers', () => {
     const data = bytes(3 * BLOCK + 5, 72)
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
     expect(await bb.availability(att.h)).toBe(1)
     const link = bb.pipes[0]
@@ -718,7 +719,7 @@ describe('bulk transfers', () => {
     const data = bytes(BLOCK + 9, 73)
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
     const err = (p: Promise<unknown>) =>
       p.then(
@@ -787,7 +788,7 @@ describe('bulk transfers', () => {
     const att = await attOf(data)
     let on = true
     const ba = blobsOn(a, clock, { enabled: () => on })
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
     expect(await bb.availability(att.h)).toBe(1)
     on = false
@@ -823,7 +824,7 @@ describe('bulk transfers', () => {
     const data = bytes(8 * BLOCK, 75)
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, {
       members: async () => [a.node.ik],
       limits: { pipeBytes: 2 * BLOCK },
@@ -845,7 +846,7 @@ describe('bulk transfers', () => {
     const data = bytes(n * BLOCK, 76)
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
     // Every write to the databases, with the size of the progress records written.
     const writes = new Map<string, number>()
@@ -910,7 +911,7 @@ const dmFriends = async (a: Peer, b: Peer) => {
 
 const sendFile = async (from: Peer, to: Peer, data: Uint8Array, name = 'pic.png') => {
   const hashed = await hashBytes(data)
-  await from.dms.blobs.putOwn(new Blob([data as BlobPart]), hashed)
+  await from.dms.blobs.putOwn(madeHere(new Blob([data as BlobPart])), hashed)
   const att: Attachment = {
     h: hashed.h,
     size: hashed.size,
@@ -1057,7 +1058,7 @@ describe('attachments in direct messages', () => {
     const atts: Attachment[] = []
     for (let i = 0; i < 5; i += 1) {
       const f = bytes(i < 3 ? 3 * BLOCK + i : 5000 + i, 90 + i)
-      await a.dms.blobs.putOwn(new Blob([f as BlobPart]), await hashBytes(f))
+      await a.dms.blobs.putOwn(madeHere(new Blob([f as BlobPart])), await hashBytes(f))
       atts.push(await attOf(f, `f${i}.bin`))
     }
     await a.dms.send(await a.dms.room(a.dms.roomFor(b.node.ik)), { body: 'five', att: atts })
@@ -1218,7 +1219,7 @@ describe('many files from one holder, with a slow gate', () => {
       for (let i = 0; i < n; i += 1) {
         // Mostly one block, every 25th two (a meta request of its own).
         const f = bytes(i % 25 === 7 ? BLOCK + i : 3000 + i, 300 + i)
-        await a.dms.blobs.putOwn(new Blob([f as BlobPart]), await hashBytes(f))
+        await a.dms.blobs.putOwn(madeHere(new Blob([f as BlobPart])), await hashBytes(f))
         atts.push(await attOf(f, `f${i}.bin`))
       }
       // Count what Alice is asked.
@@ -1274,7 +1275,7 @@ describe('many files from one holder, with a slow gate', () => {
     let open: () => void = () => {}
     const gate = new Promise<void>(r => (open = r))
     const ba = blobsOn(a, clock, { entitled: async () => (await gate, true) })
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
     const avail = bb.availability(att.h)
     await eventually(async () => bb.pipes.length === 1, 'pipe')
@@ -1521,7 +1522,7 @@ describe('images, the gate, forwards, late chunks, auto-download limits', () => 
     const data = bytes(3 * BLOCK + 5, 420)
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
     expect(await bb.availability(att.h)).toBe(1)
     const link = bb.pipes[0]
@@ -1563,7 +1564,7 @@ describe('images, the gate, forwards, late chunks, auto-download limits', () => 
     const data = bytes(3 * BLOCK + 5, 421)
     const att = await attOf(data)
     const ba = blobsOn(a, clock)
-    await ba.putOwn(new Blob([data as BlobPart]), await hashBytes(data))
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
     const bb = blobsOn(b, clock, {
       members: async () => [a.node.ik],
       limits: { graceBytes: BLOCK },
@@ -1597,7 +1598,7 @@ describe('images, the gate, forwards, late chunks, auto-download limits', () => 
     const files = [0, 1, 2].map(i => bytes(4000 + i, 430 + i))
     const atts: Attachment[] = []
     for (const f of files) {
-      await a.dms.blobs.putOwn(new Blob([f as BlobPart]), await hashBytes(f))
+      await a.dms.blobs.putOwn(madeHere(new Blob([f as BlobPart])), await hashBytes(f))
       atts.push(await attOf(f))
     }
     await a.dms.send(await a.dms.room(a.dms.roomFor(b.node.ik)), { body: 'three', att: atts })
@@ -1608,7 +1609,7 @@ describe('images, the gate, forwards, late chunks, auto-download limits', () => 
     expect(AUTO_PAUSED_TEXT.daily).toBe('Auto-download paused for this contact today.')
     // Another contact has their own limit; the next day starts again.
     const fc = bytes(5000, 440)
-    await c.dms.blobs.putOwn(new Blob([fc as BlobPart]), await hashBytes(fc))
+    await c.dms.blobs.putOwn(madeHere(new Blob([fc as BlobPart])), await hashBytes(fc))
     const ac = await attOf(fc)
     await c.dms.send(await c.dms.room(c.dms.roomFor(b.node.ik)), { body: 'one', att: [ac] })
     await eventually(async () => !!(await b.dms.blobs.record(ac.h))?.done, 'Carol fits')
@@ -1619,14 +1620,14 @@ describe('images, the gate, forwards, late chunks, auto-download limits', () => 
     clock.t += 24 * 60 * 60_000
     free = 800 * 1024 ** 2
     const fd = bytes(3000, 441)
-    await a.dms.blobs.putOwn(new Blob([fd as BlobPart]), await hashBytes(fd))
+    await a.dms.blobs.putOwn(madeHere(new Blob([fd as BlobPart])), await hashBytes(fd))
     const ad = await attOf(fd)
     await a.dms.send(await a.dms.room(a.dms.roomFor(b.node.ik)), { body: 'more', att: [ad] })
     await eventually(async () => b.dms.paused.get(ad.h) === 'space', 'space floor')
     expect(await b.dms.blobs.record(ad.h)).toBeUndefined()
     free = 4 * 1024 ** 3
     const fe = bytes(3000, 442)
-    await a.dms.blobs.putOwn(new Blob([fe as BlobPart]), await hashBytes(fe))
+    await a.dms.blobs.putOwn(madeHere(new Blob([fe as BlobPart])), await hashBytes(fe))
     const ae = await attOf(fe)
     await a.dms.send(await a.dms.room(a.dms.roomFor(b.node.ik)), { body: 'new day', att: [ae] })
     await eventually(async () => !!(await b.dms.blobs.record(ae.h))?.done, 'new day')

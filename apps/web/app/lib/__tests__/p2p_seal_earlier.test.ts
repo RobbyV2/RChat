@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Hub, ManualClock } from './p2p_net'
@@ -73,7 +74,7 @@ describe('encrypting the earlier messages of a P2P server', () => {
     const ch = general(a, room)
     await joinWithCode(clock, a, room, b)
     const f = await fileOf(3000)
-    await a.dms.blobs.putOwn(new Blob([f.data as BlobPart]), f.hashed, room)
+    await a.dms.blobs.putOwn(madeHere(new Blob([f.data as BlobPart])), f.hashed, room)
     await a.servers.send(room, { ch, body: 'an earlier needle', att: [f.att] })
     await a.servers.send(room, { ch, body: 'more earlier hay' })
     await pump(clock, async () => (await bodies(b, room, ch)).length >= 2, 'bob has them')

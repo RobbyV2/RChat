@@ -1417,12 +1417,13 @@ async fn post(
             let charge = upload_charge(db, hook).await?;
             let place = media::sealed::Place::Channel(hook.channel_id);
             let key = media::sealed::place_key(db, place).await?;
+            let stored = media::stored::Details::Remove.stored(data).await?;
             let (id, _) = media::save_within(
                 state,
                 &uploads,
                 &filename,
                 &mime,
-                &data.data,
+                &stored,
                 &user.username,
                 charge,
                 media::budget(),

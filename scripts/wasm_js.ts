@@ -10,11 +10,12 @@ import { basename, dirname, join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dir, '..')
 // The shared rules, loaded when the app starts; the picture codec, loaded when a device makes a
-// picture; and the onboarding and automation rules and the crypto roles, loaded when a device
-// first needs them.
+// picture; the photo details reader, loaded when a device sends a file; and the onboarding and
+// automation rules and the crypto roles, loaded when a device first needs them.
 export const MODULES = [
   'rust_next_wasm',
   'rchat_picture_wasm',
+  'rchat_media_strip_wasm',
   'rchat_automation_wasm',
   'rchat_crypto_wasm',
 ] as const

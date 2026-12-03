@@ -1485,13 +1485,17 @@ mod tests {
         let (file, _) = post_sized(&state, cid, "bob", 4 * KIB, 0).await;
         let budget = 4 * KIB as u64;
         let on = crate::api::access::switches::On::fixture();
+        let more = crate::api::media::stored::Details::Remove
+            .stored_bytes(b"y")
+            .await
+            .expect("stored");
         let again = || {
             save_within(
                 &state,
                 &on,
                 "b.bin",
                 "application/octet-stream",
-                b"y",
+                &more,
                 "bob",
                 Charge::own("bob"),
                 budget,

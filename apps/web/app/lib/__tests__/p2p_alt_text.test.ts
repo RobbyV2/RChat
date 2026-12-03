@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import { describe, test } from 'bun:test'
 import { altsEdit } from '../alt_text'
 import { Hub, ManualClock } from './p2p_net'
@@ -15,7 +16,7 @@ describe('image descriptions between devices', () => {
     const { hashBytes } = await import('../p2p/hashing')
     const data = new Uint8Array(2000).fill(7)
     const h = await hashBytes(data)
-    await a.dms.blobs.putOwn(new Blob([data as BlobPart]), h)
+    await a.dms.blobs.putOwn(madeHere(new Blob([data as BlobPart])), h)
     const att = {
       h: h.h,
       size: h.size,

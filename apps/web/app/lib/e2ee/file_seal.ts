@@ -1,6 +1,7 @@
 // Files of encrypted messages: sealed on the sending device in 64 KiB chunks under a key of
 // their own, which travels with the real name and type inside the message.
 import { sha256 } from '../crypto/hash'
+import type { Cleaned } from '../photo_details'
 import { int, lit, num, obj, opt, str, type Infer } from '../schema'
 import { b64u, cat, hex, lp, u32, u8, unb64u } from './bytes'
 
@@ -89,7 +90,7 @@ export async function openBytes(
 
 // Seals `file`; its key, real name, type and size go into the message.
 export async function sealFile(
-  file: Blob & { name?: string },
+  file: Cleaned<Blob & { name?: string }>,
   more: { thumb?: Uint8Array | null; w?: number; h?: number } = {},
   random = (n: number) => crypto.getRandomValues(new Uint8Array(n))
 ): Promise<{ sealed: Blob; key: FileKey }> {

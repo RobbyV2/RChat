@@ -2397,6 +2397,8 @@ export interface PermsReq {
   perms: bigint
 }
 
+export type PhotoDetails = 'remove' | 'keep'
+
 export interface PhraseProof {
   nonce: string
   sig: string
@@ -5102,6 +5104,7 @@ export interface Decoded {
   PermMode: PermMode
   PermSyncReq: PermSyncReq
   PermsReq: PermsReq
+  PhotoDetails: PhotoDetails
   PhraseProof: PhraseProof
   PhraseRemoved: PhraseRemoved
   Ping: Ping
@@ -5705,6 +5708,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PermMode: ref((): Schema<PermMode> => choice('override', 'merge') as Schema<PermMode>),
   PermSyncReq: ref((): Schema<PermSyncReq> => obj({ confirm: opt(bool) }) as Schema<PermSyncReq>),
   PermsReq: ref((): Schema<PermsReq> => obj({ mask: opt(nullable(mask)), perms: mask }) as Schema<PermsReq>),
+  PhotoDetails: ref((): Schema<PhotoDetails> => choice('remove', 'keep') as Schema<PhotoDetails>),
   PhraseProof: ref((): Schema<PhraseProof> => obj({ nonce: str(), sig: str() }) as Schema<PhraseProof>),
   PhraseRemoved: ref((): Schema<PhraseRemoved> => obj({ removed: bool }) as Schema<PhraseRemoved>),
   Ping: ref((): Schema<Ping> => obj({ actor: ref(() => decode.UserRef), created_at: int(), emoji: orNull(str()), excerpt: str(), id: int(), kind: ref(() => decode.PingKind), message_id: int(), scope: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<Ping>),
@@ -6464,7 +6468,7 @@ export const ops = {
   update_server_features: op<{ name: string }, never, FeaturesPatch, PlaceFeatures, false>({ method: 'PATCH', path: '/servers/{name}/features', ok: ref(() => decode.PlaceFeatures), paged: false }),
   update_system_messages: op<{ name: string }, never, SystemMessagesPatch, SystemMessages, false>({ method: 'PATCH', path: '/servers/{name}/system_messages', ok: ref(() => decode.SystemMessages), paged: false }),
   update_webhook: op<{ name: string; id: number }, never, WebhookPatch, Webhook, false>({ method: 'PATCH', path: '/servers/{name}/webhooks/{id}', ok: ref(() => decode.Webhook), paged: false }),
-  upload_media: op<never, { place?: string | null; e2ee?: number | null }, FormData, MediaRef, false>({ method: 'POST', path: '/media', ok: ref(() => decode.MediaRef), paged: false }),
+  upload_media: op<never, { place?: string | null; e2ee?: number | null; details?: PhotoDetails | null }, FormData, MediaRef, false>({ method: 'POST', path: '/media', ok: ref(() => decode.MediaRef), paged: false }),
   view: op<{ id: string }, never, never, View, false>({ method: 'GET', path: '/widgets/{id}/view', ok: ref(() => decode.View), paged: false }),
   vote: op<{ id: number }, never, VoteReq, Poll, false>({ method: 'PUT', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
   webhook_info: op<{ id: string; token: string }, never, never, WebhookInfo, false>({ method: 'GET', path: '/webhooks/{id}/{token}', ok: ref(() => decode.WebhookInfo), paged: false }),

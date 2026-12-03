@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { AclWorld, devOwner } from './p2p_acl_world'
 import { AGREED } from '../p2p/limits'
@@ -167,7 +168,7 @@ describe('files past their time between devices', () => {
     expect(a.servers.view(room)?.fileKeep).toBe(0)
 
     const f = await fileOf(3)
-    await a.dms.blobs.putOwn(new Blob([f.data as BlobPart]), f.hashed, room)
+    await a.dms.blobs.putOwn(madeHere(new Blob([f.data as BlobPart])), f.hashed, room)
     await a.servers.send(room, { ch, body: 'report', att: [f.att] })
     await pump(clock, async () => (await bodies(b, room, ch)).includes('report'), 'Bob has it')
     await b.dms.blobs.download(f.att)
@@ -242,11 +243,11 @@ describe('files past their time between devices', () => {
     const kept = await a.servers.create('Kept')
     const timed = await a.servers.create('Timed')
     const f = await fileOf(5)
-    await a.dms.blobs.putOwn(new Blob([f.data as BlobPart]), f.hashed, kept)
+    await a.dms.blobs.putOwn(madeHere(new Blob([f.data as BlobPart])), f.hashed, kept)
     await a.servers.send(kept, { ch: general(a, kept), body: 'here', att: [f.att] })
     await a.servers.send(timed, { ch: general(a, timed), body: 'there', att: [f.att] })
     const only = await fileOf(6)
-    await a.dms.blobs.putOwn(new Blob([only.data as BlobPart]), only.hashed, timed)
+    await a.dms.blobs.putOwn(madeHere(new Blob([only.data as BlobPart])), only.hashed, timed)
     await a.servers.send(timed, { ch: general(a, timed), body: 'alone', att: [only.att] })
     await a.servers.setFileKeep(timed, HOUR)
     clock.t += 2 * HOUR * 1000

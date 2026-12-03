@@ -479,6 +479,7 @@ placeContract(composer, (kind, world) => {
             {
               id: 4,
               file,
+              sent: null,
               spoiler: false,
               progress: 0.5,
               hashed: null,

@@ -116,6 +116,7 @@ chacha20poly1305 = "0.10"
 hkdf = "0.13"
 zeroize = "1"
 rchat-avatar = { path = "../../crates/avatar" }
+rchat-media-strip = { path = "../../crates/media-strip" }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = [

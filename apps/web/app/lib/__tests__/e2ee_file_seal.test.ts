@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -61,7 +62,11 @@ test('a swapped, cut or relabelled chunk does not open', async () => {
 
 test('a sealed file opens to the same name, type and bytes', async () => {
   const file = new File([data], 'plans.bin', { type: 'application/x-test' })
-  const { sealed, key: k } = await sealFile(file, { thumb: new Uint8Array(10), w: 4, h: 3 })
+  const { sealed, key: k } = await sealFile(madeHere(file), {
+    thumb: new Uint8Array(10),
+    w: 4,
+    h: 3,
+  })
   expect(sealed.size).toBe(v14.out.sealed_size)
   expect([k.name, k.mime, k.size, k.w, k.h, !!k.thumb]).toEqual([
     'plans.bin',
@@ -86,6 +91,8 @@ test('the thumbnail stays at most 8 KiB', async () => {
   expect(thumb?.length).toBeLessThanOrEqual(THUMB_MAX)
   expect(sizes).toEqual([160, 128, 96])
   expect(await fitThumb(async () => new Uint8Array(THUMB_MAX + 1))).toBeNull()
-  const { key: k } = await sealFile(new Blob([data]), { thumb: new Uint8Array(THUMB_MAX + 1) })
+  const { key: k } = await sealFile(madeHere(new Blob([data])), {
+    thumb: new Uint8Array(THUMB_MAX + 1),
+  })
   expect(k.thumb).toBeUndefined()
 })

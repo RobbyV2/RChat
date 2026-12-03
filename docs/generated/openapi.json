@@ -16241,7 +16241,7 @@
           "Media"
         ],
         "summary": "Upload a file",
-        "description": "Stores one file for attaching to a message: send it as the first part of a\n`multipart/form-data` body (any field name). The part's file name (default `file`) is kept\nwithout path parts and control characters, cut to 255 bytes (keeping a short extension);\nits content type (default `application/octet-stream`) is kept as `type/subtype` without\nparameters when it is at most 127 bytes, else stored as `application/octet-stream`. Then\npass the returned `id` as\n`media_id` when sending a message; only the uploader can attach it, and only to one\nmessage. The file is deleted 24 hours after upload (attached or not), or at the time its\nserver chose when it is posted in a server (`upload_expiry` of the server); messages carrying\nit then show it as removed (`media_removed` event). At most `limits.upload_bytes`\nof `GET /api/v1/instance` per file, by default 25 MiB (`UPLOAD_MAX_MIB`), and\nat most the instance's per-account budget (`UPLOAD_BUDGET_MIB`, 2 GiB unless set) of your\nfiles at once. Each counts from its upload until it is removed, for at most 24 hours (files\nyour webhooks sent count too). Time a server adds with its `upload_expiry` counts against\nthat server and its owner instead (`kept` and `owner_kept` of\n`GET /api/v1/servers/{name}/upload_expiry`).\nAt most 3 of your uploads are read at once. Each takes room for its whole declared body in\nthe instance's upload buffer (`UPLOAD_BUFFER_MIB`) before any of it is read, and together\nthey hold at most a quarter of it, three uploads (up to half of it) or one upload, whichever\nis most. A body that sends nothing for 30 seconds, or takes over 10 minutes in all, is\ndropped with 408.\n\nWith `place` naming the channel or DM the file will be posted in, a place that stores new\nmessages encrypted gets the file stored encrypted from its first byte (the place must be one\nyou can see). Without it, the file is encrypted when it is posted in such a place.\n\nWith `e2ee=1` the file is ciphertext an encrypted message will carry: it gets the neutral\nname `file` and type `application/octet-stream`, and attaches only to an encrypted message.\n\nRequires a bearer token and the instance's uploads setting. Strict rate-limit bucket.",
+        "description": "Stores one file for attaching to a message: send it as the first part of a\n`multipart/form-data` body (any field name). The part's file name (default `file`) is kept\nwithout path parts and control characters, cut to 255 bytes (keeping a short extension);\nits content type (default `application/octet-stream`) is kept as `type/subtype` without\nparameters when it is at most 127 bytes, else stored as `application/octet-stream`. Then\npass the returned `id` as\n`media_id` when sending a message; only the uploader can attach it, and only to one\nmessage. The file is deleted 24 hours after upload (attached or not), or at the time its\nserver chose when it is posted in a server (`upload_expiry` of the server); messages carrying\nit then show it as removed (`media_removed` event). At most `limits.upload_bytes`\nof `GET /api/v1/instance` per file, by default 25 MiB (`UPLOAD_MAX_MIB`), and\nat most the instance's per-account budget (`UPLOAD_BUDGET_MIB`, 2 GiB unless set) of your\nfiles at once. Each counts from its upload until it is removed, for at most 24 hours (files\nyour webhooks sent count too). Time a server adds with its `upload_expiry` counts against\nthat server and its owner instead (`kept` and `owner_kept` of\n`GET /api/v1/servers/{name}/upload_expiry`).\nAt most 3 of your uploads are read at once. Each takes room for its whole declared body in\nthe instance's upload buffer (`UPLOAD_BUFFER_MIB`) before any of it is read, and together\nthey hold at most a quarter of it, three uploads (up to half of it) or one upload, whichever\nis most. A body that sends nothing for 30 seconds, or takes over 10 minutes in all, is\ndropped with 408.\n\nWith `place` naming the channel or DM the file will be posted in, a place that stores new\nmessages encrypted gets the file stored encrypted from its first byte (the place must be one\nyou can see). Without it, the file is encrypted when it is posted in such a place.\n\nWith `e2ee=1` the file is ciphertext an encrypted message will carry: it gets the neutral\nname `file` and type `application/octet-stream`, and attaches only to an encrypted message.\n\nA photo is stored without the details written beside its picture unless `details=keep` asks\nfor them; the returned `size` is the size of the stored file.\n\nRequires a bearer token and the instance's uploads setting. Strict rate-limit bucket.",
         "operationId": "upload_media",
         "parameters": [
           {
@@ -16268,6 +16268,22 @@
               ],
               "format": "int32",
               "minimum": 0
+            }
+          },
+          {
+            "name": "details",
+            "in": "query",
+            "description": "`keep` stores a photo as sent. By default (`remove`) the details a camera, a phone or an\neditor writes beside the picture (position, device, times, comments, thumbnails) are\ntaken out of JPEG, PNG, WebP, GIF, HEIF, AVIF and JPEG XL files before they are stored;\nthe picture, its colour profile, animation and orientation stay. Ignored with `e2ee=1`.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PhotoDetails"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           {
@@ -16308,7 +16324,7 @@
             }
           },
           "400": {
-            "description": "`place must be c:<channel id> or d:<dm id>`, or no file part (JSON `No file provided`) or a malformed multipart body (JSON \"Error parsing `multipart/form-data` request\"), which includes a part head over 16 KiB: from the start of the body, or the end of the part before, to the blank line after the part's headers. A body that is not `multipart/form-data` or has no valid boundary gets a plain-text 400 from the framework; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "`place must be c:<channel id> or d:<dm id>`, `details must be keep or remove`, a photo whose structure does not read while its details are to be removed (`This photo can't be read, so its details can't be removed`), or no file part (JSON `No file provided`) or a malformed multipart body (JSON \"Error parsing `multipart/form-data` request\"), which includes a part head over 16 KiB: from the start of the body, or the end of the part before, to the blank line after the part's headers. A body that is not `multipart/form-data` or has no valid boundary gets a plain-text 400 from the framework; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -51538,6 +51554,14 @@
             "example": 1024
           }
         }
+      },
+      "PhotoDetails": {
+        "type": "string",
+        "description": "What an upload asks of the photo details in its file.",
+        "enum": [
+          "remove",
+          "keep"
+        ]
       },
       "PhraseProof": {
         "type": "object",

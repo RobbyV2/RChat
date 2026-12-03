@@ -6705,6 +6705,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-media-strip"
+version = "0.3.0"
+dependencies = [
+ "hex",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+]
+
+[[package]]
+name = "rchat-media-strip-wasm"
+version = "0.3.0"
+dependencies = [
+ "rchat-media-strip",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "rchat-notify"
 version = "0.3.0"
 dependencies = [
@@ -7109,6 +7128,7 @@ dependencies = [
  "rchat-content",
  "rchat-crypto",
  "rchat-e2ee",
+ "rchat-media-strip",
  "rchat-notify",
  "rchat-perms",
  "rchat-place",

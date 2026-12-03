@@ -154,7 +154,10 @@ async fn earlier_messages_of_a_server_are_encrypted_and_back() {
             &crate::api::access::switches::On::fixture(),
             "earlier.bin",
             "application/octet-stream",
-            &data,
+            &crate::api::media::stored::Details::Remove
+                .stored_bytes(&data)
+                .await
+                .expect("stored"),
             "bob",
             Charge::own("bob"),
             0,
@@ -804,7 +807,10 @@ async fn upload(state: &AppState, data: &[u8]) -> String {
         &crate::api::access::switches::On::fixture(),
         "kept.bin",
         "application/octet-stream",
-        data,
+        &crate::api::media::stored::Details::Remove
+            .stored_bytes(data)
+            .await
+            .expect("stored"),
         "bob",
         Charge::own("bob"),
         0,

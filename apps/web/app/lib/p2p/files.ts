@@ -1,3 +1,4 @@
+import type { Cleaned } from '../photo_details'
 import { placeholderOf } from '../picture_files'
 import { b64u } from './canonical'
 import { hashBlob, type Hashed } from './hashing'
@@ -38,8 +39,12 @@ const hashWorker = () => {
   return w
 }
 
-// Hashes off the main thread where there is a worker; `progress` gets 0..1.
-export const hashFile = (file: Blob, progress?: (n: number) => void): Promise<Hashed> => {
+// Hashes a file as it leaves this device, off the main thread where there is a worker;
+// `progress` gets 0..1.
+export const hashFile = (
+  file: Cleaned<Blob>,
+  progress?: (n: number) => void
+): Promise<Hashed> => {
   if (typeof window === 'undefined' || typeof Worker === 'undefined')
     return hashBlob(file, (d, t) => progress?.(t ? d / t : 1))
   return new Promise((done, fail) => {

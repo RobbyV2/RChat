@@ -2,6 +2,7 @@ import type { P2pApp } from './runtime'
 import type { AccountSession } from '../../client/session'
 import { client } from '../../client/client'
 import { EMPTY_NOTIFY } from '../../notify'
+import { keepsPhotoDetails } from '../../photo_details'
 
 // The account's main identity keeps the keys used by the existing chat and notice UI.
 export const identityScopeKey = (localId: string, scope: string) =>
@@ -24,6 +25,7 @@ export function bindP2pHost(app: P2pApp, account: AccountSession, live: () => bo
     const settings = state().settings
     return !settings.asset_uploads && !settings.p2p_attachments
   }
+  host.keepsPhotoDetails = () => live() && keepsPhotoDetails(account.conn, state().me?.username)
   host.micChanged = () => {
     if (live()) state().applyMic()
   }

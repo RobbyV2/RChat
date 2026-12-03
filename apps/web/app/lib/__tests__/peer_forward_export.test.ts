@@ -102,8 +102,8 @@ function fixture(mode: (typeof modes)[number], body = 'A note') {
     opened.push(f.name)
     return new Blob([new Uint8Array(f.size).fill(f === file ? 1 : 2)])
   }
-  account.api.uploadMedia = async (f, place, signal) => {
-    expect(signal?.aborted).toBe(false)
+  account.api.uploadMedia = async (f, place, how) => {
+    expect(how?.signal?.aborted).toBe(false)
     uploads.push({
       name: f.name,
       place,
@@ -315,7 +315,8 @@ test('a stopped upload and two simultaneous Send clicks never create a hosted po
   const start = Promise.withResolvers<void>()
   const controller = new AbortController()
   let passed: AbortSignal | undefined
-  f.account.api.uploadMedia = async (_file, _place, signal) => {
+  f.account.api.uploadMedia = async (_file, _place, how) => {
+    const signal = how?.signal
     passed = signal
     start.resolve()
     return new Promise((_, reject) =>

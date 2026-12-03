@@ -14,6 +14,7 @@ import {
   type Resolved,
   unknownHosts,
 } from './relays'
+import type { Cleaned } from './photo_details'
 import { blobs, type BlobWriter } from './platform'
 import { Sha256, validSha256 } from './sha256'
 import { kindOf, NEUTRAL_TYPE, safeType, SNIFF_BYTES, type PreviewKind } from './sniff'
@@ -732,7 +733,7 @@ export class P2pManager {
   }
 
   // Keeps a file and hosts it right away.
-  async storeFile(id: string, file: File, expiresAt: number | null, sha256?: string) {
+  async storeFile(id: string, file: Cleaned<File>, expiresAt: number | null, sha256?: string) {
     await this.keep(id, file, expiresAt, sha256, false)
     this.announce()
   }
@@ -741,7 +742,7 @@ export class P2pManager {
   // `posted` says the send went through, so its id stays private until the message exists.
   stage(
     id: string,
-    file: File,
+    file: Cleaned<File>,
     expiresAt: number | null,
     sha256?: string,
     relay: RelayChoice = AUTO
@@ -751,7 +752,7 @@ export class P2pManager {
 
   private async keep(
     id: string,
-    file: File,
+    file: Cleaned<File>,
     expiresAt: number | null,
     sha256: string | undefined,
     pending: boolean,

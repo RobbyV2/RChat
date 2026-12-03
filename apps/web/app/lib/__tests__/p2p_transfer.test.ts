@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import { waitUntil } from './helpers/test_clock'
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { Hub, makeNode, ManualClock, waitFor } from './p2p_net'
@@ -178,7 +179,7 @@ const scene = async (opts: { server?: boolean } = {}) => {
   await a.dms.edit(await a.dms.room(room), first, 'hello there Bob')
   const file = new Uint8Array(3000).map((_, i) => i % 251)
   const hashed = await hashBytes(file)
-  await a.dms.blobs.putOwn(new Blob([file as BlobPart]), hashed)
+  await a.dms.blobs.putOwn(madeHere(new Blob([file as BlobPart])), hashed)
   await a.dms.send(await a.dms.room(room), {
     body: 'a file',
     att: [{ h: hashed.h, size: 3000, blocks: 1, name: 'notes.txt', mime: 'text/plain' }],
@@ -402,7 +403,7 @@ describe('dump and encryption', () => {
     // A second file, two blocks long.
     const two = new Uint8Array(BLOCK + 500).map((_, i) => (i * 7) % 256)
     const hashed = await hashBytes(two)
-    await a.dms.blobs.putOwn(new Blob([two as BlobPart]), hashed)
+    await a.dms.blobs.putOwn(madeHere(new Blob([two as BlobPart])), hashed)
     const { section, files } = await exportP2pWithFiles(a.store.db, PASS, KDF)
     const { file } = await rchatFile(a.store.db, 'rc1.x', files)
     const { rest, head } = await readBack(file)
@@ -449,7 +450,7 @@ describe('dump and encryption', () => {
     const one = b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', block)))
     const blocks = Array.from({ length: n }, () => one)
     const h = blobRoot(n * BLOCK, blocks.map(fromB64u))
-    await a.dms.blobs.putOwn(big, { h, size: n * BLOCK, blocks })
+    await a.dms.blobs.putOwn(madeHere(big), { h, size: n * BLOCK, blocks })
     expect(await filesSize(a.store.db)).toBe(n * BLOCK + 3000)
     const started = Date.now()
     const { section, files } = await exportP2pWithFiles(a.store.db, PASS, KDF)

@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import { expect, test } from 'bun:test'
 import { blobs, setBlobs } from '../platform'
 import { testAccount } from './test_account'
@@ -184,11 +185,11 @@ test('disposing a file manager cancels staging and preserves both accounts’ st
     })
     for (const session of [a, b]) {
       session.files.setAccount('sam')
-      await session.files.stage('same', new File([session.id], 'hello.txt'), null)
+      await session.files.stage('same', madeHere(new File([session.id], 'hello.txt')), null)
     }
     expect(await (await a.files.blob('same'))?.text()).toBe(a.id)
     expect(await (await b.files.blob('same'))?.text()).toBe(b.id)
-    const writing = a.files.stage('pending', new File(['late'], 'pending.txt'), null)
+    const writing = a.files.stage('pending', madeHere(new File(['late'], 'pending.txt')), null)
     await started.promise
     a.store.dispose()
     pending.resolve()

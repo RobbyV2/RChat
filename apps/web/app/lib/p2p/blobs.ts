@@ -1,4 +1,5 @@
 import { hkdf } from '../crypto/kdf'
+import type { Cleaned } from '../photo_details'
 import { imageSize, NEUTRAL_TYPE, safeType, SNIFF_BYTES } from '../sniff'
 import { b64u, bytesOf, concat, equalBytes, fromB64u, randomBytes, utf8 } from './canonical'
 import type { BlobRecord, EventRecord, HashPage, P2pDatabase, P2pStore } from './db'
@@ -1805,7 +1806,7 @@ export class Blobs {
   // download of the same file go: the whole file replaces them. A file sealed rooms refer to is
   // kept as sealed blocks instead (sealed_files.ts), also when it was kept plain before.
   // `picture`: it is kept for a picture made here, not for a message.
-  async putOwn(file: Blob, hashed: Hashed, room?: string, picture = false) {
+  async putOwn(file: Cleaned<Blob>, hashed: Hashed, room?: string, picture = false) {
     const space = await this.shareRoom()
     const sealed = await sealsFile(this.db, hashed.h, room)
     const rec0 = await this.db.get('blobs', hashed.h)

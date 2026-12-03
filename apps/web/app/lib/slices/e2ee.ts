@@ -14,6 +14,7 @@ import type {
   UserRef,
 } from '../api/gen'
 import { refusalOf, statusOf } from '../api_errors'
+import { cleanFile, keepsPhotoDetails } from '../photo_details'
 import type { AccountSession } from '../client/session'
 import { e2eeApi, treeOf } from '../e2ee/api'
 import { parseCallFrame, wireFrame, type SeenOffers } from '../e2ee/call_frames'
@@ -1741,7 +1742,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         const dm = to.id
         let file: FileKey | undefined
         if (named) {
-          const sealing = await sealFile(named, (await imageFacts(named)) ?? {})
+          const sent = await cleanFile(named, keepsPhotoDetails(acct.conn, get().me?.username))
+          const sealing = await sealFile(sent, (await imageFacts(sent)) ?? {})
           const up = await ask(asks.uploadSealed(sealing.sealed, `d:${dm}`))
           file = { ...sealing.key, media_id: up.id }
         }
@@ -1762,7 +1764,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         return
       }
       const place = to.kind === 'dm' ? `d:${to.id}` : `c:${to.id}`
-      const up = named ? await ask(asks.uploadMedia(named, place)) : null
+      const keep = keepsPhotoDetails(acct.conn, get().me?.username)
+      const up = named ? await ask(asks.uploadMedia(named, place, { keep })) : null
       await ask(
         e2eeApi.forwardPlain(m.id, {
           target: to.kind === 'dm' ? { dm_id: to.id } : { channel_id: to.id },

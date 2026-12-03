@@ -129,7 +129,10 @@ async fn file(state: &AppState) -> String {
         &crate::api::access::switches::On::fixture(),
         "kept.bin",
         "application/octet-stream",
-        &data,
+        &crate::api::media::stored::Details::Remove
+            .stored_bytes(&data)
+            .await
+            .expect("stored"),
         "bob",
         Charge::own("bob"),
         0,

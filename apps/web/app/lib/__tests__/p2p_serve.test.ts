@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import { flush } from './helpers/test_clock'
 import { createTestMedia } from './test_media'
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
@@ -390,7 +391,12 @@ describe('p2p transfer', () => {
     const { m, x } = manager()
     const size = CHUNK_BYTES * 3 + 17
     const data = bytes(size, PNG)
-    await m.storeFile('big', new File([data], 'big.png', { type: 'text/html' }), null, hex(data))
+    await m.storeFile(
+      'big',
+      madeHere(new File([data], 'big.png', { type: 'text/html' })),
+      null,
+      hex(data)
+    )
     expect(kept.get('h:host:big')?.size).toBe(size)
     expect((localStorage.getItem('rchat_p2p_files:host')?.length ?? 0) < 300).toBe(true)
     const sent: unknown[] = []
@@ -429,7 +435,12 @@ describe('p2p transfer', () => {
 
   test('a hostile type stays inert: SVG or HTML bytes come out as application/octet-stream', async () => {
     const { m, x } = manager()
-    await m.storeFile('svg', new File([SVG], 'cat.png', { type: 'image/svg+xml' }), null, hex(SVG))
+    await m.storeFile(
+      'svg',
+      madeHere(new File([SVG], 'cat.png', { type: 'image/svg+xml' })),
+      null,
+      hex(SVG)
+    )
     const sent: unknown[] = []
     const out = await fetchFrom(x, 'svg', { size: SVG.length, sha256: hex(SVG) }, sent).got
     expect((sent[0] as { mime: string }).mime).toBe(NEUTRAL_TYPE)
@@ -452,7 +463,7 @@ describe('p2p transfer', () => {
   test('a hash mismatch discards the download', async () => {
     const { m, x } = manager()
     const data = bytes(1000, PNG)
-    await m.storeFile('f', new File([data], 'f.png'), null)
+    await m.storeFile('f', madeHere(new File([data], 'f.png')), null)
     const { got, m: viewer } = fetchFrom(x, 'f', { size: 1000, sha256: 'ab'.repeat(32) })
     const e = await got.catch((err: unknown) => err)
     expect(e instanceof Error ? e.message : null).toBe(MISMATCH)
@@ -464,7 +475,7 @@ describe('p2p transfer', () => {
   test('downloads stop at the declared size, at the storage quota, and on cancel', async () => {
     const { m, x } = manager()
     const data = bytes(CHUNK_BYTES * 2)
-    await m.storeFile('f', new File([data], 'f.bin'), null)
+    await m.storeFile('f', madeHere(new File([data], 'f.bin')), null)
     const wrong = await fetchFrom(x, 'f', { size: 10 }).got.catch((e: unknown) => e)
     expect(wrong instanceof Error ? wrong.message : null).toBe(
       'P2P download failed: file too large'
@@ -488,7 +499,7 @@ describe('p2p transfer', () => {
 
   test('older peers get and send a single base64 message, capped', async () => {
     const { m, x } = manager()
-    await m.storeFile('f', new File([bytes(10)], 'f.bin', { type: 'a/b' }), null)
+    await m.storeFile('f', madeHere(new File([bytes(10)], 'f.bin', { type: 'a/b' })), null)
     const { client, host } = pipe()
     const answers: unknown[] = []
     client.on('data', d => answers.push(d))
@@ -554,7 +565,7 @@ describe('p2p transfer', () => {
 
   test('the hoster serves a few transfers at once and a limited number per peer', async () => {
     const { m, x } = manager()
-    await m.storeFile('f', new File([bytes(10)], 'f.bin'), null)
+    await m.storeFile('f', madeHere(new File([bytes(10)], 'f.bin')), null)
     const replyTo = async (peer: string, requester = peer) => {
       const { client, host } = pipe(peer)
       const firstFrame = Promise.withResolvers<string>()
@@ -577,7 +588,7 @@ describe('p2p transfer', () => {
 
   test('the hoster serves only requests with a token for this file, this tab and this peer', async () => {
     const { m, x } = manager()
-    await m.storeFile('f', new File([bytes(10)], 'f.bin'), null)
+    await m.storeFile('f', madeHere(new File([bytes(10)], 'f.bin')), null)
     const answer = async (token: unknown, peer = 'remote') => {
       const { client, host } = pipe(peer)
       const seen: string[] = []
@@ -650,7 +661,7 @@ describe('p2p transfer', () => {
 
   test('files, peer ids and downloads are kept per account', async () => {
     const { m } = manager('alice')
-    await m.storeFile('a', new File([bytes(3)], 'a.bin'), null)
+    await m.storeFile('a', madeHere(new File([bytes(3)], 'a.bin')), null)
     const alicePeer = m.peerId()
     m.setAccount('bob')
     expect(m.files()).toEqual({})
@@ -702,7 +713,7 @@ describe('p2p transfer', () => {
 
   test('removal events stop serving files of that message', async () => {
     const { m, x } = manager()
-    await m.storeFile('f', new File([bytes(3)], 'f.bin'), null)
+    await m.storeFile('f', madeHere(new File([bytes(3)], 'f.bin')), null)
     m.posted('f', 42)
     m.forgetMessage(41)
     expect(m.file('f') === null).toBe(false)
@@ -749,8 +760,8 @@ describe('p2p transfer', () => {
     ;(x as unknown as { ensurePeer: () => unknown }).ensurePeer = () => ({})
     x.announce = P2pManager.prototype.announce.bind(m)
     try {
-      await m.storeFile('old', new File([bytes(3)], 'o.bin'), null)
-      await m.stage('new', new File([bytes(3)], 'n.bin'), null)
+      await m.storeFile('old', madeHere(new File([bytes(3)], 'o.bin')), null)
+      await m.stage('new', madeHere(new File([bytes(3)], 'n.bin')), null)
       expect(announced).toEqual([['old']])
       m.announce()
       expect(announced.at(-1)).toEqual(['old'])
@@ -760,7 +771,7 @@ describe('p2p transfer', () => {
       expect(announced.at(-1)).toEqual(['old', 'new'])
       expect(m.file('new')?.pending).toBeUndefined()
       expect((await fetchFrom(x, 'new').got).blob.size).toBe(3)
-      await m.stage('dropped', new File([bytes(3)], 'd.bin'), null)
+      await m.stage('dropped', madeHere(new File([bytes(3)], 'd.bin')), null)
       const count = announced.length
       m.removeFile('dropped')
       expect(announced.length).toBe(count)
@@ -772,8 +783,8 @@ describe('p2p transfer', () => {
 
   test('a staged file whose send never finished is dropped after a while', async () => {
     const { m } = manager()
-    await m.stage('stuck', new File([bytes(3)], 's.bin'), null)
-    await m.stage('fresh', new File([bytes(3)], 'f.bin'), null)
+    await m.stage('stuck', madeHere(new File([bytes(3)], 's.bin')), null)
+    await m.stage('fresh', madeHere(new File([bytes(3)], 'f.bin')), null)
     const key = 'rchat_p2p_files:host'
     const files = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, StoredFile>
     files.stuck = { ...files.stuck, added_at: Math.floor(Date.now() / 1000) - 3601 }
@@ -786,9 +797,9 @@ describe('p2p transfer', () => {
     const a = manager('alice').m
     const b = manager('alice').m
     expect(b.files()).toEqual({})
-    await a.storeFile('one', new File([bytes(3)], 'one.bin'), null)
+    await a.storeFile('one', madeHere(new File([bytes(3)], 'one.bin')), null)
     // Tab B read the list before tab A wrote: its next change keeps A's file.
-    await b.storeFile('two', new File([bytes(3)], 'two.bin'), null)
+    await b.storeFile('two', madeHere(new File([bytes(3)], 'two.bin')), null)
     expect(
       Object.keys(JSON.parse(localStorage.getItem('rchat_p2p_files:alice') ?? '{}')).sort()
     ).toEqual(['one', 'two'])
@@ -805,8 +816,8 @@ describe('p2p transfer', () => {
     const real = bytes(500, PNG)
     const fake = bytes(700, [0x47, 0x49, 0x46, 0x38, 0x39, 0x61])
     const hosts = { alice: manager('alice'), mallory: manager('mallory') }
-    await hosts.alice.m.storeFile(id, new File([real], 'a.png'), null, hex(real))
-    await hosts.mallory.m.storeFile(id, new File([fake], 'a.png'), null, hex(fake))
+    await hosts.alice.m.storeFile(id, madeHere(new File([real], 'a.png')), null, hex(real))
+    await hosts.mallory.m.storeFile(id, madeHere(new File([fake], 'a.png')), null, hex(fake))
     localStorage.setItem(
       'rchat_p2p_got:viewer',
       JSON.stringify({ [id]: { message_id: 1, size: 3, type: 'image/png', verified: true, at: 1 } })
@@ -871,7 +882,7 @@ describe('p2p transfer', () => {
 
   test('a stalled downloader frees its slot', async () => {
     const { m, x } = manager()
-    await m.storeFile('f', new File([bytes(CHUNK_BYTES * 3)], 'f.bin'), null)
+    await m.storeFile('f', madeHere(new File([bytes(CHUNK_BYTES * 3)], 'f.bin')), null)
     ;(m as unknown as { stallMs: number }).stallMs = 40
     const { client, host } = pipe('slow')
     const seen: string[] = []
@@ -890,7 +901,7 @@ describe('p2p transfer', () => {
     expect(serveDeadline(0)).toBe(120_000)
     expect(serveDeadline(64 * 1024 * 100)).toBe(220_000)
     const { m, x } = manager()
-    await m.storeFile('f', new File([bytes(CHUNK_BYTES * 2)], 'f.bin'), null)
+    await m.storeFile('f', madeHere(new File([bytes(CHUNK_BYTES * 2)], 'f.bin')), null)
     ;(m as unknown as { deadlineMs: () => number }).deadlineMs = () => 40
     const { host } = pipe('trickle')
     host.send = async (msg: unknown) => {
@@ -907,7 +918,7 @@ describe('p2p transfer', () => {
 
   test('one peer holds at most a few transfers at once', async () => {
     const { m, x } = manager()
-    await m.storeFile('f', new File([bytes(CHUNK_BYTES * 2)], 'f.bin'), null)
+    await m.storeFile('f', madeHere(new File([bytes(CHUNK_BYTES * 2)], 'f.bin')), null)
     let n = 0
     const start = async (user: string) => {
       const { host } = pipe(`${user}-${(n += 1)}`)
@@ -953,7 +964,7 @@ describe('p2p transfer', () => {
   test('the hoster sends no more than the ack window past what the downloader stored', async () => {
     const { m, x } = manager()
     const window = ACK_WINDOW / CHUNK_BYTES
-    await m.storeFile('f', new File([bytes(CHUNK_BYTES * (window + 4))], 'f.bin'), null)
+    await m.storeFile('f', madeHere(new File([bytes(CHUNK_BYTES * (window + 4))], 'f.bin')), null)
     ;(m as unknown as { stallMs: number }).stallMs = 200
     const { client, host } = pipe('acker')
     const seen: string[] = []
@@ -982,7 +993,7 @@ describe('p2p transfer', () => {
   test('a downloader acks only what its store took, so a slow store pauses the hoster', async () => {
     const { m, x } = manager()
     const window = ACK_WINDOW / CHUNK_BYTES
-    await m.storeFile('f', new File([bytes(CHUNK_BYTES * (window + 8))], 'f.bin'), null)
+    await m.storeFile('f', madeHere(new File([bytes(CHUNK_BYTES * (window + 8))], 'f.bin')), null)
     ;(m as unknown as { stallMs: number }).stallMs = 100
     stallWrites = true
     const sent: unknown[] = []
@@ -1096,9 +1107,9 @@ describe('p2p transfer', () => {
         relays: [{ url: mine, username: 'u', credential: 'c' }],
       })
       const { m, x } = manager()
-      await m.stage('manual', new File([bytes(5)], 'r.bin'), null, undefined, mine)
+      await m.stage('manual', madeHere(new File([bytes(5)], 'r.bin')), null, undefined, mine)
       m.posted('manual', 3)
-      await m.storeFile('auto', new File([bytes(4)], 'a.bin'), null)
+      await m.storeFile('auto', madeHere(new File([bytes(4)], 'a.bin')), null)
       const net = fakePeer(m.peerId())
       x.wire(net.peer)
       return { m, x, net }
@@ -1347,7 +1358,7 @@ describe('p2p transfer', () => {
 
     test('a download asks before using a relay the hoster declared that it does not know', async () => {
       const { m, x } = manager()
-      await m.storeFile('f', new File([bytes(6)], 'f.bin'), null)
+      await m.storeFile('f', madeHere(new File([bytes(6)], 'f.bin')), null)
       const asked: string[] = []
       const answers: Decision[] = ['deny', 'once', 'always']
       relayBook.prompt = async host => {
@@ -1380,7 +1391,7 @@ describe('p2p transfer', () => {
       x.ensurePeer = () => ({})
       x.announce = P2pManager.prototype.announce.bind(m)
       try {
-        await m.stage('manual', new File([bytes(3)], 'm.bin'), null, undefined, mine)
+        await m.stage('manual', madeHere(new File([bytes(3)], 'm.bin')), null, undefined, mine)
         m.posted('manual', 1)
         expect(msgs.at(-1)?.relay_sets).toEqual([{ hosts: ['mine.example'], ids: ['manual'] }])
         relayBook.save({ ...relayBook.prefs, relays: [] })

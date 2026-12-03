@@ -1,3 +1,4 @@
+import { keepsPhotoDetails } from './photo_details'
 import { background } from './api_errors'
 import { ownLoad } from './own_loads'
 import type { AccountSession } from './client/session'
@@ -118,7 +119,8 @@ export const scheduledSlice = (d: ScheduledDeps) => {
       const panel = get().panel
       return panel?.kind === 'thread' && panel.root.id === root ? panel.root.channel_id : null
     })
-    const file = await api.uploadMedia(pending.file, place)
+    const keep = keepsPhotoDetails(acct.conn, get().me?.username)
+    const file = await api.uploadMedia(pending.file, place, { keep })
     const media_alt = altToSend(pending.alt)
     return {
       media_id: file.id,

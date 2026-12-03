@@ -1,3 +1,4 @@
+import { madeHere } from '../photo_details'
 import { P } from '../p2p/acl/rules'
 import { memberOf } from '../p2p/state'
 import { describe, expect, test } from 'bun:test'
@@ -590,12 +591,12 @@ describe('history and files', () => {
     const ch = general(a, room)
     await a.servers.setHistory(room, 'joined')
     const oldFile = await fileOf(1)
-    await a.dms.blobs.putOwn(new Blob([oldFile.data as BlobPart]), oldFile.hashed)
+    await a.dms.blobs.putOwn(madeHere(new Blob([oldFile.data as BlobPart])), oldFile.hashed)
     await a.servers.send(room, { ch, body: 'old secret', att: [oldFile.att] })
     const old = (await a.servers.loadChannel(room, ch)).messages.find(m => m.body === 'old secret')!
     await joinWithCode(clock, a, room, b)
     const newFile = await fileOf(2)
-    await a.dms.blobs.putOwn(new Blob([newFile.data as BlobPart]), newFile.hashed)
+    await a.dms.blobs.putOwn(madeHere(new Blob([newFile.data as BlobPart])), newFile.hashed)
     await a.servers.send(room, { ch, body: 'welcome', att: [newFile.att] })
     await pump(clock, async () => (await bodies(b, room, ch)).includes('welcome'), 'b gets new')
     // Nothing from before Bob's join is on his device, however it is asked for.
@@ -644,7 +645,7 @@ describe('history and files', () => {
     const room = await a.servers.create('Open book')
     const ch = general(a, room)
     const f = await fileOf(3, 2 * 1024 * 1024 + 5, 'notes.bin')
-    await a.dms.blobs.putOwn(new Blob([f.data as BlobPart]), f.hashed)
+    await a.dms.blobs.putOwn(madeHere(new Blob([f.data as BlobPart])), f.hashed)
     await a.servers.send(room, {
       ch,
       body: 'earlier',

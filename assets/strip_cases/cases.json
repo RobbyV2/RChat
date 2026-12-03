@@ -1,0 +1,181 @@
+[
+  {
+    "file": "frames.gif",
+    "kind": "gif",
+    "bytes": 480,
+    "clean": "d401280a2c1f57a2e5b359cdc0348696d63059f5a74a1311d52c7e2cba52ccae",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office"
+    ],
+    "frames": 3,
+    "profile": false
+  },
+  {
+    "file": "frames.png",
+    "kind": "png",
+    "bytes": 467,
+    "clean": "f33169b56d36509995c0ba2408d2244596d69cee6ed1564b71350359d9f7fa5a",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office",
+      "2024:05:17"
+    ],
+    "frames": 3,
+    "profile": false
+  },
+  {
+    "file": "frames.webp",
+    "kind": "webp",
+    "bytes": 1112,
+    "clean": "2fc8215f7f7bf5209f5d9ee3857f6b221a42581ea3e14afebbf178ce94d781f4",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office",
+      "2024:05:17"
+    ],
+    "frames": 3,
+    "profile": true,
+    "turn": 8
+  },
+  {
+    "file": "photo.avif",
+    "kind": "heif",
+    "bytes": 3863,
+    "clean": "6adcb82020a85eaf59a016c9dc5365ae2de9dcade0350770f07733e3fd3f54ba",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office",
+      "2024:05:17"
+    ],
+    "frames": 1,
+    "profile": false
+  },
+  {
+    "file": "photo.heic",
+    "kind": "heif",
+    "bytes": 4089,
+    "clean": "681174c11e5b2ab32597a87d75748284615db852724aed1a05513f469c947ce3",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office",
+      "2024:05:17"
+    ],
+    "frames": 1,
+    "profile": false
+  },
+  {
+    "file": "photo.jxl",
+    "kind": "jxl",
+    "bytes": 135,
+    "clean": "b9f8ccaba60c75d34e6b78e5e964779727ace3540ef88a8b7369307f2f09c4ca",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office",
+      "2024:05:17"
+    ],
+    "frames": 1,
+    "profile": true
+  },
+  {
+    "file": "plain.webp",
+    "kind": "webp",
+    "bytes": 98,
+    "clean": "fc8d0103812a4c29d167e3f206155f32d76949588d317b4cf053885582f05030",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office",
+      "2024:05:17"
+    ],
+    "frames": 1,
+    "profile": false
+  },
+  {
+    "file": "still.webp",
+    "kind": "webp",
+    "bytes": 96,
+    "clean": "de712a178f9779c09eb51a6b160d216b294973ad519420a4fc561165256ed333",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office",
+      "2024:05:17"
+    ],
+    "frames": 1,
+    "profile": false
+  },
+  {
+    "file": "text.png",
+    "kind": "png",
+    "bytes": 535,
+    "clean": "685d83c2038ac840789c7b8dd9067a7272a6b757afb31ffb9974f04827e4ec89",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office",
+      "2024:05:17"
+    ],
+    "frames": 1,
+    "profile": true,
+    "turn": 3
+  },
+  {
+    "file": "turned.jpg",
+    "kind": "jpeg",
+    "bytes": 1330,
+    "clean": "4a904b359e0790ca4130bc913086de87809fe194b87b5f43df97c562345baafb",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office",
+      "Harbour Town",
+      "2024:05:17"
+    ],
+    "frames": 1,
+    "profile": true,
+    "turn": 6
+  },
+  {
+    "file": "upright.jpg",
+    "kind": "jpeg",
+    "bytes": 569,
+    "clean": "0a76d5d9d8e48db37b28f20581c7acb7b37964e9890243bec854d1762327ecdc",
+    "gone": [
+      "SecretCam",
+      "Pocket 9",
+      "SN-4471-ZX",
+      "Owner Name",
+      "harbour office",
+      "2024:05:17"
+    ],
+    "frames": 1,
+    "profile": false
+  }
+]

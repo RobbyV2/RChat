@@ -24,10 +24,12 @@ use crate::db::{Db, MediaKind, User, now};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_settings::features::AssetUploads;
+use stored::{Details, PhotoDetails, Stored};
 
 #[cfg(test)]
 pub(crate) mod s3_stub;
 pub(crate) mod sealed;
+pub(crate) mod stored;
 
 pub(crate) use rchat_content::expiry::MEDIA_TTL_SECS;
 /// Longest stored file name, in bytes.
@@ -1107,6 +1109,12 @@ pub struct UploadQuery {
     /// stored as `file`, `application/octet-stream`, without a preview, a placeholder or a name
     /// check. Answers 404 while the site's `e2ee` switch is off.
     pub e2ee: Option<u8>,
+    /// `keep` stores a photo as sent. By default (`remove`) the details a camera, a phone or an
+    /// editor writes beside the picture (position, device, times, comments, thumbnails) are
+    /// taken out of JPEG, PNG, WebP, GIF, HEIF, AVIF and JPEG XL files before they are stored;
+    /// the picture, its colour profile, animation and orientation stay. Ignored with `e2ee=1`.
+    #[param(value_type = Option<PhotoDetails>)]
+    pub details: Option<String>,
 }
 
 /// Upload a file
@@ -1140,13 +1148,20 @@ pub struct UploadQuery {
 /// With `e2ee=1` the file is ciphertext an encrypted message will carry: it gets the neutral
 /// name `file` and type `application/octet-stream`, and attaches only to an encrypted message.
 ///
+/// A photo is stored without the details written beside its picture unless `details=keep` asks
+/// for them; the returned `size` is the size of the stored file.
+///
 /// Requires a bearer token and the instance's uploads setting. Strict rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/media", tag = "Media", params(UploadQuery), request_body(content = Vec<u8>, content_type = "multipart/form-data", description = "A multipart form whose first part is the file"), responses((status = 200, description = "File stored; returns a media reference with its expiry time to attach to a message", body = MediaRef), (status = 400, description = "`place must be c:<channel id> or d:<dm id>`, or no file part (JSON `No file provided`) or a malformed multipart body (JSON \"Error parsing `multipart/form-data` request\"), which includes a part head over 16 KiB: from the start of the body, or the end of the part before, to the blank line after the part's headers. A body that is not `multipart/form-data` or has no valid boundary gets a plain-text 400 from the framework", content((ApiErrorBody = "application/json"), (String = "text/plain"))), (status = 401, description = "Not signed in", body = ApiErrorBody), (status = 403, description = "File uploads are disabled on this instance", body = ApiErrorBody), (status = 404, description = "`Not found`: `place` names a channel you cannot see or a DM you are not in", body = ApiErrorBody), (status = 409, description = "`This site needs an encryption key first`: `place` stores messages encrypted and the key to store files encrypted is not there (reason `keys`)", body = ApiErrorBody), (status = 413, description = "File over `limits.upload_bytes`, by default 25 MiB (`UPLOAD_MAX_MIB`): `File exceeds 25MB limit` with the configured number. A request body over that size plus 1 MiB is cut off while the file is read and answers with this status and the JSON error \"Error parsing `multipart/form-data` request\"", body = ApiErrorBody), (status = 408, description = "`The upload stopped sending data`: the body sent nothing for 30 seconds or took over 10 minutes", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict bucket (shared with register, login, word hints, password change and guest access) or the general bucket, the per-account budget is used up (JSON `Upload limit reached: you can upload up to 2 GiB a day. ...` with the configured size; space frees up 24 hours after each upload, or sooner when a file is removed, and the site operator sets the limit with `UPLOAD_BUDGET_MIB`), or 3 of your uploads, or uploads holding your share of the upload buffer, are already being read (JSON `Too many uploads at once: ...`)", body = ApiErrorBody), (status = 503, description = "`Too many uploads right now, try again in a moment`: the instance holds as many upload bodies in memory as it allows (each upload takes room for its whole declared size first)", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/media", tag = "Media", params(UploadQuery), request_body(content = Vec<u8>, content_type = "multipart/form-data", description = "A multipart form whose first part is the file"), responses((status = 200, description = "File stored; returns a media reference with its expiry time to attach to a message", body = MediaRef), (status = 400, description = "`place must be c:<channel id> or d:<dm id>`, `details must be keep or remove`, a photo whose structure does not read while its details are to be removed (`This photo can't be read, so its details can't be removed`), or no file part (JSON `No file provided`) or a malformed multipart body (JSON \"Error parsing `multipart/form-data` request\"), which includes a part head over 16 KiB: from the start of the body, or the end of the part before, to the blank line after the part's headers. A body that is not `multipart/form-data` or has no valid boundary gets a plain-text 400 from the framework", content((ApiErrorBody = "application/json"), (String = "text/plain"))), (status = 401, description = "Not signed in", body = ApiErrorBody), (status = 403, description = "File uploads are disabled on this instance", body = ApiErrorBody), (status = 404, description = "`Not found`: `place` names a channel you cannot see or a DM you are not in", body = ApiErrorBody), (status = 409, description = "`This site needs an encryption key first`: `place` stores messages encrypted and the key to store files encrypted is not there (reason `keys`)", body = ApiErrorBody), (status = 413, description = "File over `limits.upload_bytes`, by default 25 MiB (`UPLOAD_MAX_MIB`): `File exceeds 25MB limit` with the configured number. A request body over that size plus 1 MiB is cut off while the file is read and answers with this status and the JSON error \"Error parsing `multipart/form-data` request\"", body = ApiErrorBody), (status = 408, description = "`The upload stopped sending data`: the body sent nothing for 30 seconds or took over 10 minutes", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict bucket (shared with register, login, word hints, password change and guest access) or the general bucket, the per-account budget is used up (JSON `Upload limit reached: you can upload up to 2 GiB a day. ...` with the configured size; space frees up 24 hours after each upload, or sooner when a file is removed, and the site operator sets the limit with `UPLOAD_BUDGET_MIB`), or 3 of your uploads, or uploads holding your share of the upload buffer, are already being read (JSON `Too many uploads at once: ...`)", body = ApiErrorBody), (status = 503, description = "`Too many uploads right now, try again in a moment`: the instance holds as many upload bodies in memory as it allows (each upload takes room for its whole declared size first)", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn upload_media(
     State(state): State<AppState>,
     Authed(user): Authed,
     headers: axum::http::HeaderMap,
-    Query(UploadQuery { place, e2ee }): Query<UploadQuery>,
+    Query(UploadQuery {
+        place,
+        e2ee,
+        details,
+    }): Query<UploadQuery>,
     UploadForm(mut multipart, watch): UploadForm,
 ) -> Result<Json<MediaRef>, ApiError> {
     let switches = Switches::site(&Settings::cached(&state.db).await);
@@ -1173,6 +1188,16 @@ pub(crate) async fn upload_media(
         Some(_) => return Err(ApiError::invalid("e2ee must be 1", "e2ee")),
         None => false,
     };
+    let details = match details.as_deref() {
+        None | Some("remove") => PhotoDetails::Remove,
+        Some("keep") => PhotoDetails::Keep,
+        Some(_) => {
+            return Err(ApiError::invalid(
+                "details must be keep or remove",
+                "details",
+            ));
+        }
+    };
     check_budget(&state.db, Charge::own(&user.username), 1, budget()).await?;
     let slot = reading_slot(&state.db, &user.username)?;
     let body = state.limits.upload_body_bytes();
@@ -1190,12 +1215,13 @@ pub(crate) async fn upload_media(
         ),
     };
     let body = read_file(field, max, held, &watch).await?;
+    let stored = Details::of(sealed, details).stored(body).await?;
     let (id, uploaded_at) = save_within(
         &state,
         &uploads,
         &filename,
         &mime,
-        &body.data,
+        &stored,
         &user.username,
         Charge::own(&user.username),
         budget(),
@@ -1208,7 +1234,7 @@ pub(crate) async fn upload_media(
     Ok(Json(MediaRef::server(
         id,
         filename,
-        body.data.len() as i64,
+        stored.len() as i64,
         false,
         Some(uploaded_at + MEDIA_TTL_SECS),
     )))
@@ -1230,7 +1256,7 @@ pub(crate) async fn save_upload(
         &On::fixture(),
         filename,
         mime,
-        data,
+        &Details::Remove.stored_bytes(data).await?,
         uploader,
         charge,
         budget(),
@@ -1239,19 +1265,22 @@ pub(crate) async fn save_upload(
     .await
 }
 
-/// `save_upload` within `budget` bytes, stored under `sealed` from its first byte when given.
+/// Stores an uploaded file for `uploader` within `budget` bytes, counted against `charge` (S3
+/// when configured, else the database), under `sealed` from its first byte when given. Returns
+/// its id and upload time.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn save_within(
     state: &AppState,
     _uploads: &On<'_, AssetUploads>,
     filename: &str,
     mime: &str,
-    data: &[u8],
+    data: &Stored,
     uploader: &str,
     charge: Charge<'_>,
     budget: u64,
     sealed: Option<&MediaKey>,
 ) -> Result<(String, i64), ApiError> {
+    let data: &[u8] = data;
     let max = state.limits.upload_bytes();
     if data.len() > max {
         return Err(too_large(max));
@@ -2321,6 +2350,86 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_uploaded_photo_is_stored_without_its_details_unless_they_are_kept() {
+        const PHOTO: &[u8] = include_bytes!("../../../../assets/strip_cases/turned.jpg");
+        let (state, path) = temp_state("media_photo_details").await;
+        add_alice(&state.db).await;
+        sqlx::query("INSERT INTO settings(key, value) VALUES('e2ee', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+            .execute(&state.db)
+            .await
+            .expect("switch");
+        crate::api::Settings::forget(&state.db);
+        let post = |query: &'static str, data: &'static [u8]| {
+            let state = state.clone();
+            async move {
+                let mut body = b"--XB\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".to_vec();
+                body.extend_from_slice(data);
+                body.extend_from_slice(b"\r\n--XB--\r\n");
+                let (addr, server) = serve(&state).await;
+                let res = reqwest::Client::new()
+                    .post(format!("http://{addr}/media{query}"))
+                    .bearer_auth("tok-alice")
+                    .header("content-type", "multipart/form-data; boundary=XB")
+                    .body(body)
+                    .send()
+                    .await
+                    .expect("upload");
+                let status = res.status();
+                let made: serde_json::Value =
+                    serde_json::from_str(&res.text().await.expect("body")).expect("json");
+                server.abort();
+                (status, made)
+            }
+        };
+        let kept = |made: &serde_json::Value| {
+            let (db, id) = (
+                state.db.clone(),
+                made["id"].as_str().expect("id").to_string(),
+            );
+            async move {
+                let rows =
+                    sqlx::query("SELECT data FROM media_chunks WHERE media_id = $1 ORDER BY seq")
+                        .bind(id)
+                        .fetch_all(&db)
+                        .await
+                        .expect("chunks");
+                rows.iter()
+                    .flat_map(|row| row.try_get::<Vec<u8>, _>(0).expect("data"))
+                    .collect::<Vec<u8>>()
+            }
+        };
+        let clean = rchat_media_strip::strip(PHOTO)
+            .expect("reads")
+            .expect("a photo");
+        let marked = |data: &[u8]| data.windows(9).any(|part| part == b"SecretCam");
+        assert!(marked(PHOTO) && !marked(&clean));
+
+        for query in ["", "?details=remove"] {
+            let (status, made) = post(query, PHOTO).await;
+            assert_eq!(status, StatusCode::OK, "{made}");
+            assert_eq!(made["size"], clean.len());
+            assert_eq!(kept(&made).await, clean);
+        }
+        for query in ["?details=keep", "?e2ee=1"] {
+            let (status, made) = post(query, PHOTO).await;
+            assert_eq!(status, StatusCode::OK, "{made}");
+            assert_eq!(made["size"], PHOTO.len());
+            assert_eq!(kept(&made).await, PHOTO);
+        }
+
+        let (status, made) = post("?details=all", PHOTO).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(made["error"], "details must be keep or remove");
+        let (status, made) = post("", &PHOTO[..5]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(made["error"], super::stored::UNREADABLE_PHOTO);
+        let (status, made) = post("?details=keep", &PHOTO[..5]).await;
+        assert_eq!(status, StatusCode::OK, "{made}");
+        assert_eq!(kept(&made).await, &PHOTO[..5]);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn uploads_over_the_configured_size_are_refused() {
         let (state, path) = temp_state("media_configured_size").await;
         add_alice(&state.db).await;
@@ -2480,6 +2589,10 @@ mod tests {
         let kib = 1024u64;
         let budget = 10 * kib;
         let data = vec![7u8; kib as usize];
+        let data = super::stored::Details::Remove
+            .stored_bytes(&data)
+            .await
+            .expect("stored");
         let on = crate::api::access::switches::On::fixture();
         let uploads = (0..40).map(|_| {
             save_within(
@@ -3526,7 +3639,10 @@ mod tests {
                     &crate::api::access::switches::On::fixture(),
                     "a.bin",
                     NEUTRAL_MIME,
-                    &data,
+                    &super::stored::Details::Remove
+                        .stored_bytes(&data)
+                        .await
+                        .expect("stored"),
                     uploader,
                     charge,
                     budget,

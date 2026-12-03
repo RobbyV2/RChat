@@ -611,6 +611,7 @@ impl Modify for Bearer {
         super::pings::GroupMention,
         super::pings::GroupPing,
         super::member_search::MemberSort,
+        super::media::stored::PhotoDetails,
         super::reports::GroupBy,
         super::reports::export::Format
     )),

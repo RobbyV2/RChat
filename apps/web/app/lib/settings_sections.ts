@@ -152,6 +152,12 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       ],
     },
     {
+      id: 'user_photo_details',
+      label: 'Photo details',
+      line: 'Whether the location, camera and other details stay in the photos you send.',
+      keywords: ['metadata', 'exif', 'gps', 'location', 'camera', 'pictures', 'images'],
+    },
+    {
       id: 'user_blocked',
       label: 'Blocked users',
       keywords: ['block', 'unblock'],

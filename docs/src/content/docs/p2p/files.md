@@ -11,6 +11,8 @@ P2P files never touch the instance. They stay in the sender's browser and move s
 
 A file is split into 1 MiB blocks and named by a root hash over the block hashes (`blobs.ts`). The message that carries it signs that hash. Blocks move over a separate encrypted pipe per session (`rcp1b`), opened when a file moves, and transfers never hold up chat. Every block is checked against its hash before it is stored. A download can take blocks from several holders at once, and it resumes after a disconnect or a reload.
 
+Before a file is hashed, the sending device takes the photo details out of JPEG, PNG, WebP, GIF, HEIF, AVIF and JPEG XL files (`photo_details.ts`). It runs the code the instance runs on uploads (`crates/media-strip`), built as its own module and fetched when the first file is attached. The root hash covers the cleaned bytes. A photo that the module cannot read is refused with a message on the file. With Settings → Privacy → Keep photo details on, files go out as they are.
+
 A holder serves a file only to a contact who shares a conversation with a live message that carries it, and checks that again for every block. A deleted message stops its file from being served. The sender makes thumbnails, and the receiver checks them again before it shows one.
 
 ## File expiry in P2P servers
@@ -36,6 +38,8 @@ With `P2P_ATTACHMENTS` on, people can attach P2P files to messages in channels a
 3. The reader's browser connects to the hoster's tab over WebRTC and downloads the file, which the hoster serves only with a valid token.
 
 A file is available while the sender is online and still holds it. The sender picks an expiry when sending, or keeps it until removed. Uploads to the instance itself follow its upload limits and file expiry.
+
+The sender's tab takes the photo details out of a P2P attachment before it hashes and announces the file, as it does in P2P chats. The instance does the same to a file uploaded to it before it stores, measures or encrypts the file. The `details=keep` parameter of `POST /api/v1/media` stores a photo as sent. The instance receives only the ciphertext of a file for an encrypted message. The sending device cleans that file before it seals it.
 
 ## Connections and privacy
 

@@ -18,6 +18,8 @@ members = [
   "crates/e2ee-wasm",
   "crates/fed",
   "crates/identity",
+  "crates/media-strip",
+  "crates/media-strip-wasm",
   "crates/notify",
   "crates/perms",
   "crates/picture-wasm",

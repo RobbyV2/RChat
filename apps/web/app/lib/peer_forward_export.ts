@@ -1,3 +1,4 @@
+import { keepsPhotoDetails } from './photo_details'
 import { altToSend } from './alt_text'
 import { ask, sendTo } from './asks'
 import type { SendOpts } from './api'
@@ -178,7 +179,10 @@ export async function exportPeerFiles(
             if (!bytes || bytes.size !== file.size) throw new Error(missing)
             file = await liveFile()
             const upload = new File([bytes], file.name, { type: file.mime })
-            receipt.uploaded = (await sendTo(account, ask.uploadMedia(upload, place, signal))).id
+            const asIs = keepsPhotoDetails(account.conn, account.store.getState().me?.username)
+            receipt.uploaded = (
+              await sendTo(account, ask.uploadMedia(upload, place, { keep: asIs, signal }))
+            ).id
             keep(receipt)
             file = await liveFile()
           }

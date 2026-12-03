@@ -297,6 +297,7 @@ describe('the settings dialog', () => {
     expect([...html.matchAll(/data-settings-part="([a-z_]+)"/g)].map(m => m[1])).toEqual([
       'user_privacy',
       'user_links',
+      'user_photo_details',
       'user_blocked',
     ])
   })

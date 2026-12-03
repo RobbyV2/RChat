@@ -1390,10 +1390,20 @@ export const endpoints = (c: ApiClient) => ({
   markUnread: (from: number) => c.call(ops.mark_unread, { body: { from } }),
   postReadBatch: (scopes: string[]) =>
     c.call(ops.mark_read_batch, { body: { scopes }, headers: BACKGROUND }),
-  uploadMedia: (file: File, place: string | null = null, signal?: AbortSignal) => {
+  // The instance takes the photo details out of the file unless `keep` says the account keeps
+  // them.
+  uploadMedia: (
+    file: File,
+    place: string | null = null,
+    { keep = false, signal }: { keep?: boolean; signal?: AbortSignal } = {}
+  ) => {
     const form = new FormData()
     form.append('file', file, file.name)
-    return c.call(ops.upload_media, { query: { place }, body: form, signal })
+    return c.call(ops.upload_media, {
+      query: { place, details: keep ? 'keep' : undefined },
+      body: form,
+      signal,
+    })
   },
   // A file sealed end to end for one encrypted message.
   uploadSealed: (sealed: Blob, place: string | null = null) => {

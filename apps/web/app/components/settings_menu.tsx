@@ -94,6 +94,7 @@ import { PaletteSettingsSection } from './palette_settings'
 import { DisplaySection } from './display_settings'
 import { Choice, PrivacyChoices } from './friends'
 import { ReplyPreferenceChoice } from './reply_preference'
+import { keepsPhotoDetails, photoDetailsSetting } from '../lib/photo_details'
 import { LinkSafetySection } from './link_safety_settings'
 import { AccountWords, PassSwitch } from './word_grid'
 import { PageRow, SettingsPage, type PageSection } from './settings_page'
@@ -827,6 +828,30 @@ function StatusSection() {
   )
 }
 
+// Settings > Privacy: whether the photos this account sends keep what a camera, a phone or an
+// editor wrote beside the picture.
+function PhotoDetailsChoice() {
+  const { conn } = useAccount()
+  const username = useStore(s => s.me?.username)
+  const [kept, setKept] = useState(() => keepsPhotoDetails(conn, username))
+  if (username === undefined) return null
+  const keep = (on: boolean) => {
+    if (photoDetailsSetting.write(conn, on, username)) setKept(on)
+  }
+  return (
+    <PageRow id="user_photo_details">
+      <SettingSwitch label="Keep photo details (location, camera)" value={kept} onChange={keep} />
+      <SettingNotes>
+        <p className="text-xs text-on-surface-variant">
+          {kept
+            ? 'Photos are sent as they are, with their location, camera and other details.'
+            : 'The location, camera and other details are removed from photos before they are sent. The picture stays the same.'}
+        </p>
+      </SettingNotes>
+    </PageRow>
+  )
+}
+
 // How this account asks to be answered, told to everyone who may answer it.
 function RepliesChoice() {
   const asked = useStore(s => (s.me ? (s.me.reply_preference ?? null) : undefined))
@@ -1343,6 +1368,7 @@ function SectionBody({ section }: { section: SettingsSection }) {
           <PageRow id="user_links">
             <LinkSafetySection />
           </PageRow>
+          <PhotoDetailsChoice />
           <PageRow id="user_blocked">
             <p className={sectionCls}>Blocked users</p>
             <BlockedUsersSection />
