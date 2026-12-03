@@ -16,6 +16,7 @@ import { E2EE_PREFS, parseE2eePrefs } from '../e2ee/prefs'
 import type { Message } from '../types'
 import { dmWith, me, memoryStorage, msg, user } from './fixtures'
 import { Secret } from '../secret'
+import { LOCAL } from '../p2p/limits'
 
 const g = globalThis as unknown as Record<string, unknown>
 const real = { fetch: globalThis.fetch, window: g.window, document: g.document }
@@ -71,7 +72,7 @@ describe('the DM matcher', () => {
     doc(4, { text: 'café harbour', at: 400 }),
   ]
   const ids = (f: Partial<SearchFilters>, file = () => false) =>
-    dmHits(docs, 9, { ...FILTERS, ...f }, file).map(d => d.msg)
+    dmHits(docs, 9, { ...FILTERS, ...f }, file, LOCAL.search).map(d => d.msg)
 
   test('every word, prefixes past three letters, marks folded, newest first, one DM', () => {
     expect(ids({ q: 'harb' })).toEqual([4, 2, 1])

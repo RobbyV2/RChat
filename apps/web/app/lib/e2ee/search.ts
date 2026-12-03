@@ -1,7 +1,7 @@
 // Search in encrypted DMs runs on this device only. With search on here, the opened text of
 // encrypted messages joins the palette's index, in memory and never saved, and the DM's search
 // panel looks there instead of asking the server.
-import { matches, words } from '../local_search'
+import { matches, words, type QueryCut } from '../local_search'
 import type { IndexDoc } from '../palette_index'
 import { sealedTextOf } from '../slices/e2ee'
 import type { RChatState } from '../store_types'
@@ -34,14 +34,15 @@ export interface LocalFilters {
 
 // The messages of DM `dm` among `docs` that match, newest first: every query word in the text,
 // the author by username or a name it starts with, within the dates (seconds, both open), and
-// with a file when asked (`withFile`, by message id).
+// with a file when asked (`withFile`, by message id). `cut` is how words are cut and matched.
 export const dmHits = (
   docs: readonly IndexDoc[],
   dm: number,
   f: LocalFilters,
-  withFile: (id: number) => boolean
+  withFile: (id: number) => boolean,
+  cut: QueryCut
 ): IndexDoc[] => {
-  const query = words(f.q)
+  const query = words(f.q, cut)
   const from = f.from.trim().replace(/^@/, '').toLowerCase()
   if (!query.length && !from && !f.hasFile && f.beforeTs === null && f.afterTs === null) return []
   return docs
@@ -54,7 +55,7 @@ export const dmHits = (
         (f.beforeTs === null || d.at < f.beforeTs) &&
         (f.afterTs === null || d.at > f.afterTs) &&
         (!f.hasFile || withFile(d.msg)) &&
-        matches(d.text, query)
+        matches(d.text, query, cut)
     )
     .sort((a, b) => b.at - a.at || (b.msg ?? 0) - (a.msg ?? 0))
     .slice(0, SEALED_HITS)

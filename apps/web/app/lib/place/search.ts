@@ -13,6 +13,7 @@ import { built, type Live } from './live'
 import { create } from 'zustand'
 import { INDEX_OFF, SEALED_NOTE, SEARCH_OFF, dmHits, sealedDm } from '../e2ee/search'
 import type { IndexDoc } from '../palette_index'
+import { limitsFor } from '../p2p/user_limits'
 import type { RChatState } from '../store_types'
 
 // The filters as typed; `channel` is a channel id ('' for any).
@@ -313,7 +314,8 @@ const sealed = (account: AccountSession, dmId: number): Omit<Search, 'results'> 
             ix.where(d => d.dm === dmId && indexer.docVisible(s, d)),
             dmId,
             f,
-            id => dmFile(s, dmId, id)
+            id => dmFile(s, dmId, id),
+            limitsFor(s.me?.username ?? '', account.conn).search
           )
         : []
       found.setState(r => ({ docs, n: r.n + 1 }))
