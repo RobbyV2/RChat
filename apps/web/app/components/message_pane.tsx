@@ -1,9 +1,11 @@
 'use client'
+
+import { isNotice } from '../lib/system_messages'
 import { sealedDm } from '../lib/e2ee/search'
 import { JoinBanner } from './onboarding_join'
 import { Name } from './name'
 import { asAccount } from '../lib/people'
-import { personName } from '../lib/names'
+import { personCalled, personName } from '../lib/names'
 import { StoredLock } from './storage_settings'
 import { AccountTrustMark, DmTrustBanner } from './e2ee/dm_trust'
 import { ViewActorTag } from './view_actor'
@@ -47,7 +49,7 @@ import { groupPadCls } from './grouped_row'
 import { QuickReactions, rowAt } from './reactions'
 import { ReplyPreview } from './replies'
 import { ForwardCard } from './forwards'
-import { MessageList, NewerOnSight } from './message_list'
+import { MessageList, NewerOnSight, type NewestRow } from './message_list'
 import { AuthorRow, GroupedRow } from './message_row'
 import { useFace } from '../lib/place/use_looks'
 import { useRows } from '../lib/place/use_rows'
@@ -353,6 +355,17 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   // The newest page is loading over a cached list or none: placeholders until it is placed.
   const loading = stale && !positioned
   const fresh = newSince(messages, scroll.leftAt, me?.username)
+  const newest = useMemo((): NewestRow | null => {
+    const m = messages.findLast(m => !isNotice(m))
+    if (!m) return null
+    const own = m.author.username === me?.username
+    return {
+      key: m.id,
+      author: personCalled(m.author.display_name, m.author.username, own),
+      text: m.content,
+      own,
+    }
+  }, [messages, me?.username])
 
   const flash = useFocusMessage(listRef, scope, focus, messages, scroll.settle)
   const threadScope = useStore(s => (s.panel?.kind === 'thread' ? `t${s.panel.root.id}` : null))
@@ -539,6 +552,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
           <MessageList
             list={list}
             state={listState}
+            newest={newest}
             listRef={listRef}
             contentRef={contentRef}
             onScroll={onScroll}

@@ -62,6 +62,8 @@ export interface Display {
   showOwnCamera: boolean
   mirrorOwnCamera: boolean
   mutedUnread: boolean
+  // Screen readers read new messages while the list is at its newest.
+  announce: boolean
   channelTyping: ChannelTyping
   saturation: number
   gifs: GifMode
@@ -80,6 +82,7 @@ export const DISPLAY_DEFAULT: Display = {
   showOwnCamera: true,
   mirrorOwnCamera: true,
   mutedUnread: true,
+  announce: false,
   channelTyping: 'dots',
   saturation: SATURATION.initial,
   gifs: 'hover',
@@ -119,6 +122,7 @@ export const parseDisplay = (raw: string | null): Display => {
     showOwnCamera: flag(data.showOwnCamera, DISPLAY_DEFAULT.showOwnCamera),
     mirrorOwnCamera: flag(data.mirrorOwnCamera, DISPLAY_DEFAULT.mirrorOwnCamera),
     mutedUnread: flag(data.mutedUnread, DISPLAY_DEFAULT.mutedUnread),
+    announce: flag(data.announce, DISPLAY_DEFAULT.announce),
     channelTyping:
       CHANNEL_TYPING.find(choice => choice.value === data.channelTyping)?.value ??
       DISPLAY_DEFAULT.channelTyping,

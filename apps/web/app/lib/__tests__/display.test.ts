@@ -73,6 +73,7 @@ describe('the stored record', () => {
       showOwnCamera: false,
       mirrorOwnCamera: false,
       mutedUnread: false,
+      announce: true,
       channelTyping: 'avatars' as const,
       saturation: 0.4,
       gifs: 'still' as const,

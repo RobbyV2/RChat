@@ -226,6 +226,14 @@ export function DisplaySection() {
           onClick={() => change({ underline: !d.underline })}
         />
       </PageRow>
+      <PageRow id="user_display_announce">
+        <SwitchRow
+          label="Announce new messages"
+          hint="Screen readers read new messages from others while you're at the newest message."
+          checked={d.announce}
+          onClick={() => change({ announce: !d.announce })}
+        />
+      </PageRow>
       <PageRow id="user_display_composer">
         <PageGroup label="Message box buttons">
           <SwitchRow

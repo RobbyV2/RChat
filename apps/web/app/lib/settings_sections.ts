@@ -292,6 +292,11 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['links', 'accessibility'],
     },
     {
+      id: 'user_display_announce',
+      label: 'Announce new messages',
+      keywords: ['screen reader', 'read aloud', 'live region', 'accessibility'],
+    },
+    {
       id: 'user_display_composer',
       label: 'Message box buttons',
       keywords: ['composer', 'GIF button', 'emoji button', 'send button'],

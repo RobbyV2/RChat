@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from './controls'
-import type { ReactNode, RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { History } from 'lucide-react'
 import type { Messages, MessagesState } from '../lib/place/messages'
 import type { UnreadSummary } from '../lib/unread_banner'
@@ -10,6 +10,54 @@ import { LightboxList, type LightboxScope } from './media_lightbox'
 import { MessageListSkeleton } from './skeletons'
 import { UnreadBanner } from './unread_banner'
 import { EdgeSentinel, OlderLoading, PresentBar } from './viewport_height'
+import { useDisplay } from '../lib/display_store'
+import { createAnnouncer } from '../lib/announce'
+import { time } from '../lib/platform/time'
+import type { PersonName } from '../lib/names'
+import { useMask } from '../lib/store'
+import { useNameLabels } from './name'
+
+// The newest row of a list, for screen readers.
+export interface NewestRow {
+  key: string | number
+  author: PersonName
+  text: string
+  own: boolean
+}
+
+// Reads new messages from others to screen readers while the list is at its newest, when the
+// device asks for it: the author as streamer mode and the viewer's filter show them, and the text
+// through the filter.
+function Announce({ newest, live }: { newest: NewestRow | null; live: boolean }) {
+  const on = useDisplay(s => s.display.announce)
+  const names = useNameLabels()
+  const mask = useMask()
+  const [line, setLine] = useState('')
+  const [announcer] = useState(() => createAnnouncer(time(), setLine))
+  // The newest row last seen, and whether the list was ever at its newest: what it showed then is
+  // never read.
+  const seen = useRef<string | number | null>(null)
+  const ready = useRef(false)
+  useEffect(() => () => announcer.stop(), [announcer])
+  useEffect(() => {
+    const key = newest?.key ?? null
+    const before = seen.current
+    seen.current = key
+    if (!live) return
+    if (!ready.current) {
+      ready.current = true
+      return
+    }
+    if (newest && key !== before && on && !newest.own)
+      announcer.push(names(newest.author), mask(newest.text))
+  }, [newest, on, live, names, mask, announcer])
+  if (!on) return null
+  return (
+    <div aria-live="polite" aria-atomic="true" className="sr-only">
+      {line}
+    </div>
+  )
+}
 
 // The message list of a conversation, whichever place it is in: the scroller with its rows, the
 // unread banner, the way to older and newer pages and back to the present, and the placeholders
@@ -31,6 +79,7 @@ export function MessageList({
   empty,
   lightbox,
   head,
+  newest = null,
   children,
 }: {
   list: Messages
@@ -55,6 +104,8 @@ export function MessageList({
   lightbox: { rows: LightboxScope['rows']; forward: LightboxScope['forward'] }
   // Between the way to older pages and the rows.
   head?: ReactNode
+  // The newest row, read to screen readers when it changes at the bottom.
+  newest?: NewestRow | null
   children: ReactNode
 }) {
   const { older, newer, pagesOnSight, scope } = state
@@ -66,6 +117,11 @@ export function MessageList({
   }
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      <Announce
+        key={scope ?? ''}
+        newest={newest}
+        live={!loading && fresh === 0 && !newer.more && !away}
+      />
       {loading && scope && <MessageListSkeleton seed={scope} className="absolute inset-0" />}
       {older.loading && <OlderLoading lower={banner !== null} />}
       {banner && (

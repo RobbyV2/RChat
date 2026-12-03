@@ -1,4 +1,6 @@
 'use client'
+
+import { personCalled } from '../../lib/names'
 import { JoinBanner } from '../onboarding_join'
 import { Button, IconButton } from '../controls'
 import { identityScopeKey } from '../../lib/p2p/app/host'
@@ -20,7 +22,7 @@ import { P2pDm, P2pRoom } from '../../lib/place/place'
 import { shownOf } from '../../lib/place/shown'
 import { PlaceProvider, useLive } from '../../lib/place/react'
 import { messagesAt } from '../../lib/place/use_messages'
-import { MessageList } from '../message_list'
+import { MessageList, type NewestRow } from '../message_list'
 import { Composer } from '../composer'
 import { PinsWindow } from '../pins'
 import { useGate } from '../composer_gate'
@@ -154,6 +156,17 @@ function IdentityChatBody(props: ChatBodyProps) {
   useEscape(() => {
     if (acct.store.getState().selection?.scope === scope) acct.store.getState().exitSelection()
   }, 'stage')
+  const newest = useMemo((): NewestRow | null => {
+    const r = rows.findLast(r => !r.p.system && !r.p.removed && !r.p.slowHidden)
+    if (!r) return null
+    const own = r.p.sender === me
+    return {
+      key: r.p.id,
+      author: personCalled(r.m.author.display_name, r.m.author.username, own),
+      text: r.p.fwd ? r.p.fwd.body : r.p.body,
+      own,
+    }
+  }, [rows, me])
   const flags = useRowFlags(rowsAt(place, 'main'))
   const { on, forwardShown, editing } = useRowHandlers('main', place)
   const drop = useFileDrop({ place })
@@ -223,6 +236,7 @@ function IdentityChatBody(props: ChatBodyProps) {
         <MessageList
           list={list}
           state={listState}
+          newest={newest}
           listRef={listRef}
           contentRef={contentRef}
           onScroll={scroll.onScroll}
