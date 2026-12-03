@@ -53,6 +53,7 @@ import {
 import { clipAllowed, clipSourceNames, peerClipFiles, peerClipMessage } from '../forward_viewing'
 import { identityScopeKey } from '../p2p/app/host'
 import { defineFeature } from './feature'
+import { dmLockOf, dmSendOf } from '../slices/e2ee'
 import { built, type Live } from './live'
 import { P2pDm, P2pRoom } from './place'
 import { shownOf } from './shown'
@@ -797,11 +798,30 @@ const hosted = (account: AccountSession): Composer => {
       const sent = outgoing(s.linkPrefs, text)
       const cards = getEmbeds().can ? [...held.get(key)] : []
       const plain = getPreviews().chip === 'add'
-      if (list === 'thread') s.sendThreadMessage(sent, keep, relay, cards, plain)
-      else s.sendMessage(sent, keep, relay, cards, plain)
-      store.getState().setDraft(key, '')
-      held.set(key, [])
-      drafts.set(key, undefined)
+      const go = (encrypted: boolean) => {
+        const now = store.getState()
+        if (list === 'thread') now.sendThreadMessage(sent, keep, relay, cards, plain)
+        else if (encrypted) now.sendMessage(sent, keep, relay, [], true, true)
+        else now.sendMessage(sent, keep, relay, cards, plain)
+        now.setDraft(key, '')
+        held.set(key, [])
+        drafts.set(key, undefined)
+      }
+      const v = s.view
+      const dm = list !== 'thread' && v?.kind === 'dm' ? s.dms.find(d => d.id === v.dmId) : null
+      if (!dm || dm.is_self || s.guest) return go(false)
+      const out = dmSendOf(s, dm, dmLockOf(s, dm.id).encrypt, !!s.pending[key])
+      if ('hold' in out)
+        return s.e2eeHold({
+          dm: dm.id,
+          peer: dm.other.username,
+          reason: out.hold,
+          plain: () => go(false),
+          encrypted: () => go(true),
+        })
+      if (out.send === 'plain') return go(false)
+      if (s.e2ee.modes.told || dmLockOf(s, dm.id).ever) return go(true)
+      s.e2eeIntro({ dm: dm.id, send: () => go(true) })
     }
     const later = (initial: boolean) =>
       built(

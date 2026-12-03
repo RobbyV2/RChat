@@ -13,6 +13,7 @@ import {
   type Status as ReportStatus,
 } from './api/gen'
 import type { ArgsOf, CallOptions, Op, ResultOf } from './api/ops'
+import type { E2eeSend } from './api/gen'
 import { Refused, unavailable } from './refusal'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
 import { localUntil } from './timeouts'
@@ -683,6 +684,7 @@ export interface SendOpts {
   poll?: PollReq
   embeds?: RichEmbed[]
   no_previews?: boolean
+  e2ee?: E2eeSend
 }
 
 export interface PollOptionReq {

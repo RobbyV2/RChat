@@ -3,6 +3,7 @@ import { resolveNoticeActor } from '../client/view_actor'
 import { accountNoticeLabel } from '../instance_label'
 import { accountNoticeTag } from '../client/tab_lock'
 import { client, shownMenu } from '../client/client'
+import { PLACEHOLDER } from '../e2ee/content'
 import type { AccountSession } from '../client/session'
 // The store's interface state: errors, toasts and notices, menus, dialogs and panels, the
 // per-account display preferences, and the confirm builders.
@@ -456,7 +457,11 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
   }
 
   const alertUser = (alert: AlertInput) => {
-    const notice = notify(alert)
+    const notice = notify(
+      alert.body.startsWith(PLACEHOLDER.slice(0, 36))
+        ? { ...alert, body: 'Encrypted message' }
+        : alert
+    )
     if (notice) desktopAlert(notice)
   }
 

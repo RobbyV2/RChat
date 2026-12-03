@@ -26,6 +26,7 @@ import { ForwardCard, FollowSourcePill, forwardAction } from './forwards'
 import { COMPACT_TIME, compactTimeCls, groupPadCls, gutterTimeCls } from './grouped_row'
 import { Inset, Row } from './layout'
 import { MarkdownMessage } from './markdown_message'
+import { EncryptedBody, EncryptionMark } from './e2ee/dm_lock'
 import { Name } from './name'
 import type { Face } from '../lib/place/looks'
 import { useAuthor, useNameColor } from '../lib/place/use_looks'
@@ -434,6 +435,8 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         />
       ) : m.kind === 'poll' ? (
         <PollCard m={m} canVote={props.canVote ?? false} event={props.event} />
+      ) : m.e2ee ? (
+        <EncryptedBody m={m} canDelete={canTrim} event={props.event} editor={editor} />
       ) : (
         (!local || m.content.trim() !== '' || !!m.rich_embeds?.length || editor) && (
           <MarkdownMessage
@@ -446,6 +449,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         )
       )}
       {!m.forward && files}
+      {!first && !look.compact && !m.e2ee && m.dm_id !== null && <EncryptionMark m={m} />}
       <ReactionBar m={m} canReact={canReact} canRemove={props.canUnreact} />
       {chip && m.reply_count > 0 && (
         <div className="msg-part">
@@ -501,6 +505,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
             meta={
               <>
                 {props.lateAt !== undefined && <Late at={props.lateAt} />}
+                <EncryptionMark m={m} />
                 {publication}
                 {status}
               </>
@@ -516,6 +521,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
               <>
                 {timeMeta(m.created_at)}
                 {props.lateAt !== undefined && <Late at={props.lateAt} />}
+                <EncryptionMark m={m} />
                 {publication}
                 {status}
               </>
@@ -528,7 +534,11 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
             name={<Name of={face.name} withUsername look="sr-only" />}
             ts={m.created_at}
             size={size}
-            status={props.sent === 'pending' ? status : publication}
+            status={
+              props.sent === 'pending'
+                ? status
+                : (publication ?? (m.e2ee ? <EncryptionMark m={m} /> : null))
+            }
           >
             {body}
           </GroupedRow>

@@ -446,7 +446,7 @@ impl Instance {
             ice: self.ice_info(&origin),
             features,
             limits: Limits::of(limits),
-            e2ee: false,
+            e2ee: true,
             e2ee_ds_key: None,
             sfu: limits.sfu_enabled,
             widgets: true,

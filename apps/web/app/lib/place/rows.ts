@@ -194,6 +194,8 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     m.thread_root_id == null &&
     (m.kind === 'user' || m.kind === 'poll')
   const member = server !== null && w.acts
+  // Encrypted messages take no plain edits, reactions or forwards.
+  const sealed = !!m.e2ee
   return {
     server,
     ...(announcement && w.features.publish && mayAct
@@ -206,14 +208,14 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
         }
       : {}),
     mentioned: mentionsMe(m, me?.username) || (!thread && groupMentionsMe(s, m)),
-    canEdit: edit && w.features.edit,
+    canEdit: edit && w.features.edit && !sealed,
     ...(!w.features.edit ? { editsOff: true } : {}),
-    canEditAlt: edit && !w.features.edit && describable(m.media),
+    canEditAlt: edit && !w.features.edit && describable(m.media) && !sealed,
     ...(m.embeds_hidden
       ? { canRestorePreviews: canWrite && me?.username === m.author.username && !m.webhook }
       : {}),
     canReply: w.features.reply && access.quote && canQuote(m),
-    canForward: w.features.forward && signed && canForward(m),
+    canForward: w.features.forward && signed && canForward(m) && !sealed,
     thread:
       !thread &&
       canQuote(m) &&
@@ -226,8 +228,8 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     chip: !thread,
     canDelete: canDelete && !(thread && m.id === w.rootId),
     canTrim: canDelete,
-    canReact: w.features.react && acting && can.react,
-    canUnreact: signed,
+    canReact: w.features.react && acting && can.react && !sealed,
+    canUnreact: signed && !sealed,
     canVote: w.features.poll && canWrite,
     canPin: w.pins && !timedOut && canPin(m) && (isPinned(m) || w.features.pin),
   }

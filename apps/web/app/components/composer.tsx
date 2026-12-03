@@ -12,6 +12,7 @@ import { ChartColumn, ShieldAlert } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useAccount } from '../lib/client/react'
 import { useLive, usePlace } from '../lib/place/react'
+import { DmLock } from './e2ee/dm_lock'
 import { isHosted } from '../lib/place/place'
 import { useCountdown } from '../lib/countdown'
 import { Dialog, fieldCls } from './ui'
@@ -275,6 +276,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
         tools={
           <>
             <AttachButton compose={compose} />
+            {list === 'main' && <DmLock place={place} />}
             {poll && (
               <IconButton
                 icon={ChartColumn}

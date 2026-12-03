@@ -29,11 +29,25 @@ export function DmTrustBanner({ dm }: { dm: DmSummary }) {
   const record = useStore(s => s.e2ee.trust[other.username])
   const state = useStore(s => trustOf(s.e2ee.trust, other.username))
   const loadPeer = useStore(s => s.e2eePeer)
+  const downgraded = useStore(s => !!s.e2ee.downgraded[dm.id])
   const open = useStore(s => s.e2eeDialog)
   const now = useClock().now()
   useEffect(() => {
     if (encrypted && !dm.is_self) void loadPeer(other.username).catch(() => {})
   }, [encrypted, dm.is_self, loadPeer, other.username])
+  if (downgraded)
+    return (
+      <div
+        role="alert"
+        data-e2ee-downgrade
+        className={`${bannerLook} bg-error-container text-on-error-container`}
+      >
+        <span className="min-w-0">
+          Encryption status of this conversation can&apos;t be verified. Don&apos;t send anything
+          sensitive.
+        </span>
+      </div>
+    )
   if (!encrypted || dm.is_self || !record) return null
   const name = <Name of={personName(asAccount(other, 'dm'))} />
   const verify = (

@@ -54,7 +54,22 @@ import {
   type Schema,
 } from '../schema'
 import { TRUST_RECORD, merge, type TrustRecord } from './trust'
+import {
+  open,
+  seal,
+  type AadFields,
+  type Inner,
+  type Opened as OpenedContent,
+  type Scope,
+} from './envelope'
 import { e2eeModule, loadE2ee, type E2eeWasm, type MlsCommit, type MlsDevice } from './wasm'
+
+// A message sealed for its group: the envelope, its franking commitment and the epoch.
+export interface SealedContent {
+  env: string
+  frank: string
+  epoch: number
+}
 
 export interface DeviceInfo {
   id: string
@@ -318,6 +333,17 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     s.history.fill(0)
     await writeDevice(o.db, next)
     o.row = next
+  }
+  // The content secret of `gid` at `epoch`, from what this device kept; read once per group.
+  const roots = new Map<string, Map<number, Uint8Array>>()
+  const contentRoot = async (o: Opened, sealing: CryptoKey, gid: string, epoch: number) => {
+    let known = roots.get(gid)
+    if (!known?.has(epoch)) {
+      const rec = await readGroup(o.db, sealing, gid)
+      known = new Map((rec?.exports ?? []).map(e => [e.epoch, e.content]))
+      roots.set(gid, known)
+    }
+    return known.get(epoch) ?? null
   }
   // Keeps the group as the engine now holds it: its blob at the current epoch, that epoch's
   // secrets starting at `at`, the end of the epoch kept before, and the leaf map.
@@ -815,6 +841,42 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     async sign(input: Uint8Array): Promise<Uint8Array> {
       const { mls } = await ready()
       return mls.sign(input)
+    },
+    // Seals `inner` as a new message of `scope` in group `gid` at its current epoch, signed by
+    // this device's leaf. Null when it doesn't fit or the device holds no leaf there.
+    async sealContent(gid: string, scope: Scope, inner: Inner): Promise<SealedContent | null> {
+      const { mls } = await ready()
+      const g = hexBytes(gid)
+      const leaf = mls.ownLeaf(g)
+      if (leaf === undefined) return null
+      const secrets = read(mls.exports(g), SECRETS)
+      const root = hexBytes(secrets.content)
+      const f: AadFields = {
+        group: gid,
+        epoch: secrets.epoch,
+        leaf,
+        timer: 0,
+        window: 0,
+        row: 1,
+        scope,
+        threadRoot: 0,
+        target: 0,
+      }
+      const out = await seal({ root, f, inner, sign: async m => mls.sign(m), pad: 'standard' })
+      root.fill(0)
+      return out ? { ...out, epoch: secrets.epoch } : null
+    },
+    // Opens a stored message with the content secret this device kept for its epoch.
+    async openContent(
+      f: AadFields,
+      env: string,
+      frank: string,
+      signer: { pub: Uint8Array; username: string; device: string }
+    ): Promise<OpenedContent | { ok: false; reason: 'missing_epoch' }> {
+      const { o, sealing } = await ready()
+      const root = await contentRoot(o, sealing, f.group, f.epoch)
+      if (!root) return { ok: false, reason: 'missing_epoch' }
+      return open({ root, env, f, frank, signer })
     },
     // `n` new KeyPackages (base64url), kept in storage before they are handed out.
     async keyPackages(n: number, lastResort: boolean, now: number, days: number) {

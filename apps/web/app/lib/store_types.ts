@@ -776,7 +776,9 @@ export interface RChatState extends E2eeActions {
     p2pExpiresIn?: number | null,
     p2pRelay?: RelayChoice,
     embeds?: RichEmbed[],
-    noPreviews?: boolean
+    noPreviews?: boolean,
+    // A hosted DM message sealed for the DM's encryption group.
+    encrypted?: boolean
   ) => void
   markRead: (scope: string, messageId: number) => void
   // Sends the read marks that are waiting after a failure, now.

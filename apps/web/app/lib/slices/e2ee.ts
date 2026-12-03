@@ -2,8 +2,16 @@
 // session and the instance has encryption on, it keeps the device's groups in sync, answers the
 // delivery service's requests and keeps its KeyPackages stocked. The groups' states show here.
 import { sendTo } from '../asks'
-import type { Device, ReAuthBody, UserRef } from '../api/gen'
-import { statusOf } from '../api_errors'
+import type {
+  Device,
+  Directory,
+  DmSummary,
+  E2eeSend,
+  Message,
+  ReAuthBody,
+  UserRef,
+} from '../api/gen'
+import { refusalOf, statusOf } from '../api_errors'
 import type { AccountSession } from '../client/session'
 import { e2eeApi, treeOf } from '../e2ee/api'
 import {
@@ -45,6 +53,18 @@ import {
   type TrustRecord,
 } from '../e2ee/trust'
 import { b64u, unb64u } from '../e2ee/bytes'
+import { messageInner, openMessage, type Shown } from '../e2ee/content'
+import {
+  DM_MODES,
+  decide,
+  dmModesSetting,
+  localOf,
+  withLocal,
+  withOwnSend,
+  type DmModes,
+  type DmView,
+  type HoldReason,
+} from '../e2ee/dm_mode'
 import { sync, type GroupStatus, type Progress, type Sync, type SyncApi } from '../e2ee/sync'
 import { limitsOf } from '../instance_limits'
 import type { RChatState } from '../store_types'
@@ -76,11 +96,36 @@ export interface E2eeState {
   dialog: E2eeDialog | null
   // The account's key as the directory lists it.
   ownAek: string | null
+  // This tab runs the device's encryption.
+  owned: boolean
   // What this device trusts about other accounts, by username.
   trust: Record<string, TrustRecord>
   // The emoji check under way with another account, or the one that just ended.
   verify: VerifyView | null
   prefs: E2eePrefs
+  // The lock of each DM, and this account's own encrypted sends.
+  modes: DmModes
+  // Encrypted messages as this device opened them, by message id.
+  shown: Record<number, Shown>
+  // Other accounts' devices as the directory lists them: live ones and unapproved ones.
+  peers: Record<string, { live: string[]; pending: string[] }>
+  // A send held, waiting for an answer: send it plain or keep it.
+  hold: HeldSend | null
+  // DMs where this device confirmed sending after the peer's key changed.
+  confirmed: Record<number, true>
+  // DMs where an own encrypted send came back plain.
+  downgraded: Record<number, true>
+  // The first encrypted send in a DM, waiting until what encryption means here was read.
+  intro: { dm: number; send: () => void } | null
+}
+
+export interface HeldSend {
+  dm: number
+  peer: string
+  reason: HoldReason
+  // The send, once answered: plain, or encrypted after the reason was cleared.
+  plain: () => void
+  encrypted?: () => void
 }
 
 export interface VerifyView {
@@ -127,9 +172,17 @@ export const E2EE_EMPTY: E2eeState = {
   badApproval: false,
   dialog: null,
   ownAek: null,
+  owned: false,
   trust: {},
   verify: null,
   prefs: E2EE_PREFS,
+  modes: DM_MODES,
+  shown: {},
+  peers: {},
+  hold: null,
+  confirmed: {},
+  downgraded: {},
+  intro: null,
 }
 
 export interface E2eeActions {
@@ -161,7 +214,60 @@ export interface E2eeActions {
   e2eeVerifyDismiss(): void
   e2eeBlockDevice(username: string, device: string, on: boolean): Promise<void>
   e2eeVerifiedOnly(on: boolean): void
+  // The lock of DM `dm` for its next messages.
+  e2eeDmLock(dm: number, on: boolean): void
+  // Encrypt new messages in DMs without a choice of their own.
+  e2eeDmDefault(on: boolean): void
+  // Opens an encrypted DM message on this device; `again` retries one that failed.
+  e2eeOpen(m: Message, again?: boolean): void
+  // Seals `text` for DM `dm` and posts it with `post`, waiting while the group gets ready.
+  e2eeSendDm(
+    dm: number,
+    text: string,
+    replyTo: number | null,
+    post: (e2ee: E2eeSend) => Promise<Message>
+  ): Promise<Message>
+  e2eeHold(h: HeldSend | null): void
+  e2eeIntro(i: { dm: number; send: () => void } | null): void
+  // Stops showing what encryption means before a DM's first encrypted message.
+  e2eeIntroSeen(): void
+  // Lets sends go on in DM `dm` after the peer's key changed, or after their new device.
+  e2eeConfirm(dm: number, device?: { username: string; id: string }): Promise<void>
+  e2eeDowngraded(dm: number): void
 }
+
+// What the DM with `dm.other` shows this device now, for the lock and the hold.
+export const dmViewOf = (s: RChatState, dm: DmSummary, file = false): DmView => {
+  const e = s.e2ee
+  const peer = dm.other.username
+  const devices = e.peers[peer]
+  const rec = e.trust[peer]
+  const gid = e.dms[dm.id]
+  const holds = gid ? e.holds[gid] : undefined
+  const unacked = holds?.dmUnapproved.find(d => !rec?.acked_devices.includes(d))
+  const blocked = !!rec && !!devices?.live.some(d => rec.blocked_devices.includes(d))
+  const verified = !!rec && stateOf(rec, rec.first_aek) === 'verified'
+  return {
+    switchOn: s.settings.e2ee === true && s.instance?.e2ee === true,
+    known: devices !== undefined,
+    peerHasDevice: (devices?.live.length ?? 0) > 0,
+    trustedAek: !!rec,
+    paused: !!gid && e.groups[gid]?.state === 'paused',
+    keyChanged: !!rec && stateOf(rec, rec.first_aek) === 'changed' && !e.confirmed[dm.id],
+    ...(unacked ? { unackedDevice: unacked } : {}),
+    blocked,
+    unverified: e.prefs.verifiedOnly && (!verified || (devices?.pending.length ?? 0) > 0),
+    file,
+    ready: e.device?.state === 'active',
+    elsewhere: e.device?.state === 'active' && !e.owned,
+  }
+}
+
+// How the next message of DM `dm` goes, with the lock at `want`.
+export const dmSendOf = (s: RChatState, dm: DmSummary, want: boolean, file = false) =>
+  decide(s.e2ee.modes.dms[dm.id], want, dmViewOf(s, dm, file))
+
+export const dmLockOf = (s: RChatState, dm: number) => localOf(s.e2ee.modes, dm)
 
 // What should show on every screen of an approved device: unapproved devices of the account a
 // commit put into a group, and a replaced account key.
@@ -199,6 +305,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   let watch: (() => void) | null = null
   // The next device this tab sets up is a shared computer.
   let sharedNext = false
+  // The account whose local choices the state holds.
+  let localFor: string | null = null
 
   const ask = <T>(request: Parameters<typeof sendTo<T>>[1]) => sendTo<T>(acct, request)
 
@@ -288,7 +396,9 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     patch(e => ({ ...e, ask: qr }))
   }
 
-  const stop = () => {
+  // `local`: what this device keeps for the account (its choices, trust and what it opened)
+  // stays, as when the instance turns encryption off.
+  const stop = (local = false) => {
     upkeep?.()
     upkeep = null
     watch?.()
@@ -300,7 +410,12 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     running.sync.stop()
     running.mls.close()
     running = null
-    patch(() => E2EE_EMPTY)
+    if (!local) localFor = null
+    patch(e =>
+      local
+        ? { ...E2EE_EMPTY, modes: e.modes, prefs: e.prefs, trust: e.trust, shown: e.shown }
+        : E2EE_EMPTY
+    )
   }
 
   const scheduleUpkeep = () => {
@@ -332,6 +447,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       return
     }
     r.owned = true
+    patch(e => ({ ...e, owned: true }))
     await r.sync.start()
     if (running !== r) return
     scheduleUpkeep()
@@ -389,7 +505,11 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         trust => patch(e => ({ ...e, trust }))
       )
       await book.load().catch(() => {})
-      patch(e => ({ ...e, prefs: e2eePrefsSetting.read(acct.conn, username) }))
+      patch(e => ({
+        ...e,
+        prefs: e2eePrefsSetting.read(acct.conn, username),
+        modes: dmModesSetting.read(acct.conn, username),
+      }))
       const s = sync({
         ds: {
           ...api,
@@ -446,8 +566,18 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   // group's log again and tops the KeyPackages up.
   const follow = (s: RChatState, prev: RChatState) => {
     const username = s.me?.username
+    if (username && !s.guest && localFor !== username) {
+      localFor = username
+      patch(e => ({
+        ...e,
+        prefs: e2eePrefsSetting.read(acct.conn, username),
+        modes: dmModesSetting.read(acct.conn, username),
+      }))
+    }
+    if (!username) localFor = null
     if (!e2eeWanted(s) || !username) {
-      if (!s.token || !username || s.settings.e2ee !== true) stop()
+      if (!s.token || !username) stop()
+      else if (s.settings.e2ee !== true) stop(true)
       if (!s.token) idle = null
       return
     }
@@ -485,6 +615,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     e2ee_device: ev => {
       const r = running
       r?.sync.directoryChanged(ev.username)
+      if (dirs.delete(ev.username)) void dirOf(ev.username)
       if (!r || ev.username !== r.username) return
       if (ev.device_id === r.device && ev.state === 'revoked') return void signedOut(r)
       if (ev.device_id === r.device && ev.state === 'active') void approved(r)
@@ -493,6 +624,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     e2ee_identity: ev => {
       const r = running
       r?.sync.directoryChanged(ev.username)
+      dirs.delete(ev.username)
       if (r && ev.username === r.username) void readOwn(r.mls, r.username).catch(() => {})
       else if (r?.book.get(ev.username))
         void devicesApi
@@ -603,6 +735,47 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     return username ? { username, scope: scopeOf(acct.conn.origin, username) } : null
   }
 
+  // Other accounts' directory entries, read once until an event says they changed.
+  const dirs = new Map<string, Promise<Directory | null>>()
+  const dirOf = (username: string, fresh = false) => {
+    let d = fresh ? undefined : dirs.get(username)
+    if (!d) {
+      d = devicesApi.directory(username).catch(() => null)
+      dirs.set(username, d)
+      void d.then(dir => {
+        if (dir) notePeer(username, dir)
+      })
+    }
+    return d
+  }
+  const notePeer = (username: string, dir: Directory) =>
+    patch(e => ({
+      ...e,
+      peers: {
+        ...e.peers,
+        [username]: {
+          live: dir.devices.filter(d => d.kind === 'device' && d.state === 'active').map(d => d.id),
+          pending: dir.devices
+            .filter(d => d.kind === 'device' && d.state === 'pending')
+            .map(d => d.id),
+        },
+      },
+    }))
+
+  const saveModes = (fn: (m: DmModes) => DmModes) => {
+    const username = get().me?.username
+    if (!username) return
+    const modes = fn(get().e2ee.modes)
+    dmModesSetting.write(acct.conn, modes, username)
+    patch(e => ({ ...e, modes }))
+  }
+
+  const opening = new Set<number>()
+  const missing = new Map<number, number>()
+  const OPEN_TRIES = 8
+  const OPEN_RETRY_MS = 1000
+  const SEND_WAIT_MS = 60_000
+
   const actions: E2eeActions = {
     e2eeDialog: d => patch(e => ({ ...e, dialog: d })),
     e2eeSetUp: async reauth => {
@@ -674,11 +847,12 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       if (s && gid) await s.rotateNow(gid)
     },
     e2eePeer: async username => {
+      if (!get().me) return null
+      const dir = await dirOf(username, true)
       const r = running
-      if (!r) return null
-      const dir = await devicesApi.directory(username)
-      if (username !== r.username) await r.book.see(username, dir)
-      const rec = r.book.get(username)
+      if (!dir) return null
+      if (r && username !== r.username) await r.book.see(username, dir)
+      const rec = r?.book.get(username)
       const aek = rec?.first_aek ?? dir.identity_pub
       if (!aek) return null
       return { aek, trust: rec ? stateOf(rec, aek) : 'unverified', devices: dir.devices }
@@ -706,6 +880,99 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     e2eeBlockDevice: async (username, device, on) => {
       await running?.book.block(username, device, on)
     },
+    e2eeDmLock: (dm, on) => saveModes(m => withLocal(m, dm, { encrypt: on })),
+    e2eeDmDefault: on => saveModes(m => ({ ...m, def: on })),
+    e2eeOpen: (m, again = false) => {
+      const r = running
+      const dm = m.dm_id
+      if (!r || !m.e2ee || dm === null || opening.has(m.id)) return
+      if (!again && get().e2ee.shown[m.id]) return
+      opening.add(m.id)
+      patch(e => ({ ...e, shown: { ...e.shown, [m.id]: { kind: 'pending' } } }))
+      void openMessage(m, {
+        open: (f, env, frank, signer) => r.mls.openContent(f, env, frank, signer),
+        signerOf: async (username, device) => {
+          const find = (dir: Directory | null) => dir?.devices.find(d => d.id === device)
+          const dev = find(await dirOf(username)) ?? find(await dirOf(username, true))
+          return dev ? unb64u(dev.signature_pub) : null
+        },
+      })
+        .catch((): Shown => ({ kind: 'failed', reason: 'decrypt' }))
+        .then(shown => {
+          opening.delete(m.id)
+          if (running !== r) return
+          // The epoch may arrive with the group's next commit or Welcome: try again a few times.
+          const tries = missing.get(m.id) ?? 0
+          if (shown.kind === 'failed' && shown.reason === 'missing_epoch' && tries < OPEN_TRIES) {
+            missing.set(m.id, tries + 1)
+            acct.time.after(OPEN_RETRY_MS * (tries + 1), () => get().e2eeOpen(m, true))
+            return
+          }
+          missing.delete(m.id)
+          patch(e => ({ ...e, shown: { ...e.shown, [m.id]: shown } }))
+          if (shown.kind === 'ok' && !localOf(get().e2ee.modes, dm).ever)
+            saveModes(x => withLocal(x, dm, { ever: true }))
+        })
+    },
+    e2eeSendDm: async (dm, text, replyTo, post) => {
+      const r = running
+      if (!r?.owned) throw new Error('Encryption runs in another tab')
+      const s = r.sync
+      const started = acct.time.now()
+      let asked = false
+      for (let attempt = 0; ; attempt++) {
+        const gid = s.groupOf(`d:${dm}`)
+        if (!gid && !asked) {
+          asked = true
+          await ask(
+            e2eeApi.dmGroup(dm, { compliance_seen: !!get().settings.e2ee_compliance_key })
+          ).catch(e => {
+            if (statusOf(e) !== 409) throw e
+          })
+        }
+        if (gid && s.status(gid)?.state === 'live') {
+          const inner = messageInner({
+            username: r.username,
+            device: r.device,
+            text,
+            replyTo,
+            now: acct.time.now(),
+          })
+          const sealed = await r.mls.sealContent(gid, `d:${dm}`, inner)
+          if (sealed) {
+            try {
+              const sent = await post({ env: sealed.env, frank: sealed.frank })
+              patch(e => ({
+                ...e,
+                shown: {
+                  ...e.shown,
+                  [sent.id]: { kind: 'ok', text: inner.text as string, inner, mismatch: false },
+                },
+              }))
+              saveModes(x => withOwnSend(withLocal(x, dm, { ever: true }), dm, sent.id))
+              return sent
+            } catch (e) {
+              const why = refusalOf(e)
+              if (why.status !== 409 || why.kind !== 'encryption') throw e
+            }
+          }
+        }
+        if (acct.time.now() - started > SEND_WAIT_MS)
+          throw new Error("Can't send right now. Try again.")
+        await new Promise<void>(done =>
+          acct.time.after(Math.min(4000, 250 * 2 ** Math.min(attempt, 4)), done)
+        )
+      }
+    },
+    e2eeHold: h => patch(e => ({ ...e, hold: h })),
+    e2eeIntro: i => patch(e => ({ ...e, intro: i })),
+    e2eeIntroSeen: () => saveModes(m => ({ ...m, told: true })),
+    e2eeConfirm: async (dm, device) => {
+      patch(e => ({ ...e, confirmed: { ...e.confirmed, [dm]: true } }))
+      if (device) await running?.book.ack(device.username, device.id)
+    },
+    e2eeDowngraded: dm =>
+      patch(e => (e.downgraded[dm] ? e : { ...e, downgraded: { ...e.downgraded, [dm]: true } })),
     e2eeVerifiedOnly: on => {
       const username = get().me?.username
       if (!username) return
@@ -714,6 +981,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       patch(e => ({ ...e, prefs }))
     },
   }
+
 
   return {
     handlers,

@@ -4,12 +4,15 @@ import {
   CircleCheck,
   Hash,
   KeyRound,
+  Lock,
+  LockKeyhole,
   Pencil,
   RefreshCw,
   ShieldCheck,
   ShieldX,
   Smartphone,
 } from 'lucide-react'
+import { dmLockOf, dmSendOf } from '../slices/e2ee'
 import type { RChatState } from '../store_types'
 import type { Action, ActionCtx } from './types'
 
@@ -34,6 +37,24 @@ const peerOf = (ctx: ActionCtx) => {
 
 const peerDeviceOf = (ctx: ActionCtx) =>
   ctx.target.kind === 'e2ee_peer_device' ? ctx.target : null
+
+// The hosted DM of the menu or the open view, with someone else.
+const dmOf = (ctx: ActionCtx) => {
+  const dm = ctx.dm ?? (ctx.target.kind === 'dm' ? ctx.target.dm : null)
+  return dm && !dm.is_self && ctx.s.settings.e2ee === true && ctx.s.e2ee.device ? dm : null
+}
+
+// An own plain DM message that could go again encrypted.
+const resendable = (ctx: ActionCtx) => {
+  const m = ctx.message
+  const s = ctx.s
+  if (!m || m.e2ee || m.dm_id === null || m.kind !== 'user' || m.media || m.forward) return null
+  if (m.author.username !== s.me?.username || !m.content.trim()) return null
+  if (s.view?.kind !== 'dm' || s.view.dmId !== m.dm_id) return null
+  const dm = s.dms.find(d => d.id === m.dm_id)
+  const how = dm && !dm.is_self ? dmSendOf(s, dm, true) : null
+  return dm && how && 'send' in how && how.send === 'encrypted' ? { m, dm } : null
+}
 
 const pendingOthers = (s: RChatState) =>
   s.e2ee.own.some(d => d.state === 'pending' && d.id !== s.e2ee.device?.id)
@@ -202,6 +223,52 @@ export const e2eeActions: Action[] = [
           .getState()
           .e2eeBlockDevice(d.username, d.id, false)
           .catch(() => {})
+    },
+  },
+  {
+    id: 'e2ee_dm_encrypt_next',
+    title: 'Encrypt messages',
+    keywords: ['encryption', 'lock', 'encrypted'],
+    icon: Lock,
+    scope: 'dm',
+    targets: ['dm'],
+    order: 460,
+    available: ctx => dmOf(ctx) !== null,
+    checked: ctx => {
+      const dm = dmOf(ctx)
+      return !!dm && dmLockOf(ctx.s, dm.id).encrypt
+    },
+    run: ctx => {
+      const dm = dmOf(ctx)
+      if (dm) ctx.acct.store.getState().e2eeDmLock(dm.id, !dmLockOf(ctx.s, dm.id).encrypt)
+    },
+  },
+  {
+    id: 'e2ee_dm_default',
+    title: 'Encrypt new messages by default',
+    keywords: ['encryption', 'dm', 'lock'],
+    icon: LockKeyhole,
+    scope: 'global',
+    available: ({ s }) => s.e2ee.device !== null && s.settings.e2ee === true,
+    checked: ({ s }) => s.e2ee.modes.def,
+    run: ({ acct, s }) => acct.store.getState().e2eeDmDefault(!s.e2ee.modes.def),
+  },
+  {
+    id: 'e2ee_resend_encrypted',
+    title: 'Delete and send encrypted',
+    keywords: ['encryption', 'encrypt'],
+    icon: Lock,
+    danger: true,
+    scope: 'message',
+    targets: ['message'],
+    order: 505,
+    available: ctx => resendable(ctx) !== null,
+    run: ctx => {
+      const r = resendable(ctx)
+      if (!r) return
+      const st = ctx.acct.store.getState()
+      st.sendMessage(r.m.content, null, undefined, [], true, true)
+      void st.deleteMessage(r.m.id).catch(() => {})
     },
   },
 ]

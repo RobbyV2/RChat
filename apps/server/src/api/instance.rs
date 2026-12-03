@@ -764,7 +764,7 @@ mod tests {
         assert_eq!(
             (&info["e2ee"], &info["sfu"], &info["widgets"]),
             (
-                &serde_json::json!(false),
+                &serde_json::json!(true),
                 &serde_json::json!(false),
                 &serde_json::json!(true)
             )
@@ -799,7 +799,7 @@ mod tests {
         assert_eq!(
             (&info["e2ee"], &info["sfu"], &info["widgets"]),
             (
-                &serde_json::json!(false),
+                &serde_json::json!(true),
                 &serde_json::json!(true),
                 &serde_json::json!(true)
             )
@@ -1241,7 +1241,7 @@ mod tests {
         .await;
         assert_eq!(
             (&info["e2ee"], &info["widgets"]),
-            (&serde_json::json!(false), &serde_json::json!(true)),
+            (&serde_json::json!(true), &serde_json::json!(true)),
             "what this build supports, not the switches"
         );
         let signaling = || async {

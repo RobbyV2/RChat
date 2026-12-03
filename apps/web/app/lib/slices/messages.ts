@@ -914,7 +914,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     cards: RichEmbed[] = [],
     tempId = nextTempId(),
     prepare?: () => Promise<SendOpts>,
-    noPreviews = false
+    noPreviews = false,
+    encrypted = false
   ) => {
     home.ws.ensureConnected()
     const key = view.kind === 'thread' ? threadKey(view.root) : viewKey(view)
@@ -956,6 +957,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           ...(noPreviews ? { no_previews: true } : {}),
         }
         if (view.kind === 'thread') return api.sendThreadMessage(view.root, content, extra)
+        if (encrypted && view.kind === 'dm') {
+          const dmId = view.dmId
+          return get().e2eeSendDm(dmId, content, reply?.message.id ?? null, e2ee =>
+            api.sendDmMessage(dmId, '', { ...sendReply(reply), e2ee })
+          )
+        }
         return view.kind === 'channel'
           ? api.sendChannelMessage(view.channelId, content, extra)
           : api.sendDmMessage(view.dmId, content, extra)
@@ -1886,7 +1893,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       return sent
     },
 
-    sendMessage: (content, p2pExpiresIn, p2pRelay, cards = [], noPreviews = false) => {
+    sendMessage: (content, p2pExpiresIn, p2pRelay, cards = [], noPreviews = false, encrypted) => {
       const { view, me } = get()
       if (!view || !me) return
       const key = viewKey(view)
@@ -1905,10 +1912,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         pending,
         p2pExpiresIn ?? null,
         reply,
-        cards,
+        encrypted ? [] : cards,
         undefined,
         undefined,
-        noPreviews
+        noPreviews || !!encrypted,
+        !!encrypted && view.kind === 'dm'
       )
     },
 
@@ -1916,6 +1924,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const username = get().me?.username
       if ((!username && !get().guest) || !draftSwitches(get(), key).part('replies')) return
       const mention = !!username && replyMentionSetting.read(home, username)
+      if (m.e2ee && m.dm_id !== null && get().e2ee.device) get().e2eeDmLock(m.dm_id, true)
       set(s => ({
         replying: { ...s.replying, [key]: { message: m, mention } },
         composerFocus: { key, n: (s.composerFocus?.n ?? 0) + 1 },

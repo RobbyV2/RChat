@@ -11,6 +11,7 @@ import { QrCode } from '../share_controls'
 import { SignInLinks } from '../sso/sign_in_methods'
 import { Dialog, FieldError, fieldCls } from '../ui'
 import { VerifyPerson } from './verify_person'
+import { HoldSheet, IntroDialog } from './dm_lock'
 
 const dateOf = (secs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
@@ -343,6 +344,16 @@ function Rename({ id, label, onClose }: { id: string; label: string | null; onCl
 }
 
 export function E2eeDialogs() {
+  return (
+    <>
+      <E2eeDialog />
+      <HoldSheet />
+      <IntroDialog />
+    </>
+  )
+}
+
+function E2eeDialog() {
   const d = useStore(s => s.e2ee.dialog)
   const open = useStore(s => s.e2eeDialog)
   const closeDialog = () => open(null)

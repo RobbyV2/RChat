@@ -9,6 +9,7 @@ import { PreviewRow, PreviewSpoiler, RevealChannelPreview } from './preview_reve
 import { useStore } from '../lib/store'
 import { useForwardAccess } from '../lib/forward_access'
 import { snippetParts, type SnippetPart } from '../lib/replies'
+import { PLACEHOLDER } from '../lib/e2ee/content'
 import { plainStamps } from '../lib/timestamps'
 import type { ReplyRef } from '../lib/types'
 import { UserAvatar } from './user_avatar'
@@ -101,6 +102,11 @@ export function ReplyPreview({
   const viewer = useStore(s => s.me?.username)
   const authorKey = JSON.stringify([viewer, quote.id, quote.author?.username])
   const own = useOwn(quote.author?.username)
+  // A quoted encrypted message reads from what this device opened of it.
+  const opened = useStore(s => {
+    const x = s.e2ee.shown[quote.id]
+    return x?.kind === 'ok' ? x.text : null
+  })
   const copy = useForwardAccess(
     quote.forward ? { forward: quote.forward, channel_id: null } : null,
     {
@@ -175,7 +181,17 @@ export function ReplyPreview({
         {isWebhookAuthor(author.username) && <WebhookBadge />}
         {quote.forwarded && <ForwardedTag />}
         {copy.access === 'open' ? (
-          <Snippet key={authorKey} quote={quote} own={own && !quote.forwarded} />
+          <Snippet
+            key={authorKey}
+            quote={
+              opened !== null
+                ? { ...quote, content: opened }
+                : quote.content.startsWith(PLACEHOLDER)
+                  ? { ...quote, content: 'Encrypted message' }
+                  : quote
+            }
+            own={own && !quote.forwarded}
+          />
         ) : (
           copy.target && <RevealChannelPreview target={copy.target} />
         )}

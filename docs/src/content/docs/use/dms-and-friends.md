@@ -11,6 +11,10 @@ A DM is a conversation between two accounts on the same instance. Every account 
 
 The instance can limit who starts DMs (everyone, friends or nobody). Existing conversations keep working.
 
+## Encrypted messages
+
+When the instance has end-to-end encryption on and the other person has set it up, the lock beside the message box encrypts the next messages. It starts on (Encrypt new messages by default in the palette changes that) and remembers your choice in each DM on this device. Encrypted messages carry a lock; once a DM has had one, plain messages there say Not encrypted. When a message should be encrypted and can't be (encryption turned off, their devices missing, a changed key, a new device of theirs you haven't checked), the app asks before sending it plain. Delete and send encrypted, in your own plain message's menu, sends it again encrypted. Encrypted messages have no link previews and can't be edited, reacted to or forwarded.
+
 ## Friends
 
 A friend request goes to an account by name. Accepting it makes you friends, and friends see each other's online state. The friends list shows friends, incoming requests and the ones you sent. The instance can turn new friend requests off and caps friends at `FRIENDS_MAX` (1000 by default) per account.

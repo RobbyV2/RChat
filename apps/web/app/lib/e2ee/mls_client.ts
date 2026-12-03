@@ -48,6 +48,8 @@ const CALLS = [
   'noteMarks',
   'trust',
   'putTrust',
+  'sealContent',
+  'openContent',
   'newIdentity',
   'certifySelf',
   'rotateTo',
