@@ -186,12 +186,20 @@ async fn an_encrypted_dm_message_is_checked_and_stored_with_the_placeholder() {
             .map(|e| (e.epoch, e.sender_leaf, e.timer)),
         Some((1, 0, 0))
     );
-    let row: (i64, String) = sqlx::query_as("SELECT e2ee, content FROM messages WHERE id = $1")
+    let marked: i64 = sqlx::query_scalar("SELECT e2ee FROM messages WHERE id = $1")
         .bind(sent.id)
         .fetch_one(&state.db)
         .await
         .expect("row");
-    assert_eq!(row, (1, PLACEHOLDER.to_string()));
+    let stored =
+        crate::api::messages::load_message(&state.db, sent.id, crate::api::messages::Quotes::Skip)
+            .await
+            .expect("load")
+            .expect("message");
+    assert_eq!(
+        (marked, stored.content.as_str(), stored.e2ee.is_some()),
+        (1, PLACEHOLDER, true)
+    );
     let events: Vec<WsEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
     assert!(events.iter().any(|e| matches!(e,
         WsEvent::Message { message, .. } if message.id == sent.id && message.e2ee.is_some())));

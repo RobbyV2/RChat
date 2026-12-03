@@ -2456,7 +2456,7 @@ async fn deliver(
             } else {
                 fwd
             };
-            let (message, previews) = insert_forward(
+            let (message, previews) = Box::pin(insert_forward(
                 state,
                 channel_id,
                 dm_id,
@@ -2464,7 +2464,7 @@ async fn deliver(
                 user,
                 fwd,
                 (switches, plain),
-            )
+            ))
             .await?;
             (message, None, previews)
         }
@@ -2503,7 +2503,7 @@ async fn deliver(
                 }
                 Dest::Dm(write) | Dest::DmThread(write, _, _) => Text::exempt(write, content),
             };
-            let message = insert_message(
+            let message = Box::pin(insert_message(
                 state,
                 channel_id,
                 dm_id,
@@ -2522,7 +2522,7 @@ async fn deliver(
                 plain,
                 claim,
                 switches,
-            )
+            ))
             .await?;
             (message, quote, false)
         }
@@ -2641,7 +2641,10 @@ pub(crate) async fn send_to(
             "e2ee",
         ));
     }
-    deliver(state, user, req, dest, &settings, &switches, claim, None).await
+    Box::pin(deliver(
+        state, user, req, dest, &settings, &switches, claim, None,
+    ))
+    .await
 }
 
 /// Checks `reply_to` for a message `user` would send to `to`, as sending does.
@@ -3282,7 +3285,7 @@ async fn send_sealed_dm(
     req.content = crate::e2ee::content::PLACEHOLDER.to_string();
     let settings = Settings::cached(db).await;
     let switches = write.switches(&settings);
-    deliver(
+    Box::pin(deliver(
         state,
         user,
         req,
@@ -3291,7 +3294,7 @@ async fn send_sealed_dm(
         &switches,
         None,
         Some(&sealed),
-    )
+    ))
     .await
 }
 

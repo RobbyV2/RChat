@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sqlx::Row;
 
-use crate::api::{ApiError, bearer_token, unauthorized};
+use crate::api::{ApiError, Authed, bearer_token, unauthorized};
 use crate::db::{Db, secret_key};
 use crate::state::AppState;
 
@@ -41,7 +41,8 @@ mod welcome_tests;
 
 const REGISTER_FIRST: &str = "Register this device first";
 
-/// The encryption device the request's session is bound to. Only its row makes one.
+/// The encryption device the request's session is bound to. Only its row makes one, for a
+/// session `Authed` lets through.
 pub struct E2eeDevice {
     pub id: String,
     pub username: String,
@@ -55,9 +56,11 @@ impl FromRequestParts<AppState> for E2eeDevice {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<E2eeDevice, ApiError> {
+        let Authed(user) = Authed::from_request_parts(parts, state).await?;
         let token = bearer_token(&parts.headers).ok_or_else(unauthorized)?;
         bound_device(&state.db, token)
             .await?
+            .filter(|device| device.username == user.username)
             .ok_or_else(|| ApiError::invalid(REGISTER_FIRST, "device"))
     }
 }
