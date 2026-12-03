@@ -9,13 +9,14 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::api::access::switches::{On, Switches};
+use crate::api::access::switches::Switches;
 use crate::api::blocks::{is_blocked, prefix_pattern};
 use crate::api::pings::{Ping, PingKind};
 use crate::api::{
     ApiError, ApiErrorBody, Authed, OkResp, Paged, Settings, UserRef, cursor_int, decode_cursor,
     encode_cursor, ok,
 };
+use crate::db::friends as stored;
 use crate::db::{AvatarKind, Db, User, get_user};
 use crate::limits::bucket::{Keyed, Policy};
 use crate::limits::shared::Rate;
@@ -332,10 +333,7 @@ fn target_name(raw: &str) -> String {
 
 /// `user`'s privacy settings (the defaults when never set).
 pub(crate) async fn privacy_of(db: &Db, user: &str) -> Result<Privacy, ApiError> {
-    let row = sqlx::query("SELECT dms, friend_requests, profile FROM privacy WHERE username = $1")
-        .bind(user)
-        .fetch_optional(db)
-        .await?;
+    let row = stored::privacy(db, user).await?;
     Ok(match row {
         Some(r) => Privacy {
             dms: DmPolicy::parse(&r.try_get::<String, _>(0)?),
@@ -347,25 +345,11 @@ pub(crate) async fn privacy_of(db: &Db, user: &str) -> Result<Privacy, ApiError>
 }
 
 pub(crate) async fn are_friends(db: &Db, a: &str, b: &str) -> Result<bool, ApiError> {
-    Ok(
-        sqlx::query("SELECT 1 FROM friends WHERE username = $1 AND friend = $2")
-            .bind(a)
-            .bind(b)
-            .fetch_optional(db)
-            .await?
-            .is_some(),
-    )
+    Ok(stored::are_friends(db, a, b).await?)
 }
 
 async fn requested(db: &Db, sender: &str, recipient: &str) -> Result<bool, ApiError> {
-    Ok(
-        sqlx::query("SELECT 1 FROM friend_requests WHERE sender = $1 AND recipient = $2")
-            .bind(sender)
-            .bind(recipient)
-            .fetch_optional(db)
-            .await?
-            .is_some(),
-    )
+    Ok(stored::requested(db, sender, recipient).await?)
 }
 
 /// Whether `user` takes DMs only from friends and `other` is not one. Part of
@@ -377,24 +361,8 @@ pub(crate) async fn dm_refused(db: &Db, user: &str, other: &str) -> Result<bool,
     Ok(!are_friends(db, user, other).await?)
 }
 
-async fn count(db: &Db, sql: &'static str, user: &str) -> Result<i64, ApiError> {
-    Ok(sqlx::query(sql)
-        .bind(user)
-        .fetch_one(db)
-        .await?
-        .try_get(0)?)
-}
-
 async fn appears_offline(db: &Db, user: &str) -> Result<bool, ApiError> {
-    Ok(
-        sqlx::query("SELECT appear_offline FROM users WHERE username = $1")
-            .bind(user)
-            .fetch_optional(db)
-            .await?
-            .map(|r| r.try_get::<i64, _>(0))
-            .transpose()?
-            .is_none_or(|v| v != 0),
-    )
+    Ok(stored::appears_offline(db, user).await?)
 }
 
 /// Whether friends see `user` online: the site-wide presence (connected anywhere, inside the
@@ -416,13 +384,7 @@ async fn friend_of(state: &AppState, user: &User, since: i64) -> Result<Friend, 
 /// site-wide presence: the offline grace, appear offline at once, the newest setting winning.
 pub async fn tell_friends(state: &AppState, user: &str, online: bool) {
     let run = async {
-        let rows = sqlx::query(
-            "SELECT f.friend FROM friends f WHERE f.username = $1 AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker = f.username AND b.blocked = f.friend) OR (b.blocker = f.friend AND b.blocked = f.username)) LIMIT $2",
-        )
-        .bind(user)
-        .bind(friends_listed())
-        .fetch_all(&state.db)
-        .await?;
+        let rows = stored::unblocked_friends(&state.db, user, friends_listed()).await?;
         for r in &rows {
             let friend: String = r.try_get(0)?;
             if !state.hub.listens_here(&friend) {
@@ -446,13 +408,7 @@ pub async fn tell_friends(state: &AppState, user: &str, online: bool) {
 
 /// Unseen friend pings of `user`: count and highest id.
 async fn unseen(db: &Db, user: &str) -> Result<(i64, i64), ApiError> {
-    let r = sqlx::query(
-        "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM friend_pings WHERE username = $1 AND seen = 0",
-    )
-    .bind(user)
-    .fetch_one(db)
-    .await?;
-    Ok((r.try_get(0)?, r.try_get(1)?))
+    Ok(stored::unseen(db, user).await?)
 }
 
 /// Sends `user` a `ping_count` for the `friends` scope.
@@ -480,29 +436,14 @@ async fn ping(
         return Ok(());
     }
     let t = state.clock.unix();
-    let id: i64 = sqlx::query(
-        "INSERT INTO friend_pings(username, kind, actor, created_at) VALUES($1, $2, $3, $4) RETURNING id",
+    let id = stored::add_ping(
+        &state.db,
+        recipient,
+        kind.as_str(),
+        &actor.username,
+        t,
+        PINGS_KEPT,
     )
-    .bind(recipient)
-    .bind(kind.as_str())
-    .bind(&actor.username)
-    .bind(t)
-    .fetch_one(&state.db)
-    .await?
-    .try_get(0)?;
-    sqlx::query(
-        "DELETE FROM friend_pings WHERE username = $1 AND seen = 0 AND id <= (SELECT id FROM friend_pings WHERE username = $1 AND seen = 0 ORDER BY id DESC LIMIT 1 OFFSET $2)",
-    )
-    .bind(recipient)
-    .bind(PINGS_KEPT)
-    .execute(&state.db)
-    .await?;
-    sqlx::query(
-        "DELETE FROM friend_pings WHERE username = $1 AND seen <> 0 AND id <= (SELECT id FROM friend_pings WHERE username = $1 AND seen <> 0 ORDER BY id DESC LIMIT 1 OFFSET $2)",
-    )
-    .bind(recipient)
-    .bind(PINGS_KEPT)
-    .execute(&state.db)
     .await?;
     if kind == PingKind::FriendRequest {
         super::push::friend(state, recipient, id).await;
@@ -536,25 +477,7 @@ async fn drop_pings(
     seen_too: bool,
 ) -> Result<(), ApiError> {
     let kind = kind.map_or("", PingKind::as_str);
-    let gone = sqlx::query(
-        "DELETE FROM friend_pings WHERE username = $1 AND actor = $2 AND seen = 0 AND ($3 = '' OR kind = $3)",
-    )
-    .bind(recipient)
-    .bind(actor)
-    .bind(kind)
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    if seen_too {
-        sqlx::query(
-            "DELETE FROM friend_pings WHERE username = $1 AND actor = $2 AND seen <> 0 AND ($3 = '' OR kind = $3)",
-        )
-        .bind(recipient)
-        .bind(actor)
-        .bind(kind)
-        .execute(&state.db)
-        .await?;
-    }
+    let gone = stored::drop_pings(&state.db, recipient, actor, kind, seen_too).await?;
     if gone > 0 {
         announce_count(state, recipient).await?;
     }
@@ -585,10 +508,7 @@ pub(crate) async fn lock_users(
     sorted.sort();
     sorted.dedup();
     for user in sorted {
-        sqlx::query("SELECT username FROM users WHERE username = $1 FOR NO KEY UPDATE")
-            .bind(user)
-            .fetch_optional(&mut **tx)
-            .await?;
+        stored::lock_user(tx, user).await?;
     }
     Ok(())
 }
@@ -598,14 +518,7 @@ async fn either_blocked(
     a: &str,
     b: &str,
 ) -> Result<bool, ApiError> {
-    Ok(sqlx::query(
-        "SELECT 1 FROM blocks WHERE (blocker = $1 AND blocked = $2) OR (blocker = $2 AND blocked = $1) LIMIT 1",
-    )
-    .bind(a)
-    .bind(b)
-    .fetch_optional(&mut **tx)
-    .await?
-    .is_some())
+    Ok(stored::either_blocked(tx, a, b).await?)
 }
 
 /// Makes `me` and `other` friends, taking `other`'s pending request to `me`. Fails when there is
@@ -614,12 +527,7 @@ async fn befriend(state: &AppState, me: &User, other: &User) -> Result<Friend, A
     let t = state.clock.unix();
     let mut tx = state.db.begin().await?;
     lock_users(&mut tx, &state.db, &[&me.username, &other.username]).await?;
-    let taken = sqlx::query("DELETE FROM friend_requests WHERE sender = $1 AND recipient = $2")
-        .bind(&other.username)
-        .bind(&me.username)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let taken = stored::drop_request(&mut *tx, &other.username, &me.username).await?;
     if taken == 0 || either_blocked(&mut tx, &me.username, &other.username).await? {
         return Err(crate::api::access::missing(
             "No friend request from this user",
@@ -633,11 +541,7 @@ async fn befriend(state: &AppState, me: &User, other: &User) -> Result<Friend, A
             "That user has too many friends".to_string(),
         ),
     ] {
-        let n: i64 = sqlx::query("SELECT COUNT(*) FROM friends WHERE username = $1")
-            .bind(user)
-            .fetch_one(&mut *tx)
-            .await?
-            .try_get(0)?;
+        let n = stored::friend_count(&mut tx, user).await?;
         if n >= most {
             return Err(ApiError::limit(
                 StatusCode::BAD_REQUEST,
@@ -646,23 +550,12 @@ async fn befriend(state: &AppState, me: &User, other: &User) -> Result<Friend, A
             ));
         }
     }
-    sqlx::query("DELETE FROM friend_requests WHERE sender = $1 AND recipient = $2")
-        .bind(&me.username)
-        .bind(&other.username)
-        .execute(&mut *tx)
-        .await?;
+    stored::drop_request(&mut *tx, &me.username, &other.username).await?;
     for (a, b) in [
         (&me.username, &other.username),
         (&other.username, &me.username),
     ] {
-        sqlx::query(
-            "INSERT INTO friends(username, friend, created_at) VALUES($1, $2, $3) ON CONFLICT(username, friend) DO NOTHING",
-        )
-        .bind(a)
-        .bind(b)
-        .bind(t)
-        .execute(&mut *tx)
-        .await?;
+        stored::add_friend(&mut tx, a, b, t).await?;
     }
     tx.commit().await?;
     request_gone(state, &me.username, &other.username);
@@ -703,22 +596,8 @@ pub(crate) async fn end_rows(
     a: &str,
     b: &str,
 ) -> Result<Ended, ApiError> {
-    let unfriended = sqlx::query(
-        "DELETE FROM friends WHERE (username = $1 AND friend = $2) OR (username = $2 AND friend = $1)",
-    )
-    .bind(a)
-    .bind(b)
-    .execute(&mut **tx)
-    .await?
-    .rows_affected();
-    let unrequested = sqlx::query(
-        "DELETE FROM friend_requests WHERE (sender = $1 AND recipient = $2) OR (sender = $2 AND recipient = $1)",
-    )
-    .bind(a)
-    .bind(b)
-    .execute(&mut **tx)
-    .await?
-    .rows_affected();
+    let unfriended = stored::unfriend(&mut **tx, a, b).await?;
+    let unrequested = stored::drop_requests_between(tx, a, b).await?;
     Ok(Ended {
         unfriended: unfriended > 0,
         unrequested: unrequested > 0,
@@ -759,35 +638,15 @@ pub(crate) async fn gone_of(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     user: &str,
 ) -> sqlx::Result<Gone> {
-    let mut names = async |sql: &'static str, cap: i64| -> sqlx::Result<Vec<String>> {
-        sqlx::query(sql)
-            .bind(user)
-            .bind(cap)
-            .fetch_all(&mut **tx)
-            .await?
-            .iter()
-            .map(|r| r.try_get(0))
-            .collect()
-    };
-    let friends = names(
-        "SELECT friend FROM friends WHERE username = $1 LIMIT $2",
-        friends_listed(),
-    )
-    .await?;
-    let mut requests = names(
-        "SELECT recipient FROM friend_requests WHERE sender = $1 LIMIT $2",
-        OUTGOING_MAX,
-    )
-    .await?;
+    let friends = stored::tied_to(tx, user, stored::Tied::Friends, friends_listed()).await?;
+    let mut requests = stored::tied_to(tx, user, stored::Tied::RequestsSent, OUTGOING_MAX).await?;
     requests.extend(
-        names(
-            "SELECT sender FROM friend_requests WHERE recipient = $1 LIMIT $2",
-            incoming_listed(),
-        )
-        .await?,
+        stored::tied_to(tx, user, stored::Tied::RequestsReceived, incoming_listed()).await?,
     );
-    let pinged = names(
-        "SELECT DISTINCT username FROM friend_pings WHERE actor = $1 AND seen = 0 LIMIT $2",
+    let pinged = stored::tied_to(
+        tx,
+        user,
+        stored::Tied::Pinged,
         friends_listed() + incoming_listed(),
     )
     .await?;
@@ -910,7 +769,7 @@ pub(crate) async fn send_request(
     let t = state.clock.unix();
     let mut tx = state.db.begin().await?;
     lock_users(&mut tx, &state.db, &[&user.username, &other.username]).await?;
-    let added = add_request(
+    let added = stored::add_request(
         &on,
         &mut tx,
         &user.username,
@@ -934,14 +793,7 @@ pub(crate) async fn send_request(
         if requested(&state.db, &user.username, &other.username).await? {
             return outcome(RequestStatus::Sent);
         }
-        if count(
-            &state.db,
-            "SELECT COUNT(*) FROM friend_requests WHERE sender = $1",
-            &user.username,
-        )
-        .await?
-            >= OUTGOING_MAX
-        {
+        if stored::sent_count(&state.db, &user.username).await? >= OUTGOING_MAX {
             return Err(ApiError::limit(
                 StatusCode::BAD_REQUEST,
                 "You have too many pending friend requests",
@@ -996,12 +848,7 @@ async fn drop_request(
     sender: &str,
     recipient: &str,
 ) -> Result<Json<OkResp>, ApiError> {
-    let gone = sqlx::query("DELETE FROM friend_requests WHERE sender = $1 AND recipient = $2")
-        .bind(sender)
-        .bind(recipient)
-        .execute(&state.db)
-        .await?
-        .rows_affected();
+    let gone = stored::drop_request(&state.db, sender, recipient).await?;
     if gone > 0 {
         request_gone(state, sender, recipient);
         drop_pings(
@@ -1056,14 +903,7 @@ pub(crate) async fn remove_friend(
     Path(username): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
     let other = target_name(&username);
-    let gone = sqlx::query(
-        "DELETE FROM friends WHERE (username = $1 AND friend = $2) OR (username = $2 AND friend = $1)",
-    )
-    .bind(&user.username)
-    .bind(&other)
-    .execute(&state.db)
-    .await?
-    .rows_affected();
+    let gone = stored::unfriend(&state.db, &user.username, &other).await?;
     if gone > 0 {
         unfriend_events(&state, &user.username, &other);
         for (to, from) in [
@@ -1119,37 +959,17 @@ pub(crate) async fn friend_page(
     limit: i64,
 ) -> Result<(Vec<Friend>, Option<String>), ApiError> {
     let db = state.read();
-    let base = "SELECT f.friend, u.display_name, u.avatar_kind, u.avatar_color, f.created_at, u.appear_offline, lower(u.display_name), u.avatar_image FROM friends f JOIN users u ON u.username = f.friend WHERE f.username = $1 AND u.password_hash <> '!purging' AND (lower(u.username) LIKE $2 ESCAPE '\\' OR lower(u.display_name) LIKE $2 ESCAPE '\\')";
-    let order = "ORDER BY lower(u.display_name), f.friend";
     let pattern = prefix_pattern(&q.trim().to_lowercase());
     let take = match online_only {
         true => friends_listed() + 1,
         false => limit + 1,
     };
-    let rows = match cursor {
-        Some(raw) => {
-            let parts = decode_cursor(raw, 2)?;
-            let sql =
-                format!("{base} AND (lower(u.display_name), f.friend) > ($3, $4) {order} LIMIT $5");
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(viewer)
-                .bind(&pattern)
-                .bind(&parts[0])
-                .bind(&parts[1])
-                .bind(take)
-                .fetch_all(&db)
-                .await?
-        }
-        None => {
-            let sql = format!("{base} {order} LIMIT $3");
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(viewer)
-                .bind(&pattern)
-                .bind(take)
-                .fetch_all(&db)
-                .await?
-        }
+    let parts = match cursor {
+        Some(raw) => Some(decode_cursor(raw, 2)?),
+        None => None,
     };
+    let after = parts.as_ref().map(|p| (p[0].as_str(), p[1].as_str()));
+    let rows = stored::page(&db, viewer, &pattern, after, take).await?;
     let mut out = Vec::with_capacity(rows.len().min(limit as usize + 1));
     let mut keys = Vec::with_capacity(out.capacity());
     for r in &rows {
@@ -1227,36 +1047,16 @@ pub(crate) async fn list_requests(
     } = q;
     let incoming = incoming.unwrap_or(true);
     let limit = limit.unwrap_or(PAGE).clamp(1, PAGE);
-    let (me, other) = match incoming {
-        true => ("r.recipient", "r.sender"),
-        false => ("r.sender", "r.recipient"),
-    };
-    let base = format!(
-        "SELECT {other}, u.display_name, u.avatar_kind, u.avatar_color, r.created_at, u.avatar_image FROM friend_requests r JOIN users u ON u.username = {other} WHERE {me} = $1 AND u.password_hash <> '!purging'"
-    );
-    let order = format!("ORDER BY r.created_at DESC, {other} DESC");
     let db = state.read();
-    let rows = match cursor.as_deref().filter(|c| !c.trim().is_empty()) {
+    let parts = match cursor.as_deref().filter(|c| !c.trim().is_empty()) {
         Some(raw) => {
             let parts = decode_cursor(raw, 2)?;
-            let sql = format!("{base} AND (r.created_at, {other}) < ($2, $3) {order} LIMIT $4");
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(&user.username)
-                .bind(cursor_int(&parts[0])?)
-                .bind(&parts[1])
-                .bind(limit + 1)
-                .fetch_all(&db)
-                .await?
+            Some((cursor_int(&parts[0])?, parts[1].clone()))
         }
-        None => {
-            let sql = format!("{base} {order} LIMIT $2");
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(&user.username)
-                .bind(limit + 1)
-                .fetch_all(&db)
-                .await?
-        }
+        None => None,
     };
+    let before = parts.as_ref().map(|(at, name)| (*at, name.as_str()));
+    let rows = stored::requests(&db, &user.username, incoming, before, limit + 1).await?;
     let mut out = Vec::with_capacity(rows.len());
     for r in &rows {
         out.push(FriendRequest {
@@ -1288,18 +1088,7 @@ pub(crate) async fn summary(
     Authed(user): Authed,
 ) -> Result<Json<FriendSummary>, ApiError> {
     let db = state.read();
-    let incoming = count(
-        &db,
-        "SELECT COUNT(*) FROM friend_requests r JOIN users u ON u.username = r.sender WHERE r.recipient = $1 AND u.password_hash <> '!purging'",
-        &user.username,
-    )
-    .await?;
-    let outgoing = count(
-        &db,
-        "SELECT COUNT(*) FROM friend_requests r JOIN users u ON u.username = r.recipient WHERE r.sender = $1 AND u.password_hash <> '!purging'",
-        &user.username,
-    )
-    .await?;
+    let (incoming, outgoing) = stored::request_counts(&db, &user.username).await?;
     let (pings, pings_until) = unseen(&db, &user.username).await?;
     Ok(Json(FriendSummary {
         incoming,
@@ -1322,19 +1111,13 @@ pub(crate) async fn mark_seen(
 ) -> Result<Json<OkResp>, ApiError> {
     let SeenReq { pings_until } = req;
     let t = state.clock.unix();
-    let changed = sqlx::query(
-        "UPDATE friend_pings SET seen = 1 WHERE username = $1 AND seen = 0 AND id <= $2",
+    let changed = stored::mark_seen(
+        &state.db,
+        &user.username,
+        pings_until.unwrap_or(i64::MAX),
+        t - SEEN_KEPT,
     )
-    .bind(&user.username)
-    .bind(pings_until.unwrap_or(i64::MAX))
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    sqlx::query("DELETE FROM friend_pings WHERE username = $1 AND seen = 1 AND created_at < $2")
-        .bind(&user.username)
-        .bind(t - SEEN_KEPT)
-        .execute(&state.db)
-        .await?;
+    .await?;
     if changed > 0 {
         announce_count(&state, &user.username).await?;
     }
@@ -1394,44 +1177,19 @@ pub(crate) async fn patch_privacy(
     if next == cur {
         return Ok(Json(cur));
     }
-    sqlx::query(
-        "INSERT INTO privacy(username, dms, friend_requests, profile) VALUES($1, $2, $3, $4) ON CONFLICT(username) DO UPDATE SET dms = excluded.dms, friend_requests = excluded.friend_requests, profile = excluded.profile",
+    stored::set_privacy(
+        &state.db,
+        &user.username,
+        next.dms.as_str(),
+        next.friend_requests.as_str(),
+        next.profile.stored(),
     )
-    .bind(&user.username)
-    .bind(next.dms.as_str())
-    .bind(next.friend_requests.as_str())
-    .bind(next.profile.stored())
-    .execute(&state.db)
     .await?;
     state.hub.broadcast(WsEvent::PrivacyChanged {
         username: user.username.clone(),
         privacy: next,
     });
     Ok(Json(next))
-}
-
-/// Adds `sender`'s friend request to `recipient` unless a cap, a block, the recipient's
-/// privacy or an earlier request or friendship stops it. `false` when it was not added.
-async fn add_request(
-    _on: &On<'_, FriendRequests>,
-    conn: &mut sqlx::AnyConnection,
-    sender: &str,
-    recipient: &str,
-    at: i64,
-    incoming_max: i64,
-) -> sqlx::Result<bool> {
-    Ok(sqlx::query(
-        "INSERT INTO friend_requests(sender, recipient, created_at) SELECT $1, $2, $3 WHERE (SELECT COUNT(*) FROM friend_requests WHERE sender = $1) < $4 AND (SELECT COUNT(*) FROM friend_requests WHERE recipient = $2) < $5 AND NOT EXISTS(SELECT 1 FROM friend_requests WHERE sender = $2 AND recipient = $1) AND NOT EXISTS(SELECT 1 FROM friends WHERE username = $1 AND friend = $2) AND NOT EXISTS(SELECT 1 FROM blocks WHERE (blocker = $1 AND blocked = $2) OR (blocker = $2 AND blocked = $1)) AND (COALESCE((SELECT friend_requests FROM privacy WHERE username = $2), 'everyone') = 'everyone' OR (COALESCE((SELECT friend_requests FROM privacy WHERE username = $2), 'everyone') = 'servers' AND EXISTS(SELECT 1 FROM members x JOIN members y ON y.server = x.server WHERE x.username = $1 AND y.username = $2))) ON CONFLICT(sender, recipient) DO NOTHING",
-    )
-    .bind(sender)
-    .bind(recipient)
-    .bind(at)
-    .bind(OUTGOING_MAX)
-    .bind(incoming_max)
-    .execute(&mut *conn)
-    .await?
-    .rows_affected()
-        > 0)
 }
 
 #[cfg(test)]

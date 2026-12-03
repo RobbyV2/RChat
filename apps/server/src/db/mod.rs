@@ -1,10 +1,12 @@
 mod accounts;
 pub mod backup;
+pub(crate) mod blocks;
 mod channel_index;
 pub(crate) mod channels;
 pub mod cli;
 pub(crate) mod content;
 pub(crate) mod dms;
+pub(crate) mod friends;
 mod indexes;
 pub(crate) mod instance;
 pub(crate) mod invites;

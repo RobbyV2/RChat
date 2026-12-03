@@ -14,8 +14,9 @@ use crate::api::lookup;
 use crate::api::pings::announce_counts;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, OkResp, Paged, UserRef, cursor_int, decode_cursor,
-    encode_cursor, ok, placeholders,
+    encode_cursor, ok,
 };
+use crate::db::blocks as store;
 use crate::db::{AvatarKind, Db, User, get_user};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -65,14 +66,7 @@ pub struct BlockListQuery {
 
 /// Whether `blocker` blocked `blocked`.
 pub(crate) async fn is_blocked(db: &Db, blocker: &str, blocked: &str) -> Result<bool, ApiError> {
-    Ok(
-        sqlx::query("SELECT 1 FROM blocks WHERE blocker = $1 AND blocked = $2")
-            .bind(blocker)
-            .bind(blocked)
-            .fetch_optional(db)
-            .await?
-            .is_some(),
-    )
+    Ok(store::is_blocked(db, blocker, blocked).await?)
 }
 
 /// The users among `users` who blocked `actor`.
@@ -81,21 +75,7 @@ pub(crate) async fn blockers_among(
     actor: &str,
     users: &[String],
 ) -> Result<HashSet<String>, ApiError> {
-    let mut out = HashSet::new();
-    for chunk in users.chunks(100) {
-        let sql = format!(
-            "SELECT blocker FROM blocks WHERE blocked = $1 AND blocker IN ({})",
-            placeholders(2, chunk.len())
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(actor);
-        for name in chunk {
-            query = query.bind(name.as_str());
-        }
-        for r in query.fetch_all(db).await? {
-            out.insert(r.try_get::<String, _>(0)?);
-        }
-    }
-    Ok(out)
+    Ok(store::blockers_among(db, actor, users).await?)
 }
 
 /// `users` without the ones who blocked `actor`, in order.
@@ -151,22 +131,11 @@ async fn sees(state: &AppState, user: &User, name: &str) -> Result<bool, ApiErro
 /// Removes the unseen pings `blocked` caused for `blocker` and sends `ping_count` for each
 /// scope that had one.
 async fn drop_pings(state: &AppState, blocker: &str, blocked: &str) -> Result<(), ApiError> {
-    let rows = sqlx::query(
-        "SELECT DISTINCT scope FROM pings WHERE username = $1 AND actor = $2 AND seen = 0",
-    )
-    .bind(blocker)
-    .bind(blocked)
-    .fetch_all(&state.db)
-    .await?;
-    let mut pairs = Vec::with_capacity(rows.len());
-    for r in &rows {
-        pairs.push((blocker.to_string(), r.try_get::<String, _>(0)?));
-    }
-    sqlx::query("DELETE FROM pings WHERE username = $1 AND actor = $2 AND seen = 0")
-        .bind(blocker)
-        .bind(blocked)
-        .execute(&state.db)
-        .await?;
+    let pairs = store::drop_unseen_pings(&state.db, blocker, blocked)
+        .await?
+        .into_iter()
+        .map(|scope| (blocker.to_string(), scope))
+        .collect();
     announce_counts(state, pairs).await;
     Ok(())
 }
@@ -219,22 +188,8 @@ pub(crate) async fn block_user(
     let at = state.clock.unix();
     let mut tx = state.db.begin().await?;
     friends::lock_users(&mut tx, &state.db, &[&user.username, &other.username]).await?;
-    let added = sqlx::query(
-        "INSERT INTO blocks(blocker, blocked, created_at) SELECT $1, $2, $3 WHERE (SELECT COUNT(*) FROM blocks WHERE blocker = $1) < $4 ON CONFLICT(blocker, blocked) DO NOTHING",
-    )
-    .bind(&user.username)
-    .bind(&other.username)
-    .bind(at)
-    .bind(BLOCKS_MAX)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        > 0;
-    let stored = sqlx::query("SELECT created_at FROM blocks WHERE blocker = $1 AND blocked = $2")
-        .bind(&user.username)
-        .bind(&other.username)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let (added, stored) =
+        store::add(&mut tx, &user.username, &other.username, at, BLOCKS_MAX).await?;
     let Some(stored) = stored else {
         return Err(ApiError::limit(
             StatusCode::BAD_REQUEST,
@@ -281,12 +236,7 @@ pub(crate) async fn unblock_user(
     Path(username): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
     let target = username.trim().to_lowercase();
-    let removed = sqlx::query("DELETE FROM blocks WHERE blocker = $1 AND blocked = $2")
-        .bind(&user.username)
-        .bind(&target)
-        .execute(&state.db)
-        .await?
-        .rows_affected();
+    let removed = store::remove(&state.db, &user.username, &target).await?;
     if removed > 0 {
         state.hub.broadcast(WsEvent::UserUnblocked {
             username: user.username.clone(),
@@ -315,33 +265,16 @@ pub(crate) async fn block_page(
     cursor: Option<&str>,
     limit: i64,
 ) -> Result<(Vec<BlockedUser>, Option<String>), ApiError> {
-    let base = "SELECT b.blocked, u.display_name, u.avatar_kind, u.avatar_color, b.created_at, u.avatar_image FROM blocks b JOIN users u ON u.username = b.blocked WHERE b.blocker = $1 AND u.password_hash <> '!purging' AND (lower(u.username) LIKE $2 ESCAPE '\\' OR lower(u.display_name) LIKE $2 ESCAPE '\\')";
     let pattern = prefix_pattern(&q.trim().to_lowercase());
-    let rows = match cursor {
+    let parts = match cursor {
         Some(raw) => {
             let parts = decode_cursor(raw, 2)?;
-            let sql = format!(
-                "{base} AND (b.created_at, b.blocked) < ($3, $4) ORDER BY b.created_at DESC, b.blocked DESC LIMIT $5"
-            );
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(viewer)
-                .bind(&pattern)
-                .bind(cursor_int(&parts[0])?)
-                .bind(&parts[1])
-                .bind(limit + 1)
-                .fetch_all(db)
-                .await?
+            Some((cursor_int(&parts[0])?, parts[1].clone()))
         }
-        None => {
-            let sql = format!("{base} ORDER BY b.created_at DESC, b.blocked DESC LIMIT $3");
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(viewer)
-                .bind(&pattern)
-                .bind(limit + 1)
-                .fetch_all(db)
-                .await?
-        }
+        None => None,
     };
+    let before = parts.as_ref().map(|(at, name)| (*at, name.as_str()));
+    let rows = store::page(db, viewer, &pattern, before, limit + 1).await?;
     let mut out = Vec::with_capacity(rows.len());
     for r in &rows {
         out.push(BlockedUser {
@@ -406,13 +339,7 @@ pub(crate) async fn blocked_usernames(
 }
 
 pub(crate) async fn blocked_names(db: &Db, user: &User) -> Result<Vec<String>, ApiError> {
-    let rows = sqlx::query(
-        "SELECT blocked FROM blocks WHERE blocker = $1 ORDER BY created_at DESC, blocked DESC LIMIT $2",
-    )
-    .bind(&user.username)
-    .bind(BLOCKS_MAX)
-    .fetch_all(db)
-    .await?;
+    let rows = store::names(db, &user.username, BLOCKS_MAX).await?;
     rows.iter()
         .map(|r| r.try_get::<String, _>(0).map_err(ApiError::from))
         .collect()

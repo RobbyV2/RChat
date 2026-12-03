@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -15,9 +15,10 @@ use crate::api::policy::DmCreation;
 use crate::api::servers::Page;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, DmSummary, OkResp, Paged, cursor_int, decode_cursor,
-    encode_cursor, ok, page_bounds, placeholders, split_list, user_from, user_refs,
+    encode_cursor, ok, page_bounds, split_list, user_from, user_refs,
 };
-use crate::db::{Db, User, get_user, is_sqlite};
+use crate::db::dms::{self as store, set_closed};
+use crate::db::{Db, User, get_user};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -135,77 +136,6 @@ pub struct DmListQuery {
     friends: Option<bool>,
 }
 
-fn dm_half(col: &str, order: DmOrder, keyset: bool, sqlite: bool, limit: usize) -> String {
-    let DmOrder { sort, friends } = order;
-    let (partner, closed) = match col {
-        "user_a" => ("user_b", "closed_a"),
-        _ => ("user_a", "closed_b"),
-    };
-    let collate = match sqlite {
-        true => "",
-        false => " COLLATE \"C\"",
-    };
-    let name = format!("lower(COALESCE(u.display_name, d.{partner}){collate})");
-    let who = format!("d.{partner}{collate}");
-    let (columns, join, by, bound) = match sort {
-        DmSort::Recent => (
-            String::new(),
-            String::new(),
-            "d.last_message_id DESC, d.id DESC".to_string(),
-            " AND (d.last_message_id, d.id) < ($2, $3)".to_string(),
-        ),
-        DmSort::Oldest => (
-            String::new(),
-            String::new(),
-            "d.last_message_id, d.id".to_string(),
-            " AND (d.last_message_id, d.id) > ($2, $3)".to_string(),
-        ),
-        DmSort::Name => (
-            format!(", {name} AS name_key, d.{partner} AS partner"),
-            format!(" LEFT JOIN users u ON u.username = d.{partner}"),
-            format!("{name}, {who}"),
-            format!(" AND ({name}, {who}) > ($2, $3)"),
-        ),
-    };
-    let bound = match keyset {
-        true => bound.as_str(),
-        false => "",
-    };
-    let friends = match friends {
-        true => format!(
-            " AND EXISTS(SELECT 1 FROM friends f WHERE f.username = $1 AND f.friend = d.{partner})"
-        ),
-        false => String::new(),
-    };
-    format!(
-        "SELECT * FROM (SELECT d.id, d.user_a, d.user_b, d.last_message_id{columns} FROM dms d{join} WHERE d.{col} = $1 AND d.user_a <> d.user_b AND d.{closed} = 0{bound} AND NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username = d.{partner} AND pu.password_hash = '!purging'){friends} ORDER BY {by} LIMIT ${limit}) h_{col}"
-    )
-}
-
-fn dm_union(order: DmOrder, keyset: bool, sqlite: bool) -> String {
-    let (limit, offset) = match keyset {
-        true => (4, 5),
-        false => (2, 3),
-    };
-    let collate = match sqlite {
-        true => "",
-        false => " COLLATE \"C\"",
-    };
-    let (columns, by) = match order.sort {
-        DmSort::Recent => ("", "last_message_id DESC, id DESC".to_string()),
-        DmSort::Oldest => ("", "last_message_id, id".to_string()),
-        DmSort::Name => (
-            ", name_key, partner",
-            format!("name_key{collate}, partner{collate}"),
-        ),
-    };
-    format!(
-        "SELECT id, user_a, user_b, last_message_id{columns} FROM ({} UNION ALL {}) x ORDER BY {by} LIMIT ${limit} OFFSET ${offset}",
-        dm_half("user_a", order, keyset, sqlite, limit),
-        dm_half("user_b", order, keyset, sqlite, limit),
-    )
-}
-
 struct DmRow {
     id: i64,
     other: String,
@@ -258,15 +188,7 @@ async fn summaries_of(
         .collect();
     let mut sent_at: HashMap<i64, i64> = HashMap::with_capacity(latest.len());
     if !latest.is_empty() {
-        let sql = format!(
-            "SELECT id, created_at FROM messages WHERE id IN ({})",
-            placeholders(1, latest.len())
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for id in &latest {
-            query = query.bind(*id);
-        }
-        for r in query.fetch_all(db).await? {
+        for r in store::sent_at(db, &latest).await? {
             sent_at.insert(r.try_get(0)?, r.try_get(1)?);
         }
     }
@@ -275,20 +197,7 @@ async fn summaries_of(
         .filter(|d| !d.is_self)
         .map(|d| d.other.as_str())
         .collect();
-    let mut friends: HashSet<String> = HashSet::with_capacity(others.len());
-    if !others.is_empty() {
-        let sql = format!(
-            "SELECT friend FROM friends WHERE username = $1 AND friend IN ({})",
-            placeholders(2, others.len())
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(viewer);
-        for name in &others {
-            query = query.bind(*name);
-        }
-        for r in query.fetch_all(db).await? {
-            friends.insert(r.try_get(0)?);
-        }
-    }
+    let friends = crate::db::friends::among(db, viewer, &others).await?;
     let ids: Vec<i64> = parsed.iter().map(|d| d.id).collect();
     let seals = crate::api::seal::dm_views(db, &ids).await?;
     Ok(parsed
@@ -322,37 +231,24 @@ pub(crate) async fn dm_page(
     cursor: Option<&str>,
     limit: i64,
 ) -> Result<Page<DmSummary>, ApiError> {
-    let sqlite = is_sqlite(db);
     let mut rows: Vec<AnyRow> = Vec::with_capacity(limit as usize + 1);
     match cursor {
         Some(raw) => {
-            let sql = sqlx::AssertSqlSafe(dm_union(order, true, sqlite));
-            let query = match order.decode(raw)? {
-                DmKey::Activity(latest, id) => sqlx::query(sql).bind(viewer).bind(latest).bind(id),
-                DmKey::Name(name, partner) => {
-                    sqlx::query(sql).bind(viewer).bind(name).bind(partner)
-                }
+            let key = order.decode(raw)?;
+            let after = match &key {
+                DmKey::Activity(latest, id) => store::After::Activity(*latest, *id),
+                DmKey::Name(name, partner) => store::After::Name(name, partner),
             };
-            rows.extend(query.bind(limit + 1).bind(0i64).fetch_all(db).await?);
+            rows.extend(store::page_after(db, viewer, order, after, limit + 1).await?);
         }
         None => {
             if offset == 0 {
-                rows.extend(
-                    sqlx::query("SELECT id, user_a, user_b, last_message_id FROM dms WHERE user_a = $1 AND user_b = $1 AND closed_a = 0")
-                        .bind(viewer)
-                        .fetch_all(db)
-                        .await?,
-                );
+                rows.extend(store::own(db, viewer).await?);
             }
             let skip = (offset - 1).max(0);
             let want = limit + 1 - rows.len() as i64;
-            let sql = dm_union(order, false, sqlite);
             rows.extend(
-                sqlx::query(sqlx::AssertSqlSafe(sql))
-                    .bind(viewer)
-                    .bind(want + skip)
-                    .bind(skip)
-                    .fetch_all(db)
+                store::page(db, viewer, order, want + skip, skip)
                     .await?
                     .into_iter()
                     .take(want as usize),
@@ -469,16 +365,7 @@ pub(crate) async fn open_dm(
         true => (user.username.clone(), target.clone()),
         false => (target.clone(), user.username.clone()),
     };
-    let existing: Option<(i64, i64)> =
-        match sqlx::query("SELECT id, last_message_id FROM dms WHERE user_a = $1 AND user_b = $2")
-            .bind(&a)
-            .bind(&b)
-            .fetch_optional(&state.db)
-            .await?
-        {
-            Some(r) => Some((r.try_get(0)?, r.try_get(1)?)),
-            None => None,
-        };
+    let existing = store::between(&state.db, &a, &b).await?;
     if existing.is_none() && a != b {
         crate::api::lookup::contact(&state, &user)?;
     }
@@ -518,13 +405,7 @@ pub(crate) async fn open_dm(
                 }
                 checked => checked?,
             }
-            let id: i64 =
-                sqlx::query("INSERT INTO dms(user_a, user_b) VALUES($1, $2) RETURNING id")
-                    .bind(&a)
-                    .bind(&b)
-                    .fetch_one(&state.db)
-                    .await?
-                    .try_get(0)?;
+            let id = store::open(&state.db, &a, &b).await?;
             (id, 0, true)
         }
     };
@@ -554,33 +435,6 @@ pub(crate) async fn open_dm(
         });
     }
     Ok(Json(dm))
-}
-
-/// The new account `key`'s DM with itself, in the transaction that adds the account.
-pub(crate) async fn open_own(tx: &mut sqlx::AnyConnection, key: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO dms(user_a, user_b) VALUES($1, $2)")
-        .bind(key)
-        .bind(key)
-        .execute(tx)
-        .await?;
-    Ok(())
-}
-
-async fn set_closed(db: &Db, id: i64, username: &str, closed: bool) -> Result<bool, ApiError> {
-    let mut changed = false;
-    for (col, side) in [("closed_a", "user_a"), ("closed_b", "user_b")] {
-        let sql =
-            format!("UPDATE dms SET {col} = $1 WHERE id = $2 AND {side} = $3 AND {col} <> $1");
-        changed |= sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(i64::from(closed))
-            .bind(id)
-            .bind(username)
-            .execute(db)
-            .await?
-            .rows_affected()
-            > 0;
-    }
-    Ok(changed)
 }
 
 /// Reopens a DM for `recipients` (the participants a new message in it from `actor` reaches)
@@ -622,15 +476,9 @@ pub(crate) async fn close_with(
         true => (user.username.as_str(), other),
         false => (other, user.username.as_str()),
     };
-    let Some(row) = sqlx::query("SELECT id FROM dms WHERE user_a = $1 AND user_b = $2")
-        .bind(a)
-        .bind(b)
-        .fetch_optional(&state.db)
-        .await?
-    else {
+    let Some(id) = store::id_between(&state.db, a, b).await? else {
         return Ok(None);
     };
-    let id: i64 = row.try_get(0)?;
     if set_closed(&state.db, id, &user.username, true).await? {
         state.hub.broadcast(WsEvent::DmClosed {
             username: user.username.clone(),
@@ -1692,7 +1540,7 @@ mod tests {
                     (_, true) => ("150000", "1000"),
                     (_, false) => ("51", "0"),
                 };
-                let sql = dm_union(order, keyset, sqlite)
+                let sql = store::dm_union(order, keyset, sqlite)
                     .replace("$5", "0")
                     .replace("$4", "51")
                     .replace("$3", key.1)
