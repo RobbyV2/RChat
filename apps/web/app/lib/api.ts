@@ -64,6 +64,7 @@ import type { StatusChoice } from './place_presence'
 import type { Secret } from './password'
 import { time } from './platform/time'
 import { readJson, writeJson } from './api/masks'
+import type { HasKind } from './search_query'
 
 // The API root (`.../api`); clients call it through `versionedBase` (see `api_version.ts`).
 export function resolveApiBase(
@@ -743,7 +744,12 @@ export interface SearchParams {
   server?: string
   channel_id?: number
   from?: string
-  has?: 'file'
+  has?: HasKind[]
+  not?: string[]
+  not_from?: string[]
+  not_has?: HasKind[]
+  mentions?: string
+  pinned?: boolean
   before?: number
   after?: number
   before_ts?: number

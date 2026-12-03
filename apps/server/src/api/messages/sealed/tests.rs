@@ -858,3 +858,51 @@ async fn a_search_key_rotation_finds_the_same_before_during_and_after() {
         temp.done(state).await;
     }
 }
+
+/// The search operators find in an encrypted server what they find in a plain one.
+#[tokio::test]
+async fn operators_find_the_same_in_encrypted_and_plain_servers() {
+    for (state, temp) in each_db_keyed("sealed_ops").await {
+        let (sealed, plain) = two_places(&state).await;
+        for cid in [sealed, plain] {
+            for text in [
+                "release notes https://a.example @alice",
+                "release draft",
+                "plain words",
+            ] {
+                send(&state, cid, text).await;
+            }
+        }
+        for (raw, want) in [
+            (
+                "q=release&not=draft",
+                vec!["release notes https://a.example @alice"],
+            ),
+            ("has=link", vec!["release notes https://a.example @alice"]),
+            (
+                "mentions=alice",
+                vec!["release notes https://a.example @alice"],
+            ),
+            ("q=release&not_has=link", vec!["release draft"]),
+            ("not=release", vec!["plain words"]),
+        ] {
+            let sq = SearchQuery::parse(raw).expect("parse");
+            let (rows, _) = search_paged(
+                &state,
+                Some(&mem_user("alice", false)),
+                &HeaderMap::new(),
+                sq,
+            )
+            .await
+            .expect("search");
+            let hits: Vec<(String, String)> = rows
+                .into_iter()
+                .map(|r| (r.server, r.message.content))
+                .collect();
+            for server in ["rchat", "club"] {
+                assert_eq!(of(&hits, server), want, "{raw} in {server}");
+            }
+        }
+        temp.done(state).await;
+    }
+}

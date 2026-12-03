@@ -1,0 +1,117 @@
+{
+  "today": "2026-11-15",
+  "messages": [
+    {
+      "id": "pat_deal",
+      "author": "pat",
+      "channel": "general",
+      "text": "the big deal is tomorrow",
+      "at": 1794225600
+    },
+    {
+      "id": "ana_notes",
+      "author": "ana",
+      "channel": "general",
+      "text": "Release notes are ready https://example.com/notes",
+      "at": 1794312000,
+      "pinned": true
+    },
+    {
+      "id": "bob_draft",
+      "author": "bob",
+      "channel": "general",
+      "text": "draft release plan @ana please look",
+      "at": 1794484800
+    },
+    {
+      "id": "bob_poll",
+      "author": "bob",
+      "channel": "general",
+      "text": "Which day works?",
+      "at": 1794571200,
+      "poll": true
+    },
+    {
+      "id": "pat_photo",
+      "author": "pat",
+      "channel": "random",
+      "text": "lunch photo",
+      "at": 1794657600,
+      "mime": "image/png"
+    },
+    {
+      "id": "ana_video",
+      "author": "ana",
+      "channel": "random",
+      "text": "screen recording of the bug",
+      "at": 1794744000,
+      "mime": "video/mp4"
+    }
+  ],
+  "cases": [
+    { "q": "release", "params": { "q": "release" }, "ids": ["ana_notes", "bob_draft"] },
+    { "q": "release -draft", "params": { "q": "release", "not": ["draft"] }, "ids": ["ana_notes"] },
+    { "q": "from:bob", "params": { "from": "bob" }, "ids": ["bob_draft", "bob_poll"] },
+    {
+      "q": "-from:Bob",
+      "params": { "not_from": ["bob"] },
+      "ids": ["pat_deal", "ana_notes", "pat_photo", "ana_video"]
+    },
+    { "q": "in:#random", "params": { "channel": "random" }, "ids": ["pat_photo", "ana_video"] },
+    { "q": "has:image", "params": { "has": ["image"] }, "ids": ["pat_photo"] },
+    { "q": "has:video", "params": { "has": ["video"] }, "ids": ["ana_video"] },
+    { "q": "has:file", "params": { "has": ["file"] }, "ids": ["pat_photo", "ana_video"] },
+    { "q": "has:link", "params": { "has": ["link"] }, "ids": ["ana_notes"] },
+    { "q": "has:poll", "params": { "has": ["poll"] }, "ids": ["bob_poll"] },
+    {
+      "q": "from:ana -has:link",
+      "params": { "from": "ana", "not_has": ["link"] },
+      "ids": ["ana_video"]
+    },
+    { "q": "mentions:@ana", "params": { "mentions": "ana" }, "ids": ["bob_draft"] },
+    { "q": "pinned:true", "params": { "pinned": true }, "ids": ["ana_notes"] },
+    {
+      "q": "pinned:false from:ana",
+      "params": { "from": "ana", "pinned": false },
+      "ids": ["ana_video"]
+    },
+    {
+      "q": "before:2026-11-12",
+      "params": { "before_ts": 1794441600 },
+      "ids": ["pat_deal", "ana_notes"]
+    },
+    {
+      "q": "after:2026-11-13",
+      "params": { "after_ts": 1794614399 },
+      "ids": ["pat_photo", "ana_video"]
+    },
+    {
+      "q": "during:2026-11-12",
+      "params": { "after_ts": 1794441599, "before_ts": 1794528000 },
+      "ids": ["bob_draft"]
+    },
+    {
+      "q": "during:today",
+      "params": { "after_ts": 1794700799, "before_ts": 1794787200 },
+      "ids": ["ana_video"]
+    },
+    {
+      "q": "during:yesterday",
+      "params": { "after_ts": 1794614399, "before_ts": 1794700800 },
+      "ids": ["pat_photo"]
+    },
+    { "q": "\"big deal\"", "params": { "q": "big deal" }, "ids": ["pat_deal"] },
+    { "q": "“big deal”", "params": { "q": "big deal" }, "ids": ["pat_deal"] },
+    {
+      "q": "from:bob -\"release plan\"",
+      "params": { "from": "bob", "not": ["release plan"] },
+      "ids": ["bob_poll"]
+    },
+    {
+      "q": "from:pat has:sticker",
+      "params": { "from": "pat" },
+      "ids": ["pat_deal", "pat_photo"],
+      "invalid": ["has:sticker"]
+    }
+  ]
+}

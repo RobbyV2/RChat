@@ -3,6 +3,7 @@ import { appendUnique } from './lists'
 import { charCount } from './rules'
 import type { SearchResult } from './types'
 import { refusalOf } from './api_errors'
+import { narrowParams, sameNarrowing, type Narrowing } from './search_query'
 
 export const SEARCH_PAGE = 25
 
@@ -25,6 +26,7 @@ export interface SearchArgs {
   hasFile: boolean
   beforeTs: number | null
   afterTs: number | null
+  narrow?: Narrowing
 }
 
 export const sameSearch = (a: SearchArgs, b: SearchArgs | null): boolean =>
@@ -34,7 +36,8 @@ export const sameSearch = (a: SearchArgs, b: SearchArgs | null): boolean =>
   a.channelId === b.channelId &&
   a.hasFile === b.hasFile &&
   a.beforeTs === b.beforeTs &&
-  a.afterTs === b.afterTs
+  a.afterTs === b.afterTs &&
+  sameNarrowing(a.narrow, b.narrow)
 
 const localDay = (date: string, offset: number): number | null => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
@@ -57,11 +60,11 @@ export const searchParams = (
   q: args.q || undefined,
   from: args.from || undefined,
   channel_id: args.channelId ?? undefined,
-  has: args.hasFile ? 'file' : undefined,
   cursor: cursor ?? undefined,
   before_ts: args.beforeTs ?? undefined,
   after_ts: args.afterTs ?? undefined,
   servers: servers ?? undefined,
+  ...narrowParams(args.narrow, args.hasFile),
 })
 
 export const SEARCH_MAX = 500

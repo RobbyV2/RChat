@@ -71,7 +71,7 @@ describe('search params', () => {
       q: 'hi',
       from: 'bob',
       channel_id: 7,
-      has: 'file',
+      has: ['file'],
       cursor: 'c42',
       before_ts: 200,
       after_ts: 100,

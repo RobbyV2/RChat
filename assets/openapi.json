@@ -29340,16 +29340,6 @@
             }
           },
           {
-            "name": "has",
-            "in": "query",
-            "description": "`file` keeps only messages with an attachment; any other value is ignored. Must not\ncontain NUL.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "example": "file"
-          },
-          {
             "name": "before",
             "in": "query",
             "description": "Only messages with an id lower than this (exclusive). Replaced by `cursor` when both are\ngiven.",
@@ -29418,6 +29408,88 @@
               "items": {
                 "type": "string"
               }
+            }
+          },
+          {
+            "name": "not",
+            "in": "query",
+            "description": "Leave out messages whose text contains this (case-insensitive), repeatable\n(`not=a&not=b`). At most 200 characters each. Must not contain NUL.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "not_from",
+            "in": "query",
+            "description": "Leave out messages by this username (case-insensitive), repeatable. Must not contain NUL.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "has",
+            "in": "query",
+            "description": "Only messages that have this, repeatable (`has=image&has=link`); unknown values are\nignored.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "What a message has.",
+                "enum": [
+                  "file",
+                  "image",
+                  "video",
+                  "link",
+                  "poll"
+                ]
+              }
+            }
+          },
+          {
+            "name": "not_has",
+            "in": "query",
+            "description": "Leave out messages that have this, repeatable; unknown values are ignored.",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "What a message has.",
+                "enum": [
+                  "file",
+                  "image",
+                  "video",
+                  "link",
+                  "poll"
+                ]
+              }
+            }
+          },
+          {
+            "name": "mentions",
+            "in": "query",
+            "description": "Only messages whose text mentions this username (`@` optional). Must not contain NUL.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pinned",
+            "in": "query",
+            "description": "`true` keeps only pinned messages, `false` only messages that are not pinned.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],

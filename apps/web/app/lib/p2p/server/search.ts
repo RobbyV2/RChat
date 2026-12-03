@@ -19,10 +19,27 @@ import {
 } from '../state'
 import type { VoiceRights } from '../voice'
 import { candidates, matches, words } from '../search'
+import { narrows, type Facts } from '../../search_query'
 import type { P2pMessage } from '../dm'
 import { switchesIn } from './messages'
 import type { ServerCtx } from './context'
 import type { SearchQuery, SearchHit } from './types'
+
+const NOBODY: ReadonlySet<string> = new Set()
+
+// What a stored message shows to the search operators; names mean the keys `people` gives.
+const peerFacts = (
+  m: P2pMessage,
+  text: string,
+  people: (name: string) => ReadonlySet<string> = () => NOBODY
+): Facts => ({
+  text,
+  by: name => people(name).has(m.sender),
+  mentions: name => m.mentions.some(ik => people(name).has(ik)),
+  mimes: (m.fwd?.att ?? m.att).map(a => a.mime),
+  pinned: m.pinned !== null,
+  poll: !!m.poll,
+})
 
 // Messages stored here (thread replies too) that show and match, newest first: one page of at
 // most `page` (`search.page`) below `cursor` (a sort key). `next` when more may follow.
@@ -103,6 +120,7 @@ export async function search(
       const text = m ? (m.fwd ? m.fwd.body : m.body) : ''
       if (!m || !r || m.unavailable) continue
       if (literal ? !text.toLowerCase().includes(literal) : !matches(text, query, lim)) continue
+      if (q.narrow && !narrows(q.narrow, peerFacts(m, text, q.people))) continue
       hits.push({ room: r.room, ch: r.chan as string, thread: m.thread ?? null, m })
       if (hits.length >= page) break
     }

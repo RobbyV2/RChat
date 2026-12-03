@@ -14,7 +14,7 @@ import type { Inner } from '../e2ee/envelope'
 import { INDEX_OFF, SEALED_NOTE, SEARCH_OFF, dmHits, sealedDm } from '../e2ee/search'
 import { E2EE_PREFS, parseE2eePrefs } from '../e2ee/prefs'
 import type { Message } from '../types'
-import { dmWith, me, memoryStorage, msg, user } from './fixtures'
+import { dmWith, me, media, memoryStorage, msg, user } from './fixtures'
 import { Secret } from '../secret'
 import { LOCAL } from '../p2p/limits'
 
@@ -71,8 +71,14 @@ describe('the DM matcher', () => {
     doc(3, { text: 'harbour again', at: 300, dm: 8 }),
     doc(4, { text: 'café harbour', at: 400 }),
   ]
-  const ids = (f: Partial<SearchFilters>, file = () => false) =>
-    dmHits(docs, 9, { ...FILTERS, ...f }, file, LOCAL.search).map(d => d.msg)
+  const ids = (f: Partial<SearchFilters>, file: (id: number) => boolean = () => false) =>
+    dmHits(
+      docs,
+      9,
+      { ...FILTERS, ...f },
+      id => (file(id) ? msg(id, { media: media() }) : msg(id)),
+      LOCAL.search
+    ).map(d => d.msg)
 
   test('every word, prefixes past three letters, marks folded, newest first, one DM', () => {
     expect(ids({ q: 'harb' })).toEqual([4, 2, 1])

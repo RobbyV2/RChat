@@ -236,10 +236,9 @@ pub struct SearchQuery {
     channel_id: Option<i64>,
     /// Only messages by this username (case-insensitive). Must not contain NUL.
     from: Option<String>,
-    /// `file` keeps only messages with an attachment; any other value is ignored. Must not
-    /// contain NUL.
-    #[param(example = "file")]
-    has: Option<String>,
+    /// The narrowing filters (`not`, `not_from`, `has`, `not_has`, `mentions`, `pinned`).
+    #[param(ignore)]
+    narrow: narrow::Narrow,
     /// Only messages with an id lower than this (exclusive). Replaced by `cursor` when both are
     /// given.
     before: Option<i64>,
@@ -274,7 +273,6 @@ impl SearchQuery {
                 "server" => sq.server = Some(value.into_owned()),
                 "channel_id" => sq.channel_id = Some(int(&value)?),
                 "from" => sq.from = Some(value.into_owned()),
-                "has" => sq.has = Some(value.into_owned()),
                 "before" => sq.before = Some(int(&value)?),
                 "after" => sq.after = Some(int(&value)?),
                 "before_ts" => sq.before_ts = Some(int(&value)?),
@@ -285,7 +283,9 @@ impl SearchQuery {
                     .servers
                     .get_or_insert_with(Vec::new)
                     .push(value.into_owned()),
-                _ => {}
+                key => {
+                    sq.narrow.take(key, &value);
+                }
             }
         }
         Ok(sq)
@@ -4109,6 +4109,7 @@ async fn edited_for(
     Ok(Json(edited))
 }
 
+mod narrow;
 mod sealed;
 pub(crate) use sealed::forget as forget_sealed;
 
@@ -4231,7 +4232,7 @@ const FTS_ROUNDS: usize = 8;
 /// callers together as many at a time as `MESSAGE_SEARCH_CONCURRENT_LIMIT` allows (by default
 /// half the connections reads use; a search waits up to 2 s for a place shared with former-member lists). A search refused
 /// after its wait or replaced by a newer one does not count. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/search", operation_id = "search_messages", tag = "Search", params(SearchQuery), responses((status = 200, description = "Up to 25 messages from channels the caller can view whose content contains `q` (case-insensitive), newest first; `before`/`after` bound the message id and `before_ts`/`after_ts` bound `created_at` (exclusive, unix seconds). When more results may follow, the `X-Next-Cursor` response header holds a `cursor` for the next page (it is absent once the search reached the oldest message); a page can hold fewer than 25 results and still have a next cursor. Passing the oldest returned id as `before` also works when the page is full. The legacy `offset` is capped at 500. Guests pass the servers to search as repeated `servers` params (`servers=a&servers=b`, max 100)", body = Vec<SearchResult>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))), (status = 400, description = "Invalid number or cursor, or text containing a NUL character", body = ApiErrorBody), (status = 401, description = "No valid token and guest access is disabled", body = ApiErrorBody), (status = 403, description = "Message search is turned off in the named server or channel (reason `off_server` or `off_channel`, control `message_search`). A wider search omits those channels", body = ApiErrorBody), (status = 404, description = "Message search is turned off on the site (reason `off_site`, control `message_search`)", body = ApiErrorBody), (status = 429, description = "`Too many searches. Try again in a moment.`: the caller used up its message searches. Or `Another search of yours is still running. Try again when it is done.`: the caller's earlier search did not end within 5 s. Or `A newer search of yours took the place of this one.`: a newer search of the caller started while this one waited. All three are JSON with the reason `rate` and a `Retry-After` header. Or too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "`This site is at capacity for searches right now. Try again in a few seconds.`: the process has no free search place within 2 s. The reason is `capacity` with the control `message_search_concurrent_limit`, with a `Retry-After` header", body = ApiErrorBody)), security((), ("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/search", operation_id = "search_messages", tag = "Search", params(SearchQuery, narrow::Narrow), responses((status = 200, description = "Up to 25 messages from channels the caller can view whose content contains `q` (case-insensitive), newest first; `before`/`after` bound the message id and `before_ts`/`after_ts` bound `created_at` (exclusive, unix seconds). When more results may follow, the `X-Next-Cursor` response header holds a `cursor` for the next page (it is absent once the search reached the oldest message); a page can hold fewer than 25 results and still have a next cursor. Passing the oldest returned id as `before` also works when the page is full. The legacy `offset` is capped at 500. Guests pass the servers to search as repeated `servers` params (`servers=a&servers=b`, max 100)", body = Vec<SearchResult>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))), (status = 400, description = "Invalid number or cursor, or text containing a NUL character", body = ApiErrorBody), (status = 401, description = "No valid token and guest access is disabled", body = ApiErrorBody), (status = 403, description = "Message search is turned off in the named server or channel (reason `off_server` or `off_channel`, control `message_search`). A wider search omits those channels", body = ApiErrorBody), (status = 404, description = "Message search is turned off on the site (reason `off_site`, control `message_search`)", body = ApiErrorBody), (status = 429, description = "`Too many searches. Try again in a moment.`: the caller used up its message searches. Or `Another search of yours is still running. Try again when it is done.`: the caller's earlier search did not end within 5 s. Or `A newer search of yours took the place of this one.`: a newer search of the caller started while this one waited. All three are JSON with the reason `rate` and a `Retry-After` header. Or too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "`This site is at capacity for searches right now. Try again in a few seconds.`: the process has no free search place within 2 s. The reason is `capacity` with the control `message_search_concurrent_limit`, with a `Retry-After` header", body = ApiErrorBody)), security((), ("bearer" = [])))]
 pub(crate) async fn search(
     State(state): State<AppState>,
     MaybeAuthed(user): MaybeAuthed,
@@ -4366,7 +4367,13 @@ async fn screen_search(
 ) -> Result<(SearchQuery, Option<Pass>), ApiError> {
     require_guest_ok(db, user).await?;
     Switches::site(&Settings::cached(db).await).on::<fs::MessageSearch>()?;
-    check_nul([&sq.q, &sq.server, &sq.from, &sq.has], &sq.servers)?;
+    check_nul([&sq.q, &sq.server, &sq.from], &sq.servers)?;
+    if sq.narrow.has_nul() {
+        return Err(ApiError::invalid(
+            "Search text cannot contain NUL characters",
+            "q",
+        ));
+    }
     let mut resume = None;
     if let Some(raw) = sq.cursor.take() {
         let SearchCursor { before, skip, pass } = SearchCursor::decode(&raw)?;
@@ -4409,6 +4416,7 @@ async fn search_screened(
         .replica(async |reader| {
             let (mut hits, next) =
                 search_page(reader, db, &scope, sq.clone(), resume.clone(), fts).await?;
+            hits.retain(|hit| sq.narrow.keeps(&hit.message.content));
             if reader.connect_options().database_url != db.connect_options().database_url {
                 scope.keep_current(db, &mut hits).await?;
             }
@@ -5084,7 +5092,8 @@ async fn channel_paged(
                 || (from.is_some() && from.as_deref() != Some(row.try_get::<&str, _>(2)?))
                 || sq.before_ts.is_some_and(|t| sent >= t)
                 || sq.after_ts.is_some_and(|t| sent <= t)
-                || (sq.has.as_deref() == Some("file") && row.try_get::<i64, _>(4)? == 0)
+                || (sq.narrow.has.contains(&narrow::HasKind::File)
+                    && row.try_get::<i64, _>(4)? == 0)
             {
                 continue;
             }
@@ -5255,7 +5264,7 @@ fn bind_all<'q>(
     query
 }
 
-fn check_nul(texts: [&Option<String>; 4], servers: &Option<Vec<String>>) -> Result<(), ApiError> {
+fn check_nul(texts: [&Option<String>; 3], servers: &Option<Vec<String>>) -> Result<(), ApiError> {
     let nul = texts
         .iter()
         .any(|t| t.as_deref().is_some_and(|v| v.contains('\0')))
@@ -5655,7 +5664,7 @@ fn search_sql(
         server,
         channel_id,
         from,
-        has,
+        narrow,
         before,
         after,
         before_ts,
@@ -5766,9 +5775,7 @@ fn search_sql(
         binds.push(Bind::S(author.to_lowercase()));
         conds.push(format!("m.author = ${}", at + binds.len()));
     }
-    if has.as_deref() == Some("file") {
-        conds.push("m.media_id IS NOT NULL".to_string());
-    }
+    narrow.conds(&mut conds, &mut binds, at);
     if let Some(b) = before {
         binds.push(Bind::I(b));
         conds.push(format!("m.id < ${}", at + binds.len()));
@@ -7550,7 +7557,7 @@ mod tests {
             server: None,
             channel_id: None,
             from: None,
-            has: None,
+            narrow: Default::default(),
             before: None,
             after: None,
             before_ts: None,
@@ -8139,6 +8146,144 @@ mod tests {
             assert_eq!(got, vec![real], "q={q:?}");
         }
         done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn search_operators_match_the_shared_cases() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../assets/search_cases.json"))
+                .expect("search cases");
+        for (state, temp) in crate::api::test_util::each_db("search_ops").await {
+            let db = &state.db;
+            let general = general_id(db).await;
+            let random = add_channel(db, "random", "text").await;
+            let staff = add_channel(db, "staff", "text").await;
+            for name in ["ana", "bob", "pat"] {
+                add_member(db, "rchat", name, 0, 0, 0).await;
+            }
+            perm(db, staff, "u:ana", 0).await;
+            perm(db, staff, "u:bob", 1).await;
+            let mut ids: HashMap<i64, String> = HashMap::new();
+            for m in cases["messages"].as_array().expect("messages") {
+                let cid = match m["channel"].as_str() {
+                    Some("random") => random,
+                    _ => general,
+                };
+                let at = m["at"].as_i64().expect("at");
+                let author = m["author"].as_str().expect("author");
+                let id = post(db, cid, author, m["text"].as_str().expect("text"), at).await;
+                if m["pinned"].as_bool() == Some(true) {
+                    sqlx::query("UPDATE messages SET pinned_at = created_at, pinned_by = author WHERE id = $1")
+                    .bind(id)
+                    .execute(db)
+                    .await
+                    .expect("pin");
+                }
+                if m["poll"].as_bool() == Some(true) {
+                    sqlx::query("UPDATE messages SET kind = 'poll' WHERE id = $1")
+                        .bind(id)
+                        .execute(db)
+                        .await
+                        .expect("poll");
+                }
+                if let Some(mime) = m["mime"].as_str() {
+                    let media = format!("ops{id}");
+                    sqlx::query("INSERT INTO media(id, filename, mime, size, uploaded_at) VALUES($1, 'f', $2, 1, $3)")
+                    .bind(&media)
+                    .bind(mime)
+                    .bind(at)
+                    .execute(db)
+                    .await
+                    .expect("media");
+                    sqlx::query("UPDATE messages SET media_id = $1, media_filename = 'f', media_mime = $2, media_size = 1 WHERE id = $3")
+                    .bind(&media)
+                    .bind(mime)
+                    .bind(id)
+                    .execute(db)
+                    .await
+                    .expect("attach");
+                }
+                ids.insert(id, m["id"].as_str().expect("id").to_string());
+            }
+            let hidden = post(
+                db,
+                staff,
+                "bob",
+                "staff notes https://example.com @ana",
+                1794312000,
+            )
+            .await;
+            sqlx::query("UPDATE messages SET pinned_at = created_at WHERE id = $1")
+                .bind(hidden)
+                .execute(db)
+                .await
+                .expect("pin hidden");
+            let run = |who: &'static str, raw: String| {
+                let state = state.clone();
+                async move {
+                    found(
+                        &state,
+                        Some(mem_user(who, false)),
+                        HeaderMap::new(),
+                        SearchQuery::parse(&raw).expect("parse"),
+                    )
+                    .await
+                }
+            };
+            for c in cases["cases"].as_array().expect("cases") {
+                let mut raw = url::form_urlencoded::Serializer::new(String::new());
+                for (key, value) in c["params"].as_object().expect("params") {
+                    match (key.as_str(), value) {
+                        ("channel", v) => {
+                            let cid = match v.as_str() {
+                                Some("random") => random,
+                                _ => general,
+                            };
+                            raw.append_pair("channel_id", &cid.to_string());
+                        }
+                        (k, serde_json::Value::Array(list)) => {
+                            for v in list {
+                                raw.append_pair(k, v.as_str().expect("text"));
+                            }
+                        }
+                        (k, serde_json::Value::String(v)) => {
+                            raw.append_pair(k, v);
+                        }
+                        (k, v) => {
+                            raw.append_pair(k, &v.to_string());
+                        }
+                    }
+                }
+                let got = run("ana", raw.finish()).await;
+                let mut got: Vec<String> = got
+                    .iter()
+                    .map(|id| {
+                        ids.get(id)
+                            .cloned()
+                            .unwrap_or_else(|| format!("other {id}"))
+                    })
+                    .collect();
+                got.sort();
+                let mut want: Vec<String> = c["ids"]
+                    .as_array()
+                    .expect("ids")
+                    .iter()
+                    .map(|v| v.as_str().expect("id").to_string())
+                    .collect();
+                want.sort();
+                assert_eq!(got, want, "q={}", c["q"]);
+            }
+            let pinned = run("ana", "pinned=true".to_string()).await;
+            assert!(!pinned.contains(&hidden));
+            for raw in ["has=link", "mentions=ana", "not=release"] {
+                assert!(
+                    !run("ana", raw.to_string()).await.contains(&hidden),
+                    "{raw}"
+                );
+                assert!(run("bob", raw.to_string()).await.contains(&hidden), "{raw}");
+            }
+            temp.done(state).await;
+        }
     }
 
     #[tokio::test]

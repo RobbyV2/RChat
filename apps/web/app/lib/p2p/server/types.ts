@@ -1,3 +1,4 @@
+import type { Narrowing } from '../../search_query'
 import type { RoomHook } from '../hooks'
 import type { OutEvent, RoomOutHook } from '../out_hooks'
 import type { GroupKind } from '../../types'
@@ -258,6 +259,9 @@ export interface SearchQuery {
   hasFile: boolean
   beforeTs: number | null
   afterTs: number | null
+  narrow?: Narrowing
+  // The keys a name in `narrow` means.
+  people?: (name: string) => ReadonlySet<string>
 }
 
 export interface SearchHit {

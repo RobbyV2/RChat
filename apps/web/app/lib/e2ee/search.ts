@@ -7,6 +7,8 @@ import { sealedTextOf } from '../slices/e2ee'
 import type { RChatState } from '../store_types'
 import type { Message } from '../types'
 import { localOf } from './dm_mode'
+import { narrowed, narrows, type Narrowing } from '../search_query'
+import { mentionsUser } from '../mentions'
 
 export const SEALED_HITS = 100
 
@@ -30,32 +32,55 @@ export interface LocalFilters {
   hasFile: boolean
   beforeTs: number | null
   afterTs: number | null
+  narrow?: Narrowing
 }
+
+const authorIs = (d: IndexDoc, name: string) =>
+  d.author.toLowerCase() === name || d.name.toLowerCase().startsWith(name)
 
 // The messages of DM `dm` among `docs` that match, newest first: every query word in the text,
 // the author by username or a name it starts with, within the dates (seconds, both open), and
-// with a file when asked (`withFile`, by message id). `cut` is how words are cut and matched.
+// with a file when asked, and through the search operators (`message` gives the loaded message
+// by id). `cut` is how words are cut and matched.
 export const dmHits = (
   docs: readonly IndexDoc[],
   dm: number,
   f: LocalFilters,
-  withFile: (id: number) => boolean,
+  message: (id: number) => Message | undefined,
   cut: QueryCut
 ): IndexDoc[] => {
   const query = words(f.q, cut)
   const from = f.from.trim().replace(/^@/, '').toLowerCase()
-  if (!query.length && !from && !f.hasFile && f.beforeTs === null && f.afterTs === null) return []
+  const narrow = narrowed(f.narrow) ? f.narrow : undefined
+  if (!query.length && !from && !f.hasFile && !narrow && f.beforeTs === null && f.afterTs === null)
+    return []
+  const passes = (d: IndexDoc, id: number) => {
+    if (!f.hasFile && !narrow && !f.narrow?.phrases.length) return true
+    const m = message(id)
+    if (f.hasFile && !m?.media) return false
+    return (
+      !f.narrow ||
+      narrows(f.narrow, {
+        text: d.text,
+        by: name => authorIs(d, name),
+        mentions: name => mentionsUser(d.text, name),
+        mimes: m?.media ? [m.media.mime ?? ''] : [],
+        pinned: !!m?.pinned_at,
+        poll: !!m?.poll,
+      })
+    )
+  }
   return docs
     .filter(
       d =>
         d.kind === 'message' &&
         d.dm === dm &&
         d.msg !== null &&
-        (!from || d.author.toLowerCase() === from || d.name.toLowerCase().startsWith(from)) &&
+        (!from || authorIs(d, from)) &&
         (f.beforeTs === null || d.at < f.beforeTs) &&
         (f.afterTs === null || d.at > f.afterTs) &&
-        (!f.hasFile || withFile(d.msg)) &&
-        matches(d.text, query, cut)
+        matches(d.text, query, cut) &&
+        passes(d, d.msg)
     )
     .sort((a, b) => b.at - a.at || (b.msg ?? 0) - (a.msg ?? 0))
     .slice(0, SEALED_HITS)

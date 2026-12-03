@@ -5,7 +5,7 @@ import { personCalled, serverCalled } from '../lib/names'
 import { PeerActorTag, ViewActorTag } from './view_actor'
 import { useAccount } from '../lib/client/react'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { FileText, Hash, Search } from 'lucide-react'
+import { CircleAlert, FileText, Hash, Search, X } from 'lucide-react'
 import { useMask } from '../lib/store'
 import { dayEndTs, dayStartTs, endOfList } from '../lib/search'
 import { Button, Chip } from './controls'
@@ -35,6 +35,33 @@ import { Loaded, useLoad } from './loaded'
 import { FailureNotice, Unavailable } from './notices'
 import { MemberAvatar } from './p2p/p2p_badge'
 import { time } from '../lib/platform/time'
+import { labelWith, notAName } from '../lib/label'
+import {
+  SEARCH_EXAMPLES,
+  localDays,
+  narrowed,
+  parseSearch,
+  queryChips,
+  type SearchQuery,
+} from '../lib/search_query'
+
+const tighter = (a: number | null, b: number | null, pick: (x: number, y: number) => number) =>
+  a === null ? b : b === null ? a : pick(a, b)
+
+// The panel's filters: the typed query's operators with the fields beside it.
+const filtersOf = (
+  parsed: SearchQuery,
+  fields: { from: string; channel: string; hasFile: boolean; before: string; after: string },
+  inId: string
+): SearchFilters => ({
+  q: parsed.text,
+  from: (fields.from.trim() || parsed.from || '').toLowerCase(),
+  channel: fields.channel || inId,
+  hasFile: fields.hasFile,
+  beforeTs: tighter(dayStartTs(fields.before), parsed.beforeTs, Math.min),
+  afterTs: tighter(dayEndTs(fields.after), parsed.afterTs, Math.max),
+  narrow: parsed.narrow,
+})
 
 function HitText({ r }: { r: SearchHit }) {
   const copy = useForwardAccess(r.copy?.message, { server: r.copy?.server })
@@ -147,21 +174,28 @@ export function SearchView({
   const [before, setBefore] = useState('')
   const [after, setAfter] = useState('')
 
-  const args: SearchFilters = {
-    q: q.trim(),
-    from: from.trim().toLowerCase(),
-    channel: channelId,
-    hasFile,
-    beforeTs: dayStartTs(before),
-    afterTs: dayEndTs(after),
-  }
+  const parsed = parseSearch(q, localDays(time().now()))
+  const inId =
+    parsed.in === null
+      ? ''
+      : (channels?.find(c => c.name.toLowerCase() === parsed.in?.toLowerCase())?.id ?? '')
+  const unplaced = parsed.in !== null && inId === ''
+  const chips = queryChips(q, parsed)
+  const args = filtersOf(parsed, { from, channel: channelId, hasFile, before, after }, inId)
+  const narrowKey = JSON.stringify(args.narrow)
   const active =
     args.q !== '' ||
     args.from !== '' ||
     args.channel !== '' ||
     hasFile ||
     args.beforeTs !== null ||
-    args.afterTs !== null
+    args.afterTs !== null ||
+    narrowed(args.narrow)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const addOp = (op: string) => {
+    setQ(v => (v.trim() ? `${v.trimEnd()} ${op}` : op))
+    inputRef.current?.focus()
+  }
   const argsRef = useRef(args)
   argsRef.current = args
   const runRef = useRef(onRun)
@@ -174,7 +208,7 @@ export function SearchView({
     if (!active) return
     const t = time().after(300, () => runRef.current(argsRef.current, true))
     return () => t()
-  }, [args.q, args.from, channelId, hasFile, args.beforeTs, args.afterTs, active])
+  }, [args.q, args.from, args.channel, hasFile, args.beforeTs, args.afterTs, narrowKey, active])
 
   const more = useCallback(() => runRef.current(argsRef.current, false), [])
 
@@ -209,6 +243,7 @@ export function SearchView({
       />
       <Surface pad="md" gap="sm" tone="plain" radius="none" border="bottom" place="shrink-0">
         <input
+          ref={inputRef}
           value={q}
           onChange={e => setQ(e.target.value)}
           data-message-search
@@ -217,6 +252,29 @@ export function SearchView({
           autoFocus
           className={fieldCls}
         />
+        {chips.length > 0 && (
+          <Row gap="xs" wrap>
+            {chips.map(c => {
+              const bad = c.invalid || (unplaced && c.label.toLowerCase().startsWith('in:'))
+              return (
+                <Chip
+                  key={c.key}
+                  on={!bad}
+                  icon={bad ? CircleAlert : X}
+                  title={
+                    bad
+                      ? labelWith`Not a filter here: ${notAName(c.label)}. Remove`
+                      : labelWith`Remove ${notAName(c.label)}`
+                  }
+                  label={labelWith`Remove ${notAName(c.label)}`}
+                  onClick={() => setQ(c.without)}
+                >
+                  {c.label}
+                </Chip>
+              )
+            })}
+          </Row>
+        )}
         <Row gap="sm" wrap>
           <input
             value={from}
@@ -250,9 +308,18 @@ export function SearchView({
         <Inset pad="sm" safe>
           {!active && (
             <Surface pad="xl" tone="plain" radius="none">
-              <p className="text-center text-sm text-on-surface-variant">
-                Type a query or pick a filter to search.
-              </p>
+              <Stack gap="md" align="center">
+                <p className="text-center text-sm text-on-surface-variant">
+                  Type a query or pick a filter to search.
+                </p>
+                <Row gap="xs" wrap justify="center">
+                  {SEARCH_EXAMPLES.map(e => (
+                    <Chip key={e.op} on={false} title={e.does} onClick={() => addOp(e.op)}>
+                      {e.op}
+                    </Chip>
+                  ))}
+                </Row>
+              </Stack>
             </Surface>
           )}
           {(active || results.status === 'ready') && (

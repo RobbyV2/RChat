@@ -15,6 +15,7 @@ import { INDEX_OFF, SEALED_NOTE, SEARCH_OFF, dmHits, sealedDm } from '../e2ee/se
 import type { IndexDoc } from '../palette_index'
 import { limitsFor } from '../p2p/user_limits'
 import type { RChatState } from '../store_types'
+import type { Narrowing } from '../search_query'
 
 // The filters as typed; `channel` is a channel id ('' for any).
 export interface SearchFilters {
@@ -24,6 +25,8 @@ export interface SearchFilters {
   hasFile: boolean
   beforeTs: number | null
   afterTs: number | null
+  // The operators past these (search_query.ts).
+  narrow?: Narrowing
 }
 
 // A result of the search panel, whichever side found it: where it is, who wrote it and what.
@@ -206,6 +209,7 @@ const hosted = (account: AccountSession, server: string | null): Search => {
           hasFile: f.hasFile,
           beforeTs: f.beforeTs,
           afterTs: f.afterTs,
+          narrow: f.narrow,
         } satisfies SearchArgs,
         fresh
       ),
@@ -241,10 +245,13 @@ const dmAuthor = (s: RChatState, dmId: number, username: string): UserRef | null
   return s.me?.username === username ? s.me : null
 }
 
-const dmFile = (s: RChatState, dmId: number, id: number) =>
-  Object.values(s.messages).some(list =>
-    list.some(m => m.id === id && m.dm_id === dmId && !!m.media)
-  )
+const dmMessage = (s: RChatState, dmId: number, id: number) => {
+  for (const list of Object.values(s.messages)) {
+    const m = list.find(m => m.id === id && m.dm_id === dmId)
+    if (m) return m
+  }
+  return undefined
+}
 
 // An encrypted DM's search: what this device's index holds of it, never the server.
 const sealed = (account: AccountSession, dmId: number): Omit<Search, 'results'> => {
@@ -314,7 +321,7 @@ const sealed = (account: AccountSession, dmId: number): Omit<Search, 'results'> 
             ix.where(d => d.dm === dmId && indexer.docVisible(s, d)),
             dmId,
             f,
-            id => dmFile(s, dmId, id),
+            id => dmMessage(s, dmId, id),
             limitsFor(s.me?.username ?? '', account.conn).search
           )
         : []
@@ -430,6 +437,7 @@ const peer = (app: P2pApp, room: string | null): Search => {
           hasFile: f.hasFile,
           beforeTs: f.beforeTs,
           afterTs: f.afterTs,
+          narrow: f.narrow,
         },
         fresh
       ),

@@ -1,3 +1,4 @@
+import type { Narrowing } from '../../search_query'
 import type { DeviceRuns } from '../../automation_device'
 import type { Runnable } from '../server/runner'
 import { guestLabel } from '../../guest_voice'
@@ -81,6 +82,7 @@ export interface P2pSearchArgs {
   hasFile: boolean
   beforeTs: number | null
   afterTs: number | null
+  narrow?: Narrowing
 }
 export const serverScope = (room: string) => ({ kind: 'p2ps', room }) as const
 
@@ -499,6 +501,16 @@ export function createServersPart(
     return [...out]
   }
 
+  // Who a name in a search means, each name looked up once per search.
+  const peopleNamed = () => {
+    const known = new Map<string, ReadonlySet<string>>()
+    return (name: string) => {
+      let got = known.get(name)
+      if (!got) known.set(name, (got = new Set(authorsNamed(name) ?? [])))
+      return got
+    }
+  }
+
   let searchGen = 0
 
   let searchAccess: string | null = null
@@ -587,6 +599,7 @@ export function createServersPart(
         hasFile: args.hasFile,
         beforeTs: args.beforeTs,
         afterTs: args.afterTs,
+        ...(args.narrow ? { narrow: args.narrow, people: peopleNamed() } : {}),
       }
       useP2p.setState(st => ({
         search: fresh

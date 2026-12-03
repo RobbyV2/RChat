@@ -7,7 +7,22 @@ sidebar:
 
 ## Message search
 
-Search messages looks through the channels you can view in a server, newest first. `from: user` narrows it to one person, and a filter keeps only messages with a file. A result opens its channel at that message. Server search finds servers by name, where the site allows it.
+Search messages looks through the channels you can view in a server, newest first. A result opens its channel at that message. Server search finds servers by name, where the site allows it.
+
+The search box takes these filters, in any order and combined:
+
+| Filter                                       | Finds                                                                 |
+| -------------------------------------------- | --------------------------------------------------------------------- |
+| `"exact words"`                              | Messages with those words in that order                               |
+| `-word`, `-"exact words"`                    | Leaves out messages with them                                         |
+| `from:pat`, `-from:pat`                      | Messages by someone, or not by them                                   |
+| `in:general`                                 | One channel of the server                                             |
+| `has:file`, `image`, `video`, `link`, `poll` | Messages with one. `-has:` leaves them out                            |
+| `mentions:pat`                               | Messages that mention someone                                         |
+| `pinned:true`, `pinned:false`                | Pinned messages, or the others                                        |
+| `before:2026-11-01`, `after:`, `during:`     | Messages sent before, after or on a day. Also `today` and `yesterday` |
+
+Each filter shows as a chip under the box; select one to remove it.
 
 ## The command palette
 
