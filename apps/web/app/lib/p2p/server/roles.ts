@@ -129,8 +129,16 @@ export function deleteRole(cx: ServerCtx, room: string, role: string, reason?: s
   return cx.emit(room, 'role_del', () => ({ role, ...reasonField(reason) }))
 }
 
-export function assignRole(cx: ServerCtx, room: string, ik: string, role: string, reason?: string) {
-  return cx.emit(room, 'assign', () => ({ to: ik, role, ...reasonField(reason) }))
+// `via`: the automation doc a runner gives it for.
+export function assignRole(
+  cx: ServerCtx,
+  room: string,
+  ik: string,
+  role: string,
+  reason?: string,
+  via?: string
+) {
+  return cx.emit(room, 'assign', () => ({ to: ik, role, ...reasonField(reason), ...viaField(via) }))
 }
 
 // The onboarding Member role given to someone who was a member before the gate (`gf`): readers
@@ -149,7 +157,13 @@ export function revokeRole(
   reason?: string,
   via?: string
 ) {
-  if (ik === cx.me) return cx.emit(room, 'revoke', () => ({ to: ik, role, ...reasonField(reason) }))
+  if (ik === cx.me)
+    return cx.emit(room, 'revoke', () => ({
+      to: ik,
+      role,
+      ...reasonField(reason),
+      ...viaField(via),
+    }))
   return cx.emit(
     room,
     'revoke',

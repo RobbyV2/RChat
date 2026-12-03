@@ -30,7 +30,17 @@ pub struct Allowed<'a, B: Bit> {
     _bit: PhantomData<fn() -> B>,
 }
 
-impl<B: Bit> Allowed<'_, B> {
+impl<'a, B: Bit> Allowed<'a, B> {
+    /// What `may` allowed of action of `run` on `target`: only the executors' own checks make
+    /// one.
+    pub(super) fn decided(run: &'a Run<'a>, target: String) -> Allowed<'a, B> {
+        Allowed {
+            run,
+            target,
+            _bit: PhantomData,
+        }
+    }
+
     pub fn server(&self) -> &str {
         self.run.server
     }
@@ -81,13 +91,13 @@ pub(super) async fn seat(conn: &mut AnyConnection, server: &str, name: &str) -> 
 
 /// What `may_run` reads of a run besides the target: the owner's ungated standing, the member
 /// the run answers to (what they may do now and their rank), and the order guard.
-struct Sides {
-    owner: Standing<'static>,
+pub(super) struct Sides {
+    pub(super) owner: Standing<'static>,
     actor: Option<access::Actor<'static, String>>,
-    guard: bool,
+    pub(super) guard: bool,
 }
 
-async fn sides(conn: &mut AnyConnection, run: &Run<'_>) -> sqlx::Result<Sides> {
+pub(super) async fn sides(conn: &mut AnyConnection, run: &Run<'_>) -> sqlx::Result<Sides> {
     let owner = Standing {
         rank: ranks::rank_in(&mut *conn, run.server, &run.owner.name).await?,
         bits: run.owner.bits,
@@ -116,7 +126,7 @@ async fn sides(conn: &mut AnyConnection, run: &Run<'_>) -> sqlx::Result<Sides> {
 
 /// Whether action `i` of the run may reach `target` (`None`: a post no member wrote) with
 /// `reach`, and for a role, its rank.
-fn may<'a>(
+pub(super) fn may<'a>(
     run: &Run<'_>,
     i: usize,
     sides: &Sides,
@@ -143,7 +153,7 @@ fn may<'a>(
 }
 
 /// A name a member action may target: an account name, never a guest's or a key.
-fn member_name(name: &str) -> bool {
+pub(super) fn member_name(name: &str) -> bool {
     !name.starts_with('@') && !crate::ws::is_guest(name)
 }
 
@@ -191,7 +201,7 @@ fn merged(run: &Run<'_>, i: usize, target: &str) -> String {
 }
 
 /// The event's member, the target of a member action.
-fn member_of(run: &Run<'_>) -> Option<String> {
+pub(super) fn member_of(run: &Run<'_>) -> Option<String> {
     run.ev
         .and_then(|e| e.member.as_ref())
         .map(|m| m.name.clone())
@@ -450,29 +460,22 @@ async fn strip_roles(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
     if taken.is_empty() {
         return Ok(Acted::CantAct(target));
     }
-    let allowed: Allowed<'_, grants::AssignRoles> = Allowed {
-        run,
-        target: target.clone(),
-        _bit: PhantomData,
-    };
+    let allowed: Allowed<'_, grants::AssignRoles> = Allowed::decided(run, target.clone());
     let strip = Acting::automated(&allowed);
     let by = strip.actor().by();
     let mut tx = run.state.db.begin().await?;
     crate::db::lock_server(&mut tx, run.server).await?;
     let mut removed = 0;
     for id in taken {
-        if servers::revoke_role(&mut tx, run.server, &target, id, by.as_deref()).await? > 0 {
-            servers::record_role_member(
-                &mut tx,
-                run.server,
-                strip.actor(),
-                crate::api::audit::Action::RoleUnassign,
-                id,
-                &target,
-            )
-            .await?;
-            removed += 1;
-        }
+        removed += servers::unassign_in(
+            &mut tx,
+            run.server,
+            strip.actor(),
+            id,
+            &target,
+            by.as_deref(),
+        )
+        .await?;
     }
     tx.commit().await?;
     if removed == 0 {

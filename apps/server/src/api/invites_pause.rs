@@ -54,7 +54,7 @@ pub(crate) async fn pause_invites(
     let pause = JoinPause {
         until: pause_until(duration, now).map_err(|_| invalid())?,
     };
-    change(&state, manage, Some(&pause), now).await?;
+    pause_in(&state, &manage.managing(), Some(&pause), now).await?;
     Ok(Json(pause))
 }
 
@@ -77,7 +77,7 @@ pub(crate) async fn resume_invites(
 ) -> Result<Json<OkResp>, ApiError> {
     let access = server(&state, &user, &name).await?;
     let manage = access.grant::<grants::ManageInvites>(&state.db).await?;
-    change(&state, manage, None, state.clock.unix()).await?;
+    pause_in(&state, &manage.managing(), None, state.clock.unix()).await?;
     Ok(ok())
 }
 
@@ -87,9 +87,12 @@ async fn server(state: &AppState, user: &User, name: &str) -> Result<ServerAcces
     Ok(access)
 }
 
-async fn change(
+/// Pauses the server's joins until `pause` ends, or resumes them with `None`: the write, the
+/// audit entry and the server update. Pausing by hand and an automation's pause both go
+/// through it.
+pub(crate) async fn pause_in<B: grants::PausesJoins>(
     state: &AppState,
-    manage: grants::Granted<'_, grants::ManageInvites>,
+    manage: &grants::Managing<'_, B>,
     pause: Option<&JoinPause>,
     now: i64,
 ) -> Result<(), ApiError> {

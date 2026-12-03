@@ -641,6 +641,17 @@ export function sentence(entry: AuditEntry): Part[] {
       return [...actor, t(' paused invites')]
     case 'access.invites_resume':
       return [...actor, t(' resumed invites')]
+    case 'server.approval_window': {
+      const until = entry.details.until
+      return [
+        ...actor,
+        t(
+          typeof until === 'number'
+            ? ` asked for approval of everyone who joins until ${new Date(until * 1000).toLocaleString()}`
+            : ' asked for approval of everyone who joins for a while'
+        ),
+      ]
+    }
     case 'access.password_create':
       return [
         ...actor,

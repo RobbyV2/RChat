@@ -15,7 +15,9 @@ import {
 } from '../automation'
 import { isRecord } from '../bytes'
 import {
+  assignBit,
   BAN,
+  CHANNELS,
   KICK,
   MESSAGES,
   P,
@@ -23,6 +25,7 @@ import {
   ROLES,
   RULES_VERSION,
   SEND,
+  SERVER,
   tiered,
   TIMEOUT,
   VIEW,
@@ -47,6 +50,15 @@ const standing = ({ bits, rank }: Standing) => ({ bits, rank: tiered(rank) })
 
 // A runner carries out an action only when the doc's author and the runner each hold every
 // needed bit and each outrank the target and, for a role change, the role. Neither lends rights.
+// Whether a runner may carry out an action on the server itself or one of its channels: the
+// doc's author and the runner each hold every needed bit.
+export const mayRunHere = (
+  author: Standing,
+  runner: Standing,
+  needs: number,
+  rules: number = RULES_VERSION
+) => runs({ rules, needs, author: standing(author), runner: standing(runner) })
+
 export const mayRun = (
   author: Standing,
   runner: Standing,
@@ -100,20 +112,25 @@ export const mayAdmit = (
   (member.bits & ~MEMBER_OK) === 0 &&
   (member.bits & ~(author.bits & runner.bits)) === 0
 
+const ROLE_KINDS = new Set(['add_role', 'remove_role', 'toggle_role', 'hold', 'strip_roles'])
+
 const NEEDS = new Map<string, number>([
-  ['add_role', ROLES],
-  ['remove_role', ROLES],
-  ['toggle_role', ROLES],
   ['kick', KICK],
   ['ban', BAN],
   ['timeout', TIMEOUT],
   ['delete_message', MESSAGES],
-  ['hold', ROLES],
-  ['strip_roles', ROLES],
+  ['lock_channel', CHANNELS],
+  ['unlock_channel', CHANNELS],
+  ['slowmode', CHANNELS],
+  ['rename_channel', CHANNELS],
+  // Kick, and Manage server for the room's `joins` register.
+  ['pause_joins', KICK | SERVER],
 ])
 
-// The bits an action needs, or null for one runners never carry out.
-export const needsOf = (action: string) => NEEDS.get(action) ?? null
+// The bits an action needs under the room's `rules`, or null for one runners never carry out.
+// Giving and taking roles needs what the room's ACL asks of an `assign` or `revoke`.
+export const needsOf = (action: string, rules: unknown = RULES_VERSION) =>
+  ROLE_KINDS.has(action) ? assignBit(rules) : (NEEDS.get(action) ?? null)
 
 // Who is online, as far as this device knows.
 export interface Presence {

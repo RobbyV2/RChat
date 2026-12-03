@@ -280,6 +280,21 @@ for (const [name, build] of builds)
       expect(allowed).toBe(374)
     })
 
+    test("a run on the server or a channel needs only both sides' bits", async () => {
+      await load()
+      const low: Rank = { tier: 'role', pos: 1, tie: 'r1' }
+      const run = (author: number, runner: number) =>
+        mayRun({
+          rules: 5,
+          needs: P.ManageChannels,
+          author: { bits: author, rank: low },
+          runner: { bits: runner, rank: low },
+        })
+      expect(run(P.ManageChannels, P.ManageChannels)).toBe(true)
+      expect(run(P.ManageChannels, 0)).toBe(false)
+      expect(run(0, P.ManageChannels)).toBe(false)
+    })
+
     test('order, collapse and doc validation', async () => {
       await load()
       const runner = file('runner').cases

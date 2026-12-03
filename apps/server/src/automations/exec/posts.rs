@@ -126,13 +126,13 @@ async fn already(run: &Run<'_>, aid: &str) -> sqlx::Result<bool> {
 }
 
 /// The owner as the access gate reads a member: their account without site powers.
-async fn owner(run: &Run<'_>) -> sqlx::Result<Option<User>> {
+pub(super) async fn owner(run: &Run<'_>) -> sqlx::Result<Option<User>> {
     Ok(get_user(&run.state.db, &run.owner.name)
         .await?
         .map(|u| u.plain()))
 }
 
-fn num(id: &Option<Id>) -> Option<i64> {
+pub(super) fn num(id: &Option<Id>) -> Option<i64> {
     match id {
         Some(Id::Num(n)) => Some(*n),
         Some(Id::Str(_)) | None => None,
@@ -140,7 +140,7 @@ fn num(id: &Option<Id>) -> Option<i64> {
 }
 
 /// The event's channel, or the channel the action names.
-fn channel_of(run: &Run<'_>, place: &Place) -> Option<i64> {
+pub(super) fn channel_of(run: &Run<'_>, place: &Place) -> Option<i64> {
     match place {
         Place::Here => num(&run.ev.and_then(|e| e.channel.clone())),
         Place::Channel(id) => num(&Some(id.clone())),
@@ -149,7 +149,7 @@ fn channel_of(run: &Run<'_>, place: &Place) -> Option<i64> {
 
 /// What an error of the posting path came to: a channel the owner can't open or send in is
 /// skipped, the rest failed.
-fn refused(e: ApiError) -> Result<Acted, ApiError> {
+pub(super) fn refused(e: ApiError) -> Result<Acted, ApiError> {
     match e.status().as_u16() {
         404 => Ok(Acted::Skipped(Skip::Unseen)),
         403 => Ok(Acted::Skipped(Skip::CantSend)),
@@ -291,7 +291,7 @@ async fn mass_pings(run: &Run<'_>) -> sqlx::Result<bool> {
 
 /// The values a template of the run is rendered with. `{member.mention}` pings only with
 /// `ping` and a username that is no role's name.
-async fn vars_of(run: &Run<'_>, channel: i64, ping: bool) -> sqlx::Result<Vars> {
+pub(super) async fn vars_of(run: &Run<'_>, channel: i64, ping: bool) -> sqlx::Result<Vars> {
     let db = &run.state.db;
     let member = run.ev.and_then(|e| e.member.as_ref());
     let name = member.map(|m| m.name.clone()).unwrap_or_default();

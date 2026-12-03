@@ -86,28 +86,30 @@ struct StoredRun {
     needs: u32,
     author: StoredStanding,
     runner: StoredStanding,
-    target: StoredStanding,
+    #[serde(default)]
+    target: Option<StoredStanding>,
     #[serde(default)]
     role: Option<StoredRank>,
 }
 
-/// Whether a member's device carries out a P2P doc's action on a member: the doc's author and
-/// the runner each hold the needed bits and outrank the target and, for a role change, the role.
-/// Bits are wire bits of `rules`.
+/// Whether a member's device carries out a P2P doc's action on a member, or with no target on the
+/// server or a channel: the doc's author and the runner each hold the needed bits and outrank the
+/// target and, for a role change, the role. Bits are wire bits of `rules`.
 #[wasm_bindgen]
 pub fn automation_may_run(run: &str) -> bool {
     let Some(run) = read::<StoredRun>(run) else {
         return false;
     };
     access::may_run(&Run {
-        reach: match run.role {
-            Some(_) => Reach::Grant,
-            None => Reach::Member,
+        reach: match (&run.role, &run.target) {
+            (Some(_), _) => Reach::Grant,
+            (None, Some(_)) => Reach::Member,
+            (None, None) => Reach::Place,
         },
         needs: from_wire(run.needs, run.rules),
         owner: run.author.standing(run.rules),
         actor: None,
-        target: Some(((), run.target.standing(run.rules))),
+        target: run.target.as_ref().map(|t| ((), t.standing(run.rules))),
         picked: false,
         runner: Some(run.runner.standing(run.rules)),
         role: run.role.as_ref().map(StoredRank::rank),

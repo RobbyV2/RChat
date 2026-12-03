@@ -112,6 +112,9 @@ const wireAt = (rules: number, ...names: string[]) =>
 const wireOf = (...names: string[]) => wireAt(RULES_NEXT, ...names)
 // Whether a room of these rules has admins, closed rooms and managers of their own.
 export const adminRules = (rules: unknown) => typeof rules === 'number' && rules >= RULES_ADMINS
+// The bit giving and taking roles needs under `rules`: Assign roles from RULES_NEXT on, Manage
+// roles before.
+export const assignBit = (rules: unknown) => (atNext(rules) ? wireOf('AssignRoles') : ROLES)
 // What sending covered and what viewing covered before channels had bits of their own, as wire
 // bits of the rules that have them.
 export const followManagerBits = () => SERVER | wireOf('ManageWebhooks')

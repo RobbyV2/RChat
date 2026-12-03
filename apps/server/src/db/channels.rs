@@ -1,7 +1,8 @@
-//! Channel writes, each made with the Manage channels grant of the channel's server.
+//! Channel writes, each made with the Manage channels decision of the channel's server: a
+//! member's grant or an automation's run.
 
 use crate::api::access::ResolvedChannel;
-use crate::api::access::grants::{Granted, ManageChannels};
+use crate::api::access::grants::{ManageChannels, Managing};
 
 /// An on or off column of a channel.
 #[derive(Clone, Copy)]
@@ -15,7 +16,7 @@ pub(crate) enum Flag {
 
 pub(crate) async fn set_name(
     conn: &mut sqlx::AnyConnection,
-    _: &Granted<'_, ManageChannels>,
+    _: &Managing<'_, ManageChannels>,
     channel: &ResolvedChannel,
     name: &str,
 ) -> sqlx::Result<()> {
@@ -29,7 +30,7 @@ pub(crate) async fn set_name(
 
 pub(crate) async fn set_topic(
     conn: &mut sqlx::AnyConnection,
-    _: &Granted<'_, ManageChannels>,
+    _: &Managing<'_, ManageChannels>,
     channel: &ResolvedChannel,
     topic: Option<&str>,
 ) -> sqlx::Result<()> {
@@ -43,7 +44,7 @@ pub(crate) async fn set_topic(
 
 pub(crate) async fn set_slowmode(
     conn: &mut sqlx::AnyConnection,
-    _: &Granted<'_, ManageChannels>,
+    _: &Managing<'_, ManageChannels>,
     channel: &ResolvedChannel,
     seconds: i64,
 ) -> sqlx::Result<()> {
@@ -57,7 +58,7 @@ pub(crate) async fn set_slowmode(
 
 pub(crate) async fn set_user_limit(
     conn: &mut sqlx::AnyConnection,
-    _: &Granted<'_, ManageChannels>,
+    _: &Managing<'_, ManageChannels>,
     channel: &ResolvedChannel,
     limit: i64,
 ) -> sqlx::Result<()> {
@@ -71,7 +72,7 @@ pub(crate) async fn set_user_limit(
 
 pub(crate) async fn set_announcement(
     conn: &mut sqlx::AnyConnection,
-    _: &Granted<'_, ManageChannels>,
+    _: &Managing<'_, ManageChannels>,
     channel: &ResolvedChannel,
     on: bool,
     auto: bool,
@@ -87,7 +88,7 @@ pub(crate) async fn set_announcement(
 
 pub(crate) async fn set_follows_max(
     conn: &mut sqlx::AnyConnection,
-    _: &Granted<'_, ManageChannels>,
+    _: &Managing<'_, ManageChannels>,
     channel: &ResolvedChannel,
     limit: Option<i64>,
 ) -> sqlx::Result<()> {
@@ -101,7 +102,7 @@ pub(crate) async fn set_follows_max(
 
 pub(crate) async fn set_flag(
     conn: &mut sqlx::AnyConnection,
-    _: &Granted<'_, ManageChannels>,
+    _: &Managing<'_, ManageChannels>,
     channel: &ResolvedChannel,
     column: Flag,
     on: bool,
@@ -124,7 +125,7 @@ pub(crate) async fn set_flag(
 /// Deletes the channel, and unsets it as its server's system channel.
 pub(crate) async fn delete(
     conn: &mut sqlx::AnyConnection,
-    _: &Granted<'_, ManageChannels>,
+    _: &Managing<'_, ManageChannels>,
     channel: &ResolvedChannel,
 ) -> sqlx::Result<()> {
     sqlx::query("UPDATE servers SET system_channel_id = NULL WHERE system_channel_id = $1")

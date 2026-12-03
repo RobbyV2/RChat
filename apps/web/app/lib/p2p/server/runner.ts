@@ -25,8 +25,8 @@ export interface Turn {
   locked: boolean
   // Whether Pause all stops it.
   pausable: boolean
-  // A moderation op (a kick, ban, timeout, hold, role strip or redaction): it may use the share
-  // of the ACL rate kept for them. Posts leave that share alone.
+  // A moderation op (a kick, ban, timeout, hold, role strip, redaction or paused joins): it may
+  // use the share of the ACL rate kept for them. Posts and other changes leave that share alone.
   moderation: boolean
   // Whether the author and this runner both cover the action here.
   allowed: (s: Summary) => boolean
@@ -219,9 +219,9 @@ export type ActionKind =
   | 'sticky'
   | 'post_giveaway'
 
-// What a runner does with one action of a doc: a moderation kind or a post it carries out
-// through the ops the room has, or one it skips.
-export type Carry = 'moderation' | 'post' | 'not_built' | 'unknown'
+// What a runner does with one action of a doc: a moderation kind, a post or a change of roles,
+// channels or joins it carries out through the ops the room has, or one it skips.
+export type Carry = 'moderation' | 'post' | 'change' | 'not_built' | 'unknown'
 
 // What came of one action on this device.
 export type Carried = 'done' | 'skipped' | 'refused' | 'failed' | 'not_built' | 'unknown'
@@ -232,8 +232,9 @@ const never = (kind: never): Carry => {
 }
 
 // What a runner does with one action of a doc. Kicks, bans, timeouts, holds, role strips and
-// message deletes, and messages, replies, thread starts, reactions and pins are carried out; the
-// rest are not built on P2P yet.
+// message deletes; messages, replies, thread starts, reactions and pins; roles given and taken,
+// channel locks, slow mode and names, and paused joins are carried out; the rest are not built on
+// P2P yet.
 export const carry = (kind: string): Carry => {
   const k = kind as ActionKind
   switch (k) {
@@ -250,7 +251,7 @@ export const carry = (kind: string): Carry => {
     case 'add_role':
     case 'remove_role':
     case 'toggle_role':
-      return 'not_built'
+      return 'change'
     case 'reply':
     case 'send_message':
     case 'react':
@@ -269,8 +270,9 @@ export const carry = (kind: string): Carry => {
     case 'unlock_channel':
     case 'slowmode':
     case 'rename_channel':
-    case 'delete_older':
     case 'pause_joins':
+      return 'change'
+    case 'delete_older':
     case 'require_approval':
       return 'not_built'
     case 'counter_add':

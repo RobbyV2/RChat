@@ -1,7 +1,7 @@
 import type { LogEvent } from '../../audit_format'
-import { ROLES, timeouts } from '../acl/rules'
+import { assignBit, timeouts } from '../acl/rules'
 import type { Summary } from '../acl/summary'
-import { mayRun, needsOf } from '../automation_runner'
+import { mayRun, mayRunHere, needsOf, selfService } from '../automation_runner'
 import { viaOf } from '../automation_via'
 import { serverWire, type EventRecord } from '../db'
 import { permsOf, rankOf, roleRank } from '../state'
@@ -16,8 +16,8 @@ import { purgeLog } from './purges'
 export const LOG_PAGE = 50
 
 // What the log lists: invites, removals and bans, roles and who holds them, channels and their
-// rules, categories, settings, invite codes and moves to a new copy, and timeouts in rooms whose
-// rules read them. A member's own joining, leaving, profile and devices are left out.
+// rules, categories, settings, paused invites, invite codes and moves to a new copy, and timeouts
+// in rooms whose rules read them. A member's own joining, leaving, profile and devices are left out.
 const LOGGED = new Set([
   'add',
   'uninvite',
@@ -37,6 +37,7 @@ const LOGGED = new Set([
   'category',
   'chcat',
   'settings',
+  'joins',
   'code',
   'code_revoke',
   'upgrade',
@@ -163,30 +164,45 @@ const RAN_AS: Record<string, string[]> = {
   kick: ['kick'],
   ban: ['ban'],
   timeout: ['timeout'],
-  revoke: ['hold', 'strip_roles'],
+  assign: ['add_role', 'toggle_role'],
+  revoke: ['hold', 'strip_roles', 'remove_role', 'toggle_role'],
+  chperm: ['lock_channel', 'unlock_channel'],
+  channel: ['slowmode', 'rename_channel'],
+  joins: ['pause_joins'],
 }
 
 const standingOf = (s: Summary, ik: string) => ({ bits: permsOf(s, ik), rank: rankOf(s, ik) })
 
 // Whether the doc's author and the op's poster may both have run it for the doc: the doc has an
-// action the op can be, and both hold what it needs and outrank its member (and its role).
+// action the op can be, and both hold what it needs and outrank its member (and its role); a
+// role given is one either may hand out to anyone. An op on a channel or the room needs the
+// bits of both.
 const ranFor = (s: Summary, author: string, e: LogEvent, kinds: string[]) => {
   const to = typeof e.c.to === 'string' ? e.c.to : null
   const role = typeof e.c.role === 'string' ? e.c.role : null
-  return (
-    to !== null &&
-    kinds.some(kind => {
-      const needs = needsOf(kind) ?? ROLES
-      return mayRun(
-        standingOf(s, author),
-        standingOf(s, e.a),
-        needs,
-        { rank: rankOf(s, to) },
-        e.t === 'revoke' && role ? { rank: roleRank(s, role) } : undefined,
-        s.rules ?? undefined
-      )
-    })
-  )
+  const rules = s.rules ?? undefined
+  const a = standingOf(s, author)
+  const p = standingOf(s, e.a)
+  return kinds.some(kind => {
+    const needs = needsOf(kind, s.rules) ?? assignBit(s.rules)
+    if (e.t === 'chperm' || e.t === 'channel' || e.t === 'joins')
+      return mayRunHere(a, p, needs, rules)
+    if (to === null) return false
+    const ranks = mayRun(
+      a,
+      p,
+      needs,
+      { rank: rankOf(s, to) },
+      (e.t === 'revoke' || e.t === 'assign') && role ? { rank: roleRank(s, role) } : undefined,
+      rules
+    )
+    return (
+      ranks &&
+      (e.t !== 'assign' ||
+        role === null ||
+        selfService(s.roles[role]?.bits ?? 0, false, a.bits & p.bits, rules) === null)
+    )
+  })
 }
 
 // The name of the automation each op of `events` ran for, by op id: only an op whose `via` this

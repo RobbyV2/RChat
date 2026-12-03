@@ -96,12 +96,14 @@ export interface P2pRun {
   needs: number
   author: Standing
   runner: Standing
-  target: { rank: Rank }
+  // None for an action on the server or a channel.
+  target?: { rank: Rank }
   role?: Rank
 }
 
-// Whether a member's device carries out a doc's action on a member: the doc's author and the
-// runner each hold the needed bits and outrank the target and, for a role change, the role.
+// Whether a member's device carries out a doc's action on a member, or with no target on the
+// server or a channel: the doc's author and the runner each hold the needed bits and outrank the
+// target and, for a role change, the role.
 const storedRank = ({ tier, pos, tie }: Rank) => ({
   tier,
   pos,
@@ -116,7 +118,7 @@ export const mayRun = ({ rules: version, needs, author, runner, target, role }: 
       needs,
       author: stored(author),
       runner: stored(runner),
-      target: { rank: storedRank(target.rank) },
+      ...(target ? { target: { rank: storedRank(target.rank) } } : {}),
       role: role && storedRank(role),
     })
   )

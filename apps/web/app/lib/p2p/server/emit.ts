@@ -4,6 +4,7 @@ import { roomPauseContent, type RoomPause } from '../../invite_rules'
 import { FILE_KEEP_TEXT, fileKeepContent, fileKeepOk } from '../file_expiry'
 import { VISITORS_FULL_TEXT, visitorsContent, type VisitorsChange } from '../visitors'
 import { reasonField } from '../../audit_format'
+import { viaField } from '../automation_via'
 import { isRecord } from '../../bytes'
 import { deviceCertOk, genesisBundle, genesisSrv } from '../acl/binding'
 import { aclContentOk, checkedUnder, knownRules, RULES_VERSION, textOnlyRules } from '../acl/rules'
@@ -452,12 +453,20 @@ export async function setJoinMode(
 }
 
 // Pauses invites until `until` (ms; null until resumed), or resumes them with `pause` null.
-export async function setJoinsPause(cx: ServerCtx, room: string, pause: RoomPause | null) {
+// `via`: the automation doc a runner pauses them for.
+export async function setJoinsPause(
+  cx: ServerCtx,
+  room: string,
+  pause: RoomPause | null,
+  via?: string
+) {
   const s = cx.sumOf(room)
   if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
-  await cx.emit(room, 'joins', () =>
-    roomPauseContent(cx.sumOf(room).joins as Record<string, unknown> | null, pause)
-  )
+  await cx.emit(room, 'joins', () => {
+    const kept: Record<string, unknown> = { ...(cx.sumOf(room).joins ?? {}) }
+    delete kept.via
+    return { ...roomPauseContent(kept, pause), ...viaField(via) }
+  })
 }
 
 // Pauses or resumes every automation of the room; locked ones keep running.
@@ -602,7 +611,14 @@ export function addChannel(
 }
 
 // Restrictions and slow mode (seconds) too; a restriction off or slow mode 0 is left out.
-export function editChannel(cx: ServerCtx, room: string, id: string, patch: ChannelPatch) {
+// `via`: the automation doc a runner changes it for.
+export function editChannel(
+  cx: ServerCtx,
+  room: string,
+  id: string,
+  patch: ChannelPatch,
+  via?: string
+) {
   const cur = channelOf(cx.sumOf(room), id)
   if (!cur) throw new ServerError('Unknown channel')
   const supports = textOnlyRules(cx.sumOf(room).rules) && (cur.kind ?? 'text') === 'text'
@@ -622,11 +638,11 @@ export function editChannel(cx: ServerCtx, room: string, id: string, patch: Chan
   for (const k of ['restrict_view', 'restrict_send', 'sensitive'])
     if (next[k] !== true) delete next[k]
   if (!Number.isSafeInteger(next.slow) || (next.slow as number) <= 0) delete next.slow
-  return cx.emit(room, 'channel', () => next)
+  return cx.emit(room, 'channel', () => ({ ...next, ...viaField(via) }))
 }
 
 // A channel overwrite (`chperm`): `subj` is `r:<role>` or `u:<ik>`; allow and deny 0
-// clear it.
+// clear it. `via`: the automation doc a runner changes it for.
 export function setOverwrite(
   cx: ServerCtx,
   room: string,
@@ -634,7 +650,15 @@ export function setOverwrite(
   subj: string,
   allow: number,
   deny: number,
-  reason?: string
+  reason?: string,
+  via?: string
 ) {
-  return cx.emit(room, 'chperm', () => ({ ch, subj, allow, deny, ...reasonField(reason) }))
+  return cx.emit(room, 'chperm', () => ({
+    ch,
+    subj,
+    allow,
+    deny,
+    ...reasonField(reason),
+    ...viaField(via),
+  }))
 }

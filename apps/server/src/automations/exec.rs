@@ -1,9 +1,12 @@
 //! Running a claimed job: the checks before an automation runs, its owner's authority before
 //! each action, the actions, and the run it leaves in `automation_runs`.
 
+mod channels;
 mod moderation;
 mod posts;
+mod roles;
 
+pub use channels::{Placed, RENAME_EVERY};
 pub use moderation::Allowed;
 pub use posts::AutoPost;
 
@@ -85,6 +88,12 @@ pub enum Skip {
     CantSend,
     /// The automation ran more often than its posting bucket lets it.
     Rate,
+    /// The role is above what this automation can give: past its owner's rank or bits, or its
+    /// channel rules give access its owner doesn't have.
+    Above,
+    /// Its target changed too often: a channel renamed within 10 minutes, or 10 role changes of
+    /// one member by the automation within a minute.
+    Cap,
 }
 
 /// What a run came to, as `automation_runs.outcome` keeps it.
@@ -801,7 +810,9 @@ async fn act(run: &Run<'_>, i: usize, action: &Action) -> Acted {
             .unwrap_or_else(|e| Acted::Failed(e.to_string())),
         ActionKind::AddRole { .. }
         | ActionKind::RemoveRole { .. }
-        | ActionKind::ToggleRole { .. } => roles(run, action),
+        | ActionKind::ToggleRole { .. } => Box::pin(roles::act(run, i, &action.kind))
+            .await
+            .unwrap_or_else(|e| Acted::Failed(e.to_string())),
         ActionKind::Notify { .. }
         | ActionKind::Reply { .. }
         | ActionKind::SendMessage { .. }
@@ -822,7 +833,9 @@ async fn act(run: &Run<'_>, i: usize, action: &Action) -> Acted {
         | ActionKind::RenameChannel { .. }
         | ActionKind::DeleteOlder { .. }
         | ActionKind::PauseJoins { .. }
-        | ActionKind::RequireApproval { .. } => channels(run, action),
+        | ActionKind::RequireApproval { .. } => Box::pin(channels::act(run, i, &action.kind))
+            .await
+            .unwrap_or_else(|e| Acted::Failed(e.to_string())),
         ActionKind::CounterAdd { .. }
         | ActionKind::CounterSet { .. }
         | ActionKind::WebhookOut { .. }
@@ -830,16 +843,6 @@ async fn act(run: &Run<'_>, i: usize, action: &Action) -> Acted {
         | ActionKind::CreateRoom
         | ActionKind::PostGiveaway => kits(run, action),
     }
-}
-
-/// Roles given and taken.
-fn roles(_run: &Run<'_>, _action: &Action) -> Acted {
-    Acted::Skipped(Skip::NotBuilt)
-}
-
-/// Channel and server changes.
-fn channels(_run: &Run<'_>, _action: &Action) -> Acted {
-    Acted::Skipped(Skip::NotBuilt)
 }
 
 /// Counters, outgoing webhooks, tickets, rooms and giveaways.

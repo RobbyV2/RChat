@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { BAN, KICK, P, type Rank, ROLES, SEND, SERVER } from '../p2p/acl/rules'
+import { assignBit, BAN, KICK, P, type Rank, ROLES, SEND, SERVER } from '../p2p/acl/rules'
 import { type AutoDoc, type Held, topoOrder, type Want } from '../p2p/automation_docs'
 import {
   applyWant,
@@ -198,16 +198,17 @@ describe('the authority intersection', () => {
   })
 
   test('what each action needs; actions runners never carry out need nothing they can hold', () => {
-    expect(needsOf('add_role')).toBe(ROLES)
-    expect(needsOf('remove_role')).toBe(ROLES)
-    expect(needsOf('toggle_role')).toBe(ROLES)
+    for (const kind of ['add_role', 'remove_role', 'toggle_role', 'hold', 'strip_roles']) {
+      expect(needsOf(kind, 4)).toBe(ROLES)
+      expect(needsOf(kind, 5)).toBe(assignBit(5))
+    }
     expect(needsOf('kick')).toBe(KICK)
     expect(needsOf('ban')).toBe(BAN)
     expect(needsOf('timeout')).toBe(P.TimeoutMembers)
     expect(needsOf('delete_message')).toBe(P.ManageMessages)
-    expect(needsOf('hold')).toBe(ROLES)
-    expect(needsOf('strip_roles')).toBe(ROLES)
-    for (const other of ['send_message', 'quarantine', 'block', 'slowmode', 'toString', ''])
+    expect(needsOf('slowmode')).toBe(P.ManageChannels)
+    expect(needsOf('pause_joins')).toBe(KICK | P.ManageServer)
+    for (const other of ['send_message', 'quarantine', 'block', 'require_approval', 'toString', ''])
       expect(needsOf(other)).toBeNull()
     expect(SEND).toBe(P.SendMessages)
   })

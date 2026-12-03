@@ -340,6 +340,32 @@ pub struct ChannelPatch {
     topic: Option<Option<String>>,
 }
 
+impl ChannelPatch {
+    /// A change of the channel's send restriction alone.
+    pub(crate) fn send_restricted(on: bool) -> ChannelPatch {
+        ChannelPatch {
+            restrict_send: Some(on),
+            ..ChannelPatch::default()
+        }
+    }
+
+    /// A change of the channel's slow mode alone.
+    pub(crate) fn slowmode(seconds: i64) -> ChannelPatch {
+        ChannelPatch {
+            slowmode_seconds: Some(seconds),
+            ..ChannelPatch::default()
+        }
+    }
+
+    /// A change of the channel's name alone.
+    pub(crate) fn renamed(name: String) -> ChannelPatch {
+        ChannelPatch {
+            name: Some(name),
+            ..ChannelPatch::default()
+        }
+    }
+}
+
 /// Request body naming a user.
 #[derive(Deserialize, ToSchema)]
 pub struct UsernameReq {
@@ -4820,6 +4846,28 @@ pub(crate) async fn update_channel(
     Path(id): Path<i64>,
     Json(req): Json<ChannelPatch>,
 ) -> Result<Json<Channel>, ApiError> {
+    let channel = resolve_channel(&state.db, id, Some(&user), &Proof::none()).await?;
+    let manage = channel
+        .server()
+        .grant::<grants::ManageChannels>(&state.db)
+        .await?;
+    Box::pin(patch_channel(&state, &manage.managing(), &channel, req))
+        .await
+        .map(Json)
+}
+
+/// Changes `channel` as `PATCH /channels/{id}` does, with the Manage channels decision of its
+/// server: the checks, the writes, the audit entry and the events.
+pub(crate) async fn patch_channel(
+    state: &AppState,
+    manage: &grants::Managing<'_, grants::ManageChannels>,
+    channel: &ResolvedChannel,
+    req: ChannelPatch,
+) -> Result<Channel, ApiError> {
+    if manage.server() != channel.server().name() {
+        return Err(crate::api::access::not_found());
+    }
+    let id = channel.id();
     let ChannelPatch {
         name,
         slowmode_seconds,
@@ -4834,11 +4882,6 @@ pub(crate) async fn update_channel(
         auto_publish,
         topic,
     } = req;
-    let channel = resolve_channel(&state.db, id, Some(&user), &Proof::none()).await?;
-    channel
-        .server()
-        .grant::<grants::ManageChannels>(&state.db)
-        .await?;
     let (server, kind, old_name) = (
         channel.server().name().to_string(),
         channel.kind(),
@@ -4933,10 +4976,6 @@ pub(crate) async fn update_channel(
         }
         None => None,
     };
-    let manage = channel
-        .server()
-        .grant::<grants::ManageChannels>(&state.db)
-        .await?;
     let actor = manage.actor().clone();
     let mut tx = state.db.begin().await?;
     let old = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -4967,7 +5006,7 @@ pub(crate) async fn update_channel(
         ));
     }
     if (was_announcement, was_auto) != (announces, auto) {
-        channels::set_announcement(&mut tx, &manage, &channel, announces, auto).await?;
+        channels::set_announcement(&mut tx, manage, channel, announces, auto).await?;
     }
     let ended = if was_announcement && !announces {
         super::follows::end_source(&mut tx, Some(id), state.clock.unix()).await?
@@ -4989,19 +5028,19 @@ pub(crate) async fn update_channel(
                 "Channel name is taken",
             ));
         }
-        channels::set_name(&mut tx, &manage, &channel, channel_name).await?;
+        channels::set_name(&mut tx, manage, channel, channel_name).await?;
     }
     if let Some(text) = &topic {
-        channels::set_topic(&mut tx, &manage, &channel, text.as_deref()).await?;
+        channels::set_topic(&mut tx, manage, channel, text.as_deref()).await?;
     }
     if let Some(secs) = slowmode_seconds {
-        channels::set_slowmode(&mut tx, &manage, &channel, secs).await?;
+        channels::set_slowmode(&mut tx, manage, channel, secs).await?;
     }
     if let Some(limit) = user_limit {
-        channels::set_user_limit(&mut tx, &manage, &channel, limit).await?;
+        channels::set_user_limit(&mut tx, manage, channel, limit).await?;
     }
     if let Some(limit) = follows_max {
-        channels::set_follows_max(&mut tx, &manage, &channel, limit).await?;
+        channels::set_follows_max(&mut tx, manage, channel, limit).await?;
     }
     for (flag, value) in [
         (channels::Flag::MemberPosts, member_posts),
@@ -5011,7 +5050,7 @@ pub(crate) async fn update_channel(
         (channels::Flag::RestrictSend, restrict_send),
     ] {
         if let Some(on) = value {
-            channels::set_flag(&mut tx, &manage, &channel, flag, on).await?;
+            channels::set_flag(&mut tx, manage, channel, flag, on).await?;
         }
     }
     let changes = Details::new()
@@ -5078,7 +5117,7 @@ pub(crate) async fn update_channel(
     }
     tx.commit().await?;
     if !ended.is_empty() {
-        super::follows::changed_channels(&state, Some(id), ended).await?;
+        super::follows::changed_channels(state, Some(id), ended).await?;
     }
     let row = sqlx::query(
         "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish FROM channels WHERE id = $1",
@@ -5098,7 +5137,7 @@ pub(crate) async fn update_channel(
             server: server.clone(),
             channel_id: id,
         });
-        voice_rules_changed(&state, &server, Some(id)).await;
+        voice_rules_changed(state, &server, Some(id)).await;
     }
     state.hub.broadcast(match channel.name == old_name {
         true => WsEvent::ChannelUpdated {
@@ -5110,7 +5149,7 @@ pub(crate) async fn update_channel(
             channel: channel.clone(),
         },
     });
-    Ok(Json(channel))
+    Ok(channel)
 }
 
 /// Delete a channel
@@ -5188,7 +5227,7 @@ pub(crate) async fn delete_channel(
             .details(Details::new().channel(&gone).set("kind", kind.as_str())),
     )
     .await?;
-    channels::delete(&mut tx, &manage, &channel).await?;
+    channels::delete(&mut tx, &manage.managing(), &channel).await?;
     let layout = load_layout(&mut tx, &server).await?;
     if let Some(layout) = &layout {
         write_layout(&mut tx, &server, layout).await?;
@@ -6159,7 +6198,7 @@ async fn bump_roles_version(conn: &mut AnyConnection, server: &str) -> sqlx::Res
 }
 
 /// Lock the authorized role version and return its other fields for the audit entry.
-async fn lock_role_version(
+pub(crate) async fn lock_role_version(
     conn: &mut AnyConnection,
     server: ServerKey<'_>,
     id: i64,
@@ -6320,6 +6359,20 @@ async fn channel_limits(
         }
     }
     Ok(out)
+}
+
+/// Whether role `id`'s channel rules give access that the viewer of `access`, holding `mine`,
+/// doesn't have: `assign_role` refuses to give it then.
+pub(crate) async fn role_gives_more(
+    db: &Db,
+    access: &ServerAccess,
+    mine: i64,
+    id: i64,
+) -> Result<bool, ApiError> {
+    Ok(!channel_limits(db, access, mine, Some(id))
+        .await?
+        .grants
+        .is_empty())
 }
 
 /// Whether taking role `id` of `server` off a member can widen their channel access: one of its
@@ -7155,18 +7208,7 @@ pub(crate) async fn assign_role(
     }
     let actor = actor.staff_if(access.site_admin() && !gives(member, own));
     let by = (target != user.username).then_some(user.username.as_str());
-    let added = roles::assign(&mut tx, &locked, &target, by).await?;
-    if added > 0 {
-        record_role_member(
-            &mut tx,
-            &key,
-            &actor,
-            audit::Action::RoleAssign,
-            id,
-            &target,
-        )
-        .await?;
-    }
+    let added = assign_in(&mut tx, &locked, &actor, &target, by).await?;
     tx.commit().await?;
     if added > 0 {
         announce_member_roles(&state, &key, &target).await;
@@ -7248,18 +7290,7 @@ pub(crate) async fn unassign_role(
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, &key).await?;
     let by = (target != user.username).then_some(user.username.as_str());
-    let removed = revoke_role(&mut tx, &key, &target, id, by).await?;
-    if removed > 0 {
-        record_role_member(
-            &mut tx,
-            &key,
-            &actor,
-            audit::Action::RoleUnassign,
-            id,
-            &target,
-        )
-        .await?;
-    }
+    let removed = unassign_in(&mut tx, &key, &actor, id, &target, by).await?;
     tx.commit().await?;
     match removed {
         0 => Err(not_found("Not assigned")),
@@ -7268,6 +7299,49 @@ pub(crate) async fn unassign_role(
             Ok(ok())
         }
     }
+}
+
+/// Gives the locked role to `target`, `by` someone else when named, and records it as `actor`
+/// when they didn't hold it: the rows added. Assigning by hand and an automation's grant both
+/// go through it.
+pub(crate) async fn assign_in(
+    tx: &mut AnyConnection,
+    role: &roles::LockedRole,
+    actor: &audit::Actor,
+    target: &str,
+    by: Option<&str>,
+) -> Result<u64, ApiError> {
+    let added = roles::assign(&mut *tx, role, target, by).await?;
+    if added > 0 {
+        record_role_member(
+            tx,
+            role.server(),
+            actor,
+            audit::Action::RoleAssign,
+            role.id(),
+            target,
+        )
+        .await?;
+    }
+    Ok(added)
+}
+
+/// Takes role `id` of `server` from `target`, `by` someone else when named, and records it as
+/// `actor` when they held it: the rows removed. Taking a role by hand and an automation's
+/// removal both go through it.
+pub(crate) async fn unassign_in(
+    tx: &mut AnyConnection,
+    server: &str,
+    actor: &audit::Actor,
+    id: i64,
+    target: &str,
+    by: Option<&str>,
+) -> Result<u64, ApiError> {
+    let removed = revoke_role(&mut *tx, server, target, id, by).await?;
+    if removed > 0 {
+        record_role_member(tx, server, actor, audit::Action::RoleUnassign, id, target).await?;
+    }
+    Ok(removed)
 }
 
 /// Gives role `id` to `username`, `by` someone else when named.

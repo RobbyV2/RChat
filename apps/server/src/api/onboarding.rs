@@ -515,6 +515,38 @@ pub(crate) async fn reprompt(
     }))
 }
 
+/// Opens the approval window of the server `manage` changes until `until` (Unix seconds,
+/// `servers.raid_until`), audited as its actor: everyone who joins while it lasts keeps needing
+/// a moderator's approval while onboarding is on. False when a window already lasts as long.
+pub(crate) async fn approval_window(
+    db: &Db,
+    manage: &grants::Managing<'_, grants::Kick>,
+    until: i64,
+) -> Result<bool, ApiError> {
+    let server = manage.server();
+    let mut tx = db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let opened = sqlx::query(
+        "UPDATE servers SET raid_until = $2 WHERE name = $1 AND (raid_until IS NULL OR raid_until < $2)",
+    )
+    .bind(server)
+    .bind(until)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if opened {
+        audit::record(
+            &mut tx,
+            Entry::new(server, manage.actor(), Action::ApprovalWindow)
+                .details(Details::new().set("until", until)),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(opened)
+}
+
 pub mod members;
 #[cfg(test)]
 mod tests;

@@ -1,6 +1,6 @@
 import type { AutoEvent } from '../../automation'
 import { isRecord } from '../../bytes'
-import { canView, MESSAGES, ROLES, timeouts } from '../acl/rules'
+import { assignBit, canView, MESSAGES, timeouts } from '../acl/rules'
 import type { Summary } from '../acl/summary'
 import { mayRun, needsOf, type Standing } from '../automation_runner'
 import { chanFactsOf, memberOf, membershipOf, permsOf, rankOf, roleRank } from '../state'
@@ -73,7 +73,7 @@ const mayTake = (r: ModRun, target: string, role: string) =>
   mayRun(
     standingOf(r.s, r.author),
     standingOf(r.s, r.me),
-    ROLES,
+    assignBit(r.s.rules),
     { rank: rankOf(r.s, target) },
     { rank: roleRank(r.s, role) },
     r.s.rules ?? undefined
@@ -96,7 +96,7 @@ const holds = (r: ModRun, target: string, role: string) => {
 // event's channel, holds what it needs and outranks the member it acts on (`mayRun`). A timeout
 // needs a room whose rules read timeouts; a hold needs the Member role.
 export const mayCarry = (r: ModRun, a: ModAction): boolean => {
-  const needs = needsOf(a.kind)
+  const needs = needsOf(a.kind, r.s.rules)
   const target = targetOf(r, a)
   if (needs === null || !target) return false
   const ch = r.event.channel

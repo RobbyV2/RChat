@@ -543,6 +543,14 @@ pub(crate) async fn enter(
     .bind(username)
     .execute(&mut *conn)
     .await?;
+    let latched = sqlx::query("UPDATE member_onboarding SET approval_required = 1 WHERE server = $1 AND username = $2 AND EXISTS(SELECT 1 FROM servers s WHERE s.name = $1 AND s.raid_until > $3)")
+        .bind(server)
+        .bind(username)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+    kept.approval_required = kept.approval_required || latched > 0;
     let facts = facts(
         &mut *conn,
         server,

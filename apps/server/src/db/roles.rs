@@ -11,6 +11,16 @@ pub(crate) struct LockedRole {
     id: i64,
 }
 
+impl LockedRole {
+    pub(crate) fn server(&self) -> &str {
+        &self.server
+    }
+
+    pub(crate) fn id(&self) -> i64 {
+        self.id
+    }
+}
+
 /// A text column of a role.
 #[derive(Clone, Copy)]
 pub(crate) enum Text {

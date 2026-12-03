@@ -226,7 +226,7 @@ export const varsOf = (s: Summary, name: (ik: string) => string, server: string,
   ping: false,
 })
 
-const roomName = (cx: ServerCtx, room: string) =>
+export const roomName = (cx: ServerCtx, room: string) =>
   nameOf(cx.sumOf(room), cx.local.display)?.name ?? 'P2P server'
 
 // Whether the post of `a` for this run is there already: a message of its slot in its channel

@@ -2,7 +2,7 @@
 //! itself, so no event is lost and each job carries what its trigger promises.
 
 use rchat_automation::eval::{self, Author, Id, Member};
-use rchat_automation::model::Trigger;
+use rchat_automation::model::{ActionKind, RoleRef, Trigger};
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::{AnyConnection, Row};
@@ -173,7 +173,8 @@ pub async fn event(
     let mut room = (state.limits.automation_jobs_per_server - queued).max(0);
     let payload = ev.payload(old, &chain);
     let key = ev.key();
-    for (i, (id, _)) in fired.into_iter().enumerate() {
+    let mut held: Option<Vec<i64>> = None;
+    for (i, (id, a)) in fired.into_iter().enumerate() {
         let skipped = |why| Detail {
             job: Kind::Event.name(),
             event: Some(key.clone()),
@@ -207,12 +208,28 @@ pub async fn event(
             continue;
         }
         let dedupe = format!("{id}:{key}");
+        let toggled = match (ev.member(), toggles(a)) {
+            (Some(member), list) if !list.is_empty() => {
+                let held = match &mut held {
+                    Some(held) => held,
+                    None => held.insert(roles_of(conn, server, member).await?),
+                };
+                let mut with = payload.clone();
+                with["toggles"] = list
+                    .into_iter()
+                    .map(|(aid, role)| (aid, Value::Bool(!held.contains(&role))))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into();
+                Some(with)
+            }
+            (_, _) => None,
+        };
         let job = NewJob {
             server: Some(server),
             username: ev.member(),
             automation: Some(id),
             kind: Kind::Event,
-            payload: &payload,
+            payload: toggled.as_ref().unwrap_or(&payload),
             cause,
             due_at: now,
             dedupe: Some(&dedupe),
@@ -223,6 +240,32 @@ pub async fn event(
         }
     }
     Ok(out)
+}
+
+/// The `toggle_role` actions of `a` that name a role, by `aid`: each is resolved to add or
+/// remove when its job is made, from the roles the member holds then, so a run again never flips
+/// it back.
+fn toggles(a: &rchat_automation::model::Automation) -> Vec<(String, i64)> {
+    a.actions
+        .iter()
+        .filter_map(|action| match &action.kind {
+            ActionKind::ToggleRole {
+                role: RoleRef::Id(Id::Num(role)),
+            } => Some((action.aid.clone(), *role)),
+            _ => None,
+        })
+        .collect()
+}
+
+async fn roles_of(conn: &mut AnyConnection, server: &str, member: &str) -> sqlx::Result<Vec<i64>> {
+    sqlx::query("SELECT role_id FROM user_roles WHERE server = $1 AND username = $2")
+        .bind(server)
+        .bind(member)
+        .fetch_all(&mut *conn)
+        .await?
+        .iter()
+        .map(|r| r.try_get(0))
+        .collect()
 }
 
 /// `event` when an automation of `server` listens to `kind`: nothing else is read or built for

@@ -105,6 +105,49 @@ impl<B: Bit> Acting<B> {
     }
 }
 
+/// The decision that `actor` uses `B` on the server `access` opened, on no member: a member's
+/// grant (`Granted::managing`), or an automation's run within its owner's rights
+/// (`Managing::automated`, from `automations::exec::Placed`).
+pub struct Managing<'a, B: Bit> {
+    access: &'a ServerAccess,
+    actor: Actor,
+    _bit: PhantomData<fn() -> B>,
+}
+
+/// The bits that pause and resume a server's joins: Manage invites by hand, Kick for an
+/// automation.
+pub trait PausesJoins: Bit {}
+
+impl PausesJoins for ManageInvites {}
+impl PausesJoins for Kick {}
+
+impl<'a, B: Bit> Managing<'a, B> {
+    /// What an automation's run was allowed to do, in the server its owner opened as `access`:
+    /// `None` for another server.
+    pub fn automated(
+        access: &'a ServerAccess,
+        placed: &crate::automations::exec::Placed<B>,
+    ) -> Option<Managing<'a, B>> {
+        (access.name() == placed.server()).then(|| Managing {
+            access,
+            actor: Actor::automation(placed.acts()),
+            _bit: PhantomData,
+        })
+    }
+
+    pub fn access(&self) -> &'a ServerAccess {
+        self.access
+    }
+
+    pub fn server(&self) -> &'a str {
+        self.access.name()
+    }
+
+    pub fn actor(&self) -> &Actor {
+        &self.actor
+    }
+}
+
 /// The decision that the viewer may lift the ban of `target` that `banner` set: Ban, and a rank
 /// that lets them (`ServerAccess::lifts_from`). Only `Granted::lift` makes one.
 pub struct Lifted<'a> {
@@ -229,6 +272,15 @@ impl<'a, B: Bit> Granted<'a, B> {
 
     pub fn actor(&self) -> &Actor {
         &self.actor
+    }
+
+    /// The decision as the shared writes on the server itself take it.
+    pub fn managing(&self) -> Managing<'a, B> {
+        Managing {
+            access: self.access,
+            actor: self.actor.clone(),
+            _bit: PhantomData,
+        }
     }
 
     /// Whether `username` (lowercase) is a member of the server, which a holder of `B` may know.

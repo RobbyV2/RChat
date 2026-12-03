@@ -37,7 +37,7 @@ mod hooks;
 pub mod inbox;
 pub mod instance;
 pub mod instance_audit;
-mod invites_pause;
+pub(crate) mod invites_pause;
 pub mod join_modes;
 pub mod link_previews;
 pub mod lookup;
