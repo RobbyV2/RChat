@@ -1,0 +1,159 @@
+import { ask, sendTo } from '../asks'
+import {
+  hostedJoinSteps,
+  hostedOnboarding,
+  hostedWaiting,
+  p2pJoinSteps,
+  p2pOnboarding,
+  p2pWaiting,
+  type JoinSteps,
+  type OnboardingSource,
+  type WaitingList,
+} from '../automation_source'
+import { runGate, type GateProgress, type GateSetup } from '../p2p/member_gate'
+import { ROLES } from '../p2p/acl/rules'
+import { viewCan } from '../p2p/roles'
+import { managesAutomationsIn } from '../p2p/state'
+import { myPerms } from '../selectors'
+import { Perm, hasPerm } from '../types'
+import { defineFeature, featureAt, isUnsupported, notInDms } from './feature'
+import { fromStore, type Live } from './live'
+import type { HostedServer, P2pRoom } from './place'
+
+// A server's onboarding as its screens use it, the same on both sides: the config (read, saved,
+// asked again), the viewer's own way in, and the waiting list its moderators act on. Ids are
+// strings here; a hosted server's are numbers on the wire.
+
+export interface Named {
+  id: string
+  name: string
+}
+
+export interface OnboardingAt {
+  side: 'hosted' | 'p2p'
+  source: OnboardingSource
+  steps: JoinSteps
+  waiting: WaitingList
+  // The viewer may change the onboarding.
+  manages: Live<boolean>
+  // The viewer may let people in and send them to the waiting room.
+  moderates: Live<boolean>
+  // The roles a config may name (not @everyone), and the text channels.
+  roles: () => Named[]
+  textChannels: () => Named[]
+  // An id of this side as a config holds it.
+  wireId: (id: string) => string | number
+  // P2P: sets up the Member role (give it to everyone in, then take the bits off @everyone).
+  gate: ((setup: GateSetup, onStep?: (p: GateProgress) => void) => Promise<GateProgress>) | null
+}
+
+export type OnboardingPlace = HostedServer | P2pRoom
+
+const hosted = (place: HostedServer): OnboardingAt => {
+  const { account, server } = place
+  const { store } = account
+  const api = {
+    serverOnboarding: (name: string) => sendTo(account, ask.serverOnboarding(name)),
+    saveServerOnboarding: (name: string, config: Parameters<typeof ask.saveServerOnboarding>[1]) =>
+      sendTo(account, ask.saveServerOnboarding(name, config)),
+    askToAgreeAgain: (name: string, hold: boolean) =>
+      sendTo(account, ask.askToAgreeAgain(name, hold)),
+    agreeServerRules: (name: string, version: number) =>
+      sendTo(account, ask.agreeServerRules(name, version)),
+    answerServerOnboarding: (name: string, answers: Record<string, string[]>) =>
+      sendTo(account, ask.answerServerOnboarding(name, answers)),
+    checkServerOnboarding: (name: string) => sendTo(account, ask.checkServerOnboarding(name)),
+    waitingMembers: (name: string, cursor?: string) =>
+      sendTo(account, ask.waitingMembers(name, cursor)),
+    letIn: (name: string, username: string, anyway: boolean) =>
+      sendTo(account, ask.letIn(name, username, anyway)),
+    sendToWaitingRoom: (name: string, username: string, reason?: string) =>
+      sendTo(account, ask.sendToWaitingRoom(name, username, reason)),
+  }
+  const detail = () => store.getState().servers[server]
+  return {
+    side: 'hosted',
+    source: hostedOnboarding(api, server),
+    steps: hostedJoinSteps(api, server),
+    waiting: hostedWaiting(api, server),
+    manages: fromStore(store, s => {
+      const perms = myPerms(s, server)
+      return hasPerm(perms, Perm.ManageAutomations) && hasPerm(perms, Perm.ManageChannels)
+    }),
+    moderates: fromStore(store, s => hasPerm(myPerms(s, server), Perm.Kick)),
+    roles: () => (detail()?.roles ?? []).map(r => ({ id: String(r.id), name: r.name })),
+    textChannels: () =>
+      (detail()?.channels ?? [])
+        .filter(c => c.kind === 'text')
+        .map(c => ({ id: String(c.id), name: c.name })),
+    wireId: id => Number(id),
+    gate: null,
+  }
+}
+
+// The servers this tab runs; another tab running them refuses here.
+const ELSEWHERE = 'Open this server in the tab that runs your P2P servers'
+
+const peer = (place: P2pRoom): OnboardingAt => {
+  const { app, room } = place
+  const host = () => {
+    const s = app.p2pServer.onboardingHost()
+    if (!s) throw new Error(ELSEWHERE)
+    return s
+  }
+  const through = {
+    get me() {
+      return host().me
+    },
+    get local() {
+      return host().local
+    },
+    sumOf: (r: string) => host().sumOf(r),
+    docsOf: (r: string) => host().docsOf(r),
+    postDoc: (r: string, kind: 'onb', ch: string, c: Record<string, unknown>) =>
+      host().postDoc(r, kind, ch, c),
+    myAdmission: (r: string) => host().myAdmission(r),
+    answerOnboarding: (r: string, v: number | null, a: Record<string, string[]> | null) =>
+      host().answerOnboarding(r, v, a),
+    waitingList: (r: string) => host().waitingList(r),
+    letIn: (r: string, ik: string) => host().letIn(r, ik),
+    holdMember: (r: string, ik: string, reason?: string) => host().holdMember(r, ik, reason),
+  }
+  const view = () => app.useP2p.getState().servers[room]
+  const nameOf = (ik: string) => view()?.members.find(m => m.ik === ik)?.name ?? ik.slice(0, 8)
+  return {
+    side: 'p2p',
+    source: p2pOnboarding(through, room),
+    steps: p2pJoinSteps(through, room),
+    waiting: p2pWaiting(through, room, nameOf),
+    manages: fromStore(app.useP2p, s => {
+      const h = app.p2pServer.onboardingHost()
+      return !!s.me && !!s.servers[room] && !!h && managesAutomationsIn(h.sumOf(room), s.me)
+    }),
+    moderates: fromStore(app.useP2p, s => {
+      const v = s.servers[room]
+      return !!v && viewCan(v, ROLES)
+    }),
+    roles: () => (view()?.roles ?? []).map(r => ({ id: r.id, name: r.name })),
+    textChannels: () =>
+      (view()?.channels ?? [])
+        .filter(c => c.kind === 'text')
+        .map(c => ({ id: c.id, name: c.name })),
+    wireId: id => id,
+    gate: (setup, onStep) => runGate(host(), room, setup, 50, onStep),
+  }
+}
+
+export const onboarding = defineFeature<OnboardingAt>('onboarding', {
+  hostedServer: hosted,
+  p2pRoom: peer,
+  hostedDm: () => notInDms(),
+  p2pDm: () => notInDms(),
+})
+
+// The onboarding of a server or a room, which both have.
+export const onboardingOf = (place: OnboardingPlace): OnboardingAt => {
+  const here = featureAt(onboarding, place)
+  if (isUnsupported(here)) throw new Error(here.line)
+  return here
+}

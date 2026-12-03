@@ -2646,6 +2646,7 @@ describe('server settings in the settings dialog', () => {
       'channels',
       'invites',
       'access',
+      'onboarding',
       'features',
       'files',
       'webhooks',

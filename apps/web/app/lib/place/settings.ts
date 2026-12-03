@@ -37,11 +37,12 @@ const hosted = (account: AccountSession, server: string): PlaceSettings => {
           s.servers[server] !== undefined && s.me !== null,
           serverAdminPerms(s, server),
           s.settings.server_profiles !== false,
+          s.settings.server_onboarding !== false,
         ] as const
       },
-      ([here, perms, profiles]) => {
+      ([here, perms, profiles, onboarding]) => {
         if (!here || perms === 0n) return null
-        const viewer = { perms, builtin: server === 'rchat', profiles }
+        const viewer = { perms, builtin: server === 'rchat', profiles, onboarding }
         return serverSettingsSections(viewer).map((id): SettingsSection => ({
           id,
           label: SERVER_SECTION_LABELS[id],

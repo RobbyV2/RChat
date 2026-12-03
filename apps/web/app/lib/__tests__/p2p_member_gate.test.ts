@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { canView, P } from '../p2p/acl/rules'
 import type { Summary } from '../p2p/acl/summary'
-import { bridgesOf, GATE_BITS, gatePlan, type GateProgress, runGate } from '../p2p/member_gate'
+import {
+  bridgesOf,
+  GATE_BITS,
+  gatePlan,
+  type GateProgress,
+  runGate,
+  takenBits,
+} from '../p2p/member_gate'
 import { chanFactsOf } from '../p2p/state'
 import { general, Hub, joinWithCode, makeMember, ManualClock, pump } from './p2p_server_net'
 
@@ -69,6 +76,25 @@ describe('the plan', () => {
       total: 3,
       done: false,
     })
+  })
+})
+
+describe('a gate without waiting rooms', () => {
+  test('takes only Send messages from @everyone, so people who wait read what everyone reads', () => {
+    const s = {
+      rules: 5,
+      owners: ['own'],
+      members: { a: { m: 'join', roles: ['mem'] } },
+      roles: { mem: { pos: 1, bits: GATE_BITS } },
+      everyone: GATE_BITS,
+      channels: { chat: {} },
+      overwrites: {},
+      visitors: null,
+    } as unknown as Summary
+    const setup = { role: 'mem', name: 'Member', waitingRooms: [], talk: false }
+    expect(takenBits(setup)).toBe(P.SendMessages)
+    expect(gatePlan(s, setup)).toMatchObject({ everyone: P.SendMessages, done: false })
+    expect(gatePlan({ ...s, everyone: P.ViewChannel }, setup)).toMatchObject({ done: true })
   })
 })
 

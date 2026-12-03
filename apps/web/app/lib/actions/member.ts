@@ -6,6 +6,7 @@ import { askKick, openBan, openReport, openTimeout } from '../place/moderation'
 import { HostedServer } from '../place/place'
 import { featureAt, isUnsupported } from '../place/feature'
 import { invites as invitesFeature } from '../place/invites'
+import { onboarding as onboardingFeature } from '../place/onboarding'
 import {
   AtSign,
   Check,
@@ -279,6 +280,24 @@ export const memberActions: Action[] = [
     run: onSeat(({ server, user }, ctx) =>
       askKick(HostedServer.open(ctx.acct, server), user.username)
     ),
+  },
+  {
+    id: 'member_send_to_waiting_room',
+    title: 'Send to the Waiting Room',
+    danger: true,
+    ...onMemberOrAuthor,
+    order: 401,
+    available: ctx => ctx.s.settings.server_onboarding !== false && moderates(Perm.Kick)(ctx),
+    run: onSeat(({ server, user }, ctx) => {
+      const here = featureAt(onboardingFeature, HostedServer.open(ctx.acct, server))
+      if (isUnsupported(here)) return
+      ctx.acct.store.getState().askConfirm({
+        title: 'Send to the Waiting Room',
+        body: 'They keep their roles but can only read until a moderator lets them in again.',
+        confirm: 'Send',
+        action: () => void here.waiting.hold(user.username),
+      })
+    }),
   },
   {
     id: 'member_revoke_invites',

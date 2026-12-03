@@ -8,6 +8,7 @@ import { featureAt, isUnsupported } from '../place/feature'
 import { webhooks as webhooksFeature, type HookRow } from '../place/webhooks'
 import { outgoingWebhooks as outgoingFeature, type OutRow } from '../place/outgoing_webhooks'
 import { invites as invitesFeature } from '../place/invites'
+import { onboarding as onboardingFeature } from '../place/onboarding'
 import { viewingActions } from './viewing'
 
 import {
@@ -851,6 +852,26 @@ export const peerServer = identityActions(identity => {
         if (!t || !r) return
         if (t.m.roles.includes(r.id)) takeRole(t.v, t.m, r, ctx.acct)
         else void identity().p2pServer.assignRole(t.v.id, t.m.ik, r.id)
+      },
+    },
+    {
+      id: 'p2p_member_send_to_waiting_room',
+      title: 'Send to the Waiting Room',
+      danger: true,
+      ...onMember,
+      order: 401,
+      available: ctx => actsOn(ctx, P.ManageRoles)?.m.m === 'join',
+      run: ctx => {
+        const t = memberOf(ctx)
+        if (!t) return
+        const here = featureAt(onboardingFeature, P2pRoom.open(identity(), t.v.id))
+        if (isUnsupported(here)) return
+        ctx.acct.store.getState().askConfirm({
+          title: 'Send to the Waiting Room',
+          body: 'This takes the Member role from them. Only a Let in gives it back.',
+          confirm: 'Send',
+          action: () => void here.waiting.hold(t.m.ik),
+        })
       },
     },
     {

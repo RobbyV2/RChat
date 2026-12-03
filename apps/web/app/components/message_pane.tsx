@@ -1,4 +1,5 @@
 'use client'
+import { JoinBanner } from './onboarding_join'
 import { Name } from './name'
 import { asAccount } from '../lib/people'
 import { personName } from '../lib/names'
@@ -617,6 +618,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
           </MessageList>
           <div className="relative shrink-0">
             <ComposerStatus />
+            <JoinBanner />
             {selecting && !wide ? <SelectionBar scope={scope} sheet /> : <Composer />}
           </div>
         </>

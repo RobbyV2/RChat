@@ -702,12 +702,13 @@ describe("a P2P member's menu", () => {
       ['Contact details', false],
       ['Roles', false],
       ['Kick Carol', true],
+      ['Send to the Waiting Room', true],
       ['Transfer Ownership', true],
       ['Report Member', false],
       ['Ban Carol', true],
       ['Copy Identity Key', false],
     ])
-    expect(list[3].icon).toBe(Crown)
+    expect(list[4].icon).toBe(Crown)
     expect(list[1].submenu?.map(i => [i.label, i.checked])).toEqual([
       ['Mods', true],
       ['Helpers', false],

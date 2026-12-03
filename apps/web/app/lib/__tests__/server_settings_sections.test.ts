@@ -19,7 +19,7 @@ describe('serverSettingsSections', () => {
   })
 
   test('the built-in server has no Delete, and its Access needs Manage server', () => {
-    expect(sections(ALL_PERMS, true)).toEqual(ALL.filter(s => s !== 'delete'))
+    expect(sections(ALL_PERMS, true)).toEqual(ALL.filter(s => s !== 'delete' && s !== 'onboarding'))
     expect(sections(Perm.ManageInvites, true)).toEqual(['invites'])
   })
 
@@ -47,7 +47,8 @@ describe('serverSettingsSections', () => {
       [Perm.ManageWebhooks, ['invites', 'integrations']],
       [Perm.ManageAdmins, ['invites', 'members']],
       [Perm.AssignRoles, ['invites', 'members']],
-      [Perm.Kick, ['invites', 'members']],
+      [Perm.Kick, ['invites', 'onboarding', 'members']],
+      [Perm.ManageAutomations, ['invites', 'onboarding']],
       [Perm.BanMembers, ['invites', 'members', 'bans']],
       [Perm.TimeoutMembers, ['invites', 'members']],
       [Perm.ViewAuditLog, ['invites', 'audit']],

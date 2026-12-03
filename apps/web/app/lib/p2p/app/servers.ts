@@ -31,6 +31,8 @@ import type { WireV2 } from '../event_v2'
 import { slowChanged } from '../roles'
 import type { RoleMetaPatch } from '../server/roles'
 import type { ReportAbout } from '../server/reports'
+import type { P2pDocHost, P2pJoinHost, P2pWaitingHost } from '../../automation_source'
+import type { GateHost } from '../member_gate'
 import { parseRoomPause, pauseUntil } from '../../invite_rules'
 import { parseFileKeep } from '../file_expiry'
 import { roomHooks } from '../hooks'
@@ -65,6 +67,9 @@ import { identityScopeKey } from './host'
 import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
 import type { Cancel } from '../../clock'
+
+// What a server's onboarding screens act through.
+type OnboardingHost = P2pDocHost & P2pJoinHost & P2pWaitingHost & GateHost
 
 // Messages stored here that match (search panel). `from` is matched against member names.
 export interface P2pSearchArgs {
@@ -1032,6 +1037,9 @@ export function createServersPart(
     report: (room: string, about: ReportAbout, reason: string, note: string) =>
       withServers(s => s.report(room, about, reason, note)),
     reports: (room: string) => state.servers?.reports(room) ?? Promise.resolve([]),
+    // What a server's onboarding screens act through: the servers this tab runs, or null when
+    // another tab runs them.
+    onboardingHost: (): OnboardingHost | null => state.servers ?? null,
     queuedReports: (room: string) => state.servers?.queuedReports(room) ?? Promise.resolve(0),
     reportsRev: () => state.servers?.reportsRev ?? 0,
     setReportStatus: (id: string, status: ReportStatus) =>

@@ -1,4 +1,5 @@
 'use client'
+import { JoinBanner } from '../onboarding_join'
 import { Button, IconButton } from '../controls'
 import { identityScopeKey } from '../../lib/p2p/app/host'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -274,6 +275,7 @@ function IdentityChatBody(props: ChatBodyProps) {
         </MessageList>
         <div className="relative shrink-0">
           <ComposerStatus />
+          <JoinBanner />
           {!shut && (storageFull || props.peerFull) && (
             <GateNote data-p2p-full role="status">
               <CircleAlert size={16} className="shrink-0 text-error" aria-hidden />

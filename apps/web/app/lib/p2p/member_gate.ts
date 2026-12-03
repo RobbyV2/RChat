@@ -1,6 +1,7 @@
 // The Member-role gate of a P2P server. A P2P server has no pending state, so onboarding gates
 // by a role: Member holds View channels and Send messages, everyone already in the server gets
-// it first, and only then @everyone loses the two bits everywhere but the waiting rooms. The
+// it first, and only then @everyone loses the two bits everywhere but the waiting rooms (only
+// Send messages where people who wait read everything everyone reads). The
 // steps are ordinary ACL ops of the device that runs them, so a run can stop anywhere and the
 // next one goes on from what the server shows.
 import { isRecord } from '../bytes'
@@ -44,6 +45,11 @@ export interface GatePlan {
 
 const roomRule = (talk: boolean) => (talk ? GATE_BITS : P.ViewChannel)
 
+// What @everyone loses: with waiting rooms both bits (people who wait see only those rooms),
+// without them only Send messages (people who wait read what everyone reads).
+export const takenBits = (setup: Pick<GateSetup, 'waitingRooms'>) =>
+  setup.waitingRooms.length ? GATE_BITS : P.SendMessages
+
 // What is left to do for `setup` in the server `s` shows now.
 export const gatePlan = (s: Summary, setup: GateSetup): GatePlan => {
   const role = setup.role !== null && s.roles[setup.role] ? setup.role : null
@@ -67,7 +73,7 @@ export const gatePlan = (s: Summary, setup: GateSetup): GatePlan => {
     const rule = s.overwrites[ch]?.[EVERYONE_RULE]
     return s.channels[ch] !== undefined && (rule?.allow ?? 0) !== want
   })
-  const everyone = s.everyone & GATE_BITS
+  const everyone = s.everyone & takenBits(setup)
   const bits = role === null ? 0 : (s.roles[role]?.bits ?? 0) & GATE_BITS
   return {
     role,
@@ -148,7 +154,8 @@ export async function runGate(
   const allow = roomRule(setup.talk)
   for (const ch of plan.rooms) await host.setOverwrite(room, ch, EVERYONE_RULE, allow, 0)
   for (const bit of [P.SendMessages, P.ViewChannel])
-    if ((host.sumOf(room).everyone & bit) !== 0) await host.setRoleBit(room, EVERYONE, bit, false)
+    if ((takenBits(setup) & bit) !== 0 && (host.sumOf(room).everyone & bit) !== 0)
+      await host.setRoleBit(room, EVERYONE, bit, false)
   const end = at()
   onProgress?.(end)
   return { role, ...end }

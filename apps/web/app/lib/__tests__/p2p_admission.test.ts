@@ -216,7 +216,7 @@ describe('the waiting list of a hosted server', () => {
   test('pages through the API and lets in and holds by username', async () => {
     const row = (username: string, state: string): WaitingMember =>
       ({
-        user: { username },
+        user: { username, display_name: username },
         state,
         joined_at: 5,
         account_created_at: 1,
@@ -239,8 +239,15 @@ describe('the waiting list of a hosted server', () => {
     }
     const list = hostedWaiting(api, 'club')
     expect(await list.list()).toEqual([
-      { id: 'frank', state: 'pending', joinedAt: 5000, missing: ['approval'], answers: {} },
-      { id: 'gail', state: 'held', joinedAt: 5000, missing: ['held'], answers: {} },
+      {
+        id: 'frank',
+        name: 'frank',
+        state: 'pending',
+        joinedAt: 5000,
+        missing: ['approval'],
+        answers: {},
+      },
+      { id: 'gail', name: 'gail', state: 'held', joinedAt: 5000, missing: ['held'], answers: {} },
     ])
     await list.letIn('frank', true)
     await list.hold('gail', 'Spam')

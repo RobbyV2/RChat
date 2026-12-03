@@ -15,6 +15,7 @@ export type ServerSettingsSection =
   | 'features'
   | 'profiles'
   | 'access'
+  | 'onboarding'
   | 'roles'
   | 'channels'
   | 'members'
@@ -32,6 +33,7 @@ export const SERVER_SECTION_LABELS: Record<ServerSettingsSection, string> = {
   features: 'Features',
   profiles: 'Server profiles',
   access: 'Access',
+  onboarding: 'Onboarding',
   roles: 'Roles',
   channels: 'Channels',
   members: 'Members',
@@ -48,6 +50,8 @@ export interface ServerSettingsViewer {
   builtin: boolean
   // The site has server profiles on.
   profiles: boolean
+  // The site has server onboarding on.
+  onboarding?: boolean
 }
 
 // The sections the viewer sees, in nav order. Invites shows to everyone who can open the settings.
@@ -55,6 +59,7 @@ export const serverSettingsSections = ({
   perms,
   builtin,
   profiles,
+  onboarding = true,
 }: ServerSettingsViewer): ServerSettingsSection[] => {
   const can = (perm: bigint) => hasPerm(perms, perm)
   const manage = can(Perm.ManageServer)
@@ -67,6 +72,7 @@ export const serverSettingsSections = ({
     features: manage,
     profiles: manage && profiles,
     access: manage || (!builtin && can(Perm.ManageInvites)),
+    onboarding: onboarding && !builtin && (can(Perm.ManageAutomations) || can(Perm.Kick)),
     roles: can(Perm.ManageRoles),
     channels: can(Perm.ManageChannels),
     members: can(Perm.ManageAdmins) || hasBit(perms, MEMBER_SEARCH_PERMS),
@@ -116,6 +122,11 @@ const ROWS: Record<ServerSettingsSection, RowText> = {
     label: 'Access',
     line: 'Who can join and read, passwords and guests.',
     keywords: ['password', 'join', 'guests', 'public', 'member list'],
+  },
+  onboarding: {
+    label: 'Onboarding',
+    line: 'Rules, questions and the waiting list for new members.',
+    keywords: ['rules', 'questions', 'waiting room', 'waiting list', 'let in', 'welcome'],
   },
   roles: { label: 'Roles', keywords: ['permissions', 'role'] },
   channels: {
@@ -186,6 +197,7 @@ export const ROOM_SECTIONS = [
   'channels',
   'invites',
   'access',
+  'onboarding',
   'features',
   'files',
   'webhooks',
@@ -218,6 +230,10 @@ export const ROOM_SECTION_TEXT: Record<RoomSettingsSection, { label: string; key
     access: {
       label: 'Access',
       keywords: ['join mode', 'password', 'history', 'earlier messages', 'new members'],
+    },
+    onboarding: {
+      label: 'Onboarding',
+      keywords: ['rules', 'questions', 'waiting room', 'member role', 'let in', 'welcome'],
     },
     members: { label: 'Members', keywords: ['member', 'kick', 'roles'] },
     bans: { label: 'Bans', keywords: ['banned', 'unban'] },

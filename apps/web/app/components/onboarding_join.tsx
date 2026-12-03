@@ -1,0 +1,219 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import type { MyJoining, OnboardingConfig } from '../lib/automation_source'
+import { onboarding, type OnboardingAt } from '../lib/place/onboarding'
+import { isUnsupported } from '../lib/place/feature'
+import { useFeature } from '../lib/place/react'
+import { missingLine } from '../lib/onboarding_text'
+import { errorText } from '../lib/store'
+import { useClock } from '../lib/client/react'
+import { Button } from './controls'
+import { GateNote } from './gate_note'
+import { Row, Stack } from './layout'
+import { Dialog, FieldError, sectionCls } from './ui'
+
+const REFRESH_MS = 30_000
+
+// Where the viewer stands in a server with onboarding, kept fresh: on mount, every half minute
+// (a P2P server's setup may arrive later) and after each step they take.
+function useJoining(at: OnboardingAt) {
+  const clock = useClock()
+  const [mine, setMine] = useState<MyJoining | null>(null)
+  const [config, setConfig] = useState<OnboardingConfig | null>(null)
+  const refresh = useCallback(() => {
+    at.source.load().then(
+      s => {
+        setConfig(s.config)
+        if (s.enabled) at.steps.mine().then(setMine, () => {})
+        else setMine(null)
+      },
+      () => {}
+    )
+  }, [at])
+  useEffect(() => {
+    refresh()
+    return clock.every(REFRESH_MS, refresh)
+  }, [refresh, clock])
+  return { mine, setMine, config, refresh }
+}
+
+// The line in a server's composer area for a member who isn't let in yet, or who is asked to
+// agree to the rules again, with the steps a dialog takes them through. Nothing in a DM.
+export function JoinBanner() {
+  const here = useFeature(onboarding)
+  return isUnsupported(here) ? null : <Banner at={here} />
+}
+
+function Banner({ at }: { at: OnboardingAt }) {
+  const { mine, setMine, config, refresh } = useJoining(at)
+  const [open, setOpen] = useState(false)
+  if (!mine || !config) return null
+  const due = mine.rulesDue !== null
+  if (mine.state === 'in' && !due) return null
+  const line =
+    mine.state === 'held'
+      ? 'A moderator has to let you in.'
+      : mine.state === 'pending'
+        ? "You're not in yet. Finish joining this server first."
+        : 'Agree to the updated rules to keep talking.'
+  return (
+    <>
+      <GateNote data-join-banner role="status">
+        <span className="min-w-0 flex-1">{line}</span>
+        {mine.state !== 'held' && (
+          <Button variant="tonal" onClick={() => setOpen(true)}>
+            {mine.state === 'pending' ? 'Finish joining' : 'Read the rules'}
+          </Button>
+        )}
+      </GateNote>
+      {open && (
+        <JoinSteps
+          at={at}
+          mine={mine}
+          config={config}
+          onDone={next => {
+            setMine(next)
+            if (next.state === 'in' && next.rulesDue === null) setOpen(false)
+            refresh()
+          }}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  )
+}
+
+// The rules to agree to, the questions asked before joining, and what else is left, with a step
+// for each the member takes here.
+function JoinSteps({
+  at,
+  mine,
+  config,
+  onDone,
+  onClose,
+}: {
+  at: OnboardingAt
+  mine: MyJoining
+  config: OnboardingConfig
+  onDone: (next: MyJoining) => void
+  onClose: () => void
+}) {
+  const rules = config.rules ?? { version: 0, items: [] }
+  const version = mine.rulesDue ?? rules.version ?? 0
+  const behind = mine.rulesDue !== null
+  const questions = (config.questions ?? []).filter(q => (q.when ?? 'before') === 'before')
+  const [picks, setPicks] = useState<Record<string, string[]>>(mine.answers)
+  const [agreed, setAgreed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const step = (run: () => Promise<MyJoining>) => {
+    setBusy(true)
+    setError(null)
+    run()
+      .then(onDone, (e: unknown) => setError(errorText(e)))
+      .finally(() => setBusy(false))
+  }
+  const left = mine.missing.map(m => missingLine(m)).filter((line): line is string => line !== null)
+  const toggle = (q: string, choice: string, one: boolean) =>
+    setPicks(p => {
+      const had = p[q] ?? []
+      const next = one
+        ? [choice]
+        : had.includes(choice)
+          ? had.filter(c => c !== choice)
+          : [...had, choice]
+      return { ...p, [q]: next }
+    })
+  return (
+    <Dialog title={mine.state === 'pending' ? 'Finish joining' : 'The rules'} onClose={onClose}>
+      <Stack gap="lg" data-join-steps>
+        {(rules.items?.length ?? 0) > 0 && (
+          <Stack gap="sm">
+            <p className={sectionCls}>Rules</p>
+            {rules.intro && <p className="text-sm text-on-surface-variant">{rules.intro}</p>}
+            <ol className="list-inside list-decimal text-sm text-on-surface">
+              {(rules.items ?? []).map(r => (
+                <li key={r.id}>{r.text}</li>
+              ))}
+            </ol>
+            {behind && (
+              <Row gap="sm" wrap>
+                <Row as="label" gap="xs" text="sm">
+                  <input
+                    type="checkbox"
+                    checked={agreed}
+                    onChange={e => setAgreed(e.target.checked)}
+                  />
+                  I&apos;ve read the rules and agree
+                </Row>
+                <Button
+                  variant="filled"
+                  disabled={!agreed}
+                  busy={busy}
+                  onClick={() => step(() => at.steps.agree(version))}
+                >
+                  Agree
+                </Button>
+              </Row>
+            )}
+          </Stack>
+        )}
+        {mine.state === 'pending' && questions.length > 0 && (
+          <Stack gap="md">
+            {questions.map(q => {
+              const one = (q.kind ?? 'single') === 'single'
+              return (
+                <fieldset key={q.id} className="min-w-0">
+                  <legend className="text-sm font-medium text-on-surface">
+                    {q.title}
+                    {q.required ? '' : ' (optional)'}
+                  </legend>
+                  {q.help && <p className="text-xs text-on-surface-variant">{q.help}</p>}
+                  <Stack gap="2xs">
+                    {(q.options ?? []).map(o => (
+                      <Row as="label" key={o.id} gap="xs" text="sm">
+                        <input
+                          type={one ? 'radio' : 'checkbox'}
+                          name={`q-${q.id}`}
+                          checked={(picks[q.id ?? ''] ?? []).includes(o.id ?? '')}
+                          onChange={() => toggle(q.id ?? '', o.id ?? '', one)}
+                        />
+                        {o.label}
+                      </Row>
+                    ))}
+                  </Stack>
+                </fieldset>
+              )
+            })}
+            <Row gap="sm">
+              <Button
+                variant="filled"
+                busy={busy}
+                onClick={() => step(() => at.steps.answer(picks))}
+              >
+                Save answers
+              </Button>
+            </Row>
+          </Stack>
+        )}
+        {left.length > 0 && (
+          <Stack gap="xs">
+            <p className={sectionCls}>Still to do</p>
+            <ul className="list-inside list-disc text-sm text-on-surface-variant">
+              {left.map(line => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </Stack>
+        )}
+        <FieldError message={error} />
+        <Row gap="sm" justify="end">
+          <Button busy={busy} onClick={() => step(() => at.steps.check())}>
+            Check now
+          </Button>
+        </Row>
+      </Stack>
+    </Dialog>
+  )
+}

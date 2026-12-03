@@ -265,6 +265,8 @@ export const p2pJoinSteps = (host: P2pJoinHost, room: string): JoinSteps => {
 export interface WaitingMember {
   // The username on a hosted server, the identity key on a P2P one.
   id: string
+  // The name shown for them.
+  name: string
   state: 'pending' | 'held'
   joinedAt: number | null
   missing: string[]
@@ -297,6 +299,7 @@ export const hostedWaiting = (api: HostedWaitingApi, server: string): WaitingLis
       for (const w of page.items)
         out.push({
           id: w.user.username,
+          name: w.user.display_name,
           state: w.state === 'held' ? 'held' : 'pending',
           joinedAt: w.joined_at * 1000,
           missing: kindsOf(w.missing),
@@ -329,8 +332,13 @@ export interface P2pWaitingHost {
 }
 
 // On a P2P server a moderator's Let in always lets in: the role is all a device can give.
-export const p2pWaiting = (host: P2pWaitingHost, room: string): WaitingList => ({
-  list: async () => (await host.waitingList(room)).map(({ ik, ...row }) => ({ id: ik, ...row })),
+export const p2pWaiting = (
+  host: P2pWaitingHost,
+  room: string,
+  nameOf: (ik: string) => string = ik => ik
+): WaitingList => ({
+  list: async () =>
+    (await host.waitingList(room)).map(({ ik, ...row }) => ({ id: ik, name: nameOf(ik), ...row })),
   letIn: id => host.letIn(room, id),
   hold: (id, reason) => host.holdMember(room, id, reason),
 })
