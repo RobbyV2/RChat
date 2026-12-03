@@ -1,5 +1,5 @@
 import { time } from '../platform/time'
-import { openFrame, parseFrame, sealFrame, type FrameJob, type ReceiverReply } from './e2ee'
+import { openFrame, parseFrame, sealFrame, type FrameJob, type ReceiverReply } from './frame'
 import { instanceTag, type FrameKey, type FrameKeys } from './keys'
 
 // The worker side of the frame transforms (run by p2p.worker.ts, the app's one worker script):
