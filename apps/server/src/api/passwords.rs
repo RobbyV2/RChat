@@ -12,6 +12,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use rchat_perms::invites;
 
+use crate::api::access::keys::ServerKey;
 use crate::api::access::perms::Perm;
 use crate::api::access::{
     Proof, ServerAccess, code_lookup, grants, password_lookup, resolve_server,
@@ -22,9 +23,9 @@ use crate::api::rare::{self, Rare};
 use crate::api::servers::guard_rchat;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, JoinedVia, OkResp, ServerSummaryLite, check_len, ok,
-    placeholders,
 };
-use crate::db::{Db, NO_EXTRA_HASH, NO_PERMANENT_HASH, User, lock_server, now};
+use crate::db::invites as stored;
+use crate::db::{Db, User, lock_server};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -295,8 +296,6 @@ fn password_row(r: &sqlx::any::AnyRow, t: i64) -> sqlx::Result<ServerPassword> {
     })
 }
 
-const COLUMNS: &str = "id, label, created_by, created_at, expires_at, max_uses, uses, revoked_at, CASE WHEN code IS NOT NULL THEN 'standing' WHEN code_lookup IS NOT NULL THEN 'link' ELSE 'password' END, channel_id, link_code, link_code_sealed, guests_only";
-
 /// What a list shows of a link's kept code: the code to whoever made the link, the last 4
 /// characters to anyone else who lists it.
 enum Shown {
@@ -373,8 +372,6 @@ async fn listed(
     Ok(out)
 }
 
-const LIVE: &str = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses)";
-
 /// The answer when the server holds as many live extra passwords as `own` (a link made with
 /// Create invites alone) may fill.
 fn full(own: bool, live: i64) -> ApiError {
@@ -399,30 +396,6 @@ fn member_full() -> ApiError {
         "You have as many working invites here as you can. Revoke one first",
         &rchat_settings::items::MEMBER_INVITES_LIVE,
     )
-}
-
-/// The working invite links `username` made in `server`.
-async fn own_live(db: &Db, server: &str, username: &str, t: i64) -> Result<i64, ApiError> {
-    let sql = format!(
-        "SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND created_by = $3 AND code_lookup IS NOT NULL AND {LIVE}"
-    );
-    Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(server)
-        .bind(t)
-        .bind(username)
-        .fetch_one(db)
-        .await?
-        .try_get(0)?)
-}
-
-async fn live_count(db: &Db, server: &str, t: i64) -> Result<i64, ApiError> {
-    let sql = format!("SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND {LIVE}");
-    Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(server)
-        .bind(t)
-        .fetch_one(db)
-        .await?
-        .try_get(0)?)
 }
 
 /// Which extra passwords a list shows.
@@ -491,7 +464,7 @@ pub(crate) async fn list_passwords(
         let _may_manage_server = access.grant::<grants::ManageServer>(db).await?;
     }
     let permanent = access.has_permanent_password(db).await?;
-    let closed = protected && !permanent && live_count(db, access.name(), t).await? == 0;
+    let closed = protected && !permanent && stored::live_count(db, access.key(), t).await? == 0;
     if !invites && !own {
         return Ok(Json(ServerPasswords {
             protected,
@@ -508,16 +481,14 @@ pub(crate) async fn list_passwords(
             .filter(|m| !m.is_empty()),
     };
     let size = limit.unwrap_or(PAGE).clamp(1, PAGE);
-    let sql = format!(
-        "SELECT {COLUMNS} FROM server_passwords WHERE server = $1 AND id < $2 AND ($3 = '' OR (created_by = $3 AND code_lookup IS NOT NULL)) ORDER BY id DESC LIMIT $4"
-    );
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(access.name())
-        .bind(before.unwrap_or(i64::MAX))
-        .bind(maker.as_deref().unwrap_or(""))
-        .bind(size + 1)
-        .fetch_all(db)
-        .await?;
+    let rows = stored::page(
+        db,
+        access.key(),
+        before.unwrap_or(i64::MAX),
+        maker.as_deref().unwrap_or(""),
+        size + 1,
+    )
+    .await?;
     let more = rows.len() as i64 > size;
     let mut passwords = listed(
         db,
@@ -710,7 +681,8 @@ pub(crate) async fn create_password(
         if access.lite().join_mode == JoinMode::Closed {
             return Err(ApiError::conflict(StatusCode::BAD_REQUEST, CLOSED));
         }
-        if own_live(db, access.name(), &user.username, t).await? >= state.limits.member_invites_live
+        if stored::own_live(db, access.key(), &user.username, t).await?
+            >= state.limits.member_invites_live
         {
             return Err(member_full());
         }
@@ -728,7 +700,7 @@ pub(crate) async fn create_password(
         true => member_share(live_max),
         false => live_max,
     };
-    if live_count(db, access.name(), t).await? >= room {
+    if stored::live_count(db, access.key(), t).await? >= room {
         return Err(full(right.own_only(), live_max));
     }
     if access.is_permanent_password(db, &secret).await? {
@@ -738,12 +710,7 @@ pub(crate) async fn create_password(
         ));
     }
     let lookup = password_lookup(db, access.name(), &secret).await?;
-    let taken = sqlx::query("SELECT 1 FROM server_passwords WHERE server = $1 AND lookup = $2")
-        .bind(access.name())
-        .bind(&lookup)
-        .fetch_optional(db)
-        .await?
-        .is_some();
+    let taken = stored::lookup_taken(db, access.key(), &lookup).await?;
     if taken {
         return Err(ApiError::conflict(
             StatusCode::BAD_REQUEST,
@@ -762,51 +729,46 @@ pub(crate) async fn create_password(
     let created_by = actor.named().map(str::to_string);
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
-    let sql = format!(
-        "INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at, expires_at, max_uses, code_lookup, channel_id, guests_only) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $11, $14, $15 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $9 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $10 AND ($12 = 0 OR ((SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND created_by = $5 AND code_lookup IS NOT NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $13 AND NOT EXISTS(SELECT 1 FROM servers WHERE name = $1 AND join_mode = 'closed'))) RETURNING {COLUMNS}"
-    );
-    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(access.name())
-        .bind(&label)
-        .bind(NO_EXTRA_HASH)
-        .bind(&lookup)
-        .bind(&created_by)
-        .bind(t)
-        .bind(expires_at)
-        .bind(max_uses)
-        .bind(room)
-        .bind(state.limits.server_invites_stored)
-        .bind(&found_by)
-        .bind(i64::from(right.own_only()))
-        .bind(state.limits.member_invites_live)
-        .bind(channel_id.filter(|_| link))
-        .bind(i64::from(guests_only))
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| match &e {
-            sqlx::Error::Database(d) if d.is_unique_violation() => ApiError::conflict(
-                StatusCode::BAD_REQUEST,
-                "That password was already used here. Pick another one",
-            ),
-            _ => ApiError::from(e),
-        })?;
-    let Some(row) = row else {
+    let row = stored::add(
+        &mut tx,
+        access.key(),
+        &stored::NewExtra {
+            label: label.as_deref(),
+            lookup: &lookup,
+            created_by: created_by.as_deref(),
+            at: t,
+            expires_at,
+            max_uses,
+            room,
+            stored_max: state.limits.server_invites_stored,
+            found_by: found_by.as_deref(),
+            own_only: right.own_only(),
+            own_max: state.limits.member_invites_live,
+            channel_id: channel_id.filter(|_| link),
+            guests_only,
+        },
+    )
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(d) if d.is_unique_violation() => ApiError::conflict(
+            StatusCode::BAD_REQUEST,
+            "That password was already used here. Pick another one",
+        ),
+        _ => ApiError::from(e),
+    })?;
+    let Some((held, row)) = row else {
         drop(tx);
         let own = right.own_only();
-        let closed = sqlx::query("SELECT 1 FROM servers WHERE name = $1 AND join_mode = 'closed'")
-            .bind(access.name())
-            .fetch_optional(db)
-            .await?
-            .is_some();
+        let closed = stored::is_closed(db, access.key()).await?;
         return Err(match () {
             () if own && closed => ApiError::conflict(StatusCode::BAD_REQUEST, CLOSED),
             () if own
-                && own_live(db, access.name(), &user.username, t).await?
+                && stored::own_live(db, access.key(), &user.username, t).await?
                     >= state.limits.member_invites_live =>
             {
                 member_full()
             }
-            () if live_count(db, access.name(), t).await? >= room => full(own, live_max),
+            () if stored::live_count(db, access.key(), t).await? >= room => full(own, live_max),
             () => ApiError::limit(
                 StatusCode::BAD_REQUEST,
                 "Too many old passwords. They are removed 30 days after they stop working",
@@ -823,19 +785,18 @@ pub(crate) async fn create_password(
             &binding,
             &secret,
         );
-        sqlx::query(
-            "UPDATE server_passwords SET link_code = $1, link_code_sealed = $2 WHERE id = $3",
+        stored::keep_code(
+            &mut tx,
+            &held,
+            match sealed {
+                Some(_) => "",
+                None => secret.as_str(),
+            },
+            sealed,
         )
-        .bind(match sealed {
-            Some(_) => "",
-            None => secret.as_str(),
-        })
-        .bind(sealed)
-        .bind(info.id)
-        .execute(&mut *tx)
         .await?;
     }
-    let opened = !right.own_only() && open_closed(&mut tx, access.name()).await?;
+    let opened = !right.own_only() && stored::open_closed(&mut tx, access.key()).await?;
     audit::record(
         &mut tx,
         Entry::new(access.name(), &actor, Action::PasswordCreate)
@@ -878,18 +839,13 @@ pub(crate) fn kind_word(kind: PasswordKind) -> &'static str {
     }
 }
 
-/// The kind of the extra password `id`, its label and who made it, for `member.join` audit
-/// entries.
+/// The kind of the extra password that opened the server for `access`, its label and who made
+/// it, for `member.join` audit entries.
 pub(crate) async fn joined_with(
     conn: &mut sqlx::AnyConnection,
-    id: i64,
+    access: &ServerAccess,
 ) -> sqlx::Result<Option<(PasswordKind, Option<String>, Option<String>)>> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM server_passwords WHERE id = $1"
-    )))
-    .bind(id)
-    .fetch_optional(&mut *conn)
-    .await?;
+    let row = stored::opened_with(conn, access).await?;
     row.map(|r| password_row(&r, 0).map(|p| (p.kind, p.label, p.created_by)))
         .transpose()
 }
@@ -915,20 +871,19 @@ fn code_taken() -> ApiError {
 
 async fn standing_link_on(
     conn: &mut sqlx::AnyConnection,
-    server: &str,
+    server: ServerKey<'_>,
     mode: JoinMode,
 ) -> Result<Option<InviteLinkInfo>, ApiError> {
     if mode == JoinMode::Closed {
         return Ok(None);
     }
-    let row: Option<(String, Option<String>)> = sqlx::query_as("SELECT code,label FROM server_passwords WHERE server=$1 AND code IS NOT NULL AND revoked_at IS NULL ORDER BY id DESC LIMIT 1")
-        .bind(server).fetch_optional(conn).await?;
+    let row = stored::standing(conn, server).await?;
     Ok(match row {
         Some((code, label)) => Some(InviteLinkInfo {
             custom: label.as_deref() == Some(CUSTOM_LABEL),
             ..InviteLinkInfo::of(code)
         }),
-        None if mode == JoinMode::Name => Some(name_link(server)),
+        None if mode == JoinMode::Name => Some(name_link(server.name())),
         None => None,
     })
 }
@@ -974,7 +929,7 @@ impl NewLink {
         db: &Db,
         conn: &mut sqlx::AnyConnection,
         limits: &crate::limits::Limits,
-        server: &str,
+        server: ServerKey<'_>,
         created_by: Option<&str>,
         t: i64,
     ) -> Result<Option<i64>, ApiError> {
@@ -982,22 +937,14 @@ impl NewLink {
             if let Some(id) = self.try_insert(conn, limits, server, created_by, t).await? {
                 return Ok(Some(id));
             }
-            let collided = sqlx::query(
-                "SELECT 1 FROM server_passwords WHERE code_lookup=$1 OR (server=$2 AND lookup=$3)",
-            )
-            .bind(&self.found_by)
-            .bind(server)
-            .bind(&self.lookup)
-            .fetch_optional(&mut *conn)
-            .await?
-            .is_some();
+            let collided = stored::collides(conn, server, &self.found_by, &self.lookup).await?;
             if !collided {
                 return Ok(None);
             }
             if self.custom || attempt == 1 {
                 return Err(code_taken());
             }
-            *self = Self::make(db, server).await?;
+            *self = Self::make(db, server.name()).await?;
         }
         unreachable!("both insert attempts return")
     }
@@ -1006,25 +953,25 @@ impl NewLink {
         &self,
         conn: &mut sqlx::AnyConnection,
         limits: &crate::limits::Limits,
-        server: &str,
+        server: ServerKey<'_>,
         created_by: Option<&str>,
         t: i64,
     ) -> Result<Option<i64>, ApiError> {
-        Ok(sqlx::query("INSERT INTO server_passwords(server, hash, lookup, created_by, created_at, code, code_lookup, label) SELECT $1, $2, $3, $4, $5, $6, $7, $10 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $5) AND (max_uses IS NULL OR uses < max_uses)) < $8 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $9 ON CONFLICT DO NOTHING RETURNING id")
-            .bind(server)
-            .bind(NO_EXTRA_HASH)
-            .bind(&self.lookup)
-            .bind(created_by)
-            .bind(t)
-            .bind(&self.code)
-            .bind(&self.found_by)
-            .bind(limits.server_invites_live)
-            .bind(limits.server_invites_stored)
-            .bind(self.custom.then_some(CUSTOM_LABEL))
-            .fetch_optional(&mut *conn)
-            .await?
-            .map(|r| r.try_get(0))
-            .transpose()?)
+        Ok(stored::add_standing(
+            conn,
+            server,
+            &stored::NewStanding {
+                lookup: &self.lookup,
+                created_by,
+                at: t,
+                code: &self.code,
+                found_by: &self.found_by,
+                live_max: limits.server_invites_live,
+                stored_max: limits.server_invites_stored,
+                label: self.custom.then_some(CUSTOM_LABEL),
+            },
+        )
+        .await?)
     }
 }
 
@@ -1032,30 +979,17 @@ impl NewLink {
 /// joined with it stays.
 async fn end_standing(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    server: &str,
+    server: ServerKey<'_>,
     actor: &Actor,
     t: i64,
 ) -> Result<(), ApiError> {
-    let ids: Vec<i64> = sqlx::query("SELECT id FROM server_passwords WHERE server = $1 AND code IS NOT NULL AND revoked_at IS NULL")
-        .bind(server)
-        .fetch_all(&mut **tx)
-        .await?
-        .iter()
-        .map(|r| r.try_get(0))
-        .collect::<sqlx::Result<_>>()?;
-    for id in ids {
-        sqlx::query("UPDATE server_passwords SET revoked_at = $1 WHERE id = $2")
-            .bind(t)
-            .bind(id)
-            .execute(&mut **tx)
-            .await?;
-        sqlx::query("DELETE FROM guest_grants WHERE password_id = $1")
-            .bind(id)
-            .execute(&mut **tx)
-            .await?;
+    for link in stored::standing_links(tx, server).await? {
+        let id = link.id();
+        stored::end(tx, &link, t).await?;
+        stored::end_grants(tx, &link).await?;
         audit::record(
             tx,
-            Entry::new(server, actor, Action::PasswordRevoke)
+            Entry::new(server.name(), actor, Action::PasswordRevoke)
                 .target(Target::with_id(TargetKind::Password, id, None))
                 .details(Details::new().set("kind", "standing")),
         )
@@ -1097,7 +1031,7 @@ pub(crate) async fn get_standing_invite(
     }
     let mut conn = state.db.acquire().await?;
     Ok(Json(
-        standing_link_on(&mut conn, access.name(), access.lite().join_mode).await?,
+        standing_link_on(&mut conn, access.key(), access.lite().join_mode).await?,
     ))
 }
 
@@ -1143,13 +1077,13 @@ pub(crate) async fn make_standing_invite(
     let t = state.clock.unix();
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
-    end_standing(&mut tx, access.name(), &actor, t).await?;
+    end_standing(&mut tx, access.key(), &actor, t).await?;
     let Some(id) = link
         .insert(
             db,
             &mut tx,
             &state.limits,
-            access.name(),
+            access.key(),
             created_by.as_deref(),
             t,
         )
@@ -1158,7 +1092,7 @@ pub(crate) async fn make_standing_invite(
         drop(tx);
         return Err(full(false, state.limits.server_invites_live));
     };
-    let opened = open_closed(&mut tx, access.name()).await?;
+    let opened = stored::open_closed(&mut tx, access.key()).await?;
     audit::record(
         &mut tx,
         Entry::new(access.name(), &actor, Action::PasswordCreate)
@@ -1212,25 +1146,12 @@ pub(crate) async fn delete_standing_invite(
         .clone();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
-    end_standing(&mut tx, access.name(), &actor, state.clock.unix()).await?;
+    end_standing(&mut tx, access.key(), &actor, state.clock.unix()).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::ServerUpdated {
         server: access.lite().clone(),
     });
     Ok(ok())
-}
-
-/// Opens a closed server to invites, as making a way in does. Whether it was closed.
-async fn open_closed(conn: &mut sqlx::AnyConnection, server: &str) -> sqlx::Result<bool> {
-    Ok(sqlx::query(
-        "UPDATE servers SET join_mode = 'invite' WHERE name = $1 AND join_mode = 'closed' AND password_hash = $2",
-    )
-    .bind(server)
-    .bind(NO_PERMANENT_HASH)
-    .execute(&mut *conn)
-    .await?
-    .rows_affected()
-        > 0)
 }
 
 /// Revoke a server password
@@ -1265,37 +1186,17 @@ pub(crate) async fn revoke_password(
 ) -> Result<Json<OkResp>, ApiError> {
     guard_rchat(&state.db, &name.to_lowercase()).await?;
     let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
-    let made_by =
-        sqlx::query("SELECT created_by FROM server_passwords WHERE id = $1 AND server = $2")
-            .bind(id)
-            .bind(access.name())
-            .fetch_optional(&state.db)
-            .await?
-            .map(|r| r.try_get::<Option<String>, _>(0))
-            .transpose()?;
+    let made_by = stored::maker(&state.db, access.key(), id).await?;
     let right = access
         .revoke_right(&state.db, made_by.flatten().as_deref())
         .await?;
     let actor = right.actor().clone();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
-    let found = sqlx::query("SELECT label FROM server_passwords WHERE id = $1 AND server = $2")
-        .bind(id)
-        .bind(access.name())
-        .fetch_optional(&mut *tx)
-        .await?;
-    let Some(found) = found else {
+    let Some((held, label)) = stored::find(&mut tx, access.key(), id).await? else {
         return Err(crate::api::access::missing("Password not found"));
     };
-    let label: Option<String> = found.try_get(0)?;
-    let revoked = sqlx::query(
-        "UPDATE server_passwords SET revoked_at = $1 WHERE id = $2 AND revoked_at IS NULL",
-    )
-    .bind(state.clock.unix())
-    .bind(id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    let revoked = stored::revoke(&mut tx, &held, state.clock.unix()).await?;
     if revoked > 0 {
         audit::record(
             &mut tx,
@@ -1307,10 +1208,7 @@ pub(crate) async fn revoke_password(
         )
         .await?;
     }
-    sqlx::query("DELETE FROM guest_grants WHERE password_id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    stored::end_grants(&mut tx, &held).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::ServerUpdated {
         server: access.lite().clone(),
@@ -1387,50 +1285,15 @@ pub(crate) async fn revoke_links_of(
     Ok(Json(RevokedLinks { revoked }))
 }
 
-/// The usernames whose invite links let in `names`, for who manages invites. It outlives the
-/// link row.
-pub(crate) async fn invited_by(
-    db: &Db,
-    server: &str,
-    names: &[String],
-) -> Result<HashMap<String, String>, ApiError> {
-    if names.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let sql = format!(
-        "SELECT username, invited_by FROM members WHERE server = $1 AND invited_by IS NOT NULL AND username IN ({})",
-        placeholders(2, names.len())
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
-    for name in names {
-        query = query.bind(name);
-    }
-    let mut out = HashMap::new();
-    for r in &query.fetch_all(db).await? {
-        out.insert(r.try_get(0)?, r.try_get(1)?);
-    }
-    Ok(out)
-}
-
 /// Stop the passwords that do not carry into the new join mode. A name server can keep a
 /// custom server link, while closing ends every link.
 pub(crate) async fn revoke_for_mode(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    server: &str,
-    keep_custom: bool,
-) -> Result<(), ApiError> {
-    sqlx::query("UPDATE server_passwords SET revoked_at=$1 WHERE server=$2 AND revoked_at IS NULL AND ($3=0 OR code IS NULL OR COALESCE(label,'') <> $4)")
-        .bind(now()).bind(server).bind(i64::from(keep_custom)).bind(CUSTOM_LABEL).execute(&mut **tx).await?;
-    clear_revoked_grants(tx, server).await
-}
-
-async fn clear_revoked_grants(
     conn: &mut sqlx::AnyConnection,
-    server: &str,
-) -> Result<(), ApiError> {
-    sqlx::query("DELETE FROM guest_grants WHERE server=$1 AND password_id IN (SELECT id FROM server_passwords WHERE server=$1 AND revoked_at IS NOT NULL)")
-        .bind(server).execute(conn).await?;
-    Ok(())
+    server: ServerKey<'_>,
+    keep_custom: bool,
+    at: i64,
+) -> sqlx::Result<()> {
+    stored::revoke_for_mode(conn, server, keep_custom, CUSTOM_LABEL, at).await
 }
 
 /// Compute Argon2 keys before taking the server write lock. Rows created concurrently are
@@ -1439,8 +1302,6 @@ pub(crate) struct RenameLinks {
     known: HashMap<i64, String>,
     salt: [u8; 16],
 }
-
-const STORED_CODES: &str = "SELECT id, code, link_code, link_code_sealed FROM server_passwords WHERE server=$1 AND revoked_at IS NULL AND (code IS NOT NULL OR link_code <> '' OR link_code_sealed IS NOT NULL)";
 
 async fn renamed_lookup(
     db: &Db,
@@ -1472,15 +1333,15 @@ async fn renamed_lookup(
 }
 
 impl RenameLinks {
-    pub(crate) async fn prepare(db: &Db, old: &str, new_name: &str) -> Result<Self, ApiError> {
+    pub(crate) async fn prepare(
+        db: &Db,
+        old: ServerKey<'_>,
+        new_name: &str,
+    ) -> Result<Self, ApiError> {
         let salt = super::access::password_salt(db, new_name).await?;
         let mut known = HashMap::new();
         let mut conn = db.acquire().await?;
-        for row in sqlx::query(STORED_CODES)
-            .bind(old)
-            .fetch_all(&mut *conn)
-            .await?
-        {
+        for row in stored::stored_codes(&mut conn, old).await? {
             known.insert(
                 row.try_get(0)?,
                 renamed_lookup(db, &mut conn, salt, &row).await?,
@@ -1493,61 +1354,33 @@ impl RenameLinks {
         mut self,
         db: &Db,
         conn: &mut sqlx::AnyConnection,
-        name: &str,
+        name: ServerKey<'_>,
+        at: i64,
     ) -> Result<(), ApiError> {
-        sqlx::query("UPDATE server_passwords SET revoked_at=$1 WHERE server=$2 AND revoked_at IS NULL AND code IS NULL AND link_code='' AND link_code_sealed IS NULL")
-            .bind(now()).bind(name).execute(&mut *conn).await?;
-        for row in sqlx::query(STORED_CODES)
-            .bind(name)
-            .fetch_all(&mut *conn)
-            .await?
-        {
+        stored::revoke_codeless(conn, name, at).await?;
+        for row in stored::stored_codes(conn, name).await? {
             let id: i64 = row.try_get(0)?;
             let lookup = match self.known.remove(&id) {
                 Some(value) => value,
                 None => renamed_lookup(db, conn, self.salt, &row).await?,
             };
-            sqlx::query("UPDATE server_passwords SET lookup='retired:' || CAST(id AS TEXT) WHERE server=$1 AND lookup=$2 AND id<>$3 AND revoked_at IS NOT NULL")
-                .bind(name).bind(&lookup).bind(id).execute(&mut *conn).await?;
-            sqlx::query("UPDATE server_passwords SET lookup=$1 WHERE server=$2 AND id=$3")
-                .bind(&lookup)
-                .bind(name)
-                .bind(id)
-                .execute(&mut *conn)
-                .await?;
+            stored::set_lookup(conn, name, id, &lookup).await?;
         }
-        clear_revoked_grants(conn, name).await
+        Ok(stored::clear_revoked_grants(conn, name).await?)
     }
 }
 
-/// The extra password each of `names` joined `server` with, when it is still listed.
+/// The extra password each of `names` joined the server with, when it is still listed.
 pub(crate) async fn joined_via(
     db: &Db,
-    server: &str,
+    server: ServerKey<'_>,
     names: &[String],
 ) -> Result<HashMap<String, JoinedVia>, ApiError> {
-    if names.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let sql = format!(
-        "SELECT m.username, p.id, p.label FROM members m JOIN server_passwords p ON p.id = m.joined_via AND p.server = m.server WHERE m.server = $1 AND m.username IN ({})",
-        placeholders(2, names.len())
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
-    for name in names {
-        query = query.bind(name);
-    }
-    let mut out = HashMap::new();
-    for r in &query.fetch_all(db).await? {
-        out.insert(
-            r.try_get(0)?,
-            JoinedVia {
-                id: r.try_get(1)?,
-                label: r.try_get(2)?,
-            },
-        );
-    }
-    Ok(out)
+    Ok(stored::joined_via(db, server, names)
+        .await?
+        .into_iter()
+        .map(|(name, (id, label))| (name, JoinedVia { id, label }))
+        .collect())
 }
 
 #[cfg(test)]

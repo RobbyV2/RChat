@@ -564,11 +564,11 @@ pub(crate) async fn search_members(
     let refs = user_refs(db, &names).await;
     let mut roles = role_ids_of(db, &key, &names).await?;
     let mut via = match invites {
-        true => joined_via(db, &key, &names).await?,
+        true => joined_via(db, access.key(), &names).await?,
         false => HashMap::new(),
     };
     let mut invited = match invites {
-        true => crate::api::passwords::invited_by(db, &key, &names).await?,
+        true => crate::db::invites::invited_by(db, access.key(), &names).await?,
         false => HashMap::new(),
     };
     let mut timeouts = match perms & Perm::TimeoutMembers as i64 != 0 {

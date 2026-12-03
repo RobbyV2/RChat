@@ -165,13 +165,13 @@ async fn change(
     let mode = match crate::api::join_modes::join_mode_of(stored.as_deref(), hash.as_deref()) {
         Some(mode) => mode,
         None => crate::api::join_modes::legacy_mode(
-            crate::api::access::has_live_extra(&mut *tx, server).await?,
+            crate::db::invites::has_live_extra(&mut *tx, access.key(), state.clock.unix()).await?,
         ),
     };
     if mode == JoinMode::Closed {
         return Err(ApiError::invalid(CLOSED, "join_mode"));
     }
-    let before = standing_link_on(&mut tx, server, mode).await?;
+    let before = standing_link_on(&mut tx, access.key(), mode).await?;
     if let Some(link) = before.as_ref()
         && ((link.custom && code.as_deref() == Some(&link.code))
             || (!link.custom && code.is_none()))
@@ -193,15 +193,14 @@ async fn change(
     }
     rare::take(state, Rare::ServerPassword, Some(user))?;
     let t = state.clock.unix();
-    end_standing(&mut tx, server, &actor, t).await?;
+    end_standing(&mut tx, access.key(), &actor, t).await?;
     let after = match &mut new {
         Some(link) => {
             if link.custom {
                 // Keep the old row, its kind and join attribution while releasing both unique keys.
-                sqlx::query("UPDATE server_passwords SET code_lookup='released:' || CAST(id AS TEXT), lookup='released:' || CAST(id AS TEXT) WHERE server=$1 AND code_lookup=$2 AND (revoked_at IS NOT NULL OR expires_at <= $3 OR uses >= max_uses)")
-                    .bind(server).bind(&link.found_by).bind(t).execute(&mut *tx).await?;
+                crate::db::invites::release(&mut tx, access.key(), &link.found_by, t).await?;
             }
-            link.insert(db, &mut tx, &state.limits, server, actor.named(), t)
+            link.insert(db, &mut tx, &state.limits, access.key(), actor.named(), t)
                 .await?
                 .ok_or_else(|| full(false, state.limits.server_invites_live))?;
             link.info()

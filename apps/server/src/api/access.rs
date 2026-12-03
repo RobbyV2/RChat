@@ -16,7 +16,7 @@ use crate::api::join_modes::{join_mode_of, legacy_mode};
 use crate::api::policy::ServerJoining;
 use crate::api::profiles::ProfilesMode;
 use crate::api::{ApiError, Channel, ServerSummaryLite, header_grants, staff_audit};
-use crate::db::{ChannelKind, Db, LIVE_AUTHOR, MediaKind, User, now, pool_key};
+use crate::db::{ChannelKind, Db, LIVE_AUTHOR, MediaKind, User, invites, now, pool_key};
 use crate::limits::Limits;
 use crate::limits::bucket::{Keyed, Policy};
 use crate::ws::UserScope;
@@ -46,6 +46,7 @@ pub mod switches;
 
 pub use floor::HistoryFloor;
 use joining::Joined;
+use keys::ServerKey;
 use overwrite_sql::{denied_to_some_sql, everyone_stage_sql, overwrite_sql, private_sql};
 use perms::{
     ChannelAccess, Perm, PermRow, Restrict, Standing, VISITOR_CAPS, bit_name, can_grant,
@@ -73,6 +74,10 @@ pub struct Denial(());
 
 /// The gate's decision of who an action is logged as. Only this module makes one.
 pub struct Decided(());
+
+/// The gate's own lookups, which answer before any server is opened. Only this module makes
+/// one.
+pub struct Lookup(());
 
 pub const BANNED: &str = "You are banned from this server";
 pub const TIMED_OUT: &str = "You are timed out in this server";
@@ -372,14 +377,8 @@ pub(crate) async fn public_guest_link(
         return Ok(None);
     };
     let key = server.trim().to_lowercase();
-    let known = sqlx::query(
-        "SELECT 1 FROM server_passwords WHERE server=$1 AND code_lookup=$2 AND guests_only=1",
-    )
-    .bind(&key)
-    .bind(code_lookup(db, &code).await?)
-    .fetch_optional(db)
-    .await?;
-    if known.is_none() {
+    let found_by = code_lookup(db, &code).await?;
+    if !invites::guest_link_known(db, ServerKey::deciding(&key), &found_by).await? {
         return Ok(None);
     }
     match resolve_code(db, &code, None, Vec::new(), limits).await? {
@@ -411,12 +410,7 @@ pub async fn resolve_code(
     let code = crate::api::passwords::clean_code(code);
     let found = match &code {
         Some(code) => {
-            let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT server, {EXTRA_COLUMNS} FROM server_passwords WHERE code_lookup = $1"
-            )))
-            .bind(code_lookup(db, code).await?)
-            .fetch_optional(db)
-            .await?;
+            let row = invites::by_code(db, &Lookup(()), &code_lookup(db, code).await?).await?;
             match row {
                 Some(r) => {
                     let (server, extra): (String, Extra) = (r.try_get(0)?, Extra::of(&r, 1)?);
@@ -471,8 +465,6 @@ struct Extra {
     link: bool,
     guests_only: bool,
 }
-
-const EXTRA_COLUMNS: &str = "id, expires_at, max_uses, uses, revoked_at, created_by, CASE WHEN code_lookup IS NOT NULL AND code IS NULL THEN 1 ELSE 0 END, guests_only";
 
 impl Extra {
     fn of(r: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<Extra> {
@@ -532,13 +524,7 @@ async fn live_ticket(
 }
 
 async fn extra_password(db: &Db, key: &str, lookup: &str) -> sqlx::Result<Option<Extra>> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {EXTRA_COLUMNS} FROM server_passwords WHERE server = $1 AND lookup = $2"
-    )))
-    .bind(key)
-    .bind(lookup)
-    .fetch_optional(db)
-    .await?;
+    let row = invites::by_lookup(db, ServerKey::deciding(key), lookup).await?;
     row.map(|r| Extra::of(&r, 0)).transpose()
 }
 
@@ -967,7 +953,7 @@ async fn lite_with_features(
     let stored: Option<String> = row.try_get(at + 10)?;
     let join_mode = match join_mode_of(stored.as_deref(), hash.as_deref()) {
         Some(mode) => mode,
-        None => legacy_mode(has_live_extra(db, &name).await?),
+        None => legacy_mode(invites::has_live_extra(db, ServerKey::deciding(&name), now()).await?),
     };
     let profiles_mode = ProfilesMode::parse(&row.try_get::<String, _>(at + 12)?);
     let guest_chat = row.try_get::<i64, _>(at + 9)? != 0;
@@ -1084,21 +1070,6 @@ pub(super) async fn channel_features<'e>(
         .await?
         .remove(&id)
         .unwrap_or_default())
-}
-
-/// Whether `server` has an extra password that lets someone new in now.
-pub(crate) async fn has_live_extra<'e, E>(ex: E, server: &str) -> sqlx::Result<bool>
-where
-    E: sqlx::Executor<'e, Database = sqlx::Any>,
-{
-    Ok(sqlx::query(
-        "SELECT 1 FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses) LIMIT 1",
-    )
-    .bind(server)
-    .bind(now())
-    .fetch_optional(ex)
-    .await?
-    .is_some())
 }
 
 async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Gate, ApiError> {
@@ -1461,18 +1432,10 @@ impl ServerAccess {
     /// Consumes one use of the extra password that opened the server, atomically. Zero rows
     /// (revoked, expired or used up since the check) answer the uniform denial.
     pub async fn spend_ticket(&self, conn: &mut AnyConnection) -> Result<(), ApiError> {
-        let Some(ticket) = self.ticket else {
+        if self.ticket.is_none() {
             return Ok(());
-        };
-        let spent = sqlx::query(
-            "UPDATE server_passwords SET uses = uses + 1, used_up_at = CASE WHEN max_uses IS NOT NULL AND uses + 1 >= max_uses THEN $2 ELSE used_up_at END WHERE id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses)",
-        )
-        .bind(ticket.id)
-        .bind(now())
-        .execute(&mut *conn)
-        .await?
-        .rows_affected();
-        match spent {
+        }
+        match invites::spend(conn, self, now()).await? {
             0 => Err(denied()),
             _ => Ok(()),
         }
@@ -4541,16 +4504,12 @@ pub(crate) async fn ws_grant_deadline(
     server: &str,
     grant: &str,
 ) -> sqlx::Result<Option<i64>> {
-    Ok(sqlx::query(
-        "SELECT p.expires_at FROM guest_grants g JOIN server_passwords p ON p.id = g.password_id WHERE g.\"grant\" = $1 AND g.server = $2",
+    invites::grant_deadline(
+        db,
+        ServerKey::deciding(server),
+        &crate::db::secret_key(grant),
     )
-    .bind(crate::db::secret_key(grant))
-    .bind(server)
-    .fetch_optional(db)
-    .await?
-    .map(|r| r.try_get::<Option<i64>, _>(0))
-    .transpose()?
-    .flatten())
+    .await
 }
 
 /// Servers with an extra password that expired in `(since, until]`, so realtime connections
@@ -4560,16 +4519,7 @@ pub(crate) async fn servers_with_expired_passwords(
     since: i64,
     until: i64,
 ) -> sqlx::Result<Vec<String>> {
-    sqlx::query(
-        "SELECT DISTINCT server FROM server_passwords WHERE revoked_at IS NULL AND expires_at > $1 AND expires_at <= $2",
-    )
-    .bind(since)
-    .bind(until)
-    .fetch_all(db)
-    .await?
-    .iter()
-    .map(|r| r.try_get(0))
-    .collect()
+    invites::expired_between(db, &Lookup(()), since, until).await
 }
 
 pub(crate) async fn ws_voice_channel(

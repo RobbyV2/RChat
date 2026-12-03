@@ -65,6 +65,16 @@ impl<'a> ServerKey<'a> {
         self.0
     }
 
+    /// The key of a server under the name it is being made or renamed with.
+    pub fn named(_: &crate::api::servers::Naming, name: &'a str) -> Self {
+        ServerKey(name)
+    }
+
+    /// The key of a server the gate is deciding about.
+    pub(in crate::api::access) fn deciding(name: &'a str) -> Self {
+        ServerKey(name)
+    }
+
     #[cfg(test)]
     pub fn fixture(name: &'a str) -> Self {
         ServerKey(name)

@@ -1864,11 +1864,11 @@ async fn member_objects(
     let mut roles = role_ids_of(db, key, &names).await?;
     let manages = access.can_view(db, Perm::ManageInvites).await;
     let mut via = match manages {
-        true => crate::api::passwords::joined_via(db, key, &names).await?,
+        true => crate::api::passwords::joined_via(db, access.key(), &names).await?,
         false => HashMap::new(),
     };
     let mut invited = match manages {
-        true => crate::api::passwords::invited_by(db, key, &names).await?,
+        true => crate::db::invites::invited_by(db, access.key(), &names).await?,
         false => HashMap::new(),
     };
     let mut timeouts = match access.can_view(db, Perm::TimeoutMembers).await {
@@ -2331,6 +2331,12 @@ pub(crate) async fn create_server(
     }))
 }
 
+/// The decision that a server takes a name here: its maker creating it, or its manager renaming
+/// it. Only this module makes one.
+pub struct Naming(());
+
+const NAMING: Naming = Naming(());
+
 /// Who a new server belongs to.
 enum Founder<'a> {
     /// The account that creates it.
@@ -2551,8 +2557,15 @@ async fn found_server(
             .await?;
     }
     if let Some(link) = &mut link {
-        link.insert(&state.db, &mut tx, &state.limits, &key, Some(member), t)
-            .await?;
+        link.insert(
+            &state.db,
+            &mut tx,
+            &state.limits,
+            ServerKey::named(&NAMING, &key),
+            Some(member),
+            t,
+        )
+        .await?;
     }
     if let Founder::Owner { owner, by } = founder {
         crate::api::instance_audit::record_in(
@@ -2890,26 +2903,20 @@ async fn mint_guest(
     let access = pass.access();
     let grant = new_token();
     let cutoff = t - limits.guest_grant_ttl();
-    let password_id = access.password_id().unwrap_or(0);
-    sqlx::query("DELETE FROM guest_grants WHERE server = $1 AND COALESCE(password_id, 0) = $2 AND last_used_at < $3 AND (last_used_at > 0 OR created_at < $3)")
-        .bind(access.name())
-        .bind(password_id)
-        .bind(cutoff)
-        .execute(&mut *tx)
-        .await?;
-    let made = sqlx::query("INSERT INTO guest_grants(\"grant\", server, created_at, last_used_at, password_id, network) SELECT $1, $2, $3, $3, $4, $7 WHERE (SELECT COUNT(*) FROM guest_grants WHERE server = $2 AND COALESCE(password_id, 0) = $5) < $6 AND (SELECT COUNT(*) FROM guest_grants WHERE server = $2 AND network = $7 AND COALESCE(password_id, 0) = $5) < $8")
-        .bind(crate::db::secret_key(&grant))
-        .bind(access.name())
-        .bind(t)
-        .bind(access.password_id())
-        .bind(password_id)
-        .bind(i64::from(limits.guest_grants_per_password))
-        .bind(network)
-        .bind(i64::from(limits.guest_grants_per_network))
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    if made == 0 {
+    let made = crate::db::invites::add_grant(
+        tx,
+        &pass,
+        &crate::db::secret_key(&grant),
+        &crate::db::invites::GrantCaps {
+            per_password: i64::from(limits.guest_grants_per_password),
+            network,
+            per_network: i64::from(limits.guest_grants_per_network),
+        },
+        t,
+        cutoff,
+    )
+    .await?;
+    if !made {
         return Err(ApiError::capacity(
             StatusCode::TOO_MANY_REQUESTS,
             TOO_MANY_GUESTS,
@@ -3241,17 +3248,7 @@ async fn card_of(
                 (false, false) => InviteStatus::Readable,
             };
             let (lite, ticket) = (access.lite().clone(), access.ticket());
-            let link = match access.password_id() {
-                Some(id) => sqlx::query("SELECT channel_id, created_by FROM server_passwords WHERE id = $1 AND code_lookup IS NOT NULL AND code IS NULL")
-                    .bind(id)
-                    .fetch_optional(db)
-                    .await?
-                    .map(|r| -> sqlx::Result<(Option<i64>, Option<String>)> {
-                        Ok((r.try_get(0)?, r.try_get(1)?))
-                    })
-                    .transpose()?,
-                None => None,
-            };
+            let link = crate::db::invites::landing(db, &access).await?;
             let (channel, inviter) = match link {
                 Some((channel, maker)) => (
                     access.landing(db, channel).await?,
@@ -3461,7 +3458,8 @@ pub(crate) async fn insert_member_locked(
             false => "open",
         };
         if let Some(id) = access.password_id()
-            && let Some((kind, label, maker)) = crate::api::passwords::joined_with(tx, id).await?
+            && let Some((kind, label, maker)) =
+                crate::api::passwords::joined_with(tx, access).await?
         {
             via = crate::api::passwords::kind_word(kind);
             let mut details = Details::new().set("kind", crate::api::passwords::kind_word(kind));
@@ -4020,7 +4018,7 @@ pub(crate) async fn update_server(
         None => false,
     };
     let rename_links = if key != new_key && !closing {
-        Some(crate::api::passwords::RenameLinks::prepare(&state.db, &key, &new_key).await?)
+        Some(crate::api::passwords::RenameLinks::prepare(&state.db, access.key(), &new_key).await?)
     } else {
         None
     };
@@ -4112,23 +4110,24 @@ pub(crate) async fn update_server(
     let actor = actor.staff_if(bypassed);
     let guests_revoked =
         password_hash.is_some() && !(keep_guests && members == PasswordMembers::Keep);
+    let renamed = ServerKey::named(&NAMING, &new_key);
     if guests_revoked {
-        sqlx::query("DELETE FROM guest_grants WHERE server = $1")
-            .bind(&new_key)
-            .execute(&mut *tx)
-            .await?;
+        crate::db::invites::end_all_grants(&mut tx, renamed).await?;
     }
     let passwords_revoked = public_now || closing || new_key != key;
     if public_now || closing {
-        crate::api::passwords::revoke_for_mode(&mut tx, &new_key, !closing).await?;
+        crate::api::passwords::revoke_for_mode(&mut tx, renamed, !closing, state.clock.unix())
+            .await?;
     }
     if let Some(links) = rename_links {
-        links.apply(&state.db, &mut tx, &new_key).await?;
+        links
+            .apply(&state.db, &mut tx, renamed, state.clock.unix())
+            .await?;
     }
     let join_mode = match mode_after {
         Some(mode) => mode,
         None => crate::api::join_modes::legacy_mode(
-            crate::api::access::has_live_extra(&mut *tx, &new_key).await?,
+            crate::db::invites::has_live_extra(&mut *tx, renamed, state.clock.unix()).await?,
         ),
     };
     let changed = audit::Details::new()
@@ -10551,7 +10550,8 @@ mod tests {
 
     #[tokio::test]
     async fn revoking_all_of_a_members_links_needs_rank_and_who_invited_whom_stays() {
-        use crate::api::passwords::{RevokeLinks, create_password, invited_by, revoke_links_of};
+        use crate::api::passwords::{RevokeLinks, create_password, revoke_links_of};
+        use crate::db::invites::invited_by;
         let (state, path) = temp_state("revoke_links").await;
         let state = crate::api::rare::tests::unlimited(state);
         let db = &state.db;
@@ -10606,9 +10606,13 @@ mod tests {
             .execute(db)
             .await
             .expect("purged");
-        let who = invited_by(db, "club", &["carol".to_string(), "dave".to_string()])
-            .await
-            .expect("invited by");
+        let who = invited_by(
+            db,
+            ServerKey::fixture("club"),
+            &["carol".to_string(), "dave".to_string()],
+        )
+        .await
+        .expect("invited by");
         assert_eq!(who.get("carol").map(String::as_str), Some("bob"));
         assert_eq!(who.get("dave"), None);
         done(state, path).await;
