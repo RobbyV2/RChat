@@ -67,7 +67,11 @@ import {
   type TrustRecord,
 } from '../e2ee/trust'
 import { b64u, unb64u } from '../e2ee/bytes'
-import { messageInner, openMessage, type ContentDeps, type Shown } from '../e2ee/content'
+import { messageInner, openMessage, proofOf, type ContentDeps, type Shown } from '../e2ee/content'
+import { checkForward, forwardOf, revealOf, type Forward } from '../e2ee/forward'
+import { encodedFits } from '../e2ee/envelope'
+import { FILE_KEY, imageFacts, openFile, sealFile } from '../e2ee/file_seal'
+import { mediaBlobOf } from '../asks'
 import {
   MissingEpoch,
   NOTE_ROW,
@@ -180,6 +184,9 @@ export const BACKUP_EMPTY: BackupView = {
   full: false,
   off: false,
 }
+
+// Where a forward goes: a DM or a channel.
+export type ForwardTarget = { kind: 'dm'; id: number } | { kind: 'channel'; id: number }
 
 export interface E2eeIntro {
   dm: number
@@ -314,8 +321,14 @@ export interface E2eeActions {
     text: string,
     replyTo: number | null,
     post: (e2ee: E2eeSend) => Promise<Message>,
-    extra?: { poll?: PollDef; file?: FileKey }
+    extra?: { poll?: PollDef; file?: FileKey; fwd?: Forward }
   ): Promise<Message>
+  // How a forward of encrypted message `m` goes to `to`: sealed for an encrypted DM, else as a
+  // plain copy the server can read (which asks first).
+  e2eeForwardMode(to: ForwardTarget): 'encrypted' | 'plain'
+  // Forwards encrypted message `m` to `to` as `e2eeForwardMode` says, with its file unless
+  // `files` is false.
+  e2eeForward(m: Message, to: ForwardTarget, files: boolean): Promise<void>
   // Opens the annotations encrypted message `m` carries, and follows its new ones.
   e2eeNotes(m: Message): void
   // Seals an edit of your encrypted message `m` and saves it.
@@ -1076,6 +1089,26 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     patch(e => ({ ...e, modes }))
   }
 
+  // Checks the source of an encrypted forward once it is shown.
+  const checkFwd = (r: NonNullable<typeof running>, id: number, shown: Shown) => {
+    if (shown.kind !== 'ok' || shown.inner.fwd === undefined) return
+    void checkForward(shown.inner.fwd, shown.text, contentOf(r).signerOf).then(f => {
+      if (running !== r) return
+      patch(e => {
+        const now = e.shown[id]
+        return now?.kind === 'ok'
+          ? {
+              ...e,
+              shown: {
+                ...e.shown,
+                [id]: { ...now, fwd: { author: f.author, created_at: f.created_at } },
+              },
+            }
+          : e
+      })
+    })
+  }
+
   const opening = new Set<number>()
   const missing = new Map<number, number>()
   const OPEN_TRIES = 8
@@ -1355,33 +1388,99 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
           patch(e => ({ ...e, shown: { ...e.shown, [m.id]: shown } }))
           if (shown.kind === 'ok' && !localOf(get().e2ee.modes, dm).ever)
             saveModes(x => withLocal(x, dm, { ever: true }))
+          if (shown.kind === 'ok') checkFwd(r, m.id, shown)
         })
     },
     e2eeSendDm: async (dm, text, replyTo, post, extra = {}) => {
+      const made = (r: NonNullable<typeof running>, fwd?: Forward) =>
+        messageInner({
+          username: r.username,
+          device: r.device,
+          text,
+          replyTo,
+          now: acct.time.now(),
+          ...extra,
+          ...(fwd ? { fwd } : {}),
+        })
       const { out: sent, inner } = await sealedPost(
         dm,
         { row: 1, target: 0 },
-        r =>
-          messageInner({
-            username: r.username,
-            device: r.device,
-            text,
-            replyTo,
-            now: acct.time.now(),
-            ...extra,
-          }),
+        r => {
+          const fwd = extra.fwd
+          if (!fwd?.original) return made(r, fwd)
+          const full = made(r, fwd)
+          if (encodedFits(full, 'standard')) return full
+          const { original: _, ...plain } = fwd
+          return made(r, plain)
+        },
         post,
         true
       )
-      patch(e => ({
-        ...e,
-        shown: {
-          ...e.shown,
-          [sent.id]: { kind: 'ok', text: inner.text as string, inner, mismatch: false },
-        },
-      }))
+      const own: Shown = { kind: 'ok', text: inner.text as string, inner, mismatch: false }
+      patch(e => ({ ...e, shown: { ...e.shown, [sent.id]: own } }))
+      if (running) checkFwd(running, sent.id, own)
       saveModes(x => withOwnSend(withLocal(x, dm, { ever: true }), dm, sent.id))
       return sent
+    },
+    e2eeForwardMode: to => {
+      const s = get()
+      if (to.kind !== 'dm') return 'plain'
+      const dm = s.dms.find(d => d.id === to.id)
+      if (!dm || dm.is_self) return 'plain'
+      const how = dmSendOf(s, dm, localOf(s.e2ee.modes, dm.id).encrypt)
+      return 'send' in how && how.send === 'encrypted' ? 'encrypted' : 'plain'
+    },
+    e2eeForward: async (m, to, files) => {
+      const r = running
+      if (!r) throw new Error('Set up encryption on this device first')
+      const proof = await proofOf(m, contentOf(r))
+      if (!proof || proof.inner.k !== 'msg' || typeof proof.inner.text !== 'string')
+        throw new Error("This message can't be forwarded")
+      const text = proof.inner.text
+      const key = FILE_KEY.parse(proof.inner.file)
+      const media = m.e2ee?.media
+      const blob =
+        files && key.ok && media && !media.removed
+          ? await mediaBlobOf(acct, media.id).then(sealed => openFile(sealed, key.value))
+          : null
+      if (files && key.ok && media && !media.removed && !blob)
+        throw new Error("This message's file couldn't be opened")
+      const named =
+        blob && key.ok ? new File([blob], key.value.name, { type: key.value.mime }) : null
+      if (get().e2eeForwardMode(to) === 'encrypted') {
+        const dm = to.id
+        let file: FileKey | undefined
+        if (named) {
+          const sealing = await sealFile(named, (await imageFacts(named)) ?? {})
+          const up = await ask(asks.uploadSealed(sealing.sealed, `d:${dm}`))
+          file = { ...sealing.key, media_id: up.id }
+        }
+        const fwd = forwardOf(proof, m.created_at, 'dm', () => true)
+        await get().e2eeSendDm(
+          dm,
+          text,
+          null,
+          e2ee =>
+            ask(
+              asks.sendDmMessage(dm, '', {
+                e2ee,
+                ...(file?.media_id ? { media_id: file.media_id } : {}),
+              })
+            ),
+          { fwd, ...(file ? { file } : {}) }
+        )
+        return
+      }
+      const place = to.kind === 'dm' ? `d:${to.id}` : `c:${to.id}`
+      const up = named ? await ask(asks.uploadMedia(named, place)) : null
+      await ask(
+        e2eeApi.forwardPlain(m.id, {
+          target: to.kind === 'dm' ? { dm_id: to.id } : { channel_id: to.id },
+          inner: revealOf(proof),
+          fk: String(proof.inner.fk),
+          ...(up ? { media_id: up.id } : {}),
+        })
+      )
     },
     e2eeNotes: m => {
       const r = running

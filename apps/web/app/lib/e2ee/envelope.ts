@@ -231,10 +231,19 @@ export const parseInner = (bytes: Uint8Array): Inner | null => {
   return jsonOr(text, merged<Inner>(jsonObject, innerSchema), null)
 }
 
+// What an envelope opened to: the inner payload, its bytes as signed, the signature and the AAD
+// it was signed with (a forward carries them, a report reveals them).
+export interface SignedInner {
+  inner: Inner
+  raw: Uint8Array
+  sig: Uint8Array
+  aad: Uint8Array
+}
+
 export type Opened =
-  | { ok: true; inner: Inner; sig: Uint8Array }
+  | ({ ok: true } & SignedInner)
   // Signed by `signer`, but naming another account or device as its sender.
-  | { ok: false; reason: 'sender'; inner: Inner; sig: Uint8Array }
+  | ({ ok: false; reason: 'sender' } & SignedInner)
   | { ok: false; reason: 'group' | 'epoch' | 'decrypt' | 'signature' | 'frank' | 'timer' }
 
 // Opens an envelope stored in the place `f`, checking it against the device that holds its leaf.
@@ -280,9 +289,10 @@ export const open = async (o: {
   if (!fk || fk.length !== 32 || frankOf(fk, aad, raw) !== o.frank)
     return { ok: false, reason: 'frank' }
   if (inner.exp !== header.timer) return { ok: false, reason: 'timer' }
+  const signedAs = { inner, raw: raw.slice(), sig, aad }
   if (inner.from.u !== o.signer.username || inner.from.d !== o.signer.device)
-    return { ok: false, reason: 'sender', inner, sig }
-  return { ok: true, inner, sig }
+    return { ok: false, reason: 'sender', ...signedAs }
+  return { ok: true, ...signedAs }
 }
 
 // What a device saw of each epoch, keyed `${group}:${epoch}`: the highest message id when the

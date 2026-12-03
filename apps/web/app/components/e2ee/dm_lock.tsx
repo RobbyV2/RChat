@@ -1,11 +1,12 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Lock, LockOpen } from 'lucide-react'
+import { Forward, Lock, LockOpen } from 'lucide-react'
 import type { DmSummary, Message } from '../../lib/api/gen'
 import { labelWith, unnamed } from '../../lib/label'
-import { personName } from '../../lib/names'
+import { handleName, personName } from '../../lib/names'
 import { asAccount } from '../../lib/people'
+import type { ShownForward } from '../../lib/e2ee/content'
 import { Name, useNameLabel } from '../name'
 import { useStore } from '../../lib/client/react'
 import { failedText } from '../../lib/e2ee/content'
@@ -226,6 +227,39 @@ export function IntroDialog() {
 }
 
 // An encrypted DM message, opened on this device.
+// Where an encrypted forward came from: its author once the signed original checks out.
+function ForwardLine({ fwd }: { fwd: ShownForward | undefined }) {
+  const known = useStore(s =>
+    fwd?.author ? (s.dms.find(d => d.other.username === fwd.author)?.other ?? null) : null
+  )
+  const name = fwd?.author
+    ? known
+      ? personName(asAccount(known, 'dm'))
+      : handleName(fwd.author)
+    : null
+  return (
+    <Row
+      as="p"
+      gap="3xs"
+      ink="muted"
+      text="xs"
+      look="italic"
+      data-e2ee-forward={name ? 'verified' : fwd ? 'unverified' : 'checking'}
+    >
+      <Forward size={11} aria-hidden className="shrink-0" />
+      {name ? (
+        <span className="min-w-0">
+          Forwarded from <Name of={name} />
+        </span>
+      ) : fwd ? (
+        'Unverified forward'
+      ) : (
+        'Forwarded'
+      )}
+    </Row>
+  )
+}
+
 export function EncryptedBody({
   m,
   canDelete,
@@ -261,6 +295,7 @@ export function EncryptedBody({
   if (shown?.kind === 'ok')
     return (
       <Stack gap="2xs" data-e2ee-body="ok">
+        {shown.inner.fwd !== undefined && <ForwardLine fwd={shown.fwd} />}
         {((edited ?? shown.text).trim() !== '' || editor) && (
           <MarkdownMessage
             message={{ ...m, content: edited ?? shown.text, no_previews: true }}

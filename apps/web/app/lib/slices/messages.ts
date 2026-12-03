@@ -1676,6 +1676,48 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
   let clipRevision = 0
 
+  // The encrypted message a copy names, from the lists on this tab or its conversation.
+  const sealedSource = async (clip: ForwardClip): Promise<Message | null> => {
+    for (const list of Object.values(get().messages)) {
+      const m = list?.find(x => x.id === clip.id)
+      if (m?.e2ee) return m
+    }
+    const dm = /\/dm\/(\d+)\//.exec(clip.path ?? '')?.[1]
+    if (!dm) return null
+    const page = await fetchPage(`d${dm}`, { around: clip.id, limit: 1 }).catch(() => [])
+    return page.find(x => x.id === clip.id && !!x.e2ee) ?? null
+  }
+
+  // Forwards an encrypted message: sealed again for an encrypted DM; anywhere else as a plain
+  // copy the server checks against the message, once you agree the server will read it.
+  const forwardSealed = (key: string, clip: ForwardClip) => {
+    const id = Number(key.slice(1))
+    if (!Number.isSafeInteger(id) || (key[0] !== 'c' && key[0] !== 'd')) {
+      toast("Encrypted messages can't be forwarded into threads.")
+      return
+    }
+    const to = key[0] === 'd' ? { kind: 'dm' as const, id } : { kind: 'channel' as const, id }
+    const run = async () => {
+      try {
+        const m = await sealedSource(clip)
+        if (!m) throw new Error('Open the message again to forward it.')
+        await get().e2eeForward(m, to, clip.include_attachments !== false)
+        if (get().forwardClip === clip) saveForward(null)
+        toast('Forwarded')
+      } catch (e) {
+        toast(e instanceof Error ? e.message : String(e))
+      }
+    }
+    if (get().e2eeForwardMode(to) === 'encrypted') void run()
+    else
+      get().askConfirm({
+        title: 'Forward without encryption?',
+        body: 'The server will be able to read it.',
+        confirm: 'Forward',
+        action: () => void run(),
+      })
+  }
+
   const prepareForward = (m: Message, stage: (clip: ForwardClip) => void) => {
     const state = get()
     const { me, guest } = state
@@ -2116,6 +2158,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         slowBlocked(key)
       )
         return
+      if (clip.e2ee) return forwardSealed(key, clip)
       if (clip.p2p) {
         const { view, panel } = get()
         if (!view || options?.signal?.aborted) return

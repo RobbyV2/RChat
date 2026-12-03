@@ -37,6 +37,9 @@ export interface ForwardClip {
   // sent (ms, as its author's device signed it).
   ev?: string
   sent_ts?: number
+  // An end-to-end encrypted message: its text stays out of the copy and is opened again when
+  // the forward is sent.
+  e2ee?: true
 }
 
 export interface LinkClip {
@@ -74,6 +77,8 @@ export const forgetForwardReceipt = (home: SettingPlace, username: string) =>
 
 export const canForward = (m: Message) => (m.kind === 'user' || m.kind === 'poll') && m.id > 0
 
+export const ENCRYPTED_SNIPPET = 'Encrypted message'
+
 // The original author and time travel with forwards of forwards (the server does the same).
 export const clipOf = (m: Message, server?: string): ForwardClip => ({
   source:
@@ -89,7 +94,13 @@ export const clipOf = (m: Message, server?: string): ForwardClip => ({
     ? { file_unavailable: true as const }
     : {}),
   created_at: m.forward?.created_at ?? m.created_at,
-  body: [...m.content].slice(0, BODY_MAX).join(''),
+  ...(m.e2ee
+    ? {
+        e2ee: true as const,
+        snippet: ENCRYPTED_SNIPPET,
+        has_media: !!m.e2ee.media && !m.e2ee.media.removed,
+      }
+    : { body: [...m.content].slice(0, BODY_MAX).join('') }),
 })
 
 const isUser = (u: unknown): u is UserRef => {
@@ -177,6 +188,7 @@ function readForward(clip: unknown): ForwardClip | null {
       : {}),
     ...(files === false ? { include_attachments: false as const } : {}),
     ...((clip as Record<string, unknown>).has_poll === true ? { has_poll: true as const } : {}),
+    ...((clip as Record<string, unknown>).e2ee === true ? { e2ee: true as const } : {}),
     created_at,
   }
 }

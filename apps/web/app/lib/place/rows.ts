@@ -218,7 +218,11 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
       ? { canRestorePreviews: canWrite && me?.username === m.author.username && !m.webhook }
       : {}),
     canReply: w.features.reply && access.quote && canQuote(m),
-    canForward: w.features.forward && signed && canForward(m) && !sealed,
+    canForward:
+      w.features.forward &&
+      signed &&
+      canForward(m) &&
+      (!sealed || (sealedOk && s.e2ee.shown[m.id]?.kind === 'ok')),
     thread:
       !thread &&
       canQuote(m) &&

@@ -4,14 +4,29 @@ import type { Message } from '../api/gen'
 import type { PollDef } from '../p2p/polls'
 import type { FileKey } from './file_seal'
 import { b64u, hex, unb64u } from './bytes'
-import { cleanText, decodeEnvelope, type AadFields, type Inner, type Opened } from './envelope'
+import {
+  cleanText,
+  decodeEnvelope,
+  type AadFields,
+  type Inner,
+  type Opened,
+  type SignedInner,
+} from './envelope'
+import type { Forward } from './forward'
 
 export const PLACEHOLDER = 'This message is end-to-end encrypted. Update the app to read it.'
 
 export type Failure = 'decrypt' | 'verify' | 'missing_epoch' | 'unknown_kind'
 
+// How a forwarded message shows its source: the original author and time when the original's
+// signature checks out, else only that it is a forward.
+export interface ShownForward {
+  author: string | null
+  created_at: number | null
+}
+
 export type Shown =
-  | { kind: 'ok'; text: string; inner: Inner; mismatch: boolean }
+  | { kind: 'ok'; text: string; inner: Inner; mismatch: boolean; fwd?: ShownForward }
   | { kind: 'pending' }
   | { kind: 'failed'; reason: Failure }
 
@@ -44,15 +59,17 @@ const shownOf = (o: Opened | { ok: false; reason: 'missing_epoch' }): Shown => {
   return { kind: 'ok', text: inner.text, inner, mismatch: !o.ok }
 }
 
-// Opens a stored encrypted DM message.
-export async function openMessage(m: Message, d: ContentDeps): Promise<Shown> {
+const opened = async (
+  m: Message,
+  d: ContentDeps
+): Promise<{ pub: Uint8Array; out: Opened | { ok: false; reason: 'missing_epoch' } } | Failure> => {
   const e = m.e2ee
-  if (!e || m.dm_id === null) return { kind: 'failed', reason: 'decrypt' }
+  if (!e || m.dm_id === null) return 'decrypt'
   const bytes = unb64u(e.env)
   const header = bytes && decodeEnvelope(bytes)
-  if (!header) return { kind: 'failed', reason: 'decrypt' }
+  if (!header) return 'decrypt'
   const pub = await d.signerOf(m.author.username, e.device)
-  if (!pub) return { kind: 'failed', reason: 'verify' }
+  if (!pub) return 'verify'
   const f: AadFields = {
     group: e.group,
     epoch: e.epoch,
@@ -64,9 +81,28 @@ export async function openMessage(m: Message, d: ContentDeps): Promise<Shown> {
     threadRoot: 0,
     target: 0,
   }
-  return shownOf(
-    await d.open(f, e.env, e.frank, { pub, username: m.author.username, device: e.device })
-  )
+  return {
+    pub,
+    out: await d.open(f, e.env, e.frank, { pub, username: m.author.username, device: e.device }),
+  }
+}
+
+// Opens a stored encrypted DM message.
+export async function openMessage(m: Message, d: ContentDeps): Promise<Shown> {
+  const o = await opened(m, d)
+  return typeof o === 'string' ? { kind: 'failed', reason: o } : shownOf(o.out)
+}
+
+// A message as its author's device signed it, with that device's key: what a forward carries
+// and a report reveals. Null unless it opens and names its sender.
+export async function proofOf(
+  m: Message,
+  d: ContentDeps
+): Promise<(SignedInner & { signaturePub: Uint8Array }) | null> {
+  const o = await opened(m, d)
+  if (typeof o === 'string' || !o.out.ok) return null
+  const { inner, raw, sig, aad } = o.out
+  return { inner, raw, sig, aad, signaturePub: o.pub }
 }
 
 export interface InnerFrom {
@@ -93,7 +129,13 @@ export const innerOf = (k: string, o: InnerFrom, fields: Record<string, unknown>
 
 // The inner payload of a new message; `poll` makes it a poll whose question is `text`.
 export const messageInner = (
-  o: InnerFrom & { text: string; replyTo: number | null; poll?: PollDef; file?: FileKey }
+  o: InnerFrom & {
+    text: string
+    replyTo: number | null
+    poll?: PollDef
+    file?: FileKey
+    fwd?: Forward
+  }
 ): Inner =>
   innerOf('msg', o, {
     text: cleanText(o.text),
@@ -102,6 +144,7 @@ export const messageInner = (
     ...(o.replyTo !== null ? { reply_to: o.replyTo } : {}),
     ...(o.poll ? { poll: o.poll } : {}),
     ...(o.file ? { file: o.file } : {}),
+    ...(o.fwd ? { fwd: o.fwd } : {}),
   })
 
 export const failedText = (r: Failure) =>
