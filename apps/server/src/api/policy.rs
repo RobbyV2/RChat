@@ -3,7 +3,6 @@ use std::sync::{Arc, LazyLock, Mutex};
 use tokio::time::Instant;
 
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
 use utoipa::ToSchema;
 
 use crate::api::access::perms::{held_roles, role_named};
@@ -238,21 +237,11 @@ pub(crate) fn without_creator(list: &str, username: &str) -> Option<String> {
 }
 
 async fn stored_creators(conn: &mut sqlx::AnyConnection) -> sqlx::Result<Option<String>> {
-    sqlx::query("SELECT value FROM settings WHERE key = $1")
-        .bind(SERVER_CREATORS)
-        .fetch_optional(&mut *conn)
-        .await?
-        .map(|r| r.try_get(0))
-        .transpose()
+    crate::db::instance::setting(&mut *conn, SERVER_CREATORS).await
 }
 
 async fn store_creators(conn: &mut sqlx::AnyConnection, list: &str) -> sqlx::Result<()> {
-    sqlx::query("UPDATE settings SET value = $1 WHERE key = $2")
-        .bind(list)
-        .bind(SERVER_CREATORS)
-        .execute(&mut *conn)
-        .await
-        .map(|_| ())
+    crate::db::instance::set_setting(conn, SERVER_CREATORS, list).await
 }
 
 /// Takes the deleted account `username` off the stored list of server creators, so whoever
@@ -320,12 +309,7 @@ pub(crate) async fn move_default_server(
     key: &str,
     renamed: Option<&str>,
 ) -> sqlx::Result<()> {
-    let stored: Option<String> = sqlx::query("SELECT value FROM settings WHERE key = $1")
-        .bind(DEFAULT_SERVERS)
-        .fetch_optional(&mut *conn)
-        .await?
-        .map(|r| r.try_get(0))
-        .transpose()?;
+    let stored = crate::db::instance::setting(&mut *conn, DEFAULT_SERVERS).await?;
     let Some(list) = stored else {
         return Ok(());
     };
@@ -343,12 +327,7 @@ pub(crate) async fn move_default_server(
             kept.push(entry);
         }
     }
-    sqlx::query("UPDATE settings SET value = $1 WHERE key = $2")
-        .bind(kept.join(","))
-        .bind(DEFAULT_SERVERS)
-        .execute(&mut *conn)
-        .await
-        .map(|_| ())
+    crate::db::instance::set_setting(conn, DEFAULT_SERVERS, &kept.join(",")).await
 }
 
 /// The entries of a stored list of servers.
@@ -428,21 +407,11 @@ impl Policy {
     /// The stored list of server creators, the stored report forms, the default servers, and
     /// the default servers that people who aren't members can read.
     async fn read(db: &Db) -> sqlx::Result<Stored> {
-        let mut stored = HashMap::new();
-        let keys = [SERVER_CREATORS, DEFAULT_SERVERS, forms::KEY]
+        let keys: Vec<&'static str> = [SERVER_CREATORS, DEFAULT_SERVERS, forms::KEY]
             .into_iter()
-            .chain(crate::api::brand::KEYS);
-        let sql = format!(
-            "SELECT key, value FROM settings WHERE key IN ({})",
-            crate::api::placeholders(1, 3 + crate::api::brand::KEYS.len())
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for key in keys {
-            query = query.bind(key);
-        }
-        for row in query.fetch_all(db).await? {
-            stored.insert(row.try_get::<String, _>(0)?, row.try_get::<String, _>(1)?);
-        }
+            .chain(crate::api::brand::KEYS)
+            .collect();
+        let mut stored = crate::db::instance::settings_among(db, &keys).await?;
         let creators = stored.remove(SERVER_CREATORS).unwrap_or_default();
         let forms = stored.remove(forms::KEY);
         let defaults = stored

@@ -218,3 +218,17 @@ pub(crate) async fn live_users(db: &Db, names: &[String]) -> sqlx::Result<Vec<St
     }
     Ok(out)
 }
+
+/// How many P2P backups and synced identities the instance holds for `account`.
+pub(crate) async fn p2p_counts(
+    conn: &mut sqlx::AnyConnection,
+    account: &str,
+) -> sqlx::Result<(i64, i64)> {
+    let row = sqlx::query(
+        "SELECT (SELECT COUNT(*) FROM p2p_backups WHERE username = $1), (SELECT COUNT(*) FROM p2p_identities WHERE username = $1)",
+    )
+    .bind(account)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok((row.try_get(0)?, row.try_get(1)?))
+}

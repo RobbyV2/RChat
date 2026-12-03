@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use axum::http::{HeaderMap, header};
 use serde::Serialize;
-use sqlx::Row;
 use url::Url;
 use utoipa::ToSchema;
 
@@ -131,12 +130,8 @@ fn trimmed(url: &Url) -> String {
 }
 
 async fn setting(db: &Db, key: &str) -> anyhow::Result<String> {
-    let row = sqlx::query("SELECT value FROM settings WHERE key = $1")
-        .bind(key)
-        .fetch_optional(db)
-        .await?;
-    match row {
-        Some(row) => Ok(row.try_get(0)?),
+    match crate::db::instance::setting(db, key).await? {
+        Some(value) => Ok(value),
         None => anyhow::bail!("settings.{key} is missing"),
     }
 }

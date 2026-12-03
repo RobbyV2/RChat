@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use rchat_settings::{Env, Preset, Scope, Setting, items as st};
-use sqlx::Row;
 
 use crate::api::policy::Creator;
 use crate::api::reports::forms::ReportForms;
@@ -637,14 +636,9 @@ pub(crate) struct ConfigRecords {
 
 impl ConfigRecords {
     pub(crate) async fn load(db: &Db) -> sqlx::Result<ConfigRecords> {
-        let mut rows = HashMap::new();
-        for row in sqlx::query("SELECT key, value FROM settings WHERE key LIKE 'env:%'")
-            .fetch_all(db)
-            .await?
-        {
-            rows.insert(row.try_get::<String, _>(0)?, row.try_get::<String, _>(1)?);
-        }
-        Ok(ConfigRecords { rows })
+        Ok(ConfigRecords {
+            rows: crate::db::instance::config_records(db).await?,
+        })
     }
 
     /// The stored form of what the env said for `control` at the last start that set it.

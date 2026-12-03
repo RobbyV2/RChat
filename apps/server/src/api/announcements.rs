@@ -73,8 +73,8 @@ pub(crate) async fn active(
     MaybeAuthed(user): MaybeAuthed,
 ) -> Result<Feed, ApiError> {
     let t = state.clock.unix();
-    let rows = sqlx::query("SELECT a.id, CASE WHEN a.starts_at <= $1 THEN a.message ELSE '' END, a.starts_at, a.ends_at FROM announcements a WHERE a.ends_at > $1 AND NOT EXISTS (SELECT 1 FROM announcement_dismissals d WHERE d.announcement_id = a.id AND d.username = $2) ORDER BY a.starts_at, a.id")
-        .bind(t).bind(user.map(|u| u.username)).fetch_all(&state.db).await?;
+    let rows =
+        crate::db::instance::announcements_for(&state.db, t, user.map(|u| u.username)).await?;
     let mut announcements = Vec::new();
     let mut next_change: Option<i64> = None;
     for r in &rows {
@@ -104,8 +104,8 @@ pub(crate) async fn dismiss(
     Authed(user): Authed,
     Path(id): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    sqlx::query("INSERT INTO announcement_dismissals(username, announcement_id) SELECT $1, id FROM announcements WHERE id = $2 AND starts_at <= $3 AND ends_at > $3 ON CONFLICT DO NOTHING")
-        .bind(user.username).bind(id).bind(state.clock.unix()).execute(&state.db).await?;
+    crate::db::instance::dismiss_announcement(&state.db, &user.username, &id, state.clock.unix())
+        .await?;
     Ok(ok())
 }
 
@@ -117,9 +117,8 @@ pub(crate) async fn list(
     State(state): State<AppState>,
     Authed(user): Authed,
 ) -> Result<Json<Vec<Announcement>>, ApiError> {
-    SiteAdmin::of(user)?;
-    let rows = sqlx::query("SELECT id, message, starts_at, ends_at FROM announcements WHERE ends_at > $1 ORDER BY starts_at, id")
-        .bind(state.clock.unix()).fetch_all(&state.db).await?;
+    let admin = SiteAdmin::of(user)?;
+    let rows = crate::db::instance::announcements(&state.db, &admin, state.clock.unix()).await?;
     Ok(Json(rows.iter().map(row).collect::<sqlx::Result<_>>()?))
 }
 
@@ -133,7 +132,8 @@ pub(crate) async fn schedule(
     Authed(user): Authed,
     Json(req): Json<Schedule>,
 ) -> Result<Json<Announcement>, ApiError> {
-    let user = SiteAdmin::of(user)?.into_user();
+    let admin = SiteAdmin::of(user)?;
+    let user = admin.user();
     let message = super::brand::clean_text(&req.message, 1, 500, false).map_err(invalid)?;
     let t = state.clock.unix();
     if req.starts_at < 0
@@ -152,17 +152,19 @@ pub(crate) async fn schedule(
         ends_at: req.ends_at,
     };
     let mut tx = state.db.begin().await?;
-    // Serialize the bounded queue, including simultaneous schedules on different server copies.
-    sqlx::query("UPDATE settings SET value = value WHERE key = 'instance_id'")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM announcements WHERE ends_at <= $1")
-        .bind(t)
-        .execute(&mut *tx)
-        .await?;
-    let added = sqlx::query("INSERT INTO announcements(id,message,starts_at,ends_at) SELECT $1,$2,$3,$4 WHERE (SELECT COUNT(*) FROM announcements) < 64")
-        .bind(&a.id).bind(&a.message).bind(a.starts_at).bind(a.ends_at).execute(&mut *tx).await?;
-    if added.rows_affected() == 0 {
+    let added = crate::db::instance::schedule_announcement(
+        &mut tx,
+        &admin,
+        &crate::db::instance::NewAnnouncement {
+            id: &a.id,
+            message: &a.message,
+            starts_at: a.starts_at,
+            ends_at: a.ends_at,
+        },
+        t,
+    )
+    .await?;
+    if !added {
         return Err(invalid("The queue already has 64 announcements."));
     }
     super::instance_audit::record_in(&mut tx,&user.username,"branding.change",Some(&a.id),serde_json::json!({"key":"announcements","action":"schedule","starts_at":a.starts_at,"ends_at":a.ends_at}),t).await?;
@@ -180,15 +182,10 @@ pub(crate) async fn remove(
     Authed(user): Authed,
     Path(id): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    let user = SiteAdmin::of(user)?.into_user();
+    let admin = SiteAdmin::of(user)?;
+    let user = admin.user();
     let mut tx = state.db.begin().await?;
-    if sqlx::query("DELETE FROM announcements WHERE id = $1")
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-        > 0
-    {
+    if crate::db::instance::remove_announcement(&mut tx, &admin, &id).await? > 0 {
         super::instance_audit::record_in(
             &mut tx,
             &user.username,

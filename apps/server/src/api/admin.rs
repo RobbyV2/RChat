@@ -1916,7 +1916,7 @@ pub(crate) async fn hide_user_in(
         });
     }
     let servers = member_servers(tx, key).await?;
-    let p2p = staff_audit::p2p_counts(tx, key).await?;
+    let p2p = crate::db::p2p_counts(tx, key).await?;
     drop_sso_rows(tx, key).await?;
     // The account's live links end before their maker is forgotten.
     sqlx::query("DELETE FROM guest_grants WHERE password_id IN (SELECT id FROM server_passwords WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL)")

@@ -116,17 +116,17 @@ async fn insert(
         }
     };
     let detail = Value::Object(fields);
-    sqlx::query(
-        "INSERT INTO instance_audit(at, actor, action, target, detail) VALUES($1, $2, $3, $4, $5)",
+    crate::db::instance::audit_add(
+        conn,
+        &crate::db::instance::AuditRow {
+            at: t,
+            actor,
+            action,
+            target,
+            detail: &detail.to_string(),
+        },
     )
-    .bind(t)
-    .bind(actor)
-    .bind(action)
-    .bind(target)
-    .bind(detail.to_string())
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
+    .await
 }
 
 /// Drops a deleted account's name from the log (as actor, as the target of `user.*` actions,
@@ -137,12 +137,7 @@ pub(crate) async fn forget_user(
     conn: &mut sqlx::AnyConnection,
     username: &str,
 ) -> sqlx::Result<()> {
-    let named = sqlx::query(
-        "SELECT id, action, detail FROM instance_audit WHERE action = 'server.create' OR (target = $1 AND action IN ('settings.change', 'settings.config'))",
-    )
-    .bind(SERVER_CREATORS)
-    .fetch_all(&mut *conn)
-    .await?;
+    let named = crate::db::instance::audit_naming(conn, SERVER_CREATORS).await?;
     for row in &named {
         let (id, action, detail): (i64, String, String) =
             (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);
@@ -173,30 +168,11 @@ pub(crate) async fn forget_user(
             }
         }
         if changed {
-            sqlx::query("UPDATE instance_audit SET detail = $1 WHERE id = $2")
-                .bind(Value::Object(fields).to_string())
-                .bind(id)
-                .execute(&mut *conn)
+            crate::db::instance::audit_set_detail(conn, id, &Value::Object(fields).to_string())
                 .await?;
         }
     }
-    sqlx::query(
-        "UPDATE instance_audit SET detail = '{}' WHERE target = $1 AND action = 'user.create'",
-    )
-    .bind(username)
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query("UPDATE instance_audit SET actor = NULL WHERE actor = $1")
-        .bind(username)
-        .execute(&mut *conn)
-        .await?;
-    sqlx::query(
-        "UPDATE instance_audit SET target = NULL WHERE target = $1 AND (action LIKE 'user.%' OR action IN ('server.add_member', 'staff.p2p_data'))",
-    )
-    .bind(username)
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
+    crate::db::instance::audit_forget(conn, username).await
 }
 
 /// One entry of the instance audit log.
@@ -235,19 +211,17 @@ pub(crate) async fn list(
     Authed(user): Authed,
     Query(query): Query<AuditQuery>,
 ) -> Result<Paged<Entry>, ApiError> {
-    crate::api::admin::SiteAdmin::of(user)?;
+    let admin = crate::api::admin::SiteAdmin::of(user)?;
     let AuditQuery { cursor } = query;
     let before = match cursor.as_deref().filter(|c| !c.trim().is_empty()) {
         Some(raw) => cursor_int(&decode_cursor(raw, 1)?.remove(0))?,
         None => i64::MAX,
     };
-    let rows = state.replica(async |db| Ok(sqlx::query(
-        "SELECT id, at, actor, action, target, detail FROM instance_audit WHERE id < $1 ORDER BY id DESC LIMIT $2",
-    )
-    .bind(before)
-    .bind(PAGE + 1)
-    .fetch_all(db)
-    .await?)).await?;
+    let rows = state
+        .replica(async |db| {
+            Ok(crate::db::instance::audit_page(db, &admin, before, PAGE + 1).await?)
+        })
+        .await?;
     let more = rows.len() as i64 > PAGE;
     let mut entries = Vec::with_capacity(rows.len());
     for r in rows.iter().take(PAGE as usize) {

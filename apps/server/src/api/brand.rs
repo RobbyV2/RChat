@@ -9,7 +9,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::Row;
 use utoipa::ToSchema;
 
 use crate::api::access::not_found;
@@ -443,13 +442,9 @@ pub fn etag_of(bytes: &[u8]) -> String {
 /// The versions of the uploaded images, by kind.
 pub(crate) async fn asset_versions(db: &Db) -> sqlx::Result<BTreeMap<String, String>> {
     let mut found = BTreeMap::new();
-    for row in sqlx::query("SELECT kind, etag FROM brand_assets")
-        .fetch_all(db)
-        .await?
-    {
-        let kind: String = row.try_get(0)?;
+    for (kind, etag) in crate::db::instance::brand_versions(db).await? {
         if Asset::parse(&kind).is_some() {
-            found.insert(kind, row.try_get(1)?);
+            found.insert(kind, etag);
         }
     }
     Ok(found)
@@ -492,21 +487,14 @@ pub(crate) async fn put_asset(
     Path(kind): Path<String>,
     body: Bytes,
 ) -> Result<Json<Brand>, ApiError> {
-    let user = SiteAdmin::of(user)?.into_user();
+    let admin = SiteAdmin::of(user)?;
+    let user = admin.user();
     let kind = asset_of(&kind)?;
     check_image(kind, &body)?;
     let etag = etag_of(&body);
     let t = state.clock.unix();
     let mut tx = state.db.begin().await?;
-    sqlx::query(
-        "INSERT INTO brand_assets(kind, bytes, etag, updated_at) VALUES($1, $2, $3, $4) ON CONFLICT(kind) DO UPDATE SET bytes = excluded.bytes, etag = excluded.etag, updated_at = excluded.updated_at",
-    )
-    .bind(kind.as_str())
-    .bind(body.to_vec())
-    .bind(&etag)
-    .bind(t)
-    .execute(&mut *tx)
-    .await?;
+    crate::db::instance::put_brand(&mut tx, &admin, kind.as_str(), body.to_vec(), &etag, t).await?;
     crate::api::instance_audit::record_in(
         &mut tx,
         &user.username,
@@ -530,15 +518,12 @@ pub(crate) async fn delete_asset(
     Authed(user): Authed,
     Path(kind): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    let user = SiteAdmin::of(user)?.into_user();
+    let admin = SiteAdmin::of(user)?;
+    let user = admin.user();
     let kind = asset_of(&kind)?;
     let t = state.clock.unix();
     let mut tx = state.db.begin().await?;
-    let removed = sqlx::query("DELETE FROM brand_assets WHERE kind = $1")
-        .bind(kind.as_str())
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let removed = crate::db::instance::delete_brand(&mut tx, &admin, kind.as_str()).await?;
     if removed > 0 {
         crate::api::instance_audit::record_in(
             &mut tx,
@@ -580,12 +565,7 @@ fn image_headers(headers: &mut HeaderMap) {
 
 /// The stored image `kind` as (bytes, version).
 pub(crate) async fn stored_asset(db: &Db, kind: Asset) -> sqlx::Result<Option<(Vec<u8>, String)>> {
-    sqlx::query("SELECT bytes, etag FROM brand_assets WHERE kind = $1")
-        .bind(kind.as_str())
-        .fetch_optional(db)
-        .await?
-        .map(|row| Ok((row.try_get(0)?, row.try_get(1)?)))
-        .transpose()
+    crate::db::instance::brand(db, kind.as_str()).await
 }
 
 /// The answer that serves the image `bytes` at version `etag` to a request that asked for the

@@ -161,17 +161,9 @@ async fn latest(
     since: i64,
     same: impl Fn(&Value) -> bool,
 ) -> Result<Option<i64>, ApiError> {
-    let rows = sqlx::query(
-        "SELECT at, detail FROM instance_audit WHERE actor = $1 AND action = $2 AND target = $3 AND at > $4 ORDER BY id DESC LIMIT $5",
-    )
-    .bind(actor)
-    .bind(action)
-    .bind(target)
-    .bind(since)
-    .bind(RECENT)
-    .fetch_all(&primary(db))
-    .await
-    .map_err(not_recorded)?;
+    let rows = crate::db::instance::audit_by(&primary(db), actor, (action, target), since, RECENT)
+        .await
+        .map_err(not_recorded)?;
     for r in &rows {
         let detail: String = r.try_get(1).map_err(not_recorded)?;
         if same(&crate::stored::parse(&detail).unwrap_or(Value::Null)) {
@@ -266,14 +258,13 @@ pub(crate) async fn channel_open(
 
 /// The channels of `admin` that are open now, for a search.
 pub(crate) async fn open_channels(db: &Db, admin: &str) -> Result<Vec<i64>, ApiError> {
-    let rows = sqlx::query(
-        "SELECT detail FROM instance_audit WHERE actor = $1 AND action = $2 AND at > $3 ORDER BY id DESC LIMIT $4",
+    let rows = crate::db::instance::audit_details(
+        &primary(db),
+        admin,
+        VIEW_CHANNEL,
+        now() - CHANNEL_OPEN_SECS,
+        RECENT,
     )
-    .bind(admin)
-    .bind(VIEW_CHANNEL)
-    .bind(now() - CHANNEL_OPEN_SECS)
-    .bind(RECENT)
-    .fetch_all(&primary(db))
     .await
     .map_err(not_recorded)?;
     let mut ids = Vec::new();
@@ -344,20 +335,6 @@ pub(crate) async fn report_view(
         |_| true,
     )
     .await
-}
-
-/// How many P2P backups and synced identities the instance holds for `account`.
-pub(crate) async fn p2p_counts(
-    conn: &mut sqlx::AnyConnection,
-    account: &str,
-) -> sqlx::Result<(i64, i64)> {
-    let row = sqlx::query(
-        "SELECT (SELECT COUNT(*) FROM p2p_backups WHERE username = $1), (SELECT COUNT(*) FROM p2p_identities WHERE username = $1)",
-    )
-    .bind(account)
-    .fetch_one(&mut *conn)
-    .await?;
-    Ok((row.try_get(0)?, row.try_get(1)?))
 }
 
 /// `admin` started the purge of the account `account` at `t`, which removed the P2P backups and

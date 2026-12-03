@@ -2224,10 +2224,7 @@ impl Settings {
     };
 
     pub async fn load(db: &Db) -> Settings {
-        let rows = match sqlx::query(sqlx::AssertSqlSafe(controls::ROWS_SQL.as_str()))
-            .fetch_all(db)
-            .await
-        {
+        let rows = match crate::db::instance::controls(db).await {
             Ok(rows) => rows,
             Err(e) => {
                 tracing::warn!("settings could not be read, using the last known values: {e}");

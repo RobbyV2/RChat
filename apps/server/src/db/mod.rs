@@ -6,6 +6,7 @@ pub mod cli;
 pub(crate) mod content;
 pub(crate) mod dms;
 mod indexes;
+pub(crate) mod instance;
 pub(crate) mod invites;
 pub(crate) mod job_queue;
 pub(crate) mod members;
@@ -25,7 +26,7 @@ pub(crate) mod touch;
 pub(crate) mod webhooks;
 
 pub use accounts::{NewUser, NotAdded, insert_user, lock_new_usernames};
-pub(crate) use accounts::{ban_name, live_users};
+pub(crate) use accounts::{ban_name, live_users, p2p_counts};
 
 use serde::{Deserialize, Serialize};
 use sqlx::any::AnyRow;
