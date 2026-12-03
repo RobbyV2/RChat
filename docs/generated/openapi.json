@@ -22745,6 +22745,114 @@
         ]
       }
     },
+    "/api/v1/read/unread": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Mark a channel or DM unread from a message",
+        "description": "Moves the caller's read position of the message's channel or DM back to just before it, so\nit and everything after it count as unread. A position already before it stays. The caller\nmust be able to read the message. Thread replies have no read position. Requires a bearer\ntoken. Emits `read_marked_unread` to the connections of the caller when the position moved.\nGeneral rate-limit bucket.",
+        "operationId": "mark_unread",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnreadReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stored read position, never later than before",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from` is a thread reply (`Thread replies have no read position`); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the message does not exist or you cannot read it; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is not valid for this schema (plain-text framework error)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/ready": {
       "get": {
         "tags": [
@@ -58147,6 +58255,21 @@
             "format": "int64",
             "description": "Unix seconds of the first one; `null` when there are none.",
             "example": 1764102000
+          }
+        }
+      },
+      "UnreadReq": {
+        "type": "object",
+        "description": "Mark unread from a message.",
+        "required": [
+          "from"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The first message to show as unread: a top-level message of a channel or DM.",
+            "example": 352
           }
         }
       },

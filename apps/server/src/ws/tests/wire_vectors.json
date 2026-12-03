@@ -299,6 +299,10 @@
     "bus": "{\"type\":\"reaction_removed\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"thread_root_id\":1,\"emoji\":\"s\",\"username\":\"s\",\"count\":1}",
     "client": "{\"type\":\"reaction_removed\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"thread_root_id\":1,\"emoji\":\"s\",\"username\":\"s\",\"count\":1}"
   },
+  "read_marked_unread": {
+    "bus": "{\"type\":\"read_marked_unread\",\"username\":\"s\",\"scope\":\"s\",\"last_read\":1}",
+    "client": "{\"type\":\"read_marked_unread\",\"username\":\"s\",\"scope\":\"s\",\"last_read\":1}"
+  },
   "read_updated": {
     "bus": "{\"type\":\"read_updated\",\"username\":\"s\",\"scope\":\"s\",\"last_read\":1,\"pings_until\":1}",
     "client": "{\"type\":\"read_updated\",\"username\":\"s\",\"scope\":\"s\",\"last_read\":1,\"pings_until\":1}"

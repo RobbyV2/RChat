@@ -13,6 +13,7 @@ import {
   Hash,
   Lock,
   LockOpen,
+  Mail,
   Users,
   Megaphone,
   MessageSquareText,
@@ -499,6 +500,21 @@ export const peerChat = identityActions(identity => {
     },
     publicationAction(true),
     publicationAction(false),
+    {
+      id: 'p2p_message_mark_unread',
+      title: 'Mark Unread',
+      icon: Mail,
+      ...onMessage,
+      order: 290,
+      available: ctx => {
+        const t = rowOf(ctx)
+        return !!t && !t.p.thread && !t.p.system && !t.p.pending && !t.p.failed && !t.p.unavailable
+      },
+      run: ctx => {
+        const t = rowOf(ctx)
+        if (t) void identity().p2pDm.markUnread(t.p.id)
+      },
+    },
     {
       id: 'p2p_message_pin',
       title: 'Pin Message',

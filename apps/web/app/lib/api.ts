@@ -1384,6 +1384,7 @@ export const endpoints = (c: ApiClient) => ({
       headers: BACKGROUND,
       keepalive,
     }),
+  markUnread: (from: number) => c.call(ops.mark_unread, { body: { from } }),
   postReadBatch: (scopes: string[]) =>
     c.call(ops.mark_read_batch, { body: { scopes }, headers: BACKGROUND }),
   uploadMedia: (file: File, place: string | null = null, signal?: AbortSignal) => {

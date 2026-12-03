@@ -1590,7 +1590,10 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     const key = viewKey(view)
     const before = get().view
     const left = before ? viewKey(before) : null
-    if (left && left !== key) lateAnchor.delete(left)
+    if (left && left !== key) {
+      lateAnchor.delete(left)
+      get().releaseUnread(left)
+    }
     set(s => ({
       view,
       home: false,

@@ -20,6 +20,7 @@ import {
   Link2,
   Lock,
   LockOpen,
+  Mail,
   Megaphone,
   MessageSquareText,
   Pencil,
@@ -297,6 +298,25 @@ export const messageActions: Action[] = [
   },
   publicationAction(true),
   publicationAction(false),
+  {
+    id: 'message_mark_unread',
+    title: 'Mark Unread',
+    icon: Mail,
+    ...message,
+    order: 290,
+    available: ctx => {
+      const at = onMessage(ctx)
+      return (
+        !!at &&
+        !!ctx.s.me &&
+        !ctx.s.guest &&
+        !at.m.thread_root_id &&
+        /^[cd]\d+$/.test(at.list) &&
+        !isNotice(at.m)
+      )
+    },
+    run: withMessage((m, list, ctx) => ctx.acct.store.getState().markUnread(list, m)),
+  },
   {
     id: 'message_pin',
     title: 'Pin Message',

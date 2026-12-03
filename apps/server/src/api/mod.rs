@@ -3718,6 +3718,7 @@ fn api_routes(
         .route("/unreads/{scope}", get(messages::unread_count))
         .route("/read", post(messages::mark_read))
         .route("/read/batch", post(messages::mark_read_batch))
+        .route("/read/unread", post(messages::mark_unread))
         .route("/settings", get(admin::get_settings))
         .route("/brand", get(brand::get_brand))
         .route("/announcements", get(announcements::active))

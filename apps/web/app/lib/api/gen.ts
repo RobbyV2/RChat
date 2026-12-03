@@ -3992,6 +3992,10 @@ export interface UnreadCount {
   since: number | null
 }
 
+export interface UnreadReq {
+  from: number
+}
+
 export interface Unreads {
   items: Unread[]
   more: boolean
@@ -4405,6 +4409,11 @@ export type WsEvent = {
   pings_until: number
   scope: string
   type: 'read_updated'
+  username: string
+} | {
+  last_read: number
+  scope: string
+  type: 'read_marked_unread'
   username: string
 } | {
   ping: Ping
@@ -5276,6 +5285,7 @@ export interface Decoded {
   TimeoutReq: TimeoutReq
   Unread: Unread
   UnreadCount: UnreadCount
+  UnreadReq: UnreadReq
   Unreads: Unreads
   UpdateRules: UpdateRules
   Updated: Updated
@@ -5880,6 +5890,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   TimeoutReq: ref((): Schema<TimeoutReq> => obj({ reason: opt(nullable(str())), seconds: int() }) as Schema<TimeoutReq>),
   Unread: ref((): Schema<Unread> => obj({ group_pings: opt(arr(ref(() => decode.GroupPing))), last_read: int(), latest: int(), mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), server: orNull(str()), thread_pings: arr(ref(() => decode.ThreadPings)) }) as Schema<Unread>),
   UnreadCount: ref((): Schema<UnreadCount> => obj({ count: int(), latest: orNull(int()), more: bool, since: orNull(int()) }) as Schema<UnreadCount>),
+  UnreadReq: ref((): Schema<UnreadReq> => obj({ from: int() }) as Schema<UnreadReq>),
   Unreads: ref((): Schema<Unreads> => obj({ items: arr(ref(() => decode.Unread)), more: bool }) as Schema<Unreads>),
   UpdateRules: ref((): Schema<UpdateRules> => obj({ revision: int(), rules: ref(() => decode.PushDocument) }) as Schema<UpdateRules>),
   Updated: ref((): Schema<Updated> => union(ref(() => decode.EditStub), obj({ message: ref(() => decode.Message) })) as Schema<Updated>),
@@ -5952,6 +5963,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     presence_snapshot: obj({ online: arr(str()), online_count: int(), server: str(), type: choice('presence_snapshot') }),
     server_banned: obj({ server: str(), type: choice('server_banned'), username: str() }),
     read_updated: obj({ last_read: int(), pings_until: int(), scope: str(), type: choice('read_updated'), username: str() }),
+    read_marked_unread: obj({ last_read: int(), scope: str(), type: choice('read_marked_unread'), username: str() }),
     ping: obj({ ping: ref(() => decode.Ping), type: choice('ping'), username: str() }),
     ping_count: obj({ mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), thread_pings: arr(ref(() => decode.ThreadPings)), type: choice('ping_count'), username: str() }),
     voice_state: obj({ audio: orNull(arr(ref(() => decode.SeatAudio))), channel_id: int(), server: str(), type: choice('voice_state'), users: arr(str()) }),
@@ -6284,6 +6296,7 @@ export const ops = {
   mark_read: op<never, never, ReadReq, ReadState, false>({ method: 'POST', path: '/read', ok: ref(() => decode.ReadState), paged: false }),
   mark_read_batch: op<never, never, ReadBatchReq, OkResp, false>({ method: 'POST', path: '/read/batch', ok: ref(() => decode.OkResp), paged: false }),
   mark_seen: op<never, never, SeenReq, OkResp, false>({ method: 'POST', path: '/friends/seen', ok: ref(() => decode.OkResp), paged: false }),
+  mark_unread: op<never, never, UnreadReq, ReadState, false>({ method: 'POST', path: '/read/unread', ok: ref(() => decode.ReadState), paged: false }),
   me: op<never, never, never, Me, false>({ method: 'GET', path: '/me', ok: ref(() => decode.Me), paged: false }),
   mentions: op<{ name: string }, { q?: string | null; channel_id?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/servers/{name}/mentions', ok: arr(ref(() => decode.UserRef)), paged: false }),
   message_locations: op<never, never, LocateBatchReq, MessageLocation[], false>({ method: 'POST', path: '/messages/locations', ok: arr(ref(() => decode.MessageLocation)), paged: false }),

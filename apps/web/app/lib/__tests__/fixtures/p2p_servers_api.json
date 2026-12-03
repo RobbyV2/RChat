@@ -131,6 +131,7 @@
     "managesHooks",
     "markRead",
     "markThread",
+    "markUnread",
     "may",
     "mayGiveAdmin",
     "me",

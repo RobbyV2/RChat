@@ -99,6 +99,33 @@ pub(crate) async fn store_read(
     Ok(stored)
 }
 
+/// Moves the read mark of `username` in `scope` back to `last_read` when it is past it. The
+/// stored mark, and whether it moved.
+pub(crate) async fn store_unread(
+    db: &Db,
+    username: &str,
+    scope: &str,
+    last_read: i64,
+) -> sqlx::Result<(i64, bool)> {
+    let moved = sqlx::query(
+        "UPDATE read_state SET last_read = $3 WHERE username = $1 AND scope = $2 AND last_read > $3",
+    )
+    .bind(username)
+    .bind(scope)
+    .bind(last_read)
+    .execute(db)
+    .await?
+    .rows_affected()
+        > 0;
+    let stored: Option<i64> =
+        sqlx::query_scalar("SELECT last_read FROM read_state WHERE username = $1 AND scope = $2")
+            .bind(username)
+            .bind(scope)
+            .fetch_optional(db)
+            .await?;
+    Ok((stored.unwrap_or(0), moved))
+}
+
 pub fn forget(db: &Db) {
     let key = pool_key(db);
     if let Ok(mut touched) = TOUCHED.lock() {

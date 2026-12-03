@@ -716,6 +716,13 @@ describe('pings, presence and typing', () => {
     expect((await b.store.room(room))?.chans?.[ch]).toMatchObject({ pings: 2, readSeq: before })
     await b.servers.markRead(room, ch)
     expect(b.servers.view(room)!.chans[ch]).toMatchObject({ unread: 0, pings: 0 })
+    const readTo = b.servers.view(room)!.chans[ch].readSeq
+    await b.servers.markUnread(room, ch, readTo - 2, 2)
+    expect(b.servers.view(room)!.chans[ch]).toMatchObject({ unread: 2, readSeq: readTo - 2 })
+    await b.servers.markUnread(room, ch, readTo, 0)
+    expect(b.servers.view(room)!.chans[ch].readSeq).toBe(readTo - 2)
+    expect((await b.store.room(room))?.chans?.[ch]).toMatchObject({ readSeq: readTo - 2 })
+    await b.servers.markRead(room, ch)
     const rows = (await a.servers.loadChannel(room, ch)).messages
     expect(rows.find(m => m.body === '@everyone meeting')?.everyone).toBe(true)
     expect(rows.find(m => m.body === '@everyone hi')?.everyone).toBe(false)

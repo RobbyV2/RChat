@@ -490,6 +490,7 @@ impl Modify for Bearer {
         super::messages::unread_count,
         super::messages::mark_read,
         super::messages::mark_read_batch,
+        super::messages::mark_unread,
         super::reactions::add_reaction,
         super::reactions::remove_reaction,
         super::reactions::list_reactors,

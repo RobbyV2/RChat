@@ -39,6 +39,7 @@ import type { RoomSummary, P2pChat } from './store'
 import { identityScopeKey } from './host'
 import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
+import { markUnreadFrom, unreadHolds } from '../../mark_unread'
 import type { Cancel } from '../../clock'
 
 export function createDmsPart(
@@ -53,6 +54,13 @@ export function createDmsPart(
   const dbNow = () => state.store ?? state.reader?.store ?? null
 
   const meNow = () => state.node?.ik ?? state.reader?.me ?? null
+  // Conversations marked unread while open: read marks wait until the reader passes a newer
+  // message or leaves.
+  const holds = unreadHolds()
+  useP2p.subscribe((st, prev) => {
+    if (prev.chat && (!st.chat || chatKey(st.chat) !== chatKey(prev.chat)))
+      holds.release(chatKey(prev.chat))
+  })
 
   // The home app can be reused for another account while a storage read is pending.
   const currentSession = () => {
@@ -987,11 +995,41 @@ export function createDmsPart(
     // `room` is a draft key.
     markRead(room: string) {
       const t = targetOf(room)
+      const st = useP2p.getState()
+      const seq = t.kind === 'server' ? st.servers[t.room]?.seq : st.rooms[room]?.seq
+      if (!holds.allows(room, seq ?? 0)) return
       if (t.kind === 'server') return parts.servers.p2pServer.markRead(t.room, t.ch)
       if (t.thread) return
       const r = useP2p.getState().rooms[room]
       if (!r || channelReadSkips(r, r.seq, readChecked.get(room))) return
       void withDms(d => readConversation(d, room))
+    },
+
+    // Mark Unread from message `id` of the open conversation (not in a thread).
+    async markUnread(id: string) {
+      const chat = useP2p.getState().chat
+      const me = meNow()
+      const m = chat?.messages.find(r => r.id === id)
+      if (!chat || !m || m.thread || m.system) return
+      const key = chatKey(chat)
+      const readSeq = markUnreadFrom(
+        chat.messages,
+        m.seq,
+        r => r.seq,
+        r => !r.system
+      )
+      const unread = chat.messages.filter(
+        r => r.seq > readSeq && r.sender !== me && !r.system && !r.thread
+      ).length
+      const latest = Math.max(chat.messages.at(-1)?.seq ?? m.seq, m.seq)
+      holds.hold(key, latest)
+      useP2p.setState(st =>
+        st.chat && chatKey(st.chat) === key
+          ? { chat: { ...st.chat, readSeq, unread, unreadSeq: latest } }
+          : {}
+      )
+      if (chat.ch) await state.servers?.markUnread(chat.room, chat.ch, readSeq, unread)
+      else await withDms(d => d.markUnread(chat.room, readSeq, unread))
     },
 
     // The open conversation's first unread message (in storage when not loaded), for its banner.

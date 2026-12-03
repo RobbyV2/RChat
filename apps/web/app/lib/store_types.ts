@@ -792,6 +792,12 @@ export interface RChatState extends E2eeActions {
     encrypted?: boolean
   ) => void
   markRead: (scope: string, messageId: number) => void
+  // Mark Unread: the scope's read position moves back to just before `m`, here and on the
+  // account's other devices, and the open view keeps the line until the reader reads past a newer
+  // message or leaves.
+  markUnread: (scope: string, m: Message) => void
+  // The reader left the scope's view.
+  releaseUnread: (scope: string) => void
   // Sends the read marks that are waiting after a failure, now.
   resendReadMarks: () => void
   // "Mark as read": clears unread dots and pings of the given channel, DM or thread keys (and the

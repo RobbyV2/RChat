@@ -12,6 +12,8 @@ export interface ReadQueue {
   clear: () => void
   queued: () => number
   pending: (scope: string) => number
+  // The scope's position moved back to `id`: what waits past it is dropped.
+  rewind: (scope: string, id: number) => void
 }
 
 const READ_DELAY = 2_000
@@ -144,6 +146,11 @@ export const createReadQueue = (opts: {
     },
     queued: () => queue.size,
     pending: scope => Math.max(queue.get(scope)?.id ?? 0, sent.get(scope) ?? 0),
+    rewind: (scope, id) => {
+      queue.delete(scope)
+      failures.delete(scope)
+      if ((sent.get(scope) ?? 0) > id) sent.set(scope, id)
+    },
   }
 }
 

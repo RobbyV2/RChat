@@ -229,6 +229,7 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         WsEvent::PresenceSnapshot { .. } => Audience::Routed,
         WsEvent::ServerBanned { .. } => Audience::Routed,
         WsEvent::ReadUpdated { .. } => Audience::Routed,
+        WsEvent::ReadMarkedUnread { .. } => Audience::Routed,
         WsEvent::Ping { .. } => Audience::Routed,
         WsEvent::PingCount { .. } => Audience::Routed,
         WsEvent::MemberTimeout { .. } => Audience::Routed,

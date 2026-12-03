@@ -46,6 +46,8 @@ import { viewKey } from '../view'
 import { pageVisible, shownKey, type GetState, type Handlers, type SetState } from './ctx'
 import type { Cancel } from '../clock'
 import { ownWork, persistently } from '../own_loads'
+import { markUnreadFrom, unreadHolds } from '../mark_unread'
+import { isNotice } from '../system_messages'
 
 export interface ReadsDeps {
   acct: AccountSession
@@ -99,6 +101,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
   }
 
   const marks = ownWork(set, 'read_marks')
+  const holds = unreadHolds()
   const readQueue = createReadQueue({
     time: acct.time,
     send: (scope, id) => {
@@ -309,6 +312,8 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
     RChatState,
     | 'markRead'
     | 'seeThread'
+    | 'markUnread'
+    | 'releaseUnread'
     | 'markScopesRead'
     | 'markServerRead'
     | 'markServersRead'
@@ -322,7 +327,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
       void readQueue.flush()
     },
     markRead: (scope, messageId) => {
-      if (acct.mode !== 'shown') return
+      if (acct.mode !== 'shown' || !holds.allows(scope, messageId)) return
       const cur = get().reads[scope]
       if (cur && messageId <= cur.lastRead) {
         seePings(scope)
@@ -346,6 +351,42 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
         preview !== null && !!get().servers[preview]?.channels.some(c => `c${c.id}` === scope)
       if (get().token && !previewed) readQueue.mark(scope, messageId)
     },
+
+    markUnread: (scope, m) => {
+      if (acct.mode !== 'shown' || !get().token || m.thread_root_id) return
+      const rows = get().messages[scope] ?? []
+      const lastRead = markUnreadFrom(
+        rows,
+        m.id,
+        r => r.id,
+        r => !isNotice(r)
+      )
+      const latest = Math.max(rows.at(-1)?.id ?? m.id, m.id)
+      holds.hold(scope, latest)
+      readQueue.rewind(scope, lastRead)
+      set(s => {
+        const prev = s.reads[scope] ?? { lastRead: 0, latest }
+        return {
+          reads: {
+            ...s.reads,
+            [scope]: {
+              ...prev,
+              lastRead: Math.min(prev.lastRead, lastRead),
+              latest: Math.max(prev.latest, latest),
+            },
+          },
+          unreadAnchor: { ...s.unreadAnchor, [scope]: lastRead },
+        }
+      })
+      const at = sessionMark()
+      void persistently(acct.time, () => api.markUnread(m.id), {
+        live: () => at === sessionMark() && !!get().token,
+      }).then(marks.came, error => {
+        if (at === sessionMark()) marks.refused(error)
+      })
+    },
+
+    releaseUnread: scope => holds.release(scope),
 
     seeThread: rootId => {
       if (acct.mode === 'shown') seePings(`t${rootId}`)
@@ -417,6 +458,14 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
   }
 
   const handlers = {
+    read_marked_unread: ev => {
+      if (get().me?.username !== ev.username) return
+      readQueue.rewind(ev.scope, ev.last_read)
+      const prev = get().reads[ev.scope]
+      if (!prev) return void loadUnreads()
+      if (prev.lastRead <= ev.last_read) return
+      set(s => ({ reads: { ...s.reads, [ev.scope]: { ...prev, lastRead: ev.last_read } } }))
+    },
     read_updated: ev => {
       if (get().me?.username !== ev.username) return
       noteSeen(ev.scope, ev.pings_until ?? 0)

@@ -1772,6 +1772,15 @@ export class Dms {
     this.changed(room)
   }
 
+  // Mark Unread: the conversation is read up to `readSeq` again, with `unread` messages after it.
+  // A position already before it stays.
+  async markUnread(room: string, readSeq: number, unread: number) {
+    await this.deps.store.updateRoom(room, cur =>
+      !cur || cur.readSeq <= readSeq ? null : { ...cur, readSeq, unread }
+    )
+    this.changed(room)
+  }
+
   // The thread counters of a conversation (pings per root).
   async threadCounts(room: string): Promise<Record<string, number>> {
     return { ...(await this.deps.store.room(room))?.threads }

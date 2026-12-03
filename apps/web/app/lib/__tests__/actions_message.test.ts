@@ -12,6 +12,7 @@ import {
   Hash,
   Link,
   Lock,
+  Mail,
   LockOpen,
   MessageCircle,
   MessageSquareText,
@@ -322,6 +323,7 @@ test('own message in #general', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     'Select Message',
     'Delete Message',
@@ -334,6 +336,7 @@ test('own message in #general', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Select Message',
     'Delete Message',
     ...MESSAGE_TOOLS,
@@ -347,6 +350,7 @@ test("another member's message, as a plain member", () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     ...PERSON,
     'Select Message',
     ...MESSAGE_TOOLS,
@@ -360,6 +364,7 @@ test('as a moderator: moderation after DM, Assign Role as a submenu', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     'Kick',
     'Ban from server',
@@ -376,7 +381,7 @@ test('as a moderator: moderation after DM, Assign Role as a submenu', () => {
     ['Remove Helper', true],
   ])
   state({ perms: MOD, bobTimedOut: true })
-  expect(labels(at(bobs)).slice(5, 9)).toEqual([
+  expect(labels(at(bobs)).slice(6, 10)).toEqual([
     'Kick',
     'Ban from server',
     'Change Timeout',
@@ -389,8 +394,9 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
   expect(
     items(at(bobs))
       .map(i => [i.label, !!i.danger])
-      .slice(4, 11)
+      .slice(4, 12)
   ).toEqual([
+    ['Mark Unread', false],
     ['Pin Message', false],
     ['Kick', true],
     ['Revoke Their Invites', true],
@@ -408,6 +414,7 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Kick',
     'Ban from server',
     'Revoke Admin',
@@ -418,7 +425,7 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
     ...MESSAGE_TOOLS,
   ])
   state({ owner: true })
-  expect(labels(at(bobs)).slice(5, 11)).toEqual([
+  expect(labels(at(bobs)).slice(6, 12)).toEqual([
     'Kick',
     'Revoke Their Invites',
     'Ban from server',
@@ -432,6 +439,7 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     'Assign Role',
     'Select Message',
@@ -452,6 +460,7 @@ test('an author who left: no Kick, Ban or Time Out', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     ...PERSON,
     'Select Message',
     ...MESSAGE_TOOLS,
@@ -462,6 +471,7 @@ test('an author who left: no Kick, Ban or Time Out', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     'Assign Role',
     ...PERSON,
@@ -470,7 +480,7 @@ test('an author who left: no Kick, Ban or Time Out', () => {
     ...MESSAGE_TOOLS,
   ])
   state({ owner: true })
-  expect(labels(at(zeds)).slice(4, 8)).toEqual([
+  expect(labels(at(zeds)).slice(5, 9)).toEqual([
     'Pin Message',
     'Promote to Admin',
     'Transfer Admin',
@@ -478,7 +488,7 @@ test('an author who left: no Kick, Ban or Time Out', () => {
   ])
   state({ perms: MOD })
   useStore.setState({ memberInfo: {} })
-  expect(labels(at(zeds)).slice(5, 8)).toEqual(['Kick', 'Ban from server', 'Time Out'])
+  expect(labels(at(zeds)).slice(6, 9)).toEqual(['Kick', 'Ban from server', 'Time Out'])
 })
 
 test('an author who left: each role choice runs nothing and says so', async () => {
@@ -517,6 +527,7 @@ test('a webhook author: no person rows, its webhook id instead of a user id', ()
     'Reply',
     'Forward',
     'Reply in thread',
+    'Mark Unread',
     'Select Message',
     'Message commands',
     ...COPIES,
@@ -528,6 +539,7 @@ test('a webhook author: no person rows, its webhook id instead of a user id', ()
       'Reply',
       'Forward',
       'Reply in thread',
+      'Mark Unread',
       'Pin Message',
       'Select Message',
       'Delete Message',
@@ -544,6 +556,7 @@ test("an automation's post: no person rows and no webhook id", () => {
     'Reply',
     'Forward',
     'Reply in thread',
+    'Mark Unread',
     'Select Message',
     ...COPIES,
   ])
@@ -625,6 +638,7 @@ test('polls: voters, close and reopen', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'View Votes',
     ...PERSON,
     'Select Message',
@@ -637,6 +651,7 @@ test('polls: voters, close and reopen', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     'View Votes',
     'Close Poll',
@@ -646,14 +661,15 @@ test('polls: voters, close and reopen', () => {
     'Message commands',
     ...COPY_ALL.slice(1),
   ])
-  expect(labels(at(anonPoll)).slice(4, 7)).toEqual(['Pin Message', 'Close Poll', 'Add friend'])
-  expect(labels(at(expiredPoll)).slice(4, 7)).toEqual(['Pin Message', 'View Votes', 'Reopen Poll'])
+  expect(labels(at(anonPoll)).slice(5, 8)).toEqual(['Pin Message', 'Close Poll', 'Add friend'])
+  expect(labels(at(expiredPoll)).slice(5, 8)).toEqual(['Pin Message', 'View Votes', 'Reopen Poll'])
   state()
   expect(labels(at(ownClosedPoll))).toEqual([
     'Reply',
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'View Votes',
     'Reopen Poll',
     'Select Message',
@@ -664,7 +680,7 @@ test('polls: voters, close and reopen', () => {
   expect(
     items(at(ownClosedPoll))
       .map(i => i.icon)
-      .slice(4, 6)
+      .slice(5, 7)
   ).toEqual([Users, LockOpen])
   state({ perms: Perm.DeleteMessages })
   expect(row(at(bobPoll), 'Close Poll')?.icon).toBe(Lock)
@@ -681,6 +697,7 @@ test('pinned, empty and forwarded messages', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     ...PERSON,
     'Select Message',
     'Message commands',
@@ -774,14 +791,20 @@ test('a forwarded copy opens its original and its server once the viewer may', a
 
 test('friends, blocked people and requests', () => {
   state({ friends: ['bob'] })
-  expect(labels(at(bobs)).slice(3, 6)).toEqual(['Direct Message', 'Block', 'Select Message'])
+  expect(labels(at(bobs)).slice(3, 7)).toEqual([
+    'Direct Message',
+    'Mark Unread',
+    'Block',
+    'Select Message',
+  ])
   state({ blocked: ['bob'] })
   expect(
     items(at(bobs))
-      .slice(3, 6)
+      .slice(3, 7)
       .map(i => [i.label, i.icon, !!i.danger])
   ).toEqual([
     ['Direct Message', MessageCircle, false],
+    ['Mark Unread', Mail, false],
     ['Unblock', UserCheck, false],
     ['Select Message', SquareCheckBig, false],
   ])
@@ -789,11 +812,16 @@ test('friends, blocked people and requests', () => {
   useStore.setState({
     incomingRequests: paged([{ user: user('bob'), created_at: 1, incoming: true }]),
   })
-  expect(labels(at(bobs)).slice(3, 6)).toEqual(['Direct Message', 'Block', 'Select Message'])
+  expect(labels(at(bobs)).slice(3, 7)).toEqual([
+    'Direct Message',
+    'Mark Unread',
+    'Block',
+    'Select Message',
+  ])
   state()
   expect(
     items(at(bobs))
-      .slice(4, 6)
+      .slice(5, 7)
       .map(i => [i.icon, !!i.danger])
   ).toEqual([
     [UserPlus, false],
@@ -808,6 +836,7 @@ test('the hidden site admin: Ban site-wide on others, in channels and DMs, never
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     'Kick',
     'Revoke Their Invites',
@@ -831,6 +860,7 @@ test('the hidden site admin: Ban site-wide on others, in channels and DMs, never
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     ...PERSON,
     'Remove backup phrase',
@@ -848,6 +878,7 @@ test('timed out, read-only and not a member: no edit, reply or pin', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     ...PERSON,
     'Select Message',
     ...COPY_ALL,
@@ -857,6 +888,7 @@ test('timed out, read-only and not a member: no edit, reply or pin', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Select Message',
     'Delete Message',
     ...COPY_ALL,
@@ -866,6 +898,7 @@ test('timed out, read-only and not a member: no edit, reply or pin', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     ...PERSON,
     'Select Message',
     ...COPY_ALL,
@@ -874,6 +907,7 @@ test('timed out, read-only and not a member: no edit, reply or pin', () => {
   expect(labels(at(readOnlyBob))).toEqual([
     'Forward',
     'Direct Message',
+    'Mark Unread',
     ...PERSON,
     'Select Message',
     'Delete Message',
@@ -888,13 +922,14 @@ test('a channel that says what you hold decides each action', () => {
     state({ view: 'c2', news: seen + held })
     return labels(at(readOnlyBob))
   }
-  const rest = ['Forward', 'Direct Message', ...PERSON, 'Select Message']
+  const rest = ['Forward', 'Direct Message', 'Mark Unread', ...PERSON, 'Select Message']
   expect(news(0n)).toEqual([...rest, ...COPY_ALL])
   expect(news(B.PinMessages)).toEqual([...rest, ...COPY_ALL])
   expect(news(B.PinMessages + B.SendMessages)).toEqual([
     'Reply',
     'Forward',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     ...PERSON,
     'Select Message',
@@ -918,6 +953,7 @@ test('in a DM: threads and no moderation', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     'Select Message',
     'Delete Message',
@@ -928,6 +964,7 @@ test('in a DM: threads and no moderation', () => {
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     ...PERSON,
     'Select Message',
@@ -1034,6 +1071,7 @@ test('in a thread: no DM, moderation or pin; the root has no select or delete', 
     'Forward',
     'Reply in thread',
     'Direct Message',
+    'Mark Unread',
     'Pin Message',
     'Kick',
     'Ban from server',
@@ -1180,6 +1218,7 @@ test('icons of the message rows', () => {
     ['Forward', Forward, false],
     ['Reply in thread', MessageSquareText, false],
     ['Direct Message', MessageCircle, false],
+    ['Mark Unread', Mail, false],
     ['Pin Message', Pin, false],
     ['Select Message', SquareCheckBig, false],
     ['Delete Message', Trash2, true],
@@ -1205,6 +1244,7 @@ test('each message row runs its action', async () => {
     ['Forward', [['copyForward', bobs]]],
     ['Reply in thread', [['openThread', bobs]]],
     ['Direct Message', [['startDm', 'bob']]],
+    ['Mark Unread', [['markUnread', 'c1', bobs]]],
     ['Pin Message', [['pinMessage', 11]]],
     [
       'Kick',
@@ -1251,7 +1291,7 @@ test('each message row runs its action', async () => {
   expect(await effects([row(at(bobPinned), 'Unpin Message')!])).toEqual([
     ['Unpin Message', [['unpinMessage', 18]]],
   ])
-  expect(await effects(items(at(bobPoll)).slice(5, 7))).toEqual([
+  expect(await effects(items(at(bobPoll)).slice(6, 8))).toEqual([
     ['View Votes', [['openDialog', { kind: 'poll_voters', message: bobPoll }]]],
     ['Close Poll', [['closePoll', 16]]],
   ])
@@ -1266,7 +1306,7 @@ test('each message row runs its action', async () => {
     ['Remove Timeout', [['removeTimeout', 's', 'bob']]],
   ])
   state({ siteAdmin: true, view: 'd9', blocked: ['bob'] })
-  expect(await effects(items(at(dmBob)).slice(5, 8))).toEqual([
+  expect(await effects(items(at(dmBob)).slice(6, 9))).toEqual([
     ['Unblock', [['unblockUser', 'bob', 'Bobby']]],
     ['Remove backup phrase', [['openDialog', { kind: 'remove_phrase_confirm', username: 'bob' }]]],
     ['Ban site-wide', [['openDialog', { kind: 'ban_confirm', username: 'bob' }]]],
@@ -1438,7 +1478,7 @@ test('message, embed, timestamp and inbox actions stay out of the palette', () =
   expect(added).toContain('message_publish')
   expect(added).toContain('message_unpublish')
   expect(added).toContain('message_unfollow_source')
-  expect(added.length).toBe(33)
+  expect(added.length).toBe(34)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 

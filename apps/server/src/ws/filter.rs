@@ -829,6 +829,11 @@ pub(super) fn wants(
             last_read: _,
             pings_until: _,
         }
+        | WsEvent::ReadMarkedUnread {
+            username,
+            scope: _,
+            last_read: _,
+        }
         | WsEvent::Ping { username, ping: _ }
         | WsEvent::PingCount {
             username,

@@ -455,6 +455,11 @@ pub enum WsEvent {
         last_read: i64,
         pings_until: i64,
     },
+    ReadMarkedUnread {
+        username: String,
+        scope: String,
+        last_read: i64,
+    },
     Ping {
         username: String,
         ping: Ping,

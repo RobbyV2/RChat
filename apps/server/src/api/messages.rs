@@ -6159,6 +6159,59 @@ pub(crate) async fn mark_read(
     Ok(Json(ReadState { scope, last_read }))
 }
 
+/// Mark unread from a message.
+#[derive(Deserialize, ToSchema)]
+pub struct UnreadReq {
+    /// The first message to show as unread: a top-level message of a channel or DM.
+    #[schema(example = 352)]
+    from: i64,
+}
+
+/// Mark a channel or DM unread from a message
+///
+/// Moves the caller's read position of the message's channel or DM back to just before it, so
+/// it and everything after it count as unread. A position already before it stays. The caller
+/// must be able to read the message. Thread replies have no read position. Requires a bearer
+/// token. Emits `read_marked_unread` to the connections of the caller when the position moved.
+/// General rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/read/unread", tag = "Messages", request_body = UnreadReq, responses((status = 200, description = "The stored read position, never later than before", body = ReadState), (status = 400, description = "`from` is a thread reply (`Thread replies have no read position`)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the message does not exist or you cannot read it; identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn mark_unread(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Json(req): Json<UnreadReq>,
+) -> Result<Json<ReadState>, ApiError> {
+    let UnreadReq { from } = req;
+    let msg = resolve_message(&state.db, from, Some(&user), &Proof::none()).await?;
+    let at = msg.scope();
+    let scope = match (at.thread_root_id(), at.channel_id(), at.dm_id()) {
+        (Some(_), _, _) => {
+            return Err(ApiError::invalid(
+                "Thread replies have no read position",
+                "from",
+            ));
+        }
+        (None, Some(channel), _) => format!("c{channel}"),
+        (None, None, Some(dm)) => {
+            resolve_dm(&state.db, dm, &user).await?;
+            format!("d{dm}")
+        }
+        (None, None, None) => return Err(crate::api::access::not_found()),
+    };
+    let (stored, moved) =
+        crate::db::touch::store_unread(&state.db, &user.username, &scope, from - 1).await?;
+    if moved {
+        state.hub.broadcast(WsEvent::ReadMarkedUnread {
+            username: user.username.clone(),
+            scope: scope.clone(),
+            last_read: stored,
+        });
+    }
+    Ok(Json(ReadState {
+        scope,
+        last_read: stored,
+    }))
+}
+
 #[derive(Clone, Copy)]
 enum ReadTarget {
     Channel(i64),
@@ -6539,6 +6592,88 @@ mod tests {
         assert_eq!(mark("carol", format!("c{cid}")).await, Ok(7));
         assert_eq!(mark("hist", format!("c{hidden}")).await, Ok(7));
         assert_eq!(mark("bob", format!("d{dm}")).await, Ok(7));
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn mark_unread_moves_the_reader_back_only() {
+        let (state, path) = temp_state("mark_unread").await;
+        let db = &state.db;
+        let cid = general_id(db).await;
+        let hidden = add_channel(db, "hidden", "text").await;
+        perm(db, hidden, "u:bob", 1).await;
+        for who in ["alice", "bob"] {
+            add_member(db, "rchat", who, 0, 0, 0).await;
+        }
+        let dm: i64 =
+            sqlx::query("INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob') RETURNING id")
+                .fetch_one(db)
+                .await
+                .expect("dm")
+                .try_get(0)
+                .expect("dm id");
+        let t = now();
+        let first = post(db, cid, "bob", "one", t).await;
+        let second = post(db, cid, "bob", "two", t).await;
+        let reply = insert(db, Some(cid), None, Some(first), "bob").await;
+        let secret = post(db, hidden, "bob", "secret", t).await;
+        let in_dm = insert(db, None, Some(dm), None, "bob").await;
+        let mut rx = state.hub.subscribe();
+        let unread = |who: &'static str, from: i64| {
+            let state = state.clone();
+            async move {
+                mark_unread(
+                    State(state),
+                    Authed(mem_user(who, false)),
+                    Json(UnreadReq { from }),
+                )
+                .await
+                .map(|Json(r)| (r.scope, r.last_read))
+                .map_err(|ApiError(code, _, _)| code)
+            }
+        };
+        let scope = format!("c{cid}");
+        crate::db::touch::store_read(db, "alice", &scope, second)
+            .await
+            .expect("read");
+        assert_eq!(
+            unread("alice", second).await,
+            Ok((scope.clone(), second - 1))
+        );
+        assert_eq!(
+            unread("alice", second).await,
+            Ok((scope.clone(), second - 1))
+        );
+        assert_eq!(unread("alice", 999_999).await, Err(StatusCode::NOT_FOUND));
+        assert_eq!(
+            crate::db::touch::store_read(db, "alice", &scope, second)
+                .await
+                .expect("forward"),
+            second
+        );
+        assert_eq!(unread("alice", first).await, Ok((scope.clone(), first - 1)));
+        assert_eq!(unread("alice", reply).await, Err(StatusCode::BAD_REQUEST));
+        assert_eq!(unread("alice", secret).await, Err(StatusCode::NOT_FOUND));
+        assert_eq!(unread("carol", in_dm).await, Err(StatusCode::NOT_FOUND));
+        assert_eq!(unread("alice", in_dm).await, Ok((format!("d{dm}"), 0)));
+        let mut moved = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            if let WsEvent::ReadMarkedUnread {
+                username,
+                scope,
+                last_read,
+            } = ev
+            {
+                moved.push((username, scope, last_read));
+            }
+        }
+        assert_eq!(
+            moved,
+            vec![
+                ("alice".to_string(), scope.clone(), second - 1),
+                ("alice".to_string(), scope, first - 1)
+            ]
+        );
         done(state, path).await;
     }
 

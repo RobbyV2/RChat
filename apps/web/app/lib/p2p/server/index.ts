@@ -2312,6 +2312,10 @@ export class Servers {
     return messages.markRead(ctx(this), room, ch, drop)
   }
 
+  markUnread(room: string, ch: string, readSeq: number, unread: number) {
+    return messages.markUnread(ctx(this), room, ch, readSeq, unread)
+  }
+
   readChannel(
     room: string,
     ch: string,

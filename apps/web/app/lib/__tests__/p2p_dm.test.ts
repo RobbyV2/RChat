@@ -744,6 +744,13 @@ describe('P2P DMs', () => {
     await b.dms.markRead(room)
     const read = await roomOf(b, room)
     expect([read.pings, read.unread, read.readSeq]).toEqual([0, 0, read.lastSeq])
+    // Mark Unread moves the position back, never forward.
+    await b.dms.markUnread(room, read.lastSeq - 2, 2)
+    const back = await roomOf(b, room)
+    expect([back.unread, back.readSeq]).toEqual([2, read.lastSeq - 2])
+    await b.dms.markUnread(room, read.lastSeq, 0)
+    expect((await roomOf(b, room)).readSeq).toBe(read.lastSeq - 2)
+    await b.dms.markRead(room)
     // Forwarded text never pings.
     await a.dms.send(await a.dms.room(room), {
       body: '',

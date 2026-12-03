@@ -514,6 +514,24 @@ export async function markRead(
   cx.changed(room)
 }
 
+// Mark Unread: the channel is read up to `readSeq` again, with `unread` messages after it. A
+// position already before it stays.
+export async function markUnread(
+  cx: ServerCtx,
+  room: string,
+  ch: string,
+  readSeq: number,
+  unread: number
+) {
+  await cx.updateRoom(room, cur => {
+    const old = cur.chans?.[ch]
+    if (old && old.readSeq <= readSeq) return null
+    const next: ChanCounts = { ...old, unread, pings: old?.pings ?? 0, readSeq }
+    return { ...cur, chans: { ...cur.chans, [ch]: next } }
+  })
+  cx.changed(room)
+}
+
 // Reads a channel and takes off the thread pings that no longer count: their reply (or the
 // reaction) doesn't show or left its thread, or the thread's root doesn't show; counted pings
 // not among `pings` (the log's unread thread pings of the channel) go too. Returns the ids of
