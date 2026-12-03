@@ -3238,6 +3238,14 @@ fn api_routes(
         .route("/e2ee/groups/{gid}/commit", post(e2ee::groups::commit))
         .route("/dms/{id}/e2ee_group", post(e2ee::spaces::dm_group))
         .route(
+            "/e2ee/groups/{gid}/self_update",
+            post(e2ee::upkeep::self_update),
+        )
+        .route("/e2ee/groups/{gid}/leave", post(e2ee::upkeep::leave))
+        .route("/e2ee/groups/{gid}/rejoin", post(e2ee::upkeep::rejoin))
+        .route("/e2ee/groups/{gid}/problem", post(e2ee::upkeep::problem))
+        .route("/e2ee/groups/{gid}/members", get(e2ee::upkeep::members))
+        .route(
             "/e2ee/groups/{gid}/external_commit",
             post(e2ee::external::external_commit),
         )
@@ -3700,6 +3708,7 @@ fn api_routes(
             put(seal::put_server_forced),
         )
         .route("/admin/overview", get(admin::overview))
+        .route("/admin/e2ee/problems", get(e2ee::upkeep::admin_problems))
         .route("/admin/publications", get(bridge::list_publications))
         .route(
             "/admin/publications/{id}",

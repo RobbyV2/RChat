@@ -1197,6 +1197,18 @@ export interface GroupInfoOut {
 
 export type GroupKind = 'everyone' | 'here' | 'role'
 
+export interface GroupMember {
+  device_id: string
+  kind: string
+  leaf: number
+  username: string
+}
+
+export interface GroupMembers {
+  guests: number
+  members: GroupMember[]
+}
+
 export interface GroupMention {
   kind: GroupKind
   role_id: number | null
@@ -2395,6 +2407,19 @@ export interface Problem {
   reason: string
 }
 
+export interface ProblemCount {
+  count: number
+  group_id: string
+  kind: string
+  last_at: number
+}
+
+export interface ProblemReq {
+  detail?: string
+  epoch: number
+  kind: string
+}
+
 export interface ProfanityTargets {
   bios?: boolean
   category_names?: boolean
@@ -3576,6 +3601,12 @@ export interface SignOutOthers {
   reauth: ReAuthBody
 }
 
+export interface Slot {
+  after: number
+  epoch: number
+  refs: string[]
+}
+
 export interface SnapFile {
   filename: string
   mime: string | null
@@ -4599,6 +4630,8 @@ export interface Decoded {
   GroupBy: GroupBy
   GroupInfoOut: GroupInfoOut
   GroupKind: GroupKind
+  GroupMember: GroupMember
+  GroupMembers: GroupMembers
   GroupMention: GroupMention
   GroupPing: GroupPing
   GroupPut: GroupPut
@@ -4781,6 +4814,8 @@ export interface Decoded {
   Privacy: Privacy
   PrivacyPatch: PrivacyPatch
   Problem: Problem
+  ProblemCount: ProblemCount
+  ProblemReq: ProblemReq
   ProfanityTargets: ProfanityTargets
   ProfanityTargetsPatch: ProfanityTargetsPatch
   Profile: Profile
@@ -4918,6 +4953,7 @@ export interface Decoded {
   ShowResults: ShowResults
   ShownSource: ShownSource
   SignOutOthers: SignOutOthers
+  Slot: Slot
   SnapFile: SnapFile
   SnapMessage: SnapMessage
   SnapServer: SnapServer
@@ -5161,6 +5197,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   GroupBy: ref((): Schema<GroupBy> => choice('server', 'member', 'reporter', 'role', 'channel', 'reason', 'status', 'assignee', 'day', 'form') as Schema<GroupBy>),
   GroupInfoOut: ref((): Schema<GroupInfoOut> => obj({ epoch: int(), group_info: str(), tree: str() }) as Schema<GroupInfoOut>),
   GroupKind: ref((): Schema<GroupKind> => choice('everyone', 'here', 'role') as Schema<GroupKind>),
+  GroupMember: ref((): Schema<GroupMember> => obj({ device_id: str(), kind: str(), leaf: int(), username: str() }) as Schema<GroupMember>),
+  GroupMembers: ref((): Schema<GroupMembers> => obj({ guests: int(), members: arr(ref(() => decode.GroupMember)) }) as Schema<GroupMembers>),
   GroupMention: ref((): Schema<GroupMention> => obj({ kind: ref(() => decode.GroupKind), role_id: orNull(int()) }) as Schema<GroupMention>),
   GroupPing: ref((): Schema<GroupPing> => obj({ kinds: arr(ref(() => decode.GroupKind)), message_id: int() }) as Schema<GroupPing>),
   GroupPut: ref((): Schema<GroupPut> => obj({ group_info: str(), tree: str() }) as Schema<GroupPut>),
@@ -5343,6 +5381,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Privacy: ref((): Schema<Privacy> => obj({ dms: ref(() => decode.DmPolicy), friend_requests: ref(() => decode.RequestPolicy), profile: opt(ref(() => decode.ProfilePolicy)) }) as Schema<Privacy>),
   PrivacyPatch: ref((): Schema<PrivacyPatch> => obj({ dms: opt(nullable(ref(() => decode.DmPolicy))), friend_requests: opt(nullable(ref(() => decode.RequestPolicy))), profile: opt(nullable(ref(() => decode.ProfilePolicy))) }) as Schema<PrivacyPatch>),
   Problem: ref((): Schema<Problem> => obj({ path: str(), reason: str() }) as Schema<Problem>),
+  ProblemCount: ref((): Schema<ProblemCount> => obj({ count: int(), group_id: str(), kind: str(), last_at: int() }) as Schema<ProblemCount>),
+  ProblemReq: ref((): Schema<ProblemReq> => obj({ detail: opt(str()), epoch: int(), kind: str() }) as Schema<ProblemReq>),
   ProfanityTargets: ref((): Schema<ProfanityTargets> => obj({ bios: opt(bool), category_names: opt(bool), channel_names: bool, channel_topics: opt(bool), file_names: bool, links: bool, messages: bool, role_names: bool, server_names: bool, usernames: bool }) as Schema<ProfanityTargets>),
   ProfanityTargetsPatch: ref((): Schema<ProfanityTargetsPatch> => obj({ bios: opt(nullable(bool)), category_names: opt(nullable(bool)), channel_names: opt(nullable(bool)), channel_topics: opt(nullable(bool)), file_names: opt(nullable(bool)), links: opt(nullable(bool)), messages: opt(nullable(bool)), role_names: opt(nullable(bool)), server_names: opt(nullable(bool)), usernames: opt(nullable(bool)) }) as Schema<ProfanityTargetsPatch>),
   Profile: ref((): Schema<Profile> => obj({ banner_color: orNull(str()), bio: orNull(str()), created_at: int(), member: orNull(ref(() => decode.ProfileMember)), server_banner: orNull(str()), server_bio: orNull(str()), user: ref(() => decode.UserRef) }) as Schema<Profile>),
@@ -5484,6 +5524,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ShowResults: ref((): Schema<ShowResults> => choice('always', 'after_vote', 'after_close') as Schema<ShowResults>),
   ShownSource: ref((): Schema<ShownSource> => obj({ channel: orNull(str()), server: str() }) as Schema<ShownSource>),
   SignOutOthers: ref((): Schema<SignOutOthers> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<SignOutOthers>),
+  Slot: ref((): Schema<Slot> => obj({ after: int(), epoch: int(), refs: arr(str()) }) as Schema<Slot>),
   SnapFile: ref((): Schema<SnapFile> => obj({ filename: str(), mime: orNull(str()), size: orNull(int()) }) as Schema<SnapFile>),
   SnapMessage: ref((): Schema<SnapMessage> => obj({ author: orNull(ref(() => decode.SnapUser)), content: str(), created_at: int(), edited_at: orNull(int()), file: orNull(ref(() => decode.SnapFile)), id: int(), kind: str(), thread_root_id: orNull(int()), webhook: orNull(str()) }) as Schema<SnapMessage>),
   SnapServer: ref((): Schema<SnapServer> => obj({ creator: orNull(str()), description: orNull(str()), display_name: str(), has_password: opt(bool), member_count: int(), name: str(), public_read: orNull(bool) }) as Schema<SnapServer>),
@@ -5663,6 +5704,7 @@ export const ops = {
   admin_delete_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/messages/{id}', ok: ref(() => decode.OkResp), paged: false }),
   admin_delete_server: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/servers/{name}', ok: ref(() => decode.OkResp), paged: false }),
   admin_delete_user: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/users/{username}', ok: ref(() => decode.OkResp), paged: false }),
+  admin_e2ee_problems: op<never, { offset?: number | null }, never, ProblemCount[], false>({ method: 'GET', path: '/admin/e2ee/problems', ok: arr(ref(() => decode.ProblemCount)), paged: false }),
   admin_encryption: op<never, never, never, AdminEncryption, false>({ method: 'GET', path: '/admin/encryption', ok: ref(() => decode.AdminEncryption), paged: false }),
   admin_export_reports: op<never, { scope?: string | null; server?: string | null; format?: Format | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, never, false>({ method: 'GET', path: '/admin/reports/export', ok: null, paged: false }),
   admin_get_account: op<{ username: string }, never, never, AdminAccount, false>({ method: 'GET', path: '/admin/users/{username}', ok: ref(() => decode.AdminAccount), paged: false }),
@@ -5785,10 +5827,15 @@ export const ops = {
   e2ee_group: op<{ gid: string }, never, never, GroupView, false>({ method: 'GET', path: '/e2ee/groups/{gid}', ok: ref(() => decode.GroupView), paged: false }),
   e2ee_group_info: op<{ gid: string }, { resync?: number | null }, never, GroupInfoOut, false>({ method: 'GET', path: '/e2ee/groups/{gid}/group_info', ok: ref(() => decode.GroupInfoOut), paged: false }),
   e2ee_handshakes: op<{ gid: string }, { after?: number | null; limit?: number | null }, never, Handshake[], false>({ method: 'GET', path: '/e2ee/groups/{gid}/handshakes', ok: arr(ref(() => decode.Handshake)), paged: false }),
+  e2ee_leave: op<{ gid: string }, never, never, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/leave', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_me: op<never, never, never, E2eeMe, false>({ method: 'GET', path: '/e2ee/me', ok: ref(() => decode.E2eeMe), paged: false }),
+  e2ee_members: op<{ gid: string }, { cursor?: string | null }, never, GroupMembers, false>({ method: 'GET', path: '/e2ee/groups/{gid}/members', ok: ref(() => decode.GroupMembers), paged: false }),
+  e2ee_problem: op<{ gid: string }, never, ProblemReq, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/problem', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_put_account: op<never, never, AccountRecord, E2eeMe, false>({ method: 'PUT', path: '/e2ee/me/account', ok: ref(() => decode.E2eeMe), paged: false }),
   e2ee_put_identity: op<never, never, IdentityPut, IdentityOut, false>({ method: 'PUT', path: '/e2ee/me/identity', ok: ref(() => decode.IdentityOut), paged: false }),
   e2ee_register_device: op<never, never, DeviceNew, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices', ok: ref(() => decode.DeviceOut), paged: false }),
+  e2ee_rejoin: op<{ gid: string }, never, never, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/rejoin', ok: ref(() => decode.OkResp), paged: false }),
+  e2ee_self_update: op<{ gid: string }, never, never, Slot, false>({ method: 'POST', path: '/e2ee/groups/{gid}/self_update', ok: ref(() => decode.Slot), paged: false }),
   e2ee_tree: op<{ gid: string }, { epoch: number }, never, never, false>({ method: 'GET', path: '/e2ee/groups/{gid}/tree', ok: null, paged: false }),
   e2ee_upload_keypackages: op<{ id: string }, never, KeyPackagesUp, KeyPackageCount, false>({ method: 'POST', path: '/e2ee/devices/{id}/keypackages', ok: ref(() => decode.KeyPackageCount), paged: false }),
   e2ee_user_devices: op<{ username: string }, { cursor?: string | null }, never, Directory, false>({ method: 'GET', path: '/e2ee/users/{username}/devices', ok: ref(() => decode.Directory), paged: false }),

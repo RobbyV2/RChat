@@ -609,6 +609,19 @@ fn label_of(raw: &str) -> Result<String, ApiError> {
     }
 }
 
+/// Counts a device change of `username`: a registration or a rejoin.
+pub(crate) async fn pace_change(state: &AppState, username: &str) -> Result<(), ApiError> {
+    CHANGES
+        .take(
+            state,
+            username,
+            per_day(state.limits.e2ee_device_changes_per_day),
+            1.0,
+        )
+        .await
+        .map_err(|wait| pace_wait(wait, TOO_MANY_CHANGES))
+}
+
 fn pace_wait(wait: std::time::Duration, text: &str) -> ApiError {
     ApiError::rate(text, Some(wait.as_secs().max(1)))
 }
@@ -685,15 +698,7 @@ pub(crate) async fn register_device(
         t,
         "last_resort",
     )?);
-    CHANGES
-        .take(
-            &state,
-            &username,
-            per_day(state.limits.e2ee_device_changes_per_day),
-            1.0,
-        )
-        .await
-        .map_err(|wait| pace_wait(wait, TOO_MANY_CHANGES))?;
+    pace_change(&state, &username).await?;
     let key = secret_key(&session.token);
     let mut tx = state.db.begin().await?;
     let replacing = replaces

@@ -17,9 +17,9 @@ pub const SWEEP_SECS: u64 = 60;
 /// Groups one reconcile sweep handles at most.
 pub const SWEEP_GROUPS: i64 = 200;
 
-/// Revoke reasons whose removal waits for the group's housekeeping commit: the device wiped
-/// its keys, sat idle, or was replaced in the same browser.
-const HOUSEKEEPING: [&str; 3] = ["signout", "idle", "replaced"];
+/// Reasons whose removal waits for the group's housekeeping commit: the device wiped its keys,
+/// sat idle, was replaced in the same browser, or left the group itself.
+const HOUSEKEEPING: [&str; 4] = ["signout", "idle", "replaced", "left"];
 
 /// What changed the rosters.
 pub enum Change<'a> {
@@ -71,6 +71,13 @@ async fn diff(state: &AppState, gid: &str, now: i64) -> Result<(), ApiError> {
     .bind(gid)
     .fetch_all(db)
     .await?;
+    let left: HashSet<String> =
+        sqlx::query_scalar("SELECT device_id FROM e2ee_left WHERE group_id = $1")
+            .bind(gid)
+            .fetch_all(db)
+            .await?
+            .into_iter()
+            .collect();
     let pending: HashSet<String> =
         sqlx::query_scalar("SELECT device_id FROM e2ee_pending WHERE group_id = $1")
             .bind(gid)
@@ -100,12 +107,16 @@ async fn diff(state: &AppState, gid: &str, now: i64) -> Result<(), ApiError> {
         if target.contains(device) || pending.contains(device) {
             continue;
         }
-        let housekeeping = HOUSEKEEPING.contains(&reason.as_str());
+        let reason = match left.contains(device) {
+            true => "left",
+            false => reason.as_str(),
+        };
+        let housekeeping = HOUSEKEEPING.contains(&reason);
         let due = match housekeeping {
             true => now.max(housekeeping_at + batch),
             false => now,
         };
-        let why = match reason.as_str() {
+        let why = match reason {
             "" => "roster",
             other => other,
         };

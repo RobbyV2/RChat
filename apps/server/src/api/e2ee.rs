@@ -14,6 +14,7 @@ pub mod devices;
 pub mod external;
 pub mod groups;
 pub mod spaces;
+pub mod upkeep;
 pub mod welcomes;
 
 #[cfg(test)]
@@ -28,6 +29,8 @@ mod group_tests;
 mod request_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod upkeep_tests;
 #[cfg(test)]
 mod welcome_tests;
 

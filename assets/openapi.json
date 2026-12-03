@@ -947,6 +947,91 @@
         ]
       }
     },
+    "/api/v1/admin/e2ee/problems": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "List encryption problems",
+        "description": "The problems devices reported, by group and kind, most first, 50 a page: counts only, no\nnames. General rate-limit bucket.",
+        "operationId": "admin_e2ee_problems",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many counts to skip.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProblemCount"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the caller is not a site administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/encryption": {
       "get": {
         "tags": [
@@ -11933,6 +12018,514 @@
           },
           "429": {
             "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/groups/{gid}/leave": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Leave a group",
+        "description": "Takes this device out of the group: the group drops its leaf with its next housekeeping\ncommit, and doesn't add it back until it rejoins. Never paced. Requires a bearer token and a\ndevice with a leaf in the group. General rate-limit bucket.",
+        "operationId": "e2ee_leave",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Register this device first`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group, or none this device holds a leaf in; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/groups/{gid}/members": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "List a group's devices",
+        "description": "The devices of the group by leaf, 50 a page with `X-Next-Cursor`, without guests, which only\ncount in `guests`. Requires a bearer token and a device with a leaf in the group. General\nrate-limit bucket.",
+        "operationId": "e2ee_members",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`X-Next-Cursor` of the page before.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupMembers"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Invalid cursor` or `Register this device first`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group, or none this device holds a leaf in; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/groups/{gid}/problem": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Report a problem with a group",
+        "description": "Counts a problem for the site's administrators; nothing else changes. At most\n`E2EE_PROBLEMS_PER_DAY` (10) a day per device by default. Requires a bearer token and a\ndevice with a part in the group. General rate-limit bucket.",
+        "operationId": "e2ee_problem",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProblemReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Counted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown kind, a detail over 500 characters, or `Register this device first`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many reports. Try again tomorrow.` (with `Retry-After`), or too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/groups/{gid}/rejoin": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Rejoin a group",
+        "description": "Undoes a leave: the group adds this device again. At most `E2EE_DEVICE_CHANGES_PER_DAY` (10)\na day per account by default, shared with device registrations. Requires a bearer token and\na device that left the group. General rate-limit bucket.",
+        "operationId": "e2ee_rejoin",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rejoining",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`This device didn't leave the group` or `Register this device first`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many device changes today. Try again tomorrow.` (with `Retry-After`), or too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/groups/{gid}/self_update": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Ask to renew this device's keys in a group",
+        "description": "Opens a slot for this device's self-update commit, with the due housekeeping removals it\ncarries along. 409 `Try again` while another commit is asked for. In groups of at most\n`E2EE_SMALL_GROUP_LEAVES` (50) devices a device gets one every 7 days plus\n`E2EE_ROTATIONS_PER_DAY` (1) more a day; in larger ones each account gets\n`E2EE_ROTATIONS_PER_DAY` a day and the group `E2EE_GROUP_ROTATIONS_PER_DAY` (10) a day from\neveryone. Past them: 429 `Too many key updates. Try again later.`. Requires a bearer token and\na device with a leaf in the group. General rate-limit bucket.",
+        "operationId": "e2ee_self_update",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The slot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Slot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Register this device first`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group, or none this device holds a leaf in; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`Try again`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many key updates. Try again later.` (with `Retry-After`), or too many requests in the general bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -48622,6 +49215,57 @@
           "role"
         ]
       },
+      "GroupMember": {
+        "type": "object",
+        "description": "One device in a group.",
+        "required": [
+          "leaf",
+          "username",
+          "device_id",
+          "kind"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "description": "Device id."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`device` or `compliance`."
+          },
+          "leaf": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its leaf."
+          },
+          "username": {
+            "type": "string",
+            "description": "Its account; `-` for the compliance member."
+          }
+        }
+      },
+      "GroupMembers": {
+        "type": "object",
+        "description": "A page of a group's devices.",
+        "required": [
+          "members",
+          "guests"
+        ],
+        "properties": {
+          "guests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many guest devices the group holds."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupMember"
+            },
+            "description": "The devices, by leaf, guests left out."
+          }
+        }
+      },
       "GroupMention": {
         "type": "object",
         "description": "An `@everyone`, `@here` or role mention that pinged.",
@@ -54690,6 +55334,59 @@
           "reason": {
             "type": "string",
             "description": "Why, such as `too_long`, `unknown_channel` or `gives_permissions`."
+          }
+        }
+      },
+      "ProblemCount": {
+        "type": "object",
+        "description": "Problems counted for one group.",
+        "required": [
+          "group_id",
+          "kind",
+          "count",
+          "last_at"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many were reported."
+          },
+          "group_id": {
+            "type": "string",
+            "description": "The group."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`binding`, `policy`, `decrypt` or `late`."
+          },
+          "last_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds of the last one."
+          }
+        }
+      },
+      "ProblemReq": {
+        "type": "object",
+        "description": "A problem a device hit in a group.",
+        "required": [
+          "kind",
+          "epoch"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string",
+            "description": "What happened, at most 500 characters."
+          },
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The epoch it happened at."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`binding`, `policy`, `decrypt` or `late`."
           }
         }
       },
@@ -60882,6 +61579,34 @@
           "reauth": {
             "$ref": "#/components/schemas/ReAuthBody",
             "description": "A phrase signs purpose `sign_out_sessions` and context `*`."
+          }
+        }
+      },
+      "Slot": {
+        "type": "object",
+        "description": "A self-update slot.",
+        "required": [
+          "epoch",
+          "after",
+          "refs"
+        ],
+        "properties": {
+          "after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The last handshake id the commit may build on."
+          },
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The epoch to commit at."
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Due housekeeping removals to commit with the update, by reference."
           }
         }
       },
