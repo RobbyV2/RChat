@@ -49,6 +49,11 @@ export const seed = (words: string[]) => mnemonicToSeed(words.join(' '), '')
 export const derive = (seed: Uint8Array, purpose: KeyPurpose) =>
   hkdf(sha256, seed, new Uint8Array(0), utf8ToBytes(`rchat-${purpose}-v1`), 32)
 
+// What a backup phrase proof signs with the account key: the purpose, account and challenge
+// nonce it answers, and what the purpose is about.
+export const phraseMessage = (purpose: string, username: string, nonce: string, context: string) =>
+  utf8ToBytes(['rchat-recovery1', purpose, username, nonce, context].join('\0'))
+
 export const qrPayload = (words: string[]) => `${QR_PREFIX}${words.join(' ')}`
 
 // Only what `qrPayload` writes: 12 exact list words, one space apart, with a good checksum.

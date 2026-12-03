@@ -1,5 +1,6 @@
-//! Values two people compare to verify each other: the fingerprint and safety number of their
-//! account keys, and the short authentication string of an interactive check.
+//! Values two people compare to verify each other (the fingerprint and safety number of their
+//! account keys, and the short authentication string of an interactive check), and the keys
+//! that seal files and the key backup.
 
 use crate::Error;
 use crate::codec::lp;
@@ -229,6 +230,74 @@ pub fn open_file(
     }
     out.truncate(size);
     Ok(out)
+}
+
+/// The phrase key of the key backup: the X25519 secret `HKDF-Expand(e2ee_root, lp("rchat e2ee
+/// phrase x25519 v1"), 32)` and its public key, where `e2ee_root` is `derive(seed, 'e2ee')`.
+pub fn phrase_key(e2ee_root: &[u8; 32]) -> Result<([u8; 32], [u8; 32]), Error> {
+    let mut info = Vec::new();
+    lp(&mut info, b"rchat e2ee phrase x25519 v1")?;
+    let mut sk = [0u8; 32];
+    Hkdf::<Sha256>::from_prk(e2ee_root)
+        .map_err(|_| Error::TooLong)?
+        .expand(&info, &mut sk)
+        .map_err(|_| Error::TooLong)?;
+    let public = x25519_dalek::x25519(sk, x25519_dalek::X25519_BASEPOINT_BYTES);
+    Ok((sk, public))
+}
+
+/// The HPKE info a backup header is sealed under: `lp("rchat e2ee header v1") || lp(username) ||
+/// u32 version`.
+pub fn header_info(username: &str, version: u32) -> Result<Vec<u8>, Error> {
+    let mut out = Vec::new();
+    lp(&mut out, b"rchat e2ee header v1")?;
+    lp(&mut out, username.as_bytes())?;
+    out.extend_from_slice(&version.to_be_bytes());
+    Ok(out)
+}
+
+/// The key of one backup item: `HKDF-Expand(items_key, lp("rchat e2ee item v1") ||
+/// lp(username) || lp(kind) || lp(item) || u32 version, 32)`.
+pub fn item_key(
+    items_key: &[u8; 32],
+    username: &str,
+    kind: &str,
+    item: &str,
+    version: u32,
+) -> Result<[u8; 32], Error> {
+    let mut info = Vec::new();
+    lp(&mut info, b"rchat e2ee item v1")?;
+    lp(&mut info, username.as_bytes())?;
+    lp(&mut info, kind.as_bytes())?;
+    lp(&mut info, item.as_bytes())?;
+    info.extend_from_slice(&version.to_be_bytes());
+    let mut out = [0u8; 32];
+    Hkdf::<Sha256>::from_prk(items_key)
+        .map_err(|_| Error::TooLong)?
+        .expand(&info, &mut out)
+        .map_err(|_| Error::TooLong)?;
+    Ok(out)
+}
+
+/// A backup item: the 12-byte `nonce`, then `plain` under AES-256-GCM with `key`.
+pub fn seal_item(key: &[u8; 32], nonce: &[u8; 12], plain: &[u8]) -> Result<Vec<u8>, Error> {
+    use aes_gcm::aead::{Aead, KeyInit};
+    let sealed = aes_gcm::Aes256Gcm::new(key.into())
+        .encrypt(aes_gcm::Nonce::from_slice(nonce), plain)
+        .map_err(|_| Error::Envelope)?;
+    Ok([nonce.as_slice(), &sealed].concat())
+}
+
+/// Opens what `seal_item` made.
+pub fn open_item(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, Error> {
+    use aes_gcm::aead::{Aead, KeyInit};
+    if sealed.len() < 12 + FILE_TAG {
+        return Err(Error::Decrypt);
+    }
+    let (nonce, ct) = sealed.split_at(12);
+    aes_gcm::Aes256Gcm::new(key.into())
+        .decrypt(aes_gcm::Nonce::from_slice(nonce), ct)
+        .map_err(|_| Error::Decrypt)
 }
 
 #[cfg(test)]

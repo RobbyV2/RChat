@@ -1,13 +1,15 @@
 'use client'
 import { ask, sendTo } from '../../lib/asks'
 import { useState } from 'react'
-import { useAccount } from '../../lib/client/react'
+import { useAccount, useStore } from '../../lib/client/react'
+import { errorText } from '../../lib/slices/ctx'
 import { derive, generate, seed } from '../../lib/backup_phrase'
 import { b64u } from '../../lib/p2p/canonical'
 import { publicOf } from '../../lib/p2p/keys'
 import type { LinkedProvider } from '../../lib/types'
 import { useConfirmation } from '../sso/use_confirmation'
 import { Button } from '../controls'
+import { Row } from '../layout'
 import { Dialog } from '../ui'
 import { PhraseWords } from './phrase_words'
 import { ReAuthPrompt } from './reauth_prompt'
@@ -16,6 +18,8 @@ import { WordCheck } from './word_check'
 export function PhraseSettings({ links }: { links: LinkedProvider[] }) {
   const [words, setWords] = useState<string[] | null>(null)
   const [saved, setSaved] = useState(false)
+  const [offer, setOffer] = useState(false)
+  const openE2ee = useStore(s => s.e2eeDialog)
   return (
     <div>
       <Button
@@ -27,14 +31,23 @@ export function PhraseSettings({ links }: { links: LinkedProvider[] }) {
         Set or reset backup phrase
       </Button>
       {saved && <p role="status">Backup phrase saved</p>}
+      {saved && offer && (
+        <Row gap="md" wrap>
+          <p className="text-sm text-on-surface-variant">
+            Your earlier phrase could still open your earlier key backup.
+          </p>
+          <Button onClick={() => openE2ee({ kind: 'new_key' })}>Make a new encryption key</Button>
+        </Row>
+      )}
       {words && (
         <PhraseDialog
           words={words}
           links={links}
           close={() => setWords(null)}
-          done={() => {
+          done={again => {
             setWords(null)
             setSaved(true)
+            setOffer(again)
           }}
         />
       )}
@@ -50,10 +63,12 @@ function PhraseDialog({
   words: string[]
   links: LinkedProvider[]
   close(): void
-  done(): void
+  done(again: boolean): void
 }) {
   const acct = useAccount(),
     current = useConfirmation()
+  const phraseChanged = useStore(s => s.e2eePhraseChanged)
+  const setError = useStore(s => s.setError)
   const [step, setStep] = useState<'save' | 'check' | 'confirm'>('save')
   const [key, setKey] = useState('')
   async function check() {
@@ -91,7 +106,11 @@ function PhraseDialog({
           links={links}
           onBody={async reauth => {
             await sendTo(acct, ask.setRecovery(key, reauth))
-            if (current()) done()
+            const again = await phraseChanged(words).catch(e => {
+              setError(errorText(e))
+              return false
+            })
+            if (current()) done(again)
           }}
         />
       )}

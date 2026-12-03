@@ -1,0 +1,16 @@
+{
+  "id": "v9",
+  "in": {
+    "item": "abababababababababababababababab:0",
+    "items_key": "2323232323232323232323232323232323232323232323232323232323232323",
+    "kind": "epochs",
+    "nonce": "000102030405060708090a0b",
+    "plain": "{\"v\":1}",
+    "username": "alice",
+    "version": 3
+  },
+  "out": {
+    "item_key": "a87808c656385371233a0b9221f8f85626dcd881775bb573aaaaf62a4919bce2",
+    "sealed": "000102030405060708090a0b5532dd81940e74c774171671f83874e3314b80b2e0e6c5"
+  }
+}

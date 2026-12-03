@@ -10,8 +10,8 @@ import {
 } from '../../lib/provider_confirmation'
 import { useRef, useState } from 'react'
 import { useAccount, useStore } from '../../lib/client/react'
-import { seed, derive } from '../../lib/backup_phrase'
-import { b64u, utf8 } from '../../lib/p2p/canonical'
+import { seed, derive, phraseMessage } from '../../lib/backup_phrase'
+import { b64u } from '../../lib/p2p/canonical'
 import { sign } from '../../lib/p2p/keys'
 import { beginPopup, errorText as popupText, type SsoErrorCode } from '../../lib/sso'
 import { errorText } from '../../lib/store'
@@ -185,12 +185,7 @@ export function ReAuthPrompt({
                       ask.recoveryChallenge(me.username)
                     )
                     const key = derive(await seed(words!), 'account')
-                    const sig = b64u(
-                      sign(
-                        key,
-                        utf8(['rchat-recovery1', purpose, username, nonce, context].join('\0'))
-                      )
-                    )
+                    const sig = b64u(sign(key, phraseMessage(purpose, username, nonce, context)))
                     return { phrase: { nonce, sig } }
                   })
                 }

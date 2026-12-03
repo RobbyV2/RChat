@@ -36,6 +36,19 @@ import {
   type Revoked,
 } from '../e2ee/devices'
 import { type Holds } from '../e2ee/leaf_policy'
+import {
+  approveByPhrase,
+  fillGap,
+  makeBackup,
+  resealBackup,
+  restore,
+  uploadEpochs,
+  type BackupApi,
+  type BackupDeps,
+  type PhraseApproval,
+} from '../e2ee/backup'
+import { seed as phraseSeed } from '../backup_phrase'
+import { ask as asks } from '../asks'
 import { mls, scopeOf, type Mls } from '../e2ee/mls_client'
 import { E2EE_PREFS, e2eePrefsSetting, type E2eePrefs } from '../e2ee/prefs'
 import {
@@ -84,7 +97,7 @@ import {
 import { sync, type GroupStatus, type Progress, type Sync, type SyncApi } from '../e2ee/sync'
 import { limitsOf } from '../instance_limits'
 import type { RChatState } from '../store_types'
-import type { GetState, Handlers, SetState } from './ctx'
+import { errorText, type GetState, type Handlers, type SetState } from './ctx'
 
 export interface E2eeState {
   groups: Record<string, GroupStatus>
@@ -138,6 +151,34 @@ export interface E2eeState {
   downgraded: Record<number, true>
   // The first encrypted send in a DM, waiting until what encryption means here was read.
   intro: E2eeIntro | null
+  backup: BackupView
+  // Restoring history from the key backup, while it lasts.
+  restoring: { done: number; total: number } | null
+}
+
+// The account's key backup as this device knows it.
+export interface BackupView {
+  // The account has a backup phrase; null until read.
+  phrase: boolean | null
+  // A backup header is on the server.
+  live: boolean
+  // The newest header's version, kept after a header is removed; 0 without one ever.
+  version: number
+  // This device holds the newest items key and backs up what it keeps.
+  held: boolean
+  // The account reached its backup limit.
+  full: boolean
+  // The instance keeps no backups.
+  off: boolean
+}
+
+export const BACKUP_EMPTY: BackupView = {
+  phrase: null,
+  live: false,
+  version: 0,
+  held: false,
+  full: false,
+  off: false,
 }
 
 export interface E2eeIntro {
@@ -184,6 +225,8 @@ export type E2eeDialog =
   | { kind: 'rename'; id: string; label: string | null }
   | { kind: 'new_key' }
   | { kind: 'verify'; user: UserRef; tab?: VerifyTab }
+  | { kind: 'backup' }
+  | { kind: 'phrase_approve' }
 
 export type VerifyTab = 'number' | 'show' | 'scan' | 'emoji'
 
@@ -215,6 +258,8 @@ export const E2EE_EMPTY: E2eeState = {
   confirmed: {},
   downgraded: {},
   intro: null,
+  backup: BACKUP_EMPTY,
+  restoring: null,
 }
 
 export interface E2eeActions {
@@ -229,8 +274,18 @@ export interface E2eeActions {
   // Revokes another device of the account, signed with the account's key when this device
   // holds it, else with `reauth`.
   e2eeRevoke(deviceId: string, reason: 'lost' | 'retired', reauth?: ReAuthBody): Promise<Revoked>
-  // Replaces the account's key with a new one made on this device.
-  e2eeNewKey(reauth: ReAuthBody): Promise<void>
+  // Replaces the account's key with a new one made on this device; with the key backup on,
+  // `words` (the backup phrase) seal its header again with the new key.
+  e2eeNewKey(reauth: ReAuthBody, words?: string[]): Promise<void>
+  // Turns the key backup on with the backup phrase `words`.
+  e2eeBackupOn(words: string[]): Promise<void>
+  // Stops offering to turn the key backup on.
+  e2eeBackupNotNow(): void
+  // Approves this pending device with the backup phrase `words`.
+  e2eePhraseApprove(words: string[]): Promise<PhraseApproval>
+  // The backup phrase was set to `words`: the key backup follows it. Whether a new encryption
+  // key is worth offering (an earlier phrase could open the earlier backup).
+  e2eePhraseChanged(words: string[]): Promise<boolean>
   e2eeApprovedOnly(on: boolean): Promise<void>
   e2eeRename(deviceId: string, label: string): Promise<void>
   // Renews this device's keys in the encrypted group of DM `dm`.
@@ -379,7 +434,24 @@ export const alarms = (e: E2eeState): Alarm[] => {
   return [...(e.keyAlarm ? [e.keyAlarm] : []), ...unapprovedAlarms(leaves, e.own)]
 }
 
+// Whether this device offers to turn the key backup on: an approved device holding the
+// account's key, with a backup phrase set and no backup yet, until the offer is put off.
+export const backupOffered = (s: RChatState) => {
+  const e = s.e2ee
+  return (
+    e.device?.state === 'active' &&
+    e.holdsKey &&
+    e.owned &&
+    e.backup.phrase === true &&
+    !e.backup.live &&
+    !e.backup.off &&
+    !e.prefs.backupAsked
+  )
+}
+
 const UPKEEP_MS = 3_600_000
+// How long after a merge this device backs up the new epochs.
+const BACKUP_AFTER_MS = 30_000
 const OWNER_CHECK_MS = 5_000
 
 // Whether this tab should run encryption for the signed-in account now.
@@ -455,6 +527,97 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     label: deviceLabel(typeof navigator === 'undefined' ? '' : navigator.userAgent),
   })
 
+  const backupApi: BackupApi = {
+    me: () => ask(e2eeApi.me()),
+    get: () =>
+      ask(e2eeApi.getBackup()).catch(e => {
+        if (statusOf(e) === 404) return null
+        throw e
+      }),
+    put: body => ask(e2eeApi.putBackup(body)),
+    items: cursor => ask(e2eeApi.backupItems(cursor ? { cursor } : {})),
+    putItems: items => ask(e2eeApi.putBackupItems({ items })),
+    challenge: username => ask(asks.recoveryChallenge(username)),
+    approve: (id, body) => ask(e2eeApi.approve(id, body)),
+  }
+
+  const backupOf = (engine: Mls, username: string): BackupDeps => ({
+    ds: backupApi,
+    mls: engine,
+    username,
+    now: () => acct.time.now(),
+    wait: ms => new Promise(done => acct.time.after(ms, done)),
+  })
+
+  // The key backup as the server and this device hold it.
+  const readBackup = async (engine: Mls) => {
+    if (limitsOf(get().instance).e2ee.backup_max_mib === 0) {
+      patch(e => ({ ...e, backup: { ...BACKUP_EMPTY, off: true } }))
+      return
+    }
+    const [status, me, live, held] = await Promise.all([
+      ask(asks.recoveryStatus()).catch(() => null),
+      backupApi.me(),
+      backupApi.get(),
+      engine.backup(),
+    ])
+    patch(e => ({
+      ...e,
+      backup: {
+        ...e.backup,
+        phrase: status ? status.set : e.backup.phrase,
+        live: live !== null,
+        version: me.backup?.version ?? 0,
+        held: live !== null && held !== null && held.itemsVersion >= live.version,
+        off: false,
+      },
+    }))
+  }
+
+  let uploadTimer: (() => void) | null = null
+  // Backs up the new epochs soon after a merge; only the tab that runs the sync does.
+  const uploadSoon = () => {
+    if (uploadTimer || !running?.owned) return
+    uploadTimer = acct.time.after(BACKUP_AFTER_MS, () => {
+      uploadTimer = null
+      void upload()
+    })
+  }
+  const upload = async () => {
+    const r = running
+    if (!r?.owned || !get().e2ee.backup.held) return
+    const out = await uploadEpochs(backupOf(r.mls, r.username)).catch(() => null)
+    if (out === 'full' || out === 'stale' || out === 'done')
+      patch(e => ({
+        ...e,
+        backup: { ...e.backup, full: out === 'full', held: out !== 'stale' && e.backup.held },
+      }))
+  }
+
+  // Messages that waited for an epoch this device didn't have are opened again.
+  const reopenMissing = () =>
+    patch(e => ({
+      ...e,
+      shown: Object.fromEntries(
+        Object.entries(e.shown).filter(
+          ([, v]) => !(v.kind === 'failed' && v.reason === 'missing_epoch')
+        )
+      ),
+    }))
+
+  // Fills this device's history from the key backup, showing how far it got.
+  const restoreNow = async (r: NonNullable<typeof running>) => {
+    try {
+      for await (const p of restore(backupOf(r.mls, r.username))) {
+        if (running !== r) return
+        patch(e => ({ ...e, restoring: { done: p.done, total: p.total } }))
+      }
+    } finally {
+      patch(e => ({ ...e, restoring: null }))
+    }
+    reopenMissing()
+  }
+
   // The account's devices and key as the directory lists them, checked against the key this
   // device holds.
   const readOwn = async (engine: Mls, username: string) => {
@@ -483,6 +646,11 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         throw e
       })
       if (got) patch(e => ({ ...e, badApproval: got === 'bad_code', ask: null }))
+      if (got === 'installed') {
+        reopenMissing()
+        const r = running
+        if (r?.mls === engine && (await engine.backup())) void restoreNow(r).catch(() => {})
+      }
       return
     }
     const device = await engine.device()
@@ -503,6 +671,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   const stop = (local = false) => {
     upkeep?.()
     upkeep = null
+    uploadTimer?.()
+    uploadTimer = null
     watch?.()
     watch = null
     starting = null
@@ -610,6 +780,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       patch(e => ({ ...e, device: bound }))
       await followApproval(engine, username, bound.id, bound.state === 'active')
       await readOwn(engine, username).catch(() => {})
+      await readBackup(engine).catch(() => {})
       const book = trustBook(
         { all: () => engine!.trust(), put: r => engine!.putTrust(r) },
         () => acct.time.now(),
@@ -648,13 +819,19 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         trust: book.view,
         now: () => acct.time.now(),
         wait: ms => new Promise(resolve => acct.time.after(ms, () => resolve())),
-        status: (gid, st) =>
+        status: (gid, st) => {
+          if (st && get().e2ee.groups[gid]?.epoch !== st.epoch) uploadSoon()
           patch(e => {
             const groups = { ...e.groups }
             if (st) groups[gid] = st
             else delete groups[gid]
             return { ...e, groups }
-          }),
+          })
+        },
+        gap: async gid => {
+          if (!get().e2ee.backup.live) return
+          if ((await fillGap(backupOf(engine!, username), gid)) > 0) reopenMissing()
+        },
         progress: p => patch(e => ({ ...e, progress: p })),
         holds: (gid, h) => patch(e => ({ ...e, holds: { ...e.holds, [gid]: h } })),
         dm: (dm, gid) =>
@@ -847,6 +1024,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     patch(e => (e.device ? { ...e, device: { ...e.device, state: 'active' } } : e))
     await followApproval(r.mls, r.username, r.device, true).catch(() => {})
     await readOwn(r.mls, r.username).catch(() => {})
+    await readBackup(r.mls).catch(() => {})
   }
 
   // Another device of the account revoked this one: its keys go, and it stays without a device
@@ -1035,15 +1213,71 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     e2eeRevoke: async (deviceId, reason, reauth) => {
       const r = running
       if (!r) return 'needs_reauth'
+      const st = get().e2ee
+      const approvedOne = st.own.some(d => d.id === deviceId && d.state === 'active')
       const out = await revokeOther(devicesOf(r.mls), deviceId, reason, reauth)
       await readOwn(r.mls, r.username).catch(() => {})
+      const aek = get().e2ee.ownAek
+      if (out === 'revoked' && approvedOne && st.backup.live && st.holdsKey && aek) {
+        await resealBackup(backupOf(r.mls, r.username), { identityPub: aek }).catch(() => {})
+        await readBackup(r.mls).catch(() => {})
+      }
       return out
     },
-    e2eeNewKey: async reauth => {
+    e2eeNewKey: async (reauth, words) => {
       const r = running
       if (!r) throw new Error('Set up encryption on this device first')
+      const sealing = words ? await phraseSeed(words) : null
       await makeNewKey(devicesOf(r.mls), r.username, reauth)
       await readOwn(r.mls, r.username).catch(() => {})
+      if (sealing) {
+        await makeBackup(backupOf(r.mls, r.username), sealing).catch(e =>
+          get().setError(errorText(e))
+        )
+        await readBackup(r.mls).catch(() => {})
+      }
+    },
+    e2eeBackupOn: async words => {
+      const r = running
+      if (!r) throw new Error('Set up encryption on this device first')
+      await makeBackup(backupOf(r.mls, r.username), await phraseSeed(words))
+      await readBackup(r.mls)
+      await upload()
+    },
+    e2eeBackupNotNow: () => {
+      const username = get().me?.username
+      if (!username) return
+      const prefs = { ...get().e2ee.prefs, backupAsked: true }
+      e2eePrefsSetting.write(acct.conn, prefs, username)
+      patch(e => ({ ...e, prefs }))
+    },
+    e2eePhraseApprove: async words => {
+      const r = running
+      if (!r) throw new Error('Set up encryption on this device first')
+      const out = await approveByPhrase(backupOf(r.mls, r.username), await phraseSeed(words))
+      if (out !== 'approved') return out
+      patch(e => ({
+        ...e,
+        ask: null,
+        badApproval: false,
+        device: e.device ? { ...e.device, state: 'active' } : e.device,
+      }))
+      await readOwn(r.mls, r.username).catch(() => {})
+      await readBackup(r.mls).catch(() => {})
+      reopenMissing()
+      void restoreNow(r).catch(() => {})
+      return out
+    },
+    e2eePhraseChanged: async words => {
+      const r = running
+      const st = get().e2ee
+      const before = st.backup.version > 0
+      patch(e => ({ ...e, backup: { ...e.backup, phrase: true } }))
+      if (!r || st.device?.state !== 'active' || !st.holdsKey || st.backup.off) return false
+      await makeBackup(backupOf(r.mls, r.username), await phraseSeed(words))
+      await readBackup(r.mls).catch(() => {})
+      void upload()
+      return before
     },
     e2eeApprovedOnly: async on => {
       const r = running
@@ -1250,7 +1484,6 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       patch(e => ({ ...e, prefs }))
     },
   }
-
 
   return {
     handlers,

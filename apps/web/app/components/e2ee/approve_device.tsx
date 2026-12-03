@@ -12,6 +12,8 @@ import { SignInLinks } from '../sso/sign_in_methods'
 import { Dialog, FieldError, fieldCls } from '../ui'
 import { VerifyPerson } from './verify_person'
 import { HoldSheet, IntroDialog } from './dm_lock'
+import { BackupOn, PhraseApprove } from './backup'
+import { PhraseInput } from '../backup_phrase/phrase_input'
 
 const dateOf = (secs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
@@ -52,6 +54,7 @@ function SetUpKey({ onClose }: { onClose: () => void }) {
 function ShowCode({ onClose }: { onClose: () => void }) {
   const text = useStore(s => s.e2ee.ask)
   const pending = useStore(s => s.e2ee.device?.state === 'pending')
+  const openE2ee = useStore(s => s.e2eeDialog)
   return (
     <Dialog title="Approve this device" onClose={onClose} layer="confirm">
       <Stack gap="lg" align="center">
@@ -62,6 +65,9 @@ function ShowCode({ onClose }: { onClose: () => void }) {
               code.
             </p>
             <QrCode text={text} label="Approval code" size="lg" />
+            <Button onClick={() => openE2ee({ kind: 'phrase_approve' })}>
+              Use backup phrase instead
+            </Button>
           </>
         ) : (
           <p className="text-sm text-on-surface">This device is approved.</p>
@@ -271,9 +277,12 @@ function Revoke({ id, label, onClose }: { id: string; label: string | null; onCl
   )
 }
 
-// Replacing the account's key with one made here, once you confirm it's you.
+// Replacing the account's key with one made here, once you confirm it's you. With the key
+// backup on, the backup phrase seals the backup to the new key too.
 function NewKey({ onClose }: { onClose: () => void }) {
   const make = useStore(s => s.e2eeNewKey)
+  const sealed = useStore(s => s.e2ee.backup.live)
+  const [words, setWords] = useState<string[] | null>(null)
   return (
     <Dialog title="Make a new encryption key" onClose={onClose} layer="confirm">
       <Stack gap="lg">
@@ -281,22 +290,33 @@ function NewKey({ onClose }: { onClose: () => void }) {
           Your approved devices move to the new key. The people you message see that your key
           changed.
         </p>
-        <SignInLinks>
-          {(links, list) => (
-            <>
-              {list.notice}
-              <ReAuthPrompt
-                purpose="rotate_e2ee_identity"
-                ways={['password', 'idp']}
-                links={links ?? []}
-                onBody={async reauth => {
-                  await make(reauth)
-                  onClose()
-                }}
-              />
-            </>
-          )}
-        </SignInLinks>
+        {sealed && (
+          <>
+            <p className="text-sm text-on-surface">
+              Your key backup moves to the new key with your backup phrase. Lost it? Set a new
+              backup phrase first.
+            </p>
+            <PhraseInput label="Backup phrase" onWords={setWords} />
+          </>
+        )}
+        {(!sealed || words) && (
+          <SignInLinks>
+            {(links, list) => (
+              <>
+                {list.notice}
+                <ReAuthPrompt
+                  purpose="rotate_e2ee_identity"
+                  ways={['password', 'idp']}
+                  links={links ?? []}
+                  onBody={async reauth => {
+                    await make(reauth, sealed && words ? words : undefined)
+                    onClose()
+                  }}
+                />
+              </>
+            )}
+          </SignInLinks>
+        )}
       </Stack>
     </Dialog>
   )
@@ -372,6 +392,10 @@ function E2eeDialog() {
       return <NewKey onClose={closeDialog} />
     case 'verify':
       return <VerifyPerson key={d.user.username} user={d.user} tab={d.tab} onClose={closeDialog} />
+    case 'backup':
+      return <BackupOn onClose={closeDialog} />
+    case 'phrase_approve':
+      return <PhraseApprove onClose={closeDialog} />
     default:
       return null
   }

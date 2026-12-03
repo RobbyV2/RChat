@@ -38,7 +38,31 @@ import {
   type Marks,
   readTrust,
   writeTrust,
+  addExports,
+  exportGroups,
+  openBackup,
+  readBackup,
+  readExports,
+  readUploaded,
+  sealBackup as sealBackupRow,
+  writeBackup,
+  writeUploaded,
 } from './storage'
+import {
+  EPOCHS,
+  HEADER,
+  TRUST_ITEM,
+  headerInfo,
+  itemKey,
+  itemName,
+  openItem,
+  runsOf,
+  sealItem,
+  type EpochsItem,
+  type ItemKind,
+} from './backup_keys'
+import { backupPubsBytes } from './certs'
+import { sha256 } from '@noble/hashes/sha2.js'
 import {
   anything,
   arr,
@@ -189,7 +213,41 @@ const BUNDLE = obj({
   backup_version: orNull(int()),
   phrase_pub: orNull(str()),
   trust: opt(arr(anything, { max: 10_000 })),
+  history: opt(arr(anything, { max: 10_000 })),
 })
+
+// The most an approval bundle carries of the approving device's epochs, when the account has no
+// key backup to restore them from.
+const HISTORY_MAX = 48 * 1024
+
+// A backup item ready to upload, sealed.
+export interface ItemUpload {
+  kind: ItemKind
+  item: string
+  version: number
+  data: string
+}
+
+// Up to where an upload reaches: per group the newest epoch it carried and the newest one whose
+// end it carried, and the trust store's hash.
+export interface Uploaded {
+  groups: Record<string, { sent: number; ended: number }>
+  trust: string
+}
+
+// What restoring a page of items did: epochs kept, and items that didn't open.
+export interface Restored {
+  epochs: number
+  failed: number
+}
+
+// A backup item as the server hands it back.
+export interface ItemDown {
+  kind: string
+  item: string
+  version: number
+  data: string
+}
 
 // The records that read as trust records; others are left out.
 const trustRows = (rows: readonly unknown[]): TrustRecord[] =>
@@ -279,6 +337,8 @@ interface Opened {
   seen: Map<string, { epoch: number; highestId: number }>
   // An account identity key made here and not yet taken by the server.
   fresh: Uint8Array | null
+  // Every items key of a backup header made or opened here and not yet kept, newest first.
+  freshItems: { version: number; key: Uint8Array }[] | null
 }
 
 const infoOf = (row: DeviceRow): DeviceInfo => ({
@@ -340,8 +400,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
   const contentRoot = async (o: Opened, sealing: CryptoKey, gid: string, epoch: number) => {
     let known = roots.get(gid)
     if (!known?.has(epoch)) {
-      const rec = await readGroup(o.db, sealing, gid)
-      known = new Map((rec?.exports ?? []).map(e => [e.epoch, e.content]))
+      known = new Map((await readExports(o.db, sealing, gid)).map(e => [e.epoch, e.content]))
       roots.set(gid, known)
     }
     return known.get(epoch) ?? null
@@ -516,14 +575,76 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     if (!id) throw new Error(NO_IDENTITY)
     return { o, row, sealing, id, sk: await openIdentity(sealing, row.id, id) }
   }
-  const raise = async (o: Opened, identitySeq: number, accountAt: number) => {
+  const raise = async (
+    o: Opened,
+    identitySeq: number,
+    accountAt: number,
+    backup?: { version: number; phrasePub: string }
+  ) => {
     const m = await readMarks(o.db)
+    const newer = backup && backup.version >= (m?.backupVersion ?? 0) ? backup : null
+    const backupVersion = newer?.version ?? m?.backupVersion
+    const phrasePub = newer?.phrasePub ?? m?.phrasePub
     await writeMarks(o.db, {
       v: 1,
       identitySeq: Math.max(identitySeq, m?.identitySeq ?? 0),
       accountAt: Math.max(accountAt, m?.accountAt ?? 0),
+      ...(backupVersion !== undefined ? { backupVersion } : {}),
+      ...(phrasePub !== undefined ? { phrasePub } : {}),
     })
   }
+  // The items keys this device holds, newest first; empty without a backup.
+  const itemsKeys = async (o: Opened, row: DeviceRow, sealing: CryptoKey) => {
+    const b = await readBackup(o.db)
+    return b ? { row: b, keys: await openBackup(sealing, row.id, b) } : null
+  }
+  // Every epoch this device kept, per group, as items in the backup's plaintext form.
+  const keptRuns = async (o: Opened, sealing: CryptoKey) => {
+    const out: EpochsItem[] = []
+    for (const gid of await exportGroups(o.db)) {
+      const kept = await readExports(o.db, sealing, gid)
+      out.push(
+        ...runsOf(
+          gid,
+          kept.map(e => ({ epoch: e.epoch, content: b64u(e.content), start: e.start, end: e.end }))
+        )
+      )
+    }
+    return out
+  }
+  // Keeps the epochs `items` carry, for groups this device has or will have; answers how many
+  // it didn't have.
+  const keepRuns = async (o: Opened, sealing: CryptoKey, items: readonly EpochsItem[]) => {
+    let added = 0
+    for (const it of items) {
+      if (
+        it.v !== 1 ||
+        it.to - it.from + 1 !== it.epochs.length ||
+        !/^[0-9a-f]{32}$/.test(it.group)
+      )
+        continue
+      const exports = it.epochs.flatMap((e, i) => {
+        const content = unb64u(e.s)
+        return content && content.length === 32
+          ? [
+              {
+                epoch: it.from + i,
+                content,
+                ephemeral: new Uint8Array(),
+                call: new Uint8Array(),
+                start: e.start,
+                end: e.end,
+              },
+            ]
+          : []
+      })
+      added += await addExports(o.db, sealing, it.group, exports)
+      roots.delete(it.group)
+    }
+    return added
+  }
+  const trustHash = (rows: readonly TrustRecord[]) =>
+    b64u(sha256(utf8(JSON.stringify(rows))).subarray(0, 16))
   const identityMethods = {
     // The account identity key this device holds, public half only.
     async identity(): Promise<{ pub: string; seq: number } | null> {
@@ -657,6 +778,216 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         sk.fill(0)
       }
     },
+    // The key backup this device holds: the newest header version it knows and the key that
+    // header is sealed to; null without one.
+    async backup(): Promise<{ version: number; phrasePub: string; itemsVersion: number } | null> {
+      const b = await readBackup(opened().db)
+      return b
+        ? {
+            version: b.version,
+            phrasePub: b.phrasePub,
+            itemsVersion: Math.max(0, ...b.keys.map(k => k.version)),
+          }
+        : null
+    },
+    // Seals a new backup header for `username` as `version` to the phrase key `phrasePub`, with
+    // a new items key of that version besides every older one, and signs the phrase key with
+    // the account key. The new items key is held until `keepBackup`.
+    async sealBackup(
+      username: string,
+      version: number,
+      phrasePub: string
+    ): Promise<{ pubs_sig: string; header: string }> {
+      const { o, row, sealing, id, sk } = await heldKey()
+      try {
+        const have = (await itemsKeys(o, row, sealing))?.keys ?? []
+        const keys = [
+          { version, key: crypto.getRandomValues(new Uint8Array(32)) },
+          ...have.filter(k => k.version < version),
+        ]
+        const pub = key32(phrasePub)
+        const plain = utf8(
+          JSON.stringify({
+            v: 1,
+            identity_sk: b64u(sk),
+            identity_seq: id.seq,
+            items_keys: keys.map(k => ({ version: k.version, key: b64u(k.key) })),
+          })
+        )
+        const wasm = await deps.wasm(base)
+        const header = wasm.hpkeSeal(pub, headerInfo(username, version), new Uint8Array(), plain)
+        plain.fill(0)
+        o.freshItems?.forEach(k => k.key.fill(0))
+        o.freshItems = keys
+        return {
+          pubs_sig: b64u(ed25519.sign(backupPubsBytes(username, version, pub), sk)),
+          header: b64u(header),
+        }
+      } finally {
+        sk.fill(0)
+      }
+    },
+    // Opens header `header` of `username`'s backup `version` with the phrase's secret key. Its
+    // account key is held as `newIdentity` holds one, and its items keys until `keepBackup`;
+    // null when it doesn't open or doesn't read as a header.
+    async openHeader(
+      username: string,
+      version: number,
+      phraseSk: string,
+      header: string
+    ): Promise<{ identityPub: string; identitySeq: number } | null> {
+      const o = opened()
+      const secret = unb64u(phraseSk)
+      const sealed = unb64u(header)
+      if (!secret || secret.length !== 32 || !sealed) return null
+      const wasm = await deps.wasm(base)
+      let plain: Uint8Array
+      try {
+        plain = wasm.hpkeOpen(secret, headerInfo(username, version), new Uint8Array(), sealed)
+      } catch {
+        return null
+      } finally {
+        secret.fill(0)
+      }
+      const parsed = parseJson(new TextDecoder().decode(plain), HEADER)
+      plain.fill(0)
+      if (!parsed.ok || parsed.value.v !== 1) return null
+      const h = parsed.value
+      const sk = unb64u(h.identity_sk)
+      const keys = h.items_keys.flatMap(k => {
+        const key = unb64u(k.key)
+        return key && key.length === 32 && k.version > 0 && k.version <= version
+          ? [{ version: k.version, key }]
+          : []
+      })
+      if (!sk || sk.length !== 32 || !keys.some(k => k.version === version)) return null
+      o.fresh?.fill(0)
+      o.fresh = sk
+      o.freshItems?.forEach(k => k.key.fill(0))
+      o.freshItems = keys.sort((a, b) => b.version - a.version)
+      return { identityPub: b64u(ed25519.getPublicKey(sk)), identitySeq: h.identity_seq }
+    },
+    // Keeps the items keys `sealBackup` or `openHeader` held, for header `version` sealed to
+    // `phrasePub`, with every items key this device had.
+    async keepBackup(version: number, phrasePub: string): Promise<void> {
+      const { o, row, sealing } = await ready()
+      if (!o.freshItems) throw new Error(NO_IDENTITY)
+      const have = (await itemsKeys(o, row, sealing))?.keys ?? []
+      const keys = new Map(have.map(k => [k.version, k.key]))
+      for (const k of o.freshItems) keys.set(k.version, k.key)
+      await writeBackup(
+        o.db,
+        await sealBackupRow(
+          sealing,
+          row.id,
+          version,
+          phrasePub,
+          [...keys].map(([v, key]) => ({ version: v, key }))
+        )
+      )
+      o.freshItems.forEach(k => k.key.fill(0))
+      o.freshItems = null
+      await raise(o, 0, 0, { version, phrasePub })
+    },
+    async dropBackup(): Promise<void> {
+      const o = opened()
+      o.freshItems?.forEach(k => k.key.fill(0))
+      o.freshItems = null
+    },
+    // What to back up from this device: each group's epochs since the last upload, as whole
+    // items, and the trust store when it changed; all sealed under the newest items key.
+    async backupItems(username: string): Promise<{ items: ItemUpload[]; upto: Uploaded } | null> {
+      const { o, row, sealing } = await ready()
+      const held = await itemsKeys(o, row, sealing)
+      const newest = held?.keys[0]
+      if (!held || !newest) return null
+      const done = (await readUploaded(o.db)) ?? { v: 1, groups: {}, trust: '' }
+      const upto: Uploaded = { groups: { ...done.groups }, trust: done.trust }
+      const items: ItemUpload[] = []
+      const seal = async (kind: ItemKind, item: string, plain: unknown) => {
+        const key = itemKey(newest.key, username, kind, item, newest.version)
+        items.push({
+          kind,
+          item,
+          version: newest.version,
+          data: b64u(await sealItem(key, utf8(JSON.stringify(plain)))),
+        })
+        key.fill(0)
+      }
+      for (const run of await keptRuns(o, sealing)) {
+        const at = upto.groups[run.group] ?? { sent: -1, ended: -1 }
+        const ends =
+          at.ended < at.sent &&
+          run.from <= at.sent &&
+          at.sent <= run.to &&
+          run.epochs[at.sent - run.from]?.end !== null
+        if (run.to <= at.sent && !ends) continue
+        await seal('epochs', itemName(run.group, run.from), run)
+        const ended = run.epochs.findLastIndex(e => e.end !== null)
+        upto.groups[run.group] = {
+          sent: Math.max(at.sent, run.to),
+          ended: Math.max(at.ended, ended >= 0 ? run.from + ended : -1),
+        }
+      }
+      const trust = trustRows(await readTrust(o.db))
+      const hash = trustHash(trust)
+      if (hash !== done.trust) {
+        await seal('trust', TRUST_ITEM, { v: 1, trust })
+        upto.trust = hash
+      }
+      newest.key.fill(0)
+      return { items, upto }
+    },
+    async backupDone(upto: Uploaded): Promise<void> {
+      await writeUploaded(opened().db, { v: 1, groups: upto.groups, trust: upto.trust })
+    },
+    // Opens backup items with the items key of their version and keeps the epochs and trust
+    // they carry.
+    async restoreItems(username: string, items: ItemDown[]): Promise<Restored> {
+      const { o, row, sealing } = await ready()
+      const held = await itemsKeys(o, row, sealing)
+      if (!held) return { epochs: 0, failed: items.length }
+      let epochs = 0
+      let failed = 0
+      for (const it of items) {
+        const k = held.keys.find(x => x.version === it.version)
+        const kind = it.kind === 'trust' ? 'trust' : it.kind === 'epochs' ? 'epochs' : null
+        const data = unb64u(it.data)
+        if (!k || !kind || !data) {
+          failed++
+          continue
+        }
+        const key = itemKey(k.key, username, kind, it.item, it.version)
+        const plain = await openItem(key, data)
+        key.fill(0)
+        if (!plain) {
+          failed++
+          continue
+        }
+        const text = new TextDecoder().decode(plain)
+        if (kind === 'epochs') {
+          const run = parseJson(text, EPOCHS)
+          if (!run.ok || itemName(run.value.group, run.value.from) !== it.item) failed++
+          else epochs += await keepRuns(o, sealing, [run.value])
+          continue
+        }
+        const t = parseJson(text, obj({ v: int(), trust: arr(anything, { max: 10_000 }) }))
+        if (!t.ok) {
+          failed++
+          continue
+        }
+        const local = new Map(trustRows(await readTrust(o.db)).map(r => [r.username, r]))
+        await writeTrust(
+          o.db,
+          trustRows(t.value.trust).map(r => {
+            const have = local.get(r.username)
+            return have ? merge(have, r) : r
+          })
+        )
+      }
+      held.keys.forEach(k => k.key.fill(0))
+      return { epochs, failed }
+    },
     // This pending device's request to be approved, made once and kept until a bundle opens.
     async ask(): Promise<Ask> {
       const { o, row, sealing } = await ready()
@@ -676,8 +1007,21 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     // On an approved device: certifies the scanned pending device and seals this device's
     // account secrets to its QR's key, with its code, for `POST .../approve`.
     async sealApproval(d: Scanned, issuedAt: number): Promise<{ cert: Signed; secrets: string }> {
-      const { row, id, sk } = await heldKey()
+      const { o, row, sealing, id, sk } = await heldKey()
       try {
+        const held = await itemsKeys(o, row, sealing)
+        const history: EpochsItem[] = []
+        if (!held) {
+          let size = 0
+          const runs = (await keptRuns(o, sealing)).sort(
+            (a, b) => (b.epochs.at(-1)?.start ?? 0) - (a.epochs.at(-1)?.start ?? 0)
+          )
+          for (const r of runs) {
+            size += JSON.stringify(r).length
+            if (size > HISTORY_MAX) break
+            history.push(r)
+          }
+        }
         const sigPub = key32(d.signaturePub)
         const cert = certBytes(
           'd',
@@ -694,12 +1038,14 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
             code: d.code,
             identity_sk: b64u(sk),
             identity_seq: id.seq,
-            items_keys: [],
-            backup_version: null,
-            phrase_pub: null,
+            items_keys: (held?.keys ?? []).map(k => ({ version: k.version, key: b64u(k.key) })),
+            backup_version: held?.row.version ?? null,
+            phrase_pub: held?.row.phrasePub ?? null,
             trust: trustRows(await readTrust(opened().db)),
+            ...(history.length ? { history } : {}),
           })
         )
+        held?.keys.forEach(k => k.key.fill(0))
         const wasm = await deps.wasm(base)
         const info = wasm.approveInfo(row.username, d.deviceId, sigPub)
         const sealed = wasm.hpkeSeal(key32(d.ephPub), info, new Uint8Array(), bundle)
@@ -760,8 +1106,28 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
           return have ? merge(have, r) : r
         })
       )
+      const items = b.items_keys.flatMap(k => {
+        const key = unb64u(k.key)
+        return key && key.length === 32 ? [{ version: k.version, key }] : []
+      })
+      const backup =
+        b.backup_version !== null && b.phrase_pub !== null && items.length
+          ? { version: b.backup_version, phrasePub: b.phrase_pub }
+          : undefined
+      if (backup) {
+        await writeBackup(
+          o.db,
+          await sealBackupRow(sealing, row.id, backup.version, backup.phrasePub, items)
+        )
+      }
+      items.forEach(k => k.key.fill(0))
+      const history = (b.history ?? []).flatMap(h => {
+        const p = EPOCHS.parse(h)
+        return p.ok ? [p.value] : []
+      })
+      await keepRuns(o, sealing, history)
       await writeAsk(o.db, null)
-      await raise(o, identitySeq, 0)
+      await raise(o, identitySeq, 0, backup)
       return 'installed'
     },
   }
@@ -789,6 +1155,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         mls: null,
         seen: new Map(),
         fresh: null,
+        freshItems: null,
       }
       return row ? infoOf(row) : null
     },
@@ -905,6 +1272,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       if (!o) return
       o.mls?.free()
       o.fresh?.fill(0)
+      o.freshItems?.forEach(k => k.key.fill(0))
       o.db.close()
       at = null
       await deps.wipe(o.scope)

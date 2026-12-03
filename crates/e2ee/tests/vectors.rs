@@ -5,17 +5,19 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::{Signer, SigningKey};
 use rchat_e2ee::codec::{
-    Audience, Kind, RChatGroup, account_bytes, bind_bytes, cert_bytes, hex, replace_bytes,
-    revoke_bytes, rotate_bytes, unhex, verify, viewset_hash,
+    Audience, Kind, RChatGroup, account_bytes, aek_bytes, backup_pubs_bytes, bind_bytes,
+    cert_bytes, hex, replace_bytes, revoke_bytes, rotate_bytes, unhex, verify, viewset_hash,
 };
 use rchat_e2ee::derive::{
-    FILE_CHUNK, SasSide, file_chunks, fingerprint, open_file, safety_number, sas_bytes, sas_commit,
-    sas_emoji, sas_mac, sas_mac_key, sas_shared, sas_start_bytes, sas_transcript, seal_file,
+    FILE_CHUNK, SasSide, file_chunks, fingerprint, header_info, item_key, open_file, open_item,
+    phrase_key, safety_number, sas_bytes, sas_commit, sas_emoji, sas_mac, sas_mac_key, sas_shared,
+    sas_start_bytes, sas_transcript, seal_file, seal_item,
 };
 use rchat_e2ee::envelope::{
     Aad, Envelope, Row, content_key, frank, open, scope_secret, seal, sig_input,
 };
 use rchat_e2ee::ephemeral::{TIMERS, delete_at, step, timer_key};
+use rchat_e2ee::hpke;
 use rchat_e2ee::notice::{Pad, chain_ok, notice_hash, notice_sig_input, parse_notice};
 use serde_json::{Value, json};
 use sha2::Digest as _;
@@ -567,6 +569,146 @@ fn v14(i: &Value) -> Value {
     })
 }
 
+// The BIP39 seed of "abandon" x 11 and "about", with an empty passphrase.
+const PHRASE_SEED: &str = "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4";
+
+fn purpose_key(seed: &[u8], purpose: &str) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    hkdf::Hkdf::<sha2::Sha256>::new(Some(&[]), seed)
+        .expand(format!("rchat-{purpose}-v1").as_bytes(), &mut out)
+        .unwrap();
+    out
+}
+
+fn v7_inputs() -> Value {
+    json!({ "seed": PHRASE_SEED })
+}
+
+fn v7(i: &Value) -> Value {
+    let seed = unhex(text(i, "seed")).unwrap();
+    let root = purpose_key(&seed, "e2ee");
+    let (sk, public) = phrase_key(&root).unwrap();
+    let recovery = SigningKey::from_bytes(&purpose_key(&seed, "account"));
+    json!({
+        "e2ee_root": hex(&root),
+        "phrase_sk": hex(&sk),
+        "phrase_pub": hex(&public),
+        "recovery_pub": hex(&recovery.verifying_key().to_bytes()),
+    })
+}
+
+fn v8_header(identity: &SigningKey) -> String {
+    json!({
+        "v": 1,
+        "identity_sk": URL_SAFE_NO_PAD.encode(identity.to_bytes()),
+        "identity_seq": 2,
+        "items_keys": [
+            { "version": 3, "key": URL_SAFE_NO_PAD.encode([0x23; 32]) },
+            { "version": 1, "key": URL_SAFE_NO_PAD.encode([0x21; 32]) },
+        ],
+    })
+    .to_string()
+}
+
+fn v8_inputs() -> Value {
+    let seed = unhex(PHRASE_SEED).unwrap();
+    let (_, public) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
+    let identity = SigningKey::from_bytes(&[0x42; 32]);
+    let plain = v8_header(&identity);
+    let info = header_info("alice", 3).unwrap();
+    let sealed = hpke::seal(&public, &info, &[], plain.as_bytes()).unwrap();
+    json!({
+        "seed": PHRASE_SEED,
+        "username": "alice",
+        "version": 3,
+        "identity_seed": hex(&identity.to_bytes()),
+        "identity_seq": 2,
+        "header": plain,
+        "sealed": hex(&sealed),
+    })
+}
+
+fn v8(i: &Value) -> Value {
+    let seed = unhex(text(i, "seed")).unwrap();
+    let (sk, public) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
+    let recovery = SigningKey::from_bytes(&purpose_key(&seed, "account"));
+    let identity = signer(i, "identity_seed");
+    let identity_pub = identity.verifying_key().to_bytes();
+    let username = text(i, "username");
+    let version = u32::try_from(number(i, "version")).unwrap();
+    let seq = u32::try_from(number(i, "identity_seq")).unwrap();
+    let info = header_info(username, version).unwrap();
+    let opened = hpke::open(&sk, &info, &[], &unhex(text(i, "sealed")).unwrap()).unwrap();
+    let pubs = backup_pubs_bytes(username, version, &public).unwrap();
+    let vouched = aek_bytes(username, &identity_pub, seq).unwrap();
+    json!({
+        "info": hex(&info),
+        "opened": String::from_utf8(opened).unwrap(),
+        "identity_pub": hex(&identity_pub),
+        "pubs_bytes": hex(&pubs),
+        "pubs_sig": signed(&identity, &pubs),
+        "aek_bytes": hex(&vouched),
+        "aek_sig": signed(&recovery, &vouched),
+    })
+}
+
+fn v9_inputs() -> Value {
+    json!({
+        "items_key": hex(&[0x23; 32]),
+        "username": "alice",
+        "kind": "epochs",
+        "item": format!("{}:0", hex(&[0xab; 16])),
+        "version": 3,
+        "nonce": hex(&(0..12).collect::<Vec<u8>>()),
+        "plain": "{\"v\":1}",
+    })
+}
+
+fn v9(i: &Value) -> Value {
+    let key = item_key(
+        &key32(i, "items_key"),
+        text(i, "username"),
+        text(i, "kind"),
+        text(i, "item"),
+        u32::try_from(number(i, "version")).unwrap(),
+    )
+    .unwrap();
+    let nonce: [u8; 12] = unhex(text(i, "nonce")).unwrap().try_into().unwrap();
+    let sealed = seal_item(&key, &nonce, text(i, "plain").as_bytes()).unwrap();
+    assert_eq!(
+        open_item(&key, &sealed).unwrap(),
+        text(i, "plain").as_bytes()
+    );
+    json!({ "item_key": hex(&key), "sealed": hex(&sealed) })
+}
+
+#[test]
+fn backup_parts_bind_their_inputs() {
+    let seed = unhex(PHRASE_SEED).unwrap();
+    assert_eq!(
+        hex(&purpose_key(&seed, "e2ee")),
+        "280ac01dfeb277eb8e522fa262ad6b861d799c0be8de0c134d1d1cce41548374"
+    );
+    let (sk, _) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
+    let i = v8_inputs();
+    let sealed = unhex(text(&i, "sealed")).unwrap();
+    assert!(hpke::open(&sk, &header_info("alice", 4).unwrap(), &[], &sealed).is_err());
+    assert!(hpke::open(&sk, &header_info("bob", 3).unwrap(), &[], &sealed).is_err());
+    let key = item_key(&[0x23; 32], "alice", "epochs", "g:0", 3).unwrap();
+    assert_ne!(
+        key,
+        item_key(&[0x23; 32], "alice", "epochs", "g:0", 2).unwrap()
+    );
+    assert_ne!(
+        key,
+        item_key(&[0x23; 32], "alice", "trust", "g:0", 3).unwrap()
+    );
+    let sealed = seal_item(&key, &[7; 12], b"x").unwrap();
+    let other = item_key(&[0x24; 32], "alice", "epochs", "g:0", 3).unwrap();
+    assert!(open_item(&other, &sealed).is_err());
+    assert!(open_item(&key, &sealed[..sealed.len() - 1]).is_err());
+}
+
 #[test]
 fn files_open_only_as_sealed() {
     let i = v14_inputs();
@@ -587,7 +729,10 @@ fn files_open_only_as_sealed() {
 
 type Vector = (&'static str, fn() -> Value, fn(&Value) -> Value);
 
-const VECTORS: [Vector; 11] = [
+const VECTORS: [Vector; 14] = [
+    ("v7", v7_inputs, v7),
+    ("v8", v8_inputs, v8),
+    ("v9", v9_inputs, v9),
     ("v14", v14_inputs, v14),
     ("v4", v4_inputs, v4),
     ("v5", v5_inputs, v5),

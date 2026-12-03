@@ -1,0 +1,12 @@
+{
+  "id": "v7",
+  "in": {
+    "seed": "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4"
+  },
+  "out": {
+    "e2ee_root": "280ac01dfeb277eb8e522fa262ad6b861d799c0be8de0c134d1d1cce41548374",
+    "phrase_pub": "b32d40882ec607d13840318a3f133a8d4d61ca232203e25ff671f4483cd18058",
+    "phrase_sk": "a2e63590a97b4ecdba4a56470986f938b485750db546cf0da587f850c87b9721",
+    "recovery_pub": "20e19f9b855e694f6ab1db3bf7bd36386a308b8de7885ec4dd83f5c3c422e2a3"
+  }
+}

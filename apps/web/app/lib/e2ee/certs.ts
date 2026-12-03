@@ -175,3 +175,11 @@ export const bindBytes = (username: string, deviceId: string, nonce: string) =>
 // What a device signs to name the device that replaces it.
 export const replaceBytes = (username: string, oldId: string, newId: string) =>
   cat(lp('rchat device replace v1'), lp(username), lp(oldId), lp(newId))
+
+// What the account identity key signs to name the key its backup header is sealed to.
+export const backupPubsBytes = (username: string, version: number, phrasePub: Uint8Array) =>
+  cat(lp('rchat backup pubs v1'), lp(username), u32(version), key32(phrasePub))
+
+// What the recovery key signs to vouch for the account identity key.
+export const aekBytes = (username: string, identityPub: Uint8Array, identitySeq: number) =>
+  cat(lp('rchat e2ee aek v1'), lp(username), key32(identityPub), u32(identitySeq))

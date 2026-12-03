@@ -9,6 +9,7 @@ import { Button, IconButton, SwitchRow } from '../controls'
 import { DeviceRows } from '../device_list'
 import { Row, Stack } from '../layout'
 import { Masked } from '../ui'
+import { BackupStatus } from './backup'
 
 const day = (secs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(secs * 1000)
@@ -124,6 +125,7 @@ export function EncryptionSection() {
             hintId="e2ee-verified-only"
             onClick={() => setVerifiedOnly(!verifiedOnly)}
           />
+          <BackupStatus />
           <Row gap="sm" wrap>
             <Button onClick={() => openE2ee({ kind: 'new_key' })}>Make a new encryption key</Button>
           </Row>

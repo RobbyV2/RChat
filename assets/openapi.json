@@ -11395,7 +11395,15 @@
         ],
         "responses": {
           "200": {
-            "description": "The page",
+            "description": "Up to 50 items. When more follow, the `X-Next-Cursor` response header holds the `cursor` of the next page",
+            "headers": {
+              "x-next-cursor": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Cursor for the next page; absent on the last page"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

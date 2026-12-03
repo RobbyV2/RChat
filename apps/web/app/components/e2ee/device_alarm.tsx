@@ -14,6 +14,7 @@ import { ViewActorTag } from '../view_actor'
 import { Name } from '../name'
 import { personName } from '../../lib/names'
 import { asAccount, pictured } from '../../lib/people'
+import { BackupBanners } from './backup'
 
 const dateOf = (secs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(secs * 1000)
@@ -39,6 +40,7 @@ export function E2eeBanners() {
   const peer = incoming ? (known ?? pictured(incoming, null, 'unknown')) : null
   return (
     <>
+      <BackupBanners />
       {peer && (
         <div
           role="status"
@@ -102,6 +104,13 @@ export function E2eeBanners() {
               </span>
               <LinkButton onClick={() => openE2ee({ kind: 'ask' })} tone="inherit" underlined>
                 Show code
+              </LinkButton>
+              <LinkButton
+                onClick={() => openE2ee({ kind: 'phrase_approve' })}
+                tone="inherit"
+                underlined
+              >
+                Use backup phrase
               </LinkButton>
             </Row>
           </div>

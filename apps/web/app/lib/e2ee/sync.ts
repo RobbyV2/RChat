@@ -116,6 +116,8 @@ export interface SyncDeps {
   holds?: (gid: string, h: Holds) => void
   // The encrypted group of a DM, as the sync learns it.
   dm?: (dm: number, gid: string) => void
+  // The device joined group `gid` again past epochs it never read: fill them from elsewhere.
+  gap?: (gid: string) => Promise<unknown>
 }
 
 export const SYNC_TRIES = 5
@@ -397,8 +399,10 @@ export function sync(deps: SyncDeps) {
         throw e
       }
       const at = secs()
+      const before = groups.get(gid)?.epoch
       const epoch = await mls.confirm(gid, at, out.id)
       track(gid, epoch, out.id, at, at)
+      if (before !== undefined && before + 1 < epoch) void deps.gap?.(gid)?.catch(() => {})
       const bound = await mls.binding(gid)
       const v = await viewOf(gid, true)
       if (!bindingHolds(await siteWithKey(), v, bound.ext, bound.externalSenders)) {

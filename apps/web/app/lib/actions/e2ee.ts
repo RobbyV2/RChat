@@ -12,7 +12,7 @@ import {
   ShieldX,
   Smartphone,
 } from 'lucide-react'
-import { dmLockOf, dmSendOf } from '../slices/e2ee'
+import { backupOffered, dmLockOf, dmSendOf } from '../slices/e2ee'
 import type { RChatState } from '../store_types'
 import type { Action, ActionCtx } from './types'
 
@@ -109,6 +109,26 @@ export const e2eeActions: Action[] = [
       const d = otherOf(ctx)
       if (d) ctx.acct.store.getState().e2eeDialog({ kind: 'revoke', id: d.id, label: d.label })
     },
+  },
+  {
+    id: 'e2ee_backup_keys',
+    title: 'Back up encryption keys',
+    keywords: ['encryption', 'backup', 'phrase', 'history'],
+    icon: KeyRound,
+    scope: 'global',
+    available: ({ s }) =>
+      backupOffered(s) ||
+      (approvedHere(s) && s.e2ee.holdsKey && s.e2ee.backup.phrase === true && !s.e2ee.backup.live),
+    run: ({ acct }) => acct.store.getState().e2eeDialog({ kind: 'backup' }),
+  },
+  {
+    id: 'e2ee_phrase_approve',
+    title: 'Approve this device with backup phrase',
+    keywords: ['encryption', 'device', 'approve', 'phrase'],
+    icon: KeyRound,
+    scope: 'global',
+    available: ({ s }) => s.e2ee.device?.state === 'pending',
+    run: ({ acct }) => acct.store.getState().e2eeDialog({ kind: 'phrase_approve' }),
   },
   {
     id: 'e2ee_new_key',

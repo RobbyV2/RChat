@@ -307,6 +307,62 @@ export const readGroup = async (
   }
 }
 
+// Every export kept for a group, oldest first, whether or not the device holds the group now:
+// epochs a backup or another device filled in open messages too. Empty when they don't open.
+export const readExports = async (
+  db: E2eeDb,
+  key: CryptoKey,
+  gid: string
+): Promise<EpochExport[]> => {
+  const rows = (await tx(db, ['exports'], 'readonly')
+    .objectStore('exports')
+    .getAll(IDBKeyRange.bound([gid, 0], [gid, Number.MAX_SAFE_INTEGER]))) as StoredExport[]
+  try {
+    return await Promise.all(
+      rows.map(async (e): Promise<EpochExport> => ({
+        epoch: e.epoch,
+        content: await unseal(key, groupAad('content', gid, e.epoch), e.content),
+        ephemeral: await unseal(key, groupAad('ephemeral', gid, e.epoch), e.ephemeral),
+        call: await unseal(key, groupAad('call', gid, e.epoch), e.call),
+        start: e.start,
+        end: e.end,
+      }))
+    )
+  } catch {
+    return []
+  }
+}
+
+// Keeps the epochs of `gid` this device doesn't have yet; the ones it has stay as they are.
+// Answers how many it kept.
+export const addExports = async (
+  db: E2eeDb,
+  key: CryptoKey,
+  gid: string,
+  exports: readonly EpochExport[]
+) => {
+  const sealed = await Promise.all(exports.map(e => sealExport(key, gid, e)))
+  const t = tx(db, ['exports'], 'readwrite')
+  const store = t.objectStore('exports')
+  let added = 0
+  for (const e of sealed) {
+    if (await store.getKey([gid, e.epoch])) continue
+    await store.put(e)
+    added++
+  }
+  await t.done
+  return added
+}
+
+// The groups that have exports, with or without a group record.
+export const exportGroups = async (db: E2eeDb): Promise<string[]> => {
+  const keys = (await tx(db, ['exports'], 'readonly').objectStore('exports').getAllKeys()) as [
+    string,
+    number,
+  ][]
+  return [...new Set(keys.map(k => k[0]))]
+}
+
 export const groupIds = async (db: E2eeDb): Promise<string[]> =>
   (await tx(db, ['groups'], 'readonly').objectStore('groups').getAllKeys()) as string[]
 
@@ -347,11 +403,30 @@ export interface IdentityRow {
   sk: Sealed
 }
 
-// The highest account values this device has seen from the server for its own account.
+// The highest account values this device has seen from the server for its own account, and
+// the newest key backup it saw with the key it is sealed to.
 export interface Marks {
   v: 1
   identitySeq: number
   accountAt: number
+  backupVersion?: number
+  phrasePub?: string
+}
+
+// The account's key backup as this device holds it: the version of the newest header it knows,
+// the key that header is sealed to, and every items key, sealed.
+export interface BackupRow {
+  v: 1
+  version: number
+  phrasePub: string
+  keys: { version: number; key: Sealed }[]
+}
+
+// Up to where each group's epochs and the trust store were backed up from this device.
+export interface UploadedRow {
+  v: 1
+  groups: Record<string, { sent: number; ended: number }>
+  trust: string
 }
 
 // A pending device's request to be approved: the key an approving device seals to and the code
@@ -391,6 +466,44 @@ export const writeIdentity = (db: E2eeDb, row: IdentityRow | null) => writeMeta(
 
 export const readMarks = (db: E2eeDb) => readMeta<Marks>(db, 'marks')
 export const writeMarks = (db: E2eeDb, row: Marks) => writeMeta(db, 'marks', row)
+
+const itemsAad = (device: string, version: number) =>
+  bound('rchat device items key', utf8(device), u64(version))
+
+export const sealBackup = async (
+  key: CryptoKey,
+  device: string,
+  version: number,
+  phrasePub: string,
+  keys: readonly { version: number; key: Uint8Array }[]
+): Promise<BackupRow> => ({
+  v: 1,
+  version,
+  phrasePub,
+  keys: await Promise.all(
+    keys.map(async k => ({
+      version: k.version,
+      key: await seal(key, itemsAad(device, k.version), k.key),
+    }))
+  ),
+})
+
+// The items keys, newest first.
+export const openBackup = async (key: CryptoKey, device: string, row: BackupRow) =>
+  (
+    await Promise.all(
+      row.keys.map(async k => ({
+        version: k.version,
+        key: await unseal(key, itemsAad(device, k.version), k.key),
+      }))
+    )
+  ).sort((a, b) => b.version - a.version)
+
+export const readBackup = (db: E2eeDb) => readMeta<BackupRow>(db, 'backup')
+export const writeBackup = (db: E2eeDb, row: BackupRow | null) => writeMeta(db, 'backup', row)
+
+export const readUploaded = (db: E2eeDb) => readMeta<UploadedRow>(db, 'uploaded')
+export const writeUploaded = (db: E2eeDb, row: UploadedRow) => writeMeta(db, 'uploaded', row)
 
 export const sealAsk = async (
   key: CryptoKey,

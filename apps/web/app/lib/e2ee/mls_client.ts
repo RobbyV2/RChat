@@ -6,6 +6,10 @@ import { ownerFor, webOwnerEnv, type Owner, type OwnerEnv, type PortLike } from 
 
 export type {
   Ask,
+  ItemDown,
+  ItemUpload,
+  Restored,
+  Uploaded,
   DeviceInfo,
   Joined,
   Received,
@@ -60,6 +64,14 @@ const CALLS = [
   'ask',
   'sealApproval',
   'openApproval',
+  'backup',
+  'sealBackup',
+  'openHeader',
+  'keepBackup',
+  'dropBackup',
+  'backupItems',
+  'backupDone',
+  'restoreItems',
 ] as const satisfies readonly (keyof Calls)[]
 
 type Listed = (typeof CALLS)[number]

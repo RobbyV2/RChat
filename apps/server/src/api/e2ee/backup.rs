@@ -444,7 +444,7 @@ pub struct ItemOut {
 ///
 /// The account's items by kind and name, 50 a page with `X-Next-Cursor`. Requires a bearer
 /// token. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/e2ee/backup/items", tag = "End-to-end encryption", operation_id = "e2ee_backup_items", params(ItemsQuery), responses((status = 200, description = "The page", body = Vec<ItemOut>), (status = 400, description = "`Invalid cursor` or an unknown kind", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: backups are off on this instance", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/e2ee/backup/items", tag = "End-to-end encryption", operation_id = "e2ee_backup_items", params(ItemsQuery), responses((status = 200, description = "Up to 50 items. When more follow, the `X-Next-Cursor` response header holds the `cursor` of the next page", body = Vec<ItemOut>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))), (status = 400, description = "`Invalid cursor` or an unknown kind", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: backups are off on this instance", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn list_items(
     State(state): State<AppState>,
     AuthedSession(session): AuthedSession,
