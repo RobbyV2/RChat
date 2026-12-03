@@ -2,10 +2,9 @@
 // values. The side that starts commits to its ephemeral key before it sees the other's, so
 // neither side can steer the emoji. Once both people confirm the match, each side MACs its
 // account key and device key under the shared secret, and checks the other's.
+import { hmac, sha256 } from '../crypto/hash'
+import { hkdf } from '../crypto/kdf'
 import { x25519 } from '@noble/curves/ed25519.js'
-import { hkdf } from '@noble/hashes/hkdf.js'
-import { hmac } from '@noble/hashes/hmac.js'
-import { sha256 } from '@noble/hashes/sha2.js'
 import type { Cancel, Scheduler } from '../clock'
 import { b64u, cat, hex, lp, unb64u, unhex } from './bytes'
 
@@ -36,7 +35,7 @@ export const transcript = (txn: Uint8Array, a: SasSide, b: SasSide) =>
   )
 
 export const sasBytes = (shared: Uint8Array, txn: Uint8Array, t: Uint8Array) =>
-  hkdf(sha256, shared, txn, t, 6)
+  hkdf('sha256', shared, txn, t, 6)
 
 // Seven 6-bit indices from the first 42 bits.
 export const emojiOf = (sas: Uint8Array) => {
@@ -46,10 +45,10 @@ export const emojiOf = (sas: Uint8Array) => {
 }
 
 export const macKey = (shared: Uint8Array, txn: Uint8Array, t: Uint8Array) =>
-  hkdf(sha256, shared, txn, cat(lp('rchat sas mac v1'), t), 32)
+  hkdf('sha256', shared, txn, cat(lp('rchat sas mac v1'), t), 32)
 
 export const macOf = (key: Uint8Array, label: 'aek' | 'device', value: Uint8Array) =>
-  hmac(sha256, key, cat(lp(label), value))
+  hmac('sha256', key, cat(lp(label), value))
 
 export const SAS_TIMEOUT_MS = 10 * 60_000
 

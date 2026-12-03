@@ -1,6 +1,6 @@
+import { sha256 } from '../crypto/hash'
 import { POLL_EVENTS } from './content'
 import type { Proven } from './proven'
-import { sha256 } from '@noble/hashes/sha2.js'
 import { isRecord } from '../bytes'
 import { b64u, bytesOf, canonicalBytes, concat, hasKeys, utf8, isInt } from './canonical'
 import type { ProofHeader } from './acl/admit'

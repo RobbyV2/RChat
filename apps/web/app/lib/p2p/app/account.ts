@@ -43,6 +43,7 @@ import { LOCAL, type Local } from '../limits'
 import type { P2pDialog } from './store'
 import type { IdentityScope, P2pParts } from './scope'
 import { loaded } from '../../perms'
+import { loaded as cryptoLoaded, ready as cryptoReady } from '../../crypto/load'
 import { loadPermissionRules } from '../../perms_load'
 import { unavailable } from '../../capabilities'
 import { time } from '../../platform/time'
@@ -368,13 +369,14 @@ export function createAccountPart(
   // `create` is the name for a new identity, when one should be made: only the boot that first
   // runs a node here can make it, so a later turn of the lock never brings back an identity that
   // another tab deleted.
-  // P2P decides through the shared permission rules, so nothing starts before they are loaded.
+  // P2P decides through the shared permission rules and signs and hashes through the crypto
+  // module, so nothing starts before both are loaded.
   const run = (username: string, create: string | null) => {
-    if (loaded()) return start(username, create)
+    if (loaded() && cryptoLoaded()) return start(username, create)
     const mine = state.gen
     const live = () => mine === state.gen && scope.current(username)
     useP2p.setState({ loading: true })
-    void loadPermissionRules().then(
+    void Promise.all([loadPermissionRules(), cryptoReady()]).then(
       () => {
         if (live()) start(username, create)
       },

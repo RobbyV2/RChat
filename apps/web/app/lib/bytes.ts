@@ -3,6 +3,9 @@ export const isRecord = (x: unknown): x is Record<string, unknown> =>
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
+export const toHex = (bytes: Uint8Array) =>
+  Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+
 export const randomHex = (bytes: number) => {
   const buf = new Uint8Array(bytes)
   crypto.getRandomValues(buf)

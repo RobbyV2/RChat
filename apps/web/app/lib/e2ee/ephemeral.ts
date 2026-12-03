@@ -1,8 +1,7 @@
 // Disappearing messages: the timers, their windows, and the keys that are ratcheted and deleted
 // window by window. Times are in seconds.
 
-import { expand } from '@noble/hashes/hkdf.js'
-import { sha256 } from '@noble/hashes/sha2.js'
+import { hkdfExpand } from '../crypto/kdf'
 import { cat, lp, u32 } from './bytes'
 
 // The timers a message can carry, in seconds.
@@ -16,10 +15,10 @@ export const isTimer = (n: number): n is Timer => (TIMERS as readonly number[]).
 
 // The key of a timer's first window in an epoch.
 export const timerKey = (ephemeralRoot: Uint8Array, timer: number) =>
-  expand(sha256, ephemeralRoot, cat(lp('rchat ephemeral timer v1'), u32(timer)), 32)
+  hkdfExpand('sha256', ephemeralRoot, cat(lp('rchat ephemeral timer v1'), u32(timer)), 32)
 
 // The key of the window after the one `k` belongs to.
-export const step = (k: Uint8Array) => expand(sha256, k, lp('rchat ephemeral step v1'), 32)
+export const step = (k: Uint8Array) => hkdfExpand('sha256', k, lp('rchat ephemeral step v1'), 32)
 
 // The window of `timer` that holds the time `at` in an epoch that started at `start`.
 export const windowOf = (start: number, timer: number, at: number) =>

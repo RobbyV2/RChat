@@ -1,7 +1,7 @@
+import { sha512 } from './crypto/hash'
 // Safety numbers: 30 digits per identity from 5,200 rounds of SHA-512 over the key, and a pair's
 // number as both halves in an order both sides agree on, 60 digits in 12 groups of 5. P2P
 // contacts and accounts' encryption keys differ only in the seed and the order.
-import { sha512 } from '@noble/hashes/sha2.js'
 
 const ROUNDS = 5200
 const GROUPS = 6

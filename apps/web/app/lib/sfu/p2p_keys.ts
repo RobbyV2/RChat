@@ -6,8 +6,7 @@
 //
 // Key ids: `index * 256 + generation % 256`. The index is a random 22-bit number the participant
 // draws for the call; the generation counts its secrets. Ids stay below 2^30, four varint bytes.
-import { expand } from '@noble/hashes/hkdf.js'
-import { sha256 } from '@noble/hashes/sha2.js'
+import { hkdfExpand } from '../crypto/kdf'
 import { cat, lp } from '../e2ee/bytes'
 import { FRAME_KEY_GRACE_MS, SWITCH_DELAY_MS } from '../e2ee/frame_keys'
 import type { Clock } from '../p2p/session'
@@ -31,7 +30,7 @@ export const isP2pKeyId = (id: unknown): id is number =>
 const frameKeyOf = (secret: Uint8Array, instance: Uint8Array): Promise<CryptoKey> =>
   crypto.subtle.importKey(
     'raw',
-    new Uint8Array(expand(sha256, secret, cat(lp('rchat p2p frame v1'), instance), 16)),
+    new Uint8Array(hkdfExpand('sha256', secret, cat(lp('rchat p2p frame v1'), instance), 16)),
     'AES-GCM',
     false,
     ['encrypt', 'decrypt']

@@ -1,3 +1,4 @@
+import { sha256 } from '../crypto/hash'
 import { time } from '../platform/time'
 import {
   peerPoll,
@@ -29,7 +30,6 @@ import { latestPreview, previewChoice, type PreviewChoice } from './preview_visi
 import { withAlts } from '../alt_text'
 import { removalProblem, visibleCards, type PeerEmbeds } from './embed_removal'
 import type { RichEmbed } from '../types'
-import { sha256 } from '@noble/hashes/sha2.js'
 import { b64u, concat, utf8 } from './canonical'
 import {
   aimedAt,

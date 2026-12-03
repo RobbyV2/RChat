@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { type CryptoModule, loadCrypto, unloadCrypto } from '../crypto/load'
+import { type CryptoModule, NO_CRYPTO, loaded, ready, roles, unload } from '../crypto/load'
 import { cryptoJs, cryptoWasm } from './helpers/crypto'
 import { wasmBuild } from './helpers/perms'
 
@@ -315,7 +315,10 @@ for (const [name, build] of builds)
   })
 
 describe('the crypto roles are their own module', () => {
-  afterEach(unloadCrypto)
+  afterEach(async () => {
+    unload()
+    await ready(cryptoWasm)
+  })
 
   test('the module the app starts with carries none of them', async () => {
     const shared = Object.keys(await wasmBuild())
@@ -326,26 +329,31 @@ describe('the crypto roles are their own module', () => {
     expect(shared.filter(name => crypto.includes(name))).toEqual([])
   })
 
-  test('it loads lazily, once', async () => {
+  test('it loads once, and a role asked for before that says so', async () => {
+    unload()
+    expect(loaded()).toBe(false)
+    expect(() => roles()).toThrow(NO_CRYPTO)
     let calls = 0
     const load = async () => {
       calls++
-      return {} as CryptoModule
+      return cryptoWasm()
     }
-    const [a, b] = await Promise.all([loadCrypto(load), loadCrypto(load)])
+    await Promise.all([ready(load), ready(load)])
+    await ready(load)
     expect(calls).toBe(1)
-    expect(a).toBe(b)
-    expect(await loadCrypto(load)).toBe(a)
-    expect(calls).toBe(1)
+    expect(loaded()).toBe(true)
+    expect(JSON.parse(roles().describe()).default).toBe(H1)
   })
 
   test('a failed load is tried again', async () => {
-    const failed = await loadCrypto(() => Promise.reject(new Error('offline'))).then(
+    unload()
+    const failed = await ready(() => Promise.reject(new Error('offline'))).then(
       () => null,
       (e: unknown) => e
     )
     expect(failed instanceof Error).toBe(true)
-    const mod = await loadCrypto(cryptoWasm)
-    expect(JSON.parse(mod.describe()).default).toBe(H1)
+    expect(loaded()).toBe(false)
+    await ready(cryptoJs)
+    expect(loaded()).toBe(true)
   })
 })

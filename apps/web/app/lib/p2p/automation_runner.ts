@@ -1,5 +1,6 @@
-import { sha256 } from '@noble/hashes/sha2.js'
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import { sha256 } from '../crypto/hash'
+import { toHex } from '../bytes'
+import { utf8 } from './canonical'
 import {
   applyWant as wanted,
   type Change,
@@ -140,7 +141,7 @@ export interface Presence {
 export const candidates = ({ online }: Presence, mayRunHere: (ik: string) => boolean) =>
   [...new Set(online)].filter(mayRunHere).sort()
 
-const digest = (text: string) => bytesToHex(sha256(utf8ToBytes(text)))
+const digest = (text: string) => toHex(sha256(utf8(text)))
 
 // The order in which candidates act on an event: ascending SHA-256 of the event id, a line
 // feed and the identity key.

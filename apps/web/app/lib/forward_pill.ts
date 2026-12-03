@@ -1,4 +1,4 @@
-import { sha256 } from '@noble/hashes/sha2.js'
+import { sha256 } from './crypto/hash'
 import type { Located } from './forward_locate'
 import { b64u, utf8 } from './p2p/canonical'
 import type { Attachment, FwdPlace } from './p2p/content'

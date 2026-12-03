@@ -23,6 +23,10 @@ import * as M from './acl_model_rules3/model'
 import { protectionOracle } from './acl_model_rules3/props'
 import { RK_TEMPLATES } from './acl_model_rules3/tplfuzz'
 import type { World } from './acl_model_rules3/world'
+import { ensureCrypto } from './helpers/crypto'
+
+// Keys and records hash through the crypto module, also when this file runs as a script.
+await ensureCrypto()
 
 // Turns the events of the rules-3 model (keys and devices are names, chain records name their signer)
 // into the rules-3 wire fields with real keys, real creation and chain records and

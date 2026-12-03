@@ -2,9 +2,8 @@
 // phrase, approving this device with the phrase, restoring history from it and keeping it
 // filled. The account key and the items keys stay in the worker; the page holds only what the
 // phrase gives.
+import { hkdfExpand } from '../crypto/kdf'
 import { ed25519, x25519 } from '@noble/curves/ed25519.js'
-import { expand } from '@noble/hashes/hkdf.js'
-import { sha256 } from '@noble/hashes/sha2.js'
 import type {
   BackupOut,
   BackupPut,
@@ -49,7 +48,7 @@ export interface PhraseKeys {
 // What the phrase gives: the phrase key, X25519 with sk = HKDF-Expand(derive(seed, 'e2ee'),
 // lp("rchat e2ee phrase x25519 v1"), 32), and the account recovery key.
 export const phraseKeys = (seed: Uint8Array): PhraseKeys => {
-  const sk = expand(sha256, derive(seed, 'e2ee'), lp('rchat e2ee phrase x25519 v1'), 32)
+  const sk = hkdfExpand('sha256', derive(seed, 'e2ee'), lp('rchat e2ee phrase x25519 v1'), 32)
   const recovery = derive(seed, 'account')
   return {
     sk,

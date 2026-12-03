@@ -1,6 +1,6 @@
+import { sha256, sha512 } from '../crypto/hash'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { bytesToNumberLE } from '@noble/curves/utils.js'
-import { sha256, sha512 } from '@noble/hashes/sha2.js'
 import { isRecord } from '../bytes'
 import { b64u, bytesOf, canonicalBytes, concat, nfc, utf8, isInt } from './canonical'
 

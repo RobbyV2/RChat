@@ -1,9 +1,8 @@
+import { hkdf } from '../crypto/kdf'
 import { isRecord } from '../bytes'
 import { capabilities } from '../platform'
 import { eachPercent, type KdfJob, type KdfReply } from './kdf_job'
 import { argon2idAsync } from '@noble/hashes/argon2.js'
-import { sha256 } from '@noble/hashes/sha2.js'
-import { hkdf } from '@noble/hashes/hkdf.js'
 import {
   b64u,
   bytesOf,
@@ -369,7 +368,7 @@ export const passKey = async (pass: string, salt: Uint8Array, kdf: Kdf, watch?: 
 
 // The key for the files that follow a dump: from the same passphrase key, with its own salt.
 const filesKeyOf = (raw: Uint8Array, salt: Uint8Array) => {
-  const k = hkdf(sha256, raw, salt, utf8(FILES_INFO), 32)
+  const k = hkdf('sha256', raw, salt, utf8(FILES_INFO), 32)
   const key = aesKey(k)
   k.fill(0)
   return key

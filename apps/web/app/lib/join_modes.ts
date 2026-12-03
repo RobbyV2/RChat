@@ -2,8 +2,8 @@
 // words, the rules from `rchat_place::join` (through the module `perms.ready()` loads), and a
 // room's `join_mode` register with its password.
 
+import { sha256 } from './crypto/hash'
 import { argon2idAsync } from '@noble/hashes/argon2.js'
-import { sha256 } from '@noble/hashes/sha2.js'
 import type { JoinMode } from './api/gen'
 import { isRecord } from './bytes'
 import { b64u, bytesOf, fromB64u, randomBytes, utf8 } from './p2p/canonical'

@@ -1,4 +1,4 @@
-import { sha512 } from '@noble/hashes/sha2.js'
+import { sha512 } from '../crypto/hash'
 import { isRecord } from '../bytes'
 import { b64u, bytesOf, canonical, concat, fromB64u, parseCanonical, utf8 } from './canonical'
 import { isKeyId, keyBytes } from './keys'

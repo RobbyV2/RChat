@@ -1,6 +1,6 @@
+import { sha256 } from '../crypto/hash'
+import { hkdf } from '../crypto/kdf'
 import { x25519 } from '@noble/curves/ed25519.js'
-import { hkdf } from '@noble/hashes/hkdf.js'
-import { sha256 } from '@noble/hashes/sha2.js'
 import { isRecord } from '../bytes'
 import {
   b64u,
@@ -87,12 +87,12 @@ const shared = (sk: Uint8Array, pk: Uint8Array) => {
   }
 }
 
-const hsKey = (ss: Uint8Array, t1: Uint8Array) => hkdf(sha256, ss, t1, enc('rchat-p2p hs1'), 32)
+const hsKey = (ss: Uint8Array, t1: Uint8Array) => hkdf('sha256', ss, t1, enc('rchat-p2p hs1'), 32)
 
 const traffic = (ss: Uint8Array, t2: Uint8Array, h3: Uint8Array, initiator: boolean): Keys => {
   const salt = sha256(concat(t2, h3))
-  const tx = hkdf(sha256, ss, salt, enc('rchat-p2p tx1'), 64)
-  const bulk = hkdf(sha256, ss, salt, enc('rchat-p2p bulk1'), 64)
+  const tx = hkdf('sha256', ss, salt, enc('rchat-p2p tx1'), 64)
+  const bulk = hkdf('sha256', ss, salt, enc('rchat-p2p bulk1'), 64)
   const [i2r, r2i] = [tx.slice(0, 32), tx.slice(32)]
   const [bi2r, br2i] = [bulk.slice(0, 32), bulk.slice(32)]
   return initiator

@@ -1,5 +1,6 @@
 // The page's handle on the device's MLS engine. Every method runs in the worker of the tab that
 // owns the device (owner_tab.ts); the page never loads the encryption module.
+import { ready as cryptoReady } from '../crypto/load'
 import { rulesBase } from '../perms_load'
 import type { Engine } from './engine'
 import { ownerFor, webOwnerEnv, type Owner, type OwnerEnv, type PortLike } from './owner_tab'
@@ -123,5 +124,10 @@ export const mls = async (
   scope: string,
   session: boolean,
   env: (init: OwnerEnv['init']) => OwnerEnv = init => webOwnerEnv(mlsWorker, init)
-): Promise<Mls> =>
-  handle(await ownerFor(scope, env({ method: 'start', args: [scope, session, rulesBase()] })))
+): Promise<Mls> => {
+  // The page hashes and derives for the engine's envelopes, so it holds the crypto module too.
+  await cryptoReady()
+  return handle(
+    await ownerFor(scope, env({ method: 'start', args: [scope, session, rulesBase()] }))
+  )
+}

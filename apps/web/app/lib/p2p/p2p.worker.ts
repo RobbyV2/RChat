@@ -1,5 +1,6 @@
 import type { AdmitOpts } from './acl/admit'
 import type { AclRoom } from './acl_room'
+import { cryptoModule, ready as cryptoReady } from '../crypto/load'
 import { loadPermissionRules } from '../perms_load'
 import { hashBlob } from './hashing'
 import { runKdfJob, type KdfJob } from './kdf_job'
@@ -24,13 +25,15 @@ import { isFrameJob, onTransform, runFrameJob, type TransformEvent } from '../sf
 interface HashJob {
   id: number
   file: Blob
+  // Where the built modules are served, as the page knows it.
+  base?: string
 }
 
 const post = (m: unknown) =>
   (self as unknown as { postMessage: (m: unknown) => void }).postMessage(m)
 
-// The ACL evaluator decides through the shared permission rules: the page says where they are,
-// and requests wait for the load. A failed load is reported as `{id: 0, err}`, so the page
+// The ACL evaluator decides through the shared permission rules and hashes through the crypto
+// module: the page says where they are, and requests wait for the load. A failed load is reported as `{id: 0, err}`, so the page
 // evaluates in its own thread instead.
 let rules: Promise<void> = Promise.reject(new Error('no permission rules'))
 rules.catch(() => {})
@@ -63,7 +66,9 @@ self.onmessage = (e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unkno
     if (m.readable && m.writable) runFrameJob(m, { readable: m.readable, writable: m.writable })
   } else if ('e2ee' in m) serve((mls ??= engine()), m, post)
   else if ('op' in m && m.op === 'rules') {
-    rules = loadPermissionRules(m.base)
+    rules = Promise.all([loadPermissionRules(m.base), cryptoReady(cryptoModule(m.base))]).then(
+      () => {}
+    )
     rules.catch(() => post({ id: 0, err: RULES_FAILED }))
   } else if ('op' in m)
     void rules.then(
@@ -71,5 +76,9 @@ self.onmessage = (e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unkno
       () => post({ id: m.id, err: RULES_FAILED })
     )
   else if ('kdf' in m) runKdfJob(m, post)
-  else hash(m)
+  else
+    void cryptoReady(m.base === undefined ? undefined : cryptoModule(m.base)).then(
+      () => hash(m),
+      () => post({ id: m.id, err: "Couldn't read the file" })
+    )
 }

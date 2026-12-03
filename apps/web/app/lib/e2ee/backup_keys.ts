@@ -1,7 +1,6 @@
 // The byte formats of the encryption key backup: the header sealed to the backup phrase's key,
 // the keys its items are sealed under, and how a group's epochs split into items.
-import { expand } from '@noble/hashes/hkdf.js'
-import { sha256 } from '@noble/hashes/sha2.js'
+import { hkdfExpand } from '../crypto/kdf'
 import { arr, int, obj, orNull, str, type Infer } from '../schema'
 import { cat, lp, u32 } from './bytes'
 
@@ -24,8 +23,8 @@ export const itemKey = (
   item: string,
   version: number
 ) =>
-  expand(
-    sha256,
+  hkdfExpand(
+    'sha256',
     itemsKey,
     cat(lp('rchat e2ee item v1'), lp(username), lp(kind), lp(item), u32(version)),
     32

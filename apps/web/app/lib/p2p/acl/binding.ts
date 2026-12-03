@@ -1,4 +1,4 @@
-import { sha256 } from '@noble/hashes/sha2.js'
+import { sha256 } from '../../crypto/hash'
 import { isRecord } from '../../bytes'
 import { b64u, bytesOf, canonicalBytes, concat, utf8 } from '../canonical'
 import { keyBytes, keyId, sign, verify, type KeyPair } from '../keys'

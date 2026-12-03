@@ -1,5 +1,5 @@
+import { sha256 } from '../crypto/hash'
 import type { RichEmbed } from '../types'
-import { sha256 } from '@noble/hashes/sha2.js'
 import { isRecord } from '../bytes'
 import { looksLikeEmoji } from '../emoji'
 import {

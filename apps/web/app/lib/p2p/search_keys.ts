@@ -1,6 +1,5 @@
-import { hmac } from '@noble/hashes/hmac.js'
-import { sha256 } from '@noble/hashes/sha2.js'
-import { bytesToHex } from '@noble/hashes/utils.js'
+import { hmac } from '../crypto/hash'
+import { toHex } from '../bytes'
 
 // The search rows of a sealed room or DM hold no words: each is HMAC-SHA256 under this device's
 // search key of the room and the word, cut to 16 bytes, named with the device key it came from.
@@ -20,7 +19,7 @@ const utf8 = new TextEncoder()
 
 export function keyedWords(key: Uint8Array, keyId: number, exact: number): Keyed {
   const row = (room: string, word: string) =>
-    `${KEYED_MARK}${keyId}.${bytesToHex(hmac(sha256, key, utf8.encode(`${room}\0${word}`)).subarray(0, 16))}`
+    `${KEYED_MARK}${keyId}.${toHex(hmac('sha256', key, utf8.encode(`${room}\0${word}`)).subarray(0, 16))}`
   return {
     row,
     rows(room, word) {

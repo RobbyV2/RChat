@@ -1,10 +1,9 @@
 // The envelope all encrypted content travels in: its bytes, its keys, its padding, the checks a
 // device runs when it opens one, and the marks it shows.
 
+import { hmac } from '../crypto/hash'
+import { hkdfExpand } from '../crypto/kdf'
 import { ed25519 } from '@noble/curves/ed25519.js'
-import { expand } from '@noble/hashes/hkdf.js'
-import { hmac } from '@noble/hashes/hmac.js'
-import { sha256 } from '@noble/hashes/sha2.js'
 import { int, jsonObject, jsonOr, lit, merged, obj, str } from '../schema'
 import { b64u, cat, hex, lp, opaque, readOpaque, u32, u64, u8, unb64u, unhex, utf8 } from './bytes'
 import type { Pad } from './notices'
@@ -72,11 +71,11 @@ export const aadBytes = (f: AadFields) =>
 
 // The secret of one channel or DM under an epoch's content secret or a timer window key.
 export const scopeSecret = (root: Uint8Array, scope: Scope) =>
-  expand(sha256, root, cat(lp('rchat scope v1'), lp(scope)), 32)
+  hkdfExpand('sha256', root, cat(lp('rchat scope v1'), lp(scope)), 32)
 
 // The AES-256-GCM key of one sender in a scope.
 export const contentKey = (secret: Uint8Array, leaf: number) =>
-  expand(sha256, secret, cat(lp('rchat content key v1'), u32(leaf)), 32)
+  hkdfExpand('sha256', secret, cat(lp('rchat content key v1'), u32(leaf)), 32)
 
 // What the sending device signs.
 export const sigInput = (aad: Uint8Array, inner: Uint8Array) =>
@@ -122,7 +121,7 @@ export const encodedFits = (inner: Inner, pad: Pad) =>
 
 // The commitment sent in the clear with content: lowercase hex.
 export const frankOf = (fk: Uint8Array, aad: Uint8Array, inner: Uint8Array) =>
-  hex(hmac(sha256, fk, cat(lp('rchat frank v1'), aad, inner)))
+  hex(hmac('sha256', fk, cat(lp('rchat frank v1'), aad, inner)))
 
 export interface Header {
   group: string

@@ -27,6 +27,13 @@ if (!built.success) {
   for (const log of built.logs) console.error(log)
   process.exit(1)
 }
-for (const file of ['rust_next_wasm.js', 'rust_next_wasm_bg.wasm', 'rust_next_wasm_js.js'])
+for (const file of [
+  'rust_next_wasm.js',
+  'rust_next_wasm_bg.wasm',
+  'rust_next_wasm_js.js',
+  'rchat_crypto_wasm.js',
+  'rchat_crypto_wasm_bg.wasm',
+  'rchat_crypto_wasm_js.js',
+])
   cpSync(join(root, 'apps/web/public/wasm', file), join(out, 'wasm', file))
 console.log(out)

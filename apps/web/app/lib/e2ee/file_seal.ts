@@ -1,6 +1,6 @@
 // Files of encrypted messages: sealed on the sending device in 64 KiB chunks under a key of
 // their own, which travels with the real name and type inside the message.
-import { sha256 } from '@noble/hashes/sha2.js'
+import { sha256 } from '../crypto/hash'
 import { int, lit, num, obj, opt, str, type Infer } from '../schema'
 import { b64u, cat, hex, lp, u32, u8, unb64u } from './bytes'
 

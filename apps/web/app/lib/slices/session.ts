@@ -97,6 +97,7 @@ import { historyKey } from '../openapi'
 import { secretsKey } from '../passwords'
 import { releasePushRegistration } from '../push_device_settings'
 import { loaded } from '../perms'
+import { ready as cryptoReady } from '../crypto/load'
 import { loadPermissionRules } from '../perms_load'
 import { NO_PINGS } from '../pings'
 import { clearProfiles } from '../profile'
@@ -1082,6 +1083,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         inSession(() => set(s => ({ settings: { ...s.settings } }))),
         inSession(fail)
       )
+    // Hashes, signatures and key exchanges wait for the crypto module where they start. Loading
+    // it with the session keeps that wait short.
+    void cryptoReady().catch(() => {})
     if (!acct.socketAllowed) return
     let connected = false
     downSince = null

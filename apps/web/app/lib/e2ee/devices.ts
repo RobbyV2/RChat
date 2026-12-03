@@ -1,6 +1,7 @@
 // This browser's encryption device: setting it up after sign-in (binding the keys it already has,
 // or registering new ones, the account's first device making the account's identity key), and
 // approving a new device of the account by its QR.
+import { sha256 } from '../crypto/hash'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import type {
   AccountRecord,
@@ -21,7 +22,6 @@ import type {
 import { statusOf } from '../api_errors'
 import { b64u, unb64u } from './bytes'
 import { bindBytes, certBytes, rotateBytes } from './certs'
-import { sha256 } from '@noble/hashes/sha2.js'
 import { hex } from './bytes'
 import type { Mls } from './mls_client'
 

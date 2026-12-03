@@ -6,6 +6,7 @@ import { downloadName, GIF_MAX, guessKind, IMAGE_HEAD, imageSize, inlineImageOk 
 import { LIMITS as EV } from './content'
 import type { Local } from './limits'
 import { time } from '../platform/time'
+import { rulesBase } from '../perms_load'
 
 // Browser side of P2P attachments: hashing in a worker, thumbnails made by the sender and
 // checked again by the receiver, safe download names and free space.
@@ -45,7 +46,7 @@ export const hashFile = (file: Blob, progress?: (n: number) => void): Promise<Ha
     const id = ++seq
     jobs.set(id, { done, fail, progress })
     try {
-      hashWorker().postMessage({ id, file })
+      hashWorker().postMessage({ id, file, base: rulesBase() })
     } catch {
       jobs.delete(id)
       void hashBlob(file, (d, t) => progress?.(t ? d / t : 1)).then(done, fail)

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { ensureCrypto } from '../apps/web/app/lib/__tests__/helpers/crypto'
 import { installRuntime } from '../apps/web/app/lib/p2p/bridge/runtime'
 
 // Opens the bridge's store in the directory given and prints what it holds, for bridge.test.ts:
@@ -7,6 +8,8 @@ import { installRuntime } from '../apps/web/app/lib/p2p/bridge/runtime'
 
 const [dir, phase] = process.argv.slice(2)
 await installRuntime({ dataDir: dir })
+// Keys and events hash and sign through the crypto module.
+await ensureCrypto()
 const { P2pStore } = await import('../apps/web/app/lib/p2p/db')
 const { P2pNode } = await import('../apps/web/app/lib/p2p/node')
 const { BRIDGE_DB, BRIDGE_NAME } = await import('../apps/web/app/lib/p2p/bridge/node')

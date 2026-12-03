@@ -1,7 +1,7 @@
 // Signed notices: what a manager's device signs when a server's encryption turns on or off, or
 // its settings change.
 
-import { sha256 } from '@noble/hashes/sha2.js'
+import { sha256 } from '../crypto/hash'
 import { arr, bool, choice, int, jsonOr, lit, obj, str } from '../schema'
 import { cat, hex, lp } from './bytes'
 

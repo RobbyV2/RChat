@@ -1,4 +1,4 @@
-import { sha256 } from '@noble/hashes/sha2.js'
+import { sha256Parts } from '../crypto/hash'
 import { b64u, utf8 } from './canonical'
 
 // Block hashing for P2P attachments: a file is split into 1 MiB blocks,
@@ -19,7 +19,7 @@ const u64 = (n: number) => {
 }
 
 export const blobRoot = (size: number, blocks: Uint8Array[]) => {
-  const h = sha256.create()
+  const h = sha256Parts()
   h.update(utf8(TAG_BLOB))
   h.update(u64(size))
   for (const b of blocks) h.update(b)
@@ -28,15 +28,16 @@ export const blobRoot = (size: number, blocks: Uint8Array[]) => {
 
 // The same over the block hashes laid end to end (32 bytes each).
 export const blobRootOf = (size: number, flat: Uint8Array) => {
-  const h = sha256.create()
+  const h = sha256Parts()
   h.update(utf8(TAG_BLOB))
   h.update(u64(size))
   h.update(flat)
   return b64u(h.digest())
 }
 
-// The root of an empty file: no blocks, size 0. The only zero-length root a message may carry.
-export const EMPTY_ROOT = blobRoot(0, [])
+// The root of an empty file (`blobRoot(0, [])`): no blocks, size 0. The only zero-length root a
+// message may carry.
+export const EMPTY_ROOT = 'JIWYWrg2GHFUC4uIw8s10CCw-4Je33bXK9jAHeuhmK4'
 
 // Block hashes are stored in pages of this many (32 bytes each), written once per file.
 export const HASH_PAGE = 4096

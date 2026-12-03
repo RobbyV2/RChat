@@ -1,7 +1,8 @@
 [test]
-# The shared permission rules (the built wasm module) load before any test file, and every test's
-# fixtures are undone after it (helpers/fixture.ts).
+# The shared permission rules and the crypto roles (the built wasm modules) load before any test
+# file, and every test's fixtures are undone after it (helpers/fixture.ts).
 preload = [
   "./app/lib/__tests__/helpers/perms_preload.ts",
+  "./app/lib/__tests__/helpers/crypto_preload.ts",
   "./app/lib/__tests__/helpers/fixture_preload.ts",
 ]

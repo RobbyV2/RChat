@@ -1,8 +1,8 @@
+import { hkdf } from './crypto/kdf'
+import { ready } from './crypto/load'
 import { generateMnemonic, mnemonicToSeed, validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
-import { hkdf } from '@noble/hashes/hkdf.js'
-import { sha256 } from '@noble/hashes/sha2.js'
-import { utf8ToBytes } from '@noble/hashes/utils.js'
+import { utf8 } from './p2p/canonical'
 
 export type KeyPurpose = 'account' | 'p2p' | 'backup' | 'e2ee'
 
@@ -44,15 +44,19 @@ export const normalize = (text: string): string[] | null => {
   return validateMnemonic(full.join(' '), wordlist) ? full : null
 }
 
-export const seed = (words: string[]) => mnemonicToSeed(words.join(' '), '')
+// The phrase's seed. The keys derived from it go through the crypto module, loaded here.
+export const seed = async (words: string[]) => {
+  await ready()
+  return mnemonicToSeed(words.join(' '), '')
+}
 
 export const derive = (seed: Uint8Array, purpose: KeyPurpose) =>
-  hkdf(sha256, seed, new Uint8Array(0), utf8ToBytes(`rchat-${purpose}-v1`), 32)
+  hkdf('sha256', seed, new Uint8Array(0), utf8(`rchat-${purpose}-v1`), 32)
 
 // What a backup phrase proof signs with the account key: the purpose, account and challenge
 // nonce it answers, and what the purpose is about.
 export const phraseMessage = (purpose: string, username: string, nonce: string, context: string) =>
-  utf8ToBytes(['rchat-recovery1', purpose, username, nonce, context].join('\0'))
+  utf8(['rchat-recovery1', purpose, username, nonce, context].join('\0'))
 
 export const qrPayload = (words: string[]) => `${QR_PREFIX}${words.join(' ')}`
 

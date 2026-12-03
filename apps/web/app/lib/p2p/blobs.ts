@@ -1,5 +1,4 @@
-import { sha256 } from '@noble/hashes/sha2.js'
-import { hkdf } from '@noble/hashes/hkdf.js'
+import { hkdf } from '../crypto/kdf'
 import { imageSize, NEUTRAL_TYPE, safeType, SNIFF_BYTES } from '../sniff'
 import { b64u, bytesOf, concat, equalBytes, fromB64u, randomBytes, utf8 } from './canonical'
 import type { BlobRecord, EventRecord, HashPage, P2pDatabase, P2pStore } from './db'
@@ -202,7 +201,8 @@ const PART_MSG = 0
 const PART_CHUNK = 1
 const CHUNK_HEAD = 1 + 32 + 4 + 4
 
-const pipeKey = (key: Uint8Array, salt: Uint8Array) => hkdf(sha256, key, salt, utf8(PIPE_INFO), 32)
+const pipeKey = (key: Uint8Array, salt: Uint8Array) =>
+  hkdf('sha256', key, salt, utf8(PIPE_INFO), 32)
 
 export type LinkClose = 'closed' | 'remote' | 'strikes' | 'handshake' | 'old'
 

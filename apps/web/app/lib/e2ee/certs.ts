@@ -1,6 +1,6 @@
 // The byte formats of identities, group bindings and the records an account or device signs.
 
-import { sha256 } from '@noble/hashes/sha2.js'
+import { sha256 } from '../crypto/hash'
 import { b64u, cat, hex, lp, opaque, readOpaque, u32, u64, u8, unb64u, unhex, utf8 } from './bytes'
 
 // Who holds a leaf: an account's device, a guest, or the compliance member.

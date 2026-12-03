@@ -198,6 +198,7 @@ describe('hashing', () => {
     // The size is part of the root: same blocks, other size, other root.
     const blocks = [fromB64u((await hashBytes(bytes(10))).blocks[0])]
     expect(blobRoot(10, blocks)).not.toBe(blobRoot(11, blocks))
+    expect(blobRoot(0, [])).toBe(EMPTY_ROOT)
   })
 
   test('attachment schema in messages', () => {

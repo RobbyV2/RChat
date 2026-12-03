@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { CRYPTO_MODULE, type CryptoModule } from '../../crypto/load'
+import { CRYPTO_MODULE, loaded, ready, type CryptoModule } from '../../crypto/load'
 import { built } from './perms'
 
 export const cryptoWasm = async (): Promise<CryptoModule> => {
@@ -12,3 +12,8 @@ export const cryptoWasm = async (): Promise<CryptoModule> => {
 
 export const cryptoJs = async (): Promise<CryptoModule> =>
   (await import(built(`${CRYPTO_MODULE}_js.js`))) as CryptoModule
+
+// For scripts that run outside the test runner: loads the crypto module unless it is in already.
+export const ensureCrypto = async () => {
+  if (!loaded()) await ready(cryptoWasm)
+}

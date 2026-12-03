@@ -1,6 +1,8 @@
 // The MLS owner's side: what the worker of the tab that owns the device runs. It holds the
 // device's MLS engine (the encryption module), opens and keeps its storage, and answers the
 // calls the page sends through `mls_client.ts`. Raw key bytes exist only here.
+import { sha256 } from '../crypto/hash'
+import { cryptoModule, ready as cryptoReady } from '../crypto/load'
 import { ed25519, x25519 } from '@noble/curves/ed25519.js'
 import { b64u, hex, unb64u, unhex, utf8 } from './bytes'
 import { accountBytes, certBytes, revokeBytes, rotateBytes } from './certs'
@@ -80,7 +82,6 @@ import {
   type ItemKind,
 } from './backup_keys'
 import { backupPubsBytes } from './certs'
-import { sha256 } from '@noble/hashes/sha2.js'
 import {
   anything,
   arr,
@@ -341,7 +342,13 @@ export interface EngineDeps {
 }
 
 export const webEngineDeps = (): EngineDeps => ({
-  wasm: base => loadE2ee(e2eeModule(base)),
+  wasm: async base => {
+    const [protocol] = await Promise.all([
+      loadE2ee(e2eeModule(base)),
+      cryptoReady(cryptoModule(base)),
+    ])
+    return protocol
+  },
   open: openStore,
   wipe,
 })
