@@ -226,6 +226,28 @@ export function DisplaySection() {
           onClick={() => change({ underline: !d.underline })}
         />
       </PageRow>
+      <PageRow id="user_display_toolbar">
+        <PageGroup label="Message toolbar">
+          <SwitchRow
+            label="Show quick reactions"
+            checked={d.toolbarReactions}
+            disabled={d.toolbarMoreOnly}
+            onClick={() => change({ toolbarReactions: !d.toolbarReactions })}
+          />
+          <SwitchRow
+            label="Show only the More button"
+            hint="Hold Shift over a message to show every action."
+            checked={d.toolbarMoreOnly}
+            onClick={() => change({ toolbarMoreOnly: !d.toolbarMoreOnly })}
+          />
+          <SwitchRow
+            label="Double-click a message to reply"
+            hint="Your own messages open for editing instead."
+            checked={d.doubleClick}
+            onClick={() => change({ doubleClick: !d.doubleClick })}
+          />
+        </PageGroup>
+      </PageRow>
       <PageRow id="user_display_announce">
         <SwitchRow
           label="Announce new messages"

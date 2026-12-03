@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { actionPress, openActionMenu } from '../actions/menu'
+import { actionPress, actionRows, openActionMenu } from '../actions/menu'
+import type { ContextMenuItem } from '../store_types'
 import { peerChat } from '../actions/p2p_chat'
 import type { AccountSession } from '../client/session'
 import { limitsOf } from '../instance_limits'
@@ -61,10 +62,21 @@ export interface RowActs {
   remove: (m: Message, skipConfirm: boolean) => void
   // Sends a failed message again.
   retry: (m: Message) => void
+  // The menu's rows a message's toolbar adds while Shift is held.
+  extras: (m: Message) => ContextMenuItem[]
   // What forwards the message with `key` from the image viewer; null when it is not listed.
   forwardShown: (key: MessageKey) => ((x: number, y: number) => void) | null
   editing: Live<RowEdit | null>
 }
+
+// What a toolbar adds while Shift is held, by the menu's action ids.
+const HOSTED_EXTRAS = ['message_mark_unread', 'message_pin', 'message_unpin', 'message_copy_id']
+const PEER_EXTRAS = [
+  'p2p_message_mark_unread',
+  'p2p_message_pin',
+  'p2p_message_unpin',
+  'p2p_message_copy_id',
+]
 
 export interface RowActsOf {
   at: (list: ComposerList) => RowActs
@@ -183,6 +195,13 @@ const hosted = (account: AccountSession, flags: (list: ComposerList) => Live<Row
       },
       remove: (m, skipConfirm) => store.menu.confirmDeleteMessage(m.id, skipConfirm),
       retry: () => {},
+      extras: m => {
+        let rows: ContextMenuItem[] = []
+        at(k => {
+          rows = actionRows(HOSTED_EXTRAS, { kind: 'message', message: m, list: k }, account)
+        })
+        return rows
+      },
       forwardShown: id => {
         const k = key()
         const r = root()
@@ -301,6 +320,13 @@ const peer = (place: P2pRoom | P2pDm): RowActsOf =>
           const t = target(p, m, draft)
           openActionMenu(x, y, t, t.row.canReact ? { header: quick } : undefined, account, app)
         }),
+      extras: m => {
+        let rows: ContextMenuItem[] = []
+        withStored(m, (p, draft) => {
+          if (!p.system) rows = actionRows(PEER_EXTRAS, target(p, m, draft), account, app)
+        })
+        return rows
+      },
       jump: (n, first) => {
         const id = shown.get().idOf(n)
         if (id === null) return

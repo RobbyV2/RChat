@@ -1,4 +1,8 @@
 'use client'
+
+import { useDisplay } from '../lib/display_store'
+import { doubleClickAct, doubleClickSkips } from '../lib/double_click'
+import type { ContextMenuItem } from '../lib/store_types'
 import { tooltipText } from '../lib/controls'
 
 import { Button, LinkButton } from './controls'
@@ -259,6 +263,8 @@ export interface RowHandlers {
   forward: (m: Message) => void
   thread: (m: Message) => void
   remove: (m: Message, skipConfirm: boolean) => void
+  // The menu's rows the toolbar adds while Shift is held.
+  extras?: (m: Message) => ContextMenuItem[]
   // Sends a failed message again, where sends can fail in place.
   retry?: (m: Message) => void
 }
@@ -380,6 +386,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
   const { inThread = false, local = false, chip = false, canTrim = false, editing } = props
   const { canReact, canDelete } = props
   const look = useMessageLook(inThread)
+  const doubleClick = useDisplay(s => s.display.doubleClick)
   const size = look.avatar ?? 0
   const actions: ToolbarAction[] = []
   const chat = useChat()
@@ -509,6 +516,19 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       <div
         ref={playsOn('message.send', props.sent === 'pending' ? 0 : 1)}
         {...longPress((x, y) => on.menu(m, x, y))}
+        onDoubleClick={
+          doubleClick && !editing
+            ? e => {
+                if (doubleClickSkips(e.target, window.getSelection()?.toString() ?? '')) return
+                const act = doubleClickAct(
+                  !!props.canEdit && !isNotice(m),
+                  !!props.canReply && canQuote(m)
+                )
+                if (act === 'edit') on.edit(m)
+                else if (act === 'reply') on.reply(m)
+              }
+            : undefined
+        }
         data-flash={flash ? '' : undefined}
         data-mentioned={mentioned ? '' : undefined}
         className={`group relative ${groupPadCls(first, last)} ${mentioned ? mentionRowCls : inThread ? 'hover:bg-surface-container' : 'hover:bg-surface-container-low'}`}
@@ -581,6 +601,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
           react={canReact}
           actions={actions}
           onMore={(x, y) => on.menu(m, x, y)}
+          extras={on.extras && (() => on.extras?.(m) ?? [])}
         />
       </div>
     </div>

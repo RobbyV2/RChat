@@ -64,6 +64,11 @@ export interface Display {
   mutedUnread: boolean
   // Screen readers read new messages while the list is at its newest.
   announce: boolean
+  // The message toolbar: its quick reactions, or only its More button.
+  toolbarReactions: boolean
+  toolbarMoreOnly: boolean
+  // A double-click on a message answers it, or edits your own.
+  doubleClick: boolean
   channelTyping: ChannelTyping
   saturation: number
   gifs: GifMode
@@ -83,6 +88,9 @@ export const DISPLAY_DEFAULT: Display = {
   mirrorOwnCamera: true,
   mutedUnread: true,
   announce: false,
+  toolbarReactions: true,
+  toolbarMoreOnly: false,
+  doubleClick: true,
   channelTyping: 'dots',
   saturation: SATURATION.initial,
   gifs: 'hover',
@@ -123,6 +131,9 @@ export const parseDisplay = (raw: string | null): Display => {
     mirrorOwnCamera: flag(data.mirrorOwnCamera, DISPLAY_DEFAULT.mirrorOwnCamera),
     mutedUnread: flag(data.mutedUnread, DISPLAY_DEFAULT.mutedUnread),
     announce: flag(data.announce, DISPLAY_DEFAULT.announce),
+    toolbarReactions: flag(data.toolbarReactions, DISPLAY_DEFAULT.toolbarReactions),
+    toolbarMoreOnly: flag(data.toolbarMoreOnly, DISPLAY_DEFAULT.toolbarMoreOnly),
+    doubleClick: flag(data.doubleClick, DISPLAY_DEFAULT.doubleClick),
     channelTyping:
       CHANNEL_TYPING.find(choice => choice.value === data.channelTyping)?.value ??
       DISPLAY_DEFAULT.channelTyping,

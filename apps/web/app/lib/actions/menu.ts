@@ -107,6 +107,21 @@ export const itemFor = (id: string, ctx: ActionCtx): ContextMenuItem | null => {
   return a && isAvailable(a, ctx) ? (guardAction(a, () => rows(a, ctx), [])[0]?.item ?? null) : null
 }
 
+// The rows `ids` of a target's menu that it has now, in that order: what a message's toolbar adds
+// while Shift is held.
+export const actionRows = (
+  ids: readonly string[],
+  target: Target,
+  acct = client.shown(),
+  identity?: ActionCtx['identity']
+): ContextMenuItem[] => {
+  const ctx = ctxFor(acct.store.getState(), target, 'menu', acct, identity)
+  return ids.flatMap(id => {
+    const item = itemFor(id, ctx)
+    return item && item.icon && item.action && !item.submenu ? [item] : []
+  })
+}
+
 const idsOf = (built: Built[]) => JSON.stringify(built.map(r => [r.id, !!r.item.disabled]))
 
 // Puts a menu on screen for `acct`. The one place that makes an open menu: its rows are the

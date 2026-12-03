@@ -19,6 +19,10 @@ import { messageToolbarLook } from '../lib/controls'
 import { IconButton } from './controls'
 import { look } from '../lib/motion/play'
 import { type Label, notAName } from '../lib/names'
+import { useDisplay } from '../lib/display_store'
+import { useShiftHeld, watchShift } from '../lib/shift_key'
+import { toolbarParts } from '../lib/double_click'
+import type { ContextMenuItem } from '../lib/store_types'
 
 // It straddles the row's top edge, so a pointer moving up from the row reaches it before leaving.
 const messageToolbarCls = messageToolbarLook
@@ -89,11 +93,14 @@ export function MessageToolbar({
   react,
   actions,
   onMore,
+  extras,
 }: {
   m: Message
   react: boolean
   actions: ToolbarAction[]
   onMore?: (x: number, y: number) => void
+  // The menu's rows the bar adds while Shift is held.
+  extras?: () => ContextMenuItem[]
 }) {
   const m = useShownReactions(stored)
   const top = useTopEmojis(3)
@@ -102,10 +109,25 @@ export function MessageToolbar({
   const keyboard = useRef(false)
   const [open, setOpen] = useState(false)
   const barRef = useRef<HTMLDivElement>(null)
+  const quickOn = useDisplay(s => s.display.toolbarReactions)
+  const moreOnly = useDisplay(s => s.display.toolbarMoreOnly)
+  const shift = useShiftHeld(s => s.held)
+  useEffect(watchShift, [])
   const shown = react || actions.length > 0 || !!onMore
   useClampedToolbar(barRef, shown)
   if (!shown) return null
   const full = reactionsFull(m)
+  const {
+    all,
+    quick,
+    extras: wanted,
+  } = toolbarParts({
+    moreOnly,
+    quickOn,
+    shift,
+    hasMore: !!onMore,
+  })
+  const more = wanted && extras ? extras() : []
   return (
     <div
       ref={barRef}
@@ -116,27 +138,28 @@ export function MessageToolbar({
       {...look('toolbar.hover')}
       className={messageToolbarCls}
     >
-      {react && (
+      {react && all && (
         <>
-          {top.map(e => {
-            const blocked = !canAddEmoji(m, e)
-            return (
-              <span key={e} className={`contents ${quickCls}`}>
-                <IconButton
-                  aria-disabled={blocked || undefined}
-                  onClick={() => {
-                    if (!blocked) toggle(m, e)
-                  }}
-                  glyph={e}
-                  label={notAName(`React with ${e}`)}
-                  tooltip={blocked ? FULL_TITLE : `React with ${e}`}
-                  shape="square"
-                  pressed={reacted(m, e)}
-                />
-              </span>
-            )
-          })}
-          <span aria-hidden className={`h-5 w-px bg-outline-variant ${quickCls}`} />
+          {quick &&
+            top.map(e => {
+              const blocked = !canAddEmoji(m, e)
+              return (
+                <span key={e} className={`contents ${quickCls}`}>
+                  <IconButton
+                    aria-disabled={blocked || undefined}
+                    onClick={() => {
+                      if (!blocked) toggle(m, e)
+                    }}
+                    glyph={e}
+                    label={notAName(`React with ${e}`)}
+                    tooltip={blocked ? FULL_TITLE : `React with ${e}`}
+                    shape="square"
+                    pressed={reacted(m, e)}
+                  />
+                </span>
+              )
+            })}
+          {quick && <span aria-hidden className={`h-5 w-px bg-outline-variant ${quickCls}`} />}
           <IconButton
             icon={SmilePlus}
             label="Add reaction"
@@ -154,18 +177,33 @@ export function MessageToolbar({
           />
         </>
       )}
-      {actions.map(a => (
-        <span key={a.key} className={keptWhenTight(a.key) ? 'contents' : `contents ${spareCls}`}>
+      {all &&
+        actions.map(a => (
+          <span key={a.key} className={keptWhenTight(a.key) ? 'contents' : `contents ${spareCls}`}>
+            <IconButton
+              icon={a.icon}
+              label={a.label}
+              key={a.key}
+              onClick={a.onClick}
+              shape="square"
+              tone={a.danger ? 'danger' : 'plain'}
+            />
+          </span>
+        ))}
+      {more
+        .flatMap(({ icon, label, action, danger }) =>
+          icon ? [{ icon, label, action, danger }] : []
+        )
+        .map(item => (
           <IconButton
-            icon={a.icon}
-            label={a.label}
-            key={a.key}
-            onClick={a.onClick}
+            key={item.label}
+            icon={item.icon}
+            label={notAName(item.label)}
+            onClick={() => item.action?.()}
             shape="square"
-            tone={a.danger ? 'danger' : 'plain'}
+            tone={item.danger ? 'danger' : 'plain'}
           />
-        </span>
-      ))}
+        ))}
       {onMore && (
         <IconButton
           icon={MoreHorizontal}
