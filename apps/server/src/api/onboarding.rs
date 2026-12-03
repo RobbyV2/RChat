@@ -7,7 +7,7 @@ use rchat_automation::model::Id;
 use rchat_automation::onboarding::{self, Onboarding};
 use rchat_perms::Mask;
 use rchat_settings::features::ServerOnboarding as Switch;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;
 
@@ -417,6 +417,102 @@ async fn save(
         config,
         me: None,
     })
+}
+
+/// Body of `POST /servers/{name}/onboarding/reprompt`.
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct RepromptReq {
+    /// Also keep members from acting until they agree (their views stay), except members who
+    /// manage the server's people and members you don't rank above.
+    pub hold: bool,
+}
+
+/// Ask everyone to agree to the rules again
+///
+/// Raises the rules version, so every member who agreed to an earlier one, and every member who
+/// was there before onboarding, is asked again by a banner. With `hold`, members you rank above
+/// who don't hold Manage admins, Kick or Delete server (nor are admins) are also locked until
+/// they agree: they keep every view but can't act. Requires Manage automations. Audited
+/// (`server.onboarding_reprompt`); emits `onboarding_changed` and, to each locked member,
+/// `member_gate`. Answers 400 when there are no rules and 404 while the site has server
+/// onboarding off. Strict rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/servers/{name}/onboarding/reprompt", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    request_body(content = Option<RepromptReq>, description = "Optional"),
+    responses((status = 200, description = "The onboarding with its new rules version", body = ServerOnboarding),
+              (status = 400, description = "`There are no rules to agree to`", body = ApiErrorBody),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server", body = ApiErrorBody),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn reprompt(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+    body: Option<Json<RepromptReq>>,
+) -> Result<Json<ServerOnboarding>, ApiError> {
+    let hold = body.is_some_and(|Json(b)| b.hold);
+    let db = &state.db;
+    let access = resolve_server(db, &name, Some(&user), &Proof::none()).await?;
+    guard_rchat(db, access.name()).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let automations = access.grant::<grants::ManageAutomations>(db).await?;
+    let server = automations.server();
+    let now = state.clock.unix();
+    let mut tx = db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let Stored {
+        mut config,
+        version,
+        rules_version,
+        owner,
+        status,
+        status_detail,
+    } = stored(&mut *tx, &on, server).await?;
+    if config.rules.items.is_empty() {
+        return Err(ApiError::invalid("There are no rules to agree to", "rules"));
+    }
+    let (version, rules_version) = (version + 1, rules_version + 1);
+    config.rules.version = u32::try_from(rules_version).map_err(ApiError::internal)?;
+    let body = serde_json::to_string(&config).map_err(ApiError::internal)?;
+    sqlx::query("UPDATE server_onboarding SET config = $2, rules_version = $3, version = $4, updated_at = $5 WHERE server = $1")
+        .bind(server)
+        .bind(&body)
+        .bind(rules_version)
+        .bind(version)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        Entry::new(server, automations.actor(), Action::OnboardingReprompt).details(
+            Details::new()
+                .set("rules_version", rules_version)
+                .set("hold", hold),
+        ),
+    )
+    .await?;
+    tx.commit().await?;
+    state.hub.broadcast(WsEvent::OnboardingChanged {
+        server: server.to_string(),
+        version,
+    });
+    if hold {
+        members::lock_behind(&state, &access, rules_version).await?;
+    }
+    Ok(Json(ServerOnboarding {
+        enabled: config.enabled,
+        version,
+        rules_version,
+        config,
+        owner,
+        status: Some(status.unwrap_or_else(|| "ok".to_string())),
+        status_detail,
+        me: None,
+    }))
 }
 
 pub mod members;

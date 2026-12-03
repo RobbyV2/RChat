@@ -119,7 +119,16 @@ describe('admission in a P2P server', () => {
       'Alice gives Bob the role'
     )
     await pump(clock, async () => (await steps.mine()).state === 'in', 'Bob is in')
-    expect((await steps.mine()).answers).toEqual({ why: ['art'] })
+    expect(await steps.mine()).toMatchObject({ answers: { why: ['art'] }, rulesDue: null })
+    const asked = await p2pOnboarding(a.servers, room).reprompt(false)
+    expect(asked.rulesVersion).toBe(2)
+    await pump(
+      clock,
+      async () => (await steps.mine()).rulesDue === 2,
+      'Bob is asked to agree again by a banner'
+    )
+    expect((await steps.mine()).state).toBe('in')
+    expect((await steps.agree(2)).rulesDue).toBeNull()
   }, 120_000)
 })
 
@@ -129,6 +138,7 @@ describe('a hosted member', () => {
       state,
       missing: missing.map(kind => ({ kind })),
       rules_version: 1,
+      rules_due: null,
       answers: {},
       application: {},
     })

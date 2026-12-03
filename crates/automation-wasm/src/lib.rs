@@ -470,3 +470,10 @@ pub fn automation_onboarding_answers(config: &str, answers: &str) -> String {
         Err(problems) => AnswersRead::Problems(problems),
     })
 }
+
+/// The rules version a member is asked to agree to by banner, or no value when they aren't behind
+/// it or the config or the facts can't be read.
+#[wasm_bindgen]
+pub fn automation_onboarding_rules_due(config: &str, facts: &str) -> Option<u32> {
+    onboarding::rules_due(&read::<Onboarding>(config)?, &read::<Facts>(facts)?)
+}

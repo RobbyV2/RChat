@@ -3012,6 +3012,10 @@ pub fn routes(
                 put(onboarding::put_onboarding),
             )
             .route(
+                "/servers/{name}/onboarding/reprompt",
+                post(onboarding::reprompt),
+            )
+            .route(
                 "/servers/{name}/features",
                 patch(place_features::update_server_features),
             )

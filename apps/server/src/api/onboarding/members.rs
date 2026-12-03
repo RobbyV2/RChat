@@ -91,6 +91,9 @@ pub struct MyOnboarding {
     pub missing: Vec<Missing>,
     /// The version of the rules they agreed to.
     pub rules_version: Option<u32>,
+    /// The version of the rules they are asked to agree to, while they are behind it (shown as
+    /// a banner to members who are in).
+    pub rules_due: Option<u32>,
     /// Their picks, by question id.
     #[schema(value_type = HashMap<String, Vec<String>>)]
     pub answers: Answers,
@@ -116,6 +119,16 @@ pub(super) struct Kept {
     pub(super) approval_required: bool,
     pub(super) hold: Option<Hold>,
     pub(super) grandfathered: bool,
+}
+
+impl Kept {
+    /// What a member who has no row yet counts as: one who was there before onboarding.
+    pub(super) fn present() -> Kept {
+        Kept {
+            grandfathered: true,
+            ..Kept::default()
+        }
+    }
 }
 
 fn hold_kind(word: &str) -> HoldKind {
@@ -402,7 +415,7 @@ async fn write_kept(
         ),
         None => (json(&written.answers), json(&written.application), None),
     };
-    sqlx::query("INSERT INTO member_onboarding(server, username, rules_version, rules_at, answers, granted, application, sealed, created_at) VALUES($1, $2, $3, CASE WHEN $3 IS NULL THEN NULL ELSE $7 END, $4, $5, $6, $8, $7) ON CONFLICT(server, username) DO UPDATE SET rules_version = excluded.rules_version, rules_at = CASE WHEN excluded.rules_version = member_onboarding.rules_version THEN member_onboarding.rules_at ELSE excluded.rules_at END, answers = excluded.answers, granted = excluded.granted, application = excluded.application, sealed = excluded.sealed, left_at = NULL")
+    sqlx::query("INSERT INTO member_onboarding(server, username, rules_version, rules_at, answers, granted, application, sealed, grandfathered, created_at) VALUES($1, $2, $3, CASE WHEN $3 IS NULL THEN NULL ELSE $7 END, $4, $5, $6, $8, $9, $7) ON CONFLICT(server, username) DO UPDATE SET rules_version = excluded.rules_version, rules_at = CASE WHEN excluded.rules_version = member_onboarding.rules_version THEN member_onboarding.rules_at ELSE excluded.rules_at END, answers = excluded.answers, granted = excluded.granted, application = excluded.application, sealed = excluded.sealed, left_at = NULL")
         .bind(server)
         .bind(username)
         .bind(kept.rules_version.map(i64::from))
@@ -411,6 +424,7 @@ async fn write_kept(
         .bind(application)
         .bind(now)
         .bind(record)
+        .bind(i64::from(kept.grandfathered))
         .execute(&mut *conn)
         .await?;
     Ok(())
@@ -598,6 +612,7 @@ async fn recompute(
         (_, _) => None,
     };
     let after = Facts { gate: to, ..facts };
+    let due = onb::rules_due(c, &after);
     let kept = kept.unwrap_or_default();
     Ok(Moved {
         from,
@@ -605,8 +620,12 @@ async fn recompute(
         notice,
         state: MyOnboarding {
             state: to.into(),
-            missing: onb::missing(c, &after),
+            missing: match to {
+                Gate::In => Vec::new(),
+                _ => onb::missing(c, &after),
+            },
             rules_version: kept.rules_version,
+            rules_due: due,
             answers: kept.answers,
             application: kept.application,
             roles_added: Vec::new(),
@@ -711,7 +730,7 @@ pub(crate) async fn agree_rules(
     lock_server(&mut tx, server).await?;
     let mut kept = kept(db, &mut tx, server, &user.username)
         .await?
-        .unwrap_or_default();
+        .unwrap_or_else(Kept::present);
     kept.rules_version = Some(req.version);
     write_kept(db, &mut tx, server, &user.username, &kept, now).await?;
     let moved = recompute(db, &mut tx, server, &user.username, &c, now).await?;
@@ -778,7 +797,7 @@ pub(crate) async fn put_answers(
             .and_then(|r| r.try_get(0).ok().flatten());
     let mut kept = kept(db, &mut tx, server, &user.username)
         .await?
-        .unwrap_or_default();
+        .unwrap_or_else(Kept::present);
     let (added, removed, granted) = apply_roles(
         &mut tx,
         server,
@@ -854,8 +873,12 @@ pub(crate) async fn mine(
     let kept = kept.unwrap_or_default();
     Ok(MyOnboarding {
         state: gate.into(),
-        missing: onb::missing(c, &facts),
+        missing: match gate {
+            Gate::In => Vec::new(),
+            _ => onb::missing(c, &facts),
+        },
         rules_version: kept.rules_version,
+        rules_due: onb::rules_due(c, &facts),
         answers: kept.answers,
         application: kept.application,
         roles_added: Vec::new(),
@@ -923,3 +946,67 @@ async fn admit_if_due(state: &AppState, server: &str, username: &str) -> Result<
 
 #[cfg(test)]
 mod tests;
+
+/// Locks the members of the server of `access` who are behind `rules_version` until they agree:
+/// members the caller ranks above, never staff (admins and holders of Manage admins, Kick or
+/// Delete server). A thousand members a transaction. Answers how many it locked.
+pub(crate) async fn lock_behind(
+    state: &AppState,
+    access: &ServerAccess,
+    rules_version: i64,
+) -> Result<usize, ApiError> {
+    const BATCH: i64 = 1000;
+    let db = &state.db;
+    let server = access.name();
+    let now = state.clock.unix();
+    let mut after = String::new();
+    let mut locked = 0;
+    loop {
+        let rows = sqlx::query("SELECT m.username, m.is_admin FROM members m LEFT JOIN member_onboarding o ON o.server = m.server AND o.username = m.username WHERE m.server = $1 AND m.gate = 0 AND m.username > $2 AND (o.rules_version IS NULL OR o.rules_version < $3) ORDER BY m.username LIMIT $4")
+            .bind(server)
+            .bind(&after)
+            .bind(rules_version)
+            .bind(BATCH)
+            .fetch_all(db)
+            .await?;
+        let Some(last) = rows.last() else {
+            return Ok(locked);
+        };
+        after = last.try_get(0)?;
+        let mut chosen = Vec::new();
+        for r in &rows {
+            let (name, is_admin): (String, i64) = (r.try_get(0)?, r.try_get(1)?);
+            let bits = crate::api::access::plain_member_perms(db, server, &name).await?;
+            if onb::may_lock(is_admin != 0, bits as rchat_perms::Mask)
+                && access.moderates(db, &name).await?
+            {
+                chosen.push(name);
+            }
+        }
+        let mut tx = db.begin().await?;
+        lock_server(&mut tx, server).await?;
+        for name in &chosen {
+            if stored_gate(&mut tx, server, name).await? == Gate::In {
+                set_gate(&mut tx, server, name, Gate::RulesLock, now).await?;
+            }
+        }
+        tx.commit().await?;
+        for name in &chosen {
+            announce_gate(
+                state,
+                server,
+                name,
+                &MemberGate {
+                    state: GateState::Rules,
+                    missing: vec![Missing::Rules {
+                        version: u32::try_from(rules_version).unwrap_or(u32::MAX),
+                    }],
+                },
+            );
+        }
+        locked += chosen.len();
+        if (rows.len() as i64) < BATCH {
+            return Ok(locked);
+        }
+    }
+}

@@ -345,6 +345,7 @@ impl Modify for Bearer {
         super::invites_pause::resume_invites,
         super::onboarding::get_onboarding,
         super::onboarding::put_onboarding,
+        super::onboarding::reprompt,
         super::onboarding::members::agree_rules,
         super::onboarding::members::put_answers,
         super::onboarding::members::check_onboarding,

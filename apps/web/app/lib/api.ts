@@ -995,6 +995,8 @@ export const endpoints = (c: ApiClient) => ({
   serverOnboarding: (name: string) => c.call(ops.get_onboarding, { path: { name } }),
   saveServerOnboarding: (name: string, config: OnboardingConfig) =>
     c.call(ops.put_onboarding, { path: { name }, body: config }),
+  askToAgreeAgain: (name: string, hold: boolean) =>
+    c.call(ops.reprompt, { path: { name }, body: { hold } }),
   agreeServerRules: (name: string, version: number) =>
     c.call(ops.agree_rules, { path: { name }, body: { version } }),
   answerServerOnboarding: (name: string, answers: Record<string, string[]>) =>

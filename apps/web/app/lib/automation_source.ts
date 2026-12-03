@@ -42,7 +42,13 @@ export type Saved = { ok: OnboardingState } | { problems: Problem[] }
 export interface OnboardingSource {
   load(): Promise<OnboardingState>
   save(config: OnboardingConfig): Promise<Saved>
+  // Asks every member to agree to the rules again (a new rules version). With `hold`, a hosted
+  // server also locks members who are behind until they agree; a P2P server has no such lock and
+  // its moderators send members to the waiting room one by one.
+  reprompt(hold: boolean): Promise<OnboardingState>
 }
+
+export const NO_RULES = 'There are no rules to agree to'
 
 export const NOT_MANAGER = "You can't manage automations in this server"
 export const NO_DOC_CHANNEL = 'This server needs a text channel everyone can view'
@@ -50,6 +56,7 @@ export const NO_DOC_CHANNEL = 'This server needs a text channel everyone can vie
 export interface HostedOnboardingApi {
   serverOnboarding(name: string): Promise<ServerOnboarding>
   saveServerOnboarding(name: string, config: OnboardingConfig): Promise<ServerOnboarding>
+  askToAgreeAgain(name: string, hold: boolean): Promise<ServerOnboarding>
 }
 
 const hostedState = (o: ServerOnboarding): OnboardingState => ({
@@ -71,6 +78,7 @@ export const hostedOnboarding = (api: HostedOnboardingApi, server: string): Onbo
       throw e
     }
   },
+  reprompt: async hold => hostedState(await api.askToAgreeAgain(server, hold)),
 })
 
 // What the P2P adapter needs of a device's P2P servers.
@@ -131,31 +139,42 @@ export const p2pOnboarding = (host: P2pDocHost, room: string): OnboardingSource 
     await ready()
     return p2pState(await host.docsOf(room))
   }
-  return {
-    load,
-    save: async config => {
-      const before = await load()
-      const s = host.sumOf(room)
-      if (!managesAutomationsIn(s, host.me)) throw new Error(NOT_MANAGER)
-      const rules = config.rules ?? {}
-      const version = rulesChanged(before.config.rules ?? {}, rules)
+  // Posts the parts of `config` that changed; `bump` raises the rules version even when the rules
+  // read the same.
+  const write = async (config: OnboardingConfig, bump: boolean): Promise<Saved> => {
+    const before = await load()
+    const s = host.sumOf(room)
+    if (!managesAutomationsIn(s, host.me)) throw new Error(NOT_MANAGER)
+    const rules = config.rules ?? {}
+    const version =
+      bump || rulesChanged(before.config.rules ?? {}, rules)
         ? before.rulesVersion + 1
         : before.rulesVersion
-      const next = { ...config, rules: { ...rules, version } }
-      const problems = validateOnboardingP2p(next, placeOf(s, host.me, host.local.display))
-      if (problems.length) return { problems }
-      const was = splitOnboarding(before.config)
-      const now = splitOnboarding(next)
-      if (!was || !now) return { problems: [{ path: '', reason: 'missing' }] }
-      const changed = ONB_PARTS.filter(p => canonical(was[p]) !== canonical(now[p]))
-      const docs = changed.map(part => ({ part, v: 1, body: now[part] }))
-      const big = docs.filter(d => !docFits(d)).map(d => ({ path: d.part, reason: 'too_big' }))
-      if (big.length) return { problems: big }
-      if (!docs.length) return { ok: before }
-      const ch = docChannel(s, host.local.display)
-      if (!ch) throw new Error(NO_DOC_CHANNEL)
-      for (const doc of docs) await host.postDoc(room, 'onb', ch, doc)
-      return { ok: await load() }
+    const next = { ...config, rules: { ...rules, version } }
+    const problems = validateOnboardingP2p(next, placeOf(s, host.me, host.local.display))
+    if (problems.length) return { problems }
+    const was = splitOnboarding(before.config)
+    const now = splitOnboarding(next)
+    if (!was || !now) return { problems: [{ path: '', reason: 'missing' }] }
+    const changed = ONB_PARTS.filter(p => canonical(was[p]) !== canonical(now[p]))
+    const docs = changed.map(part => ({ part, v: 1, body: now[part] }))
+    const big = docs.filter(d => !docFits(d)).map(d => ({ path: d.part, reason: 'too_big' }))
+    if (big.length) return { problems: big }
+    if (!docs.length) return { ok: before }
+    const ch = docChannel(s, host.local.display)
+    if (!ch) throw new Error(NO_DOC_CHANNEL)
+    for (const doc of docs) await host.postDoc(room, 'onb', ch, doc)
+    return { ok: await load() }
+  }
+  return {
+    load,
+    save: config => write(config, false),
+    reprompt: async () => {
+      const before = await load()
+      if (!before.config.rules?.items?.length) throw new Error(NO_RULES)
+      const saved = await write(before.config, true)
+      if ('problems' in saved) throw new Error(NO_RULES)
+      return saved.ok
     },
   }
 }
@@ -167,6 +186,8 @@ export interface MyJoining {
   state: 'in' | 'pending' | 'held' | 'rules'
   missing: Record<string, unknown>[]
   rulesVersion: number | null
+  // The rules version a member is asked to agree to by banner while they are behind it.
+  rulesDue: number | null
   answers: Record<string, string[]>
 }
 
@@ -188,10 +209,11 @@ const hostedJoining = (o: MyOnboarding): MyJoining => ({
   state: o.state,
   missing: o.missing,
   rulesVersion: o.rules_version,
+  rulesDue: o.rules_due,
   answers: o.answers,
 })
 
-const IN: MyJoining = { state: 'in', missing: [], rulesVersion: null, answers: {} }
+const IN: MyJoining = { state: 'in', missing: [], rulesVersion: null, rulesDue: null, answers: {} }
 
 export const hostedJoinSteps = (api: HostedJoinApi, server: string): JoinSteps => ({
   mine: async () => {
@@ -209,6 +231,7 @@ export interface P2pJoinHost {
     state: 'in' | 'pending' | 'held'
     missing: Record<string, unknown>[]
     rulesVersion: number | null
+    rulesDue: number | null
     answers: Record<string, string[]>
   }>
   answerOnboarding(

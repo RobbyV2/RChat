@@ -1849,6 +1849,7 @@ export interface MyOnboarding {
   missing: Record<string, unknown>[]
   roles_added?: number[]
   roles_removed?: number[]
+  rules_due: number | null
   rules_version: number | null
   state: GateState
 }
@@ -2791,6 +2792,10 @@ export interface ReportRow {
   target_kind: string
   updated_at: number
   webhook: string | null
+}
+
+export interface RepromptReq {
+  hold?: boolean
 }
 
 export interface RequestOutcome {
@@ -4901,6 +4906,7 @@ export interface Decoded {
   ReportKind: ReportKind
   ReportPatch: ReportPatch
   ReportRow: ReportRow
+  RepromptReq: RepromptReq
   RequestOutcome: RequestOutcome
   RequestPolicy: RequestPolicy
   RequestStatus: RequestStatus
@@ -5328,7 +5334,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ModAction: ref((): Schema<ModAction> => choice('delete', 'timeout', 'kick', 'ban', 'delete_server', 'ban_owner') as Schema<ModAction>),
   Mode: ref((): Schema<Mode> => choice('public_read', 'public_chat', 'members', 'read_link', 'voice') as Schema<Mode>),
   MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: ref(() => decode.UserRef) }) as Schema<MutedReporter>),
-  MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_version: orNull(int()), state: ref(() => decode.GateState) }) as Schema<MyOnboarding>),
+  MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_due: orNull(int()), rules_version: orNull(int()), state: ref(() => decode.GateState) }) as Schema<MyOnboarding>),
   NewAccountReq: ref((): Schema<NewAccountReq> => obj({ display_name: opt(nullable(str())), servers: opt(arr(ref(() => decode.ServerEntry))), username: str() }) as Schema<NewAccountReq>),
   NewConfigShare: ref((): Schema<NewConfigShare> => obj({ blob: str(), expires_in: int() }) as Schema<NewConfigShare>),
   NewFollow: ref((): Schema<NewFollow> => obj({ channel_id: int() }) as Schema<NewFollow>),
@@ -5476,6 +5482,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ReportKind: ref((): Schema<ReportKind> => choice('server', 'instance') as Schema<ReportKind>),
   ReportPatch: ref((): Schema<ReportPatch> => obj({ action: opt(nullable(ref(() => decode.ModAction))), assignee: opt(nullable(str())), owner: opt(nullable(str())), status: opt(nullable(ref(() => decode.Status))) }) as Schema<ReportPatch>),
   ReportRow: ref((): Schema<ReportRow> => obj({ action: orNull(ref(() => decode.ModAction)), assignee: orNull(ref(() => decode.UserRef)), channel: orNull(str()), channel_id: orNull(int()), created_at: int(), escalated: bool, excerpt: str(), form: str(), form_label: str(), id: int(), kind: ref(() => decode.ReportKind), reason: str(), reason_label: orNull(str()), reporter: orNull(ref(() => decode.UserRef)), role: orNull(str()), server: orNull(str()), server_name: orNull(str()), status: ref(() => decode.Status), target: orNull(ref(() => decode.UserRef)), target_key: str(), target_kind: str(), updated_at: int(), webhook: orNull(str()) }) as Schema<ReportRow>),
+  RepromptReq: ref((): Schema<RepromptReq> => obj({ hold: opt(bool) }) as Schema<RepromptReq>),
   RequestOutcome: ref((): Schema<RequestOutcome> => obj({ status: ref(() => decode.RequestStatus), user: ref(() => decode.UserRef) }) as Schema<RequestOutcome>),
   RequestPolicy: ref((): Schema<RequestPolicy> => choice('everyone', 'servers', 'nobody') as Schema<RequestPolicy>),
   RequestStatus: ref((): Schema<RequestStatus> => choice('sent', 'accepted', 'friends') as Schema<RequestStatus>),
@@ -6030,6 +6037,7 @@ export const ops = {
   reopen_poll: op<{ id: number }, never, never, Poll, false>({ method: 'POST', path: '/polls/{id}/reopen', ok: ref(() => decode.Poll), paged: false }),
   reorder_layout: op<{ name: string }, never, LayoutReq, ChannelLayout, false>({ method: 'PUT', path: '/servers/{name}/layout', ok: ref(() => decode.ChannelLayout), paged: false }),
   reorder_roles: op<{ name: string }, never, RoleOrderReq, RoleOrder, false>({ method: 'PUT', path: '/servers/{name}/roles/order', ok: ref(() => decode.RoleOrder), paged: false }),
+  reprompt: op<{ name: string }, never, RepromptReq | null, ServerOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/reprompt', ok: ref(() => decode.ServerOnboarding), paged: false }),
   request: op<never, never, DeleteAccount, DeletionPending, false>({ method: 'POST', path: '/me/delete', ok: ref(() => decode.DeletionPending), paged: false }),
   request_peer_wake: op<never, never, PeerWake, never, false>({ method: 'POST', path: '/push/peer_wake', ok: null, paged: false }),
   reset_hook_token: op<{ id: number }, never, never, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks/{id}/token', ok: ref(() => decode.P2pHookSecret), paged: false }),

@@ -591,6 +591,15 @@ export function sentence(entry: AuditEntry): Part[] {
       return systemMessages(entry, actor)
     case 'server.onboarding':
       return [...actor, t(' changed the onboarding')]
+    case 'server.onboarding_reprompt':
+      return [
+        ...actor,
+        t(
+          entry.details.hold === true
+            ? ' asked everyone to agree to the rules again and held them until they do'
+            : ' asked everyone to agree to the rules again'
+        ),
+      ]
     case 'server.features':
     case 'channel.features':
       return serverFeatures(entry, actor)

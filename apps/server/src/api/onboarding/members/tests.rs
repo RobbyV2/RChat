@@ -477,3 +477,93 @@ async fn answers_are_sealed_while_the_server_seals() {
         );
     }
 }
+
+#[tokio::test]
+async fn asking_again_locks_who_is_behind_but_never_staff() {
+    for (state, _db) in each_db("onb_reprompt").await {
+        let club = Club::new(state).await;
+        let db = &club.state.db;
+        for name in ["kim", "pat"] {
+            NewUser::plain(name).at(1).add(db).await;
+            add_member(db, "club", name, 0, 0, 1).await;
+        }
+        let kick = one(db, &format!("INSERT INTO roles(server, name, color, perms, position) VALUES('club', 'mods', '#ffffff', {}, 3) RETURNING id", crate::api::access::perms::Perm::Kick as i64)).await;
+        exec(
+            db,
+            &format!(
+                "INSERT INTO user_roles(server, username, role_id) VALUES('club', 'kim', {kick})"
+            ),
+        )
+        .await;
+        club.join(Some(
+            json!({ "rules_version": 1, "answers": { "why": ["art"] } }),
+        ))
+        .await
+        .expect("joins");
+        let ask = |hold: bool| {
+            crate::api::onboarding::reprompt(
+                State(club.state.clone()),
+                Authed(mem_user("alice", false)),
+                Path("club".to_string()),
+                Some(Json(crate::api::onboarding::RepromptReq { hold })),
+            )
+        };
+        let asked = ask(true).await.expect("asks").0;
+        assert_eq!(asked.rules_version, 2);
+        let gates: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT username, gate FROM members WHERE server = 'club' ORDER BY username",
+        )
+        .fetch_all(db)
+        .await
+        .expect("gates");
+        assert_eq!(
+            gates,
+            [("alice", 0), ("frank", 3), ("kim", 0), ("pat", 3)].map(|(n, g)| (n.to_string(), g))
+        );
+        let mine = |who: &str| {
+            let who = who.to_string();
+            let state = club.state.clone();
+            async move {
+                crate::api::onboarding::get_onboarding(
+                    State(state),
+                    MaybeAuthed(Some(mem_user(&who, false))),
+                    HeaderMap::new(),
+                    Path("club".to_string()),
+                )
+                .await
+                .expect("reads")
+                .0
+                .me
+                .expect("a member")
+            }
+        };
+        let kim = mine("kim").await;
+        assert_eq!(
+            (kim.state, kim.rules_due),
+            (GateState::In, Some(2)),
+            "a banner for staff"
+        );
+        let pat = mine("pat").await;
+        assert_eq!((pat.state, pat.rules_due), (GateState::Rules, Some(2)));
+        let agreed = agree_rules(
+            State(club.state.clone()),
+            Authed(mem_user("pat", false)),
+            Path("club".to_string()),
+            Json(AgreeReq { version: 2 }),
+        )
+        .await
+        .expect("agrees")
+        .0;
+        assert_eq!((agreed.state, agreed.rules_due), (GateState::In, None));
+        assert!(
+            agreed.missing.is_empty(),
+            "a member who was there is asked nothing else"
+        );
+        exec(db, "DELETE FROM server_onboarding").await;
+        exec(db, "INSERT INTO server_onboarding(server, enabled, config, updated_at) VALUES('club', 1, '{\"enabled\":true}', 0)").await;
+        assert_eq!(
+            ask(false).await.err().map(|e| e.0),
+            Some(StatusCode::BAD_REQUEST)
+        );
+    }
+}

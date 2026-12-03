@@ -4,6 +4,7 @@ import {
   checkAnswers,
   missing,
   ONB_PARTS,
+  rulesDue,
   type OnbAnswers,
   type OnbPart,
 } from '../../automation'
@@ -42,6 +43,8 @@ export interface MyAdmission {
   state: MemberState
   missing: Record<string, unknown>[]
   rulesVersion: number | null
+  // The rules version this identity is asked to agree to while it is behind it.
+  rulesDue: number | null
   answers: OnbAnswers
 }
 
@@ -52,6 +55,7 @@ const WAITING_META = 'onb_waiting'
 const WAITING_MAX = 500
 const PER_SESSION = 20
 const ID_MAX = 16
+const IN = 0
 const PENDING = 1
 
 // The server's onboarding config from the docs that apply.
@@ -79,32 +83,39 @@ export const waits = (s: Summary, role: string | null, ik: string) => {
 // What `ik` still has to do, by the facts every device of the server sees alike: their join and
 // what they answered. The instance's facts (account age, a backup phrase, SSO, proof of work)
 // can't be asked for in a P2P server.
+const factsOf = (
+  s: Summary,
+  ik: string,
+  answer: Pick<OnbAnswer, 'v' | 'answers'> | null,
+  now: number,
+  gate: number
+) => ({
+  now: Math.floor(now / 1000),
+  gate,
+  account_created_at: 0,
+  joined_at: Math.floor((memberOf(s, ik)?.joinTs ?? now) / 1000),
+  has_phrase: false,
+  has_sso: false,
+  pow_at: null,
+  pow_enabled: false,
+  pow_exempt: false,
+  rules_version: answer?.v ?? null,
+  answered: Object.keys(answer?.answers ?? {}),
+  application_filled: [],
+  approved: false,
+  approval_required: false,
+  managed: false,
+  grandfathered: false,
+  hold: null,
+})
+
 export const missingFor = (
   config: Record<string, unknown>,
   s: Summary,
   ik: string,
   answer: Pick<OnbAnswer, 'v' | 'answers'> | null,
   now: number
-): Record<string, unknown>[] | null =>
-  missing(config, {
-    now: Math.floor(now / 1000),
-    gate: PENDING,
-    account_created_at: 0,
-    joined_at: Math.floor((memberOf(s, ik)?.joinTs ?? now) / 1000),
-    has_phrase: false,
-    has_sso: false,
-    pow_at: null,
-    pow_enabled: false,
-    pow_exempt: false,
-    rules_version: answer?.v ?? null,
-    answered: Object.keys(answer?.answers ?? {}),
-    application_filled: [],
-    approved: false,
-    approval_required: false,
-    managed: false,
-    grandfathered: false,
-    hold: null,
-  })
+): Record<string, unknown>[] | null => missing(config, factsOf(s, ik, answer, now, PENDING))
 
 // Whether `ik` gives roles here, so answers go to them.
 const admits = (s: Summary, ik: string) =>
@@ -154,7 +165,11 @@ export async function myAdmission(cx: ServerCtx, room: string): Promise<MyAdmiss
   const s = cx.sumOf(room)
   const config = await configOf(cx, room)
   const mine = await myAnswer(cx, room)
-  const base = { rulesVersion: mine?.v ?? null, answers: mine?.answers ?? {} }
+  const base = {
+    rulesVersion: mine?.v ?? null,
+    rulesDue: rulesDue(config, factsOf(s, cx.me, mine, cx.clock.now(), IN)),
+    answers: mine?.answers ?? {},
+  }
   const role = memberRole(config, s)
   if (!role || !waits(s, role, cx.me)) return { state: 'in', missing: [], ...base }
   if (await heldIn(cx, room, role, cx.me))

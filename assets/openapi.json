@@ -33574,6 +33574,130 @@
         ]
       }
     },
+    "/api/v1/servers/{name}/onboarding/reprompt": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Ask everyone to agree to the rules again",
+        "description": "Raises the rules version, so every member who agreed to an earlier one, and every member who\nwas there before onboarding, is asked again by a banner. With `hold`, members you rank above\nwho don't hold Manage admins, Kick or Delete server (nor are admins) are also locked until\nthey agree: they keep every view but can't act. Requires Manage automations. Audited\n(`server.onboarding_reprompt`); emits `onboarding_changed` and, to each locked member,\n`member_gate`. Answers 400 when there are no rules and 404 while the site has server\nonboarding off. Strict rate-limit bucket.",
+        "operationId": "reprompt",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RepromptReq"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The onboarding with its new rules version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerOnboarding"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`There are no rules to agree to`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/servers/{name}/onboarding/rules": {
       "post": {
         "tags": [
@@ -52658,6 +52782,15 @@
             },
             "description": "Roles onboarding took back in this call because the answers no longer give them."
           },
+          "rules_due": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The version of the rules they are asked to agree to, while they are behind it (shown as\na banner to members who are in).",
+            "minimum": 0
+          },
           "rules_version": {
             "type": [
               "integer",
@@ -57329,6 +57462,17 @@
               "null"
             ],
             "description": "The name of the webhook whose post was reported."
+          }
+        }
+      },
+      "RepromptReq": {
+        "type": "object",
+        "description": "Body of `POST /servers/{name}/onboarding/reprompt`.",
+        "properties": {
+          "hold": {
+            "type": "boolean",
+            "description": "Also keep members from acting until they agree (their views stay), except members who\nmanage the server's people and members you don't rank above.",
+            "default": false
           }
         }
       },

@@ -57,6 +57,10 @@ describe('a hosted server', () => {
           if (answer instanceof ApiError) throw answer
           return answer
         },
+        askToAgreeAgain: async (name, hold) => {
+          calls.push(['ask', name, hold])
+          return stored({ rules_version: 3 })
+        },
       },
       'club'
     )
@@ -78,11 +82,13 @@ describe('a hosted server', () => {
       reason: { kind: 'perm', control: 'ManageChannels' },
     })
     expect(await failure(source.save(config))).toBe('Missing permission')
+    expect((await source.reprompt(true)).rulesVersion).toBe(3)
     expect(calls).toEqual([
       ['get', 'club'],
       ['put', 'club', config],
       ['put', 'club', config],
       ['put', 'club', config],
+      ['ask', 'club', true],
     ])
   })
 })

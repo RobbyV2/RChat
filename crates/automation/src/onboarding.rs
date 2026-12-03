@@ -1049,6 +1049,12 @@ pub fn missing(c: &Onboarding, f: &Facts) -> Vec<Missing> {
     out
 }
 
+/// The rules version a member is asked to agree to, by banner, while they are behind it: every
+/// member of a server with onboarding on and rules, members who were there before it included.
+pub fn rules_due(c: &Onboarding, f: &Facts) -> Option<u32> {
+    (c.enabled && rules_behind(c, f)).then_some(c.rules.version)
+}
+
 /// What "Check now", the sweep or any recompute may do: admit a pending member and release a
 /// rules lock. It never touches a hold.
 pub fn recompute(c: &Onboarding, f: &Facts) -> Gate {
@@ -2570,5 +2576,33 @@ mod tests {
                 .get("member_role")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn every_member_behind_the_rules_is_asked_by_banner() {
+        let mut c = cfg(Requirements::default());
+        c.rules = Rules {
+            version: 3,
+            intro: String::new(),
+            items: vec![Rule {
+                id: "kind".into(),
+                text: "Be kind".into(),
+            }],
+        };
+        let old = Facts {
+            gate: Gate::In,
+            grandfathered: true,
+            rules_version: None,
+            ..facts()
+        };
+        assert_eq!(rules_due(&c, &old), Some(3));
+        assert_eq!(missing(&c, &old), [], "a banner, not a step");
+        let agreed = Facts {
+            rules_version: Some(3),
+            ..old.clone()
+        };
+        assert_eq!(rules_due(&c, &agreed), None);
+        c.enabled = false;
+        assert_eq!(rules_due(&c, &old), None);
     }
 }

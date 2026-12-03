@@ -39,6 +39,7 @@ export interface AutomationModule {
   automation_onboarding_validate_p2p(config: string, server: string): string
   automation_onboarding_rules_changed(before: string, after: string): boolean
   automation_onboarding_answers(config: string, answers: string): string
+  automation_onboarding_rules_due(config: string, facts: string): number | undefined
   OpCap: new () => OpCapHandle
 }
 
@@ -289,6 +290,10 @@ export const checkAnswers = (
   )
   return out?.ok ? { ok: out.ok } : { problems: out?.problems ?? UNREAD }
 }
+
+// The rules version a member is asked to agree to by banner, or null when they aren't behind it.
+export const rulesDue = (config: unknown, facts: unknown): number | null =>
+  rules().automation_onboarding_rules_due(JSON.stringify(config), JSON.stringify(facts)) ?? null
 
 // What a press on a panel's button (`role`) or a pick in its menu (`values`) changes.
 export const pressChange = (input: {
