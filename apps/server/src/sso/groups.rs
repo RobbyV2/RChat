@@ -310,7 +310,7 @@ async fn reconcile_after_lookup(
                     }
                 }
                 for (&id, &group) in desired.range(1..) {
-                    if servers::grant_role(&mut tx, &server, username, id).await? > 0 {
+                    if servers::grant_role(&mut tx, &server, username, id, None).await? > 0 {
                         remember(&mut tx, username, &server, id, group).await?;
                         audit(
                             &mut tx,
@@ -328,7 +328,7 @@ async fn reconcile_after_lookup(
         }
         for (&id, group) in grants.range(1..) {
             if !desired.contains_key(&id)
-                && servers::revoke_role(&mut tx, &server, username, id).await? > 0
+                && servers::revoke_role(&mut tx, &server, username, id, None).await? > 0
             {
                 audit(
                     &mut tx,
@@ -365,7 +365,14 @@ async fn reconcile_after_lookup(
                     .await?;
                 continue;
             }
-            if let Some(ended) = servers::end_membership(&mut tx, &server, username).await? {
+            if let Some(ended) = servers::end_membership(
+                &mut tx,
+                &server,
+                username,
+                crate::automations::members::Left::Managed,
+            )
+            .await?
+            {
                 audit(
                     &mut tx,
                     "sso.group_leave",

@@ -276,6 +276,7 @@ pub(super) async fn voice_msg(
                 state.hub.end_voice(user, channel_id, refusal.error());
                 return Err(Refused::AfterJoin(Box::new(refusal.into())));
             }
+            crate::automations::produce::voice(state, channel_id, user, true).await;
             if !rights.holds(held::SPEAK)
                 || crate::api::access::acting_refusal(&state.db, &server, user)
                     .await?
@@ -292,7 +293,11 @@ pub(super) async fn voice_msg(
             Ok(touch_interaction(&state.db, &server, user).await?)
         }
         ClientMsg::VoiceLeave => {
+            let rooms = state.hub.voice_rooms_of(user);
             state.hub.voice_leave(user).await;
+            for channel in rooms {
+                crate::automations::produce::voice(state, channel, user, false).await;
+            }
             Ok(())
         }
         ClientMsg::VoiceAudio { muted, deafened } => {

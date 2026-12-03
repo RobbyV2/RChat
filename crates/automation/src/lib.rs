@@ -6,6 +6,7 @@ pub mod access;
 pub mod budget;
 pub mod detect;
 mod entities;
+pub mod eval;
 pub mod fold;
 mod fold_table;
 pub mod giveaway;

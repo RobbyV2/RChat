@@ -360,6 +360,7 @@ async fn apply_roles(
             .await?
             .rows_affected();
         if inserted > 0 {
+            crate::automations::members::role(conn, server, username, id, true, None).await?;
             granted.push(id);
             added.push(id);
         }
@@ -369,12 +370,18 @@ async fn apply_roles(
         let Id::Num(id) = role else {
             continue;
         };
-        sqlx::query("DELETE FROM user_roles WHERE server = $1 AND username = $2 AND role_id = $3")
-            .bind(server)
-            .bind(username)
-            .bind(id)
-            .execute(&mut *conn)
-            .await?;
+        let gone = sqlx::query(
+            "DELETE FROM user_roles WHERE server = $1 AND username = $2 AND role_id = $3",
+        )
+        .bind(server)
+        .bind(username)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        if gone > 0 {
+            crate::automations::members::role(conn, server, username, id, false, None).await?;
+        }
         granted.retain(|g| *g != id);
         removed.push(id);
     }
@@ -437,6 +444,24 @@ pub(super) async fn set_gate(
     gate: Gate,
     now: i64,
 ) -> sqlx::Result<()> {
+    let was: Option<i64> =
+        sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
+            .bind(server)
+            .bind(username)
+            .fetch_optional(&mut *conn)
+            .await?
+            .map(|r| r.try_get(0))
+            .transpose()?;
+    let to = i64::from(u8::from(gate));
+    match (was, gate) {
+        (Some(was), Gate::In) if was != to => {
+            crate::automations::members::admitted(conn, server, username).await?;
+        }
+        (Some(was), _) if was != to => {
+            crate::automations::members::rights(conn, server, username).await?;
+        }
+        (_, _) => {}
+    }
     sqlx::query("UPDATE members SET gate = $3 WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(username)

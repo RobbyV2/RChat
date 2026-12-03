@@ -144,6 +144,18 @@ pub(super) async fn insert(
         text::store_record(&mut tx, id, kept.seal(sealer, id)).await?;
     }
     event(&mut tx, id, None, "created", json!({}), t).await?;
+    if let (Some(server), "server") = (server, kind.as_str()) {
+        let ev = crate::automations::produce::Event::new("report_filed", id.to_string())
+            .about(reporter)
+            .with(|e| e.reason = Some(reason.to_string()));
+        crate::automations::produce::later(
+            &mut tx,
+            server,
+            &ev,
+            &crate::automations::queue::Cause::none(),
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(Some(id))
 }

@@ -1,0 +1,6563 @@
+{
+ "v": 1,
+ "cases": [
+  {
+   "case": "a message trigger takes a message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a message trigger takes no edit without edits",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_edited",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a message trigger with edits takes an edit",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent",
+     "edits": true
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_edited",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a scope takes its channel",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent",
+     "channels": {
+      "only": [
+       {
+        "channel": 5
+       }
+      ]
+     }
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a scope leaves out other channels",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent",
+     "channels": {
+      "only": [
+       {
+        "channel": 5
+       }
+      ]
+     }
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 6,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a category covers its channels",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent",
+     "channels": {
+      "only": [
+       {
+        "category": 9
+       }
+      ]
+     }
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 6,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "category": 9
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a category leaves out channels outside it",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent",
+     "channels": {
+      "only": [
+       {
+        "category": 9
+       }
+      ]
+     }
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 6,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "category": 3
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "an except scope leaves out a category",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent",
+     "channels": {
+      "except": [
+       {
+        "category": 9
+       }
+      ]
+     }
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 6,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "category": 9
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "an except scope takes the rest",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent",
+     "channels": {
+      "except": [
+       {
+        "channel": 5
+       }
+      ]
+     }
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 6,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a scope takes nothing outside a channel",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_deleted",
+     "channels": {
+      "only": [
+       {
+        "channel": 5
+       }
+      ]
+     }
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_deleted",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a deleted message fires a delete trigger",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_deleted"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_deleted",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": null
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a reaction on the named message with a listed emoji",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "reaction_added",
+     "message": 100,
+     "emojis": [
+      "👍"
+     ]
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "reaction_added",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 100,
+    "emoji": "👍"
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a reaction with another emoji",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "reaction_added",
+     "message": 100,
+     "emojis": [
+      "👍"
+     ]
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "reaction_added",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 100,
+    "emoji": "🎉"
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a reaction on another message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "reaction_added",
+     "message": 100,
+     "emojis": [
+      "👍"
+     ]
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "reaction_added",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 101,
+    "emoji": "👍"
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a removed reaction fires the removal trigger",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "reaction_removed"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "reaction_removed",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 100,
+    "emoji": "👍"
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "an added reaction is no removal",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "reaction_removed"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "reaction_added",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 100,
+    "emoji": "👍"
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a kicked filter takes a kick",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_left",
+     "kicked": true
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_left",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    },
+    "kicked": true,
+    "by": "alice"
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a kicked filter leaves out a leave",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_left",
+     "kicked": true
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_left",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a banned filter takes a ban",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_left",
+     "banned": true
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_left",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    },
+    "banned": true
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a not banned filter leaves out a ban",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_left",
+     "banned": false
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_left",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    },
+    "banned": true
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a leave trigger takes every leave",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_left"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_left",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    },
+    "kicked": true
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a role trigger takes its role",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "role_added",
+     "roles": [
+      3
+     ]
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "role_added",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    },
+    "role": 3
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a role trigger leaves out other roles",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "role_added",
+     "roles": [
+      3
+     ]
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "role_added",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    },
+    "role": 4
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a role trigger with no roles takes any",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "role_removed"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "role_removed",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    },
+    "role": 4
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "an audit trigger takes its actions",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "audit_entry",
+     "actions": [
+      "member.kick"
+     ]
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "audit_entry",
+    "at": 1000,
+    "action": "member.kick"
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "an audit trigger leaves out other actions",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "audit_entry",
+     "actions": [
+      "member.kick"
+     ]
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "audit_entry",
+    "at": 1000,
+    "action": "member.ban"
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a join rate past its threshold",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "join_rate",
+     "joins": 10,
+     "seconds": 30
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "join_rate",
+    "at": 1000,
+    "joins": {
+     "count": 11,
+     "seconds": 30
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a join rate at its threshold",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "join_rate",
+     "joins": 10,
+     "seconds": 30
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "join_rate",
+    "at": 1000,
+    "joins": {
+     "count": 10,
+     "seconds": 30
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a join rate of another window",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "join_rate",
+     "joins": 10,
+     "seconds": 30
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "join_rate",
+    "at": 1000,
+    "joins": {
+     "count": 50,
+     "seconds": 60
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a voice trigger takes its channel",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "voice_joined",
+     "channels": {
+      "only": [
+       {
+        "channel": 7
+       }
+      ]
+     }
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "voice_joined",
+    "at": 1000,
+    "channel": 7,
+    "member": {
+     "name": "bob"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a voice leave is no voice join",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "voice_joined"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "voice_left",
+    "at": 1000,
+    "channel": 7,
+    "member": {
+     "name": "bob"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "member_joined fires its trigger",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_joined"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_joined",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "member_admitted fires its trigger",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_admitted"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_admitted",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "profile_updated fires its trigger",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "profile_updated"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "profile_updated",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "report_filed fires its trigger",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "report_filed"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "report_filed",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a join is no admission",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_admitted"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_joined",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a guest's message fires nothing",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "author": {
+     "kind": "guest"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a guest in voice fires nothing",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "voice_joined"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "voice_joined",
+    "at": 1000,
+    "channel": 7,
+    "author": {
+     "kind": "guest"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a command comes from its own path",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "command",
+     "name": "hi"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "command",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": false,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "an automation's post fires nothing without react to automations",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "author": {
+     "kind": "automation",
+     "id": 7
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "an automation's post fires one that reacts to automations",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ],
+    "options": {
+     "react_to_automations": true
+    }
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "author": {
+     "kind": "automation",
+     "id": 7
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "an automation's post never fires the automation that posted it",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ],
+    "options": {
+     "react_to_automations": true
+    }
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "author": {
+     "kind": "automation",
+     "id": 8
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a webhook's post fires message triggers",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "author": {
+     "kind": "webhook"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a chain of three fires nothing",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "cause": [
+     1,
+     2,
+     3
+    ]
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a chain of two fires the next",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "cause": [
+     1,
+     2
+    ]
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": []
+   }
+  },
+  {
+   "case": "a chain that holds the automation fires nothing",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "cause": [
+     8
+    ]
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": false,
+    "conditions": []
+   }
+  },
+  {
+   "case": "keywords match a listed word",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "keywords",
+      "list": [
+       "spam"
+      ],
+      "allow": []
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "buy SPAM now"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "keywords",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "keywords miss other words",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "keywords",
+      "list": [
+       "spam"
+      ],
+      "allow": []
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "keywords",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "an allowed word is no match",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "keywords",
+      "list": [
+       "*spam*"
+      ],
+      "allow": [
+       "spamalot"
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "I love spamalot"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "keywords",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "any is met by one child",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "any",
+      "of": [
+       {
+        "type": "has_role",
+        "roles": [
+         3
+        ]
+       },
+       {
+        "type": "keywords",
+        "list": [
+         "spam"
+        ],
+        "allow": []
+       }
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "roles": [
+      3
+     ]
+    },
+    "message": 41,
+    "content": {
+     "text": "hi"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "any",
+      "met": "yes"
+     },
+     {
+      "type": "has_role",
+      "met": "yes"
+     },
+     {
+      "type": "keywords",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "any with no child met",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "any",
+      "of": [
+       {
+        "type": "has_role",
+        "roles": [
+         3
+        ]
+       },
+       {
+        "type": "keywords",
+        "list": [
+         "spam"
+        ],
+        "allow": []
+       }
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hi"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "any",
+      "met": "no"
+     },
+     {
+      "type": "has_role",
+      "met": "no"
+     },
+     {
+      "type": "keywords",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "not turns a match around",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "not",
+      "of": {
+       "type": "keywords",
+       "list": [
+        "spam"
+       ],
+       "allow": []
+      }
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "spam"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "not",
+      "met": "no"
+     },
+     {
+      "type": "keywords",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "not is met when the child is not",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "not",
+      "of": {
+       "type": "keywords",
+       "list": [
+        "spam"
+       ],
+       "allow": []
+      }
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hi"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "not",
+      "met": "yes"
+     },
+     {
+      "type": "keywords",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "keywords can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "keywords",
+      "list": [
+       "spam"
+      ],
+      "allow": []
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "keywords",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "not of an unread condition is not met",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "not",
+      "of": {
+       "type": "keywords",
+       "list": [
+        "spam"
+       ],
+       "allow": []
+      }
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "not",
+      "met": "unread"
+     },
+     {
+      "type": "keywords",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "any with an unread child and none met",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "any",
+      "of": [
+       {
+        "type": "keywords",
+        "list": [
+         "spam"
+        ],
+        "allow": []
+       },
+       {
+        "type": "has_role",
+        "roles": [
+         3
+        ]
+       }
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "any",
+      "met": "unread"
+     },
+     {
+      "type": "keywords",
+      "met": "unread"
+     },
+     {
+      "type": "has_role",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "attachments stay readable when encrypted",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "has_attachment",
+      "at_least": 1
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true,
+     "attachments": 2
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "has_attachment",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "mentions stay readable when encrypted",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "mentions",
+      "over": 1
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true,
+     "mentions": [
+      "alice",
+      "carol"
+     ]
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "mentions",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "caps can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "caps",
+      "percent": 50,
+      "min_length": 1
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "caps",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "emoji can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "emoji",
+      "over": 0
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "emoji",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "lines can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "lines",
+      "over": 0
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "lines",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "length can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "length",
+      "over": 0
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "length",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "regex can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "regex",
+      "patterns": [
+       "a"
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "regex",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "links can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "links"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "links",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "has_poll can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "has_poll"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "has_poll",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "is_reply can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "is_reply"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "is_reply",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "in_thread can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "in_thread"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "in_thread",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "duplicates can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "duplicates",
+      "count": 1,
+      "seconds": 30
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "duplicates",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "reactions can't read an encrypted message",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "reactions",
+      "emoji": "⭐",
+      "at_least": 1
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "encrypted": true
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "reactions",
+      "met": "unread"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a regex matches the normalized text",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "regex",
+      "patterns": [
+       "fr[e3]+ nitro"
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "FREE  Nitro!"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "regex",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a regex miss",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "regex",
+      "patterns": [
+       "^nitro"
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "free nitro"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "regex",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "links counts any link",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "links"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "see https://example.com/x"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "links",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "links with no link",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "links"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "no link here"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "links",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "links outside the allow list",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "links",
+      "mode": "not_allowed",
+      "allow": [
+       "example.com"
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "https://evil.test/a"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "links",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "links on the allow list",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "links",
+      "mode": "not_allowed",
+      "allow": [
+       "example.com"
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "https://example.com/a"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "links",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "mentions count each one",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "mentions",
+      "over": 2
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "x",
+     "mentions": [
+      "bob",
+      "bob",
+      "carol"
+     ]
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "mentions",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "unique mentions count each member once",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "mentions",
+      "over": 2,
+      "unique": true
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "x",
+     "mentions": [
+      "bob",
+      "bob",
+      "carol"
+     ]
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "mentions",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "caps over the share",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "caps",
+      "percent": 70,
+      "min_length": 5
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "HELLO THERE"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "caps",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "caps under the share",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "caps",
+      "percent": 70,
+      "min_length": 5
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "HELLO there"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "caps",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "caps under the minimum length",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "caps",
+      "percent": 70,
+      "min_length": 5
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "HI"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "caps",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "emoji over the count",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "emoji",
+      "over": 2
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "😀😀😀"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "emoji",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "skin tones are part of their emoji",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "emoji",
+      "over": 2
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "👍🏽👍🏽"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "emoji",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a joined family is one emoji",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "emoji",
+      "over": 2
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "👨‍👩‍👧 😀"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "emoji",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "flags count once each",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "emoji",
+      "over": 2
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "🇫🇷🇩🇪🇮🇹"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "emoji",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "lines over the count",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "lines",
+      "over": 2
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "a\nb\nc"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "lines",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "lines at the count",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "lines",
+      "over": 2
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "a\nb"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "lines",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "length over the count",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "length",
+      "over": 5
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "abcdef"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "length",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "length counts characters",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "length",
+      "over": 5
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "ééééé"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "length",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "author kind webhook",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "author_kind",
+      "kind": "webhook"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "author": {
+     "kind": "webhook"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "author_kind",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "author kind member for a webhook",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "author_kind",
+      "kind": "member"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "author": {
+     "kind": "webhook"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "author_kind",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "author kind automation",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "author_kind",
+      "kind": "automation"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ],
+    "options": {
+     "react_to_automations": true
+    }
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "author": {
+     "kind": "automation",
+     "id": 7
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "author_kind",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "has role",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "has_role",
+      "roles": [
+       3,
+       4
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "roles": [
+      4
+     ]
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "has_role",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "lacks role",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "lacks_role",
+      "roles": [
+       3
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "roles": [
+      3
+     ]
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "lacks_role",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a webhook lacks every role",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "lacks_role",
+      "roles": [
+       3
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": null,
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "author": {
+     "kind": "webhook"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "lacks_role",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "has perm",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "has_perm",
+      "perm": 4
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "bits": 262148
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "has_perm",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "has perm without the bit",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "has_perm",
+      "perm": 4
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "bits": 262144
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "has_perm",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "staff by Kick",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "is_staff"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "bits": 4
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "is_staff",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "Manage channels is no staff",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "is_staff"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "bits": 262145
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "is_staff",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a new account",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "account_age",
+      "minutes": {
+       "under": 60
+      }
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 10000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "created_at": 9400
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "account_age",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "an old account is not new",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "account_age",
+      "minutes": {
+       "under": 60
+      }
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 10000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "created_at": 2800
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "account_age",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "account age unknown on a P2P server",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "account_age",
+      "minutes": {
+       "over": 1
+      }
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "account_age",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "member for a day",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "member_time",
+      "minutes": {
+       "over": 1440
+      }
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 200000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "joined_at": 100000
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "member_time",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a pending member",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "pending"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "gate": 1
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "pending",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a held member is not pending",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "pending"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob",
+     "gate": 2
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "pending",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "has poll",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "has_poll"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "x",
+     "poll": true
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "has_poll",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "is reply",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "is_reply"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "x",
+     "reply": true
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "is_reply",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "in thread",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "in_thread"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "x"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "in_thread",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "has attachment at least",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "has_attachment",
+      "at_least": 2
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "x",
+     "attachments": 1
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "has_attachment",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a name matches by display name",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_joined"
+    },
+    "conditions": [
+     {
+      "type": "name",
+      "list": [
+       "*free*"
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_joined",
+    "at": 1000,
+    "member": {
+     "name": "bob",
+     "display": "Free Nitro"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "name",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a name matches by username",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_joined"
+    },
+    "conditions": [
+     {
+      "type": "name",
+      "list": [
+       "*free*"
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_joined",
+    "at": 1000,
+    "member": {
+     "name": "freebie"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "name",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a name that does not match",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_joined"
+    },
+    "conditions": [
+     {
+      "type": "name",
+      "list": [
+       "*free*"
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_joined",
+    "at": 1000,
+    "member": {
+     "name": "bob",
+     "display": "Bob"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "name",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "inside a time window",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "time_window",
+      "days": [
+       "mon",
+       "tue"
+      ],
+      "from": "09:00",
+      "to": "17:00"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "time_window",
+      "met": "yes"
+     }
+    ]
+   },
+   "local": {
+    "day": "mon",
+    "at": "10:30"
+   }
+  },
+  {
+   "case": "at the end of a time window",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "time_window",
+      "days": [
+       "mon",
+       "tue"
+      ],
+      "from": "09:00",
+      "to": "17:00"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "time_window",
+      "met": "no"
+     }
+    ]
+   },
+   "local": {
+    "day": "mon",
+    "at": "17:00"
+   }
+  },
+  {
+   "case": "on another day",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "time_window",
+      "days": [
+       "mon",
+       "tue"
+      ],
+      "from": "09:00",
+      "to": "17:00"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "time_window",
+      "met": "no"
+     }
+    ]
+   },
+   "local": {
+    "day": "sat",
+    "at": "10:30"
+   }
+  },
+  {
+   "case": "a window over midnight",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "time_window",
+      "days": [
+       "fri"
+      ],
+      "from": "22:00",
+      "to": "06:00"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "time_window",
+      "met": "yes"
+     }
+    ]
+   },
+   "local": {
+    "day": "fri",
+    "at": "23:15"
+   }
+  },
+  {
+   "case": "a window over midnight in the morning",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "time_window",
+      "days": [
+       "fri"
+      ],
+      "from": "22:00",
+      "to": "06:00"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "time_window",
+      "met": "yes"
+     }
+    ]
+   },
+   "local": {
+    "day": "fri",
+    "at": "05:59"
+   }
+  },
+  {
+   "case": "no local time",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "time_window",
+      "days": [
+       "mon",
+       "tue"
+      ],
+      "from": "09:00",
+      "to": "17:00"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "time_window",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a draw under the chance",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "chance",
+      "percent": 50
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "chance",
+      "met": "yes"
+     }
+    ]
+   },
+   "draws": [
+    49
+   ]
+  },
+  {
+   "case": "a draw at the chance",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "chance",
+      "percent": 50
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "chance",
+      "met": "no"
+     }
+    ]
+   },
+   "draws": [
+    50
+   ]
+  },
+  {
+   "case": "a cooldown is ready the first time",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "cooldown",
+      "seconds": 60,
+      "per": "member"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "cooldown",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a cooldown waits after a run",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "cooldown",
+      "seconds": 60,
+      "per": "member"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1030,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "cooldown",
+      "met": "no"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a cooldown is ready once it ran out",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "cooldown",
+      "seconds": 60,
+      "per": "member"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1060,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "cooldown",
+      "met": "yes"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a member cooldown is per member",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "cooldown",
+      "seconds": 60,
+      "per": "member"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1030,
+    "channel": 5,
+    "member": {
+     "name": "carol"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "cooldown",
+      "met": "yes"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a channel cooldown holds for everyone there",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "cooldown",
+      "seconds": 60,
+      "per": "channel"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1030,
+    "channel": 5,
+    "member": {
+     "name": "carol"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "cooldown",
+      "met": "no"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a channel cooldown is per channel",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "cooldown",
+      "seconds": 60,
+      "per": "channel"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1030,
+    "channel": 6,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "cooldown",
+      "met": "yes"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a cooldown starts only when the automation fires",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "keywords",
+      "list": [
+       "spam"
+      ],
+      "allow": []
+     },
+     {
+      "type": "cooldown",
+      "seconds": 60,
+      "per": "member"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1030,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "spam"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "keywords",
+      "met": "yes"
+     },
+     {
+      "type": "cooldown",
+      "met": "yes"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a rate over the count",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "rate",
+      "count": 2,
+      "seconds": 10,
+      "per": "server"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1002,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "rate",
+      "met": "yes"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    },
+    {
+     "kind": "message_sent",
+     "at": 1001,
+     "channel": 6,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a rate at the count",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "rate",
+      "count": 2,
+      "seconds": 10,
+      "per": "server"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1002,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "rate",
+      "met": "no"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a rate counts only the window",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "rate",
+      "count": 2,
+      "seconds": 10,
+      "per": "server"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1012,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "rate",
+      "met": "no"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    },
+    {
+     "kind": "message_sent",
+     "at": 1001,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a rate counts one member",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "rate",
+      "count": 2,
+      "seconds": 10,
+      "per": "server"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1002,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "rate",
+      "met": "no"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "carol"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    },
+    {
+     "kind": "message_sent",
+     "at": 1001,
+     "channel": 5,
+     "member": {
+      "name": "carol"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a channel rate counts the channel",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "rate",
+      "count": 2,
+      "seconds": 10,
+      "per": "channel"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1002,
+    "channel": 6,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "rate",
+      "met": "no"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    },
+    {
+     "kind": "message_sent",
+     "at": 1001,
+     "channel": 6,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "a channel rate over the count",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "rate",
+      "count": 2,
+      "seconds": 10,
+      "per": "channel"
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1002,
+    "channel": 6,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "rate",
+      "met": "yes"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 6,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    },
+    {
+     "kind": "message_sent",
+     "at": 1001,
+     "channel": 6,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "hello"
+     }
+    }
+   ]
+  },
+  {
+   "case": "the same text again",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "duplicates",
+      "count": 1,
+      "seconds": 30
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1010,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "FREE  nitro"
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "duplicates",
+      "met": "yes"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "free nitro"
+     }
+    }
+   ]
+  },
+  {
+   "case": "other text",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "duplicates",
+      "count": 1,
+      "seconds": 30
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1010,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "duplicates",
+      "met": "no"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "free nitro"
+     }
+    }
+   ]
+  },
+  {
+   "case": "the same text after the window",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "duplicates",
+      "count": 1,
+      "seconds": 30
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1031,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "free nitro"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "duplicates",
+      "met": "no"
+     }
+    ]
+   },
+   "before": [
+    {
+     "kind": "message_sent",
+     "at": 1000,
+     "channel": 5,
+     "member": {
+      "name": "bob"
+     },
+     "message": 41,
+     "content": {
+      "text": "free nitro"
+     }
+    }
+   ]
+  },
+  {
+   "case": "reactions at least",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "reaction_added"
+    },
+    "conditions": [
+     {
+      "type": "reactions",
+      "emoji": "⭐",
+      "at_least": 3
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "reaction_added",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 100,
+    "emoji": "⭐",
+    "content": {
+     "reactions": {
+      "⭐": 3
+     }
+    }
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "reactions",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "reactions under",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "reaction_added"
+    },
+    "conditions": [
+     {
+      "type": "reactions",
+      "emoji": "⭐",
+      "at_least": 3
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "reaction_added",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 100,
+    "emoji": "⭐",
+    "content": {
+     "reactions": {
+      "⭐": 2
+     }
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "reactions",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a channel condition with its category",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "member_joined"
+    },
+    "conditions": [
+     {
+      "type": "channel",
+      "scope": {
+       "only": [
+        {
+         "category": 9
+        }
+       ]
+      }
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "member_joined",
+    "at": 1000,
+    "member": {
+     "name": "bob"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "channel",
+      "met": "no"
+     }
+    ]
+   }
+  },
+  {
+   "case": "a channel condition",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "channel",
+      "scope": {
+       "only": [
+        {
+         "category": 9
+        }
+       ]
+      }
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 6,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "hello"
+    },
+    "category": 9
+   },
+   "out": {
+    "fires": true,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "channel",
+      "met": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "case": "every condition must be met",
+   "id": 8,
+   "automation": {
+    "name": "Rule",
+    "trigger": {
+     "type": "message_sent"
+    },
+    "conditions": [
+     {
+      "type": "keywords",
+      "list": [
+       "spam"
+      ],
+      "allow": []
+     },
+     {
+      "type": "has_role",
+      "roles": [
+       3
+      ]
+     }
+    ],
+    "actions": [
+     {
+      "aid": "a",
+      "type": "notify",
+      "text": "hi"
+     }
+    ]
+   },
+   "event": {
+    "kind": "message_sent",
+    "at": 1000,
+    "channel": 5,
+    "member": {
+     "name": "bob"
+    },
+    "message": 41,
+    "content": {
+     "text": "spam"
+    }
+   },
+   "out": {
+    "fires": false,
+    "trigger": true,
+    "chain": true,
+    "conditions": [
+     {
+      "type": "keywords",
+      "met": "yes"
+     },
+     {
+      "type": "has_role",
+      "met": "no"
+     }
+    ]
+   }
+  }
+ ]
+}

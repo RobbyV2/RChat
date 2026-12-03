@@ -64,6 +64,7 @@ pub(crate) async fn set_perms(
         .bind(role.id)
         .execute(&mut *conn)
         .await?;
+    crate::automations::members::rights_of_holders(conn, &role.server, role.id).await?;
     Ok(())
 }
 
@@ -117,13 +118,15 @@ pub(crate) async fn set_flag(
     Ok(())
 }
 
-/// Gives the role to `username`. The number of rows added (0 when they held it).
+/// Gives the role to `username`, `by` someone else when named. The number of rows added (0 when
+/// they held it).
 pub(crate) async fn assign(
     conn: &mut sqlx::AnyConnection,
     role: &LockedRole,
     username: &str,
+    by: Option<&str>,
 ) -> sqlx::Result<u64> {
-    Ok(sqlx::query(
+    let added = sqlx::query(
         "INSERT INTO user_roles(server, username, role_id) VALUES($1, $2, $3) ON CONFLICT(server, username, role_id) DO NOTHING",
     )
     .bind(&role.server)
@@ -131,5 +134,9 @@ pub(crate) async fn assign(
     .bind(role.id)
     .execute(&mut *conn)
     .await?
-    .rows_affected())
+    .rows_affected();
+    if added > 0 {
+        crate::automations::members::role(conn, &role.server, username, role.id, true, by).await?;
+    }
+    Ok(added)
 }

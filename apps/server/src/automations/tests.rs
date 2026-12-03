@@ -121,6 +121,12 @@ async fn save(w: &World, owner: Option<&str>, body: Value) -> i64 {
     )
     .await;
     w.state.automations.cache.forget("club");
+    w.state
+        .automations
+        .cache
+        .reload_mask(w.db(), "club")
+        .await
+        .expect("mask");
     id
 }
 
@@ -168,7 +174,30 @@ async fn switch(w: &World, key: &str, on: bool) {
     Settings::forget(w.db());
 }
 
+/// An event job's payload: an event of the automation's own trigger, by carol in general.
+async fn payload_of(w: &World, kind: Kind, automation: Option<i64>, due_at: i64) -> Value {
+    let key = format!("{}:{due_at}", kind.name());
+    let trigger = match automation {
+        Some(id) => sqlx::query("SELECT body FROM automations WHERE id = $1")
+            .bind(id)
+            .fetch_optional(w.db())
+            .await
+            .expect("body")
+            .and_then(|r| r.try_get::<String, _>(0).ok())
+            .and_then(|b| serde_json::from_str::<Value>(&b).ok())
+            .and_then(|b| b["trigger"]["type"].as_str().map(str::to_string)),
+        None => None,
+    };
+    match trigger {
+        Some(t) => {
+            json!({"key": key, "event": {"kind": t, "at": due_at, "channel": w.general, "member": {"name": "carol"}}})
+        }
+        None => json!({ "key": key }),
+    }
+}
+
 async fn queue_job(w: &World, kind: Kind, automation: Option<i64>, due_at: i64) -> i64 {
+    let payload = payload_of(w, kind, automation, due_at).await;
     let mut conn = w.db().acquire().await.expect("conn");
     let made = queue::insert(
         &mut conn,
@@ -177,7 +206,7 @@ async fn queue_job(w: &World, kind: Kind, automation: Option<i64>, due_at: i64) 
             username: Some("carol"),
             automation,
             kind,
-            payload: &json!({"key": format!("{}:{due_at}", kind.name())}),
+            payload: &payload,
             cause: &Cause::none(),
             due_at,
             dedupe: None,
@@ -975,6 +1004,518 @@ async fn deleting_an_account_drops_its_jobs() {
         assert_eq!(
             int(w.db(), &format!("SELECT COUNT(*) FROM automation_jobs WHERE username = 'dave' AND automation_id = {id}")).await,
             1
+        );
+        w.done().await;
+    }
+}
+
+fn read<T: serde::de::DeserializeOwned>(v: Value) -> T {
+    serde_json::from_value(v).expect("request")
+}
+
+fn as_user(name: &str) -> crate::api::Authed {
+    crate::api::Authed(crate::api::test_util::mem_user(name, false))
+}
+
+/// Runs every queued job and answers the event keys of the runs of `id`, oldest first.
+async fn ran(w: &World, id: i64) -> Vec<String> {
+    queue::run_due(&w.state).await.expect("run");
+    runs(w, id)
+        .await
+        .into_iter()
+        .filter_map(|(_, d)| d["event"].as_str().map(str::to_string))
+        .collect()
+}
+
+fn kinds(keys: &[String]) -> Vec<&str> {
+    keys.iter()
+        .map(|k| k.split(':').next().unwrap_or(""))
+        .collect()
+}
+
+fn on(trigger: Value) -> Value {
+    json!({"name": "On", "trigger": trigger, "actions": [{"aid": "n", "type": "notify", "text": "hi"}]})
+}
+
+async fn send(w: &World, who: &str, channel: i64, text: &str) -> i64 {
+    use axum::Json;
+    use axum::extract::{Path, State};
+    let Json(m) = crate::api::messages::send_channel_message(
+        State(w.state.clone()),
+        Path(channel),
+        as_user(who),
+        Json(read(json!({ "content": text }))),
+    )
+    .await
+    .expect("sent");
+    m.id
+}
+
+#[tokio::test]
+async fn messages_and_reactions_fire_each_trigger_once_in_scope() {
+    use axum::Json;
+    use axum::extract::{Path, State};
+    for w in worlds("auto_msg").await {
+        let only = json!({"only": [{"channel": w.general}]});
+        let sent = save(
+            &w,
+            Some("bob"),
+            on(json!({"type": "message_sent", "channels": only})),
+        )
+        .await;
+        let edited = save(&w, Some("bob"), on(json!({"type": "message_edited"}))).await;
+        let deleted = save(&w, Some("bob"), on(json!({"type": "message_deleted"}))).await;
+        let added = save(
+            &w,
+            Some("bob"),
+            on(json!({"type": "reaction_added", "emojis": ["👍"]})),
+        )
+        .await;
+        let removed = save(&w, Some("bob"), on(json!({"type": "reaction_removed"}))).await;
+        let other = int(w.db(), "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'other', 'text', 1) RETURNING id").await;
+        let id = send(&w, "carol", w.general, "hello there").await;
+        send(&w, "carol", other, "elsewhere").await;
+        let payload: String =
+            sqlx::query("SELECT payload FROM automation_jobs WHERE automation_id = $1")
+                .bind(sent)
+                .fetch_one(w.db())
+                .await
+                .expect("job")
+                .try_get(0)
+                .expect("payload");
+        assert!(
+            !payload.contains("hello there"),
+            "no text is stored: {payload}"
+        );
+        assert_eq!(ran(&w, sent).await, vec![format!("message_sent:{id}")]);
+        let _ = crate::api::messages::edit_message(
+            State(w.state.clone()),
+            Path(id),
+            as_user("carol"),
+            Json(read(json!({"content": "hello again"}))),
+        )
+        .await
+        .expect("edited");
+        for (emoji, on) in [("👍", true), ("🎉", true), ("👍", false)] {
+            let path = Path((id, emoji.to_string()));
+            match on {
+                true => crate::api::reactions::add_reaction(
+                    State(w.state.clone()),
+                    path,
+                    as_user("bob"),
+                )
+                .await
+                .map(|_| ()),
+                false => crate::api::reactions::remove_reaction(
+                    State(w.state.clone()),
+                    path,
+                    as_user("bob"),
+                )
+                .await
+                .map(|_| ()),
+            }
+            .expect("reacted");
+        }
+        let _ = crate::api::messages::delete_message(
+            State(w.state.clone()),
+            Path(id),
+            as_user("carol"),
+        )
+        .await
+        .expect("deleted");
+        assert_eq!(kinds(&ran(&w, edited).await), ["message_edited"]);
+        assert_eq!(
+            kinds(&ran(&w, added).await),
+            ["reaction_added"],
+            "one emoji listed"
+        );
+        assert_eq!(kinds(&ran(&w, removed).await), ["reaction_removed"]);
+        assert_eq!(
+            ran(&w, deleted).await,
+            vec![format!("message_deleted:{id}")]
+        );
+        assert_eq!(
+            ran(&w, sent).await.len(),
+            1,
+            "the other channel is out of scope"
+        );
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn a_change_rolled_back_queues_nothing_and_a_guest_fires_nothing() {
+    for w in worlds("auto_rollback").await {
+        let sent = save(&w, Some("bob"), on(json!({"type": "message_sent"}))).await;
+        let joins = save(&w, Some("bob"), on(json!({"type": "member_joined"}))).await;
+        let mut tx = w.db().begin().await.expect("tx");
+        produce::message_sent(&mut tx, &w.state, w.general, 9, "carol", false, Some("x"))
+            .await
+            .expect("produce");
+        super::members::joined(
+            &mut tx,
+            "club",
+            "carol",
+            "open",
+            rchat_automation::onboarding::Gate::In,
+        )
+        .await
+        .expect("joined");
+        tx.rollback().await.expect("rollback");
+        assert_eq!(int(w.db(), "SELECT COUNT(*) FROM automation_jobs").await, 0);
+        let guest = Event::new("message_sent", "10")
+            .at(Spot {
+                channel: w.general,
+                category: None,
+            })
+            .with(|e| e.author = rchat_automation::eval::Author::Guest);
+        assert_eq!(fire(&w, &guest).await, Produced::default());
+        assert!(ran(&w, sent).await.is_empty());
+        assert!(ran(&w, joins).await.is_empty());
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn a_log_of_message_text_keeps_the_old_text_of_the_channels_it_lists() {
+    for w in worlds("auto_old_text").await {
+        let listed = json!({"only": [{"channel": w.general}]});
+        let logs = save(
+            &w,
+            Some("bob"),
+            json!({"name": "Log", "trigger": {"type": "message_deleted", "channels": listed},
+                   "actions": [{"aid": "l", "type": "log", "channel": w.general, "content": "text"}]}),
+        )
+        .await;
+        let plain = save(&w, Some("bob"), on(json!({"type": "message_edited"}))).await;
+        let id = send(&w, "carol", w.general, "the words").await;
+        let mut tx = w.db().begin().await.expect("tx");
+        produce::message_edited(&mut tx, &w.state, w.general, id, "carol", "the words")
+            .await
+            .expect("edited");
+        produce::message_deleted(
+            &mut tx,
+            &w.state,
+            w.general,
+            id,
+            "carol",
+            produce::DeletedBy::Staff,
+        )
+        .await
+        .expect("deleted");
+        tx.commit().await.expect("commit");
+        let payload = |id: i64| {
+            let w = &w;
+            async move {
+                let p: String =
+                    sqlx::query("SELECT payload FROM automation_jobs WHERE automation_id = $1")
+                        .bind(id)
+                        .fetch_one(w.db())
+                        .await
+                        .expect("job")
+                        .try_get(0)
+                        .expect("payload");
+                serde_json::from_str::<Value>(&p).expect("json")
+            }
+        };
+        let kept = payload(logs).await;
+        assert_eq!(kept["old"], "the words");
+        assert_eq!(kept["event"]["by"], produce::STAFF);
+        assert_eq!(payload(plain).await.get("old"), None);
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn members_and_roles_fire_their_triggers_and_owner_checks_resume_an_automation() {
+    use axum::Json;
+    use axum::extract::{Path, State};
+    for w in worlds("auto_members").await {
+        crate::db::NewUser::plain("dave").add(w.db()).await;
+        let joins = save(&w, Some("alice"), on(json!({"type": "member_joined"}))).await;
+        let admits = save(&w, Some("alice"), on(json!({"type": "member_admitted"}))).await;
+        let kicks = save(
+            &w,
+            Some("alice"),
+            on(json!({"type": "member_left", "kicked": true})),
+        )
+        .await;
+        let leaves = save(&w, Some("alice"), on(json!({"type": "member_left"}))).await;
+        let given = save(
+            &w,
+            Some("alice"),
+            on(json!({"type": "role_added", "roles": [w.mods]})),
+        )
+        .await;
+        let taken = save(&w, Some("alice"), on(json!({"type": "role_removed"}))).await;
+        let bouncer = save(&w, Some("bob"), bouncer("Bouncer")).await;
+        let _ = crate::api::servers::join_server(
+            State(w.state.clone()),
+            as_user("dave"),
+            Path("club".into()),
+            None,
+        )
+        .await
+        .expect("joined");
+        assert_eq!(kinds(&ran(&w, joins).await), ["member_joined"]);
+        assert_eq!(kinds(&ran(&w, admits).await), ["member_admitted"]);
+        let _ = crate::api::servers::assign_role(
+            State(w.state.clone()),
+            as_user("alice"),
+            Path(("club".into(), w.mods)),
+            Json(read(json!({"username": "dave"}))),
+        )
+        .await
+        .expect("given");
+        let _ = crate::api::servers::unassign_role(
+            State(w.state.clone()),
+            as_user("alice"),
+            Path(("club".into(), w.mods, "bob".into())),
+        )
+        .await
+        .expect("taken");
+        assert_eq!(kinds(&ran(&w, given).await), ["role_added"]);
+        assert_eq!(kinds(&ran(&w, taken).await), ["role_removed"]);
+        assert_eq!(
+            status(&w, bouncer).await,
+            ("paused_owner".into(), Some("bob doesn't have Kick".into())),
+            "taking bob's role checks his automations"
+        );
+        let _ = crate::api::servers::assign_role(
+            State(w.state.clone()),
+            as_user("alice"),
+            Path(("club".into(), w.mods)),
+            Json(read(json!({"username": "bob"}))),
+        )
+        .await
+        .expect("given back");
+        queue::run_due(&w.state).await.expect("run");
+        assert_eq!(status(&w, bouncer).await, ("ok".into(), None), "resumed");
+        let _ = crate::api::servers::kick_member(
+            State(w.state.clone()),
+            as_user("alice"),
+            Path("club".into()),
+            Json(read(json!({"username": "dave"}))),
+        )
+        .await
+        .expect("kicked");
+        let _ = crate::api::servers::leave_server(
+            State(w.state.clone()),
+            as_user("carol"),
+            Path("club".into()),
+        )
+        .await
+        .expect("left");
+        assert_eq!(
+            kinds(&ran(&w, kicks).await),
+            ["member_left"],
+            "only the kick"
+        );
+        assert_eq!(
+            kinds(&ran(&w, leaves).await),
+            ["member_left", "member_left"]
+        );
+        let left: Value =
+            sqlx::query("SELECT detail FROM automation_runs WHERE automation_id = $1 ORDER BY id")
+                .bind(kicks)
+                .fetch_one(w.db())
+                .await
+                .map(|r| {
+                    serde_json::from_str(&r.try_get::<String, _>(0).expect("detail")).expect("json")
+                })
+                .expect("run");
+        assert_eq!(left["job"], "event");
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn audit_entries_and_server_reports_fire_their_triggers() {
+    use axum::Json;
+    use axum::extract::{Path, State};
+    for w in worlds("auto_audit").await {
+        let kicks = save(
+            &w,
+            Some("alice"),
+            on(json!({"type": "audit_entry", "actions": ["member.kick"]})),
+        )
+        .await;
+        let all = save(&w, Some("alice"), on(json!({"type": "audit_entry"}))).await;
+        let _ = crate::api::servers::kick_member(
+            State(w.state.clone()),
+            crate::api::Authed(crate::api::test_util::mem_user("alice", false)),
+            Path("club".into()),
+            Json(read(json!({"username": "carol"}))),
+        )
+        .await
+        .expect("kicked");
+        assert_eq!(kinds(&ran(&w, kicks).await), ["audit_entry"]);
+        assert!(!ran(&w, all).await.is_empty());
+        let reports = save(&w, Some("alice"), on(json!({"type": "report_filed"}))).await;
+        let ev = Event::new("report_filed", "7")
+            .about("bob")
+            .with(|e| e.reason = Some("spam".into()));
+        let mut tx = w.db().begin().await.expect("tx");
+        assert!(
+            produce::later(&mut tx, "club", &ev, &Cause::none())
+                .await
+                .expect("later")
+        );
+        tx.commit().await.expect("commit");
+        assert_eq!(ran(&w, reports).await, vec!["report_filed:7".to_string()]);
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn a_profile_change_fans_out_past_fifty_servers() {
+    for w in worlds("auto_profile").await {
+        let mut ids = Vec::new();
+        for i in 0..(produce::PROFILE_BATCH + 10) {
+            let server = format!("s{i:03}");
+            exec(
+                w.db(),
+                &format!(
+                    "INSERT INTO servers(name, display_name, created_at) VALUES('{server}', 'S', 1)"
+                ),
+            )
+            .await;
+            add_member(w.db(), &server, "carol", 0, 0, 1).await;
+            add_member(w.db(), &server, "alice", 1, 0, 1).await;
+            let body = on(json!({"type": "profile_updated"}));
+            let a: Automation = serde_json::from_value(body.clone()).expect("automation");
+            let c = validate::validate(&a, &w.state.limits.automation_caps()).expect("valid");
+            ids.push(int(w.db(), &format!("INSERT INTO automations(server, name, enabled, body, events, guard, owner, created_at, updated_at) VALUES('{server}', 'On', 1, '{body}', {}, 0, 'alice', 1, 1) RETURNING id", c.event)).await);
+        }
+        w.state
+            .automations
+            .cache
+            .load_masks(w.db())
+            .await
+            .expect("masks");
+        let mut tx = w.db().begin().await.expect("tx");
+        produce::profile(&mut tx, &w.state, "carol")
+            .await
+            .expect("profile");
+        tx.commit().await.expect("commit");
+        assert_eq!(
+            int(
+                w.db(),
+                "SELECT COUNT(*) FROM automation_jobs WHERE kind = 'event'"
+            )
+            .await,
+            produce::PROFILE_BATCH as i64
+        );
+        assert_eq!(
+            int(
+                w.db(),
+                "SELECT COUNT(*) FROM automation_jobs WHERE kind = 'fanout'"
+            )
+            .await,
+            1
+        );
+        queue::run_due(&w.state).await.expect("run");
+        for id in ids {
+            assert_eq!(runs(&w, id).await.len(), 1, "one run in every server");
+        }
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn voice_presence_is_queued_at_once_and_given_up_after_its_tries() {
+    for w in worlds("auto_voice").await {
+        let room = int(w.db(), "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'talk', 'voice', 1) RETURNING id").await;
+        let joins = save(
+            &w,
+            Some("bob"),
+            on(json!({"type": "voice_joined", "channels": {"only": [{"channel": room}]}})),
+        )
+        .await;
+        produce::voice(&w.state, room, "carol", true).await;
+        produce::voice(&w.state, w.general, "carol", true).await;
+        assert_eq!(kinds(&ran(&w, joins).await), ["voice_joined"]);
+        exec(
+            w.db(),
+            "CREATE TABLE stash AS SELECT * FROM automation_dedupe",
+        )
+        .await;
+        exec(w.db(), "DROP TABLE automation_dedupe").await;
+        produce::voice(&w.state, room, "carol", true).await;
+        assert_eq!(
+            int(w.db(), "SELECT COUNT(*) FROM automation_jobs").await,
+            0,
+            "given up"
+        );
+        exec(
+            w.db(),
+            "CREATE TABLE automation_dedupe(key TEXT PRIMARY KEY, until INTEGER NOT NULL)",
+        )
+        .await;
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn a_burst_of_joins_fires_join_rate_once_a_window() {
+    for w in worlds("auto_raid").await {
+        let raid = save(
+            &w,
+            Some("alice"),
+            on(json!({"type": "join_rate", "joins": 3, "seconds": 3600})),
+        )
+        .await;
+        for i in 0..8 {
+            let who = format!("joiner{i}");
+            let mut tx = w.db().begin().await.expect("tx");
+            super::members::joined(
+                &mut tx,
+                "club",
+                &who,
+                "open",
+                rchat_automation::onboarding::Gate::In,
+            )
+            .await
+            .expect("joined");
+            tx.commit().await.expect("commit");
+            queue::run_due(&w.state).await.expect("run");
+        }
+        let fired = ran(&w, raid).await;
+        assert_eq!(kinds(&fired), ["join_rate"], "{fired:?}");
+        assert!(fired[0].starts_with("join_rate:3600:"));
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn run_time_conditions_are_recorded_with_the_run() {
+    for w in worlds("auto_conditions").await {
+        let id = save(
+            &w,
+            Some("bob"),
+            json!({"name": "Spam", "trigger": {"type": "message_sent"},
+                   "conditions": [{"type": "keywords", "list": ["spam"]}, {"type": "has_role", "roles": [w.mods]}],
+                   "actions": [{"aid": "n", "type": "notify", "text": "hi"}]}),
+        )
+        .await;
+        send(&w, "carol", w.general, "buy spam").await;
+        send(&w, "bob", w.general, "spam here").await;
+        queue::run_due(&w.state).await.expect("run");
+        let all = runs(&w, id).await;
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].0, "skipped");
+        assert_eq!(all[0].1["why"], "conditions");
+        assert_eq!(
+            all[0].1["conditions"],
+            json!([{"type": "keywords", "met": "yes"}, {"type": "has_role", "met": "no"}])
+        );
+        assert_eq!(
+            all[1].1["conditions"],
+            json!([{"type": "keywords", "met": "yes"}, {"type": "has_role", "met": "yes"}])
+        );
+        assert_eq!(
+            all[1].1["skipped"],
+            json!([{"aid": "n", "why": "not_built"}])
         );
         w.done().await;
     }

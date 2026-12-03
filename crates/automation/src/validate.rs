@@ -1754,7 +1754,7 @@ fn compile(
         needs: needs(a),
         action_needs,
         guard: a.trigger.is_guard(),
-        event: event_bit(a.trigger.name()).unwrap_or(0),
+        event: crate::eval::event_bits(&a.trigger),
         fired: a.trigger.fired(),
         reach: a.actions.iter().map(|x| reach_of(&x.kind)).collect(),
         picks: a.actions.iter().map(|x| a.picks(&x.kind)).collect(),
@@ -6067,7 +6067,10 @@ mod tests {
             c.needs,
             Needs(DELETE_MESSAGES | TIMEOUT_MEMBERS | MANAGE_AUTOMATIONS)
         );
-        assert_eq!(c.event, event_bit("message_sent").expect("bit"));
+        assert_eq!(
+            c.event,
+            event_bit("message_sent").expect("bit") | event_bit("message_edited").expect("bit")
+        );
         let back: Automation =
             serde_json::from_str(&serde_json::to_string(&a).expect("json")).expect("round trip");
         assert_eq!(back, a);

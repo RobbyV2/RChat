@@ -502,10 +502,23 @@ fn audit_counts(picked: &[Picked], gone: &HashSet<i64>, tally: &mut Tally) {
 
 async fn delete_rows(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    state: &AppState,
+    by: &str,
+    channel: Option<i64>,
     picked: &[Picked],
 ) -> Result<Vec<(i64, i64)>, ApiError> {
     if picked.is_empty() {
         return Ok(Vec::new());
+    }
+    if let Some(channel) = channel {
+        use crate::automations::produce::{DeletedBy, message_deleted};
+        for p in picked {
+            let who = match p.author == by {
+                true => DeletedBy::Author,
+                false => DeletedBy::Member(by),
+            };
+            Box::pin(message_deleted(tx, state, channel, p.id, &p.author, who)).await?;
+        }
     }
     let sql = format!(
         "DELETE FROM messages WHERE id IN ({}) RETURNING id, created_at",
@@ -877,7 +890,8 @@ async fn delete_ids(
     }
     let audit_at = audit_place(db, place.channel().map(|c| c.id())).await?;
     let mut tx = crate::db::purge::begin(db, crate::db::purge::Long::BulkDelete).await?;
-    let gone = delete_rows(&mut tx, &picked).await?;
+    let channel = place.channel().map(|c| c.id());
+    let gone = delete_rows(&mut tx, state, &user.username, channel, &picked).await?;
     let gone_ids: HashSet<i64> = gone.iter().map(|(id, _)| *id).collect();
     audit_counts(&picked, &gone_ids, &mut tally);
     resolve_authors(&mut tx, &mut tally).await?;
@@ -1350,7 +1364,7 @@ async fn step(state: &AppState, id: i64) -> Result<bool, ApiError> {
     };
     let mut tally = Tally::decode(&locked.try_get::<String, _>(0)?, staff);
     let audit_id: Option<i64> = locked.try_get(1)?;
-    let gone_rows = delete_rows(&mut tx, &picked).await?;
+    let gone_rows = delete_rows(&mut tx, state, &user.username, channel_id, &picked).await?;
     let gone_ids: HashSet<i64> = gone_rows.iter().map(|(i, _)| *i).collect();
     audit_counts(&picked, &gone_ids, &mut batch);
     resolve_authors(&mut tx, &mut batch).await?;

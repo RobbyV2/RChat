@@ -3,14 +3,20 @@
 
 pub mod cache;
 pub mod exec;
+pub mod facts;
+pub mod members;
 pub mod produce;
 pub mod queue;
 
 #[cfg(test)]
 mod tests;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+
+use rchat_automation::detect::Memory;
+use rchat_automation::eval;
+use rchat_automation::model::Trigger;
 
 use tokio::sync::{Notify, Semaphore, broadcast};
 use tokio::task::JoinHandle;
@@ -24,10 +30,31 @@ pub use cache::Cache;
 #[derive(Default)]
 pub struct Runtime {
     pub cache: Cache,
+    /// The detector windows of this copy: sends, texts and joins per server, cooldowns.
+    detect: Mutex<Memory>,
     wake: Notify,
 }
 
 impl Runtime {
+    pub fn windows(&self) -> MutexGuard<'_, Memory> {
+        self.detect.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Takes an event of `server` into the detector windows.
+    pub fn observe(&self, server: &str, ev: &eval::Event) {
+        self.windows().observe(server, ev);
+    }
+
+    /// The `join_rate` events the joins of `server` make at `at` for these triggers.
+    pub fn join_rates<'a>(
+        &self,
+        server: &str,
+        at: i64,
+        triggers: impl IntoIterator<Item = &'a Trigger>,
+    ) -> Vec<(String, eval::Event)> {
+        self.windows().join_rates(server, at, triggers)
+    }
+
     /// Lets the workers look for due jobs now.
     pub fn wake(&self) {
         self.wake.notify_one();

@@ -1188,6 +1188,11 @@ impl Hub {
     }
 
     /// Whether `user` is in the voice room `channel_id` of `server` now.
+    /// The voice channels `user` is in.
+    pub fn voice_rooms_of(&self, user: &str) -> Vec<i64> {
+        self.replica(|r| r.rooms_of(user))
+    }
+
     pub fn in_room(&self, server: &str, channel_id: i64, user: &str) -> bool {
         self.replica(|r| r.in_room(server, channel_id, user))
     }

@@ -2569,6 +2569,17 @@ pub(crate) async fn delete_message(
         None => None,
     };
     let mut tx = state.db.begin().await?;
+    if let Some(cid) = scope.scope().channel_id() {
+        Box::pin(crate::automations::produce::message_deleted(
+            &mut tx,
+            &state,
+            cid,
+            id,
+            scope.scope().author(),
+            crate::automations::produce::DeletedBy::Staff,
+        ))
+        .await?;
+    }
     sqlx::query("DELETE FROM messages WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)

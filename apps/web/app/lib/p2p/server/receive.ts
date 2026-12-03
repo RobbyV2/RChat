@@ -1,4 +1,5 @@
 import { noteStored } from './out_hooks'
+import { runStored } from './triggers'
 import { filesExpired, parseFileKeep } from '../file_expiry'
 import { isRecord } from '../../bytes'
 import { checkedUnder, richMessage, RULES_VERSION, textOnlyRules } from '../acl/rules'
@@ -526,6 +527,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
   const fresh = added.flatMap(a => (a.status === 'new' ? [a.rec] : []))
   cx.aimed(fresh)
   noteStored(cx, room, fresh)
+  void runStored(cx, room, fresh).catch(() => {})
   if (cx.rt(room)?.mods.length) void cx.runMods(room)
   const r = cx.rooms.get(room)
   const s = cx.sumOf(room)

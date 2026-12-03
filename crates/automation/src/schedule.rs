@@ -175,7 +175,7 @@ pub fn zone_name_ok(name: &str) -> bool {
 pub const CATCH_UP_SECS: i64 = 3600;
 
 #[cfg(feature = "tz")]
-pub use zoned::{next, resume, zone};
+pub use zoned::{local, next, resume, zone};
 
 #[cfg(feature = "tz")]
 mod zoned {
@@ -212,6 +212,18 @@ mod zoned {
             }
         };
         Some(ts.as_second())
+    }
+
+    /// The day and wall-clock time of `at` in the time zone named `tz`.
+    pub fn local(tz: &str, at: i64) -> Option<(Day, Clock)> {
+        let wall = zone(tz)?.to_datetime(Timestamp::from_second(at).ok()?);
+        Some((
+            day_of(wall.date()),
+            Clock {
+                hour: u8::try_from(wall.hour()).ok()?,
+                minute: u8::try_from(wall.minute()).ok()?,
+            },
+        ))
     }
 
     fn local_date(tz: &TimeZone, t: i64) -> Option<Date> {
@@ -578,5 +590,36 @@ mod tests {
         assert_eq!(resume(&s, &utc, due, due + 3601), Some(due + 86_400));
         assert_eq!(resume(&s, &utc, due, due - 500), Some(due));
         assert_eq!(CATCH_UP_SECS, 3600);
+    }
+}
+
+#[cfg(all(test, feature = "tz"))]
+mod local_tests {
+    use super::{Clock, Day, local};
+
+    #[test]
+    fn local_time_follows_the_zone() {
+        let at = 1_700_000_000;
+        assert_eq!(
+            local("UTC", at),
+            Some((
+                Day::Tue,
+                Clock {
+                    hour: 22,
+                    minute: 13
+                }
+            ))
+        );
+        assert_eq!(
+            local("Asia/Tokyo", at),
+            Some((
+                Day::Wed,
+                Clock {
+                    hour: 7,
+                    minute: 13
+                }
+            ))
+        );
+        assert_eq!(local("Not/AZone", at), None);
     }
 }

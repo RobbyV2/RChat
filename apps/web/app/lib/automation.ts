@@ -11,6 +11,12 @@ interface OpCapHandle {
   take(member: string, panel: string, now: number): boolean
 }
 
+interface DetectorsHandle {
+  observe(scope: string, event: string): void
+  join_rates(scope: string, at: number, bodies: string): string
+  fires(scope: string, input: string): string
+}
+
 export interface AutomationModule {
   automation_may_run(run: string): boolean
   automation_self_service(
@@ -44,6 +50,7 @@ export interface AutomationModule {
   automation_check_needs(body: string, place: string): string
   automation_map_roles(body: string, roles: string): string | undefined
   OpCap: new () => OpCapHandle
+  Detectors: new () => DetectorsHandle
 }
 
 let mod: AutomationModule | null = null
@@ -437,3 +444,120 @@ export const mapAutomationRoles = (
     jsonObject,
     null
   )
+
+// One event as automations read it on either side (`eval::Event` of the shared rules). Ids are
+// text on a P2P server; member bits are wire bits of the rules version given to `fires`.
+export interface AutoMember {
+  name: string
+  display?: string
+  roles?: string[]
+  bits?: number
+  created_at?: number
+  joined_at?: number
+  gate?: number
+}
+
+export type AutoAuthor =
+  { kind: 'member' } | { kind: 'webhook' } | { kind: 'automation'; id: string } | { kind: 'guest' }
+
+export interface AutoContent {
+  // Absent when the text is not known; `encrypted` when it can't be read.
+  text?: string
+  encrypted?: boolean
+  mentions?: string[]
+  attachments?: number
+  poll?: boolean
+  reply?: boolean
+  thread?: boolean
+  reactions?: Record<string, number>
+}
+
+export interface AutoEvent {
+  kind: string
+  // Unix seconds.
+  at: number
+  channel?: string
+  category?: string
+  member?: AutoMember
+  author?: AutoAuthor
+  message?: string
+  content?: AutoContent
+  emoji?: string
+  role?: string
+  by?: string
+  kicked?: boolean
+  banned?: boolean
+  via?: string
+  action?: string
+  reason?: string
+  joins?: { count: number; seconds: number }
+  cause?: string[]
+}
+
+const verdict = obj({
+  fires: bool,
+  trigger: bool,
+  chain: bool,
+  conditions: arr(obj({ type: str(), met: choice('yes', 'no', 'unread') })),
+})
+export type Verdict = Infer<typeof verdict>
+const NO_FIRE: Verdict = { fires: false, trigger: false, chain: false, conditions: [] }
+
+const rated = arr(obj({ key: str(), event: jsonObject }))
+
+export interface FireInput {
+  id: string
+  body: unknown
+  // The P2P rules version, or null for a hosted server's automation.
+  rules: number | null
+  event: AutoEvent
+  // Random numbers below 100, drawn by the caller, for `chance` conditions in order.
+  draws: number[]
+  // The day and wall-clock time of the event in the automation's time zone.
+  local: { day: string; at: string } | null
+}
+
+// This device's detector windows (rate, duplicates, cooldowns, joins) and the shared evaluator
+// over them. Each event is observed once, before automations are evaluated on it.
+export const detectors = () => {
+  const d = new (rules().Detectors)()
+  return {
+    observe: (scope: string, event: AutoEvent) => d.observe(scope, JSON.stringify(event)),
+    joinRates: (scope: string, at: number, bodies: unknown[]) =>
+      jsonOr(d.join_rates(scope, at, JSON.stringify(bodies)), rated, []).map(r => ({
+        key: r.key,
+        event: r.event as unknown as AutoEvent,
+      })),
+    fires: (scope: string, input: FireInput): Verdict =>
+      jsonOr(d.fires(scope, JSON.stringify(input)), verdict, NO_FIRE),
+  }
+}
+export type Detectors = ReturnType<typeof detectors>
+
+const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+const wall = (zone: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  })
+
+// The day and wall-clock time of unix second `at` in the IANA zone `tz`, or null for a zone this
+// device doesn't know.
+export const localTime = (tz: string, at: number): { day: string; at: string } | null => {
+  let parts: Intl.DateTimeFormatPart[]
+  try {
+    parts = wall(tz).formatToParts(new Date(at * 1000))
+  } catch {
+    return null
+  }
+  const part = (type: string) => parts.find(p => p.type === type)?.value ?? ''
+  const day = DAYS.find(d => d === part('weekday').toLowerCase())
+  const hour = part('hour')
+  const minute = part('minute')
+  return day && /^\d\d$/.test(hour) && /^\d\d$/.test(minute)
+    ? { day, at: `${hour}:${minute}` }
+    : null
+}

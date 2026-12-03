@@ -1,9 +1,12 @@
 //! Running a claimed job: the checks before an automation runs, its owner's authority before
 //! each action, the actions, and the run it leaves in `automation_runs`.
 
+use rchat_automation::detect::{Detectors, Env};
+use rchat_automation::eval::{self, Checked, Id, Verdict};
 use rchat_automation::model::{Action, ActionKind, Automation};
 use rchat_automation::onboarding::Gate;
-use rchat_automation::validate::{self, Needs};
+use rchat_automation::schedule::{self, Clock, Day};
+use rchat_automation::validate::{self, Compiled, Needs};
 use rchat_perms::Mask;
 use rchat_settings::features::Automations;
 use serde::Serialize;
@@ -51,6 +54,10 @@ pub enum Skip {
     QueueFull,
     /// This kind of action or job doesn't run yet.
     NotBuilt,
+    /// The trigger doesn't take the event as it is now.
+    Trigger,
+    /// A condition is not met.
+    Conditions,
 }
 
 /// What a run came to, as `automation_runs.outcome` keeps it.
@@ -104,6 +111,9 @@ pub struct Detail {
     /// Why the automation paused during the run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paused: Option<String>,
+    /// Each condition's result, in the order the body numbers them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<Checked>,
 }
 
 impl Detail {
@@ -314,6 +324,8 @@ pub async fn run(state: &AppState, job: &Job, now: i64) -> RunOutcome {
     let ran = match job.kind {
         Kind::Event | Kind::Schedule => Box::pin(automation(state, job, now)).await,
         Kind::OwnerCheck => Box::pin(owner_check(state, job)).await,
+        Kind::Fanout if job.due_at < now - EXPIRES => Ok(RunOutcome::Done),
+        Kind::Fanout => Box::pin(super::produce::fan_out(state, job)).await,
         Kind::Undo | Kind::Finish | Kind::Onboarding | Kind::Personal => {
             Box::pin(kept(state, job, now)).await
         }
@@ -396,14 +408,14 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         record(&mut conn, id, now, Outcome::Skipped, &skipped(why), false).await?;
         return Ok(RunOutcome::Done);
     }
-    let Some((body, _)) = entry.live() else {
+    let Some((body, compiled)) = entry.live() else {
         return Ok(RunOutcome::Done);
     };
     let standing = owner_of(&mut conn, &server, entry).await?;
-    drop(conn);
     let owner = match standing {
         Ok(owner) => owner,
         Err(why) => {
+            drop(conn);
             pause(state, &server, id, &why).await?;
             let detail = Detail {
                 paused: Some(why),
@@ -413,6 +425,35 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
             return Ok(RunOutcome::Done);
         }
     };
+    let verdict = match job.kind {
+        Kind::Event => {
+            Some(Box::pin(evaluate(state, &mut conn, &server, id, body, compiled, job)).await?)
+        }
+        Kind::Schedule
+        | Kind::Undo
+        | Kind::Finish
+        | Kind::Onboarding
+        | Kind::Personal
+        | Kind::OwnerCheck
+        | Kind::Fanout => None,
+    };
+    drop(conn);
+    if let Some(v) = &verdict
+        && !v.fires
+    {
+        let why = match (v.trigger, v.chain) {
+            (false, _) => Skip::Trigger,
+            (true, false) => Skip::Loop,
+            (true, true) => Skip::Conditions,
+        };
+        let detail = Detail {
+            why: Some(why),
+            conditions: v.conditions.clone(),
+            ..Detail::of(job)
+        };
+        record_on(state, id, now, Outcome::Skipped, &detail, false).await?;
+        return Ok(RunOutcome::Done);
+    }
     let run = Run {
         state,
         server: &server,
@@ -422,7 +463,10 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         cause: job.cause.then(id),
         _on: &on,
     };
-    let mut detail = Detail::of(job);
+    let mut detail = Detail {
+        conditions: verdict.map(|v| v.conditions).unwrap_or_default(),
+        ..Detail::of(job)
+    };
     let mut outcome = Outcome::Ok;
     for action in &body.actions {
         let needs = validate::needs_of(&action.kind);
@@ -446,6 +490,52 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
     }
     record_on(state, id, now, outcome, &detail, true).await?;
     Ok(RunOutcome::Done)
+}
+
+/// What the server brings to the evaluator: a draw of its random source, the wall clock of the
+/// automation's time zone and the instance's profanity list.
+struct Here;
+
+impl Env for Here {
+    fn draw(&mut self) -> u8 {
+        rand::random_range(0..100)
+    }
+
+    fn local(&self, tz: &str, at: i64) -> Option<(Day, Clock)> {
+        schedule::local(tz, at)
+    }
+
+    fn profane(&self, text: &str) -> bool {
+        crate::api::is_profane(text, false)
+    }
+}
+
+/// Whether the event of `job` fires automation `id`, with its facts as they are now and the
+/// detector windows of this copy.
+async fn evaluate(
+    state: &AppState,
+    conn: &mut AnyConnection,
+    server: &str,
+    id: i64,
+    body: &Automation,
+    compiled: &Compiled,
+    job: &Job,
+) -> sqlx::Result<Verdict> {
+    let mut ev: eval::Event = job
+        .payload
+        .get("event")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    ev.cause = job.cause.ids().iter().map(|i| Id::Num(*i)).collect();
+    super::facts::load(conn, state, server, &mut ev).await?;
+    let mut windows = state.automations.windows();
+    let mut stores = Detectors {
+        memory: &mut windows,
+        scope: server,
+        env: Here,
+    };
+    Ok(eval::fires(&Id::Num(id), body, compiled, &ev, &mut stores))
 }
 
 /// Pauses or resumes an automation by its owner's rights now. Only an automation paused for its

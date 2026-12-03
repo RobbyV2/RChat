@@ -89,9 +89,23 @@ impl Rules {
     }
 }
 
+/// The event masks of the servers with automations, and their union.
+#[derive(Default)]
+struct Masks {
+    by: HashMap<String, u32>,
+    all: u32,
+}
+
+impl Masks {
+    fn of(by: HashMap<String, u32>) -> Masks {
+        let all = by.values().fold(0, |a, m| a | m);
+        Masks { by, all }
+    }
+}
+
 #[derive(Default)]
 pub struct Cache {
-    masks: ArcSwap<HashMap<String, u32>>,
+    masks: ArcSwap<Masks>,
     servers: Mutex<HashMap<String, (Instant, Arc<Rules>)>>,
 }
 
@@ -104,8 +118,17 @@ impl Cache {
         };
         self.masks
             .load()
+            .by
             .get(server)
             .is_some_and(|mask| mask & bit != 0)
+    }
+
+    /// Whether an automation of any server listens to the trigger `kind`.
+    pub fn any(&self, kind: &str) -> bool {
+        let Some(bit) = validate::event_bit(kind) else {
+            return false;
+        };
+        self.masks.load().all & bit != 0
     }
 
     /// Drops what is kept of `server`, after a change on this copy or another.
@@ -125,15 +148,15 @@ impl Cache {
 
     fn set_mask(&self, server: &str, mask: u32) {
         let now = self.masks.load();
-        if now.get(server).copied().unwrap_or(0) == mask {
+        if now.by.get(server).copied().unwrap_or(0) == mask {
             return;
         }
-        let mut next = HashMap::clone(&now);
+        let mut next = HashMap::clone(&now.by);
         match mask {
             0 => next.remove(server),
             m => next.insert(server.to_string(), m),
         };
-        self.masks.store(Arc::new(next));
+        self.masks.store(Arc::new(Masks::of(next)));
     }
 
     /// Reads the event mask of every server.
@@ -148,7 +171,7 @@ impl Cache {
             let bits: i64 = r.try_get(1)?;
             *masks.entry(r.try_get(0)?).or_default() |= bits as u32;
         }
-        self.masks.store(Arc::new(masks));
+        self.masks.store(Arc::new(Masks::of(masks)));
         Ok(())
     }
 

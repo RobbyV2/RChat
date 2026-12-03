@@ -5,10 +5,13 @@ import {
   AUTOMATION_MODULE,
   type AutomationModule,
   applyWant,
+  type AutoEvent,
   checkSave,
   collapseSlots,
+  detectors,
   keywordHit,
   loaded,
+  localTime,
   mapAutomationRoles,
   mayRun,
   needsProblems,
@@ -90,6 +93,91 @@ for (const [name, build] of builds)
         'stableMs',
       ])
       expect(LOCAL.automation).toMatchObject(held)
+    })
+
+    test('whether an event fires an automation', async () => {
+      await load()
+      const cases = file('eval').cases
+      expect(cases.length).toBeGreaterThanOrEqual(100)
+      for (const c of cases) {
+        const d = detectors()
+        const fire = (event: AutoEvent, draws: number[]) =>
+          d.fires('s', {
+            id: c.id as string,
+            body: c.automation,
+            rules: null,
+            event,
+            draws,
+            local: (c.local as { day: string; at: string } | undefined) ?? null,
+          })
+        for (const ev of (c.before as AutoEvent[] | undefined) ?? []) {
+          d.observe('s', ev)
+          fire(ev, [])
+        }
+        d.observe('s', c.event as AutoEvent)
+        expect([
+          c.case,
+          fire(c.event as AutoEvent, (c.draws as number[] | undefined) ?? []),
+        ]).toEqual([c.case, c.out])
+      }
+    })
+
+    test('a P2P doc reads member bits as wire bits and never runs the profanity preset', async () => {
+      await load()
+      const d = detectors()
+      const body = {
+        name: 'Mods',
+        trigger: { type: 'message_sent' },
+        conditions: [{ type: 'has_perm', perm: Number(Perm.Kick) }],
+        actions: [{ aid: 'a', type: 'notify', text: 'hi' }],
+      }
+      const event = (bits: number): AutoEvent => ({
+        kind: 'message_sent',
+        at: 1000,
+        channel: 'c1',
+        member: { name: 'ik1', bits },
+        content: { text: 'hi' },
+      })
+      const fire = (bits: number) =>
+        d.fires('room', { id: 'a1', body, rules: 5, event: event(bits), draws: [], local: null })
+      expect(fire(KICK).fires).toBe(true)
+      expect(fire(P.ManageServer).fires).toBe(false)
+      const preset = {
+        ...body,
+        conditions: [{ type: 'keywords', list: ['zzz'], profanity_preset: true }],
+      }
+      expect(
+        d.fires('room', {
+          id: 'a1',
+          body: preset,
+          rules: 5,
+          event: event(0),
+          draws: [],
+          local: null,
+        }).conditions
+      ).toEqual([{ type: 'keywords', met: 'no' }])
+      expect(
+        d.fires('room', {
+          id: 'a1',
+          body: 'nothing',
+          rules: 5,
+          event: event(0),
+          draws: [],
+          local: null,
+        })
+      ).toEqual({
+        fires: false,
+        trigger: false,
+        chain: false,
+        conditions: [],
+      })
+      for (let i = 0; i < 12; i++) d.observe('room', { kind: 'member_joined', at: 1000 + i })
+      const rates = d.joinRates('room', 1011, [
+        { ...body, trigger: { type: 'join_rate', joins: 10, seconds: 30 } },
+      ])
+      expect(rates).toEqual([
+        { key: '30:33', event: { kind: 'join_rate', at: 1011, joins: { count: 12, seconds: 30 } } },
+      ])
     })
 
     test('keywords', async () => {
@@ -294,3 +382,11 @@ for (const [name, build] of builds)
       expect(mapAutomationRoles('nothing', {})).toBeNull()
     })
   })
+
+describe('the wall clock of a time zone', () => {
+  test('a unix time reads as the day and time of the zone', () => {
+    expect(localTime('UTC', 1_700_000_000)).toEqual({ day: 'tue', at: '22:13' })
+    expect(localTime('Asia/Tokyo', 1_700_000_000)).toEqual({ day: 'wed', at: '07:13' })
+    expect(localTime('Not/AZone', 1_700_000_000)).toBeNull()
+  })
+})

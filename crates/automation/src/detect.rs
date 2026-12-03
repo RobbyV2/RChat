@@ -1,9 +1,11 @@
 //! Detector windows. The clock is injected: every call takes the time, in unix seconds.
 
+use crate::eval::{Author, Event, Joins as JoinCount, Stores};
 use crate::keywords::normalize;
-use crate::model::Per;
+use crate::model::{Id, Per, Trigger};
 use crate::safety::{AuditEntry, trips};
-use std::collections::{HashMap, VecDeque};
+use crate::schedule::{Clock, Day};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
 /// The longest window a rate or duplicates condition may ask for.
 pub const WINDOW_MAX: i64 = 3600;
@@ -127,21 +129,30 @@ impl Texts {
         self.times.len == 0
     }
 
-    /// Records a message and tells whether the same normalized text has now been sent more than
-    /// `count` times in `seconds`.
-    pub fn duplicates(&mut self, now: i64, text: &str, count: u32, seconds: u32) -> bool {
+    /// Records a message's text.
+    pub fn push(&mut self, now: i64, text: &str) {
         let hash = text_hash(&normalize(text));
         let before = self.len();
         let (at, dropped) = self.times.place(now);
         self.hashes.copy_within(dropped..before, 0);
         self.hashes[at] = hash;
-        let same = self
-            .times
+    }
+
+    /// How often the same normalized text was sent in the last `seconds`, `now` included.
+    pub fn copies(&self, now: i64, text: &str, seconds: u32) -> usize {
+        let hash = text_hash(&normalize(text));
+        self.times
             .times()
             .zip(self.hashes)
             .filter(|(t, h)| *h == hash && *t <= now && now - t < i64::from(seconds))
-            .count();
-        same > count as usize
+            .count()
+    }
+
+    /// Records a message and tells whether the same normalized text has now been sent more than
+    /// `count` times in `seconds`.
+    pub fn duplicates(&mut self, now: i64, text: &str, count: u32, seconds: u32) -> bool {
+        self.push(now, text);
+        self.copies(now, text, seconds) > count as usize
     }
 }
 
@@ -182,7 +193,7 @@ impl Joins {
 }
 
 /// The key a cooldown runs under.
-pub fn cooldown_key(automation: i64, per: Per, member: &str, channel: i64) -> String {
+pub fn cooldown_key(automation: &Id, per: Per, member: &str, channel: &Id) -> String {
     match per {
         Per::Member => format!("{automation}:m:{member}"),
         Per::Channel => format!("{automation}:c:{channel}"),
@@ -226,6 +237,249 @@ impl Cooldowns {
 
     pub fn is_empty(&self) -> bool {
         self.last.is_empty()
+    }
+}
+
+/// What the windows keep under one key.
+#[derive(Clone, Debug)]
+enum Kept {
+    Sends(Sends),
+    Texts(Texts),
+    Joins(Joins),
+    Ran(i64),
+}
+
+/// The detector windows of one copy of the instance, or of one device: at most `cap` keys, the
+/// one used longest ago going first. `scope` names the server or the P2P room.
+#[derive(Debug)]
+pub struct Memory {
+    cap: usize,
+    tick: u64,
+    kept: HashMap<String, (Kept, u64)>,
+    order: VecDeque<(String, u64)>,
+}
+
+impl Default for Memory {
+    fn default() -> Memory {
+        Memory::new(Memory::KEYS)
+    }
+}
+
+impl Memory {
+    /// The keys kept by default.
+    pub const KEYS: usize = 100_000;
+
+    pub fn new(cap: usize) -> Memory {
+        Memory {
+            cap: cap.max(1),
+            tick: 0,
+            kept: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.kept.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.kept.is_empty()
+    }
+
+    fn touch(&mut self, key: &str, new: impl FnOnce() -> Kept) -> &mut Kept {
+        self.tick += 1;
+        let tick = self.tick;
+        self.order.push_back((key.to_string(), tick));
+        let fresh = !self.kept.contains_key(key);
+        if fresh {
+            while self.kept.len() >= self.cap {
+                let Some((old, at)) = self.order.pop_front() else {
+                    break;
+                };
+                if self.kept.get(&old).is_some_and(|(_, t)| *t == at) {
+                    self.kept.remove(&old);
+                }
+            }
+        }
+        if self.order.len() > 4 * self.cap {
+            let kept = &self.kept;
+            self.order
+                .retain(|(k, t)| k == key || kept.get(k).is_some_and(|(_, at)| at == t));
+        }
+        let slot = self
+            .kept
+            .entry(key.to_string())
+            .or_insert_with(|| (new(), tick));
+        slot.1 = tick;
+        &mut slot.0
+    }
+
+    fn peek(&self, key: &str) -> Option<&Kept> {
+        self.kept.get(key).map(|(k, _)| k)
+    }
+
+    fn sends_key(scope: &str, member: &str, channel: Option<&Id>) -> String {
+        match channel {
+            Some(c) => format!("c\n{scope}\n{member}\n{c}"),
+            None => format!("s\n{scope}\n{member}"),
+        }
+    }
+
+    /// Takes an event into the windows: a member's message counts toward `rate` in its channel
+    /// and the server and, with its text, toward `duplicates`; a join toward `join_rate`. Each
+    /// event is observed once, before automations are evaluated on it.
+    pub fn observe(&mut self, scope: &str, ev: &Event) {
+        match (ev.kind.as_str(), &ev.member, &ev.author) {
+            ("message_sent", Some(m), Author::Member) => {
+                let mut keys = vec![Memory::sends_key(scope, &m.name, None)];
+                if let Some(c) = &ev.channel {
+                    keys.push(Memory::sends_key(scope, &m.name, Some(c)));
+                }
+                for key in keys {
+                    if let Kept::Sends(w) = self.touch(&key, || Kept::Sends(Sends::default())) {
+                        w.push(ev.at);
+                    }
+                }
+                let text = ev
+                    .content
+                    .as_ref()
+                    .filter(|c| !c.encrypted)
+                    .and_then(|c| c.text.as_deref());
+                if let Some(text) = text {
+                    let key = format!("t\n{scope}\n{}", m.name);
+                    if let Kept::Texts(w) = self.touch(&key, || Kept::Texts(Texts::default())) {
+                        w.push(ev.at, text);
+                    }
+                }
+            }
+            ("member_joined", _, _) => {
+                let key = format!("j\n{scope}");
+                if let Kept::Joins(w) = self.touch(&key, || Kept::Joins(Joins::default())) {
+                    w.push(ev.at);
+                }
+            }
+            (_, _, _) => {}
+        }
+    }
+
+    pub fn sends(
+        &self,
+        scope: &str,
+        member: &str,
+        channel: Option<&Id>,
+        at: i64,
+        seconds: u32,
+    ) -> usize {
+        match self.peek(&Memory::sends_key(scope, member, channel)) {
+            Some(Kept::Sends(w)) => w.count(at, seconds),
+            _ => 0,
+        }
+    }
+
+    pub fn copies(&self, scope: &str, member: &str, text: &str, at: i64, seconds: u32) -> usize {
+        match self.peek(&format!("t\n{scope}\n{member}")) {
+            Some(Kept::Texts(w)) => w.copies(at, text, seconds),
+            _ => 0,
+        }
+    }
+
+    pub fn joins(&self, scope: &str, at: i64, seconds: u32) -> usize {
+        match self.peek(&format!("j\n{scope}")) {
+            Some(Kept::Joins(w)) => w.count(at, seconds),
+            _ => 0,
+        }
+    }
+
+    pub fn ready(&self, scope: &str, key: &str, at: i64, seconds: u32) -> bool {
+        match self.peek(&format!("r\n{scope}\n{key}")) {
+            Some(Kept::Ran(last)) => at - last >= i64::from(seconds),
+            _ => true,
+        }
+    }
+
+    pub fn ran(&mut self, scope: &str, key: &str, at: i64) {
+        let slot = self.touch(&format!("r\n{scope}\n{key}"), || Kept::Ran(at));
+        *slot = Kept::Ran(at);
+    }
+
+    /// The `join_rate` events the joins of `scope` make at `at` for these triggers: one per
+    /// window length, keyed by the length and the window `at` falls in, so each automation fires
+    /// at most once a window.
+    pub fn join_rates<'a>(
+        &self,
+        scope: &str,
+        at: i64,
+        triggers: impl IntoIterator<Item = &'a Trigger>,
+    ) -> Vec<(String, Event)> {
+        let lengths: BTreeSet<u32> = triggers
+            .into_iter()
+            .filter_map(|t| match t {
+                Trigger::JoinRate { seconds, .. } => Some(*seconds),
+                _ => None,
+            })
+            .filter(|s| *s > 0)
+            .collect();
+        lengths
+            .into_iter()
+            .map(|seconds| {
+                let count = u32::try_from(self.joins(scope, at, seconds)).unwrap_or(u32::MAX);
+                let key = format!("{seconds}:{}", at.div_euclid(i64::from(seconds)));
+                let ev = Event {
+                    kind: "join_rate".into(),
+                    at,
+                    joins: Some(JoinCount { count, seconds }),
+                    ..Event::default()
+                };
+                (key, ev)
+            })
+            .collect()
+    }
+}
+
+/// What a side brings besides the windows: a random draw, the wall clock of a time zone and the
+/// instance's profanity list.
+pub trait Env {
+    fn draw(&mut self) -> u8;
+    fn local(&self, tz: &str, at: i64) -> Option<(Day, Clock)>;
+    fn profane(&self, _text: &str) -> bool {
+        false
+    }
+}
+
+/// The windows of one server or room, as the evaluator asks for them.
+pub struct Detectors<'a, E: Env> {
+    pub memory: &'a mut Memory,
+    pub scope: &'a str,
+    pub env: E,
+}
+
+impl<E: Env> Stores for Detectors<'_, E> {
+    fn sends(&mut self, member: &str, channel: Option<&Id>, at: i64, seconds: u32) -> usize {
+        self.memory.sends(self.scope, member, channel, at, seconds)
+    }
+
+    fn copies(&mut self, member: &str, text: &str, at: i64, seconds: u32) -> usize {
+        self.memory.copies(self.scope, member, text, at, seconds)
+    }
+
+    fn ready(&mut self, key: &str, at: i64, seconds: u32) -> bool {
+        self.memory.ready(self.scope, key, at, seconds)
+    }
+
+    fn ran(&mut self, key: &str, at: i64) {
+        self.memory.ran(self.scope, key, at)
+    }
+
+    fn draw(&mut self) -> u8 {
+        self.env.draw()
+    }
+
+    fn local(&self, tz: &str, at: i64) -> Option<(Day, Clock)> {
+        self.env.local(tz, at)
+    }
+
+    fn profane(&self, text: &str) -> bool {
+        self.env.profane(text)
     }
 }
 
@@ -344,14 +598,15 @@ mod tests {
     #[test]
     fn cooldowns_run_per_member_channel_and_server() {
         let mut c = Cooldowns::default();
-        let member = cooldown_key(7, Per::Member, "bob", 4);
-        let other = cooldown_key(7, Per::Member, "carol", 4);
-        let channel = cooldown_key(7, Per::Channel, "bob", 4);
-        let server = cooldown_key(7, Per::Server, "bob", 4);
+        let (seven, four) = (Id::Num(7), Id::Num(4));
+        let member = cooldown_key(&seven, Per::Member, "bob", &four);
+        let other = cooldown_key(&seven, Per::Member, "carol", &four);
+        let channel = cooldown_key(&seven, Per::Channel, "bob", &four);
+        let server = cooldown_key(&seven, Per::Server, "bob", &four);
         assert_eq!(member, "7:m:bob");
         assert_eq!(channel, "7:c:4");
         assert_eq!(server, "7:s");
-        assert_eq!(cooldown_key(7, Per::Channel, "carol", 4), channel);
+        assert_eq!(cooldown_key(&seven, Per::Channel, "carol", &four), channel);
         assert!(c.ready(&member, 100, 60));
         c.ran(&member, 100);
         assert!(!c.ready(&member, 159, 60));
@@ -384,5 +639,68 @@ mod tests {
         assert!(!staff_action_rate(&entries, "alice", Some(now), 5, 2, now));
         let old: Vec<AuditEntry> = (0..6).map(|_| entry("alice", now - 121)).collect();
         assert!(!staff_action_rate(&old, "alice", None, 5, 2, now));
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+    use crate::eval::{Content, Member};
+
+    fn sent(who: &str, at: i64, channel: i64, text: &str) -> Event {
+        Event {
+            kind: "message_sent".into(),
+            at,
+            channel: Some(Id::Num(channel)),
+            member: Some(Member {
+                name: who.into(),
+                ..Member::default()
+            }),
+            content: Some(Content {
+                text: Some(text.into()),
+                ..Content::default()
+            }),
+            ..Event::default()
+        }
+    }
+
+    #[test]
+    fn memory_keeps_sends_texts_and_runs_per_scope() {
+        let mut m = Memory::default();
+        m.observe("a", &sent("bob", 100, 5, "hi"));
+        m.observe("a", &sent("bob", 101, 6, "HI"));
+        m.observe("b", &sent("bob", 101, 5, "hi"));
+        assert_eq!(m.sends("a", "bob", None, 101, 10), 2);
+        assert_eq!(m.sends("a", "bob", Some(&Id::Num(5)), 101, 10), 1);
+        assert_eq!(m.sends("b", "bob", None, 101, 10), 1);
+        assert_eq!(m.copies("a", "bob", "hi", 101, 10), 2);
+        assert!(m.ready("a", "k", 100, 60));
+        m.ran("a", "k", 100);
+        assert!(!m.ready("a", "k", 159, 60));
+        assert!(m.ready("b", "k", 159, 60));
+        let mut guest = sent("g", 100, 5, "hi");
+        guest.author = Author::Guest;
+        m.observe("a", &guest);
+        assert_eq!(m.sends("a", "g", None, 101, 10), 0);
+    }
+
+    #[test]
+    fn memory_forgets_the_key_used_longest_ago_past_its_cap() {
+        let mut m = Memory::new(6);
+        for (i, who) in ["a", "b"].iter().enumerate() {
+            m.observe("s", &sent(who, 100 + i as i64, 5, "x"));
+        }
+        assert_eq!(m.len(), 6);
+        m.observe("s", &sent("a", 102, 5, "y"));
+        m.observe("s", &sent("c", 103, 5, "x"));
+        assert_eq!(m.len(), 6);
+        assert_eq!(m.sends("s", "a", None, 103, 10), 2);
+        assert_eq!(m.sends("s", "b", None, 103, 10), 0);
+        assert_eq!(m.sends("s", "c", None, 103, 10), 1);
+        for t in 0..10_000 {
+            m.ran("s", &format!("k{}", t % 3), t);
+        }
+        assert_eq!(m.len(), 6);
+        assert!(m.order.len() <= 4 * 6 + 1);
     }
 }

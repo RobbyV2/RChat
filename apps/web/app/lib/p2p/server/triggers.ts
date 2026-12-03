@@ -1,0 +1,487 @@
+import { NO_RUNS, runsHere } from '../../automation_device'
+import {
+  type AutoEvent,
+  type AutoMember,
+  type Detectors,
+  detectors,
+  localTime,
+  needsProblems,
+  ready,
+  type Verdict,
+} from '../../automation'
+import { isRecord } from '../../bytes'
+import { rulesOf } from '../acl/rules'
+import type { Summary } from '../acl/summary'
+import type { AutoDoc, Docs, Held } from '../automation_docs'
+import { randomBytes } from '../canonical'
+import { shownReaction, type MsgContent } from '../content'
+import { serverWire, type EventRecord } from '../db'
+import { readPurge } from '../purge'
+import { isOwner, memberOf, outranks, permsOf } from '../state'
+import { assembled, memberRole, waits } from './admission'
+import type { ServerCtx } from './context'
+import { roomDocs } from './docs'
+import { carry, type Carried, managesHere, take, type Taken, type Turn } from './runner'
+
+// The events of a P2P server as its automations read them, from the records this device admits,
+// and the device's part in running them: each event is observed once by the device's detector
+// windows, every live automation doc is evaluated on it by the shared rules, and a doc it fires
+// goes to `take`, where the members online who run automations take turns.
+
+// An event and a key that names it alike on every device.
+export interface Keyed {
+  key: string
+  event: AutoEvent
+}
+
+// What mapping reads besides the records: the room's state, the Member role of its onboarding,
+// and the events records point at.
+export interface Lookup {
+  s: Summary
+  memberRole: string | null
+  name: (ik: string) => string
+  target: (id: string) => Promise<EventRecord | undefined>
+  reactions: (msg: EventRecord) => Promise<Record<string, number>>
+  hidden: (id: string) => boolean
+}
+
+const PENDING = 1
+const seconds = (ms: number) => Math.floor(ms / 1000)
+
+const AUDIT: Record<string, string> = {
+  kick: 'member.kick',
+  ban: 'member.ban',
+  unban: 'member.unban',
+  assign: 'role.assign',
+  revoke: 'role.unassign',
+  role_create: 'role.create',
+  role_bits: 'role.update',
+  role_meta: 'role.update',
+  role_move: 'role.reorder',
+  role_del: 'role.delete',
+  chperm: 'channel.perm_set',
+  settings: 'server.update',
+  code: 'access.invite_code',
+}
+
+const LEFT: Record<string, { kicked: boolean; banned: boolean }> = {
+  leave: { kicked: false, banned: false },
+  kick: { kicked: true, banned: false },
+  ban: { kicked: false, banned: true },
+}
+
+const contentOf = (r: EventRecord): Record<string, unknown> => {
+  const c = serverWire(r).c
+  return isRecord(c) ? c : {}
+}
+
+const str = (x: unknown) => (typeof x === 'string' ? x : undefined)
+
+export const memberFacts = (l: Lookup, ik: string): AutoMember => {
+  const m = memberOf(l.s, ik)
+  const joined = m?.m === 'join' && m.joinTs !== undefined ? seconds(m.joinTs) : undefined
+  return {
+    name: ik,
+    display: l.name(ik),
+    roles: m?.m === 'join' ? [...m.roles] : [],
+    bits: permsOf(l.s, ik),
+    ...(joined !== undefined ? { joined_at: joined } : {}),
+    ...(waits(l.s, l.memberRole, ik) ? { gate: PENDING } : {}),
+  }
+}
+
+const spot = (s: Summary, ch: string) => {
+  const cat = s.chcats[ch]?.cat
+  return { channel: ch, ...(cat ? { category: cat } : {}) }
+}
+
+const mentionsOf = (m: MsgContent) => [
+  ...(Array.isArray(m.mentions) ? m.mentions.filter(x => typeof x === 'string') : []),
+  ...(Array.isArray(m.roles) ? m.roles.filter(x => typeof x === 'string').map(r => `r${r}`) : []),
+  ...(m.everyone === true ? ['everyone'] : []),
+  ...(m.here === true ? ['here'] : []),
+]
+
+const shownMessage = (l: Lookup, r: EventRecord | undefined): r is EventRecord =>
+  !!r && r.type === 'msg' && !!r.chan && !r.redacted && !r.purged && !l.hidden(r.id)
+
+// The events of records just stored. Guests' bridge posts, records this device doesn't
+// show, and kinds and fields no trigger reads are passed over.
+export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promise<Keyed[]> {
+  const out: Keyed[] = []
+  const add = (key: string, event: AutoEvent) => out.push({ key: `${event.kind}\n${key}`, event })
+  for (const r of recs) {
+    const at = seconds(r.effTs)
+    const c = contentOf(r)
+    if (r.layer !== 'c') {
+      if (r.aseq === undefined) continue
+      const to = str(c.to)
+      const by = r.sender
+      const audit = AUDIT[r.type]
+      if (r.type === 'join')
+        add(r.id, {
+          kind: 'member_joined',
+          at,
+          member: memberFacts(l, r.sender),
+          ...(str(c.code) ? { via: 'link' } : {}),
+        })
+      else if (r.type in LEFT) {
+        const who = r.type === 'leave' ? r.sender : to
+        if (who)
+          add(r.id, {
+            kind: 'member_left',
+            at,
+            member: memberFacts(l, who),
+            ...(who !== by ? { by } : {}),
+            ...LEFT[r.type],
+          })
+      } else if ((r.type === 'assign' || r.type === 'revoke') && to && str(c.role)) {
+        const role = c.role as string
+        const admitted = r.type === 'assign' && role === l.memberRole
+        add(r.id, {
+          kind: admitted ? 'member_admitted' : r.type === 'assign' ? 'role_added' : 'role_removed',
+          at,
+          member: memberFacts(l, to),
+          ...(admitted ? {} : { role }),
+          by,
+        })
+      } else if (r.type === 'profile')
+        add(r.id, { kind: 'profile_updated', at, member: memberFacts(l, r.sender) })
+      if (audit)
+        add(`${r.id}\naudit`, {
+          kind: 'audit_entry',
+          at,
+          action: audit,
+          by,
+          ...(to ? { member: memberFacts(l, to) } : {}),
+        })
+      continue
+    }
+    if (r.redacted || r.purged || l.hidden(r.id)) continue
+    if (r.type === 'msg' && r.chan) {
+      const m = c as unknown as MsgContent
+      if ('g' in c || typeof m.body !== 'string') continue
+      add(r.id, {
+        kind: 'message_sent',
+        at,
+        ...spot(l.s, r.chan),
+        member: memberFacts(l, r.sender),
+        author: m.hook !== undefined ? { kind: 'webhook' } : { kind: 'member' },
+        message: r.id,
+        content: {
+          text: m.body,
+          mentions: mentionsOf(m),
+          attachments: Array.isArray(m.att) ? m.att.length : 0,
+          poll: m.poll !== undefined,
+          reply: typeof m.reply === 'string',
+          thread: !!(r.thread ?? m.thread),
+        },
+      })
+    } else if (r.type === 'edit' && typeof c.body === 'string' && str(c.target)) {
+      const t = await l.target(c.target as string)
+      if (!shownMessage(l, t) || t.sender !== r.sender) continue
+      const m = contentOf(t) as unknown as MsgContent
+      if ('g' in m) continue
+      add(r.id, {
+        kind: 'message_edited',
+        at,
+        ...spot(l.s, t.chan as string),
+        member: memberFacts(l, t.sender),
+        message: t.id,
+        content: {
+          text: c.body,
+          mentions: mentionsOf(m),
+          attachments: Array.isArray(m.att) ? m.att.length : 0,
+          poll: m.poll !== undefined,
+          reply: typeof m.reply === 'string',
+          thread: !!(t.thread ?? m.thread),
+        },
+      })
+    } else if (r.type === 'redact' && str(c.target)) {
+      const t = await l.target(c.target as string)
+      if (!t || t.type !== 'msg' || !t.chan) continue
+      add(r.id, {
+        kind: 'message_deleted',
+        at,
+        ...spot(l.s, t.chan),
+        member: memberFacts(l, t.sender),
+        message: t.id,
+        ...(t.sender !== r.sender ? { by: r.sender } : {}),
+      })
+    } else if (r.type === 'purge' && r.chan) {
+      for (const id of readPurge(c)?.ids ?? []) {
+        const t = await l.target(id)
+        add(`${r.id}\n${id}`, {
+          kind: 'message_deleted',
+          at,
+          ...spot(l.s, r.chan),
+          ...(t?.type === 'msg' ? { member: memberFacts(l, t.sender) } : {}),
+          message: id,
+          by: r.sender,
+        })
+      }
+    } else if (r.type === 'react' && typeof c.on === 'boolean' && shownReaction(c)) {
+      const t = await l.target(str(c.target) ?? '')
+      if (!shownMessage(l, t)) continue
+      add(r.id, {
+        kind: c.on ? 'reaction_added' : 'reaction_removed',
+        at,
+        ...spot(l.s, t.chan as string),
+        member: memberFacts(l, r.sender),
+        message: t.id,
+        emoji: c.key as string,
+        content: { reactions: await l.reactions(t) },
+      })
+    }
+  }
+  return out
+}
+
+// A report a moderator's device took (`greport`).
+export const reportEvent = (
+  l: Lookup,
+  id: string,
+  from: string,
+  reason: string,
+  atMs: number
+): Keyed => ({
+  key: `report_filed\n${id}`,
+  event: { kind: 'report_filed', at: seconds(atMs), member: memberFacts(l, from), reason },
+})
+
+// What one run carried out on this device.
+export interface AutomationRan {
+  automation: string
+  event: string
+  verdict: Verdict
+  carried: { aid: string; kind: string; carried: Carried }[]
+}
+
+const MEMBER_ACTIONS = new Set([
+  'block',
+  'delete_message',
+  'timeout',
+  'kick',
+  'ban',
+  'hold',
+  'quarantine',
+  'strip_roles',
+  'add_role',
+  'remove_role',
+  'toggle_role',
+])
+const MODERATION = new Set(['kick', 'ban', 'delete_message', 'timeout'])
+
+const actionsOf = (body: Record<string, unknown>) =>
+  (Array.isArray(body.actions) ? body.actions : []).flatMap(a =>
+    isRecord(a) && typeof a.type === 'string' && typeof a.aid === 'string'
+      ? [{ aid: a.aid, kind: a.type }]
+      : []
+  )
+
+const DRAWS = 10
+const draws = () => [...randomBytes(DRAWS)].map(b => b % 100)
+
+// Whether the doc's author and this runner both hold what its actions need and outrank the
+// member they act on.
+const allowedOf = (doc: Held<AutoDoc>, me: string, target: string | undefined) => (s: Summary) => {
+  const body = doc.doc.body
+  const rules = rulesOf(s.rules)
+  const covers = (ik: string) =>
+    isOwner(s, ik) ||
+    needsProblems(body, {
+      rules,
+      textChannels: [],
+      voiceChannels: [],
+      categories: [],
+      roles: {},
+      ownerBits: permsOf(s, ik),
+      views: [],
+    }).length === 0
+  const onMember = actionsOf(body).some(a => MEMBER_ACTIONS.has(a.kind))
+  const above = (ik: string) => !onMember || !target || outranks(s, ik, target)
+  return covers(doc.author) && covers(me) && above(doc.author) && above(me)
+}
+
+// The turn of a doc that an event fired.
+export const turnOf = (
+  cx: ServerCtx,
+  room: string,
+  doc: Held<AutoDoc>,
+  e: Keyed,
+  verdict: Verdict
+): Turn => {
+  const actions = actionsOf(doc.doc.body)
+  const options = doc.doc.body.options
+  return {
+    room,
+    event: `${e.key}\n${doc.doc.id}`,
+    authors: [doc.author],
+    automation: doc.doc.id,
+    locked: isRecord(options) && options.locked === true,
+    pausable: true,
+    moderation: actions.some(a => MODERATION.has(a.kind)),
+    allowed: allowedOf(doc, cx.me, e.event.member?.name),
+    eligible: managesHere,
+    done: () => false,
+    act: () => {
+      cx.deps.automationRan?.(room, {
+        automation: doc.doc.id,
+        event: e.key,
+        verdict,
+        carried: actions.map(a => ({ ...a, carried: carry(a.kind) })),
+      })
+      return Promise.resolve()
+    },
+  }
+}
+
+interface TriggerState {
+  d: Detectors
+  docs: Map<string, { mark: string; docs: Docs }>
+  // `join_rate` events this device fired, by room: each window at most once.
+  rated: Map<string, string[]>
+}
+
+const states = new WeakMap<object, TriggerState>()
+const RATED_KEPT = 64
+
+const stateOf = (cx: ServerCtx): TriggerState => {
+  let st = states.get(cx)
+  if (!st) {
+    st = { d: detectors(), docs: new Map(), rated: new Map() }
+    states.set(cx, st)
+  }
+  return st
+}
+
+const docCount = (cx: ServerCtx, room: string, kind: string) =>
+  cx.db.countFromIndex(
+    'events',
+    'room_type_sort',
+    IDBKeyRange.bound([room, kind, ''], [room, kind, '￿'])
+  )
+
+// The docs that apply, read again when the room's ACL state or its docs changed.
+const docsOf = async (cx: ServerCtx, st: TriggerState, room: string, autos: number) => {
+  const mark = `${cx.sumOf(room).count}:${autos}:${await docCount(cx, room, 'onb')}`
+  const kept = st.docs.get(room)
+  if (kept?.mark === mark) return kept.docs
+  const docs = await roomDocs(cx, room)
+  st.docs.set(room, { mark, docs })
+  return docs
+}
+
+const lookupOf = async (cx: ServerCtx, room: string, docs: Docs, recs: readonly EventRecord[]) => {
+  const s = cx.sumOf(room)
+  const content = recs.filter(r => r.layer === 'c' && !r.redacted && !r.purged)
+  const shown = content.length
+    ? await cx.host.display(
+        room,
+        content.map(r => r.id)
+      )
+    : []
+  const hidden = new Set(content.filter((_, i) => shown[i]?.hidden).map(r => r.id))
+  const role = memberRole(assembled(docs), s)
+  const look: Lookup = {
+    s,
+    memberRole: role,
+    name: ik => cx.nameOf(ik, room),
+    target: async id => {
+      const t = await cx.db.get('events', id)
+      return t && t.room === room ? t : undefined
+    },
+    reactions: async msg => {
+      const [row] = await cx.rows(room, [msg])
+      return Object.fromEntries((row?.reactions ?? []).map(x => [x.key, x.count]))
+    },
+    hidden: id => hidden.has(id),
+  }
+  return look
+}
+
+const firstTime = (st: TriggerState, room: string, key: string) => {
+  const seen = st.rated.get(room) ?? []
+  if (seen.includes(key)) return false
+  st.rated.set(room, [...seen, key].slice(-RATED_KEPT))
+  return true
+}
+
+// Evaluates every live doc of the room on one event and takes a turn on each it fires. With
+// `once`, each doc takes a turn on the event's key at most once on this device.
+async function fire(
+  cx: ServerCtx,
+  st: TriggerState,
+  room: string,
+  docs: Docs,
+  e: Keyed,
+  once = false
+): Promise<Taken[]> {
+  const rules = cx.sumOf(room).rules
+  const taken: Promise<Taken>[] = []
+  for (const doc of docs.autos) {
+    const body = doc.doc.body
+    const verdict = st.d.fires(room, {
+      id: doc.doc.id,
+      body,
+      rules,
+      event: e.event,
+      draws: draws(),
+      local: localTime(typeof body.tz === 'string' ? body.tz : 'UTC', e.event.at),
+    })
+    if (!verdict.fires) continue
+    const turn = turnOf(cx, room, doc, e, verdict)
+    if (!once || firstTime(st, room, turn.event)) taken.push(take(cx, turn))
+  }
+  return Promise.all(taken)
+}
+
+// Runs the automations of `room` on events this device just took, when it runs automations
+// there. A room without automation docs costs one count and never loads the shared rules.
+export async function runEvents(
+  cx: ServerCtx,
+  room: string,
+  events: (look: Lookup) => Promise<Keyed[]>,
+  recs: readonly EventRecord[] = []
+): Promise<Taken[]> {
+  const s = cx.sumOf(room)
+  if (s.upgraded || s.rules === null) return []
+  if (!runsHere(cx.deps.automations?.() ?? NO_RUNS, room, managesHere(s, cx.me))) return []
+  const autos = await docCount(cx, room, 'auto')
+  if (!autos) return []
+  await ready()
+  const st = stateOf(cx)
+  const docs = await docsOf(cx, st, room, autos)
+  if (!docs.autos.length) return []
+  const look = await lookupOf(cx, room, docs, recs)
+  const taken: Promise<Taken[]>[] = []
+  const rateDocs = docs.autos.filter(
+    a => isRecord(a.doc.body.trigger) && a.doc.body.trigger.type === 'join_rate'
+  )
+  for (const e of await events(look)) {
+    st.d.observe(room, e.event)
+    taken.push(fire(cx, st, room, docs, e))
+    if (e.event.kind !== 'member_joined' || !rateDocs.length) continue
+    const rates = st.d.joinRates(
+      room,
+      e.event.at,
+      rateDocs.map(a => a.doc.body)
+    )
+    for (const rate of rates)
+      taken.push(
+        fire(
+          cx,
+          st,
+          room,
+          { ...docs, autos: rateDocs },
+          { key: `join_rate\n${rate.key}`, event: rate.event },
+          true
+        )
+      )
+  }
+  return (await Promise.all(taken)).flat()
+}
+
+// Records just stored.
+export const runStored = (cx: ServerCtx, room: string, recs: readonly EventRecord[]) =>
+  recs.length ? runEvents(cx, room, look => autoEvents(recs, look), recs) : Promise.resolve([])

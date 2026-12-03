@@ -3,11 +3,14 @@
 //! that does nothing: `false`, no value, or an empty list.
 
 use rchat_automation::access::{self, Rank, Reach, Run, Standing, Tie, Tier};
+use rchat_automation::detect::{self, Env, Memory};
+use rchat_automation::eval::{self, Verdict};
 use rchat_automation::model::Automation;
 use rchat_automation::model::Id;
 use rchat_automation::onboarding::{self, Facts, Onboarding, Part, Rules};
 use rchat_automation::panel::{self, Change, Event, Mode, Press, Want};
 use rchat_automation::runner::{self, Post};
+use rchat_automation::schedule::{Clock, Day};
 use rchat_automation::template::{self, Vars};
 use rchat_automation::validate;
 use rchat_automation::{grants, keywords, links, regex};
@@ -583,4 +586,128 @@ pub fn automation_map_roles(body: &str, roles: &str) -> Option<String> {
         .map(|(from, to)| (Id::Str(from), Id::Str(to)))
         .collect();
     Some(write(&a.map_roles(&map)?))
+}
+
+#[derive(Deserialize)]
+struct StoredLocal {
+    day: Day,
+    at: Clock,
+}
+
+/// One device's draws and the local time of the automation's zone, as the caller gives them.
+struct Given {
+    draws: Vec<u8>,
+    local: Option<(Day, Clock)>,
+}
+
+impl Env for Given {
+    fn draw(&mut self) -> u8 {
+        match self.draws.is_empty() {
+            true => 100,
+            false => self.draws.remove(0),
+        }
+    }
+
+    fn local(&self, _tz: &str, _at: i64) -> Option<(Day, Clock)> {
+        self.local
+    }
+}
+
+#[derive(Deserialize)]
+struct StoredFire {
+    id: Id,
+    body: Automation,
+    /// The P2P rules version: the doc is read as a P2P server reads it and member bits are its
+    /// wire bits. `None` reads it as a hosted server does.
+    #[serde(default)]
+    rules: Option<i64>,
+    event: eval::Event,
+    #[serde(default)]
+    draws: Vec<u8>,
+    #[serde(default)]
+    local: Option<StoredLocal>,
+}
+
+/// The detector windows of this device (`detect::Memory`), and the evaluator over them.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct Detectors {
+    memory: Memory,
+}
+
+#[wasm_bindgen]
+impl Detectors {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Detectors {
+        Detectors::default()
+    }
+
+    /// Takes an event of `scope` (a server or room) into the windows, once, before automations are
+    /// evaluated on it.
+    pub fn observe(&mut self, scope: &str, event: &str) {
+        if let Some(ev) = read::<eval::Event>(event) {
+            self.memory.observe(scope, &ev);
+        }
+    }
+
+    /// The `join_rate` events the joins of `scope` make at `at` for the triggers of `bodies`, as
+    /// `[{key, event}]`.
+    pub fn join_rates(&self, scope: &str, at: f64, bodies: &str) -> String {
+        let bodies: Vec<Automation> = read::<Vec<serde_json::Value>>(bodies)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|b| serde_json::from_value(b).ok())
+            .collect();
+        let rates = self
+            .memory
+            .join_rates(scope, at as i64, bodies.iter().map(|a| &a.trigger));
+        write(
+            &rates
+                .into_iter()
+                .map(|(key, event)| serde_json::json!({"key": key, "event": event}))
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    /// Whether an event fires an automation, with each condition's result (`eval::Verdict`). A
+    /// body or an event that can't be read fires nothing.
+    pub fn fires(&mut self, scope: &str, input: &str) -> String {
+        let Some(StoredFire {
+            id,
+            body,
+            rules,
+            mut event,
+            draws,
+            local,
+        }) = read::<StoredFire>(input)
+        else {
+            return write(&Verdict::default());
+        };
+        let (body, compiled) = match rules {
+            Some(rules) => {
+                let body = body.without_preset();
+                let compiled = validate::validate_p2p(&body, rules);
+                if let Some(m) = &mut event.member {
+                    m.bits = from_wire(u32::try_from(m.bits).unwrap_or(0), rules);
+                }
+                (body, compiled)
+            }
+            None => {
+                let compiled = validate::validate(&body, &validate::Caps::default());
+                (body, compiled)
+            }
+        };
+        let Ok(compiled) = compiled else {
+            return write(&Verdict::default());
+        };
+        let mut stores = detect::Detectors {
+            memory: &mut self.memory,
+            scope,
+            env: Given {
+                draws,
+                local: local.map(|l| (l.day, l.at)),
+            },
+        };
+        write(&eval::fires(&id, &body, &compiled, &event, &mut stores))
+    }
 }

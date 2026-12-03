@@ -3429,9 +3429,14 @@ pub(crate) async fn insert_member_locked(
     if inserted > 0 {
         shift_member_count(tx, server, 1).await?;
         access.spend_ticket(tx).await?;
+        let mut via = match pass.managed() {
+            true => "managed",
+            false => "open",
+        };
         if let Some(id) = access.password_id()
             && let Some((kind, label, maker)) = crate::api::passwords::joined_with(tx, id).await?
         {
+            via = crate::api::passwords::kind_word(kind);
             let mut details = Details::new().set("kind", crate::api::passwords::kind_word(kind));
             if kind == crate::api::passwords::PasswordKind::Link
                 && let Some(maker) = maker
@@ -3447,6 +3452,7 @@ pub(crate) async fn insert_member_locked(
             .await?;
         }
         let gate = enter(db, tx, settings, server, username, joining, now()).await?;
+        crate::automations::members::joined(tx, server, username, via, gate).await?;
         let notice = match gate {
             rchat_automation::onboarding::Gate::In => {
                 post_system(tx, server, username, SystemKind::Join).await?
@@ -3629,6 +3635,7 @@ pub(crate) async fn end_membership(
     conn: &mut sqlx::AnyConnection,
     server: &str,
     username: &str,
+    how: crate::automations::members::Left<'_>,
 ) -> sqlx::Result<Option<Ended>> {
     let announced: bool =
         sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
@@ -3661,6 +3668,7 @@ pub(crate) async fn end_membership(
         return Ok(None);
     }
     end_links_of(conn, server, username, now()).await?;
+    crate::automations::members::left(conn, server, username, how).await?;
     sqlx::query("UPDATE member_onboarding SET left_at = $3, granted = '[]' WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(username)
@@ -3732,7 +3740,13 @@ pub(crate) async fn leave_server(
     let key = access.name().to_string();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, &key).await?;
-    let ended = end_membership(&mut tx, &key, &user.username).await?;
+    let ended = end_membership(
+        &mut tx,
+        &key,
+        &user.username,
+        crate::automations::members::Left::Leave,
+    )
+    .await?;
     tx.commit().await?;
     match ended {
         None => Err(ApiError::invalid("Not a member", "username")),
@@ -5239,7 +5253,17 @@ pub(crate) async fn kick_member(
     let (key, target) = (kick.server().to_string(), kick.target().to_string());
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, &key).await?;
-    let ended = end_membership(&mut tx, &key, &target).await?;
+    let by = kick
+        .actor()
+        .named()
+        .unwrap_or(crate::automations::produce::STAFF);
+    let ended = end_membership(
+        &mut tx,
+        &key,
+        &target,
+        crate::automations::members::Left::Kick(by),
+    )
+    .await?;
     if ended.is_some() {
         audit::record(
             &mut tx,
@@ -5370,7 +5394,14 @@ pub(crate) async fn ban_member(
         )
         .await?;
     }
-    let ended = end_membership(&mut tx, &key, target).await?;
+    let by = actor.named().unwrap_or(crate::automations::produce::STAFF);
+    let ended = end_membership(
+        &mut tx,
+        &key,
+        target,
+        crate::automations::members::Left::Ban(by),
+    )
+    .await?;
     if changed || ended.is_some() {
         audit::record(
             &mut tx,
@@ -5720,6 +5751,9 @@ async fn set_admin(
     .execute(&mut *tx)
     .await?
     .rows_affected();
+    if changed > 0 {
+        crate::automations::members::rights(&mut tx, server, target).await?;
+    }
     if let Some((was_admin, was_perms)) = was
         && (was_admin != is_admin || (is_admin && was_perms != 0))
     {
@@ -5880,7 +5914,10 @@ pub(crate) async fn transfer_admin(
     .fetch_optional(&mut *tx)
     .await?
     {
-        Some(r) => r.try_get(0)?,
+        Some(r) => {
+            crate::automations::members::rights(&mut tx, &key, &target).await?;
+            r.try_get(0)?
+        }
         None => return Err(not_found("Not a member")),
     };
     let granted = perm_bits(true, stored, 0);
@@ -5908,6 +5945,9 @@ pub(crate) async fn transfer_admin(
     .execute(&mut *tx)
     .await?
     .rows_affected();
+    if revoked > 0 {
+        crate::automations::members::rights(&mut tx, &key, &user.username).await?;
+    }
     let actor = match revoked {
         0 => actor,
         _ => access.own_act(&user.username),
@@ -6031,6 +6071,7 @@ pub(crate) async fn set_admin_perms(
         .await?.rows_affected() == 0 {
         return Err(ApiError::conflict(StatusCode::CONFLICT, "Admin permissions changed. Refresh and try again."));
     }
+    crate::automations::members::rights(&mut tx, &key, &target).await?;
     if old != new {
         audit::record(
             &mut tx,
@@ -6858,6 +6899,7 @@ pub(crate) async fn delete_role(
         .staff_if(bypassed);
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, &key).await?;
+    crate::automations::members::role_deleted(&mut tx, &key, id).await?;
     let gone = sqlx::query("DELETE FROM roles WHERE id = $1 RETURNING name, color, perms")
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -7025,7 +7067,8 @@ pub(crate) async fn assign_role(
         ));
     }
     let actor = actor.staff_if(access.site_admin() && !gives(member, own));
-    let added = roles::assign(&mut tx, &locked, &target).await?;
+    let by = (target != user.username).then_some(user.username.as_str());
+    let added = roles::assign(&mut tx, &locked, &target, by).await?;
     if added > 0 {
         record_role_member(
             &mut tx,
@@ -7117,7 +7160,8 @@ pub(crate) async fn unassign_role(
         .staff_if(bypassed);
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, &key).await?;
-    let removed = revoke_role(&mut tx, &key, &target, id).await?;
+    let by = (target != user.username).then_some(user.username.as_str());
+    let removed = revoke_role(&mut tx, &key, &target, id, by).await?;
     if removed > 0 {
         record_role_member(
             &mut tx,
@@ -7139,13 +7183,15 @@ pub(crate) async fn unassign_role(
     }
 }
 
+/// Gives role `id` to `username`, `by` someone else when named.
 pub(crate) async fn grant_role(
     tx: &mut AnyConnection,
     server: &str,
     username: &str,
     id: i64,
+    by: Option<&str>,
 ) -> sqlx::Result<u64> {
-    Ok(sqlx::query(
+    let added = sqlx::query(
         "INSERT INTO user_roles(server, username, role_id) VALUES($1, $2, $3) ON CONFLICT(server, username, role_id) DO NOTHING",
     )
     .bind(server)
@@ -7153,14 +7199,20 @@ pub(crate) async fn grant_role(
     .bind(id)
     .execute(&mut *tx)
     .await?
-    .rows_affected())
+    .rows_affected();
+    if added > 0 {
+        crate::automations::members::role(tx, server, username, id, true, by).await?;
+    }
+    Ok(added)
 }
 
+/// Takes role `id` from `username`, `by` someone else when named.
 pub(crate) async fn revoke_role(
     tx: &mut AnyConnection,
     server: &str,
     username: &str,
     id: i64,
+    by: Option<&str>,
 ) -> sqlx::Result<u64> {
     sqlx::query("DELETE FROM sso_grants WHERE server = $1 AND username = $2 AND role_id = $3")
         .bind(server)
@@ -7168,15 +7220,18 @@ pub(crate) async fn revoke_role(
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    Ok(
+    let removed =
         sqlx::query("DELETE FROM user_roles WHERE server = $1 AND username = $2 AND role_id = $3")
             .bind(server)
             .bind(username)
             .bind(id)
             .execute(&mut *tx)
             .await?
-            .rows_affected(),
-    )
+            .rows_affected();
+    if removed > 0 {
+        crate::automations::members::role(tx, server, username, id, false, by).await?;
+    }
+    Ok(removed)
 }
 
 /// Tells the server and `username` which roles they hold now (the whole server reloads its

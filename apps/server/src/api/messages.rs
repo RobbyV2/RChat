@@ -1872,6 +1872,20 @@ pub(in crate::api) async fn insert_message(
     }
     crate::api::scheduled::finish_in(&mut tx, claim, id, t).await?;
     let (published_at, publish_missed) = budget.finish(state, &mut tx, auto, id, t).await?;
+    if let Some(channel) = channel_id {
+        let webhook = hook.is_some();
+        let text = sealed.is_none().then_some(content.as_str());
+        Box::pin(crate::automations::produce::message_sent(
+            &mut tx,
+            state,
+            channel,
+            id,
+            &user.username,
+            webhook,
+            text,
+        ))
+        .await?;
+    }
     tx.commit().await?;
     let media = media.map(|m| MediaRef { alt, ..m });
     if let Some(file) = later {
@@ -3533,6 +3547,21 @@ pub(crate) async fn delete_message(
     let scope = message.scope();
     let pinged = pinged_by(&state.db, id).await?;
     let mut tx = state.db.begin().await?;
+    if let Some(channel) = scope.channel_id() {
+        let by = match scope.author() == user.username {
+            true => crate::automations::produce::DeletedBy::Author,
+            false => crate::automations::produce::DeletedBy::Member(&user.username),
+        };
+        Box::pin(crate::automations::produce::message_deleted(
+            &mut tx,
+            &state,
+            channel,
+            id,
+            scope.author(),
+            by,
+        ))
+        .await?;
+    }
     crate::db::messages::delete(&mut tx, right).await?;
     if let Some((server, actor, channel)) = audit {
         audit::record(
@@ -3809,6 +3838,19 @@ pub(crate) async fn edit_message(
         )
         .await?;
         crate::db::messages::lock(&state.db, &mut write.0, right.message().key()).await?;
+        if content != old
+            && let Some(channel) = message.scope().channel_id()
+        {
+            Box::pin(crate::automations::produce::message_edited(
+                &mut write.0,
+                &state,
+                channel,
+                id,
+                message.scope().author(),
+                &old,
+            ))
+            .await?;
+        }
         let text_only = store_edit(write, ring, edit).await?;
         let msg = message.scope();
         let (channel_id, dm_id, server, dm_users) = (

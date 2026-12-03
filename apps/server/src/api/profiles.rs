@@ -1869,9 +1869,14 @@ mod tests {
             0
         );
         let mut conn = db.acquire().await.expect("conn");
-        crate::api::servers::end_membership(&mut conn, "club", "carol")
-            .await
-            .expect("kick");
+        crate::api::servers::end_membership(
+            &mut conn,
+            "club",
+            "carol",
+            crate::automations::members::Left::Leave,
+        )
+        .await
+        .expect("kick");
         drop(conn);
         assert_eq!(count(db, "SELECT COUNT(*) FROM member_profiles").await, 0);
         done(state, path).await;

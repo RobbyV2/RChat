@@ -10,6 +10,7 @@ import { chanFactsOf, managesReports, membershipOf } from '../state'
 import { canView } from '../acl/rules'
 import { malformed, unentitled, volume } from '../strike'
 import type { ServerCtx } from './context'
+import { reportEvent, runEvents } from './triggers'
 import { ServerError } from './types'
 
 // Reports in a P2P room. A member's device sends one (`greport`) to the online members who
@@ -214,6 +215,9 @@ export async function onReport(cx: ServerCtx, m: Message, s: Session) {
   await trim(cx, room)
   answer(true)
   cx.reportsChanged(room)
+  void runEvents(cx, room, look =>
+    Promise.resolve([reportEvent(look, id, r.ik, m.reason as string, rec.at)])
+  ).catch(() => {})
 }
 
 // Past `KEPT_MAX` in a room: the oldest closed reports go first, then the oldest of whoever

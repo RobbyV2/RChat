@@ -783,6 +783,8 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         Who::Staff => (None, 1),
         Who::System => (None, 0),
     };
+    let actor_name = actor.cloned();
+    let server_name = server.clone();
     let entry: i64 = sqlx::query("INSERT INTO audit_log(server, actor, staff, action, target_kind, target_id, target_name, target_staff, details, created_at, automation_id) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id")
         .bind(server)
         .bind(actor)
@@ -798,6 +800,13 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         .fetch_one(&mut *conn)
         .await?
         .try_get(0)?;
+    let by = match &actor_name {
+        Some(name) => Some(name.as_str()),
+        None if staff == 1 => Some(crate::automations::produce::STAFF),
+        None => None,
+    };
+    crate::automations::produce::audited(&mut *conn, &server_name, entry, action.as_str(), by)
+        .await?;
     for (channel, private) in channels {
         sqlx::query("INSERT INTO audit_channels(entry_id, channel_id, private) VALUES($1, $2, $3)")
             .bind(entry)

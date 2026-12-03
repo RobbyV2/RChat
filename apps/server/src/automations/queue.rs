@@ -50,10 +50,12 @@ pub enum Kind {
     Personal,
     /// Pauses or resumes an automation by its owner's rights now.
     OwnerCheck,
+    /// Queues the events of one change for the servers past the first batch.
+    Fanout,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Event,
         Kind::Schedule,
         Kind::Undo,
@@ -61,6 +63,7 @@ impl Kind {
         Kind::Onboarding,
         Kind::Personal,
         Kind::OwnerCheck,
+        Kind::Fanout,
     ];
 
     pub fn name(self) -> &'static str {
@@ -72,6 +75,7 @@ impl Kind {
             Kind::Onboarding => "onboarding",
             Kind::Personal => "personal",
             Kind::OwnerCheck => "owner_check",
+            Kind::Fanout => "fanout",
         }
     }
 
@@ -82,7 +86,7 @@ impl Kind {
     /// Whether the job is dropped once `EXPIRES` past due. The others never expire.
     pub fn expires(self) -> bool {
         match self {
-            Kind::Event | Kind::Schedule => true,
+            Kind::Event | Kind::Schedule | Kind::Fanout => true,
             Kind::Undo | Kind::Finish | Kind::Onboarding | Kind::Personal | Kind::OwnerCheck => {
                 false
             }
@@ -96,7 +100,7 @@ pub struct Cause(Vec<i64>);
 
 impl Cause {
     /// The longest chain that still fires automations.
-    pub const MAX: usize = 3;
+    pub const MAX: usize = rchat_automation::eval::CHAIN_MAX;
 
     pub fn none() -> Cause {
         Cause(Vec::new())
@@ -113,7 +117,9 @@ impl Cause {
     /// Whether an event with this cause may fire automation `id`: never one already in the
     /// chain, and never past `MAX`.
     pub fn fires(&self, id: i64) -> bool {
-        self.0.len() < Cause::MAX && !self.0.contains(&id)
+        use rchat_automation::eval::{Author, Id, chained};
+        let ids: Vec<Id> = self.0.iter().map(|i| Id::Num(*i)).collect();
+        chained(&Id::Num(id), false, &Author::Member, &ids)
     }
 
     /// The cause of what a run of `id` does.
@@ -232,7 +238,7 @@ impl<'a> Claimable<'a> {
         Kind::ALL
             .into_iter()
             .filter(|k| match k {
-                Kind::Event | Kind::Schedule => self.automations.is_some(),
+                Kind::Event | Kind::Schedule | Kind::Fanout => self.automations.is_some(),
                 Kind::Onboarding => self.onboarding.is_some(),
                 Kind::Undo | Kind::Finish | Kind::Personal | Kind::OwnerCheck => true,
             })
@@ -454,8 +460,9 @@ pub async fn run_due(state: &AppState) -> sqlx::Result<usize> {
 
 /// Deletes what the engine no longer needs: dedupe keys past their time, effects older than
 /// `EFFECTS_KEEP`, runs older than `AUTOMATION_RUNS_KEEP_DAYS` or past `RUNS_KEPT` of their
-/// automation, and `event` and `schedule` jobs `EXPIRES` past due (each with a run that says
-/// so). `undo`, `finish`, `onboarding`, `personal` and `owner_check` jobs stay.
+/// automation, and `event`, `schedule` and `fanout` jobs `EXPIRES` past due (each of an
+/// automation with a run that says so). `undo`, `finish`, `onboarding`, `personal` and
+/// `owner_check` jobs stay.
 pub async fn sweep(db: &Db, limits: &Limits, t: i64) -> sqlx::Result<u64> {
     let mut total = expire(db, t - EXPIRES).await?;
     total += delete_batched(
@@ -487,7 +494,7 @@ async fn expire(db: &Db, before: i64) -> sqlx::Result<u64> {
     loop {
         let mut tx = db.begin().await?;
         let now = db_now(&mut tx).await?;
-        let rows = sqlx::query(AssertSqlSafe(format!("SELECT {JOB_COLUMNS} FROM automation_jobs WHERE kind IN ('event', 'schedule') AND due_at < $1 AND claimed_until < $2 ORDER BY due_at, id LIMIT $3")))
+        let rows = sqlx::query(AssertSqlSafe(format!("SELECT {JOB_COLUMNS} FROM automation_jobs WHERE kind IN ('event', 'schedule', 'fanout') AND due_at < $1 AND claimed_until < $2 ORDER BY due_at, id LIMIT $3")))
             .bind(before)
             .bind(now)
             .bind(SWEEP_BATCH)

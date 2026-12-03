@@ -581,6 +581,8 @@ export interface ServerDeps {
   automations?: () => import('../../automation_device').DeviceRuns
   // This device would run automations of `authors` in `room` and asks the member first.
   askAutomations?: (room: string, authors: string[]) => void
+  // What this device carried out of an automation at its turn.
+  automationRan?: (room: string, ran: import('./triggers').AutomationRan) => void
   // How we chose to show in a room, and whether the account appears offline everywhere else.
   statusChoice?: (room: string) => import('../../place_presence').StatusChoice
   appearsOffline?: () => boolean

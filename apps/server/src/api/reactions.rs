@@ -273,6 +273,18 @@ pub(crate) async fn add_reaction(
     )
     .await?;
     let count = store::emoji_count(&mut tx, resolved.key(), emoji).await?;
+    if added && let Some(channel) = resolved.scope().channel_id() {
+        Box::pin(crate::automations::produce::reaction(
+            &mut tx,
+            &state,
+            channel,
+            id,
+            &user.username,
+            emoji,
+            true,
+        ))
+        .await?;
+    }
     tx.commit().await?;
     let dm = right.into_dm();
     let target = Target {
@@ -318,6 +330,18 @@ pub(crate) async fn remove_reaction(
     store::lock(&state.db, &mut tx, resolved.key()).await?;
     let removed = store::unreact(&mut tx, resolved.key(), &user.username, emoji).await?;
     let count = store::emoji_count(&mut tx, resolved.key(), emoji).await?;
+    if removed && let Some(channel) = resolved.scope().channel_id() {
+        Box::pin(crate::automations::produce::reaction(
+            &mut tx,
+            &state,
+            channel,
+            id,
+            &user.username,
+            emoji,
+            false,
+        ))
+        .await?;
+    }
     tx.commit().await?;
     let target = Target {
         resolved,

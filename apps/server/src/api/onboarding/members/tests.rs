@@ -170,10 +170,15 @@ impl Club {
 
     async fn leave(&self) {
         let mut conn = self.state.db.acquire().await.expect("conn");
-        end_membership(&mut conn, "club", "frank")
-            .await
-            .expect("leave")
-            .expect("a member");
+        end_membership(
+            &mut conn,
+            "club",
+            "frank",
+            crate::automations::members::Left::Leave,
+        )
+        .await
+        .expect("leave")
+        .expect("a member");
     }
 }
 

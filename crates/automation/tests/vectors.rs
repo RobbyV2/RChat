@@ -31,12 +31,17 @@ impl StoredActor {
     }
 }
 use rchat_automation::budget::Gatherer;
+use rchat_automation::detect::{Detectors, Env, Memory};
+use rchat_automation::eval::{self, Event, Verdict};
 use rchat_automation::grants::{self, Refusal};
 use rchat_automation::keywords;
+use rchat_automation::model::Automation;
 use rchat_automation::onboarding::{self, Facts, Gate, Missing, Onboarding};
 use rchat_automation::panel::{self, Change, Mode, Press};
+use rchat_automation::schedule::{Clock, Day};
 use rchat_automation::template::{self, Span, Vars};
 use rchat_automation::timing;
+use rchat_automation::validate;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -627,6 +632,68 @@ fn components_vectors() {
     }
 }
 
+/// The side a vector runs on: its draws in order (none left: no draw passes) and one local time.
+struct Fixed {
+    draws: Vec<u8>,
+    local: Option<(Day, Clock)>,
+}
+
+impl Env for Fixed {
+    fn draw(&mut self) -> u8 {
+        match self.draws.is_empty() {
+            true => 100,
+            false => self.draws.remove(0),
+        }
+    }
+
+    fn local(&self, _tz: &str, _at: i64) -> Option<(Day, Clock)> {
+        self.local
+    }
+}
+
+#[derive(Deserialize)]
+struct Local {
+    day: Day,
+    at: Clock,
+}
+
+#[test]
+fn eval_vectors() {
+    let all = cases("eval");
+    assert!(all.len() >= 100);
+    for c in all {
+        let a: Automation = read(&c["automation"]);
+        let compiled = validate::validate(&a, &validate::Caps::default())
+            .unwrap_or_else(|p| panic!("{}: {p:?}", c["case"]));
+        let id: Id = read(&c["id"]);
+        let local = c.get("local").map(read::<Local>).map(|l| (l.day, l.at));
+        let draws: Vec<u8> = c.get("draws").map(read).unwrap_or_default();
+        let mut memory = Memory::default();
+        let before: Vec<Event> = c.get("before").map(read).unwrap_or_default();
+        for ev in &before {
+            memory.observe("s", ev);
+            let mut stores = Detectors {
+                memory: &mut memory,
+                scope: "s",
+                env: Fixed {
+                    draws: Vec::new(),
+                    local,
+                },
+            };
+            eval::fires(&id, &a, &compiled, ev, &mut stores);
+        }
+        let ev: Event = read(&c["event"]);
+        memory.observe("s", &ev);
+        let mut stores = Detectors {
+            memory: &mut memory,
+            scope: "s",
+            env: Fixed { draws, local },
+        };
+        let verdict = eval::fires(&id, &a, &compiled, &ev, &mut stores);
+        assert_eq!(verdict, read::<Verdict>(&c["out"]), "{}", c["case"]);
+    }
+}
+
 #[test]
 fn every_vector_file_is_replayed() {
     let dir = format!("{}/vectors", env!("CARGO_MANIFEST_DIR"));
@@ -640,6 +707,7 @@ fn every_vector_file_is_replayed() {
         [
             "access.json",
             "components.json",
+            "eval.json",
             "gather.json",
             "giveaway.json",
             "grants.json",

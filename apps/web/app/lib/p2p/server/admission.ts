@@ -61,7 +61,8 @@ const ID_MAX = 16
 const IN = 0
 const PENDING = 1
 
-const assembled = (docs: Docs): Record<string, unknown> => {
+// The onboarding config the docs make.
+export const assembled = (docs: Docs): Record<string, unknown> => {
   const parts = onboardingOf(docs)
   return assembleOnboarding(
     Object.fromEntries(

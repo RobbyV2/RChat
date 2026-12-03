@@ -1523,6 +1523,19 @@ pub(crate) async fn patch_me(
             .execute(&mut *tx)
             .await?;
     }
+    if avatar.is_some()
+        || bio.is_some()
+        || display_name
+            .as_ref()
+            .is_some_and(|n| *n != user.display_name)
+    {
+        Box::pin(crate::automations::produce::profile(
+            &mut tx,
+            &state,
+            &user.username,
+        ))
+        .await?;
+    }
     tx.commit().await?;
     let stored = stored_account(&state, &user.username).await?;
     let user_ref = UserRef::from_user(&stored);
