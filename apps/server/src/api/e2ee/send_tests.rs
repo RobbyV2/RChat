@@ -18,7 +18,7 @@ use crate::e2ee::content::PLACEHOLDER;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
-fn bearer(token: &str) -> HeaderMap {
+pub(super) fn bearer(token: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::AUTHORIZATION,
@@ -27,7 +27,7 @@ fn bearer(token: &str) -> HeaderMap {
     headers
 }
 
-fn envelope(gid: &str, epoch: u64, leaf: u32, timer: u32, window: u32) -> String {
+pub(super) fn envelope(gid: &str, epoch: u64, leaf: u32, timer: u32, window: u32) -> String {
     URL_SAFE_NO_PAD.encode(
         Envelope {
             group_id: gid_bytes(gid).to_vec(),
@@ -42,7 +42,7 @@ fn envelope(gid: &str, epoch: u64, leaf: u32, timer: u32, window: u32) -> String
     )
 }
 
-async fn post(
+pub(super) async fn post(
     state: &AppState,
     who: &str,
     token: &str,
@@ -69,7 +69,7 @@ fn kind_of(e: &ApiError) -> (StatusCode, String, Option<String>) {
 }
 
 /// Alice's group with Bob's device in it, at epoch 1.
-async fn both(tag: &str) -> (AppState, std::path::PathBuf, String, i64) {
+pub(super) async fn both(tag: &str) -> (AppState, std::path::PathBuf, String, i64) {
     let (state, path, alice, mut bob, gid, mut mls) = live(tag).await;
     let g = gid_bytes(&gid);
     let add = issue_add(&state, &gid, 0, &mut bob).await;

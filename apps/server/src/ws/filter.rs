@@ -1038,6 +1038,22 @@ pub(super) fn wants(
             device_id: _,
             username,
         } => Some(username.as_str()) == me,
+        WsEvent::E2eeAnnotation {
+            server,
+            channel_id: _,
+            dm_id: _,
+            dm_users,
+            message_id: _,
+            annotation: _,
+        }
+        | WsEvent::E2eeAnnotationRemoved {
+            server,
+            channel_id: _,
+            dm_id: _,
+            dm_users,
+            message_id: _,
+            id: _,
+        } => scoped(server, dm_users),
         WsEvent::E2eeHandshake {
             group: _,
             id: _,

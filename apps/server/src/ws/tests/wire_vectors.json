@@ -59,6 +59,14 @@
     "bus": "{\"type\":\"dm_updated\",\"dm_id\":1,\"dm_users\":[\"s\"],\"seal\":{\"on\":true,\"forced\":true,\"own\":true,\"server_forced\":true}}",
     "client": "{\"type\":\"dm_updated\",\"dm_id\":1,\"dm_users\":[\"s\"],\"seal\":{\"on\":true,\"forced\":true,\"own\":true,\"server_forced\":true}}"
   },
+  "e2ee_annotation": {
+    "bus": "{\"type\":\"e2ee_annotation\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"annotation\":{\"id\":1,\"kind\":\"s\",\"author\":\"s\",\"device\":\"s\",\"group\":\"s\",\"epoch\":1,\"sender_leaf\":1,\"env\":\"s\",\"frank\":\"s\",\"created_at\":1}}",
+    "client": "{\"type\":\"e2ee_annotation\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"annotation\":{\"id\":1,\"kind\":\"s\",\"author\":\"s\",\"device\":\"s\",\"group\":\"s\",\"epoch\":1,\"sender_leaf\":1,\"env\":\"s\",\"frank\":\"s\",\"created_at\":1}}"
+  },
+  "e2ee_annotation_removed": {
+    "bus": "{\"type\":\"e2ee_annotation_removed\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"id\":1}",
+    "client": "{\"type\":\"e2ee_annotation_removed\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"id\":1}"
+  },
   "e2ee_approval": {
     "bus": "{\"type\":\"e2ee_approval\",\"device_id\":\"s\",\"username\":\"s\"}",
     "client": "{\"type\":\"e2ee_approval\",\"device_id\":\"s\"}"

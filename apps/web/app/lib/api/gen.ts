@@ -174,6 +174,16 @@ export interface Annotation {
   sender_leaf: number
 }
 
+export interface AnnotationOut {
+  annotation: Annotation
+}
+
+export interface AnnotationReq {
+  env: string
+  frank: string
+  kind: string
+}
+
 export interface Announcement {
   ends_at: number
   id: string
@@ -917,6 +927,7 @@ export interface E2eeSend {
 
 export interface EditReq {
   content?: string | null
+  e2ee?: SealedEdit | null
   embeds?: RichEmbed[] | null
   embeds_hidden?: boolean | null
   media_alt?: string | null
@@ -3161,6 +3172,11 @@ export interface SealView {
   server_forced?: boolean
 }
 
+export interface SealedEdit {
+  env: string
+  frank: string
+}
+
 export interface SealedPlaces {
   dms: number
   servers: number
@@ -4046,6 +4062,22 @@ export type WsEvent = {
   server: string | null
   type: 'embeds_removed'
 } | {
+  annotation: Annotation
+  channel_id: number | null
+  dm_id: number | null
+  dm_users: string[] | null
+  message_id: number
+  server: string | null
+  type: 'e2ee_annotation'
+} | {
+  channel_id: number | null
+  dm_id: number | null
+  dm_users: string[] | null
+  id: number
+  message_id: number
+  server: string | null
+  type: 'e2ee_annotation_removed'
+} | {
   channel_id: number | null
   count: number
   dm_id: number | null
@@ -4562,6 +4594,8 @@ export interface Decoded {
   AgreeReq: AgreeReq
   AllowedMentions: AllowedMentions
   Annotation: Annotation
+  AnnotationOut: AnnotationOut
+  AnnotationReq: AnnotationReq
   Announcement: Announcement
   Answer: Answer
   AnswersReq: AnswersReq
@@ -4999,6 +5033,7 @@ export interface Decoded {
   SealJob: SealJob
   SealReq: SealReq
   SealView: SealView
+  SealedEdit: SealedEdit
   SealedPlaces: SealedPlaces
   SearchResult: SearchResult
   SeatAudio: SeatAudio
@@ -5119,6 +5154,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AgreeReq: ref((): Schema<AgreeReq> => obj({ version: int() }) as Schema<AgreeReq>),
   AllowedMentions: ref((): Schema<AllowedMentions> => obj({ parse: opt(arr(ref(() => decode.MentionKind))), replied_user: opt(bool), roles: opt(arr(int())), users: opt(arr(str())) }) as Schema<AllowedMentions>),
   Annotation: ref((): Schema<Annotation> => obj({ author: str(), created_at: int(), device: str(), env: str(), epoch: int(), frank: str(), group: str(), id: int(), kind: str(), sender_leaf: int() }) as Schema<Annotation>),
+  AnnotationOut: ref((): Schema<AnnotationOut> => obj({ annotation: ref(() => decode.Annotation) }) as Schema<AnnotationOut>),
+  AnnotationReq: ref((): Schema<AnnotationReq> => obj({ env: str(), frank: str(), kind: str() }) as Schema<AnnotationReq>),
   Announcement: ref((): Schema<Announcement> => obj({ ends_at: int(), id: str(), message: str(), starts_at: int() }) as Schema<Announcement>),
   Answer: ref((): Schema<Answer> => obj({ id: str(), value: anything }) as Schema<Answer>),
   AnswersReq: ref((): Schema<AnswersReq> => obj({ answers: record(arr(str())), application: opt(nullable(record(str()))) }) as Schema<AnswersReq>),
@@ -5242,7 +5279,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   E2eeLimits: ref((): Schema<E2eeLimits> => obj({ backup_max_mib: int(), catchup_max_mib: int(), devices_per_account: int(), guests_per_group: int(), key_retention_days: int(), keypackage_days: int(), keypackages_per_device: int(), max_group_leaves: int(), message_chars: int(), small_group_leaves: int() }) as Schema<E2eeLimits>),
   E2eeMe: ref((): Schema<E2eeMe> => obj({ account: orNull(ref(() => decode.Account)), backup: orNull(ref(() => decode.BackupState)), device: orNull(ref(() => decode.DeviceState)) }) as Schema<E2eeMe>),
   E2eeSend: ref((): Schema<E2eeSend> => obj({ env: str(), expires_in: opt(nullable(int())), frank: str() }) as Schema<E2eeSend>),
-  EditReq: ref((): Schema<EditReq> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))), embeds_hidden: opt(nullable(bool)), media_alt: opt(nullable(str())) }) as Schema<EditReq>),
+  EditReq: ref((): Schema<EditReq> => obj({ content: opt(nullable(str())), e2ee: opt(nullable(ref(() => decode.SealedEdit))), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))), embeds_hidden: opt(nullable(bool)), media_alt: opt(nullable(str())) }) as Schema<EditReq>),
   EditStub: ref((): Schema<EditStub> => obj({ edited_at: orNull(int()), id: int(), stub: bool, thread_root_id: orNull(int()) }) as Schema<EditStub>),
   Embed: ref((): Schema<Embed> => obj({ banner_removed: bool, color: orNull(str()), description: orNull(str()), image_url: orNull(str()), media_kind: orNull(ref(() => decode.PreviewKind)), ord: int(), placeholder: orNull(ref(() => decode.FilePlaceholder)), site_name: orNull(str()), title: orNull(str()), url: str(), video: orNull(ref(() => decode.PreviewVideo)) }) as Schema<Embed>),
   EmbedAuthor: ref((): Schema<EmbedAuthor> => obj({ name: str(), url: opt(nullable(str())) }) as Schema<EmbedAuthor>),
@@ -5581,6 +5618,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SealJob: ref((): Schema<SealJob> => obj({ created_at: int(), direction: ref(() => decode.Direction), done: int(), finished_at: orNull(int()), from: opt(int()), id: int(), place: str(), state: ref(() => decode.JobState), upto: int() }) as Schema<SealJob>),
   SealReq: ref((): Schema<SealReq> => obj({ on: bool }) as Schema<SealReq>),
   SealView: ref((): Schema<SealView> => obj({ forced: bool, on: bool, own: opt(bool), server_forced: opt(bool) }) as Schema<SealView>),
+  SealedEdit: ref((): Schema<SealedEdit> => obj({ env: str(), frank: str() }) as Schema<SealedEdit>),
   SealedPlaces: ref((): Schema<SealedPlaces> => obj({ dms: int(), servers: int() }) as Schema<SealedPlaces>),
   SearchResult: ref((): Schema<SearchResult> => obj({ channel_name: str(), message: ref(() => decode.Message), server: str() }) as Schema<SearchResult>),
   SeatAudio: ref((): Schema<SeatAudio> => obj({ deafened: bool, muted: bool, username: str() }) as Schema<SeatAudio>),
@@ -5684,6 +5722,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     media_removed: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), removed_by_author: bool, server: orNull(str()), type: choice('media_removed') }),
     embeds_resolved: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), embeds: arr(ref(() => decode.Embed)), message_id: int(), server: orNull(str()), type: choice('embeds_resolved') }),
     embeds_removed: obj({ banner: bool, channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), ord: int(), server: orNull(str()), type: choice('embeds_removed') }),
+    e2ee_annotation: obj({ annotation: ref(() => decode.Annotation), channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), server: orNull(str()), type: choice('e2ee_annotation') }),
+    e2ee_annotation_removed: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), id: int(), message_id: int(), server: orNull(str()), type: choice('e2ee_annotation_removed') }),
     reaction_added: obj({ channel_id: orNull(int()), count: int(), dm_id: orNull(int()), dm_users: orNull(arr(str())), emoji: str(), message_id: int(), server: orNull(str()), thread_root_id: orNull(int()), type: choice('reaction_added'), username: str() }),
     reaction_removed: obj({ channel_id: orNull(int()), count: int(), dm_id: orNull(int()), dm_users: orNull(arr(str())), emoji: str(), message_id: int(), server: orNull(str()), thread_root_id: orNull(int()), type: choice('reaction_removed'), username: str() }),
     poll_updated: obj({ channel_id: orNull(int()), created_at: int(), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), poll: ref(() => decode.Poll), server: orNull(str()), thread_root_id: orNull(int()), type: choice('poll_updated') }),
@@ -5918,6 +5958,8 @@ export const ops = {
   dm_pins: op<{ id: number }, never, never, Message[], false>({ method: 'GET', path: '/dms/{id}/pins', ok: arr(ref(() => decode.Message)), paged: false }),
   dm_threads: op<{ id: number }, { q?: string | null; cursor?: string | null }, never, ThreadItem[], true>({ method: 'GET', path: '/dms/{id}/threads', ok: arr(ref(() => decode.ThreadItem)), paged: true }),
   download_media: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/media/{id}', ok: null, paged: false }),
+  e2ee_annotate: op<{ id: number }, never, AnnotationReq, AnnotationOut, false>({ method: 'POST', path: '/messages/{id}/annotations', ok: ref(() => decode.AnnotationOut), paged: false }),
+  e2ee_annotations: op<{ id: number }, { after?: number | null; kind?: string | null }, never, Annotation[], false>({ method: 'GET', path: '/messages/{id}/annotations', ok: arr(ref(() => decode.Annotation)), paged: false }),
   e2ee_approval: op<{ id: string }, never, never, Approval, false>({ method: 'GET', path: '/e2ee/devices/{id}/approval', ok: ref(() => decode.Approval), paged: false }),
   e2ee_approve: op<{ id: string }, never, ApproveReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/approve', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_bind: op<{ id: string }, never, BindReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.DeviceOut), paged: false }),
@@ -5938,6 +5980,7 @@ export const ops = {
   e2ee_put_identity: op<never, never, IdentityPut, IdentityOut, false>({ method: 'PUT', path: '/e2ee/me/identity', ok: ref(() => decode.IdentityOut), paged: false }),
   e2ee_register_device: op<never, never, DeviceNew, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_rejoin: op<{ gid: string }, never, never, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/rejoin', ok: ref(() => decode.OkResp), paged: false }),
+  e2ee_remove_annotation: op<{ id: number; aid: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/annotations/{aid}', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_revoke: op<{ id: string }, never, RevokeReq, OkResp, false>({ method: 'POST', path: '/e2ee/devices/{id}/revoke', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_self_update: op<{ gid: string }, never, never, Slot, false>({ method: 'POST', path: '/e2ee/groups/{gid}/self_update', ok: ref(() => decode.Slot), paged: false }),
   e2ee_share: op<{ id: string }, never, never, Share, false>({ method: 'GET', path: '/e2ee/devices/{id}/share', ok: ref(() => decode.Share), paged: false }),

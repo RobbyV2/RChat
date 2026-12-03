@@ -3413,6 +3413,11 @@ pub struct EditReq {
     /// restricted to the author. Changing their visibility keeps the text and edit time.
     #[serde(default)]
     embeds_hidden: Option<bool>,
+    /// The new text of an end-to-end encrypted message, sealed like the message with its
+    /// timer. Send this field by itself; an encrypted message takes no other edit, and a plain
+    /// one takes none of these.
+    #[serde(default)]
+    e2ee: Option<crate::api::e2ee::annotations::SealedEdit>,
 }
 
 /// Edit a message
@@ -3434,7 +3439,45 @@ pub struct EditReq {
 /// read the message again through the message list (`around=id`), which applies the
 /// read-history rules. In DMs, both participants get `message_updated` with the full message, and
 /// new previews as `embeds_resolved`. General rate-limit bucket.
-#[utoipa::path(patch, path = "/api/v1/messages/{id}", tag = "Messages", params(("id" = i64, Path, description = "Message id")), request_body = EditReq, responses((status = 200, description = "The edited message", body = Message), (status = 400, description = "Blocked by the profanity filter, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), blank text on a message without attachment or embeds (`Message is empty`), invalid embeds (`reason.field` `embeds`), embeds in a text-only channel (`This channel only accepts text`), or not a user message (`Cannot edit this message`). A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not your message (`You can only edit your own messages`), no longer a member of the server, or no permission to send in the channel, new embeds without Embed links (`No permission to embed links in this channel`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker). A changed message body also returns this status when the server or channel disables message edits (reason `off_server` or `off_channel`, control `edits`).", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses. A changed body when the site disables edits returns reason `off_site` and control `edits`.", body = ApiErrorBody), (status = 409, description = "The rich embeds changed during the edit. Retry with the current message", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket, or `Too many attempts. Try again later` (JSON) after more than 30 reactions, pins and edits in 10 seconds", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(patch, path = "/api/v1/messages/{id}", tag = "Messages", operation_id = "edit_message", params(("id" = i64, Path, description = "Message id")), request_body = EditReq, responses((status = 200, description = "The edited message", body = Message), (status = 400, description = "With `e2ee`: `Plain messages can't be edited into encrypted ones`, `Invalid envelope`, `Timer mismatch` or `Register this device first`; without it on an encrypted message, `This space is end-to-end encrypted. Update the app to post here.`. Blocked by the profanity filter, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), blank text on a message without attachment or embeds (`Message is empty`), invalid embeds (`reason.field` `embeds`), embeds in a text-only channel (`This channel only accepts text`), or not a user message (`Cannot edit this message`). A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not your message (`You can only edit your own messages`), no longer a member of the server, or no permission to send in the channel, new embeds without Embed links (`No permission to embed links in this channel`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker). A changed message body also returns this status when the server or channel disables message edits (reason `off_server` or `off_channel`, control `edits`).", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses. A changed body when the site disables edits returns reason `off_site` and control `edits`.", body = ApiErrorBody), (status = 409, description = "The rich embeds changed during the edit. Retry with the current message", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket, or `Too many attempts. Try again later` (JSON) after more than 30 reactions, pins and edits in 10 seconds", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn edit(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Authed(user): Authed,
+    headers: HeaderMap,
+    Json(mut req): Json<EditReq>,
+) -> Result<Json<Message>, ApiError> {
+    match req.e2ee.take() {
+        Some(sealed) => {
+            let others = req.content.is_some()
+                || req.media_alt.is_some()
+                || req.embeds.is_some()
+                || req.embeds_hidden.is_some();
+            if others {
+                return Err(ApiError::invalid(
+                    "An encrypted edit carries everything in its envelope",
+                    "e2ee",
+                ));
+            }
+            Box::pin(crate::api::e2ee::annotations::edit(
+                &state, &user, &headers, id, sealed,
+            ))
+            .await
+            .map(Json)
+        }
+        None => {
+            Box::pin(edit_message(
+                State(state),
+                Path(id),
+                Authed(user),
+                Json(req),
+            ))
+            .await
+        }
+    }
+}
+
+/// `edit` of a plain message.
 pub(crate) async fn edit_message(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -3446,6 +3489,7 @@ pub(crate) async fn edit_message(
         media_alt,
         embeds: new_cards,
         embeds_hidden,
+        e2ee: _,
     } = req;
     let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
     if let Some(hidden) = embeds_hidden {
@@ -13238,6 +13282,7 @@ mod tests {
                 media_alt: None,
                 embeds: None,
                 embeds_hidden: None,
+                e2ee: None,
             }),
         )
         .await
@@ -13496,6 +13541,7 @@ mod tests {
                         media_alt: None,
                         embeds: None,
                         embeds_hidden: None,
+                        e2ee: None,
                     }),
                 )
                 .await
@@ -15028,6 +15074,7 @@ mod tests {
                 media_alt: None,
                 embeds: None,
                 embeds_hidden: None,
+                e2ee: None,
             }),
         )
         .await;
@@ -15603,6 +15650,7 @@ mod tests {
                 media_alt: None,
                 embeds: None,
                 embeds_hidden: None,
+                e2ee: None,
             }),
         )
         .await

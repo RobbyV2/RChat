@@ -194,6 +194,25 @@ pub enum WsEvent {
         ord: i64,
         banner: bool,
     },
+    /// An encrypted annotation of message `message_id`: an edit, reaction, vote or poll close.
+    /// To the connections that announced `e2ee1` among those `reaction_added` reaches.
+    E2eeAnnotation {
+        server: Option<String>,
+        channel_id: Option<i64>,
+        dm_id: Option<i64>,
+        dm_users: Option<Vec<String>>,
+        message_id: i64,
+        annotation: Box<crate::e2ee::content::Annotation>,
+    },
+    /// The encrypted annotation `id` of message `message_id` was taken back.
+    E2eeAnnotationRemoved {
+        server: Option<String>,
+        channel_id: Option<i64>,
+        dm_id: Option<i64>,
+        dm_users: Option<Vec<String>>,
+        message_id: i64,
+        id: i64,
+    },
     ReactionAdded {
         server: Option<String>,
         channel_id: Option<i64>,
@@ -919,6 +938,8 @@ impl WsEvent {
                 | WsEvent::E2eeCommitRequest { .. }
                 | WsEvent::E2eeCreateRequest { .. }
                 | WsEvent::E2eeApproval { .. }
+                | WsEvent::E2eeAnnotation { .. }
+                | WsEvent::E2eeAnnotationRemoved { .. }
         )
     }
 }

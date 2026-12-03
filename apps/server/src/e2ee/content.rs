@@ -120,11 +120,16 @@ pub(crate) async fn attach(
             },
         );
     }
+    let mut carried = crate::api::e2ee::annotations::carried(db, &ids).await?;
     for (m, _) in msgs.iter_mut().zip(encrypted).filter(|(_, e)| **e) {
         let media = m.media.take();
         m.e2ee = bodies
             .remove(&m.id)
             .map(|body| MessageE2ee { media, ..body });
+        if let Some((list, more)) = carried.remove(&m.id) {
+            m.annotations = list;
+            m.annotations_more = more;
+        }
     }
     Ok(())
 }

@@ -2907,6 +2907,53 @@ message_right!(
     UnpinRight
 );
 
+/// What an encrypted annotation of a message does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnnotationKind {
+    Edit,
+    React,
+    Vote,
+    PollClose,
+}
+
+impl AnnotationKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AnnotationKind::Edit => "edit",
+            AnnotationKind::React => "react",
+            AnnotationKind::Vote => "vote",
+            AnnotationKind::PollClose => "poll_close",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<AnnotationKind> {
+        match text {
+            "edit" => Some(AnnotationKind::Edit),
+            "react" => Some(AnnotationKind::React),
+            "vote" => Some(AnnotationKind::Vote),
+            "poll_close" => Some(AnnotationKind::PollClose),
+            _ => None,
+        }
+    }
+}
+
+/// The decision that the viewer may annotate an encrypted message now. Only
+/// `ResolvedMessage::annotate_right` makes one.
+pub struct AnnotateRight<'a> {
+    message: &'a ResolvedMessage,
+    kind: AnnotationKind,
+}
+
+impl<'a> AnnotateRight<'a> {
+    pub fn message(&self) -> &'a ResolvedMessage {
+        self.message
+    }
+
+    pub fn kind(&self) -> AnnotationKind {
+        self.kind
+    }
+}
+
 /// The viewer may add a pin in a place that accepts new pins.
 pub struct PinRight<'a> {
     _on: switches::On<'a, rchat_settings::features::Pins>,
@@ -3341,6 +3388,45 @@ impl ResolvedMessage {
             true => Err(crate::e2ee::content::update_to_post()),
             false => Ok(self),
         }
+    }
+
+    /// An end-to-end encrypted message: encrypted edits, reactions and votes need one.
+    pub fn sealed(&self) -> Result<&ResolvedMessage, ApiError> {
+        match self.scope.e2ee {
+            true => Ok(self),
+            false => Err(ApiError::invalid(
+                "That message isn't end-to-end encrypted",
+                "id",
+            )),
+        }
+    }
+
+    /// Annotating this encrypted message now: an edit by its author, a reaction or vote as for
+    /// plain ones, a poll close by its author.
+    pub async fn annotate_right(
+        &self,
+        db: &Db,
+        kind: AnnotationKind,
+    ) -> Result<AnnotateRight<'_>, ApiError> {
+        self.sealed()?;
+        match kind {
+            AnnotationKind::Edit => self.edit_gate(db).await?,
+            AnnotationKind::React => self.react_gate(db).await.map(|_| ())?,
+            AnnotationKind::Vote => self.vote_gate(db).await?,
+            AnnotationKind::PollClose => {
+                if !self.own() {
+                    return Err(ApiError::perm(
+                        "Only the author can close this poll",
+                        "author",
+                    ));
+                }
+                self.vote_gate(db).await?
+            }
+        }
+        Ok(AnnotateRight {
+            message: self,
+            kind,
+        })
     }
 
     /// Where a plain reply in the thread of this message goes: `thread_home` of a plain root.
@@ -5756,7 +5842,8 @@ mod tests {
                     .replace("{index}", "0")
                     .replace("{subject}", "u:alice")
                     .replace("{guest}", "@guest:00000000000000aa")
-                    .replace("{follow_id}", "1");
+                    .replace("{follow_id}", "1")
+                    .replace("{aid}", "1");
                 assert!(!filled.contains('{'), "{route}: an unfilled part");
                 // The mention lookup checks its search text before it asks the gate.
                 let filled = match filled.ends_with("/mentions") {

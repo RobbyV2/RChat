@@ -770,6 +770,9 @@ fn every_e2ee_route_is_documented() {
         ("/api/v1/e2ee/devices/{id}/approval", "get"),
         ("/api/v1/e2ee/devices/{id}/revoke", "post"),
         ("/api/v1/e2ee/devices/{id}/share", "get"),
+        ("/api/v1/messages/{id}/annotations", "post"),
+        ("/api/v1/messages/{id}/annotations", "get"),
+        ("/api/v1/messages/{id}/annotations/{aid}", "delete"),
     ] {
         let op = &doc["paths"][path][method];
         assert_eq!(

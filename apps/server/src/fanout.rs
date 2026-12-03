@@ -550,6 +550,22 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             targets.extend(users(peers));
             to(targets)
         }
+        WsEvent::E2eeAnnotation {
+            server,
+            channel_id: _,
+            dm_id: _,
+            dm_users,
+            message_id: _,
+            annotation: _,
+        }
+        | WsEvent::E2eeAnnotationRemoved {
+            server,
+            channel_id: _,
+            dm_id: _,
+            dm_users,
+            message_id: _,
+            id: _,
+        } => to(scoped(server, dm_users)),
         WsEvent::E2eeHandshake {
             group: _,
             id: _,

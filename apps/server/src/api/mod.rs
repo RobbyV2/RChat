@@ -3246,6 +3246,14 @@ fn api_routes(
         .route("/e2ee/groups/{gid}/commit", post(e2ee::groups::commit))
         .route("/dms/{id}/e2ee_group", post(e2ee::spaces::dm_group))
         .route(
+            "/messages/{id}/annotations",
+            get(e2ee::annotations::list).post(e2ee::annotations::annotate),
+        )
+        .route(
+            "/messages/{id}/annotations/{aid}",
+            delete(e2ee::annotations::remove),
+        )
+        .route(
             "/e2ee/groups/{gid}/self_update",
             post(e2ee::upkeep::self_update),
         )
@@ -3568,7 +3576,7 @@ fn api_routes(
         )
         .route(
             "/messages/{id}",
-            delete(messages::delete_message).patch(messages::edit_message),
+            delete(messages::delete_message).patch(messages::edit),
         )
         .route("/messages/{id}/media", delete(media::delete_media))
         .route("/messages/{id}/location", get(messages::message_lookup))

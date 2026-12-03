@@ -16462,7 +16462,7 @@
             }
           },
           "400": {
-            "description": "Blocked by the profanity filter, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), blank text on a message without attachment or embeds (`Message is empty`), invalid embeds (`reason.field` `embeds`), embeds in a text-only channel (`This channel only accepts text`), or not a user message (`Cannot edit this message`). A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "With `e2ee`: `Plain messages can't be edited into encrypted ones`, `Invalid envelope`, `Timer mismatch` or `Register this device first`; without it on an encrypted message, `This space is end-to-end encrypted. Update the app to post here.`. Blocked by the profanity filter, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), blank text on a message without attachment or embeds (`Message is empty`), invalid embeds (`reason.field` `embeds`), embeds in a text-only channel (`This channel only accepts text`), or not a user message (`Cannot edit this message`). A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16523,6 +16523,344 @@
           },
           "429": {
             "description": "Too many requests in the general bucket, or `Too many attempts. Try again later` (JSON) after more than 30 reactions, pins and edits in 10 seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages/{id}/annotations": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "List an encrypted message's annotations",
+        "description": "Its encrypted edits, reactions, votes and poll closes after `after`, oldest first, 50 a\npage with `X-Next-Cursor`. For anyone who can read the message. Requires a bearer token.\nGeneral rate-limit bucket.",
+        "operationId": "e2ee_annotations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The last annotation id read.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only this kind.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Annotation"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such message, or one you can't read; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Annotate an encrypted message",
+        "description": "An encrypted reaction (`react`), vote (`vote`) or poll close (`poll_close`, its author\nonly) of an encrypted DM message, sealed like a message with the message's timer. Reactions\nand votes need what plain ones need. An author keeps at most 20 reactions on one message,\nand a message at most `E2EE_ANNOTATIONS_PER_MESSAGE` (2000) by default (400 `Too many\nreactions`); an author's new vote replaces their last. Emits `e2ee_annotation`. Requires a\nbearer token and a registered device in the DM's group. General rate-limit bucket.",
+        "operationId": "e2ee_annotate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotationReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The annotation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown kind, `That message isn't end-to-end encrypted`, `Too many reactions`, `Invalid envelope`, `Timer mismatch` or `Register this device first`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A block between the DM participants, or not the poll's author",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such message, or one you can't read; identical responses. Also while the site's `e2ee` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The group moved on or waits (reason `encryption`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages/{id}/annotations/{aid}": {
+      "delete": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Remove an encrypted annotation",
+        "description": "Its author takes back a reaction or a vote. Emits `e2ee_annotation_removed`. Requires a\nbearer token. General rate-limit bucket.",
+        "operationId": "e2ee_remove_annotation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "aid",
+            "in": "path",
+            "description": "Annotation id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such message or annotation of yours; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -39444,6 +39782,42 @@
           }
         }
       },
+      "AnnotationOut": {
+        "type": "object",
+        "description": "An annotation as stored.",
+        "required": [
+          "annotation"
+        ],
+        "properties": {
+          "annotation": {
+            "$ref": "#/components/schemas/Annotation",
+            "description": "The annotation as stored."
+          }
+        }
+      },
+      "AnnotationReq": {
+        "type": "object",
+        "description": "A new encrypted annotation.",
+        "required": [
+          "kind",
+          "env",
+          "frank"
+        ],
+        "properties": {
+          "env": {
+            "type": "string",
+            "description": "The envelope, base64url without padding, with the timer of the message."
+          },
+          "frank": {
+            "type": "string",
+            "description": "The franking tag, base64url without padding."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`react`, `vote` or `poll_close`."
+          }
+        }
+      },
       "Announcement": {
         "type": "object",
         "description": "A scheduled instance banner and its display interval.",
@@ -42301,6 +42675,17 @@
             ],
             "description": "The new text, at most `limits.message_chars` characters (Unicode code points; by default\n4000, `MESSAGE_MAX_CHARS`). It may only be blank when\nthe message has an attachment.",
             "example": "Hello again"
+          },
+          "e2ee": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SealedEdit",
+                "description": "The new text of an end-to-end encrypted message, sealed like the message with its\ntimer. Send this field by itself; an encrypted message takes no other edit, and a plain\none takes none of these."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "embeds": {
             "type": [
@@ -52809,6 +53194,24 @@
           "server_forced": {
             "type": "boolean",
             "description": "The site requires it of this server in particular; false for a DM. With\n`encryption_required` of the settings, a client keeps `on` and `forced` current when only\nthe site-wide requirement changes."
+          }
+        }
+      },
+      "SealedEdit": {
+        "type": "object",
+        "description": "An encrypted edit.",
+        "required": [
+          "env",
+          "frank"
+        ],
+        "properties": {
+          "env": {
+            "type": "string",
+            "description": "The envelope, base64url without padding, with the timer of the message."
+          },
+          "frank": {
+            "type": "string",
+            "description": "The franking tag, base64url without padding."
           }
         }
       },

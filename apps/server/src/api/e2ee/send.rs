@@ -42,17 +42,40 @@ pub struct Sealed {
     pub(crate) frank: String,
 }
 
-/// Checks an encrypted message for DM `dm` from `device` at `now`: the DM's group is live; the
-/// envelope is for it, at its current epoch, from the caller's leaf, with a timer from the set
-/// that matches `expires_in` and a window that holds now; no removal waits for its commit; and
-/// the other side has a device in the group when it has any. The switch's uniform 404 comes
-/// first, after the access gate the caller passed.
+/// Checks an encrypted message for DM `dm` from `device` at `now`: `envelope`'s checks, with
+/// the timer `expires_in` asks for.
 pub async fn check(
     state: &AppState,
     dm: i64,
     peer: &str,
     device: &E2eeDevice,
     send: &E2eeSend,
+    now: i64,
+) -> Result<Sealed, ApiError> {
+    envelope(
+        state,
+        dm,
+        peer,
+        device,
+        (&send.env, &send.frank),
+        send.expires_in.unwrap_or(0),
+        now,
+    )
+    .await
+}
+
+/// Checks encrypted content for DM `dm` from `device` at `now`: the DM's group is live; the
+/// envelope is for it, at its current epoch, from the caller's leaf, with the timer `timer`
+/// (0 or one of the set) and a window that holds now; no removal waits for its commit; and the
+/// other side has a device in the group when it has any. The switch's uniform 404 comes first,
+/// after the access gate the caller passed.
+pub async fn envelope(
+    state: &AppState,
+    dm: i64,
+    peer: &str,
+    device: &E2eeDevice,
+    (env, frank): (&str, &str),
+    timer: u32,
     now: i64,
 ) -> Result<Sealed, ApiError> {
     let db = &state.db;
@@ -69,7 +92,7 @@ pub async fn check(
         group.try_get(3)?,
     );
     let invalid = || ApiError::invalid(INVALID, "e2ee");
-    let bytes = URL_SAFE_NO_PAD.decode(&send.env).map_err(|_| invalid())?;
+    let bytes = URL_SAFE_NO_PAD.decode(env).map_err(|_| invalid())?;
     let env = Envelope::decode(&bytes).map_err(|_| invalid())?;
     if hex::encode(&env.group_id) != gid {
         return Err(invalid());
@@ -91,7 +114,6 @@ pub async fn check(
     if sender.as_deref() != Some(device.id.as_str()) {
         return Err(invalid());
     }
-    let timer = send.expires_in.unwrap_or(0);
     if env.timer != timer || (timer != 0 && !TIMERS.contains(&timer)) {
         return Err(ApiError::invalid(TIMER_MISMATCH, "e2ee"));
     }
@@ -142,7 +164,7 @@ pub async fn check(
             ));
         }
     }
-    URL_SAFE_NO_PAD.decode(&send.frank).map_err(|_| invalid())?;
+    URL_SAFE_NO_PAD.decode(frank).map_err(|_| invalid())?;
     Ok(Sealed {
         group: gid,
         epoch,
@@ -150,7 +172,7 @@ pub async fn check(
         device: device.id.clone(),
         timer: i64::from(timer),
         env: bytes,
-        frank: send.frank.clone(),
+        frank: frank.to_string(),
     })
 }
 

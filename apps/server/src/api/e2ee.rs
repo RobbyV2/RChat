@@ -10,6 +10,7 @@ use crate::api::{ApiError, Authed, bearer_token, unauthorized};
 use crate::db::{Db, secret_key};
 use crate::state::AppState;
 
+pub mod annotations;
 pub mod devices;
 pub mod external;
 pub mod groups;
@@ -18,6 +19,8 @@ pub mod spaces;
 pub mod upkeep;
 pub mod welcomes;
 
+#[cfg(test)]
+mod annotation_tests;
 #[cfg(test)]
 mod approval_tests;
 #[cfg(test)]
