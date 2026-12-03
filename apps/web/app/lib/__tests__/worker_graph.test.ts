@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { importsOf } from './import_graph'
 
-const ROOT = join(import.meta.dir, '../../../../..')
+const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '../../../../..')
 const WORKER = 'apps/web/app/lib/p2p/p2p.worker.ts'
 
 // The bundler builds a worker from its entry and everything it imports. A module in that graph
