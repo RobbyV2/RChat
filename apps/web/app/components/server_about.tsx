@@ -1,5 +1,6 @@
 'use client'
 
+import { useUnsaved } from './unsaved'
 import { PictureMenu } from './picture_menu'
 import type { PictureSubject } from '../lib/original_picture'
 
@@ -167,6 +168,18 @@ export function AboutEditor({
       )
       .finally(() => setSaving(false))
   }
+  const reset = () =>
+    edit(() => {
+      setText(about.text ?? '')
+      setIcon(about.icon)
+    })
+  const inPage = useUnsaved({
+    dirty: editable && change !== null,
+    valid: tooLong === null,
+    saving,
+    save,
+    reset,
+  })
   return (
     <>
       <p className={sectionCls}>About</p>
@@ -246,24 +259,18 @@ export function AboutEditor({
         )}
         {editable ? (
           <Row gap="sm" wrap>
-            <Button
-              variant="filled"
-              size="md"
-              disabled={!change || tooLong !== null || saving}
-              onClick={save}
-            >
-              {saving ? 'Saving…' : 'Save about'}
-            </Button>
-            {change && !saving && (
+            {!inPage && (
               <Button
+                variant="filled"
                 size="md"
-                onClick={() =>
-                  edit(() => {
-                    setText(about.text ?? '')
-                    setIcon(about.icon)
-                  })
-                }
+                disabled={!change || tooLong !== null || saving}
+                onClick={save}
               >
+                {saving ? 'Saving…' : 'Save about'}
+              </Button>
+            )}
+            {!inPage && change && !saving && (
+              <Button size="md" onClick={reset}>
                 Discard
               </Button>
             )}

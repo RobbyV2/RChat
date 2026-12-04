@@ -12,6 +12,7 @@ import { P2pServerGlyph } from './p2p/p2p_server_glyph'
 import { AboutEditor, ServerIcon } from './server_about'
 import { ServerGlyph } from './server_rail'
 import { FieldError } from './ui'
+import { useUnsaved } from './unsaved'
 
 function Glyph({ glyph }: { glyph: AboutGlyph }) {
   if (glyph.kind === 'hosted')
@@ -36,8 +37,28 @@ function Rename({
 }) {
   const [text, setText] = useState(name)
   const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  // The name last saved, until the server's new name arrives.
+  const [renamed, setRenamed] = useState<string | null>(null)
   const trimmed = text.trim()
-  const dirty = trimmed !== '' && trimmed !== name
+  const dirty = locked === null && trimmed !== '' && trimmed !== name && trimmed !== renamed
+  const save = () => {
+    if (!dirty || saving) return
+    setError(null)
+    setSaving(true)
+    void about
+      .rename(trimmed)
+      .then(failed => {
+        setError(failed)
+        if (failed === null) setRenamed(trimmed)
+      })
+      .finally(() => setSaving(false))
+  }
+  const reset = () => {
+    setText(name)
+    setError(null)
+  }
+  const inPage = useUnsaved({ dirty, valid: true, saving, save, reset })
   return (
     <Stack gap="2xs">
       <Row
@@ -46,9 +67,7 @@ function Rename({
         align="end"
         onSubmit={e => {
           e.preventDefault()
-          if (!dirty) return
-          setError(null)
-          void about.rename(trimmed).then(setError)
+          save()
         }}
       >
         <Stack as="label" gap="2xs" place="min-w-0 flex-1">
@@ -61,8 +80,8 @@ function Rename({
             aria-label="Server name"
           />
         </Stack>
-        {locked === null && (
-          <Button variant="filled" size="md" type="submit" disabled={!dirty}>
+        {locked === null && !inPage && (
+          <Button variant="filled" size="md" type="submit" disabled={!dirty || saving}>
             Save
           </Button>
         )}

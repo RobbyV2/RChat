@@ -1,5 +1,6 @@
 'use client'
 
+import { useUnsaved } from './unsaved'
 import { useState } from 'react'
 import { Hash, TriangleAlert } from 'lucide-react'
 import type { PlaceHead } from '../lib/place/channels'
@@ -55,6 +56,25 @@ export function ServerColorsField({
     setDone(false)
     setError(null)
   }
+  const store = () => {
+    setSaving(true)
+    setError(null)
+    save({
+      ...(banner !== saved.banner ? { banner } : {}),
+      ...(nameEditable && name !== saved.name ? { name } : {}),
+    })
+      .then(
+        () => setDone(true),
+        (err: unknown) => setError(err instanceof Error ? err.message : "Couldn't save the colors.")
+      )
+      .finally(() => setSaving(false))
+  }
+  const reset = () =>
+    edit(() => {
+      setBanner(saved.banner)
+      setName(saved.name)
+    })
+  const inPage = useUnsaved({ dirty, valid: true, saving, save: store, reset })
   return (
     <>
       <p className={sectionCls}>Appearance</p>
@@ -117,38 +137,19 @@ export function ServerColorsField({
           </Row>
         )}
         <Row gap="sm" wrap>
-          <Button
-            variant="filled"
-            size="md"
-            type="button"
-            disabled={!dirty || saving}
-            onClick={() => {
-              setSaving(true)
-              setError(null)
-              save({
-                ...(banner !== saved.banner ? { banner } : {}),
-                ...(nameEditable && name !== saved.name ? { name } : {}),
-              })
-                .then(
-                  () => setDone(true),
-                  (err: unknown) =>
-                    setError(err instanceof Error ? err.message : "Couldn't save the colors.")
-                )
-                .finally(() => setSaving(false))
-            }}
-          >
-            {saving ? 'Saving…' : 'Save colors'}
-          </Button>
-          {dirty && !saving && (
+          {!inPage && (
             <Button
+              variant="filled"
+              size="md"
               type="button"
-              onClick={() =>
-                edit(() => {
-                  setBanner(saved.banner)
-                  setName(saved.name)
-                })
-              }
+              disabled={!dirty || saving}
+              onClick={store}
             >
+              {saving ? 'Saving…' : 'Save colors'}
+            </Button>
+          )}
+          {!inPage && dirty && !saving && (
+            <Button type="button" onClick={reset}>
               Discard
             </Button>
           )}

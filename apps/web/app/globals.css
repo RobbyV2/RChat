@@ -471,6 +471,44 @@ body {
   animation: message-flash 2.2s ease-out;
 }
 
+/* The unsaved changes bar of a settings page stands out when a way out would leave edits behind:
+   the error colors, and one shake while the style moves (each try names the other keyframes, so
+   the shake plays again). */
+[data-unsaved-bar][data-held] {
+  background: var(--color-error-container);
+  color: var(--color-on-error-container);
+}
+
+:root[data-motion] [data-unsaved-bar][data-held='a'] {
+  animation: unsaved-shake-a 360ms var(--motion-standard);
+}
+
+:root[data-motion] [data-unsaved-bar][data-held='b'] {
+  animation: unsaved-shake-b 360ms var(--motion-standard);
+}
+
+@keyframes unsaved-shake-a {
+  20%,
+  60% {
+    translate: -6px 0;
+  }
+  40%,
+  80% {
+    translate: 6px 0;
+  }
+}
+
+@keyframes unsaved-shake-b {
+  20%,
+  60% {
+    translate: -6px 0;
+  }
+  40%,
+  80% {
+    translate: 6px 0;
+  }
+}
+
 @keyframes message-flash {
   0%,
   40% {

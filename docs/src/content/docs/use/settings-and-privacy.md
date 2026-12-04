@@ -7,6 +7,8 @@ sidebar:
 
 Settings opens from the gear in the server rail, and a search finds any row. App settings live in this browser, per account. Your site stores your account privacy choices and hosted notification rules.
 
+Most rows save as soon as you change them. The server name and the About, Appearance and Who can join forms of server settings hold their edits until you save them: a bar at the bottom of the page offers **Reset** and **Save changes**, and the page does not close or change section until you choose one.
+
 | Section         | What it holds                                                                                                                                                                       |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Profile         | The signed-in account and the instance it is on, your profile, sign-in (password, sign-in methods, backup phrase, deleting the account) and the instance's details.                 |

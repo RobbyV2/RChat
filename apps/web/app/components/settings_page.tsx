@@ -1,5 +1,6 @@
 'use client'
 
+import { UnsavedBar, UnsavedProvider, unsavedEdits } from './unsaved'
 import { Covered } from './covered'
 import {
   Fragment,
@@ -237,6 +238,11 @@ export function SettingsPage({
 }) {
   const root = useRef<HTMLDivElement>(null)
   const back = useRef<HTMLButtonElement>(null)
+  // The edits the page's forms hold: no way out of the page or its section leaves them unsaved.
+  const [edits] = useState(unsavedEdits)
+  const close = () => edits.guard(onClose)
+  const toSection = (id: string | null, row?: string) =>
+    edits.guard(() => (row === undefined ? onSection(id) : onSection(id, row)))
   const wideField = useRef<HTMLInputElement>(null)
   const listField = useRef<HTMLInputElement>(null)
   const sectionField = useRef<HTMLInputElement>(null)
@@ -267,10 +273,11 @@ export function SettingsPage({
   const single = sections.length === 1
   const hits = useMemo(() => searchRows(sections, query), [sections, query])
 
-  const jump = (to: string, row: string) => {
-    setJumps(n => n + 1)
-    onSection(to, row)
-  }
+  const jump = (to: string, row: string) =>
+    edits.guard(() => {
+      setJumps(n => n + 1)
+      onSection(to, row)
+    })
   const pick = (hit: SearchHit) => {
     setQuery('')
     setSearching(false)
@@ -283,7 +290,7 @@ export function SettingsPage({
 
   const escape = () => {
     if (pageEscape(query) === 'clear') setQuery('')
-    else onClose()
+    else close()
   }
 
   // Focus goes back to where it was when the page closes, unless another dialog took its place.
@@ -385,7 +392,7 @@ export function SettingsPage({
     />
   )
   const closeButton = (
-    <IconButton icon={X} label={closeTitle} size="lg" data-icon-only onClick={onClose} />
+    <IconButton icon={X} label={closeTitle} size="lg" data-icon-only onClick={close} />
   )
   const results = query.trim() !== '' && <Results hits={hits} onPick={pick} />
   const named = heading !== undefined && !!headingName
@@ -393,7 +400,7 @@ export function SettingsPage({
   return (
     <Dialog
       title={title}
-      onClose={onClose}
+      onClose={close}
       onEscape={escape}
       size="settings"
       chrome="bare"
@@ -494,7 +501,7 @@ export function SettingsPage({
                             label={label}
                             chevron="narrow"
                             current={currentEntry(id, { shown, active, wide }) && 'page'}
-                            onClick={() => onSection(id)}
+                            onClick={() => toSection(id)}
                             place="flex-1"
                           />
                         )
@@ -564,7 +571,7 @@ export function SettingsPage({
                   label="Back"
                   size="lg"
                   data-icon-only
-                  onClick={onBack ?? (() => onSection(null))}
+                  onClick={() => edits.guard(onBack ?? (() => onSection(null)))}
                 />
               )}
               <Covered what="title" on={named} look="min-w-0 flex-1 truncate font-medium">
@@ -611,19 +618,24 @@ export function SettingsPage({
                 {results}
                 <div ref={playsOn('route', shown ?? '')}>
                   {lead}
-                  {sections
-                    .filter(s => kept.includes(s.id))
-                    .map(s => (
-                      <Stack key={s.id} data-section-body={s.id} hidden={s.id !== shown} gap="xl">
-                        <SettingsSectionVisible value={currentEntry(s.id, { shown, active, wide })}>
-                          {s.render()}
-                        </SettingsSectionVisible>
-                      </Stack>
-                    ))}
+                  <UnsavedProvider value={edits}>
+                    {sections
+                      .filter(s => kept.includes(s.id))
+                      .map(s => (
+                        <Stack key={s.id} data-section-body={s.id} hidden={s.id !== shown} gap="xl">
+                          <SettingsSectionVisible
+                            value={currentEntry(s.id, { shown, active, wide })}
+                          >
+                            {s.render()}
+                          </SettingsSectionVisible>
+                        </Stack>
+                      ))}
+                  </UnsavedProvider>
                 </div>
               </Stack>
             </Inset>
           </div>
+          <UnsavedBar page={edits} />
         </div>
       </div>
     </Dialog>

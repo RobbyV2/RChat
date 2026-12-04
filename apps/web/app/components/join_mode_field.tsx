@@ -1,5 +1,6 @@
 'use client'
 
+import { useUnsaved } from './unsaved'
 import { useId, useState } from 'react'
 import { JOIN_CHOICES, ROOM_PASSWORD_MIN, joinSwitch, type JoinMode } from '../lib/join_modes'
 import { useAccount } from '../lib/client/react'
@@ -45,7 +46,6 @@ function Field({ joining }: { joining: Joining }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [listing, setListing] = useState(false)
-  if (!state.ready) return null
   const mode = picked ?? state.mode
   const asksPassword = mode === 'password' && (!state.hasPassword || state.mode !== 'password')
   const dirty = mode !== state.mode || (mode === 'password' && password !== '')
@@ -71,6 +71,19 @@ function Field({ joining }: { joining: Joining }) {
           action: () => void go(),
         })
       : void go()
+  const reset = () => {
+    setPicked(null)
+    setPassword('')
+    setError(null)
+  }
+  const inPage = useUnsaved({
+    dirty: state.ready && state.canSet && dirty,
+    valid: !short && !(asksPassword && password === ''),
+    saving: busy,
+    save,
+    reset,
+  })
+  if (!state.ready) return null
   return (
     <Stack gap="md" data-join-mode={state.mode}>
       <p className={sectionCls}>Who can join</p>
@@ -112,16 +125,18 @@ function Field({ joining }: { joining: Joining }) {
         </Stack>
       )}
       {state.canSet ? (
-        <Row gap="sm" wrap>
-          <Button
-            variant="filled"
-            size="md"
-            disabled={!dirty || busy || short || (asksPassword && password === '')}
-            onClick={save}
-          >
-            {busy ? 'Saving…' : 'Save'}
-          </Button>
-        </Row>
+        !inPage && (
+          <Row gap="sm" wrap>
+            <Button
+              variant="filled"
+              size="md"
+              disabled={!dirty || busy || short || (asksPassword && password === '')}
+              onClick={save}
+            >
+              {busy ? 'Saving…' : 'Save'}
+            </Button>
+          </Row>
+        )
       ) : (
         <p className="text-xs text-on-surface-variant">
           Only members with Manage server can change this.
