@@ -1,4 +1,6 @@
 import { isRecord } from '../bytes'
+import { sha256 } from '../crypto/hash'
+import { b64u, fromB64u } from './canonical'
 import type { Contact } from './contacts'
 import {
   ancestorsAmong,
@@ -179,6 +181,11 @@ export class Link {
   devices = ''
   peerHeads: string[] = []
   peerState: string[] = []
+  // The peer takes heads as changes against its last frame from us (it sent `caps` with 'hd'),
+  // and the lists that frame left it with.
+  peerHd = false
+  sentHeads: string[] | null = null
+  sentState: string[] | null = null
   // The peer said no to history until it sends heads again.
   held = false
   headsQueued = false
@@ -201,6 +208,42 @@ const strArray = (x: unknown, max: number, ok: (v: unknown) => boolean): string[
   Array.isArray(x) && x.length <= max && x.every(ok) ? (x as string[]) : null
 
 const isRid = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
+
+// What this version adds to `heads` frames: 'hd', a digest of the lists, and changes against the
+// last frame on the link.
+export const SYNC_CAPS = ['hd']
+
+const enc = new TextEncoder()
+// The digest a heads frame carries: the sorted heads and state heads with their counts.
+export const headsDigest = (heads: readonly string[], state: readonly string[]) =>
+  b64u(
+    sha256(
+      enc.encode(
+        `${heads.length}\n${[...heads].sort().join('\n')}\n${state.length}\n${[...state].sort().join('\n')}`
+      )
+    )
+  )
+const isDigest = (x: unknown): x is string => {
+  if (typeof x !== 'string' || x.length !== 43) return false
+  try {
+    return fromB64u(x).length === 32
+  } catch {
+    return false
+  }
+}
+// `cur` from `base`: what to add and remove.
+const changes = (base: readonly string[], cur: readonly string[]) => {
+  const b = new Set(base)
+  const c = new Set(cur)
+  return { add: cur.filter(x => !b.has(x)), del: base.filter(x => !c.has(x)) }
+}
+// `base` with a frame's changes, in order: kept ones, then the added ones.
+const applied = (base: readonly string[], add: readonly string[], del: readonly string[]) => {
+  const d = new Set(del)
+  const out = base.filter(x => !d.has(x))
+  for (const x of add) if (!out.includes(x)) out.push(x)
+  return out
+}
 
 const prevsOf = (w: unknown): string[] => {
   const p = (w as { ev?: { prev?: unknown } } | null)?.ev?.prev
@@ -373,16 +416,32 @@ export class Sync {
 
   // ----- Heads -----
 
-  private async sendHeads(link: Link, ask = false) {
+  // Our heads to the peer: in full, or to a peer that takes them, as changes against the last
+  // frame on the link (`whole`: in full anyway, as asked).
+  private async sendHeads(link: Link, ask = false, whole = false) {
     const room = await this.deps.store.room(link.room)
-    const msg: Message = {
-      t: this.t('heads'),
-      room: link.room,
-      heads: (room?.heads ?? []).map(h => h.id).slice(0, this.limits.headsMax),
+    const heads = (room?.heads ?? []).map(h => h.id).slice(0, this.limits.headsMax)
+    const state = this.deps.stateHeads
+      ? (await this.deps.stateHeads(link.room)).slice(0, this.limits.headsMax)
+      : []
+    if (link.closed) return
+    const msg: Message = { t: this.t('heads'), room: link.room, hd: headsDigest(heads, state) }
+    const h = link.sentHeads && changes(link.sentHeads, heads)
+    const st = link.sentState && changes(link.sentState, state)
+    const size = (c: { add: string[]; del: string[] }) => c.add.length + c.del.length
+    if (link.peerHd && !whole && h && st && size(h) + size(st) < heads.length + state.length) {
+      if (h.add.length) msg.ha = h.add
+      if (h.del.length) msg.hr = h.del
+      if (st.add.length) msg.sa = st.add
+      if (st.del.length) msg.sr = st.del
+    } else {
+      msg.heads = heads
+      if (this.deps.stateHeads) msg.state = state
     }
+    msg.caps = SYNC_CAPS
     if (ask) msg.ask = true
-    if (this.deps.stateHeads)
-      msg.state = (await this.deps.stateHeads(link.room)).slice(0, this.limits.headsMax)
+    link.sentHeads = heads
+    link.sentState = state
     this.send(link, msg)
   }
 
@@ -406,17 +465,37 @@ export class Sync {
   private onHeads(m: Message, s: Session) {
     const link = this.linkFor(s, m.room)
     if (!link) return
-    const heads = strArray(m.heads, this.limits.headsMax, isEventId)
-    const state = m.state === undefined ? [] : strArray(m.state, this.limits.headsMax, isEventId)
+    const max = this.limits.headsMax
+    const caps = m.caps === undefined ? [] : strArray(m.caps, 16, x => typeof x === 'string')
+    if (!caps || (m.hd !== undefined && !isDigest(m.hd))) return s.strike(malformed('heads'))
+    if (caps.includes('hd')) link.peerHd = true
+    const list = (x: unknown) => (x === undefined ? [] : strArray(x, max, isEventId))
+    let heads: string[] | null
+    let state: string[] | null
+    if (m.heads !== undefined || m.hd === undefined) {
+      heads = strArray(m.heads, max, isEventId)
+      state = list(m.state)
+    } else {
+      // Changes against the last frame we took on this link, checked against its digest.
+      const [ha, hr, sa, sr] = [list(m.ha), list(m.hr), list(m.sa), list(m.sr)]
+      if (!ha || !hr || !sa || !sr) return s.strike(malformed('heads'))
+      heads = applied(link.peerHeads, ha, hr)
+      state = applied(link.peerState, sa, sr)
+      if (heads.length > max || state.length > max || headsDigest(heads, state) !== m.hd) {
+        // Out of step (a frame we missed, or a peer that lost track): its full lists, once.
+        void this.sendHeads(link, true)
+        return
+      }
+    }
     if (!heads || !state) return s.strike(malformed('heads'))
     link.peerHeads = heads
     link.peerState = state
     link.held = false
-    // Asked for ours: answered at most once per headsAnswerMs per link.
+    // Asked for ours: answered at most once per headsAnswerMs per link, in full.
     const now = this.deps.clock.now()
     if (m.ask === true && now - link.answeredAt >= this.limits.headsAnswerMs) {
       link.answeredAt = now
-      void this.sendHeads(link)
+      void this.sendHeads(link, false, true)
     }
     this.deps.onHeads?.(link)
     // One check at a time: a burst of heads frames costs one walk, with the newest heads.

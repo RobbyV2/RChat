@@ -1,6 +1,8 @@
 // The gossip overlay of one server room and real frame sizes. Frames: a
-// full `heads`, a 120-character message pushed and served, a full `want` and a one-id `ack`, each
-// through the session's own encoding (chunks, AES-GCM, data frames). Overlay: each of `--members`
+// full `heads` (what a peer without the heads digest gets), the changes one new event makes to
+// them between peers that take changes (a message: one head in, three out; an ACL event: the same
+// for the state heads too), a 120-character message pushed and served, a full `want` and a one-id
+// `ack`, each through the session's own encoding (chunks, AES-GCM, data frames). Overlay: each of `--members`
 // M dials gossip.outTarget random others, accepted while the callee has fewer than gossip.perRoom
 // links.
 // A new event spreads hop by hop: a member that stores it announces its heads on every link, and
@@ -19,7 +21,7 @@ import {
 } from '../../app/lib/p2p/frames'
 import { newKeyPair } from '../../app/lib/p2p/keys'
 import { LOCAL } from '../../app/lib/p2p/limits'
-import { SYNC } from '../../app/lib/p2p/sync'
+import { headsDigest, SYNC, SYNC_CAPS } from '../../app/lib/p2p/sync'
 import { args, emit, Rng } from './world'
 
 const a = args()
@@ -56,6 +58,24 @@ const frames = {
     room: srv,
     heads: ids.slice(0, headsMax),
     state: ids.slice(headsMax, 2 * headsMax),
+  }),
+  heads_change_frame_bytes: await wireBytes({
+    t: 'sheads',
+    room: srv,
+    hd: headsDigest(ids.slice(0, headsMax), []),
+    ha: ids.slice(0, 1),
+    hr: ids.slice(1, 4),
+    caps: SYNC_CAPS,
+  }),
+  heads_acl_change_frame_bytes: await wireBytes({
+    t: 'sheads',
+    room: srv,
+    hd: headsDigest(ids.slice(0, headsMax), ids.slice(headsMax, 2 * headsMax)),
+    ha: ids.slice(0, 1),
+    hr: ids.slice(1, 4),
+    sa: ids.slice(0, 1),
+    sr: ids.slice(4, 7),
+    caps: SYNC_CAPS,
   }),
   push_frame_bytes: await wireBytes({ t: 'spush', room: srv, ev: msg }),
   events_frame_bytes: await wireBytes({ t: 'sevents', rid: 1, room: srv, evs: [msg], more: false }),
@@ -134,10 +154,15 @@ emit('overlay', {
   unreached_share: +(unreached / (runs * M)).toFixed(4),
   event_copies_in_per_member: +copies.toFixed(2),
   heads_frames_out_per_member: +links.toFixed(2),
-  heads_bytes_per_member_per_event: Math.round(links * frames.heads_frame_bytes),
+  heads_bytes_per_member_per_event: Math.round(links * frames.heads_change_frame_bytes),
+  heads_bytes_per_member_per_acl_event: Math.round(links * frames.heads_acl_change_frame_bytes),
+  heads_bytes_per_member_per_event_full: Math.round(links * frames.heads_frame_bytes),
   sent_bytes_per_member_per_event: Math.round(
-    links * frames.heads_frame_bytes +
+    links * frames.heads_change_frame_bytes +
       copies * (frames.want_frame_bytes + frames.events_frame_bytes)
   ),
-  heads_bytes_per_event_byte: +((links * frames.heads_frame_bytes) / frames.event_bytes).toFixed(1),
+  heads_bytes_per_event_byte: +(
+    (links * frames.heads_change_frame_bytes) /
+    frames.event_bytes
+  ).toFixed(1),
 })
