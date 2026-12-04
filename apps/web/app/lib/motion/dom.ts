@@ -113,6 +113,8 @@ export const page = (doc: Document, time: Time): Page & { close(): void } => {
       for (const [name, value] of carried) s.setProperty(name, value)
       s.setProperty('position', 'fixed')
       s.setProperty('inset', 'auto')
+      // The measured viewport position already includes the element's CSS translate.
+      s.setProperty('translate', 'none')
       s.setProperty('left', `${box.left}px`)
       s.setProperty('top', `${box.top}px`)
       s.setProperty('width', `${box.width}px`)

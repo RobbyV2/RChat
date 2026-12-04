@@ -673,9 +673,10 @@ const loadLists = (acct: AccountSession) => {
 
 function Palette() {
   const acct = useAccount()
+  const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement))
   const [focused] = useState<HereFocus | null>(() => {
-    if (typeof document === 'undefined' || acct !== client.shown()) return null
-    const row = document.activeElement?.closest<HTMLElement>('[data-row][data-mid]')
+    if (acct !== client.shown()) return null
+    const row = opener?.closest<HTMLElement>('[data-row][data-mid]')
     const id = row?.dataset.event || row?.dataset.mid
     return id ? { id, list: row?.closest('[data-thread-panel]') ? 'thread' : 'main' } : null
   })
@@ -695,13 +696,17 @@ function Palette() {
   const sheet = useMedia(SHEET)
   const box = useRef<HTMLDivElement>(null)
 
-  // Focus goes back to where it was when the palette closes.
+  // Return focus to the opener unless another control has taken it.
   useEffect(() => {
-    const opener = document.activeElement
     return () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+      if (
+        document.activeElement === document.body &&
+        opener instanceof HTMLElement &&
+        opener.isConnected
+      )
+        opener.focus({ preventScroll: true })
     }
-  }, [])
+  }, [opener])
 
   // Escape belongs to the palette while it is open, wherever focus is. Tab stays inside it.
   useEffect(() => {

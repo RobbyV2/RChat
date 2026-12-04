@@ -4,6 +4,8 @@ import { SessionServices } from '../../../[[...slug]]/app_shell'
 import { ContextMenu } from '../../../components/context_menu'
 import { HomePage } from '../../../components/home'
 import { Composer } from '../../../components/composer'
+import { useAppKeys } from '../../../components/app_keys'
+import { MotionHost } from '../../../components/motion_host'
 import { PaletteButton, PaletteHost } from '../../../components/palette'
 import { PaletteSettingsSection } from '../../../components/palette_settings'
 import { registerAppActions } from '../../actions'
@@ -119,7 +121,11 @@ for (const account of [shown, owner]) {
   }))
 }
 
-const results = new URLSearchParams(location.search).has('results')
+const params = new URLSearchParams(location.search)
+const motion = params.get('motion')
+if (motion === 'subtle' || motion === 'lively')
+  shown.store.setState(s => ({ anim: { ...s.anim, on: true, style: motion } }))
+const results = params.has('results')
 if (results) {
   const channel = {
     id: 14,
@@ -210,7 +216,7 @@ if (results) {
   }
 }
 
-const grouped = new URLSearchParams(location.search).has('grouped')
+const grouped = params.has('grouped')
 if (grouped) {
   const accounts = [shown, owner]
   client.book.setState({
@@ -243,11 +249,18 @@ if (results) {
   const filtered = grouped ? shown : owner
   filtered.store.setState({ profanityReady: true })
 }
+
+function PaletteServices() {
+  useAppKeys()
+  return <MotionHost />
+}
+
 registerAppActions()
 createRoot(document.body.appendChild(document.createElement('main'))).render(
   <AppRouterContext.Provider value={router}>
     {[shown, owner].map(account => (
       <AccountProvider key={account.renderKey} session={account}>
+        {account === shown && <PaletteServices />}
         {!grouped && <SessionServices />}
         {grouped && account === shown && (
           <button onClick={() => shown.store.setState({ blocked: { reader: true } })}>
@@ -257,7 +270,7 @@ createRoot(document.body.appendChild(document.createElement('main'))).render(
         {results && account === owner && <PaletteHost />}
         <section aria-label={account === shown ? 'Shown' : 'Owner'}>
           {grouped ? (
-            <PaletteButton />
+            <PaletteButton rail />
           ) : (
             <>
               <PaletteSettingsSection />

@@ -1,7 +1,9 @@
 // Run with bun scripts/account_palette_browser.ts and Playwright Chromium installed.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright-core'
+import postcss from 'postcss'
+import tailwind from '@tailwindcss/postcss'
+import { chromium, type Page } from 'playwright-core'
 
 const bundle = await Bun.build({
   entrypoints: ['apps/web/app/lib/__tests__/browser/account_palette.tsx'],
@@ -10,6 +12,63 @@ const bundle = await Bun.build({
 })
 if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build palette fixture')
 const js = await bundle.outputs[0].text()
+const web = fileURLToPath(new URL('../apps/web', import.meta.url))
+const stylesheet = web + '/app/globals.css'
+const { css } = await postcss([tailwind({ base: web })]).process(
+  await Bun.file(stylesheet).text(),
+  {
+    from: stylesheet,
+  }
+)
+
+async function checkClose(page: Page, width: number, theme: string, motion: string) {
+  await page.setViewportSize({ width, height: width === 390 ? 844 : 800 })
+  await page.goto(`https://shown.test/?results&grouped&motion=${motion}&theme=${theme}`)
+  if (motion !== 'off')
+    await page.locator(`:root[data-motion="${motion}"]`).waitFor({ state: 'attached' })
+  const opener = page
+    .getByRole('region', { name: 'Shown' })
+    .getByRole('button', { name: 'Command palette' })
+  if (width === 390) await opener.click()
+  else await opener.press('Control+k')
+
+  const palette = page.getByRole('dialog', { name: 'Command palette' })
+  const measurement = await palette.evaluateHandle(async panel => {
+    await Promise.all(panel.getAnimations().map(animation => animation.finished))
+    const center = (el: Element) => {
+      const box = el.getBoundingClientRect()
+      return box.left + box.width / 2
+    }
+    const open = center(panel)
+    let exit: number | null = null
+    const observer = new MutationObserver(() => {
+      const copy = document.querySelector('[data-palette][inert]')
+      if (copy) exit = center(copy)
+    })
+    observer.observe(document.body, { childList: true })
+    return () => {
+      observer.disconnect()
+      return { open, exit }
+    }
+  })
+  if (theme === 'dark') await page.keyboard.press('Escape')
+  else await page.locator('[data-backdrop]').click({ position: { x: 5, y: 5 } })
+  await page.locator('[data-palette]').waitFor({ state: 'detached' })
+  const { open, exit } = await measurement.evaluate(read => read())
+  const focused = await opener.evaluate(el => el === document.activeElement)
+  console.log(
+    `${width} ${theme} ${motion}: open center ${open}, exit center ${exit}, opener focused ${focused}`
+  )
+  assert(Math.abs(open - width / 2) < 0.5)
+  if (motion === 'off') assert.equal(exit, null)
+  else
+    assert(
+      exit !== null && Math.abs(exit - open) < 0.5,
+      `Palette center moved from ${open} to ${exit}`
+    )
+  assert(focused)
+}
+
 const browser = await chromium.launch()
 try {
   const context = await browser.newContext()
@@ -18,7 +77,7 @@ try {
   const errors: Error[] = []
   page.on('pageerror', error => errors.push(error))
   await page.route('**/*', async route => {
-    const path = new URL(route.request().url()).pathname
+    const { pathname: path, searchParams } = new URL(route.request().url())
     if (path === '/bundle.js')
       return route.fulfill({ contentType: 'application/javascript', body: js })
     if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(path))
@@ -27,9 +86,11 @@ try {
         contentType: path.endsWith('.wasm') ? 'application/wasm' : 'application/javascript',
       })
     if (path !== '/') return route.fulfill({ json: [] })
+    const style = searchParams.has('motion') ? `<style>${css}</style>` : ''
+    const theme = searchParams.get('theme') === 'light' ? 'light' : 'dark'
     return route.fulfill({
       contentType: 'text/html',
-      body: '<body><script type="module" src="/bundle.js"></script></body>',
+      body: `<!doctype html><html data-theme="${theme}"><meta name="viewport" content="width=device-width">${style}<body><script type="module" src="/bundle.js"></script></body></html>`,
     })
   })
   await page.goto('https://shown.test/')
@@ -152,6 +213,9 @@ try {
   assert.equal(await search.locator('[data-masked-word]').count(), 0)
   assert.equal(await page.locator('body').getAttribute('data-selection'), null)
   assert.deepEqual(foreignRequests, [])
+  for (const width of [1280, 390])
+    for (const theme of ['dark', 'light'])
+      for (const motion of ['subtle', 'lively', 'off']) await checkClose(page, width, theme, motion)
   assert.deepEqual(errors, [])
   console.log(
     'Passed account palette settings, blocked threads, foreground selection, same-brand Switch rows and single/foreign filtered-word reveal'
