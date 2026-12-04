@@ -1,4 +1,5 @@
 import { noteStored } from './out_hooks'
+import { sealsStored } from './seals'
 import { notePresses } from './press_runs'
 import { restoreOn } from './memory_runs'
 import { runNotices, runStored } from './triggers'
@@ -599,6 +600,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
   const fresh = added.flatMap(a => (a.status === 'new' ? [a.rec] : []))
   cx.aimed(fresh)
   noteStored(cx, room, fresh)
+  void sealsStored(cx, room, fresh).catch(() => {})
   void runStored(cx, room, fresh).catch(() => {})
   void notePresses(cx, room, fresh).catch(() => {})
   void runNotices(cx, room, fresh).catch(() => {})

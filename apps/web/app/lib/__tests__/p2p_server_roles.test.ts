@@ -7,6 +7,7 @@ import {
   deliver,
   general,
   joinWithCode,
+  limits,
   makeMember,
   pump,
   signed,
@@ -1264,6 +1265,15 @@ describe('slow mode', () => {
     // A message Carol's device signs inside her interval anyway shows nowhere.
     const c1 = await c.servers.send(room, { ch, body: 'c1' })
     const t1 = ((await c.store.event(c1))!.wire.ev as unknown as { ts: number }).ts
+    // Her client seals c1 first, so the event signed by hand comes after it on her chain.
+    await clock.advance(limits(c).server.sealMs)
+    await pump(
+      clock,
+      async () =>
+        (await c.store.db.getAll('events')).some(r => r.room === room && r.type === 'seal'),
+      'carol sealed',
+      100
+    )
     const forced = await signed(c, room, 'msg', { ch, body: 'forced' }, { ts: t1 + 1_000 })
     await pump(clock, async () => (await bodies(a, room, ch)).includes('c1'), 'alice has c1')
     expect(await deliver(a, room, forced.wire, clock.now())).toBe('new')

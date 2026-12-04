@@ -302,8 +302,13 @@ describe('storage', () => {
     await pump(clock, async () => !!(await stored(a, id)), 'a has it')
     await b.node.setPaused(true)
     const at = (await planOf(b, room, 'msg', 'c')).ap
-    const held = (await stored(a, id))!.dseq!
     const dev = keyId(b.node.author()!.dk.pk)
+    // What Alice holds of Bob's chain: his message, and his seal when it came.
+    const held = Math.max(
+      ...(await a.store.db.getAll('events'))
+        .filter(r => r.room === room && r.dev === dev && r.layer === 'c')
+        .map(r => r.dseq ?? 0)
+    )
     // A reaction far ahead on Bob's chain, aimed at a message of another room: the evaluator takes
     // it, storage refuses it (a target elsewhere, no strike).
     const far = await signed(

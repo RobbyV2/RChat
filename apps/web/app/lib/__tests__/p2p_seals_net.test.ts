@@ -1,0 +1,149 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { signDeviceCert2 } from '../p2p/acl/binding'
+import { RULES_VERSION } from '../p2p/acl/rules'
+import { buildEvent2, SEAL, type ChainFields } from '../p2p/event_v2'
+import { type Wire } from '../p2p/event_v1'
+import { keyId, newKeyPair, type KeyPair } from '../p2p/keys'
+import { sealState } from '../p2p/server/seals'
+import {
+  deliver,
+  general,
+  Hub,
+  joinWithCode,
+  limits,
+  makeMember,
+  ManualClock,
+  planOf,
+  pump,
+  stopAll,
+  type Member,
+} from './p2p_server_net'
+
+afterEach(stopAll)
+
+const rowOf = async (m: Member, room: string, body: string) =>
+  (await m.servers.loadChannel(room, general(m, room))).messages.find(x => x.body === body)
+
+// Delivers an event as sync does: the wire checks, admission and storage, then what follows
+// storing (the seals among it).
+const arrive = async (m: Member, room: string, wire: Wire, now: number) => {
+  const v = await m.servers.check(room, wire)
+  if (!v.ok) return 'malformed'
+  const ins = await m.servers.insert(room, v.id, v.wire, now)
+  const servers = m.servers as unknown as {
+    stored: (room: string, added: (typeof ins)[]) => Promise<void>
+  }
+  await servers.stored(room, [ins])
+  return ins.status
+}
+
+const seals = async (m: Member, room: string) =>
+  (await m.store.db.getAll('events')).filter(r => r.room === room && r.type === SEAL)
+
+describe('seals', () => {
+  test('verified once covered, pending within the wait, unverified after it; nothing before rules 6', () => {
+    expect(sealState({ vouched: true, receivedAt: 0 }, 6, 10, 100)).toBe('verified')
+    expect(sealState({ receivedAt: 0 }, 6, 99, 100)).toBe('pending')
+    expect(sealState({ receivedAt: 0 }, 6, 100, 100)).toBe('unverified')
+    expect(sealState({ receivedAt: 0 }, 5, 100, 100)).toBeUndefined()
+  })
+
+  test("a member's messages show pending until its seal comes, then verified, on both sides", async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Ann', clock)
+    const b = await makeMember(hub, 'Ben', clock)
+    const room = await a.servers.create('Sealed')
+    await joinWithCode(clock, a, room, b)
+    const ch = general(a, room)
+    await a.servers.send(room, { ch, body: 'one' })
+    await a.servers.send(room, { ch, body: 'two' })
+    await pump(clock, async () => (await rowOf(b, room, 'two')) !== undefined, 'Ben got them', 100)
+    expect((await rowOf(b, room, 'one'))?.seal).toBe('pending')
+    expect(await seals(a, room)).toEqual([])
+    // One seal within sealMs covers both.
+    await clock.advance(limits(a).server.sealMs)
+    await pump(
+      clock,
+      async () => (await rowOf(b, room, 'one'))?.seal === 'verified',
+      'Ben sees them sealed',
+      100
+    )
+    expect((await rowOf(b, room, 'two'))?.seal).toBe('verified')
+    expect((await rowOf(a, room, 'one'))?.seal).toBe('verified')
+    expect((await seals(a, room)).length).toBe(1)
+    // A seal shows no row.
+    const bodies = (await b.servers.loadChannel(room, ch)).messages.map(x => x.body)
+    expect(bodies.filter(x => x === 'one' || x === 'two')).toEqual(['one', 'two'])
+  })
+
+  test('sealAfter messages are sealed at once, and leaving seals what is left', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Ann', clock)
+    const b = await makeMember(hub, 'Ben', clock)
+    const room = await a.servers.create('Many')
+    await joinWithCode(clock, a, room, b)
+    limits(b).server.sealAfter = 3
+    const ch = general(b, room)
+    for (const body of ['x1', 'x2', 'x3']) await b.servers.send(room, { ch, body })
+    await pump(clock, async () => (await seals(b, room)).length === 1, 'a seal after three', 10)
+    await b.servers.send(room, { ch, body: 'last' })
+    await b.servers.leave(room)
+    expect((await seals(b, room)).length).toBe(2)
+    await pump(
+      clock,
+      async () => (await rowOf(a, room, 'last'))?.seal === 'verified',
+      'the last one sealed',
+      100
+    )
+  })
+
+  test('a message no seal covers shows unverified after the wait; a seal that comes first vouches for it when it comes', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Ann', clock)
+    const room = await a.servers.create('Unsealed')
+    // Someone whose events are delivered by hand.
+    const ik: KeyPair = newKeyPair()
+    const dk: KeyPair = newKeyPair()
+    const x = { ik, dk, a: keyId(ik.pk), dev: keyId(dk.pk) }
+    const sign = (t: string, L: 'a' | 'c', c: Record<string, unknown>, f: ChainFields) => {
+      const out = buildEvent2(x, room, t, L, c, f, clock.now(), RULES_VERSION)
+      return { id: out.id, wire: out.wire as unknown as Wire }
+    }
+    const emit = (
+      a.servers as unknown as {
+        emit: (room: string, t: string, make: () => Record<string, unknown>) => Promise<string>
+      }
+    ).emit.bind(a.servers)
+    await emit(room, 'add', () => ({ to: x.a }))
+    const ap = async () => (await planOf(a, room, 'mark')).ap
+    const join = sign(
+      'join',
+      'a',
+      { idb: { ik: x.a, dcert: signDeviceCert2(x.ik, room, x.a, x.dev) } },
+      { seq: 0, ap: await ap() }
+    )
+    expect(await deliver(a, room, join.wire, clock.now())).toBe('new')
+    const ch = general(a, room)
+    const one = sign('msg', 'c', { body: 'unsealed', ch }, { seq: 1, ap: await ap() })
+    expect(await arrive(a, room, one.wire, clock.now())).toBe('new')
+    expect((await rowOf(a, room, 'unsealed'))?.seal).toBe('pending')
+    await clock.advance(limits(a).server.sealWaitMs)
+    expect((await rowOf(a, room, 'unsealed'))?.seal).toBe('unverified')
+    // The seal comes before the second message it covers.
+    const two = sign('msg', 'c', { body: 'late', ch }, { seq: 2, ap: await ap(), cprev: one.id })
+    const seal = sign(SEAL, 'c', {}, { seq: 3, ap: await ap(), cprev: two.id })
+    expect(await arrive(a, room, seal.wire, clock.now())).toBe('new')
+    expect((await rowOf(a, room, 'unsealed'))?.seal).toBe('unverified')
+    expect(await arrive(a, room, two.wire, clock.now())).toBe('new')
+    await pump(
+      clock,
+      async () => (await rowOf(a, room, 'unsealed'))?.seal === 'verified',
+      'both vouched for',
+      100
+    )
+    expect((await rowOf(a, room, 'late'))?.seal).toBe('verified')
+  })
+})

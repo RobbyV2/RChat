@@ -19,6 +19,7 @@ import { lockedDoc } from '../automation_docs'
 import { mayRun, needsOf, pressLive, selfService, type Standing } from '../automation_runner'
 import { pressCauseOf } from '../automation_via'
 import { serverWire, type EventRecord } from '../db'
+import { orderedDeps } from './chain_order'
 import { chanFactsOf, memberOf, permsOf, rankOf, roleRank } from '../state'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
@@ -206,13 +207,16 @@ async function pressesOf(
     'room_type_sort',
     IDBKeyRange.bound([room, 'press', ''], [room, 'press', '￿'])
   )
-  return recs.flatMap(r => {
-    if (r.layer !== 'c' || r.redacted || r.purged || r.sender !== presser) return []
-    if (!pressLive(r.receivedAt, now)) return []
+  const out: CausalPress[] = []
+  for (const r of recs) {
+    if (r.layer !== 'c' || r.redacted || r.purged || r.sender !== presser) continue
+    if (!pressLive(r.receivedAt, now)) continue
     const p = pressOf(contentOf(r))
-    if (!p || p.target !== target || p.cid !== cid || p.want === undefined) return []
-    return [{ id: r.id, deps: serverWire(r).ev.prev ?? [], want: p.want, at: r.receivedAt }]
-  })
+    if (!p || p.target !== target || p.cid !== cid || p.want === undefined) continue
+    const deps = await orderedDeps(cx, r, ['press'])
+    out.push({ id: r.id, deps, want: p.want, at: r.receivedAt })
+  }
+  return out
 }
 
 const standingOf = (s: Summary, ik: string): Standing => ({

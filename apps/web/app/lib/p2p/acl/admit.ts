@@ -35,7 +35,7 @@ import {
   type Rank,
   type Rec,
 } from './rules'
-import { CHANNEL_CONTENT, TIMEOUT_CONTENT } from '../event_v2'
+import { CHANNEL_CONTENT, SEAL, TIMEOUT_CONTENT } from '../event_v2'
 
 // Admission: a pure function of an event and its causal past. `decide` is the port of
 // the model's; `AclReplica.receive` decides receipt without the wire checks (signatures,
@@ -95,10 +95,15 @@ const pinsIn = (x: AclEv, a: string): unknown[] => {
 // poster in B(e) and the event's own when it introduces a device. One pin at least: a poster
 // never introduced signs for nothing.
 function identityKeyBinds(e: AclEv, B?: Past): boolean {
-  const by = e.relay ?? e.a
-  if (e.ikh === undefined) return false
-  const mine = keyDigest(e.ikh)
-  const pinning: AclEv[] = [e]
+  return keyPinned(e.relay ?? e.a, e.ikh, B, e)
+}
+
+// Whether the digest of `ikh` is every pin of identity `by` in B (and `own`'s, when it pins),
+// with one pin at least.
+function keyPinned(by: string, ikh: string | undefined, B?: Past, own?: AclEv): boolean {
+  if (ikh === undefined) return false
+  const mine = keyDigest(ikh)
+  const pinning: AclEv[] = own ? [own] : []
   if (B && B.ix.genesis >= 0 && inB(B, B.ix.genesis)) pinning.push(B.ix.ev[B.ix.genesis])
   if (B)
     for (const i of inPast(B, B.ix.byAuthor.get(by)))
@@ -487,6 +492,8 @@ export interface ContentHead {
   ap: string[]
   ts: number
   c: Record<string, unknown> | null
+  // A rules-6 seal: its identity's hybrid key.
+  ikh?: string
 }
 
 // Content admission: the same decide with B = C(m.ap) (content never introduces a
@@ -512,6 +519,9 @@ export function decideContent(
   for (const p of m.ap) if (m.ts < ix.ev[ix.at.get(p)!].ts) return { ok: false, why: 'ts' }
   if (F.upgraded.length) return { ok: false, why: 'auth' }
   if (!F.mem.has(m.a) || !(F.devs.get(m.a)?.has(m.dev) ?? false)) return { ok: false, why: 'auth' }
+  // A rules-6 seal vouches under its identity's pinned hybrid key.
+  if (m.t === SEAL && quantumRules(F.rules) && !keyPinned(m.a, m.ikh, B))
+    return { ok: false, why: 'auth' }
   const timedOut = (F.timeouts.get(m.a) ?? -Infinity) > m.ts
   if (TIMEOUT_CONTENT.includes(m.t) && timedOut) return { ok: false, why: 'timeout' }
   // A content event held without its content (redacted where it came from) shows nothing and its

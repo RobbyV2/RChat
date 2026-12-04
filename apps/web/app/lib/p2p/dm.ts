@@ -127,6 +127,8 @@ export interface P2pReaction {
 export interface P2pMessage extends PeerEmbeds {
   id: string
   sender: string
+  // P2P servers of rules 6: whether one of its device's seals vouches for it (server/seals.ts).
+  seal?: 'verified' | 'pending' | 'unverified'
   // Display time (effTs) and the sender's own clock.
   ts: number
   sentTs: number

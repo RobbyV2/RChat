@@ -60,6 +60,8 @@ export interface ContentEv {
   followEdit?: EditClaim
   ts: number
   c: Record<string, unknown> | null
+  // A rules-6 seal: its identity's hybrid key.
+  ikh?: string
   // Presence of gated parts while the full content is kept on disk.
   parts?: readonly string[]
 }

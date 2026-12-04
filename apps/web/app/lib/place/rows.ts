@@ -67,6 +67,7 @@ export interface RowFlags {
   canRetry?: boolean
   canDrop?: boolean
   lateAt?: number
+  seal?: 'pending' | 'unverified'
   // Hidden from the reader: removed, or held back by slow mode.
   hidden?: 'removed' | 'slow'
   // The pinned message's key, on a pin's line.
@@ -492,6 +493,7 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
     canRetry: w.memberPosts !== false && w.acts && !at.timedOut,
     canDrop: w.acts,
     lateAt: p.late ? p.sentTs : undefined,
+    seal: p.seal === 'pending' || p.seal === 'unverified' ? p.seal : undefined,
     hidden: p.removed ? 'removed' : p.slowHidden ? 'slow' : undefined,
     pinned: p.system?.target ?? null,
   }

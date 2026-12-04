@@ -4,6 +4,7 @@ import { type DocEvent, type Docs, resolveDocs } from '../automation_docs'
 import { serverWire, type EventRecord } from '../db'
 import { isOwner, managesAutomationsIn } from '../state'
 import type { ServerCtx } from './context'
+import { orderedDeps } from './chain_order'
 
 // The signed automation and onboarding docs of a room (content events no other kind reads).
 export const DOC_KINDS = ['auto', 'onb'] as const
@@ -23,11 +24,11 @@ async function docRecords(cx: ServerCtx, room: string): Promise<EventRecord[]> {
     .filter(r => r.layer === 'c' && !r.redacted && !r.purged && !r.unreadable)
 }
 
-const docEvent = (r: EventRecord): DocEvent => {
+const docEvent = async (cx: ServerCtx, r: EventRecord): Promise<DocEvent> => {
   const w = serverWire(r)
   return {
     id: r.id,
-    deps: w.ev.prev ?? [],
+    deps: await orderedDeps(cx, r, DOC_KINDS),
     author: r.sender,
     kind: r.type,
     content: w.c,
@@ -40,8 +41,9 @@ export async function roomDocs(cx: ServerCtx, room: string): Promise<Docs> {
   const recs = await docRecords(cx, room)
   await ready()
   const s = cx.sumOf(room)
+  const events = await Promise.all(recs.map(r => docEvent(cx, r)))
   return resolveDocs(
-    recs.map(docEvent),
+    events,
     ik => managesAutomationsIn(s, ik),
     ik => isOwner(s, ik),
     rulesOf(s.rules)

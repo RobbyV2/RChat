@@ -1,3 +1,4 @@
+import { sealState } from './seals'
 import { roomOutHooks } from '../out_hooks'
 import { peerPoll } from '../polls'
 import { shownPreviews } from '../sender_previews'
@@ -801,6 +802,11 @@ export async function systemRows(
 // Message rows: what shows, with its last edit, its reactions and its pin.
 export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
   if (!recs.length) return []
+  const rules = cx.sumOf(room).rules
+  const sealOf = (r: EventRecord) => {
+    const seal = sealState(r, rules, cx.clock.now(), cx.local.server.sealWaitMs)
+    return seal ? { seal } : {}
+  }
   const box = new Map<string, OutboxRecord>(
     (await cx.db.getAllFromIndex('outbox', 'room', room)).map(o => [o.id, o])
   )
@@ -988,6 +994,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       pinned: sh.pin?.on && pin && !thread ? pin.effTs : null,
       late: r.sender !== cx.me && isLate(r.effTs, r.receivedAt),
       pending,
+      ...sealOf(r),
       failed: pending && !!o?.failed,
       call: null,
       everyone: groups?.everyone ?? false,

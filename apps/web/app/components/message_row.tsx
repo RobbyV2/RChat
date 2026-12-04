@@ -12,6 +12,8 @@ import {
   Check,
   CircleAlert,
   Clock,
+  Shield,
+  ShieldAlert,
   EyeOff,
   Megaphone,
   MessageSquareText,
@@ -322,6 +324,8 @@ export interface RowProps {
   canDrop?: boolean
   // When a message that arrived long after it was sent was sent, in ms.
   lateAt?: number
+  // A P2P server message not vouched for by a seal of its sender's device yet, or past the wait.
+  seal?: 'pending' | 'unverified'
   on: RowHandlers
 }
 
@@ -368,6 +372,23 @@ function Sent({ m, sent, sentTip, canRetry, canDrop, on }: RowProps) {
       className="flex shrink-0 text-on-surface-variant"
     >
       <Check size={12} />
+    </span>
+  )
+}
+
+// A P2P server message its sender's device has not vouched for with a quantum-safe seal: not
+// yet, or not within the wait.
+function SealMark({ seal }: { seal: 'pending' | 'unverified' }) {
+  const text = seal === 'unverified' ? 'Not verified' : 'Not verified yet'
+  return (
+    <span
+      data-seal={seal}
+      role="img"
+      aria-label={text}
+      {...tooltipText(text)}
+      className={`flex shrink-0 ${seal === 'unverified' ? 'text-error' : 'text-on-surface-variant'}`}
+    >
+      {seal === 'unverified' ? <ShieldAlert size={12} /> : <Shield size={12} />}
     </span>
   )
 }
@@ -516,7 +537,15 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         <Megaphone size={12} aria-hidden />
       </span>
     )
-  const status = props.sent ? <Sent {...props} /> : null
+  const seal = props.seal ? <SealMark seal={props.seal} /> : null
+  const sent = props.sent ? <Sent {...props} /> : null
+  const status =
+    seal || sent ? (
+      <>
+        {seal}
+        {sent}
+      </>
+    ) : null
   // The keys of the row while it has the focus itself: a control inside it keeps its own.
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const row = e.currentTarget

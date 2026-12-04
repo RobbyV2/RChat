@@ -248,6 +248,12 @@ const DEFAULTS = {
     // Proofs: posted after a random delay up to this, at most proofsPerHour per room.
     proofDelayMs: 30_000,
     proofsPerHour: 6,
+    // Rules 6: a device seals its chat at most this long after its first unsealed event, at once
+    // after sealAfter of them, and before it leaves; a message no seal covered sealWaitMs after it
+    // came shows as unverified.
+    sealMs: 5_000,
+    sealAfter: 32,
+    sealWaitMs: 2 * MIN,
     // A mark that acknowledges a moderator's redaction (S2): within this of applying it,
     // at most one per room per `ackMs`.
     ackDelayMs: 60_000,
@@ -706,6 +712,9 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
     causesMs: [5000, HOUR],
     proofDelayMs: [1000, 10 * MIN],
     proofsPerHour: [1, 600],
+    sealMs: [500, MIN],
+    sealAfter: [1, 1000],
+    sealWaitMs: [10_000, HOUR],
     ackDelayMs: [1000, HOUR],
     ackMs: [MIN, DAY],
     viewedMax: [10, 100_000],

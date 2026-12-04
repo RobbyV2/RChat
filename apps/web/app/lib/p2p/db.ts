@@ -241,6 +241,8 @@ export interface EventRecord {
   // P2P servers: when a purged or evicted body came back (not evicted again for
   // DAG.backGraceMs).
   back?: number
+  // P2P servers of rules 6: a content event one of its device's seals covers (server/seals.ts).
+  vouched?: true
   // Root hashes of the files a live message carries (dropped when it is redacted), and the same
   // as `fileKey`s, so the serving gate is one index lookup whatever else is stored.
   atts?: string[]

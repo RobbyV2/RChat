@@ -1,3 +1,4 @@
+import { sealNow } from './seals'
 import {
   adminRules,
   BAN_REASON_MAX,
@@ -276,6 +277,8 @@ export function setAdmin(
 // The signed leave's id, when we were in the server.
 export async function leave(cx: ServerCtx, room: string): Promise<string | null> {
   const m = cx.myMembership(room)
+  // What we posted since our last seal is vouched for before we go.
+  if (m === 'join') await sealNow(cx, room).catch(() => {})
   const id = m === 'join' ? await cx.emit(room, 'leave', plan => ({ seen: plan.seen ?? {} })) : null
   if (id === null) cx.gossip.leave(room)
   await cx.updateRoom(room, cur => ({ ...cur, joining: null }))

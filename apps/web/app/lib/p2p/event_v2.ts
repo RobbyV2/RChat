@@ -105,9 +105,14 @@ export interface WireV2 {
 }
 
 // Whether an event of type `t` and kind `L` in a room of `rules` carries its identity's hybrid
-// signature: every ACL event but the genesis, whose owner entries pin their keys (`ikd`).
+// signature: every ACL event but the genesis, whose owner entries pin their keys (`ikd`), and the
+// seals that vouch for a device's chat (`SEAL`).
 export const identitySigned = (rules: number, L: 'a' | 'c', t: string) =>
-  quantumRules(rules) && L === 'a' && t !== 'genesis'
+  quantumRules(rules) && (L === 'a' ? t !== 'genesis' : t === SEAL)
+
+// A content event that vouches for its device's earlier content: every event its `cprev` chain
+// reaches.
+export const SEAL = 'seal'
 
 export const TAG_EVENT2 = 'rchat-p2p-ev2\0'
 
@@ -217,7 +222,7 @@ const isCore2 = (x: unknown): x is CoreV2 => {
     (x.iprev === undefined || (acl && isEventId(x.iprev))) &&
     (acl ? x.prev === undefined : ids(x.prev ?? [], 0, LIMITS2.prev)) &&
     (x.cprev === undefined || (!acl && isEventId(x.cprev))) &&
-    (x.ikd === undefined || (acl && bytesOf(x.ikd, 32) !== null))
+    (x.ikd === undefined || ((acl || x.t === SEAL) && bytesOf(x.ikd, 32) !== null))
   )
 }
 
@@ -432,7 +437,8 @@ const wireChecks = (
   const { isig, ikh } = raw
   const quantum =
     known === undefined
-      ? ev.L === 'a' && ev.t !== 'genesis' && (isig !== undefined || ikh !== undefined)
+      ? (ev.L === 'a' ? ev.t !== 'genesis' : ev.t === SEAL) &&
+        (isig !== undefined || ikh !== undefined)
       : identitySigned(known, ev.L, ev.t)
   const ikKey = quantum ? hybridKeyOf(ev.a, ikh) : null
   if (quantum && (!ikKey || !isHybridSig(isig) || ev.ikd !== pinDigest(ikKey)))
@@ -539,5 +545,6 @@ export const contentEvOf = (id: string, w: WireV2): ContentEv => {
     c: w.c,
   }
   if (w.ev.cprev !== undefined) m.cprev = w.ev.cprev
+  if (w.ikh !== undefined) m.ikh = w.ikh
   return m
 }
