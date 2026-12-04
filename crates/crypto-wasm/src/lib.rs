@@ -371,7 +371,11 @@ mod tests {
         let key = Signer(SigningKey::from_seed(Suite::H1, &[1; 32]));
         let sig = key.sign(b"m");
         assert_eq!(key_ok(&key.public_key()), 0);
-        assert_eq!(key_ok(&[1; 33]), Error::Malformed.code());
+        // The identity point, of small order.
+        let mut identity = [0u8; 33];
+        identity[0] = Suite::C1.id();
+        identity[1] = 1;
+        assert_eq!(key_ok(&identity), Error::Malformed.code());
         assert_eq!(key_ok(&[1, 1]), Error::Malformed.code());
         assert_eq!(verify(&key.public_key(), b"m", &sig), 0);
         assert_eq!(verify(&key.public_key(), b"n", &sig), Error::Invalid.code());
