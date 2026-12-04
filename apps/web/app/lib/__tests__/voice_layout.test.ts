@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   autoFocus,
   callTone,
+  endedShares,
   screenKey,
   stageTiles,
   fitGrid,
@@ -146,6 +147,23 @@ describe('screen tiles', () => {
       'bob',
       'carol',
     ])
+  })
+})
+
+describe('shares that ended while watched', () => {
+  const call = { sharing: [] as string[], present: ['ann', 'bob', 'cy'] }
+
+  test('a watched share that ends is listed, one that was not watched is not', () => {
+    expect(endedShares([], ['bob'], call)).toEqual(['bob'])
+    expect(endedShares([], [], call)).toEqual([])
+    expect(endedShares([], ['bob'], { ...call, sharing: ['bob'] })).toEqual([])
+  })
+
+  test('someone stays listed until they share again or leave', () => {
+    expect(endedShares(['bob'], [], call)).toEqual(['bob'])
+    expect(endedShares(['bob'], ['bob', 'cy'], call)).toEqual(['bob', 'cy'])
+    expect(endedShares(['bob', 'cy'], [], { ...call, sharing: ['bob'] })).toEqual(['cy'])
+    expect(endedShares(['bob'], [], { ...call, present: ['ann'] })).toEqual([])
   })
 })
 

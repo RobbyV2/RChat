@@ -63,6 +63,18 @@ export const stageTiles = <T>(people: T[], screenOf: (person: T) => T | null): T
   ...people,
 ]
 
+// Whose share ended while the reader watched it, so its tile can say so: `watched` are the
+// people whose share the reader watched a moment ago. Someone stays listed until they share
+// again or leave the call (the reader can also close the tile).
+export const endedShares = (
+  ended: readonly string[],
+  watched: readonly string[],
+  now: { sharing: readonly string[]; present: readonly string[] }
+): string[] =>
+  [...ended, ...watched.filter(who => !ended.includes(who))].filter(
+    who => now.present.includes(who) && !now.sharing.includes(who)
+  )
+
 export interface LiveShare {
   key: string
   id: string

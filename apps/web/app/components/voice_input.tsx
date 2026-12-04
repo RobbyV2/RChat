@@ -453,6 +453,19 @@ export function CameraViewSettings() {
   )
 }
 
+function StreamWatchSetting() {
+  const watch = useDisplay(s => s.display.watchStreams)
+  const change = useDisplay(s => s.change)
+  return (
+    <SettingSwitch
+      label="Start watching streams automatically"
+      hint="A screen share plays as soon as it starts. Off, you choose with Watch stream."
+      value={watch}
+      onChange={watchStreams => change({ watchStreams })}
+    />
+  )
+}
+
 export function VoiceInputSetting() {
   const input = useVoiceInput()
   const coarse = useMedia(COARSE_QUERY)
@@ -510,6 +523,10 @@ export function VoiceInputSetting() {
       <SettingNotes>
         <p className={sectionCls}>Camera view</p>
         <CameraViewSettings />
+      </SettingNotes>
+      <SettingNotes>
+        <p className={sectionCls}>Streams</p>
+        <StreamWatchSetting />
       </SettingNotes>
     </Stack>
   )

@@ -72,6 +72,7 @@ describe('the stored record', () => {
       sendButton: false,
       showOwnCamera: false,
       mirrorOwnCamera: false,
+      watchStreams: true,
       mutedUnread: false,
       announce: true,
       toolbarReactions: false,

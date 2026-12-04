@@ -61,6 +61,8 @@ export interface Display {
   sendButton: boolean
   showOwnCamera: boolean
   mirrorOwnCamera: boolean
+  // A screen share that starts in a call is watched at once, without Watch stream.
+  watchStreams: boolean
   mutedUnread: boolean
   // Screen readers read new messages while the list is at its newest.
   announce: boolean
@@ -86,6 +88,7 @@ export const DISPLAY_DEFAULT: Display = {
   sendButton: true,
   showOwnCamera: true,
   mirrorOwnCamera: true,
+  watchStreams: false,
   mutedUnread: true,
   announce: false,
   toolbarReactions: true,
@@ -129,6 +132,7 @@ export const parseDisplay = (raw: string | null): Display => {
     sendButton: flag(data.sendButton, DISPLAY_DEFAULT.sendButton),
     showOwnCamera: flag(data.showOwnCamera, DISPLAY_DEFAULT.showOwnCamera),
     mirrorOwnCamera: flag(data.mirrorOwnCamera, DISPLAY_DEFAULT.mirrorOwnCamera),
+    watchStreams: flag(data.watchStreams, DISPLAY_DEFAULT.watchStreams),
     mutedUnread: flag(data.mutedUnread, DISPLAY_DEFAULT.mutedUnread),
     announce: flag(data.announce, DISPLAY_DEFAULT.announce),
     toolbarReactions: flag(data.toolbarReactions, DISPLAY_DEFAULT.toolbarReactions),

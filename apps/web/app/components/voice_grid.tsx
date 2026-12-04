@@ -42,6 +42,7 @@ import {
   VideoOff,
   Volume2,
   Play,
+  X,
   Eye,
   EyeOff,
 } from 'lucide-react'
@@ -66,6 +67,7 @@ import { useGuestMenu, useGuestMenuOpen, useRoomGuestMenu } from './guest_voice_
 import { bannerColor, cachedProfile, profileKey } from '../lib/profile'
 import {
   autoFocus,
+  endedShares,
   fitGrid,
   gridPages,
   keepFocus,
@@ -110,6 +112,8 @@ const VolumeOptions = dynamic(() => import('./voice_volume').then(module => modu
   ssr: false,
 })
 const seenShares = new WeakMap<object, ReadonlySet<string>>()
+// The shares automatic watching already started once, per account store.
+const autoWatched = new WeakMap<object, Set<string>>()
 
 export const contactNameOf = (s: P2pState, ik: string) => {
   const c = s.contacts.find(x => x.ik === ik)
@@ -251,6 +255,8 @@ interface TileData {
   sharing?: boolean
   // A still picture of a share the reader is not watching.
   picture?: string | null
+  // A share that ended while the reader watched it.
+  ended?: boolean
 }
 
 export function LiveBadge({
@@ -297,6 +303,8 @@ export function Tile({
   height,
   onToggle,
   playbackPlace,
+  adding = false,
+  onClose,
 }: {
   tile: TileData
   playbackPlace?: CallPlace
@@ -306,6 +314,10 @@ export function Tile({
   width?: number
   height?: number
   onToggle: () => void
+  // The reader watches another stream already, so watching this one adds it.
+  adding?: boolean
+  // Closes the tile of a share that ended.
+  onClose?: () => void
 }) {
   const { user, stream, hasVideo, status, speaking, ownCamera, pending, tint, screen } = tile
   const hiddenCamera = useDisplay(s => ownCamera && !s.display.showOwnCamera)
@@ -346,6 +358,9 @@ export function Tile({
     <div
       ref={plays('call.tile')}
       {...(contextAction ? longPress(contextAction) : {})}
+      onDoubleClick={() => {
+        if (watch && !watch.watching) watch.set(true)
+      }}
       style={{
         width,
         height,
@@ -391,7 +406,7 @@ export function Tile({
           {!compact && <span className="text-xs opacity-80">Your stream is still live</span>}
         </Surface>
       )}
-      {screen && (
+      {screen && !tile.ended && (
         <span
           className={`pointer-events-none absolute z-raised ${compact ? 'top-1 left-1' : 'top-2 left-2'}`}
         >
@@ -473,8 +488,20 @@ export function Tile({
           place="relative"
           onClick={() => watch.set(true)}
         >
-          {screen ? 'Watch stream' : 'Watch camera'}
+          {screen ? (adding ? 'Add stream' : 'Watch stream') : 'Watch camera'}
         </Button>
+      )}
+      {tile.ended && (
+        <Stack gap="xs" align="center" place="relative" data-share-ended>
+          <span className={`text-on-surface-variant ${compact ? 'text-2xs' : 'text-sm'}`}>
+            Stream ended
+          </span>
+          {onClose && !compact && (
+            <Button variant="tonal" size="sm" onClick={onClose}>
+              Close
+            </Button>
+          )}
+        </Stack>
       )}
       {(() => {
         const opens = !tile.local && !isGuestName(user.username)
@@ -527,6 +554,11 @@ export function Tile({
           chip
         )
       })()}
+      {tile.ended && onClose && compact && (
+        <Row gap="2xs" place="absolute top-1.5 right-1.5">
+          <IconButton icon={X} label="Close" size="xs" tone="overlay" onClick={onClose} />
+        </Row>
+      )}
       {(ownCamera || playbackPlace || menu || watch?.watching) && (
         <Row gap="2xs" place="absolute top-1.5 right-1.5">
           {ownCamera && (
@@ -1132,10 +1164,50 @@ function Stage({
       sharing: false,
     }
   }
-  const tiles = stageTiles(
+  const live = stageTiles(
     people.map(p => (screenOf(p) === null ? p : { ...p, sharing: true })),
     screenOf
   )
+  // Shares that ended while the reader watched them keep a tile that says so.
+  const [ended, setEnded] = useState<readonly string[]>([])
+  const sharingNow = useStable(live.filter(t => t.screen).map(t => t.user.username))
+  const watchedNow = useStable(
+    live.filter(t => t.screen && t.watch?.watching).map(t => t.user.username)
+  )
+  const watchedBefore = useRef<readonly string[]>([])
+  useEffect(() => {
+    const next = endedShares(ended, watchedBefore.current, { sharing: sharingNow, present: users })
+    watchedBefore.current = watchedNow
+    if (next.length !== ended.length || next.some((who, i) => who !== ended[i])) setEnded(next)
+  }, [ended, sharingNow, watchedNow, users])
+  const tiles: TileData[] = [
+    ...people
+      .filter(p => ended.includes(p.user.username) && !sharingNow.includes(p.user.username))
+      .map(p => ({
+        ...p,
+        key: `${p.key}:ended`,
+        stream: null,
+        hasVideo: false,
+        watch: null,
+        speaking: false,
+        ownCamera: false,
+        screen: true,
+        ended: true,
+      })),
+    ...live,
+  ]
+  // With automatic watching, each new share is watched once; stopping it stays stopped.
+  const watchStreams = useDisplay(s => s.display.watchStreams)
+  useEffect(() => {
+    if (!watchStreams) return
+    const started = autoWatched.get(store) ?? new Set<string>()
+    autoWatched.set(store, started)
+    for (const t of live) {
+      if (!t.screen || t.shareId === null || !t.watch || started.has(t.shareId)) continue
+      started.add(t.shareId)
+      if (!t.watch.watching) t.watch.set(true)
+    }
+  })
   if (st.pending !== null) {
     const user = stage.user(st.pending)
     tiles.push({
@@ -1236,7 +1308,9 @@ function Stage({
     <Tile
       key={t.key}
       tile={t}
-      playbackPlace={joined && t.user.username !== self && !t.pending ? place : undefined}
+      playbackPlace={
+        joined && t.user.username !== self && !t.pending && !t.ended ? place : undefined
+      }
       server={server}
       focused={mode === 'focus'}
       compact={mode === 'strip'}
@@ -1247,6 +1321,8 @@ function Stage({
         refocus.current = t.key
         setFocus(toggleFocus(focus, t.key))
       }}
+      adding={watchedNow.length > 0}
+      onClose={t.ended ? () => setEnded(ended.filter(who => who !== t.user.username)) : undefined}
     />
   )
 

@@ -201,6 +201,8 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
         'camera view',
         'hide my camera',
         'mirror my camera',
+        'watch streams automatically',
+        'screen share',
       ],
     },
     {
