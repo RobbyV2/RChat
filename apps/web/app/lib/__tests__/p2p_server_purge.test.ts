@@ -1,4 +1,5 @@
 import { madeHere } from '../photo_details'
+import { RULES_VERSION } from '../p2p/acl/rules'
 import { describe, expect, test } from 'bun:test'
 import { signDeviceCert2 } from '../p2p/acl/binding'
 import { P } from '../p2p/acl/rules'
@@ -78,7 +79,7 @@ const sign = (
   f: ChainFields,
   ts: number
 ) => {
-  const out = buildEvent2(x, room, t, L, c, f, ts)
+  const out = buildEvent2(x, room, t, L, c, f, ts, RULES_VERSION)
   return { id: out.id, wire: out.wire as unknown as Wire }
 }
 const heads = async (m: Member, room: string) => (await planOf(m, room, 'mark')).ap

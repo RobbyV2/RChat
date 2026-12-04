@@ -1,3 +1,4 @@
+import { RULES_VERSION } from '../p2p/acl/rules'
 import { describe, expect, test } from 'bun:test'
 import type { Admitted, AclRoom, Received } from '../p2p/acl_room'
 import { type Author } from '../p2p/content'
@@ -25,7 +26,7 @@ describe('checked wires', () => {
       name: 'S',
     }
     const content = { ...skel, owners: [genesisBundle(O.ik, keyId(O.dk.pk), skel)] }
-    const g = buildEvent2(O, null, 'genesis', 'a', content, { seq: 0 }, 1)
+    const g = buildEvent2(O, null, 'genesis', 'a', content, { seq: 0 }, 1, RULES_VERSION)
     const v = validate2(g.wire, null)
     expect(v.ok && v.id).toBe(g.id)
     expect(

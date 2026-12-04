@@ -389,14 +389,20 @@ const be32 = (n: number) => {
 // What someone who forged identity `ik`'s Ed25519 key could present: a statement for a hybrid key
 // that holds that Ed25519 key and the lattice key of `other`, and a hybrid certificate for device
 // `dk` signed by it.
-export const rivalProof = (ik: KeyPair, other: KeyPair, dk: KeyPair) => {
-  const key = concat(new Uint8Array([SUITE.h1]), ik.pk, hybridPublicOf(other.sk).subarray(33))
-  const signs = (msg: Uint8Array) =>
+// A hybrid key that holds `ik`'s Ed25519 key and the lattice key of `other`, and its signer:
+// what someone who forged `ik`'s Ed25519 key could make.
+export const rivalKey = (ik: KeyPair, other: KeyPair) => ({
+  key: concat(new Uint8Array([SUITE.h1]), ik.pk, hybridPublicOf(other.sk).subarray(33)),
+  signs: (msg: Uint8Array) =>
     concat(
       new Uint8Array([SUITE.h1]),
       sign(ik.sk, concat(utf8('rchat-h1-sig\0'), msg)),
       hybridSign(other.sk, msg).subarray(65)
-    )
+    ),
+})
+
+export const rivalProof = (ik: KeyPair, other: KeyPair, dk: KeyPair) => {
+  const { key, signs } = rivalKey(ik, other)
   const context = utf8(UPGRADE_CONTEXT)
   const message = concat(
     utf8('rchat-upgrade1\0'),

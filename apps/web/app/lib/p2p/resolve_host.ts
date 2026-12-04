@@ -63,7 +63,7 @@ export interface AclHost {
   // Storage (acl_room.ts): what to drop, proofs worth posting, purgeable bodies, bodies wanted
   // back, bodies purged or restored, and what a member may be sent.
   drops(room: string, mine?: string): Promise<Dropped>
-  proofs(room: string, a: string, dev: string, devs?: string[]): Promise<ProofCand[]>
+  proofs(room: string, a: string, dev: string, ikh: string, devs?: string[]): Promise<ProofCand[]>
   purgeable(room: string, only?: string[]): Promise<Purgeable>
   wanted(room: string): Promise<string[]>
   bodies(room: string, ids: string[], have: boolean, evicted?: boolean): Promise<null>
@@ -152,7 +152,7 @@ export type HostRequest =
   | { id: number; op: 'history'; room: string; ik: string; ids: string[] }
   | { id: number; op: 'diff'; room: string; from: string[]; have: string[]; limit: number }
   | { id: number; op: 'drops'; room: string; mine?: string }
-  | { id: number; op: 'proofs'; room: string; a: string; dev: string; devs?: string[] }
+  | { id: number; op: 'proofs'; room: string; a: string; dev: string; ikh: string; devs?: string[] }
   | { id: number; op: 'purgeable'; room: string; only?: string[] }
   | { id: number; op: 'wanted'; room: string }
   | { id: number; op: 'bodies'; room: string; ids: string[]; have: boolean; evicted?: boolean }
@@ -245,7 +245,7 @@ export const runRequest = (
       return { ...d, delta: d.acl.length ? r.delta() : null } satisfies Dropped
     }
     case 'proofs':
-      return roomOf(rooms, m.room, opts).proofs({ a: m.a, dev: m.dev }, m.devs)
+      return roomOf(rooms, m.room, opts).proofs({ a: m.a, dev: m.dev, ikh: m.ikh }, m.devs)
     case 'purgeable':
       return roomOf(rooms, m.room, opts).purgeable(m.only)
     case 'wanted':
@@ -388,8 +388,8 @@ export abstract class HostBase implements AclHost {
   drops(room: string, mine?: string) {
     return this.call<Dropped>({ op: 'drops', room, ...(mine ? { mine } : {}) })
   }
-  proofs(room: string, a: string, dev: string, devs?: string[]) {
-    return this.call<ProofCand[]>({ op: 'proofs', room, a, dev, ...(devs ? { devs } : {}) })
+  proofs(room: string, a: string, dev: string, ikh: string, devs?: string[]) {
+    return this.call<ProofCand[]>({ op: 'proofs', room, a, dev, ikh, ...(devs ? { devs } : {}) })
   }
   purgeable(room: string, only?: string[]) {
     return this.call<Purgeable>({ op: 'purgeable', room, ...(only ? { only } : {}) })

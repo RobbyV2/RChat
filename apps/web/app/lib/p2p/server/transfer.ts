@@ -1,6 +1,6 @@
 import { isRecord } from '../../bytes'
 import { parseP2pMemberList } from '../../member_list'
-import { genesisBundle } from '../acl/binding'
+import { genesisBundle, ownerKey } from '../acl/binding'
 import { lockState, RESET_FIELDS } from '../../profile_reset'
 import {
   adminRules,
@@ -491,7 +491,7 @@ export async function successorOf(cx: ServerCtx, room: string): Promise<WireV2> 
   const bare: Record<string, unknown> = {
     rules: RULES_VERSION,
     nonce: b64u(randomBytes(16)),
-    owners: [{ ik: cx.me, dk }],
+    owners: [{ ik: cx.me, dk, ...ownerKey(author.ik, RULES_VERSION) }],
     everyone_bits: carriedBits(s.everyone, true, s.rules),
     name: nameOf(s, cx.local.display)?.name ?? 'P2P server',
     cert: cx.deps.node.cert,
@@ -502,10 +502,18 @@ export async function successorOf(cx: ServerCtx, room: string): Promise<WireV2> 
   if (binding) bare.binding = binding
   const content = {
     ...bare,
-    owners: [{ ik: cx.me, dk, dcert: genesisBundle(author.ik, dk, bare).dcert }],
+    owners: [genesisBundle(author.ik, dk, bare)],
   }
-  return buildEvent2(author, null, 'genesis', 'a', content, { seq: 0 }, cx.clock.now())
-    .wire as WireV2
+  return buildEvent2(
+    author,
+    null,
+    'genesis',
+    'a',
+    content,
+    { seq: 0 },
+    cx.clock.now(),
+    bare.rules as number
+  ).wire as WireV2
 }
 
 // The follow rule: with exactly one upgrade, the new copy is followed: its owner

@@ -1,4 +1,5 @@
-import { isKeyId } from '../keys'
+import { isKeyId, keyDigest } from '../keys'
+import { bytesOf } from '../canonical'
 import { deviceCertOk, genesisSrv } from './binding'
 import { AclState } from './cache'
 import { evidencePair, seenOf, type Header } from './equivocation'
@@ -20,6 +21,7 @@ import {
   perms,
   rank,
   knownRules,
+  quantumRules,
   rulesOf,
   RULES_NEXT,
   textOnlyChannel,
@@ -81,6 +83,35 @@ function primaryOf(a: string, B: Past): string {
   return isKeyId(pc) ? pc : a
 }
 
+// Rules 6: the digests of identity `a`'s hybrid key an event pins: a genesis owner entry's `ikd`,
+// and an introduction's own key (an introducing join or a device_add).
+const pinsIn = (x: AclEv, a: string): unknown[] => {
+  if (x.t === 'genesis') return (x.c.owners ?? []).filter(o => o.ik === a).map(o => o.ikd)
+  const intro = x.t === 'device_add' || (x.t === 'join' && x.c.idb?.ik === a)
+  return intro && x.a === a && x.ikh !== undefined ? [keyDigest(x.ikh)] : []
+}
+
+// Rules 6: an event's identity signature is under `ikh`, whose digest must be every pin of its
+// poster in B(e) and the event's own when it introduces a device. One pin at least: a poster
+// never introduced signs for nothing.
+function identityKeyBinds(e: AclEv, B?: Past): boolean {
+  const by = e.relay ?? e.a
+  if (e.ikh === undefined) return false
+  const mine = keyDigest(e.ikh)
+  const pinning: AclEv[] = [e]
+  if (B && B.ix.genesis >= 0 && inB(B, B.ix.genesis)) pinning.push(B.ix.ev[B.ix.genesis])
+  if (B)
+    for (const i of inPast(B, B.ix.byAuthor.get(by)))
+      if (B.ix.ev[i].t === 'join' || B.ix.ev[i].t === 'device_add') pinning.push(B.ix.ev[i])
+  let pinned = false
+  for (const x of pinning)
+    for (const d of pinsIn(x, by)) {
+      if (d !== mine) return false
+      pinned = true
+    }
+  return pinned
+}
+
 // A1 for introductions: every genesis owner's bundle verifies to its identity over
 // the digest of the genesis content (binding.ts), and the author's names the posting device; an
 // introducing join's `idb` and a device_add's `dcert` certify the posting device for the author,
@@ -89,6 +120,9 @@ function primaryOf(a: string, B: Past): string {
 // poster in St(e) (deviceOk).
 export function certBinds(e: AclEv, B?: Past, S?: EvalResult): boolean {
   const c = e.c
+  const rules =
+    e.t === 'genesis' ? c.rules : B && B.ix.genesis >= 0 ? B.ix.ev[B.ix.genesis].c.rules : undefined
+  if (quantumRules(rules) && e.t !== 'genesis' && !identityKeyBinds(e, B)) return false
   if (e.t === 'genesis') {
     const owners = c.owners ?? []
     let srv: string
@@ -100,7 +134,10 @@ export function certBinds(e: AclEv, B?: Past, S?: EvalResult): boolean {
     return (
       owners.some(o => o.ik === e.a && o.dk === e.dev) &&
       owners.every(
-        o => typeof o.dk === 'string' && deviceCertOk(o.ik, srv, o.ik, o.dk, '', o.dcert)
+        o =>
+          typeof o.dk === 'string' &&
+          deviceCertOk(o.ik, srv, o.ik, o.dk, '', o.dcert) &&
+          (!quantumRules(rules) || bytesOf(o.ikd, 32) !== null)
       )
     )
   }

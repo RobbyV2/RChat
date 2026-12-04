@@ -1,3 +1,4 @@
+import { RULES_VERSION } from '../p2p/acl/rules'
 import { waitUntil } from './helpers/test_clock'
 import { own } from './helpers/fixture'
 import { Hub, makeNode, ManualClock, prng, waitFor } from './p2p_net'
@@ -199,7 +200,8 @@ export const signed = async (
     L,
     content,
     { ...fields, ...rest },
-    ts ?? plan.ts + 1
+    ts ?? plan.ts + 1,
+    RULES_VERSION
   )
   return { id: out.id, wire: out.wire as unknown as Wire }
 }

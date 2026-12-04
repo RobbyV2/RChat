@@ -7,6 +7,7 @@ import { headerContent, headerOf, orphanDrops } from '../p2p/acl/storage'
 import { P, rkey } from '../p2p/acl/rules'
 import { AclRoom, IMPL, type AclItem } from '../p2p/acl_room'
 import { signDeviceCert2 } from '../p2p/acl/binding'
+import { identityTexts } from '../p2p/keys'
 import { contentEvOf, signRevocation2 } from '../p2p/event_v2'
 import { shareAdd, shareLive, shareTotal, withinShare } from '../p2p/shares'
 import { LOCAL } from '../p2p/limits'
@@ -527,9 +528,9 @@ describe('proofs', () => {
     const y = w.ok('Y2', 'msg', { body: 'y', ch }, { seq: p.seq + 1 })
     const o = w.who('O')
     // Nothing of Y2's ACL is past the fork yet.
-    expect(w.room.proofs({ a: o.a, dev: o.dev })).toEqual([])
+    expect(w.room.proofs({ a: o.a, dev: o.dev, ikh: identityTexts(o.ik).h })).toEqual([])
     w.ok('Y2', 'mark', {}, { seq: p.seq + 2 })
-    const [cand] = w.room.proofs({ a: o.a, dev: o.dev })
+    const [cand] = w.room.proofs({ a: o.a, dev: o.dev, ikh: identityTexts(o.ik).h })
     expect(cand).toEqual({
       dev: y2.dev,
       f: p.seq + 1,
@@ -537,11 +538,11 @@ describe('proofs', () => {
       y: [x.id, y.id].sort()[1],
     })
     // Only devices with new events are looked at again, unless asked.
-    expect(w.room.proofs({ a: o.a, dev: o.dev })).toEqual([])
+    expect(w.room.proofs({ a: o.a, dev: o.dev, ikh: identityTexts(o.ik).h })).toEqual([])
     const side = (id: string) => ({ ev: w.wires.get(id)!.ev, sig: w.wires.get(id)!.sig })
     w.ok('O', 'proof', { x: side(cand.x), y: side(cand.y) })
     expect(w.room.r.state().F.get(y2.dev)).toBe(p.seq + 1)
-    expect(w.room.proofs({ a: o.a, dev: o.dev }, [y2.dev])).toEqual([])
+    expect(w.room.proofs({ a: o.a, dev: o.dev, ikh: identityTexts(o.ik).h }, [y2.dev])).toEqual([])
     // A proof is never dropped.
     expect(w.room.drops().acl).toEqual([])
   })
@@ -556,9 +557,11 @@ describe('proofs', () => {
     const room = w.room
     const plan = room.plan.bind(room)
     room.plan = q => ({ ...plan(q), ap: [] })
-    expect(room.proofs({ a: o.a, dev: o.dev })).toEqual([])
+    expect(room.proofs({ a: o.a, dev: o.dev, ikh: identityTexts(o.ik).h })).toEqual([])
     room.plan = plan
-    expect(room.proofs({ a: o.a, dev: o.dev }).map(c => c.dev)).toEqual([w.who('Y2').dev])
+    expect(room.proofs({ a: o.a, dev: o.dev, ikh: identityTexts(o.ik).h }).map(c => c.dev)).toEqual(
+      [w.who('Y2').dev]
+    )
   })
 })
 

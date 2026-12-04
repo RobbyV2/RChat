@@ -1,3 +1,4 @@
+import { RULES_VERSION } from '../p2p/acl/rules'
 import { describe, expect, test } from 'bun:test'
 import { P } from '../p2p/acl/rules'
 import { SUM_SHAPE } from '../p2p/acl/summary'
@@ -808,7 +809,8 @@ describe('imports', () => {
       'c',
       { body: 'sneaked in', ch },
       { seq: 1, ap: (await planOf(b, room, 'msg', 'c')).ap },
-      clock.now() + 1
+      clock.now() + 1,
+      RULES_VERSION
     )
     const forged = await signed(b, room, 'mark', { n: 1 })
     const bad = { ...forged.wire, sig: forged.wire.sig.replace(/^./, c => (c === 'A' ? 'B' : 'A')) }
@@ -855,7 +857,8 @@ describe('rules versions', () => {
       'a',
       { ...bare, owners: [genesisBundle(author.ik, dk, bare)], future: { x: 1 } },
       { seq: 0 },
-      clock.now()
+      clock.now(),
+      RULES_VERSION
     )
     const room = g.id
     const putRoom = (a.servers as unknown as { putRoom: (r: unknown) => Promise<void> }).putRoom
@@ -863,13 +866,31 @@ describe('rules versions', () => {
     await putRoom.call(a.servers, { ...blankRoom(room, '', 0), kind: 'server', name: 'Future' })
     // Before its genesis a server's rules version is unknown: what rules 2 would call malformed
     // waits, without a strike.
-    const early = buildEvent2(author, room, 'kick', 'a', { to: 0 }, { seq: 9, ap: [room] }, 1)
+    const early = buildEvent2(
+      author,
+      room,
+      'kick',
+      'a',
+      { to: 0 },
+      { seq: 9, ap: [room] },
+      1,
+      RULES_VERSION
+    )
     expect(await deliver(a, room, early.wire as unknown as Wire, clock.now())).toBe('later')
     expect(await deliver(a, room, g.wire as unknown as Wire, clock.now())).toBe('new')
     limits(a).dag.unknownEvents = 3
     const out: string[] = []
     for (let i = 1; i <= 4; i++) {
-      const e = buildEvent2(author, room, 'kick', 'a', { to: i }, { seq: i, ap: [room] }, 1)
+      const e = buildEvent2(
+        author,
+        room,
+        'kick',
+        'a',
+        { to: i },
+        { seq: i, ap: [room] },
+        1,
+        RULES_VERSION
+      )
       out.push(await deliver(a, room, e.wire as unknown as Wire, clock.now()))
     }
     expect(out).toEqual(['new', 'new', 'full', 'full'])
@@ -887,7 +908,16 @@ describe('rules versions', () => {
     for (const e of [g])
       expect(await deliver(capped, room, e.wire as unknown as Wire, clock.now())).toBe('new')
     await capped.store.db.put('meta', total, 'sevents')
-    const one = buildEvent2(author, room, 'kick', 'a', { to: 9 }, { seq: 9, ap: [room] }, 1)
+    const one = buildEvent2(
+      author,
+      room,
+      'kick',
+      'a',
+      { to: 9 },
+      { seq: 9, ap: [room] },
+      1,
+      RULES_VERSION
+    )
     expect(await deliver(capped, room, one.wire as unknown as Wire, clock.now())).toBe('full')
     expect(await failure(a.servers.send(room, { ch: 'AAAAAAAAAAA', body: 'x' }))).toBe(UPDATE_TEXT)
   }, 60_000)
@@ -1111,7 +1141,8 @@ describe('invite codes', () => {
       'a',
       { to: e.node.ik },
       { seq: 1, ap: ['A'.repeat(43)] },
-      clock.now()
+      clock.now(),
+      RULES_VERSION
     )
     await onInvite({ t: 'ginvite', room: empty, name: 'x', ev: ev.wire }, s)
     expect(await e.store.room(empty)).toBeUndefined()

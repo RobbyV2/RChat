@@ -8,8 +8,15 @@ import { VISITORS_FULL_TEXT, visitorsContent, type VisitorsChange } from '../vis
 import { reasonField } from '../../audit_format'
 import { type Via, viaField } from '../automation_via'
 import { isRecord } from '../../bytes'
-import { deviceCertOk, genesisBundle, genesisSrv } from '../acl/binding'
-import { aclContentOk, checkedUnder, knownRules, RULES_VERSION, textOnlyRules } from '../acl/rules'
+import { deviceCertOk, genesisBundle, genesisSrv, ownerKey } from '../acl/binding'
+import {
+  aclContentOk,
+  checkedUnder,
+  knownRules,
+  quantumRules,
+  RULES_VERSION,
+  textOnlyRules,
+} from '../acl/rules'
 import { VOICE_USER_LIMIT_MAX, voiceLimitProblem } from '../../voice_capacity'
 import type { Judged, Plan } from '../acl_room'
 import type { Summary } from '../acl/summary'
@@ -27,11 +34,12 @@ import {
   refusalText,
 } from '../flows'
 import type { Message } from '../frames'
-import { keyId } from '../keys'
+import { identityTexts, keyId } from '../keys'
 import { AGREED } from '../limits'
 import { announcementContent, validAnnouncement, type AnnouncementChange } from '../announcements'
 import { intakeContent, validIntake, type IntakeChange } from '../channel_follows'
 import type { Session } from '../session'
+import type { Remote } from '../handshake'
 import {
   can,
   channelOf,
@@ -173,9 +181,10 @@ export async function emitOne(
     if (chain?.cprev !== undefined) fields.cprev = chain.cprev
   }
   const ts = signedMs ?? Math.max(now, plan.ts)
-  const { id, wire } = buildEvent2(author, room, t, L, content, fields, ts)
+  const rules = cx.sumOf(room).rules ?? RULES_VERSION
+  const { id, wire } = buildEvent2(author, room, t, L, content, fields, ts, rules)
   // The wire checks peers apply (a strike there): one of ours that fails them is never kept.
-  const v = validate2(wire, room, cx.sumOf(room).rules ?? RULES_VERSION)
+  const v = validate2(wire, room, rules)
   if (!v.ok) throw new ServerError(v.why === 'size' ? TOO_BIG_TEXT : CANT_TEXT)
   const sound = v.wire
   // Our own content needs room too: evicted for in the stated order.
@@ -261,7 +270,17 @@ export async function create(
     if (!s?.remote) throw new ServerError('Every co-owner must be online')
     return s
   })
-  const owners = [{ ik: cx.me, dk }, ...sessions.map(s => ({ ik: s.remote!.ik, dk: s.remote!.dk }))]
+  // From rules 6 each owner's entry names the digest of its identity's hybrid key: a co-owner's is
+  // the one its hybrid handshake with us pinned.
+  const quantum = quantumRules(RULES_VERSION)
+  const coOwner = (r: Remote) => {
+    if (quantum && r.hk === null) throw new ServerError(`${cx.nameOf(r.ik)} must update first`)
+    return { ik: r.ik, dk: r.dk, ...(quantum ? { ikd: r.hk as string } : {}) }
+  }
+  const owners = [
+    { ik: cx.me, dk, ...ownerKey(author.ik, RULES_VERSION) },
+    ...sessions.map(s => coOwner(s.remote!)),
+  ]
   const bare: Record<string, unknown> = {
     rules: RULES_VERSION,
     nonce: b64u(randomBytes(16)),
@@ -281,7 +300,16 @@ export async function create(
   for (const s of sessions) dcerts.push(await cx.askBundle(s, bare))
   const content = { ...bare, owners: owners.map((o, i) => ({ ...o, dcert: dcerts[i] })) }
   const now = cx.clock.now()
-  const { id: room, wire } = buildEvent2(author, null, 'genesis', 'a', content, { seq: 0 }, now)
+  const { id: room, wire } = buildEvent2(
+    author,
+    null,
+    'genesis',
+    'a',
+    content,
+    { seq: 0 },
+    now,
+    RULES_VERSION
+  )
   const genesis = validate2(wire, null)
   if (!genesis.ok) throw new ServerError(TOO_BIG_TEXT)
   await cx.putRoom({
@@ -373,7 +401,14 @@ export function answerBundle(
 ) {
   const author = cx.deps.node.author()
   const dk = author ? keyId(author.dk.pk) : ''
-  const b = ok && author ? { dcert: genesisBundle(author.ik, dk, g).dcert } : null
+  // From rules 6 our entry must name our own key: our certificate covers it.
+  const entry = Array.isArray(g.owners)
+    ? (g.owners as { ik?: unknown; dk?: unknown; ikd?: unknown }[]).find(
+        o => o.ik === cx.me && o.dk === dk
+      )
+    : undefined
+  const keyed = !quantumRules(g.rules) || (!!author && entry?.ikd === identityTexts(author.ik).d)
+  const b = ok && author && keyed ? { dcert: genesisBundle(author.ik, dk, g).dcert } : null
   void s.send({ t: 'gbundled', room, ok: !!b, ...(b ? { b } : {}) }).catch(() => {})
 }
 

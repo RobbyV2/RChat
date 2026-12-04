@@ -50,7 +50,7 @@ const genesisOf = (xs: Author[], extra: Record<string, unknown> = {}) => {
 }
 const genesisContent = genesisOf([O])
 const owner = genesisContent.owners[0]
-const g = buildEvent2(O, null, 'genesis', 'a', genesisContent, { seq: 0 }, 1)
+const g = buildEvent2(O, null, 'genesis', 'a', genesisContent, { seq: 0 }, 1, 2)
 const srv = g.id
 
 describe('v2 events', () => {
@@ -62,11 +62,11 @@ describe('v2 events', () => {
   })
 
   test('a genesis of an unknown rules version is valid on the wire; its events are not checked against rules 2', () => {
-    const g3 = buildEvent2(O, null, 'genesis', 'a', { rules: 3, owners: 'new' }, { seq: 0 }, 1)
+    const g3 = buildEvent2(O, null, 'genesis', 'a', { rules: 3, owners: 'new' }, { seq: 0 }, 1, 2)
     const v = validate2(g3.wire, null)
     expect(v.ok).toBe(true)
     expect(validate2({ ...g3.wire, c: { rules: 'three' } }, null).ok).toBe(false)
-    const k = buildEvent2(O, g3.id, 'kick', 'a', { to: 5 }, { seq: 1, ap: [g3.id] }, 2)
+    const k = buildEvent2(O, g3.id, 'kick', 'a', { to: 5 }, { seq: 1, ap: [g3.id] }, 2, 2)
     expect(validate2(k.wire, g3.id, 3).ok).toBe(true)
     expect(validate2(k.wire, g3.id)).toEqual({ ok: false, why: 'content' })
   })
@@ -83,6 +83,7 @@ describe('v2 events', () => {
       'a',
       { to: keyId(U.ik.pk) },
       { seq: 1, ap: [srv], aprev: srv },
+      2,
       2
     )
     expect(validate2(add.wire, srv)).toEqual({ ok: true, id: add.id, wire: sound(add.wire) })
@@ -102,7 +103,8 @@ describe('v2 events', () => {
       'c',
       { body: 'hi' },
       { seq: 2, ap: [add.id], prev: [] },
-      3
+      3,
+      2
     )
     expect(validate2(msg.wire, srv).ok).toBe(true)
     // a redacted body (null) stays verifiable for content, never for ACL events
@@ -139,7 +141,16 @@ describe('v2 events', () => {
   })
 
   test('known ACL types are schema-checked; unknown types and unknown fields are kept and inert', () => {
-    const kick = buildEvent2(O, srv, 'kick', 'a', { to: 5 }, { seq: 1, ap: [srv], aprev: srv }, 2)
+    const kick = buildEvent2(
+      O,
+      srv,
+      'kick',
+      'a',
+      { to: 5 },
+      { seq: 1, ap: [srv], aprev: srv },
+      2,
+      2
+    )
     expect(validate2(kick.wire, srv)).toEqual({ ok: false, why: 'content' })
     const odd = buildEvent2(
       O,
@@ -148,6 +159,7 @@ describe('v2 events', () => {
       'a',
       { any: [1, 'two'] },
       { seq: 1, ap: [srv], aprev: srv },
+      2,
       2
     )
     expect(validate2(odd.wire, srv).ok).toBe(true)
@@ -158,6 +170,7 @@ describe('v2 events', () => {
       'a',
       { later: true },
       { seq: 1, ap: [srv], aprev: srv },
+      2,
       2
     )
     expect(validate2(extra.wire, srv).ok).toBe(true)
@@ -178,6 +191,7 @@ describe('v2 events', () => {
       'a',
       { to: keyId(U.ik.pk) },
       { seq: 1, ap: [srv], aprev: srv },
+      2,
       2
     )
     expect(recv(add.wire).s).toBe('A')
@@ -188,10 +202,20 @@ describe('v2 events', () => {
       'a',
       { id: 'c0', name: 'general' },
       { seq: 2, ap: [add.id], aprev: add.id },
+      2,
       2
     )
     expect(recv(chan.wire).s).toBe('A')
-    const join = buildEvent2(U, srv, 'join', 'a', { idb: idbOf(U) }, { seq: 0, ap: [chan.id] }, 3)
+    const join = buildEvent2(
+      U,
+      srv,
+      'join',
+      'a',
+      { idb: idbOf(U) },
+      { seq: 0, ap: [chan.id] },
+      3,
+      2
+    )
     expect(recv(join.wire).s).toBe('A')
     expect(r.state().facts.mem.has(keyId(U.ik.pk))).toBe(true)
     const msg = buildEvent2(
@@ -201,7 +225,8 @@ describe('v2 events', () => {
       'c',
       { body: 'hello', ch: 'c0' },
       { seq: 1, ap: [join.id], prev: [] },
-      4
+      4,
+      2
     )
     const m = contentEvOf(msg.id, msg.wire)
     expect(decideContent(m, pastOf(r.acl.ix, m.ap), r.acl.stateOf(m.ap)).ok).toBe(true)
@@ -213,7 +238,8 @@ describe('v2 events', () => {
       'c',
       { body: 'no', ch: 'c0' },
       { seq: 1, ap: [join.id], prev: [] },
-      4
+      4,
+      2
     )
     const mx = contentEvOf(x.id, x.wire)
     expect(decideContent(mx, pastOf(r.acl.ix, mx.ap), r.acl.stateOf(mx.ap)).ok).toBe(false)
@@ -226,7 +252,7 @@ describe('v2 events', () => {
     const dk2 = keyId(newKeyPair().pk)
     const chain = { seq: 1, ap: [srv], aprev: srv }
     const rev = (rec: string) =>
-      buildEvent2(R, srv, 'device_revoke', 'a', { ik: O_, dk: dk2, seen: 3, rec }, chain, 2)
+      buildEvent2(R, srv, 'device_revoke', 'a', { ik: O_, dk: dk2, seen: 3, rec }, chain, 2, 2)
     const ok = validate2(rev(signRevocation2(O.ik, srv, dk2, 3)).wire, srv)
     expect(ok.ok).toBe(true)
     const e = ok.ok ? aclEvOf(ok.id, ok.wire) : null
@@ -244,6 +270,7 @@ describe('v2 events', () => {
         'a',
         { ik: O_, ...rc, rsig },
         { ...chain, iprev: srv },
+        2,
         2
       )
     const forOwn = signRotation2(O.ik, srv, keyId(O.dk.pk), srv, rc)
@@ -267,7 +294,7 @@ describe('v2 events', () => {
     const U_ = keyId(U.ik.pk)
     // genesis: the author's owner bundle certifies the posting device
     const genBy = (x: Author, c: Record<string, unknown>) => {
-      const e = buildEvent2(x, null, 'genesis', 'a', c, { seq: 0 }, 1)
+      const e = buildEvent2(x, null, 'genesis', 'a', c, { seq: 0 }, 1, 2)
       const v = validate2(e.wire, null)
       return v.ok ? new AclReplica().receive(aclEvOf(v.id, v.wire)) : { s: 'M', why: v.why }
     }
@@ -314,11 +341,11 @@ describe('v2 events', () => {
       expect(gen(genesisOf([O], { nonce }))).toEqual({ s: 'M', why: 'content' })
     expect(gen(genesisOf([O], { nonce: other })).s).toBe('A')
     expect(recv(g.wire).s).toBe('A')
-    const add = buildEvent2(O, srv, 'add', 'a', { to: U_ }, { seq: 1, ap: [srv], aprev: srv }, 2)
+    const add = buildEvent2(O, srv, 'add', 'a', { to: U_ }, { seq: 1, ap: [srv], aprev: srv }, 2, 2)
     expect(recv(add.wire).s).toBe('A')
     // join: the bundle certifies the joining device at the identity's first position
     const join = (c: Record<string, unknown>) =>
-      buildEvent2(U, srv, 'join', 'a', c, { seq: 0, ap: [add.id] }, 3)
+      buildEvent2(U, srv, 'join', 'a', c, { seq: 0, ap: [add.id] }, 3, 2)
     const dev = { s: 'R' as const, why: 'dev' }
     expect(recv(join({}).wire)).toEqual(dev)
     expect(recv(join({ idb: idbOf(U, 'AAAA') }).wire)).toEqual(dev)
@@ -340,14 +367,15 @@ describe('v2 events', () => {
         ap: [j.id],
         aprev: add.id,
       },
-      4
+      4,
+      2
     )
     expect(recv(borrowed.wire)).toEqual({ s: 'R', why: 'auth' })
     // device_add: signed by the live primary (U's identity key) over its iprev
     const U2: Author = { ik: U.ik, dk: newKeyPair() }
     const d2 = keyId(U2.dk.pk)
     const dadd = (by: Author, dk: string, cert: string, ap: string, iprev: string, ts = 7) =>
-      buildEvent2(by, srv, 'device_add', 'a', { dcert: cert }, { seq: 0, ap: [ap], iprev }, ts)
+      buildEvent2(by, srv, 'device_add', 'a', { dcert: cert }, { seq: 0, ap: [ap], iprev }, ts, 2)
     expect(recv(dadd(U2, d2, signDeviceCert2(U2.dk, srv, U_, d2, j.id), j.id, j.id).wire)).toEqual(
       dev
     )
@@ -367,7 +395,8 @@ describe('v2 events', () => {
       'a',
       { ik: U_, ...rc, rsig },
       { seq: 1, ap: [a2.id], aprev: j.id, iprev: a2.id },
-      8
+      8,
+      2
     )
     expect(recv(rot.wire).s).toBe('A')
     const U3: Author = { ik: U.ik, dk: newKeyPair() }
@@ -397,13 +426,14 @@ describe('v2 events', () => {
       'a',
       { to: keyId(U.ik.pk) },
       { seq: 1, ap: [srv], aprev: srv },
+      2,
       2
     )
     recv(add.wire)
-    const join = buildEvent2(U, srv, 'join', 'a', { idb: idbOf(U) }, { seq: 0, ap: [add.id] }, 3)
+    const join = buildEvent2(U, srv, 'join', 'a', { idb: idbOf(U) }, { seq: 0, ap: [add.id] }, 3, 2)
     expect(recv(join.wire).s).toBe('A')
     // U's device signs two events at one seq; the second is only ever seen inside a proof
-    const m1 = buildEvent2(U, srv, 'mark', 'a', {}, { seq: 1, ap: [join.id], aprev: join.id }, 4)
+    const m1 = buildEvent2(U, srv, 'mark', 'a', {}, { seq: 1, ap: [join.id], aprev: join.id }, 4, 2)
     const m2 = buildEvent2(
       U,
       srv,
@@ -411,7 +441,8 @@ describe('v2 events', () => {
       'a',
       { other: 1 },
       { seq: 1, ap: [join.id], aprev: join.id },
-      4
+      4,
+      2
     )
     expect(recv(m1.wire).s).toBe('A')
     const forged = { ev: m2.wire.ev, sig: m1.wire.sig }
@@ -422,7 +453,8 @@ describe('v2 events', () => {
       'a',
       { x: m1.wire, y: forged },
       { seq: 2, ap: [m1.id], aprev: add.id },
-      5
+      5,
+      2
     )
     expect(validate2(bad.wire, srv)).toEqual({ ok: false, why: 'content' })
     const p = buildEvent2(
@@ -432,7 +464,8 @@ describe('v2 events', () => {
       'a',
       { x: m1.wire, y: m2.wire },
       { seq: 2, ap: [m1.id], aprev: add.id },
-      5
+      5,
+      2
     )
     expect(recv(p.wire).s).toBe('A')
     expect(r.state().F.get(keyId(U.dk.pk))).toBe(1)
@@ -440,13 +473,13 @@ describe('v2 events', () => {
 
   test("an upgrade carries every other genesis owner's countersignature, verified on the wire", () => {
     const B = author()
-    const g2 = buildEvent2(O, null, 'genesis', 'a', genesisOf([O, B]), { seq: 0 }, 1)
+    const g2 = buildEvent2(O, null, 'genesis', 'a', genesisOf([O, B]), { seq: 0 }, 1, 2)
     const s2 = g2.id
     const r = new AclReplica()
     r.receive(aclEvOf(g2.id, g2.wire))
     const next = { v: 2, t: 'genesis', note: 'the new server' }
     const up = (sigs: Record<string, string>) =>
-      buildEvent2(O, s2, 'upgrade', 'a', { g: next, sigs }, { seq: 1, ap: [s2], aprev: s2 }, 2)
+      buildEvent2(O, s2, 'upgrade', 'a', { g: next, sigs }, { seq: 1, ap: [s2], aprev: s2 }, 2, 2)
     expect(
       validate2(up({ [keyId(B.ik.pk)]: signUpgrade(B.ik, s2, { other: 1 }) }).wire, s2)
     ).toEqual({
@@ -474,6 +507,7 @@ describe('v2 events', () => {
         'a',
         { ik: owner.ik, dk: dev2, seen: 3, rec },
         { seq: 1, ap: [srv], aprev: srv },
+        2,
         2
       )
     expect(validate2(rev(signRevocation2(O.ik, srv, dev2, 3)).wire, srv).ok).toBe(true)
@@ -487,6 +521,7 @@ describe('v2 events', () => {
         'a',
         { ik: owner.ik, pcert: 'p2', keep: [], seen: {}, rsig },
         { seq: 1, ap: [srv], aprev: srv, iprev: srv },
+        2,
         2
       )
     const good = signRotation2(O.ik, srv, keyId(O.dk.pk), srv, { pcert: 'p2', keep: [], seen: {} })

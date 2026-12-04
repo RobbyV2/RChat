@@ -1,3 +1,4 @@
+import { RULES_VERSION } from '../p2p/acl/rules'
 import { describe, expect, test } from 'bun:test'
 import { genesisBundle, signDeviceCert2 } from '../p2p/acl/binding'
 import { b64u } from '../p2p/canonical'
@@ -26,7 +27,8 @@ const genesis = buildEvent2(
   'a',
   { ...initial, owners: [genOwner] },
   { seq: 0 },
-  1
+  1,
+  RULES_VERSION
 )
 const room = genesis.id
 const news = b64u(new Uint8Array(8).fill(1))
@@ -43,7 +45,7 @@ const fol = {
   keeper: keyId(member.ik.pk),
 }
 const msg = (who: Author, body: Record<string, unknown>, seq = 2) =>
-  buildEvent2(who, room, 'msg', 'c', body, { seq, ap: [room], prev: [] }, 100)
+  buildEvent2(who, room, 'msg', 'c', body, { seq, ap: [room], prev: [] }, 100, RULES_VERSION)
 const publish = (target: string, extra: Record<string, unknown> = {}) =>
   buildEvent2(
     sender,
@@ -52,7 +54,8 @@ const publish = (target: string, extra: Record<string, unknown> = {}) =>
     'c',
     { ch: news, target, on: true, ...extra },
     { seq: 3, ap: [room], prev: [] },
-    115
+    115,
+    RULES_VERSION
   ).wire
 const cert = (who: Author) => ({
   iprev: room,
@@ -107,15 +110,24 @@ describe('signed followed messages', () => {
       'a',
       { ...initial, owners: [genOwner], name: 'Elsewhere' },
       { seq: 0 },
-      1
+      1,
+      RULES_VERSION
     )
     expect(verifyCopy(fol, { ...fields, od: { ...fields.od, genesis: other.wire } })).toBeNull()
   })
   test('automatic publication carries the signed register from that source and time', () => {
     const { post, fields } = from(member)
     const automatic = (ch: string, ts: number, on = true) =>
-      buildEvent2(founder, room, 'annc', 'a', { ch, on, auto: true }, { seq: 1, ap: [room] }, ts)
-        .wire
+      buildEvent2(
+        founder,
+        room,
+        'annc',
+        'a',
+        { ch, on, auto: true },
+        { seq: 1, ap: [room] },
+        ts,
+        RULES_VERSION
+      ).wire
     const { p: _, ...rest } = fields
     expect(verifyCopy(fol, { ...rest, pa: automatic(news, 3) })?.publishedAt).toBe(post.wire.ev.ts)
     expect(verifyCopy(fol, { ...rest, pa: automatic(news, 101) })).toBeNull()
@@ -136,7 +148,8 @@ describe('signed followed messages', () => {
       'a',
       { ik, ...rotate, rsig: signRotation2(member.ik, room, dk, room, rotate) },
       { seq: 1, ap: [room], iprev: room },
-      10
+      10,
+      RULES_VERSION
     )
     const od = {
       iprev: ev.id,
@@ -164,7 +177,8 @@ describe('signed followed messages', () => {
         'c',
         { ch: news, target, body: 'A correction' },
         { seq: 5, ap: [room], prev: [post.id] },
-        130
+        130,
+        RULES_VERSION
       ).wire
     const otherDevice = { ik: member.ik, dk: newKeyPair() }
     expect(verifyFollowEdit(fol, verified, { ch: feed, f: id, e: edit(member) })?.c?.body).toBe(

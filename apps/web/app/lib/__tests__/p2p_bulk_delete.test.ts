@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { RULES_VERSION } from '../p2p/acl/rules'
 import { logLines } from '../audit_format'
 import { P } from '../p2p/acl/rules'
 import { chainKey, insertEvent, type DevChain } from '../p2p/dag'
@@ -114,7 +115,8 @@ const signedContent = async (
     'c',
     content,
     { ...fields, ...rest },
-    ts ?? plan.ts + 1
+    ts ?? plan.ts + 1,
+    RULES_VERSION
   )
   return { id: out.id, wire: out.wire as unknown as Wire }
 }

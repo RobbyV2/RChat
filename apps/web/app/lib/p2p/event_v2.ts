@@ -2,12 +2,32 @@ import { sha256 } from '../crypto/hash'
 import { POLL_EVENTS } from './content'
 import type { Proven } from './proven'
 import { isRecord } from '../bytes'
-import { b64u, bytesOf, canonicalBytes, concat, hasKeys, utf8, isInt } from './canonical'
+import { b64u, bytesOf, canonicalBytes, concat, fromB64u, hasKeys, utf8, isInt } from './canonical'
 import type { ProofHeader } from './acl/admit'
-import { aclContentOk, knownRules, RULES_VERSION, type AclContent, type AclEv } from './acl/rules'
+import {
+  aclContentOk,
+  knownRules,
+  quantumRules,
+  RULES_VERSION,
+  type AclContent,
+  type AclEv,
+} from './acl/rules'
 import type { ContentEv } from './acl/visibility'
 import { AGREED } from './limits'
-import { isKeyId, keyBytes, keyId, sign, verify, type KeyPair } from './keys'
+import {
+  hybridKeyOf,
+  hybridSign,
+  identityTexts,
+  isHybridSig,
+  pinDigest,
+  isKeyId,
+  keyBytes,
+  keyId,
+  sign,
+  verify,
+  verifyHybridSig,
+  type KeyPair,
+} from './keys'
 import {
   contentHash,
   isEventId,
@@ -67,6 +87,9 @@ export interface CoreV2 {
   // content events: content parents (display order) and the device's previous content event
   prev?: string[]
   cprev?: string
+  // Rules 6 control events: the SHA-256 of the identity's hybrid key `ikh` (WireV2), so the id
+  // covers the key its identity signature is under.
+  ikd?: string
   ts: number
   ch: string
 }
@@ -75,7 +98,16 @@ export interface WireV2 {
   ev: CoreV2
   c: Record<string, unknown> | null
   sig: string
+  // Rules 6 control events: the poster's identity signs too, a hybrid signature over the same
+  // input, under its hybrid key `ikh`.
+  isig?: string
+  ikh?: string
 }
+
+// Whether an event of type `t` and kind `L` in a room of `rules` carries its identity's hybrid
+// signature: every ACL event but the genesis, whose owner entries pin their keys (`ikd`).
+export const identitySigned = (rules: number, L: 'a' | 'c', t: string) =>
+  quantumRules(rules) && L === 'a' && t !== 'genesis'
 
 export const TAG_EVENT2 = 'rchat-p2p-ev2\0'
 
@@ -109,7 +141,7 @@ export interface ChainFields {
   cprev?: string
 }
 
-// Signs a new v2 event. `srv` is null for the genesis.
+// Signs a new v2 event in a room of `rules`. `srv` is null for the genesis.
 export const buildEvent2 = (
   author: Author,
   srv: string | null,
@@ -117,7 +149,8 @@ export const buildEvent2 = (
   L: 'a' | 'c',
   content: Record<string, unknown>,
   chain: ChainFields,
-  ts: number
+  ts: number,
+  rules: number
 ): { id: string; wire: WireV2 } => {
   const core: CoreV2 = {
     v: 2,
@@ -135,9 +168,17 @@ export const buildEvent2 = (
   if (chain.iprev !== undefined) core.iprev = chain.iprev
   if (L === 'c') core.prev = (chain.prev ?? []).slice(0, LIMITS2.prev)
   if (chain.cprev !== undefined) core.cprev = chain.cprev
+  const quantum = identitySigned(rules, L, t)
+  const texts = quantum ? identityTexts(author.ik) : null
+  if (texts) core.ikd = texts.d
   const idBytes = eventIdBytes2(core)
-  const sig = b64u(sign(author.dk.sk, sigInput2(idBytes)))
-  return { id: b64u(idBytes), wire: { ev: core, c: content, sig } }
+  const input = sigInput2(idBytes)
+  const wire: WireV2 = { ev: core, c: content, sig: b64u(sign(author.dk.sk, input)) }
+  if (texts) {
+    wire.isig = b64u(hybridSign(author.ik.sk, input))
+    wire.ikh = texts.h
+  }
+  return { id: b64u(idBytes), wire }
 }
 
 export type Invalid2 = 'shape' | 'size' | 'server' | 'signature' | 'content'
@@ -175,7 +216,8 @@ const isCore2 = (x: unknown): x is CoreV2 => {
     (x.aprev === undefined || (acl && isEventId(x.aprev))) &&
     (x.iprev === undefined || (acl && isEventId(x.iprev))) &&
     (acl ? x.prev === undefined : ids(x.prev ?? [], 0, LIMITS2.prev)) &&
-    (x.cprev === undefined || (!acl && isEventId(x.cprev)))
+    (x.cprev === undefined || (!acl && isEventId(x.cprev))) &&
+    (x.ikd === undefined || (acl && bytesOf(x.ikd, 32) !== null))
   )
 }
 
@@ -337,11 +379,8 @@ const contentOk2 = (ev: CoreV2, c: Record<string, unknown>, rules: number) => {
 // device's binding to its identity, the chains and authority are admission (acl/admit.ts).
 // `srv`: the server the event must belong to; null to check a genesis on its own. `rules`: the
 // server's rules version; content of a version this client doesn't know is not checked.
-export const validate2 = (
-  raw: unknown,
-  srv: string | null,
-  rules: number = RULES_VERSION
-): Checked2 => {
+// `rules`: the room's rules, when the caller knows them; a genesis is read under its own.
+export const validate2 = (raw: unknown, srv: string | null, rules?: number): Checked2 => {
   const v = wireChecks(raw, srv, rules, true)
   return v.ok ? { ok: true, id: v.id, wire: v.wire as CheckedWire2 } : v
 }
@@ -351,19 +390,23 @@ export const validate2 = (
 export const unsigned2 = (
   raw: unknown,
   srv: string | null,
-  rules: number = RULES_VERSION
+  rules?: number
 ): { ok: true; id: string; wire: WireV2 } | { ok: false; why: Invalid2 } =>
   wireChecks(raw, srv, rules, false)
 
 const wireChecks = (
   raw: unknown,
   srv: string | null,
-  rules: number,
+  given: number | undefined,
   signed: boolean
 ): { ok: true; id: string; wire: WireV2 } | { ok: false; why: Invalid2 } => {
   if (!isRecord(raw) || !hasKeys(raw, ['ev', 'c', 'sig'])) return { ok: false, why: 'shape' }
   const { ev, c, sig } = raw
   if (!isCore2(ev) || (c !== null && !isRecord(c))) return { ok: false, why: 'shape' }
+  // The rules the event is read under: a genesis's own, else the room's when the caller knows them.
+  const known =
+    ev.t === 'genesis' ? (c && typeof c.rules === 'number' ? c.rules : undefined) : given
+  const rules = known ?? RULES_VERSION
   const cMax =
     ev.L === 'a'
       ? ev.t === 'migrate'
@@ -383,6 +426,19 @@ const wireChecks = (
   const pk = keyBytes(ev.dev)
   if (!s || !pk || (signed && !verify(pk, sigInput2(idBytes), s)))
     return { ok: false, why: 'signature' }
+  // Rules 6 control events: the identity's hybrid signature, under a hybrid key that holds the
+  // poster's Ed25519 key. Where the rules are unknown, one that comes is checked and kept, for
+  // admission to require; other events' `isig` and `ikh` are not read.
+  const { isig, ikh } = raw
+  const quantum =
+    known === undefined
+      ? ev.L === 'a' && ev.t !== 'genesis' && (isig !== undefined || ikh !== undefined)
+      : identitySigned(known, ev.L, ev.t)
+  const ikKey = quantum ? hybridKeyOf(ev.a, ikh) : null
+  if (quantum && (!ikKey || !isHybridSig(isig) || ev.ikd !== pinDigest(ikKey)))
+    return { ok: false, why: 'signature' }
+  if (quantum && signed && !verifyHybridSig(ikKey!, sigInput2(idBytes), fromB64u(isig as string)))
+    return { ok: false, why: 'signature' }
   if (c !== null) {
     if (!contentOk2(ev, c, rules)) return { ok: false, why: 'content' }
     let hash: string
@@ -393,7 +449,9 @@ const wireChecks = (
     }
     if (hash !== ev.ch) return { ok: false, why: 'content' }
   } else if (ev.L === 'a') return { ok: false, why: 'content' }
-  const wire: WireV2 = { ev, c, sig: sig as string }
+  const wire: WireV2 = quantum
+    ? { ev, c, sig: sig as string, isig: isig as string, ikh: ikh as string }
+    : { ev, c, sig: sig as string }
   return { ok: true, id: b64u(idBytes), wire }
 }
 
@@ -462,6 +520,7 @@ export const aclEvOf = (id: string, w: WireV2): AclEv => {
       y: proofHeaderOf(w.c.y as { ev: CoreV2 }),
     } as unknown as AclContent
   if (relay) e.relay = w.ev.a
+  if (w.ikh !== undefined) e.ikh = w.ikh
   if (w.ev.aprev !== undefined) e.aprev = w.ev.aprev
   if (w.ev.iprev !== undefined) e.iprev = w.ev.iprev
   return e

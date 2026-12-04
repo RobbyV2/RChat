@@ -264,8 +264,34 @@ export const verifyHybrid = (
 export const verifyHybridSig = (dkh: Uint8Array, msg: Uint8Array, sig: Uint8Array) =>
   verifyUnder(SUITE.h1, dkh, msg, sig).ok
 
+// An identity's hybrid key as text and its digest (`pinDigest`), made once per identity key.
+const madeTexts = new Map<string, { h: string; d: string }>()
+export const identityTexts = (ik: KeyPair) => {
+  const id = keyId(ik.pk)
+  let made = madeTexts.get(id)
+  if (!made) {
+    const key = hybridPublicOf(ik.sk)
+    made = { h: b64u(key), d: pinDigest(key) }
+    if (madeTexts.size >= 64) madeTexts.clear()
+    madeTexts.set(id, made)
+  }
+  return made
+}
+
 // The digest a peer keeps of an identity's pinned hybrid key.
 export const pinDigest = (pin: Uint8Array) => b64u(sha256(pin))
+
+// The digest of a hybrid key given as text (`pinDigest` of its bytes).
+const keyDigests = new Map<string, string>()
+export const keyDigest = (keyh: string) => {
+  let d = keyDigests.get(keyh)
+  if (d === undefined) {
+    d = pinDigest(fromB64u(keyh))
+    if (keyDigests.size >= 256) keyDigests.clear()
+    keyDigests.set(keyh, d)
+  }
+  return d
+}
 
 // The hybrid key of a seed as records carry it: base64url, with its suite id.
 export const hybridText = (sk: Uint8Array) => b64u(hybridPublicOf(sk))

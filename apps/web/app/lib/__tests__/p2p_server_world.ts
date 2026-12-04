@@ -1,4 +1,4 @@
-import { genesisBundle, signDeviceCert2 } from '../p2p/acl/binding'
+import { genesisBundle, ownerKey, signDeviceCert2 } from '../p2p/acl/binding'
 import { CHANNEL_CONTENT } from '../p2p/event_v2'
 import { knownRules, P, RULES_TEXT_ONLY, RULES_VERSION, type EvalLimits } from '../p2p/acl/rules'
 import type { ContentEv } from '../p2p/acl/visibility'
@@ -84,10 +84,12 @@ export class ServerWorld {
       name: 'Test',
       ...extra,
     }
+    if (!extra.owners) bare.owners = [{ ik: o.a, dk: o.dev, ...ownerKey(o.ik, bare.rules) }]
     const content = knownRules(bare.rules)
       ? { ...bare, owners: [genesisBundle(o.ik, o.dev, bare)] }
       : bare
-    const g = buildEvent2(o, null, 'genesis', 'a', content, { seq: 0 }, w.now)
+    const rules = typeof bare.rules === 'number' ? bare.rules : RULES_VERSION
+    const g = buildEvent2(o, null, 'genesis', 'a', content, { seq: 0 }, w.now, rules)
     w.srv = g.id
     w.room = new AclRoom(g.id, { agreed, local })
     w.receive(g.id, g.wire)
@@ -121,7 +123,16 @@ export class ServerWorld {
     const c = typeof content === 'function' ? content(p) : content
     const { ts, to: _to, ...rest } = over
     this.now += 1
-    return buildEvent2(w, this.srv, t, L, c, { ...fields, ...rest }, ts ?? Math.max(this.now, p.ts))
+    return buildEvent2(
+      w,
+      this.srv,
+      t,
+      L,
+      c,
+      { ...fields, ...rest },
+      ts ?? Math.max(this.now, p.ts),
+      this.room.summary().rules ?? RULES_VERSION
+    )
   }
 
   // Receives an event as a replica does after the wire checks (validate2), recording it as stored

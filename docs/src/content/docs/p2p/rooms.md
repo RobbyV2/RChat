@@ -33,6 +33,8 @@ A P2P DM is a room of two identities. Its events form a DAG: each event names th
 
 A P2P server is a room many members share, identified by the id of its genesis event. It keeps two DAGs: the ACL (roles, members, invites, bans and settings) and the content (messages, edits, reactions, pins). Each event states the ACL heads its author knew, and every device computes from that position whether the author was entitled to it. Nothing an author asserts about their own authority counts.
 
+Every event is signed by its device. In a server of rules 6, ACL events after the genesis also carry a hybrid signature by the author's identity ([Identities](/docs/p2p/identities/#hybrid-keys)), and the event id covers the digest of that identity key (`ikd`). A server pins each identity at the first key it sees for it: a genesis owner entry names its key's digest, which the owner's device certificate covers, and an identity's join or device addition pins the key it was signed under. An ACL event under another key is refused. Servers of earlier rules keep Ed25519 alone.
+
 Nobody connects to everyone. A member links a room with a bounded number of sessions, picks part of them itself and draws candidates at random, weighted towards members it shares more rooms with, moderators and members it already has a session with. Events spread hop by hop over these links (`gossip.ts`). Presence and typing travel one hop and only between joined members of that room.
 
 People join with invite codes. A member serves another member only what belongs to their history: everything, only events since they joined, only the ACL (an invited person, or one redeeming a code), or nothing (`server/serve.ts`).

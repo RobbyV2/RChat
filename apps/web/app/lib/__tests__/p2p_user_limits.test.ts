@@ -452,7 +452,8 @@ describe('the P2P runtime', () => {
       'a',
       { ...bare, owners: [genesisBundle(author.ik, dk, bare)] },
       { seq: 0 },
-      clock.now()
+      clock.now(),
+      RULES_VERSION
     )
     const room = g.id
     await (a.servers as unknown as { putRoom: (r: unknown) => Promise<void> }).putRoom({
@@ -461,7 +462,7 @@ describe('the P2P runtime', () => {
       name: 'Future',
     })
     const kick = (i: number) =>
-      buildEvent2(author, room, 'kick', 'a', { to: i }, { seq: i, ap: [room] }, 1)
+      buildEvent2(author, room, 'kick', 'a', { to: i }, { seq: i, ap: [room] }, 1, RULES_VERSION)
         .wire as unknown as Wire
     const out: string[] = []
     for (const w of [g.wire as unknown as Wire, kick(1), kick(2), kick(3)])

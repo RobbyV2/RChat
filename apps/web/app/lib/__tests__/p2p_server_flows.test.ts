@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { RULES_VERSION } from '../p2p/acl/rules'
 import {
   CONFLICT_TEXT,
   LONE_TEXT,
@@ -475,7 +476,8 @@ describe('devices', () => {
       'a',
       { dcert: signDeviceCert2(b.node.author()!.ik, room, b.node.ik, dk, plan.iprev) },
       { seq: 0, ap: plan.ap, ...(plan.iprev ? { iprev: plan.iprev } : {}) },
-      plan.ts + 1
+      plan.ts + 1,
+      RULES_VERSION
     )
     for (const m of all) expect(await deliver(m, room, add.wire as never, clock.now())).toBe('new')
     const ack = await emit(all[2])(room, 'mark', () => ({}))
@@ -501,7 +503,8 @@ describe('devices', () => {
       L,
       c,
       L === 'a' ? { seq, ap: [after.id], aprev: after.id } : { seq, ap: [after.id], prev: [] },
-      after.wire.ev.ts + 1
+      after.wire.ev.ts + 1,
+      RULES_VERSION
     )
 
   test("recovery signs a device out: what it signs later isn't offered to re-apply as ours", async () => {
@@ -612,7 +615,8 @@ describe('devices', () => {
       'a',
       { dcert: signDeviceCert2(b.node.author()!.ik, room, b.node.ik, keyId(third.pk), plan.iprev) },
       { seq: 0, ap: [code.id], ...(plan.iprev ? { iprev: plan.iprev } : {}) },
-      code.wire.ev.ts + 1
+      code.wire.ev.ts + 1,
+      RULES_VERSION
     )
     for (const m of all)
       expect(await deliver(m, room, intro.wire as never, clock.now())).toBe('new')
@@ -2245,7 +2249,8 @@ test('a sole owner upgrades a signed server and keeps channel history', async ()
     'a',
     { ...bare, owners: [genesisBundle(author.ik, dk, bare)] },
     { seq: 0 },
-    clock.now()
+    clock.now(),
+    RULES_VERSION
   )
   await (a.servers as unknown as { putRoom(r: RoomRecord): Promise<void> }).putRoom({
     ...blankRoom(room, '', clock.now()),

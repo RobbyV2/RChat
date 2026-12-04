@@ -33,7 +33,7 @@ import { serverWire, type RoomRecord } from '../db'
 import { signRevocation2, headerOk, type CheckedWire2 } from '../event_v2'
 import { CANT_TEXT, VOUCH_WAIT_TEXT } from '../flows'
 import { memberBindingDue } from '../badge'
-import { cleanName, keyId } from '../keys'
+import { cleanName, identityTexts, keyId } from '../keys'
 import { can, mayChangeProfile, mayResetProfile, memberOf, P } from '../state'
 import { MOVED_TEXT } from '../dm'
 import type { ServerCtx } from './context'
@@ -212,7 +212,8 @@ export async function proofPass(cx: ServerCtx, room: string) {
   if (!author || cx.myMembership(room) !== 'join' || cx.frozen(room)) return
   const rt = cx.ensureRt(room)
   const now = cx.clock.now()
-  for (const c of await cx.host.proofs(room, cx.me, keyId(author.dk.pk))) {
+  const ikh = identityTexts(author.ik).h
+  for (const c of await cx.host.proofs(room, cx.me, keyId(author.dk.pk), ikh)) {
     if ((rt.proofed.get(c.dev) ?? Infinity) <= c.f) continue
     const q = rt.proofs.get(c.dev)
     if (q && q.f <= c.f) continue
@@ -235,7 +236,8 @@ export function postProofs(cx: ServerCtx, room: string, rt: Rt, now: number) {
 export async function postProof(cx: ServerCtx, room: string, dev: string) {
   const author = cx.deps.node.author()
   if (!author || cx.myMembership(room) !== 'join' || cx.frozen(room)) return
-  const [c] = await cx.host.proofs(room, cx.me, keyId(author.dk.pk), [dev])
+  const ikh = identityTexts(author.ik).h
+  const [c] = await cx.host.proofs(room, cx.me, keyId(author.dk.pk), ikh, [dev])
   if (!c) return
   // A side is a stored event's core, or a dropped event's header; either must check out.
   const side = async (id: string) => {

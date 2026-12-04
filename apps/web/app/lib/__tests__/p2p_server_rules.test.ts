@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { RULES_VERSION } from '../p2p/acl/rules'
 import { genCase } from './acl_model_rules2/gen'
 import type { EvalResult } from '../p2p/acl/facts'
 import { P, rkey } from '../p2p/acl/rules'
@@ -75,14 +76,32 @@ describe('receipt outcomes', () => {
     // A child of a rejected event is rejected.
     const bad = w.build('B', 'settings', { name: 'x' })
     expect(w.receive(bad.id, bad.wire).s).toBe('R')
-    const child = buildEvent2(w.who('O'), w.srv, 'mark', 'a', {}, { seq: 99, ap: [bad.id] }, w.now)
+    const child = buildEvent2(
+      w.who('O'),
+      w.srv,
+      'mark',
+      'a',
+      {},
+      { seq: 99, ap: [bad.id] },
+      w.now,
+      RULES_VERSION
+    )
     expect(w.receive(child.id, child.wire)).toEqual({ s: 'R', why: 'parent' })
   })
 
   test('a server of a rules version this build does not know is stored unchecked, read-only', () => {
     const w = ServerWorld.create('O', { rules: 3, whatever: [1, 2] })
     expect(w.sum.rules).toBe(3)
-    const e = buildEvent2(w.who('O'), w.srv, 'kick', 'a', { to: 7 }, { seq: 1, ap: [w.srv] }, w.now)
+    const e = buildEvent2(
+      w.who('O'),
+      w.srv,
+      'kick',
+      'a',
+      { to: 7 },
+      { seq: 1, ap: [w.srv] },
+      w.now,
+      RULES_VERSION
+    )
     expect(w.receive(e.id, e.wire)).toEqual({ s: 'U', rules: 3 })
     expect(w.sum.rules).toBe(3)
     expect(w.sum.members).toEqual({})
@@ -312,7 +331,16 @@ describe('admission records (the evaluation cache)', () => {
     expect(R).toBe(5)
     const u = ServerWorld.create('O', { rules: 3 })
     for (let i = 1; i <= 30; i++) {
-      const e = buildEvent2(u.who('O'), u.srv, 'mark', 'a', {}, { seq: i, ap: [u.srv] }, u.now)
+      const e = buildEvent2(
+        u.who('O'),
+        u.srv,
+        'mark',
+        'a',
+        {},
+        { seq: i, ap: [u.srv] },
+        u.now,
+        RULES_VERSION
+      )
       expect(u.receive(e.id, e.wire).s).toBe('U')
     }
     expect(u.room.r.evs.size).toBe(0)

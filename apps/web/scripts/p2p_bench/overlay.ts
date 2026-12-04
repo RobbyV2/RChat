@@ -15,6 +15,7 @@
 // B / R members a room.
 // Usage: bun apps/web/scripts/p2p_bench/overlay.ts [--members M] [--runs 20] [--seed S]
 //   [--rooms R] [--budget B]
+import { RULES_VERSION } from '../../app/lib/p2p/acl/rules'
 import { buildEvent2 } from '../../app/lib/p2p/event_v2'
 import {
   chunk,
@@ -34,10 +35,19 @@ import { args, emit, Rng } from './world'
 const a = args()
 const author = { ik: newKeyPair(), dk: newKeyPair() }
 const T0 = 1_700_000_000_000
-const srv = buildEvent2(author, null, 'genesis', 'a', { rules: 2 }, { seq: 0 }, T0).id
+const srv = buildEvent2(
+  author,
+  null,
+  'genesis',
+  'a',
+  { rules: 2 },
+  { seq: 0 },
+  T0,
+  RULES_VERSION
+).id
 const ids = Array.from(
   { length: 2 * SYNC.headsMax },
-  (_, i) => buildEvent2(author, srv, 'mark', 'a', {}, { seq: i + 1 }, T0 + i).id
+  (_, i) => buildEvent2(author, srv, 'mark', 'a', {}, { seq: i + 1 }, T0 + i, RULES_VERSION).id
 )
 const msg = buildEvent2(
   author,
@@ -46,7 +56,8 @@ const msg = buildEvent2(
   'c',
   { ch: 'Abc12345', body: 'x'.repeat(120) },
   { seq: 9, ap: ids.slice(0, 3), prev: ids.slice(3, 6), cprev: ids[6] },
-  T0
+  T0,
+  RULES_VERSION
 ).wire
 
 const cipher = new Cipher(crypto.getRandomValues(new Uint8Array(32)))

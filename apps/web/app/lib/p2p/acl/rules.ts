@@ -86,6 +86,11 @@ export const RULES_HISTORY = 6
 // The rules version from which a room has admins (`admin`), a closed room takes in nobody new
 // (`join_mode`), and reports, webhooks and automations are managed by their own permission.
 export const RULES_ADMINS = 6
+// The rules version from which control events carry the identity's hybrid signature
+// (event_v2.ts), and introductions the identity's upgrade statement.
+export const RULES_QUANTUM = 6
+export const quantumRules = (rules: unknown): boolean =>
+  typeof rules === 'number' && rules >= RULES_QUANTUM
 export const knownRules = (rules: unknown) =>
   rules === 2 || rules === RULES_TEXT_ONLY || rules === RULES_NEXT || rules === RULES_VERSION
 // The rules version permissions are decided under: a room's own, or the current one.
@@ -272,6 +277,8 @@ export interface AclEv {
   iprev?: string
   ts: number
   c: AclContent
+  // Rules 6: the hybrid key of the poster's identity, which signed the event beside its device.
+  ikh?: string
 }
 
 export type Cls = 'G' | 'D' | 'R' | 'A'

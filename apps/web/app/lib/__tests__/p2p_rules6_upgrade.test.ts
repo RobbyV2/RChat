@@ -145,7 +145,8 @@ const rules5Room = async (a: Member, clock: ManualClock) => {
     'a',
     { ...bare, owners: [genesisBundle(author.ik, dk, bare)] },
     { seq: 0 },
-    clock.now()
+    clock.now(),
+    RULES_VERSION
   )
   const inner = a.servers as unknown as {
     putRoom(r: RoomRecord): Promise<void>

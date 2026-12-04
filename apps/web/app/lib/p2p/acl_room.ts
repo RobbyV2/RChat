@@ -1356,7 +1356,7 @@ export class AclRoom {
     return storage.drops(ctx(this), mine)
   }
 
-  proofs(q: { a: string; dev: string }, devs?: readonly string[]): ProofCand[] {
+  proofs(q: { a: string; dev: string; ikh: string }, devs?: readonly string[]): ProofCand[] {
     return storage.proofs(ctx(this), q, devs)
   }
 

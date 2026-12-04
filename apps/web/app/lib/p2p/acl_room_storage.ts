@@ -53,7 +53,8 @@ export function drops(cx: RoomCtx, mine?: string): Drops {
 // `q` posts now would be admitted (it lowers F below an ACL event of the device there).
 export function proofs(
   cx: RoomCtx,
-  q: { a: string; dev: string },
+  // Our identity's hybrid key, which a proof we post is signed under from rules 6.
+  q: { a: string; dev: string; ikh: string },
   devs?: readonly string[]
 ): ProofCand[] {
   const ix = cx.r.acl.ix
@@ -80,6 +81,7 @@ export function proofs(
       c: { x: ev.x, y: ev.y } as unknown as AclContent,
     }
     if (plan.aprev !== undefined) e.aprev = plan.aprev
+    e.ikh = q.ikh
     const r = decide(e, pastOf(ix, plan.ap), cx.r.acl.stateOf(plan.ap), cx.r.opts)
     if (r.ok) out.push({ dev: d, f: ev.f, x: ev.x.id, y: ev.y.id })
   }

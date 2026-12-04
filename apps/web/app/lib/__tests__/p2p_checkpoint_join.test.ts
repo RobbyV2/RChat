@@ -160,11 +160,18 @@ describe('joining through a checkpoint', () => {
     }
     t.cp = { ...c2, sig: b64u(sign(author.dk.sk, signedBytes(c2))) }
     const json = JSON.stringify(t)
-    served.chunk = (r, at) => (r === room && at === 0 ? { n: 1, data: json } : null)
+    // Served in parts of the size it had (a server's checkpoint spans more than one).
+    const part = served.chunk(room, 0)!.data.length
+    const parts = Math.ceil(json.length / part)
+    served.chunk = (r, at) =>
+      r === room && at < parts ? { n: parts, data: json.slice(at * part, (at + 1) * part) } : null
     await joinWithCode(clock, a, room, b)
     await pump(
       clock,
-      () => typeof checkpoints.verifyState(cx(b), room) === 'object',
+      () => {
+        const s = checkpoints.verifyState(cx(b), room)
+        return s !== null && typeof s === 'object'
+      },
       'verification ended',
       60_000
     )
