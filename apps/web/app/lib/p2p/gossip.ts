@@ -5,6 +5,7 @@ import type { Clock, Session } from './session'
 import type { Link } from './sync'
 import { isShortId } from './state'
 import { isEventId } from './content'
+import { HOPS_MAX, Presence, PRESENCE_MAX, type Entry } from './presence'
 import { malformed } from './strike'
 
 // Which members a P2P server room syncs with. Nobody
@@ -25,6 +26,11 @@ import { malformed } from './strike'
 // them offline there and leave them out of their presence lists, unless the room shows everyone
 // connected. Typing is relayed only when it changes, at most once per `typingRelayMs` per typer,
 // within a per-link budget.
+
+// What this version adds to link frames' `caps`: 'pd', presence by gossip (presence.ts).
+export const GOSSIP_CAPS = ['pd']
+// Newcomers heard by gossip are passed on after this long.
+const RELAY_MS = 1000
 
 export const GOSSIP = {
   presenceMax: 64,
@@ -187,6 +193,8 @@ export class Gossip {
     this.timers = []
     for (const t of this.typers.values()) this.deps.clock.clear(t.timer)
     this.typers.clear()
+    for (const t of this.relays.values()) this.deps.clock.clear(t)
+    this.relays.clear()
   }
 
   attach(s: Session) {
@@ -194,6 +202,7 @@ export class Gossip {
     s.on('grlink_ok', m => this.onLinked(m, s))
     s.on('grlink_drop', m => this.onDrop(m, s))
     s.on('gpresence', m => this.onPresenceMsg(m, s))
+    s.on('gpd', m => this.onPresenceGossip(m, s))
     s.on('ghide', m => this.onHideMsg(m, s))
     s.on('gtyping', m => this.onTypingMsg(m, s))
     s.on('ttyping', m => this.onTypingMsg(m, s))
@@ -350,7 +359,9 @@ export class Gossip {
     const until = this.deps.clock.now() + this.limits.askMs
     for (const room of rooms) this.asked.set(this.key(ik, room), until)
     for (let i = 0; i < rooms.length; i += this.limits.linkRooms)
-      void s.send({ t: 'grlink', rooms: rooms.slice(i, i + this.limits.linkRooms) }).catch(() => {})
+      void s
+        .send({ t: 'grlink', rooms: rooms.slice(i, i + this.limits.linkRooms), caps: GOSSIP_CAPS })
+        .catch(() => {})
   }
 
   // Members to dial for rooms that need more links, best first. Dials in flight to members of
@@ -526,7 +537,7 @@ export class Gossip {
   private onLink(m: Message, s: Session) {
     const ik = s.remote?.ik
     const rooms = strings(m.rooms, this.limits.linkRooms, isRoomId)
-    if (!ik || !rooms) return s.strike(malformed('rooms'))
+    if (!ik || !rooms || !this.noteCaps(m, s)) return s.strike(malformed('rooms'))
     const ok: string[] = []
     const busy: string[] = []
     for (const room of rooms) {
@@ -541,7 +552,7 @@ export class Gossip {
       else ok.push(room)
     }
     // The answer goes out before our heads, so the other side links first.
-    void s.send({ t: 'grlink_ok', rooms: ok, busy }).catch(() => {})
+    void s.send({ t: 'grlink_ok', rooms: ok, busy, caps: GOSSIP_CAPS }).catch(() => {})
     for (const room of ok) this.deps.link(s, room)
     if (!ok.length) this.checkIdle(s)
   }
@@ -550,7 +561,7 @@ export class Gossip {
     const ik = s.remote?.ik
     const rooms = strings(m.rooms, this.limits.linkRooms, isRoomId)
     const busy = strings(m.busy ?? [], this.limits.linkRooms, isRoomId)
-    if (!ik || !rooms || !busy) return s.strike(malformed('rooms'))
+    if (!ik || !rooms || !busy || !this.noteCaps(m, s)) return s.strike(malformed('rooms'))
     const now = this.deps.clock.now()
     for (const room of rooms) {
       this.asked.delete(this.key(ik, room))
@@ -582,16 +593,98 @@ export class Gossip {
 
   // ----- Presence -----
 
+  // Sessions whose peer takes presence by gossip ('pd' in the caps of its link frames).
+  private pd = new WeakSet<Session>()
+  private noteCaps(m: Message, s: Session) {
+    if (m.caps === undefined) return true
+    const caps = strings(m.caps, 16, (x: unknown) => typeof x === 'string')
+    if (!caps) return false
+    if (caps.includes('pd')) this.pd.add(s)
+    return true
+  }
+  private gossiped = new Map<string, Presence>()
+  private presenceOf(room: string) {
+    let p = this.gossiped.get(room)
+    if (!p)
+      this.gossiped.set(
+        room,
+        (p = new Presence(
+          this.deps.me(),
+          this.limits.presenceTtl,
+          PRESENCE_MAX,
+          this.limits.presenceMs
+        ))
+      )
+    return p
+  }
+
   private sendPresence() {
-    for (const room of this.deps.rooms()) {
-      const links = this.deps.links(room).filter(l => this.full(room, l.ik))
-      if (!links.length) continue
-      const on = this.linkedMembers(room)
-        .filter(ik => !this.hidden(room, ik))
-        .slice(0, this.limits.presenceMax)
-      for (const l of links) void l.session.send({ t: 'gpresence', room, on }).catch(() => {})
-    }
+    for (const room of this.deps.rooms()) this.sendRoomPresence(room)
     this.prune()
+  }
+
+  // Our presence frame of a room on each of its links: by gossip to peers that take it, as the
+  // members we link with to the others.
+  private sendRoomPresence(room: string, onlyGossip = false) {
+    const links = this.deps.links(room).filter(l => this.full(room, l.ik))
+    if (!links.length) return
+    const now = this.deps.clock.now()
+    const members = new Set(this.deps.members(room))
+    const shown = (ik: string) => members.has(ik) && !this.hidden(room, ik)
+    let on: string[] | null = null
+    for (const l of links) {
+      if (this.pd.has(l.session)) {
+        const frame = this.presenceOf(room).frame(l, now, !this.hiding(room), shown)
+        void l.session.send({ t: 'gpd', room, on: frame }).catch(() => {})
+      } else if (!onlyGossip) {
+        on ??= this.linkedMembers(room)
+          .filter(ik => !this.hidden(room, ik))
+          .slice(0, this.limits.presenceMax)
+        void l.session.send({ t: 'gpresence', room, on }).catch(() => {})
+      }
+    }
+  }
+
+  // Newcomers heard by gossip go on within a second.
+  private relays = new Map<string, unknown>()
+  private relaySoon(room: string) {
+    if (this.relays.has(room)) return
+    this.relays.set(
+      room,
+      this.deps.clock.set(() => {
+        this.relays.delete(room)
+        this.sendRoomPresence(room, true)
+      }, RELAY_MS)
+    )
+  }
+
+  private onPresenceGossip(m: Message, s: Session) {
+    const room = m.room
+    const on = Array.isArray(m.on) && m.on.length <= PRESENCE_MAX ? m.on : null
+    const entries = on?.every(
+      e =>
+        Array.isArray(e) &&
+        e.length >= 3 &&
+        isKeyId(e[0]) &&
+        typeof e[1] === 'number' &&
+        Number.isFinite(e[1]) &&
+        e[1] >= 0 &&
+        Number.isInteger(e[2]) &&
+        e[2] >= 0 &&
+        e[2] <= HOPS_MAX + 1
+    )
+      ? (on as Entry[]).map((e): Entry => [e[0], e[1], e[2]])
+      : null
+    if (typeof room !== 'string' || !entries) return s.strike(malformed('presence'))
+    if (!this.fullLink(s, room)) return
+    const members = new Set(this.deps.members(room))
+    const fresh = this.presenceOf(room).take(
+      entries,
+      this.deps.clock.now(),
+      ik => members.has(ik) && !this.hidden(room, ik) && ik !== this.deps.me()
+    )
+    if (fresh) this.relaySoon(room)
+    this.deps.onPresence(room)
   }
 
   // Joined members we have a link of this room with: all a presence report may name.
@@ -625,6 +718,11 @@ export class Gossip {
       this.seen.set(room, seen)
     }
     for (const ik of on) if (members.has(ik) && !this.hidden(room, ik)) seen.set(ik, now)
+    // What older peers report goes on by gossip too: a claim one hop away.
+    const from = s.remote?.ik
+    const p = this.presenceOf(room)
+    if (from && members.has(from) && !this.hidden(room, from)) p.seen(from, now, 0)
+    for (const ik of on) if (members.has(ik) && !this.hidden(room, ik)) p.seen(ik, now, 1)
     this.deps.onPresence(room)
   }
 
@@ -681,6 +779,9 @@ export class Gossip {
         }
       if (changed) this.deps.onPresence(room)
     }
+    for (const [room, p] of this.gossiped)
+      if (!this.deps.rooms().includes(room)) this.gossiped.delete(room)
+      else if (p.prune(now)) this.deps.onPresence(room)
   }
 
   // Members online as far as we know: us, members we have a session with, and members a session
@@ -694,6 +795,8 @@ export class Gossip {
     for (const [ik, at] of this.seen.get(room) ?? [])
       if (now - at <= this.limits.presenceTtl && members.has(ik) && !this.hidden(room, ik))
         out.add(ik)
+    for (const ik of this.gossiped.get(room)?.online(now) ?? [])
+      if (members.has(ik) && !this.hidden(room, ik)) out.add(ik)
     return out
   }
 

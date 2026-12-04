@@ -1,0 +1,168 @@
+import { describe, expect, test } from 'bun:test'
+import { HOPS_MAX, Presence, PRESENCE_MAX, type Entry } from '../p2p/presence'
+import type { Message } from '../p2p/frames'
+import { LOCAL } from '../p2p/limits'
+import type { Session } from '../p2p/session'
+import type { Sync } from '../p2p/sync'
+import { prng } from './p2p_net'
+import { Hub, joinWithCode, makeMember, ManualClock, pump, type Member } from './p2p_server_net'
+
+// Presence by gossip in a simulated server of 1,000 members, all online, linked as the overlay
+// links them (each dials outTarget others, at most perRoom links): every member's frame every
+// presenceMs, newcomers relayed within a second. Within the ttl each member sees at least 95% of
+// the others online, and stays so; no link carries more than a fixed bound.
+
+const simulate = (M: number, seconds: number, seed = 1) => {
+  const rand = prng(seed)
+  const { perRoom, outTarget, presenceMs, presenceTtl } = LOCAL.gossip
+  const adj: number[][] = Array.from({ length: M }, () => [])
+  for (let round = 0; round < 3; round++)
+    for (let x = 0; x < M; x++) {
+      let tries = 0
+      let out = adj[x].length
+      while (out < outTarget && adj[x].length < perRoom && tries++ < 50) {
+        const y = Math.floor(rand() * M)
+        if (y === x || adj[x].includes(y) || adj[y].length >= perRoom) continue
+        adj[x].push(y)
+        adj[y].push(x)
+        out++
+      }
+    }
+  const ids = Array.from({ length: M }, (_, i) => `m${i}`)
+  const p = ids.map(ik => new Presence(ik, presenceTtl, PRESENCE_MAX, presenceMs))
+  const linkKey = adj.map(l => l.map(() => ({})))
+  const phase = ids.map(() => Math.floor(rand() * (presenceMs / 1000)))
+  const relayAt = new Int32Array(M).fill(-1)
+  // Entries each link carried per presence period, most of any link.
+  let busiest = 0
+  const carried = new Map<object, number>()
+  const send = (x: number, now: number) => {
+    adj[x].forEach((y, k) => {
+      const f: Entry[] = p[x].frame(linkKey[x][k], now)
+      carried.set(linkKey[x][k], (carried.get(linkKey[x][k]) ?? 0) + f.length)
+      if (p[y].take(f, now)) relayAt[y] = relayAt[y] < 0 ? now / 1000 + 1 : relayAt[y]
+    })
+  }
+  // Per 10 s: the share the 5th percentile member sees online, the mean, the least.
+  const cover: number[] = []
+  const mean: number[] = []
+  const least: number[] = []
+  for (let t = 0; t <= seconds; t++) {
+    const now = t * 1000
+    for (let x = 0; x < M; x++) {
+      if ((t - phase[x]) % (presenceMs / 1000) === 0 && t >= phase[x]) send(x, now)
+      else if (relayAt[x] === t) send(x, now)
+      if (relayAt[x] === t) relayAt[x] = -1
+    }
+    if (t % (presenceMs / 1000) === 0) {
+      for (const n of carried.values()) busiest = Math.max(busiest, n)
+      carried.clear()
+      for (const q of p) q.prune(now)
+    }
+    if (t % 10 === 0) {
+      const sizes = p.map(q => (q.online(now).size + 1) / M).sort((a, b) => a - b)
+      cover.push(sizes[Math.floor(M * 0.05)])
+      mean.push(sizes.reduce((a, b) => a + b, 0) / M)
+      least.push(sizes[0])
+    }
+  }
+  return { cover, mean, least, busiest }
+}
+
+describe('presence digest gossip', () => {
+  test('1,000 members: 95% seen within the ttl, and kept, at a bounded cost per link', () => {
+    const { cover, busiest } = simulate(1000, 180)
+    const ttlAt = LOCAL.gossip.presenceTtl / 10_000
+    expect(cover[ttlAt]).toBeGreaterThanOrEqual(0.95)
+    for (const c of cover.slice(ttlAt)) expect(c).toBeGreaterThanOrEqual(0.95)
+    // Entries a link carries in one presence period: a frame a period, and relays.
+    expect(busiest).toBeLessThanOrEqual(PRESENCE_MAX * 21)
+  }, 300_000)
+
+  test('claims stop after HOPS_MAX hops, and stale ones are dropped', () => {
+    const a = new Presence('a', 60_000, 64)
+    expect(a.take([['far', 0, HOPS_MAX + 1]], 0)).toBe(false)
+    expect(a.take([['old', 61_000, 1]], 0)).toBe(false)
+    expect(a.take([['near', 1000, 2]], 5000)).toBe(true)
+    expect([...a.online(5000)]).toEqual(['near'])
+    expect([...a.online(64_001)]).toEqual([])
+  })
+})
+
+// Two real members: each takes the other's presence by gossip; a member of an older version, which
+// never says it does, gets the one-hop report; a malformed entry is a strike, an unknown field not.
+type Gossiped = { sendPresence: () => void }
+const gossipOf = (m: Member) => (m.servers as unknown as { gossip: Gossiped }).gossip
+const syncOf = (m: Member) => (m.servers as unknown as { sync: Sync }).sync
+
+const pair = async (older: boolean) => {
+  const clock = new ManualClock()
+  const hub = new Hub()
+  const a = await makeMember(hub, 'Alice', clock)
+  const b = await makeMember(hub, 'Bob', clock)
+  if (older) {
+    // Bob's link frames lose their caps, and he never hears a gossip frame.
+    const send = (s: Session) => {
+      const out = s.send.bind(s)
+      s.send = (x: Message) => {
+        if (x.t === 'gpd') return Promise.resolve()
+        if (x.t === 'grlink' || x.t === 'grlink_ok') {
+          const { caps: _c, ...rest } = x
+          return out(rest as Message)
+        }
+        return out(x)
+      }
+    }
+    const node = b.node as unknown as { exts: unknown[] }
+    node.exts.unshift({ attach: send, ready: () => {} } as never)
+  }
+  const room = await a.servers.create('Here')
+  await joinWithCode(clock, a, room, b)
+  return { clock, a, b, room }
+}
+
+const framesTo = (m: Member, room: string) => {
+  const got: Message[] = []
+  for (const link of syncOf(m).linksOf(room)) {
+    const s = link.session as unknown as { send: (x: Message) => Promise<void> }
+    const send = s.send.bind(s)
+    s.send = (x: Message) => {
+      if (x.t === 'gpd' || x.t === 'gpresence') got.push(x)
+      return send(x)
+    }
+  }
+  return got
+}
+
+describe('presence frames between members', () => {
+  test('new members send each other gossip frames, and see each other online', async () => {
+    const { a, b, room } = await pair(false)
+    const fromA = framesTo(a, room)
+    gossipOf(a).sendPresence()
+    expect(fromA.map(f => f.t)).toEqual(['gpd'])
+    expect((fromA[0].on as Entry[])[0][0]).toBe(a.node.ik)
+    expect(b.servers.view(room)?.members.every(m => m.online)).toBe(true)
+  }, 60_000)
+
+  test('an older member gets the one-hop report, with no strike', async () => {
+    const { a, room } = await pair(true)
+    const fromA = framesTo(a, room)
+    gossipOf(a).sendPresence()
+    expect(fromA.map(f => f.t)).toEqual(['gpresence'])
+  }, 60_000)
+
+  test('a malformed entry is a strike, an unknown field is not', async () => {
+    const { clock, a, b, room } = await pair(false)
+    const s = syncOf(a).linksOf(room)[0].session
+    const strikes = () =>
+      syncOf(b)
+        .linksOf(room)
+        .reduce((n, l) => n + ((l.session as unknown as { strikes?: number }).strikes ?? 0), 0)
+    const before = strikes()
+    await s.send({ t: 'gpd', room, on: [[a.node.ik, 0, 0]], more: 1 })
+    await pump(clock, () => true, 'sent', 100)
+    expect(strikes()).toBe(before)
+    await s.send({ t: 'gpd', room, on: [[a.node.ik, -5, 0]] })
+    await pump(clock, () => strikes() === before + 1, 'struck', 100)
+  }, 60_000)
+})
