@@ -72,7 +72,8 @@ export function orphanDrops(
         if (marked[f]) continue
         marked[f] = 1
         below[f] = 1
-        const a = ix.anc[f]
+        const a = new Uint32Array((f + 31) >>> 5)
+        ix.orAnc(a, f)
         for (let w = 0; w < a.length; w++) {
           let m = a[w]
           while (m) {

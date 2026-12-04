@@ -89,7 +89,12 @@ export class Ix {
   at = new Map<string, number>()
   ev: AclEv[] = []
   rec: Rec[] = []
-  anc: Uint32Array[] = []
+  // Strict ancestors, by event: every index below word `ancBase[i]` is one, and the words from
+  // there up to i are kept in `ancWords` from `ancAt[i]` (a window: what was concurrent with i).
+  private ancWords = new Uint32Array(1024)
+  private ancUsed = 0
+  private ancAt = new Int32Array(64)
+  private ancBase = new Int32Array(64)
   kids: number[][] = []
   pa: number[][] = []
   isD: boolean[] = []
@@ -177,7 +182,72 @@ export class Ix {
   // x ∈ B(i)
   has(i: number, x: number): boolean {
     if (x >= i) return false
-    return ((this.anc[i][x >>> 5] >>> (x & 31)) & 1) !== 0
+    const w = (x >>> 5) - this.ancBase[i]
+    if (w < 0) return true
+    return ((this.ancWords[this.ancAt[i] + w] >>> (x & 31)) & 1) !== 0
+  }
+  // Word `w` of B(i) as a bitset over the index.
+  ancWord(i: number, w: number): number {
+    const k = w - this.ancBase[i]
+    if (k < 0) return 0xffffffff | 0
+    return k < ((i + 31) >>> 5) - this.ancBase[i] ? this.ancWords[this.ancAt[i] + k] : 0
+  }
+  // ORs B(i) into `bits` (a bitset over the index).
+  orAnc(bits: Uint32Array, i: number) {
+    const base = this.ancBase[i]
+    const end = (i + 31) >>> 5
+    bits.fill(0xffffffff, 0, Math.min(base, bits.length))
+    const at = this.ancAt[i] - base
+    for (let w = base; w < end; w++) bits[w] |= this.ancWords[at + w]
+  }
+  // Whether B(i) holds an index set in `bits`.
+  meetsAnc(i: number, bits: Uint32Array): boolean {
+    const base = this.ancBase[i]
+    const end = (i + 31) >>> 5
+    for (let w = 0; w < base; w++) if (bits[w]) return true
+    const at = this.ancAt[i] - base
+    for (let w = base; w < end; w++) if (this.ancWords[at + w] & bits[w]) return true
+    return false
+  }
+  // Bytes the ancestor sets take.
+  ancBytes() {
+    return this.ancUsed * 4 + this.n * 8
+  }
+  // B(i) of a new event i from its parents: the prefix every parent has in full, then the words
+  // above it, trimmed of whole words of ancestors at the bottom.
+  private putAnc(i: number, pa: readonly number[]) {
+    const end = (i + 31) >>> 5
+    let base = 0
+    for (const p of pa) base = Math.max(base, this.ancBase[p])
+    const tmp = new Uint32Array(end - base)
+    for (const p of pa) {
+      const pb = this.ancBase[p]
+      const pend = (p + 31) >>> 5
+      const at = this.ancAt[p] - pb
+      for (let w = base; w < pend; w++) tmp[w - base] |= this.ancWords[at + w]
+      if (p >>> 5 >= base) tmp[(p >>> 5) - base] |= 1 << (p & 31)
+    }
+    let k = 0
+    while (k < tmp.length && tmp[k] === 0xffffffff && (base + k + 1) * 32 <= i) k++
+    if (this.ancAt.length <= i) {
+      const grow = (a: Int32Array) => {
+        const b = new Int32Array(a.length * 2)
+        b.set(a)
+        return b
+      }
+      this.ancAt = grow(this.ancAt)
+      this.ancBase = grow(this.ancBase)
+    }
+    const len = tmp.length - k
+    if (this.ancUsed + len > this.ancWords.length) {
+      const b = new Uint32Array(Math.max(this.ancWords.length * 2, this.ancUsed + len))
+      b.set(this.ancWords.subarray(0, this.ancUsed))
+      this.ancWords = b
+    }
+    this.ancWords.set(tmp.subarray(k), this.ancUsed)
+    this.ancAt[i] = this.ancUsed
+    this.ancBase[i] = base + k
+    this.ancUsed += len
   }
   // x ∈ B(y)
   before(x: number, y: number) {
@@ -198,7 +268,6 @@ export class Ix {
     this.ev.push(e)
     this.rec.push(r)
     this.kids.push([])
-    const a = new Uint32Array((i + 31) >>> 5)
     const pa: number[] = []
     this.pa.push(pa)
     for (const pid of e.ap) {
@@ -206,12 +275,9 @@ export class Ix {
       if (p === undefined) throw new Error(`acl: parent ${pid} of ${id} not indexed`)
       if (pa.includes(p)) continue
       pa.push(p)
-      const ap = this.anc[p]
-      for (let w = 0; w < ap.length; w++) a[w] |= ap[w]
-      a[p >>> 5] |= 1 << (p & 31)
       this.kids[p].push(i)
     }
-    this.anc.push(a)
+    this.putAnc(i, pa)
     const d = r.cls === 'D'
     this.isD.push(d)
     this.isSelfD.push(d && r.self)
@@ -469,8 +535,7 @@ export class Ix {
     for (const pid of ap) {
       const p = this.at.get(pid)
       if (p === undefined) throw new Error(`acl: ${pid} not indexed`)
-      const a = this.anc[p]
-      for (let w = 0; w < a.length; w++) bits[w] |= a[w]
+      this.orAnc(bits, p)
       bits[p >>> 5] |= 1 << (p & 31)
     }
     let size = 0

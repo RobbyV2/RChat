@@ -941,8 +941,7 @@ export class AclRoom {
     for (let i = ix.n - 1; i >= 0; i--) {
       if (!ok(i) || (cov[i >>> 5] >>> (i & 31)) & 1) continue
       out.push(ix.ids[i])
-      const a = ix.anc[i]
-      for (let w = 0; w < a.length; w++) cov[w] |= a[w]
+      ix.orAnc(cov, i)
     }
     return out
   }

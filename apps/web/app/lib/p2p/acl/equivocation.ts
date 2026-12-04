@@ -357,7 +357,6 @@ export class Equiv {
         let lo = ux
         let hi = ux
         let over = false
-        const ax = ix.anc[x]
         for (let si = 0; si < segs.length && !over; si++) {
           const { l, lin, pre, bits } = segs[si]
           let p = 0
@@ -386,8 +385,8 @@ export class Equiv {
           } else {
             const xw = x >>> 5
             let c = 0
-            for (let w = 0; w < xw; w++) c += popcount(bits![w] & ~ax[w])
-            c += popcount(bits![xw] & ~(ax[xw] ?? 0) & ((1 << (x & 31)) - 1))
+            for (let w = 0; w < xw; w++) c += popcount(bits![w] & ~ix.ancWord(x, w))
+            c += popcount(bits![xw] & ~ix.ancWord(x, xw) & ((1 << (x & 31)) - 1))
             lo += c
             if (lo > lim) {
               over = true
@@ -395,7 +394,7 @@ export class Equiv {
             }
             const cl: number[] = []
             for (let w = 0; w <= xw; w++) {
-              let m = bits![w] & ~(ax[w] ?? 0)
+              let m = bits![w] & ~ix.ancWord(x, w)
               if (w === xw) m &= (1 << (x & 31)) - 1
               while (m) {
                 const t = m & -m

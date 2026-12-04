@@ -293,9 +293,7 @@ export function disown(
   for (const i of D) Db[i >>> 5] |= 1 << (i & 31)
   const tainted = (i: number) => {
     if (Dset.has(i)) return true
-    const a = ix.anc[i]
-    for (let w = 0; w < a.length; w++) if (a[w] & Db[w]) return true
-    return false
+    return ix.meetsAnc(i, Db)
   }
   const ok = (i: number) => {
     if (!fe.inS(i) || tainted(i) || fe.X[i] || fe.tail[i]) return false

@@ -236,3 +236,131 @@ test('Bit(R, b) and Pos(R) read per chain equal their definitions on random DAGs
   expect(set).toBeGreaterThan(2000)
   expect(pos).toBeGreaterThan(5000)
 })
+
+// Ancestor sets kept as a prefix of whole words plus a window up to the event: membership,
+// closures and the words read through them equal sets worked out from the parents, on random
+// DAGs: one chain with links back, lanes that meet now and then, and events citing old ones.
+test('ancestor windows equal the ancestor sets', () => {
+  for (const [mode, seeds] of [
+    ['chain', 20],
+    ['lanes', 20],
+    ['old', 10],
+  ] as const)
+    for (let s = 1; s <= seeds; s++) {
+      const rng = new Rng(s * 104_729 + mode.length)
+      const n = 200 + rng.int(800)
+      const evs: AclEv[] = []
+      const recs = new Map<string, Rec>()
+      const lanes = mode === 'lanes' ? 2 + rng.int(12) : 1
+      const tips: string[] = []
+      for (let i = 0; i < n; i++) {
+        const id = `e${i}`
+        const ap: string[] = []
+        if (i > 0) {
+          const lane = rng.int(lanes)
+          ap.push(tips[lane] ?? evs[rng.int(i)].id)
+          if (mode === 'chain' && rng.chance(0.3)) ap.push(evs[Math.max(0, i - 1 - rng.int(40))].id)
+          if (mode === 'lanes' && rng.chance(0.05)) ap.push(tips[rng.int(lanes)] ?? evs[0].id)
+          if (mode === 'old' && rng.chance(0.2)) ap.push(evs[rng.int(i)].id)
+          tips[lane] = id
+        }
+        evs.push({
+          id,
+          t: 'mark',
+          a: 'A',
+          dev: 'A1',
+          seq: i,
+          ap: [...new Set(ap)],
+          ts: i,
+          c: {},
+        } as AclEv)
+        recs.set(id, {
+          k: BOT,
+          cls: 'G',
+          self: false,
+          exempt: false,
+          depth: -1,
+          epoch: '',
+          local: emptyResult(),
+        })
+      }
+      const byId = new Map(evs.map(e => [e.id, e]))
+      const ix = Ix.of(
+        evs.map(e => e.id),
+        { ev: id => byId.get(id)!, rec: id => recs.get(id)!, lim: AGREED }
+      )
+      const anc: Set<number>[] = []
+      for (let i = 0; i < ix.n; i++) {
+        const a = new Set<number>()
+        for (const p of ix.pa[i]) {
+          a.add(p)
+          for (const x of anc[p]) a.add(x)
+        }
+        anc.push(a)
+      }
+      for (let i = 0; i < ix.n; i++)
+        for (let x = 0; x < ix.n; x++)
+          if (ix.has(i, x) !== anc[i].has(x)) throw new Error(`${mode} ${s}: has(${i}, ${x})`)
+      for (let i = 0; i < ix.n; i++) {
+        const words = (ix.n + 31) >>> 5
+        for (let w = 0; w < words; w++) {
+          let want = 0
+          for (let b = 0; b < 32; b++) if (anc[i].has(w * 32 + b)) want |= 1 << b
+          if ((ix.ancWord(i, w) | 0) !== want) throw new Error(`${mode} ${s}: word ${w} of ${i}`)
+        }
+      }
+      for (let r = 0; r < 50; r++) {
+        const ap = Array.from({ length: 1 + rng.int(4) }, () => ix.ids[rng.int(ix.n)])
+        const want = new Set<number>()
+        for (const id of ap) {
+          const p = ix.at.get(id)!
+          want.add(p)
+          for (const x of anc[p]) want.add(x)
+        }
+        const { bits, size } = ix.closure(ap)
+        expect(size).toBe(want.size)
+        for (let x = 0; x < ix.n; x++)
+          expect(((bits[x >>> 5] >>> (x & 31)) & 1) === 1).toBe(want.has(x))
+      }
+    }
+}, 600_000)
+
+test('ancestor windows of lanes that meet take a fraction of full bitsets', () => {
+  const n = 6000
+  const evs: AclEv[] = []
+  const recs = new Map<string, Rec>()
+  const tips: string[] = []
+  const rng = new Rng(7)
+  for (let i = 0; i < n; i++) {
+    const id = `e${i}`
+    const lane = i % 8
+    const ap = i === 0 ? [] : [tips[lane] ?? evs[0].id]
+    if (i > 0 && rng.chance(0.3)) ap.push(tips[rng.int(8)] ?? evs[0].id)
+    tips[lane] = id
+    evs.push({
+      id,
+      t: 'mark',
+      a: 'A',
+      dev: 'A1',
+      seq: i,
+      ap: [...new Set(ap)],
+      ts: i,
+      c: {},
+    } as AclEv)
+    recs.set(id, {
+      k: BOT,
+      cls: 'G',
+      self: false,
+      exempt: false,
+      depth: -1,
+      epoch: '',
+      local: emptyResult(),
+    })
+  }
+  const byId = new Map(evs.map(e => [e.id, e]))
+  const ix = Ix.of(
+    evs.map(e => e.id),
+    { ev: id => byId.get(id)!, rec: id => recs.get(id)!, lim: AGREED }
+  )
+  expect(ix.ancBytes()).toBeLessThan((n * n) / 16 / 10)
+})
