@@ -15,11 +15,13 @@ A device registers a peer on the PeerJS server of its home instance and opens re
 
 A session starts with a SIGMA-I handshake over the data channel (`handshake.ts`). The signaling server relays the SDP and could sit in the middle of DTLS. Confidentiality never relies on DTLS:
 
-1. The initiator sends an ephemeral X25519 key and a nonce.
-2. The responder answers with its own and, encrypted, its device certificate and a signature by its device key over a transcript bound to both peer ids.
+1. The initiator sends an ephemeral X-Wing key (X25519 and ML-KEM-768) and a nonce.
+2. The responder encapsulates a shared secret to that key and answers with the ciphertext and, encrypted, its device certificate and a signature by its device key over a transcript bound to both peer ids.
 3. The initiator sends its certificate and signature, encrypted.
 
-The responder proves its device key first, and the initiator's identity travels encrypted after that: an active prober that answers a dial learns nothing about who dialed. Traffic keys come from HKDF over the shared secret and the transcript.
+The responder proves its device key first, and the initiator's identity travels encrypted after that: an active prober that answers a dial learns nothing about who dialed. Traffic keys come from HKDF-SHA512 over the shared secret and the transcript, so traffic recorded today stays private against a future quantum computer.
+
+Devices running release 0.3.0 speak only the classical version of the handshake (X25519, SHA-256). A device that closes on the hybrid version is dialed again with the classical one. A device that has spoken the hybrid version is refused on the classical one afterwards.
 
 After the handshake, frames are `type (1 byte) | length (4 bytes) | payload`. Data frames use AES-256-GCM with a 96-bit counter nonce per direction, and a frame whose counter is not exactly the next one is refused: frames can't be replayed, dropped or reordered unnoticed (`frames.ts`). Both sides then exchange `hello` and typed messages. A device that sends malformed frames or abuses the session collects strikes and is dropped. Fields, operations and kinds a device does not know are ignored without a strike.
 
