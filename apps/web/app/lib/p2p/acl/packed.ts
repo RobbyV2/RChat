@@ -89,6 +89,9 @@ class SubView extends View {
   }
 }
 
+// Whole facts of recorded states built so far (tests).
+export const wholeFacts = { built: 0 }
+
 // Bounded caches per index (a replica's), so a dropped replica takes its entries along: whole
 // enumerations (`cache.lruCap`), and the facts of recorded states (`cache.factsCap`; a state's
 // facts are built again when read after they left, its statuses stay packed).
@@ -154,7 +157,10 @@ class SnapFacts implements Facts {
     return this.V.ix
   }
   private full() {
-    return lruGet(this.ix, this.V, () => fullFacts(this.V.fresh()))
+    return lruGet(this.ix, this.V, () => {
+      wholeFacts.built++
+      return fullFacts(this.V.fresh())
+    })
   }
   private one<K extends keyof Facts>(k: K, make: () => Facts[K]): Facts[K] {
     const m = this.m as Partial<Facts>
@@ -482,7 +488,17 @@ class SnapFacts implements Facts {
   }
   get overwrites() {
     return this.one('overwrites', () => {
-      const of = (ch: string) => this.full().overwrites.get(ch)
+      const memo = new Map<string, ReadonlyMap<string, AclContent> | undefined>()
+      const of = (ch: string) => {
+        if (memo.has(ch)) return memo.get(ch)
+        let m: Map<string, AclContent> | undefined
+        for (const subj of this.ix.chpermOf.get(ch) ?? []) {
+          const o = this.V.overwrite(ch, subj)
+          if (o) (m ??= new Map()).set(subj, o)
+        }
+        memo.set(ch, m)
+        return m
+      }
       return lazyMap(
         ch => of(ch) !== undefined,
         of,

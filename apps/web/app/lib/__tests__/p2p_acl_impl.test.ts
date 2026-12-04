@@ -1,7 +1,8 @@
 import { latestPreview, previewChoice } from '../p2p/preview_visibility'
 import { describe, expect, test } from 'bun:test'
 import { contentHash } from '../p2p/content'
-import { AclReplica } from '../p2p/acl/admit'
+import { AclReplica, decideContent, pastOf } from '../p2p/acl/admit'
+import { wholeFacts } from '../p2p/acl/packed'
 import { evaluate, FastEval } from '../p2p/acl/eval'
 import { orphanDrops } from '../p2p/acl/equivocation'
 import type { ProofHeader } from '../p2p/acl/admit'
@@ -1323,5 +1324,51 @@ describe('production-only types (not in the model)', () => {
       c: { rules: 2, nonce: NONCE, owners: [{ ik: 'O' }], everyone_bits: 0, name: 'S' },
     }
     expect(r.receive(g as never)).toEqual({ s: 'R', why: 'genesis' })
+  })
+})
+
+describe('content admission states', () => {
+  test('content at 64 positions in rotation decides without whole facts, as an uncached state does', () => {
+    const w = base(INVITE | P.ViewChannel | P.SendMessages, false)
+    const speak = role(w, 2, P.SendMessages)
+    const devs = ['U1', 'V1', 'X1', 'Y1']
+    for (const d of devs) join(w, d)
+    give(w, 'U', speak)
+    w.ok('O1', 'chperm', { ch: 'c0', subj: `r:${EVERYONE}`, allow: 0, deny: P.SendMessages })
+    w.ok('O1', 'chperm', { ch: 'c0', subj: `r:${speak}`, allow: P.SendMessages, deny: 0 })
+    w.ok('O1', 'chperm', { ch: 'c0', subj: 'u:X', allow: P.SendMessages, deny: 0 })
+    const positions: string[][] = []
+    for (let k = 0; k < 64; k++) {
+      if (k === 32) give(w, 'V', speak)
+      if (k === 48) w.ok('O1', 'chperm', { ch: 'c0', subj: 'u:X', allow: 0, deny: 0 })
+      w.ok(['O1', ...devs][k % 5], 'mark')
+      positions.push(w.heads())
+    }
+    const ix = w.ref.acl.ix
+    const fresh = (ap: string[]) => {
+      const { bits } = ix.closure(ap)
+      const mS = new Uint8Array(ix.n)
+      for (let x = 0; x < ix.n; x++) if ((bits[x >>> 5] >>> (x & 31)) & 1) mS[x] = 1
+      return new FastEval(ix, mS).run()
+    }
+    const built = wholeFacts.built
+    const got: unknown[] = []
+    const want: unknown[] = []
+    for (let round = 0; round < 4; round++)
+      for (const [k, P0] of positions.entries()) {
+        const m = w.content(
+          devs[(round + k) % devs.length],
+          'msg',
+          { body: `${round}.${k}` },
+          { ap: P0 }
+        )
+        got.push(decideContent(m, pastOf(ix, m.ap), w.ref.acl.contentStateOf(m.ap)))
+        want.push(decideContent(m, pastOf(ix, m.ap), fresh(m.ap)))
+      }
+    expect(wholeFacts.built - built).toBeLessThanOrEqual(64)
+    expect(got).toEqual(want)
+    const ok = got.filter(v => (v as { ok: boolean }).ok).length
+    expect(ok).toBeGreaterThan(64)
+    expect(ok).toBeLessThan(256)
   })
 })
