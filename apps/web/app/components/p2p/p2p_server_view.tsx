@@ -1,5 +1,5 @@
 'use client'
-import { useChannelKeys, useServerKeys } from '../channel_keys'
+import { useChannelKeys, useRailKeys, useServerKeys } from '../channel_keys'
 import { FollowNotice } from '../channel_follows'
 import { ChannelHeading } from '../channel_topic'
 import { roomSwitches } from '../../lib/place/features'
@@ -47,7 +47,14 @@ import { unreadTarget } from '../../lib/unread_edges'
 import type { MemberView, ServerView } from '../../lib/p2p/server'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
 import { mutedOf } from '../../lib/notify'
-import { folderKey, railItems, railKeys, serverKey, type Folder } from '../../lib/nav_layout'
+import {
+  folderKey,
+  railEntries,
+  railItems,
+  railKeys,
+  serverKey,
+  type Folder,
+} from '../../lib/nav_layout'
 import { folderStyle } from '../../lib/folder_colors'
 import { ctxFor } from '../../lib/actions/ctx'
 import { registerAppActions } from '../../lib/actions'
@@ -412,6 +419,13 @@ function P2pServerSidebarBody() {
     [room, identity]
   )
   useServerKeys(serverRail)
+  useRailKeys({
+    entries: () => {
+      const s = identity.useP2p.getState()
+      return railEntries(byName(s.servers), x => x.id, s.layout.servers)
+    },
+    open: id => identity.p2pServer.open(id),
+  })
   if (!v || !listed)
     return (
       <aside className="flex h-full w-60 shrink-0 flex-col bg-surface-container-low md:w-pane-channels">

@@ -44,24 +44,25 @@ Settings → Command palette chooses what its search index keeps. Loaded only in
 
 Settings → Information → Keyboard shortcuts lists every key. The navigation, account, app and voice keys can be changed there: **Add a key** takes the next key you press, the × on a key removes it, and **Reset** brings back the default. A key belongs to one action, and a key a fixed shortcut uses is refused. The keys are kept on this device.
 
-| Keys                          | Action                                       |
-| ----------------------------- | -------------------------------------------- |
-| Enter                         | Send the message                             |
-| Shift+Enter                   | New line                                     |
-| Up                            | Edit your last message (empty message box)   |
-| Ctrl+K                        | Open the command palette                     |
-| Ctrl+/                        | Show the keyboard shortcuts                  |
-| Alt+Up, Alt+Down              | Go to the channel above or below             |
-| Alt+Shift+Up, Alt+Shift+Down  | Go to the unread channel above or below      |
-| Ctrl+Alt+Shift+Up or Down     | Go to the channel that mentions you          |
-| Ctrl+Alt+Up, Ctrl+Alt+Down    | Go to the server above or below              |
-| Ctrl+Shift+L                  | Switch account                               |
-| Escape                        | Mark the conversation as read, close a panel |
-| Shift+Escape                  | Mark everything as read                      |
-| Ctrl+Shift+S                  | Select messages                              |
-| Ctrl+Click                    | Select or unselect a message                 |
-| Shift+Click on the trash icon | Delete without confirming                    |
-| Alt+Click on a message        | Mark unread from that message                |
+| Keys                          | Action                                              |
+| ----------------------------- | --------------------------------------------------- |
+| Enter                         | Send the message                                    |
+| Shift+Enter                   | New line                                            |
+| Up                            | Edit your last message (empty message box)          |
+| Ctrl+K                        | Open the command palette                            |
+| Ctrl+/                        | Show the keyboard shortcuts                         |
+| Alt+Up, Alt+Down              | Go to the channel above or below                    |
+| Alt+Shift+Up, Alt+Shift+Down  | Go to the unread channel above or below             |
+| Ctrl+Alt+Shift+Up or Down     | Go to the channel that mentions you                 |
+| Ctrl+Alt+Up, Ctrl+Alt+Down    | Go to the server above or below                     |
+| Ctrl+1, Ctrl+2 to Ctrl+9      | Go home, or to that entry of the rail (desktop app) |
+| Ctrl+Shift+L                  | Switch account                                      |
+| Escape                        | Mark the conversation as read, close a panel        |
+| Shift+Escape                  | Mark everything as read                             |
+| Ctrl+Shift+S                  | Select messages                                     |
+| Ctrl+Click                    | Select or unselect a message                        |
+| Shift+Click on the trash icon | Delete without confirming                           |
+| Alt+Click on a message        | Mark unread from that message                       |
 
 On Apple devices, ⌘ takes the place of Ctrl. Settings → About and help → Keyboard shortcuts lists them all, with the formatting keys of the message box.
 

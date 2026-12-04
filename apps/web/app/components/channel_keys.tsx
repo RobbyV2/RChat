@@ -3,7 +3,8 @@
 import { useAccount } from '../lib/client/react'
 import { channelAfter, serverAfter, type ChannelMove } from '../lib/nav_keys'
 import type { Channels } from '../lib/place/channels'
-import { useKeyAction } from './app_keys'
+import { RAIL_SLOTS, type AppAction } from '../lib/keybinds'
+import { useKeyAction, useKeyActions } from './app_keys'
 import { closePanels } from './ui'
 
 // The keys that move between the channels of `list`, the list on screen. A menu or panel that
@@ -58,4 +59,31 @@ export function useShortcutsKey() {
     closePanels()
     account.store.getState().openDialog({ kind: 'settings', section: 'information' })
   })
+}
+
+// A rail's numbered entries, each the servers it opens (a folder's, the first of them), and how
+// a server opens.
+export interface RailEntries {
+  entries: () => readonly (readonly string[])[]
+  open: (server: string) => void
+}
+
+// The keys that open the first to the eighth entry of the rail `rail` and, with `home`, home.
+export function useRailKeys(rail: RailEntries | null, home?: () => void) {
+  const account = useAccount()
+  const go = (run: () => void) => () => {
+    closePanels()
+    account.store.getState().closeContextMenu()
+    run()
+  }
+  const runs: Partial<Record<AppAction, () => void>> = {}
+  if (home) runs.railHome = go(home)
+  if (rail)
+    RAIL_SLOTS.forEach((slot, i) => {
+      runs[slot] = go(() => {
+        const first = rail.entries()[i]?.[0]
+        if (first !== undefined) rail.open(first)
+      })
+    })
+  useKeyActions(runs)
 }

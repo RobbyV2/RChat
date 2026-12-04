@@ -14,6 +14,15 @@ export const APP_ACTIONS = [
   'mentionDown',
   'serverUp',
   'serverDown',
+  'railHome',
+  'rail1',
+  'rail2',
+  'rail3',
+  'rail4',
+  'rail5',
+  'rail6',
+  'rail7',
+  'rail8',
   'palette',
   'shortcuts',
   'accounts',
@@ -46,6 +55,19 @@ export const APP_ACTION_INFO: Record<AppAction, AppActionInfo> = {
   },
   serverUp: { label: 'Go to the server above', section: 'navigation', inDialogs: false },
   serverDown: { label: 'Go to the server below', section: 'navigation', inDialogs: false },
+  railHome: { label: 'Go home', section: 'navigation', inDialogs: false },
+  rail1: { label: 'Go to the first server in the rail', section: 'navigation', inDialogs: false },
+  rail2: { label: 'Go to the second server in the rail', section: 'navigation', inDialogs: false },
+  rail3: { label: 'Go to the third server in the rail', section: 'navigation', inDialogs: false },
+  rail4: { label: 'Go to the fourth server in the rail', section: 'navigation', inDialogs: false },
+  rail5: { label: 'Go to the fifth server in the rail', section: 'navigation', inDialogs: false },
+  rail6: { label: 'Go to the sixth server in the rail', section: 'navigation', inDialogs: false },
+  rail7: {
+    label: 'Go to the seventh server in the rail',
+    section: 'navigation',
+    inDialogs: false,
+  },
+  rail8: { label: 'Go to the eighth server in the rail', section: 'navigation', inDialogs: false },
   palette: { label: 'Open the command palette', section: 'app', inDialogs: true },
   shortcuts: { label: 'Show the keyboard shortcuts', section: 'app', inDialogs: false },
   accounts: { label: 'Switch account', section: 'accounts', inDialogs: true },
@@ -76,7 +98,22 @@ const mod = (apple: boolean, rest: Partial<Record<'shift' | 'alt', boolean>> = {
   meta: apple,
 })
 
-export const appDefaults = ({ apple }: Platform): Record<AppAction, Bind[]> => ({
+// The rail's numbered entries after home, in order: a folder counts as one.
+export const RAIL_SLOTS = [
+  'rail1',
+  'rail2',
+  'rail3',
+  'rail4',
+  'rail5',
+  'rail6',
+  'rail7',
+  'rail8',
+] as const satisfies readonly AppAction[]
+
+// Keys a browser keeps for its tabs: bound only in the desktop app.
+const desktopOnly = (desktop: boolean, bind: KeyBind) => (desktop ? [bind] : [])
+
+export const appDefaults = ({ apple, desktop }: Platform): Record<AppAction, Bind[]> => ({
   channelUp: [key('ArrowUp', { alt: true })],
   channelDown: [key('ArrowDown', { alt: true })],
   unreadUp: [key('ArrowUp', { alt: true, shift: true })],
@@ -85,6 +122,10 @@ export const appDefaults = ({ apple }: Platform): Record<AppAction, Bind[]> => (
   mentionDown: [key('ArrowDown', mod(apple, { alt: true, shift: true }))],
   serverUp: [key('ArrowUp', mod(apple, { alt: true }))],
   serverDown: [key('ArrowDown', mod(apple, { alt: true }))],
+  railHome: desktopOnly(desktop, key('Digit1', mod(apple))),
+  ...(Object.fromEntries(
+    RAIL_SLOTS.map((slot, i) => [slot, desktopOnly(desktop, key(`Digit${i + 2}`, mod(apple)))])
+  ) as Record<(typeof RAIL_SLOTS)[number], Bind[]>),
   palette: [key('KeyK', mod(apple))],
   shortcuts: [key('Slash', mod(apple))],
   accounts: [key('KeyL', mod(apple, { shift: true }))],

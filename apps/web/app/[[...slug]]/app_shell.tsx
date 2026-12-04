@@ -17,7 +17,7 @@ import {
   type MouseEvent,
 } from 'react'
 import { useRouter } from 'next/navigation'
-import { useStore } from '../lib/store'
+import { railServers, useStore } from '../lib/store'
 import { useCallClaim, AccountProvider, useAccount, useLiveSessions } from '../lib/client/react'
 import { client } from '../lib/client/client'
 import { accountHistoryState, selectPageAccount, routeOwnerFor } from '../lib/client/account_paths'
@@ -90,7 +90,8 @@ import { MissedDialog, ScheduledDialog } from '../components/scheduled'
 import { CallBanner, ExpandedCallPane } from '../components/voice_grid'
 import { AnnouncementBanner } from '../components/announcements'
 import { SkipLink } from '../components/skip_link'
-import { useShortcutsKey } from '../components/channel_keys'
+import { useRailKeys, useShortcutsKey } from '../components/channel_keys'
+import { railEntries } from '../lib/nav_layout'
 import { useAppKeys } from '../components/app_keys'
 import { useCaptureWatch } from '../components/capture_watch'
 import { Banners } from '../components/banners'
@@ -496,6 +497,16 @@ function Chat() {
   const narrow = useMedia('(width < 48rem)')
   useAppKeys()
   useShortcutsKey()
+  useRailKeys(
+    {
+      entries: () => {
+        const s = account.store.getState()
+        return railEntries(railServers(s), x => x.name, s.layout.servers)
+      },
+      open: name => void account.store.getState().openServer(name),
+    },
+    () => account.store.getState().goHome()
+  )
   useCaptureWatch()
   const phoneId = useId()
   const phone = usePhonePage(p2pHome || p2pServer ? (identity?.localId ?? null) : null)

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { appActionOf } from '../key_actions'
 import { channelAfter, listedChannels, serverAfter } from '../nav_keys'
-import { railKeys, type Folder } from '../nav_layout'
+import { railEntries, railKeys, type Folder } from '../nav_layout'
 import type { ChannelEnding, ChannelEntry, ChannelsState } from '../place/channels'
 import { defaultBinds } from '../voice_input'
 
@@ -175,6 +175,15 @@ describe('server keys', () => {
     expect(serverAfter(['a', 'b'], 'preview', -1)).toBe('b')
     expect(serverAfter([], 'preview', 1)).toBeNull()
     expect(serverAfter(['a'], 'a', 1)).toBeNull()
+  })
+
+  test('the rail entries count a folder as one, with its servers in order', () => {
+    const folder: Folder = { id: 'f', name: null, servers: ['d', 'a'], open: false }
+    expect(railEntries(['a', 'b', 'c', 'd'], n => n, ['b', folder])).toEqual([
+      ['b'],
+      ['d', 'a'],
+      ['c'],
+    ])
   })
 
   test('the rail order puts the servers of a folder in its place and new servers last', () => {

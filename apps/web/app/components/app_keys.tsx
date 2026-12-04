@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { APP_ACTION_INFO, type AppAction } from '../lib/keybinds'
+import { APP_ACTION_INFO, APP_ACTIONS, type AppAction } from '../lib/keybinds'
 import { appActionOf, keyActionRun, onKeyAction } from '../lib/key_actions'
 import { micGate } from '../lib/mic_gate'
 import { loadVoiceInput, typesText } from '../lib/voice_keys'
@@ -36,4 +36,19 @@ export function useKeyAction(action: AppAction, run: (() => boolean | void) | nu
   })
   const on = run !== null
   useEffect(() => (on ? onKeyAction(action, () => latest.current?.()) : undefined), [action, on])
+}
+
+// `useKeyAction` for several actions at once: each one `runs` has is what its key does.
+export function useKeyActions(runs: Partial<Record<AppAction, (() => boolean | void) | null>>) {
+  const latest = useRef(runs)
+  useLayoutEffect(() => {
+    latest.current = runs
+  })
+  const on = APP_ACTIONS.filter(a => runs[a]).join(',')
+  useEffect(() => {
+    const offs = (on ? (on.split(',') as AppAction[]) : []).map(a =>
+      onKeyAction(a, () => latest.current[a]?.())
+    )
+    return () => offs.forEach(off => off())
+  }, [on])
 }

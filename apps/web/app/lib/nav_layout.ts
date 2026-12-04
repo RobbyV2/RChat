@@ -259,6 +259,12 @@ export const railKeys = <T>(items: T[], keyOf: (item: T) => string, entries: Rai
     i.kind === 'server' ? [keyOf(i.server)] : i.servers.map(keyOf)
   )
 
+// The entries of a rail in the order it shows them, each the keys of the servers it holds.
+export const railEntries = <T>(items: T[], keyOf: (item: T) => string, entries: RailEntry[]) =>
+  railItems(items, keyOf, entries).map(i =>
+    i.kind === 'server' ? [keyOf(i.server)] : i.servers.map(keyOf)
+  )
+
 export const railNames = (loaded: string[], entries: RailEntry[]): string[] =>
   railKeys(loaded, n => n, entries)
 

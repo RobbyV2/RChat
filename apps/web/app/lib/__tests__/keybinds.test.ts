@@ -68,6 +68,18 @@ describe('the table of bindable actions', () => {
     ).toEqual(['Cmd+K'])
   })
 
+  test('the rail number keys are bound in the desktop app only, Mod+1 home and Mod+2 to 9 the rail', () => {
+    const web = appDefaults({ apple: false, desktop: false })
+    const app = appDefaults({ apple: false, desktop: true })
+    const mac = appDefaults({ apple: true, desktop: true })
+    expect(web.railHome).toEqual([])
+    expect(web.rail8).toEqual([])
+    expect(app.railHome.map(b => bindLabel(b, false))).toEqual(['Ctrl+1'])
+    expect(app.rail1.map(b => bindLabel(b, false))).toEqual(['Ctrl+2'])
+    expect(app.rail8.map(b => bindLabel(b, false))).toEqual(['Ctrl+9'])
+    expect(mac.rail1.map(b => bindLabel(b, true))).toEqual(['Cmd+2'])
+  })
+
   test('a setting saved before the app actions existed keeps their defaults, and a changed key survives', () => {
     const old = VOICE_INPUT.decode(
       JSON.stringify({ v: 1, mode: 'activity', release: 20, sounds: false, binds: { talk: [] } })
