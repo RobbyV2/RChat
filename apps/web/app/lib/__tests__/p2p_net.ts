@@ -151,6 +151,9 @@ export const prng = (seed: number) => () => {
 export class Hub {
   private peers = new Map<string, { onPipe: (p: Pipe) => void; onLost: () => void }>()
   squatted = new Set<string>()
+  // Peer ids answered as a release that speaks only the classical handshake would answer: a
+  // first message that offers the hybrid version closes the pipe.
+  classical = new Set<string>()
   dialCount = 0
   bulkDials = 0
   // Bulk pipes made, for cutting or tampering with them.
@@ -172,6 +175,16 @@ export class Hub {
         const wire: Wire = { cut: false }
         const ends = pipePair(from, to, wire, kind)
         const { a, b } = ends
+        if (this.classical.has(to) && kind !== 'bulk') {
+          let first = true
+          wire.tamper = (data, side) => {
+            if (side !== 'a' || !first) return data
+            first = false
+            if (!new TextDecoder().decode(data).includes('"v":2')) return data
+            queueMicrotask(() => a.close())
+            return null
+          }
+        }
         if (kind === 'bulk') this.bulkWires.push({ from, to, wire, a, b })
         this.links = this.links.filter(l => !l.ends.a.closed || !l.ends.b.closed)
         this.links.push({ from, to, wire, ends })

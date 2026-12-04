@@ -62,6 +62,8 @@
     "node.lostKept": [256, 16, 4096],
     "node.failedMs": [60000, 10000, 3600000],
     "node.requestsWindowMs": [3600000, 3600000, 3600000],
+    "node.classicalMs": [86400000, 3600000, 2592000000],
+    "node.hybridKept": [4096, 256, 65536],
     "session.handshakeMs": [10000, 2000, 120000],
     "session.pingMs": [20000, 5000, 300000],
     "session.deadMs": [60000, 15000, 1800000],

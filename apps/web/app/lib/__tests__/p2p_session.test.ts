@@ -55,6 +55,32 @@ describe('handshake', () => {
     expect(eq(a.keys.send, a.keys.bulkSend)).toBe(false)
   })
 
+  test('the hybrid version is the default, and the classical one runs too', async () => {
+    const i = device()
+    const r = device(2)
+    for (const version of [2, 1] as const) {
+      const init = new Initiator(i, r.peer, 'peer', version)
+      const resp = new Responder(r, i.peer)
+      const h1 = init.h1()
+      const h2 = await resp.h1(h1)
+      const a = await init.h2(h2)
+      const b = await resp.h3(a.h3)
+      expect([a.version, b.version]).toEqual([version, version])
+      expect(eq(a.keys.send, b.keys.recv) && eq(a.keys.bulkRecv, b.keys.bulkSend)).toBe(true)
+      expect(h1.length + h2.length).toBeLessThan(version === 2 ? 4200 : 1000)
+    }
+    expect(new Initiator(i, r.peer).version).toBe(2)
+  })
+
+  test('a responder that takes only the classical version refuses the hybrid one', async () => {
+    const i = device()
+    const r = device(2)
+    const old = new Responder(r, i.peer, 'peer', [1])
+    expect(await fails(old.h1(new Initiator(i, r.peer, 'peer', 2).h1()))).toBe(true)
+    const rekey = new Responder(r, i.peer, 'rekey', [2])
+    expect(await fails(rekey.h1(new Initiator(i, r.peer, 'rekey', 1).h1()))).toBe(true)
+  })
+
   test('the initiator identity never travels in clear', async () => {
     const i = device()
     const r = device()

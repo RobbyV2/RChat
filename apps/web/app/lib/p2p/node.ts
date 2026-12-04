@@ -28,7 +28,7 @@ import {
 import { hasSecrets, withoutSecrets, type OwnBadge, type P2pStore, type SelfRecord } from './db'
 import { cleanPic, parsePic, picWire, samePic, type P2pPic } from './pictures'
 import { replyPreference, type ReplyPreference } from '../reply_preference'
-import type { Me } from './handshake'
+import type { Me, Version } from './handshake'
 import {
   bindingProof,
   cleanName,
@@ -303,6 +303,8 @@ export const victimFor = (
   return best
 }
 
+const HYBRID_META = 'hybrid_devices'
+
 export class P2pNode {
   status: Status = 'starting'
   private contacts = new Map<string, Contact>()
@@ -310,6 +312,10 @@ export class P2pNode {
   private sessions = new Map<string, Session>()
   private pending = new Set<Session>()
   private dialing = new Set<string>()
+  // Devices that completed a hybrid handshake with us: a classical one from them is refused.
+  private hybrid = new Set<string>()
+  // Peer ids that closed on a hybrid first message, until when the classical one is offered.
+  private classicalUntil = new Map<string, number>()
   private dials = new Map<string, DialState>()
   // Peer ids dialed for a purpose (an invite code): our hello says it, and the session is let
   // through whoever answers.
@@ -369,6 +375,10 @@ export class P2pNode {
     const node = new P2pNode(self, deps)
     for (const c of await deps.store.contacts()) node.contacts.set(c.ik, c)
     node.userPaused = (await deps.store.meta<boolean>('paused')) === true
+    const hybrid = await deps.store.meta<unknown>(HYBRID_META)
+    if (Array.isArray(hybrid))
+      for (const dk of hybrid.slice(-node.limits.hybridKept))
+        if (typeof dk === 'string') node.hybrid.add(dk)
     const dropped = await deps.store.meta<number>('dropped')
     node.dropped = Number.isSafeInteger(dropped) ? (dropped as number) : 0
     return node
@@ -881,16 +891,23 @@ export class P2pNode {
     return [...this.sessions.values()].filter(s => s.remote?.ik === ik && s.state === 'ready')
   }
 
-  private sessionOpts(role: 'initiator' | 'responder', pipe: Pipe, expect: string | null) {
+  private sessionOpts(
+    role: 'initiator' | 'responder',
+    pipe: Pipe,
+    expect: string | null,
+    version: Version = this.versionFor(pipe.remote)
+  ) {
     return {
       role,
       pipe,
+      version,
       me: this.me(),
       clock: this.clock,
       limits: this.deps.session,
       // A device that moved away is let through only to hear that it moved (our hello says so),
       // then refused.
-      admit: (r: { ik: string; dk: string }) =>
+      admit: (r: { ik: string; dk: string }, v: Version) =>
+        !(v === 1 && this.hybrid.has(r.dk)) &&
         r.ik !== this.ik &&
         !this.isBanned(r.ik) &&
         this.contacts.get(r.ik)?.state !== 'blocked' &&
@@ -916,6 +933,7 @@ export class P2pNode {
   private ready(s: Session) {
     this.pending.delete(s)
     const dk = s.remote?.dk as string
+    if (s.version === 2) this.pinHybrid(dk)
     const other = this.sessions.get(dk)
     if (other && other !== s) {
       // Both sides dialed at once: keep the session the lower peer id started, on both ends. A
@@ -1490,6 +1508,33 @@ export class P2pNode {
     return [...this.sessions.values()].some(x => !this.isKept(x))
   }
 
+  // The handshake version to offer a peer id: the hybrid one, unless it closed on that lately.
+  private versionFor(peer: string): Version {
+    const until = this.classicalUntil.get(peer)
+    if (until === undefined) return 2
+    if (until > this.clock.now()) return 1
+    this.classicalUntil.delete(peer)
+    return 2
+  }
+
+  private pinHybrid(dk: string) {
+    if (this.hybrid.has(dk)) return
+    this.hybrid.add(dk)
+    if (this.hybrid.size > this.limits.hybridKept) {
+      const oldest = this.hybrid.values().next().value
+      if (oldest !== undefined) this.hybrid.delete(oldest)
+    }
+    void this.deps.store.setMeta(HYBRID_META, [...this.hybrid]).catch(() => {})
+  }
+
+  // A peer that closed on our hybrid first message without answering runs a release that speaks
+  // only the classical version: it gets that one for a while.
+  private spokeClassical(s: Session, pipe: Pipe) {
+    if (s.role !== 'initiator' || s.answered || s.offered !== 2) return false
+    this.classicalUntil.set(pipe.remote, this.clock.now() + this.limits.classicalMs)
+    return true
+  }
+
   private dial(c: Contact) {
     return this.dialTo(c.ik, dialable(c))
   }
@@ -1516,7 +1561,17 @@ export class P2pNode {
           pipe.close()
           break
         }
-        ok = await this.handshakeWith(pipe, ik)
+        const done = await this.handshakeWith(pipe, ik)
+        ok = done === 'ok'
+        if (done === 'classical' && !this.stopped && !this.isPaused()) {
+          try {
+            ok =
+              (await this.handshakeWith(await this.deps.transport.dial(this.peerId, id), ik)) ===
+              'ok'
+          } catch {
+            ok = false
+          }
+        }
         if (ok) break
       }
       if (ok) break
@@ -1545,13 +1600,27 @@ export class P2pNode {
       return null
     }
     this.purposes.set(peer, purpose)
-    return new Promise<Session | null>(resolve => {
+    const first = await this.peerSession(pipe)
+    if (first !== 'classical') return first
+    try {
+      const again = await this.peerSession(await this.deps.transport.dial(this.peerId, peer))
+      return again === 'classical' ? null : again
+    } catch {
+      this.purposes.delete(peer)
+      return null
+    }
+  }
+
+  private peerSession(pipe: Pipe) {
+    const peer = pipe.remote
+    return new Promise<Session | null | 'classical'>(resolve => {
       const s = new Session(this.sessionOpts('initiator', pipe, null))
       s.onReady(() => {
         this.purposes.delete(peer)
         resolve(s)
       })
       s.onClose(() => {
+        if (this.spokeClassical(s, pipe)) return resolve('classical')
         this.purposes.delete(peer)
         resolve(null)
       })
@@ -1560,10 +1629,10 @@ export class P2pNode {
   }
 
   private handshakeWith(pipe: Pipe, ik: string) {
-    return new Promise<boolean>(resolve => {
+    return new Promise<'ok' | 'failed' | 'classical'>(resolve => {
       const s = new Session(this.sessionOpts('initiator', pipe, ik))
-      s.onReady(() => resolve(true))
-      s.onClose(() => resolve(false))
+      s.onReady(() => resolve('ok'))
+      s.onClose(() => resolve(this.spokeClassical(s, pipe) ? 'classical' : 'failed'))
       this.run(s)
     })
   }

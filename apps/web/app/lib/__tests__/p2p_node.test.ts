@@ -65,6 +65,45 @@ const kept = (n: P2pNode, peer: P2pNode) => {
   return starting.size === 0 && n.readySessions(peer.ik).some(s => pipeOf(s).closed === false)
 }
 
+describe('the pairwise handshake version', () => {
+  test('two current devices run the hybrid version', async () => {
+    const { hub, out } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    const dials = hub.dialCount
+    expect((await a.dialPeer(b.peerId, {}))?.version).toBe(2)
+    expect(hub.dialCount - dials).toBe(1)
+  })
+
+  test('a device that closes on the hybrid version is dialed again with the classical one', async () => {
+    const { hub, out } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    hub.classical.add(b.peerId)
+    const dials = hub.dialCount
+    const s = await a.dialPeer(b.peerId, {})
+    expect(s?.version).toBe(1)
+    expect(hub.dialCount - dials).toBe(2)
+    s?.close('closed')
+    await settle()
+    // The classical version is offered first from now on.
+    expect((await a.dialPeer(b.peerId, {}))?.version).toBe(1)
+    expect(hub.dialCount - dials).toBe(3)
+  })
+
+  test('a device that spoke the hybrid version is refused on the classical one', async () => {
+    const { hub, out } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    const first = await a.dialPeer(b.peerId, {})
+    expect(first?.version).toBe(2)
+    first?.close('closed')
+    await settle()
+    // Someone between them drops the hybrid first message: the classical one that follows is
+    // refused once the device is known.
+    hub.classical.add(b.peerId)
+    expect(await a.dialPeer(b.peerId, {})).toBeNull()
+    expect(a.readySessions(b.ik)).toEqual([])
+  })
+})
+
 describe('P2P node', () => {
   test('request, accept, mutual with presence both ways', async () => {
     const { out, clock } = await setup(['Alice', 'Bob'])

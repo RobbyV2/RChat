@@ -162,6 +162,10 @@ const DEFAULTS = {
     // Failed handshakes count against a peer this long.
     failedMs: 60_000,
     requestsWindowMs: HOUR,
+    // A peer that closed on the hybrid handshake is offered the classical one this long.
+    classicalMs: DAY,
+    // Devices remembered as having spoken the hybrid handshake.
+    hybridKept: 4096,
   },
   session: {
     // From the start until the hello is accepted: SIGMA, then the hello. Pings don't extend it.
@@ -619,6 +623,8 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
     lostKept: [16, 4096],
     failedMs: [10_000, HOUR],
     requestsWindowMs: fixed(HOUR),
+    classicalMs: [HOUR, 30 * DAY],
+    hybridKept: [256, 65_536],
   },
   session: {
     handshakeMs: [2000, 2 * MIN],

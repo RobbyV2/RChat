@@ -16,7 +16,14 @@ import {
   WIRE_MAX,
   type Message,
 } from './frames'
-import { Initiator, Responder, type Established, type Me, type Remote } from './handshake'
+import {
+  Initiator,
+  Responder,
+  type Established,
+  type Me,
+  type Remote,
+  type Version,
+} from './handshake'
 import { LOCAL, type Local } from './limits'
 import { time } from '../platform/time'
 import { malformed, type Strike, unentitled } from './strike'
@@ -65,8 +72,11 @@ export interface SessionOpts {
   me: Me
   clock?: Clock
   limits?: Partial<Limits>
-  // After the handshake: false refuses the remote (blocked, or not who we dialed).
-  admit?: (remote: Remote) => boolean
+  // The handshake version an initiator offers; a responder takes either.
+  version?: Version
+  // After the handshake: false refuses the remote (blocked, not who we dialed, or a device
+  // that spoke the hybrid version before and now offers the classical one).
+  admit?: (remote: Remote, version: Version) => boolean
   // Our hello for this remote, sent as soon as the session is up.
   hello: (remote: Remote) => Message
   // Their hello. Returning false closes the session.
@@ -78,6 +88,10 @@ type Rx = { epoch: number; cipher: Cipher }
 export class Session {
   state: 'handshake' | 'open' | 'ready' | 'closed' = 'handshake'
   remote: Remote | null = null
+  // The handshake version the session runs under, once it is open.
+  version: Version | null = null
+  // Whether the responder answered our first handshake message.
+  answered = false
   reason: CloseReason | null = null
   strikes = 0
   // The reason of the last strike.
@@ -152,6 +166,11 @@ export class Session {
     return this.opts.pipe.remote
   }
 
+  // The handshake version this side offered, as the initiator.
+  get offered(): Version | null {
+    return this.opts.role === 'initiator' ? (this.opts.version ?? 2) : null
+  }
+
   get role() {
     return this.opts.role
   }
@@ -181,7 +200,7 @@ export class Session {
       }, this.limits.handshakeMs)
     )
     if (this.opts.role === 'initiator') {
-      this.initiator = new Initiator(this.opts.me, this.opts.pipe.remote)
+      this.initiator = new Initiator(this.opts.me, this.opts.pipe.remote, 'peer', this.opts.version)
       this.raw(FrameType.H1, this.initiator.h1())
     } else this.responder = new Responder(this.opts.me, this.opts.pipe.remote)
   }
@@ -281,6 +300,7 @@ export class Session {
       let est: Established
       if (this.initiator) {
         if (type !== FrameType.H2) return this.close('handshake')
+        this.answered = true
         const r = await this.initiator.h2(payload)
         this.raw(FrameType.H3, r.h3)
         est = r
@@ -295,8 +315,9 @@ export class Session {
       this.initiator = null
       this.responder = null
       if (this.state !== 'handshake') return
-      if (this.opts.admit && !this.opts.admit(est.remote)) return this.close('refused')
+      if (this.opts.admit && !this.opts.admit(est.remote, est.version)) return this.close('refused')
       this.remote = est.remote
+      this.version = est.version
       this.install(est, 0)
       this.state = 'open'
       this.openedAt = this.clock.now()
@@ -487,7 +508,7 @@ export class Session {
   // epoch, so frames already on their way under the old keys still open.
   async rekey() {
     if (this.state !== 'ready' || this.rekeying || this.opts.role !== 'initiator') return
-    const init = new Initiator(this.opts.me, this.opts.pipe.remote, 'rekey')
+    const init = new Initiator(this.opts.me, this.opts.pipe.remote, 'rekey', this.version ?? 2)
     this.rekeying = { init, resp: null }
     this.rekeyDeadline()
     await this.send({ t: 'rk1', h: b64u(init.h1()) })
@@ -503,7 +524,9 @@ export class Session {
     }
     try {
       if (msg.t === 'rk1' && this.opts.role === 'responder' && !this.rekeying) {
-        const resp = new Responder(this.opts.me, this.opts.pipe.remote, 'rekey')
+        const resp = new Responder(this.opts.me, this.opts.pipe.remote, 'rekey', [
+          this.version ?? 2,
+        ])
         this.rekeying = { init: null, resp }
         this.rekeyDeadline()
         await this.send({ t: 'rk2', h: b64u(await resp.h1(h)) })

@@ -1,8 +1,8 @@
-import { sha256 } from '../crypto/hash'
+import { digest } from '../crypto/hash'
 import { hkdf } from '../crypto/kdf'
-import { decapsulate, decapsulator } from '../crypto/kem'
-import { classical } from '../crypto/sig'
-import { SUITE, isRefused } from '../crypto/suite'
+import { decapsulate, encapsulate, ephemeral } from '../crypto/kem'
+import type { Decapsulator } from '../crypto/load'
+import { SUITE, isRefused, type HashName, type SuiteId } from '../crypto/suite'
 import { isRecord } from '../bytes'
 import {
   b64u,
@@ -23,15 +23,60 @@ import { NONCE_LEN } from './acl/rules'
 // possession of their device key over a transcript bound to both peer ids, and the initiator's
 // identity travels encrypted, so an active prober learns nothing about who dialed.
 //
-//   I -> R  H1 {v, e_i, n_i, purpose}
-//   R -> I  H2 {e_r, n_r, box: AES-GCM(k_hs, 0, {certR, sigR})}
-//           sigR = Ed25519(dk_r, "rchat-p2p-auth1\0R" || T1 || peerId_i || peerId_r)
-//   I -> R  H3 {box: AES-GCM(k_hs, 1, {certI, sigI})}, sigI = Ed25519(dk_i, "...\0I" || T2)
+//   I -> R  H1 {v, e: ek_i, n_i, purpose}
+//   R -> I  H2 {e: c, n_r, box: AES-GCM(k_hs, 0, {certR, sigR})}, (c, ss) = Encaps(ek_i)
+//           sigR = Ed25519(dk_r, auth || "R" || T1 || peerId_i || peerId_r)
+//   I -> R  H3 {box: AES-GCM(k_hs, 1, {certI, sigI})}, sigI = Ed25519(dk_i, auth || "I" || T2)
 //
-//   T1 = SHA-256(H1 || e_r || n_r), T2 = SHA-256(T1 || H2), k_hs = HKDF(ss, T1, "rchat-p2p hs1")
-//   traffic keys = HKDF(ss, SHA-256(T2 || H3), "rchat-p2p tx1") -> k_i2r || k_r2i
+//   T1 = H(H1 || c || n_r), T2 = H(T1 || H2), k_hs = HKDF-H(ss, T1, hs)
+//   traffic keys = HKDF-H(ss, H(T2 || H3), tx) -> k_i2r || k_r2i
+//
+// Version 2 exchanges an X-Wing key and hashes with SHA-512, so traffic recorded today stays
+// private against a quantum computer. Version 1 is X25519 with SHA-256 (the ciphertext is the
+// responder's ephemeral public key), for peers that speak no other.
 
 export type Purpose = 'peer' | 'rekey'
+
+export type Version = 1 | 2
+
+export const VERSIONS: readonly Version[] = [1, 2]
+
+interface Params {
+  suite: SuiteId
+  hash: HashName
+  // The ephemeral key and the ciphertext, without their suite id.
+  key: number
+  ciphertext: number
+  auth: string
+  hs: string
+  tx: string
+  bulk: string
+}
+
+const PARAMS: Record<Version, Params> = {
+  1: {
+    suite: SUITE.c1,
+    hash: 'sha256',
+    key: 32,
+    ciphertext: 32,
+    auth: 'rchat-p2p-auth1\0',
+    hs: 'rchat-p2p hs1',
+    tx: 'rchat-p2p tx1',
+    bulk: 'rchat-p2p bulk1',
+  },
+  2: {
+    suite: SUITE.h1,
+    hash: 'sha512',
+    key: 1216,
+    ciphertext: 1120,
+    auth: 'rchat-p2p-auth2\0',
+    hs: 'rchat-p2p hs2',
+    tx: 'rchat-p2p tx2',
+    bulk: 'rchat-p2p bulk2',
+  },
+}
+
+const isVersion = (v: unknown): v is Version => v === 1 || v === 2
 
 export interface Me {
   dk: KeyPair
@@ -56,6 +101,7 @@ export interface Keys {
 export interface Established {
   remote: Remote
   keys: Keys
+  version: Version
 }
 
 export class HandshakeError extends Error {}
@@ -65,8 +111,14 @@ const fail = (why: string): never => {
 }
 
 const HS_MAX = 4096
-const AUTH = 'rchat-p2p-auth1\0'
 const enc = (s: string) => utf8(s)
+
+const withSuite = (suite: SuiteId, raw: Uint8Array) => {
+  const out = new Uint8Array(raw.length + 1)
+  out[0] = suite
+  out.set(raw, 1)
+  return out
+}
 
 const parse = (bytes: Uint8Array, keys: string[]) => {
   if (bytes.length > HS_MAX) fail('handshake too large')
@@ -81,34 +133,18 @@ const parse = (bytes: Uint8Array, keys: string[]) => {
   return v as Record<string, unknown>
 }
 
-// The exchange is X25519 under the classical suite: a 32-byte secret, a 32-byte public key
-// and the shared point, without suite ids on the wire.
-const ephemeral = () => {
-  const secretKey = randomBytes(32)
-  const key = decapsulator(SUITE.c1, secretKey)
-  try {
-    return { secretKey, publicKey: key.publicKey().slice(1) }
-  } finally {
-    key.free()
-  }
-}
+const hsKey = (p: Params, ss: Uint8Array, t1: Uint8Array) => hkdf(p.hash, ss, t1, enc(p.hs), 32)
 
-const shared = (sk: Uint8Array, pk: Uint8Array) => {
-  const key = decapsulator(SUITE.c1, sk)
-  try {
-    const secret = decapsulate(key, classical(pk))
-    return isRefused(secret) ? fail('bad ephemeral key') : secret
-  } finally {
-    key.free()
-  }
-}
-
-const hsKey = (ss: Uint8Array, t1: Uint8Array) => hkdf('sha256', ss, t1, enc('rchat-p2p hs1'), 32)
-
-const traffic = (ss: Uint8Array, t2: Uint8Array, h3: Uint8Array, initiator: boolean): Keys => {
-  const salt = sha256(concat(t2, h3))
-  const tx = hkdf('sha256', ss, salt, enc('rchat-p2p tx1'), 64)
-  const bulk = hkdf('sha256', ss, salt, enc('rchat-p2p bulk1'), 64)
+const traffic = (
+  p: Params,
+  ss: Uint8Array,
+  t2: Uint8Array,
+  h3: Uint8Array,
+  initiator: boolean
+): Keys => {
+  const salt = digest(p.hash, concat(t2, h3))
+  const tx = hkdf(p.hash, ss, salt, enc(p.tx), 64)
+  const bulk = hkdf(p.hash, ss, salt, enc(p.bulk), 64)
   const [i2r, r2i] = [tx.slice(0, 32), tx.slice(32)]
   const [bi2r, br2i] = [bulk.slice(0, 32), bulk.slice(32)]
   return initiator
@@ -145,7 +181,8 @@ const b64Bytes = (x: unknown): Uint8Array => {
 const wipe = (...bs: Uint8Array[]) => bs.forEach(b => b.fill(0))
 
 export class Initiator {
-  private e = ephemeral()
+  private p: Params
+  private e: Decapsulator
   private n = randomBytes(NONCE_LEN)
   private h1Bytes: Uint8Array | null = null
   private done = false
@@ -154,13 +191,17 @@ export class Initiator {
     private me: Me,
     // The peer id we dialed.
     private dialed: string,
-    private purpose: Purpose = 'peer'
-  ) {}
+    private purpose: Purpose = 'peer',
+    readonly version: Version = 2
+  ) {
+    this.p = PARAMS[version]
+    this.e = ephemeral(this.p.suite)
+  }
 
   h1(): Uint8Array {
     this.h1Bytes = canonicalBytes({
-      v: 1,
-      e: b64u(this.e.publicKey),
+      v: this.version,
+      e: b64u(this.e.publicKey().subarray(1)),
       n: b64u(this.n),
       purpose: this.purpose,
     })
@@ -170,59 +211,80 @@ export class Initiator {
   async h2(bytes: Uint8Array): Promise<Established & { h3: Uint8Array }> {
     if (this.done || !this.h1Bytes) fail('unexpected H2')
     this.done = true
-    const v = parse(bytes, ['e', 'n', 'box'])
-    const er = bytesOf(v.e, 32)
-    const nr = bytesOf(v.n, NONCE_LEN)
-    if (!er || !nr) return fail('malformed H2')
-    const ss = shared(this.e.secretKey, er)
-    const t1 = sha256(concat(this.h1Bytes as Uint8Array, er, nr))
-    const k = hsKey(ss, t1)
-    const { cert, sig } = await openAuth(k, 0, v.box)
-    const dk = keyBytes(cert.dk) as Uint8Array
-    if (peerId(dk) !== baseId(this.dialed)) fail('wrong peer')
-    const signed = concat(enc(`${AUTH}R`), t1, enc(this.me.peer), enc(this.dialed))
-    if (!verify(dk, signed, sig)) fail('bad responder signature')
-    const t2 = sha256(concat(t1, bytes))
-    const sigI = sign(this.me.dk.sk, concat(enc(`${AUTH}I`), t2))
-    const h3 = canonicalBytes({ box: b64u(await authBox(k, 1, this.me.cert, sigI)) })
-    const keys = traffic(ss, t2, h3, true)
-    wipe(this.e.secretKey, ss, k)
-    return { h3, remote: { cert, ik: cert.ik, dk: cert.dk }, keys }
+    const { p } = this
+    try {
+      const v = parse(bytes, ['e', 'n', 'box'])
+      const c = bytesOf(v.e, p.ciphertext)
+      const nr = bytesOf(v.n, NONCE_LEN)
+      if (!c || !nr) return fail('malformed H2')
+      const secret = decapsulate(this.e, withSuite(p.suite, c))
+      if (isRefused(secret)) return fail('bad ephemeral key')
+      const ss = secret
+      const t1 = digest(p.hash, concat(this.h1Bytes as Uint8Array, c, nr))
+      const k = hsKey(p, ss, t1)
+      const { cert, sig } = await openAuth(k, 0, v.box)
+      const dk = keyBytes(cert.dk) as Uint8Array
+      if (peerId(dk) !== baseId(this.dialed)) fail('wrong peer')
+      const signed = concat(enc(`${p.auth}R`), t1, enc(this.me.peer), enc(this.dialed))
+      if (!verify(dk, signed, sig)) fail('bad responder signature')
+      const t2 = digest(p.hash, concat(t1, bytes))
+      const sigI = sign(this.me.dk.sk, concat(enc(`${p.auth}I`), t2))
+      const h3 = canonicalBytes({ box: b64u(await authBox(k, 1, this.me.cert, sigI)) })
+      const keys = traffic(p, ss, t2, h3, true)
+      wipe(ss, k)
+      return { h3, remote: { cert, ik: cert.ik, dk: cert.dk }, keys, version: this.version }
+    } finally {
+      this.e.free()
+    }
   }
 }
 
 export class Responder {
-  private e = ephemeral()
   private n = randomBytes(NONCE_LEN)
-  private state: { ss: Uint8Array; t2: Uint8Array; k: Uint8Array } | null = null
+  private state: {
+    p: Params
+    version: Version
+    ss: Uint8Array
+    t2: Uint8Array
+    k: Uint8Array
+  } | null = null
   private stage: 'h1' | 'h3' | 'done' = 'h1'
 
   constructor(
     private me: Me,
     // The peer id the connection came from.
     private from: string,
-    private purpose: Purpose = 'peer'
+    private purpose: Purpose = 'peer',
+    // The versions this side takes: both for a new session, the session's own for a rekey.
+    private versions: readonly Version[] = VERSIONS
   ) {}
 
   async h1(bytes: Uint8Array): Promise<Uint8Array> {
     if (this.stage !== 'h1') fail('unexpected H1')
     this.stage = 'h3'
     const v = parse(bytes, ['v', 'e', 'n', 'purpose'])
-    if (v.v !== 1) fail('unsupported version')
+    if (!isVersion(v.v) || !this.versions.includes(v.v)) return fail('unsupported version')
+    const version = v.v
+    const p = PARAMS[version]
     if (v.purpose !== this.purpose) fail('wrong purpose')
-    const ei = bytesOf(v.e, 32)
+    const ei = bytesOf(v.e, p.key)
     if (!ei || !bytesOf(v.n, NONCE_LEN)) return fail('malformed H1')
-    const ss = shared(this.e.secretKey, ei)
-    const t1 = sha256(concat(bytes, this.e.publicKey, this.n))
-    const k = hsKey(ss, t1)
-    const sigR = sign(this.me.dk.sk, concat(enc(`${AUTH}R`), t1, enc(this.from), enc(this.me.peer)))
+    const sent = encapsulate(withSuite(p.suite, ei))
+    if (isRefused(sent)) return fail('bad ephemeral key')
+    const c = sent.ciphertext.subarray(1)
+    const ss = sent.secret
+    const t1 = digest(p.hash, concat(bytes, c, this.n))
+    const k = hsKey(p, ss, t1)
+    const sigR = sign(
+      this.me.dk.sk,
+      concat(enc(`${p.auth}R`), t1, enc(this.from), enc(this.me.peer))
+    )
     const h2 = canonicalBytes({
-      e: b64u(this.e.publicKey),
+      e: b64u(c),
       n: b64u(this.n),
       box: b64u(await authBox(k, 0, this.me.cert, sigR)),
     })
-    this.state = { ss, k, t2: sha256(concat(t1, h2)) }
-    wipe(this.e.secretKey)
+    this.state = { p, version, ss, k, t2: digest(p.hash, concat(t1, h2)) }
     return h2
   }
 
@@ -235,9 +297,9 @@ export class Responder {
     const { cert, sig } = await openAuth(st.k, 1, v.box)
     const dk = keyBytes(cert.dk) as Uint8Array
     if (peerId(dk) !== baseId(this.from)) fail('wrong peer')
-    if (!verify(dk, concat(enc(`${AUTH}I`), st.t2), sig)) fail('bad initiator signature')
-    const keys = traffic(st.ss, st.t2, bytes, false)
+    if (!verify(dk, concat(enc(`${st.p.auth}I`), st.t2), sig)) fail('bad initiator signature')
+    const keys = traffic(st.p, st.ss, st.t2, bytes, false)
     wipe(st.ss, st.k)
-    return { remote: { cert, ik: cert.ik, dk: cert.dk }, keys }
+    return { remote: { cert, ik: cert.ik, dk: cert.dk }, keys, version: st.version }
   }
 }
