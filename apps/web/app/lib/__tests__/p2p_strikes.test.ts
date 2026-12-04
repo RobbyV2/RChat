@@ -71,6 +71,8 @@ describe('what earns a strike', () => {
     expect(named(readCallFrame(null))).toBe('malformed call')
     expect(named(readRtcFrame({ ...rtc, to: 'bob' }))).toBe('malformed to')
     expect(named(readRtcFrame({ ...rtc, payload: { muted: 'yes' } }))).toBe('malformed payload')
+    for (const fk of [{ id: 2 ** 30, k: 'A'.repeat(43) }, { id: 1, k: 'A'.repeat(42) }, 'k'])
+      expect(named(readRtcFrame({ ...rtc, payload: { fk } }))).toBe('malformed payload')
     expect(named(readVoiceFrame({ ...voice, n: -1 }))).toBe('malformed n')
     expect(named(readVoiceFrame({ ...voice, on: 'yes' }))).toBe('malformed on')
     expect(named(readVoiceFrame({ ...voice, sig: 'short' }))).toBe('malformed sig')

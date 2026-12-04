@@ -7,6 +7,7 @@ import type { RtcPayload } from '../types'
 import { bytesOf, hasKeys, pickKeys } from './canonical'
 import { isCallId } from './content'
 import { isKeyId } from './keys'
+import { isP2pKeyId } from '../sfu/p2p_keys'
 import { UNKNOWN, readAs, struck, type Read } from './strike'
 
 // Call signaling over the encrypted session with a contact: the media SDP and
@@ -70,6 +71,10 @@ const isCandidate = (x: unknown) =>
       (x.sdpMLineIndex as number) < 64)) &&
   shortOrNull(x.usernameFragment, 256)
 
+// A call's frame key (rtc.ts `fk`): its id and its 32-byte secret in base64url.
+const isFrameKey = (x: unknown) =>
+  isRecord(x) && isP2pKeyId(x.id) && typeof x.k === 'string' && /^[A-Za-z0-9_-]{43}$/.test(x.k)
+
 const FLAGS = ['muted', 'cam', 'screen', 'restart']
 const PAYLOAD_KEYS = [
   'description',
@@ -80,6 +85,7 @@ const PAYLOAD_KEYS = [
   'sources',
   'watch',
   'preview',
+  'fk',
 ]
 
 // A negotiation payload: the fields rtc.ts knows, checked and copied; any others are dropped.
@@ -93,10 +99,12 @@ export const readPayload = (x: unknown): RtcPayload | null => {
     (x.watch !== undefined && !validSources(x.watch)) ||
     (x.preview !== undefined && previewAsked(x.preview) === null) ||
     (x.sid !== undefined && !isSid(x.sid)) ||
-    (x.rsid !== undefined && !isSid(x.rsid))
+    (x.rsid !== undefined && !isSid(x.rsid)) ||
+    (x.fk !== undefined && !isFrameKey(x.fk))
   )
     return null
   const p = pickKeys<RtcPayload>(x, PAYLOAD_KEYS)
+  if (isRecord(x.fk)) p.fk = pickKeys(x.fk, ['id', 'k'])
   if (isRecord(x.description)) p.description = pickKeys(x.description, ['type', 'sdp'])
   if (isRecord(x.candidate))
     p.candidate = pickKeys(x.candidate, [

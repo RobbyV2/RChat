@@ -1,5 +1,6 @@
 import { frameConfig, protectReceiver, protectSender } from './e2ee'
-import type { FrameKeys, FrameSource } from './keys'
+import type { FrameKeys, FrameSource, SenderKeys } from './keys'
+import type { P2pFrameKeys } from './p2p_keys'
 import { isRecord } from '../bytes'
 import type { Cancel } from '../clock'
 import { time } from '../platform/time'
@@ -368,6 +369,9 @@ export interface SfuEvents {
 
 export interface SfuLinkOptions {
   keys?: SfuKeys
+  // A call's own frame keys: each participant's frames open only under the keys of the person
+  // the server names for its sid.
+  seal?: P2pFrameKeys
   userOf?: (sid: string) => string | null
 }
 
@@ -395,6 +399,17 @@ export function sfuLink(
   const waiting = new Map<string, [MediaStreamTrack, FrameSource][]>()
   const seen = new Set<string>()
   const named = (sid: string) => users.get(sid) ?? opts.userOf?.(sid) ?? null
+  const seal = opts.seal
+  // The sender keys a join takes at once (audio, camera and screen).
+  let pool: SenderKeys[] = []
+  const keys: SfuKeys | undefined =
+    opts.keys ??
+    (seal && {
+      forSender: source => pool.shift() ?? seal.forSender(source),
+      get: (id, instance) => seal.get(id, instance),
+      onRotate: cb => seal.onRotate(cb),
+      from: sid => seal.of(() => named(sid)),
+    })
   let wishes: VideoWishes | null = null
   let up = false
   let sent = ''
@@ -463,10 +478,11 @@ export function sfuLink(
   })
   return {
     join: async mic => {
+      if (seal) pool = await seal.take(3)
       if (target.kind === 'p2p') {
-        if (!opts.keys) throw new Error('A P2P call seals its frames')
-        await client.join(target, opts.keys)
-      } else await client.join(target, opts.keys)
+        if (!keys) throw new Error('A P2P call seals its frames')
+        await client.join(target, keys)
+      } else await client.join(target, keys)
       await client.publish(mic, 'audio')
       up = true
       tell()

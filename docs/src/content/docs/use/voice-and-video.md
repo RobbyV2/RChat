@@ -37,7 +37,7 @@ In voice activity, **Input sensitivity** decides how loud the microphone must be
 
 ## How calls connect
 
-Audio and video go between browsers over WebRTC. The instance relays the signaling to set up each connection and, by default, nothing else.
+Audio and video go between browsers over WebRTC. The instance relays the signaling to set up each connection and, by default, nothing else. Each app also encrypts every sound and video frame of a call with a key of its own, which it sends to the others in the call over that signaling (over the P2P session in P2P calls), so neither the network nor a relay or media server on the way can open the frames. An app that can't encrypt frames, or an older one, gets unencrypted frames from the others.
 
 The signal icon beside **Voice Connected** compares the call's current round trip with its usual one: four bars within 70 ms of it, three within 160 ms, two within 300 ms, one beyond. Select the icon for the ping, jitter and packet loss of the call, the route its media takes (direct, relayed or through the server), a chart of the last 30 readings and, in a group, each person's ping. The app reads these from the call's own connections every 2 seconds and sends them nowhere.
 

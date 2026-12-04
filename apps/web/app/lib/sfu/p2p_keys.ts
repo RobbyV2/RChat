@@ -1,7 +1,8 @@
-// The frame keys of a P2P call through a media server. Each participant draws its own sending
-// secret, sends it to every other participant over their pairwise P2P session (`gvkey`), and
-// draws a new one whenever someone joins or leaves, so a newcomer can't open what came before and
-// a leaver can't open what comes after. Every sender transform seals under its own key, derived
+// The frame keys of a call whose links have none of their own: a P2P call through a media server,
+// and every link of a call without encrypted DM keys (rtc.ts). Each participant draws its own
+// sending secret, sends it to every other participant (over their pairwise P2P session, `gvkey`,
+// or in the call's signals, `fk`), and draws a new one whenever someone joins or leaves, so a
+// newcomer can't open what came before and a leaver can't open what comes after. Every sender transform seals under its own key, derived
 // from the secret and the transform's instance, so no key and counter pair ever repeats.
 //
 // Key ids: `index * 256 + generation % 256`. The index is a random 22-bit number the participant
@@ -10,13 +11,14 @@ import { hkdfExpand } from '../crypto/kdf'
 import { cat, lp } from '../e2ee/bytes'
 import { FRAME_KEY_GRACE_MS, SWITCH_DELAY_MS } from '../e2ee/frame_keys'
 import type { Clock } from '../p2p/session'
-import { instanceTag, newInstance, type FrameKey, type FrameKeys } from './keys'
+import { instanceTag, newInstance, type FrameKey, type FrameKeys, type SenderKeys } from './keys'
 
 export const P2P_SECRET_BYTES = 32
 export const P2P_KEY_ID_MAX = 2 ** 30
 const INDEX_MAX = 2 ** 22
-// The secrets kept per participant, the sender transforms kept per call, the keys derived for
-// receivers, and the spare sender keys made ahead so a new transform starts at once.
+// The secrets kept per participant, the sender transforms kept per call (unless the call says),
+// the keys derived for receivers, and the spare sender keys made ahead so a new transform starts
+// at once.
 const PEER_IDS_MAX = 4
 const SENDERS_MAX = 8
 const DERIVED_MAX = 256
@@ -74,7 +76,11 @@ export class P2pFrameKeys implements FrameKeys {
   private cbs = new Set<() => void>()
   private ended = false
 
-  constructor(private readonly clock: Clock) {
+  // `sendersMax`: the sender transforms the call keeps switching to each new secret.
+  constructor(
+    private readonly clock: Clock,
+    private readonly sendersMax = SENDERS_MAX
+  ) {
     this.index = crypto.getRandomValues(new Uint32Array(1))[0] % INDEX_MAX
     this.secret = crypto.getRandomValues(new Uint8Array(P2P_SECRET_BYTES))
   }
@@ -88,15 +94,21 @@ export class P2pFrameKeys implements FrameKeys {
     return { id: this.id(), k: this.secret }
   }
 
-  // Resolves once a sender transform can start at once.
-  ready(): Promise<void> {
-    if (this.spares.length >= SPARES) return Promise.resolve()
-    this.filling ??= this.fill().finally(() => (this.filling = null))
-    return this.filling
+  // Resolves once `n` sender transforms can start at once.
+  ready(n = SPARES): Promise<void> {
+    this.want = Math.max(this.want, n)
+    if (this.spares.length >= n) return Promise.resolve()
+    const run = (): Promise<void> =>
+      (this.filling ??= this.fill().finally(() => (this.filling = null))).then(() =>
+        this.spares.length >= n || this.ended ? undefined : run()
+      )
+    return run()
   }
 
+  private want = SPARES
+
   private async fill() {
-    while (!this.ended && this.spares.length < SPARES) {
+    while (!this.ended && this.spares.length < this.want) {
       const generation = this.generation
       const secret = this.secret
       const instance = newInstance()
@@ -115,7 +127,7 @@ export class P2pFrameKeys implements FrameKeys {
       key: { id: this.id(), instance: spare.instance, key: spare.key },
       cbs: new Set(),
     }
-    this.senders = [...this.senders, live].slice(-SENDERS_MAX)
+    this.senders = [...this.senders, live].slice(-this.sendersMax)
     void this.ready().catch(() => {})
     return {
       current: () => live.key,
@@ -126,13 +138,23 @@ export class P2pFrameKeys implements FrameKeys {
     }
   }
 
+  // The keys of `n` sender transforms at once, taken together once they are ready.
+  async take(n: number): Promise<SenderKeys[]> {
+    for (;;) {
+      await this.ready(n)
+      if (this.ended) throw new Error('The call ended')
+      if (this.spares.filter(s => s.generation === this.generation).length >= n)
+        return Array.from({ length: n }, () => this.forSender('audio'))
+    }
+  }
+
   // Draws a new secret. New transforms use it at once; running ones after SWITCH_DELAY_MS, once
   // the secret reached the others.
   rotate(): Promise<OwnKey> {
     const run = async (): Promise<OwnKey> => {
       const secret = crypto.getRandomValues(new Uint8Array(P2P_SECRET_BYTES))
       const spares = await Promise.all(
-        Array.from({ length: SPARES }, async () => {
+        Array.from({ length: this.want }, async () => {
           const instance = newInstance()
           return { instance, key: await frameKeyOf(secret, instance) }
         })

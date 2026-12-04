@@ -28,13 +28,13 @@ export const hostedSfu = (
     return (me ? limitsFor(me, conn) : instanceLocal(conn.info)).voice.sfuAt
   },
   e2ee: () => 'none',
-  open: (t, events) => {
+  open: (t, events, seal) => {
     const target = targetOf(t)
     if (!target) throw new Error('Not a hosted call')
     const client = new SfuClient({
       socket: () => conn.sfuSocket() as unknown as SocketLike,
       peer: config => openSfuPeer(ice, config),
     })
-    return sfuLink(client, target, events)
+    return sfuLink(client, target, events, seal ? { seal } : {})
   },
 })

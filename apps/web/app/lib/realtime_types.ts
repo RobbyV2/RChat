@@ -35,6 +35,9 @@ export interface RtcPayload {
   // The sender's session, and the session of ours it is meant for.
   sid?: string
   rsid?: string
+  // The sender's frame key for a call that seals with its own keys: an id and a 32-byte secret
+  // (base64url). Older apps ignore it, and their links stay plain.
+  fk?: { id: number; k: string }
 }
 
 export type VoiceMsg =

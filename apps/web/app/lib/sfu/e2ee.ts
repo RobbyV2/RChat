@@ -30,6 +30,11 @@ const legacyStreams = () =>
 export const e2eeSupported = (): boolean =>
   typeof Worker !== 'undefined' && (scriptTransform() !== null || legacyStreams())
 
+// Whether this device seals the frames of a call on its own keys: with script transforms only, so
+// a link it leaves plain is made without Chromium's older encoded streams.
+export const framesSealable = (): boolean =>
+  typeof Worker !== 'undefined' && scriptTransform() !== null
+
 // What a peer connection needs at creation so its frames can be transformed: Chromium's older
 // encoded streams only work on connections made with this flag.
 export const frameConfig = (): RTCConfiguration =>

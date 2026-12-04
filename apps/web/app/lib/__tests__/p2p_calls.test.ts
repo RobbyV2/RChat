@@ -95,6 +95,7 @@ const payloads: RtcPayload[] = [
   },
   { muted: true, cam: false, screen: true, sid: 'ab12' },
   { restart: true, sid: 'ab12', rsid: 'cd34' },
+  { fk: { id: 257, k: 'A'.repeat(43) }, sid: 'ab12' },
 ]
 
 describe('signaler contract', () => {

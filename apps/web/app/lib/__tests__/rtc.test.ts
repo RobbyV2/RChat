@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
-import { JoinAborted, RtcManager, type CallLinks, type LinkKeys, type SfuPlan } from '../rtc'
+import {
+  HELLO_WAIT_MS,
+  JoinAborted,
+  RtcManager,
+  type CallLinks,
+  type LinkKeys,
+  type SfuPlan,
+} from '../rtc'
+import { P2pFrameKeys } from '../sfu/p2p_keys'
 import { endFrameWorker } from '../sfu/e2ee'
 import type { SfuEvents } from '../sfu/client'
 import { HOLD_MS, RETRY_MS } from '../sfu/switch'
@@ -1642,17 +1650,166 @@ describe('sealed and plain links', () => {
     expect(errors).toEqual([])
   })
 
-  test('a plain call that gets keys seals every link', async () => {
+  test('a call without keys of its own seals with the call’s keys, and one that gets keys seals with those', async () => {
     const { alice, bob } = await call({
       alice: { keys: null, plain: [], withheld: [] },
       bob: { keys: null, plain: [], withheld: [] },
     })
-    expect(sealedTo(alice, 'bob')).toBe(false)
+    expect(sealedTo(alice, 'bob') && sealedTo(bob, 'alice')).toBe(true)
+    expect(alice.encrypted).toBe(false)
     alice.relink({ keys: keys(), plain: [], withheld: [] })
     bob.relink({ keys: keys(), plain: [], withheld: [] })
     await settle()
     expect(sealedTo(alice, 'bob') && sealedTo(bob, 'alice')).toBe(true)
     expect(connected(alice, 'bob') && connected(bob, 'alice')).toBe(true)
     expect(alice.encrypted).toBe(true)
+  })
+})
+
+describe('calls that seal with their own keys', () => {
+  const saved = { Script: g.RTCRtpScriptTransform, Worker: g.Worker }
+  const canSeal = (on: boolean) => {
+    g.RTCRtpScriptTransform = on
+      ? class {
+          constructor(
+            public worker: unknown,
+            public job: { sframe: string }
+          ) {}
+        }
+      : undefined
+    g.Worker = on
+      ? class {
+          postMessage() {}
+          terminate() {}
+        }
+      : undefined
+  }
+  beforeEach(() => canSeal(true))
+  afterEach(() => {
+    endFrameWorker()
+    g.RTCRtpScriptTransform = saved.Script
+    g.Worker = saved.Worker
+  })
+
+  type Link = { pc: FakePC; slots: Record<string, FakeTransceiver> }
+  const linkOf = (m: RtcManager, user: string) =>
+    (m as unknown as { peers: Map<string, Link> }).peers.get(user)
+  const sealedTo = (m: RtcManager, user: string) => {
+    const ts = Object.values(linkOf(m, user)?.slots ?? {})
+    return ts.length === 4 && ts.every(t => (t.sender as { transform?: unknown }).transform)
+  }
+  const plainTo = (m: RtcManager, user: string) => {
+    const ts = Object.values(linkOf(m, user)?.slots ?? {})
+    return ts.length === 4 && ts.every(t => !(t.sender as { transform?: unknown }).transform)
+  }
+  const keysFrom = (name: string) => sent.filter(w => w.from === name && w.payload.fk)
+
+  // `sealing`: who runs on a device that seals (the others act as older apps, which send no key).
+  async function call(names: string[], sealing: string[] = names, opts = { sync: true }) {
+    const ms: RtcManager[] = []
+    for (const name of names) {
+      const m = manager(name)
+      canSeal(sealing.includes(name))
+      await m.join(name, { channelId: 5 })
+      ms.push(m)
+    }
+    canSeal(true)
+    if (opts.sync) for (const m of ms) m.sync(names)
+    await settle()
+    return ms
+  }
+
+  test('both sides send their key, the side that offers waits for it, and every slot is sealed both ways', async () => {
+    const [alice, bob] = await call(['alice', 'bob'])
+    expect(keysFrom('alice').length).toBeGreaterThan(0)
+    expect(keysFrom('bob').length).toBeGreaterThan(0)
+    expect(offersFrom('bob')).toHaveLength(1)
+    expect(offersFrom('alice')).toHaveLength(0)
+    expect(connected(alice, 'bob') && connected(bob, 'alice')).toBe(true)
+    expect(sealedTo(alice, 'bob') && sealedTo(bob, 'alice')).toBe(true)
+    // The first offer came after the key it waited for.
+    const first = sent.findIndex(w => w.payload.description?.type === 'offer')
+    expect(sent.findIndex(w => w.from === 'alice' && w.payload.fk)).toBeLessThan(first)
+    expect(micTo(bob, 'alice')).toBe(local(bob))
+    expect(alice.encrypted).toBe(false)
+    expect(errors).toEqual([])
+  })
+
+  test('an older app that offers gets a plain link at once', async () => {
+    // Bob offers (impolite) and sends no key.
+    const [alice, bob] = await call(['alice', 'bob'], ['alice'])
+    expect(keysFrom('bob')).toEqual([])
+    expect(connected(alice, 'bob') && connected(bob, 'alice')).toBe(true)
+    expect(plainTo(bob, 'alice')).toBe(true)
+    expect(micTo(alice, 'bob')).toBe(local(alice))
+    expect(errors).toEqual([])
+  })
+
+  test('the side that offers waits for an older app, then makes a plain link', async () => {
+    // Alice is the older app; Bob offers once the wait for her key ends.
+    const [alice, bob] = await call(['alice', 'bob'], ['bob'])
+    expect(offersFrom('bob')).toHaveLength(0)
+    await advance(HELLO_WAIT_MS, () => false, deliver)
+    await settle()
+    expect(offersFrom('bob')).toHaveLength(1)
+    expect(connected(alice, 'bob') && connected(bob, 'alice')).toBe(true)
+    expect(plainTo(bob, 'alice')).toBe(true)
+    expect(micTo(bob, 'alice')).toBe(local(bob))
+    expect(errors).toEqual([])
+  })
+
+  test('someone joining a sealed call gets everyone’s key, and everyone draws a new one', async () => {
+    const [alice, bob] = await call(['alice', 'bob'])
+    const before = { alice: keysFrom('alice').length, bob: keysFrom('bob').length }
+    const carol = manager('carol')
+    await carol.join('carol', { channelId: 5 })
+    for (const m of [alice, bob, carol]) m.sync(['alice', 'bob', 'carol'])
+    await settle(100)
+    for (const [m, other] of [
+      [alice, 'carol'],
+      [bob, 'carol'],
+      [carol, 'alice'],
+      [carol, 'bob'],
+    ] as const)
+      expect(sealedTo(m, other)).toBe(true)
+    // A new secret each, to the two others.
+    expect(keysFrom('alice').filter(w => w.to === 'bob').length).toBeGreaterThan(
+      sent.slice(0, before.alice).filter(w => w.to === 'bob').length
+    )
+    expect(new Set(keysFrom('alice').map(w => w.payload.fk?.id)).size).toBeGreaterThan(1)
+    expect(new Set(keysFrom('carol').map(w => w.to))).toEqual(new Set(['alice', 'bob']))
+    expect(before.bob).toBeGreaterThan(0)
+    expect(errors).toEqual([])
+  })
+
+  test('the media server link seals with the call’s keys, and a plain participant keeps its mesh link', async () => {
+    const opened: (P2pFrameKeys | undefined)[] = []
+    const servers = ['alice', 'bob', 'carol'].map(() => fakeServer(2))
+    for (const s of servers) {
+      const open = s.plan.open
+      s.plan.open = (t, e, seal) => {
+        opened.push(seal)
+        return open(t, e, seal)
+      }
+    }
+    const ms: RtcManager[] = []
+    for (const [i, name] of ['alice', 'bob', 'carol'].entries()) {
+      const m = manager(name, { sfu: servers[i].plan })
+      canSeal(name !== 'carol')
+      await m.join(name, { channelId: 5 })
+      ms.push(m)
+    }
+    canSeal(true)
+    for (const m of ms) m.sync(['alice', 'bob', 'carol'])
+    await settle()
+    await advance(HELLO_WAIT_MS, () => false, deliver)
+    await settle()
+    const [alice, , carol] = ms
+    expect(opened.slice(0, 2).every(k => k instanceof P2pFrameKeys)).toBe(true)
+    // Carol, who can't seal, stays off the server; the others reach her on plain mesh links.
+    expect(servers[2].links).toHaveLength(0)
+    expect(alice.transport()).toBe('hybrid')
+    expect(plainTo(alice, 'carol') || plainTo(carol, 'alice')).toBe(true)
+    expect(micTo(alice, 'carol')).toBe(local(alice))
   })
 })

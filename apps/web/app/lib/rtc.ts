@@ -52,8 +52,16 @@ import { time } from './platform/time'
 import type { Cancel } from './clock'
 import { gateMic, type MicGateView } from './mic_gate'
 import type { MicSource } from './mic'
-import { e2eeSupported, frameConfig, protectReceiver, protectSender } from './sfu/e2ee'
-import type { FrameKeys, FrameSource } from './sfu/keys'
+import {
+  e2eeSupported,
+  frameConfig,
+  framesSealable,
+  protectReceiver,
+  protectSender,
+} from './sfu/e2ee'
+import type { FrameKeys, FrameSource, SenderKeys } from './sfu/keys'
+import { isP2pKeyId, P2pFrameKeys, P2P_SECRET_BYTES, type OwnKey } from './sfu/p2p_keys'
+import { fromBase64Url, toBase64Url } from './bytes'
 import {
   bestQuality,
   type Quality,
@@ -83,6 +91,32 @@ const SOURCE_OF: Record<Slot, FrameSource> = {
   cam: 'camera',
   screen: 'screen',
   screenAudio: 'screen_audio',
+}
+
+// A call whose links have no keys of their own seals its frames with its own (`fk` signals): how
+// long the side that offers waits to hear whether the other side sends one, before it makes a
+// plain link (an older app sends none); and how many sender transforms the call keeps keyed.
+export const HELLO_WAIT_MS = 2000
+const AUTO_SENDERS_MAX = 256
+
+const keyOut = (k: OwnKey) => ({ id: k.id, k: toBase64Url(k.k) })
+const keyIn = (x: unknown): { id: number; k: Uint8Array } | null => {
+  if (typeof x !== 'object' || x === null) return null
+  const { id, k } = x as { id?: unknown; k?: unknown }
+  if (!isP2pKeyId(id) || typeof k !== 'string') return null
+  try {
+    const bytes = fromBase64Url(k)
+    return bytes.length === P2P_SECRET_BYTES ? { id, k: bytes } : null
+  } catch {
+    return null
+  }
+}
+
+// The call's timers as frame keys take them.
+const rtcClock = {
+  now: () => time().now(),
+  set: (fn: () => void, ms: number) => time().after(ms, fn),
+  clear: (c: unknown) => (c as Cancel | null)?.(),
 }
 
 export type RtcTarget =
@@ -151,6 +185,13 @@ interface Peer {
   turn: PreviewTurn
   picture: PreviewPicture
   speaking: boolean
+  // Whether the other side sends its frame key in this call (null until it sent one or offered
+  // without one), and the wait for that before the side that offers makes its slots.
+  keyed: boolean | null
+  hello: Timer | null
+  helloSent: boolean
+  // The sender keys this link's slots take, on a link sealed with the call's own keys.
+  pool: SenderKeys[]
 }
 
 export interface PeerView {
@@ -184,7 +225,8 @@ export interface SfuPlan {
   peerOk?(target: RtcTarget, user: string): boolean
   // Which call on the server the call joins now; a change moves it there (default: one).
   session?(target: RtcTarget): string
-  open(target: RtcTarget, events: SfuEvents): SfuLink
+  // `seal`: the call's own frame keys, when its frames are sealed with them.
+  open(target: RtcTarget, events: SfuEvents, seal?: P2pFrameKeys): SfuLink
 }
 
 // A call's link to the media server, while it uses it. `up` once joined; `tracks` holds the
@@ -239,6 +281,11 @@ export class RtcManager {
   private detector: Detector
   private signaler: Signaler
   private frames: LinkKeys | null = null
+  // The call's own frame keys, when its links have none (`frames`) and this device seals; and the
+  // people who sent one before we had a link with them.
+  private auto: P2pFrameKeys | null = null
+  private autoLinks: LinkKeys | null = null
+  private keyedEarly = new Set<string>()
   private plainTo = new Set<string>()
   private withheld = new Set<string>()
   private readonly protectedLinks = new WeakSet<RTCRtpTransceiver>()
@@ -326,10 +373,16 @@ export class RtcManager {
     this.leave()
     this.setLinks(links)
     const gen = this.gen
+    if (framesSealable()) {
+      const auto = new P2pFrameKeys(rtcClock, AUTO_SENDERS_MAX)
+      this.auto = auto
+      this.autoLinks = { forSender: s => auto.forSender(s), from: u => auto.of(() => u) }
+    }
     const mic = await this.micFrom.capture().catch((e: unknown) => {
       const voice = target.channelId !== undefined || target.ch !== undefined
       throw mediaError(e, 'microphone', voice ? 'join voice' : 'call')
     })
+    await this.auto?.ready(SLOTS.length)
     if (gen !== this.gen) {
       mic.stop()
       throw new JoinAborted()
@@ -372,6 +425,10 @@ export class RtcManager {
     this.peers.clear()
     this.retired.clear()
     this.early.clear()
+    this.auto?.dispose()
+    this.auto = null
+    this.autoLinks = null
+    this.keyedEarly.clear()
     this.micOff?.()
     this.micOff = null
     if (this.screen) stopScreen(this.screen)
@@ -399,9 +456,20 @@ export class RtcManager {
     this.withheld = new Set(links?.withheld)
   }
 
-  // Whether the link with `user` seals its media.
+  // Whether the link with `user` seals its media: with the call's links' keys unless the person is
+  // plain, else with the call's own keys when the other side sends one.
   private sealed(user: string) {
-    return this.frames !== null && !this.plainTo.has(user)
+    const peer = this.peers.get(user)
+    return this.frames !== null ? !this.plainTo.has(user) : !!peer && this.sealedTo(peer)
+  }
+
+  private sealedTo(peer: Peer) {
+    return this.frames !== null ? !this.plainTo.has(peer.user) : this.sealsOwn() && !!peer.keyed
+  }
+
+  // Whether the call seals with its own keys now: its links have none of their own.
+  private sealsOwn() {
+    return this.frames === null && this.auto !== null
   }
 
   // Changes how the call's links carry media. A frame transform can't be added to or taken from
@@ -445,20 +513,28 @@ export class RtcManager {
 
   // Seals what a slot sends and opens what it receives from `user`, once per transceiver, before
   // any media flows on it.
-  private guard(user: string, slot: Slot, t: RTCRtpTransceiver) {
-    const frames = this.frames
-    if (!frames || !this.sealed(user) || this.protectedLinks.has(t)) return
+  private guard(peer: Peer, slot: Slot, t: RTCRtpTransceiver) {
+    const frames = this.frames ?? this.autoLinks
+    if (!frames || !this.sealedTo(peer) || this.protectedLinks.has(t)) return
+    const sender = this.frames ? this.frames.forSender(SOURCE_OF[slot]) : peer.pool.shift()
+    if (!sender) return
     this.protectedLinks.add(t)
-    protectSender(t.sender, frames.forSender(SOURCE_OF[slot]))
-    protectReceiver(t.receiver, frames.from(user))
+    protectSender(t.sender, sender)
+    protectReceiver(t.receiver, frames.from(peer.user))
   }
 
   sync(users: string[]) {
     if (!this.target) return
     const wanted = new Set(users.filter(u => u !== this.me))
+    let left = false
     for (const [user, peer] of this.peers) {
-      if (!wanted.has(user)) this.retire(user, peer)
+      if (wanted.has(user)) continue
+      left ||= peer.keyed === true
+      this.retire(user, peer)
+      this.auto?.drop(user)
+      this.keyedEarly.delete(user)
     }
+    if (left) this.rekey()
     for (const user of wanted) {
       if (!this.peers.has(user)) this.connect(user, this.target)
     }
@@ -487,8 +563,14 @@ export class RtcManager {
         at: plan.at(),
         // The server link has no frame keys of its own: a sealed call stays on its links.
         sfu: plan.offered(target) && this.frames === null,
-        peersOk: [...this.peers.keys()].map(user => plan.peerOk?.(target, user) ?? true),
-        e2ee: plan.e2ee(target),
+        // Both sides seal with the call's own keys, or neither does, once the other side said.
+        peersOk: [...this.peers.values()].map(
+          p =>
+            (plan.peerOk?.(target, p.user) ?? true) &&
+            p.keyed !== null &&
+            this.sealsOwn() === p.keyed
+        ),
+        e2ee: this.sealsOwn() ? 'required' : plan.e2ee(target),
         e2eeOk: e2eeSupported(),
       }) !== 'mesh'
     const now = time().now()
@@ -533,7 +615,7 @@ export class RtcManager {
     }
     const session = plan.session?.(target) ?? ''
     server = {
-      link: plan.open(target, events),
+      link: plan.open(target, events, this.sealsOwn() ? (this.auto ?? undefined) : undefined),
       session,
       mic,
       up: false,
@@ -1001,6 +1083,10 @@ export class RtcManager {
       turn: new PreviewTurn(),
       picture: new PreviewPicture(),
       speaking: false,
+      keyed: this.keyedEarly.has(user) ? true : null,
+      hello: null,
+      helloSent: false,
+      pool: [],
     }
     peer.send = payload => {
       if (!this.current(user, peer)) return
@@ -1009,23 +1095,16 @@ export class RtcManager {
     }
     // The impolite side makes the first offer with every slot in it, so
     // turning the camera or a screen share on and off later never
-    // renegotiates. The polite side takes the slots over from that offer.
+    // renegotiates. The polite side takes the slots over from that offer. A call sealing with its
+    // own keys first waits to hear whether the other side sends one.
     if (!peer.polite) {
-      const local = this.local
-      for (const slot of SLOTS) {
-        const streams = local && slot !== 'screenAudio' ? [local] : []
-        const share = slot === 'screen' ? this.shareFrom.target() : null
-        const sendEncodings = share
-          ? [{ maxBitrate: share.bitrate, maxFramerate: share.fps }]
-          : undefined
-        const t = pc.addTransceiver(this.trackFor(slot, peer) ?? SLOT_KIND[slot], {
-          direction: 'sendrecv',
-          streams,
-          ...(sendEncodings ? { sendEncodings } : {}),
+      if (this.sealsOwn() && peer.keyed === null)
+        peer.hello = time().after(HELLO_WAIT_MS, () => {
+          peer.hello = null
+          this.keyedNow(peer, false)
         })
-        peer.slots[slot] = t
-        this.guard(user, slot, t)
-      }
+      else if (this.sealsOwn() && peer.keyed) this.slotsWhenKeyed(peer)
+      else this.addSlots(peer)
     }
     pc.onicecandidate = e => {
       if (e.candidate) peer.send({ candidate: e.candidate.toJSON() })
@@ -1046,14 +1125,14 @@ export class RtcManager {
       this.onChange()
     }
     pc.ontrack = e => {
-      if (this.sealed(user) && peer.polite) {
+      if (this.sealedTo(peer) && peer.polite) {
         const all = pc.getTransceivers()
         const at = slotLayout(
           all.map(t => t.receiver.track.kind),
           peer.remoteSid === null
         )
         const slot = SLOTS.find(s => all[at[s] ?? -1] === e.transceiver)
-        if (slot) this.guard(user, slot, e.transceiver)
+        if (slot) this.guard(peer, slot, e.transceiver)
       }
       this.hear(user, peer)
       this.onChange()
@@ -1065,12 +1144,83 @@ export class RtcManager {
       this.early.delete(user)
       this.status(peer, early, early.legacy)
     }
+    this.sayHello(peer)
     if (this.muted || this.videoTrack || this.screen)
       peer.send({
         muted: this.muted,
         ...this.mediaStatus(),
       })
     return peer
+  }
+
+  // The impolite side's slots, each sealed when the link is.
+  private addSlots(peer: Peer) {
+    const local = this.local
+    for (const slot of SLOTS) {
+      const streams = local && slot !== 'screenAudio' ? [local] : []
+      const share = slot === 'screen' ? this.shareFrom.target() : null
+      const sendEncodings = share
+        ? [{ maxBitrate: share.bitrate, maxFramerate: share.fps }]
+        : undefined
+      const t = peer.pc.addTransceiver(this.trackFor(slot, peer) ?? SLOT_KIND[slot], {
+        direction: 'sendrecv',
+        streams,
+        ...(sendEncodings ? { sendEncodings } : {}),
+      })
+      peer.slots[slot] = t
+      this.guard(peer, slot, t)
+    }
+  }
+
+  // Sends our frame key to the other side once per link.
+  private sayHello(peer: Peer) {
+    if (!this.auto || !this.sealsOwn() || peer.helloSent) return
+    peer.helloSent = true
+    peer.send({ fk: keyOut(this.auto.own()) })
+  }
+
+  // What the other side said about frame keys, the first time it said it: the side that offers
+  // makes its slots now (with keys enough for them), and a new sealed link gets fresh keys.
+  private keyedNow(peer: Peer, keyed: boolean) {
+    if (peer.keyed !== null) return
+    peer.keyed = keyed
+    peer.hello?.()
+    peer.hello = null
+    if (!peer.polite && !Object.keys(peer.slots).length) {
+      if (this.sealsOwn() && keyed) this.slotsWhenKeyed(peer)
+      else if (this.current(peer.user, peer)) this.addSlots(peer)
+    }
+    if (keyed && this.sealsOwn()) this.rekey()
+    this.route()
+  }
+
+  // The side that offers makes a sealed link's slots once their sender keys are ready.
+  private slotsWhenKeyed(peer: Peer) {
+    void this.takeKeys(peer).then(ok => {
+      if (ok && this.current(peer.user, peer) && !Object.keys(peer.slots).length)
+        this.addSlots(peer)
+    })
+  }
+
+  // Sender keys for every slot of a link sealed with the call's own keys.
+  private async takeKeys(peer: Peer): Promise<boolean> {
+    const auto = this.auto
+    if (!auto || !this.sealsOwn() || peer.pool.length >= SLOTS.length) return true
+    peer.pool = [...peer.pool, ...(await auto.take(SLOTS.length - peer.pool.length))]
+    return this.auto === auto
+  }
+
+  // Draws a new secret of the call's own keys and sends it to everyone whose link is sealed.
+  private rekey() {
+    const auto = this.auto
+    if (!auto) return
+    void auto
+      .rotate()
+      .then(own => {
+        if (this.auto !== auto) return
+        for (const p of this.peers.values()) if (p.keyed) p.send({ fk: keyOut(own) })
+      })
+      .catch(() => {})
   }
 
   private async offer(peer: Peer, iceRestart = false) {
@@ -1188,9 +1338,9 @@ export class RtcManager {
     for (const slot of SLOTS) {
       const t = peer.slots[slot]
       if (!t) continue
-      this.guard(peer.user, slot, t)
+      this.guard(peer, slot, t)
       // A sealed link never puts media on a sender without its frame transform.
-      if (this.sealed(peer.user) && !this.protectedLinks.has(t)) continue
+      if (this.sealedTo(peer) && !this.protectedLinks.has(t)) continue
       if (fresh.includes(t)) {
         t.direction = 'sendrecv'
         if (this.local && slot !== 'screenAudio') t.sender.setStreams?.(this.local)
@@ -1232,9 +1382,17 @@ export class RtcManager {
     if (rsid !== undefined && rsid !== this.sid) return
     const retired = sid !== undefined && (this.retired.get(from)?.has(sid) ?? false)
     const negotiating = description !== undefined || candidate !== undefined
+    // The other side's frame key: it seals with the call's own keys.
+    const fk = keyIn(payload.fk)
+    if (fk && !retired) this.auto?.add(from, fk.id, fk.k)
     let peer = this.peers.get(from)
     if (!peer) {
       if (retired) return
+      if (fk && !negotiating) {
+        this.keyedEarly.add(from)
+        if (this.auto && this.sealsOwn())
+          this.signal(from, { fk: keyOut(this.auto.own()), sid: this.sid }, target)
+      }
       // Only negotiation creates a peer; a status update from someone we
       // don't have a peer for yet is kept until we do.
       if (!negotiating) {
@@ -1260,6 +1418,12 @@ export class RtcManager {
     }
     const known = peer.remoteSid !== undefined
     peer.remoteSid = sid ?? null
+    // A key says the other side seals; an offer or answer without one, that it doesn't. Either is
+    // settled before the description is applied.
+    if (fk) {
+      this.keyedNow(peer, true)
+      this.sayHello(peer)
+    } else if (description) this.keyedNow(peer, false)
     if (status || !known) {
       this.status(peer, status ?? {})
       this.hear(from, peer)
@@ -1300,6 +1464,10 @@ export class RtcManager {
           })
           if (description.type === 'offer') p.ignoreOffer = action === 'ignore'
           if (action !== 'apply') return
+          // A sealed link's slots open with keys ready for them.
+          const fresh = p.polite && this.sealedTo(p) && !Object.keys(p.slots).length
+          if (fresh && !(await this.takeKeys(p))) return
+          if (!this.current(from, p)) return
           await pc.setRemoteDescription(description)
           if (!this.current(from, p)) return
           p.negotiated = true
