@@ -22,8 +22,7 @@ use crate::api::access::{PressRight, plain_member_perms_in};
 use crate::db::{User, db_now};
 use crate::state::AppState;
 
-/// Presses one account may make in `PRESS_WINDOW_MS`, on this copy.
-pub const PRESSES: usize = 10;
+/// The window `COMPONENT_PRESSES_PER_10S` counts presses in, on this copy.
 pub const PRESS_WINDOW_MS: i64 = 10_000;
 /// A press repeated within this answers as the first one did, without acting again.
 pub const SAME_PRESS_MS: i64 = 2_000;
@@ -106,7 +105,7 @@ enum Admitted {
 }
 
 impl Presses {
-    fn admit(&mut self, user: &str, same: &str, now_ms: i64) -> Admitted {
+    fn admit(&mut self, user: &str, same: &str, now_ms: i64, presses: usize) -> Admitted {
         self.answered
             .retain(|_, (at, _)| now_ms - *at < SAME_PRESS_MS);
         if let Some((_, answer)) = self.answered.get(same) {
@@ -117,7 +116,7 @@ impl Presses {
             !at.is_empty()
         });
         let recent = self.by.entry(user.to_string()).or_default();
-        if recent.len() >= PRESSES {
+        if recent.len() >= presses {
             let wait_ms = recent.first().map_or(0, |t| PRESS_WINDOW_MS - (now_ms - t));
             return Admitted::TooMany { wait_ms };
         }
@@ -160,10 +159,11 @@ pub async fn press(
     }
     let same = format!("{message}:{cid}:{}:{}", user.username, values.join("\n"));
     let now_ms = state.clock.unix_ms();
+    let presses = usize::try_from(state.limits.component_presses_per_10s).unwrap_or(1);
     let admitted = state
         .automations
         .presses()
-        .admit(&user.username, &same, now_ms);
+        .admit(&user.username, &same, now_ms, presses);
     match admitted {
         Admitted::Go => {}
         Admitted::Again(answer) => return Ok(answer),

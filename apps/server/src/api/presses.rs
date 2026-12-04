@@ -27,8 +27,9 @@ pub struct PressReq {
 /// automations of the server whose `component` trigger names `cid`. The press waits up to 2
 /// seconds for its runs; `more` says some went on after that. The answer is for the presser
 /// alone. Needs read access to the message, membership let in (not waiting or locked by the
-/// rules), no timeout, and automations on in the place. 10 presses per 10 seconds per account; the
-/// same press repeated within 2 seconds answers as the first did without acting again. `link`
+/// rules), no timeout, and automations on in the place. `COMPONENT_PRESSES_PER_10S` presses per 10
+/// seconds per account (10 by default); the same press repeated within 2 seconds answers as the
+/// first did without acting again. `link`
 /// and `jump` buttons are followed by the app and take no press.
 #[utoipa::path(post, path = "/api/v1/messages/{id}/components/{cid}", tag = "Messages", params(("id" = i64, Path, description = "Message id"), ("cid" = String, Path, description = "The component's `cid`")), request_body = PressReq, responses((status = 200, description = "What came of the press", body = FeedbackBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not a member of the channel's server, `Finish joining this server first`, `Agree to the updated rules to keep talking`, timed out, or automations are off for the server or channel (with a reason)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message or component, not an automation's message, a `link` or `jump` button, options the menu doesn't offer, or a message you cannot read; identical responses. Also automations off on the site (with a reason)", body = ApiErrorBody), (status = 429, description = "`Too many presses`, with `retry_after`", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn press_component(

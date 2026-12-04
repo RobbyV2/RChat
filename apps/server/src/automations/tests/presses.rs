@@ -352,6 +352,26 @@ async fn presses_are_limited_and_only_members_who_are_let_in_may_press() {
         );
         assert!(!holds(&w, "carol", fans).await);
         switch(&w, "automations", true).await;
-        w.done().await;
+        let limits = crate::limits::Limits {
+            component_presses_per_10s: 1,
+            ..(*w.state.limits).clone()
+        };
+        let strict = World {
+            state: w.state.clone().with_limits(Arc::new(limits)),
+            ..w
+        };
+        strict.state.clock.advance(11);
+        press(&strict, "bob", message, "many", &["o2"])
+            .await
+            .expect("the first");
+        let one = press(&strict, "bob", message, "many", &["o3"])
+            .await
+            .expect_err("the setting");
+        assert_eq!(
+            one.status().as_u16(),
+            429,
+            "the instance's setting sets the limit"
+        );
+        strict.done().await;
     }
 }
