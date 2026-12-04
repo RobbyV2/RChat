@@ -12,8 +12,10 @@ use sqlx::{AnyConnection, Row};
 
 use super::moderation::seat;
 use super::{Acted, Run, Skip, event_key};
+use crate::api::access::member_views;
 use crate::api::access::perms::Perm;
 use crate::api::auto_posts::{self, Pings, Post};
+use crate::api::notices::{self, NewNotice, NoticeKind};
 use crate::api::rich_embeds::RichEmbed;
 use crate::api::{ApiError, valid_color};
 use crate::automations::chain::Chain;
@@ -225,8 +227,8 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         },
         ActionKind::React { emojis } => Box::pin(react(run, emojis)).await,
         ActionKind::Pin => Box::pin(pin(run)).await,
-        ActionKind::Notify { .. }
-        | ActionKind::Log { .. }
+        ActionKind::Notify { text } => Box::pin(notify(run, aid, text)).await,
+        ActionKind::Log { .. }
         | ActionKind::Alert { .. }
         | ActionKind::Report { .. }
         | ActionKind::PostPanel { .. }
@@ -386,6 +388,49 @@ fn embed_of(embed: &Embed, vars: &Vars) -> Option<RichEmbed> {
     serde_json::to_value(e)
         .ok()
         .and_then(|v| serde_json::from_value(v).ok())
+}
+
+/// Sends the event's member a notice only they see, in the event's channel when they view it.
+async fn notify(run: &Run<'_>, aid: &str, text: &str) -> Result<Acted, ApiError> {
+    let Some(member) =
+        super::moderation::member_of(run).filter(|m| super::moderation::member_name(m))
+    else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let db = &run.state.db;
+    let shown = match num(&run.ev.and_then(|e| e.channel.clone())) {
+        Some(ch) => member_views(db, run.server, ch, &member)
+            .await?
+            .then_some(ch),
+        None => None,
+    };
+    let vars = vars_of(run, shown.unwrap_or(0), false).await?;
+    let said = template::render(text, &vars);
+    if said.trim().is_empty() {
+        return Ok(Acted::Skipped(Skip::Gone));
+    }
+    let mut tx = db.begin().await?;
+    if queue::effect(&mut tx, &key_of(run, aid), run.at)
+        .await?
+        .is_none()
+    {
+        return Ok(Acted::Skipped(Skip::Already));
+    }
+    let notice = notices::insert(
+        &mut tx,
+        &NewNotice {
+            username: &member,
+            server: Some(run.server),
+            channel_id: shown,
+            kind: NoticeKind::Automation,
+            text: &said,
+            jump: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    notices::announce(run.state, &member, notice);
+    Ok(Acted::Done)
 }
 
 /// What a post says: its text, card and components.

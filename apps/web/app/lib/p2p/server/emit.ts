@@ -1,4 +1,5 @@
 import { noteStored } from './out_hooks'
+import { runNotices } from './triggers'
 import { autoStateContent } from '../automation_docs'
 import { roomPauseContent, type RoomPause } from '../../invite_rules'
 import { FILE_KEEP_TEXT, fileKeepContent, fileKeepOk } from '../file_expiry'
@@ -222,6 +223,7 @@ export async function emitOne(
   cx.changed(room)
   cx.aimed([res.rec])
   noteStored(cx, room, [res.rec])
+  void runNotices(cx, room, [res.rec]).catch(() => {})
   if (t === 'msg' && typeof sound.c?.ch === 'string') cx.deps.onOwnMessage?.(room, sound.c.ch)
   return id
 }

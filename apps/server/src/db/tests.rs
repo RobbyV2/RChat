@@ -3505,7 +3505,15 @@ async fn stale_rows_are_swept() {
     for (id, at) in [("expired", t - 1), ("waiting", t)] {
         sqlx::query("INSERT INTO sso_pending(id, kind, provider, data, expires_at) VALUES($1,'flow','test','{}',$2)").bind(id).bind(at).execute(db).await.expect("pending");
     }
+    for (who, at) in [("old", t - 8 * 86_400), ("new", t - 86_400)] {
+        sqlx::query("INSERT INTO notices(username, kind, text, created_at) VALUES($1, 'automation', 'Hi', $2)").bind(who).bind(at).execute(db).await.expect("notice");
+    }
     let swept = sweep_stale_at(db, &state.limits, t).await.expect("sweep");
+    assert_eq!(
+        count(db, "SELECT COUNT(*) FROM notices WHERE username = 'new'").await,
+        1,
+        "a notice younger than NOTICES_KEEP_DAYS stays"
+    );
     assert_eq!(
         count(db, "SELECT COUNT(*) FROM sso_pending WHERE id = 'waiting'").await,
         1
@@ -3543,6 +3551,7 @@ async fn stale_rows_are_swept() {
             e2ee_expired: 0,
             expired_messages: 0,
             automations: 0,
+            notices: 1,
         }
     );
     assert_eq!(
@@ -11624,6 +11633,49 @@ async fn guard_timing_is_added_to_an_old_database_and_keeps_its_servers() {
             if round == 0 {
                 let sql = "UPDATE servers SET guards_timed_with = '0.3.0' WHERE name = 'club'";
                 sqlx::query(sql).execute(&db).await.expect(sql);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn notices_are_added_to_an_old_database_and_keep_its_accounts() {
+    on_each_database("notices_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE notices",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::NOTICES_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND creator = 'alice'").await,
+                1,
+                "{round}: the server keeps its row"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM notices").await,
+                round,
+                "{round}: the table starts empty"
+            );
+            if round == 0 {
+                let sql = "INSERT INTO notices(username, server, channel_id, kind, text, created_at) VALUES('bob', 'club', 1, 'automation', 'Hi', 9)";
+                sqlx::query(sql).execute(&db).await.expect(sql);
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM notices WHERE seen = 0 AND jump IS NULL").await,
+                    1
+                );
             }
             close(&db).await;
         }

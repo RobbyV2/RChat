@@ -86,6 +86,7 @@ import * as codes from './codes'
 import * as reports from './reports'
 import * as admission from './admission'
 import * as runner from './runner'
+import * as notices from './notices'
 import * as presses from './press_runs'
 import { runSlots } from './triggers'
 import { undoDue } from './undo_runs'
@@ -2239,6 +2240,15 @@ export class Servers {
 
   private mentionables(room: string) {
     return messages.mentionables(ctx(this), room)
+  }
+
+  // Replies only this device's member sees in `room` (`notices.ts`), and dismissing one.
+  onlyYou(room: string) {
+    return notices.noticesOf(ctx(this), room)
+  }
+
+  dismissOnlyYou(room: string, id: string) {
+    notices.dismissNotice(ctx(this), room, id)
   }
 
   // Presses component `cid` of the runner post `target` (`press_runs.press`).

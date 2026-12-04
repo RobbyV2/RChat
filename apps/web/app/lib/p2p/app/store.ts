@@ -2,6 +2,7 @@ import type { Cleaned } from '../../photo_details'
 import type { P2pPic } from '../pictures'
 import type { ReplyPreference } from '../../reply_preference'
 import type { StoreRegister } from '../../sealing'
+import type { LocalNotice } from '../server/notices'
 import { create } from 'zustand'
 import { readLocal, sessionStore, writeLocal } from '../../instances'
 import { emptyLayout, type Layout } from '../../nav_layout'
@@ -219,6 +220,8 @@ export interface P2pState {
   // "Also hide what this server's rules flag" for this account's identity, and where it was
   // offered.
   ruleHide: RuleHide
+  // Replies only this account's member sees, by room, worked out on this device.
+  onlyYou: Record<string, readonly LocalNotice[]>
   // `alt`: the description of the message's first image as edited, with its root hash.
   editing: {
     room: string
@@ -497,6 +500,7 @@ export const initialPeerState = (): P2pState => ({
   replying: null,
   composerFocus: null,
   ruleHide: NO_RULE_HIDE,
+  onlyYou: {},
   editing: null,
   focus: null,
   pulling: false,

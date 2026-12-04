@@ -1,5 +1,6 @@
 'use client'
 
+import { ChannelOnlyYou } from './only_you'
 import { isNotice } from '../lib/system_messages'
 import { sealedDm } from '../lib/e2ee/search'
 import { JoinBanner } from './onboarding_join'
@@ -702,6 +703,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
                       dayAbove={lastShownAt}
                     />
                   )}
+                  {view?.kind === 'channel' && <ChannelOnlyYou channelId={view.channelId} />}
                 </>
               )}
             />

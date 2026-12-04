@@ -358,6 +358,32 @@ fn scheduled_sample() -> crate::api::scheduled::ScheduledMessage {
 }
 
 #[test]
+fn a_notice_reaches_only_its_member() {
+    let all = set(&["open"]);
+    let ev = WsEvent::Notice {
+        username: s("alice"),
+        notice: Box::new(crate::api::notices::Notice {
+            id: 1,
+            server: Some(s("club")),
+            channel_id: Some(1),
+            kind: crate::api::notices::NoticeKind::Automation,
+            text: s("Only you"),
+            jump: None,
+            created_at: 1,
+            seen: false,
+        }),
+    };
+    assert_eq!(
+        crate::fanout::route(&ev),
+        crate::fanout::Route::To(vec![crate::fanout::Target::User("alice")])
+    );
+    assert!(wants(&ev, Some("alice"), false, &all, &all));
+    for (me, staff) in [(Some("bob"), false), (Some("root"), true), (None, false)] {
+        assert!(!wants(&ev, me, staff, &all, &all), "{me:?}");
+    }
+}
+
+#[test]
 fn scheduled_events_reach_only_the_author() {
     let all = set(&["open"]);
     for ev in [

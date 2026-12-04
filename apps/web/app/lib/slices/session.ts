@@ -106,6 +106,7 @@ import { type Decision, mergeRelays, relaysKey } from '../relays'
 import { cleanBio } from '../rules'
 import { displayNameError } from '../display_name'
 import { selectionInitial, type selectionSlice } from '../selection_store'
+import { onlyYouInitial, type onlyYouSlice } from '../only_you_store'
 import { scheduledInitial, type scheduledSlice } from '../scheduled_store'
 import { ownLoadsInitial, ownWork, persistently, revokeOnLeaving } from '../own_loads'
 import { withStoredChoice, type StoredChoices } from '../place_presence'
@@ -257,6 +258,7 @@ export type SessionDeps = { acct: AccountSession } & Pick<
     serversHub: Pick<Servers, 'forget'>
     pollsHub: { forget: () => void }
     scheduledHub: Pick<ReturnType<typeof scheduledSlice>, 'loadSummary' | 'reload' | 'forget'>
+    onlyYouHub: Pick<ReturnType<typeof onlyYouSlice>, 'load' | 'reload' | 'forget'>
   }
 
 export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) => {
@@ -360,6 +362,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     saveTypingOn,
     saveAnim,
     scheduledHub,
+    onlyYouHub,
     selectionHub,
     serverPager,
     serversHub,
@@ -826,6 +829,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     if (!same) void friendsHub.loadSummary()
     if (!same) void selectionHub.loadJobs()
     if (!same) void scheduledHub.loadSummary()
+    if (!same) void onlyYouHub.load()
   }
 
   const refetchMe = (background = false) => {
@@ -997,6 +1001,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         friendsHub.reloadOpenLists()
         void selectionHub.loadJobs()
         scheduledHub.reload()
+        onlyYouHub.reload()
         const { view } = get()
         if (view?.kind === 'channel' && !instanceTarget(get(), view.server, view.channelId)) {
           void get()
@@ -1707,6 +1712,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     serversHub.forget()
     pollsHub.forget()
     scheduledHub.forget()
+    onlyYouHub.forget()
   }
 
   const actions: Pick<
@@ -2405,6 +2411,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         ...friendsInitial(),
         ...selectionInitial(),
         ...scheduledInitial(),
+        ...onlyYouInitial(),
         ...ownLoadsInitial(),
         sealJobs: {},
         reportsRev: {},

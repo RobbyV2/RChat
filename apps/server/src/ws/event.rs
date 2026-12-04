@@ -721,6 +721,12 @@ pub enum WsEvent {
         username: String,
         job: crate::api::bulk_delete::BulkJob,
     },
+    /// A reply only `username` sees, from an automation of a server; to their own connections
+    /// only.
+    Notice {
+        username: String,
+        notice: Box<crate::api::notices::Notice>,
+    },
     /// `username`'s scheduled message was scheduled, edited, held by slow mode or failed; to
     /// their own connections only. Its `place` is always null.
     ScheduledUpdated {

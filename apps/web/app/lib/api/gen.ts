@@ -2081,8 +2081,30 @@ export interface NoteBody {
   text: string
 }
 
+export interface Notice {
+  channel_id: number | null
+  created_at: number
+  id: number
+  jump: FeedbackJump | null
+  kind: NoticeKind
+  seen: boolean
+  server: string | null
+  text: string
+}
+
+export type NoticeKind = 'automation'
+
+export interface NoticePage {
+  next: number | null
+  notices: Notice[]
+}
+
 export interface NoticeResponse {
   notice: SessionNotice | null
+}
+
+export interface NoticesSeenReq {
+  ids: number[]
 }
 
 export type NotifyLevel = 'all' | 'mentions' | 'nothing'
@@ -4627,6 +4649,10 @@ export type WsEvent = {
   type: 'bulk_delete_progress'
   username: string
 } | {
+  notice: Notice
+  type: 'notice'
+  username: string
+} | {
   scheduled: ScheduledMessage
   type: 'scheduled_updated'
   username: string
@@ -5078,7 +5104,11 @@ export interface Decoded {
   NewSeparatorReq: NewSeparatorReq
   NewWebhook: NewWebhook
   NoteBody: NoteBody
+  Notice: Notice
+  NoticeKind: NoticeKind
+  NoticePage: NoticePage
   NoticeResponse: NoticeResponse
+  NoticesSeenReq: NoticesSeenReq
   NotifyLevel: NotifyLevel
   NotifyMuteUntil: NotifyMuteUntil
   NotifyRule: NotifyRule
@@ -5687,7 +5717,11 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewSeparatorReq: ref((): Schema<NewSeparatorReq> => obj({ category_id: opt(nullable(int())), label: opt(str()), style: opt(ref(() => decode.SeparatorStyle)) }) as Schema<NewSeparatorReq>),
   NewWebhook: ref((): Schema<NewWebhook> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: int(), name: str() }) as Schema<NewWebhook>),
   NoteBody: ref((): Schema<NoteBody> => obj({ text: str() }) as Schema<NoteBody>),
+  Notice: ref((): Schema<Notice> => obj({ channel_id: orNull(int()), created_at: int(), id: int(), jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.NoticeKind), seen: bool, server: orNull(str()), text: str() }) as Schema<Notice>),
+  NoticeKind: ref((): Schema<NoticeKind> => choice('automation') as Schema<NoticeKind>),
+  NoticePage: ref((): Schema<NoticePage> => obj({ next: orNull(int()), notices: arr(ref(() => decode.Notice)) }) as Schema<NoticePage>),
   NoticeResponse: ref((): Schema<NoticeResponse> => obj({ notice: orNull(ref(() => decode.SessionNotice)) }) as Schema<NoticeResponse>),
+  NoticesSeenReq: ref((): Schema<NoticesSeenReq> => obj({ ids: arr(int()) }) as Schema<NoticesSeenReq>),
   NotifyLevel: ref((): Schema<NotifyLevel> => choice('all', 'mentions', 'nothing') as Schema<NotifyLevel>),
   NotifyMuteUntil: ref((): Schema<NotifyMuteUntil> => union(choice('forever'), num()) as Schema<NotifyMuteUntil>),
   NotifyRule: ref((): Schema<NotifyRule> => obj({ level: opt(nullable(ref(() => decode.NotifyLevel))), muteUntil: opt(nullable(ref(() => decode.NotifyMuteUntil))), suppressEveryone: opt(bool), suppressRoles: opt(bool) }) as Schema<NotifyRule>),
@@ -6059,6 +6093,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     room_voice: obj({ channel: str(), ended: orNull(str()), hushed: bool, publication: str(), to: str(), type: choice('room_voice'), users: arr(ref(() => decode.RoomVoiceUser)) }),
     room_rtc: obj({ channel: str(), from: str(), payload: jsonObject, publication: str(), to: str(), type: choice('room_rtc') }),
     bulk_delete_progress: obj({ job: ref(() => decode.BulkJob), type: choice('bulk_delete_progress'), username: str() }),
+    notice: obj({ notice: ref(() => decode.Notice), type: choice('notice'), username: str() }),
     scheduled_updated: obj({ scheduled: ref(() => decode.ScheduledMessage), type: choice('scheduled_updated'), username: str() }),
     scheduled_removed: obj({ id: int(), sent_message_id: orNull(int()), type: choice('scheduled_removed'), username: str() }),
     staff_view_opened: obj({ channel_id: int(), type: choice('staff_view_opened'), username: str() }),
@@ -6339,6 +6374,7 @@ export const ops = {
   list_members: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; usernames?: string[] | null; q?: string | null; admins?: boolean | null; suggest?: boolean | null; role?: number | null; top_hoisted?: boolean | null; unhoisted?: boolean | null; channel_id?: number | null }, never, Member[], true>({ method: 'GET', path: '/servers/{name}/members', ok: arr(ref(() => decode.Member)), paged: true }),
   list_mutes: op<{ name: string }, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/servers/{name}/report_mutes', ok: arr(ref(() => decode.MutedReporter)), paged: true }),
   list_my_servers: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; names?: string[] | null }, never, ServerSummary[], true>({ method: 'GET', path: '/me/servers', ok: arr(ref(() => decode.ServerSummary)), paged: true }),
+  list_notices: op<never, { before?: number | null; limit?: number | null }, never, NoticePage, false>({ method: 'GET', path: '/me/notices', ok: ref(() => decode.NoticePage), paged: false }),
   list_out_deliveries: op<{ id: number }, never, never, Delivery[], false>({ method: 'GET', path: '/p2p/out_hooks/{id}/deliveries', ok: arr(ref(() => decode.Delivery)), paged: false }),
   list_out_hooks: op<never, never, never, P2pOutList, false>({ method: 'GET', path: '/p2p/out_hooks', ok: ref(() => decode.P2pOutList), paged: false }),
   list_outgoing: op<{ name: string }, never, never, OutgoingList, false>({ method: 'GET', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingList), paged: false }),
@@ -6358,6 +6394,7 @@ export const ops = {
   login: op<never, never, LoginReq, AuthResp, false>({ method: 'POST', path: '/auth/login', ok: ref(() => decode.AuthResp), paged: false }),
   logout: op<never, never, never, LogoutResp, false>({ method: 'POST', path: '/auth/logout', ok: ref(() => decode.LogoutResp), paged: false }),
   make_standing_invite: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'POST', path: '/servers/{name}/invite', ok: ref(() => decode.InviteLinkInfo), paged: false }),
+  mark_notices_seen: op<never, never, NoticesSeenReq, OkResp, false>({ method: 'POST', path: '/me/notices/seen', ok: ref(() => decode.OkResp), paged: false }),
   mark_read: op<never, never, ReadReq, ReadState, false>({ method: 'POST', path: '/read', ok: ref(() => decode.ReadState), paged: false }),
   mark_read_batch: op<never, never, ReadBatchReq, OkResp, false>({ method: 'POST', path: '/read/batch', ok: ref(() => decode.OkResp), paged: false }),
   mark_seen: op<never, never, SeenReq, OkResp, false>({ method: 'POST', path: '/friends/seen', ok: ref(() => decode.OkResp), paged: false }),

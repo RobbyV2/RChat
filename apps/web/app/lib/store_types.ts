@@ -10,6 +10,7 @@ import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { LoginRequest, PollReq, RegisterRequest, SendOpts } from './api'
 import type { PollTarget } from './polls_store'
+import type { OnlyYou } from './only_you'
 import type { HostedScheduled } from './scheduled_store'
 import type { RefusedLoads } from './own_loads'
 import type { StatusChoice, StoredChoices } from './place_presence'
@@ -372,6 +373,8 @@ export interface RChatState extends E2eeActions {
   selectionBusy: string | null
   // This account's scheduled messages the instance sends.
   scheduled: HostedScheduled
+  // Replies only this account sees, from the automations of its servers.
+  onlyYou: OnlyYou
   // The store's own loads that were refused, for the screens that show what they load.
   refusedLoads: RefusedLoads
   // The newest job over the stored messages of each place this person started, as its progress
@@ -696,6 +699,7 @@ export interface RChatState extends E2eeActions {
   cancelBulkJob: (scope: string) => Promise<void>
   loadBulkJobs: () => Promise<void>
   loadScheduled: (scope?: string, more?: boolean) => Promise<void>
+  dismissNotices: (ids: number[]) => Promise<void>
   loadScheduledCounts: () => Promise<void>
   // Each answers null, or why it was refused.
   scheduleDraft: (

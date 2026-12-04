@@ -2,6 +2,7 @@
 
 import { Covered } from './covered'
 import { ScheduledButton } from './scheduled'
+import { InboxNotices } from './only_you'
 import { personName, serverCalled, serverName, labelWith } from '../lib/names'
 import { Name, useNameLabels } from './name'
 import { ViewActorTag } from './view_actor'
@@ -344,6 +345,12 @@ export function InboxPanel({
           {onClose && <IconButton icon={X} label="Close inbox" onClick={() => onClose(false)} />}
         </Row>
       </Surface>
+      <InboxNotices
+        onOpen={() => {
+          afterJump?.()
+          onClose?.(true)
+        }}
+      />
       <Surface
         tone="plain"
         radius="none"

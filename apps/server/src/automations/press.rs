@@ -1,7 +1,8 @@
 //! Presses on the buttons and menus of automation posts (`panel::pressed`). A role button or menu
 //! gives or takes the presser's roles as the automation that posted it; the rest run the
 //! automations whose component trigger names the component. A press runs at once and answers
-//! what came of it, to the presser alone.
+//! what came of it, to the presser alone; a presser with no connection open finds the answer as
+//! a notice.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -19,6 +20,7 @@ use super::produce::{self, Event};
 use super::queue::{self, Cause, Kind, NewJob};
 use crate::api::ApiError;
 use crate::api::access::{PressRight, plain_member_perms_in};
+use crate::api::notices::{self, NewNotice, NoticeKind};
 use crate::db::{User, db_now};
 use crate::state::AppState;
 
@@ -201,7 +203,10 @@ pub async fn press(
                     drop(conn);
                     Box::pin(roles(state, &event, right.automation(), checked, &held)).await?
                 }
-                (_, _) => FeedbackBody::of(FeedbackKind::Roles, NOT_RUNNING, false),
+                (_, _) => {
+                    drop(conn);
+                    FeedbackBody::of(FeedbackKind::Roles, NOT_RUNNING, false)
+                }
             }
         }
         Pressed::Run { values } => {
@@ -211,6 +216,17 @@ pub async fn press(
         Pressed::Client | Pressed::Missing => return Err(crate::api::access::not_found()),
     };
     state.automations.presses().answered(same, now_ms, &answer);
+    if !answer.text.is_empty() && !state.hub.is_online_anywhere(&user.username) {
+        let kept = NewNotice {
+            username: &user.username,
+            server: Some(server),
+            channel_id: Some(right.channel_id()),
+            kind: NoticeKind::Automation,
+            text: &answer.text,
+            jump: answer.jump.clone(),
+        };
+        notices::send(state, &kept).await?;
+    }
     Ok(answer)
 }
 

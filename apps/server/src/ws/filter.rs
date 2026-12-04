@@ -868,6 +868,10 @@ pub(super) fn wants(
             hook_id: _,
             pending: _,
         }
+        | WsEvent::Notice {
+            username,
+            notice: _,
+        }
         | WsEvent::ScheduledUpdated {
             username,
             scheduled: _,

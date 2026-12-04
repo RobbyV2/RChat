@@ -463,6 +463,10 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             hook_id: _,
             pending: _,
         }
+        | WsEvent::Notice {
+            username,
+            notice: _,
+        }
         | WsEvent::ScheduledUpdated {
             username,
             scheduled: _,

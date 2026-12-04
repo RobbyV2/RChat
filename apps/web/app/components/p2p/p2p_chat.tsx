@@ -47,6 +47,7 @@ import { Selectable, SelectionBar, useSelectionKeys } from '../selection'
 import { useMedia } from '../context_menu'
 import { useEscape } from '../ui'
 import { threadScope } from '../../lib/p2p/app/store'
+import { RoomOnlyYou } from './only_you'
 import { RuleHiddenRow, RuleHideOffer, useRuleHidden, useSettled, useShown } from './rule_hide'
 
 // The message list and composer of a P2P conversation, shared by direct messages and P2P server
@@ -302,6 +303,7 @@ function IdentityChatBody(props: ChatBodyProps) {
               )}
             </Fragment>
           ))}
+          {chat.ch && <RoomOnlyYou room={chat.room} ch={chat.ch} />}
         </MessageList>
         <div className="relative shrink-0">
           <ComposerStatus />

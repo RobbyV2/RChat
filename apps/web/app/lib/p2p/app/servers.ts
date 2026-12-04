@@ -1065,6 +1065,8 @@ export function createServersPart(
     setAutomationRuns: (runs: DeviceRuns) => state.writeRuns(state.useP2p.getState().account, runs),
     runnables: (room: string): Promise<Runnable[]> =>
       state.servers?.runnables(room) ?? Promise.resolve([]),
+    // Dismisses a reply only this account's member sees in `room`.
+    dismissOnlyYou: (room: string, id: string) => state.servers?.dismissOnlyYou(room, id),
     // "Also hide what this server's rules flag", for this account's identity.
     setRuleHide: (r: RuleHide) => {
       const { account } = state.useP2p.getState()

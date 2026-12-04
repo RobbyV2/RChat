@@ -1,6 +1,6 @@
 import { noteStored } from './out_hooks'
 import { notePresses } from './press_runs'
-import { runStored } from './triggers'
+import { runNotices, runStored } from './triggers'
 import { filesExpired, parseFileKeep } from '../file_expiry'
 import { isRecord } from '../../bytes'
 import { checkedUnder, richMessage, RULES_VERSION, textOnlyRules } from '../acl/rules'
@@ -591,6 +591,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
   noteStored(cx, room, fresh)
   void runStored(cx, room, fresh).catch(() => {})
   void notePresses(cx, room, fresh).catch(() => {})
+  void runNotices(cx, room, fresh).catch(() => {})
   if (cx.rt(room)?.mods.length) void cx.runMods(room)
   const r = cx.rooms.get(room)
   const s = cx.sumOf(room)

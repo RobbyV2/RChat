@@ -45,6 +45,7 @@ pub mod member_search;
 pub mod messages;
 pub mod names;
 pub mod network_caps;
+pub mod notices;
 pub mod oidc;
 pub(crate) mod onboarding;
 pub mod openapi;
@@ -3693,6 +3694,8 @@ fn api_routes(
             "/messages/bulk_delete/jobs/{id}",
             delete(bulk_delete::cancel_job),
         )
+        .route("/me/notices", get(notices::list))
+        .route("/me/notices/seen", post(notices::seen))
         .route(
             "/me/scheduled",
             get(scheduled::list).post(scheduled::create),

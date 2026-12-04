@@ -1,0 +1,103 @@
+'use client'
+
+import { useMemo, type ReactNode } from 'react'
+import { EyeOff } from 'lucide-react'
+import { serverName } from '../lib/names'
+import { inChannel, unseenNotices } from '../lib/only_you'
+import { useStore } from '../lib/store'
+import { Button } from './controls'
+import { Row, Stack, Surface } from './layout'
+import { Name } from './name'
+
+export const ONLY_YOU = 'Only you can see this'
+export const DISMISS = 'Dismiss'
+export const OPEN = 'Open'
+export const NOTICES = 'Notices'
+
+// A reply only you see: what it says, where it came from when that isn't the place it shows,
+// and Dismiss; Open when it can take you there.
+export function OnlyYouRow({
+  text,
+  from,
+  onDismiss,
+  onOpen,
+}: {
+  text: string
+  from?: ReactNode
+  onDismiss: () => void
+  onOpen?: () => void
+}) {
+  return (
+    <Surface tone="low" radius="none" pad="lg" inset="bar" data-only-you>
+      <Stack gap="xs">
+        <Row gap="sm" text="xs" ink="muted">
+          <EyeOff size={14} aria-hidden className="shrink-0" />
+          <span>{ONLY_YOU}</span>
+          {from && <span aria-hidden>·</span>}
+          {from}
+        </Row>
+        <Row gap="md" justify="between">
+          <span className="min-w-0 whitespace-pre-wrap break-words text-sm">{text}</span>
+          <Row gap="xs">
+            {onOpen && <Button onClick={onOpen}>{OPEN}</Button>}
+            <Button onClick={onDismiss}>{DISMISS}</Button>
+          </Row>
+        </Row>
+      </Stack>
+    </Surface>
+  )
+}
+
+// The unseen replies only you see at the end of channel `channelId`.
+export function ChannelOnlyYou({ channelId }: { channelId: number }) {
+  const onlyYou = useStore(s => s.onlyYou)
+  const dismiss = useStore(s => s.dismissNotices)
+  const rows = useMemo(() => inChannel(onlyYou, channelId), [onlyYou, channelId])
+  if (!rows.length) return null
+  return (
+    <>
+      {rows.map(n => (
+        <OnlyYouRow key={n.id} text={n.text} onDismiss={() => void dismiss([n.id])} />
+      ))}
+    </>
+  )
+}
+
+// The inbox's notices: every unseen reply only you see, with its server, and Open to go to its
+// channel. `onOpen` runs after going there.
+export function InboxNotices({ onOpen }: { onOpen?: () => void }) {
+  const onlyYou = useStore(s => s.onlyYou)
+  const servers = useStore(s => s.me?.servers)
+  const dismiss = useStore(s => s.dismissNotices)
+  const openChannel = useStore(s => s.openChannel)
+  const rows = useMemo(() => unseenNotices(onlyYou), [onlyYou])
+  if (!rows.length) return null
+  return (
+    <Surface tone="plain" radius="none" border="bottom" pad="md" inset="bar" place="shrink-0">
+      <Stack gap="sm" data-inbox-notices>
+        <Row gap="sm" text="xs" ink="muted">
+          <span>{NOTICES}</span>
+        </Row>
+        {rows.map(n => {
+          const server = servers?.find(s => s.name === n.server)
+          const go =
+            n.server && n.channel_id !== null && n.channel_id !== undefined
+              ? () => {
+                  void openChannel(n.server as string, n.channel_id as number)
+                  onOpen?.()
+                }
+              : undefined
+          return (
+            <OnlyYouRow
+              key={n.id}
+              text={n.text}
+              from={server ? <Name of={serverName(server)} look="truncate" /> : undefined}
+              onDismiss={() => void dismiss([n.id])}
+              onOpen={go}
+            />
+          )
+        })}
+      </Stack>
+    </Surface>
+  )
+}

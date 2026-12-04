@@ -44,6 +44,7 @@ import { E2EE_EMPTY, e2eeSlice } from './slices/e2ee'
 
 import { friendsInitial, friendsSlice } from './friends_store'
 import { pollsSlice } from './polls_store'
+import { onlyYouInitial, onlyYouSlice } from './only_you_store'
 import { scheduledInitial, scheduledSlice } from './scheduled_store'
 import { ownLoadsInitial } from './own_loads'
 import { selectionInitial, selectionSlice } from './selection_store'
@@ -70,6 +71,7 @@ export const IGNORED = [
   'privacy_changed',
   'scheduled_removed',
   'scheduled_updated',
+  'notice',
   'sessions_changed',
   'staff_view_opened',
   'seal_job_progress',
@@ -257,6 +259,7 @@ export function createChatStore(acct: AccountSession) {
     })
 
     const scheduledHub = scheduledSlice({ acct, set, get, toast, errorText })
+    const onlyYouHub = onlyYouSlice({ acct, set, get })
 
     const serversHub = serversSlice(set, get, {
       refreshTypingFeatures: presenceHub.refreshTypingFeatures,
@@ -381,6 +384,7 @@ export function createChatStore(acct: AccountSession) {
       saveTypingOn,
       saveAnim,
       scheduledHub,
+      onlyYouHub,
       selectionHub,
       serverPager,
       serversHub,
@@ -443,6 +447,7 @@ export function createChatStore(acct: AccountSession) {
       ...friendsInitial(),
       ...selectionInitial(),
       ...scheduledInitial(),
+      ...onlyYouInitial(),
       ...ownLoadsInitial(),
       sealJobs: {},
       reportsRev: {},
@@ -563,6 +568,7 @@ export function createChatStore(acct: AccountSession) {
       ...friendsHub.actions,
       ...pollsHub.actions,
       ...scheduledHub.actions,
+      ...onlyYouHub.actions,
       ...selectionHub.actions,
 
       noteTyping: presenceHub.noteTyping,
@@ -588,6 +594,7 @@ export function createChatStore(acct: AccountSession) {
         if (friendsHub.onEvent(ev)) return
         if (pollsHub.onEvent(ev)) return
         if (scheduledHub.onEvent(ev)) return
+        if (onlyYouHub.onEvent(ev)) return
         if (selectionHub.onEvent(ev)) return
         if (ev.type === 'sessions_changed') {
           if (ev.username === get().me?.username)

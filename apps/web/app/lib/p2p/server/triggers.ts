@@ -8,6 +8,7 @@ import {
   localTime,
   needsProblems,
   ready,
+  renderTemplate,
   scheduleNext,
   scheduleOwed,
   type Verdict,
@@ -49,7 +50,10 @@ import {
   postDone,
   rendersLocally,
   type PostRun,
+  roomName,
+  varsOf,
 } from './post_runs'
+import { keepNotice } from './notices'
 import { aimedAt, type Aimed, pressOf } from './press_runs'
 import { carry, type Carried, managesHere, take, type Taken, type Turn } from './runner'
 
@@ -465,6 +469,9 @@ export const turnOf = (
 
 interface TriggerState {
   d: Detectors
+  // The windows the `notify` actions of this device's member are evaluated on, which no runner
+  // shares.
+  n: Detectors | null
   docs: Map<string, { mark: string; docs: Docs }>
   // `join_rate` events and schedule slots this device fired, by room: each at most once.
   rated: Map<string, string[]>
@@ -479,7 +486,7 @@ const RATED_KEPT = 64
 const stateOf = (cx: ServerCtx): TriggerState => {
   let st = states.get(cx)
   if (!st) {
-    st = { d: detectors(), docs: new Map(), rated: new Map(), slots: new Map() }
+    st = { d: detectors(), n: null, docs: new Map(), rated: new Map(), slots: new Map() }
     states.set(cx, st)
   }
   return st
@@ -686,6 +693,54 @@ export async function runSlots(cx: ServerCtx, room: string): Promise<Taken[]> {
     )
   }
   return (await Promise.all(taken)).flat()
+}
+
+const notifyActions = (body: Record<string, unknown>) =>
+  (Array.isArray(body.actions) ? body.actions : []).flatMap(a =>
+    isRecord(a) && a.type === 'notify' && typeof a.aid === 'string' && typeof a.text === 'string'
+      ? [{ aid: a.aid, text: a.text }]
+      : []
+  )
+
+// Shows this device's member what the `notify` actions of the room's automations say on events
+// about them, in the event's channel: each doc is evaluated here alone, and nothing is signed.
+export async function runNotices(cx: ServerCtx, room: string, recs: readonly EventRecord[]) {
+  const s = cx.sumOf(room)
+  if (!recs.length || s.upgraded || s.rules === null) return
+  const autos = await docCount(cx, room, 'auto')
+  if (!autos) return
+  await ready()
+  const st = stateOf(cx)
+  const docs = await docsOf(cx, st, room, autos)
+  const notifying = docs.autos.filter(a => notifyActions(a.doc.body).length > 0)
+  if (!notifying.length) return
+  const look = await lookupOf(cx, room, docs, recs)
+  st.n ??= detectors()
+  for (const e of await autoEvents(recs, look)) {
+    const ch = e.event.channel
+    if (e.event.member?.name !== cx.me || !ch) continue
+    for (const doc of notifying) {
+      const body = doc.doc.body
+      const verdict = st.n.fires(room, {
+        id: doc.doc.id,
+        body,
+        rules: s.rules,
+        event: e.event,
+        draws: draws(),
+        local: localTime(typeof body.tz === 'string' ? body.tz : 'UTC', e.event.at),
+      })
+      if (!verdict.fires) continue
+      const vars = varsOf(s, ik => cx.nameOf(ik, room), roomName(cx, room), cx.me)
+      for (const a of notifyActions(body))
+        keepNotice(cx, room, {
+          id: `${e.key}\n${doc.doc.id}\n${a.aid}`,
+          channel: ch,
+          text: renderTemplate(a.text, vars),
+          from: typeof body.name === 'string' && body.name ? body.name : doc.doc.id,
+          at: cx.clock.now(),
+        })
+    }
+  }
 }
 
 // Records just stored.

@@ -462,7 +462,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// (`servers.guards_timed_with`).
 /// 115: how an account asks to be answered (`users.reply_preference`).
 /// 116: the buttons and menus of automation posts (`automation_posts.components`).
-pub const SCHEMA_VERSION: i64 = 116;
+/// 117: replies only one member sees (`notices`).
+pub const SCHEMA_VERSION: i64 = 117;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -524,6 +525,9 @@ pub(super) const GUARDS_TIMED_VERSION: i64 = 114;
 /// The schema version that keeps the components of automation posts.
 #[cfg(test)]
 pub(super) const POST_COMPONENTS_VERSION: i64 = 116;
+/// The schema version that has notices.
+#[cfg(test)]
+pub(super) const NOTICES_VERSION: i64 = 117;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.

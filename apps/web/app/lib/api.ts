@@ -1351,6 +1351,11 @@ export const endpoints = (c: ApiClient) => ({
   bulkDelete: (req: BulkDeleteReq) => c.call(ops.bulk_delete, { body: req }),
   bulkJobs: () => c.call(ops.list_jobs, {}),
   cancelBulkJob: (id: number) => c.call(ops.cancel_job, { path: { id } }),
+  listNotices: (before?: number) =>
+    c.call(ops.list_notices, { query: before === undefined ? {} : { before } }),
+  markNoticesSeen: (ids: number[]) => c.call(ops.mark_notices_seen, { body: { ids } }),
+  pressComponent: (id: number, cid: string, values: string[] = []) =>
+    c.call(ops.press_component, { path: { id, cid }, body: { values } }),
   listScheduled: (q: ScheduledQuery = {}) =>
     c.call(ops.list_scheduled, {
       query: Object.fromEntries(new URLSearchParams(scheduledParams(q))),

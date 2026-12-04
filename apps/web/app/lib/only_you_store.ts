@@ -1,0 +1,62 @@
+import { background } from './api_errors'
+import type { AccountSession } from './client/session'
+import { markSeen, type OnlyYou, onlyYouEmpty, takeNotices } from './only_you'
+import type { RChatState } from './store_types'
+import type { WsEvent } from './types'
+
+// The store's replies only this account sees: the newest page the instance keeps, the `notice`
+// event, and dismissing them. Kept apart from store.ts.
+
+type SetState = (partial: Partial<RChatState> | ((s: RChatState) => Partial<RChatState>)) => void
+
+export interface OnlyYouDeps {
+  acct: AccountSession
+  set: SetState
+  get: () => RChatState
+}
+
+export const onlyYouInitial = () => ({ onlyYou: onlyYouEmpty() })
+
+export const onlyYouSlice = (d: OnlyYouDeps) => {
+  const { acct, set, get } = d
+  const api = acct.api
+  const { live, sessionMark } = acct.lifetime
+  const patch = (fn: (o: OnlyYou) => OnlyYou) => set(s => ({ onlyYou: fn(s.onlyYou) }))
+
+  const load = async () => {
+    const at = sessionMark()
+    try {
+      const page = await live(api.listNotices())
+      if (at !== sessionMark()) return
+      patch(o => takeNotices(o, page.notices))
+    } catch (e) {
+      background('loading notices failed')(e)
+    }
+  }
+
+  const actions = {
+    // Dismisses notices: they leave their channel and the inbox.
+    dismissNotices: async (ids: number[]) => {
+      if (!ids.length) return
+      patch(o => markSeen(o, ids))
+      try {
+        await live(api.markNoticesSeen(ids))
+      } catch (e) {
+        background('dismissing notices failed')(e)
+      }
+    },
+  }
+
+  const onEvent = (ev: WsEvent): boolean => {
+    if (ev.type !== 'notice') return false
+    if (get().me?.username === ev.username) patch(o => takeNotices(o, [ev.notice]))
+    return true
+  }
+
+  // After a resync: the newest page again.
+  const reload = () => void load()
+
+  const forget = () => {}
+
+  return { actions, onEvent, load, reload, forget }
+}

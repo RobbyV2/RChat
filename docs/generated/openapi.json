@@ -12389,6 +12389,179 @@
         ]
       }
     },
+    "/api/v1/me/notices": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List your notices",
+        "description": "Replies only you see, from the automations of your servers, newest first, 50 at a time.\nEach is kept `NOTICES_KEEP_DAYS` days (7 by default), and at most 100 per account. New ones\nalso arrive as the `notice` event on your connections. Requires a bearer token. General\nrate-limit bucket.",
+        "operationId": "list_notices",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Notices older than this id; left out for the newest.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, 1 to 50 (50 by default).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of your notices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/notices/seen": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Dismiss notices",
+        "description": "Marks your notices `ids` seen: they leave the inbox and the end of their channel. Ids that\naren't your notices are passed over. Requires a bearer token. General rate-limit bucket.",
+        "operationId": "mark_notices_seen",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticesSeenReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Marked; body `{\"ok\": true}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Too many notices`: more than 100 ids; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/p2p_backup": {
       "get": {
         "tags": [
@@ -50182,6 +50355,98 @@
           }
         }
       },
+      "Notice": {
+        "type": "object",
+        "description": "A reply only you see.",
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "created_at",
+          "seen"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The channel it belongs to, where it shows at the end of the list; `null` when none."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when it was made."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id, for dismissing it."
+          },
+          "jump": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackJump",
+                "description": "Where it points; `null` when nowhere."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NoticeKind",
+            "description": "Where it came from."
+          },
+          "seen": {
+            "type": "boolean",
+            "description": "Whether you dismissed it."
+          },
+          "server": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server it came from; `null` once that server is gone."
+          },
+          "text": {
+            "type": "string",
+            "description": "What it says."
+          }
+        }
+      },
+      "NoticeKind": {
+        "type": "string",
+        "description": "Where a notice came from.",
+        "enum": [
+          "automation"
+        ]
+      },
+      "NoticePage": {
+        "type": "object",
+        "description": "A page of your notices.",
+        "required": [
+          "notices"
+        ],
+        "properties": {
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The `before` of the next page; `null` at the end."
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notice"
+            },
+            "description": "Newest first."
+          }
+        }
+      },
       "NoticeResponse": {
         "type": "object",
         "description": "The sign-in alert visible to the requesting session.",
@@ -50196,6 +50461,23 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "NoticesSeenReq": {
+        "type": "object",
+        "description": "The notices to mark seen.",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Up to 100 of your notice ids; others are passed over."
           }
         }
       },
