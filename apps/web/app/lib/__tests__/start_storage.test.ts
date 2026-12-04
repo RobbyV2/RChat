@@ -78,12 +78,16 @@ const install = (storage: PropertyDescriptor) => {
   }
 }
 
+// What this instance's site settings say besides the defaults.
+let settingsAnswer: Record<string, unknown> = {}
+
 const reply = (url: string): Response => {
   const route = url.replace(/^https?:\/\/[^/]+/, '').replace(/^\/api/, '')
   if (route === '/auth/login') return Response.json({ token: 'tok', user: me('bob') })
   if (route === '/auth/logout') return Response.json(logoutAnswer)
   if (route === '/me') return Response.json(me('bob'))
-  if (route === '/settings') return Response.json(useStore.getInitialState().settings)
+  if (route === '/settings')
+    return Response.json({ ...useStore.getInitialState().settings, ...settingsAnswer })
   if (route === '/brand') return Response.json(brandAnswer())
   if (route.startsWith('/invites/') || route.startsWith('/invite_codes/'))
     return Response.json(inviteAnswer('rchat'))
@@ -97,6 +101,7 @@ const device = { theme: client.device.theme, streamer: client.device.streamer }
 
 beforeEach(() => {
   resetSessionCaches()
+  settingsAnswer = {}
   path = '/'
   warned = 0
   console.warn = () => void (warned += 1)
@@ -227,6 +232,8 @@ describe('start-up with working storage', () => {
     const module = Promise.withResolvers<PermsModule>()
     const loading = ready(() => module.promise)
     const was = st().settings
+    // The site's answer says the same as the test, so an answer that lands late changes nothing.
+    settingsAnswer = { video: true, screen_share: false }
     const observed = () => callMediaChoices(hostedSwitches(st(), null))
     let choices = observed()
     const stop = useStore.subscribe((s, previous) => {
