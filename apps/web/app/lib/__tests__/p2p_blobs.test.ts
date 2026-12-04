@@ -463,7 +463,7 @@ describe('bulk transfers', () => {
     expect(bb.view(att.h, data.length).out).toBeUndefined()
   }, 60_000)
 
-  test('someone who stops fetching a file of ours is no longer counted', async () => {
+  test('someone who stops fetching a file of ours drops out of the count', async () => {
     const clock = new ManualClock()
     const hub = new Hub()
     const a = await node(hub, 'Alice', clock)
