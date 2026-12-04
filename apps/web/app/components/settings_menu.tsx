@@ -1162,6 +1162,7 @@ const WHERE: Record<Shortcut['where'], string> = {
   anywhere: '',
   composer: 'In the message box',
   messages: 'On a message',
+  focused: 'On a message with the keyboard focus',
   selection: 'While selecting',
 }
 

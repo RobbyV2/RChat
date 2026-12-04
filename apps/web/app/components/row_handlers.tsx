@@ -51,6 +51,7 @@ export function useRowHandlers(list: ComposerList, given?: Place) {
       remove: acts.remove,
       retry: acts.retry,
       extras: acts.extras,
+      press: acts.press,
     })
     return { on: on(false), onRoot: on(true) }
   }, [acts, place, account])

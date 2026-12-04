@@ -54,5 +54,29 @@ Settings → Command palette chooses what its search index keeps. Loaded only in
 | Ctrl+Shift+S                  | Select messages                              |
 | Ctrl+Click                    | Select or unselect a message                 |
 | Shift+Click on the trash icon | Delete without confirming                    |
+| Alt+Click on a message        | Mark unread from that message                |
 
 On Apple devices, ⌘ takes the place of Ctrl. Settings → About and help → Keyboard shortcuts lists them all, with the formatting keys of the message box.
+
+### Messages by keyboard
+
+The first Tab stop of the app is **Skip to messages**, which puts the focus on the newest message of the open conversation. A conversation's messages are one Tab stop: Tab enters at the message focused last and leaves again.
+
+| Keys on a focused message | Action                                 |
+| ------------------------- | -------------------------------------- |
+| Up, Down                  | The message above or below             |
+| Home, End                 | The first or last message shown        |
+| PageUp, PageDown          | A page of messages                     |
+| R                         | Reply                                  |
+| E                         | Edit your message                      |
+| F                         | Forward                                |
+| T                         | Open or start the thread               |
+| P                         | Pin or unpin                           |
+| +                         | Add a reaction                         |
+| Backspace                 | Delete; with Shift, without confirming |
+| Ctrl+C                    | Copy the text                          |
+| Alt+Enter                 | Mark unread from the message           |
+| Enter                     | Open the message's menu                |
+| Escape                    | Go back to the message box             |
+
+A key acts only where the message's menu offers the action. A dialog keeps Tab inside it while it is open and returns the focus to the message when it closes.

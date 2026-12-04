@@ -64,9 +64,27 @@ export interface RowActs {
   retry: (m: Message) => void
   // The menu's rows a message's toolbar adds while Shift is held.
   extras: (m: Message) => ContextMenuItem[]
+  // Runs what a key or a click asks of the row, as its menu would at (`x`, `y`): nothing while
+  // the menu does not offer it.
+  press: (m: Message, what: RowPress, x: number, y: number) => void
   // What forwards the message with `key` from the image viewer; null when it is not listed.
   forwardShown: (key: MessageKey) => ((x: number, y: number) => void) | null
   editing: Live<RowEdit | null>
+}
+
+// What a key on a focused message or an Alt+click runs from the row's menu.
+export type RowPress = 'pin' | 'unread' | 'copy'
+
+// The menu's action ids of each press: the first the menu offers runs.
+const HOSTED_PRESS: Record<RowPress, readonly string[]> = {
+  pin: ['message_pin', 'message_unpin'],
+  unread: ['message_mark_unread'],
+  copy: ['message_copy_text'],
+}
+const PEER_PRESS: Record<RowPress, readonly string[]> = {
+  pin: ['p2p_message_pin', 'p2p_message_unpin'],
+  unread: ['p2p_message_mark_unread'],
+  copy: ['p2p_message_copy_text'],
 }
 
 // What a toolbar adds while Shift is held, by the menu's action ids.
@@ -202,6 +220,14 @@ const hosted = (account: AccountSession, flags: (list: ComposerList) => Live<Row
         })
         return rows
       },
+      press: (m, what, x, y) =>
+        at(k => {
+          const target = { kind: 'message', message: m, list: k } as const
+          for (const id of HOSTED_PRESS[what]) {
+            const run = actionPress(id, target, account)
+            if (run) return run(x, y)
+          }
+        }),
       forwardShown: id => {
         const k = key()
         const r = root()
@@ -327,6 +353,14 @@ const peer = (place: P2pRoom | P2pDm): RowActsOf =>
         })
         return rows
       },
+      press: (m, what, x, y) =>
+        withStored(m, (p, draft) => {
+          if (p.system) return
+          for (const id of PEER_PRESS[what]) {
+            const run = actionPress(id, target(p, m, draft), account, app)
+            if (run) return run(x, y)
+          }
+        }),
       jump: (n, first) => {
         const id = shown.get().idOf(n)
         if (id === null) return

@@ -914,6 +914,31 @@ export function Dialog({
     if (chrome === 'default' && panel && !panel.contains(document.activeElement))
       panel.focus({ preventScroll: true })
   }, [chrome])
+  // What had the focus as the dialog opened, read before anything in the dialog takes it.
+  const [before] = useState(() => (typeof document === 'undefined' ? null : document.activeElement))
+  const giveBack = useRef<(() => void) | null>(null)
+  // Tab stays inside the dialog while it is the top layer. Once the dialog is gone, focus goes
+  // back to what had it before, unless the user moved it elsewhere; a dialog whose effects run
+  // again keeps the focus where it is.
+  useLayoutEffect(() => {
+    giveBack.current = null
+    const tab = (e: KeyboardEvent) => {
+      const panel = panelRef.current
+      if (e.key === 'Tab' && !e.defaultPrevented && panel && !layerAbove(panel))
+        keepTabInside(panel, e)
+    }
+    window.addEventListener('keydown', tab)
+    return () => {
+      window.removeEventListener('keydown', tab)
+      giveBack.current = () => {
+        const now = document.activeElement
+        const lost = !now || now === document.body
+        if (before instanceof HTMLElement && before !== document.body && before.isConnected && lost)
+          before.focus({ preventScroll: true })
+      }
+      queueMicrotask(() => giveBack.current?.())
+    }
+  }, [before])
   useEscape(onEscape ?? onClose, layer)
   const fit = dialogLayout({
     size,
@@ -928,7 +953,7 @@ export function Dialog({
       <div
         role="dialog"
         aria-modal="true"
-        ref={plays('dialog')}
+        ref={plays('dialog', panelRef)}
         aria-label={title}
         tabIndex={-1}
         className={fit.panel}

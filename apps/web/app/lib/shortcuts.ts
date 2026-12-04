@@ -9,7 +9,7 @@ export interface Shortcut {
   keys: string
   action: string
   // Where it works.
-  where: 'anywhere' | 'composer' | 'messages' | 'selection'
+  where: 'anywhere' | 'composer' | 'messages' | 'focused' | 'selection'
 }
 
 export const SHORTCUTS: Shortcut[] = [
@@ -31,6 +31,21 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: 'Escape', action: 'Mark the conversation as read, close a panel', where: 'anywhere' },
   { keys: 'Shift+Escape', action: 'Mark everything as read', where: 'anywhere' },
   { keys: 'Shift+Click', action: 'Delete without confirming (trash icon)', where: 'messages' },
+  { keys: 'Alt+Click', action: 'Mark unread from the message', where: 'messages' },
+  { keys: 'Up / Down', action: 'Move to the message above or below', where: 'focused' },
+  { keys: 'Home / End', action: 'Move to the first or last message shown', where: 'focused' },
+  { keys: 'PageUp / PageDown', action: 'Move a page of messages', where: 'focused' },
+  { keys: 'R', action: 'Reply', where: 'focused' },
+  { keys: 'E', action: 'Edit your message', where: 'focused' },
+  { keys: 'F', action: 'Forward', where: 'focused' },
+  { keys: 'T', action: 'Open or start the thread', where: 'focused' },
+  { keys: 'P', action: 'Pin or unpin', where: 'focused' },
+  { keys: '+', action: 'Add a reaction', where: 'focused' },
+  { keys: 'Backspace', action: 'Delete (with Shift, without confirming)', where: 'focused' },
+  { keys: 'Mod+C', action: 'Copy the text', where: 'focused' },
+  { keys: 'Alt+Enter', action: 'Mark unread from the message', where: 'focused' },
+  { keys: 'Enter', action: "Open the message's menu", where: 'focused' },
+  { keys: 'Escape', action: 'Go back to the message box', where: 'focused' },
   { keys: 'Mod+Shift+S', action: 'Select messages (on again to stop)', where: 'anywhere' },
   { keys: 'Mod+Click', action: 'Select or unselect a message', where: 'messages' },
   {
@@ -47,8 +62,13 @@ export { isApple }
 
 export const shortcutLabel = (keys: string, apple = isApple()) => keysLabel(keys, apple)
 
-// Shortcuts that share keys in the same place (`anywhere` counts everywhere). Selection mode
-// replaces what plain clicks and Escape do in the message list, so it is its own place.
+// Places that take their keys before the rest of the app: selection mode replaces what plain
+// clicks and Escape do in the message list, and a message with the keyboard focus takes its keys
+// itself.
+const OWN_PLACES: readonly Shortcut['where'][] = ['selection', 'focused']
+
+// Shortcuts that share keys in the same place (`anywhere` counts everywhere but in the places
+// that take their keys first).
 export const conflicts = (list: Shortcut[] = SHORTCUTS) =>
   list.filter((a, i) =>
     list.some(
@@ -56,8 +76,8 @@ export const conflicts = (list: Shortcut[] = SHORTCUTS) =>
         j !== i &&
         a.keys === b.keys &&
         (a.where === b.where ||
-          (a.where === 'anywhere' && b.where !== 'selection') ||
-          (b.where === 'anywhere' && a.where !== 'selection'))
+          (a.where === 'anywhere' && !OWN_PLACES.includes(b.where)) ||
+          (b.where === 'anywhere' && !OWN_PLACES.includes(a.where)))
     )
   )
 

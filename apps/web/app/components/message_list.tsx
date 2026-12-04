@@ -2,6 +2,7 @@
 
 import { Button } from './controls'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { keepTabStop } from '../lib/row_focus'
 import { History } from 'lucide-react'
 import type { Messages, MessagesState } from '../lib/place/messages'
 import type { UnreadSummary } from '../lib/unread_banner'
@@ -115,6 +116,10 @@ export function MessageList({
     beforePage?.()
     list.loadOlder()
   }
+  // One row is the list's tab stop, whichever rows the list shows now.
+  useEffect(() => {
+    if (contentRef.current) keepTabStop(contentRef.current)
+  })
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Announce
@@ -141,11 +146,12 @@ export function MessageList({
         inset="ends"
         look={loading ? 'invisible overflow-y-auto' : 'overflow-y-auto'}
         place="flex-1"
+        data-message-scroll=""
       >
         {intro}
         {empty}
         <LightboxList rows={lightbox.rows} forward={lightbox.forward}>
-          <div ref={contentRef}>
+          <div ref={contentRef} data-message-list="">
             {pagesOnSight
               ? positioned &&
                 ends &&

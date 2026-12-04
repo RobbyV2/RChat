@@ -89,6 +89,7 @@ import { PollVotersDialog } from '../components/poll_card'
 import { MissedDialog, ScheduledDialog } from '../components/scheduled'
 import { CallBanner, ExpandedCallPane } from '../components/voice_grid'
 import { AnnouncementBanner } from '../components/announcements'
+import { SkipLink } from '../components/skip_link'
 import { Banners } from '../components/banners'
 import { DrawerClose, useDrawerSwipe } from '../components/drawer'
 import { InvitePage } from '../components/invite_card'
@@ -665,6 +666,7 @@ function Chat() {
       className="flex h-app flex-col overflow-hidden safe-x"
       style={paneVars(widths) as CSSProperties}
     >
+      <SkipLink />
       <AnnouncementBanner />
       {narrow && <PhoneNavigation id={phoneId} page={page} show={phone.show} />}
       <div

@@ -7,7 +7,7 @@ import { tooltipText } from '../lib/controls'
 
 import { Button, LinkButton } from './controls'
 import { UNREADABLE_TEXT } from '../lib/sealing'
-import { memo, type ReactNode } from 'react'
+import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   Check,
   CircleAlert,
@@ -37,7 +37,9 @@ import type { Face } from '../lib/place/looks'
 import { useAuthor, useNameColor } from '../lib/place/use_looks'
 import { personCalled, notAName, unnamed } from '../lib/names'
 import { MessageEditor, editAction } from './message_editor'
-import type { EditBinding } from '../lib/place/row_acts'
+import type { EditBinding, RowPress } from '../lib/place/row_acts'
+import { focusComposerOf, holdTabStop, moveRowFocus, releaseRowFocus } from '../lib/row_focus'
+import { rowKeyAct } from '../lib/row_keys'
 import { RowFiles } from './row_files'
 import { MessageToolbar, type ToolbarAction } from './message_toolbar'
 import { KeyAvatar } from './p2p/p2p_badge'
@@ -239,6 +241,9 @@ export const timeMeta = (ts: number) => (
   <MessageTime ts={ts} className="shrink-0 text-xs text-on-surface-variant" />
 )
 
+// A message with the keyboard focus: a ring inside its row, so the rows around never cover it.
+const rowFocusCls = '-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary'
+
 // A message that mentions you: a warm wash and a bar on its left edge, in both themes.
 export const mentionRowCls =
   'bg-mention before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-mention-bar hover:bg-mention-hover'
@@ -265,6 +270,8 @@ export interface RowHandlers {
   remove: (m: Message, skipConfirm: boolean) => void
   // The menu's rows the toolbar adds while Shift is held.
   extras?: (m: Message) => ContextMenuItem[]
+  // Runs what a key or an Alt+click asks of the row's menu, as the menu would at a point.
+  press?: (m: Message, what: RowPress, x: number, y: number) => void
   // Sends a failed message again, where sends can fail in place.
   retry?: (m: Message) => void
 }
@@ -510,12 +517,59 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       </span>
     )
   const status = props.sent ? <Sent {...props} /> : null
+  // The keys of the row while it has the focus itself: a control inside it keeps its own.
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const row = e.currentTarget
+    if (e.target !== row) return
+    const act = rowKeyAct(e)
+    if (!act) return
+    const { left, top } = row.getBoundingClientRect()
+    const [x, y] = [left + 24, top + 24]
+    if (act.kind === 'copy') {
+      // Selected text is the browser's to copy.
+      if (window.getSelection()?.toString()) return
+      on.press?.(m, 'copy', x, y)
+    } else if (act.kind === 'move') moveRowFocus(row, act.to)
+    else if (act.kind === 'leave') focusComposerOf(row)
+    else if (act.kind === 'menu') on.menu(m, x, y)
+    else if (act.kind === 'edit') {
+      if ((props.canEdit || props.canEditAlt) && !isNotice(m)) on.edit(m)
+    } else if (act.kind === 'reply') {
+      if (props.canReply && canQuote(m)) on.reply(m)
+    } else if (act.kind === 'forward') {
+      if (props.canForward) on.forward(m)
+    } else if (act.kind === 'thread') {
+      if (props.thread !== null && !isNotice(m)) on.thread(m)
+    } else if (act.kind === 'delete') {
+      if (canDelete) on.remove(m, act.skipConfirm)
+    } else if (act.kind === 'react')
+      row.querySelector<HTMLElement>('[data-toolbar] [aria-haspopup="dialog"]')?.click()
+    else on.press?.(m, act.kind, x, y)
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  // Alt+click marks the conversation unread from the row, except on a control, link or media.
+  const onClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || doubleClickSkips(e.target, '')) return
+    e.preventDefault()
+    on.press?.(m, 'unread', e.clientX, e.clientY)
+  }
   return (
     <div ref={ARRIVES} data-row data-mid={m.id} data-event={props.event}>
       {divider && <UnreadDivider />}
       <div
         ref={playsOn('message.send', props.sent === 'pending' ? 0 : 1)}
         {...longPress((x, y) => on.menu(m, x, y))}
+        tabIndex={-1}
+        data-row-focus=""
+        onFocus={e => {
+          if (e.target === e.currentTarget) holdTabStop(e.currentTarget)
+        }}
+        onBlur={e => {
+          if (e.target === e.currentTarget && e.relatedTarget) releaseRowFocus(e.currentTarget)
+        }}
+        onKeyDown={editing ? undefined : onKey}
+        onClick={onClick}
         onDoubleClick={
           doubleClick && !editing
             ? e => {
@@ -531,7 +585,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         }
         data-flash={flash ? '' : undefined}
         data-mentioned={mentioned ? '' : undefined}
-        className={`group relative ${groupPadCls(first, last)} ${mentioned ? mentionRowCls : inThread ? 'hover:bg-surface-container' : 'hover:bg-surface-container-low'}`}
+        className={`group relative ${rowFocusCls} ${groupPadCls(first, last)} ${mentioned ? mentionRowCls : inThread ? 'hover:bg-surface-container' : 'hover:bg-surface-container-low'}`}
       >
         {m.reply_to && (
           <ReplyPreview

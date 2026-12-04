@@ -296,4 +296,21 @@ placeContract(rowActs, (kind, world) => {
     const opened = world().ann.account.store.getState().contextMenu
     expect([(opened?.items.length ?? 0) > 0, opened?.header]).toEqual([true, 'quick'])
   })
+
+  test('a press runs what the menu of the row offers, and nothing the menu leaves out', () => {
+    const { theirs } = seat(world(), 'main')
+    const { account, app } = world().ann
+    const marked: (string | number)[] = []
+    if (hosted)
+      account.store.setState({
+        markUnread: async (_list: string, m: Message) => void marked.push(m.id),
+      } as never)
+    else if (app) app.p2pDm.markUnread = async (id: string) => void marked.push(id)
+    acts('main').press(theirs, 'unread', 0, 0)
+    expect(marked).toEqual([hosted ? theirs.id : 'e5'])
+    // A reply in a hosted thread is not where a conversation's unread mark starts.
+    if (!hosted) return
+    acts('thread').press(seat(world(), 'thread').own, 'unread', 0, 0)
+    expect(marked.length).toBe(1)
+  })
 })
