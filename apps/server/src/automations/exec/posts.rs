@@ -151,6 +151,41 @@ pub(super) async fn owner(run: &Run<'_>) -> sqlx::Result<Option<User>> {
         .map(|u| u.plain()))
 }
 
+/// Whether the run's owner has Manage messages in `channel` of the run's server, with their
+/// access to it.
+pub(super) async fn moderates_in(run: &Run<'_>, channel: i64) -> Result<bool, ApiError> {
+    let Some(user) = owner(run).await? else {
+        return Ok(false);
+    };
+    moderates(&run.state.db, &user, run.server, channel).await
+}
+
+/// Whether `user` has Manage messages in `channel` of `server`, with their access to it: a channel
+/// they can't open, or one of another server, is `false`.
+pub(crate) async fn moderates(
+    db: &crate::db::Db,
+    user: &User,
+    server: &str,
+    channel: i64,
+) -> Result<bool, ApiError> {
+    let resolved = match crate::api::access::resolve_channel(
+        db,
+        channel,
+        Some(user),
+        &crate::api::access::Proof::none(),
+    )
+    .await
+    {
+        Ok(resolved) => resolved,
+        Err(e) if e.failed() => return Err(e),
+        Err(_) => return Ok(false),
+    };
+    if resolved.server().name() != server {
+        return Ok(false);
+    }
+    resolved.moderates_messages(db).await
+}
+
 pub(super) fn num(id: &Option<Id>) -> Option<i64> {
     match id {
         Some(Id::Num(n)) => Some(*n),

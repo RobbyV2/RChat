@@ -10,6 +10,7 @@ mod undo;
 pub use channels::{Placed, RENAME_EVERY};
 pub use moderation::Allowed;
 pub use posts::AutoPost;
+pub(crate) use posts::moderates;
 
 use rchat_automation::access;
 use rchat_automation::budget;

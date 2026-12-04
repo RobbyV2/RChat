@@ -2453,6 +2453,42 @@ async fn a_guard_deletes_an_automation_post_as_the_member_its_run_answered_to() 
     }
 }
 
+#[tokio::test]
+async fn deleting_a_message_needs_manage_messages_in_its_channel() {
+    for w in worlds("delete_channel_right").await {
+        exec(
+            w.db(),
+            &format!(
+                "INSERT INTO channel_perms(channel_id, subject, allow, deny) VALUES({}, 'u:bob', 0, {})",
+                w.general,
+                Perm::DeleteMessages as i64
+            ),
+        )
+        .await;
+        let id = save(
+            &w,
+            Some("bob"),
+            honeypot(&w, json!([{"aid": "d", "type": "delete_message"}])),
+        )
+        .await;
+        let at = now(w.db()).await;
+        let sent = sent_by(&w, "carol", at).await;
+        queue::run_due(&w.state).await.expect("run");
+        assert_eq!(
+            int(
+                w.db(),
+                &format!("SELECT COUNT(*) FROM messages WHERE id = {sent}")
+            )
+            .await,
+            1,
+            "bob doesn't manage messages in the channel"
+        );
+        let (_, detail) = last_run(&w, id).await;
+        assert_eq!(detail["skipped"][0]["why"], json!("cant_act"), "{detail}");
+        w.done().await;
+    }
+}
+
 mod changes;
 mod cleanup;
 mod guards;

@@ -539,14 +539,14 @@ async fn strip_roles(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
     Ok(Acted::Done)
 }
 
-/// Deletes the event's message. An automation's post counts as written by the member its run
-/// answered to, and a webhook's or one no member's act led to by no member (`access::author`):
-/// then the owner's rights decide.
+/// Deletes the event's message, where the owner has Manage messages in its channel. An
+/// automation's post counts as written by the member its run answered to, and a webhook's or one
+/// no member's act led to by no member (`access::author`): then the owner's rights decide.
 async fn delete_message(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
     let Some(rchat_automation::eval::Id::Num(id)) = run.ev.and_then(|e| e.message.clone()) else {
         return Ok(Acted::Skipped(Skip::Gone));
     };
-    let Some(row) = sqlx::query("SELECT m.author, m.webhook_id FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = $1 AND c.server = $2")
+    let Some(row) = sqlx::query("SELECT m.author, m.webhook_id, m.channel_id FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = $1 AND c.server = $2")
         .bind(id)
         .bind(run.server)
         .fetch_optional(&run.state.db)
@@ -554,7 +554,11 @@ async fn delete_message(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
     else {
         return Ok(Acted::Skipped(Skip::Gone));
     };
-    let (author, webhook): (String, Option<i64>) = (row.try_get(0)?, row.try_get(1)?);
+    let (author, webhook, channel): (String, Option<i64>, i64) =
+        (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);
+    if !super::posts::moderates_in(run, channel).await? {
+        return Ok(Acted::CantAct(author));
+    }
     let poster = match (author.starts_with("@auto:"), webhook) {
         (true, _) => Poster::Automation,
         (false, Some(_)) => Poster::Webhook,

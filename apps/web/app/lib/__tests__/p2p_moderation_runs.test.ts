@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { consent, NO_RUNS } from '../automation_device'
 import { p2pAutomations } from '../automation_source'
-import { KICK, ROLES } from '../p2p/acl/rules'
+import { CHANNELS, KICK, MESSAGES, ROLES } from '../p2p/acl/rules'
 import type { Summary } from '../p2p/acl/summary'
 import type { ServerCtx } from '../p2p/server/context'
 import {
@@ -217,4 +217,50 @@ describe('runners on the net', () => {
     expect(ofKick(d.node.ik)?.c.via).toEqual({ auto: other.ok.id })
     expect(ofKick(d.node.ik)?.auto).toBeUndefined()
   }, 240_000)
+
+  test('deleting a message needs the author and the runner to delete messages in its channel', async () => {
+    await loadAutomation()
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const c = await makeMember(hub, 'Cora', clock)
+    const room = await a.servers.create('Guild')
+    await joinWithCode(clock, a, room, b)
+    await joinWithCode(clock, a, room, c)
+    const ch = general(a, room)
+    const mods = await a.servers.createRole(room, {
+      name: 'Mods',
+      color: null,
+      bits: CHANNELS | MESSAGES,
+    })
+    await a.servers.assignRole(room, b.node.ik, mods)
+    const run = (): ModRun => ({
+      s: a.servers.sumOf(room),
+      author: b.node.ik,
+      me: a.node.ik,
+      event: {
+        kind: 'message_sent',
+        at: 1,
+        channel: ch,
+        member: { name: c.node.ik },
+        message: 'm',
+      },
+      memberRole: null,
+      writer: c.node.ik,
+    })
+    const remove = (kind: 'delete_message' | 'block'): ModAction => ({
+      aid: 'x',
+      kind,
+      seconds: 0,
+      purgeH: 0,
+      thenUnban: false,
+      reason: '',
+    })
+    expect(mayCarry(run(), remove('delete_message'))).toBe(true)
+    expect(mayCarry(run(), remove('block'))).toBe(true)
+    await a.servers.setOverwrite(room, ch, `r:${mods}`, 0, MESSAGES)
+    expect(mayCarry(run(), remove('delete_message'))).toBe(false)
+    expect(mayCarry(run(), remove('block'))).toBe(false)
+  })
 })

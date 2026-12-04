@@ -739,3 +739,37 @@ async fn a_join_guard_ends_the_membership_before_any_broadcast_or_notice() {
         w.done().await;
     }
 }
+
+#[tokio::test]
+async fn a_guard_blocks_only_where_its_owner_manages_messages() {
+    for w in worlds("guard_channel_right").await {
+        save(
+            &w,
+            Some("bob"),
+            json!({
+                "name": "Ads",
+                "trigger": {"type": "message_sent", "channels": "all", "guard": true},
+                "conditions": [{"type": "keywords", "list": ["promo"]}],
+                "actions": [{"aid": "b", "type": "block", "message": "No ads"}]
+            }),
+        )
+        .await;
+        assert_eq!(
+            refusal(try_send(&w, "carol", "a promo code").await),
+            blocked("No ads")
+        );
+        exec(
+            w.db(),
+            &format!(
+                "INSERT INTO channel_perms(channel_id, subject, allow, deny) VALUES({}, 'u:bob', 0, {})",
+                w.general,
+                Perm::DeleteMessages as i64
+            ),
+        )
+        .await;
+        try_send(&w, "carol", "another promo code")
+            .await
+            .expect("bob doesn't manage messages here, so his guard doesn't block");
+        w.done().await;
+    }
+}

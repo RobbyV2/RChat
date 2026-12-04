@@ -291,24 +291,35 @@ fn decide(
 }
 
 /// The verdict with only the guards whose owners view `channel`: a guard never reads or acts
-/// where its owner can't.
+/// where its owner can't, and blocks only where its owner has Manage messages.
 async fn owners_view(
     state: &AppState,
     rules: &Rules,
     server: &str,
     channel: i64,
     verdict: Verdict,
-) -> sqlx::Result<Verdict> {
+) -> Result<Verdict, ApiError> {
     let mut kept: Vec<Fired> = Vec::new();
-    for fired in verdict.fired {
+    for mut fired in verdict.fired {
         let owner = number(&fired.id)
             .and_then(|id| rules.get(id))
             .and_then(|e| e.owner.clone());
-        if let Some(owner) = owner
-            && member_views(&state.db, server, channel, &owner).await?
-        {
-            kept.push(fired);
+        let Some(owner) = owner else {
+            continue;
+        };
+        if !member_views(&state.db, server, channel, &owner).await? {
+            continue;
         }
+        if fired.blocks {
+            let user = crate::db::get_user(&state.db, &owner).await?;
+            fired.blocks = match user {
+                Some(user) => {
+                    super::exec::moderates(&state.db, &user.plain(), server, channel).await?
+                }
+                None => false,
+            };
+        }
+        kept.push(fired);
     }
     let blocker = kept.iter().find(|f| f.blocks).and_then(|f| number(&f.id));
     let rule_message = blocker

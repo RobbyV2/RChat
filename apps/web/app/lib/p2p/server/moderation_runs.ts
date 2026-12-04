@@ -1,6 +1,6 @@
 import type { AutoEvent } from '../../automation'
 import { isRecord } from '../../bytes'
-import { assignBit, canView, MESSAGES, timeouts } from '../acl/rules'
+import { assignBit, canView, MESSAGES, mayDelete, timeouts } from '../acl/rules'
 import type { Summary } from '../acl/summary'
 import { mayRun, needsOf, type Standing } from '../automation_runner'
 import { chanFactsOf, memberOf, membershipOf, permsOf, rankOf, roleRank } from '../state'
@@ -106,7 +106,8 @@ const holds = (r: ModRun, target: string, role: string) => {
 
 // Whether the author and this runner may both carry out `a` on the event here: each views the
 // event's channel, holds what it needs and outranks the member it acts on (`mayRun`). A timeout
-// needs a room whose rules read timeouts; a hold needs the Member role.
+// needs a room whose rules read timeouts; a hold needs the Member role; deleting the message
+// needs each to delete messages in its channel.
 export const mayCarry = (r: ModRun, a: ModAction): boolean => {
   const needs = needsOf(a.kind, r.s.rules)
   const target = targetOf(r, a)
@@ -132,9 +133,10 @@ export const mayCarry = (r: ModRun, a: ModAction): boolean => {
     case 'strip_roles':
       return ranks && joined
     case 'kick':
+      return ranks
     case 'delete_message':
     case 'block':
-      return ranks
+      return ranks && !!ch && [r.author, r.me].every(ik => mayDelete(chanFactsOf(r.s), ik, ch))
   }
 }
 
