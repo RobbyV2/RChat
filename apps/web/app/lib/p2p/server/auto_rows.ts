@@ -6,6 +6,7 @@ import type { P2pMessage } from '../dm'
 import { historyFor, nameOf } from '../state'
 import { assembled, memberRole } from './admission'
 import type { ServerCtx } from './context'
+import { orderedDeps } from './chain_order'
 import { roomDocs } from './docs'
 import { readPosts, rendersLocally, varsOf } from './post_runs'
 import { systemRow } from './types'
@@ -98,14 +99,16 @@ export async function withRunnerPosts(
   recs: readonly EventRecord[],
   rows: P2pMessage[]
 ): Promise<P2pMessage[]> {
-  const claimed = recs.some(r => {
+  const claimed = recs.filter(r => {
     const c = r.type === 'msg' ? serverWire(r).c : null
     return isRecord(c) && c.via !== undefined
   })
-  if (!claimed) return rows
+  if (!claimed.length) return rows
   const docs = await roomDocs(cx, room).catch(() => null)
   if (!docs) return rows
-  const { hidden, named } = readPosts(cx.sumOf(room), docs, recs)
+  const deps = new Map<string, string[]>()
+  for (const r of claimed) deps.set(r.id, await orderedDeps(cx, r, ['msg']))
+  const { hidden, named } = readPosts(cx.sumOf(room), docs, recs, deps)
   return rows
     .filter(m => !hidden.has(m.id))
     .map(m => {

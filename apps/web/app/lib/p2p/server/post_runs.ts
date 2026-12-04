@@ -175,14 +175,22 @@ const docName = (held: Held<AutoDoc>) => {
 }
 
 // What a reader shows of the runner posts among `recs`: the ids hidden as later copies of a
-// slot, and the automation's name of each post it believes. Shared rules must be ready.
-export function readPosts(s: Summary, docs: Docs, recs: readonly EventRecord[]) {
+// slot, and the automation's name of each post it believes, the posts ordered by `deps` (each
+// one's parents, chain_order.ts). Shared rules must be ready.
+export function readPosts(
+  s: Summary,
+  docs: Docs,
+  recs: readonly EventRecord[],
+  deps: ReadonlyMap<string, readonly string[]>
+) {
   const claimed = recs.filter(r => r.type === 'msg' && viaOf(contentOf(r)) !== null)
   const named = new Map<string, string>()
   const hidden = new Set<string>()
   if (!claimed.length) return { hidden, named }
   const held = new Map(claimed.map(r => [r.id, believedDoc(s, docs, r)]))
-  const order = topoOrder(claimed.map(r => ({ id: r.id, deps: serverWire(r).ev.prev ?? [] })))
+  const order = topoOrder(
+    claimed.map(r => ({ id: r.id, deps: [...(deps.get(r.id) ?? serverWire(r).ev.prev ?? [])] }))
+  )
   const pos = new Map(order.map((id, i) => [id, i]))
   const out = collapseSlots(
     claimed.map(r => {
