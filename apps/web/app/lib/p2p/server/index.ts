@@ -87,6 +87,7 @@ import * as reports from './reports'
 import * as admission from './admission'
 import * as runner from './runner'
 import * as notices from './notices'
+import * as checkpoints from './checkpoints'
 import * as presses from './press_runs'
 import * as runLog from './run_log'
 import type { AutoEvent } from '../../automation'
@@ -260,6 +261,7 @@ export class Servers {
           IDBKeyRange.bound([room, -Infinity], [room, Infinity])
         ),
       stateWanted: room => this.wanted(room),
+      checkpoints: checkpoints.serving(ctx(this)),
       onHeads: link => this.heard(link),
       onStored: (room, _from, added) => void this.stored(room, added).catch(() => {}),
       onDelivered: room => {
@@ -524,6 +526,7 @@ export class Servers {
       if (!r.legacy) void presses.pressesDue(ctx(this), r.id).catch(() => {})
       if (!rt || r.legacy) continue
       storage.tick(ctx(this), r, rt, now)
+      checkpoints.tick(ctx(this), r.id)
     }
   }
 

@@ -59,9 +59,11 @@ import {
 import { isQuotaError } from '../sync'
 import { MOVED_TEXT, MOVING_TEXT, STORAGE_FULL_TEXT } from '../dm'
 import type { ServerCtx } from './context'
+import { verifying } from './checkpoints'
 import {
   SERVER,
   SYNC_TEXT,
+  VERIFYING_TEXT,
   ServerError,
   newShortId,
   EVERYONE_BITS,
@@ -108,6 +110,9 @@ export async function emitNow(
   if (rt.conflict) throw new ServerError(CONFLICT_TEXT)
   // A copy transferred to a new one takes nothing but leaving.
   if (cx.sumOf(room).upgraded && t !== 'leave') throw new ServerError(TRANSFERRED_TEXT)
+  // Shown from a checkpoint not verified yet: content, our join, marks and leaving only.
+  if ((opts.L ?? 'a') === 'a' && !['join', 'mark', 'leave'].includes(t) && verifying(cx, room))
+    throw new ServerError(VERIFYING_TEXT)
   const dev = keyId(author.dk.pk)
   const L = opts.L ?? 'a'
   const chainNow = async () =>

@@ -220,6 +220,7 @@ const view: ServerView = {
   joinWait: null,
   conflict: false,
   syncing: null,
+  checkpoint: null,
   upgraded: false,
   disputed: false,
   next: null,

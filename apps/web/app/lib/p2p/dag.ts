@@ -725,6 +725,62 @@ export const unindexAll = async (
   return bytes
 }
 
+// The ACL events of an adopted checkpoint (acl_room_checkpoint.ts), in its order: stored without
+// their records and marked as an import is (`imp`), so a start before verification ended checks
+// each one whole and decides it again. Those stored already stay as they are.
+export const putAdopted = async (
+  db: P2pDatabase,
+  room: string,
+  rows: readonly { id: string; wire: WireV2; aseq: number }[],
+  receivedAt: number
+) => {
+  for (let at = 0; at < rows.length; at += 500) {
+    const tx = db.transaction(['rooms', 'events', 'meta'], 'readwrite')
+    const events = tx.objectStore('events')
+    const meta = tx.objectStore('meta')
+    let r = await tx.objectStore('rooms').get(room)
+    if (!r || r.kind !== 'server') {
+      tx.abort()
+      return
+    }
+    let n = 0
+    let bytes = 0
+    for (const { id, wire, aseq } of rows.slice(at, at + 500)) {
+      if (await events.get(id)) continue
+      const ev = wire.ev
+      const seq = r.lastSeq + 1 + n
+      const effTs = effTsOf(ev.ts, receivedAt, [])
+      await events.put({
+        id,
+        room,
+        type: ev.t,
+        sender: ev.a,
+        wire: wire as unknown as Wire,
+        depth: aseq,
+        effTs,
+        sortKey: sortKeyOf(effTs, aseq, id),
+        receivedAt,
+        seq,
+        redacted: false,
+        layer: 'a',
+        dev: ev.dev,
+        dseq: ev.seq,
+        aseq,
+        imp: true,
+      })
+      const ck = chainKey(room, ev.dev)
+      const chain = (await meta.get(ck)) as DevChain | undefined
+      if (ev.seq >= (chain?.seq ?? -1))
+        await meta.put({ ...chain, seq: ev.seq, aprev: id } satisfies DevChain, ck)
+      n++
+      bytes += storedSize(wire as unknown as Wire)
+    }
+    r = await moveCounts(meta, { ...r, lastSeq: r.lastSeq + n }, { n, acl: n, bytes })
+    await tx.objectStore('rooms').put(r)
+    await tx.done
+  }
+}
+
 export const insertServer = async (
   db: P2pDatabase,
   room: string,
@@ -841,7 +897,8 @@ export const insertServer = async (
   }
   if (!acl && ctx.contentRules !== undefined) rec.contentRules = ctx.contentRules
   if (acl && aseq !== undefined) rec.aseq = aseq
-  if (acl && verdict.s === 'A') rec.acl = verdict.rec
+  // A record decided against a checkpoint not verified yet isn't kept (a start decides it again).
+  if (acl && verdict.s === 'A' && !verdict.prov) rec.acl = verdict.rec
   if (!acl && typeof c?.ch === 'string') rec.chan = c.ch
   // Aimed at an event of another room held here: what we hold decides it, not the wire, so the
   // relay may be honest: refused, no strike.

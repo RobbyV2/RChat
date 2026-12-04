@@ -5,9 +5,13 @@
 // arrival over k (trapezoids from 0). Last, the cold reload of the whole universe. `--batch B`
 // takes one delta() per B arrivals, or sooner once `--lag` ms of arrivals are in, as a page
 // does for the events of one answer (`server.copyLagMs`); the default B = 1 is one per arrival.
+// `--checkpoint`: joining through an owner's checkpoint instead: the signer's pass over the
+// reloaded store, the transfer's size, and the joiner's time to usable (the transfer parsed, its
+// records restored, the first evaluation and summary); verifying it costs the join above.
 // Usage: bun apps/web/scripts/p2p_bench/join.ts [--events N] [--members M] [--arrivals 30]
-//   [--samples 10 | --at k1,k2,...] [--batch 1] [--lag 1000]
+//   [--samples 10 | --at k1,k2,...] [--batch 1] [--lag 1000] [--checkpoint]
 import { AclRoom } from '../../app/lib/p2p/acl_room'
+import { restoreForm } from '../../app/lib/p2p/acl_room_checkpoint'
 import { universe, type Item } from './gossip'
 import { args, binds, emit, f1, gc, heapMb, LIM, mean, med, wireOf } from './world'
 
@@ -137,6 +141,50 @@ emit('join', {
   first_summary_ms: f1(s3 - s2),
   reload_ms: f1(s3 - s0),
 })
+if (a.flag('checkpoint')) {
+  // Bench events carry no wires: their ids stand in for signatures.
+  const sigs = Object.fromEntries(items.map(it => [it.e.id, it.e.id]))
+  const c0 = performance.now()
+  const signed = reloaded.checkpointForm(sigs)!
+  const c1 = performance.now()
+  const { ids, recs, packed, front } = signed.form
+  const json = JSON.stringify({ ids, recs, packed, front })
+  const events = JSON.stringify(items.map(it => wireOf(it.e)))
+  let packedIds = 0
+  for (const p of packed)
+    packedIds += p.v.length + p.e.length + p.x.length + p.rf.length + p.pc.length
+  gc()
+  const j0 = performance.now()
+  const form = JSON.parse(json) as typeof signed.form
+  const j1 = performance.now()
+  const joiner = new AclRoom('g0', { binds, agreed: LIM })
+  const ok = restoreForm(
+    joiner.r,
+    items.map(it => it.e),
+    form
+  )
+  const j2 = performance.now()
+  joiner.r.state()
+  const j3 = performance.now()
+  joiner.delta()
+  const j4 = performance.now()
+  emit('join', {
+    kind: 'checkpoint',
+    shape: u.shape,
+    members: u.members,
+    events: n,
+    adopted: ok,
+    pass_ms: f1(c1 - c0),
+    transfer_form_mb: f1(json.length / 2 ** 20),
+    transfer_events_mb: f1(events.length / 2 ** 20),
+    packed_ids: packedIds,
+    parse_ms: f1(j1 - j0),
+    restore_ms: f1(j2 - j1),
+    first_eval_ms: f1(j3 - j2),
+    first_summary_ms: f1(j4 - j3),
+    usable_ms: f1(j4 - j0),
+  })
+}
 emit('join', {
   kind: 'join',
   shape: u.shape,

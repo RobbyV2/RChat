@@ -30,6 +30,7 @@ import type { Check, InsertBatch } from '../sync'
 import type { ServerCtx } from './context'
 import { followStore } from './sealing'
 import { storeDue } from './storage'
+import { holdRefused } from './checkpoints'
 import { sizeOfWire, type ServerArrival } from './types'
 import { type Rt, syncPart } from './rt'
 import { malformed, unentitled } from '../strike'
@@ -334,6 +335,11 @@ export async function decide(
     case 'M':
       return { status: 'invalid', why: 'auth' }
     case 'R':
+      // Against a checkpoint not verified yet: offered again when verification ends.
+      if (out.prov) {
+        holdRefused(cx, room, id, w)
+        return { status: 'quota' }
+      }
       return cx.reject(room, id, out.why)
     case 'P': {
       // Parents stored here that the evaluator doesn't hold (it lost the room): load it again.

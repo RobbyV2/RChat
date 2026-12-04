@@ -115,6 +115,8 @@ const DEFAULTS = {
     // one link asks for isn't asked for on another for pullHoldMs, unless the link closes.
     pullLinks: 3,
     pullHoldMs: 30_000,
+    // A checkpoint transfer larger than this isn't served or taken (the joiner syncs without).
+    cpMaxBytes: 64 * MIB,
   },
   gossip: {
     perRoom: 8,
@@ -284,6 +286,13 @@ const DEFAULTS = {
     // Events of one answer from a peer are decided before the page's copy of the state takes
     // what they changed; a run left out of it this long is brought in first.
     copyLagMs: 1000,
+    // Owner devices offer a checkpoint of a server of at least checkpointMin ACL events, at most
+    // once per checkpointMs; a joiner refused one asks again after checkpointRetryMs; verification
+    // admits verifyStep events between the page's requests.
+    checkpointMin: 2000,
+    checkpointMs: 30 * MIN,
+    checkpointRetryMs: 10 * MIN,
+    verifyStep: 500,
     codeTtls: [HOUR, DAY, 7 * DAY, 30 * DAY],
     // Entries per `migrate` chunk (chunks within the 16 KiB of a migrate event); how long a new
     // copy links with the old copy's members after we joined it; the ACL events of a new owner's
@@ -598,6 +607,7 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
     rangesHeads: [1, 100_000],
     pullLinks: [1, 8],
     pullHoldMs: [5000, 10 * MIN],
+    cpMaxBytes: [MIB, GIB],
   },
   gossip: {
     perRoom: [2, 32],
@@ -718,6 +728,10 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
     joinWaitMs: [5000, 10 * MIN],
     saveMs: [100, MIN],
     copyLagMs: [0, MIN],
+    checkpointMin: [1, 10_000_000],
+    checkpointMs: [0, DAY],
+    checkpointRetryMs: [MIN, DAY],
+    verifyStep: [1, 100_000],
     codeTtls: [fixed(HOUR), fixed(DAY), fixed(7 * DAY), fixed(30 * DAY)],
     migratePer: fixed(200),
     settleMs: [10 * MIN, 7 * DAY],

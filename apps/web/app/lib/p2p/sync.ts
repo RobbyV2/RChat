@@ -114,6 +114,7 @@ export interface SyncDeps {
   // date once, when the answer is in (`done`), instead of after each.
   batch?: (link: Link) => InsertBatch
   serving?: Serving
+  checkpoints?: CpServing
   // Servers: the ACL heads, sent with `heads` and pulled first, and ACL events we wait for (the
   // missing parents of pending events); every ACL event id held, for set reconciliation.
   stateHeads?: (room: string) => Promise<string[]>
@@ -136,6 +137,22 @@ export interface SyncDeps {
   quotaFull?: () => boolean
   // Runs before each batch is stored; lets a test stand in for a slow device.
   pace?: () => Promise<void>
+}
+
+// Checkpoint transfers (server/checkpoints.ts): what we serve to joiners, a chunk at a time, and
+// what we want as one.
+export interface CpServing {
+  // We serve one for `room` (our heads say so: 'cp').
+  has: (room: string) => boolean
+  // Chunk `at` of ours and how many there are; null: none now.
+  chunk: (room: string, at: number) => { n: number; data: string } | null
+  // We want one for `room` now (we hold none of its history).
+  wanted: (room: string) => boolean
+  // One for `room` is coming or being taken in: its state pulls wait.
+  busy: (room: string) => boolean
+  // Chunk `at` of `n` from `from` arrived (n 0: it has none): the next to ask for, or null (done,
+  // or given up: we sync as without one).
+  take: (room: string, from: string, at: number, n: number, data: string) => number | null
 }
 
 export interface InsertBatch {
@@ -198,6 +215,11 @@ export class Link {
   recNeed: string[] = []
   recAt = -Infinity
   recSet: { set: IdSet; at: number } | null = null
+  // The peer serves checkpoints ('cp'); the chunk we asked it for, and what it served us of ours.
+  peerCp = false
+  cpAsked = false
+  cpAt: number | null = null
+  cpServed = 0
   // The peer said no to history until it sends heads again.
   held = false
   headsQueued = false
@@ -222,7 +244,8 @@ const strArray = (x: unknown, max: number, ok: (v: unknown) => boolean): string[
 const isRid = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
 
 // What this version adds: 'hd', a digest of the lists in `heads` frames and changes against the
-// last frame on the link; servers, 'rs': ACL state reconciled by ranges (reconcile.ts).
+// last frame on the link; servers, 'rs': ACL state reconciled by ranges (reconcile.ts), and 'cp':
+// a checkpoint served to joiners (`cpq` asks for a chunk, `cp` carries it).
 export const SYNC_CAPS = ['hd', 'rs']
 // A peer's ids are kept this long for the questions of one reconciliation.
 const REC_KEEP_MS = 30_000
@@ -291,6 +314,8 @@ export class Sync {
   // Ids a pull asks for, per room: the link asking, until when. Another link doesn't ask for
   // them meanwhile, and a state pull of another link names them as held (its walk stops there).
   private flying = new Map<string, Map<string, { link: Link; until: number }>>()
+  // The link a room's checkpoint comes from while it does (state pulls wait).
+  private cpFrom = new Map<string, Link>()
   private headsTimers = new Map<string, unknown>()
   private t: (name: string) => string
 
@@ -312,6 +337,8 @@ export class Sync {
     s.on(this.t('push'), m => this.onPush(m, s))
     s.on(this.t('ack'), m => this.onAck(m, s))
     s.on(this.t('typing'), m => this.onTypingMsg(m, s))
+    s.on(this.t('cpq'), m => this.onCpq(m, s))
+    s.on(this.t('cp'), m => this.onCp(m, s))
   }
 
   ready(s: Session) {
@@ -349,6 +376,7 @@ export class Sync {
   private close(link: Link) {
     if (link.closed) return
     link.closed = true
+    if (this.cpFrom.get(link.room) === link) this.cpDone(link, true)
     // What it was pulling, another link asks for.
     const fl = this.flying.get(link.room)
     if (fl) {
@@ -465,7 +493,8 @@ export class Sync {
       msg.heads = heads
       if (this.deps.stateHeads) msg.state = state
     }
-    msg.caps = this.deps.stateIds ? SYNC_CAPS : SYNC_CAPS.filter(c => c !== 'rs')
+    const caps = this.deps.stateIds ? SYNC_CAPS : SYNC_CAPS.filter(c => c !== 'rs')
+    msg.caps = this.deps.checkpoints?.has(link.room) ? [...caps, 'cp'] : caps
     if (ask) msg.ask = true
     link.sentHeads = heads
     link.sentState = state
@@ -497,6 +526,7 @@ export class Sync {
     if (!caps || (m.hd !== undefined && !isDigest(m.hd))) return s.strike(malformed('heads'))
     if (caps.includes('hd')) link.peerHd = true
     if (caps.includes('rs')) link.peerRs = true
+    link.peerCp = caps.includes('cp')
     const list = (x: unknown) => (x === undefined ? [] : strArray(x, max, isEventId))
     let heads: string[] | null
     let state: string[] | null
@@ -526,6 +556,8 @@ export class Sync {
       void this.sendHeads(link, false, true)
     }
     this.deps.onHeads?.(link)
+    if (link.peerCp && !this.cpFrom.has(link.room) && this.deps.checkpoints?.wanted(link.room))
+      this.askCp(link, 0)
     // One check at a time: a burst of heads frames costs one walk, with the newest heads.
     if (link.headsQueued) return
     link.headsQueued = true
@@ -587,6 +619,7 @@ export class Sync {
 
   private pull(link: Link, from: string[], state = false) {
     if (link.closed || link.requests.size >= this.limits.requests) return
+    if (state && (this.cpFrom.has(link.room) || this.deps.checkpoints?.busy(link.room))) return
     if ([...link.requests.values()].some(r => r.kind === 'want')) return
     if (!state && link.pulled >= this.limits.horizon) return this.deps.onState?.(link.room)
     // State pulls spread over at most `pullLinks` links at once.
@@ -694,6 +727,64 @@ export class Sync {
     if (want.length) this.pull(link, [...new Set(want)])
     // Caught up: the horizon counts history again from here, not live catch-ups.
     else if (!room?.missing.length) link.pulled = 0
+  }
+
+  // ----- Checkpoints -----
+
+  // Asks for chunk `at`; a peer that doesn't answer within pullHoldMs is given up on.
+  private askCp(link: Link, at: number) {
+    this.cpFrom.set(link.room, link)
+    link.cpAsked = true
+    link.cpAt = at
+    this.send(link, { t: this.t('cpq'), room: link.room, at })
+    this.deps.clock.set(() => {
+      if (link.cpAt === at && this.cpFrom.get(link.room) === link) this.cpDone(link, true)
+    }, this.limits.pullHoldMs)
+  }
+
+  // The checkpoint from `link` is in, or given up on (`lost`): the room's history comes as without
+  // one.
+  private cpDone(link: Link, lost = false) {
+    this.cpFrom.delete(link.room)
+    link.cpAt = null
+    if (lost) this.deps.checkpoints?.take(link.room, link.ik, 0, 0, '')
+    for (const l of this.linksOf(link.room)) void this.fillGaps(l).catch(() => {})
+  }
+
+  // A joiner asks for a chunk of our checkpoint: each at most twice per link.
+  private onCpq(m: Message, s: Session) {
+    const link = this.linkFor(s, m.room)
+    if (!link) return
+    if (!Number.isSafeInteger(m.at) || (m.at as number) < 0) return s.strike(malformed('cpq'))
+    const c = this.deps.checkpoints?.chunk(link.room, m.at as number) ?? null
+    if (c && ++link.cpServed > 2 * c.n) return s.strike(volume('cpq'))
+    this.send(link, {
+      t: this.t('cp'),
+      room: link.room,
+      at: m.at,
+      n: c?.n ?? 0,
+      data: c?.data ?? '',
+    })
+  }
+
+  private onCp(m: Message, s: Session) {
+    const link = this.linkFor(s, m.room)
+    if (!link) return
+    // An answer after we gave up on it is let go; one we never asked for is a strike.
+    if (link.cpAt === null && link.cpAsked) return
+    if (link.cpAt === null || m.at !== link.cpAt) return s.strike(unentitled('cp'))
+    const { n, data } = m
+    if (
+      !Number.isSafeInteger(n) ||
+      (n as number) < 0 ||
+      typeof data !== 'string' ||
+      data.length > this.limits.responseBytes
+    )
+      return s.strike(malformed('cp'))
+    link.cpAt = null
+    const next = this.deps.checkpoints?.take(link.room, link.ik, m.at, n as number, data) ?? null
+    if (next !== null && !link.closed) return this.askCp(link, next)
+    this.cpDone(link)
   }
 
   // ----- Reconciling ACL state by ranges -----

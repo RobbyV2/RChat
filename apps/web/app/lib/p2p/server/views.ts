@@ -58,6 +58,8 @@ import {
   type Membership,
 } from '../state'
 import type { ServerCtx } from './context'
+import { verifyState } from './checkpoints'
+import type { Verify } from '../acl_room_checkpoint'
 import { p2pAbout } from '../../server_about'
 import { parseP2pMemberList } from '../../member_list'
 import { parseRoomColors } from '../../server_colors'
@@ -105,9 +107,18 @@ export interface ViewEnv {
   frozen(): boolean
   voice(): ServerView['voice']
   syncing(): boolean
+  // A checkpoint shown while it is verified, or refuted (checkpoints.ts).
+  checkpoint?(): ServerView['checkpoint']
   now(): number
   lim: Pick<Local, 'display' | 'server'>
 }
+
+const checkpointNote = (v: Verify | null): ServerView['checkpoint'] =>
+  v === 'verifying'
+    ? { kind: 'verifying' }
+    : typeof v === 'object' && v
+      ? { kind: 'mismatch', signer: v.mismatch.signer, dev: v.mismatch.dev }
+      : null
 
 export function view(cx: ServerCtx, room: string): ServerView | null {
   const r = cx.rooms.get(room)
@@ -124,6 +135,7 @@ export function view(cx: ServerCtx, room: string): ServerView | null {
     frozen: () => cx.frozen(room),
     voice: () => cx.voice.channels(room),
     syncing: () => !!cx.sync.pullingState(room),
+    checkpoint: () => checkpointNote(verifyState(cx, room)),
     now: () => cx.clock.now(),
     lim: cx.local,
   })
@@ -335,6 +347,7 @@ export function serverView(
     joinWait: rt?.joinWait ?? null,
     conflict: rt?.conflict ?? false,
     syncing: env.syncing() ? s.count : null,
+    checkpoint: env.checkpoint?.() ?? null,
     upgraded: s.upgraded,
     disputed: (s.upgrades?.length ?? 0) > 1,
     next: r.next ?? null,

@@ -92,6 +92,7 @@ export const LEGACY_TEXT = 'Created with an earlier test version. Recreate it.'
 export const UPDATE_TEXT = 'Update the app to take part'
 
 export const SYNC_TEXT = 'Waiting to sync. Try again in a moment.'
+export const VERIFYING_TEXT = 'Available when verification finishes.'
 
 export const OLD_GONE_TEXT = 'The old copy was removed from this device'
 
@@ -496,6 +497,9 @@ export interface ServerView {
   joinWait: string | null
   conflict: boolean
   syncing: number | null
+  // Shown from a checkpoint while it is verified, or a checkpoint verification refuted (its
+  // signer and the device that signed).
+  checkpoint: { kind: 'verifying' } | { kind: 'mismatch'; signer: string; dev: string } | null
   // Transferred to a new copy (read-only now), more than one upgrade (the user picks),
   // the copy we followed, and the copy a new one follows.
   upgraded: boolean

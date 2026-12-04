@@ -1,0 +1,197 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { recsDigest, signedBytes, type Checkpoint, type Transfer } from '../p2p/acl/checkpoint'
+import { b64u } from '../p2p/canonical'
+import { claimedId2, type WireV2 } from '../p2p/event_v2'
+import type { Message } from '../p2p/frames'
+import { sign } from '../p2p/keys'
+import type { Session } from '../p2p/session'
+import type { ServerCtx } from '../p2p/server/context'
+import * as checkpoints from '../p2p/server/checkpoints'
+import type { CpServing, Sync } from '../p2p/sync'
+import {
+  general,
+  Hub,
+  joinWithCode,
+  limits,
+  makeMember,
+  ManualClock,
+  pump,
+  stopAll,
+  type Member,
+} from './p2p_server_net'
+
+// Joining through a checkpoint: a joiner that holds none of a server's history takes an owner's
+// checkpoint from a peer, shows the server at once marked verifying, and verifies it in the
+// background; a lying one is discarded and its signer reported; an older peer is never asked.
+
+afterEach(stopAll)
+
+const cx = (m: Member) => m.servers as unknown as ServerCtx
+const syncOf = (m: Member) => (m.servers as unknown as { sync: Sync }).sync
+const hostOf = (m: Member) => (m.servers as unknown as ServerCtx).host
+// The checkpoints a member's sync serves (the object it was made with).
+const servingOf = (m: Member) =>
+  (syncOf(m) as unknown as { deps: { checkpoints: CpServing } }).deps.checkpoints
+
+// Members whose owners serve checkpoints of small servers at once.
+const member = async (hub: Hub, name: string, clock: ManualClock) => {
+  const m = await makeMember(hub, name, clock)
+  const l = limits(m)
+  l.server.checkpointMin = 5
+  l.server.checkpointMs = 0
+  l.server.verifyStep = 10
+  return m
+}
+
+// A server with `n` renames (ACL events; a lone owner makes at most 24 before others acknowledge
+// them), and its owner's checkpoint of it.
+const server = async (clock: ManualClock, a: Member, n: number) => {
+  const room = await a.servers.create('Big')
+  for (let i = 0; i < n; i++) await a.servers.setName(room, `Big ${i}`)
+  checkpoints.offer(cx(a), room)
+  await pump(clock, () => checkpoints.serving(cx(a)).has(room), 'checkpoint built')
+  return room
+}
+
+const refusal = async (fn: () => Promise<unknown>) => {
+  try {
+    await fn()
+    return null
+  } catch (e) {
+    return (e as Error).message
+  }
+}
+
+// Verification steps wait until released.
+const gate = (m: Member) => {
+  const host = hostOf(m)
+  const real = host.verifyStep.bind(host)
+  let open = false
+  host.verifyStep = async (room, now, budget) =>
+    open ? real(room, now, budget) : { done: null, delta: null, state: 'verifying' as const }
+  return () => {
+    open = true
+  }
+}
+
+describe('joining through a checkpoint', () => {
+  test('the joiner shows the server while verifying, posts and joins, and other ACL actions wait', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await member(hub, 'Alice', clock)
+    const b = await member(hub, 'Bob', clock)
+    const room = await server(clock, a, 15)
+    const release = gate(b)
+    await joinWithCode(clock, a, room, b)
+    expect(checkpoints.verifyState(cx(b), room)).toBe('verifying')
+    expect(b.servers.view(room)?.name).toBe('Big 14')
+    expect(
+      b.servers
+        .view(room)
+        ?.members.map(m => m.ik)
+        .sort()
+    ).toEqual([a.node.ik, b.node.ik].sort())
+    await b.servers.send(room, { ch: general(b, room), body: 'hello while verifying' })
+    expect(await refusal(() => b.servers.setName(room, 'Mine'))).toBe(
+      'Available when verification finishes.'
+    )
+    release()
+    await pump(clock, () => checkpoints.verifyState(cx(b), room) === 'verified', 'verified', 60_000)
+    expect(b.servers.view(room)?.name).toBe('Big 14')
+    await b.servers.send(room, { ch: general(b, room), body: 'after' })
+    await pump(
+      clock,
+      async () =>
+        (await a.servers.loadChannel(room, general(a, room))).messages.some(
+          m => m.body === 'hello while verifying'
+        ),
+      'a got the message'
+    )
+  }, 120_000)
+
+  test("a lying owner's checkpoint is discarded and reported to who handles reports", async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await member(hub, 'Alice', clock)
+    const b = await member(hub, 'Bob', clock)
+    const room = await server(clock, a, 12)
+    // Alice's device records one rename at another depth than it had, and signs that.
+    const served = servingOf(a)
+    const n = served.chunk(room, 0)!.n
+    const t = JSON.parse(
+      Array.from({ length: n }, (_, i) => served.chunk(room, i)!.data).join('')
+    ) as Transfer
+    const k = t.recs.findIndex(r => r.cls !== 'D' && r.depth < 0)
+    t.recs[k] = { ...t.recs[k], depth: t.recs[k].depth - 1 }
+    const author = a.node.author()!
+    const { sig: _s, ...rest } = t.cp
+    const sigs = new Map(t.events.map(e => [claimedId2(e), (e as WireV2).sig]))
+    const c2: Omit<Checkpoint, 'sig'> = {
+      ...rest,
+      recs: recsDigest(
+        t.ids,
+        t.ids.map(id => sigs.get(id)!),
+        t.recs,
+        t.packed
+      ),
+    }
+    t.cp = { ...c2, sig: b64u(sign(author.dk.sk, signedBytes(c2))) }
+    const json = JSON.stringify(t)
+    served.chunk = (r, at) => (r === room && at === 0 ? { n: 1, data: json } : null)
+    await joinWithCode(clock, a, room, b)
+    await pump(
+      clock,
+      () => typeof checkpoints.verifyState(cx(b), room) === 'object',
+      'verification ended',
+      60_000
+    )
+    expect(checkpoints.verifyState(cx(b), room)).toEqual({
+      mismatch: { signer: a.node.ik, dev: t.cp.dev, first: t.ids[k] },
+    })
+    expect(b.servers.view(room)?.name).toBe('Big 11')
+    await pump(
+      clock,
+      async () =>
+        (await a.servers.reports(room)).some(
+          r => r.from === b.node.ik && r.about.kind === 'member' && r.reason === 'checkpoint'
+        ),
+      'the report arrived',
+      60_000
+    )
+  }, 120_000)
+
+  test('an older peer is never asked for a checkpoint and never sent one', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await member(hub, 'Alice', clock)
+    const b = await member(hub, 'Bob', clock)
+    // Bob's heads lose their caps, and he never asks.
+    const send = (s: Session) => {
+      const out = s.send.bind(s)
+      s.send = (x: Message) => {
+        if (x.t === 'scpq') return Promise.resolve()
+        if (x.t === 'sheads') {
+          const { caps: _c, ...rest } = x
+          return out(rest as Message)
+        }
+        return out(x)
+      }
+    }
+    ;(b.node as unknown as { exts: unknown[] }).exts.unshift({
+      attach: send,
+      ready: () => {},
+    } as never)
+    const room = await server(clock, a, 8)
+    const served = servingOf(a)
+    const chunk = served.chunk
+    let asked = 0
+    served.chunk = (r, at) => {
+      asked++
+      return chunk(r, at)
+    }
+    await joinWithCode(clock, a, room, b)
+    expect(checkpoints.verifyState(cx(b), room)).toBeNull()
+    expect(b.servers.view(room)?.name).toBe('Big 7')
+    expect(asked).toBe(0)
+  }, 120_000)
+})

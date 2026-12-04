@@ -4,7 +4,8 @@ import { useAccount } from '../../lib/client/react'
 import { openActionMenu } from '../../lib/actions/menu'
 import { DeviceRows } from '../device_list'
 import { useConfirmation } from '../sso/use_confirmation'
-import { p2pName, roomName } from '../../lib/names'
+import { p2pKey, p2pName, roomName } from '../../lib/names'
+import { fingerprint } from '../../lib/p2p/keys'
 import { identityPerson } from '../../lib/people'
 import { Button, IconButton, ListRow, LinkButton } from '../controls'
 import { localInput } from '../../lib/scheduled'
@@ -257,6 +258,22 @@ function ConflictNote() {
   )
 }
 
+const VERIFYING_HISTORY_TEXT = 'Verifying the server\u2019s history\u2026'
+
+// A checkpoint verification refuted: the verified history shows, and who signed what didn't match.
+function CheckpointNote({ v, signer, dev }: { v: ServerView; signer: string; dev: string }) {
+  return (
+    <Note role="alert" data-p2p-checkpoint-mismatch tone="error">
+      <CircleAlert size={16} className="shrink-0" aria-hidden />
+      <span className="min-w-48 flex-1">
+        This server&rsquo;s history didn&rsquo;t match what <Who room={v.id} ik={signer} /> sent
+        from <Name of={p2pKey(fingerprint(dev).split(' ').slice(0, 2).join(' '))} />. Showing the
+        verified history.
+      </span>
+    </Note>
+  )
+}
+
 // More than one upgrade: the user picks the copy to follow.
 function DisputedNote({ v }: { v: ServerView }) {
   const identity = useP2pApp()!
@@ -359,7 +376,8 @@ function ServerNoticesBody({ v, flush = false }: { v: ServerView; flush?: boolea
     !v.disputed &&
     !asks &&
     !v.carry &&
-    !v.migrateDiff
+    !v.migrateDiff &&
+    !v.checkpoint
   )
     return null
   return (
@@ -376,6 +394,9 @@ function ServerNoticesBody({ v, flush = false }: { v: ServerView; flush?: boolea
       {v.carry && <CarryNote v={v} />}
       {v.migrateDiff && <MigrateDiffNote v={v} />}
       {v.conflict && <ConflictNote />}
+      {v.checkpoint?.kind === 'mismatch' && (
+        <CheckpointNote v={v} signer={v.checkpoint.signer} dev={v.checkpoint.dev} />
+      )}
       {v.mods.map(m => (
         <ModNote key={m.id} v={v} m={m} />
       ))}
@@ -383,6 +404,22 @@ function ServerNoticesBody({ v, flush = false }: { v: ServerView; flush?: boolea
         <ReachedNote key={r.by} v={v} r={r} />
       ))}
       {reapply && <ReapplyNote v={v} />}
+      {v.checkpoint?.kind === 'verifying' && (
+        <Surface
+          as="p"
+          role="status"
+          data-p2p-verifying
+          pad="sm"
+          inset="bar"
+          tone="plain"
+          radius="none"
+        >
+          <Row as="span" gap="sm">
+            <RefreshCw size={12} className={`text-tertiary ${FUNCTIONAL.spin}`} aria-hidden />
+            <span className="text-xs text-on-surface-variant">{VERIFYING_HISTORY_TEXT}</span>
+          </Row>
+        </Surface>
+      )}
       {v.syncing !== null && (
         <Surface
           as="p"
