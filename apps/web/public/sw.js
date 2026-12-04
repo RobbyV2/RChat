@@ -1,4 +1,4 @@
-/* global TransformStream, TextEncoder, crypto, setTimeout, clearTimeout */
+/* global TransformStream, crypto, setTimeout, clearTimeout */
 const CACHE = 'rchat-v3'
 
 const asset = url => url.pathname.startsWith('/_next/static') || url.pathname.startsWith('/icons')
