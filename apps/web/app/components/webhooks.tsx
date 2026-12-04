@@ -219,7 +219,7 @@ export function WebhookProfile({
         aria-hidden
         className={`shrink-0 bg-surface-container-highest ${sheet ? 'h-20' : 'h-14'}`}
       />
-      <Inset pad="lg" inset="sides">
+      <Inset pad="lg" inset={sheet ? 'sides' : 'open-top'}>
         <Stack gap="sm">
           <Lift by="2xl">
             <Row gap="sm" align="end" justify="between">

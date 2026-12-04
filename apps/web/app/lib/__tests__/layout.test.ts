@@ -170,6 +170,10 @@ test('a surface inset at its ends only pads above and below', () => {
   expect(ends.some(w => /^(p|px|pl|pr)-/.test(w))).toBe(false)
 })
 
+test('a surface below a banner pads its sides and bottom and leaves the top open', () => {
+  has(surface({ pad: 'lg', inset: 'open-top' }), 'px-(--space-lg)', 'py-(--space-lg)', 'pt-0')
+})
+
 test('a chip surface pads two steps less above and below than at its sides', () => {
   has(surface({ pad: 'md', inset: 'chip' }), 'px-(--space-md)', 'py-(--space-xs)')
   has(surface({ pad: '2xs', inset: 'chip' }), 'px-(--space-2xs)', 'py-0')
