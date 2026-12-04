@@ -92,9 +92,10 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  // A change of ours still waiting to be said is said (to nobody) before the clock goes.
-  await clock.pass(AUDIO_SEND_MS)
+  // Leaving with a camera or a share on is a change too. A change of ours still waiting to be said
+  // is said (to nobody) before the clock goes.
   rtc.leave()
+  await clock.pass(AUDIO_SEND_MS)
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: realNavigator })
   ws.sendVoice = realSend
   ws.ensureConnected = realEnsure
