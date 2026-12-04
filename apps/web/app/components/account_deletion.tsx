@@ -11,9 +11,10 @@ import {
 import { useAccount, useStore } from '../lib/client/react'
 import type { LinkedProvider } from '../lib/types'
 import { ReAuthPrompt } from './backup_phrase/reauth_prompt'
-import { Button, LinkButton } from './controls'
+import { Button } from './controls'
 import { Row, Stack } from './layout'
 import { Dialog } from './ui'
+import { Banner, BannerAction } from './banner'
 import { time } from '../lib/platform/time'
 
 // Settings > Account: asks the instance to delete the account after its wait.
@@ -85,23 +86,18 @@ function DeleteDialog({ links, close }: { links: LinkedProvider[]; close(): void
 }
 
 // The notice at the top of the app while the account waits to be deleted.
-export function DeletionBanner({ className }: { className: string }) {
+export function DeletionBanner() {
   const pending = useStore(s => s.me?.delete_at ?? null)
   const keep = useStore(s => s.keepAccount)
   const covered = useStore(s => s.activeDialog !== null)
   if (pending === null || covered) return null
   return (
-    <div
-      role="status"
-      data-account-deletion="banner"
-      className={`${className} bg-error-container text-on-error-container`}
+    <Banner
+      tone="danger"
+      data={{ 'data-account-deletion': 'banner' }}
+      actions={<BannerAction onClick={() => void keep()}>Keep account</BannerAction>}
     >
-      <Row gap="md" justify="center" wrap>
-        <span className="min-w-0">{deletionNotice(pending, Math.floor(time().now() / 1000))}</span>
-        <LinkButton onClick={() => void keep()} tone="inherit" underlined>
-          Keep account
-        </LinkButton>
-      </Row>
-    </div>
+      {deletionNotice(pending, Math.floor(time().now() / 1000))}
+    </Banner>
   )
 }

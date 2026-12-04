@@ -1,10 +1,8 @@
 'use client'
+import { Banner, BannerAction } from '../banner'
 import { useP2p, useP2pApp, withP2pIdentity } from '../../lib/client/p2p_react'
 import { displayName } from '../../lib/p2p/contacts'
 import { p2pName } from '../../lib/names'
-import { bannerLook } from '../../lib/controls'
-import { LinkButton } from '../controls'
-import { Row } from '../layout'
 import { Name } from '../name'
 import { PeerActorTag } from '../view_actor'
 
@@ -16,28 +14,23 @@ function SasRequestBody() {
   const covered = useP2p(s => s.dialog !== null)
   if (!sas || !contact || covered) return null
   return (
-    <div
-      role="status"
-      data-p2p-sas-request
-      className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
+    <Banner
+      tone="neutral"
+      data={{ 'data-p2p-sas-request': '' }}
+      actor={<PeerActorTag />}
+      actions={
+        <>
+          <BannerAction
+            onClick={() => p2p.openDialog({ kind: 'verify', ik: sas.ik, tab: 'emoji' })}
+          >
+            Compare emoji
+          </BannerAction>
+          <BannerAction onClick={p2p.sasCancel}>Not now</BannerAction>
+        </>
+      }
     >
-      <Row gap="md" lineGap="2xs" wrap justify="center">
-        <PeerActorTag />
-        <span className="min-w-0">
-          <Name of={p2pName(displayName(contact))} /> wants to verify with you
-        </span>
-        <LinkButton
-          onClick={() => p2p.openDialog({ kind: 'verify', ik: sas.ik, tab: 'emoji' })}
-          tone="inherit"
-          underlined
-        >
-          Compare emoji
-        </LinkButton>
-        <LinkButton onClick={p2p.sasCancel} tone="inherit" underlined>
-          Not now
-        </LinkButton>
-      </Row>
-    </div>
+      <Name of={p2pName(displayName(contact))} /> wants to verify with you
+    </Banner>
   )
 }
 

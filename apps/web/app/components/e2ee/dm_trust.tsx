@@ -6,10 +6,8 @@ import { causeText, recentChange, trustOf } from '../../lib/e2ee/trust'
 import { personName } from '../../lib/names'
 import { asAccount } from '../../lib/people'
 import { accountMark } from '../../lib/trust_marks'
-import { bannerLook } from '../../lib/controls'
-import { LinkButton } from '../controls'
-import { Row } from '../layout'
 import { Name } from '../name'
+import { Banner, BannerAction } from '../banner'
 import { TrustShield } from '../trust_mark'
 
 const dateOf = (ms: number) =>
@@ -37,58 +35,30 @@ export function DmTrustBanner({ dm }: { dm: DmSummary }) {
   }, [encrypted, dm.is_self, loadPeer, other.username])
   if (downgraded)
     return (
-      <div
-        role="alert"
-        data-e2ee-downgrade
-        className={`${bannerLook} bg-error-container text-on-error-container`}
-      >
-        <span className="min-w-0">
-          Encryption status of this conversation can&apos;t be verified. Don&apos;t send anything
-          sensitive.
-        </span>
-      </div>
+      <Banner tone="danger" role="alert" data={{ 'data-e2ee-downgrade': '' }}>
+        Encryption status of this conversation can&apos;t be verified. Don&apos;t send anything
+        sensitive.
+      </Banner>
     )
   if (!encrypted || dm.is_self || !record) return null
   const name = <Name of={personName(asAccount(other, 'dm'))} />
   const verify = (
-    <LinkButton
-      onClick={() => open({ kind: 'verify', user: other, tab: 'emoji' })}
-      tone="inherit"
-      underlined
-    >
+    <BannerAction onClick={() => open({ kind: 'verify', user: other, tab: 'emoji' })}>
       Verify
-    </LinkButton>
+    </BannerAction>
   )
   if (state === 'changed')
     return (
-      <div
-        role="alert"
-        data-e2ee-key-changed
-        className={`${bannerLook} bg-error-container text-on-error-container`}
-      >
-        <Row gap="md" lineGap="2xs" wrap justify="center">
-          <span className="min-w-0">
-            {name}&apos;s encryption key changed. Verify again before sending sensitive messages.
-          </span>
-          {verify}
-        </Row>
-      </div>
+      <Banner tone="danger" role="alert" data={{ 'data-e2ee-key-changed': '' }} actions={verify}>
+        {name}&apos;s encryption key changed. Verify again before sending sensitive messages.
+      </Banner>
     )
   if (!recentChange(record, now) || !record.changed_at) return null
   const cause = causeText(record.cause)
   return (
-    <div
-      role="status"
-      data-e2ee-key-notice
-      className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
-    >
-      <Row gap="md" lineGap="2xs" wrap justify="center">
-        <span className="min-w-0">
-          {name}&apos;s encryption key changed on {dateOf(record.changed_at)}.
-          {cause ? ` ${cause}.` : ''}
-        </span>
-        {verify}
-      </Row>
-    </div>
+    <Banner tone="neutral" data={{ 'data-e2ee-key-notice': '' }} actions={verify}>
+      {name}&apos;s encryption key changed on {dateOf(record.changed_at)}.
+      {cause ? ` ${cause}.` : ''}
+    </Banner>
   )
 }

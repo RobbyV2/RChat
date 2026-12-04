@@ -1,4 +1,5 @@
 'use client'
+import { Banner, BannerAction } from './banner'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAccount, useStore } from '../lib/client/react'
 import { client } from '../lib/client/client'
@@ -16,9 +17,7 @@ import { pushSupported } from '../lib/platform/web_notifications'
 import { installedPush, matchingMobile, nativePushShell } from '../lib/platform/mobile_push'
 import { notifications } from '../lib/platform'
 import { errorText } from '../lib/store'
-import { bannerLook } from '../lib/controls'
 import { LinkButton } from './controls'
-import { Row } from './layout'
 import { Loaded, Refreshed, useAccountSource } from './loaded'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { sectionCls } from './ui'
@@ -166,28 +165,28 @@ export function PushBanner({ covered }: { covered: boolean }) {
       {site =>
         site?.enabled &&
         (native ? matchingMobile(app, site.mobile) : site.public_key) && (
-          <div
-            role="status"
-            className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
+          <Banner
+            tone="neutral"
+            data={{ 'data-push-offer': '' }}
+            actor={<ViewActorTag />}
+            actions={
+              <>
+                {allowed !== 'denied' && (
+                  <BannerAction disabled={busy} onClick={enable}>
+                    Enable notifications
+                  </BannerAction>
+                )}
+                <BannerAction
+                  disabled={busy}
+                  onClick={() => run(() => changePushDevice(account, { kind: 'dismiss' }))}
+                >
+                  Dismiss
+                </BannerAction>
+              </>
+            }
           >
-            <Row gap="md" lineGap="2xs" wrap justify="center">
-              <ViewActorTag />
-              <span>{error ?? 'Get notifications for this account when RChat is closed.'}</span>
-              {allowed !== 'denied' && (
-                <LinkButton tone="inherit" underlined disabled={busy} onClick={enable}>
-                  Enable notifications
-                </LinkButton>
-              )}
-              <LinkButton
-                tone="inherit"
-                underlined
-                disabled={busy}
-                onClick={() => run(() => changePushDevice(account, { kind: 'dismiss' }))}
-              >
-                Dismiss
-              </LinkButton>
-            </Row>
-          </div>
+            {error ?? 'Get notifications for this account when RChat is closed.'}
+          </Banner>
         )
       }
     </Refreshed>

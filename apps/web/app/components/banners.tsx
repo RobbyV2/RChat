@@ -14,9 +14,9 @@ import { SasRequest } from './p2p/sas_request'
 import { LabelText } from './instance_badge'
 import { NoticeStack } from './notice_stack'
 import { time } from '../lib/platform/time'
-import { bannerLook } from '../lib/controls'
-import { Row } from './layout'
-import { LinkButton } from './controls'
+import type { RChatState } from '../lib/store_types'
+import { Banner, BannerAction, BannerStack } from './banner'
+import { ConnectionBanner, StreamerBanner } from './app_banners'
 import dynamic from 'next/dynamic'
 import { pushSupported } from '../lib/platform/web_notifications'
 
@@ -30,25 +30,18 @@ function TemporaryPassword() {
   const covered = useStore(s => s.activeDialog !== null)
   if (!temporary || covered) return null
   return (
-    <div
-      role="status"
-      data-temporary-password
-      className={`${bannerLook} bg-tertiary-container text-on-tertiary-container`}
-    >
-      <Row gap="md" lineGap="2xs" wrap justify="center">
-        <ViewActorTag />
-        <span className="min-w-0">
-          {temporaryNotice(temporary, Math.floor(time().now() / 1000))}
-        </span>
-        <LinkButton
-          onClick={() => openDialog({ kind: 'settings', section: 'profile' })}
-          tone="inherit"
-          underlined
-        >
+    <Banner
+      tone="notice"
+      data={{ 'data-temporary-password': '' }}
+      actor={<ViewActorTag />}
+      actions={
+        <BannerAction onClick={() => openDialog({ kind: 'settings', section: 'profile' })}>
           Change it
-        </LinkButton>
-      </Row>
-    </div>
+        </BannerAction>
+      }
+    >
+      {temporaryNotice(temporary, Math.floor(time().now() / 1000))}
+    </Banner>
   )
 }
 
@@ -60,49 +53,51 @@ function AccountBanners() {
   const modal = useStore(s => s.activeDialog !== null)
   return (
     <>
+      {error && (
+        <Banner tone="danger" role="alert" actor={<ViewActorTag />}>
+          <LabelText text={error} />
+        </Banner>
+      )}
+      {toast && !error && <Toast toast={toast} />}
+      <ConnectionBanner />
       <SessionNoticeBanner covered={!!error || !!toast} />
       {push && pushSupported() && <PushBanner covered={!!error || !!toast || modal} />}
       {!error && !toast && <TemporaryPassword />}
-      {!error && !toast && <DeletionBanner className={bannerLook} />}
+      {!error && !toast && <DeletionBanner />}
       {!error && !toast && <E2eeBanners />}
       {!error && !toast && !modal && <SasRequest />}
-      {error && (
-        <div role="alert" className={`${bannerLook} bg-error-container text-on-error-container`}>
-          <ViewActorTag />
-          <LabelText text={error} />
-        </div>
-      )}
-      {toast && !error && (
-        <div
-          ref={plays('toast')}
-          role="status"
-          className={`${bannerLook} banner-toast bg-inverse-surface text-inverse-on-surface`}
-        >
-          <ViewActorTag peer={toast.peer} />
-          <LabelText text={toast.text} />
-          {toast.name && (
-            <>
-              {' '}
-              <Name of={personCalled(toast.name)} look="font-medium" />
-            </>
-          )}
-        </div>
-      )}
     </>
   )
 }
 
+// A short message after something was done, until it fades.
+function Toast({ toast }: { toast: NonNullable<RChatState['toast']> }) {
+  return (
+    <Banner tone="inverse" ref={plays('toast')} actor={<ViewActorTag peer={toast.peer} />}>
+      <LabelText text={toast.text} />
+      {toast.name && (
+        <>
+          {' '}
+          <Name of={personCalled(toast.name)} look="font-medium" />
+        </>
+      )}
+    </Banner>
+  )
+}
+
+// The banners at the top of the screen: each signed-in account's, and this device's.
 export function Banners() {
   const sessions = useLiveSessions()
   return (
     <div className="banner-stack">
-      <div>
+      <BannerStack>
         {sessions.map(session => (
           <AccountProvider key={session.renderKey} session={session}>
             <AccountBanners />
           </AccountProvider>
         ))}
-      </div>
+        <StreamerBanner />
+      </BannerStack>
       <NoticeStack sessions={sessions} />
     </div>
   )

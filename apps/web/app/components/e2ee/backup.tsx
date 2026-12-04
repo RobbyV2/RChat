@@ -1,12 +1,12 @@
 'use client'
+import { Banner, BannerAction } from '../banner'
 import { useState } from 'react'
 import { useStore } from '../../lib/client/react'
 import { FULL, MISMATCH, NO_BACKUP, NO_PHRASE, restoringText } from '../../lib/e2ee/backup'
 import { backupOffered } from '../../lib/slices/e2ee'
 import { errorText } from '../../lib/slices/ctx'
-import { bannerLook } from '../../lib/controls'
 import { PhraseInput } from '../backup_phrase/phrase_input'
-import { Button, LinkButton } from '../controls'
+import { Button } from '../controls'
 import { Row, Stack } from '../layout'
 import { ViewActorTag } from '../view_actor'
 import { Dialog, FieldError } from '../ui'
@@ -117,34 +117,24 @@ export function BackupBanners() {
   return (
     <>
       {restoring && (
-        <div
-          role="status"
-          data-e2ee-restoring
-          className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
-        >
-          <Row gap="md" lineGap="2xs" wrap justify="center">
-            <ViewActorTag />
-            <span className="min-w-0">{restoringText(restoring)}</span>
-          </Row>
-        </div>
+        <Banner tone="neutral" data={{ 'data-e2ee-restoring': '' }} actor={<ViewActorTag />}>
+          {restoringText(restoring)}
+        </Banner>
       )}
       {offered && (
-        <div
-          role="status"
-          data-e2ee-backup-offer
-          className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
+        <Banner
+          tone="neutral"
+          data={{ 'data-e2ee-backup-offer': '' }}
+          actor={<ViewActorTag />}
+          actions={
+            <>
+              <BannerAction onClick={() => openE2ee({ kind: 'backup' })}>Back up</BannerAction>
+              <BannerAction onClick={notNow}>Not now</BannerAction>
+            </>
+          }
         >
-          <Row gap="md" lineGap="2xs" wrap justify="center">
-            <ViewActorTag />
-            <span className="min-w-0">Back up your encryption keys with your backup phrase</span>
-            <LinkButton onClick={() => openE2ee({ kind: 'backup' })} tone="inherit" underlined>
-              Back up
-            </LinkButton>
-            <LinkButton onClick={notNow} tone="inherit" underlined>
-              Not now
-            </LinkButton>
-          </Row>
-        </div>
+          Back up your encryption keys with your backup phrase
+        </Banner>
       )}
     </>
   )

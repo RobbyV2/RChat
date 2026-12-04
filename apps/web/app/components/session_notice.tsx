@@ -5,10 +5,8 @@ import { dismissSignIn, newSignIn } from '../lib/account_sessions'
 import { known, sendTo } from '../lib/asks'
 import { useAccount, useStore } from '../lib/client/react'
 import { openAccountNotice } from '../lib/client/notice_owner'
-import { bannerLook } from '../lib/controls'
 import { errorText } from '../lib/store'
-import { LinkButton } from './controls'
-import { Row } from './layout'
+import { Banner, BannerAction } from './banner'
 import { Refreshed, useAccountSource } from './loaded'
 import { ViewActorTag } from './view_actor'
 
@@ -28,49 +26,47 @@ export function SessionNoticeBanner({ covered }: { covered: boolean }) {
     <Refreshed load={load} known={null} what="new sign-ins">
       {(notice, status) =>
         notice ? (
-          <div
-            role="status"
-            className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
-          >
-            <Row gap="md" lineGap="2xs" wrap justify="center">
-              <ViewActorTag />
-              <span>New sign-in: {notice.client}</span>
-              <LinkButton
-                tone="inherit"
-                underlined
-                onClick={() =>
-                  void openAccountNotice(account, () =>
-                    account.store.getState().openDialog({ kind: 'settings', section: 'sessions' })
-                  )
-                }
-              >
-                View sessions
-              </LinkButton>
-              <LinkButton
-                tone="inherit"
-                disabled={busy}
-                onClick={async () => {
-                  if (pending.current) return
-                  pending.current = true
-                  const mark = account.lifetime.sessionMark()
-                  setBusy(true)
-                  try {
-                    await sendTo(account, dismissSignIn(notice.id))
-                    if (mark === account.lifetime.sessionMark()) source.refresh()
-                  } catch (error) {
-                    if (mark === account.lifetime.sessionMark())
-                      account.store.getState().showToast(errorText(error))
-                  } finally {
-                    pending.current = false
-                    setBusy(false)
+          <Banner
+            tone="neutral"
+            actor={<ViewActorTag />}
+            actions={
+              <>
+                <BannerAction
+                  onClick={() =>
+                    void openAccountNotice(account, () =>
+                      account.store.getState().openDialog({ kind: 'settings', section: 'sessions' })
+                    )
                   }
-                }}
-              >
-                Dismiss
-              </LinkButton>
-              {status}
-            </Row>
-          </div>
+                >
+                  View sessions
+                </BannerAction>
+                <BannerAction
+                  disabled={busy}
+                  onClick={async () => {
+                    if (pending.current) return
+                    pending.current = true
+                    const mark = account.lifetime.sessionMark()
+                    setBusy(true)
+                    try {
+                      await sendTo(account, dismissSignIn(notice.id))
+                      if (mark === account.lifetime.sessionMark()) source.refresh()
+                    } catch (error) {
+                      if (mark === account.lifetime.sessionMark())
+                        account.store.getState().showToast(errorText(error))
+                    } finally {
+                      pending.current = false
+                      setBusy(false)
+                    }
+                  }}
+                >
+                  Dismiss
+                </BannerAction>
+                {status}
+              </>
+            }
+          >
+            New sign-in: {notice.client}
+          </Banner>
         ) : null
       }
     </Refreshed>

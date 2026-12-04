@@ -6,15 +6,12 @@ import { ctxFor } from '../../lib/actions/ctx'
 import { openActionMenu } from '../../lib/actions/menu'
 import { runAction } from '../../lib/actions/registry'
 import { alarms } from '../../lib/slices/e2ee'
-import { bannerLook } from '../../lib/controls'
-import { longPress } from '../context_menu'
-import { LinkButton } from '../controls'
-import { Row } from '../layout'
 import { ViewActorTag } from '../view_actor'
 import { Name } from '../name'
 import { personName } from '../../lib/names'
 import { asAccount, pictured } from '../../lib/people'
 import { BackupBanners } from './backup'
+import { Banner, BannerAction } from '../banner'
 
 const dateOf = (secs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(secs * 1000)
@@ -42,78 +39,53 @@ export function E2eeBanners() {
     <>
       <BackupBanners />
       {peer && (
-        <div
-          role="status"
-          data-e2ee-verify-request
-          className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
+        <Banner
+          tone="neutral"
+          data={{ 'data-e2ee-verify-request': '' }}
+          actor={<ViewActorTag />}
+          actions={
+            <>
+              <BannerAction onClick={() => openE2ee({ kind: 'verify', user: peer, tab: 'emoji' })}>
+                Compare emoji
+              </BannerAction>
+              <BannerAction onClick={notNow}>Not now</BannerAction>
+            </>
+          }
         >
-          <Row gap="md" lineGap="2xs" wrap justify="center">
-            <ViewActorTag />
-            <span className="min-w-0">
-              <Name of={personName(asAccount(peer, 'dm'))} /> wants to verify encryption keys with
-              you
-            </span>
-            <LinkButton
-              onClick={() => openE2ee({ kind: 'verify', user: peer, tab: 'emoji' })}
-              tone="inherit"
-              underlined
-            >
-              Compare emoji
-            </LinkButton>
-            <LinkButton onClick={notNow} tone="inherit" underlined>
-              Not now
-            </LinkButton>
-          </Row>
-        </div>
+          <Name of={personName(asAccount(peer, 'dm'))} /> wants to verify encryption keys with you
+        </Banner>
       )}
       {setup === 'needs_key' && (
-        <div
-          role="status"
-          className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
+        <Banner
+          tone="neutral"
+          actor={<ViewActorTag />}
+          actions={<BannerAction onClick={() => openE2ee({ kind: 'setup' })}>Set up</BannerAction>}
         >
-          <Row gap="md" lineGap="2xs" wrap justify="center">
-            <ViewActorTag />
-            <span className="min-w-0">Set up encryption on this device</span>
-            <LinkButton onClick={() => openE2ee({ kind: 'setup' })} tone="inherit" underlined>
-              Set up
-            </LinkButton>
-          </Row>
-        </div>
+          Set up encryption on this device
+        </Banner>
       )}
       {bad ? (
-        <div role="alert" className={`${bannerLook} bg-error-container text-on-error-container`}>
-          <Row gap="md" lineGap="2xs" wrap justify="center">
-            <ViewActorTag />
-            <span className="min-w-0">
-              That approval didn&apos;t come from the device that read this code. Revoke this device
-              from an approved one and sign in again.
-            </span>
-          </Row>
-        </div>
+        <Banner tone="danger" role="alert" actor={<ViewActorTag />}>
+          That approval didn&apos;t come from the device that read this code. Revoke this device
+          from an approved one and sign in again.
+        </Banner>
       ) : (
         pending && (
-          <div
-            role="status"
-            data-e2ee-pending
-            className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
+          <Banner
+            tone="neutral"
+            data={{ 'data-e2ee-pending': '' }}
+            actor={<ViewActorTag />}
+            actions={
+              <>
+                <BannerAction onClick={() => openE2ee({ kind: 'ask' })}>Show code</BannerAction>
+                <BannerAction onClick={() => openE2ee({ kind: 'phrase_approve' })}>
+                  Use backup phrase
+                </BannerAction>
+              </>
+            }
           >
-            <Row gap="md" lineGap="2xs" wrap justify="center">
-              <ViewActorTag />
-              <span className="min-w-0">
-                Approve this device from another device, or with your backup phrase
-              </span>
-              <LinkButton onClick={() => openE2ee({ kind: 'ask' })} tone="inherit" underlined>
-                Show code
-              </LinkButton>
-              <LinkButton
-                onClick={() => openE2ee({ kind: 'phrase_approve' })}
-                tone="inherit"
-                underlined
-              >
-                Use backup phrase
-              </LinkButton>
-            </Row>
-          </div>
+            Approve this device from another device, or with your backup phrase
+          </Banner>
         )
       )}
       {list.map(a => {
@@ -123,39 +95,34 @@ export function E2eeBanners() {
           label: a.label ?? null,
           pending: a.kind === 'own_unapproved',
         }
-        const menu = a.device ? longPress((x, y) => openActionMenu(x, y, target, {}, acct)) : {}
         return (
-          <div
+          <Banner
             key={`${a.kind}:${a.device ?? ''}`}
+            tone="danger"
             role="alert"
-            data-e2ee-alarm={a.kind}
-            className={`${bannerLook} bg-error-container text-on-error-container`}
-            {...menu}
-          >
-            <Row gap="md" lineGap="2xs" wrap justify="center">
-              <ViewActorTag />
-              <span className="min-w-0">{alarmText(a, dateOf(a.at))}</span>
-              {a.kind === 'own_unapproved' && (
+            data={{ 'data-e2ee-alarm': a.kind }}
+            menu={a.device ? (x, y) => openActionMenu(x, y, target, {}, acct) : undefined}
+            actor={<ViewActorTag />}
+            actions={
+              a.kind === 'own_unapproved' && (
                 <>
-                  <LinkButton onClick={() => openE2ee({ kind: 'scan' })} tone="inherit" underlined>
-                    Approve
-                  </LinkButton>
-                  <LinkButton
+                  <BannerAction onClick={() => openE2ee({ kind: 'scan' })}>Approve</BannerAction>
+                  <BannerAction
                     onClick={() =>
                       void runAction(
                         'e2ee_revoke_device',
                         ctxFor(acct.store.getState(), target, 'menu', acct)
                       )
                     }
-                    tone="inherit"
-                    underlined
                   >
                     Revoke
-                  </LinkButton>
+                  </BannerAction>
                 </>
-              )}
-            </Row>
-          </div>
+              )
+            }
+          >
+            {alarmText(a, dateOf(a.at))}
+          </Banner>
         )
       })}
     </>

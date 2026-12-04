@@ -24,7 +24,7 @@ Settings opens from the gear in the server rail, and a search finds any row. App
 - Typing indicators (General): off hides when others type and stops sending yours.
 - Filter profanity (General): masks profanity in the messages and names you see, P2P chats included. It changes only what you see, never what is stored or sent.
 - Links (Privacy): a warning before outside links open, removal of tracking parameters, and domains you trust.
-- Streamer mode (General): blurs server names, usernames and DM names until you hover over them.
+- Streamer mode (General): blurs server names, usernames and DM names until you hover over them. A banner says it is on, with **Turn off**.
 
 The instance may also filter profanity in server content before it is posted, when its admin turned that on. DMs, passwords and P2P content are never filtered by the instance.
 
