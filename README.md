@@ -31,6 +31,9 @@ Runs on Linux, Windows, macOS, iOS, Android and in your browser.
 - File uploads and text-only channels
 - Restricted channels, slow mode, server passwords and invite links
 - Moderation, a profanity filter and a site admin panel
+- Onboarding with server rules, questions and a waiting list
+- Automations for filters, welcomes, role panels, tickets, starboards, sticky messages, logs and server commands
+- Reminders of messages and notes
 - Guests who read public servers, and post or talk where allowed
 - Chat and voice channels that other sites can embed
 - Sensitive channels that ask before they open
@@ -74,6 +77,8 @@ A proxy in front answers on one HTTPS address, the one in `PUBLIC_URL`. It sends
 `server user create <name>` makes an account with a temporary password and `server user reset-password <name>` resets one, also while the server runs (Docker: `docker exec <container> /app/server user create <name>`).
 
 Never run an older release on a database that a newer release upgraded.
+
+An upgrade from 0.4.0 adds tables and changes no server until its owner sets up onboarding or automations. With several copies, finish restarting all of them before a server turns onboarding on.
 
 Encrypted storage is off until a server or DM turns it on; set `ENCRYPTION_KEYS` (see `.env.local.example`) to keep the key off the server.
 

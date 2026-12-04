@@ -35,15 +35,26 @@ The gear next to the server name opens Server settings, and so does a right-clic
 | Uploads         | How long files posted in the server are kept, within the instance's limit.                                                    |
 | Server profiles | What members may set in their own profile in this server.                                                                     |
 | Access          | Join mode, passwords, public reading and guest participation.                                                                 |
+| Onboarding      | Rules, questions and a waiting list for new members.                                                                          |
 | Roles           | Roles, their permissions, looks and order.                                                                                    |
 | Channels        | Channels and categories, with permissions per role and per member.                                                            |
 | Members         | Members, their roles, and admins.                                                                                             |
 | Bans            | Banned accounts.                                                                                                              |
 | Integrations    | Webhooks: incoming ones post into a channel, outgoing ones send the server's events to a URL, where the instance allows them. |
+| Automations     | Automations and presets, see [Automations](/docs/use/automations/).                                                           |
+| Tickets         | The server's open and closed tickets.                                                                                         |
 | Audit log       | Who changed what, kept for `AUDIT_KEEP_DAYS` (90 by default).                                                                 |
 | Delete server   | For members who hold Delete server, in every server but the built-in one.                                                     |
 
 [Channels and roles](/docs/use/channels-and-roles/) lists the permissions that open each part.
+
+## Onboarding
+
+Server settings, Onboarding opens for members with Manage automations or Kick, and members with Manage automations and Manage channels change it. Ask new members to join step by step turns it on. New members then agree to the rules and answer the questions asked Before joining before they can talk; questions asked After joining come once they are in. An answer can give a role. Requirements set an account age and a time in the server, and on hosted servers a backup phrase or single sign-on. Member role is given to everyone who is let in.
+
+Before they are let in, new members read everything everyone can read, or only the waiting room. A channel marked People can talk here before they're let in takes their messages.
+
+With A moderator lets each new member in, new members wait in Waiting to be let in until someone presses Let in. Ask everyone to agree again asks every member to agree to the changed rules before they talk again.
 
 ## Moderation
 
