@@ -241,7 +241,7 @@ export interface EvalResult {
 
 // FI of identity `a` in epoch `epoch` ('' = genesis epoch).
 export const fiOf = (FI: ReadonlyMap<string, number>, a: string, epoch: string) =>
-  FI.get(`${a}|${epoch}`) ?? Infinity
+  FI.size === 0 ? Infinity : (FI.get(`${a}|${epoch}`) ?? Infinity)
 
 // Facts of recorded states read during one evaluation, kept until it ends (it reads each cause's
 // and deny's admission state many times); outside an evaluation a bounded cache holds them.

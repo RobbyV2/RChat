@@ -19,12 +19,16 @@ import {
   type AclEv,
 } from '../p2p/acl/rules'
 import { AGREED, type Agreed } from '../p2p/limits'
+import { genCase } from './acl_model_rules2/gen'
+import { Ix } from '../p2p/acl/reach'
 import {
   AclWorld,
   devOwner,
+  evalSummary,
   MODEL_LIMITS,
   modelDiffAfterEach,
   NONCE,
+  prodReplica,
   testBinds,
 } from './p2p_acl_world'
 
@@ -1371,4 +1375,34 @@ describe('content admission states', () => {
     expect(ok).toBeGreaterThan(64)
     expect(ok).toBeLessThan(256)
   })
+})
+
+describe('evaluations side by side', () => {
+  test('an evaluation that took head-path events, and one of another set before it, equal fresh ones', () => {
+    for (let s = 1; s <= 40; s++) {
+      const pr = prodReplica(genCase(4_000_000 + s, { equivocation: true, maxAdv: 14 }).w)
+      const ix = pr.acl.ix
+      const maskOf = (i: number) => {
+        const { bits } = ix.closure(ix.ev[i].ap)
+        const mS = new Uint8Array(ix.n)
+        for (let x = 0; x < ix.n; x++) if ((bits[x >>> 5] >>> (x & 31)) & 1) mS[x] = 1
+        return mS
+      }
+      const a = maskOf(Math.floor(ix.n / 2))
+      const b = maskOf(ix.n - 1)
+      new FastEval(ix, a).run()
+      const second = evalSummary(new FastEval(ix, b).run())
+      const other = Ix.of([...pr.order], pr)
+      const ob = new Uint8Array(other.n)
+      for (let x = 0; x < ix.n; x++) if (b[x]) ob[other.at.get(ix.ids[x])!] = 1
+      expect(second).toBe(evalSummary(new FastEval(other, ob).run()))
+      const live = pr.acl.evaluation()
+      const cand = ix.ids.map((_, i) => live.candidateIn(i, live.F, live.FI, live.RF, live.PC))
+      const fresh = new FastEval(ix)
+      fresh.run()
+      expect(cand).toEqual(
+        ix.ids.map((_, i) => fresh.candidateIn(i, fresh.F, fresh.FI, fresh.RF, fresh.PC))
+      )
+    }
+  }, 600_000)
 })

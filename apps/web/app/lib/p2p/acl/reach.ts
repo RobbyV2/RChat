@@ -6,6 +6,7 @@ import {
   isFixedT,
   ownersOf,
   permsQ,
+  poster,
   rkey,
   type AclEv,
   type Ctx,
@@ -165,6 +166,10 @@ export class Ix {
   idOps: number[] = []
   deathMemo = new Map<string, number[]>()
   poolIx: (Int32Array | undefined)[] = []
+  // Events with a pool, by poster (owners left out), in index order, and whether each poster's
+  // are a chain (then so are the ones inside any causally closed set: a prefix).
+  poolBy = new Map<string, number[]>()
+  poolChain = new Map<string, boolean>()
   evidence = new Evidence()
 
   constructor(public cx: Ctx) {}
@@ -392,6 +397,19 @@ export class Ix {
       case 'proof':
         this.proofEv.push(i)
         break
+    }
+    if (r.pool) {
+      const p = poster(e)
+      const l = this.poolBy.get(p)
+      if (this.owners.has(p)) {
+        // An owner's pool is never counted.
+      } else if (!l) {
+        this.poolBy.set(p, [i])
+        this.poolChain.set(p, true)
+      } else {
+        if (this.poolChain.get(p) && !this.has(i, l[l.length - 1])) this.poolChain.set(p, false)
+        l.push(i)
+      }
     }
     const intro = introduces(e)
     if (intro.length) {

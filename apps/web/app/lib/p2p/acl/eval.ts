@@ -1542,7 +1542,7 @@ export class FastEval extends Equiv {
       !(e.t === 'device_revoke' && !relayed(e)) &&
       pl.length > ix.cx.lim.poolU
     )
-      this.PC.add(ix.ids[i])
+      this.grewPC(ix.ids[i])
     if (this.candidateIn(i, this.F, this.FI, this.RF, this.PC)) {
       this.X[i] = 1
       return

@@ -127,6 +127,9 @@ export class Equiv {
   order: number[]
   // Headers of dropped events: evidence only.
   hdrs: Hdrs | null = null
+  // Whether identity ops are candidates under this evaluation's own F, FI, RF and PC, by index
+  // (-1: not asked yet); kept once they are final, dropped when PC grows.
+  private idc: Int8Array | null = null
 
   constructor(
     public ix: Ix,
@@ -263,6 +266,7 @@ export class Equiv {
         } else if (x.epoch !== '' && this.RF.has(x.epoch)) this.RF.add(x.id)
       }
     this.PC = this.poolCands()
+    this.idc = null
   }
 
   // Pool candidates (W3(g)): a non-owner's event x other than a rotation or its identity's own
@@ -281,11 +285,15 @@ export class Equiv {
     const ng = H?.list.length ?? 0
     const PC = new Set<string>()
     const preF = (e: AclEv) => e.seq < (F.get(e.dev) ?? Infinity)
-    const byA = new Map<string, number[]>()
-    for (let i = 0; i < n; i++) {
-      const a = poster(ix.ev[i])
-      if (this.inS(i) && ix.rec[i].pool && !ix.owners.has(a)) pushM(byA, a, i)
+    // Posters with pooled events in the set, by their first one; a chain's are a chain here.
+    const byA: [string, number[]][] = []
+    const mS = this.mS
+    for (const [a, all] of ix.poolBy) {
+      if (ix.poolChain.get(a) && !H?.byPoster.has(a)) continue
+      const es = mS ? all.filter(i => mS[i] === 1) : all
+      if (es.length) byA.push([a, es])
     }
+    if (mS) byA.sort((x, y) => x[1][0] - y[1][0])
     let stamp: Int32Array | undefined
     let cur = 0
     let cnt = 0
@@ -516,13 +524,29 @@ export class Equiv {
     if (r.depth >= 0 || e.t === 'genesis') return this.idCand(x, F, FI, RF, PC)
     if (e.seq >= (F.get(e.dev) ?? Infinity)) return true
     if (PC?.has(ix.ids[x])) return true
+    const own = F === this.F && FI === this.FI && RF === this.RF && PC === this.PC
     let n = 0
     for (const y of ix.introEv.get(e.dev) ?? EMPTY) {
       if (!ix.has(x, y) || ix.rec[y].depth < 0) continue
-      if (!this.idCand(y, F, FI, RF, PC)) return false
+      if (!(own ? this.ownIdCand(y) : this.idCand(y, F, FI, RF, PC))) return false
       n++
     }
     return n > 0
+  }
+  private ownIdCand(y: number): boolean {
+    let m = this.idc
+    if (!m || m.length <= y) {
+      const grown = new Int8Array(this.ix.n).fill(-1)
+      if (m) grown.set(m)
+      this.idc = m = grown
+    }
+    if (m[y] < 0) m[y] = this.idCand(y, this.F, this.FI, this.RF, this.PC) ? 1 : 0
+    return m[y] === 1
+  }
+  // PC took `id` (an event on the heads).
+  grewPC(id: string) {
+    this.PC.add(id)
+    this.idc = null
   }
   // X: the candidates no clean witness of another identity acknowledged in good faith.
   voidSet() {
