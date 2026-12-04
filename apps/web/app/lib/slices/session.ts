@@ -237,6 +237,7 @@ export type SessionDeps = { acct: AccountSession } & Pick<
     Servers,
     | 'dropServer'
     | 'ensureMembership'
+    | 'enterServer'
     | 'fetchServer'
     | 'leaveForSafety'
     | 'leaveServerView'
@@ -308,6 +309,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     resetCallEvents,
     recoverCallHistory,
     ensureMembership,
+    enterServer,
     fail,
     fetchPage,
     fetchServer,
@@ -2567,7 +2569,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         const entering = before?.kind !== 'channel' || before.server !== server
         readQueue.flush()
         leaveServerView(server)
-        if (entering) refreshMemberInfo(server)
+        if (entering) enterServer(server)
         enterView(view)
         syncUrl(view, nav)
         get().setViewing(server)

@@ -62,6 +62,9 @@ const seat = (world: ContractWorld, o: Seeded) => {
       loadInteracted: sent('loadInteracted'),
       loadMissingOnline: sent('loadMissingOnline'),
       loadGroup: sent('loadGroup'),
+      openMembers: sent('openMembers'),
+      openGroups: sent('openGroups'),
+      groupsKept: () => false,
       clearGroups: (...a: unknown[]) => void o.calls.push(['clearGroups', ...a]),
     } as unknown as Partial<RChatState>
     ann.account.store.setState(state)
@@ -182,8 +185,7 @@ placeContract(members, (kind, world) => {
     expect(calls).toEqual(
       hosted
         ? [
-            ['loadMembers', world().server, true],
-            ['loadInteracted', world().server, true],
+            ['openMembers', world().server],
             ['clearGroups', world().server],
           ]
         : []

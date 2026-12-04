@@ -345,8 +345,7 @@ const hosted = ({
             if (!started) {
               s.scopeMembers(server, scope)
               started = true
-              void s.loadMembers(server, true)
-              void s.loadInteracted(server, true)
+              void s.openMembers(server)
             }
             const now = serverGroups(detail.roles)
               .map(g => g.id)
@@ -354,7 +353,7 @@ const hosted = ({
             if (now !== ids) {
               ids = now
               loaded = null
-              s.clearGroups(server)
+              if (!s.groupsKept(server, now)) s.clearGroups(server)
               again = true
               continue
             }
@@ -362,9 +361,15 @@ const hosted = ({
             if (has === loaded) break
             loaded = has
             if (!now || has) break
-            for (const id of now.split(',').slice(0, FIRST_GROUPS))
-              void s.loadGroup(server, Number(id), true, FIRST_ROWS)
-            void s.loadGroup(server, 'rest', true)
+            void s.openGroups(
+              server,
+              now,
+              now
+                .split(',')
+                .slice(0, FIRST_GROUPS)
+                .map(id => Number(id)),
+              FIRST_ROWS
+            )
           }
         } finally {
           busy = false

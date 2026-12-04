@@ -997,6 +997,18 @@ export interface RChatState extends E2eeActions {
   // (null: anywhere in the server).
   scopeMembers: (server: string, channel: number | null) => void
   loadInteracted: (server: string, reset?: boolean) => Promise<void>
+  // The member list's own loads as its server opens: what it kept since it was left a moment ago
+  // stays, the rest loads, quietly tried again after a refusal that can pass.
+  openMembers: (server: string) => Promise<void>
+  // Whether the loaded member groups of `server` are those of the group ids `ids`.
+  groupsKept: (server: string, ids: string) => boolean
+  // The first rows of the groups `groups` (of the ids `ids`) and of the rest, as `openMembers`.
+  openGroups: (
+    server: string,
+    ids: string,
+    groups: import('./api').MemberGroup[],
+    rows: number
+  ) => Promise<void>
   ensureMembers: (server: string, usernames: string[]) => Promise<void>
   // Asks again for the member rows of `server` that did not load.
   retryMemberRows: (server: string) => void

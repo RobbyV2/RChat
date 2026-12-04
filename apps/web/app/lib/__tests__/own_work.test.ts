@@ -47,6 +47,17 @@ describe('work tried again quietly', () => {
     expect(await done).toBe(3)
   })
 
+  test('a refusal that asks for a longer wait is tried again only after it', async () => {
+    const clock = new ManualTime(0)
+    const work = failing(1, new ApiError('Too many lookups. Try again later.', 429, undefined, 7))
+    const done = persistently(clock, work.run)
+    await settle()
+    await pass(clock, 6500)
+    expect(work.asked()).toBe(1)
+    await pass(clock, 500)
+    expect(await done).toBe(2)
+  })
+
   test('the last failure is the one handed on', async () => {
     const clock = new ManualTime(0)
     const work = failing(9)

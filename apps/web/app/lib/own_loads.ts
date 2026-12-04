@@ -71,7 +71,7 @@ export interface Persistence {
 }
 
 // Work nobody is waiting on, tried again on its own after a failure that can pass: quietly, a
-// few times, further apart each time. The promise is refused with the last failure, which is
+// few times, further apart each time and never sooner than the instance asked. The promise is refused with the last failure, which is
 // the one worth showing.
 export const persistently = async <T>(
   time: Time,
@@ -82,8 +82,10 @@ export const persistently = async <T>(
     try {
       return await run()
     } catch (error) {
-      if (n >= tries || !live() || !canRetry(refusalOf(error))) throw error
-      await new Promise<void>(done => time.after(firstMs * 2 ** (n - 1), done))
+      const refusal = refusalOf(error)
+      if (n >= tries || !live() || !canRetry(refusal)) throw error
+      const wait = Math.max(firstMs * 2 ** (n - 1), (refusal.retryAfter ?? 0) * 1000)
+      await new Promise<void>(done => time.after(wait, done))
       if (!live()) throw error
     }
   }

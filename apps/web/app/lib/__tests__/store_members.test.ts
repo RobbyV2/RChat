@@ -161,6 +161,51 @@ describe('member lookups for authors', () => {
   })
 })
 
+describe('member lists on a quick return', () => {
+  const lists = (server: string) =>
+    requests.filter(u => new RegExp(`/servers/${server}/(members\\?limit=|interacted)`).test(u))
+
+  test('names asked for in one turn go out in one request', async () => {
+    void st().ensureMembers('s', ['bob'])
+    void st().ensureMembers('s', ['carol', 'bob'])
+    await tick()
+    const lookups = requests.filter(u => asked(u).length > 0)
+    expect(lookups).toHaveLength(1)
+    expect(asked(lookups[0]).sort()).toEqual(['bob', 'carol'])
+    expect(st().memberInfo.s?.carol?.is_admin).toBe(true)
+  })
+
+  test('a server left a moment ago keeps its lists; after a minute away they load again', async () => {
+    useStore.setState({ view: { kind: 'channel', server: 's', channelId: 77 }, members: {} })
+    await st().openMembers('s')
+    await tick()
+    expect(lists('s')).toHaveLength(2)
+    void st().openDm(5)
+    await tick()
+    expect(st().members.s).not.toBeUndefined()
+    requests = []
+    await st().openMembers('s')
+    await tick()
+    expect(lists('s')).toEqual([])
+    await advance(60_000)
+    expect(st().members.s).toBeUndefined()
+    await st().openMembers('s')
+    await tick()
+    expect(lists('s')).toHaveLength(2)
+  })
+
+  test('a list loaded for another channel scope loads again', async () => {
+    useStore.setState({ members: {} })
+    await st().openMembers('s')
+    await tick()
+    requests = []
+    st().scopeMembers('s', 77)
+    await st().openMembers('s')
+    await tick()
+    expect(lists('s')).toHaveLength(2)
+  })
+})
+
 describe('the online section', () => {
   const online = (username: string, on = true): WsEvent =>
     ({

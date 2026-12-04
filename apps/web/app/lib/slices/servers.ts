@@ -46,6 +46,7 @@ import { personCalled } from '../names'
 import { stateLabels } from '../state_labels'
 import type { Paged, RChatState } from '../store_types'
 import { groupFor, groupKey, mapGroups, regroup, serverGroups } from '../member_groups'
+import type { MemberGroup } from '../api'
 import { type RolePlaces, placeRoles, withRole, withRoleEvents } from '../role_looks'
 import { localUntil, type TimeoutWire } from '../timeouts'
 import { cleanTopic } from '../topic'
@@ -666,19 +667,69 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     )
   }
 
+  // How long and how many left servers keep their member lists, and the timers that forget them.
+  const MEMBER_LISTS_KEPT_MS = 60_000
+  const MEMBER_LISTS_KEPT = 8
+  const keptLists = new Map<string, () => void>()
+  // The channel scope each loaded first page of a member list (`m:`) or of the people talked
+  // with (`i:`) was loaded for, and the groups and scope of a server's loaded member groups.
+  const loadedFor = new Map<string, number | null>()
+  const groupsFor = new Map<string, string>()
+  // Names asked for in one turn, per server, sent together.
+  const askingNames = new Map<string, { names: Set<string>; done: Promise<void> }>()
+
+  // Forgets the member list of `server`, the people the reader talked with there and its groups.
+  const dropMemberLists = (server: string) => {
+    keptLists.get(server)?.()
+    keptLists.delete(server)
+    for (const id of [`m:${server}`, `i:${server}`]) {
+      epochs[id] = (epochs[id] ?? 0) + 1
+      loadedFor.delete(id)
+    }
+    groupsFor.delete(server)
+    forgetGroups(server)
+    set(s => ({
+      members: keyed(s.members, server, null),
+      interacted: keyed(s.interacted, server, null),
+    }))
+  }
+
+  // A server left a moment ago keeps its member lists for a quick return; the one left longest
+  // ago goes first past `MEMBER_LISTS_KEPT`.
+  const keepMemberLists = (server: string) => {
+    keptLists.get(server)?.()
+    keptLists.delete(server)
+    keptLists.set(
+      server,
+      acct.time.after(MEMBER_LISTS_KEPT_MS, () => dropMemberLists(server))
+    )
+    for (const [oldest] of keptLists) {
+      if (keptLists.size <= MEMBER_LISTS_KEPT) break
+      dropMemberLists(oldest)
+    }
+  }
+
   const leaveServerView = (next: string | null) => {
     const cur = get().view
     const prev = cur?.kind === 'channel' ? cur.server : null
     if (prev === null || prev === next) return
-    if (previewServer(get()) === prev) forgetPreview(prev)
+    if (previewServer(get()) === prev) {
+      forgetPreview(prev)
+      dropMemberLists(prev)
+      return
+    }
     const { activeDialog } = get()
     if (activeDialog?.kind === 'server_settings' && activeDialog.server === prev) return
-    for (const id of [`m:${prev}`, `i:${prev}`]) epochs[id] = (epochs[id] ?? 0) + 1
-    forgetGroups(prev)
-    set(s => ({
-      members: keyed(s.members, prev, null),
-      interacted: keyed(s.interacted, prev, null),
-    }))
+    keepMemberLists(prev)
+  }
+
+  // The reader opens `server`: what it kept since it was left stays, and the member rows known
+  // from before are asked again only after a longer time away.
+  const enterServer = (server: string) => {
+    const kept = keptLists.get(server)
+    keptLists.delete(server)
+    if (kept) kept()
+    else refreshMemberInfo(server)
   }
 
   const matches = (q: string, ...names: string[]) => {
@@ -763,6 +814,88 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       )
     }
   }
+
+  const membersPage = (server: string, reset: boolean) =>
+    loadPage(
+      `m:${server}`,
+      () => get().members[server] ?? emptyPage<Member>(),
+      writeMembers(server),
+      async cursor => {
+        const since = presenceHub.seq()
+        const rolesSince = roleSeq
+        if (cursor === null) listSince.set(server, since)
+        const scope = scopeOf(server)
+        const epoch = epochs[`m:${server}`]
+        if (cursor === null) loadedFor.delete(`m:${server}`)
+        const page = await live(api.listMembers(server, cursor, {}, scope)).catch(e => {
+          throw banCheck(e, server)
+        })
+        if (cursor === null && epochs[`m:${server}`] === epoch) loadedFor.set(`m:${server}`, scope)
+        if (page.items.at(-1)?.online === false) pastOnline.add(server)
+        else pastOnline.delete(server)
+        noteMemberTimeouts(server, page.items)
+        return {
+          ...page,
+          items: freshRoles(server, presenceHub.fresh(server, page.items, since), rolesSince),
+        }
+      },
+      m => m.username,
+      '',
+      reset
+    )
+
+  const groupPage = (server: string, group: MemberGroup, reset: boolean, limit: number = PAGE) => {
+    const key = groupKey(group)
+    return loadPage(
+      `g:${server}:${key}`,
+      () => get().hoisted[server]?.[key] ?? emptyPage<Member>(),
+      page =>
+        set(s => ({
+          hoisted: { ...s.hoisted, [server]: { ...(s.hoisted[server] ?? {}), [key]: page } },
+        })),
+      async cursor => {
+        const since = presenceHub.seq()
+        const rolesSince = roleSeq
+        const page = await live(
+          api.listGroup(server, group, cursor, cursor === null ? limit : PAGE, scopeOf(server))
+        ).catch(e => {
+          throw banCheck(e, server)
+        })
+        noteMemberTimeouts(server, page.items)
+        // A member whose roles changed while the page loaded may show in another group now.
+        const groups = serverGroups(get().servers[server]?.roles)
+        const items = presenceHub.fresh(server, page.items, since).flatMap(m => {
+          const role_ids = rolesAfter(server, m.username, rolesSince)
+          if (!role_ids) return [m]
+          return groupFor(groups, role_ids) === key ? [{ ...m, role_ids }] : []
+        })
+        return { ...page, items }
+      },
+      m => m.username,
+      '',
+      reset
+    )
+  }
+
+  const interactedPage = (server: string, reset: boolean) =>
+    loadPage(
+      `i:${server}`,
+      () => get().interacted[server] ?? emptyPage<UserRef>(),
+      page => set(s => ({ interacted: { ...s.interacted, [server]: page } })),
+      async cursor => {
+        const scope = scopeOf(server)
+        const epoch = epochs[`i:${server}`]
+        if (cursor === null) loadedFor.delete(`i:${server}`)
+        const page = await live(api.listInteracted(server, cursor, scope)).catch(e => {
+          throw banCheck(e, server)
+        })
+        if (cursor === null && epochs[`i:${server}`] === epoch) loadedFor.set(`i:${server}`, scope)
+        return page
+      },
+      u => u.username,
+      '',
+      reset
+    )
 
   const missedRows = new Map<string, Set<string>>()
 
@@ -943,6 +1076,11 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
   const forget = () => {
     roleLog.clear()
     memberPending = new Set()
+    askingNames.clear()
+    for (const cancel of keptLists.values()) cancel()
+    keptLists.clear()
+    loadedFor.clear()
+    groupsFor.clear()
     bannedHere.clear()
     listSince.clear()
     pastOnline.clear()
@@ -1026,6 +1164,9 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     | 'clearGroups'
     | 'scopeMembers'
     | 'loadInteracted'
+    | 'openMembers'
+    | 'groupsKept'
+    | 'openGroups'
     | 'ensureMembers'
     | 'retryMemberRows'
     | 'loadMissingOnline'
@@ -1474,68 +1615,10 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       }),
     adminDeleteMessage: id => act(async () => void (await api.adminDeleteMessage(id))),
 
-    loadMembers: (server, reset = false) =>
-      act(() =>
-        loadPage(
-          `m:${server}`,
-          () => get().members[server] ?? emptyPage<Member>(),
-          writeMembers(server),
-          async cursor => {
-            const since = presenceHub.seq()
-            const rolesSince = roleSeq
-            if (cursor === null) listSince.set(server, since)
-            const page = await live(api.listMembers(server, cursor, {}, scopeOf(server))).catch(
-              e => {
-                throw banCheck(e, server)
-              }
-            )
-            if (page.items.at(-1)?.online === false) pastOnline.add(server)
-            else pastOnline.delete(server)
-            noteMemberTimeouts(server, page.items)
-            return {
-              ...page,
-              items: freshRoles(server, presenceHub.fresh(server, page.items, since), rolesSince),
-            }
-          },
-          m => m.username,
-          '',
-          reset
-        )
-      ),
+    loadMembers: (server, reset = false) => act(() => membersPage(server, reset)),
 
     loadGroup: (server, group, reset = false, limit = PAGE) =>
-      act(() => {
-        const key = groupKey(group)
-        return loadPage(
-          `g:${server}:${key}`,
-          () => get().hoisted[server]?.[key] ?? emptyPage<Member>(),
-          page =>
-            set(s => ({
-              hoisted: { ...s.hoisted, [server]: { ...(s.hoisted[server] ?? {}), [key]: page } },
-            })),
-          async cursor => {
-            const since = presenceHub.seq()
-            const rolesSince = roleSeq
-            const page = await live(
-              api.listGroup(server, group, cursor, cursor === null ? limit : PAGE, scopeOf(server))
-            ).catch(e => {
-              throw banCheck(e, server)
-            })
-            noteMemberTimeouts(server, page.items)
-            // A member whose roles changed while the page loaded may show in another group now.
-            const groups = serverGroups(get().servers[server]?.roles)
-            const items = presenceHub.fresh(server, page.items, since).flatMap(m => {
-              const role_ids = rolesAfter(server, m.username, rolesSince)
-              if (!role_ids) return [m]
-              return groupFor(groups, role_ids) === key ? [{ ...m, role_ids }] : []
-            })
-            return { ...page, items }
-          },
-          m => m.username,
-          '',
-          reset
-        )
-      }),
+      act(() => groupPage(server, group, reset, limit)),
 
     clearGroups: server => forgetGroups(server),
 
@@ -1544,26 +1627,13 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       else listScope.set(server, channel)
     },
 
-    loadInteracted: (server, reset = false) =>
-      act(() =>
-        loadPage(
-          `i:${server}`,
-          () => get().interacted[server] ?? emptyPage<UserRef>(),
-          page => set(s => ({ interacted: { ...s.interacted, [server]: page } })),
-          cursor =>
-            live(api.listInteracted(server, cursor, scopeOf(server))).catch(e => {
-              throw banCheck(e, server)
-            }),
-          u => u.username,
-          '',
-          reset
-        )
-      ),
+    loadInteracted: (server, reset = false) => act(() => interactedPage(server, reset)),
 
     ensureMembers: async (server, usernames) => {
       const s = get()
       const known = s.memberInfo[server] ?? {}
       const listed = new Set((s.members[server]?.list ?? []).map(m => m.username))
+      const asking = askingNames.get(server)
       const missing = [...new Set(usernames)].filter(
         n =>
           n !== '' &&
@@ -1571,7 +1641,57 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
           !listed.has(n) &&
           !memberPending.has(pendingKey(server, n))
       )
-      if (missing.length) await loadMemberRows(server, missing)
+      if (!missing.length) return
+      if (asking) {
+        for (const n of missing) asking.names.add(n)
+        return asking.done
+      }
+      const names = new Set(missing)
+      const done = Promise.resolve().then(() => {
+        askingNames.delete(server)
+        return loadMemberRows(server, [...names])
+      })
+      askingNames.set(server, { names, done })
+      return done
+    },
+
+    openMembers: server => {
+      const s = get()
+      const at = sessionMark()
+      const quiet = (load: () => Promise<void>) =>
+        act(() =>
+          persistently(acct.time, load, {
+            live: () => at === sessionMark() && !!get().servers[server],
+          })
+        )
+      const kept = (id: string, has: boolean) =>
+        has && loadedFor.has(id) && loadedFor.get(id) === scopeOf(server)
+      return Promise.all([
+        kept(`m:${server}`, !!s.members[server])
+          ? undefined
+          : quiet(() => membersPage(server, true)),
+        kept(`i:${server}`, !!s.interacted[server])
+          ? undefined
+          : quiet(() => interactedPage(server, true)),
+      ]).then(() => undefined)
+    },
+
+    groupsKept: (server, ids) =>
+      !!get().hoisted[server] && groupsFor.get(server) === `${scopeOf(server)}:${ids}`,
+
+    openGroups: (server, ids, groups, rows) => {
+      groupsFor.set(server, `${scopeOf(server)}:${ids}`)
+      const at = sessionMark()
+      const quiet = (load: () => Promise<void>) =>
+        act(() =>
+          persistently(acct.time, load, {
+            live: () => at === sessionMark() && !!get().servers[server],
+          })
+        )
+      return Promise.all([
+        ...groups.map(group => quiet(() => groupPage(server, group, true, rows))),
+        quiet(() => groupPage(server, 'rest', true)),
+      ]).then(() => undefined)
     },
 
     retryMemberRows: server => {
@@ -2084,6 +2204,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     banCheck,
     dropServer,
     ensureMembership,
+    enterServer,
     fetchServer,
     leaveForSafety,
     leaveServerView,
