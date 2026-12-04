@@ -14,6 +14,8 @@ export const APP_ACTIONS = [
   'mentionDown',
   'serverUp',
   'serverDown',
+  'historyBack',
+  'historyForward',
   'railHome',
   'rail1',
   'rail2',
@@ -81,6 +83,16 @@ export const APP_ACTION_INFO: Record<AppAction, AppActionInfo> = {
   },
   serverUp: { label: 'Go to the server above', section: 'navigation', inDialogs: false },
   serverDown: { label: 'Go to the server below', section: 'navigation', inDialogs: false },
+  historyBack: {
+    label: 'Go back to the place viewed before',
+    section: 'navigation',
+    inDialogs: false,
+  },
+  historyForward: {
+    label: 'Go forward to the place viewed after',
+    section: 'navigation',
+    inDialogs: false,
+  },
   railHome: { label: 'Go home', section: 'navigation', inDialogs: false },
   rail1: { label: 'Go to the first server in the rail', section: 'navigation', inDialogs: false },
   rail2: { label: 'Go to the second server in the rail', section: 'navigation', inDialogs: false },
@@ -162,6 +174,15 @@ export const appDefaults = ({ apple, desktop }: Platform): Record<AppAction, Bin
   mentionDown: [key('ArrowDown', mod(apple, { alt: true, shift: true }))],
   serverUp: [key('ArrowUp', mod(apple, { alt: true }))],
   serverDown: [key('ArrowDown', mod(apple, { alt: true }))],
+  // Browsers go back and forward with these keys.
+  historyBack: desktopOnly(
+    desktop,
+    apple ? key('BracketLeft', mod(apple)) : key('ArrowLeft', { alt: true })
+  ),
+  historyForward: desktopOnly(
+    desktop,
+    apple ? key('BracketRight', mod(apple)) : key('ArrowRight', { alt: true })
+  ),
   railHome: desktopOnly(desktop, key('Digit1', mod(apple))),
   ...(Object.fromEntries(
     RAIL_SLOTS.map((slot, i) => [slot, desktopOnly(desktop, key(`Digit${i + 2}`, mod(apple)))])

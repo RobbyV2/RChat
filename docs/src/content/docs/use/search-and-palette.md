@@ -56,6 +56,7 @@ Settings → Information → Keyboard shortcuts lists every key. The navigation,
 | Ctrl+Alt+Shift+Up or Down     | Go to the channel that mentions you                                                        |
 | Ctrl+Alt+Up, Ctrl+Alt+Down    | Go to the server above or below                                                            |
 | Ctrl+1, Ctrl+2 to Ctrl+9      | Go home, or to that entry of the rail (desktop app)                                        |
+| Alt+Left, Alt+Right           | Go back or forward through the places you viewed (desktop app)                             |
 | Ctrl+Shift+L                  | Switch account                                                                             |
 | Ctrl+Shift+1 to Ctrl+Shift+9  | Switch to that account                                                                     |
 | Ctrl+Shift+] or [             | Switch to the next or previous account                                                     |

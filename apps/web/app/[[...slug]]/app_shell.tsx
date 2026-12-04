@@ -94,6 +94,7 @@ import { useRailKeys, useShortcutsKey } from '../components/channel_keys'
 import { railEntries } from '../lib/nav_layout'
 import { useAppKeys } from '../components/app_keys'
 import { useAccountKeys } from '../components/account_keys'
+import { useHistoryKeys } from '../components/history_keys'
 import { useCaptureWatch } from '../components/capture_watch'
 import { Banners } from '../components/banners'
 import { DrawerClose, useDrawerSwipe } from '../components/drawer'
@@ -499,6 +500,7 @@ function Chat() {
   useAppKeys()
   useShortcutsKey()
   useAccountKeys()
+  useHistoryKeys()
   useRailKeys(
     {
       entries: () => {
