@@ -798,9 +798,12 @@ const SCENES: Record<string, Scene> = {
       await other.waitForURL(url => url.pathname.endsWith(`/${voice.id}/`))
     } finally {
       await ctx.close()
-      await channel(page, s, f)
-      await api('DELETE', `/channels/${voice.id}`, undefined, s.token)
-      await member.leaveIfNew()
+      try {
+        await channel(page, s, f)
+      } finally {
+        await api('DELETE', `/channels/${voice.id}`, undefined, s.token)
+        await member.leaveIfNew()
+      }
     }
   },
   'folded-voice': async (page, s, f) => {
