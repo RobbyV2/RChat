@@ -25,6 +25,8 @@
     "sync.peerFullMs": [600000, 60000, 86400000],
     "sync.headsAnswerMs": [1000, 100, 60000],
     "sync.rangesHeads": [200, 1, 100000],
+    "sync.pullLinks": [3, 1, 8],
+    "sync.pullHoldMs": [30000, 5000, 600000],
     "gossip.perRoom": [8, 2, 32],
     "gossip.outTarget": [4, 1, 16],
     "gossip.resampleMs": [600000, 60000, 86400000],

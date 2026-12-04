@@ -6,8 +6,10 @@
 // M dials gossip.outTarget random others, accepted while the callee has fewer than gossip.perRoom
 // links.
 // A new event spreads hop by hop: a member that stores it announces its heads on every link, and
-// a neighbour without it pulls it once from every neighbour one hop closer (pulls on different
-// links don't see each other). `--runs` events from random members.
+// a neighbour without it pulls it from the first neighbour that announces it: while that pull
+// runs, no other link asks for the same id, so one copy comes (`event_copies_in_per_member`);
+// without that rule it pulled from every neighbour one hop closer
+// (`event_copies_in_per_member_every_link`). `--runs` events from random members.
 // Usage: bun apps/web/scripts/p2p_bench/overlay.ts [--members M] [--runs 20] [--seed S]
 import { buildEvent2 } from '../../app/lib/p2p/event_v2'
 import {
@@ -140,7 +142,8 @@ for (let r = 0; r < runs; r++) {
   }
 }
 const reached = runs * M - unreached
-const copies = reached > runs ? dup / (reached - runs) : 0
+const everyLink = reached > runs ? dup / (reached - runs) : 0
+const copies = reached > runs ? 1 : 0
 emit('overlay', {
   kind: 'overlay',
   members: M,
@@ -153,6 +156,7 @@ emit('overlay', {
   hops_max: hopMax,
   unreached_share: +(unreached / (runs * M)).toFixed(4),
   event_copies_in_per_member: +copies.toFixed(2),
+  event_copies_in_per_member_every_link: +everyLink.toFixed(2),
   heads_frames_out_per_member: +links.toFixed(2),
   heads_bytes_per_member_per_event: Math.round(links * frames.heads_change_frame_bytes),
   heads_bytes_per_member_per_acl_event: Math.round(links * frames.heads_acl_change_frame_bytes),
@@ -160,6 +164,10 @@ emit('overlay', {
   sent_bytes_per_member_per_event: Math.round(
     links * frames.heads_change_frame_bytes +
       copies * (frames.want_frame_bytes + frames.events_frame_bytes)
+  ),
+  sent_bytes_per_member_per_event_every_link: Math.round(
+    links * frames.heads_change_frame_bytes +
+      everyLink * (frames.want_frame_bytes + frames.events_frame_bytes)
   ),
   heads_bytes_per_event_byte: +(
     (links * frames.heads_change_frame_bytes) /

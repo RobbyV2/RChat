@@ -286,6 +286,9 @@ export class Sync {
   // Pushes of ours still unacknowledged when their link closed, by session and room: an ack still
   // coming there counts for those only.
   private closedOn = new WeakMap<Session, Map<string, { ik: string; ids: Set<string> }>>()
+  // Ids a pull asks for, per room: the link asking, until when. Another link doesn't ask for
+  // them meanwhile, and a state pull of another link names them as held (its walk stops there).
+  private flying = new Map<string, Map<string, { link: Link; until: number }>>()
   private headsTimers = new Map<string, unknown>()
   private t: (name: string) => string
 
@@ -344,6 +347,14 @@ export class Sync {
   private close(link: Link) {
     if (link.closed) return
     link.closed = true
+    // What it was pulling, another link asks for.
+    const fl = this.flying.get(link.room)
+    if (fl) {
+      for (const [id, f] of fl) if (f.link === link) fl.delete(id)
+      if (!fl.size) this.flying.delete(link.room)
+      for (const other of this.linksOf(link.room))
+        if (other !== link && !other.closed) void this.fillGaps(other).catch(() => {})
+    }
     if (link.inFlight.length) {
       const closed = this.closedOn.get(link.session) ?? new Map()
       closed.set(link.room, { ik: link.ik, ids: new Set(link.inFlight.map(p => p.id)) })
@@ -560,12 +571,42 @@ export class Sync {
 
   // One walk back at a time: the next one starts from what is still missing, so answers don't
   // overlap.
+  // Ids another live link of the room is pulling.
+  private elsewhere(link: Link, id: string) {
+    const f = this.flying.get(link.room)?.get(id)
+    return !!f && f.link !== link && !f.link.closed && f.until > this.deps.clock.now()
+  }
+  private land(link: Link, ids: readonly string[]) {
+    const fl = this.flying.get(link.room)
+    if (!fl) return
+    for (const id of ids) if (fl.get(id)?.link === link) fl.delete(id)
+    if (!fl.size) this.flying.delete(link.room)
+  }
+
   private pull(link: Link, from: string[], state = false) {
     if (link.closed || link.requests.size >= this.limits.requests) return
     if ([...link.requests.values()].some(r => r.kind === 'want')) return
     if (!state && link.pulled >= this.limits.horizon) return this.deps.onState?.(link.room)
-    const ids = from.slice(0, this.limits.fromMax)
+    // State pulls spread over at most `pullLinks` links at once.
+    if (
+      state &&
+      this.linksOf(link.room).filter(
+        l => l !== link && [...l.requests.values()].some(r => r.kind === 'want' && r.state)
+      ).length >= this.limits.pullLinks
+    )
+      return
+    const ids = from.filter(id => !this.elsewhere(link, id)).slice(0, this.limits.fromMax)
     if (!ids.length) return
+    const now = this.deps.clock.now()
+    let fl = this.flying.get(link.room)
+    if (!fl) this.flying.set(link.room, (fl = new Map()))
+    for (const id of ids) fl.set(id, { link, until: now + this.limits.pullHoldMs })
+    // What the other links pull: their walks cover it.
+    const theirs = state
+      ? [...fl]
+          .filter(([, f]) => f.link !== link && !f.link.closed && f.until > now)
+          .map(([id]) => id)
+      : []
     const rid = ++link.rid
     const limit = state
       ? this.limits.wantLimit
@@ -580,15 +621,17 @@ export class Sync {
     })
     const send = async () => {
       const room = await this.deps.store.room(link.room)
-      const have = state
+      const held = state
         ? ((await this.deps.stateHeads?.(link.room)) ?? [])
         : (room?.heads ?? []).map(h => h.id)
+      const half = this.limits.fromMax >> 1
+      const have = [...theirs.slice(0, half), ...held].slice(0, this.limits.fromMax)
       const msg: Message = {
         t: this.t('want'),
         rid,
         room: link.room,
         from: ids,
-        have: have.slice(0, this.limits.fromMax),
+        have,
         limit,
       }
       if (state) msg.state = true
@@ -819,6 +862,7 @@ export class Sync {
           for (const id of req.from) link.unavailable.add(id)
       } finally {
         link.requests.delete(rid as number)
+        this.land(link, req.from)
       }
       await this.fillGaps(link)
       this.deps.onState?.(link.room)

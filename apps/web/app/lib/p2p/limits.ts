@@ -111,6 +111,10 @@ const DEFAULTS = {
     // A member whose ACL state has more heads than this reconciles it by ranges with peers that
     // can (a `want` names at most 20 of them, and a walk sends the rest again).
     rangesHeads: 200,
+    // A room's state pulls run on this many links at once (each paced by statePerMin); an id
+    // one link asks for isn't asked for on another for pullHoldMs, unless the link closes.
+    pullLinks: 3,
+    pullHoldMs: 30_000,
   },
   gossip: {
     perRoom: 8,
@@ -588,6 +592,8 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
     peerFullMs: [MIN, DAY],
     headsAnswerMs: [100, 60_000],
     rangesHeads: [1, 100_000],
+    pullLinks: [1, 8],
+    pullHoldMs: [5000, 10 * MIN],
   },
   gossip: {
     perRoom: [2, 32],
