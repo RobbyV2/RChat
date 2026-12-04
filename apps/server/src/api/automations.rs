@@ -460,6 +460,217 @@ pub(crate) async fn get_automation(
     Ok(Json(one_of(db, &on, manage.server(), id).await?.row))
 }
 
+/// One run of an automation.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct AutomationRun {
+    /// Its id, newest highest.
+    pub id: i64,
+    /// Unix seconds.
+    pub at: i64,
+    /// `ok`, `skipped`, `paused`, `failed` or `expired`.
+    pub outcome: String,
+    /// What it did: `job` (`event`, `schedule`, ...), `event` (the event's key), `why` it was
+    /// skipped, the actions `done` by `aid`, those `skipped` (`aid`, `why`, `target`), `errors`,
+    /// why it `paused`, each condition's result (`conditions`: `type`, `met` `yes`, `no` or
+    /// `unread`) and the first action left for `later`.
+    #[schema(value_type = Object)]
+    pub detail: serde_json::Value,
+}
+
+/// A page of an automation's runs.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct AutomationRuns {
+    /// Newest first.
+    pub runs: Vec<AutomationRun>,
+    /// The `before` of the next page; `null` at the end.
+    pub next: Option<i64>,
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+pub struct RunsQuery {
+    /// Runs older than this id; left out for the newest.
+    pub before: Option<i64>,
+    /// At most this many, 1 to 50 (50 by default).
+    pub limit: Option<i64>,
+}
+
+const RUNS_PAGE: i64 = 50;
+
+/// List an automation's runs
+///
+/// What the automation did each time it ran or was skipped, newest first, 50 at a time. The
+/// last 100 runs are kept, for `AUTOMATION_RUNS_KEEP_DAYS` days. Requires Manage automations.
+/// Answers 404 for an automation the server doesn't have, and while the site has automations
+/// off. General rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/servers/{name}/automations/{id}/runs", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive"),
+           ("id" = i64, Path, description = "Automation id"),
+           RunsQuery),
+    responses((status = 200, description = "A page of its runs", body = AutomationRuns),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn list_runs(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path((name, id)): Path<(String, i64)>,
+    axum::extract::Query(q): axum::extract::Query<RunsQuery>,
+) -> Result<Json<AutomationRuns>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    one_of(db, &on, manage.server(), id).await?;
+    let RunsQuery { before, limit } = q;
+    let limit = limit.unwrap_or(RUNS_PAGE).clamp(1, RUNS_PAGE);
+    let rows = sqlx::query("SELECT id, at, outcome, detail FROM automation_runs WHERE automation_id = $1 AND id < $2 ORDER BY id DESC LIMIT $3")
+        .bind(id)
+        .bind(before.unwrap_or(i64::MAX))
+        .bind(limit + 1)
+        .fetch_all(db)
+        .await?;
+    let more = rows.len() as i64 > limit;
+    let mut runs = Vec::with_capacity(rows.len());
+    for r in rows.iter().take(limit as usize) {
+        let detail: String = r.try_get(3)?;
+        runs.push(AutomationRun {
+            id: r.try_get(0)?,
+            at: r.try_get(1)?,
+            outcome: r.try_get(2)?,
+            detail: serde_json::from_str(&detail).unwrap_or_default(),
+        });
+    }
+    let next = more.then(|| runs.last().map(|r| r.id)).flatten();
+    Ok(Json(AutomationRuns { runs, next }))
+}
+
+/// An automation and an event to try it on.
+#[derive(Deserialize, ToSchema)]
+pub struct TryReq {
+    /// The automation as it would be saved.
+    #[schema(value_type = Object)]
+    pub body: Automation,
+    /// The event: `kind` (a trigger's name), `at` (unix seconds) and what its trigger and
+    /// conditions read, such as `channel`, `member` (`name`), `content` (`text`), `emoji` or
+    /// `role`. The member's roles and dates are read as they are now.
+    #[schema(value_type = Object)]
+    pub event: rchat_automation::eval::Event,
+}
+
+/// One condition of a dry run.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct DryCondition {
+    /// The condition's `type`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// `yes`, `no`, or `unread` for what the event doesn't hold.
+    pub met: String,
+}
+
+/// One action of a dry run.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct DryAction {
+    /// The action's `aid`.
+    pub aid: String,
+    /// The action's `type`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Seconds after the run began.
+    pub after: u32,
+    /// The permissions you lack for it, by name; empty when you may run it.
+    pub lacking: Vec<String>,
+}
+
+/// What an automation would do on an event.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct DryRunBody {
+    /// Whether it would run.
+    pub fires: bool,
+    /// Whether its trigger takes the event.
+    pub trigger: bool,
+    /// Each condition's result, in order; empty when the trigger stopped it first.
+    pub conditions: Vec<DryCondition>,
+    /// Each action in order when it would run; none otherwise.
+    pub actions: Vec<DryAction>,
+}
+
+/// Try an automation
+///
+/// What an automation would do on an event, with nothing done: whether its trigger takes the
+/// event, each condition's result, and each action with the permissions you lack for it, as the
+/// automation's owner. The automation is checked as on save. Rate, duplicate and cooldown
+/// conditions read only the event itself. Nothing is stored, sent or audited. Requires Manage
+/// automations. Answers 404 while the site has automations off. Strict rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/servers/{name}/automations/test", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    request_body = TryReq,
+    responses((status = 200, description = "What it would do", body = DryRunBody),
+              (status = 400, description = "Problems with the automation, listed in `reason.problems`", body = ApiErrorBody),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, or automations are off on this site", body = ApiErrorBody),
+              (status = 422, description = "Malformed request body", content_type = "text/plain", body = String),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn try_automation(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+    Json(req): Json<TryReq>,
+) -> Result<Json<DryRunBody>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    let TryReq { body, event } = req;
+    let checked = check(&state, &access, &user, body).await?;
+    let compiled = validate::validate(&checked.body, &state.limits.automation_caps())
+        .map_err(|_| ApiError::invalid("Fix the problems in the automation", "body"))?;
+    let ran = crate::automations::exec::dry_run(
+        &state,
+        manage.server(),
+        &user.username,
+        &checked.body,
+        &compiled,
+        event,
+    )
+    .await?;
+    let rchat_automation::dry::DryRun { verdict, actions } = ran;
+    Ok(Json(DryRunBody {
+        fires: verdict.fires,
+        trigger: verdict.trigger,
+        conditions: verdict
+            .conditions
+            .into_iter()
+            .map(|c| DryCondition {
+                kind: c.name,
+                met: met_name(c.met).to_string(),
+            })
+            .collect(),
+        actions: actions
+            .into_iter()
+            .map(|a| DryAction {
+                aid: a.aid,
+                kind: a.kind,
+                after: a.after,
+                lacking: a.lacking,
+            })
+            .collect(),
+    }))
+}
+
+fn met_name(m: rchat_automation::eval::Met) -> &'static str {
+    match m {
+        rchat_automation::eval::Met::Yes => "yes",
+        rchat_automation::eval::Met::No => "no",
+        rchat_automation::eval::Met::Unread => "unread",
+    }
+}
+
 /// Create an automation
 ///
 /// Saves a new automation. Every channel it names must be one of the server's that you can

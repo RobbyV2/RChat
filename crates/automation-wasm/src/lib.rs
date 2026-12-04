@@ -725,6 +725,67 @@ struct StoredFire {
     local: Option<StoredLocal>,
 }
 
+#[derive(Deserialize)]
+struct StoredDry {
+    id: Id,
+    body: Automation,
+    /// The P2P rules version: the doc and the bits are read as a P2P server reads them. `None`
+    /// reads them as a hosted server does.
+    #[serde(default)]
+    rules: Option<i64>,
+    event: eval::Event,
+    #[serde(default)]
+    draws: Vec<u8>,
+    #[serde(default)]
+    local: Option<StoredLocal>,
+    /// What the automation's owner holds.
+    #[serde(default)]
+    owner_bits: f64,
+}
+
+/// What an automation would do on a sample event, with nothing done (`dry::dry_run`). A body
+/// or an event that can't be read, or a body the rules refuse, does nothing.
+#[wasm_bindgen]
+pub fn automation_dry_run(input: &str) -> String {
+    let Some(StoredDry {
+        id,
+        body,
+        rules,
+        mut event,
+        draws,
+        local,
+        owner_bits,
+    }) = read::<StoredDry>(input)
+    else {
+        return write(&rchat_automation::dry::DryRun::default());
+    };
+    let wire = |bits: f64| u32::try_from(bits as i64).unwrap_or(0);
+    let (body, compiled, owner) = match rules {
+        Some(rules) => {
+            let body = body.without_preset();
+            let compiled = validate::validate_p2p(&body, rules);
+            if let Some(m) = &mut event.member {
+                m.bits = from_wire(u32::try_from(m.bits).unwrap_or(0), rules);
+            }
+            (body, compiled, from_wire(wire(owner_bits), rules))
+        }
+        None => {
+            let compiled = validate::validate(&body, &validate::Caps::default());
+            (body, compiled, owner_bits as Mask)
+        }
+    };
+    let Ok(compiled) = compiled else {
+        return write(&rchat_automation::dry::DryRun::default());
+    };
+    let env = Given {
+        draws,
+        local: local.map(|l| (l.day, l.at)),
+    };
+    write(&rchat_automation::dry::dry_run(
+        &id, &body, &compiled, &event, env, owner,
+    ))
+}
+
 /// The detector windows of this device (`detect::Memory`), and the evaluator over them.
 #[wasm_bindgen]
 #[derive(Default)]

@@ -5,6 +5,7 @@ import {
   componentPress,
   type Detectors,
   detectors,
+  dryRun,
   localTime,
   needsProblems,
   ready,
@@ -54,6 +55,7 @@ import {
   varsOf,
 } from './post_runs'
 import { keepNotice } from './notices'
+import { keepRun } from './run_log'
 import { aimedAt, type Aimed, pressOf } from './press_runs'
 import { carry, type Carried, managesHere, take, type Taken, type Turn } from './runner'
 
@@ -462,7 +464,9 @@ export const turnOf = (
                 : 'not_built'
         carried.push({ ...a, carried: how })
       }
-      cx.deps.automationRan?.(room, { automation: doc.doc.id, event: e.key, verdict, carried })
+      const ran = { automation: doc.doc.id, event: e.key, verdict, carried }
+      keepRun(cx, room, ran)
+      cx.deps.automationRan?.(room, ran)
     },
   }
 }
@@ -741,6 +745,26 @@ export async function runNotices(cx: ServerCtx, room: string, recs: readonly Eve
         })
     }
   }
+}
+
+// What doc `body` would do on `event` in `room` as this device's member would save it, with
+// nothing done (`dryRun`): the member's facts read from the room as it is now.
+export async function tryDoc(cx: ServerCtx, room: string, body: unknown, event: AutoEvent) {
+  await ready()
+  const s = cx.sumOf(room)
+  const docs = await roomDocs(cx, room)
+  const look = await lookupOf(cx, room, docs, [])
+  const member = event.member?.name
+  const tz = isRecord(body) && typeof body.tz === 'string' ? body.tz : 'UTC'
+  return dryRun({
+    id: 'try',
+    body,
+    rules: s.rules,
+    event: member ? { ...event, member: memberFacts(look, member) } : event,
+    draws: draws(),
+    local: localTime(tz, event.at),
+    ownerBits: permsOf(s, cx.me),
+  })
 }
 
 // Records just stored.

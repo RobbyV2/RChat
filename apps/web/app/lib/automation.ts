@@ -71,6 +71,7 @@ export interface AutomationModule {
   automation_check_needs(body: string, place: string): string
   automation_map_roles(body: string, roles: string): string | undefined
   automation_component_press(input: string): string
+  automation_dry_run(input: string): string
   automation_schedule_next(
     schedule: string,
     offsets: ZoneOffsets,
@@ -599,6 +600,25 @@ export interface FireInput {
   draws: number[]
   // The day and wall-clock time of the event in the automation's time zone.
   local: { day: string; at: string } | null
+}
+
+const dryShape = obj({
+  verdict,
+  actions: arr(obj({ aid: str(), type: str(), after: num(), lacking: arr(str()) })),
+})
+export type DryRun = Infer<typeof dryShape>
+const NO_DRY: DryRun = { verdict: NO_FIRE, actions: [] }
+
+// What an automation would do on a sample event, with nothing done or kept: the verdict on
+// windows of its own, and each action with the permissions its owner lacks (`ownerBits`, the
+// wire bits of `rules` on P2P).
+export const dryRun = (input: FireInput & { ownerBits: number }): DryRun => {
+  const { ownerBits, ...fire } = input
+  return jsonOr(
+    rules().automation_dry_run(JSON.stringify({ ...fire, owner_bits: ownerBits })),
+    dryShape,
+    NO_DRY
+  )
 }
 
 // This device's detector windows (rate, duplicates, cooldowns, joins) and the shared evaluator

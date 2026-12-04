@@ -26742,6 +26742,133 @@
         ]
       }
     },
+    "/api/v1/servers/{name}/automations/test": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Try an automation",
+        "description": "What an automation would do on an event, with nothing done: whether its trigger takes the\nevent, each condition's result, and each action with the permissions you lack for it, as the\nautomation's owner. The automation is checked as on save. Rate, duplicate and cooldown\nconditions read only the event itself. Nothing is stored, sent or audited. Requires Manage\nautomations. Answers 404 while the site has automations off. Strict rate-limit bucket.",
+        "operationId": "try_automation",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What it would do",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DryRunBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problems with the automation, listed in `reason.problems`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/servers/{name}/automations/{id}": {
       "get": {
         "tags": [
@@ -27058,6 +27185,130 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/automations/{id}/runs": {
+      "get": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "List an automation's runs",
+        "description": "What the automation did each time it ran or was skipped, newest first, 50 at a time. The\nlast 100 runs are kept, for `AUTOMATION_RUNS_KEEP_DAYS` days. Requires Manage automations.\nAnswers 404 for an automation the server doesn't have, and while the site has automations\noff. General rate-limit bucket.",
+        "operationId": "list_runs",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Automation id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Runs older than this id; left out for the newest.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, 1 to 50 (50 by default).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of its runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuns"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, `Unknown automation`, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -42295,6 +42546,60 @@
           }
         }
       },
+      "AutomationRun": {
+        "type": "object",
+        "description": "One run of an automation.",
+        "required": [
+          "id",
+          "at",
+          "outcome",
+          "detail"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds."
+          },
+          "detail": {
+            "type": "object",
+            "description": "What it did: `job` (`event`, `schedule`, ...), `event` (the event's key), `why` it was\nskipped, the actions `done` by `aid`, those `skipped` (`aid`, `why`, `target`), `errors`,\nwhy it `paused`, each condition's result (`conditions`: `type`, `met` `yes`, `no` or\n`unread`) and the first action left for `later`."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id, newest highest."
+          },
+          "outcome": {
+            "type": "string",
+            "description": "`ok`, `skipped`, `paused`, `failed` or `expired`."
+          }
+        }
+      },
+      "AutomationRuns": {
+        "type": "object",
+        "description": "A page of an automation's runs.",
+        "required": [
+          "runs"
+        ],
+        "properties": {
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The `before` of the next page; `null` at the end."
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationRun"
+            },
+            "description": "Newest first."
+          }
+        }
+      },
       "AvatarKind": {
         "type": "string",
         "description": "How an avatar is drawn: `identicon` is a pattern generated from the username (on the\n`avatar_color` background when one is set), `color` is a solid `avatar_color` circle.",
@@ -44745,6 +45050,91 @@
           "seal": {
             "$ref": "#/components/schemas/SealView",
             "description": "Whether new messages of the DM are stored encrypted with a key this site keeps (this is\nnot end-to-end encryption), and whether the site requires it. Set with\n`PUT /api/v1/dms/{id}/seal`."
+          }
+        }
+      },
+      "DryAction": {
+        "type": "object",
+        "description": "One action of a dry run.",
+        "required": [
+          "aid",
+          "type",
+          "after",
+          "lacking"
+        ],
+        "properties": {
+          "after": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds after the run began.",
+            "minimum": 0
+          },
+          "aid": {
+            "type": "string",
+            "description": "The action's `aid`."
+          },
+          "lacking": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The permissions you lack for it, by name; empty when you may run it."
+          },
+          "type": {
+            "type": "string",
+            "description": "The action's `type`."
+          }
+        }
+      },
+      "DryCondition": {
+        "type": "object",
+        "description": "One condition of a dry run.",
+        "required": [
+          "type",
+          "met"
+        ],
+        "properties": {
+          "met": {
+            "type": "string",
+            "description": "`yes`, `no`, or `unread` for what the event doesn't hold."
+          },
+          "type": {
+            "type": "string",
+            "description": "The condition's `type`."
+          }
+        }
+      },
+      "DryRunBody": {
+        "type": "object",
+        "description": "What an automation would do on an event.",
+        "required": [
+          "fires",
+          "trigger",
+          "conditions",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DryAction"
+            },
+            "description": "Each action in order when it would run; none otherwise."
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DryCondition"
+            },
+            "description": "Each condition's result, in order; empty when the trigger stopped it first."
+          },
+          "fires": {
+            "type": "boolean",
+            "description": "Whether it would run."
+          },
+          "trigger": {
+            "type": "boolean",
+            "description": "Whether its trigger takes the event."
           }
         }
       },
@@ -58781,6 +59171,24 @@
             "format": "int64",
             "description": "How long the timeout lasts from now, 1 second to 28 days (2419200).",
             "example": 600
+          }
+        }
+      },
+      "TryReq": {
+        "type": "object",
+        "description": "An automation and an event to try it on.",
+        "required": [
+          "body",
+          "event"
+        ],
+        "properties": {
+          "body": {
+            "type": "object",
+            "description": "The automation as it would be saved."
+          },
+          "event": {
+            "type": "object",
+            "description": "The event: `kind` (a trigger's name), `at` (unix seconds) and what its trigger and\nconditions read, such as `channel`, `member` (`name`), `content` (`text`), `emoji` or\n`role`. The member's roles and dates are read as they are now."
           }
         }
       },

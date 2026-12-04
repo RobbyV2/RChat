@@ -9,6 +9,7 @@ import {
   checkSave,
   collapseSlots,
   detectors,
+  dryRun,
   keywordHit,
   loaded,
   localTime,
@@ -203,6 +204,33 @@ for (const [name, build] of builds)
       expect(scheduleNext(daily, 'Not/AZone', 1_714_435_200)).toBeNull()
       expect(scheduleOwed(daily, 'Not/AZone', 0, 1_714_554_000)).toBeNull()
       expect(scheduleNext({ kind: 'never' }, 'UTC', 1_714_435_200)).toBeNull()
+    })
+
+    test('a dry run says what would run and what its owner lacks', async () => {
+      await load()
+      const body = {
+        name: 'Spam',
+        trigger: { type: 'message_sent' },
+        conditions: [{ type: 'keywords', list: ['spam'] }],
+        actions: [{ aid: 'k', type: 'kick' }],
+      }
+      const said = (text: string) => ({
+        kind: 'message_sent',
+        at: 1,
+        channel: '1',
+        member: { name: 'm' },
+        content: { text },
+      })
+      const input = { id: 'd', body, rules: null, draws: [], local: null }
+      const ran = dryRun({ ...input, event: said('buy spam'), ownerBits: 0 })
+      expect(ran.verdict.fires).toBe(true)
+      expect(ran.actions).toEqual([{ aid: 'k', type: 'kick', after: 0, lacking: ['Kick'] }])
+      const allowed = dryRun({ ...input, event: said('buy spam'), ownerBits: Number(Perm.Kick) })
+      expect(allowed.actions[0].lacking).toEqual([])
+      expect(dryRun({ ...input, event: said('hello'), ownerBits: 0 }).actions).toEqual([])
+      expect(
+        dryRun({ ...input, body: 'nothing', event: said('spam'), ownerBits: 0 }).verdict.fires
+      ).toBe(false)
     })
 
     test('keywords', async () => {

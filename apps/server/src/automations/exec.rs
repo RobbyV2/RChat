@@ -905,6 +905,30 @@ impl Env for Here {
     }
 }
 
+/// What `body` would do on `ev` in `server` for an owner `owner`, with nothing done or kept
+/// (`dry::dry_run`): the event's facts read as they are now, the owner's bits as a member.
+pub async fn dry_run(
+    state: &AppState,
+    server: &str,
+    owner: &str,
+    body: &Automation,
+    compiled: &Compiled,
+    mut ev: eval::Event,
+) -> sqlx::Result<rchat_automation::dry::DryRun> {
+    let mut conn = state.db.acquire().await?;
+    ev.cause.clear();
+    super::facts::load(&mut conn, state, server, &mut ev).await?;
+    let bits = plain_member_perms_in(&mut conn, server, owner).await? as Mask;
+    Ok(rchat_automation::dry::dry_run(
+        &Id::Num(0),
+        body,
+        compiled,
+        &ev,
+        Here,
+        bits,
+    ))
+}
+
 /// Whether `ev` fires automation `id`, with its facts read as they are now (into `ev`) and the
 /// detector windows of this copy.
 async fn evaluate(

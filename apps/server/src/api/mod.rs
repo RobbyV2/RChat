@@ -3078,6 +3078,10 @@ pub fn routes(
                 post(automations::create_automation),
             )
             .route(
+                "/servers/{name}/automations/test",
+                post(automations::try_automation),
+            )
+            .route(
                 "/servers/{name}/automations/paused",
                 put(automations::pause_automations),
             )
@@ -3432,6 +3436,10 @@ fn api_routes(
         .route(
             "/servers/{name}/automations",
             get(automations::list_automations),
+        )
+        .route(
+            "/servers/{name}/automations/{id}/runs",
+            get(automations::list_runs),
         )
         .route(
             "/servers/{name}/automations/{id}",

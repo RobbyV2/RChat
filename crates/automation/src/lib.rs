@@ -5,6 +5,7 @@
 pub mod access;
 pub mod budget;
 pub mod detect;
+pub mod dry;
 mod entities;
 pub mod eval;
 pub mod fold;

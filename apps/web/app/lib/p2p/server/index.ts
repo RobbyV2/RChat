@@ -88,7 +88,9 @@ import * as admission from './admission'
 import * as runner from './runner'
 import * as notices from './notices'
 import * as presses from './press_runs'
-import { runSlots } from './triggers'
+import * as runLog from './run_log'
+import type { AutoEvent } from '../../automation'
+import { runSlots, tryDoc } from './triggers'
 import { undoDue } from './undo_runs'
 import type { ReportStatus } from '../../reports'
 import type { RoomPause } from '../../invite_rules'
@@ -2250,6 +2252,16 @@ export class Servers {
 
   dismissOnlyYou(room: string, id: string) {
     notices.dismissNotice(ctx(this), room, id)
+  }
+
+  // The runs this device made of automation `automation` in `room`, newest first.
+  automationRunsOf(room: string, automation: string) {
+    return runLog.runsOf(ctx(this), room, automation)
+  }
+
+  // What doc `body` would do on `event` in `room`, with nothing done (`triggers.tryDoc`).
+  tryDoc(room: string, body: unknown, event: AutoEvent) {
+    return tryDoc(ctx(this), room, body, event)
   }
 
   // Presses component `cid` of the runner post `target` (`press_runs.press`).

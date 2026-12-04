@@ -267,6 +267,18 @@ export interface AutomationChange {
   enabled?: boolean | null
 }
 
+export interface AutomationRun {
+  at: number
+  detail: Record<string, unknown>
+  id: number
+  outcome: string
+}
+
+export interface AutomationRuns {
+  next: number | null
+  runs: AutomationRun[]
+}
+
 export type AvatarKind = 'identicon' | 'color'
 
 export interface BackedUpReq {
@@ -943,6 +955,25 @@ export interface DmSummary {
   last_message_id: number | null
   other: UserRef
   seal: SealView
+}
+
+export interface DryAction {
+  after: number
+  aid: string
+  lacking: string[]
+  type: string
+}
+
+export interface DryCondition {
+  met: string
+  type: string
+}
+
+export interface DryRunBody {
+  actions: DryAction[]
+  conditions: DryCondition[]
+  fires: boolean
+  trigger: boolean
 }
 
 export interface E2eeLimits {
@@ -4041,6 +4072,11 @@ export interface TimeoutReq {
   seconds: number
 }
 
+export interface TryReq {
+  body: Record<string, unknown>
+  event: Record<string, unknown>
+}
+
 export interface Unread {
   group_pings?: GroupPing[]
   last_read: number
@@ -4846,6 +4882,8 @@ export interface Decoded {
   AuthInfo: AuthInfo
   AuthResp: AuthResp
   AutomationChange: AutomationChange
+  AutomationRun: AutomationRun
+  AutomationRuns: AutomationRuns
   AvatarKind: AvatarKind
   BackedUpReq: BackedUpReq
   BackedUpView: BackedUpView
@@ -4936,6 +4974,9 @@ export interface Decoded {
   DmLinkQuery: DmLinkQuery
   DmPolicy: DmPolicy
   DmSummary: DmSummary
+  DryAction: DryAction
+  DryCondition: DryCondition
+  DryRunBody: DryRunBody
   E2eeLimits: E2eeLimits
   E2eeMe: E2eeMe
   E2eeSend: E2eeSend
@@ -5370,6 +5411,7 @@ export interface Decoded {
   TicketReq: TicketReq
   TicketResp: TicketResp
   TimeoutReq: TimeoutReq
+  TryReq: TryReq
   Unread: Unread
   UnreadCount: UnreadCount
   UnreadReq: UnreadReq
@@ -5436,6 +5478,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AuthInfo: ref((): Schema<AuthInfo> => obj({ client_return: orNull(bool), confirm_login: orNull(bool), password_login: bool, providers: arr(ref(() => decode.ProviderInfo)), registration: ref(() => decode.Registration) }) as Schema<AuthInfo>),
   AuthResp: ref((): Schema<AuthResp> => obj({ token: str(), user: ref(() => decode.Me) }) as Schema<AuthResp>),
   AutomationChange: ref((): Schema<AutomationChange> => obj({ body: opt(nullable(jsonObject)), enabled: opt(nullable(bool)) }) as Schema<AutomationChange>),
+  AutomationRun: ref((): Schema<AutomationRun> => obj({ at: int(), detail: jsonObject, id: int(), outcome: str() }) as Schema<AutomationRun>),
+  AutomationRuns: ref((): Schema<AutomationRuns> => obj({ next: orNull(int()), runs: arr(ref(() => decode.AutomationRun)) }) as Schema<AutomationRuns>),
   AvatarKind: ref((): Schema<AvatarKind> => choice('identicon', 'color') as Schema<AvatarKind>),
   BackedUpReq: ref((): Schema<BackedUpReq> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<BackedUpReq>),
   BackedUpView: ref((): Schema<BackedUpView> => obj({ backed_up_at: int() }) as Schema<BackedUpView>),
@@ -5549,6 +5593,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   DmLinkQuery: ref((): Schema<DmLinkQuery> => obj({ query: str() }) as Schema<DmLinkQuery>),
   DmPolicy: ref((): Schema<DmPolicy> => choice('everyone', 'friends') as Schema<DmPolicy>),
   DmSummary: ref((): Schema<DmSummary> => obj({ closed: bool, friend: bool, id: int(), is_self: bool, last_message_at: orNull(int()), last_message_id: orNull(int()), other: ref(() => decode.UserRef), seal: ref(() => decode.SealView) }) as Schema<DmSummary>),
+  DryAction: ref((): Schema<DryAction> => obj({ after: int(), aid: str(), lacking: arr(str()), type: str() }) as Schema<DryAction>),
+  DryCondition: ref((): Schema<DryCondition> => obj({ met: str(), type: str() }) as Schema<DryCondition>),
+  DryRunBody: ref((): Schema<DryRunBody> => obj({ actions: arr(ref(() => decode.DryAction)), conditions: arr(ref(() => decode.DryCondition)), fires: bool, trigger: bool }) as Schema<DryRunBody>),
   E2eeLimits: ref((): Schema<E2eeLimits> => obj({ backup_max_mib: int(), catchup_max_mib: int(), devices_per_account: int(), guests_per_group: int(), key_retention_days: int(), keypackage_days: int(), keypackages_per_device: int(), max_group_leaves: int(), message_chars: int(), rotations_per_day: int(), small_group_leaves: int() }) as Schema<E2eeLimits>),
   E2eeMe: ref((): Schema<E2eeMe> => obj({ account: orNull(ref(() => decode.Account)), backup: orNull(ref(() => decode.BackupState)), device: orNull(ref(() => decode.DeviceState)) }) as Schema<E2eeMe>),
   E2eeSend: ref((): Schema<E2eeSend> => obj({ env: str(), expires_in: opt(nullable(int())), frank: str() }) as Schema<E2eeSend>),
@@ -5987,6 +6034,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   TicketReq: ref((): Schema<TicketReq> => obj({ provider: str(), purpose: ref(() => decode.TicketPurpose), reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<TicketReq>),
   TicketResp: ref((): Schema<TicketResp> => obj({ ticket: str() }) as Schema<TicketResp>),
   TimeoutReq: ref((): Schema<TimeoutReq> => obj({ reason: opt(nullable(str())), seconds: int() }) as Schema<TimeoutReq>),
+  TryReq: ref((): Schema<TryReq> => obj({ body: jsonObject, event: jsonObject }) as Schema<TryReq>),
   Unread: ref((): Schema<Unread> => obj({ group_pings: opt(arr(ref(() => decode.GroupPing))), last_read: int(), latest: int(), mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), server: orNull(str()), thread_pings: arr(ref(() => decode.ThreadPings)) }) as Schema<Unread>),
   UnreadCount: ref((): Schema<UnreadCount> => obj({ count: int(), latest: orNull(int()), more: bool, since: orNull(int()) }) as Schema<UnreadCount>),
   UnreadReq: ref((): Schema<UnreadReq> => obj({ from: int() }) as Schema<UnreadReq>),
@@ -6383,6 +6431,7 @@ export const ops = {
   list_reactors: op<{ id: number; emoji: string }, { limit?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/messages/{id}/reactions/{emoji}', ok: arr(ref(() => decode.UserRef)), paged: false }),
   list_reports: op<{ name: string }, { status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportRow[], true>({ method: 'GET', path: '/servers/{name}/reports', ok: arr(ref(() => decode.ReportRow)), paged: true }),
   list_requests: op<never, { incoming?: boolean | null; cursor?: string | null; limit?: number | null }, never, FriendRequest[], true>({ method: 'GET', path: '/friends/requests', ok: arr(ref(() => decode.FriendRequest)), paged: true }),
+  list_runs: op<{ name: string; id: number }, { before?: number | null; limit?: number | null }, never, AutomationRuns, false>({ method: 'GET', path: '/servers/{name}/automations/{id}/runs', ok: ref(() => decode.AutomationRuns), paged: false }),
   list_scheduled: op<never, { scope?: string | null; status?: string | null; after?: string | null; limit?: number | null }, never, ScheduledPage, false>({ method: 'GET', path: '/me/scheduled', ok: ref(() => decode.ScheduledPage), paged: false }),
   list_seal_jobs: op<never, { place: string }, never, SealJob[], false>({ method: 'GET', path: '/seal_jobs', ok: arr(ref(() => decode.SealJob)), paged: false }),
   list_shares: op<never, never, never, ConfigShare[], false>({ method: 'GET', path: '/config_shares', ok: arr(ref(() => decode.ConfigShare)), paged: false }),
@@ -6516,6 +6565,7 @@ export const ops = {
   ticket: op<never, never, TicketReq, TicketResp, false>({ method: 'POST', path: '/me/sso/ticket', ok: ref(() => decode.TicketResp), paged: false }),
   transfer_admin: op<{ name: string }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/transfer_admin', ok: ref(() => decode.OkResp), paged: false }),
   trending_gifs: op<never, { next?: string | null }, never, GifPage, false>({ method: 'GET', path: '/gifs/trending', ok: ref(() => decode.GifPage), paged: false }),
+  try_automation: op<{ name: string }, never, TryReq, DryRunBody, false>({ method: 'POST', path: '/servers/{name}/automations/test', ok: ref(() => decode.DryRunBody), paged: false }),
   unassign_role: op<{ name: string; id: number; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/roles/{id}/assign/{username}', ok: ref(() => decode.OkResp), paged: false }),
   unban_member: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/bans/{username}', ok: ref(() => decode.OkResp), paged: false }),
   unblock_user: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/blocks/{username}', ok: ref(() => decode.OkResp), paged: false }),
