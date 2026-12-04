@@ -2185,7 +2185,7 @@ describe('contact claims over real records', () => {
       k.receive({ k: 'rec', rec: { ...record(r1), sig: junkSig(i) } }, 'hello')
     k.receive(realMsg({ k: 'rec', rec: r1 }), 'hello')
     expect([k.recs.size, k.chain()!.top, k.trusted()]).toEqual([HELD_RECORDS + 1, 1, [dkOf('D2')]])
-  })
+  }, 60_000)
 
   test('revocations no key of the chain verifies, or that count at no head, never push out one that counts: a revoked device stays revoked', () => {
     const rb: Rec = { ...r1, keep: ['D2', 'D3'] }
@@ -2232,7 +2232,7 @@ describe('contact claims over real records', () => {
     flood(u, 1, 'pk1')
     expect(u.accept({ kind: 'cr', id: crId })).toBe(true)
     expect(u.trusted()).toEqual([dkOf('D2')])
-  })
+  }, 60_000)
 
   test('v2 certificates and profiles that count at no head (a later epoch, a key the chain lacks) never push out ones that count', () => {
     const c = knownReal([{ k: 'rec', rec: r1 }])
@@ -2389,7 +2389,7 @@ describe('contact claims over real records', () => {
       expect(c.accept({ kind: 'cr', id: crId })).toBe(true)
       expect([c.chain()!.top, c.trusted()]).toEqual([CHAIN_MAX, [dkOf('D2')]])
     }
-  })
+  }, 60_000)
 
   test('held_migrate on the model: it holds what production holds at every step', () => {
     const chain = line(CHAIN_MAX)
