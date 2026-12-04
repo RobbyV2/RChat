@@ -10,6 +10,7 @@ import {
   fitOf,
   fitted,
   hereFits,
+  kitOf,
   moved,
   problemAt,
   problemLine,
@@ -422,6 +423,7 @@ export function AutomationBuilder({
   const owner = row?.owner ?? null
   const runsAs = owner ? at.ownerName(owner) : at.me()
   const timed = TIMED.has(String(trigger.type)) || conditions.some(c => c.type === 'time_window')
+  const kit = kitOf(draft)
   return (
     <Stack gap="lg" data-automation-builder>
       <Row gap="sm" wrap>
@@ -599,6 +601,17 @@ export function AutomationBuilder({
           onPick={(spec, fit) => setDraft(d => fitted(d, 'actions', spec, fit, offers.here))}
         />
       </Card>
+      {kit && (
+        <Card title={kit.spec.label}>
+          <ItemFields
+            spec={kit.spec}
+            item={kit.kit}
+            picks={picks}
+            onChange={next => set({ kit: next })}
+          />
+          <Problems list={partProblems('kit')} />
+        </Card>
+      )}
       <Stack gap="none">
         <SettingSwitch
           label="On"

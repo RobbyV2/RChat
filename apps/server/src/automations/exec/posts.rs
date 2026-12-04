@@ -263,12 +263,12 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         ActionKind::React { emojis } => Box::pin(react(run, emojis)).await,
         ActionKind::Pin => Box::pin(pin(run)).await,
         ActionKind::Notify { text } => Box::pin(notify(run, aid, text)).await,
+        ActionKind::Repost => Box::pin(super::kits::repost(run, aid)).await,
+        ActionKind::Sticky => Box::pin(super::kits::sticky(run, aid)).await,
         ActionKind::Log { .. }
         | ActionKind::Alert { .. }
         | ActionKind::Report { .. }
-        | ActionKind::PostPanel { .. }
-        | ActionKind::Repost
-        | ActionKind::Sticky => Ok(Acted::Skipped(Skip::NotBuilt)),
+        | ActionKind::PostPanel { .. } => Ok(Acted::Skipped(Skip::NotBuilt)),
         ActionKind::Block { .. }
         | ActionKind::DeleteMessage
         | ActionKind::Timeout { .. }
@@ -298,10 +298,10 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
 
 /// Where a post goes: a channel, the thread of a root message in it, and the message it
 /// replies to.
-struct Into {
-    channel: i64,
-    thread: Option<i64>,
-    reply: Option<i64>,
+pub(super) struct Into {
+    pub(super) channel: i64,
+    pub(super) thread: Option<i64>,
+    pub(super) reply: Option<i64>,
 }
 
 /// The event's message as a post reads it: its channel and, for a thread reply, its root.
@@ -469,14 +469,14 @@ async fn notify(run: &Run<'_>, aid: &str, text: &str) -> Result<Acted, ApiError>
 }
 
 /// What a post says: its text, card and components.
-struct Parts<'a> {
+pub(super) struct Parts<'a> {
     text: &'a str,
     embed: Option<&'a Embed>,
     components: &'a Components,
 }
 
 impl<'a> Parts<'a> {
-    fn text(text: &'a str) -> Parts<'a> {
+    pub(super) fn text(text: &'a str) -> Parts<'a> {
         const NONE: &Components = &Vec::new();
         Parts {
             text,
@@ -486,7 +486,7 @@ impl<'a> Parts<'a> {
     }
 }
 
-async fn post(
+pub(super) async fn post(
     run: &Run<'_>,
     aid: &str,
     to: Into,

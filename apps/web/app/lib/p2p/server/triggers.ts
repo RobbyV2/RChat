@@ -27,6 +27,7 @@ import { isOwner, memberOf, permsOf } from '../state'
 import { assembled, memberRole, waits } from './admission'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
+import { carryKit, kitActions, kitDone, type KitRun, mayCarryKit } from './kit_runs'
 import {
   carryCleanup,
   cleanupActions,
@@ -360,7 +361,8 @@ const allowedOf =
     run: (s: Summary) => ModRun,
     post: (s: Summary) => PostRun,
     change: (s: Summary) => ChangeRun,
-    clean: (s: Summary) => CleanupRun
+    clean: (s: Summary) => CleanupRun,
+    kit: (s: Summary) => KitRun
   ) =>
   (s: Summary) => {
     const body = doc.doc.body
@@ -380,13 +382,15 @@ const allowedOf =
     const p = post(s)
     const c = change(s)
     const k = clean(s)
+    const t = kit(s)
     return (
       covers(doc.author) &&
       covers(me) &&
       modActions(body).every(a => nothingFor(r, a) || mayCarry(r, a)) &&
       postActions(body).every(a => mayCarryPost(p, a)) &&
       changeActions(body).every(a => mayCarryChange(c, a)) &&
-      cleanupActions(body).every(a => mayCarryCleanup(k, a))
+      cleanupActions(body).every(a => mayCarryCleanup(k, a)) &&
+      kitActions(body).every(a => mayCarryKit(t, a))
     )
   }
 
@@ -413,6 +417,7 @@ export const turnOf = (
   const posts = postActions(doc.doc.body)
   const changes = changeActions(doc.doc.body)
   const cleanups = cleanupActions(doc.doc.body)
+  const kits = kitActions(doc.doc.body)
   const toggles = togglesOf(cx.sumOf(room), changes, e.event.member?.name)
   const docs: Docs = facts.docs ?? { autos: [doc], onboarding: {} }
   const options = doc.doc.body.options
@@ -442,6 +447,14 @@ export const turnOf = (
     toggles,
   })
   const clean = (s: Summary): CleanupRun => ({ s, author: doc.author, me: cx.me, doc: doc.doc.id })
+  const kit = (s: Summary): KitRun => ({
+    s,
+    author: doc.author,
+    me: cx.me,
+    doc: doc.doc.id,
+    body: doc.doc.body,
+    event: e.event,
+  })
   return {
     room,
     event: `${e.key}\n${doc.doc.id}`,
@@ -450,14 +463,16 @@ export const turnOf = (
     locked: isRecord(options) && options.locked === true,
     pausable: true,
     moderation: mods.length > 0 || changes.some(a => a.kind === 'pause_joins'),
-    allowed: allowedOf(doc, cx.me, run, post, change, clean),
+    allowed: allowedOf(doc, cx.me, run, post, change, clean, kit),
     eligible: managesHere,
     done: async s => {
-      if (!mods.length && !posts.length && !changes.length && !cleanups.length) return false
+      if (!mods.length && !posts.length && !changes.length && !cleanups.length && !kits.length)
+        return false
       for (const a of mods) if (!(await effectOf(cx, run(s), room, a))) return false
       for (const a of posts) if (!(await postDone(cx, room, docs, post(s), a))) return false
       for (const a of changes) if (!changeDone(cx, room, change(s), a)) return false
       for (const a of cleanups) if ((await cleanupDue(cx, room, clean(s), a)).length) return false
+      for (const a of kits) if (!(await kitDone(cx, room, kit(s), a))) return false
       return true
     },
     act: async () => {
@@ -467,6 +482,7 @@ export const turnOf = (
         const posted = posts.find(p => p.aid === a.aid)
         const changed = changes.find(c => c.aid === a.aid)
         const cleaned = cleanups.find(c => c.aid === a.aid)
+        const kept = kits.find(k => k.aid === a.aid)
         const how: Carried = mod
           ? await carryOut(cx, room, run(cx.sumOf(room)), mod, doc.doc.id)
           : posted
@@ -475,9 +491,11 @@ export const turnOf = (
               ? await carryChange(cx, room, change(cx.sumOf(room)), changed)
               : cleaned
                 ? await carryCleanup(cx, room, clean(cx.sumOf(room)), cleaned)
-                : carry(a.kind) === 'unknown'
-                  ? 'unknown'
-                  : 'not_built'
+                : kept
+                  ? await carryKit(cx, room, kit(cx.sumOf(room)), kept)
+                  : carry(a.kind) === 'unknown'
+                    ? 'unknown'
+                    : 'not_built'
         carried.push({ ...a, carried: how })
       }
       const ran = { automation: doc.doc.id, event: e.key, verdict, carried }

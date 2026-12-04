@@ -131,6 +131,19 @@ const postKind = (c: Record<string, unknown>) =>
       ? 'start_thread'
       : 'send_message'
 
+// Whether a kit of the doc (a starboard's or a sticky's) posts in `ch`.
+const kitPostsIn = (body: Record<string, unknown>, ch: string) => {
+  const k = body.kit
+  return (
+    isRecord(k) &&
+    (k.kit === 'starboard' || k.kit === 'sticky') &&
+    k.channel === ch &&
+    (Array.isArray(body.actions) ? body.actions : []).some(
+      a => isRecord(a) && (a.type === 'repost' || a.type === 'sticky')
+    )
+  )
+}
+
 // The doc a message says a runner posted it for, when this device believes it: the doc is live
 // here, has an action the post can be, the slot is the doc's, and its author and the poster
 // may both make it.
@@ -144,11 +157,13 @@ export const believedDoc = (s: Summary, docs: Docs, r: EventRecord): Held<AutoDo
   const held = docs.autos.find(a => a.doc.id === via)
   if (!held || held.doc.gone) return null
   const kind = postKind(c)
-  const fits = postActions(held.doc.body).some(
-    a =>
-      (a.kind === kind || (kind === 'reply' && a.kind === 'send_message')) &&
-      (a.channel === null || a.channel === r.chan)
-  )
+  const fits =
+    postActions(held.doc.body).some(
+      a =>
+        (a.kind === kind || (kind === 'reply' && a.kind === 'send_message')) &&
+        (a.channel === null || a.channel === r.chan)
+    ) ||
+    (kind === 'send_message' && kitPostsIn(held.doc.body, r.chan))
   return fits && mayPost(s, held.author, r.sender, kind, r.chan) ? held : null
 }
 

@@ -555,6 +555,39 @@ export const ACTIONS: readonly Spec[] = [
   },
 ]
 
+// The kits whose state the builder edits, by `kit`.
+export const KITS: readonly Spec[] = [
+  {
+    type: 'starboard',
+    label: 'Starboard',
+    fields: [
+      field('channel', 'Repost in', 'channel'),
+      field('emoji', 'Emoji', 'text'),
+      field('threshold', 'Reactions needed', 'number'),
+      field('self_star', "Count the author's own", 'bool'),
+    ],
+    fresh: { kit: 'starboard', emoji: '⭐', threshold: 3, channel: 0, self_star: false },
+  },
+  {
+    type: 'sticky',
+    label: 'Sticky message',
+    fields: [
+      field('channel', 'In', 'channel'),
+      field('text', 'Text', 'long'),
+      field('every', 'After this many messages', 'number'),
+      field('min_seconds', 'And at least', 'seconds'),
+    ],
+    fresh: { kit: 'sticky', channel: 0, text: '', every: 5, min_seconds: 30 },
+  },
+]
+
+// The kit of an automation the builder edits, with its spec; null for none or one it doesn't.
+export const kitOf = (body: Rec): { spec: Spec; kit: Rec } | null => {
+  const kit = isRec(body.kit) ? body.kit : null
+  const spec = kit && KITS.find(k => k.type === kit.kit)
+  return kit && spec ? { spec, kit } : null
+}
+
 // What the builder knows of an item: its spec, or one that edits its own fields as they are, for
 // a kind it doesn't offer (a kit's action, one saved elsewhere).
 export const specOf = (list: readonly Spec[], item: Rec): Spec => {
@@ -658,7 +691,7 @@ export const scopeView = (scope: unknown): ScopeView => {
       : 'all'
   const refs = recsOf(mode === 'only' ? scope.only : mode === 'except' ? scope.except : [])
   const ids = (key: string) =>
-    refs.flatMap(r => (key in r && r[key] !== null ? [String(r[key])] : []))
+    refs.flatMap(r => (key in r && r[key] !== null && r[key] !== 0 ? [String(r[key])] : []))
   return { mode, channels: ids('channel'), categories: ids('category') }
 }
 
@@ -744,10 +777,11 @@ export const sampleEvent = (
 
 // The problems of a save that belong to a part of the builder: the trigger, condition `i`, action
 // `i`, or the rest (`''`).
-export type ProblemAt = 'trigger' | `conditions.${number}` | `actions.${number}` | ''
+export type ProblemAt = 'trigger' | 'kit' | `conditions.${number}` | `actions.${number}` | ''
 export const problemAt = (path: string): ProblemAt => {
   const [head, i] = path.split('.')
   if (head === 'trigger') return 'trigger'
+  if (head === 'kit') return 'kit'
   if ((head === 'conditions' || head === 'actions') && /^\d+$/.test(i ?? ''))
     return `${head}.${Number(i)}` as ProblemAt
   return ''
@@ -755,7 +789,8 @@ export const problemAt = (path: string): ProblemAt => {
 
 // A problem as the builder says it: the field it is about, then why.
 export const problemLine = (path: string, reason: string) => {
-  const rest = path.split('.').slice(problemAt(path) === '' ? 0 : 2)
+  const at = problemAt(path)
+  const rest = path.split('.').slice(at === '' ? 0 : at === 'trigger' || at === 'kit' ? 1 : 2)
   const what = rest
     .filter(p => !/^\d+$/.test(p))
     .join(' ')

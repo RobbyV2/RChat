@@ -152,6 +152,19 @@ describe('the automation builder', () => {
     expect(draw(at())).not.toContain('Members of this server can read')
   })
 
+  test('a kit shows its own card', () => {
+    const sticky = {
+      ...body,
+      trigger: { type: 'message_sent', channels: { only: [{ channel: 1 }] } },
+      actions: [{ aid: 's', type: 'sticky' }],
+      kit: { kit: 'sticky', channel: 1, text: 'Read the rules', every: 5, min_seconds: 30 },
+    }
+    const html = draw(at(), row({ body: sticky }))
+    expect(html).toContain('aria-label="Sticky message"')
+    expect(html).toContain('After this many messages')
+    expect(html).toContain('>Read the rules</textarea>')
+  })
+
   test('a schedule asks for its time zone', () => {
     const html = draw(
       at(),

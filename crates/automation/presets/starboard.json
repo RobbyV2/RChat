@@ -2,7 +2,6 @@
   "id": "starboard",
   "name": "Starboard",
   "summary": "Repost messages that get enough stars",
-  "gated": true,
   "needs": [],
   "automations": [
     {

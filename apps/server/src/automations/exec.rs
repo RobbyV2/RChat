@@ -2,6 +2,7 @@
 //! each action, the actions, and the run it leaves in `automation_runs`.
 
 mod channels;
+mod kits;
 mod moderation;
 mod posts;
 mod roles;

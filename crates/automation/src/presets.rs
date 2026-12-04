@@ -148,7 +148,7 @@ mod tests {
             .filter(|p| p.gated)
             .map(|p| p.id.as_str())
             .collect();
-        assert_eq!(gated, ["starboard", "sticky"]);
+        assert!(gated.is_empty(), "{gated:?}");
     }
 
     #[test]

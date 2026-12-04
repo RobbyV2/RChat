@@ -13,6 +13,7 @@ import {
   groupsOf,
   hereFits,
   inUnits,
+  kitOf,
   moved,
   problemAt,
   problemLine,
@@ -172,7 +173,17 @@ describe('the builder offers only what the shared rules take', () => {
     const honeypot = all.find(p => p.id === 'honeypot')!
     expect(honeypot.offer_locked).toBe(true)
     expect(unfilled(honeypot.automations[0])).toBe(2)
-    expect(all.find(p => p.id === 'starboard')?.gated).toBe(true)
+    expect(all.find(p => p.id === 'starboard')?.gated).toBe(false)
+    const sticky = all.find(p => p.id === 'sticky')!.automations[0]
+    expect(kitOf(sticky)?.spec.fields.map(f => f.key)).toEqual([
+      'channel',
+      'text',
+      'every',
+      'min_seconds',
+    ])
+    expect(kitOf({ kit: { kit: 'rooms' } })).toBeNull()
+    for (const p of ['starboard', 'sticky'])
+      valid(filled(all.find(x => x.id === p)!.automations[0]) as Rec)
   })
 })
 
@@ -207,6 +218,11 @@ describe('editing an automation', () => {
 
   test('scopes read and write channels and categories', () => {
     expect(scopeView('all')).toEqual({ mode: 'all', channels: [], categories: [] })
+    expect(scopeView({ only: [{ channel: 0 }] })).toEqual({
+      mode: 'only',
+      channels: [],
+      categories: [],
+    })
     const view = scopeView({ except: [{ channel: 4 }, { category: 9 }] })
     expect(view).toEqual({ mode: 'except', channels: ['4'], categories: ['9'] })
     expect(scopeOf(view, Number)).toEqual({ except: [{ channel: 4 }, { category: 9 }] })
@@ -284,6 +300,8 @@ describe('trying an automation', () => {
     expect(problemAt('actions.2.role')).toBe('actions.2')
     expect(problemAt('conditions.0')).toBe('conditions.0')
     expect(problemAt('name')).toBe('')
+    expect(problemAt('kit.channel')).toBe('kit')
+    expect(problemLine('kit.channel', 'unknown_channel')).toBe('channel: unknown channel')
     expect(problemLine('actions.2.role', 'unknown_role')).toBe('role: unknown role')
     expect(problemLine('conditions.0', 'not_allowed')).toBe('not allowed')
     expect(problemLine('name', 'empty')).toBe('name: empty')

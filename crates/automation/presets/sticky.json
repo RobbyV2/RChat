@@ -2,7 +2,6 @@
   "id": "sticky",
   "name": "Sticky message",
   "summary": "Keep a message at the bottom of a channel",
-  "gated": true,
   "needs": [],
   "automations": [
     {
