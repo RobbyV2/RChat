@@ -126,6 +126,15 @@ impl Signer {
     }
 }
 
+/// Whether the bytes are a verifying key of the suite they name: zero, or the refusal's code.
+#[wasm_bindgen(js_name = keyOk)]
+pub fn key_ok(public: &[u8]) -> u8 {
+    KEYS.with_borrow_mut(|keys| match keys.get(public) {
+        Ok(_) => 0,
+        Err(e) => e.code(),
+    })
+}
+
 /// Checks a signature against a key; both start with their suite id.
 #[wasm_bindgen]
 pub fn verify(public: &[u8], msg: &[u8], sig: &[u8]) -> u8 {
@@ -361,6 +370,9 @@ mod tests {
     fn a_check_answers_zero_or_the_refusal_code() {
         let key = Signer(SigningKey::from_seed(Suite::H1, &[1; 32]));
         let sig = key.sign(b"m");
+        assert_eq!(key_ok(&key.public_key()), 0);
+        assert_eq!(key_ok(&[1; 33]), Error::Malformed.code());
+        assert_eq!(key_ok(&[1, 1]), Error::Malformed.code());
         assert_eq!(verify(&key.public_key(), b"m", &sig), 0);
         assert_eq!(verify(&key.public_key(), b"n", &sig), Error::Invalid.code());
         assert_eq!(verify(&[9; 40], b"m", &sig), Error::UnknownSuite(9).code());

@@ -36,6 +36,7 @@ export interface Sha256Stream {
 export interface CryptoModule {
   describe(): string
   Signer: new (suite: number, seed: Uint8Array) => Signer
+  keyOk(publicKey: Uint8Array): number
   verify(publicKey: Uint8Array, msg: Uint8Array, sig: Uint8Array): number
   verifyCofactored(publicKey: Uint8Array, msg: Uint8Array, sig: Uint8Array): number
   upgradeStatement(context: Uint8Array, seed: Uint8Array): Bytes

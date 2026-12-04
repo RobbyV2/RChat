@@ -1,8 +1,8 @@
-import { sha256, sha512 } from '../crypto/hash'
-import { ed25519 } from '@noble/curves/ed25519.js'
-import { bytesToNumberLE } from '@noble/curves/utils.js'
+import { sha256 } from '../crypto/hash'
+import { classical, keyOk, signer, verify as verifyStrict, verifyCofactored } from '../crypto/sig'
+import { SUITE } from '../crypto/suite'
 import { isRecord } from '../bytes'
-import { b64u, bytesOf, canonicalBytes, concat, nfc, utf8, isInt } from './canonical'
+import { b64u, bytesOf, canonicalBytes, concat, nfc, randomBytes, utf8, isInt } from './canonical'
 
 // Identity key (IK): the long-term "who"; its id is the base64url public key (43 chars).
 // Device key (DK): one per browser profile; it runs handshakes and signs events. The IK
@@ -24,24 +24,30 @@ export interface KeyPair {
   pk: Uint8Array
 }
 
-export const newKeyPair = (): KeyPair => {
-  const { secretKey, publicKey } = ed25519.keygen()
-  return { sk: secretKey, pk: publicKey }
+// Identity and device keys of these records are Ed25519 keys under the classical suite: a
+// 32-byte seed, a 32-byte public key and 64-byte signatures, without a suite id on the wire.
+const signedBy = <T>(sk: Uint8Array, use: (key: ReturnType<typeof signer>) => T): T => {
+  const key = signer(SUITE.c1, sk)
+  try {
+    return use(key)
+  } finally {
+    key.free()
+  }
 }
 
-export const publicOf = (sk: Uint8Array) => ed25519.getPublicKey(sk)
+export const publicOf = (sk: Uint8Array): Uint8Array =>
+  signedBy(sk, key => key.publicKey().slice(1))
+
+export const newKeyPair = (): KeyPair => {
+  const sk = randomBytes(32)
+  return { sk, pk: publicOf(sk) }
+}
 
 export const keyId = (pk: Uint8Array) => b64u(pk)
 
 // A public key must be a canonical encoding of a point outside the small-order subgroup: a
 // small-order key "signs" for anyone.
-const strongKey = (pk: Uint8Array) => {
-  try {
-    return !ed25519.Point.fromBytes(pk, false).isSmallOrder()
-  } catch {
-    return false
-  }
-}
+const strongKey = (pk: Uint8Array) => pk.length === 32 && keyOk(classical(pk))
 
 export const keyBytes = (id: unknown) => {
   const b = bytesOf(id, 32)
@@ -52,56 +58,37 @@ export const isKeyId = (id: unknown): id is string => keyBytes(id) !== null
 
 const SIG_LEN = 64
 
+export const sign = (sk: Uint8Array, msg: Uint8Array): Uint8Array =>
+  signedBy(sk, key => key.sign(msg).slice(1))
+
 export const signTagged = (sk: Uint8Array, tag: string, body: unknown) =>
-  b64u(ed25519.sign(concat(utf8(tag), canonicalBytes(body)), sk))
+  b64u(sign(sk, concat(utf8(tag), canonicalBytes(body))))
+
+// The cofactored check: canonical encodings, no small-order key, s below the group order and
+// [8](sB - R - kA) = 0. Every replica of a room gives one answer for an event under it.
+export const verify = (pk: Uint8Array, msg: Uint8Array, sig: Uint8Array) =>
+  sig.length === SIG_LEN &&
+  pk.length === 32 &&
+  verifyCofactored(classical(pk), msg, classical(sig)).ok
 
 export const verifyTagged = (pk: string, tag: string, body: unknown, sig: unknown) => {
   const key = keyBytes(pk)
   const s = bytesOf(sig, SIG_LEN)
-  if (!key || !s) return false
-  try {
-    return ed25519.verify(s, concat(utf8(tag), canonicalBytes(body)), key, { zip215: false })
-  } catch {
-    return false
-  }
+  return !!key && !!s && verify(key, concat(utf8(tag), canonicalBytes(body)), s)
 }
 
-export const sign = (sk: Uint8Array, msg: Uint8Array) => ed25519.sign(msg, sk)
-
-export const verify = (pk: Uint8Array, msg: Uint8Array, sig: Uint8Array) => {
-  try {
-    return (
-      sig.length === SIG_LEN && strongKey(pk) && ed25519.verify(sig, msg, pk, { zip215: false })
-    )
-  } catch {
-    return false
-  }
-}
-
-// RFC 8032 as the instance's verify_strict checks it: canonical encodings, no small-order key or
-// R, s below the group order, and sB = R + kA without the cofactor. Only for the records the
-// instance also verifies (creation and chain records, bind2 proofs), so both give one answer; every
-// other signature takes the cofactored check, so replicas of one server never disagree.
-const strictOk = (sig: Uint8Array, msg: Uint8Array, pk: Uint8Array) => {
-  const { Point } = ed25519
-  const A = Point.fromBytes(pk, false)
-  const r = sig.subarray(0, 32)
-  const R = Point.fromBytes(r, false)
-  const s = bytesToNumberLE(sig.subarray(32))
-  if (s >= Point.Fn.ORDER || A.isSmallOrder() || R.isSmallOrder()) return false
-  const k = Point.Fn.create(bytesToNumberLE(sha512(concat(r, pk, msg))))
-  return Point.BASE.multiplyUnsafe(s).equals(R.add(A.multiplyUnsafe(k)))
-}
-
+// RFC 8032 as the instance checks it: canonical encodings, no small-order key or R, s below the
+// group order, and sB = R + kA without the cofactor. Only for the records the instance also
+// verifies (creation and chain records, bind2 proofs), so both give one answer; every other
+// signature takes the cofactored check, so replicas of one server never disagree.
 export const verifyTaggedStrict = (pk: string, tag: string, body: unknown, sig: unknown) => {
   const key = keyBytes(pk)
   const s = bytesOf(sig, SIG_LEN)
-  if (!key || !s) return false
-  try {
-    return strictOk(s, concat(utf8(tag), canonicalBytes(body)), key)
-  } catch {
-    return false
-  }
+  return (
+    !!key &&
+    !!s &&
+    verifyStrict(classical(key), concat(utf8(tag), canonicalBytes(body)), classical(s)).ok
+  )
 }
 
 // Exactly these keys (optional ones may be missing), so unsigned extras can't ride along.
@@ -316,7 +303,7 @@ export const bindingMessage = (sub: string, ts: number) =>
   concat(utf8(TAG.bind), utf8(sub), utf8('\0'), utf8(String(ts)))
 
 export const bindingProof = (ik: KeyPair, sub: string, ts: number) =>
-  b64u(ed25519.sign(bindingMessage(sub, ts), ik.sk))
+  b64u(sign(ik.sk, bindingMessage(sub, ts)))
 
 // ----- Fingerprint and peer ids -----
 

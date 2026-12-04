@@ -24,6 +24,9 @@ const checked = (code: number, sig: Uint8Array): Check =>
 export const signer = (suite: SuiteId, seed: Uint8Array): Signer =>
   new (roles().Signer)(suite, seed)
 
+// Whether the bytes are a verifying key of the suite they name.
+export const keyOk = (publicKey: Uint8Array): boolean => roles().keyOk(publicKey) === 0
+
 export const verify = (publicKey: Uint8Array, msg: Uint8Array, sig: Uint8Array): Check =>
   checked(roles().verify(publicKey, msg, sig), sig)
 

@@ -1,6 +1,8 @@
 import { sha256 } from '../crypto/hash'
 import { hkdf } from '../crypto/kdf'
-import { x25519 } from '@noble/curves/ed25519.js'
+import { decapsulate, decapsulator } from '../crypto/kem'
+import { classical } from '../crypto/sig'
+import { SUITE, isRefused } from '../crypto/suite'
 import { isRecord } from '../bytes'
 import {
   b64u,
@@ -79,11 +81,25 @@ const parse = (bytes: Uint8Array, keys: string[]) => {
   return v as Record<string, unknown>
 }
 
-const shared = (sk: Uint8Array, pk: Uint8Array) => {
+// The exchange is X25519 under the classical suite: a 32-byte secret, a 32-byte public key
+// and the shared point, without suite ids on the wire.
+const ephemeral = () => {
+  const secretKey = randomBytes(32)
+  const key = decapsulator(SUITE.c1, secretKey)
   try {
-    return x25519.getSharedSecret(sk, pk)
-  } catch {
-    return fail('bad ephemeral key')
+    return { secretKey, publicKey: key.publicKey().slice(1) }
+  } finally {
+    key.free()
+  }
+}
+
+const shared = (sk: Uint8Array, pk: Uint8Array) => {
+  const key = decapsulator(SUITE.c1, sk)
+  try {
+    const secret = decapsulate(key, classical(pk))
+    return isRefused(secret) ? fail('bad ephemeral key') : secret
+  } finally {
+    key.free()
   }
 }
 
@@ -129,7 +145,7 @@ const b64Bytes = (x: unknown): Uint8Array => {
 const wipe = (...bs: Uint8Array[]) => bs.forEach(b => b.fill(0))
 
 export class Initiator {
-  private e = x25519.keygen()
+  private e = ephemeral()
   private n = randomBytes(NONCE_LEN)
   private h1Bytes: Uint8Array | null = null
   private done = false
@@ -176,7 +192,7 @@ export class Initiator {
 }
 
 export class Responder {
-  private e = x25519.keygen()
+  private e = ephemeral()
   private n = randomBytes(NONCE_LEN)
   private state: { ss: Uint8Array; t2: Uint8Array; k: Uint8Array } | null = null
   private stage: 'h1' | 'h3' | 'done' = 'h1'
