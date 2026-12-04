@@ -49,7 +49,9 @@ export const onlyYouSlice = (d: OnlyYouDeps) => {
 
   const onEvent = (ev: WsEvent): boolean => {
     if (ev.type !== 'notice') return false
-    if (get().me?.username === ev.username) patch(o => takeNotices(o, [ev.notice]))
+    if (get().me?.username !== ev.username) return true
+    patch(o => takeNotices(o, [ev.notice]))
+    if (ev.notice.kind === 'reminder') get().showToast(`Reminder: ${ev.notice.text}`)
     return true
   }
 

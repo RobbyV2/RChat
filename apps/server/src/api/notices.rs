@@ -28,18 +28,22 @@ pub enum NoticeKind {
     /// An automation of a server: its `notify` action, or what a press came to while you had
     /// no connection open.
     Automation,
+    /// A reminder you set came due.
+    Reminder,
 }
 
 impl NoticeKind {
     fn name(self) -> &'static str {
         match self {
             NoticeKind::Automation => "automation",
+            NoticeKind::Reminder => "reminder",
         }
     }
 
     fn parse(s: &str) -> Option<NoticeKind> {
         match s {
             "automation" => Some(NoticeKind::Automation),
+            "reminder" => Some(NoticeKind::Reminder),
             _ => None,
         }
     }

@@ -1,6 +1,7 @@
 'use client'
 
 import { Covered } from './covered'
+import { RemindersList } from './reminders'
 import { ScheduledButton } from './scheduled'
 import { InboxNotices } from './only_you'
 import { personName, serverCalled, serverName, labelWith } from '../lib/names'
@@ -307,11 +308,13 @@ export function InboxPanel({
   afterJump?: () => void
 }) {
   const [view, setView] = useState<InboxView>(DEFAULT_VIEW)
+  const [reminders, setReminders] = useState(false)
   const inbox = useInbox(view)
   const list = useLoad(inbox.list)
   const anyUnread = useLive(inbox.anyUnread)
   const ids = useId()
   const tabId = (unread: boolean) => `${ids}-${unread ? 'unread' : 'all'}`
+  const remindersTab = `${ids}-reminders`
   const panelId = `${ids}-list`
   const servers = useStore(s => s.me?.servers)
   const streamer = useStore(s => s.streamer)
@@ -367,9 +370,14 @@ export function InboxPanel({
           onKeyDown={e => {
             if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
             e.preventDefault()
-            const unread = !view.unread
-            set({ unread })
-            document.getElementById(tabId(unread))?.focus()
+            const order = ['unread', 'all', 'reminders'] as const
+            const now = reminders ? 2 : view.unread ? 0 : 1
+            const next = order[(now + (e.key === 'ArrowRight' ? 1 : 2)) % 3]
+            setReminders(next === 'reminders')
+            if (next !== 'reminders') set({ unread: next === 'unread' })
+            document
+              .getElementById(next === 'reminders' ? remindersTab : tabId(next === 'unread'))
+              ?.focus()
           }}
         >
           {(
@@ -381,107 +389,128 @@ export function InboxPanel({
             <Tab
               key={label}
               id={tabId(unread)}
-              selected={view.unread === unread}
+              selected={!reminders && view.unread === unread}
               aria-controls={panelId}
-              tabIndex={view.unread === unread ? 0 : -1}
-              data-inbox-tab={view.unread === unread ? 'active' : undefined}
-              onClick={() => set({ unread })}
+              tabIndex={!reminders && view.unread === unread ? 0 : -1}
+              data-inbox-tab={!reminders && view.unread === unread ? 'active' : undefined}
+              onClick={() => {
+                setReminders(false)
+                set({ unread })
+              }}
             >
               {label}
             </Tab>
           ))}
-        </Row>
-        <Row
-          role="group"
-          aria-label="Filter by kind"
-          gap="xs"
-          align="stretch"
-          place="overflow-x-auto"
-        >
-          {KIND_FILTERS.map(f => (
-            <Chip
-              key={f.label}
-              on={view.kind === f.value}
-              onClick={() => set({ kind: f.value })}
-              place="shrink-0"
-            >
-              {f.label}
-            </Chip>
-          ))}
-        </Row>
-        {!streamer && (
-          <select
-            aria-label="Filter by place"
-            value={view.place ?? ''}
-            onChange={e => set({ place: e.target.value || null })}
-            className={`${smallFieldCls} self-start text-on-surface-variant`}
+          <Tab
+            id={remindersTab}
+            selected={reminders}
+            aria-controls={panelId}
+            tabIndex={reminders ? 0 : -1}
+            data-inbox-tab={reminders ? 'active' : undefined}
+            onClick={() => setReminders(true)}
           >
-            <option value="">Everywhere</option>
-            <option value={DM_PLACE}>Direct messages</option>
-            {(servers ?? []).map(s => (
-              <option key={s.name} value={s.name}>
-                {say(serverName(s))}
-              </option>
-            ))}
-          </select>
+            Reminders
+          </Tab>
+        </Row>
+        {!reminders && (
+          <>
+            <Row
+              role="group"
+              aria-label="Filter by kind"
+              gap="xs"
+              align="stretch"
+              place="overflow-x-auto"
+            >
+              {KIND_FILTERS.map(f => (
+                <Chip
+                  key={f.label}
+                  on={view.kind === f.value}
+                  onClick={() => set({ kind: f.value })}
+                  place="shrink-0"
+                >
+                  {f.label}
+                </Chip>
+              ))}
+            </Row>
+            {!streamer && (
+              <select
+                aria-label="Filter by place"
+                value={view.place ?? ''}
+                onChange={e => set({ place: e.target.value || null })}
+                className={`${smallFieldCls} self-start text-on-surface-variant`}
+              >
+                <option value="">Everywhere</option>
+                <option value={DM_PLACE}>Direct messages</option>
+                {(servers ?? []).map(s => (
+                  <option key={s.name} value={s.name}>
+                    {say(serverName(s))}
+                  </option>
+                ))}
+              </select>
+            )}
+          </>
         )}
       </Surface>
       <Surface
         id={panelId}
         role="tabpanel"
-        aria-labelledby={tabId(view.unread)}
+        aria-labelledby={reminders ? remindersTab : tabId(view.unread)}
         tone="plain"
         radius="none"
         pad="xs"
         place="min-h-0 flex-1 overflow-y-auto"
       >
-        <Loaded
-          load={list}
-          what="notifications"
-          empty={
-            <Surface tone="plain" radius="none" pad="2xl" gap="sm" align="center">
-              <AtSign size={28} className="text-on-surface-variant" />
-              <span className="text-center text-sm text-on-surface-variant">
-                {view.unread ? "You're all caught up." : 'No notifications yet.'}
-              </span>
-            </Surface>
-          }
-        >
-          {found => (
-            <>
-              <EntryLooks entries={found.entries} />
-              <ul aria-label={view.unread ? 'Unread notifications' : 'All notifications'}>
-                {found.entries.map(e => (
-                  <EntryRow
-                    key={e.key}
-                    adapter={inbox.adapterOf(e.adapter)}
-                    entry={e}
-                    onOpen={entry => {
-                      const opened = inbox.open(entry, onClose)
-                      if (afterJump) void Promise.resolve(opened).then(afterJump)
-                    }}
-                    onRead={inbox.read}
+        {reminders ? (
+          <RemindersList />
+        ) : (
+          <Loaded
+            load={list}
+            what="notifications"
+            empty={
+              <Surface tone="plain" radius="none" pad="2xl" gap="sm" align="center">
+                <AtSign size={28} className="text-on-surface-variant" />
+                <span className="text-center text-sm text-on-surface-variant">
+                  {view.unread ? "You're all caught up." : 'No notifications yet.'}
+                </span>
+              </Surface>
+            }
+          >
+            {found => (
+              <>
+                <EntryLooks entries={found.entries} />
+                <ul aria-label={view.unread ? 'Unread notifications' : 'All notifications'}>
+                  {found.entries.map(e => (
+                    <EntryRow
+                      key={e.key}
+                      adapter={inbox.adapterOf(e.adapter)}
+                      entry={e}
+                      onOpen={entry => {
+                        const opened = inbox.open(entry, onClose)
+                        if (afterJump) void Promise.resolve(opened).then(afterJump)
+                      }}
+                      onRead={inbox.read}
+                    />
+                  ))}
+                </ul>
+                {found.failure !== null ? (
+                  <FailureNotice
+                    error={found.failure}
+                    lead="Could not load all notifications."
+                    retry={inbox.reload}
                   />
-                ))}
-              </ul>
-              {found.failure !== null ? (
-                <FailureNotice
-                  error={found.failure}
-                  lead="Could not load all notifications."
-                  retry={inbox.reload}
-                />
-              ) : found.loadingMore ? (
-                found.more && (
-                  <Surface tone="plain" radius="none" pad="md" inset="bar">
-                    <p className="text-center text-xs text-on-surface-variant">Loading</p>
-                  </Surface>
-                )
-              ) : (
-                found.more && <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
-              )}
-            </>
-          )}
-        </Loaded>
+                ) : found.loadingMore ? (
+                  found.more && (
+                    <Surface tone="plain" radius="none" pad="md" inset="bar">
+                      <p className="text-center text-xs text-on-surface-variant">Loading</p>
+                    </Surface>
+                  )
+                ) : (
+                  found.more && <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
+                )}
+              </>
+            )}
+          </Loaded>
+        )}
       </Surface>
     </Stack>
   )

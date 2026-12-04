@@ -75,6 +75,7 @@ pub struct Swept {
     pub automations: u64,
     pub notices: u64,
     pub role_memory: u64,
+    pub reminders: u64,
 }
 
 pub(crate) async fn delete_batched(db: &Db, sql: &'static str, cutoff: i64) -> sqlx::Result<u64> {
@@ -304,10 +305,19 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
             t - crate::automations::memory::ROLE_MEMORY_DAYS * 86_400,
         )
         .await?,
+        reminders: delete_batched(
+            db,
+            "DELETE FROM reminders WHERE id IN (SELECT id FROM reminders WHERE delivered_at < $1 LIMIT $2)",
+            t - REMINDERS_KEEP_DAYS * 86_400,
+        )
+        .await?,
     })
 }
 
 pub const PURGE_BATCH: i64 = 500;
+
+/// Days a delivered reminder is kept.
+pub const REMINDERS_KEEP_DAYS: i64 = 30;
 
 /// Recipients with more than `PINGS_KEPT` seen pings handled per sweep.
 const KEPT_USERS_MAX: i64 = 1000;

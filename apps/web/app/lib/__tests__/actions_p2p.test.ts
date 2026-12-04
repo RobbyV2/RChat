@@ -5,6 +5,7 @@ import { shownPeer } from './shown_peer'
 import { PURGE_ALL } from '../durations'
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import {
+  AlarmClock,
   ArrowRight,
   Bell,
   BellOff,
@@ -1143,6 +1144,7 @@ describe("a P2P message's menu", () => {
       ['Reply', false, Reply],
       ['Forward', false, Forward],
       ['Mark Unread', false, Mail],
+      ['Remind me', false, AlarmClock],
       ['Copy Text', false, Copy],
       ['Copy Timestamp', false, Clock],
       ['Copy Message ID', false, Hash],
@@ -1153,9 +1155,9 @@ describe("a P2P message's menu", () => {
     ])
     expect(await run(list[0])).toEqual([['dm.startReply', 'room-d', 'm1']])
     expect(await run(list[2])).toEqual([['dm.markUnread', 'm1']])
-    expect(await run(list[3])).toEqual([['copy', 'hello there']])
-    expect(await run(list[4])).toEqual([['copy', '<t:1800000000:F>']])
-    expect(await run(list[5])).toEqual([['copy', 'm1']])
+    expect(await run(list[4])).toEqual([['copy', 'hello there']])
+    expect(await run(list[5])).toEqual([['copy', '<t:1800000000:F>']])
+    expect(await run(list[6])).toEqual([['copy', 'm1']])
   })
 
   test('forwarding sends to a contact under the sender’s own name, or copies it', async () => {
@@ -1210,7 +1212,7 @@ describe("a P2P message's menu", () => {
       expect(labels(onMessage(copy)).slice(2, 5)).toEqual([
         'Open original message',
         'Mark Unread',
-        'Copy Text',
+        'Remind me',
       ])
       found = held(SRV, 'gone')
       expect(labels(onMessage(copy))).not.toContain('Open original message')
@@ -1224,6 +1226,7 @@ describe("a P2P message's menu", () => {
     expect(labels(onMessage(msg(), facts({ acts: false })))).toEqual([
       'Forward',
       'Mark Unread',
+      'Remind me',
       'Copy Text',
       'Copy Timestamp',
       'Copy Message ID',
@@ -1231,6 +1234,7 @@ describe("a P2P message's menu", () => {
     expect(labels(onMessage(msg({ archived: true }), facts({ room: true })))).toEqual([
       'Forward',
       'Mark Unread',
+      'Remind me',
       'Copy Text',
       'Copy Timestamp',
       'Copy Message ID',
@@ -1247,6 +1251,7 @@ describe("a P2P message's menu", () => {
       ['Forward', false, Forward],
       ['Create thread', false, MessageSquareText],
       ['Mark Unread', false, Mail],
+      ['Remind me', false, AlarmClock],
       ['Unpin Message', false, PinOff],
       ['Delete Message', true, Trash2],
       ['Copy Text', false, Copy],
@@ -1266,12 +1271,13 @@ describe("a P2P message's menu", () => {
       ['dm.remove', 'm1'],
     ])
     const other = onMessage(msg({ replies: 2 }), chat)
-    expect(labels(other).slice(2, 5)).toEqual(['View thread', 'Mark Unread', 'Pin Message'])
+    expect(labels(other).slice(2, 5)).toEqual(['View thread', 'Mark Unread', 'Remind me'])
     expect(row(other, 'Pin Message')?.icon).toBe(Pin)
     expect(await run(row(other, 'Pin Message'))).toEqual([['dm.pin', 'm1', true]])
     expect(labels(onMessage(msg({ thread: 'root' }), chat))).toEqual([
       'Reply',
       'Forward',
+      'Remind me',
       'Delete Message',
       'Copy Text',
       'Copy Timestamp',
@@ -1287,6 +1293,7 @@ describe("a P2P message's menu", () => {
     expect(labels(own)).toEqual([
       'Forward',
       'Mark Unread',
+      'Remind me',
       'Delete Message',
       'Download attachment',
       'Copy Text',
@@ -1299,6 +1306,7 @@ describe("a P2P message's menu", () => {
       'Forward',
       'View thread',
       'Mark Unread',
+      'Remind me',
       'Copy Text',
       'Copy Timestamp',
       'Copy Message ID',
@@ -1309,6 +1317,7 @@ describe("a P2P message's menu", () => {
     chatState()
     const chat = facts({ room: true })
     expect(labels(onMessage(msg({ unavailable: true, body: '' }), chat))).toEqual([
+      'Remind me',
       'Pin Message',
       'Delete Message',
       'Copy Timestamp',
@@ -1318,6 +1327,7 @@ describe("a P2P message's menu", () => {
       'Reply',
       'Forward',
       'Mark Unread',
+      'Remind me',
       'Copy Timestamp',
       'Copy Message ID',
     ])
@@ -1333,7 +1343,7 @@ describe("a P2P message's menu", () => {
       Download,
       false,
     ])
-    expect(labels(one).indexOf('Save attachment')).toBe(3)
+    expect(labels(one).indexOf('Save attachment')).toBe(4)
     expect(await run(saveRow)).toEqual([['files.save', 'h1']])
     shownPeer().useP2p.setState({ files: { h1: file('downloading') } as never })
     const cancel = row(one, 'Cancel download attachment')!

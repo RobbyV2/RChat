@@ -542,6 +542,7 @@ const LOOKS = [
   ['apps.preview', 'App previews', 'commands', '', '', '', ''],
   ['server_copy_link', 'Copy Server Link', 'commands', 'Link', '', '', ''],
   ['scheduled_open', 'Scheduled messages', 'navigation', 'CalendarClock', '', '', ''],
+  ['remind', 'Remind me in', 'commands', 'AlarmClock', '', '', ''],
 ]
 const OTHER_LOOKS: Record<string, string[][]> = {
   dmState: [
@@ -595,6 +596,7 @@ const OTHER_LOOKS: Record<string, string[][]> = {
 const KEYWORDS: Record<string, string[]> = {
   disappearing_timer: ['disappear', 'timer', 'expire', 'ephemeral'],
   scheduled_open: ['send later', 'schedule'],
+  remind: ['reminder', 'remind me'],
   server_copy_link: ['copy', 'place', 'link', 'url'],
   thread_copy_link: ['copy', 'place', 'link', 'url'],
   unmute_here: ['notifications'],
@@ -645,7 +647,7 @@ const ORDER: Record<string, string> = {
     'start_dm create_server add_instance join_server palette_help logout friends add_friends block',
     'accept_carol deny_carol unfriend_dave unblock_erin theme streamer avatars typing animations motion profanity',
     'spoilers appear_offline settings_settings settings_profile settings_sessions settings_general settings_notifications settings_privacy settings_sync settings_palette settings_information apps.preview',
-    'server_copy_link scheduled_open',
+    'server_copy_link scheduled_open remind',
   ].join(' '),
   dmState: [
     'home inbox mark_read_here jump_unread jump_present select pins open_threads copy_link_here',
@@ -653,14 +655,14 @@ const ORDER: Record<string, string> = {
     'start_dm create_server add_instance join_server palette_help logout friends add_friends block',
     'accept_carol deny_carol unfriend_dave unblock_erin theme streamer avatars typing animations motion profanity',
     'spoilers appear_offline settings_settings settings_profile settings_sessions settings_general settings_notifications settings_privacy settings_sync settings_palette settings_information',
-    'disappearing_timer scheduled_open',
+    'disappearing_timer scheduled_open remind',
   ].join(' '),
   homeState: [
     'inbox switch_account manage_accounts mark_all_read mark_dms_read start_dm create_server add_instance join_server palette_help logout',
     'friends add_friends block accept_carol deny_carol unfriend_dave unblock_erin theme',
     'streamer avatars typing animations motion profanity spoilers appear_offline settings_settings settings_profile settings_sessions settings_general settings_notifications settings_privacy',
     'settings_sync settings_palette settings_information',
-    'scheduled_open',
+    'scheduled_open remind',
   ].join(' '),
   guestState: [
     'home mark_read_here jump_unread jump_present select pins open_threads copy_link_here search_channel',
@@ -680,7 +682,7 @@ const ORDER: Record<string, string> = {
     'create_server add_instance join_server palette_help logout friends add_friends block accept_carol',
     'deny_carol unfriend_dave unblock_erin theme streamer avatars typing animations animation_style motion profanity spoilers',
     'appear_offline settings_settings settings_profile settings_sessions settings_general settings_notifications settings_privacy settings_sync settings_palette settings_information',
-    'server_copy_link scheduled_open',
+    'server_copy_link scheduled_open remind',
   ].join(' '),
 }
 const RUNS: Record<string, Record<string, unknown[]>> = {

@@ -21,7 +21,7 @@ describe('inbox markup', () => {
     const tab = new RegExp(`<button[^>]*id="${labelledBy}"[^>]*>`).exec(html)?.[0] ?? ''
     expect(tab).toContain('role="tab"')
     expect(tab).toContain('aria-selected="true"')
-    expect(html.match(new RegExp(`aria-controls="${panelId}"`, 'g'))).toHaveLength(2)
+    expect(html.match(new RegExp(`aria-controls="${panelId}"`, 'g'))).toHaveLength(3)
     expect(html).toContain('tabindex="-1"')
   })
 })

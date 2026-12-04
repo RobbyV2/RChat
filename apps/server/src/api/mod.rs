@@ -69,6 +69,7 @@ pub mod rare;
 pub mod reactions;
 pub mod reauth;
 pub mod recovery;
+pub mod reminders;
 pub mod reports;
 pub mod rich_embeds;
 pub mod room_guests;
@@ -3093,6 +3094,14 @@ pub fn routes(
             )
             .route("/servers/{name}/tickets", get(tickets::list))
             .route("/servers/{name}/commands", get(commands::list))
+            .route(
+                "/me/reminders",
+                get(reminders::list).post(reminders::create),
+            )
+            .route(
+                "/me/reminders/{id}",
+                patch(reminders::snooze).delete(reminders::delete),
+            )
             .route(
                 "/servers/{name}/commands/{command}/run",
                 post(commands::run),

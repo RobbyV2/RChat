@@ -466,7 +466,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 117: replies only one member sees (`notices`).
 /// 118: the roles given back when members rejoin (`servers.role_memory_by`, `role_memory`).
 /// 119: tickets (`tickets`).
-pub const SCHEMA_VERSION: i64 = 119;
+/// 120: reminders (`reminders`).
+pub const SCHEMA_VERSION: i64 = 120;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -537,6 +538,8 @@ pub(super) const ROLE_MEMORY_VERSION: i64 = 118;
 /// The schema version that has tickets.
 #[cfg(test)]
 pub(super) const TICKETS_VERSION: i64 = 119;
+#[cfg(test)]
+pub(super) const REMINDERS_VERSION: i64 = 120;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.

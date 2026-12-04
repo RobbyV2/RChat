@@ -3512,7 +3512,23 @@ async fn stale_rows_are_swept() {
     for (who, at) in [("gone_long", t - 31 * 86_400), ("gone_lately", t - 86_400)] {
         sqlx::query("INSERT INTO role_memory(server, username, roles, left_at) VALUES('kept', $1, '[1]', $2)").bind(who).bind(at).execute(db).await.expect("memory");
     }
+    for (note, delivered) in [
+        ("old", Some(t - 31 * 86_400)),
+        ("lately", Some(t - 86_400)),
+        ("waiting", None),
+    ] {
+        sqlx::query("INSERT INTO reminders(username, due_at, note, created_at, delivered_at) VALUES('someone', $1, $2, 1, $3)").bind(t).bind(note).bind(delivered).execute(db).await.expect("reminder");
+    }
     let swept = sweep_stale_at(db, &state.limits, t).await.expect("sweep");
+    assert_eq!(
+        count(
+            db,
+            "SELECT COUNT(*) FROM reminders WHERE note IN ('lately', 'waiting')"
+        )
+        .await,
+        2,
+        "recent and waiting reminders stay"
+    );
     assert_eq!(
         count(
             db,
@@ -3566,6 +3582,7 @@ async fn stale_rows_are_swept() {
             automations: 0,
             notices: 1,
             role_memory: 1,
+            reminders: 1,
         }
     );
     assert_eq!(
@@ -11690,6 +11707,53 @@ async fn tickets_are_added_to_an_old_database_and_keep_its_channels() {
                 sqlx::query(sql).execute(&db).await.expect(sql);
                 assert_eq!(
                     count(&db, "SELECT COUNT(*) FROM tickets WHERE status = 'open' AND claimed_by IS NULL").await,
+                    1
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn reminders_are_added_to_an_old_database_and_keep_its_accounts() {
+    on_each_database("reminders_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        crate::db::NewUser::plain("alice").add(&db).await;
+        sqlx::query("DROP TABLE reminders")
+            .execute(&db)
+            .await
+            .expect("drop");
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::REMINDERS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM users WHERE username = 'alice'").await,
+                1,
+                "{round}: the account keeps its row"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM reminders").await,
+                round,
+                "{round}: the table starts empty"
+            );
+            if round == 0 {
+                let sql =
+                    "INSERT INTO reminders(username, due_at, created_at) VALUES('alice', 100, 9)";
+                sqlx::query(sql).execute(&db).await.expect(sql);
+                assert_eq!(
+                    count(
+                        &db,
+                        "SELECT COUNT(*) FROM reminders WHERE note = '' AND delivered_at IS NULL"
+                    )
+                    .await,
                     1
                 );
             }

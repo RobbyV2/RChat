@@ -158,6 +158,8 @@ CREATE INDEX IF NOT EXISTS idx_tickets_opener ON tickets(server, opener, status)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_channel ON tickets(channel_id) WHERE channel_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tickets_automation ON tickets(automation_id) WHERE automation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tickets_delete ON tickets(delete_at) WHERE delete_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS reminders(id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, due_at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', message_id INTEGER, server TEXT, channel_id INTEGER, dm_id INTEGER, created_at INTEGER NOT NULL, delivered_at INTEGER);
+CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders(username, delivered_at, due_at);
 CREATE TABLE IF NOT EXISTS automation_marks(key TEXT PRIMARY KEY, job_id INTEGER NOT NULL, automation_id INTEGER REFERENCES automations(id) ON DELETE SET NULL, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_automation_marks_job ON automation_marks(job_id);
 CREATE INDEX IF NOT EXISTS idx_automation_marks_automation ON automation_marks(automation_id) WHERE automation_id IS NOT NULL;
@@ -501,6 +503,8 @@ CREATE INDEX IF NOT EXISTS idx_tickets_opener ON tickets(server, opener, status)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_channel ON tickets(channel_id) WHERE channel_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tickets_automation ON tickets(automation_id) WHERE automation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tickets_delete ON tickets(delete_at) WHERE delete_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS reminders(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, username TEXT NOT NULL, due_at BIGINT NOT NULL, note TEXT NOT NULL DEFAULT '', message_id BIGINT, server TEXT, channel_id BIGINT, dm_id BIGINT, created_at BIGINT NOT NULL, delivered_at BIGINT);
+CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders(username, delivered_at, due_at);
 CREATE TABLE IF NOT EXISTS automation_marks(key TEXT PRIMARY KEY, job_id BIGINT NOT NULL, automation_id BIGINT REFERENCES automations(id) ON DELETE SET NULL, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, at BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_automation_marks_job ON automation_marks(job_id);
 CREATE INDEX IF NOT EXISTS idx_automation_marks_automation ON automation_marks(automation_id) WHERE automation_id IS NOT NULL;

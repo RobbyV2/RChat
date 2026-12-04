@@ -402,7 +402,12 @@ pub async fn run(state: &AppState, job: &Job, now: i64) -> RunOutcome {
         Kind::Fanout if job.due_at < now - EXPIRES => Ok(RunOutcome::Done),
         Kind::Fanout => Box::pin(super::produce::fan_out(state, job)).await,
         Kind::Undo => Box::pin(undo::run(state, job, now)).await,
-        Kind::Finish | Kind::Onboarding | Kind::Personal => Box::pin(kept(state, job, now)).await,
+        Kind::Personal => match crate::api::reminders::deliver(state, job).await {
+            Ok(true) => Ok(RunOutcome::Done),
+            Ok(false) => Box::pin(kept(state, job, now)).await,
+            Err(e) => Err(e),
+        },
+        Kind::Finish | Kind::Onboarding => Box::pin(kept(state, job, now)).await,
     };
     ran.unwrap_or_else(|e| RunOutcome::Retry(e.to_string()))
 }

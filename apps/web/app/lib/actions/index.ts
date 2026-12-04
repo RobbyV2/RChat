@@ -6,6 +6,7 @@ import { placeLinkActions } from './place_links'
 import { ctxFor } from './ctx'
 import { dmActions, dmListActions } from './dm'
 import { e2eeActions } from './e2ee'
+import { reminderActions } from './reminders'
 import { fileActions } from './file'
 import { pictureActions } from './picture'
 import { folderActions } from './folder'
@@ -71,6 +72,7 @@ export const registerAppActions = () => {
     maskedActions,
     scheduledActions,
     e2eeActions,
+    reminderActions,
   ])
     for (const a of list) defineAction(a)
 }

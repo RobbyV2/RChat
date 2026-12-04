@@ -2107,6 +2107,12 @@ export interface NewPassword {
   password?: string | null
 }
 
+export interface NewReminderReq {
+  due_at: number
+  message_id?: number | null
+  note?: string
+}
+
 export interface NewSealJob {
   direction: Direction
   place: string
@@ -2141,7 +2147,7 @@ export interface Notice {
   text: string
 }
 
-export type NoticeKind = 'automation'
+export type NoticeKind = 'automation' | 'reminder'
 
 export interface NoticePage {
   next: number | null
@@ -2946,6 +2952,23 @@ export interface RelayStatus {
   enabled: boolean
   port: number | null
   turn: boolean
+}
+
+export interface Reminder {
+  channel_id: number | null
+  created_at: number
+  delivered_at: number | null
+  dm_id: number | null
+  due_at: number
+  id: number
+  message_id: number | null
+  note: string
+  server: string | null
+}
+
+export interface ReminderPage {
+  next: string | null
+  reminders: Reminder[]
 }
 
 export interface Replaces {
@@ -3995,6 +4018,10 @@ export interface Snapshot {
   message: SnapMessage | null
   server: SnapServer | null
   user: SnapUser | null
+}
+
+export interface SnoozeReq {
+  due_at: number
 }
 
 export interface Space {
@@ -5203,6 +5230,7 @@ export interface Decoded {
   NewP2pHook: NewP2pHook
   NewP2pOut: NewP2pOut
   NewPassword: NewPassword
+  NewReminderReq: NewReminderReq
   NewSealJob: NewSealJob
   NewSeparatorReq: NewSeparatorReq
   NewWebhook: NewWebhook
@@ -5336,6 +5364,8 @@ export interface Decoded {
   Relation: Relation
   RelaySet: RelaySet
   RelayStatus: RelayStatus
+  Reminder: Reminder
+  ReminderPage: ReminderPage
   Replaces: Replaces
   ReplicaStatus: ReplicaStatus
   ReplyPreference: ReplyPreference
@@ -5453,6 +5483,7 @@ export interface Decoded {
   SnapServer: SnapServer
   SnapUser: SnapUser
   Snapshot: Snapshot
+  SnoozeReq: SnoozeReq
   Space: Space
   SpaceGroup: SpaceGroup
   StaffView: StaffView
@@ -5831,12 +5862,13 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewP2pHook: ref((): Schema<NewP2pHook> => obj({ hook: str(), ik: str(), room: str() }) as Schema<NewP2pHook>),
   NewP2pOut: ref((): Schema<NewP2pOut> => obj({ events: arr(str()), hook: str(), ik: str(), room: str(), url: str() }) as Schema<NewP2pOut>),
   NewPassword: ref((): Schema<NewPassword> => obj({ channel_id: opt(nullable(int())), expires_at: opt(nullable(int())), expires_in: opt(nullable(int())), guests_only: opt(bool), kind: opt(nullable(ref(() => decode.PasswordKind))), label: opt(nullable(str())), max_uses: opt(nullable(int())), password: opt(nullable(str())) }) as Schema<NewPassword>),
+  NewReminderReq: ref((): Schema<NewReminderReq> => obj({ due_at: int(), message_id: opt(nullable(int())), note: opt(str()) }) as Schema<NewReminderReq>),
   NewSealJob: ref((): Schema<NewSealJob> => obj({ direction: ref(() => decode.Direction), place: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<NewSealJob>),
   NewSeparatorReq: ref((): Schema<NewSeparatorReq> => obj({ category_id: opt(nullable(int())), label: opt(str()), style: opt(ref(() => decode.SeparatorStyle)) }) as Schema<NewSeparatorReq>),
   NewWebhook: ref((): Schema<NewWebhook> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: int(), name: str() }) as Schema<NewWebhook>),
   NoteBody: ref((): Schema<NoteBody> => obj({ text: str() }) as Schema<NoteBody>),
   Notice: ref((): Schema<Notice> => obj({ channel_id: orNull(int()), created_at: int(), id: int(), jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.NoticeKind), seen: bool, server: orNull(str()), text: str() }) as Schema<Notice>),
-  NoticeKind: ref((): Schema<NoticeKind> => choice('automation') as Schema<NoticeKind>),
+  NoticeKind: ref((): Schema<NoticeKind> => choice('automation', 'reminder') as Schema<NoticeKind>),
   NoticePage: ref((): Schema<NoticePage> => obj({ next: orNull(int()), notices: arr(ref(() => decode.Notice)) }) as Schema<NoticePage>),
   NoticeResponse: ref((): Schema<NoticeResponse> => obj({ notice: orNull(ref(() => decode.SessionNotice)) }) as Schema<NoticeResponse>),
   NoticesSeenReq: ref((): Schema<NoticesSeenReq> => obj({ ids: arr(int()) }) as Schema<NoticesSeenReq>),
@@ -5968,6 +6000,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Relation: ref((): Schema<Relation> => choice('none', 'friend', 'incoming', 'outgoing') as Schema<Relation>),
   RelaySet: ref((): Schema<RelaySet> => obj({ hosts: arr(str()), ids: arr(str()) }) as Schema<RelaySet>),
   RelayStatus: ref((): Schema<RelayStatus> => obj({ allocations: orNull(int()), enabled: bool, port: orNull(int()), turn: bool }) as Schema<RelayStatus>),
+  Reminder: ref((): Schema<Reminder> => obj({ channel_id: orNull(int()), created_at: int(), delivered_at: orNull(int()), dm_id: orNull(int()), due_at: int(), id: int(), message_id: orNull(int()), note: str(), server: orNull(str()) }) as Schema<Reminder>),
+  ReminderPage: ref((): Schema<ReminderPage> => obj({ next: orNull(str()), reminders: arr(ref(() => decode.Reminder)) }) as Schema<ReminderPage>),
   Replaces: ref((): Schema<Replaces> => obj({ device_id: str(), sig: str() }) as Schema<Replaces>),
   ReplicaStatus: ref((): Schema<ReplicaStatus> => obj({ healthy: bool, host: str(), lag_ms: orNull(int()) }) as Schema<ReplicaStatus>),
   ReplyPreference: ref((): Schema<ReplyPreference> => choice('mention', 'no_mention') as Schema<ReplyPreference>),
@@ -6085,6 +6119,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SnapServer: ref((): Schema<SnapServer> => obj({ creator: orNull(str()), description: orNull(str()), display_name: str(), has_password: opt(bool), member_count: int(), name: str(), public_read: orNull(bool) }) as Schema<SnapServer>),
   SnapUser: ref((): Schema<SnapUser> => obj({ deleted: opt(bool), display_name: orNull(str()), username: orNull(str()) }) as Schema<SnapUser>),
   Snapshot: ref((): Schema<Snapshot> => obj({ channel: orNull(str()), context: opt(arr(ref(() => decode.SnapMessage))), message: orNull(ref(() => decode.SnapMessage)), server: orNull(ref(() => decode.SnapServer)), user: orNull(ref(() => decode.SnapUser)) }) as Schema<Snapshot>),
+  SnoozeReq: ref((): Schema<SnoozeReq> => obj({ due_at: int() }) as Schema<SnoozeReq>),
   Space: ref((): Schema<Space> => obj({ compliance: bool, dm_id: orNull(int()), generation: int(), id: str(), public: bool, state: str() }) as Schema<Space>),
   SpaceGroup: ref((): Schema<SpaceGroup> => obj({ id: str(), state: str() }) as Schema<SpaceGroup>),
   StaffView: ref((): Schema<StaffView> => obj({ remaining: int(), until: int() }) as Schema<StaffView>),
@@ -6350,6 +6385,7 @@ export const ops = {
   create_out_hook: op<never, never, NewP2pOut, P2pOutSecret, false>({ method: 'POST', path: '/p2p/out_hooks', ok: ref(() => decode.P2pOutSecret), paged: false }),
   create_outgoing: op<{ name: string }, never, NewOutgoing, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingSecret), paged: false }),
   create_password: op<{ name: string }, never, NewPassword, CreatedPassword, false>({ method: 'POST', path: '/servers/{name}/passwords', ok: ref(() => decode.CreatedPassword), paged: false }),
+  create_reminder: op<never, never, NewReminderReq, Reminder, false>({ method: 'POST', path: '/me/reminders', ok: ref(() => decode.Reminder), paged: false }),
   create_report: op<never, never, CreateReport, Created, false>({ method: 'POST', path: '/reports', ok: ref(() => decode.Created), paged: false }),
   create_role: op<{ name: string }, never, RoleReq, Role, false>({ method: 'POST', path: '/servers/{name}/roles', ok: ref(() => decode.Role), paged: false }),
   create_scheduled: op<never, never, ScheduleReq, ScheduledMessage, false>({ method: 'POST', path: '/me/scheduled', ok: ref(() => decode.ScheduledMessage), paged: false }),
@@ -6375,6 +6411,7 @@ export const ops = {
   delete_profile: op<{ name: string }, never, never, ServerProfile, false>({ method: 'DELETE', path: '/servers/{name}/profile', ok: ref(() => decode.ServerProfile), paged: false }),
   delete_profile_avatar: op<{ name: string }, never, never, ServerProfile, false>({ method: 'DELETE', path: '/servers/{name}/profile/avatar', ok: ref(() => decode.ServerProfile), paged: false }),
   delete_push_subscription: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/push/subscriptions/{id}', ok: ref(() => decode.OkResp), paged: false }),
+  delete_reminder: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/reminders/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_rich_embed: op<{ id: number; index: number }, never, RichEmbed[], OkResp, false>({ method: 'DELETE', path: '/messages/{id}/rich_embeds/{index}', ok: ref(() => decode.OkResp), paged: false }),
   delete_role: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/roles/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_scheduled: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/scheduled/{id}', ok: ref(() => decode.OkResp), paged: false }),
@@ -6511,6 +6548,7 @@ export const ops = {
   list_passwords: op<{ name: string }, { created_by?: string | null; before?: number | null; limit?: number | null }, never, ServerPasswords, false>({ method: 'GET', path: '/servers/{name}/passwords', ok: ref(() => decode.ServerPasswords), paged: false }),
   list_posts: op<{ id: number }, never, never, P2pHookPost[], false>({ method: 'GET', path: '/p2p/hooks/{id}/posts', ok: arr(ref(() => decode.P2pHookPost)), paged: false }),
   list_reactors: op<{ id: number; emoji: string }, { limit?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/messages/{id}/reactions/{emoji}', ok: arr(ref(() => decode.UserRef)), paged: false }),
+  list_reminders: op<never, { after?: string | null }, never, ReminderPage, false>({ method: 'GET', path: '/me/reminders', ok: ref(() => decode.ReminderPage), paged: false }),
   list_reports: op<{ name: string }, { status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportRow[], true>({ method: 'GET', path: '/servers/{name}/reports', ok: arr(ref(() => decode.ReportRow)), paged: true }),
   list_requests: op<never, { incoming?: boolean | null; cursor?: string | null; limit?: number | null }, never, FriendRequest[], true>({ method: 'GET', path: '/friends/requests', ok: arr(ref(() => decode.FriendRequest)), paged: true }),
   list_runs: op<{ name: string; id: number }, { before?: number | null; limit?: number | null }, never, AutomationRuns, false>({ method: 'GET', path: '/servers/{name}/automations/{id}/runs', ok: ref(() => decode.AutomationRuns), paged: false }),
@@ -6638,6 +6676,7 @@ export const ops = {
   set_upload_expiry: op<{ name: string }, never, UploadExpiry, UploadExpiryState, false>({ method: 'PUT', path: '/servers/{name}/upload_expiry', ok: ref(() => decode.UploadExpiryState), paged: false }),
   sfu_socket: op<never, never, never, never, false>({ method: 'GET', path: '/sfu/ws', ok: null, paged: false }),
   sign_out_others: op<never, never, SignOutOthers, OkResp, false>({ method: 'POST', path: '/me/sessions/sign_out_others', ok: ref(() => decode.OkResp), paged: false }),
+  snooze_reminder: op<{ id: number }, never, SnoozeReq, Reminder, false>({ method: 'PATCH', path: '/me/reminders/{id}', ok: ref(() => decode.Reminder), paged: false }),
   sso_list: op<never, never, never, LinkedProvider[], false>({ method: 'GET', path: '/me/sso', ok: arr(ref(() => decode.LinkedProvider)), paged: false }),
   start: op<{ provider: string }, { return: string; origin?: string | null; ticket?: string | null; confirm?: string | null; challenge: string }, never, never, false>({ method: 'GET', path: '/auth/oidc/{provider}/start', ok: null, paged: false }),
   start_job: op<never, never, NewSealJob, SealJob, false>({ method: 'POST', path: '/seal_jobs', ok: ref(() => decode.SealJob), paged: false }),
