@@ -87,6 +87,7 @@ const PLANTED: [kind: string, file: string, sample: string][] = [
   ['review', 'a.ts', '// review M4: bounded per claim'],
   ['review', 'a.ts', "// the reviewer's case"],
   ['round', 'a.ts', '// fix round 4: the head it was issued for'],
+  ['round', 'a.ts', 'const see_the_notes_for_the_findings_of_r4f_in_this_long_snake_case_name = 1'],
   ['round', 'a.ts', "// round 5's fix"],
   ['round', 'a.ts', '// Round 5: the head it was issued for'],
   ['round', 'a.ts', "import { World } from './acl_model_r8f/world'"],
@@ -176,6 +177,12 @@ const kinds = (file: string, lines: string[], i: number): Where[] => {
 const allowed = (file: string, line: string) =>
   ALLOWED.some(([f, phrase]) => f === file && line.includes(phrase))
 
+// Keys, signatures and digests in base64url: a run of 64 or more of its characters with upper
+// case, lower case and a digit in it. Its text is random, never prose.
+const BLOB = /[A-Za-z0-9_-]{64,}/g
+const blobless = (line: string) =>
+  line.replace(BLOB, run => (/[A-Z]/.test(run) && /[a-z]/.test(run) && /\d/.test(run) ? '' : run))
+
 const hits = (file: string, text: string): string[] => {
   const lines = text.split('\n')
   const inPath = RULES.flatMap(([kind, where, pattern]) => {
@@ -186,8 +193,9 @@ const hits = (file: string, text: string): string[] => {
     ...inPath,
     ...lines.flatMap((line, i) => {
       let is: Where[] | null = null
+      const read = blobless(line)
       return RULES.flatMap(([kind, where, pattern]) => {
-        const found = where === 'path' ? null : pattern.exec(line)
+        const found = where === 'path' ? null : pattern.exec(read)
         if (!found || allowed(file, line)) return []
         is ??= kinds(file, lines, i)
         return is.includes(where) ? [`${file}:${i + 1}: ${kind}: ${found[0].trim()}`] : []
@@ -287,6 +295,10 @@ describe('the rules', () => {
       ['a.sh', 'echo "Volumes made by images before 0.3.0 belong to root"'],
       ['a.rs', 'const SINCE_0_8_0: [Service; 4] = [Service::Core, Service::Letters];'],
       ['a.ts', '// Plan a rollout, design a page, keep a lane a car fits.'],
+      [
+        'a.json',
+        '      "sig": "AgYm4hN2k0Ue_Pq7Lw9xZ3c-r4f-Hk8sD1aQ5vB6nM0tR2yU7iO3pE9wS4jF8gC1hX6lK5",',
+      ],
     ]
     expect(fine.flatMap(([file, line]) => hits(file, line))).toEqual([])
   })

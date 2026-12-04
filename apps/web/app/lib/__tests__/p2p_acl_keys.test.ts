@@ -6,6 +6,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { utf8 } from '../p2p/canonical'
 import {
   headOf,
+  chainKey,
   makeCreation,
   makeRecovery,
   makeRemoval,
@@ -144,6 +145,7 @@ const K = (name: string): KeyPair => {
   return k
 }
 const id = (name: string) => keyId(K(name).pk)
+const ck = (name: string) => chainKey(K(name))
 
 interface Built {
   cx: KeysCtx
@@ -178,8 +180,8 @@ const build = (): Built => {
 describe('the rules-3 fields', () => {
   const O = id('O')
   const V = id('V')
-  const cr = makeCreation(K('V'), K('rkV'), id('p0'), AT)
-  const r1 = makeRecovery(V, K('rkV'), headOf(cr), id('p1'), [id('V2')], AT)
+  const cr = makeCreation(K('V'), K('rkV'), ck('p0'), AT)
+  const r1 = makeRecovery(V, K('rkV'), headOf(cr), ck('p1'), [id('V2')], AT)
   const genesis = (b: Built, c: Record<string, unknown> = { rules: 3 }) =>
     b.add('g', 'genesis', O, id('O1'), { ...c, owners: [{ ik: O, dk: id('O1'), dcert: '' }] }, [])
   const join = (b: Built, idb: Record<string, unknown>, x = 'j', dev = 'V1', ap = ['g']) =>
@@ -243,7 +245,7 @@ describe('the rules-3 fields', () => {
     const b = build()
     genesis(b)
     join(b, { cr, by: id('p0') })
-    const other = makeCreation(K('V'), K('rkZ'), id('pZ'), AT)
+    const other = makeCreation(K('V'), K('rkZ'), ck('pZ'), AT)
     join(b, { cr: other, by: id('pZ') }, 'j2', 'V9')
     const P = protection(b.ids, b.cx)
     expect(P.ids.get(V)?.st).toBe('void')
@@ -256,7 +258,7 @@ describe('the rules-3 fields', () => {
     const b = build()
     genesis(b)
     join(b, { cr, by: id('p0') })
-    const again = { ...makeCreation(K('V'), K('rkV'), id('p0'), AT) }
+    const again = { ...makeCreation(K('V'), K('rkV'), ck('p0'), AT) }
     join(b, { cr: again, by: id('p0') }, 'j2', 'V9')
     expect(protection(b.ids, b.cx).ids.get(V)?.st).toBe('protected')
   })
@@ -264,7 +266,7 @@ describe('the rules-3 fields', () => {
   test('a creation record with an unknown field, for another identity or with a bad signature is not read', () => {
     for (const bad of [
       { ...cr, note: 1 },
-      makeCreation(K('W'), K('rkV'), id('p0'), AT),
+      makeCreation(K('W'), K('rkV'), ck('p0'), AT),
       { ...cr, sig_rk: cr.sig_ik },
     ] as unknown as CreationRecord[]) {
       const b = build()
@@ -312,7 +314,7 @@ describe('the rules-3 fields', () => {
   })
 
   test('a copy of a chain record with a bad signature is no record and makes its event no carrier', () => {
-    const forged = { ...r1, sig: makeRecovery(V, K('thief'), headOf(cr), id('p1'), [], AT).sig }
+    const forged = { ...r1, sig: makeRecovery(V, K('thief'), headOf(cr), ck('p1'), [], AT).sig }
     expect(recordId(forged)).toBe(recordId(r1))
     const rotate = (chain: ChainRecord[], by: string) => ({
       ik: V,
@@ -339,8 +341,8 @@ describe('the rules-3 fields', () => {
   })
 
   test('rival resets freeze the identity, and name the carriers of both', () => {
-    const mine = makeReset(V, K('rkV'), K('rkV2'), headOf(cr), id('p1'), [id('V2')], AT)
-    const theirs = makeReset(V, K('rkV'), K('rkZ'), headOf(cr), id('pZ'), [id('V9')], AT)
+    const mine = makeReset(V, K('rkV'), K('rkV2'), headOf(cr), ck('p1'), [id('V2')], AT)
+    const theirs = makeReset(V, K('rkV'), K('rkZ'), headOf(cr), ck('pZ'), [id('V9')], AT)
     const rotate = (r: ChainRecord, by: string) => ({
       ik: V,
       pcert: r.pk,
@@ -365,8 +367,8 @@ describe('the rules-3 fields', () => {
   })
 
   test("an upgrade's signatures: a bare string is signed by the identity key, an entry names its key and may carry the chain", () => {
-    const crO = makeCreation(K('O'), K('rkO'), id('pO'), AT)
-    const rO = makeRecovery(O, K('rkO'), headOf(crO), id('pO1'), [id('O1')], AT)
+    const crO = makeCreation(K('O'), K('rkO'), ck('pO'), AT)
+    const rO = makeRecovery(O, K('rkO'), headOf(crO), ck('pO1'), [id('O1')], AT)
     const start = () => {
       const b = build()
       b.add(
@@ -407,8 +409,8 @@ describe('the rules-3 fields', () => {
   })
 
   test('an upgrade dies only through a rotation signed by a recovery key, not through a join that carries the record', () => {
-    const crO = makeCreation(K('O'), K('rkO'), id('pO'), AT)
-    const removal = makeRemoval(O, K('rkO'), headOf(crO), id('pX'), [id('O2')], AT)
+    const crO = makeCreation(K('O'), K('rkO'), ck('pO'), AT)
+    const removal = makeRemoval(O, K('rkO'), headOf(crO), ck('pX'), [id('O2')], AT)
     const start = () => {
       const b = build()
       b.add(

@@ -1,6 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { b64u, utf8 } from '../p2p/canonical'
 import {
+  chainKey,
   headOf,
   makeCreation,
   recordId,
@@ -8,7 +9,13 @@ import {
   type ChainRecord,
   type CreationRecord,
 } from '../p2p/chain'
-import { keyId, publicOf, signTagged, type KeyPair } from '../p2p/keys'
+import {
+  hybridSignTagged,
+  hybridText,
+  keyId,
+  publicOf,
+  type KeyPair,
+} from '../p2p/keys'
 import {
   droppedBy,
   protection,
@@ -80,7 +87,7 @@ export const creationFor = (a: string, rk: string, pk: string): CreationRecord =
   const key = `${a}|${rk}|${pk}`
   let cr = creations.get(key)
   if (!cr) {
-    cr = makeCreation(keyOf(`ik ${a}`), keyOf(`key ${rk}`), pk === 'ik' ? ikOf(a) : kOf(pk), AT)
+    cr = makeCreation(keyOf(`ik ${a}`), keyOf(`key ${rk}`), chainKey(pairOf(a, pk)), AT)
     creations.set(key, cr)
   }
   return cr
@@ -155,15 +162,15 @@ export class Wire {
         n: r.n,
         prev,
         pk: typeof r.pk === 'string' ? keyIn(a, r.pk) : ikOf(a),
+        pkh: hybridText(pairOf(a, typeof r.pk === 'string' ? r.pk : 'ik').sk),
         keep: [...new Set((r.keep ?? []).map(dkOf))].sort(),
         at: AT,
       }
       if (r.rk !== undefined) body.rk = r.rk === '' ? '' : kOf(r.rk)
-      rec = {
-        ...body,
-        sig: signTagged(pairOf(a, typeof r.by === 'string' ? r.by : 'ik').sk, TAG2.chain, body),
-      } as ChainRecord
-      if (r.rk) rec.sig_next = signTagged(keyOf(`key ${r.rk}`).sk, TAG2.chain, body)
+      if (r.rk) body.rkh = hybridText(keyOf(`key ${r.rk}`).sk)
+      const by = pairOf(a, typeof r.by === 'string' ? r.by : 'ik')
+      rec = { ...body, sig: hybridSignTagged(by.sk, TAG2.chain, body) } as ChainRecord
+      if (r.rk) rec.sig_next = hybridSignTagged(keyOf(`key ${r.rk}`).sk, TAG2.chain, body)
       if (!M.chainRecOk(r)) (rec as unknown as Record<string, unknown>).unread = 1
       signed.set(key, rec)
     }

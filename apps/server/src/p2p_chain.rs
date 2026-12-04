@@ -2,19 +2,23 @@
 //! it: the creation record (`n = 0`, signed by the identity key and the recovery key) and the
 //! chain records after it, each signed by the recovery key in force. Both are closed formats, and
 //! a record's identity is the SHA-256 of its canonical JSON without its signatures.
+//!
+//! Keys are named by their Ed25519 ids, and every signature is a hybrid one by the hybrid key of
+//! the same seed, which the chain carries (`ikh`, `rkh`, `pkh`).
 
 use std::collections::HashMap;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rchat_crypto::sig::VerifyingKey;
+use rchat_crypto::Suite;
+use rchat_crypto::sig::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value, json};
 use sha2::{Digest, Sha256};
 use unicode_normalization::is_nfc;
 use utoipa::ToSchema;
 
-use crate::identity::{binding2_proof_ok, p2p_key, sig_ok};
+use crate::identity::{binding2_proof_ok, hybrid_sig_ok, p2p_hybrid_key, p2p_key};
 
 /// Most records that follow a creation record on one line.
 pub const CHAIN_MAX: u64 = 8;
@@ -23,7 +27,7 @@ pub const KEEP_MAX: usize = 8;
 /// Most records of a `{cr, chain}` that travels in a request: the creation record and the chain.
 pub const KEYS_RECORDS: usize = CHAIN_MAX as usize + 1;
 /// Most bytes of the canonical JSON of a `{cr, chain}` that travels in a request.
-pub const KEYS_BYTES: usize = 7 * 1024;
+pub const KEYS_BYTES: usize = 144 * 1024;
 
 const CREATE_TAG: &[u8] = b"rchat-p2p-create1\0";
 const CHAIN_TAG: &[u8] = b"rchat-p2p-chain1\0";
@@ -145,18 +149,51 @@ fn key_id(value: &Value) -> Option<&str> {
     value.as_str().filter(|id| key(id).is_some())
 }
 
+/// A hybrid signature: base64url, with its suite id.
 fn sig(value: &Value) -> Option<&str> {
-    value.as_str().filter(|s| bytes::<64>(s).is_some())
+    value.as_str().filter(|s| {
+        URL_SAFE_NO_PAD
+            .decode(s)
+            .ok()
+            .and_then(|b| Signature::decode(&b).ok())
+            .is_some_and(|sig| sig.suite() == Suite::H1)
+    })
 }
 
-fn signed(by: &str, tag: &[u8], body: &str, sig: &str) -> bool {
-    key(by).is_some_and(|key| sig_ok(&key, &[tag, body.as_bytes()].concat(), sig))
+/// The hybrid key of the key `id`, as the chain carries it.
+fn hybrid<'a>(id: &str, value: &'a Value) -> Option<&'a str> {
+    value.as_str().filter(|h| p2p_hybrid_key(id, h).is_some())
+}
+
+/// Whether the hybrid key `keyh` signed `body` under `tag`.
+fn signed(keyh: &str, tag: &[u8], body: &str, sig: &str) -> bool {
+    URL_SAFE_NO_PAD
+        .decode(keyh)
+        .ok()
+        .and_then(|b| VerifyingKey::decode(&b).ok())
+        .is_some_and(|key| hybrid_sig_ok(&key, &[tag, body.as_bytes()].concat(), sig))
+}
+
+/// A key of the chain: its id, and the hybrid key that signs for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ChainKey {
+    id: String,
+    h: String,
+}
+
+impl ChainKey {
+    fn of(id: &str, h: &str) -> ChainKey {
+        ChainKey {
+            id: id.to_string(),
+            h: h.to_string(),
+        }
+    }
 }
 
 struct Creation {
     ik: String,
-    rk: String,
-    pk: String,
+    rk: ChainKey,
+    pk: ChainKey,
     d: String,
 }
 
@@ -164,7 +201,9 @@ fn creation(value: &Value) -> Option<Creation> {
     let map = value.as_object()?;
     if !closed(
         map,
-        &["v", "ik", "n", "rk", "pk", "at", "sig_ik", "sig_rk"],
+        &[
+            "v", "ik", "n", "rk", "pk", "ikh", "rkh", "pkh", "at", "sig_ik", "sig_rk",
+        ],
         &[],
     ) {
         return None;
@@ -174,16 +213,23 @@ fn creation(value: &Value) -> Option<Creation> {
         key_id(&map["rk"])?,
         key_id(&map["pk"])?,
     );
+    let (ikh, rkh, pkh) = (
+        hybrid(ik, &map["ikh"])?,
+        hybrid(rk, &map["rkh"])?,
+        hybrid(pk, &map["pkh"])?,
+    );
     let (at, sig_ik, sig_rk) = (int(&map["at"])?, sig(&map["sig_ik"])?, sig(&map["sig_rk"])?);
     if int(&map["v"])? != 1 || int(&map["n"])? != 0 || pk == ik {
         return None;
     }
-    let body = canonical(&json!({"v": 1, "ik": ik, "n": 0, "rk": rk, "pk": pk, "at": at}))?;
-    match signed(ik, CREATE_TAG, &body, sig_ik) && signed(rk, CREATE_TAG, &body, sig_rk) {
+    let body = canonical(&json!({
+        "v": 1, "ik": ik, "n": 0, "rk": rk, "pk": pk, "ikh": ikh, "rkh": rkh, "pkh": pkh, "at": at,
+    }))?;
+    match signed(ikh, CREATE_TAG, &body, sig_ik) && signed(rkh, CREATE_TAG, &body, sig_rk) {
         true => Some(Creation {
             ik: ik.to_string(),
-            rk: rk.to_string(),
-            pk: pk.to_string(),
+            rk: ChainKey::of(rk, rkh),
+            pk: ChainKey::of(pk, pkh),
             d: digest(&body),
         }),
         false => None,
@@ -194,9 +240,9 @@ struct Record {
     ik: String,
     n: u64,
     prev: String,
-    pk: String,
-    /// The key a reset names, or empty for a removal.
-    rk: Option<String>,
+    pk: ChainKey,
+    /// The key a reset names, or one with an empty id for a removal.
+    rk: Option<ChainKey>,
     sig: String,
     sig_next: Option<String>,
     body: String,
@@ -207,22 +253,27 @@ fn record(value: &Value) -> Option<Record> {
     let map = value.as_object()?;
     if !closed(
         map,
-        &["v", "ik", "n", "prev", "pk", "keep", "at", "sig"],
-        &["rk", "sig_next"],
+        &["v", "ik", "n", "prev", "pk", "pkh", "keep", "at", "sig"],
+        &["rk", "rkh", "sig_next"],
     ) {
         return None;
     }
     let (ik, pk) = (key_id(&map["ik"])?, key_id(&map["pk"])?);
+    let pkh = hybrid(pk, &map["pkh"])?;
     let n = int(&map["n"])?;
     let prev = map["prev"].as_str().filter(|d| bytes::<32>(d).is_some())?;
     let keep = map["keep"].as_array()?;
-    let rk = match map.get("rk") {
-        None => None,
-        Some(Value::String(rk)) if rk.is_empty() => Some(""),
-        Some(rk) => Some(key_id(rk)?),
+    let rk = match (map.get("rk"), map.get("rkh")) {
+        (None, None) => None,
+        (Some(Value::String(rk)), None) if rk.is_empty() => Some(ChainKey::of("", "")),
+        (Some(rk), Some(rkh)) => {
+            let rk = key_id(rk)?;
+            Some(ChainKey::of(rk, hybrid(rk, rkh)?))
+        }
+        (Some(_) | None, _) => return None,
     };
     let (at, sig) = (int(&map["at"])?, sig(&map["sig"])?);
-    let reset = rk.is_some_and(|rk| !rk.is_empty());
+    let reset = rk.as_ref().is_some_and(|rk| !rk.id.is_empty());
     let sig_next = match (reset, map.get("sig_next")) {
         (true, Some(next)) => Some(self::sig(next)?),
         (false, None) => None,
@@ -234,18 +285,22 @@ fn record(value: &Value) -> Option<Record> {
     if !keep.iter().all(|k| key_id(k).is_some()) {
         return None;
     }
-    let mut body =
-        json!({"v": 1, "ik": ik, "n": n, "prev": prev, "pk": pk, "keep": keep, "at": at});
-    if let Some(rk) = rk {
-        body["rk"] = json!(rk);
+    let mut body = json!({
+        "v": 1, "ik": ik, "n": n, "prev": prev, "pk": pk, "pkh": pkh, "keep": keep, "at": at,
+    });
+    if let Some(rk) = &rk {
+        body["rk"] = json!(rk.id);
+        if reset {
+            body["rkh"] = json!(rk.h);
+        }
     }
     let body = canonical(&body)?;
     Some(Record {
         ik: ik.to_string(),
         n,
         prev: prev.to_string(),
-        pk: pk.to_string(),
-        rk: rk.map(str::to_string),
+        pk: ChainKey::of(pk, pkh),
+        rk,
         sig: sig.to_string(),
         sig_next: sig_next.map(str::to_string),
         d: digest(&body),
@@ -260,9 +315,9 @@ struct Node {
     /// The place of its record in the chain as given; none for the creation record.
     at: Option<usize>,
     /// The recovery key in force after it.
-    key: String,
+    key: ChainKey,
     /// The primary after it.
-    prim: String,
+    prim: ChainKey,
     /// A reset or a removal.
     change: bool,
     alive: bool,
@@ -311,20 +366,20 @@ pub fn read(cr: &Value, chain: &[Value]) -> Result<Chain, ChainError> {
         };
         let by = &nodes[p].key;
         let next = match (&r.rk, &r.sig_next) {
-            (Some(rk), Some(sig_next)) => signed(rk, CHAIN_TAG, &r.body, sig_next),
+            (Some(rk), Some(sig_next)) => signed(&rk.h, CHAIN_TAG, &r.body, sig_next),
             (_, _) => true,
         };
-        if nodes[p].n + 1 != r.n || !signed(by, CHAIN_TAG, &r.body, &r.sig) || !next {
+        if nodes[p].n + 1 != r.n || !signed(&by.h, CHAIN_TAG, &r.body, &r.sig) || !next {
             continue;
         }
         verifies[i] = true;
         if by_d.contains_key(&r.d) {
             continue;
         }
-        let key = match r.rk.as_deref() {
+        let key = match &r.rk {
             None => by.clone(),
-            Some("") => r.pk.clone(),
-            Some(rk) => rk.to_string(),
+            Some(rk) if rk.id.is_empty() => r.pk.clone(),
+            Some(rk) => rk.clone(),
         };
         by_d.insert(r.d.clone(), nodes.len());
         nodes.push(Node {
@@ -348,7 +403,7 @@ pub fn read(cr: &Value, chain: &[Value]) -> Result<Chain, ChainError> {
         }
         false
     };
-    let signer = |x: usize| nodes[x].par.map(|p| nodes[p].key.as_str());
+    let signer = |x: usize| nodes[x].par.map(|p| nodes[p].key.id.as_str());
     let mut killed = vec![false; nodes.len()];
     let mut frozen = false;
     for m in (0..nodes.len()).filter(|m| nodes[*m].change) {
@@ -461,17 +516,18 @@ impl Chain {
 
     /// The primary after the record `h`.
     pub fn primary_id(&self, h: &Head) -> Option<&str> {
-        self.node(h).map(|x| x.prim.as_str())
+        self.node(h).map(|x| x.prim.id.as_str())
     }
 
-    /// The primary key after the record `h`.
+    /// The hybrid key of the primary after the record `h`.
     pub fn primary(&self, h: &Head) -> Option<VerifyingKey> {
-        self.primary_id(h).and_then(key)
+        self.node(h)
+            .and_then(|x| p2p_hybrid_key(&x.prim.id, &x.prim.h))
     }
 
     /// The recovery key in force after the record `h`.
     pub fn in_force(&self, h: &Head) -> Option<&str> {
-        self.node(h).map(|x| x.key.as_str())
+        self.node(h).map(|x| x.key.id.as_str())
     }
 
     /// Whether two resets or removals signed by one key stand beside each other: only a leaked

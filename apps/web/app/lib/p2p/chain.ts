@@ -3,13 +3,15 @@ import { isRecord } from '../bytes'
 import { b64u, bytesOf, canonical, canonicalBytes, concat, isInt, nfc, utf8 } from './canonical'
 import {
   cleanName,
+  hybridSignTagged,
+  hybridText,
+  isHybridOf,
+  isHybridSig,
   isKeyId,
   keyBytes,
   keyId,
   LABEL_MAX,
-  signTagged,
-  verifyTagged,
-  verifyTaggedStrict,
+  verifyHybridTagged,
   type KeyPair,
 } from './keys'
 import { LOCAL } from './limits'
@@ -19,11 +21,17 @@ import { LOCAL } from './limits'
 // recovery key in force. Creation and chain records are closed formats, and a record's identity
 // is the SHA-256 of its canonical form without its signatures. Also the records that hang off the
 // chain: v2 certificates, revocations and profiles, successions and the v2 badge proof.
+//
+// Keys are named by their Ed25519 ids. Every signature is a hybrid one (Ed25519 and ML-DSA-65) by
+// the hybrid key of the same seed, which the chain carries: the creation record the identity's,
+// the recovery key's and the primary's (`ikh`, `rkh`, `pkh`), a chain record its primary's and a
+// reset's next recovery key's. Records a primary signs carry its hybrid key too; it counts only
+// where the chain holds that hybrid key for the primary.
 
 export const CHAIN_MAX = 8
 export const KEEP_MAX = 8
 export const KEYS_RECORDS = CHAIN_MAX + 1
-export const KEYS_BYTES = 7 * 1024
+export const KEYS_BYTES = 144 * 1024
 
 export const TAG2 = {
   create: 'rchat-p2p-create1\0',
@@ -42,6 +50,9 @@ export interface CreationRecord {
   n: 0
   rk: string
   pk: string
+  ikh: string
+  rkh: string
+  pkh: string
   at: number
   sig_ik: string
   sig_rk: string
@@ -53,12 +64,22 @@ export interface ChainRecord {
   n: number
   prev: string
   pk: string
+  pkh: string
   keep: string[]
   rk?: string
+  rkh?: string
   at: number
   sig: string
   sig_next?: string
 }
+
+// A key of the chain: its id, and the hybrid key that signs for it.
+export interface ChainKey {
+  id: string
+  h: string
+}
+
+export const chainKey = (k: KeyPair): ChainKey => ({ id: keyId(k.pk), h: hybridText(k.sk) })
 
 export interface Keys {
   cr: CreationRecord
@@ -74,7 +95,7 @@ const closed = (x: Record<string, unknown>, required: string[], optional: string
   required.every(k => k in x) &&
   Object.keys(x).every(k => required.includes(k) || optional.includes(k))
 
-const isSig = (x: unknown) => bytesOf(x, 64) !== null
+const isSig = isHybridSig
 const isDigest = (x: unknown): x is string => bytesOf(x, 32) !== null
 
 // Canonical JSON refuses -0, so a record holding it is refused before its identity is computed.
@@ -82,31 +103,45 @@ const int = (x: unknown, min = 0): x is number => isInt(x, min) && !Object.is(x,
 
 const digestOf = (body: unknown) => b64u(sha256(canonicalBytes(body)))
 
-// Signature checks repeat for every reading of a chain, so their results are kept. The records the
-// instance also verifies are checked as it checks them.
+// Signature checks repeat for every reading of a chain, so their results are kept, by the digest
+// of what was checked.
 const CHECKS_MAX = LOCAL.misc.chainChecks
-const STRICT: ReadonlySet<string> = new Set([TAG2.create, TAG2.chain, TAG2.bind])
 const checks = new Map<string, boolean>()
 
-const checked = (pk: string, tag: string, body: unknown, sig: string) => {
+// Whether hybrid key `keyh` signed `body` under `tag`.
+const checked = (keyh: string, tag: string, body: unknown, sig: string) => {
   let key: string
   try {
-    key = `${pk} ${tag}${canonical(body)} ${sig}`
+    key = b64u(sha256(utf8(`${keyh} ${tag}${canonical(body)} ${sig}`)))
   } catch {
     return false
   }
   const hit = checks.get(key)
   if (hit !== undefined) return hit
-  const ok = (STRICT.has(tag) ? verifyTaggedStrict : verifyTagged)(pk, tag, body, sig)
+  const ok = verifyHybridTagged(keyh, tag, body, sig)
   if (checks.size >= CHECKS_MAX) checks.clear()
   checks.set(key, ok)
   return ok
 }
 
-const creationBody = ({ v, ik, n, rk, pk, at }: CreationRecord) => ({ v, ik, n, rk, pk, at })
+const creationBody = ({ v, ik, n, rk, pk, ikh, rkh, pkh, at }: CreationRecord) => ({
+  v,
+  ik,
+  n,
+  rk,
+  pk,
+  ikh,
+  rkh,
+  pkh,
+  at,
+})
 
-const chainBody = ({ v, ik, n, prev, pk, keep, rk, at }: ChainRecord) =>
-  rk === undefined ? { v, ik, n, prev, pk, keep, at } : { v, ik, n, prev, pk, keep, rk, at }
+const chainBody = ({ v, ik, n, prev, pk, pkh, keep, rk, rkh, at }: ChainRecord) => {
+  const body: Omit<ChainRecord, 'sig' | 'sig_next'> = { v, ik, n, prev, pk, pkh, keep, at }
+  if (rk !== undefined) body.rk = rk
+  if (rkh !== undefined) body.rkh = rkh
+  return body
+}
 
 const isChainShape = (x: Record<string, unknown>) => 'prev' in x
 
@@ -119,27 +154,53 @@ export const recordId = (r: CreationRecord | ChainRecord): string =>
 
 export const headOf = (r: CreationRecord | ChainRecord): Head => ({ n: r.n, d: recordId(r) })
 
-export const makeCreation = (ik: KeyPair, rk: KeyPair, pk: string, at: number): CreationRecord => {
-  const body = { v: 1 as const, ik: keyId(ik.pk), n: 0 as const, rk: keyId(rk.pk), pk, at }
+export const makeCreation = (
+  ik: KeyPair,
+  rk: KeyPair,
+  pk: ChainKey,
+  at: number
+): CreationRecord => {
+  const body = {
+    v: 1 as const,
+    ik: keyId(ik.pk),
+    n: 0 as const,
+    rk: keyId(rk.pk),
+    pk: pk.id,
+    ikh: hybridText(ik.sk),
+    rkh: hybridText(rk.sk),
+    pkh: pk.h,
+    at,
+  }
   return {
     ...body,
-    sig_ik: signTagged(ik.sk, TAG2.create, body),
-    sig_rk: signTagged(rk.sk, TAG2.create, body),
+    sig_ik: hybridSignTagged(ik.sk, TAG2.create, body),
+    sig_rk: hybridSignTagged(rk.sk, TAG2.create, body),
   }
 }
 
 const sortedKeys = (keep: string[]) => [...new Set(keep)].sort()
 
+const chainHead = (ik: string, prev: Head, pk: ChainKey, keep: string[], at: number) => ({
+  v: 1 as const,
+  ik,
+  n: prev.n + 1,
+  prev: prev.d,
+  pk: pk.id,
+  pkh: pk.h,
+  keep: sortedKeys(keep),
+  at,
+})
+
 export const makeRecovery = (
   ik: string,
   rk: KeyPair,
   prev: Head,
-  pk: string,
+  pk: ChainKey,
   keep: string[],
   at: number
 ): ChainRecord => {
-  const body = { v: 1 as const, ik, n: prev.n + 1, prev: prev.d, pk, keep: sortedKeys(keep), at }
-  return { ...body, sig: signTagged(rk.sk, TAG2.chain, body) }
+  const body = chainHead(ik, prev, pk, keep, at)
+  return { ...body, sig: hybridSignTagged(rk.sk, TAG2.chain, body) }
 }
 
 export const makeReset = (
@@ -147,24 +208,19 @@ export const makeReset = (
   rk: KeyPair,
   next: KeyPair,
   prev: Head,
-  pk: string,
+  pk: ChainKey,
   keep: string[],
   at: number
 ): ChainRecord => {
   const body = {
-    v: 1 as const,
-    ik,
-    n: prev.n + 1,
-    prev: prev.d,
-    pk,
-    keep: sortedKeys(keep),
+    ...chainHead(ik, prev, pk, keep, at),
     rk: keyId(next.pk),
-    at,
+    rkh: hybridText(next.sk),
   }
   return {
     ...body,
-    sig: signTagged(rk.sk, TAG2.chain, body),
-    sig_next: signTagged(next.sk, TAG2.chain, body),
+    sig: hybridSignTagged(rk.sk, TAG2.chain, body),
+    sig_next: hybridSignTagged(next.sk, TAG2.chain, body),
   }
 }
 
@@ -172,27 +228,21 @@ export const makeRemoval = (
   ik: string,
   rk: KeyPair,
   prev: Head,
-  pk: string,
+  pk: ChainKey,
   keep: string[],
   at: number
 ): ChainRecord => {
-  const body = {
-    v: 1 as const,
-    ik,
-    n: prev.n + 1,
-    prev: prev.d,
-    pk,
-    keep: sortedKeys(keep),
-    rk: '',
-    at,
-  }
-  return { ...body, sig: signTagged(rk.sk, TAG2.chain, body) }
+  const body = { ...chainHead(ik, prev, pk, keep, at), rk: '' }
+  return { ...body, sig: hybridSignTagged(rk.sk, TAG2.chain, body) }
 }
 
 export const isCreation = (x: unknown): x is CreationRecord => {
-  if (!isRecord(x) || !closed(x, ['v', 'ik', 'n', 'rk', 'pk', 'at', 'sig_ik', 'sig_rk']))
+  if (
+    !isRecord(x) ||
+    !closed(x, ['v', 'ik', 'n', 'rk', 'pk', 'ikh', 'rkh', 'pkh', 'at', 'sig_ik', 'sig_rk'])
+  )
     return false
-  const { v, ik, n, rk, pk, at, sig_ik, sig_rk } = x
+  const { v, ik, n, rk, pk, ikh, rkh, pkh, at, sig_ik, sig_rk } = x
   if (
     v !== 1 ||
     !Object.is(n, 0) ||
@@ -202,23 +252,27 @@ export const isCreation = (x: unknown): x is CreationRecord => {
     pk === ik ||
     !int(at) ||
     !isSig(sig_ik) ||
-    !isSig(sig_rk)
+    !isSig(sig_rk) ||
+    !isHybridOf(ik, ikh) ||
+    !isHybridOf(rk, rkh) ||
+    !isHybridOf(pk, pkh)
   )
     return false
   const body = creationBody(x as unknown as CreationRecord)
-  return (
-    checked(ik, TAG2.create, body, sig_ik as string) &&
-    checked(rk, TAG2.create, body, sig_rk as string)
-  )
+  return checked(ikh, TAG2.create, body, sig_ik) && checked(rkh, TAG2.create, body, sig_rk)
 }
 
 export const isChainRecord = (x: unknown): x is ChainRecord => {
   if (
     !isRecord(x) ||
-    !closed(x, ['v', 'ik', 'n', 'prev', 'pk', 'keep', 'at', 'sig'], ['rk', 'sig_next'])
+    !closed(
+      x,
+      ['v', 'ik', 'n', 'prev', 'pk', 'pkh', 'keep', 'at', 'sig'],
+      ['rk', 'rkh', 'sig_next']
+    )
   )
     return false
-  const { v, ik, n, prev, pk, keep, rk, at, sig, sig_next } = x
+  const { v, ik, n, prev, pk, pkh, keep, rk, rkh, at, sig, sig_next } = x
   const reset = typeof rk === 'string' && rk !== ''
   return (
     v === 1 &&
@@ -228,10 +282,12 @@ export const isChainRecord = (x: unknown): x is ChainRecord => {
     isDigest(prev) &&
     isKeyId(pk) &&
     pk !== ik &&
+    isHybridOf(pk, pkh) &&
     Array.isArray(keep) &&
     keep.length <= KEEP_MAX &&
     keep.every(isKeyId) &&
     (!('rk' in x) || rk === '' || isKeyId(rk)) &&
+    (reset ? isHybridOf(rk, rkh) : !('rkh' in x)) &&
     int(at) &&
     isSig(sig) &&
     (reset ? isSig(sig_next) : !('sig_next' in x))
@@ -255,12 +311,16 @@ export interface ChainView {
   deadKey(key: string): boolean
   under(a: string, b: string): boolean
   primary(h: Head): string
+  // The hybrid key of the head's primary.
+  primaryKey(h: Head): string
   inForce(h: Head): string
+  // The hybrid key of the recovery key in force at the head.
+  inForceKey(h: Head): string
   trusted(h: Head): string[]
   signer(d: string): string
   record(d: string): ChainRecord | undefined
   records(): ChainRecord[]
-  recoveryKeys(h: Head): string[]
+  recoveryKeys(h: Head): ChainKey[]
 }
 
 interface Node {
@@ -268,15 +328,20 @@ interface Node {
   n: number
   par?: Node
   rec?: ChainRecord
-  key: string
-  prim: string
+  key: ChainKey
+  prim: ChainKey
 }
 
 const byDigest = (a: { d: string }, b: { d: string }) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)
 
 export const readChain = (cr: CreationRecord, recs: Iterable<ChainRecord>): ChainView => {
   if (!isCreation(cr)) throw new Error('bad creation record')
-  const root: Node = { d: recordId(cr), n: 0, key: cr.rk, prim: cr.pk }
+  const root: Node = {
+    d: recordId(cr),
+    n: 0,
+    key: { id: cr.rk, h: cr.rkh },
+    prim: { id: cr.pk, h: cr.pkh },
+  }
   const at = new Map<string, Node>([[root.d, root]])
   // Copies of one record may differ in their signatures: a copy that doesn't verify never
   // stands in for one that does.
@@ -286,11 +351,11 @@ export const readChain = (cr: CreationRecord, recs: Iterable<ChainRecord>): Chai
       const d = recordId(r)
       pending.set(`${d} ${r.sig} ${r.sig_next ?? ''}`, { d, r })
     }
-  const signed = (r: ChainRecord, key: string) => {
+  const signed = (r: ChainRecord, key: ChainKey) => {
     const body = chainBody(r)
     return (
-      checked(key, TAG2.chain, body, r.sig) &&
-      (!r.rk || checked(r.rk, TAG2.chain, body, r.sig_next ?? ''))
+      checked(key.h, TAG2.chain, body, r.sig) &&
+      (!r.rk || checked(r.rkh ?? '', TAG2.chain, body, r.sig_next ?? ''))
     )
   }
   for (let grew = true; grew;) {
@@ -300,8 +365,9 @@ export const readChain = (cr: CreationRecord, recs: Iterable<ChainRecord>): Chai
       if (!p || r.n !== p.n + 1) continue
       pending.delete(copy)
       if (at.has(d) || !signed(r, p.key)) continue
-      const key = r.rk === undefined ? p.key : r.rk === '' ? r.pk : r.rk
-      at.set(d, { d, n: r.n, par: p, rec: r, key, prim: r.pk })
+      const prim = { id: r.pk, h: r.pkh }
+      const key = r.rk === undefined ? p.key : r.rk === '' ? prim : { id: r.rk, h: r.rkh ?? '' }
+      at.set(d, { d, n: r.n, par: p, rec: r, key, prim })
       grew = true
     }
   }
@@ -315,7 +381,7 @@ export const readChain = (cr: CreationRecord, recs: Iterable<ChainRecord>): Chai
   let frozen = false
   for (const m of changes)
     for (const x of nodes) {
-      if (x === m || !x.par || x.par.key !== m.par!.key || up(x, m) || up(m, x)) continue
+      if (x === m || !x.par || x.par.key.id !== m.par!.key.id || up(x, m) || up(m, x)) continue
       killed.add(x)
       if (x.rec!.rk !== undefined) frozen = true
     }
@@ -351,16 +417,18 @@ export const readChain = (cr: CreationRecord, recs: Iterable<ChainRecord>): Chai
       const x = at.get(d)
       return !!x && !alive(x)
     },
-    deadKey: key => changes.some(m => m.par!.key === key && alive(m)),
+    deadKey: key => changes.some(m => m.par!.key.id === key && alive(m)),
     under: (a, b) => {
       const x = at.get(a)
       const y = at.get(b)
       return !!x && !!y && up(x, y)
     },
-    primary: h => node(h)?.prim ?? '',
-    inForce: h => node(h)?.key ?? '',
+    primary: h => node(h)?.prim.id ?? '',
+    primaryKey: h => node(h)?.prim.h ?? '',
+    inForce: h => node(h)?.key.id ?? '',
+    inForceKey: h => node(h)?.key.h ?? '',
     trusted: h => [...(node(h)?.rec?.keep ?? [])].sort(),
-    signer: d => at.get(d)?.par?.key ?? '',
+    signer: d => at.get(d)?.par?.key.id ?? '',
     record: d => at.get(d)?.rec,
     records: () =>
       nodes
@@ -368,8 +436,9 @@ export const readChain = (cr: CreationRecord, recs: Iterable<ChainRecord>): Chai
         .sort((a, b) => a.n - b.n || byDigest(a, b))
         .map(x => x.rec!),
     recoveryKeys: h => {
-      const out: string[] = []
-      for (let z = node(h); z; z = z.par) if (alive(z) && !out.includes(z.key)) out.push(z.key)
+      const out: ChainKey[] = []
+      for (let z = node(h); z; z = z.par)
+        if (alive(z) && !out.some(k => k.id === z.key.id && k.h === z.key.h)) out.push(z.key)
       return out
     },
   }
@@ -409,17 +478,19 @@ export interface CertV2 {
   ik: string
   dk: string
   pk: string
+  pkh: string
   n: number
   created: number
   label: string
   sig: string
 }
 
-const certBody2 = ({ v, ik, dk, pk, n, created, label }: CertV2) => ({
+const certBody2 = ({ v, ik, dk, pk, pkh, n, created, label }: CertV2) => ({
   v,
   ik,
   dk,
   pk,
+  pkh,
   n,
   created,
   label,
@@ -438,22 +509,23 @@ export const signCertV2 = (
     ik,
     dk,
     pk: keyId(pk.pk),
+    pkh: hybridText(pk.sk),
     n,
     created,
     label: nfc(label).slice(0, LABEL_MAX),
   }
-  return { ...body, sig: signTagged(pk.sk, TAG2.cert, body) }
+  return { ...body, sig: hybridSignTagged(pk.sk, TAG2.cert, body) }
 }
 
 export const verifyCertV2 = (x: unknown, ik?: string): x is CertV2 => {
-  if (!isRecord(x) || !closed(x, ['v', 'ik', 'dk', 'pk', 'n', 'created', 'label', 'sig']))
+  if (!isRecord(x) || !closed(x, ['v', 'ik', 'dk', 'pk', 'pkh', 'n', 'created', 'label', 'sig']))
     return false
-  const { v, dk, pk, n, created, label, sig } = x
+  const { v, dk, pk, pkh, n, created, label, sig } = x
   if (
     v !== 2 ||
     !isKeyId(x.ik) ||
     !isKeyId(dk) ||
-    !isKeyId(pk) ||
+    !isHybridOf(pk, pkh) ||
     !int(n) ||
     n > CHAIN_MAX ||
     !int(created) ||
@@ -463,7 +535,7 @@ export const verifyCertV2 = (x: unknown, ik?: string): x is CertV2 => {
     (ik !== undefined && x.ik !== ik)
   )
     return false
-  return checked(pk, TAG2.cert, certBody2(x as unknown as CertV2), sig as string)
+  return checked(pkh, TAG2.cert, certBody2(x as unknown as CertV2), sig as string)
 }
 
 // ----- Revocation v2 -----
@@ -496,7 +568,7 @@ export const signRevocationV2 = (
 ): RevocationV2 => {
   const body: Omit<RevocationV2, 'sig'> = { v: 2, ik, dk, pk, n, revoked_at: revokedAt }
   if (successor !== undefined) body.successor = successor
-  return { ...body, sig: signTagged(by.sk, TAG2.crevoke, body) }
+  return { ...body, sig: hybridSignTagged(by.sk, TAG2.crevoke, body) }
 }
 
 export const isRevocationV2 = (x: unknown, ik?: string): x is RevocationV2 => {
@@ -517,12 +589,12 @@ export const isRevocationV2 = (x: unknown, ik?: string): x is RevocationV2 => {
   )
 }
 
-export const verifyRevocationV2 = (x: unknown, by: string, ik?: string): x is RevocationV2 =>
-  isRevocationV2(x, ik) && checked(by, TAG2.crevoke, revocationBody2(x), x.sig)
+export const verifyRevocationV2 = (x: unknown, by: ChainKey, ik?: string): x is RevocationV2 =>
+  isRevocationV2(x, ik) && checked(by.h, TAG2.crevoke, revocationBody2(x), x.sig)
 
-// The key that signed it: the primary it names, else one of `keys`.
-export const revocationSigner = (r: RevocationV2, keys: Iterable<string>): string | null => {
-  for (const k of new Set([r.pk, ...keys])) if (verifyRevocationV2(r, k)) return k
+// The key that signed it, of `keys`.
+export const revocationSigner = (r: RevocationV2, keys: Iterable<ChainKey>): ChainKey | null => {
+  for (const k of keys) if (verifyRevocationV2(r, k)) return k
   return null
 }
 
@@ -532,6 +604,7 @@ export interface ProfileV2 {
   v: 2
   ik: string
   pk: string
+  pkh: string
   n: number
   name: string
   color?: string
@@ -541,8 +614,10 @@ export interface ProfileV2 {
 
 const COLOR = /^#[0-9a-f]{6}$/
 
-const profileBody2 = ({ v, ik, pk, n, name, color, updated }: ProfileV2) =>
-  color === undefined ? { v, ik, pk, n, name, updated } : { v, ik, pk, n, name, color, updated }
+const profileBody2 = ({ v, ik, pk, pkh, n, name, color, updated }: ProfileV2) =>
+  color === undefined
+    ? { v, ik, pk, pkh, n, name, updated }
+    : { v, ik, pk, pkh, n, name, color, updated }
 
 export const signProfileV2 = (
   pk: KeyPair,
@@ -556,22 +631,26 @@ export const signProfileV2 = (
     v: 2,
     ik,
     pk: keyId(pk.pk),
+    pkh: hybridText(pk.sk),
     n,
     name: cleanName(name),
     updated,
   }
   if (color !== undefined && COLOR.test(color)) body.color = color
-  return { ...body, sig: signTagged(pk.sk, TAG2.profile, body) }
+  return { ...body, sig: hybridSignTagged(pk.sk, TAG2.profile, body) }
 }
 
 export const verifyProfileV2 = (x: unknown, ik?: string): x is ProfileV2 => {
-  if (!isRecord(x) || !closed(x, ['v', 'ik', 'pk', 'n', 'name', 'updated', 'sig'], ['color']))
+  if (
+    !isRecord(x) ||
+    !closed(x, ['v', 'ik', 'pk', 'pkh', 'n', 'name', 'updated', 'sig'], ['color'])
+  )
     return false
-  const { v, pk, n, name, color, updated, sig } = x
+  const { v, pk, pkh, n, name, color, updated, sig } = x
   if (
     v !== 2 ||
     !isKeyId(x.ik) ||
-    !isKeyId(pk) ||
+    !isHybridOf(pk, pkh) ||
     !int(n) ||
     n > CHAIN_MAX ||
     typeof name !== 'string' ||
@@ -583,22 +662,27 @@ export const verifyProfileV2 = (x: unknown, ik?: string): x is ProfileV2 => {
     (ik !== undefined && x.ik !== ik)
   )
     return false
-  return checked(pk, TAG2.profile, profileBody2(x as unknown as ProfileV2), sig as string)
+  return checked(pkh, TAG2.profile, profileBody2(x as unknown as ProfileV2), sig as string)
 }
 
+// Whether the head's primary is `pk` with its hybrid key `pkh`.
+const primaryIs = (view: ChainView, h: Head, r: { pk: string; pkh: string }) =>
+  view.primary(h) === r.pk && view.primaryKey(h) === r.pkh
+
 // A record signed by a primary counts only in its own epoch: at a head with that n and primary.
-export const atHead = (view: ChainView, r: { n: number; pk: string }) =>
-  view.heads.some(h => h.n === r.n && view.primary(h) === r.pk)
+export const atHead = (view: ChainView, r: { n: number; pk: string; pkh: string }) =>
+  view.heads.some(h => h.n === r.n && primaryIs(view, h, r))
 
 // A revocation counts at a head when the head's primary signed it in its epoch, or a recovery
 // key of the head's past that no reset or removal killed.
 export const revokes = (view: ChainView, h: Head, r: RevocationV2): boolean => {
   if (r.ik !== view.cr.ik) return false
-  const prim = view.primary(h)
+  const prim = { id: view.primary(h), h: view.primaryKey(h) }
   const keys = view.recoveryKeys(h)
-  const by = revocationSigner(r, keys)
+  const by = revocationSigner(r, [prim, ...keys])
   if (by === null) return false
-  return (r.n === h.n && r.pk === prim && by === prim) || (keys.includes(by) && !view.deadKey(by))
+  const own = r.n === h.n && r.pk === prim.id && by === prim
+  return own || (keys.includes(by) && !view.deadKey(by.id))
 }
 
 // The devices a peer trusts for a chain: each head's keep (in epoch 0 the v1 certificates),
@@ -615,9 +699,9 @@ export const trustedDevices = (
   const certs = [...certs2]
   const revs = [...revs2]
   for (const h of view.heads) {
-    const prim = view.primary(h)
     for (const d of h.n === 0 ? certs1 : view.trusted(h)) out.add(d)
-    for (const c of certs) if (c.ik === view.cr.ik && c.n === h.n && c.pk === prim) out.add(c.dk)
+    for (const c of certs)
+      if (c.ik === view.cr.ik && c.n === h.n && primaryIs(view, h, c)) out.add(c.dk)
     for (const r of revs) if (revokes(view, h, r)) out.delete(r.dk)
   }
   return [...out].sort()
@@ -628,6 +712,8 @@ export const trustedDevices = (
 export interface SuccessionV1 {
   v: 1
   old: string
+  // The old identity key's hybrid key.
+  oldh: string
   new: string
   new_cr: string
   at: number
@@ -646,9 +732,10 @@ export interface SuccessionV2 {
   sig_new: string
 }
 
-const succBody1 = ({ v, old, new: next, new_cr, at }: SuccessionV1) => ({
+const succBody1 = ({ v, old, oldh, new: next, new_cr, at }: SuccessionV1) => ({
   v,
   old,
+  oldh,
   new: next,
   new_cr,
   at,
@@ -672,14 +759,15 @@ export const signSuccessionV1 = (
   const body = {
     v: 1 as const,
     old: keyId(old.pk),
+    oldh: hybridText(old.sk),
     new: newCr.ik,
     new_cr: recordId(newCr),
     at,
   }
   return {
     ...body,
-    sig_old: signTagged(old.sk, TAG2.succ1, body),
-    sig_new: signTagged(newRk.sk, TAG2.succ1, body),
+    sig_old: hybridSignTagged(old.sk, TAG2.succ1, body),
+    sig_new: hybridSignTagged(newRk.sk, TAG2.succ1, body),
   }
 }
 
@@ -701,8 +789,8 @@ export const signSuccessionV2 = (
   }
   return {
     ...body,
-    sig_old: signTagged(oldKey.sk, TAG2.succ2, body),
-    sig_new: signTagged(newRk.sk, TAG2.succ2, body),
+    sig_old: hybridSignTagged(oldKey.sk, TAG2.succ2, body),
+    sig_new: hybridSignTagged(newRk.sk, TAG2.succ2, body),
   }
 }
 
@@ -711,9 +799,9 @@ const names = (x: Record<string, unknown>, cr: unknown): cr is CreationRecord =>
 
 export const isSuccessionV1 = (x: unknown): x is SuccessionV1 =>
   isRecord(x) &&
-  closed(x, ['v', 'old', 'new', 'new_cr', 'at', 'sig_old', 'sig_new']) &&
+  closed(x, ['v', 'old', 'oldh', 'new', 'new_cr', 'at', 'sig_old', 'sig_new']) &&
   x.v === 1 &&
-  isKeyId(x.old) &&
+  isHybridOf(x.old, x.oldh) &&
   isKeyId(x.new) &&
   isDigest(x.new_cr) &&
   int(x.at) &&
@@ -725,7 +813,7 @@ export const verifySuccessionV1 = (x: unknown, newCr: unknown): x is SuccessionV
   if (!isSuccessionV1(x) || !names(x as unknown as Record<string, unknown>, newCr)) return false
   const body = succBody1(x)
   return (
-    checked(x.old, TAG2.succ1, body, x.sig_old) && checked(newCr.rk, TAG2.succ1, body, x.sig_new)
+    checked(x.oldh, TAG2.succ1, body, x.sig_old) && checked(newCr.rkh, TAG2.succ1, body, x.sig_new)
   )
 }
 
@@ -753,9 +841,10 @@ export const isSuccessionV2 = (x: unknown): x is SuccessionV2 => {
 export const verifySuccessionV2New = (x: unknown, newCr: unknown): x is SuccessionV2 =>
   isSuccessionV2(x) &&
   names(x as unknown as Record<string, unknown>, newCr) &&
-  checked(newCr.rk, TAG2.succ2, succBody2(x), x.sig_new)
+  checked(newCr.rkh, TAG2.succ2, succBody2(x), x.sig_new)
 
-// The old identity's half: `by` is its recovery key in force after the named head.
+// The old identity's half: `by` is the hybrid key of its recovery key in force after the named
+// head.
 export const succession2SignedBy = (x: SuccessionV2, by: string) =>
   checked(by, TAG2.succ2, succBody2(x), x.sig_old)
 
@@ -785,7 +874,7 @@ export const bindingBody2 = (sub: string, ik: string, head: Head, ts: number) =>
 })
 
 export const bindingProof2 = (pk: KeyPair, sub: string, ik: string, head: Head, ts: number) =>
-  signTagged(pk.sk, TAG2.bind, bindingBody2(sub, ik, head, ts))
+  hybridSignTagged(pk.sk, TAG2.bind, bindingBody2(sub, ik, head, ts))
 
 export interface BindingRequest2 {
   ik: string
@@ -822,7 +911,7 @@ export const bindingHead2 = (sub: string, req: unknown): Head | null => {
   if (view.frozen || !(chain as ChainRecord[]).every(r => view.verifies(r))) return null
   return (
     view.heads.find(h =>
-      checked(view.primary(h), TAG2.bind, bindingBody2(sub, cr.ik, h, ts), proof as string)
+      checked(view.primaryKey(h), TAG2.bind, bindingBody2(sub, cr.ik, h, ts), proof as string)
     ) ?? null
   )
 }

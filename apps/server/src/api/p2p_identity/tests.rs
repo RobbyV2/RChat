@@ -221,11 +221,11 @@ async fn identity_record() {
             &ik,
             &pair("thief rk"),
             &head_of(&reset2),
-            &id("pk3"),
+            &pair("pk3"),
             &[],
             AT,
         );
-        let old_key = make_recovery(&ik, &rk, &head_of(&reset2), &id("pk3"), &[], AT);
+        let old_key = make_recovery(&ik, &rk, &head_of(&reset2), &pair("pk3"), &[], AT);
         for bad in [&forged, &old_key] {
             assert_eq!(
                 put(&state, "alice", &ik, &cr, &[&r1, &reset2, bad], T0 + 22).await,
@@ -261,8 +261,8 @@ async fn identity_record_delete() {
         let full = put(&state, "alice", &ik, &cr, &[&r1, &reset2], T0)
             .await
             .expect("put");
-        let other_cr = make_creation(&pair("ik"), &pair("thief rk"), &id("pkz"), AT);
-        let sibling = make_recovery(&ik, &rk, &head_of(&cr), &id("pkb"), &[], AT + 1);
+        let other_cr = make_creation(&pair("ik"), &pair("thief rk"), &pair("pkz"), AT);
+        let sibling = make_recovery(&ik, &rk, &head_of(&cr), &pair("pkb"), &[], AT + 1);
         let mut t = T0 + 10;
         for (cr2, chain, why) in [
             (&cr, vec![&r1], "drops the last record"),
@@ -347,7 +347,7 @@ async fn an_append_needs_no_reauth() {
         reset2,
         ..
     } = vera();
-    let sibling = make_recovery(&ik, &rk, &head_of(&cr), &id("pkb"), &[], AT + 1);
+    let sibling = make_recovery(&ik, &rk, &head_of(&cr), &pair("pkb"), &[], AT + 1);
     put(&state, "alice", &ik, &cr, &[], T0).await.expect("cr");
     put(&state, "alice", &ik, &cr, &[&r1], T0 + 1)
         .await
@@ -392,8 +392,8 @@ async fn crafted_records_are_refused() {
         record["note"] = json!(1);
         record
     };
-    let pk_is_ik = make_creation(&pair("ik"), &rk, &ik, AT);
-    let other = make_creation(&pair("other ik"), &pair("other rk"), &id("other pk"), AT);
+    let pk_is_ik = make_creation(&pair("ik"), &rk, &pair("ik"), AT);
+    let other = make_creation(&pair("other ik"), &pair("other rk"), &pair("other pk"), AT);
     let mut swapped = cr.clone();
     (swapped["sig_ik"], swapped["sig_rk"]) = (cr["sig_rk"].clone(), cr["sig_ik"].clone());
     for (bad, why) in [
@@ -412,14 +412,14 @@ async fn crafted_records_are_refused() {
             "{why}"
         );
     }
-    let after_reset = make_recovery(&ik, &rk, &head_of(&reset2), &id("pk3"), &[], AT);
-    let wrong_prev = make_recovery(&ik, &rk, &head_of(&other), &id("pk1"), &[], AT);
+    let after_reset = make_recovery(&ik, &rk, &head_of(&reset2), &pair("pk3"), &[], AT);
+    let wrong_prev = make_recovery(&ik, &rk, &head_of(&other), &pair("pk1"), &[], AT);
     let rk2 = pair("rk2");
     let self_next = without(&reset2, "sig_next");
     let mut chain = vec![];
     let mut prev = head_of(&cr);
     for n in 1..=9 {
-        let r = make_recovery(&ik, &rk, &prev, &id(&format!("pk{n}")), &[], AT);
+        let r = make_recovery(&ik, &rk, &prev, &pair(&format!("pk{n}")), &[], AT);
         prev = head_of(&r);
         chain.push(r);
     }
@@ -429,7 +429,7 @@ async fn crafted_records_are_refused() {
         &pair("thief rk"),
         &rk2,
         &head_of(&cr),
-        &id("pkz"),
+        &pair("pkz"),
         &[],
         AT,
     );
@@ -523,7 +523,7 @@ async fn a_body_over_16_kib_is_refused() {
     );
     assert_eq!(rows(&state, "alice").await, 0);
     let most = Body::from(padded(RECORD_BYTES));
-    plain(put_at(&state, session_of().await, &ik, most, T0).await).expect("16 KiB");
+    plain(put_at(&state, session_of().await, &ik, most, T0).await).expect("160 KiB");
     done(state, path).await;
 }
 
@@ -726,7 +726,10 @@ async fn an_account_keeps_records_of_at_most_8_identities() {
     add_user(&state, "alice", None).await;
     let made = |n: usize| {
         let ik = pair(&format!("ik {n}"));
-        (id_of(&ik), make_creation(&ik, &pair("rk"), &id("pk0"), AT))
+        (
+            id_of(&ik),
+            make_creation(&ik, &pair("rk"), &pair("pk0"), AT),
+        )
     };
     for n in 0..RECORD_IDENTITIES {
         let (ik, cr) = made(n);
@@ -824,8 +827,8 @@ async fn two_appends_at_once() {
             .expect("put");
         let head = head_of(&r1);
         for round in 0..4u64 {
-            let a = make_recovery(&ik, &rk, &head, &id(&format!("pka{round}")), &[], AT);
-            let b = make_recovery(&ik, &rk, &head, &id(&format!("pkb{round}")), &[], AT);
+            let a = make_recovery(&ik, &rk, &head, &pair(&format!("pka{round}")), &[], AT);
+            let b = make_recovery(&ik, &rk, &head, &pair(&format!("pkb{round}")), &[], AT);
             let before = get(&state, "alice", &ik).await.expect("stored").chain;
             let with = |new: &Value| {
                 let mut chain = before.clone();

@@ -1,6 +1,6 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::{Signer, SigningKey};
+use rchat_crypto::sig::SigningKey;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -9,13 +9,27 @@ use super::*;
 
 pub(crate) const AT: u64 = 1_762_400_000_000;
 
-/// The fixed test key the client's vector generator calls `name`.
+/// The fixed test key the client's vector generator calls `name`: the hybrid key of its seed.
 pub(crate) fn pair(name: &str) -> SigningKey {
-    SigningKey::from_bytes(&Sha256::digest(format!("rchat-p2p-chain-vector {name}")).into())
+    let seed = Sha256::digest(format!("rchat-p2p-chain-vector {name}")).into();
+    SigningKey::from_seed(Suite::H1, &seed)
 }
 
+/// The Ed25519 key of the seed `pair(name)` holds, for the records an identity key signs alone.
+pub(crate) fn classical_pair(name: &str) -> ed25519_dalek::SigningKey {
+    ed25519_dalek::SigningKey::from_bytes(
+        &Sha256::digest(format!("rchat-p2p-chain-vector {name}")).into(),
+    )
+}
+
+/// The id of a key: its Ed25519 key.
 pub(crate) fn id_of(key: &SigningKey) -> String {
-    URL_SAFE_NO_PAD.encode(key.verifying_key().to_bytes())
+    URL_SAFE_NO_PAD.encode(key.verifying_key().classical_bytes())
+}
+
+/// The hybrid key a chain carries for a key.
+pub(crate) fn hybrid_of(key: &SigningKey) -> String {
+    URL_SAFE_NO_PAD.encode(key.verifying_key().encode())
 }
 
 pub(crate) fn id(name: &str) -> String {
@@ -24,7 +38,7 @@ pub(crate) fn id(name: &str) -> String {
 
 pub(crate) fn sign(key: &SigningKey, tag: &[u8], body: &Value) -> String {
     let body = canonical(body).expect("canonical");
-    URL_SAFE_NO_PAD.encode(key.sign(&[tag, body.as_bytes()].concat()).to_bytes())
+    URL_SAFE_NO_PAD.encode(key.sign(&[tag, body.as_bytes()].concat()).encode())
 }
 
 fn with(mut body: Value, fields: &[(&str, String)]) -> Value {
@@ -47,8 +61,11 @@ pub(crate) fn head_of(record: &Value) -> Head {
     }
 }
 
-pub(crate) fn make_creation(ik: &SigningKey, rk: &SigningKey, pk: &str, at: u64) -> Value {
-    let body = json!({"v": 1, "ik": id_of(ik), "n": 0, "rk": id_of(rk), "pk": pk, "at": at});
+pub(crate) fn make_creation(ik: &SigningKey, rk: &SigningKey, pk: &SigningKey, at: u64) -> Value {
+    let body = json!({
+        "v": 1, "ik": id_of(ik), "n": 0, "rk": id_of(rk), "pk": id_of(pk),
+        "ikh": hybrid_of(ik), "rkh": hybrid_of(rk), "pkh": hybrid_of(pk), "at": at,
+    });
     let sigs = [
         ("sig_ik", sign(ik, CREATE_TAG, &body)),
         ("sig_rk", sign(rk, CREATE_TAG, &body)),
@@ -56,17 +73,20 @@ pub(crate) fn make_creation(ik: &SigningKey, rk: &SigningKey, pk: &str, at: u64)
     with(body, &sigs)
 }
 
-fn chain_body(ik: &str, prev: &Head, pk: &str, keep: &[String], at: u64) -> Value {
+fn chain_body(ik: &str, prev: &Head, pk: &SigningKey, keep: &[String], at: u64) -> Value {
     let mut keep = keep.to_vec();
     keep.sort();
-    json!({"v": 1, "ik": ik, "n": prev.n + 1, "prev": prev.d, "pk": pk, "keep": keep, "at": at})
+    json!({
+        "v": 1, "ik": ik, "n": prev.n + 1, "prev": prev.d, "pk": id_of(pk), "pkh": hybrid_of(pk),
+        "keep": keep, "at": at,
+    })
 }
 
 pub(crate) fn make_recovery(
     ik: &str,
     rk: &SigningKey,
     prev: &Head,
-    pk: &str,
+    pk: &SigningKey,
     keep: &[String],
     at: u64,
 ) -> Value {
@@ -80,11 +100,14 @@ pub(crate) fn make_reset(
     rk: &SigningKey,
     next: &SigningKey,
     prev: &Head,
-    pk: &str,
+    pk: &SigningKey,
     keep: &[String],
     at: u64,
 ) -> Value {
-    let body = with(chain_body(ik, prev, pk, keep, at), &[("rk", id_of(next))]);
+    let body = with(
+        chain_body(ik, prev, pk, keep, at),
+        &[("rk", id_of(next)), ("rkh", hybrid_of(next))],
+    );
     let sigs = [
         ("sig", sign(rk, CHAIN_TAG, &body)),
         ("sig_next", sign(next, CHAIN_TAG, &body)),
@@ -96,7 +119,7 @@ pub(crate) fn make_removal(
     ik: &str,
     rk: &SigningKey,
     prev: &Head,
-    pk: &str,
+    pk: &SigningKey,
     keep: &[String],
     at: u64,
 ) -> Value {
@@ -118,15 +141,15 @@ pub(crate) struct Vera {
 
 pub(crate) fn vera() -> Vera {
     let (ik, rk, rk2) = (pair("ik"), pair("rk"), pair("rk2"));
-    let cr = make_creation(&ik, &rk, &id("pk0"), AT);
+    let cr = make_creation(&ik, &rk, &pair("pk0"), AT);
     let ik = id_of(&ik);
-    let r1 = make_recovery(&ik, &rk, &head_of(&cr), &id("pk1"), &[id("d2")], AT + 1);
+    let r1 = make_recovery(&ik, &rk, &head_of(&cr), &pair("pk1"), &[id("d2")], AT + 1);
     let reset2 = make_reset(
         &ik,
         &rk,
         &rk2,
         &head_of(&r1),
-        &id("pk2"),
+        &pair("pk2"),
         &[id("d2")],
         AT + 2,
     );
@@ -198,8 +221,11 @@ fn every_chain_vector_reads_as_the_client_reads_it() {
         (&torsion.expect.refused, &torsion.expect.dead),
         (&vec![1], &vec![])
     );
-    let key = case("a key with a torsion part: what holds without the cofactor counts");
-    assert_eq!((&key.expect.refused, key.expect.heads.len()), (&vec![2], 1));
+    let other = case("a record whose primary hybrid key holds another Ed25519 key is refused");
+    assert_eq!(
+        (&other.expect.refused, other.expect.heads.len()),
+        (&vec![0], 1)
+    );
     let creation = case(
         "a creation record whose recovery key signature has an R with a small-order part is refused",
     );
@@ -243,7 +269,7 @@ fn every_chain_vector_reads_as_the_client_reads_it() {
 /// The proof of a badge request: `key` signs the binding of `sub` to `ik` at `head` and `ts`.
 pub(crate) fn bind_proof(key: &SigningKey, sub: &str, ik: &str, head: &Head, ts: u64) -> String {
     let msg = crate::identity::binding2_message(sub, ik, head, ts).expect("message");
-    URL_SAFE_NO_PAD.encode(key.sign(&msg).to_bytes())
+    URL_SAFE_NO_PAD.encode(key.sign(&msg).encode())
 }
 
 // The badge requests of the same file: the instance finds the head the client's `bindingHead2`
@@ -260,8 +286,8 @@ fn every_badge_vector_reads_as_the_client_reads_it() {
     };
     let largest =
         "the largest valid chain: 8 resets that keep 8 devices each, every at at its largest";
-    assert_eq!(size(largest), 6913);
-    assert_eq!(size("a request over 7 KiB is refused"), KEYS_BYTES + 1);
+    assert_eq!(size(largest), 136_811);
+    assert_eq!(size("a request over KEYS_BYTES is refused"), KEYS_BYTES + 1);
     let mut refused = vec![];
     let mut found = vec![];
     for BindCase {
@@ -290,7 +316,7 @@ fn every_badge_vector_reads_as_the_client_reads_it() {
         Some(BindingError::Size)
     );
     assert_eq!(
-        why("a request over 7 KiB is refused"),
+        why("a request over KEYS_BYTES is refused"),
         Some(BindingError::Size)
     );
     assert_eq!(why("rival resets are refused"), Some(BindingError::Frozen));
@@ -311,11 +337,11 @@ fn every_badge_vector_reads_as_the_client_reads_it() {
 #[test]
 fn a_badge_request_is_bounded_before_any_signature_is_checked() {
     let Vera { ik, rk, cr, r1, .. } = vera();
-    assert_eq!(KEYS_BYTES, 7 * 1024);
+    assert_eq!(KEYS_BYTES, 144 * 1024);
     let sub = "vera@chat.example.org";
     let h0 = head_of(&cr);
     let siblings: Vec<Value> = (0..9)
-        .map(|i| make_recovery(&ik, &rk, &h0, &id(&format!("s{i}")), &[], AT))
+        .map(|i| make_recovery(&ik, &rk, &h0, &pair(&format!("s{i}")), &[], AT))
         .collect();
     let head = head_of(&siblings[0]);
     let proof = bind_proof(&pair("s0"), sub, &ik, &head, 7);
@@ -387,7 +413,7 @@ fn a_badge_request_is_bounded_before_any_signature_is_checked() {
     }
     let v1 = {
         let msg = crate::identity::binding_message(sub, 7);
-        URL_SAFE_NO_PAD.encode(pair("pk1").sign(&msg).to_bytes())
+        URL_SAFE_NO_PAD.encode(pair("pk1").sign(&msg).encode())
     };
     assert_eq!(
         binding_head(sub, &ik, 7, &v1, &cr, &chain),
@@ -443,7 +469,7 @@ fn a_chain_reads_its_heads_and_refuses_bad_records() {
     let mut no_sig_rk = cr.clone();
     no_sig_rk.as_object_mut().expect("cr").remove("sig_rk");
     let ik_key = pair("ik");
-    let pk_is_ik = make_creation(&ik_key, &rk, &ik, AT);
+    let pk_is_ik = make_creation(&ik_key, &rk, &ik_key, AT);
     let mut extra = cr.clone();
     extra["note"] = json!(1);
     for (bad, why) in [
@@ -462,9 +488,9 @@ fn a_chain_reads_its_heads_and_refuses_bad_records() {
         Some(ChainError::Creation)
     );
 
-    let after_reset = make_recovery(&ik, &rk, &head, &id("pk3"), &[], AT + 3);
-    let other = make_creation(&pair("other ik"), &pair("other rk"), &id("other pk"), AT);
-    let wrong_prev = make_recovery(&ik, &rk, &head_of(&other), &id("pk1"), &[], AT + 1);
+    let after_reset = make_recovery(&ik, &rk, &head, &pair("pk3"), &[], AT + 3);
+    let other = make_creation(&pair("other ik"), &pair("other rk"), &pair("other pk"), AT);
+    let wrong_prev = make_recovery(&ik, &rk, &head_of(&other), &pair("pk1"), &[], AT + 1);
     let mut unknown = r1.clone();
     unknown["note"] = json!(1);
     for (bad, at, why) in [
@@ -483,17 +509,17 @@ fn a_chain_reads_its_heads_and_refuses_bad_records() {
             "{why}"
         );
     }
-    let next = make_recovery(&ik, &rk2, &head, &id("pk3"), &[], AT + 3);
+    let next = make_recovery(&ik, &rk2, &head, &pair("pk3"), &[], AT + 3);
     verify(&ik, &cr, &[next, reset2, r1]).expect("the next key signs after a reset, any order");
 }
 
 #[test]
 fn after_a_removal_the_primary_plays_recovery() {
     let Vera { ik, rk, cr, .. } = vera();
-    let removal = make_removal(&ik, &rk, &head_of(&cr), &id("pkx"), &[id("d2")], AT + 1);
+    let removal = make_removal(&ik, &rk, &head_of(&cr), &pair("pkx"), &[id("d2")], AT + 1);
     let head = head_of(&removal);
-    let by_primary = make_recovery(&ik, &pair("pkx"), &head, &id("pk2"), &[], AT + 2);
-    let by_old = make_recovery(&ik, &rk, &head, &id("pk2"), &[], AT + 2);
+    let by_primary = make_recovery(&ik, &pair("pkx"), &head, &pair("pk2"), &[], AT + 2);
+    let by_old = make_recovery(&ik, &rk, &head, &pair("pk2"), &[], AT + 2);
     let chain = verify(&ik, &cr, &[removal.clone(), by_primary.clone()]).expect("verifies");
     assert_eq!(chain.in_force(&head), Some(id("pkx").as_str()));
     assert_eq!(chain.heads(), vec![head_of(&by_primary)]);
@@ -506,7 +532,7 @@ fn after_a_removal_the_primary_plays_recovery() {
         &rk,
         &pair("thief rk"),
         &head_of(&cr),
-        &id("pkz"),
+        &pair("pkz"),
         &[],
         AT + 1,
     );
@@ -523,7 +549,7 @@ fn a_ninth_record_is_refused() {
     let mut chain = vec![];
     let mut prev = head_of(&cr);
     for n in 1..=9 {
-        let r = make_recovery(&ik, &rk, &prev, &id(&format!("pk{n}")), &[], AT);
+        let r = make_recovery(&ik, &rk, &prev, &pair(&format!("pk{n}")), &[], AT);
         prev = head_of(&r);
         chain.push(r);
     }
@@ -531,7 +557,7 @@ fn a_ninth_record_is_refused() {
     let read = verify(&ik, &cr, &chain[..8]).expect("eight");
     assert_eq!(read.heads()[0].n, CHAIN_MAX);
     let keep: Vec<String> = (0..9).map(|i| id(&format!("dev {i}"))).collect();
-    let nine_kept = make_recovery(&ik, &rk, &head_of(&cr), &id("pk1"), &keep, AT);
+    let nine_kept = make_recovery(&ik, &rk, &head_of(&cr), &pair("pk1"), &keep, AT);
     assert_eq!(
         verify(&ik, &cr, &[nine_kept]).err(),
         Some(ChainError::Record(0))
@@ -557,7 +583,7 @@ fn numbers_read_as_the_client_reads_them() {
         assert_eq!(chain.heads(), vec![head_of(&r1)]);
     }
     let rk = pair("rk");
-    let zero = make_recovery(&ik, &rk, &head_of(&cr), &id("pk1"), &[], 0);
+    let zero = make_recovery(&ik, &rk, &head_of(&cr), &pair("pk1"), &[], 0);
     verify(&ik, &cr, std::slice::from_ref(&zero)).expect("at 0");
     let zero = serde_json::to_string(&zero).expect("text");
     for bad in [
@@ -602,11 +628,16 @@ fn keys_and_signatures_have_one_encoding() {
         &ik,
         &rk,
         &head,
-        &id("pk1"),
+        &pair("pk1"),
         std::slice::from_ref(&twice),
         AT,
     );
-    let primary = make_recovery(&ik, &rk, &head, &twice, &[], AT);
+    let primary = {
+        let mut body = chain_body(&ik, &head, &pair("pk1"), &[], AT);
+        body["pk"] = json!(twice);
+        let sig = sign(&rk, CHAIN_TAG, &body);
+        with(body, &[("sig", sig)])
+    };
     let mut padded = r1.clone();
     padded["sig"] = json!(format!("{}==", r1["sig"].as_str().expect("sig")));
     let mut loose = r1.clone();
@@ -644,7 +675,7 @@ fn a_chain_extends_one_it_holds_every_record_of() {
         ..
     } = vera();
     let head = head_of(&cr);
-    let sibling = make_recovery(&ik, &rk, &head, &id("pkb"), &[id("db")], AT + 1);
+    let sibling = make_recovery(&ik, &rk, &head, &pair("pkb"), &[id("db")], AT + 1);
     let chain = |recs: &[&Value]| {
         let recs: Vec<Value> = recs.iter().map(|r| (*r).clone()).collect();
         verify(&ik, &cr, &recs).expect("verifies")
@@ -664,8 +695,8 @@ fn a_chain_extends_one_it_holds_every_record_of() {
     ] {
         assert_eq!(new.extends(stored), extends, "{why}");
     }
-    let other_rk = make_creation(&pair("ik"), &pair("thief rk"), &id("pk0"), AT);
-    let later = make_creation(&pair("ik"), &rk, &id("pk0"), AT + 1);
+    let other_rk = make_creation(&pair("ik"), &pair("thief rk"), &pair("pk0"), AT);
+    let later = make_creation(&pair("ik"), &rk, &pair("pk0"), AT + 1);
     for cr2 in [other_rk, later] {
         let other = verify(&ik, &cr2, &[]).expect("verifies");
         assert!(!other.extends(&none) && !none.extends(&other));

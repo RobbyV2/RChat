@@ -23,6 +23,8 @@ Each identity key and device key also has a hybrid key (Ed25519 and ML-DSA-65) m
 
 Both travel in the hybrid handshake ([Rooms](/docs/p2p/rooms/)). A device keeps each identity at the first hybrid key it showed. From then on, a classical handshake from any device of that identity is refused, and so is a second, different statement, which the verify dialog shows as a warning. The verify dialog marks a contact quantum-safe once its identity has shown its hybrid key.
 
+Key chains are signed hybrid throughout. Records name keys by their Ed25519 ids and carry the hybrid keys a verifier checks against: the creation record `ikh`, `rkh` and `pkh`, a chain record `pkh` (and `rkh` on a reset), and v2 certificates and profiles their primary's `pkh`, which must match the chain's. A `{cr, chain}` holds at most 9 records and 144 KiB of canonical JSON.
+
 Every signature covers a domain tag and the canonical JSON of the record. A signature made for one kind of record never verifies as another. Canonical JSON is the RFC 8785 subset in `canonical.ts`: keys sorted by UTF-16 code units, no whitespace, integers only within 2^53 - 1, and strings in NFC. Records that break these rules are refused.
 
 | Tag                                                                                                 | Signed record                                                                                     |

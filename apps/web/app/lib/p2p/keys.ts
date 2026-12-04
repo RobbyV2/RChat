@@ -8,7 +8,7 @@ import {
   verifyCofactored,
   verifyUnder,
 } from '../crypto/sig'
-import { SUITE, isRefused } from '../crypto/suite'
+import { SUITE, isRefused, suiteOf } from '../crypto/suite'
 import { isRecord } from '../bytes'
 import {
   b64u,
@@ -266,6 +266,45 @@ export const verifyHybridSig = (dkh: Uint8Array, msg: Uint8Array, sig: Uint8Arra
 
 // The digest a peer keeps of an identity's pinned hybrid key.
 export const pinDigest = (pin: Uint8Array) => b64u(sha256(pin))
+
+// The hybrid key of a seed as records carry it: base64url, with its suite id.
+export const hybridText = (sk: Uint8Array) => b64u(hybridPublicOf(sk))
+
+// Base64url text in its one encoding, as bytes.
+const exactBytes = (x: unknown) => {
+  if (typeof x !== 'string') return null
+  const b = anyBytes(x)
+  return b && b64u(b) === x ? b : null
+}
+
+// `keyh` as the hybrid key of id `id`: a valid hybrid key that holds the Ed25519 key the id
+// names. Null otherwise.
+export const hybridKeyOf = (id: unknown, keyh: unknown): Uint8Array | null => {
+  const named = keyBytes(id)
+  const key = exactBytes(keyh)
+  if (!named || !key || key[0] !== SUITE.h1 || !keyOk(key)) return null
+  return key.subarray(1, 33).every((b, i) => b === named[i]) ? key : null
+}
+
+export const isHybridOf = (id: unknown, keyh: unknown): keyh is string =>
+  hybridKeyOf(id, keyh) !== null
+
+// A hybrid signature in base64url, with its suite id and its suite's length.
+export const isHybridSig = (x: unknown): x is string => {
+  const b = exactBytes(x)
+  const suite = b && b[0] === SUITE.h1 ? suiteOf(b) : null
+  return !!suite && b!.length === 1 + suite.signature
+}
+
+export const hybridSignTagged = (sk: Uint8Array, tag: string, body: unknown) =>
+  b64u(hybridSign(sk, concat(utf8(tag), canonicalBytes(body))))
+
+// A hybrid signature by `keyh` (a key a record or chain carries) over a tag and a record body.
+export const verifyHybridTagged = (keyh: string, tag: string, body: unknown, sig: unknown) => {
+  const key = exactBytes(keyh)
+  const s = isHybridSig(sig) ? exactBytes(sig) : null
+  return !!key && !!s && verifyUnder(SUITE.h1, key, concat(utf8(tag), canonicalBytes(body)), s).ok
+}
 
 // ----- Device revocation -----
 

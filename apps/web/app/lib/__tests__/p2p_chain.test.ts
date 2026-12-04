@@ -17,6 +17,7 @@ import {
   bindingProof2,
   bindingRequest2,
   CHAIN_MAX,
+  chainKey,
   headOf,
   isChainRecord,
   isCreation,
@@ -66,6 +67,8 @@ import {
 } from '../p2p/event_v2'
 import {
   bindingProof,
+  hybridSign,
+  hybridText,
   isKeyId,
   keyId,
   signCert,
@@ -79,11 +82,13 @@ import {
   verifyRevocation,
   verify,
   verifySuccession,
+  verifyHybridTagged,
   verifyTagged,
   verifyTaggedStrict,
   type KeyPair,
 } from '../p2p/keys'
 import { safetyDigits } from '../p2p/safety'
+import { SUITE } from '../crypto/suite'
 import { VOICE_TAG } from '../p2p/voice'
 import { ServerWorld } from './p2p_server_world'
 
@@ -96,6 +101,11 @@ const ASSET = fileURLToPath(
 
 const K = vectorKey
 const id = (name: string) => keyId(K(name).pk)
+// Canonical JSON sizes with hybrid keys and signatures: a creation record, a v2 certificate and a
+// v2 succession, and the largest valid {cr, chain}.
+const SIZES = [17_175, 7_372, 9_274]
+const LARGEST = 136_811
+const ck = (name: string) => chainKey(K(name))
 const AT = 1_762_400_000_000
 
 const V = K('V')
@@ -103,9 +113,9 @@ const I = keyId(V.pk)
 const rkV = K('rkV')
 const rkV2 = K('rkV2')
 const p0 = K('p0')
-const crV = makeCreation(V, rkV, keyId(p0.pk), AT)
+const crV = makeCreation(V, rkV, chainKey(p0), AT)
 const h0 = headOf(crV)
-const r1 = makeRecovery(I, rkV, h0, id('pk1'), [id('D2')], AT)
+const r1 = makeRecovery(I, rkV, h0, ck('pk1'), [id('D2')], AT)
 const cert1D1 = signCert(V, K('D1').pk, AT, 'Browser')
 const unsigned = <T extends object>(r: T) =>
   Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith('sig')))
@@ -169,7 +179,7 @@ const STRICT_ANSWERS: [string, boolean][] = [
 
 describe('P2P chain records', () => {
   test('chain: a creation record, a recovery and a reset verify; dropping sig_rk, pk = ik, a record signed by the old rk after the reset, a prev that does not match, or a record with an unknown field: refused; a copy with an extra field has the same identity', () => {
-    const reset = makeReset(I, rkV, rkV2, headOf(r1), id('pk2'), [id('D2')], AT)
+    const reset = makeReset(I, rkV, rkV2, headOf(r1), ck('pk2'), [id('D2')], AT)
     expect(isCreation(crV)).toBe(true)
     const view = readChain(crV, [r1, reset])
     expect(view.heads).toEqual([headOf(reset)])
@@ -197,13 +207,13 @@ describe('P2P chain records', () => {
     expect(isCreation(selfPrimary)).toBe(false)
     expect(() => readChain(selfPrimary as unknown as CreationRecord, [])).toThrow()
 
-    const stale = makeRecovery(I, rkV, headOf(reset), id('pk3'), [], AT)
-    const fresh = makeRecovery(I, rkV2, headOf(reset), id('pk3'), [], AT)
+    const stale = makeRecovery(I, rkV, headOf(reset), ck('pk3'), [], AT)
+    const fresh = makeRecovery(I, rkV2, headOf(reset), ck('pk3'), [], AT)
     expect(readChain(crV, [r1, reset, stale]).has(recordId(stale))).toBe(false)
     expect(readChain(crV, [r1, reset, fresh]).heads).toEqual([headOf(fresh)])
-    const lost = makeRecovery(I, rkV, { n: 0, d: recordId(r1) }, id('pk1'), [], AT)
+    const lost = makeRecovery(I, rkV, { n: 0, d: recordId(r1) }, ck('pk1'), [], AT)
     expect(readChain(crV, [lost]).heads).toEqual([h0])
-    const skip = makeRecovery(I, rkV, { n: 1, d: h0.d }, id('pk1'), [], AT)
+    const skip = makeRecovery(I, rkV, { n: 1, d: h0.d }, ck('pk1'), [], AT)
     expect(readChain(crV, [skip]).heads).toEqual([h0])
 
     const noted = { ...r1, note: 1 }
@@ -230,7 +240,7 @@ describe('P2P chain records', () => {
   })
 
   test('a copy of a record with a bad signature never hides the record, whichever comes first', () => {
-    const forged = { ...r1, sig: makeRecovery(I, K('thief'), h0, id('pk1'), [id('D2')], AT).sig }
+    const forged = { ...r1, sig: makeRecovery(I, K('thief'), h0, ck('pk1'), [id('D2')], AT).sig }
     expect(recordId(forged)).toBe(recordId(r1))
     expect(isChainRecord(forged)).toBe(true)
     for (const recs of [
@@ -244,8 +254,8 @@ describe('P2P chain records', () => {
       expect(view.records()).toEqual([r1])
     }
     expect(readChain(crV, [forged]).heads).toEqual([h0])
-    const reset = makeReset(I, rkV, rkV2, h0, id('pk1'), [id('D2')], AT)
-    const other = makeReset(I, rkV, K('thief'), h0, id('pk1'), [id('D2')], AT)
+    const reset = makeReset(I, rkV, rkV2, h0, ck('pk1'), [id('D2')], AT)
+    const other = makeReset(I, rkV, K('thief'), h0, ck('pk1'), [id('D2')], AT)
     const badNext = { ...reset, sig_next: other.sig_next }
     expect(recordId(badNext)).toBe(recordId(reset))
     for (const recs of [
@@ -261,20 +271,20 @@ describe('P2P chain records', () => {
   })
 
   test('at is never read: records that differ only in at are different records, and both count', () => {
-    const early = makeRecovery(I, rkV, h0, id('pk1'), [id('D2')], 0)
-    const late = makeRecovery(I, rkV, h0, id('pk1'), [id('D2')], Number.MAX_SAFE_INTEGER)
+    const early = makeRecovery(I, rkV, h0, ck('pk1'), [id('D2')], 0)
+    const late = makeRecovery(I, rkV, h0, ck('pk1'), [id('D2')], Number.MAX_SAFE_INTEGER)
     expect(recordId(early)).not.toBe(recordId(late))
-    const view = readChain(makeCreation(V, rkV, keyId(p0.pk), 0), [])
+    const view = readChain(makeCreation(V, rkV, chainKey(p0), 0), [])
     expect(view.heads.length).toBe(1)
     const both = readChain(crV, [late, early])
     expect(both.heads.map(h => h.d).sort()).toEqual([recordId(early), recordId(late)].sort())
-    const next = makeRecovery(I, rkV, headOf(late), id('pk2'), [], 5)
+    const next = makeRecovery(I, rkV, headOf(late), ck('pk2'), [], 5)
     expect(readChain(crV, [late, early, next]).heads).toEqual([headOf(next)])
   })
 
   test('records are closed formats: every field of a record is checked, and no field is optional but rk and sig_next', () => {
-    const reset = makeReset(I, rkV, rkV2, h0, id('pk1'), [id('D2')], AT)
-    const removal = makeRemoval(I, rkV, h0, id('pk1'), [id('D2')], AT)
+    const reset = makeReset(I, rkV, rkV2, h0, ck('pk1'), [id('D2')], AT)
+    const removal = makeRemoval(I, rkV, h0, ck('pk1'), [id('D2')], AT)
     expect([isChainRecord(r1), isChainRecord(reset), isChainRecord(removal)]).toEqual([
       true,
       true,
@@ -322,33 +332,33 @@ describe('P2P chain records', () => {
   })
 
   test('reset and removal are chain records signed by the key in force', () => {
-    const reset = makeReset(I, rkV, rkV2, h0, id('pk1'), [id('D2')], AT)
+    const reset = makeReset(I, rkV, rkV2, h0, ck('pk1'), [id('D2')], AT)
     const afterReset = readChain(crV, [reset])
     expect(afterReset.inForce(afterReset.heads[0])).toBe(keyId(rkV2.pk))
     expect(afterReset.signer(recordId(reset))).toBe(keyId(rkV.pk))
-    const byNext = makeReset(I, rkV2, rkV2, h0, id('pk1'), [id('D2')], AT)
+    const byNext = makeReset(I, rkV2, rkV2, h0, ck('pk1'), [id('D2')], AT)
     expect(readChain(crV, [byNext]).heads).toEqual([h0])
     const forged = {
       ...reset,
-      sig_next: makeReset(I, rkV, K('thief'), h0, id('pk1'), [id('D2')], AT).sig_next,
+      sig_next: makeReset(I, rkV, K('thief'), h0, ck('pk1'), [id('D2')], AT).sig_next,
     }
     expect(readChain(crV, [forged]).heads).toEqual([h0])
 
-    const removal = makeRemoval(I, rkV, h0, id('hot'), [id('D2')], AT)
+    const removal = makeRemoval(I, rkV, h0, ck('hot'), [id('D2')], AT)
     const afterRemoval = readChain(crV, [removal])
     expect(kindOf(removal)).toBe('removal')
     expect([
       afterRemoval.primary(afterRemoval.heads[0]),
       afterRemoval.inForce(afterRemoval.heads[0]),
     ]).toEqual([id('hot'), id('hot')])
-    const byOld = makeRecovery(I, rkV, headOf(removal), id('pk2'), [], AT)
-    const byHot = makeRecovery(I, K('hot'), headOf(removal), id('pk2'), [], AT)
+    const byOld = makeRecovery(I, rkV, headOf(removal), ck('pk2'), [], AT)
+    const byHot = makeRecovery(I, K('hot'), headOf(removal), ck('pk2'), [], AT)
     expect(readChain(crV, [removal, byOld]).heads).toEqual([headOf(removal)])
     expect(readChain(crV, [removal, byHot]).heads).toEqual([headOf(byHot)])
   })
 
   test('a reset installs a new primary', () => {
-    const reset = makeReset(I, rkV, rkV2, h0, id('pk1'), [id('D2')], AT)
+    const reset = makeReset(I, rkV, rkV2, h0, ck('pk1'), [id('D2')], AT)
     const view = readChain(crV, [reset])
     expect(view.primary(h0)).toBe(keyId(p0.pk))
     expect(view.primary(view.heads[0])).toBe(id('pk1'))
@@ -360,13 +370,13 @@ describe('P2P chain records', () => {
   })
 
   test('same-n: two recoveries with the same n both count until a record cites one; n + 1 accepted whichever it cites', () => {
-    const ra = makeRecovery(I, rkV, h0, id('pkA'), [id('A')], AT)
-    const rb = makeRecovery(I, rkV, h0, id('pkB'), [id('B')], AT)
+    const ra = makeRecovery(I, rkV, h0, ck('pkA'), [id('A')], AT)
+    const rb = makeRecovery(I, rkV, h0, ck('pkB'), [id('B')], AT)
     const two = readChain(crV, [rb, ra])
     expect(two.heads.map(h => h.d).sort()).toEqual([recordId(ra), recordId(rb)].sort())
     expect(trustedDevices(two, [id('D1')], [], [])).toEqual([id('A'), id('B')].sort())
     for (const cited of [ra, rb]) {
-      const next = makeRecovery(I, rkV, headOf(cited), id('pk2'), [id('A'), id('B')], AT)
+      const next = makeRecovery(I, rkV, headOf(cited), ck('pk2'), [id('A'), id('B')], AT)
       const view = readChain(crV, [rb, ra, next])
       expect([view.top, view.heads]).toEqual([2, [headOf(next)]])
       expect(trustedDevices(view, [id('D1')], [], [])).toEqual([id('A'), id('B')].sort())
@@ -379,8 +389,8 @@ describe('P2P chain records', () => {
   })
 
   test("rival-reset: the user's reset and a thief's reset, both by the old key: no device trusted", () => {
-    const mine = makeReset(I, rkV, rkV2, h0, id('pk1'), [id('D2')], AT)
-    const theirs = makeReset(I, rkV, K('rkZ'), h0, id('pZ'), [id('Z1')], AT)
+    const mine = makeReset(I, rkV, rkV2, h0, ck('pk1'), [id('D2')], AT)
+    const theirs = makeReset(I, rkV, K('rkZ'), h0, ck('pZ'), [id('Z1')], AT)
     const view = readChain(crV, [mine, theirs])
     expect(view.frozen).toBe(true)
     expect(
@@ -391,16 +401,16 @@ describe('P2P chain records', () => {
       true,
       [h0],
     ])
-    const removal = makeRemoval(I, rkV, h0, id('pZ'), [id('Z1')], AT)
+    const removal = makeRemoval(I, rkV, h0, ck('pZ'), [id('Z1')], AT)
     expect(readChain(crV, [mine, removal]).frozen).toBe(true)
-    const recovery = makeRecovery(I, rkV, h0, id('pZ'), [id('Z1')], AT)
+    const recovery = makeRecovery(I, rkV, h0, ck('pZ'), [id('Z1')], AT)
     const killed = readChain(crV, [mine, recovery])
     expect([killed.frozen, killed.dead(recordId(recovery)), killed.heads]).toEqual([
       false,
       true,
       [headOf(mine)],
     ])
-    const later = makeReset(I, rkV, K('rkZ'), headOf(r1), id('pZ'), [], AT)
+    const later = makeReset(I, rkV, K('rkZ'), headOf(r1), ck('pZ'), [], AT)
     const chained = readChain(crV, [r1, later])
     expect([chained.frozen, chained.counts(recordId(r1)), chained.deadKey(keyId(rkV.pk))]).toEqual([
       false,
@@ -410,12 +420,12 @@ describe('P2P chain records', () => {
   })
 
   test('rk-revoke: a revocation signed by the recovery key applies after a recovery; after a reset one signed by the old key is ignored (key death)', () => {
-    const rx = makeRecovery(I, rkV, h0, id('pk1'), [id('D2'), id('D5')], AT)
+    const rx = makeRecovery(I, rkV, h0, ck('pk1'), [id('D2'), id('D5')], AT)
     const rev = signRevocationV2(rkV, I, keyId(p0.pk), 0, id('D5'), AT)
-    expect(verifyRevocationV2(rev, keyId(rkV.pk), I)).toBe(true)
-    expect(verifyRevocationV2(rev, keyId(p0.pk))).toBe(false)
+    expect(verifyRevocationV2(rev, chainKey(rkV), I)).toBe(true)
+    expect(verifyRevocationV2(rev, chainKey(p0))).toBe(false)
     expect(trustedDevices(readChain(crV, [rx]), [id('D1')], [], [rev])).toEqual([id('D2')])
-    const reset = makeReset(I, rkV, rkV2, h0, id('pk1'), [id('D2'), id('D5')], AT)
+    const reset = makeReset(I, rkV, rkV2, h0, ck('pk1'), [id('D2'), id('D5')], AT)
     expect(trustedDevices(readChain(crV, [reset]), [id('D1')], [], [rev])).toEqual(
       [id('D2'), id('D5')].sort()
     )
@@ -424,7 +434,7 @@ describe('P2P chain records', () => {
   })
 
   test('epoch: after a recovery the certificate and revocation of the old primary are ignored; a certificate under the head primary counts', () => {
-    const view = readChain(crV, [makeRecovery(I, rkV, h0, keyId(K('pk1').pk), [id('D2')], AT)])
+    const view = readChain(crV, [makeRecovery(I, rkV, h0, ck('pk1'), [id('D2')], AT)])
     const stolen = signCertV2(p0, I, 0, id('T9'), AT, 'Browser')
     const revoke = signRevocationV2(p0, I, keyId(p0.pk), 0, id('D2'), AT)
     const added = signCertV2(K('pk1'), I, 1, id('D3'), AT, 'Phone')
@@ -451,36 +461,27 @@ describe('P2P chain records', () => {
   test('succession-cap: at the cap a ninth record is refused, and a v2 succession at the cap counts', () => {
     const recs: ChainRecord[] = []
     for (let n = 1, prev = h0; n <= CHAIN_MAX + 1; n += 1) {
-      const body = {
-        v: 1 as const,
-        ik: I,
-        n,
-        prev: prev.d,
-        pk: id(`pk${n}`),
-        keep: [id('D2')],
-        at: AT,
-      }
-      const r = { ...body, sig: signTagged(rkV.sk, TAG2.chain, body) }
+      const r = makeRecovery(I, rkV, prev, ck(`pk${n}`), [id('D2')], AT)
       recs.push(r)
       prev = headOf(r)
     }
     expect(isChainRecord(recs[CHAIN_MAX])).toBe(false)
     const view = readChain(crV, recs)
     expect([view.top, view.heads]).toEqual([CHAIN_MAX, [headOf(recs[CHAIN_MAX - 1])]])
-    expect(() => makeRecovery(I, rkV, view.heads[0], id('pk9'), [], AT)).not.toThrow()
-    expect(isChainRecord(makeRecovery(I, rkV, view.heads[0], id('pk9'), [], AT))).toBe(false)
+    expect(() => makeRecovery(I, rkV, view.heads[0], ck('pk9'), [], AT)).not.toThrow()
+    expect(isChainRecord(makeRecovery(I, rkV, view.heads[0], ck('pk9'), [], AT))).toBe(false)
     const W = K('W')
     const rkW = K('rkW')
-    const crW = makeCreation(W, rkW, id('pW'), AT)
+    const crW = makeCreation(W, rkW, ck('pW'), AT)
     const move = signSuccessionV2(rkV, I, view.heads[0], rkW, crW, AT)
-    expect(verifySuccessionV2(move, crW, view.inForce(view.heads[0]))).toBe(true)
+    expect(verifySuccessionV2(move, crW, view.inForceKey(view.heads[0]))).toBe(true)
   })
 
-  test('succession-size: at n = 8 with 8 keeps, real keys, digests and signatures: a profile with succ, succ_cr and a badge fits 4 KiB, the old card with them fits CARD_MAX with 3 certs2; with the old chain neither fits; the chain fits 6 KiB', () => {
+  test('succession-size: at n = 8 with 8 keeps, real keys, digests and hybrid signatures: a succession with its creation record is past a 4 KiB profile write and a card, and the chain fits KEYS_BYTES', () => {
     const chain: ChainRecord[] = []
     for (let n = 1, prev = h0; n <= CHAIN_MAX; n += 1) {
       const keep = Array.from({ length: 8 }, (_, i) => id(`dev ${n}.${i}`))
-      const r = makeRecovery(I, rkV, prev, id(`pk${n}`), keep, AT)
+      const r = makeRecovery(I, rkV, prev, ck(`pk${n}`), keep, AT)
       chain.push(r)
       prev = headOf(r)
     }
@@ -488,7 +489,7 @@ describe('P2P chain records', () => {
     const head = view.heads[0]
     const W = K('W')
     const rkW = K('rkW')
-    const crW = makeCreation(W, rkW, id('pW'), AT)
+    const crW = makeCreation(W, rkW, ck('pW'), AT)
     const succ = signSuccessionV2(rkV, I, head, rkW, crW, AT)
     const len = (x: unknown) => canonicalBytes(x).length
     const cardLen = (x: unknown) =>
@@ -510,16 +511,12 @@ describe('P2P chain records', () => {
         sig_host: 'chat.example.org',
         ...extra,
       })
-    expect(profile({ succ, succ_cr: crW })).toBeLessThanOrEqual(4096)
-    expect(card(3, { succ, succ_cr: crW })).toBeLessThanOrEqual(CARD_MAX)
-    expect(profile({ succ: { ...succ, chain: [crV, ...chain] }, succ_cr: crW })).toBeGreaterThan(
-      4096
-    )
-    expect(card(0, { succ: { ...succ, chain }, succ_cr: crW })).toBeGreaterThan(CARD_MAX)
+    expect(profile({ succ, succ_cr: crW })).toBeGreaterThan(4096)
+    expect(card(0, { succ, succ_cr: crW })).toBeGreaterThan(CARD_MAX)
     const keys = keysOf(view)
-    expect(len(keys)).toBeLessThanOrEqual(6 * 1024)
+    expect(len(keys)).toBeLessThanOrEqual(KEYS_BYTES)
     expect(readKeys(keys)).toEqual(keys)
-    expect([len(crV), len(certs2(1)[0])].every(n => n > 300 && n < 420)).toBe(true)
+    expect([len(crV), len(certs2(1)[0]), len(succ)]).toEqual(SIZES)
   })
 
   test('safety-rk: two creation records with one ik give different halves; the half of an unprotected identity comes from its identity key alone', () => {
@@ -592,20 +589,20 @@ describe('P2P chain records', () => {
 
     const W = K('W')
     const rkW = K('rkW')
-    const crW = makeCreation(W, rkW, id('pW'), AT)
-    const reset = makeReset(I, rkV, rkV2, h0, id('pk1'), [id('D2')], AT)
+    const crW = makeCreation(W, rkW, ck('pW'), AT)
+    const reset = makeReset(I, rkV, rkV2, h0, ck('pk1'), [id('D2')], AT)
     const cert2 = signCertV2(p0, I, 0, id('D2'), AT, 'Phone')
     const rev2 = signRevocationV2(p0, I, keyId(p0.pk), 0, id('D2'), AT)
     const prof2 = signProfileV2(p0, I, 0, 'Vera', AT, '#336699')
     const s1 = signSuccessionV1(K('L'), rkW, crW, AT)
     const s2 = signSuccessionV2(rkV, I, h0, rkW, crW, AT)
     const records: [string, string, string, object, string][] = [
-      ['create1 by ik', TAG2.create, I, unsigned(crV), crV.sig_ik],
-      ['create1 by rk', TAG2.create, keyId(rkV.pk), unsigned(crV), crV.sig_rk],
-      ['chain1', TAG2.chain, keyId(rkV.pk), unsigned(reset), reset.sig],
-      ['chain1 by the next key', TAG2.chain, keyId(rkV2.pk), unsigned(reset), reset.sig_next!],
+      ['create1 by ik', TAG2.create, crV.ikh, unsigned(crV), crV.sig_ik],
+      ['create1 by rk', TAG2.create, crV.rkh, unsigned(crV), crV.sig_rk],
+      ['chain1', TAG2.chain, crV.rkh, unsigned(reset), reset.sig],
+      ['chain1 by the next key', TAG2.chain, reset.rkh!, unsigned(reset), reset.sig_next!],
       ['cert1', TAG.cert, I, unsigned(cert1D1), cert1D1.sig],
-      ['cert2', TAG2.cert, keyId(p0.pk), unsigned(cert2), cert2.sig],
+      ['cert2', TAG2.cert, cert2.pkh, unsigned(cert2), cert2.sig],
       [
         'revoke1',
         TAG.revoke,
@@ -613,7 +610,7 @@ describe('P2P chain records', () => {
         unsigned(signRevocation(K('L'), id('D2'), AT)),
         signRevocation(K('L'), id('D2'), AT).sig,
       ],
-      ['crevoke2', TAG2.crevoke, keyId(p0.pk), unsigned(rev2), rev2.sig],
+      ['crevoke2', TAG2.crevoke, hybridText(p0.sk), unsigned(rev2), rev2.sig],
       [
         'profile1',
         TAG.profile,
@@ -621,22 +618,27 @@ describe('P2P chain records', () => {
         unsigned(signProfile(K('L'), 'Lee', AT)),
         signProfile(K('L'), 'Lee', AT).sig,
       ],
-      ['profile2', TAG2.profile, keyId(p0.pk), unsigned(prof2), prof2.sig],
-      ['succ1 by the old ik', TAG2.succ1, id('L'), unsigned(s1), s1.sig_old],
-      ['succ1 by the new rk', TAG2.succ1, keyId(rkW.pk), unsigned(s1), s1.sig_new],
-      ['succ2 by the old rk', TAG2.succ2, keyId(rkV.pk), unsigned(s2), s2.sig_old],
-      ['succ2 by the new rk', TAG2.succ2, keyId(rkW.pk), unsigned(s2), s2.sig_new],
+      ['profile2', TAG2.profile, prof2.pkh, unsigned(prof2), prof2.sig],
+      ['succ1 by the old ik', TAG2.succ1, s1.oldh, unsigned(s1), s1.sig_old],
+      ['succ1 by the new rk', TAG2.succ1, crW.rkh, unsigned(s1), s1.sig_new],
+      ['succ2 by the old rk', TAG2.succ2, crV.rkh, unsigned(s2), s2.sig_old],
+      ['succ2 by the new rk', TAG2.succ2, crW.rkh, unsigned(s2), s2.sig_new],
       [
         'bind2',
         TAG2.bind,
-        keyId(p0.pk),
+        hybridText(p0.sk),
         bindingBody2('vera@chat.example.org', I, h0, 1),
         bindingProof2(p0, 'vera@chat.example.org', I, h0, 1),
       ],
     ]
+    // A record a chain key signs carries a hybrid signature, checked against its hybrid key.
+    const checks = (key: string, u: string, signedBody: object, sig: string) =>
+      isKeyId(key)
+        ? verifyTagged(key, u, signedBody, sig)
+        : verifyHybridTagged(key, u, signedBody, sig)
     for (const [name, tag, key, signedBody, sig] of records)
       for (const u of tags)
-        expect([name, u, verifyTagged(key, u, signedBody, sig)]).toEqual([name, u, u === tag])
+        expect([name, u, checks(key, u, signedBody, sig)]).toEqual([name, u, u === tag])
 
     const raw = (key: KeyPair, tag: string, rest: Uint8Array) =>
       ed25519.sign(concat(utf8(tag), rest), key.sk)
@@ -698,10 +700,10 @@ describe('P2P chain records', () => {
     expect(verifyCertV2(cert1D1)).toBe(false)
     expect(verifyCert(cert)).toBe(false)
     const rev = signRevocationV2(p0, I, keyId(p0.pk), 0, id('D2'), AT, id('D3'))
-    expect(verifyRevocationV2(rev, keyId(p0.pk))).toBe(true)
-    expect(verifyRevocationV2({ ...rev, successor: id('D4') }, keyId(p0.pk))).toBe(false)
-    expect(verifyRevocationV2({ ...rev, note: 1 }, keyId(p0.pk))).toBe(false)
-    expect(verifyRevocationV2(rev, keyId(p0.pk), id('L'))).toBe(false)
+    expect(verifyRevocationV2(rev, chainKey(p0))).toBe(true)
+    expect(verifyRevocationV2({ ...rev, successor: id('D4') }, chainKey(p0))).toBe(false)
+    expect(verifyRevocationV2({ ...rev, note: 1 }, chainKey(p0))).toBe(false)
+    expect(verifyRevocationV2(rev, chainKey(p0), id('L'))).toBe(false)
     const prof = signProfileV2(p0, I, 0, '  Vera  ', AT, '#336699')
     expect(prof.name).toBe('Vera')
     expect(verifyProfileV2(prof, I)).toBe(true)
@@ -717,24 +719,25 @@ describe('P2P chain records', () => {
     const L = K('L')
     const W = K('W')
     const rkW = K('rkW')
-    const crW = makeCreation(W, rkW, id('pW'), AT)
+    const crW = makeCreation(W, rkW, ck('pW'), AT)
     const s1 = signSuccessionV1(L, rkW, crW, AT)
     expect(Object.keys(s1).sort()).toEqual([
       'at',
       'new',
       'new_cr',
       'old',
+      'oldh',
       'sig_new',
       'sig_old',
       'v',
     ])
     expect(verifySuccessionV1(s1, crW)).toBe(true)
     expect(verifySuccessionV1({ ...s1, note: 1 }, crW)).toBe(false)
-    expect(verifySuccessionV1(s1, makeCreation(W, K('rkT'), id('pW'), AT))).toBe(false)
-    expect(verifySuccessionV1(s1, makeCreation(K('X'), rkW, id('pW'), AT))).toBe(false)
+    expect(verifySuccessionV1(s1, makeCreation(W, K('rkT'), ck('pW'), AT))).toBe(false)
+    expect(verifySuccessionV1(s1, makeCreation(K('X'), rkW, ck('pW'), AT))).toBe(false)
     expect(verifySuccessionV1(s1, { ...crW, note: 1 })).toBe(false)
-    expect(verifySuccessionV1(s1, makeCreation(W, rkW, id('pW2'), AT))).toBe(false)
-    expect(verifySuccessionV1(s1, makeCreation(W, rkW, id('pW'), AT + 1))).toBe(false)
+    expect(verifySuccessionV1(s1, makeCreation(W, rkW, ck('pW2'), AT))).toBe(false)
+    expect(verifySuccessionV1(s1, makeCreation(W, rkW, ck('pW'), AT + 1))).toBe(false)
     const byNewIk = signSuccessionV1(L, W, crW, AT)
     expect(isSuccessionV1(byNewIk)).toBe(true)
     expect(verifySuccessionV1(byNewIk, crW)).toBe(false)
@@ -758,29 +761,35 @@ describe('P2P chain records', () => {
       'sig_old',
       'v',
     ])
-    expect(verifySuccessionV2(s2, crW, view.inForce(head))).toBe(true)
-    expect(succession2SignedBy(s2, view.primary(head))).toBe(false)
+    expect(verifySuccessionV2(s2, crW, view.inForceKey(head))).toBe(true)
+    expect(succession2SignedBy(s2, view.primaryKey(head))).toBe(false)
     expect(
-      verifySuccessionV2(signSuccessionV2(K('pk1'), I, head, rkW, crW, AT), crW, view.inForce(head))
+      verifySuccessionV2(
+        signSuccessionV2(K('pk1'), I, head, rkW, crW, AT),
+        crW,
+        view.inForceKey(head)
+      )
     ).toBe(false)
     expect(
-      verifySuccessionV2(signSuccessionV2(rkV, I, head, W, crW, AT), crW, view.inForce(head))
+      verifySuccessionV2(signSuccessionV2(rkV, I, head, W, crW, AT), crW, view.inForceKey(head))
     ).toBe(false)
-    expect(verifySuccessionV2({ ...s2, head: h0 }, crW, view.inForce(head))).toBe(false)
-    expect(verifySuccessionV2({ ...s2, by: keyId(rkV.pk) }, crW, view.inForce(head))).toBe(false)
+    expect(verifySuccessionV2({ ...s2, head: h0 }, crW, view.inForceKey(head))).toBe(false)
+    expect(verifySuccessionV2({ ...s2, by: keyId(rkV.pk) }, crW, view.inForceKey(head))).toBe(false)
     expect(isSuccessionV2({ ...s2, head: { ...head, x: 1 } })).toBe(false)
     expect(isSuccessionV2({ ...s2, v: 1 })).toBe(false)
-    const removal = makeRemoval(I, rkV, h0, id('hot'), [], AT)
+    const removal = makeRemoval(I, rkV, h0, ck('hot'), [], AT)
     const hot = readChain(crV, [removal])
     const s3 = signSuccessionV2(K('hot'), I, hot.heads[0], rkW, crW, AT)
-    expect(verifySuccessionV2(s3, crW, hot.inForce(hot.heads[0]))).toBe(true)
-    expect(verifySuccessionV1(s2, crW) || verifySuccessionV2(s1, crW, keyId(rkV.pk))).toBe(false)
+    expect(verifySuccessionV2(s3, crW, hot.inForceKey(hot.heads[0]))).toBe(true)
+    expect(verifySuccessionV1(s2, crW) || verifySuccessionV2(s1, crW, hybridText(rkV.sk))).toBe(
+      false
+    )
   })
 
   test('a value canonical JSON refuses (-0, a float, past 2^53, a lone surrogate, not NFC) makes every reader return false or null, never throw', () => {
     const W = K('W')
     const rkW = K('rkW')
-    const crW = makeCreation(W, rkW, id('pW'), AT)
+    const crW = makeCreation(W, rkW, ck('pW'), AT)
     const view = readChain(crV, [r1])
     const head = view.heads[0]
     const nums = [-0, 1.5, 1e300, 2 ** 53]
@@ -819,7 +828,7 @@ describe('P2P chain records', () => {
       ...variants(rev, ['n', 'revoked_at'], nums),
       { ...rev, successor: undefined },
     ]) {
-      run(() => verifyRevocationV2(r, keyId(p0.pk)))
+      run(() => verifyRevocationV2(r, chainKey(p0)))
       expect(trustedDevices(readChain(crV, []), [id('D2')], [], [r as typeof rev])).toEqual([
         id('D2'),
       ])
@@ -840,8 +849,8 @@ describe('P2P chain records', () => {
       ...nums.map(n => ({ ...s2, head: { ...s2.head, n } })),
     ]) {
       run(() => isSuccessionV2(s))
-      run(() => verifySuccessionV2(s, crW, keyId(rkV.pk)))
-      run(() => succession2SignedBy(s as typeof s2, keyId(rkV.pk)))
+      run(() => verifySuccessionV2(s, crW, hybridText(rkV.sk)))
+      run(() => succession2SignedBy(s as typeof s2, hybridText(rkV.sk)))
     }
     for (const ts of nums) run(() => bindingHead2('v@x', { ...req, ts }))
     expect(results.filter(x => x !== false && x !== null)).toEqual([])
@@ -850,7 +859,7 @@ describe('P2P chain records', () => {
   test('succ and succ_cr are sibling fields, never succ_cr inside the closed succession; keys, keys_old and the yours echo are {cr, chain}', () => {
     const W = K('W')
     const rkW = K('rkW')
-    const crW = makeCreation(W, rkW, id('pW'), AT)
+    const crW = makeCreation(W, rkW, ck('pW'), AT)
     const s1 = signSuccessionV1(K('L'), rkW, crW, AT)
     const s2 = signSuccessionV2(rkV, I, h0, rkW, crW, AT)
     expect(readSuccession({ name: 'Vera', succ: s2, succ_cr: crW })).toEqual({
@@ -865,7 +874,7 @@ describe('P2P chain records', () => {
     expect(readSuccession({ succ: { ...s2, chain: [r1] }, succ_cr: crW })).toBeNull()
     expect(readSuccession(null)).toBeNull()
 
-    const ra = makeRecovery(I, rkV, h0, id('pkA'), [id('A')], AT)
+    const ra = makeRecovery(I, rkV, h0, ck('pkA'), [id('A')], AT)
     const view = readChain(crV, [r1, ra])
     const keys = keysOf(view)
     expect(Object.keys(keys)).toEqual(['cr', 'chain'])
@@ -877,10 +886,10 @@ describe('P2P chain records', () => {
     expect(readKeys({ cr: crV, chain: [crV] })).toBeNull()
     expect(readKeys({ cr: { ...crV, x: 1 }, chain: [] })).toBeNull()
     expect(readKeys({ cr: crV, chain: [{ ...r1, x: 1 }] })).toBeNull()
-    const r2 = makeRecovery(I, rkV, headOf(r1), id('pk2'), [], AT)
+    const r2 = makeRecovery(I, rkV, headOf(r1), ck('pk2'), [], AT)
     expect(readKeys({ cr: crV, chain: [r2, r1] })).toBeNull()
     expect(readKeys({ cr: crV, chain: [r1, r2] })).toEqual({ cr: crV, chain: [r1, r2] })
-    const crW2 = makeCreation(W, rkW, id('pW'), AT)
+    const crW2 = makeCreation(W, rkW, ck('pW'), AT)
     expect(readKeys({ cr: crW2, chain: [r1] })).toBeNull()
     expect(readKeys({ cr: crV, chain: Array.from({ length: 9 }, () => r1) })).toBeNull()
   })
@@ -906,10 +915,10 @@ describe('P2P chain records', () => {
     expect(bindingHead2(sub, null)).toBeNull()
   })
 
-  test('a badge request holds at most 9 records and 7 KiB: more is refused before a record is read, and the largest valid chain fits', () => {
+  test('a badge request holds at most 9 records and KEYS_BYTES: more is refused before a record is read, and the largest valid chain fits', () => {
     const sub = 'vera@chat.example.org'
     const siblings = Array.from({ length: CHAIN_MAX + 1 }, (_, i) =>
-      makeRecovery(I, rkV, h0, id(`s${i}`), [id('D2')], AT)
+      makeRecovery(I, rkV, h0, ck(`s${i}`), [id('D2')], AT)
     )
     const eight = siblings.slice(0, CHAIN_MAX)
     const view = readChain(crV, siblings)
@@ -930,13 +939,13 @@ describe('P2P chain records', () => {
     expect(reads).toBe(0)
 
     // The largest valid {cr, chain}: 8 resets that keep 8 devices each, every at at its largest
-    expect(KEYS_BYTES).toBe(7 * 1024)
-    const crMax = makeCreation(V, rkV, keyId(p0.pk), Number.MAX_SAFE_INTEGER)
+    expect(KEYS_BYTES).toBe(144 * 1024)
+    const crMax = makeCreation(V, rkV, chainKey(p0), Number.MAX_SAFE_INTEGER)
     const resets: ChainRecord[] = []
     for (let n = 1, prev = headOf(crMax), rk = rkV; n <= CHAIN_MAX; n += 1) {
       const next = K(`rk${n}`)
       const keep = Array.from({ length: 8 }, (_, i) => id(`dev ${n}.${i}`))
-      const r = makeReset(I, rk, next, prev, id(`q${n}`), keep, Number.MAX_SAFE_INTEGER)
+      const r = makeReset(I, rk, next, prev, ck(`q${n}`), keep, Number.MAX_SAFE_INTEGER)
       resets.push(r)
       prev = headOf(r)
       rk = next
@@ -945,7 +954,7 @@ describe('P2P chain records', () => {
     const wide = readChain(crMax, resets)
     expect([wide.heads, resets.every(r => wide.verifies(r))]).toEqual([[top], true])
     const keys = { cr: crMax, chain: resets }
-    expect(canonicalBytes(keys).length).toBe(6913)
+    expect(canonicalBytes(keys).length).toBe(LARGEST)
     const big = bindingRequest2(K(`q${CHAIN_MAX}`), sub, keys, top, 7)
     expect(bindingHead2(sub, big)).toEqual(top)
     expect(readKeys(keys)).toEqual(keys)
@@ -989,9 +998,9 @@ describe('P2P chain records', () => {
     const rk2 = K('torsion rk2')
     const ik = K('torsion ik')
     const T0 = keyId(ik.pk)
-    const cr = makeCreation(ik, rk, id('torsion pk0'), AT)
-    const reset = makeReset(T0, rk, rk2, headOf(cr), id('torsion pk1'), [id('torsion d1')], AT + 1)
-    const sibling = makeRecovery(T0, rk, headOf(cr), id('torsion pkT'), [id('torsion dT')], AT + 2)
+    const cr = makeCreation(ik, rk, ck('torsion pk0'), AT)
+    const reset = makeReset(T0, rk, rk2, headOf(cr), ck('torsion pk1'), [id('torsion d1')], AT + 1)
+    const sibling = makeRecovery(T0, rk, headOf(cr), ck('torsion pkT'), [id('torsion dT')], AT + 2)
     const { sig: _sig, ...rest } = sibling
     void _sig
     const thief = {
@@ -1057,17 +1066,24 @@ describe('P2P chain records', () => {
         crafted.map(([name, pk, sig]) => [tag, name, verifyTagged(keyId(pk), tag, body, b64u(sig))])
       ).toEqual(crafted.map(([name]) => [tag, name, true]))
     }
-    // a v2 certificate signed with R + T verifies, as every record the instance never reads
+    // a v2 certificate is signed hybrid: one whose Ed25519 half has R + T is refused
     const cert = signCertV2(p0, I, 0, id('torsion D'), AT, 'Browser')
     const { sig: _c, ...certBody } = cert
     void _c
+    const certMsg = concat(utf8(TAG2.cert), canonicalBytes(certBody))
     const tCert = {
       ...cert,
-      sig: b64u(withT(p0, concat(utf8(TAG2.cert), canonicalBytes(certBody)))),
+      sig: b64u(
+        concat(
+          Uint8Array.of(SUITE.h1),
+          withT(p0, concat(utf8('rchat-h1-sig\0'), certMsg)),
+          hybridSign(p0.sk, certMsg).subarray(65)
+        )
+      ),
     }
     expect([verifyCertV2(cert), verifyCertV2(tCert), tCert.sig === cert.sig]).toEqual([
       true,
-      true,
+      false,
       false,
     ])
     expect(
@@ -1128,7 +1144,7 @@ describe('P2P chain records', () => {
     const made = chainVectors()
     expect(JSON.parse(readFileSync(ASSET, 'utf8'))).toEqual(JSON.parse(JSON.stringify(made)))
     expect(made.cases.length).toBeGreaterThanOrEqual(30)
-    expect(made.cases.filter(c => !c.expect.cr).length).toBe(6)
+    expect(made.cases.filter(c => !c.expect.cr).length).toBe(7)
     expect(made.cases.filter(c => c.expect.frozen).length).toBe(2)
     expect(made.cases.filter(c => c.expect.refused.length).map(c => c.name)).toContain(
       'a ninth record is refused'
@@ -1136,20 +1152,20 @@ describe('P2P chain records', () => {
     expect(made.bind2.filter(c => c.expect.ok).length).toBe(5)
     const refusedBind = made.bind2.filter(c => !c.expect.ok).map(c => c.name)
     expect(refusedBind).toContain('a chain of 9 records is refused')
-    expect(refusedBind).toContain('a request over 7 KiB is refused')
+    expect(refusedBind).toContain('a request over KEYS_BYTES is refused')
     const size = (name: string) => {
       const c = made.bind2.find(b => b.name === name)!
       return canonicalBytes({ cr: c.cr, chain: c.chain }).length
     }
     expect(
       size('the largest valid chain: 8 resets that keep 8 devices each, every at at its largest')
-    ).toBe(6913)
-    expect(size('a request over 7 KiB is refused')).toBe(KEYS_BYTES + 1)
+    ).toBe(LARGEST)
+    expect(size('a request over KEYS_BYTES is refused')).toBe(KEYS_BYTES + 1)
     const expected = (name: string) => made.cases.find(c => c.name === name)!.expect
     const torsion = expected('a signature whose R has a small-order part is refused')
     expect([torsion.refused, torsion.dead]).toEqual([[1], []])
-    const key = expected('a key with a torsion part: what holds without the cofactor counts')
-    expect([key.refused, key.heads.length]).toEqual([[2], 1])
+    const other = expected('a record whose primary hybrid key holds another Ed25519 key is refused')
+    expect([other.refused, other.heads.length]).toEqual([[0], 1])
     expect(
       expected(
         'a creation record whose recovery key signature has an R with a small-order part is refused'

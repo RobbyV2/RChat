@@ -31,6 +31,7 @@ import {
 } from './p2p_contact_claims_model'
 import { b64u, utf8 } from '../p2p/canonical'
 import { recordId, type ChainRecord } from '../p2p/chain'
+import { hybridSign } from '../p2p/keys'
 import {
   CLAIMS_MAX,
   ContactClaims,
@@ -2076,7 +2077,17 @@ describe('contact claims over real records', () => {
     ).toMatchObject({ kind: 'record', head: { n: 2, d: recD(reset) } })
   })
 
-  const junkSig = (i: number) => b64u(sha512(utf8(`rchat-p2p-contact-test junk ${i}`)))
+  // Junk with the shape of a record's signature: a hybrid signature by a junk key, one byte of
+  // its lattice half changed per copy.
+  const junkBase = hybridSign(
+    sha512(utf8('rchat-p2p-contact-test junk')).subarray(0, 32),
+    utf8('x')
+  )
+  const junkSig = (i: number) => {
+    const sig = junkBase.slice()
+    sig[100 + i] ^= 1
+    return b64u(sig)
+  }
   const field = (m: ClaimMsg, key: string) => (m as unknown as Record<string, object>)[key]
 
   test('a value canonical JSON refuses is ignored wherever it comes, never thrown: in a message, the first messages and a stored contact', () => {
@@ -2157,7 +2168,7 @@ describe('contact claims over real records', () => {
     const u = carried()
     u.receive(realMsg({ k: 'cr', cr: crV }), 'hello')
     const loose = record({ ik: 'V', n: 2, prev: 'cX', by: 'rkX', pk: 'pX', keep: [] })
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 3 * HELD_RECORDS; i++) {
       u.receive({ k: 'rec', rec: { ...record(r1), sig: junkSig(i) } }, 'hello')
       u.receive({ k: 'rec', rec: { ...loose, sig: junkSig(i) } }, 'hello')
     }

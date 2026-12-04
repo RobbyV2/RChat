@@ -315,7 +315,7 @@ pub struct BindingRequest {
     #[schema(value_type = Option<Object>)]
     pub cr: Option<serde_json::Value>,
     /// With `cr`: every chain record of the identity, at most 8. `cr` and `chain` together are
-    /// at most 7 KiB as canonical JSON.
+    /// at most 144 KiB as canonical JSON.
     #[serde(default)]
     #[schema(value_type = Option<Vec<Object>>)]
     pub chain: Option<Vec<serde_json::Value>>,
@@ -358,7 +358,7 @@ pub struct Binding {
 /// switch of `GET /api/v1/settings` is off. Strict rate-limit bucket.
 /// Bindings are rare requests: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and
 /// `RARE_REQUESTS_PER_DAY` (100) a day per account by default.
-#[utoipa::path(post, path = "/api/v1/identity/p2p_binding", tag = "Instance", request_body = BindingRequest, responses((status = 200, description = "JWT signed by the instance key (alg RC-H1) binding ik to sub = user@host for 7 days; with `cr`, its `head` claim names the head", body = Binding), (status = 400, description = "ik is not a valid Ed25519 key, ts is more than 5 minutes from the server clock, or proof is not a signature by ik over this account and ts. With `cr` (each with reason `invalid` and the `field`): `cr and chain go together`, `cr and chain must be at most 9 records and 7 KiB`, `cr and chain are not a valid key chain of ik`, `The key chain holds two resets by one key`, or `proof is not a signature by a head's primary over this account, ik, head and ts`", body = ApiErrorBody), (status = 401, description = "Not signed in (guests included)", body = ApiErrorBody), (status = 403, description = "The username contains '@' (allowed for older accounts) and so has no unambiguous user@host form", body = ApiErrorBody), (status = 404, description = "`Not found` with reason `off_site` and control `p2p`: the `p2p` switch is off", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/identity/p2p_binding", tag = "Instance", request_body = BindingRequest, responses((status = 200, description = "JWT signed by the instance key (alg RC-H1) binding ik to sub = user@host for 7 days; with `cr`, its `head` claim names the head", body = Binding), (status = 400, description = "ik is not a valid Ed25519 key, ts is more than 5 minutes from the server clock, or proof is not a signature by ik over this account and ts. With `cr` (each with reason `invalid` and the `field`): `cr and chain go together`, `cr and chain must be at most 9 records and 144 KiB`, `cr and chain are not a valid key chain of ik`, `The key chain holds two resets by one key`, or `proof is not a signature by a head's primary over this account, ik, head and ts`", body = ApiErrorBody), (status = 401, description = "Not signed in (guests included)", body = ApiErrorBody), (status = 403, description = "The username contains '@' (allowed for older accounts) and so has no unambiguous user@host form", body = ApiErrorBody), (status = 404, description = "`Not found` with reason `off_site` and control `p2p`: the `p2p` switch is off", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn p2p_binding(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -473,9 +473,10 @@ pub(crate) fn verify_binding(state: &AppState, token: &str) -> Option<(String, S
 /// The answer to a badge request whose chain or proof is refused.
 fn chain_refused(e: BindingError) -> ApiError {
     match e {
-        BindingError::Size => {
-            ApiError::invalid("cr and chain must be at most 9 records and 7 KiB", "chain")
-        }
+        BindingError::Size => ApiError::invalid(
+            "cr and chain must be at most 9 records and 144 KiB",
+            "chain",
+        ),
         BindingError::Chain(ChainError::Creation) => {
             ApiError::invalid("cr and chain are not a valid key chain of ik", "cr")
         }
@@ -1300,7 +1301,8 @@ mod tests {
     async fn p2p_binding_with_a_chain_names_the_head_its_primary_signed() {
         use crate::p2p_chain::KEYS_BYTES;
         use crate::p2p_chain::tests::{
-            AT, Vera, bind_proof, head_of, id, make_recovery, make_reset, pair, vera,
+            AT, Vera, bind_proof, classical_pair, head_of, id, make_recovery, make_reset, pair,
+            vera,
         };
         const MAX: u64 = (1 << 53) - 1;
         use serde_json::{Value, json};
@@ -1388,7 +1390,7 @@ mod tests {
         const PROOF: &str =
             "proof is not a signature by a head's primary over this account, ik, head and ts";
         const CHAIN: &str = "cr and chain are not a valid key chain of ik";
-        const SIZE: &str = "cr and chain must be at most 9 records and 7 KiB";
+        const SIZE: &str = "cr and chain must be at most 9 records and 144 KiB";
         let t = now();
         let h0 = head_of(&cr);
         // An older epoch's primary, an older head, and the recovery and identity keys: refused.
@@ -1435,12 +1437,13 @@ mod tests {
             StatusCode::BAD_REQUEST
         );
         // a bind1 proof by the identity key beside the chain
-        let mut v1: Value = serde_json::from_str(&bind_body(&pair("ik"), &ik, &sub, t)).unwrap();
+        let v1 = bind_body(&classical_pair("ik"), &ik, &sub, t);
+        let mut v1: Value = serde_json::from_str(&v1).unwrap();
         (v1["cr"], v1["chain"]) = (cr.clone(), json!([]));
         refused(bind(v1).await.unwrap(), PROOF, "proof").await;
 
         // a chain that doesn't verify
-        let after_reset = make_recovery(&ik, &rk, &head_of(&reset2), &id("pk3"), &[], AT);
+        let after_reset = make_recovery(&ik, &rk, &head_of(&reset2), &pair("pk3"), &[], AT);
         let res = bind(request(
             "pk2",
             &sub,
@@ -1465,8 +1468,8 @@ mod tests {
         let mut other_ik = request("pk0", &sub, &[], &cr, t);
         other_ik["ik"] = json!(id("other ik"));
         refused(bind(other_ik).await.unwrap(), CHAIN, "cr").await;
-        let rival = make_reset(&ik, &rk, &pair("thief rk"), &h0, &id("pkz"), &[], AT);
-        let mine = make_reset(&ik, &rk, &pair("rk2"), &h0, &id("pkm"), &[], AT);
+        let rival = make_reset(&ik, &rk, &pair("thief rk"), &h0, &pair("pkz"), &[], AT);
+        let mine = make_reset(&ik, &rk, &pair("rk2"), &h0, &pair("pkm"), &[], AT);
         let res = bind(request("pk0", &sub, &[&mine, &rival], &cr, t))
             .await
             .unwrap();
@@ -1474,7 +1477,7 @@ mod tests {
 
         // the bounds, before anything is checked
         let siblings: Vec<Value> = (0..9)
-            .map(|i| make_recovery(&ik, &rk, &h0, &id(&format!("s{i}")), &[], AT))
+            .map(|i| make_recovery(&ik, &rk, &h0, &pair(&format!("s{i}")), &[], AT))
             .collect();
         let nine: Vec<&Value> = siblings.iter().collect();
         refused(
@@ -1489,13 +1492,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK, "eight records");
-        // 8 resets that keep 8 devices each, every at at its largest: past 6 KiB, within 7 KiB
+        // 8 resets that keep 8 devices each, every at at its largest: past 128 KiB, within KEYS_BYTES
         let mut resets: Vec<Value> = vec![];
         let (mut prev, mut by) = (h0.clone(), pair("rk"));
         for n in 1..=8 {
             let next = pair(&format!("big rk{n}"));
             let keep: Vec<String> = (0..8).map(|i| id(&format!("big dev {n}.{i}"))).collect();
-            let r = make_reset(&ik, &by, &next, &prev, &id(&format!("big{n}")), &keep, MAX);
+            let r = make_reset(
+                &ik,
+                &by,
+                &next,
+                &prev,
+                &pair(&format!("big{n}")),
+                &keep,
+                MAX,
+            );
             prev = head_of(&r);
             resets.push(r);
             by = next;

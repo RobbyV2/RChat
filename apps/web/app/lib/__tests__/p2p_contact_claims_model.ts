@@ -2,6 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { b64u, bytesOf, utf8 } from '../p2p/canonical'
 import {
   CHAIN_MAX,
+  chainKey,
   makeCreation,
   readChain,
   recordId,
@@ -26,6 +27,8 @@ import {
   signProfile,
   signRevocation,
   signTagged,
+  hybridSignTagged,
+  hybridText,
   TAG,
   type KeyPair,
 } from '../p2p/keys'
@@ -88,16 +91,18 @@ const once = <T>(key: string, make: () => T): T => {
   return made.get(key) as T
 }
 
-const pkIn = (c: { ik: string }, name: string) => (name === c.ik ? ikOf(c.ik) : kOf(name))
+const pkIn = (c: { ik: string }, name: string) =>
+  chainKey(name === c.ik ? ikPair(c.ik) : keyPair(name))
 
 export const creation = (c: CR): CreationRecord =>
   once(`cr ${JSON.stringify(c)}`, () => {
     const cr = makeCreation(ikPair(c.ik), keyPair(c.rk), pkIn(c, c.pk), AT)
-    const body = { v: cr.v, ik: cr.ik, n: cr.n, rk: cr.rk, pk: cr.pk, at: cr.at }
+    const { sig_ik, sig_rk, ...body } = cr
+    void [sig_ik, sig_rk]
     return {
       ...cr,
-      ...(c.byIk ? {} : { sig_ik: signTagged(junk.sk, TAG2.create, body) }),
-      ...(c.byRk ? {} : { sig_rk: signTagged(junk.sk, TAG2.create, body) }),
+      ...(c.byIk ? {} : { sig_ik: hybridSignTagged(junk.sk, TAG2.create, body) }),
+      ...(c.byRk ? {} : { sig_rk: hybridSignTagged(junk.sk, TAG2.create, body) }),
       ...(c.extra ?? {}),
     }
   })
@@ -114,18 +119,24 @@ export const record = (r: Rec): ChainRecord => {
 
 const sign = (r: Rec): ChainRecord =>
   once(`rec ${JSON.stringify(r)}`, () => {
+    const pk = pkIn(r, r.pk)
     const body: Record<string, unknown> = {
       v: 1,
       ik: ikOf(r.ik),
       n: r.n,
       prev: digest(r.prev),
-      pk: pkIn(r, r.pk),
+      pk: pk.id,
+      pkh: pk.h,
       keep: [...new Set(r.keep.map(dkOf))].sort(),
       at: AT,
     }
     if (r.rk !== undefined) body.rk = r.rk === '' ? '' : kOf(r.rk)
-    const rec = { ...body, sig: signTagged(keyPair(r.by).sk, TAG2.chain, body) } as ChainRecord
-    if (r.rk) rec.sig_next = signTagged(keyPair(r.rk).sk, TAG2.chain, body)
+    if (r.rk) body.rkh = hybridText(keyPair(r.rk).sk)
+    const rec = {
+      ...body,
+      sig: hybridSignTagged(keyPair(r.by).sk, TAG2.chain, body),
+    } as ChainRecord
+    if (r.rk) rec.sig_next = hybridSignTagged(keyPair(r.rk).sk, TAG2.chain, body)
     return { ...rec, ...(r.extra ?? {}) }
   })
 
@@ -207,17 +218,21 @@ export const realMsg = (m: Msg): ClaimMsg =>
           ik: ikOf(m.ik),
           dk: dkOf(m.dk),
           pk: kOf(m.pk),
+          pkh: hybridText(keyPair(m.pk).sk),
           n: m.n,
           created: AT,
           label: 'Browser',
         }
-        return { k: 'cert2', cert: { ...body, sig: signTagged(keyPair(m.by).sk, TAG2.cert, body) } }
+        return {
+          k: 'cert2',
+          cert: { ...body, sig: hybridSignTagged(keyPair(m.by).sk, TAG2.cert, body) },
+        }
       }
       case 'rev2': {
         const body = { v: 2, ik: ikOf(m.ik), dk: dkOf(m.dk), pk: kOf(m.pk), n: m.n, revoked_at: AT }
         return {
           k: 'rev2',
-          rev: { ...body, sig: signTagged(keyPair(m.by).sk, TAG2.crevoke, body) },
+          rev: { ...body, sig: hybridSignTagged(keyPair(m.by).sk, TAG2.crevoke, body) },
         }
       }
       case 'profile2': {
@@ -225,13 +240,14 @@ export const realMsg = (m: Msg): ClaimMsg =>
           v: 2,
           ik: ikOf(m.ik),
           pk: kOf(m.pk),
+          pkh: hybridText(keyPair(m.pk).sk),
           n: m.n,
           name: m.name,
           updated: m.updated,
         }
         return {
           k: 'profile2',
-          profile: { ...body, sig: signTagged(keyPair(m.by).sk, TAG2.profile, body) },
+          profile: { ...body, sig: hybridSignTagged(keyPair(m.by).sk, TAG2.profile, body) },
         }
       }
       case 'succ1': {
@@ -251,6 +267,7 @@ export const realMsg = (m: Msg): ClaimMsg =>
         const body = {
           v: 1,
           old: ikOf(m.old),
+          oldh: hybridText(ikPair(m.old).sk),
           new: ikOf(m.new.ik),
           new_cr: digest(m.newCr),
           at: AT,
@@ -260,8 +277,8 @@ export const realMsg = (m: Msg): ClaimMsg =>
           k: 'succ',
           succ: {
             ...body,
-            sig_old: signTagged(old.sk, TAG2.succ1, body),
-            sig_new: signTagged(next.sk, TAG2.succ1, body),
+            sig_old: hybridSignTagged(old.sk, TAG2.succ1, body),
+            sig_new: hybridSignTagged(next.sk, TAG2.succ1, body),
           },
           succ_cr: creation(m.new),
         }
@@ -279,8 +296,8 @@ export const realMsg = (m: Msg): ClaimMsg =>
           k: 'succ',
           succ: {
             ...body,
-            sig_old: signTagged(keyPair(m.by).sk, TAG2.succ2, body),
-            sig_new: signTagged(by(m.byNewRk, keyPair(m.new.rk)).sk, TAG2.succ2, body),
+            sig_old: hybridSignTagged(keyPair(m.by).sk, TAG2.succ2, body),
+            sig_new: hybridSignTagged(by(m.byNewRk, keyPair(m.new.rk)).sk, TAG2.succ2, body),
           },
           succ_cr: creation(m.new),
           chain: m.chain.map(record),

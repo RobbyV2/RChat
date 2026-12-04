@@ -20,6 +20,7 @@ import {
   verifySuccessionV1,
   verifySuccessionV2New,
   type CertV2,
+  type ChainKey,
   type ChainRecord,
   type ChainView,
   type CreationRecord,
@@ -30,8 +31,10 @@ import {
   type SuccessionV2,
 } from './chain'
 import {
+  isHybridOf,
   isKeyId,
   verifyCert,
+  verifyHybridTagged,
   verifyProfile,
   verifyRevocation,
   verifySuccession,
@@ -97,7 +100,7 @@ export interface SuccClaim {
   cr?: CreationRecord
   // v2: the head it names and the key in force there, which signed it
   head?: Head
-  by?: string
+  by?: ChainKey
   direct: boolean
   legacy?: boolean
   accepted?: boolean
@@ -146,11 +149,12 @@ const revOf = ({ dk, pk, n, revoked_at, successor, sig }: RevocationV2) =>
   `${dk} ${pk} ${n} ${revoked_at} ${successor ?? ''} ${sig}`
 
 // A v1 succession's old half: the old identity key signed it, whoever signed the new half. Both
-// forms: without `new_cr`, and the one that names the new creation record.
+// forms: without `new_cr` (an Ed25519 signature), and the one that names the new creation record
+// (a hybrid one).
 const signedByOld = (x: Record<string, unknown>): boolean => {
   if (isSuccessionV1(x)) {
-    const { v, old, new: next, new_cr, at } = x
-    return verifyTagged(old, TAG2.succ1, { v, old, new: next, new_cr, at }, x.sig_old)
+    const { v, old, oldh, new: next, new_cr, at } = x
+    return verifyHybridTagged(oldh, TAG2.succ1, { v, old, oldh, new: next, new_cr, at }, x.sig_old)
   }
   const { v, old, new: next, at, sig_old } = x
   if (v !== 1 || !isKeyId(old) || !isKeyId(next) || !isInt(at) || 'new_cr' in x) return false
@@ -523,7 +527,7 @@ export class ContactClaims {
   name(cardName?: string): string | undefined {
     const C = this.chain()
     if (!C) return cardName
-    const ok = this.profiles2.filter(p => C.heads.some(h => h.n === p.n && C.primary(h) === p.pk))
+    const ok = this.profiles2.filter(p => atHead(C, p))
     return ok.length ? ok.sort((a, b) => b.updated - a.updated)[0].name : cardName
   }
 
@@ -575,9 +579,9 @@ export class ContactClaims {
       if (!h) this.holdSucc(x)
       return
     }
-    const by = C.inForce(h)
-    if (!succession2SignedBy(x.succ, by)) return
-    if (!C.frozen && !(C.counts(h.d) && !C.deadKey(by) && C.heads.some(t => C.under(h.d, t.d))))
+    const by = { id: C.inForce(h), h: C.inForceKey(h) }
+    if (!succession2SignedBy(x.succ, by.h)) return
+    if (!C.frozen && !(C.counts(h.d) && !C.deadKey(by.id) && C.heads.some(t => C.under(h.d, t.d))))
       return
     const { succ, cr, src } = x
     this.addSucc({
@@ -633,7 +637,7 @@ export class ContactClaims {
     if (c.v !== 2 || C.frozen) return true
     const h = headIn(C, c.head!.d)
     if (!h) return true
-    return C.counts(h.d) && !C.deadKey(c.by!) && C.heads.some(t => C.under(h.d, t.d))
+    return C.counts(h.d) && !C.deadKey(c.by!.id) && C.heads.some(t => C.under(h.d, t.d))
   }
 
   // A record that arrives later and kills a v2's head or key drops a claim the user hasn't
@@ -848,8 +852,10 @@ const succOk = (x: unknown, ik: string): x is SuccClaim => {
     x.v === 2 &&
     verifySuccessionV2New(succ, x.cr) &&
     headShape(x.head) &&
-    isKeyId(x.by) &&
-    succession2SignedBy(succ, x.by)
+    isRecord(x.by) &&
+    Object.keys(x.by).length === 2 &&
+    isHybridOf(x.by.id, x.by.h) &&
+    succession2SignedBy(succ, x.by.h)
   )
 }
 

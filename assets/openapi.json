@@ -15779,7 +15779,7 @@
             }
           },
           "400": {
-            "description": "ik is not a valid Ed25519 key, ts is more than 5 minutes from the server clock, or proof is not a signature by ik over this account and ts. With `cr` (each with reason `invalid` and the `field`): `cr and chain go together`, `cr and chain must be at most 9 records and 7 KiB`, `cr and chain are not a valid key chain of ik`, `The key chain holds two resets by one key`, or `proof is not a signature by a head's primary over this account, ik, head and ts`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "ik is not a valid Ed25519 key, ts is more than 5 minutes from the server clock, or proof is not a signature by ik over this account and ts. With `cr` (each with reason `invalid` and the `field`): `cr and chain go together`, `cr and chain must be at most 9 records and 144 KiB`, `cr and chain are not a valid key chain of ik`, `The key chain holds two resets by one key`, or `proof is not a signature by a head's primary over this account, ik, head and ts`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -18525,7 +18525,7 @@
           "Account"
         ],
         "summary": "Store a P2P identity record",
-        "description": "Stores the creation record and chain of the P2P identity `ik` for your account. The body is\nJSON of at most 16 KiB. The chain is checked: the creation record is signed by `ik` and by\nits recovery key, and every chain record follows a record of the chain and is signed by the\nrecovery key in force there. The first `PUT` of an `ik` creates its record; an account keeps\nrecords of at most 8 identities. Without `reauth` a `PUT` only adds: it must have the stored\ncreation record and every stored chain record, else it answers 409 and nothing changes (read\nthe record, add what you lack and send it again). With `reauth` it replaces the stored\nrecord. Password and phrase tries share the pace of password changes: one every 3 seconds\nper session, and 50 wrong ones a UTC day. Answers 404 when your account is being deleted.\nRequires a bearer token; guests can't call it. Strict and general rate-limit buckets.\nRecords are rare requests: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and\n`RARE_REQUESTS_PER_DAY` (100) a day per account by default, over all its identities. A wrong\npassword or phrase, or a refusal by another limit or while the server is busy (423, 429,\n503), does not count.",
+        "description": "Stores the creation record and chain of the P2P identity `ik` for your account. The body is\nJSON of at most 160 KiB. The chain is checked: the creation record is signed by `ik` and by\nits recovery key, and every chain record follows a record of the chain and is signed by the\nrecovery key in force there. The first `PUT` of an `ik` creates its record; an account keeps\nrecords of at most 8 identities. Without `reauth` a `PUT` only adds: it must have the stored\ncreation record and every stored chain record, else it answers 409 and nothing changes (read\nthe record, add what you lack and send it again). With `reauth` it replaces the stored\nrecord. Password and phrase tries share the pace of password changes: one every 3 seconds\nper session, and 50 wrong ones a UTC day. Answers 404 when your account is being deleted.\nRequires a bearer token; guests can't call it. Strict and general rate-limit buckets.\nRecords are rare requests: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and\n`RARE_REQUESTS_PER_DAY` (100) a day per account by default, over all its identities. A wrong\npassword or phrase, or a refusal by another limit or while the server is busy (423, 429,\n503), does not count.",
         "operationId": "put_identity",
         "parameters": [
           {
@@ -18609,7 +18609,7 @@
             }
           },
           "413": {
-            "description": "`Identity record too large`: the body is over 16 KiB",
+            "description": "`Identity record too large`: the body is over 160 KiB",
             "content": {
               "application/json": {
                 "schema": {
@@ -48484,7 +48484,7 @@
             "items": {
               "type": "object"
             },
-            "description": "With `cr`: every chain record of the identity, at most 8. `cr` and `chain` together are\nat most 7 KiB as canonical JSON."
+            "description": "With `cr`: every chain record of the identity, at most 8. `cr` and `chain` together are\nat most 144 KiB as canonical JSON."
           },
           "cr": {
             "type": [

@@ -365,13 +365,34 @@ pub fn sig_ok(key: &sig::VerifyingKey, msg: &[u8], sig: &str) -> bool {
         .is_some_and(|sig| key.verify(msg, &sig).is_ok())
 }
 
+/// The hybrid key of the P2P key `id`: base64url of an `h1` key with its suite id, in one
+/// spelling, that holds the Ed25519 key `id` names.
+pub fn p2p_hybrid_key(id: &str, keyh: &str) -> Option<sig::VerifyingKey> {
+    let named = p2p_key(id)?;
+    let bytes = URL_SAFE_NO_PAD.decode(keyh).ok()?;
+    let key = sig::VerifyingKey::decode(&bytes).ok()?;
+    let same = key.classical_bytes() == named.classical_bytes();
+    (URL_SAFE_NO_PAD.encode(&bytes) == keyh && key.suite() == Suite::H1 && same).then_some(key)
+}
+
+/// Whether `sig` (base64url of an `h1` signature with its suite id) is a signature by the hybrid
+/// key `key` over `msg`.
+pub fn hybrid_sig_ok(key: &sig::VerifyingKey, msg: &[u8], sig: &str) -> bool {
+    key.suite() == Suite::H1
+        && URL_SAFE_NO_PAD
+            .decode(sig)
+            .ok()
+            .and_then(|bytes| sig::Signature::decode(&bytes).ok())
+            .is_some_and(|sig| key.verify(msg, &sig).is_ok())
+}
+
 /// Whether `proof` is a signature by the key `ik` over the binding of `sub` at `ts`.
 pub fn binding_proof_ok(key: &sig::VerifyingKey, sub: &str, ts: i64, proof: &str) -> bool {
     sig_ok(key, &binding_message(sub, ts), proof)
 }
 
-/// Whether `proof` is a signature by `key`, the primary after the record `head` of the chain of
-/// `ik`, over the binding of `sub` to `ik` at that head and `ts`.
+/// Whether `proof` is a hybrid signature by `key`, the primary after the record `head` of the
+/// chain of `ik`, over the binding of `sub` to `ik` at that head and `ts`.
 pub fn binding2_proof_ok(
     key: &sig::VerifyingKey,
     sub: &str,
@@ -380,7 +401,7 @@ pub fn binding2_proof_ok(
     ts: u64,
     proof: &str,
 ) -> bool {
-    binding2_message(sub, ik, head, ts).is_some_and(|msg| sig_ok(key, &msg, proof))
+    binding2_message(sub, ik, head, ts).is_some_and(|msg| hybrid_sig_ok(key, &msg, proof))
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -13,6 +13,7 @@ import {
   bindingHead2,
   bindingRequest2,
   CHAIN_MAX,
+  chainKey,
   headOf,
   isChainRecord,
   isCreation,
@@ -28,7 +29,16 @@ import {
   type CreationRecord,
   type Head,
 } from '../app/lib/p2p/chain'
-import { keyId, publicOf, signTagged, TAG, type KeyPair } from '../app/lib/p2p/keys'
+import {
+  hybridSign,
+  hybridSignTagged,
+  keyId,
+  publicOf,
+  TAG,
+  type KeyPair,
+} from '../app/lib/p2p/keys'
+import { SUITE } from '../app/lib/crypto/suite'
+import { ensureCrypto } from '../app/lib/__tests__/helpers/crypto'
 
 const OUT = fileURLToPath(new URL('../../../assets/p2p_chain_vectors.json', import.meta.url))
 
@@ -38,43 +48,27 @@ export const vectorKey = (name: string): KeyPair => {
 }
 
 const id = (name: string) => keyId(vectorKey(name).pk)
+const ck = (name: string) => chainKey(vectorKey(name))
 
-// Signatures only the key's holder can make, with T a point of order 8: R = rB + jT under the
-// key A, or under A + T, a key with a torsion part that is still a valid key id. The first j and
-// nonce that `want` takes win, so the file is the same every time.
+// A hybrid signature whose Ed25519 half has R = rB + T, with T a point of order 8, beside an
+// honest lattice half: a cofactored check of the Ed25519 half accepts it, the strict one refuses
+// it. The first nonce that holds wins, so the file is the same every time.
 const { Point } = ed25519
 const T8 = Point.fromHex(ED25519_TORSION_SUBGROUP[1])
+const H1_FRAME = utf8('rchat-h1-sig\0')
 const scalarOf = (...parts: Uint8Array[]) =>
   Point.Fn.create(bytesToNumberLE(sha512(concat(...parts))))
-const torsionKey = (name: string) => {
-  const { scalar } = ed25519.utils.getExtendedPublicKey(vectorKey(name).sk)
-  return Point.BASE.multiply(scalar).add(T8).toBytes()
+const withT = (name: string, tag: string, body: unknown) => {
+  const { sk } = vectorKey(name)
+  const { scalar: a, prefix, pointBytes } = ed25519.utils.getExtendedPublicKey(sk)
+  const signed = concat(utf8(tag), canonicalBytes(body))
+  const msg = concat(H1_FRAME, signed)
+  const r = scalarOf(prefix, msg)
+  const R = Point.BASE.multiply(r).add(T8).toBytes()
+  const k = scalarOf(R, pointBytes, msg)
+  const ed = concat(R, numberToBytesLE((r + k * a) % Point.Fn.ORDER, 32))
+  return b64u(concat(Uint8Array.of(SUITE.h1), ed, hybridSign(sk, signed).subarray(65)))
 }
-const crafted = (
-  name: string,
-  tag: string,
-  body: unknown,
-  torsion: boolean,
-  want: (j: number, k: number) => boolean
-) => {
-  const { scalar: a, prefix, pointBytes } = ed25519.utils.getExtendedPublicKey(vectorKey(name).sk)
-  const pk = torsion ? torsionKey(name) : pointBytes
-  const msg = concat(utf8(tag), canonicalBytes(body))
-  for (let c = 0; ; c += 1) {
-    const r = scalarOf(prefix, msg, Uint8Array.of(c))
-    for (let j = 0; j < 8; j += 1) {
-      const R = Point.BASE.multiply(r)
-        .add(T8.multiplyUnsafe(BigInt(j)))
-        .toBytes()
-      const k = scalarOf(R, pk, msg)
-      if (want(j, Number(k % BigInt(8))))
-        return b64u(concat(R, numberToBytesLE((r + k * a) % Point.Fn.ORDER, 32)))
-    }
-  }
-}
-// R + T beside an honest R: a cofactored check accepts it, verify_strict refuses it.
-const withT = (name: string, tag: string, body: unknown) =>
-  crafted(name, tag, body, false, j => j === 1)
 
 const AT = 1_762_400_000_000
 const SUB = 'vera@chat.example.org'
@@ -131,37 +125,28 @@ export const chainVectors = () => {
   const rk2 = vectorKey('rk2')
   const thief = vectorKey('thief rk')
   const I = keyId(ik.pk)
-  const cr = makeCreation(ik, rk, id('pk0'), AT)
+  const cr = makeCreation(ik, rk, ck('pk0'), AT)
   const h0 = headOf(cr)
-  const r1 = makeRecovery(I, rk, h0, id('pk1'), [id('d2')], AT + 1)
-  const reset2 = makeReset(I, rk, rk2, headOf(r1), id('pk2'), [id('d2')], AT + 2)
-  const reset1 = makeReset(I, rk, rk2, h0, id('pk1r'), [id('d2'), id('d3')], AT + 1)
-  const removal1 = makeRemoval(I, rk, h0, id('pkx'), [id('d2')], AT + 1)
-  const ra = makeRecovery(I, rk, h0, id('pka'), [id('da')], AT + 1)
-  const rb = makeRecovery(I, rk, h0, id('pkb'), [id('db')], AT + 1)
-  const rival = makeReset(I, rk, thief, h0, id('pkz'), [id('z1')], AT + 1)
+  const r1 = makeRecovery(I, rk, h0, ck('pk1'), [id('d2')], AT + 1)
+  const reset2 = makeReset(I, rk, rk2, headOf(r1), ck('pk2'), [id('d2')], AT + 2)
+  const reset1 = makeReset(I, rk, rk2, h0, ck('pk1r'), [id('d2'), id('d3')], AT + 1)
+  const removal1 = makeRemoval(I, rk, h0, ck('pkx'), [id('d2')], AT + 1)
+  const ra = makeRecovery(I, rk, h0, ck('pka'), [id('da')], AT + 1)
+  const rb = makeRecovery(I, rk, h0, ck('pkb'), [id('db')], AT + 1)
+  const rival = makeReset(I, rk, thief, h0, ck('pkz'), [id('z1')], AT + 1)
   const other = vectorKey('other ik')
-  const otherCr = makeCreation(other, vectorKey('other rk'), id('other pk'), AT)
+  const otherCr = makeCreation(other, vectorKey('other rk'), ck('other pk'), AT)
   const full: ChainRecord[] = []
   for (let n = 1, prev = h0; n <= CHAIN_MAX + 1; n += 1) {
     const keep = Array.from({ length: 8 }, (_, i) => id(`dev ${n}.${i}`))
-    const body = {
-      v: 1 as const,
-      ik: I,
-      n,
-      prev: prev.d,
-      pk: id(`pk${n}`),
-      keep: keep.sort(),
-      at: AT,
-    }
-    const r = { ...body, sig: signTagged(rk.sk, TAG2.chain, body) }
+    const r = makeRecovery(I, rk, prev, ck(`pk${n}`), keep, AT)
     full.push(r)
     prev = headOf(r)
   }
   const underTag = (tag: string) => {
     const { sig, ...body } = r1
     void sig
-    return { ...body, sig: signTagged(rk.sk, tag, body) }
+    return { ...body, sig: hybridSignTagged(rk.sk, tag, body) }
   }
   const crBody = ({ sig_ik, sig_rk, ...body }: CreationRecord) => {
     void sig_ik
@@ -170,30 +155,30 @@ export const chainVectors = () => {
   }
   const noSigRk = Object.fromEntries(Object.entries(cr).filter(([k]) => k !== 'sig_rk'))
   const pkIsIk = (() => {
-    const body = { ...crBody(cr), pk: I }
+    const body = { ...crBody(cr), pk: I, pkh: cr.ikh }
     return {
       ...body,
-      sig_ik: signTagged(ik.sk, TAG2.create, body),
-      sig_rk: signTagged(rk.sk, TAG2.create, body),
+      sig_ik: hybridSignTagged(ik.sk, TAG2.create, body),
+      sig_rk: hybridSignTagged(rk.sk, TAG2.create, body),
+    }
+  })()
+  // The primary's id with the hybrid key of another seed.
+  const otherPkh = (() => {
+    const body = { ...crBody(cr), pkh: ck('other pk').h }
+    return {
+      ...body,
+      sig_ik: hybridSignTagged(ik.sk, TAG2.create, body),
+      sig_rk: hybridSignTagged(rk.sk, TAG2.create, body),
     }
   })()
   const { sig_next, ...resetNoNext } = reset1
-  const forged = { ...r1, sig: makeRecovery(I, thief, h0, id('pk1'), [id('d2')], AT + 1).sig }
+  const forged = { ...r1, sig: makeRecovery(I, thief, h0, ck('pk1'), [id('d2')], AT + 1).sig }
   // After the user's reset, a thief with the old phrase signs a sibling with R + T.
   const torsioned = (() => {
-    const { sig, ...body } = makeRecovery(I, rk, h0, id('pkT'), [id('dT')], AT + 1)
+    const { sig, ...body } = makeRecovery(I, rk, h0, ck('pkT'), [id('dT')], AT + 1)
     void sig
     return { ...body, sig: withT('rk', TAG2.chain, body) }
   })()
-  // A removal names a key with a torsion part; of two records it signs, the one whose equation
-  // holds without the cofactor counts, R torsion part and all, and the honest one doesn't.
-  const removalT = makeRemoval(I, rk, h0, keyId(torsionKey('pkt')), [id('d2')], AT + 1)
-  const underT = (pk: string, want: (j: number, k: number) => boolean) => {
-    const body = { v: 1, ik: I, n: 2, prev: headOf(removalT).d, pk, keep: [], at: AT + 2 }
-    return { ...body, sig: crafted('pkt', TAG2.chain, body, true, want) }
-  }
-  const exactT = underT(id('pke'), (j, k) => j !== 0 && (j + k) % 8 === 0)
-  const plainT = underT(id('pkp'), (j, k) => j === 0 && k !== 0)
   const cases: [string, unknown, unknown[]][] = [
     ['a creation record', cr, []],
     ['a recovery', cr, [r1]],
@@ -203,44 +188,44 @@ export const chainVectors = () => {
     [
       'a record after a removal is signed by its primary',
       cr,
-      [removal1, makeRecovery(I, vectorKey('pkx'), headOf(removal1), id('pk2'), [], AT + 2)],
+      [removal1, makeRecovery(I, vectorKey('pkx'), headOf(removal1), ck('pk2'), [], AT + 2)],
     ],
     [
       'a record after a removal signed by the old recovery key is refused',
       cr,
-      [removal1, makeRecovery(I, rk, headOf(removal1), id('pk2'), [], AT + 2)],
+      [removal1, makeRecovery(I, rk, headOf(removal1), ck('pk2'), [], AT + 2)],
     ],
     [
       'a record signed by the old recovery key after a reset is refused',
       cr,
-      [reset1, makeRecovery(I, rk, headOf(reset1), id('pk2'), [], AT + 2)],
+      [reset1, makeRecovery(I, rk, headOf(reset1), ck('pk2'), [], AT + 2)],
     ],
     [
       'a record after a reset is signed by the next key',
       cr,
-      [reset1, makeRecovery(I, rk2, headOf(reset1), id('pk2'), [], AT + 2)],
+      [reset1, makeRecovery(I, rk2, headOf(reset1), ck('pk2'), [], AT + 2)],
     ],
     [
       'a prev that does not match is refused',
       cr,
-      [makeRecovery(I, rk, { n: 0, d: recordId(otherCr) }, id('pk1'), [], AT + 1)],
+      [makeRecovery(I, rk, { n: 0, d: recordId(otherCr) }, ck('pk1'), [], AT + 1)],
     ],
     [
       'an n that does not follow is refused',
       cr,
-      [makeRecovery(I, rk, { n: 1, d: h0.d }, id('pk1'), [], AT + 1)],
+      [makeRecovery(I, rk, { n: 1, d: h0.d }, ck('pk1'), [], AT + 1)],
     ],
     ['a record with an unknown field is refused', cr, [{ ...r1, note: 1 }]],
     [
       'a record signed by another key is refused',
       cr,
-      [makeRecovery(I, thief, h0, id('pk1'), [], AT)],
+      [makeRecovery(I, thief, h0, ck('pk1'), [], AT)],
     ],
     ['a record signed under another tag is refused', cr, [underTag(TAG2.create)]],
     [
       "another identity's record is refused",
       cr,
-      [makeRecovery(id('other ik'), rk, h0, id('pk1'), [], AT)],
+      [makeRecovery(id('other ik'), rk, h0, ck('pk1'), [], AT)],
     ],
     ['a reset without the next key signature is refused', cr, [resetNoNext]],
     [
@@ -253,15 +238,15 @@ export const chainVectors = () => {
     ['a copy with a bad signature before the record is refused alone', cr, [forged, r1]],
     ['a signature whose R has a small-order part is refused', cr, [reset1, torsioned]],
     [
-      'a key with a torsion part: what holds without the cofactor counts',
+      'a record whose primary hybrid key holds another Ed25519 key is refused',
       cr,
-      [removalT, exactT, plainT],
+      [{ ...r1, pkh: ck('other pk').h }],
     ],
     ['two recoveries with the same n both count', cr, [ra, rb]],
     [
       'a record after two recoveries with the same n may cite either',
       cr,
-      [ra, rb, makeRecovery(I, rk, headOf(rb), id('pk2'), [id('da'), id('db')], AT + 2)],
+      [ra, rb, makeRecovery(I, rk, headOf(rb), ck('pk2'), [id('da'), id('db')], AT + 2)],
     ],
     ['a reset kills another record signed by its key', cr, [r1, reset1]],
     ['rival resets freeze the identity', cr, [reset1, rival]],
@@ -271,14 +256,15 @@ export const chainVectors = () => {
     ['a creation record without the recovery key signature', noSigRk, []],
     ['a creation record with an unknown field', { ...cr, note: 1 }, []],
     ['a creation record naming the identity key as its primary', pkIsIk, []],
+    ["a creation record whose primary hybrid key is another key's", otherPkh, []],
     [
       'a creation record signed under the chain tag',
       (() => {
         const body = crBody(cr)
         return {
           ...body,
-          sig_ik: signTagged(ik.sk, TAG2.chain, body),
-          sig_rk: signTagged(rk.sk, TAG2.chain, body),
+          sig_ik: hybridSignTagged(ik.sk, TAG2.chain, body),
+          sig_rk: hybridSignTagged(rk.sk, TAG2.chain, body),
         }
       })(),
       [],
@@ -320,18 +306,17 @@ export const chainVectors = () => {
   const pk0 = vectorKey('pk0')
   const pk1 = vectorKey('pk1')
   // Valid records past the bounds of a request: 9 recoveries beside each other. The largest
-  // valid {cr, chain} is 8 resets that keep 8 devices each, every at at its largest (6,913
-  // bytes), so a request over 7 KiB holds a record that isn't valid: here a padded creation
-  // record, one byte over.
+  // valid {cr, chain} is 8 resets that keep 8 devices each, every at at its largest, so a request
+  // over KEYS_BYTES holds a record that isn't valid: here a padded creation record, one byte over.
   const siblings = Array.from({ length: CHAIN_MAX + 1 }, (_, i) =>
-    makeRecovery(I, rk, h0, id(`sib${i}`), [id('d2')], AT + 1)
+    makeRecovery(I, rk, h0, ck(`sib${i}`), [id('d2')], AT + 1)
   )
-  const crMax = makeCreation(ik, rk, id('pk0'), Number.MAX_SAFE_INTEGER)
+  const crMax = makeCreation(ik, rk, ck('pk0'), Number.MAX_SAFE_INTEGER)
   const resets: ChainRecord[] = []
   for (let n = 1, prev = headOf(crMax), by = rk; n <= CHAIN_MAX; n += 1) {
     const next = vectorKey(`reset rk${n}`)
     const keep = Array.from({ length: 8 }, (_, i) => id(`reset dev ${n}.${i}`))
-    const r = makeReset(I, by, next, prev, id(`rpk${n}`), keep, Number.MAX_SAFE_INTEGER)
+    const r = makeReset(I, by, next, prev, ck(`rpk${n}`), keep, Number.MAX_SAFE_INTEGER)
     resets.push(r)
     prev = headOf(r)
     by = next
@@ -346,7 +331,7 @@ export const chainVectors = () => {
     bind('the head primary naming an older head is refused', pk1, [r1], h0),
     bind('a proof for another account is refused', pk1, [r1], headOf(r1), r => ({
       ...r,
-      proof: signTagged(
+      proof: hybridSignTagged(
         pk1.sk,
         TAG2.bind,
         bindingBody2('mallory@chat.example.org', I, headOf(r1), TS)
@@ -355,7 +340,7 @@ export const chainVectors = () => {
     bind('a proof for another time is refused', pk1, [r1], headOf(r1), r => ({ ...r, ts: TS + 1 })),
     bind('a proof under the v1 tag is refused', pk1, [r1], headOf(r1), r => ({
       ...r,
-      proof: signTagged(pk1.sk, TAG.bind, bindingBody2(SUB, I, headOf(r1), TS)),
+      proof: hybridSignTagged(pk1.sk, TAG.bind, bindingBody2(SUB, I, headOf(r1), TS)),
     })),
     bind('a proof by the recovery key is refused', rk, [r1], headOf(r1)),
     bind('a chain record that does not attach is refused', pk0, [reset2], h0),
@@ -384,7 +369,7 @@ export const chainVectors = () => {
       r => ({ ...r, cr: crMax })
     ),
     bind(
-      'a request over 7 KiB is refused',
+      'a request over KEYS_BYTES is refused',
       vectorKey(`rpk${CHAIN_MAX}`),
       resets,
       headOf(resets[CHAIN_MAX - 1]),
@@ -395,6 +380,7 @@ export const chainVectors = () => {
 }
 
 if (import.meta.main) {
+  await ensureCrypto()
   const config = await resolveConfig(OUT)
   writeFileSync(OUT, await format(JSON.stringify(chainVectors()), { ...config, parser: 'json' }))
 }
