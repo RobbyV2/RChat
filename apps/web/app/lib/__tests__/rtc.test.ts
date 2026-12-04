@@ -6,6 +6,7 @@ import { HOLD_MS, RETRY_MS } from '../sfu/switch'
 import type { RtcPayload, VoiceMsg } from '../types'
 import { advance, drain } from './fixtures'
 import { MicGate, OPEN_GATE, type MicGateView } from '../mic_gate'
+import { RAW_MIC } from '../mic'
 import { PLAIN_SHARE, type ShareSource } from '../screen'
 import { PREVIEW } from '../share_preview'
 import {
@@ -396,6 +397,7 @@ function manager(
     grabFrame: opts.grabFrame,
     ice: () => ({ iceServers: [] }),
     gate: opts.gate ?? OPEN_GATE,
+    mic: RAW_MIC,
     screen: opts.screen ?? PLAIN_SHARE,
     detector: { ...quiet },
     connectTimeoutMs: opts.connectTimeoutMs ?? 60_000,

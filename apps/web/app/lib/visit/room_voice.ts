@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { RoomVoiceUser, WsEvent } from '../api/gen'
 import { audibleStreams } from '../guest_voice'
+import { micSource } from '../mic'
 import { micGate } from '../mic_gate'
 import { PLAIN_SHARE } from '../screen'
 import type { RoomVoiceMsg, RtcPayload } from '../realtime_types'
@@ -59,6 +60,7 @@ export class RoomVoiceSeat {
       },
       ice: () => this.config,
       gate: micGate,
+      mic: micSource,
       screen: PLAIN_SHARE,
       mediaFor: () => ({ cameraAllowed: false, screenAllowed: false }),
     })

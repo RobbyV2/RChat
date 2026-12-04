@@ -30,6 +30,7 @@ import { P2pIdentities } from './p2p_identities'
 import { AccountTabLock } from './tab_lock'
 import { KeyScope } from './keys'
 import { time } from '../platform/time'
+import { micSource } from '../mic'
 import { micGate } from '../mic_gate'
 import { hostedSfu } from '../sfu/hosted'
 import { shareSource } from '../screen_share'
@@ -116,6 +117,7 @@ export class AccountSession {
       conn,
       this.ice,
       micGate,
+      micSource,
       screen,
       hostedSfu(conn, this.ice, () => ({
         me: this.username,
@@ -123,7 +125,7 @@ export class AccountSession {
       }))
     )
     this.relays = createRelayBook(this.ice)
-    this.files = new P2pManager(conn, this.ice, this.relays, micGate, screen)
+    this.files = new P2pManager(conn, this.ice, this.relays, micGate, micSource, screen)
     this.media = createMediaSrc(this)
     this.invites = createInviteCache(this)
     this.rooms = createRoomVisits({

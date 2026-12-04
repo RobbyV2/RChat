@@ -10,6 +10,7 @@ import { Calls, type CallView } from '../calls'
 import type { P2pState } from './store'
 import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
+import { micSource } from '../../mic'
 import { micGate } from '../../mic_gate'
 import { guestIdOf, guestLeg } from '../voice_guests'
 import { p2pSfu } from '../../sfu/p2p'
@@ -114,6 +115,7 @@ export function createCallsPart(
           : state.servers.voice.config()
         : (state.calls?.config() ?? { iceServers: [], iceTransportPolicy: 'relay' }),
     gate: micGate,
+    mic: micSource,
     screen: shareSource(() => limitsOf(scope.owner.store.getState().instance).screen_share),
     sfu: p2pSfu({
       conn: scope.owner.conn,

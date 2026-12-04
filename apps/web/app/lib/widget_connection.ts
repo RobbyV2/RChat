@@ -19,6 +19,7 @@ import { asVisitMessage } from './visit/room_visits'
 import { sameSecret, Secret, TO_REQUEST } from './secret'
 import { readToken, writeToken } from './client/credentials'
 import { time } from './platform/time'
+import { micSource } from './mic'
 import { micGate } from './mic_gate'
 import { PLAIN_SHARE } from './screen'
 import type { PressAction } from './voice_input'
@@ -101,6 +102,7 @@ export class WidgetConnection {
     send: msg => this.signal(msg),
     ice: () => this.ice,
     gate: micGate,
+    mic: micSource,
     screen: PLAIN_SHARE,
   })
   // A guest's seat in the voice channel of a published P2P server's frame.

@@ -25,6 +25,14 @@ A voice room or call with one person left ends after `VOICE_IDLE_SECS` (60 by de
 
 The site, server or voice channel can turn cameras and screen sharing off separately. When either is turned off during a call, the app stops sharing and showing that media. In direct calls, the site makes those choices.
 
+## Your microphone
+
+Settings → General → Input mode chooses between voice activity, where the microphone sends while you are in a call, and push to talk, where it sends while you hold a key.
+
+In voice activity, **Input sensitivity** decides how loud the microphone must be to send. **Off** sends everything it picks up. **Automatic** sends when you are louder than the room: the threshold is three times the quiet level of the last 2 seconds. **Manual** sends above the level of the **Sensitivity** slider (0 to 100). The gate stays open for 180 ms after you stop. It needs a browser with audio worklets. Turned on during a call that started without it, it starts with the next call.
+
+**Test microphone** captures the microphone with these settings, plays back what it would send, and shows a meter: the bar is the level, the mark is the threshold, and the bar turns green while the microphone would send.
+
 ## How calls connect
 
 Audio and video go between browsers over WebRTC. The instance relays the signaling to set up each connection and, by default, nothing else.

@@ -51,6 +51,7 @@ import { cause, label, logError } from './log'
 import { time } from './platform/time'
 import type { Cancel } from './clock'
 import { gateMic, type MicGateView } from './mic_gate'
+import type { MicSource } from './mic'
 import { e2eeSupported, frameConfig, protectReceiver, protectSender } from './sfu/e2ee'
 import type { FrameKeys, FrameSource } from './sfu/keys'
 import {
@@ -202,6 +203,8 @@ export type RtcOptions = ({ signaler: Signaler } | { send: (msg: VoiceMsg) => un
   ice: (user: string) => RTCConfiguration
   // Push to talk: the microphone sends only while this is open.
   gate: MicGateView
+  // Where the call gets its microphone.
+  mic: MicSource
   // How this device shares a screen, inside what the call's instance lets a share send.
   screen: ShareSource
   mediaFor?: (target: RtcTarget) => MediaSelection
@@ -242,6 +245,8 @@ export class RtcManager {
   private readonly ice: (user: string) => RTCConfiguration
   private readonly gate: MicGateView
   private offGate: Cancel | null = null
+  private readonly micFrom: MicSource
+  private micOff: Cancel | null = null
   private readonly shareFrom: ShareSource
   private offShare: Cancel | null = null
   private readonly grabFrame: RtcOptions['grabFrame']
@@ -265,6 +270,7 @@ export class RtcManager {
       this.sealed(user) ? { ...opts.ice(user), ...frameConfig() } : opts.ice(user)
     this.mediaFor = opts.mediaFor
     this.gate = opts.gate
+    this.micFrom = opts.mic
     this.shareFrom = opts.screen
     this.grabFrame = opts.grabFrame
     this.detector = opts.detector ?? new SpeakingDetector()
@@ -320,14 +326,16 @@ export class RtcManager {
     this.leave()
     this.setLinks(links)
     const gen = this.gen
-    const local = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((e: unknown) => {
+    const mic = await this.micFrom.capture().catch((e: unknown) => {
       const voice = target.channelId !== undefined || target.ch !== undefined
       throw mediaError(e, 'microphone', voice ? 'join voice' : 'call')
     })
     if (gen !== this.gen) {
-      for (const track of local.getTracks()) track.stop()
+      mic.stop()
       throw new JoinAborted()
     }
+    const local = mic.stream
+    this.micOff = mic.stop
     gateMic(local.getAudioTracks()[0], muted, this.gate)
     this.offGate = this.gate.subscribe(() => {
       gateMic(this.local?.getAudioTracks()[0], this.muted, this.gate)
@@ -365,6 +373,8 @@ export class RtcManager {
     this.retired.clear()
     this.early.clear()
     for (const track of this.local?.getTracks() ?? []) track.stop()
+    this.micOff?.()
+    this.micOff = null
     if (this.screen) stopScreen(this.screen)
     this.local = null
     this.videoTrack = null
@@ -1329,6 +1339,7 @@ export const createRtc = (
   conn: InstanceConnection,
   ice: IceCache,
   gate: MicGateView,
+  mic: MicSource,
   screen: ShareSource,
   sfu?: SfuPlan
 ) =>
@@ -1336,6 +1347,7 @@ export const createRtc = (
     signaler: wsSignaler(msg => conn.ws.sendVoice(msg)),
     ice: () => ice.config(),
     gate,
+    mic,
     screen,
     sfu,
   })

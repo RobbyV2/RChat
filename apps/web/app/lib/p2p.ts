@@ -52,6 +52,7 @@ import { time } from './platform/time'
 import { sleep, type Cancel } from './clock'
 import { jsonObject, jsonOr } from './schema'
 import { gateMic, type MicGateView } from './mic_gate'
+import type { MicSource } from './mic'
 
 export interface StoredFile {
   name: string
@@ -556,6 +557,7 @@ export class P2pManager {
   private detector = new SpeakingDetector()
   private offGate: Cancel | null = null
   private offShare: Cancel | null = null
+  private micOff: Cancel | null = null
   onChange: () => void = () => {}
   onError: (message: string) => void = () => {}
 
@@ -564,6 +566,7 @@ export class P2pManager {
     private readonly iceCache: IceCache,
     private readonly relays: RelayBook,
     private readonly gate: MicGateView,
+    private readonly micFrom: MicSource,
     private readonly shareFrom: ShareSource
   ) {
     this.detector.onSpeak = (id, speaking) => {
@@ -1672,13 +1675,15 @@ export class P2pManager {
   async startMedia(muted = false) {
     this.endMedia()
     const gen = this.gen
-    const mic = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((e: unknown) => {
+    const captured = await this.micFrom.capture().catch((e: unknown) => {
       throw mediaError(e, 'microphone', 'call')
     })
     if (gen !== this.gen) {
-      for (const track of mic.getTracks()) track.stop()
+      captured.stop()
       throw new Error(CANCELED)
     }
+    const mic = captured.stream
+    this.micOff = captured.stop
     gateMic(mic.getAudioTracks()[0], muted, this.gate)
     this.offGate = this.gate.subscribe(() =>
       gateMic(this.local?.getAudioTracks()[0], this.muted, this.gate)
@@ -2173,6 +2178,8 @@ export class P2pManager {
     this.offShare?.()
     this.offShare = null
     for (const track of this.local?.getTracks() ?? []) track.stop()
+    this.micOff?.()
+    this.micOff = null
     this.placeholder?.stop()
     this.placeholder = null
     this.screenPlaceholder?.stop()

@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Plus, X } from 'lucide-react'
 import type { Cancel } from '../lib/clock'
+import { useMicLevel, type MicLevel } from '../lib/mic'
 import { micGate } from '../lib/mic_gate'
+import { meterAt, startMicTest, stopMicTest, useMicTest } from '../lib/mic_test'
+import { useCallClaim } from '../lib/client/react'
 import { useDisplay } from '../lib/display_store'
 import { desktopInfo, haptic, inShell, time } from '../lib/platform'
 import { desktopVoice, shortcutMouse } from '../lib/platform/voice_shortcuts'
@@ -22,6 +25,7 @@ import {
 } from '../lib/voice_keys'
 import {
   INPUT_MODE_CHOICES,
+  SENSITIVITY_CHOICES,
   MAX_BINDS,
   RECORDING,
   RELEASE_DELAYS,
@@ -37,10 +41,12 @@ import {
   type Bind,
   type Recording,
   type ReleaseDelay,
+  type Sensitivity,
+  type SensitivityMode,
   type VoiceAction,
   type VoiceInput,
 } from '../lib/voice_input'
-import { Button, CallButton, Chip, IconButton } from './controls'
+import { Button, CallButton, Chip, IconButton, Slider } from './controls'
 import { notAName } from '../lib/names'
 import { Choice } from './friends'
 import { Row, Stack } from './layout'
@@ -453,6 +459,114 @@ export function CameraViewSettings() {
   )
 }
 
+const SENSITIVITY_HINT: Record<SensitivityMode, string> = {
+  off: 'Your microphone sends everything it picks up.',
+  auto: 'Your microphone sends when you are louder than the room.',
+  manual: 'Your microphone sends above the level you set.',
+}
+
+// The meter of a microphone test: how loud the microphone is, the level it must pass (the
+// mark), and whether it would send now (green).
+function MicMeter({ level }: { level: MicLevel }) {
+  const at = Math.round(meterAt(level.rms) * 100)
+  const mark = Math.round(meterAt(level.threshold) * 100)
+  return (
+    <div
+      role="meter"
+      aria-label="Microphone level"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={at}
+      data-mic-meter={level.open ? 'open' : 'closed'}
+      className="relative h-2 w-full overflow-hidden rounded-full bg-surface-container-highest"
+    >
+      <div
+        style={{ width: `${at}%` }}
+        className={`h-full ${level.open ? 'bg-status-green' : 'bg-on-surface-variant'}`}
+      />
+      <div
+        aria-hidden
+        data-mic-threshold={mark}
+        style={{ left: `${mark}%` }}
+        className="absolute inset-y-0 w-0.5 bg-on-surface"
+      />
+    </div>
+  )
+}
+
+// A test of the microphone with the setting as it is: the meter shows what it hears and the
+// speakers play what it would send.
+function MicTest() {
+  const { running, level, error } = useMicTest()
+  useEffect(() => stopMicTest, [])
+  return (
+    <Stack gap="sm">
+      <Row gap="sm" wrap>
+        <Button
+          variant="tonal"
+          icon={Mic}
+          data-mic-test
+          aria-pressed={running}
+          onClick={() => (running ? stopMicTest() : void startMicTest(micGate))}
+        >
+          {running ? 'Stop test' : 'Test microphone'}
+        </Button>
+        {running && (
+          <span className="min-w-0 text-xs text-on-surface-variant">
+            You hear what your microphone would send.
+          </span>
+        )}
+      </Row>
+      {running && level && <MicMeter level={level} />}
+      {error && (
+        <p role="alert" className="text-xs text-error">
+          {error}
+        </p>
+      )}
+    </Stack>
+  )
+}
+
+// How loud the microphone must be to send in voice activity, with a test of it.
+function SensitivitySettings({
+  input,
+  save,
+}: {
+  input: VoiceInput
+  save: (next: VoiceInput) => void
+}) {
+  const { mode, level } = input.sensitivity
+  const inCall = useCallClaim() !== null
+  const gatedNow = useMicLevel(s => s.level !== null)
+  const set = (sensitivity: Sensitivity) => save({ ...input, sensitivity })
+  return (
+    <SettingNotes>
+      <Choice
+        label="Input sensitivity"
+        value={mode}
+        options={SENSITIVITY_CHOICES}
+        onChange={next => set({ mode: next, level })}
+      />
+      <p className="text-xs text-on-surface-variant" data-sensitivity-hint>
+        {SENSITIVITY_HINT[mode]}
+        {mode !== 'off' && inCall && !gatedNow ? ' This starts with your next call.' : ''}
+      </p>
+      {mode === 'manual' && (
+        <Slider
+          label="Sensitivity"
+          shown={String(level)}
+          min={0}
+          max={100}
+          step={1}
+          value={level}
+          onChange={next => set({ mode, level: next })}
+        />
+      )}
+      <MicTest />
+    </SettingNotes>
+  )
+}
+
 function StreamWatchSetting() {
   const watch = useDisplay(s => s.display.watchStreams)
   const change = useDisplay(s => s.change)
@@ -506,6 +620,7 @@ export function VoiceInputSetting() {
           />
         </SettingNotes>
       )}
+      {!ptt && <SensitivitySettings input={input} save={save} />}
       <SettingNotes>
         <p className={sectionCls}>Voice keybinds</p>
         {actionsFor(input.mode).map(action => (

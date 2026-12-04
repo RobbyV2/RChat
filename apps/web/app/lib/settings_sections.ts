@@ -190,7 +190,7 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     {
       id: 'user_voice_input',
       label: 'Input mode',
-      line: 'Voice activity or push to talk, and the push to talk keys.',
+      line: 'Voice activity or push to talk, input sensitivity, a microphone test and the voice keys.',
       keywords: [
         'push to talk',
         'ptt',
@@ -203,6 +203,9 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
         'mirror my camera',
         'watch streams automatically',
         'screen share',
+        'input sensitivity',
+        'microphone test',
+        'mic test',
       ],
     },
     {

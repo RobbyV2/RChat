@@ -119,6 +119,24 @@ describe('voice input settings', () => {
     expect(VOICE_INPUT.decode(JSON.stringify({ ...odd, release: 333 })).release).toBe(20)
   })
 
+  test('the sensitivity choice is kept, and a setting saved without one has it off', () => {
+    const set = { ...DEFAULT_VOICE_INPUT, sensitivity: { mode: 'manual' as const, level: 72 } }
+    expect(VOICE_INPUT.decode(VOICE_INPUT.encode(set)).sensitivity).toEqual({
+      mode: 'manual',
+      level: 72,
+    })
+    const { sensitivity: _dropped, ...older } = JSON.parse(VOICE_INPUT.encode(set)!) as Record<
+      string,
+      unknown
+    >
+    expect(VOICE_INPUT.decode(JSON.stringify(older)).sensitivity).toEqual({
+      mode: 'off',
+      level: 50,
+    })
+    const odd = { ...older, sensitivity: { mode: 'loud', level: 500 } }
+    expect(VOICE_INPUT.decode(JSON.stringify(odd))).toEqual(DEFAULT_VOICE_INPUT)
+  })
+
   test('push to talk needs a key', () => {
     expect(needsKey(withMode(DEFAULT_VOICE_INPUT, 'ptt'))).toBe(true)
     expect(needsKey(addBind(ptt(), 'talk', keyBind(press('KeyV'))))).toBe(false)

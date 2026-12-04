@@ -66,6 +66,25 @@ export type KeyBind = Extract<Bind, { kind: 'key' }>
 
 export type Binds = Readonly<Record<VoiceAction, readonly Bind[]>>
 
+// In voice activity, how loud the microphone must be to send: always (off), above a level
+// that follows the room (auto), or above the level set by hand.
+export const SENSITIVITY_MODES = ['off', 'auto', 'manual'] as const
+export type SensitivityMode = (typeof SENSITIVITY_MODES)[number]
+
+export const SENSITIVITY_CHOICES: readonly { value: SensitivityMode; label: string }[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'auto', label: 'Automatic' },
+  { value: 'manual', label: 'Manual' },
+]
+
+export interface Sensitivity {
+  mode: SensitivityMode
+  // The manual level, 0 (lets nearly everything through) to 100.
+  level: number
+}
+
+export const DEFAULT_SENSITIVITY: Sensitivity = { mode: 'off', level: 50 }
+
 export interface VoiceInput {
   mode: InputMode
   release: ReleaseDelay
@@ -73,6 +92,7 @@ export interface VoiceInput {
   sounds: boolean
   direct: boolean
   binds: Binds
+  sensitivity: Sensitivity
 }
 
 const modKey = (code: string, apple: boolean): KeyBind => ({
@@ -101,6 +121,7 @@ export const DEFAULT_VOICE_INPUT: VoiceInput = {
   sounds: false,
   direct: false,
   binds: defaultBinds(),
+  sensitivity: DEFAULT_SENSITIVITY,
 }
 
 const bindList = opt(arr(bindSchema, { max: MAX_BINDS }))
@@ -124,6 +145,7 @@ const stored = obj({
     toggleCamera: bindList,
     disconnect: bindList,
   }),
+  sensitivity: opt(obj({ mode: choice(...SENSITIVITY_MODES), level: int({ min: 0, max: 100 }) })),
 }).map((r): VoiceInput => ({
   mode: r.mode,
   release: (RELEASE_DELAYS as readonly number[]).includes(r.release)
@@ -132,6 +154,7 @@ const stored = obj({
   sounds: r.sounds,
   direct: r.direct ?? false,
   binds: fillBinds(r.binds),
+  sensitivity: r.sensitivity ?? DEFAULT_SENSITIVITY,
 }))
 
 export const VOICE_INPUT = defineSetting<VoiceInput>({
@@ -140,7 +163,14 @@ export const VOICE_INPUT = defineSetting<VoiceInput>({
   ...versioned(
     1,
     stored,
-    v => ({ mode: v.mode, release: v.release, sounds: v.sounds, direct: v.direct, binds: v.binds }),
+    v => ({
+      mode: v.mode,
+      release: v.release,
+      sounds: v.sounds,
+      direct: v.direct,
+      binds: v.binds,
+      sensitivity: v.sensitivity,
+    }),
     DEFAULT_VOICE_INPUT
   ),
 })
