@@ -1,4 +1,5 @@
 'use client'
+import { useChannelKeys } from './channel_keys'
 import { Covered } from './covered'
 import { accountLabel, labelWith } from '../lib/names'
 import { Name, NameSelect } from './name'
@@ -731,6 +732,7 @@ export function ChannelSidebar() {
   const list = place ? featureAt(channelsFeature, place) : null
   const listed = list && !isUnsupported(list) ? list : null
   const listState = useLive(listed?.state ?? noChannels)
+  useChannelKeys(listed)
 
   const dmBeside = useP2p(s => s.home && s.dmList && s.chat !== null)
   if (view?.kind === 'dm' || dmBeside)

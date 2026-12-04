@@ -90,6 +90,7 @@ import { MissedDialog, ScheduledDialog } from '../components/scheduled'
 import { CallBanner, ExpandedCallPane } from '../components/voice_grid'
 import { AnnouncementBanner } from '../components/announcements'
 import { SkipLink } from '../components/skip_link'
+import { useShortcutsKey } from '../components/channel_keys'
 import { Banners } from '../components/banners'
 import { DrawerClose, useDrawerSwipe } from '../components/drawer'
 import { InvitePage } from '../components/invite_card'
@@ -491,6 +492,7 @@ function Chat() {
   const drawer = opened?.side
   const closeDrawer = useCallback(() => setOpened(null), [])
   const narrow = useMedia('(width < 48rem)')
+  useShortcutsKey()
   const phoneId = useId()
   const phone = usePhonePage(p2pHome || p2pServer ? (identity?.localId ?? null) : null)
   const page = narrow ? phone.page : 'home'

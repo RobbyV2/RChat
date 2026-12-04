@@ -1,4 +1,5 @@
 'use client'
+import { useChannelKeys } from '../channel_keys'
 import { FollowNotice } from '../channel_follows'
 import { ChannelHeading } from '../channel_topic'
 import { roomSwitches } from '../../lib/place/features'
@@ -394,6 +395,7 @@ function P2pServerSidebarBody() {
   const list = place ? featureAt(channelsFeature, place) : null
   const listed = list && !isUnsupported(list) ? list : null
   const listState = useLive(listed?.state ?? noChannels)
+  useChannelKeys(listed)
   if (!v || !listed)
     return (
       <aside className="flex h-full w-60 shrink-0 flex-col bg-surface-container-low md:w-pane-channels">

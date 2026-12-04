@@ -23,6 +23,18 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: 'Mod+Shift+L', action: 'Switch account', where: 'anywhere' },
   { keys: 'Mod+F', action: 'Search messages', where: 'messages' },
   { keys: 'Mod+K', action: 'Open the command palette', where: 'anywhere' },
+  { keys: 'Mod+/', action: 'Show the keyboard shortcuts', where: 'anywhere' },
+  { keys: 'Alt+Up / Alt+Down', action: 'Go to the channel above or below', where: 'anywhere' },
+  {
+    keys: 'Alt+Shift+Up / Alt+Shift+Down',
+    action: 'Go to the unread channel above or below',
+    where: 'anywhere',
+  },
+  {
+    keys: 'Mod+Alt+Shift+Up / Mod+Alt+Shift+Down',
+    action: 'Go to the channel above or below that mentions you',
+    where: 'anywhere',
+  },
   { keys: 'Mod+Shift+M', action: 'Mute or unmute in a call', where: 'anywhere' },
   { keys: 'Mod+Shift+D', action: 'Deafen or undeafen in a call', where: 'anywhere' },
   { keys: 'Mod+Enter', action: 'Accept the incoming call', where: 'anywhere' },

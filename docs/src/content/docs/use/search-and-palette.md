@@ -48,6 +48,10 @@ Settings → Command palette chooses what its search index keeps. Loaded only in
 | Shift+Enter                   | New line                                     |
 | Up                            | Edit your last message (empty message box)   |
 | Ctrl+K                        | Open the command palette                     |
+| Ctrl+/                        | Show the keyboard shortcuts                  |
+| Alt+Up, Alt+Down              | Go to the channel above or below             |
+| Alt+Shift+Up, Alt+Shift+Down  | Go to the unread channel above or below      |
+| Ctrl+Alt+Shift+Up or Down     | Go to the channel that mentions you          |
 | Ctrl+Shift+L                  | Switch account                               |
 | Escape                        | Mark the conversation as read, close a panel |
 | Shift+Escape                  | Mark everything as read                      |

@@ -233,6 +233,15 @@ function LayerMark() {
   return <span ref={ref} hidden />
 }
 
+// What closes each anchored panel that is open now.
+const panels = new Set<() => void>()
+
+// Closes the menus and panels that hang from what is on screen, before the screen changes under
+// them (a move by keyboard).
+export const closePanels = () => {
+  for (const close of [...panels]) close()
+}
+
 // Whether a layer opened after the one that holds `el`.
 const layerAbove = (el: Element) => {
   const i = layers.findIndex(layer => layer.contains(el))
@@ -683,6 +692,11 @@ export function Anchored({
   useLayoutEffect(() => {
     live.current = { anchor, toggle, sheet, onClose }
   })
+  useEffect(() => {
+    const close = () => live.current.onClose()
+    panels.add(close)
+    return () => void panels.delete(close)
+  }, [])
 
   useEffect(() => {
     const mine = (e: KeyboardEvent) => {
