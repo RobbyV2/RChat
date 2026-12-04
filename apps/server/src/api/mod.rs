@@ -2092,9 +2092,9 @@ pub struct PublicSettings {
     /// `updating` (`Not available while this site updates`).
     #[serde(default)]
     pub encryption_ready: String,
-    /// The public key of the compliance service, which it registers when it starts; null while
-    /// none runs. `e2ee_compliance` can only be turned on while it is set. Older servers send
-    /// nothing.
+    /// The public key of the compliance service, with its suite id, base64url without padding,
+    /// which it registers when it starts; null while none runs. `e2ee_compliance` can only be
+    /// turned on while it is set. Older servers send nothing.
     #[serde(default)]
     #[schema(required = false)]
     pub e2ee_compliance_key: Option<String>,

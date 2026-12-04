@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import type { Directory } from '../api/gen'
 import { b64u } from '../e2ee/bytes'
 import { accountBytes, certBytes, type Kind, type RChatGroupFields } from '../e2ee/certs'
@@ -12,7 +12,7 @@ import {
 } from '../e2ee/leaf_policy'
 
 const seed = (n: number) => new Uint8Array(32).fill(n)
-const pub = (n: number) => b64u(ed25519.getPublicKey(seed(n)))
+const pub = (n: number) => b64u(hybrid.getPublicKey(seed(n)))
 const id = (n: number) => n.toString(16).padStart(32, '0')
 
 const AEK = { alice: 1, bob: 2 } as const
@@ -25,8 +25,8 @@ const device = (
   signer: number | null,
   state = 'active'
 ): Directory['devices'][number] => {
-  const sigPub = ed25519.getPublicKey(seed(100 + n))
-  const historyPub = ed25519.getPublicKey(seed(200 + n))
+  const sigPub = hybrid.getPublicKey(seed(100 + n))
+  const historyPub = hybrid.getPublicKey(seed(200 + n))
   const bytes = certBytes(kind, username, id(n), sigPub, historyPub, 1_000, 1)
   return {
     id: id(n),
@@ -43,7 +43,7 @@ const device = (
     cert:
       signer === null
         ? null
-        : { issued_at: 1_000, identity_seq: 1, sig: b64u(ed25519.sign(bytes, seed(signer))) },
+        : { issued_at: 1_000, identity_seq: 1, sig: b64u(hybrid.sign(bytes, seed(signer))) },
   }
 }
 
@@ -67,7 +67,7 @@ const dir = (
   account: {
     approved_only: approvedOnly,
     at: 5,
-    sig: b64u(ed25519.sign(accountBytes(username, approvedOnly, 5), seed(AEK[username]))),
+    sig: b64u(hybrid.sign(accountBytes(username, approvedOnly, 5), seed(AEK[username]))),
   },
 })
 

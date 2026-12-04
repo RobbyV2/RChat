@@ -1,9 +1,9 @@
 // Signed call frames: what each device says about a call's mode and keys, relayed by the
 // server as `e2ee_call` and kept for joiners. A mode is shown only from a valid frame.
-import { ed25519 } from '@noble/curves/ed25519.js'
 import { b64u, cat, lp, unb64u, utf8 } from './bytes'
 import type { Scope } from './envelope'
 import { MODE_SEQ_LIMIT } from './frame_keys'
+import { SIG_LEN, verifyProfile } from './profile'
 import { canonical } from '../p2p/canonical'
 import { int, jsonObject, nullable, obj, opt, parseJson, str, choice } from '../schema'
 
@@ -41,7 +41,10 @@ export const SEEN_KEEP_MS = 24 * 3_600_000
 export const REKEY_GAP_MS = 60_000
 export const HEARTBEAT_MS = 15_000
 export const LIVE_RECORD_MS = 2 * 60_000
-const BODY_MAX = 4096
+// A signature as base64url text, and a body that may carry a signed frame as proof.
+const SIG_TEXT_MAX = Math.ceil((SIG_LEN * 4) / 3)
+const PROOF_BODY_MAX = 4096
+const BODY_MAX = PROOF_BODY_MAX + SIG_TEXT_MAX + 1024
 
 const HEX16 = str({ min: 32, max: 32 })
 const BODY = obj({
@@ -72,7 +75,9 @@ const BODY = obj({
   reason: opt(choice('unsupported', 'chosen')),
   plain_device: opt(str({ max: 64 })),
   plain_seq: opt(int()),
-  proof: opt(nullable(obj({ body: str({ max: BODY_MAX }), sig: str({ max: 128 }) }))),
+  proof: opt(
+    nullable(obj({ body: str({ max: PROOF_BODY_MAX }), sig: str({ max: SIG_TEXT_MAX }) }))
+  ),
 })
 
 // A frame travels as `{body, sig}` with the body as a JSON object; the signature covers its
@@ -140,12 +145,7 @@ const parsed = (text: string) => {
 
 const signedBy = (f: CallFrame, pub: Uint8Array) => {
   const sig = unb64u(f.sig)
-  if (!sig || sig.length !== 64) return false
-  try {
-    return ed25519.verify(sig, callSigInput(f.body), pub)
-  } catch {
-    return false
-  }
+  return !!sig && verifyProfile(pub, callSigInput(f.body), sig)
 }
 
 const fresh = (b: Parsed, v: CallView) =>

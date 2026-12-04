@@ -4,7 +4,8 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rchat_e2ee::envelope::{Aad, Envelope, Row, frank, sig_input};
+use rchat_e2ee::codec::verify_stored;
+use rchat_e2ee::envelope::{Aad, Envelope, Row, frank, sig_input, sig_len};
 use serde_json::Value;
 use sqlx::Row as _;
 
@@ -239,12 +240,12 @@ pub(crate) async fn sealed_row(
 }
 
 /// Splits a revealed plaintext `u32(len) || inner || sig[64]`.
-fn split(revealed: &[u8]) -> Option<(&[u8], [u8; 64])> {
+/// The content and the signature of a reveal, the signature `sig_len` bytes long.
+fn split(revealed: &[u8], sig_len: usize) -> Option<(&[u8], &[u8])> {
     let (len, rest) = revealed.split_first_chunk::<4>()?;
     let len = usize::try_from(u32::from_be_bytes(*len)).ok()?;
     let (inner, rest) = rest.split_at_checked(len)?;
-    let sig: [u8; 64] = rest.get(..64)?.try_into().ok()?;
-    Some((inner, sig))
+    Some((inner, rest.get(..sig_len)?))
 }
 
 /// Checks a reveal of `target`: `revealed` is base64url of `u32(len) || inner || sig`, `fk`
@@ -279,19 +280,21 @@ pub async fn frank_ok(
     let (Some(bytes), Some(key), Some(aad)) = (bytes, key, stored.aad()) else {
         return Ok(Some(check));
     };
-    let Some((inner, sig)) = split(&bytes) else {
-        return Ok(Some(check));
-    };
-    let parsed: Option<Value> = serde_json::from_slice(inner).ok();
     let signature_pub: Option<String> =
         sqlx::query_scalar("SELECT signature_pub FROM e2ee_devices WHERE id = $1")
             .bind(&stored.device)
             .fetch_optional(db)
             .await?;
-    let signed = signature_pub
-        .and_then(|k| URL_SAFE_NO_PAD.decode(k).ok())
-        .and_then(|k| <[u8; 32]>::try_from(k.as_slice()).ok())
-        .is_some_and(|k| rchat_e2ee::codec::verify(&k, &sig_input(&aad, inner), &sig));
+    let Some(signature_pub) = signature_pub.and_then(|k| URL_SAFE_NO_PAD.decode(k).ok()) else {
+        return Ok(Some(check));
+    };
+    let Some((inner, sig)) = split(&bytes, sig_len(&signature_pub)) else {
+        return Ok(Some(check));
+    };
+    let parsed: Option<Value> = serde_json::from_slice(inner).ok();
+    // A report may reveal content a device sent before the profile's keys became hybrid; its
+    // signature is checked under the key the directory keeps for it.
+    let signed = verify_stored(&signature_pub, &sig_input(&aad, inner), sig);
     let committed = frank(&key, &aad, inner) == stored.frank;
     let field = |name: &str| parsed.as_ref().and_then(|v| v.get(name));
     let fk_named = field("fk").and_then(Value::as_str) == Some(fk)

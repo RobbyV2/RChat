@@ -16,13 +16,15 @@ import { Banner, BannerAction } from '../banner'
 const dateOf = (secs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(secs * 1000)
 
-// This browser's encryption device on every screen: making the account's key when that needs a
-// confirmation, the code a pending device shows to be approved, and the alarms of an approved
-// one. A dialog hides them.
+// This browser's encryption device on every screen: the notice that it was set up again, making
+// the account's key when that needs a confirmation, the code a pending device shows to be
+// approved, and the alarms of an approved one. A dialog hides them.
 export function E2eeBanners() {
   const acct = useAccount()
   const covered = useStore(s => s.activeDialog !== null || s.e2ee.dialog !== null)
   const setup = useStore(s => s.e2ee.setup)
+  const renewed = useStore(s => s.e2ee.renewed)
+  const seen = useStore(s => s.e2eeRenewedSeen)
   const pending = useStore(s => s.e2ee.device?.state === 'pending' && s.e2ee.ask !== null)
   const bad = useStore(s => s.e2ee.badApproval)
   const e2ee = useStore(s => s.e2ee)
@@ -53,6 +55,17 @@ export function E2eeBanners() {
           }
         >
           <Name of={personName(asAccount(peer, 'dm'))} /> wants to verify encryption keys with you
+        </Banner>
+      )}
+      {renewed && (
+        <Banner
+          tone="neutral"
+          data={{ 'data-e2ee-renewed': '' }}
+          actor={<ViewActorTag />}
+          actions={<BannerAction onClick={seen}>OK</BannerAction>}
+        >
+          Encryption now uses stronger keys, so this device was set up again. Messages you already
+          read here stay readable.
         </Banner>
       )}
       {setup === 'needs_key' && (

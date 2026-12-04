@@ -6,10 +6,12 @@ use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::{Signer, SigningKey};
+use rchat_crypto::Suite;
+use rchat_crypto::kem::DecapsulationKey;
+use rchat_crypto::sig::SigningKey;
 use rchat_e2ee::codec::{
     Audience, Kind, RChatGroup, account_bytes, aek_bytes, backup_pubs_bytes, bind_bytes,
-    cert_bytes, hex, replace_bytes, revoke_bytes, rotate_bytes, unhex, verify, viewset_hash,
+    cert_bytes, hex, replace_bytes, revoke_bytes, rotate_bytes, unhex, viewset_hash,
 };
 use rchat_e2ee::derive::{
     FILE_CHUNK, SasSide, call_secret, call_sig_input, file_chunks, fingerprint, frame_id,
@@ -18,7 +20,7 @@ use rchat_e2ee::derive::{
     seal_file, seal_item,
 };
 use rchat_e2ee::envelope::{
-    Aad, Envelope, Row, content_key, frank, open, scope_secret, seal, sig_input,
+    Aad, Envelope, Row, content_key, frank, open, scope_secret, seal, sig_input, sig_len,
 };
 use rchat_e2ee::ephemeral::{TIMERS, delete_at, step, timer_key};
 use rchat_e2ee::hpke;
@@ -49,14 +51,30 @@ fn key32(v: &Value, key: &str) -> [u8; 32] {
     unhex(text(v, key)).unwrap().try_into().unwrap()
 }
 
+/// The hybrid signing key of a seed, as devices and account keys are.
 fn signer(v: &Value, key: &str) -> SigningKey {
-    SigningKey::from_bytes(&key32(v, key))
+    SigningKey::from_seed(Suite::H1, &key32(v, key))
+}
+
+fn public(key: &SigningKey) -> Vec<u8> {
+    key.verifying_key().encode()
 }
 
 fn signed(key: &SigningKey, bytes: &[u8]) -> String {
-    let sig = key.sign(bytes).to_bytes();
-    assert!(verify(&key.verifying_key().to_bytes(), bytes, &sig));
+    let sig = key.sign(bytes).encode();
+    assert!(rchat_e2ee::profile::verify(&public(key), bytes, &sig));
     hex(&sig)
+}
+
+/// The account recovery key of a phrase: a bare Ed25519 key that signs bare.
+fn recovery(seed: &[u8]) -> SigningKey {
+    SigningKey::from_seed(Suite::C1, &purpose_key(seed, "account"))
+}
+
+fn bare_signed(key: &SigningKey, bytes: &[u8]) -> String {
+    let sig = key.sign(bytes);
+    assert!(key.verifying_key().verify(bytes, &sig).is_ok());
+    hex(sig.raw())
 }
 
 fn v1_inputs() -> Value {
@@ -162,14 +180,14 @@ fn v2(i: &Value) -> Value {
             let aad = aad_of(c);
             let inner = text(c, "inner").as_bytes();
             let device = signer(c, "device_seed");
-            let sig = device.sign(&sig_input(&aad, inner)).to_bytes();
+            let sig = device.sign(&sig_input(&aad, inner)).encode();
             let scope = scope_secret(&key32(c, "root"), text(c, "scope")).unwrap();
             let key = content_key(&scope, small("sender_leaf"));
             let nonce: [u8; 12] = unhex(text(c, "nonce")).unwrap().try_into().unwrap();
             let ciphertext = seal(&key, nonce, &aad, inner, &sig, pad_of(text(c, "pad"))).unwrap();
             assert_eq!(
-                open(&key, &nonce, &aad, &ciphertext),
-                Ok((inner.to_vec(), sig))
+                open(&key, &nonce, &aad, &ciphertext, sig_len(&public(&device))),
+                Ok((inner.to_vec(), sig.clone()))
             );
             let mut plaintext = u32::try_from(inner.len()).unwrap().to_be_bytes().to_vec();
             plaintext.extend_from_slice(inner);
@@ -263,7 +281,7 @@ fn v10_inputs() -> Value {
         "aek_seed": hex(&[0x11; 32]),
         "new_aek_seed": hex(&[0x22; 32]),
         "device_seed": hex(&[0x33; 32]),
-        "history_pub": hex(&(0x40..0x60).collect::<Vec<u8>>()),
+        "history_seed": hex(&(0x40..0x60).collect::<Vec<u8>>()),
         "username": "alice",
         "device_id": "000102030405060708090a0b0c0d0e0f",
         "new_device_id": "f0e0d0c0b0a090807060504030201000",
@@ -281,14 +299,17 @@ fn v10(i: &Value) -> Value {
     let new_aek = signer(i, "new_aek_seed");
     let device = signer(i, "device_seed");
     let (user, id) = (text(i, "username"), text(i, "device_id"));
-    let signature_pub = device.verifying_key().to_bytes();
+    let signature_pub = public(&device);
+    let history_pub = DecapsulationKey::from_seed(Suite::H1, &key32(i, "history_seed"))
+        .encapsulation_key()
+        .encode();
     let seq = |key| u32::try_from(number(i, key)).unwrap();
     let cert = cert_bytes(
         Kind::Device,
         user,
         id,
         &signature_pub,
-        &key32(i, "history_pub"),
+        &history_pub,
         number(i, "issued_at"),
         seq("identity_seq"),
     )
@@ -296,19 +317,14 @@ fn v10(i: &Value) -> Value {
     let account =
         account_bytes(user, i["approved_only"].as_bool().unwrap(), number(i, "at")).unwrap();
     let revoke = revoke_bytes(user, id, number(i, "at")).unwrap();
-    let rotate = rotate_bytes(
-        user,
-        &aek.verifying_key().to_bytes(),
-        &new_aek.verifying_key().to_bytes(),
-        seq("new_seq"),
-    )
-    .unwrap();
+    let rotate = rotate_bytes(user, &public(&aek), &public(&new_aek), seq("new_seq")).unwrap();
     let bind = bind_bytes(user, id, text(i, "nonce")).unwrap();
     let replace = replace_bytes(user, id, text(i, "new_device_id")).unwrap();
     json!({
-        "aek_pub": hex(&aek.verifying_key().to_bytes()),
-        "new_aek_pub": hex(&new_aek.verifying_key().to_bytes()),
+        "aek_pub": hex(&public(&aek)),
+        "new_aek_pub": hex(&public(&new_aek)),
         "signature_pub": hex(&signature_pub),
+        "history_pub": hex(&history_pub),
         "cert_bytes": hex(&cert),
         "cert_sig": signed(&aek, &cert),
         "account_bytes": hex(&account),
@@ -392,7 +408,7 @@ fn v11(i: &Value) -> Value {
             out
         })
         .collect();
-    json!({ "signature_pub": hex(&device.verifying_key().to_bytes()), "notices": notices })
+    json!({ "signature_pub": hex(&public(&device)), "notices": notices })
 }
 
 fn v12_inputs() -> Value {
@@ -404,7 +420,11 @@ fn v12_inputs() -> Value {
             "generation": generation,
             "compliance": compliance,
             "public": public,
-            "compliance_key": if compliance { hex(&[0xc5; 32]) } else { String::new() },
+            "compliance_key": if compliance {
+                hex(&SigningKey::from_seed(Suite::H1, &[0xc5; 32]).verifying_key().encode())
+            } else {
+                String::new()
+            },
         })
     };
     json!({ "cases": [
@@ -468,8 +488,8 @@ fn v13(i: &Value) -> Value {
 
 fn v4_inputs() -> Value {
     json!({ "cases": [
-        { "a": "alice", "a_aek": hex(&[0x11; 32]), "b": "bob", "b_aek": hex(&[0x22; 32]) },
-        { "a": "Zed", "a_aek": hex(&(0..32).collect::<Vec<u8>>()), "b": "amy", "b_aek": hex(&(32..64).collect::<Vec<u8>>()) },
+        { "a": "alice", "a_seed": hex(&[0x11; 32]), "b": "bob", "b_seed": hex(&[0x22; 32]) },
+        { "a": "Zed", "a_seed": hex(&(0..32).collect::<Vec<u8>>()), "b": "amy", "b_seed": hex(&(32..64).collect::<Vec<u8>>()) },
     ] })
 }
 
@@ -479,8 +499,10 @@ fn v4(i: &Value) -> Value {
         .unwrap()
         .iter()
         .map(|c| {
-            let (a, b) = (key32(c, "a_aek"), key32(c, "b_aek"));
+            let (a, b) = (public(&signer(c, "a_seed")), public(&signer(c, "b_seed")));
             json!({
+                "a_aek": hex(&a),
+                "b_aek": hex(&b),
                 "a_fingerprint": fingerprint(&a, text(c, "a")),
                 "b_fingerprint": fingerprint(&b, text(c, "b")),
                 "safety_number": safety_number((text(c, "a"), &a), (text(c, "b"), &b)),
@@ -591,20 +613,19 @@ fn v7_inputs() -> Value {
 fn v7(i: &Value) -> Value {
     let seed = unhex(text(i, "seed")).unwrap();
     let root = purpose_key(&seed, "e2ee");
-    let (sk, public) = phrase_key(&root).unwrap();
-    let recovery = SigningKey::from_bytes(&purpose_key(&seed, "account"));
+    let (sk, phrase_pub) = phrase_key(&root).unwrap();
     json!({
         "e2ee_root": hex(&root),
         "phrase_sk": hex(&sk),
-        "phrase_pub": hex(&public),
-        "recovery_pub": hex(&recovery.verifying_key().to_bytes()),
+        "phrase_pub": hex(&phrase_pub),
+        "recovery_pub": hex(&recovery(&seed).verifying_key().raw()),
     })
 }
 
-fn v8_header(identity: &SigningKey) -> String {
+fn v8_header(identity_seed: &[u8; 32]) -> String {
     json!({
         "v": 1,
-        "identity_sk": URL_SAFE_NO_PAD.encode(identity.to_bytes()),
+        "identity_sk": URL_SAFE_NO_PAD.encode(identity_seed),
         "identity_seq": 2,
         "items_keys": [
             { "version": 3, "key": URL_SAFE_NO_PAD.encode([0x23; 32]) },
@@ -616,16 +637,16 @@ fn v8_header(identity: &SigningKey) -> String {
 
 fn v8_inputs() -> Value {
     let seed = unhex(PHRASE_SEED).unwrap();
-    let (_, public) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
-    let identity = SigningKey::from_bytes(&[0x42; 32]);
-    let plain = v8_header(&identity);
+    let (_, phrase_pub) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
+    let identity_seed = [0x42; 32];
+    let plain = v8_header(&identity_seed);
     let info = header_info("alice", 3).unwrap();
-    let sealed = hpke::seal(&public, &info, &[], plain.as_bytes()).unwrap();
+    let sealed = hpke::seal(&phrase_pub, &info, &[], plain.as_bytes()).unwrap();
     json!({
         "seed": PHRASE_SEED,
         "username": "alice",
         "version": 3,
-        "identity_seed": hex(&identity.to_bytes()),
+        "identity_seed": hex(&identity_seed),
         "identity_seq": 2,
         "header": plain,
         "sealed": hex(&sealed),
@@ -634,16 +655,15 @@ fn v8_inputs() -> Value {
 
 fn v8(i: &Value) -> Value {
     let seed = unhex(text(i, "seed")).unwrap();
-    let (sk, public) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
-    let recovery = SigningKey::from_bytes(&purpose_key(&seed, "account"));
+    let (sk, phrase_pub) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
     let identity = signer(i, "identity_seed");
-    let identity_pub = identity.verifying_key().to_bytes();
+    let identity_pub = public(&identity);
     let username = text(i, "username");
     let version = u32::try_from(number(i, "version")).unwrap();
     let seq = u32::try_from(number(i, "identity_seq")).unwrap();
     let info = header_info(username, version).unwrap();
     let opened = hpke::open(&sk, &info, &[], &unhex(text(i, "sealed")).unwrap()).unwrap();
-    let pubs = backup_pubs_bytes(username, version, &public).unwrap();
+    let pubs = backup_pubs_bytes(username, version, &phrase_pub).unwrap();
     let vouched = aek_bytes(username, &identity_pub, seq).unwrap();
     json!({
         "info": hex(&info),
@@ -652,7 +672,7 @@ fn v8(i: &Value) -> Value {
         "pubs_bytes": hex(&pubs),
         "pubs_sig": signed(&identity, &pubs),
         "aek_bytes": hex(&vouched),
-        "aek_sig": signed(&recovery, &vouched),
+        "aek_sig": bare_signed(&recovery(&seed), &vouched),
     })
 }
 
@@ -1063,7 +1083,7 @@ fn v17(i: &Value) -> Value {
             json!({ "input": hex(&input), "sig": signed(&key, &input) })
         })
         .collect();
-    json!({ "signature_pub": hex(&key.verifying_key().to_bytes()), "frames": frames })
+    json!({ "signature_pub": hex(&public(&key)), "frames": frames })
 }
 
 type Vector = (&'static str, fn() -> Value, fn(&Value) -> Value);

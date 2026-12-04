@@ -542,12 +542,10 @@ export interface UploadedRow {
   trust: string
 }
 
-// A pending device's request to be approved: the key an approving device seals to and the code
-// it must send back, both shown in the device's QR.
+// A pending device's request to be approved: the code an approving device must send back, shown
+// in the device's QR beside a hash of the device's keys.
 export interface AskRow {
   v: 1
-  ephPub: string
-  eph: Sealed
   code: Sealed
 }
 
@@ -621,23 +619,29 @@ export const writeUploaded = (db: E2eeDb, row: UploadedRow) => writeMeta(db, 'up
 export const sealAsk = async (
   key: CryptoKey,
   device: string,
-  ephPub: string,
-  eph: Uint8Array,
   code: Uint8Array
 ): Promise<AskRow> => ({
   v: 1,
-  ephPub,
-  eph: await seal(key, deviceAad('ask eph', device), eph),
   code: await seal(key, deviceAad('ask code', device), code),
 })
 
-export const openAsk = async (key: CryptoKey, device: string, row: AskRow) => ({
-  eph: await unseal(key, deviceAad('ask eph', device), row.eph),
-  code: await unseal(key, deviceAad('ask code', device), row.code),
-})
+export const openAsk = (key: CryptoKey, device: string, row: AskRow) =>
+  unseal(key, deviceAad('ask code', device), row.code)
 
-export const readAsk = (db: E2eeDb) => readMeta<AskRow>(db, 'ask')
-export const writeAsk = (db: E2eeDb, row: AskRow | null) => writeMeta(db, 'ask', row)
+export const readAsk = (db: E2eeDb) => readMeta<AskRow>(db, 'approval code')
+export const writeAsk = (db: E2eeDb, row: AskRow | null) => writeMeta(db, 'approval code', row)
+
+// Drops what a device kept as itself, for the device that succeeds it in the same storage: its
+// groups' MLS states, its account key, its backup keys and its approval request. The epochs
+// it kept stay, so the content it read still opens.
+export const forgetOwnState = async (db: E2eeDb) => {
+  const t = tx(db, ['groups', 'meta'], 'readwrite')
+  await Promise.all([
+    t.objectStore('groups').clear(),
+    ...['identity', 'backup', 'ask', 'approval code'].map(k => t.objectStore('meta').delete(k)),
+  ])
+  await t.done
+}
 
 // What this device trusts about other accounts, one record per username.
 export const readTrust = async (db: E2eeDb): Promise<unknown[]> =>

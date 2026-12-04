@@ -2,6 +2,7 @@
 
 import { sha256 } from '../crypto/hash'
 import { b64u, cat, hex, lp, opaque, readOpaque, u32, u64, u8, unb64u, unhex, utf8 } from './bytes'
+import { isProfileKey } from './profile'
 
 // Who holds a leaf: an account's device, a guest, or the compliance member.
 export type Kind = 'd' | 'g' | 'c'
@@ -46,7 +47,7 @@ export const identityBytes = (id: Identity) =>
   utf8(`rchat1|${id.kind}|${id.username}|${id.deviceId}`)
 
 // What a group is bound to, carried in its context. `spaceId` is hex; `complianceKey` is
-// base64url, empty without compliance.
+// base64url with its suite id, empty without compliance.
 export interface RChatGroupFields {
   instance: string
   audience: 1 | 2 | 3
@@ -102,7 +103,8 @@ export const decodeRChatGroup = (b: Uint8Array): RChatGroupFields | null => {
   const open = flag()
   const key = read()
   if (!host || !space || !generation || compliance === null || open === null || !key) return null
-  if (at !== b.length || space.length !== 16 || key.length !== (compliance ? 32 : 0)) return null
+  if (at !== b.length || space.length !== 16) return null
+  if (compliance ? !isProfileKey(key) : key.length !== 0) return null
   if (audience !== 1 && audience !== 2 && audience !== 3) return null
   let instance: string
   try {
@@ -126,12 +128,7 @@ export const decodeRChatGroup = (b: Uint8Array): RChatGroupFields | null => {
 export const viewsetHash = (sortedLowercase: readonly string[]) =>
   hex(sha256(cat(lp('rchat viewset v1'), ...sortedLowercase.map(name => lp(name)))))
 
-const key32 = (k: Uint8Array) => {
-  if (k.length !== 32) throw new RangeError('Invalid key')
-  return k
-}
-
-// What an account identity key signs to certify a device's keys.
+// What an account identity key signs to certify a device's keys, each with its suite id.
 export const certBytes = (
   kind: Kind,
   username: string,
@@ -142,12 +139,12 @@ export const certBytes = (
   identitySeq: number
 ) =>
   cat(
-    lp('rchat device cert v1'),
+    lp('rchat device cert v2'),
     u8(KIND_BYTE[kind]),
     lp(username),
     lp(deviceId),
-    key32(signaturePub),
-    key32(historyPub),
+    lp(signaturePub),
+    lp(historyPub),
     u64(issuedAt),
     u32(identitySeq)
   )
@@ -166,7 +163,7 @@ export const rotateBytes = (
   oldPub: Uint8Array,
   newPub: Uint8Array,
   newSeq: number
-) => cat(lp('rchat identity rotate v1'), lp(username), key32(oldPub), key32(newPub), u32(newSeq))
+) => cat(lp('rchat identity rotate v2'), lp(username), lp(oldPub), lp(newPub), u32(newSeq))
 
 // What a device signs to bind a session to itself.
 export const bindBytes = (username: string, deviceId: string, nonce: string) =>
@@ -178,8 +175,8 @@ export const replaceBytes = (username: string, oldId: string, newId: string) =>
 
 // What the account identity key signs to name the key its backup header is sealed to.
 export const backupPubsBytes = (username: string, version: number, phrasePub: Uint8Array) =>
-  cat(lp('rchat backup pubs v1'), lp(username), u32(version), key32(phrasePub))
+  cat(lp('rchat backup pubs v2'), lp(username), u32(version), lp(phrasePub))
 
 // What the recovery key signs to vouch for the account identity key.
 export const aekBytes = (username: string, identityPub: Uint8Array, identitySeq: number) =>
-  cat(lp('rchat e2ee aek v1'), lp(username), key32(identityPub), u32(identitySeq))
+  cat(lp('rchat e2ee aek v2'), lp(username), lp(identityPub), u32(identitySeq))

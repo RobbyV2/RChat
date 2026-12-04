@@ -1,7 +1,9 @@
 //! The MLS profile: one ciphersuite, one group configuration, and the lifetimes of KeyPackages.
 //!
 //! The ciphersuite exchanges keys with X-Wing (X25519 and ML-KEM-768) and encrypts with
-//! AES-256-GCM, so messages recorded today stay private against a quantum computer.
+//! AES-256-GCM, so messages recorded today stay private against a quantum computer. Every
+//! signature key is a hybrid key (Ed25519 and ML-DSA-65, both must verify), carried under the
+//! ciphersuite's signature scheme.
 
 use openmls::prelude::{
     BasicCredential, Capabilities, Ciphersuite, CredentialType, Extension, ExtensionType,
@@ -11,6 +13,10 @@ use openmls::prelude::{
 };
 
 use crate::Error;
+use openmls::prelude::SignatureScheme;
+use openmls_traits::signatures::{Signer, SignerError};
+use rchat_crypto::Suite;
+use rchat_crypto::sig::{Signature, SigningKey, VerifyingKey};
 
 pub const SUITE: Ciphersuite = Ciphersuite::MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519;
 /// The private extension type that binds a group to its space.
@@ -36,7 +42,7 @@ pub fn capabilities() -> Capabilities {
 }
 
 /// The delivery service as a group names it.
-pub fn ds_sender(ds_pub: &[u8; 32]) -> ExternalSender {
+pub fn ds_sender(ds_pub: &[u8]) -> ExternalSender {
     ExternalSender::new(
         ds_pub.to_vec().into(),
         BasicCredential::new(DS_IDENTITY.to_vec()).into(),
@@ -45,7 +51,7 @@ pub fn ds_sender(ds_pub: &[u8; 32]) -> ExternalSender {
 
 /// The configuration of a new group: the delivery service as its one external sender, the
 /// required capabilities, and the group's binding (`rchat_group`, already encoded).
-pub fn create_config(ds_pub: &[u8; 32], rchat_group: &[u8]) -> Result<MlsGroupCreateConfig, Error> {
+pub fn create_config(ds_pub: &[u8], rchat_group: &[u8]) -> Result<MlsGroupCreateConfig, Error> {
     let extensions = Extensions::from_vec(vec![
         Extension::ExternalSenders(vec![ds_sender(ds_pub)]),
         Extension::RequiredCapabilities(RequiredCapabilitiesExtension::new(
@@ -93,5 +99,62 @@ pub fn lifetime(now: u64, days: u32) -> Result<Lifetime, Error> {
     Ok(Lifetime::init(not_before, not_after))
 }
 
-/// A device's MLS signature key pair.
-pub type SignatureKeys = openmls_basic_credential::SignatureKeyPair;
+/// The suite of every signature key in a group.
+pub const KEY_SUITE: Suite = Suite::H1;
+
+/// A signature key of the profile: the hybrid key of a 32-byte seed.
+pub struct SignatureKeys {
+    key: SigningKey,
+    public: Vec<u8>,
+}
+
+impl SignatureKeys {
+    pub fn from_seed(seed: &[u8; 32]) -> SignatureKeys {
+        let key = SigningKey::from_seed(KEY_SUITE, seed);
+        let public = key.verifying_key().encode();
+        SignatureKeys { key, public }
+    }
+
+    /// The public key with its suite id.
+    pub fn public(&self) -> &[u8] {
+        &self.public
+    }
+
+    /// Signs `msg`; the signature starts with its suite id. Callers put their own label in
+    /// `msg`.
+    pub fn sign_bytes(&self, msg: &[u8]) -> Vec<u8> {
+        self.key.sign(msg).encode()
+    }
+}
+
+impl Signer for SignatureKeys {
+    fn sign(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
+        Ok(self.sign_bytes(payload))
+    }
+
+    fn signature_scheme(&self) -> SignatureScheme {
+        SignatureScheme::ED25519
+    }
+}
+
+/// A signature key of the profile's suite, as a credential or a record carries it.
+pub fn key_of(bytes: &[u8]) -> Result<VerifyingKey, Error> {
+    match VerifyingKey::decode(bytes) {
+        Ok(key) if key.suite() == KEY_SUITE => Ok(key),
+        _ => Err(Error::Identity),
+    }
+}
+
+/// Whether bytes have the shape of a signature key of the profile's suite: its id and its
+/// length. Keys read out of a group already verified its signatures.
+pub fn key_shaped(bytes: &[u8]) -> bool {
+    bytes.first() == Some(&KEY_SUITE.id()) && bytes.len() == 1 + KEY_SUITE.info().verifying_key_len
+}
+
+/// Whether `sig` is a signature of the profile's suite over `msg` under `public`.
+pub fn verify(public: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    let Ok(key) = key_of(public) else {
+        return false;
+    };
+    Signature::decode(sig).is_ok_and(|sig| key.verify(msg, &sig).is_ok())
+}

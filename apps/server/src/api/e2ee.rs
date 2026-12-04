@@ -114,13 +114,63 @@ pub(crate) fn key32(text: &str, field: &str) -> Result<[u8; 32], ApiError> {
         .ok_or_else(|| ApiError::invalid(format!("{field} must be a base64url key"), field))
 }
 
-/// A 64-byte Ed25519 signature given as base64url without padding.
-pub(crate) fn sig64(text: &str, field: &str) -> Result<[u8; 64], ApiError> {
+/// A signature key of the encryption profile's suite, given as base64url without padding: a
+/// device's, an account's or the service's.
+pub(crate) struct SigKey {
+    key: rchat_crypto::sig::VerifyingKey,
+    bytes: Vec<u8>,
+}
+
+/// The text a signature that does not verify answers.
+pub(crate) const BAD_SIG: &str = "That signature doesn't verify";
+
+pub(crate) fn sig_key(text: &str, field: &str) -> Result<SigKey, ApiError> {
+    let bytes = URL_SAFE_NO_PAD.decode(text).ok();
+    let key = bytes
+        .as_deref()
+        .and_then(|b| rchat_e2ee::profile::key_of(b).ok());
+    match (bytes, key) {
+        (Some(bytes), Some(key)) => Ok(SigKey { key, bytes }),
+        _ => Err(ApiError::invalid(
+            format!("{field} must be a base64url key"),
+            field,
+        )),
+    }
+}
+
+impl SigKey {
+    /// The key with its suite id.
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Checks that `sig` (base64url) is this key's signature over `msg`. Refusals name `field`.
+    pub(crate) fn check(&self, msg: &[u8], sig: &str, field: &str) -> Result<(), ApiError> {
+        let sig = URL_SAFE_NO_PAD
+            .decode(sig)
+            .ok()
+            .and_then(|s| rchat_crypto::sig::Signature::decode(&s).ok())
+            .ok_or_else(|| {
+                ApiError::invalid(format!("{field} must be a base64url signature"), field)
+            })?;
+        match self.key.verify(msg, &sig) {
+            Ok(_) => Ok(()),
+            Err(_) => Err(ApiError::invalid(BAD_SIG, field)),
+        }
+    }
+}
+
+/// A key a device is sealed to, of the encryption profile's suite, given as base64url without
+/// padding. Answers it with its suite id.
+pub(crate) fn kem_key(text: &str, field: &str) -> Result<Vec<u8>, ApiError> {
     URL_SAFE_NO_PAD
         .decode(text)
         .ok()
-        .and_then(|b| <[u8; 64]>::try_from(b.as_slice()).ok())
-        .ok_or_else(|| ApiError::invalid(format!("{field} must be a base64url signature"), field))
+        .filter(|b| {
+            rchat_crypto::kem::EncapsulationKey::decode(b)
+                .is_ok_and(|k| k.suite() == rchat_e2ee::profile::KEY_SUITE)
+        })
+        .ok_or_else(|| ApiError::invalid(format!("{field} must be a base64url key"), field))
 }
 
 /// Whether `text` is a device id: 32 lowercase hex characters.

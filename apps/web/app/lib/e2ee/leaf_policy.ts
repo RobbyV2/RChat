@@ -1,9 +1,9 @@
 // Who may hold a leaf in an encrypted group, checked before every merge and over the whole tree
 // of a Welcome. A device leaf is approved when its account's identity key certifies the key it
 // signs with; unapproved ones pass with holds, anything else stops the group.
-import { ed25519 } from '@noble/curves/ed25519.js'
 import type { Directory } from '../api/gen'
 import { unb64u } from './bytes'
+import { verifyProfile } from './profile'
 import {
   NO_USERNAME,
   accountBytes,
@@ -66,12 +66,7 @@ export type Verdict = { ok: true; holds: Holds } | { ok: false; rule: Rule }
 const verify = (sig: string, msg: Uint8Array, key: string) => {
   const s = unb64u(sig)
   const k = unb64u(key)
-  if (!s || !k || s.length !== 64 || k.length !== 32) return false
-  try {
-    return ed25519.verify(s, msg, k)
-  } catch {
-    return false
-  }
+  return !!s && !!k && verifyProfile(k, msg, s)
 }
 
 // The device of `dir` behind the leaf, certified under `key`.
@@ -81,7 +76,7 @@ const certified = (dir: Directory, leaf: PolicyLeaf, key: string, live: boolean)
   if (live && d.state === 'revoked') return false
   const sig = unb64u(d.signature_pub)
   const history = unb64u(d.history_pub)
-  if (!sig || !history || sig.length !== 32 || history.length !== 32) return false
+  if (!sig || !history) return false
   const bytes = certBytes(
     leaf.kind,
     leaf.username,

@@ -15,7 +15,7 @@ use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 use utoipa::{IntoParams, ToSchema};
 
-use super::{device_id_ok, key32, sig64};
+use super::{BAD_SIG, SigKey, device_id_ok, kem_key, key32, sig_key};
 use crate::api::access::resolve_e2ee_peer;
 use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, Session, check};
 use crate::api::{ApiError, ApiErrorBody, Authed, NEXT_CURSOR, decode_cursor, encode_cursor};
@@ -41,7 +41,6 @@ const DEVICE_TAKEN: &str = "Device already registered";
 const TOO_MANY_DEVICES: &str = "Too many devices";
 const TOO_MANY_CHANGES: &str = "Too many device changes today. Try again tomorrow.";
 const TOO_MANY_BINDS: &str = "Too many sign-ins on this device today. Try again tomorrow.";
-const BAD_SIG: &str = "That signature doesn't verify";
 const BAD_CHALLENGE: &str = "That challenge expired. Try again.";
 const UNKNOWN_DEVICE: &str = "Unknown device";
 const NOT_FIRST: &str = "Approve this device from one of your devices";
@@ -59,17 +58,17 @@ fn per_day(n: u32) -> Policy {
     }
 }
 
-/// A device certificate: the account identity key's Ed25519 signature over
-/// `lp("rchat device cert v1") || u8 kind || lp(username) || lp(device_id) || signature_pub ||
-/// history_pub || u64 issued_at || u32 identity_seq`, where `lp` is a big-endian u16 length
-/// and the bytes, `kind` is `d` for an account device, and integers are big-endian.
+/// A device certificate: the account identity key's signature over `lp("rchat device cert v2")
+/// || u8 kind || lp(username) || lp(device_id) || lp(signature_pub) || lp(history_pub) || u64
+/// issued_at || u32 identity_seq`, where `lp` is a big-endian u16 length and the bytes, keys
+/// carry their suite id, `kind` is `d` for an account device, and integers are big-endian.
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
 pub struct Cert {
     /// Unix seconds when it was signed.
     pub issued_at: i64,
     /// The `identity_seq` of the key that signed it.
     pub identity_seq: i64,
-    /// The Ed25519 signature, base64url without padding.
+    /// The signature, with its suite id, base64url without padding.
     pub sig: String,
 }
 
@@ -83,9 +82,11 @@ pub struct Device {
     pub username: String,
     /// `device`, `guest` or `compliance`.
     pub kind: String,
-    /// The device's MLS signature key (Ed25519), base64url without padding.
+    /// The device's MLS signature key with its suite id (Ed25519 and ML-DSA-65; a bare Ed25519
+    /// key for a device made before them), base64url without padding.
     pub signature_pub: String,
-    /// The device's history key (X25519), base64url without padding.
+    /// The device's history key with its suite id (X-Wing; a bare X25519 key for a device made
+    /// before it), base64url without padding.
     pub history_pub: String,
     /// Its certificate by the account identity key; `null` while it is pending.
     pub cert: Option<Cert>,
@@ -142,22 +143,23 @@ async fn device_row(
         .transpose()
 }
 
-/// The account record: the identity key's Ed25519 signature over
-/// `lp("rchat account v1") || lp(username) || u8 approved_only || u64 at`.
+/// The account record: the identity key's signature over `lp("rchat account v1") ||
+/// lp(username) || u8 approved_only || u64 at`.
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
 pub struct AccountRecord {
     /// Only approved devices are added to groups.
     pub approved_only: bool,
     /// Unix seconds when it was signed; each new record must be later.
     pub at: i64,
-    /// The Ed25519 signature by the account identity key, base64url without padding.
+    /// The signature by the account identity key, with its suite id, base64url without padding.
     pub sig: String,
 }
 
 /// An account's encryption identity.
 #[derive(Serialize, ToSchema)]
 pub struct Account {
-    /// The account identity key (Ed25519), base64url without padding.
+    /// The account identity key with its suite id (Ed25519 and ML-DSA-65; a bare Ed25519 key
+    /// for one made before them), base64url without padding.
     pub identity_pub: String,
     /// How many identity keys the account has had.
     pub identity_seq: i64,
@@ -310,8 +312,9 @@ pub struct DeviceCert {
 pub struct IdentityRotation {
     /// The identity key being replaced; it must be the current one.
     pub old_pub: String,
-    /// The old key's signature over `lp("rchat identity rotate v1") || lp(username) || old_pub ||
-    /// new_pub || u32 new_seq`, when the device holds the old key.
+    /// The old key's signature over `lp("rchat identity rotate v2") || lp(username) ||
+    /// lp(old_pub) || lp(new_pub) || u32 new_seq`, when the device holds the old key and it is of
+    /// the new key's suite.
     #[serde(default)]
     pub sig: Option<String>,
 }
@@ -319,7 +322,8 @@ pub struct IdentityRotation {
 /// Setting or replacing the account identity key.
 #[derive(Deserialize, ToSchema)]
 pub struct IdentityPut {
-    /// The new identity key (Ed25519), base64url without padding.
+    /// The new identity key with its suite id (Ed25519 and ML-DSA-65), base64url without
+    /// padding.
     pub identity_pub: String,
     /// The account record signed by the new key.
     pub account: AccountRecord,
@@ -342,14 +346,11 @@ pub struct IdentityOut {
     pub identity_seq: i64,
 }
 
-fn account_ok(username: &str, key: &[u8; 32], record: &AccountRecord) -> Result<(), ApiError> {
+fn account_ok(username: &str, key: &SigKey, record: &AccountRecord) -> Result<(), ApiError> {
     let at = u64::try_from(record.at).map_err(|_| ApiError::invalid(BAD_SIG, "account"))?;
     let bytes = account_bytes(username, record.approved_only, at)
         .map_err(|_| ApiError::invalid(BAD_SIG, "account"))?;
-    match rchat_e2ee::codec::verify(key, &bytes, &sig64(&record.sig, "account")?) {
-        true => Ok(()),
-        false => Err(ApiError::invalid(BAD_SIG, "account")),
-    }
+    key.check(&bytes, &record.sig, "account")
 }
 
 /// Whether `cert` is the identity key `key` (`identity_seq` `seq`) certifying the device.
@@ -358,7 +359,7 @@ fn cert_ok(
     device_id: &str,
     signature_pub: &str,
     history_pub: &str,
-    key: &[u8; 32],
+    key: &SigKey,
     seq: i64,
     cert: &Cert,
 ) -> Result<(), ApiError> {
@@ -376,16 +377,13 @@ fn cert_ok(
         Kind::Device,
         username,
         device_id,
-        &key32(signature_pub, "signature_pub")?,
-        &key32(history_pub, "history_pub")?,
+        sig_key(signature_pub, "signature_pub")?.bytes(),
+        &kem_key(history_pub, "history_pub")?,
         issued_at,
         identity_seq,
     )
     .map_err(|_| bad())?;
-    match rchat_e2ee::codec::verify(key, &bytes, &sig64(&cert.sig, "cert")?) {
-        true => Ok(()),
-        false => Err(bad()),
-    }
+    key.check(&bytes, &cert.sig, "cert")
 }
 
 fn changed() -> ApiError {
@@ -397,7 +395,9 @@ fn changed() -> ApiError {
 /// Sets the account identity key, or replaces it with `rotation`. A first key fails with 409
 /// `Identity changed. Try again.` when the account already has one; a replacement does when
 /// `rotation.old_pub` is not the current key. `certs` re-certify the account's devices under
-/// the new key; devices left out keep a certificate the new key did not sign. Always needs
+/// the new key; devices left out keep a certificate the new key did not sign. Replacing a key of
+/// an older suite (a bare Ed25519 key) revokes every device of the account as `replaced`: each
+/// registers again under the new key. Always needs
 /// `reauth` (purpose `rotate_e2ee_identity`, the new key as context; `fresh_session` within 15
 /// minutes of sign-in counts). Emits `e2ee_identity`. Requires a bearer token. Strict and
 /// general rate-limit buckets.
@@ -415,7 +415,7 @@ pub(crate) async fn put_identity(
         reauth,
     } = req;
     let username = session.user.username.clone();
-    let key = key32(&identity_pub, "identity_pub")?;
+    let key = sig_key(&identity_pub, "identity_pub")?;
     account_ok(&username, &key, &account)?;
     if certs.len() > state.limits.e2ee_devices_per_account as usize {
         return Err(ApiError::invalid(TOO_MANY_DEVICES, "certs"));
@@ -439,6 +439,9 @@ pub(crate) async fn put_identity(
             .await?
             .map(|r| -> sqlx::Result<(String, i64)> { Ok((r.try_get(0)?, r.try_get(1)?)) })
             .transpose()?;
+    // A key of an older suite hands over to nothing: every device it certified is superseded by
+    // the enrollments under the new key.
+    let mut older = false;
     let (seq, old_pub, sig) = match (current, rotation) {
         (None, None) => {
             let added = sqlx::query("INSERT INTO e2ee_accounts(username, identity_pub, identity_seq, approved_only, account_sig, account_at, created_at) VALUES($1, $2, 1, $3, $4, $5, $6) ON CONFLICT(username) DO NOTHING")
@@ -458,14 +461,13 @@ pub(crate) async fn put_identity(
         }
         (Some((current, seq)), Some(IdentityRotation { old_pub, sig })) if current == old_pub => {
             let seq = seq + 1;
+            older = sig_key(&current, "identity_pub").is_err();
             if let Some(sig) = &sig {
-                let old = key32(&old_pub, "rotation")?;
+                let old = sig_key(&old_pub, "rotation")?;
                 let new_seq = u32::try_from(seq).map_err(|_| changed())?;
-                let bytes = rotate_bytes(&username, &old, &key, new_seq)
+                let bytes = rotate_bytes(&username, old.bytes(), key.bytes(), new_seq)
                     .map_err(|_| ApiError::invalid(BAD_SIG, "rotation"))?;
-                if !rchat_e2ee::codec::verify(&old, &bytes, &sig64(sig, "rotation")?) {
-                    return Err(ApiError::invalid(BAD_SIG, "rotation"));
-                }
+                old.check(&bytes, sig, "rotation")?;
             }
             let moved = sqlx::query("UPDATE e2ee_accounts SET identity_pub = $2, identity_seq = $3, approved_only = $4, account_sig = $5, account_at = $6, rotated_at = $7 WHERE username = $1 AND identity_pub = $8 AND identity_seq = $9")
                 .bind(&username)
@@ -486,6 +488,10 @@ pub(crate) async fn put_identity(
             (seq, Some(old_pub), sig)
         }
         (Some(_), _) | (None, Some(_)) => return Err(changed()),
+    };
+    let superseded = match older {
+        true => crate::e2ee::sessions::revoke_all(&mut tx, &username, "replaced", t).await?,
+        false => Vec::new(),
     };
     for DeviceCert { device_id, cert } in &certs {
         let row = sqlx::query("SELECT signature_pub, history_pub FROM e2ee_devices WHERE id = $1 AND username = $2 AND kind = 'device' AND state <> 'revoked'")
@@ -521,6 +527,10 @@ pub(crate) async fn put_identity(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    if !superseded.is_empty() {
+        let gone: Vec<(String, &str)> = superseded.into_iter().map(|id| (id, "revoked")).collect();
+        crate::e2ee::sessions::announce(&state, &username, &gone).await?;
+    }
     let peers = peers(&state.db, &username).await.unwrap_or_default();
     state.hub.broadcast(WsEvent::E2eeIdentity {
         username,
@@ -555,7 +565,7 @@ pub(crate) async fn put_account(
         .await?
         .ok_or_else(crate::api::access::not_found)?;
     let (identity_pub, at): (String, i64) = (row.try_get(0)?, row.try_get(1)?);
-    account_ok(username, &key32(&identity_pub, "identity_pub")?, &record)?;
+    account_ok(username, &sig_key(&identity_pub, "identity_pub")?, &record)?;
     let stored = sqlx::query("UPDATE e2ee_accounts SET approved_only = $2, account_sig = $3, account_at = $4 WHERE username = $1 AND identity_pub = $5 AND account_at < $4")
         .bind(username)
         .bind(i64::from(record.approved_only))
@@ -576,8 +586,8 @@ pub(crate) async fn put_account(
 pub struct Replaces {
     /// The replaced device, one of the account's.
     pub device_id: String,
-    /// The replaced device's signature over `lp("rchat device replace v1") || lp(username) ||
-    /// lp(old_id) || lp(new_id)`.
+    /// The replaced device's signature, with its suite id, over `lp("rchat device replace v1")
+    /// || lp(username) || lp(old_id) || lp(new_id)`, base64url without padding.
     pub sig: String,
 }
 
@@ -586,9 +596,10 @@ pub struct Replaces {
 pub struct DeviceNew {
     /// 32 lowercase hex characters the device chose.
     pub device_id: String,
-    /// The device's MLS signature key (Ed25519), base64url without padding.
+    /// The device's MLS signature key with its suite id (Ed25519 and ML-DSA-65), base64url
+    /// without padding.
     pub signature_pub: String,
-    /// The device's history key (X25519), base64url without padding.
+    /// The device's history key with its suite id (X-Wing), base64url without padding.
     pub history_pub: String,
     /// The device's name, 1 to 64 characters, shown only to its account.
     pub label: String,
@@ -681,8 +692,8 @@ pub(crate) async fn register_device(
             "device_id",
         ));
     }
-    let signing = key32(&signature_pub, "signature_pub")?;
-    key32(&history_pub, "history_pub")?;
+    let signing = sig_key(&signature_pub, "signature_pub")?;
+    kem_key(&history_pub, "history_pub")?;
     let label = label_of(&label)?;
     let share = match (shared, share) {
         (true, Some(share)) => {
@@ -706,7 +717,7 @@ pub(crate) async fn register_device(
         kind: Kind::Device,
         username: &username,
         device_id: &device_id,
-        signature_pub: &signing,
+        signature_pub: signing.bytes(),
     };
     let mut checked = packages
         .iter()
@@ -747,12 +758,10 @@ pub(crate) async fn register_device(
                 .fetch_optional(&mut *tx)
                 .await?
                 .ok_or_else(|| ApiError::invalid(UNKNOWN_DEVICE, "replaces"))?;
-            let old_key = key32(&row.try_get::<String, _>(0)?, "replaces")?;
+            let old_key = sig_key(&row.try_get::<String, _>(0)?, "replaces")?;
             let bytes = replace_bytes(&username, old, &device_id)
                 .map_err(|_| ApiError::invalid(BAD_SIG, "replaces"))?;
-            if !rchat_e2ee::codec::verify(&old_key, &bytes, &sig64(sig, "replaces")?) {
-                return Err(ApiError::invalid(BAD_SIG, "replaces"));
-            }
+            old_key.check(&bytes, sig, "replaces")?;
             sqlx::query("UPDATE e2ee_devices SET state = 'revoked', revoked_reason = 'replaced', revoked_at = $2, session = NULL, share = NULL WHERE id = $1")
                 .bind(old)
                 .bind(t)
@@ -791,7 +800,7 @@ pub(crate) async fn register_device(
                 &device_id,
                 &signature_pub,
                 &history_pub,
-                &key32(&identity_pub, "identity_pub")?,
+                &sig_key(&identity_pub, "identity_pub")?,
                 seq,
                 cert,
             )?;
@@ -922,13 +931,7 @@ pub(crate) async fn bind(
     }
     let bytes = bind_bytes(&session.user.username, &id, &req.nonce)
         .map_err(|_| ApiError::invalid(BAD_SIG, "sig"))?;
-    if !rchat_e2ee::codec::verify(
-        &key32(&signature_pub, "signature_pub")?,
-        &bytes,
-        &sig64(&req.sig, "sig")?,
-    ) {
-        return Err(ApiError::invalid(BAD_SIG, "sig"));
-    }
+    sig_key(&signature_pub, "signature_pub")?.check(&bytes, &req.sig, "sig")?;
     BINDS
         .take(&state, &id, per_day(state.limits.e2ee_binds_per_day), 1.0)
         .await
@@ -1126,12 +1129,12 @@ pub(crate) async fn upload_keypackages(
         ));
     }
     let t = state.clock.unix();
-    let signing = key32(&signature_pub, "signature_pub")?;
+    let signing = sig_key(&signature_pub, "signature_pub")?;
     let owner = Owner {
         kind: Kind::Device,
         username: &session.user.username,
         device_id: &id,
-        signature_pub: &signing,
+        signature_pub: signing.bytes(),
     };
     let mut checked = req
         .keypackages
@@ -1213,7 +1216,7 @@ pub(crate) async fn approve(
         &id,
         &signature_pub,
         &history_pub,
-        &key32(&identity_pub, "identity_pub")?,
+        &sig_key(&identity_pub, "identity_pub")?,
         seq,
         &req.cert,
     )?;
@@ -1380,13 +1383,7 @@ pub(crate) async fn revoke(
                         .map_err(|_| ApiError::invalid(BAD_SIG, "record"))?;
                     let bytes = rchat_e2ee::codec::revoke_bytes(&username, &id, at)
                         .map_err(|_| ApiError::invalid(BAD_SIG, "record"))?;
-                    if !rchat_e2ee::codec::verify(
-                        &key32(&identity_pub, "identity_pub")?,
-                        &bytes,
-                        &sig64(&record.sig, "record")?,
-                    ) {
-                        return Err(ApiError::invalid(BAD_SIG, "record"));
-                    }
+                    sig_key(&identity_pub, "identity_pub")?.check(&bytes, &record.sig, "record")?;
                 }
                 (None, Some(reauth)) => {
                     check(

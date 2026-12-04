@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import { hex, utf8 } from '../e2ee/bytes'
 import { encodeRChatGroup } from '../e2ee/certs'
 import { E2EE_MODULE, NO_E2EE, e2eeModule, loadE2ee, unloadE2ee, type E2eeWasm } from '../e2ee/wasm'
@@ -63,7 +63,7 @@ test('a device signs with its leaf key, makes KeyPackages and keeps a group as a
   const id = '0a'.repeat(16)
   const device = new MlsDevice('alice', id)
   const message = utf8('rchat test v1')
-  expect(ed25519.verify(device.sign(message), message, device.signaturePub())).toBe(true)
+  expect(hybrid.verify(device.sign(message), message, device.signaturePub())).toBe(true)
   expect(() => new MlsDevice('Alice', id)).toThrow('Invalid credential identity')
   expect(() => new MlsDevice('alice', 'short')).toThrow('Invalid credential identity')
 
@@ -83,7 +83,9 @@ test('a device signs with its leaf key, makes KeyPackages and keeps a group as a
     public: false,
     complianceKey: '',
   })
-  const dsPub = new Uint8Array(32).fill(5)
+  const bare = new Uint8Array(32).fill(5)
+  expect(() => device.createGroup(gid, ext, bare)).toThrow('Invalid group binding')
+  const dsPub = hybrid.getPublicKey(bare)
   const made = device.createGroup(gid, ext, dsPub)
   expect(made.groupInfo.length).toBeGreaterThan(200)
   expect(made.tree.length).toBeGreaterThan(100)

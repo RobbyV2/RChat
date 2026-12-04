@@ -19,6 +19,7 @@ import { decodeRChatGroup, encodeRChatGroup, type RChatGroupFields } from './cer
 import { checkLeaves, type Holds, type PolicyLeaf, type Rule, type TrustView } from './leaf_policy'
 import type { Mls, MemberLeaf, OwnCommit, StagedCommit } from './mls_client'
 import type { Scope } from './envelope'
+import { profileKeyText } from './profile'
 
 export type GroupState = 'live' | 'waiting' | 'paused' | 'resyncing' | 'catching_up'
 
@@ -258,8 +259,10 @@ export function sync(deps: SyncDeps) {
     return d
   }
 
+  // The site with the delivery service's key, read again when the one held is missing or not of
+  // the profile's suite (a copy of the instance's document from before its keys changed).
   const siteWithKey = async () => {
-    if (!deps.site().dsKey) await deps.refreshSite?.().catch(() => {})
+    if (!profileKeyText(deps.site().dsKey ?? '')) await deps.refreshSite?.().catch(() => {})
     return deps.site()
   }
 
@@ -569,7 +572,8 @@ export function sync(deps: SyncDeps) {
         const site = await siteWithKey()
         const audience = AUDIENCE[ev.audience]
         const complianceKey = ev.compliance ? site.complianceKey : ''
-        if (!site.dsKey || !audience || complianceKey === null) return false
+        if (!site.dsKey || !profileKeyText(site.dsKey) || !audience || complianceKey === null)
+          return false
         const v = await viewOf(ev.group, true)
         const ext = encodeRChatGroup({
           instance: site.host,

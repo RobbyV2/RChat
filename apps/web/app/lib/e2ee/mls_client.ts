@@ -29,6 +29,8 @@ type Calls = { [K in Exclude<keyof Engine, 'start' | 'close'>]: Engine[K] }
 const CALLS = [
   'device',
   'newDevice',
+  'older',
+  'retire',
   'unlock',
   'sign',
   'keyPackages',

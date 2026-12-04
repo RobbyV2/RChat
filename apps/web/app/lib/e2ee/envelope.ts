@@ -3,10 +3,10 @@
 
 import { hmac } from '../crypto/hash'
 import { hkdfExpand } from '../crypto/kdf'
-import { ed25519 } from '@noble/curves/ed25519.js'
 import { int, jsonObject, jsonOr, lit, merged, obj, str } from '../schema'
 import { b64u, cat, hex, lp, opaque, readOpaque, u32, u64, u8, unb64u, unhex, utf8 } from './bytes'
 import type { Pad } from './notices'
+import { SIG_LEN, sigLenOf, verifyLeaf } from './profile'
 
 // 1 message, 2 edit, 3 react, 4 vote, 5 poll close.
 export type Row = 1 | 2 | 3 | 4 | 5
@@ -45,7 +45,6 @@ export interface Inner {
 // The most bytes a padded plaintext holds.
 export const ENVELOPE_MAX = 65_536
 
-const SIG_LEN = 64
 const TAG_LEN = 16
 const FIVE_MINUTES = 300
 
@@ -93,11 +92,11 @@ export const bucket = (pad: Pad, len: number): number | null => {
   return size <= ENVELOPE_MAX ? size : null
 }
 
-const plainLen = (inner: number) => 4 + inner + SIG_LEN
+const plainLen = (inner: number, sigLen = SIG_LEN) => 4 + inner + sigLen
 
 // The padded bytes that are encrypted; null when they pass the most an envelope holds.
 export const plaintext = (inner: Uint8Array, sig: Uint8Array, pad: Pad): Uint8Array | null => {
-  const size = bucket(pad, plainLen(inner.length))
+  const size = bucket(pad, plainLen(inner.length, sig.length))
   if (size === null || sig.length !== SIG_LEN) return null
   const out = new Uint8Array(size)
   out.set(cat(u32(inner.length), inner, sig))
@@ -272,18 +271,13 @@ export const open = async (o: {
   }
   if (plain.length < 4) return fail
   const len = new DataView(plain.buffer, plain.byteOffset, 4).getUint32(0)
-  if (plain.length < plainLen(len) || plain.subarray(plainLen(len)).some(b => b !== 0)) return fail
+  const end = plainLen(len, sigLenOf(o.signer.pub))
+  if (plain.length < end || plain.subarray(end).some(b => b !== 0)) return fail
   const raw = plain.subarray(4, 4 + len)
-  const sig = plain.slice(4 + len, plainLen(len))
+  const sig = plain.slice(4 + len, end)
   const inner = parseInner(raw)
   if (!inner) return fail
-  let signed: boolean
-  try {
-    signed = ed25519.verify(sig, sigInput(aad, raw), o.signer.pub)
-  } catch {
-    signed = false
-  }
-  if (!signed) return { ok: false, reason: 'signature' }
+  if (!verifyLeaf(o.signer.pub, sigInput(aad, raw), sig)) return { ok: false, reason: 'signature' }
   const fk = unb64u(inner.fk)
   if (!fk || fk.length !== 32 || frankOf(fk, aad, raw) !== o.frank)
     return { ok: false, reason: 'frank' }

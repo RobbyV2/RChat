@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
+import { historyPubOf } from '../e2ee/profile'
 import { b64u, hex, unhex, utf8 } from '../e2ee/bytes'
 import {
   aadBytes,
@@ -52,8 +53,8 @@ const bytes = (s: string) => {
 
 // The signature the vector records: made again from the seed, and accepted under the key.
 const signed = (seed: Uint8Array, message: Uint8Array) => {
-  const sig = ed25519.sign(message, seed)
-  expect(ed25519.verify(sig, message, ed25519.getPublicKey(seed))).toBe(true)
+  const sig = hybrid.sign(message, seed)
+  expect(hybrid.verify(sig, message, hybrid.getPublicKey(seed))).toBe(true)
   return hex(sig)
 }
 
@@ -63,7 +64,7 @@ test('V10: certificate, account, revocation, rotation, bind and replace bytes', 
       aek_seed: string
       new_aek_seed: string
       device_seed: string
-      history_pub: string
+      history_seed: string
       username: string
       device_id: string
       new_device_id: string
@@ -79,15 +80,16 @@ test('V10: certificate, account, revocation, rotation, bind and replace bytes', 
   const i = v.in
   const aek = bytes(i.aek_seed)
   const device = bytes(i.device_seed)
-  const aekPub = ed25519.getPublicKey(aek)
-  const newAekPub = ed25519.getPublicKey(bytes(i.new_aek_seed))
-  const signaturePub = ed25519.getPublicKey(device)
+  const aekPub = hybrid.getPublicKey(aek)
+  const newAekPub = hybrid.getPublicKey(bytes(i.new_aek_seed))
+  const signaturePub = hybrid.getPublicKey(device)
+  const historyPub = historyPubOf(bytes(i.history_seed))
   const cert = certBytes(
     'd',
     i.username,
     i.device_id,
     signaturePub,
-    bytes(i.history_pub),
+    historyPub,
     i.issued_at,
     i.identity_seq
   )
@@ -100,6 +102,7 @@ test('V10: certificate, account, revocation, rotation, bind and replace bytes', 
     aek_pub: hex(aekPub),
     new_aek_pub: hex(newAekPub),
     signature_pub: hex(signaturePub),
+    history_pub: hex(historyPub),
     cert_bytes: hex(cert),
     cert_sig: signed(aek, cert),
     account_bytes: hex(account),
@@ -131,7 +134,7 @@ test('V11: notice signatures, the chain of three and a change of managers', () =
     }
   >('v11')
   const device = bytes(v.in.device_seed)
-  expect(hex(ed25519.getPublicKey(device))).toBe(v.out.signature_pub)
+  expect(hex(hybrid.getPublicKey(device))).toBe(v.out.signature_pub)
   let prev = ''
   const notices = v.in.bodies.map(text => {
     const body = utf8(text)
@@ -245,7 +248,7 @@ test('V2: the padded plaintext and the envelope, without and with a timer', asyn
     const aad = aadBytes(f)
     const raw = utf8(c.inner)
     const seed = bytes(c.device_seed)
-    const sig = ed25519.sign(sigInput(aad, raw), seed)
+    const sig = hybrid.sign(sigInput(aad, raw), seed)
     expect(hex(aad)).toBe(want.aad)
     expect(hex(sig)).toBe(want.sig)
     expect(hex(plaintext(raw, sig, c.pad)!)).toBe(want.plaintext)
@@ -256,7 +259,7 @@ test('V2: the padded plaintext and the envelope, without and with a timer', asyn
       root,
       f,
       inner,
-      sign: async m => ed25519.sign(m, seed),
+      sign: async m => hybrid.sign(m, seed),
       pad: c.pad,
       nonce: bytes(c.nonce),
     })
@@ -264,7 +267,7 @@ test('V2: the padded plaintext and the envelope, without and with a timer', asyn
     expect(want.base64).toBe(b64u(bytes(want.envelope)))
     const header = decodeEnvelope(bytes(want.envelope))!
     expect(hex(encodeEnvelope(header))).toBe(want.envelope)
-    const signer = { pub: ed25519.getPublicKey(seed), username: inner.from.u, device: inner.from.d }
+    const signer = { pub: hybrid.getPublicKey(seed), username: inner.from.u, device: inner.from.d }
     const opened = await open({ root, env: want.base64, f, frank: sealed!.frank, signer })
     expect(opened).toMatchObject({ ok: true, inner })
   }

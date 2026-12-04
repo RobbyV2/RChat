@@ -3,7 +3,9 @@
 // filled. The account key and the items keys stay in the worker; the page holds only what the
 // phrase gives.
 import { hkdfExpand } from '../crypto/kdf'
-import { ed25519, x25519 } from '@noble/curves/ed25519.js'
+import { classical, signer, verify } from '../crypto/sig'
+import { SUITE } from '../crypto/suite'
+import { x25519 } from '@noble/curves/ed25519.js'
 import type {
   BackupOut,
   BackupPut,
@@ -22,6 +24,7 @@ import type { Page } from '../lists'
 import { b64u, lp, unb64u } from './bytes'
 import { aekBytes, backupPubsBytes } from './certs'
 import type { Mls } from './mls_client'
+import { isProfileKey, verifyProfile } from './profile'
 
 export const MISMATCH =
   "This backup doesn't match your phrase. Don't trust this server's encryption state."
@@ -54,18 +57,31 @@ export const phraseKeys = (seed: Uint8Array): PhraseKeys => {
     sk,
     pub: x25519.getPublicKey(sk),
     recovery,
-    recoveryPub: ed25519.getPublicKey(recovery),
+    recoveryPub: recoverySigner(recovery, k => k.publicKey().subarray(1)),
   }
+}
+
+// The account recovery key of a phrase: a bare Ed25519 key, whose signatures are bare too.
+const recoverySigner = <T>(recovery: Uint8Array, use: (k: ReturnType<typeof signer>) => T): T => {
+  const key = signer(SUITE.c1, recovery)
+  try {
+    return use(key)
+  } finally {
+    key.free()
+  }
+}
+
+const recoverySign = (recovery: Uint8Array, msg: Uint8Array) =>
+  recoverySigner(recovery, k => k.sign(msg).subarray(1))
+
+const recoveryVouched = (sig: string, msg: Uint8Array, key: Uint8Array) => {
+  const s = unb64u(sig)
+  return !!s && verify(classical(key), msg, classical(s)).ok
 }
 
 const verifies = (sig: string, msg: Uint8Array, key: Uint8Array) => {
   const s = unb64u(sig)
-  if (!s || s.length !== 64 || key.length !== 32) return false
-  try {
-    return ed25519.verify(s, msg, key)
-  } catch {
-    return false
-  }
+  return !!s && verifyProfile(key, msg, s)
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
@@ -86,12 +102,12 @@ export const headerTrusted = (
 ) => {
   const aek = unb64u(o.identityPub)
   const phrase = unb64u(b.phrase_pub)
-  if (!aek || aek.length !== 32 || !phrase || !sameBytes(phrase, o.keys.pub)) return false
+  if (!aek || !isProfileKey(aek) || !phrase || !sameBytes(phrase, o.keys.pub)) return false
   if (b.version < (o.marks?.backupVersion ?? 0) || o.identitySeq < (o.marks?.identitySeq ?? 0))
     return false
   return (
     verifies(b.pubs_sig, backupPubsBytes(o.username, b.version, phrase), aek) &&
-    verifies(b.aek_sig, aekBytes(o.username, aek, o.identitySeq), o.keys.recoveryPub)
+    recoveryVouched(b.aek_sig, aekBytes(o.username, aek, o.identitySeq), o.keys.recoveryPub)
   )
 }
 
@@ -156,7 +172,7 @@ const proof = async (
   context: string
 ): Promise<ReAuthBody> => {
   const { nonce, username } = await d.ds.challenge(d.username)
-  const sig = ed25519.sign(phraseMessage(purpose, username, nonce, context), recovery)
+  const sig = recoverySign(recovery, phraseMessage(purpose, username, nonce, context))
   return { phrase: { nonce, sig: b64u(sig) } }
 }
 
@@ -176,7 +192,7 @@ export async function makeBackup(d: BackupDeps, seed: Uint8Array): Promise<void>
     const aek = unb64u(me.account.identity_pub)
     if (!aek) throw new Error('This account has no key')
     const aekSig = b64u(
-      ed25519.sign(aekBytes(d.username, aek, me.account.identity_seq), keys.recovery)
+      recoverySign(keys.recovery, aekBytes(d.username, aek, me.account.identity_seq))
     )
     const sealed = await d.mls.sealBackup(d.username, version, phrasePub)
     try {
@@ -210,7 +226,7 @@ export async function resealBackup(
   const marks = await d.mls.marks()
   const aek = unb64u(account.identityPub)
   const phrase = unb64u(live.phrase_pub)
-  if (!aek || aek.length !== 32 || !phrase || phrase.length !== 32) return 'mismatch'
+  if (!aek || !isProfileKey(aek) || !phrase || phrase.length !== 32) return 'mismatch'
   if (live.version < (marks?.backupVersion ?? 0)) return 'mismatch'
   if (marks?.phrasePub && marks.phrasePub !== live.phrase_pub) return 'mismatch'
   if (!verifies(live.pubs_sig, backupPubsBytes(d.username, live.version, phrase), aek))

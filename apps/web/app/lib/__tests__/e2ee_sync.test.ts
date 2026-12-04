@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import type { GroupView, Handshake } from '../api/gen'
 import { b64u, hex } from '../e2ee/bytes'
 import { encodeRChatGroup, type RChatGroupFields } from '../e2ee/certs'
@@ -13,7 +13,7 @@ import { sync, type Progress, type SyncApi, type SyncDeps } from '../e2ee/sync'
 import { E2EE_MODULE, type E2eeWasm } from '../e2ee/wasm'
 import { built } from './helpers/perms'
 
-const DS = b64u(ed25519.getPublicKey(new Uint8Array(32).fill(3)))
+const DS = b64u(hybrid.getPublicKey(new Uint8Array(32).fill(3)))
 const SPACE = 'ab'.repeat(16)
 const ME = { username: 'alice', device: 'a1'.repeat(16) }
 
@@ -204,7 +204,7 @@ const device = (added: Record<string, MemberLeaf[]> = {}) => {
     members: async () => [],
     binding: async () => ({
       ext,
-      externalSenders: [hex(ed25519.getPublicKey(new Uint8Array(32).fill(3)))],
+      externalSenders: [hex(hybrid.getPublicKey(new Uint8Array(32).fill(3)))],
     }),
     drop: async gid => {
       groups.delete(gid)
@@ -215,7 +215,9 @@ const device = (added: Record<string, MemberLeaf[]> = {}) => {
   return { mls, groups, committed, merges }
 }
 
-const world = (o: { added?: Record<string, MemberLeaf[]> } = {}) => {
+const world = (o: { added?: Record<string, MemberLeaf[]>; dsKey?: string } = {}) => {
+  let dsKey = o.dsKey ?? DS
+  let refreshed = 0
   const d = ds()
   const dev = device(o.added)
   const waits: number[] = []
@@ -228,7 +230,7 @@ const world = (o: { added?: Record<string, MemberLeaf[]> } = {}) => {
     self: ME,
     site: () => ({
       host: 'chat.example.com',
-      dsKey: DS,
+      dsKey,
       complianceKey: null,
       limits: {
         catchup_max_mib: 64,
@@ -245,6 +247,10 @@ const world = (o: { added?: Record<string, MemberLeaf[]> } = {}) => {
     random: () => 0.5,
     holds: (_gid, h) => holds.push(h),
     progress: p => progress.push(p),
+    refreshSite: async () => {
+      refreshed += 1
+      dsKey = DS
+    },
   })
   // A group this device kept at `epoch`, having read the log up to `after`.
   const held = async (gid: string, epoch: number, after: number, at = 0) => {
@@ -268,6 +274,7 @@ const world = (o: { added?: Record<string, MemberLeaf[]> } = {}) => {
     holds,
     progress,
     held,
+    refreshed: () => refreshed,
     tick: (ms: number) => {
       now += ms
     },
@@ -441,6 +448,29 @@ describe('group sync', () => {
     expect(await w.s.onCreateRequest({ ...ev, group: gidOf(2) })).toBe(false)
     expect(w.s.status(gidOf(2))).toBeNull()
     expect(w.dev.groups.has(gidOf(2))).toBe(false)
+  })
+
+  test('a held delivery key of another suite is read again before a group is made', async () => {
+    const w = world({ dsKey: b64u(new Uint8Array(32).fill(3)) })
+    const made: string[] = []
+    const create = w.dev.mls.create
+    w.dev.mls.create = async (gid, ext, dsKey) => {
+      made.push(dsKey)
+      return create(gid, ext, dsKey)
+    }
+    w.d.add(gidOf(1))
+    await w.s.start()
+    const ev = {
+      space: SPACE,
+      audience: 'dm',
+      compliance: false,
+      public: false,
+      device_id: ME.device,
+    }
+    expect(await w.s.onCreateRequest({ ...ev, group: gidOf(1) })).toBe(true)
+    expect(w.refreshed()).toBe(1)
+    expect(made).toEqual([DS])
+    expect(w.s.status(gidOf(1))).toEqual({ epoch: 0, state: 'live' })
   })
 
   test('KeyPackages are topped up below half the stock, the last-resort one at two weeks', async () => {

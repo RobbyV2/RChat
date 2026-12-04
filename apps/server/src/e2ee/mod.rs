@@ -33,8 +33,8 @@ pub mod trees;
 /// The settings key the compliance service writes its public key to when it starts.
 const COMPLIANCE_KEY: &str = "e2ee_compliance_key";
 
-/// The delivery service's keys: the Ed25519 key it signs proposals with (the groups'
-/// external sender) and the secret it binds commits with.
+/// The delivery service's keys: the signature key it signs proposals with (the groups'
+/// external sender), made from its stored seed, and the secret it binds commits with.
 pub struct DsKeys {
     pub signer: DsSigner,
     pub commit_secret: [u8; 32],

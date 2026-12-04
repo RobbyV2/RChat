@@ -3,11 +3,14 @@
 // calls the page sends through `mls_client.ts`. Raw key bytes exist only here.
 import { sha256 } from '../crypto/hash'
 import { cryptoModule, ready as cryptoReady } from '../crypto/load'
-import { ed25519, x25519 } from '@noble/curves/ed25519.js'
+import { decapsulator, hpkeOpen, hpkeSeal } from '../crypto/kem'
+import { isRefused, type Refusal } from '../crypto/suite'
 import { b64u, hex, unb64u, unhex, utf8 } from './bytes'
 import { accountBytes, certBytes, revokeBytes, rotateBytes } from './certs'
+import { KEY_SUITE, historyPubOf, profileKeyText, signWith, signaturePubOf } from './profile'
 import {
   dropGroup,
+  forgetOwnState,
   groupFacts,
   groupIds,
   groupMetas,
@@ -126,10 +129,9 @@ export interface DeviceInfo {
 // What an approval bundle opened to: installed, or not from the device that read this QR.
 export type Received = 'installed' | 'bad_code'
 
-// What a pending device shows in its QR besides its own keys: the key an approving device
-// seals to and the code it must send back, base64url.
+// What a pending device shows in its QR besides a hash of its keys: the code an approving
+// device must send back, base64url.
 export interface Ask {
-  ephPub: string
   code: string
 }
 
@@ -138,7 +140,6 @@ export interface Scanned {
   deviceId: string
   signaturePub: string
   historyPub: string
-  ephPub: string
   code: string
 }
 
@@ -280,6 +281,18 @@ const key32 = (t: string) => {
   const b = unb64u(t)
   if (!b || b.length !== 32) throw new Error('Invalid key')
   return b
+}
+
+const keyBytes = (t: string) => {
+  const b = unb64u(t)
+  if (!b || !b.length) throw new Error('Invalid key')
+  return b
+}
+
+// What a crypto module step gave, or its refusal as an error.
+const unrefused = (out: Uint8Array | { refused: Refusal }): Uint8Array => {
+  if (isRefused(out)) throw new Error(out.refused)
+  return out
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => {
@@ -747,10 +760,12 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     },
   }
   // The account identity key this device holds, opened.
+  // The account key this device holds, of the profile's suite: a key of an older suite signs
+  // nothing new.
   const heldKey = async () => {
     const { o, row, sealing } = await ready()
     const id = await readIdentity(o.db)
-    if (!id) throw new Error(NO_IDENTITY)
+    if (!id || !profileKeyText(id.pub)) throw new Error(NO_IDENTITY)
     return { o, row, sealing, id, sk: await openIdentity(sealing, row.id, id) }
   }
   const raise = async (
@@ -848,14 +863,14 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     async newIdentity(username: string, at: number, approvedOnly = false) {
       const o = opened()
       o.fresh?.fill(0)
-      const { secretKey, publicKey } = ed25519.keygen()
-      o.fresh = secretKey
+      const seed = crypto.getRandomValues(new Uint8Array(32))
+      o.fresh = seed
       return {
-        identity_pub: b64u(publicKey),
+        identity_pub: b64u(signaturePubOf(seed)),
         account: {
           approved_only: approvedOnly,
           at,
-          sig: b64u(ed25519.sign(accountBytes(username, approvedOnly, at), secretKey)),
+          sig: b64u(signWith(seed, accountBytes(username, approvedOnly, at))),
         },
       }
     },
@@ -867,12 +882,12 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         'd',
         row.username,
         row.id,
-        key32(row.signaturePub),
-        key32(row.historyPub),
+        keyBytes(row.signaturePub),
+        keyBytes(row.historyPub),
         issuedAt,
         seq
       )
-      return { issued_at: issuedAt, identity_seq: seq, sig: b64u(ed25519.sign(bytes, o.fresh)) }
+      return { issued_at: issuedAt, identity_seq: seq, sig: b64u(signWith(o.fresh, bytes)) }
     },
     // Hands the account over from `oldPub` to the key `newIdentity` made, as `newSeq`: the old
     // key's signature when this device holds it, and certificates of `devices` under the new key
@@ -887,35 +902,37 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       const o = opened()
       if (!o.fresh) throw new Error(NO_IDENTITY)
       const fresh = o.fresh
-      const newKey = ed25519.getPublicKey(fresh)
+      const newKey = signaturePubOf(fresh)
       const id = o.row && o.sealing ? await readIdentity(o.db) : null
       let sig: string | undefined
-      if (id && o.row && o.sealing && id.pub === oldPub) {
+      if (id && o.row && o.sealing && id.pub === oldPub && profileKeyText(oldPub)) {
         const sk = await openIdentity(o.sealing, o.row.id, id)
-        sig = b64u(ed25519.sign(rotateBytes(username, key32(oldPub), newKey, newSeq), sk))
+        sig = b64u(signWith(sk, rotateBytes(username, keyBytes(oldPub), newKey, newSeq)))
         sk.fill(0)
       }
-      const certs = devices.map(d => ({
-        device_id: d.id,
-        cert: {
-          issued_at: issuedAt,
-          identity_seq: newSeq,
-          sig: b64u(
-            ed25519.sign(
-              certBytes(
-                'd',
-                username,
-                d.id,
-                key32(d.signaturePub),
-                key32(d.historyPub),
-                issuedAt,
-                newSeq
-              ),
-              fresh
-            )
-          ),
-        },
-      }))
+      const certs = devices
+        .filter(d => profileKeyText(d.signaturePub))
+        .map(d => ({
+          device_id: d.id,
+          cert: {
+            issued_at: issuedAt,
+            identity_seq: newSeq,
+            sig: b64u(
+              signWith(
+                fresh,
+                certBytes(
+                  'd',
+                  username,
+                  d.id,
+                  keyBytes(d.signaturePub),
+                  keyBytes(d.historyPub),
+                  issuedAt,
+                  newSeq
+                )
+              )
+            ),
+          },
+        }))
       return { rotation: { old_pub: oldPub, ...(sig ? { sig } : {}) }, certs }
     },
     // The account record saying whether only approved devices may read, signed at `at` by the
@@ -926,7 +943,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         return {
           approved_only: approvedOnly,
           at,
-          sig: b64u(ed25519.sign(accountBytes(row.username, approvedOnly, at), sk)),
+          sig: b64u(signWith(sk, accountBytes(row.username, approvedOnly, at))),
         }
       } finally {
         sk.fill(0)
@@ -936,7 +953,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     async keepIdentity(seq: number): Promise<void> {
       const { o, row, sealing } = await ready()
       if (!o.fresh) throw new Error(NO_IDENTITY)
-      const pub = b64u(ed25519.getPublicKey(o.fresh))
+      const pub = b64u(signaturePubOf(o.fresh))
       await writeIdentity(o.db, await sealIdentity(sealing, row.id, pub, seq, o.fresh))
       o.fresh.fill(0)
       o.fresh = null
@@ -951,7 +968,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     async signRevoke(deviceId: string, at: number): Promise<{ at: number; sig: string }> {
       const { row, sk } = await heldKey()
       try {
-        return { at, sig: b64u(ed25519.sign(revokeBytes(row.username, deviceId, at), sk)) }
+        return { at, sig: b64u(signWith(sk, revokeBytes(row.username, deviceId, at))) }
       } finally {
         sk.fill(0)
       }
@@ -998,7 +1015,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         o.freshItems?.forEach(k => k.key.fill(0))
         o.freshItems = keys
         return {
-          pubs_sig: b64u(ed25519.sign(backupPubsBytes(username, version, pub), sk)),
+          pubs_sig: b64u(signWith(sk, backupPubsBytes(username, version, pub))),
           header: b64u(header),
         }
       } finally {
@@ -1043,7 +1060,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       o.fresh = sk
       o.freshItems?.forEach(k => k.key.fill(0))
       o.freshItems = keys.sort((a, b) => b.version - a.version)
-      return { identityPub: b64u(ed25519.getPublicKey(sk)), identitySeq: h.identity_seq }
+      return { identityPub: b64u(signaturePubOf(sk)), identitySeq: h.identity_seq }
     },
     // Keeps the items keys `sealBackup` or `openHeader` held, for header `version` sealed to
     // `phrasePub`, with every items key this device had.
@@ -1231,7 +1248,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       const seq = p.identity_seq
       if (!sk || sk.length !== 32 || seq === undefined)
         return { epochs, trust: records.length, identity: 'none' }
-      const pub = b64u(ed25519.getPublicKey(sk))
+      const pub = b64u(signaturePubOf(sk))
       const held = await readIdentity(o.db)
       const marks = await readMarks(o.db)
       const current =
@@ -1258,20 +1275,13 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     async ask(): Promise<Ask> {
       const { o, row, sealing } = await ready()
       const have = await readAsk(o.db)
-      if (have) {
-        const { eph, code } = await openAsk(sealing, row.id, have)
-        eph.fill(0)
-        return { ephPub: have.ephPub, code: b64u(code) }
-      }
-      const eph = x25519.utils.randomSecretKey()
+      if (have) return { code: b64u(await openAsk(sealing, row.id, have)) }
       const code = crypto.getRandomValues(new Uint8Array(16))
-      const ephPub = b64u(x25519.getPublicKey(eph))
-      await writeAsk(o.db, await sealAsk(sealing, row.id, ephPub, eph, code))
-      eph.fill(0)
-      return { ephPub, code: b64u(code) }
+      await writeAsk(o.db, await sealAsk(sealing, row.id, code))
+      return { code: b64u(code) }
     },
     // On an approved device: certifies the scanned pending device and seals this device's
-    // account secrets to its QR's key, with its code, for `POST .../approve`.
+    // account secrets to its history key, with its code, for `POST .../approve`.
     async sealApproval(d: Scanned, issuedAt: number): Promise<{ cert: Signed; secrets: string }> {
       const { o, row, sealing, id, sk } = await heldKey()
       try {
@@ -1288,16 +1298,9 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
             history.push(r)
           }
         }
-        const sigPub = key32(d.signaturePub)
-        const cert = certBytes(
-          'd',
-          row.username,
-          d.deviceId,
-          sigPub,
-          key32(d.historyPub),
-          issuedAt,
-          id.seq
-        )
+        const sigPub = keyBytes(d.signaturePub)
+        const historyPub = keyBytes(d.historyPub)
+        const cert = certBytes('d', row.username, d.deviceId, sigPub, historyPub, issuedAt, id.seq)
         const bundle = utf8(
           JSON.stringify({
             v: 1,
@@ -1314,11 +1317,11 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         held?.keys.forEach(k => k.key.fill(0))
         const wasm = await deps.wasm(base)
         const info = wasm.approveInfo(row.username, d.deviceId, sigPub)
-        const sealed = wasm.hpkeSeal(key32(d.ephPub), info, new Uint8Array(), bundle)
+        const sealed = hpkeSeal(historyPub, info, new Uint8Array(), bundle)
         bundle.fill(0)
         return {
-          cert: { issued_at: issuedAt, identity_seq: id.seq, sig: b64u(ed25519.sign(cert, sk)) },
-          secrets: b64u(sealed),
+          cert: { issued_at: issuedAt, identity_seq: id.seq, sig: b64u(signWith(sk, cert)) },
+          secrets: b64u(unrefused(sealed)),
         }
       } finally {
         sk.fill(0)
@@ -1336,21 +1339,21 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       const have = await readAsk(o.db)
       const sealed = unb64u(secrets)
       if (!have || !sealed) return 'bad_code'
-      const { eph, code } = await openAsk(sealing, row.id, have)
+      const code = await openAsk(sealing, row.id, have)
       const wasm = await deps.wasm(base)
-      let plain: Uint8Array
+      const s = await openDevice(sealing, row)
+      s.secret.fill(0)
+      const key = decapsulator(KEY_SUITE, s.history)
+      s.history.fill(0)
+      let got: Uint8Array | { refused: Refusal }
       try {
-        plain = wasm.hpkeOpen(
-          eph,
-          wasm.approveInfo(row.username, row.id, key32(row.signaturePub)),
-          new Uint8Array(),
-          sealed
-        )
-      } catch {
-        return 'bad_code'
+        const info = wasm.approveInfo(row.username, row.id, keyBytes(row.signaturePub))
+        got = hpkeOpen(key, info, new Uint8Array(), sealed)
       } finally {
-        eph.fill(0)
+        key.free()
       }
+      if (isRefused(got)) return 'bad_code'
+      const plain = got
       const parsed = parseJson(new TextDecoder().decode(plain), BUNDLE)
       plain.fill(0)
       if (!parsed.ok || parsed.value.v !== 1) return 'bad_code'
@@ -1358,7 +1361,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       const sent = unb64u(b.code)
       const sk = unb64u(b.identity_sk)
       if (!sent || !sameBytes(sent, code) || !sk || sk.length !== 32) return 'bad_code'
-      if (b64u(ed25519.getPublicKey(sk)) !== identityPub || b.identity_seq !== identitySeq) {
+      if (b64u(signaturePubOf(sk)) !== identityPub || b.identity_seq !== identitySeq) {
         sk.fill(0)
         return 'bad_code'
       }
@@ -1399,9 +1402,11 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
   }
   const methods = {
     // Opens the account's storage, with the encryption module under `from`. A shared computer's
-    // device opens only with a session: without one its keys are wiped.
+    // device opens only with a session: without one its keys are wiped. The modules load first,
+    // so every key this engine makes or checks has them.
     async start(scope: string, session: boolean, from?: string): Promise<DeviceInfo | null> {
       if (from) base = from
+      await deps.wasm(base)
       if (at?.scope === scope) return at.row ? infoOf(at.row) : null
       let db = await deps.open(scope)
       let row = await readDevice(db)
@@ -1461,7 +1466,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
           id,
           username,
           signaturePub: b64u(mls.signaturePub()),
-          historyPub: b64u(x25519.getPublicKey(history)),
+          historyPub: b64u(historyPubOf(history)),
           shared,
         },
         { secret, history, packages: mls.exportPackages() }
@@ -1471,6 +1476,23 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       await writeDevice(o.db, row)
       Object.assign(o, { row, sealing, mls })
       return infoOf(row)
+    },
+    // Whether this storage holds a device made before the profile's keys became hybrid: its
+    // signature key is a bare Ed25519 key. A new device succeeds it.
+    async older(): Promise<boolean> {
+      const row = opened().row
+      return !!row && unb64u(row.signaturePub)?.length === 32
+    },
+    // Drops what the older device of this storage kept as itself (its groups' MLS states, the
+    // account key, its backup keys and approval code), keeping the epochs it read so they still
+    // open. The device that succeeds it is made next.
+    async retire(): Promise<void> {
+      const o = opened()
+      o.mls?.free()
+      o.mls = null
+      o.seen.clear()
+      roots.clear()
+      await forgetOwnState(o.db)
     },
     async sign(input: Uint8Array): Promise<Uint8Array> {
       const { mls } = await ready()

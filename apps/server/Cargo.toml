@@ -127,6 +127,7 @@ rustix = { version = "1", default-features = false, features = [
 
 [dev-dependencies]
 rust-next-wasm = { path = "../../crates/wasm" }
+rchat-e2ee = { path = "../../crates/e2ee", features = ["fixtures"] }
 tokio-tungstenite = { version = "=0.29.0", default-features = false, features = [
   "connect",
 ] }

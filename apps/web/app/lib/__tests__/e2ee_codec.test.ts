@@ -8,6 +8,7 @@ import {
   type RChatGroupFields,
 } from '../e2ee/certs'
 import { chainOk, noticeHash, parseNotice } from '../e2ee/notices'
+import { hybrid } from './fixtures/hybrid_keys'
 
 const ID = '000102030405060708090a0b0c0d0e0f'
 
@@ -74,7 +75,7 @@ const group: RChatGroupFields = {
   generation: 3,
   compliance: true,
   public: false,
-  complianceKey: b64u(new Uint8Array(32).fill(9)),
+  complianceKey: b64u(hybrid.getPublicKey(new Uint8Array(32).fill(9))),
 }
 
 test('the group binding round trips and refuses other versions', () => {

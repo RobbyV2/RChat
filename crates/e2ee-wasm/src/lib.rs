@@ -17,7 +17,7 @@ pub fn e2ee_version() -> String {
     rchat_e2ee::VERSION.to_string()
 }
 
-/// Seals `plain` with HPKE to the X25519 key `public`.
+/// Seals `plain` with HPKE to the X25519 key `public`, as backup headers are.
 #[wasm_bindgen(js_name = hpkeSeal)]
 pub fn hpke_seal(public: &[u8], info: &[u8], aad: &[u8], plain: &[u8]) -> Result<Vec<u8>, JsError> {
     rchat_e2ee::hpke::seal(&key(public)?, info, aad, plain).map_err(failed)
@@ -41,7 +41,7 @@ pub fn approve_info(
     device_id: &str,
     signature_pub: &[u8],
 ) -> Result<Vec<u8>, JsError> {
-    rchat_e2ee::hpke::approve_info(username, device_id, &key(signature_pub)?).map_err(failed)
+    rchat_e2ee::hpke::approve_info(username, device_id, signature_pub).map_err(failed)
 }
 
 fn failed(e: rchat_e2ee::Error) -> JsError {
@@ -71,7 +71,7 @@ fn kind(k: Kind) -> &'static str {
     }
 }
 
-fn who(identity: &Identity, signature_pub: &[u8; 32]) -> Value {
+fn who(identity: &Identity, signature_pub: &[u8]) -> Value {
     json!({
         "kind": kind(identity.kind),
         "username": identity.username,
@@ -130,7 +130,7 @@ fn exports(e: &Exports) -> String {
     .to_string()
 }
 
-fn binding(ext: &RChatGroup, senders: &[[u8; 32]]) -> Value {
+fn binding(ext: &RChatGroup, senders: &[Vec<u8>]) -> Value {
     json!({
         "ext": hex(&ext.encode()),
         "external_senders": senders.iter().map(|s| hex(s)).collect::<Vec<_>>(),
@@ -195,7 +195,8 @@ pub struct MlsDevice {
 
 #[wasm_bindgen]
 impl MlsDevice {
-    /// A device of an account, with the signature key of `signer` (32 bytes) or a new one.
+    /// A device of an account, with the signature key of the seed `signer` (32 bytes) or a new
+    /// one.
     #[wasm_bindgen(constructor)]
     pub fn new(
         username: &str,
@@ -220,14 +221,16 @@ impl MlsDevice {
         self.device.signer_secret().to_vec()
     }
 
+    /// The signature key, with its suite id.
     #[wasm_bindgen(js_name = signaturePub)]
-    pub fn signature_pub(&self) -> Result<Vec<u8>, JsError> {
-        Ok(self.device.signature_pub().map_err(failed)?.to_vec())
+    pub fn signature_pub(&self) -> Vec<u8> {
+        self.device.signature_pub()
     }
 
-    /// Signs with the leaf signature key. Callers put their own label in `msg`.
-    pub fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, JsError> {
-        Ok(self.device.sign(msg).map_err(failed)?.to_vec())
+    /// Signs with the leaf signature key; the signature starts with its suite id. Callers put
+    /// their own label in `msg`.
+    pub fn sign(&self, msg: &[u8]) -> Vec<u8> {
+        self.device.sign(msg)
     }
 
     /// Makes one KeyPackage at `now` (seconds) to last `days`, and keeps its secrets.
@@ -266,7 +269,7 @@ impl MlsDevice {
         let ext = RChatGroup::decode(ext).map_err(failed)?;
         let (group_info, tree) = self
             .device
-            .create_group(gid(group)?, &ext, &key(ds_pub)?)
+            .create_group(gid(group)?, &ext, ds_pub)
             .map_err(failed)?;
         Ok(NewGroup { group_info, tree })
     }

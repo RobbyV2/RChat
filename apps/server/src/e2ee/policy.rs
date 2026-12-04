@@ -81,7 +81,7 @@ mod tests {
                 username: "ann".to_string(),
                 device_id: format!("{n:02x}").repeat(16),
             },
-            signature_pub: [n; 32],
+            signature_pub: vec![n; 32],
         }
     }
 
@@ -90,7 +90,7 @@ mod tests {
             epoch: 4,
             added: vec![Holder {
                 identity: leaf(9, 9).identity,
-                signature_pub: [9; 32],
+                signature_pub: vec![9; 32],
             }],
             updated: Vec::new(),
             removed: vec![2],
@@ -153,7 +153,7 @@ mod tests {
         let renamed = Staged {
             path: true,
             updated: vec![Leaf {
-                signature_pub: [7; 32],
+                signature_pub: vec![7; 32],
                 ..leaf(0, 1)
             }],
             ..staged()

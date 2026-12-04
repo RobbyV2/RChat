@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { x25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import { ManualTime } from '../clock'
 import { b64u, hex, unhex } from '../e2ee/bytes'
 import { checkVerifyQr, fingerprint, safetyNumber, verifyQr } from '../e2ee/safety'
@@ -38,13 +39,22 @@ const bytes = (s: string) => {
 
 test('V4: fingerprints and the safety number', () => {
   const v = vector<
-    { cases: { a: string; a_aek: string; b: string; b_aek: string }[] },
-    { cases: { a_fingerprint: string; b_fingerprint: string; safety_number: string[] }[] }
+    { cases: { a: string; a_seed: string; b: string; b_seed: string }[] },
+    {
+      cases: {
+        a_aek: string
+        b_aek: string
+        a_fingerprint: string
+        b_fingerprint: string
+        safety_number: string[]
+      }[]
+    }
   >('v4')
   v.in.cases.forEach((c, i) => {
-    const a = { username: c.a, aek: bytes(c.a_aek) }
-    const b = { username: c.b, aek: bytes(c.b_aek) }
     const out = v.out.cases[i]
+    const a = { username: c.a, aek: hybrid.getPublicKey(bytes(c.a_seed)) }
+    const b = { username: c.b, aek: hybrid.getPublicKey(bytes(c.b_seed)) }
+    expect([hex(a.aek), hex(b.aek)]).toEqual([out.a_aek, out.b_aek])
     expect(fingerprint(a.aek, a.username)).toBe(out.a_fingerprint)
     expect(fingerprint(b.aek, b.username)).toBe(out.b_fingerprint)
     expect(safetyNumber(a, b)).toEqual(out.safety_number)
@@ -95,7 +105,10 @@ test('V5: the emoji check derivations', () => {
   expect(new Set(SAS_EMOJI.map(e => e.name)).size).toBe(64)
 })
 
-const party = (n: number) => ({ username: '', aek: new Uint8Array(32).fill(n) })
+const party = (n: number) => ({
+  username: '',
+  aek: hybrid.getPublicKey(new Uint8Array(32).fill(n)),
+})
 
 test('verification codes match only when both pairs match', () => {
   const alice = { ...party(1), username: 'Alice' }
@@ -105,7 +118,8 @@ test('verification codes match only when both pairs match', () => {
   expect(checkVerifyQr(shown, alice, { ...bob, aek: party(3).aek })).toBe('mismatch')
   expect(checkVerifyQr(verifyQr(bob, { ...alice, aek: party(4).aek }), alice, bob)).toBe('mismatch')
   expect(checkVerifyQr(verifyQr(alice, bob), alice, bob)).toBe('mismatch')
-  expect(checkVerifyQr('rchat-verify:1:bob', alice, bob)).toBeNull()
+  expect(shown.length).toBeLessThan(200)
+  expect(checkVerifyQr('rchat-verify:2:bob', alice, bob)).toBeNull()
   expect(checkVerifyQr('hello', alice, bob)).toBeNull()
 })
 

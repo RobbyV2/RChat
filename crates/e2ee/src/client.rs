@@ -3,7 +3,7 @@
 use crate::Error;
 use crate::codec::{Identity, RChatGroup};
 use crate::profile::{
-    RCHAT_EXT, SUITE, SignatureKeys, capabilities, create_config, join_config, lifetime,
+    RCHAT_EXT, SUITE, SignatureKeys, capabilities, create_config, join_config, key_shaped, lifetime,
 };
 use crate::store::Mem;
 use openmls::prelude::tls_codec::{Deserialize as _, Serialize as _, VLBytes};
@@ -11,11 +11,10 @@ use openmls::prelude::{
     BasicCredential, CredentialWithKey, Extensions, GroupContext, GroupId, KeyPackage, LeafNode,
     LeafNodeIndex, LeafNodeParameters, MlsGroup, MlsMessageBodyIn, MlsMessageIn, MlsMessageOut,
     ProcessedMessageContent, Proposal, ProposalOrRefType, ProposalType, ProtocolVersion,
-    QueuedProposal, RatchetTreeIn, Sender, SignatureScheme, StagedCommit, StagedWelcome,
+    QueuedProposal, RatchetTreeIn, Sender, StagedCommit, StagedWelcome,
 };
 use openmls_traits::OpenMlsProvider;
 use openmls_traits::random::OpenMlsRand;
-use openmls_traits::signatures::Signer;
 use std::collections::BTreeMap;
 
 /// A group id: 16 bytes.
@@ -25,7 +24,8 @@ pub type Gid = [u8; 16];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holder {
     pub identity: Identity,
-    pub signature_pub: [u8; 32],
+    /// The leaf's signature key, with its suite id.
+    pub signature_pub: Vec<u8>,
 }
 
 /// A leaf of a group's tree.
@@ -33,7 +33,8 @@ pub struct Holder {
 pub struct Leaf {
     pub index: u32,
     pub identity: Identity,
-    pub signature_pub: [u8; 32],
+    /// The leaf's signature key, with its suite id.
+    pub signature_pub: Vec<u8>,
 }
 
 /// What a commit changes, read before it is merged.
@@ -90,7 +91,7 @@ pub struct Joined {
     pub gid: Gid,
     pub ext: RChatGroup,
     /// The signature keys of the group's external senders.
-    pub external_senders: Vec<[u8; 32]>,
+    pub external_senders: Vec<Vec<u8>>,
     pub exports: Exports,
 }
 
@@ -98,14 +99,18 @@ pub(crate) fn refused<E>(_: E) -> Error {
     Error::Mls
 }
 
-fn key32(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::Identity)
+/// A signature key read out of a group, which holds only keys of the profile's suite.
+pub(crate) fn key(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    match key_shaped(bytes) {
+        true => Ok(bytes.to_vec()),
+        false => Err(Error::Identity),
+    }
 }
 
 pub(crate) fn holder(leaf: &LeafNode) -> Result<Holder, Error> {
     Ok(Holder {
         identity: Identity::parse(leaf.credential().serialized_content())?,
-        signature_pub: key32(leaf.signature_key().as_slice())?,
+        signature_pub: key(leaf.signature_key().as_slice())?,
     })
 }
 
@@ -197,7 +202,7 @@ pub(crate) fn staged(
 /// The binding and the external senders a group's context carries.
 pub(crate) fn binding(
     extensions: &Extensions<GroupContext>,
-) -> Result<(RChatGroup, Vec<[u8; 32]>), Error> {
+) -> Result<(RChatGroup, Vec<Vec<u8>>), Error> {
     let ext = extensions.unknown(RCHAT_EXT).ok_or(Error::Group)?;
     let senders = extensions
         .external_senders()
@@ -208,7 +213,7 @@ pub(crate) fn binding(
                     // A sender is written with its signature key first.
                     let bytes = sender.tls_serialize_detached().map_err(refused)?;
                     let key = VLBytes::tls_deserialize(&mut bytes.as_slice()).map_err(refused)?;
-                    key32(key.as_slice())
+                    self::key(key.as_slice())
                 })
                 .collect::<Result<Vec<_>, _>>()
         })
@@ -274,19 +279,14 @@ pub struct Device {
 }
 
 impl Device {
-    /// A device with the signature key of `signer`, or a new one.
+    /// A device with the signature key of the seed `signer`, or a new one.
     pub fn new(identity: Identity, signer: Option<[u8; 32]>) -> Result<Device, Error> {
         let packages = Mem::default();
         let secret = match signer {
             Some(secret) => secret,
             None => packages.rand().random_array().map_err(refused)?,
         };
-        let public = ed25519_dalek::SigningKey::from_bytes(&secret).verifying_key();
-        let signer = SignatureKeys::from_raw(
-            SignatureScheme::ED25519,
-            secret.to_vec(),
-            public.to_bytes().to_vec(),
-        );
+        let signer = SignatureKeys::from_seed(&secret);
         Ok(Device {
             identity,
             secret,
@@ -301,18 +301,20 @@ impl Device {
         &self.identity
     }
 
+    /// The seed of the signature key.
     pub fn signer_secret(&self) -> [u8; 32] {
         self.secret
     }
 
-    pub fn signature_pub(&self) -> Result<[u8; 32], Error> {
-        key32(self.signer.public())
+    /// The signature key, with its suite id.
+    pub fn signature_pub(&self) -> Vec<u8> {
+        self.signer.public().to_vec()
     }
 
-    /// Signs with the leaf signature key. Callers put their own label in `msg`.
-    pub fn sign(&self, msg: &[u8]) -> Result<[u8; 64], Error> {
-        let sig = self.signer.sign(msg).map_err(refused)?;
-        sig.try_into().map_err(|_| Error::Mls)
+    /// Signs with the leaf signature key; the signature starts with its suite id. Callers put
+    /// their own label in `msg`.
+    pub fn sign(&self, msg: &[u8]) -> Vec<u8> {
+        self.signer.sign_bytes(msg)
     }
 
     fn credential(&self) -> CredentialWithKey {
@@ -366,15 +368,16 @@ impl Device {
         Ok(())
     }
 
-    /// Starts a group with this device as its only member. Returns the group's info, with its
-    /// external key and without its tree, and the tree.
+    /// Starts a group with this device as its only member and the delivery service's key
+    /// `ds_pub` (of the profile's suite) as its external sender. Returns the group's info, with
+    /// its external key and without its tree, and the tree.
     pub fn create_group(
         &mut self,
         gid: Gid,
         ext: &RChatGroup,
-        ds_pub: &[u8; 32],
+        ds_pub: &[u8],
     ) -> Result<(Vec<u8>, Vec<u8>), Error> {
-        if self.groups.contains_key(&gid) {
+        if self.groups.contains_key(&gid) || !key_shaped(ds_pub) {
             return Err(Error::Group);
         }
         let mem = Mem::default();
@@ -665,14 +668,14 @@ impl Device {
                 Ok(Leaf {
                     index: m.index.u32(),
                     identity: Identity::parse(m.credential.serialized_content())?,
-                    signature_pub: key32(&m.signature_key)?,
+                    signature_pub: key(&m.signature_key)?,
                 })
             })
             .collect()
     }
 
     /// The group's binding and the signature keys of its external senders.
-    pub fn binding(&self, gid: &Gid) -> Result<(RChatGroup, Vec<[u8; 32]>), Error> {
+    pub fn binding(&self, gid: &Gid) -> Result<(RChatGroup, Vec<Vec<u8>>), Error> {
         binding(self.groups.get(gid).ok_or(Error::NoGroup)?.mls.extensions())
     }
 

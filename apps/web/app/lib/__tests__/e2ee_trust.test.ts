@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import type { Directory } from '../api/gen'
 import { b64u } from '../e2ee/bytes'
 import { accountBytes, rotateBytes } from '../e2ee/certs'
@@ -104,7 +104,7 @@ test('a restored record never wins over a newer local one', () => {
 })
 
 const dirOf = (username: string, keys: Uint8Array[], approvedOnly?: boolean): Directory => {
-  const pubs = keys.map(k => ed25519.getPublicKey(k))
+  const pubs = keys.map(k => hybrid.getPublicKey(k))
   const seq = keys.length
   const at = 77
   return {
@@ -117,7 +117,7 @@ const dirOf = (username: string, keys: Uint8Array[], approvedOnly?: boolean): Di
         : {
             approved_only: approvedOnly,
             at,
-            sig: b64u(ed25519.sign(accountBytes(username, approvedOnly, at), keys[seq - 1])),
+            sig: b64u(hybrid.sign(accountBytes(username, approvedOnly, at), keys[seq - 1])),
           },
     rotations:
       seq < 2
@@ -130,10 +130,7 @@ const dirOf = (username: string, keys: Uint8Array[], approvedOnly?: boolean): Di
               old_pub: b64u(pubs[seq - 2]),
               new_pub: b64u(pubs[seq - 1]),
               sig: b64u(
-                ed25519.sign(
-                  rotateBytes(username, pubs[seq - 2], pubs[seq - 1], seq),
-                  keys[seq - 2]
-                )
+                hybrid.sign(rotateBytes(username, pubs[seq - 2], pubs[seq - 1], seq), keys[seq - 2])
               ),
             },
           ],
@@ -171,14 +168,14 @@ test('the book writes through and serves the leaf policy', async () => {
   const k1 = new Uint8Array(32).fill(1)
   const k2 = new Uint8Array(32).fill(2)
   expect(await book.see('bob', dirOf('bob', [k1]))).toBe('none')
-  const aek1 = b64u(ed25519.getPublicKey(k1))
+  const aek1 = b64u(hybrid.getPublicKey(k1))
   expect(book.view.aek('bob')).toBe(aek1)
   await book.verify('bob', aek1)
   await book.ack('bob', 'd1')
   expect(book.view.acked('d1')).toBe(true)
   expect(await book.see('bob', dirOf('bob', [k1, k2]))).toBe('key_changed')
-  expect(stateOf(shown.bob, b64u(ed25519.getPublicKey(k2)))).toBe('changed')
+  expect(stateOf(shown.bob, b64u(hybrid.getPublicKey(k2)))).toBe('changed')
   expect(await book.see('bob', dirOf('bob', [k1]))).toBe('refused_lower')
-  expect(book.view.aek('bob')).toBe(b64u(ed25519.getPublicKey(k2)))
+  expect(book.view.aek('bob')).toBe(b64u(hybrid.getPublicKey(k2)))
   expect(stored.length).toBeGreaterThan(2)
 })

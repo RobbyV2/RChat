@@ -1,6 +1,7 @@
 // Verifying another account's encryption key: its fingerprint, the pair's safety number and the
 // code one side shows for the other to scan.
-import { b64u, cat, u16, unb64u, utf8 } from './bytes'
+import { sha256 } from '../crypto/hash'
+import { b64u, cat, lp, u16, unb64u, utf8 } from './bytes'
 import { fingerprint as rounds, groupsOf } from '../safety_number'
 
 export interface Party {
@@ -18,10 +19,14 @@ export const safetyNumber = (a: Party, b: Party) => {
   return groupsOf(fingerprint(x.aek, x.username) + fingerprint(y.aek, y.username))
 }
 
-const PREFIX = 'rchat-verify:1:'
+const PREFIX = 'rchat-verify:2:'
+
+// What the code names an account key by, as the key is too long for one: SHA-256 over
+// `lp("rchat verify key v1") || lp(aek)`.
+const named = (aek: Uint8Array) => sha256(cat(lp('rchat verify key v1'), lp(aek)))
 
 export const verifyQr = (me: Party, them: Party) =>
-  `${PREFIX}${me.username.toLowerCase()}:${b64u(me.aek)}:${them.username.toLowerCase()}:${b64u(them.aek)}`
+  `${PREFIX}${me.username.toLowerCase()}:${b64u(named(me.aek))}:${them.username.toLowerCase()}:${b64u(named(them.aek))}`
 
 const same = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((x, i) => x === b[i])
@@ -43,9 +48,9 @@ export const checkVerifyQr = (
   if (!shown || !seen || shown.length !== 32 || seen.length !== 32) return null
   const ok =
     shownUser === them.username.toLowerCase() &&
-    same(shown, them.aek) &&
+    same(shown, named(them.aek)) &&
     seenUser === me.username.toLowerCase() &&
-    same(seen, me.aek)
+    same(seen, named(me.aek))
   return ok ? 'match' : 'mismatch'
 }
 

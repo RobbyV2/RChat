@@ -6,16 +6,17 @@ use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::{Signer as _, SigningKey};
 use rand::Rng;
+use rchat_crypto::sig::SigningKey;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 const SETTING: &str = "E2EE_COMPLIANCE_KEY_FILE";
 
-/// The service's two keys.
+/// The service's two keys, each kept as its seed.
 pub struct Keys {
     device: Zeroizing<[u8; 32]>,
+    instance_seed: Zeroizing<[u8; 32]>,
     instance: SigningKey,
 }
 
@@ -28,18 +29,28 @@ struct File {
 }
 
 impl Keys {
-    /// The device's Ed25519 secret, which its MLS signature key is made from.
+    /// The seed the device's MLS signature key is made from.
     pub fn device_secret(&self) -> [u8; 32] {
         *self.device
     }
 
-    pub fn instance_public(&self) -> [u8; 32] {
-        self.instance.verifying_key().to_bytes()
+    /// The instance compliance key, with its suite id.
+    pub fn instance_public(&self) -> Vec<u8> {
+        self.instance.verifying_key().encode()
     }
 
-    /// Signs `msg` with the instance compliance key.
-    pub fn sign(&self, msg: &[u8]) -> [u8; 64] {
-        self.instance.sign(msg).to_bytes()
+    /// Signs `msg` with the instance compliance key; the signature starts with its suite id.
+    pub fn sign(&self, msg: &[u8]) -> Vec<u8> {
+        self.instance.sign(msg).encode()
+    }
+
+    fn of(device: Zeroizing<[u8; 32]>, instance_seed: Zeroizing<[u8; 32]>) -> Keys {
+        let instance = SigningKey::from_seed(rchat_e2ee::profile::KEY_SUITE, &instance_seed);
+        Keys {
+            device,
+            instance_seed,
+            instance,
+        }
     }
 
     /// The keys in `path`, or fresh ones written there (mode 0600) when it doesn't exist. A file
@@ -65,10 +76,7 @@ impl Keys {
         let mut instance = Zeroizing::new([0u8; 32]);
         rng.fill_bytes(device.as_mut());
         rng.fill_bytes(instance.as_mut());
-        Keys {
-            device,
-            instance: SigningKey::from_bytes(&instance),
-        }
+        Keys::of(device, instance)
     }
 
     fn parse(bytes: &[u8]) -> Option<Keys> {
@@ -80,12 +88,7 @@ impl Keys {
         if file.v != 1 {
             return None;
         }
-        let device = key(&file.device_sk)?;
-        let instance = key(&file.instance_sk)?;
-        Some(Keys {
-            device,
-            instance: SigningKey::from_bytes(&instance),
-        })
+        Some(Keys::of(key(&file.device_sk)?, key(&file.instance_sk)?))
     }
 
     fn write(&self, path: &Path) -> std::io::Result<()> {
@@ -93,7 +96,7 @@ impl Keys {
             serde_json::to_string(&File {
                 v: 1,
                 device_sk: URL_SAFE_NO_PAD.encode(*self.device),
-                instance_sk: URL_SAFE_NO_PAD.encode(self.instance.to_bytes()),
+                instance_sk: URL_SAFE_NO_PAD.encode(*self.instance_seed),
             })
             .map_err(std::io::Error::other)?,
         );

@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rchat_e2ee::client::Device as MlsDevice;
-use rchat_e2ee::codec::{Audience, Kind, RChatGroup, cert_bytes, verify};
+use rchat_e2ee::codec::{Audience, Kind, RChatGroup, cert_bytes};
 use rchat_e2ee::envelope::{Aad, Envelope, Row, content_key, frank, scope_secret, seal, sig_input};
 use rchat_e2ee::notice::Pad;
 use serde_json::{Value, json};
@@ -40,12 +40,8 @@ fn cleanup(paths: &Paths) {
     }
 }
 
-fn key(text: &str) -> [u8; 32] {
-    URL_SAFE_NO_PAD
-        .decode(text)
-        .expect("b64")
-        .try_into()
-        .expect("32 bytes")
+fn key(text: &str) -> Vec<u8> {
+    URL_SAFE_NO_PAD.decode(text).expect("b64")
 }
 
 /// Alice and Bob with a device each, a DM between them, and a group of its space reserved with
@@ -99,7 +95,7 @@ async fn dm(tag: &str, compliance: bool) -> (AppState, std::path::PathBuf, Dev, 
 }
 
 /// Alice's device makes the group with `key` as its compliance key (none when `None`).
-async fn create(state: &AppState, alice: &Dev, gid: &str, key: Option<[u8; 32]>) -> MlsDevice {
+async fn create(state: &AppState, alice: &Dev, gid: &str, key: Option<Vec<u8>>) -> MlsDevice {
     let ds = crate::e2ee::ds_keys(&state.db)
         .await
         .expect("keys")
@@ -117,7 +113,7 @@ async fn create(state: &AppState, alice: &Dev, gid: &str, key: Option<[u8; 32]>)
         generation: 1,
         compliance: key.is_some(),
         public: false,
-        compliance_key: key.map(Vec::from).unwrap_or_default(),
+        compliance_key: key.unwrap_or_default(),
     };
     let made = mls.create_group(gid_bytes(gid), &ext, &ds).expect("group");
     put(state, device(alice, "alice"), gid, &made)
@@ -195,7 +191,7 @@ async fn say(state: &AppState, alice: &Dev, mls: &MlsDevice, gid: &str, dm: i64,
         "exp": 0, "fk": b64(&fk), "text": text,
     }))
     .expect("inner");
-    let sig = mls.sign(&sig_input(&aad, &inner)).expect("signed");
+    let sig = mls.sign(&sig_input(&aad, &inner));
     let key = content_key(
         &scope_secret(&exports.content, &scope).expect("scope"),
         leaf,
@@ -263,12 +259,8 @@ async fn compliance_device_registers_and_publishes_key() {
         1,
     )
     .expect("bytes");
-    let sig: [u8; 64] = URL_SAFE_NO_PAD
-        .decode(cert["sig"].as_str().expect("sig"))
-        .expect("b64")
-        .try_into()
-        .expect("64 bytes");
-    assert!(verify(&key(&published), &bytes, &sig));
+    let sig = key(cert["sig"].as_str().expect("sig"));
+    assert!(rchat_e2ee::profile::verify(&key(&published), &bytes, &sig));
     let stock: (i64, i64) = sqlx::query_as("SELECT COALESCE(SUM(1 - last_resort), 0), COALESCE(SUM(last_resort), 0) FROM e2ee_keypackages WHERE device_id = $1")
         .bind(&id)
         .fetch_one(&state.db)

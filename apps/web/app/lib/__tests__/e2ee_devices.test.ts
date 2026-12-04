@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import { ApiError } from '../api'
 import type { Device, Directory, E2eeMe, ReAuthBody, RotationRecord } from '../api/gen'
 import { b64u, unb64u } from '../e2ee/bytes'
@@ -12,6 +12,7 @@ import {
   rotateNowShown,
   approveByQr,
   approveQr,
+  keysHash,
   certified,
   ownKeyAlarm,
   parseApproveQr,
@@ -23,7 +24,15 @@ import {
 } from '../e2ee/devices'
 import { engine, type EngineDeps } from '../e2ee/engine'
 import type { Mls } from '../e2ee/mls_client'
-import { openStore, wipe } from '../e2ee/storage'
+import {
+  addExports,
+  localKeys,
+  openStore,
+  readExports,
+  sealDevice,
+  wipe,
+  writeDevice,
+} from '../e2ee/storage'
 import { E2EE_MODULE, type E2eeWasm } from '../e2ee/wasm'
 import { alarms, E2EE_EMPTY } from '../slices/e2ee'
 import type { RChatState } from '../store_types'
@@ -79,10 +88,13 @@ const server = (username: string) => {
       calls.push('putIdentity')
       if (body.rotation && account && body.rotation.old_pub === account.pub) {
         const seq = account.seq + 1
+        // A key of the older suite supersedes every device it certified.
+        if (unb64u(account.pub)?.length === 32)
+          for (const d of devices) if (d.state !== 'revoked') d.state = 'revoked'
         const sig = body.rotation.sig ?? null
         if (sig) {
           const bytes = rotateBytes(username, unb64u(account.pub)!, unb64u(body.identity_pub)!, seq)
-          if (!ed25519.verify(unb64u(sig)!, bytes, unb64u(account.pub)!))
+          if (!hybrid.verify(unb64u(sig)!, bytes, unb64u(account.pub)!))
             throw refused(400, 'Bad rotation')
         }
         for (const c of body.certs ?? []) {
@@ -178,7 +190,13 @@ const server = (username: string) => {
       return { device: d }
     },
   })
-  return { as, devices, calls, account: () => account, rotations }
+  // State from before the hybrid keys: the account key and a device with bare Ed25519 keys.
+  const older = (pub: string, device: Device, session: string) => {
+    account = { pub, seq: 1 }
+    devices.push(device)
+    sessions.set(session, device.id)
+  }
+  return { as, devices, calls, account: () => account, rotations, older }
 }
 
 const depsOf = (api: DevicesApi, mls: Mls): DevicesDeps => ({
@@ -241,6 +259,103 @@ describe('device setup', () => {
   })
 })
 
+describe('a device made before the hybrid keys', () => {
+  const GID = 'ab'.repeat(16)
+  const OLD_ID = '0e'.repeat(16)
+  const bare = (n: number) => b64u(new Uint8Array(32).fill(n))
+
+  // An engine whose storage holds a device of the older suite and one epoch it read.
+  const olderEngine = async () => {
+    const scope = `devices_${(scopes += 1)}`
+    const db = await openStore(scope)
+    const { wrap } = await localKeys(db)
+    const info = {
+      id: OLD_ID,
+      username: 'alice',
+      signaturePub: bare(5),
+      historyPub: bare(6),
+      shared: false,
+    }
+    const secrets = {
+      secret: new Uint8Array(32).fill(7),
+      history: new Uint8Array(32).fill(8),
+      packages: new Uint8Array(),
+    }
+    await writeDevice(db, await sealDevice(wrap, info, secrets))
+    const epoch = { epoch: 3, content: new Uint8Array(32).fill(9), start: 1, end: null }
+    await addExports(db, wrap, GID, [
+      { ...epoch, ephemeral: new Uint8Array(), call: new Uint8Array() },
+    ])
+    db.close()
+    const e = engine({ wasm: realWasm, open: openStore, wipe })
+    await e.start(scope, true)
+    const kept = async () => {
+      const again = await openStore(scope)
+      const { wrap: key } = await localKeys(again)
+      const out = await readExports(again, key, GID)
+      again.close()
+      return out.map(x => x.epoch)
+    }
+    return { mls: e as unknown as Mls, kept }
+  }
+
+  const oldDevice = (): Device => ({
+    id: OLD_ID,
+    username: 'alice',
+    kind: 'device',
+    signature_pub: bare(5),
+    history_pub: bare(6),
+    cert: { issued_at: 1, identity_seq: 1, sig: b64u(new Uint8Array(64)) },
+    label: 'Old',
+    state: 'active',
+    revoked_reason: null,
+    created_at: 1,
+    approved_at: 1,
+    revoked_at: null,
+  })
+
+  test('under an older account key it makes the new key, once confirmed, and keeps its epochs', async () => {
+    const ds = server('alice')
+    ds.older(bare(4), oldDevice(), 's1')
+    const { mls, kept } = await olderEngine()
+    expect(await mls.older()).toBe(true)
+    const d = depsOf(ds.as('s1'), mls)
+    expect(await setUp(d, { username: 'alice', shared: false })).toEqual({
+      kind: 'first',
+      renewed: true,
+    })
+    expect(ds.calls).toEqual([])
+    expect(await setUp(d, { username: 'alice', shared: false, reauth: fresh })).toEqual({
+      kind: 'registered',
+      state: 'active',
+      renewed: true,
+    })
+    expect(ds.calls).toEqual(['putIdentity', 'registerDevice'])
+    expect(await mls.older()).toBe(false)
+    expect(ds.devices.find(x => x.id === OLD_ID)?.state).toBe('revoked')
+    const key = unb64u(ds.account()!.pub)!
+    expect(key[0]).toBe(2)
+    expect(ds.rotations.at(-1)).toMatchObject({ old_pub: bare(4), sig: null })
+    expect((await mls.identity())?.pub).toBe(ds.account()!.pub)
+    expect(await kept()).toEqual([3])
+  })
+
+  test('under a hybrid account key it waits for approval like a new device', async () => {
+    const ds = server('alice')
+    const first = depsOf(ds.as('s1'), await realEngine())
+    await setUp(first, { username: 'alice', shared: false, reauth: fresh })
+    const { mls, kept } = await olderEngine()
+    expect(await setUp(depsOf(ds.as('s2'), mls), { username: 'alice', shared: false })).toEqual({
+      kind: 'registered',
+      state: 'pending',
+      renewed: true,
+    })
+    expect((await mls.device())?.id).not.toBe(OLD_ID)
+    expect(await mls.identity()).toBeNull()
+    expect(await kept()).toEqual([3])
+  })
+})
+
 describe('approval by QR', () => {
   const pair = async () => {
     const ds = server('alice')
@@ -253,8 +368,7 @@ describe('approval by QR', () => {
     const qr = approveQr({
       username: 'alice',
       deviceId: dev.id,
-      signaturePub: dev.signaturePub,
-      ephPub: ask.ephPub,
+      keys: keysHash(dev.signaturePub, dev.historyPub)!,
       code: ask.code,
     })
     return { ds, e, d, dev, qr }
@@ -264,10 +378,13 @@ describe('approval by QR', () => {
     const { e, dev, qr } = await pair()
     const q = parseApproveQr(qr)!
     expect(q.deviceId).toBe(dev.id)
-    expect(parseApproveQr(qr.replace('rchat-approve:1', 'rchat-approve:2'))).toBeNull()
+    expect(qr.length).toBeLessThan(200)
+    expect(parseApproveQr(qr.replace('rchat-approve:2', 'rchat-approve:1'))).toBeNull()
     expect(parseApproveQr(`${qr}:x`)).toBeNull()
     expect(await approveByQr(e, 'bob', q)).toBe('mismatch')
-    expect(await approveByQr(e, 'alice', { ...q, signaturePub: q.ephPub })).toBe('mismatch')
+    expect(await approveByQr(e, 'alice', { ...q, keys: q.code + q.code.slice(0, 21) })).toBe(
+      'mismatch'
+    )
     expect(await approveByQr(e, 'alice', { ...q, deviceId: 'cd'.repeat(16) })).toBe('not_pending')
     expect(await approveByQr(e, 'alice', q)).toBe('approved')
     expect(await approveByQr(e, 'alice', q)).toBe('not_pending')
@@ -343,8 +460,8 @@ describe('alarms', () => {
   })
 
   test('the own key alarm needs a verifiable rotation to stay silent', () => {
-    const k1 = ed25519.keygen()
-    const k2 = ed25519.keygen()
+    const k1 = hybrid.keygen()
+    const k2 = hybrid.keygen()
     const p1 = b64u(k1.publicKey)
     const p2 = b64u(k2.publicKey)
     const held = { pub: p1, seq: 1 }
@@ -353,9 +470,7 @@ describe('alarms', () => {
     expect(ownKeyAlarm('alice', held, 1, directory({ identity_pub: p1, identity_seq: 1 }))).toBe(
       null
     )
-    const sig = b64u(
-      ed25519.sign(rotateBytes('alice', k1.publicKey, k2.publicKey, 2), k1.secretKey)
-    )
+    const sig = b64u(hybrid.sign(rotateBytes('alice', k1.publicKey, k2.publicKey, 2), k1.secretKey))
     const signed: RotationRecord = {
       seq: 2,
       old_pub: p1,
@@ -416,9 +531,8 @@ describe('the device list', () => {
     await setUp(two, { username: 'alice', shared: false })
     const dev2 = (await two.mls.device())!
     const ask = await two.mls.ask()
-    const q = parseApproveQr(
-      approveQr({ username: 'alice', deviceId: dev2.id, signaturePub: dev2.signaturePub, ...ask })
-    )!
+    const keys = keysHash(dev2.signaturePub, dev2.historyPub)!
+    const q = parseApproveQr(approveQr({ username: 'alice', deviceId: dev2.id, keys, ...ask }))!
     expect(await approveByQr(e, 'alice', q)).toBe('approved')
     const gone = depsOf(ds.as('s3'), await realEngine())
     await setUp(gone, { username: 'alice', shared: false })

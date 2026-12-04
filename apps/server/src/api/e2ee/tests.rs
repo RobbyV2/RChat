@@ -6,11 +6,13 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::{Signer, SigningKey};
+use rchat_crypto::kem::DecapsulationKey;
+use rchat_crypto::sig::SigningKey;
 use rchat_e2ee::client::Device as MlsDevice;
 use rchat_e2ee::codec::{
     Identity, Kind, account_bytes, bind_bytes, cert_bytes, replace_bytes, rotate_bytes,
 };
+use rchat_e2ee::profile::KEY_SUITE;
 use serde_json::{Value, json};
 
 use super::devices::*;
@@ -76,19 +78,19 @@ pub(super) struct Aek(SigningKey);
 
 impl Aek {
     pub(super) fn new(seed: u8) -> Aek {
-        Aek(SigningKey::from_bytes(&[seed; 32]))
+        Aek(SigningKey::from_seed(KEY_SUITE, &[seed; 32]))
     }
 
     fn public(&self) -> String {
-        b64(self.0.verifying_key().as_bytes())
+        b64(&self.public_bytes())
     }
 
-    pub(super) fn public_bytes(&self) -> [u8; 32] {
-        self.0.verifying_key().to_bytes()
+    pub(super) fn public_bytes(&self) -> Vec<u8> {
+        self.0.verifying_key().encode()
     }
 
     pub(super) fn sign(&self, msg: &[u8]) -> String {
-        b64(&self.0.sign(msg).to_bytes())
+        b64(&self.0.sign(msg).encode())
     }
 
     fn record(&self, name: &str, at: i64) -> Value {
@@ -101,7 +103,7 @@ impl Aek {
             Kind::Device,
             name,
             &device.id,
-            &device.mls.signature_pub().expect("key"),
+            &device.mls.signature_pub(),
             &device.history,
             issued_at,
             seq as u32,
@@ -115,7 +117,8 @@ impl Aek {
 pub(super) struct Dev {
     pub(super) id: String,
     pub(super) mls: MlsDevice,
-    history: [u8; 32],
+    /// The history key, with its suite id.
+    history: Vec<u8>,
 }
 
 impl Dev {
@@ -129,7 +132,9 @@ impl Dev {
         Dev {
             id,
             mls: MlsDevice::new(identity, None).expect("device"),
-            history: [n; 32],
+            history: DecapsulationKey::from_seed(KEY_SUITE, &[n; 32])
+                .encapsulation_key()
+                .encode(),
         }
     }
 
@@ -149,7 +154,7 @@ impl Dev {
     }
 
     fn signature_pub(&self) -> String {
-        b64(&self.mls.signature_pub().expect("key"))
+        b64(&self.mls.signature_pub())
     }
 
     pub(super) fn body(&mut self, at: i64, cert: Option<Value>) -> Value {
@@ -323,15 +328,8 @@ async fn registration_rotation_and_recertification() {
     assert_eq!(second.state, "pending");
 
     let k2 = Aek::new(2);
-    let sig = k1.sign(
-        &rotate_bytes(
-            "alice",
-            &k1.0.verifying_key().to_bytes(),
-            &k2.0.verifying_key().to_bytes(),
-            2,
-        )
-        .expect("bytes"),
-    );
+    let sig =
+        k1.sign(&rotate_bytes("alice", &k1.public_bytes(), &k2.public_bytes(), 2).expect("bytes"));
     let certs = json!([
         {"device_id": d1.id, "cert": k2.cert("alice", &d1, 2)},
         {"device_id": d2.id, "cert": k2.cert("alice", &d2, 2)},
@@ -401,8 +399,7 @@ async fn registration_rotation_and_recertification() {
     );
     let signed = b64(&d2
         .mls
-        .sign(&replace_bytes("alice", &d2.id, &d3.id).expect("bytes"))
-        .expect("sig"));
+        .sign(&replace_bytes("alice", &d2.id, &d3.id).expect("bytes")));
     register(&state, session(&state, "alice", "t3", 0), replace(signed))
         .await
         .expect("replaced");
@@ -505,15 +502,13 @@ async fn binds_need_the_device_key_once_and_are_paced() {
     let signed = |nonce: &str| {
         b64(&dev
             .mls
-            .sign(&bind_bytes("erin", &dev.id, nonce).expect("bytes"))
-            .expect("sig"))
+            .sign(&bind_bytes("erin", &dev.id, nonce).expect("bytes")))
     };
     let nonce = challenge("new").await;
     let other = Dev::new("erin", 2);
     let forged = b64(&other
         .mls
-        .sign(&bind_bytes("erin", &dev.id, &nonce).expect("bytes"))
-        .expect("sig"));
+        .sign(&bind_bytes("erin", &dev.id, &nonce).expect("bytes")));
     assert_eq!(
         refused(bind_with("new", nonce.clone(), forged).await).map(|r| r.0),
         Some(StatusCode::BAD_REQUEST)
@@ -816,4 +811,84 @@ fn every_e2ee_route_is_documented() {
             "{method} {path}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_key_of_the_older_suite_hands_over_to_nothing_and_its_devices_are_replaced() {
+    let (state, path) = state_of("e2ee_older_key").await;
+    let t = state.clock.unix();
+    user(&state, "alice").await;
+    let bare = b64(&[4; 32]);
+    sqlx::query("INSERT INTO e2ee_accounts(username, identity_pub, identity_seq, approved_only, account_sig, account_at, created_at) VALUES('alice', $1, 1, 0, $2, 1, $3)")
+        .bind(&bare)
+        .bind(b64(&[0; 64]))
+        .bind(t)
+        .execute(&state.db)
+        .await
+        .expect("older account");
+    for (id, key) in [("0e".repeat(16), [5; 32]), ("0f".repeat(16), [6; 32])] {
+        sqlx::query("INSERT INTO e2ee_devices(id, username, kind, signature_pub, history_pub, label, state, created_at, last_seen_at) VALUES($1, 'alice', 'device', $2, $2, 'Old', 'active', $3, $3)")
+            .bind(&id)
+            .bind(b64(&key))
+            .bind(t)
+            .execute(&state.db)
+            .await
+            .expect("older device");
+    }
+    let k = Aek::new(7);
+    let signed = set_identity(
+        &state,
+        session(&state, "alice", "t1", 0),
+        &k,
+        json!({"rotation": {"old_pub": bare, "sig": k.sign(b"x")}}),
+    )
+    .await;
+    assert_eq!(refused(signed).map(|r| r.0), Some(StatusCode::BAD_REQUEST));
+    let mut rx = state.hub.subscribe();
+    let out = set_identity(
+        &state,
+        session(&state, "alice", "t1", 0),
+        &k,
+        json!({"rotation": {"old_pub": bare}}),
+    )
+    .await
+    .expect("new key");
+    assert_eq!(out.identity_seq, 2);
+    let states: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT state, revoked_reason FROM e2ee_devices WHERE username = 'alice' ORDER BY id",
+    )
+    .fetch_all(&state.db)
+    .await
+    .expect("devices");
+    let replaced = ("revoked".to_string(), Some("replaced".to_string()));
+    assert_eq!(states, [replaced.clone(), replaced]);
+    assert!(events(&mut rx).iter().any(|e| matches!(e,
+        WsEvent::E2eeDevice { username, state, .. } if username == "alice" && state == "revoked")));
+    let mut d = Dev::new("alice", 1);
+    let first = register(
+        &state,
+        session(&state, "alice", "t1", 0),
+        d.body(t, Some(k.cert("alice", &d, 2))),
+    )
+    .await
+    .expect("the first device of the new key");
+    assert_eq!(first.state, "active");
+    let k2 = Aek::new(8);
+    let rotated = set_identity(
+        &state,
+        session(&state, "alice", "t1", 0),
+        &k2,
+        json!({"rotation": {"old_pub": k.public()}}),
+    )
+    .await
+    .expect("a hybrid key hands over");
+    assert_eq!(rotated.identity_seq, 3);
+    let live: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM e2ee_devices WHERE username = 'alice' AND state <> 'revoked'",
+    )
+    .fetch_one(&state.db)
+    .await
+    .expect("live");
+    assert_eq!(live, 1, "a key of the profile's suite supersedes no device");
+    done(state, path).await;
 }

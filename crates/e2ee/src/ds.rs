@@ -3,11 +3,12 @@
 
 use crate::Error;
 use crate::client::{
-    Gid, Holder, Leaf, Staged, binding, gid_of, holder, message, refused, sent, staged, tree_in,
+    Gid, Holder, Leaf, Staged, binding, gid_of, holder, key, message, refused, sent, staged,
+    tree_in,
 };
 use crate::codec::{Identity, RChatGroup};
 use crate::profile::{RCHAT_EXT, SUITE, SignatureKeys};
-use crate::store::Mem;
+use crate::store::{Crypto, Mem};
 use openmls::prelude::tls_codec::{Deserialize as _, Serialize as _, VLBytes};
 use openmls::prelude::{
     ExtensionType, ExternalProposal, GroupId, KeyPackage, KeyPackageIn, LeafNodeIndex,
@@ -16,34 +17,25 @@ use openmls::prelude::{
     StagedCommit, Verifiable,
 };
 use openmls_traits::OpenMlsProvider;
-use openmls_traits::signatures::Signer;
 
 /// The delivery service's signature key, the external sender of every group.
 pub struct DsSigner(SignatureKeys);
 
 impl DsSigner {
+    /// The service's key of the seed `sk`.
     pub fn from_secret(sk: &[u8; 32]) -> DsSigner {
-        let public = ed25519_dalek::SigningKey::from_bytes(sk).verifying_key();
-        DsSigner(SignatureKeys::from_raw(
-            SignatureScheme::ED25519,
-            sk.to_vec(),
-            public.to_bytes().to_vec(),
-        ))
+        DsSigner(SignatureKeys::from_seed(sk))
     }
 
-    pub fn public(&self) -> [u8; 32] {
-        let mut out = [0; 32];
-        out.copy_from_slice(self.0.public());
-        out
+    /// The public key, with its suite id.
+    pub fn public(&self) -> Vec<u8> {
+        self.0.public().to_vec()
     }
 
-    /// Signs with the service's key. Callers put their own label in `msg`.
-    pub fn sign(&self, msg: &[u8]) -> Result<[u8; 64], Error> {
-        self.0
-            .sign(msg)
-            .map_err(refused)?
-            .try_into()
-            .map_err(|_| Error::Mls)
+    /// Signs with the service's key; the signature starts with its suite id. Callers put their
+    /// own label in `msg`.
+    pub fn sign(&self, msg: &[u8]) -> Vec<u8> {
+        self.0.sign_bytes(msg)
     }
 }
 
@@ -54,7 +46,7 @@ pub struct Created {
     pub creator: Leaf,
     pub ext: RChatGroup,
     /// The signature keys of the group's external senders.
-    pub external_senders: Vec<[u8; 32]>,
+    pub external_senders: Vec<Vec<u8>>,
 }
 
 /// A proposal the delivery service issues, and the reference a commit names it by.
@@ -96,11 +88,7 @@ fn leaves(group: &PublicGroup) -> Result<Vec<Leaf>, Error> {
             Ok(Leaf {
                 index: m.index.u32(),
                 identity: Identity::parse(m.credential.serialized_content())?,
-                signature_pub: m
-                    .signature_key
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| Error::Identity)?,
+                signature_pub: key(m.signature_key.as_slice())?,
             })
         })
         .collect()
@@ -187,13 +175,22 @@ impl View {
         Ok(View { mem, gid, group })
     }
 
+    /// Reads a saved view back. A group whose keys are of an older suite is refused with
+    /// `OlderSuite`: its members cannot take the service's proposals, and its commits do not
+    /// verify.
     pub fn load(blob: &[u8]) -> Result<View, Error> {
         let (tag, mem) = Mem::from_blob(blob)?;
         let gid: Gid = tag.as_slice().try_into().map_err(|_| Error::Stored)?;
         let group = PublicGroup::load(mem.storage(), &GroupId::from_slice(&gid))
             .map_err(|_| Error::Stored)?
             .ok_or(Error::Stored)?;
-        Ok(View { mem, gid, group })
+        let current = group.group_context().ciphersuite() == SUITE
+            && leaves(&group).is_ok()
+            && binding(group.group_context().extensions()).is_ok();
+        match current {
+            true => Ok(View { mem, gid, group }),
+            false => Err(Error::OlderSuite),
+        }
     }
 
     pub fn save(&self) -> Vec<u8> {
@@ -350,10 +347,12 @@ impl View {
             return Err(Error::Message);
         };
         let (tag, signer) = info_tail(gi)?;
-        let key =
+        let signed_by =
             OpenMlsSignaturePublicKey::new(checked.signer.clone().into(), SignatureScheme::ED25519)
                 .map_err(refused)?;
-        let info = info.verify(self.mem.crypto(), &key).map_err(refused)?;
+        let info = info
+            .verify(self.mem.crypto(), &signed_by)
+            .map_err(refused)?;
         let extensions = info.extensions();
         let shaped = extensions.external_pub().is_some()
             && extensions.ratchet_tree().is_none()
@@ -428,12 +427,13 @@ pub struct KpInfo {
     pub not_before: u64,
     pub not_after: u64,
     pub identity: Identity,
-    pub signature_pub: [u8; 32],
+    /// The leaf's signature key, with its suite id.
+    pub signature_pub: Vec<u8>,
     pub last_resort: bool,
 }
 
 fn key_package(kp: &[u8]) -> Result<(KeyPackage, KpInfo), Error> {
-    let crypto = openmls_rust_crypto::RustCrypto::default();
+    let crypto = Crypto::default();
     let package = KeyPackageIn::tls_deserialize_exact(kp)
         .map_err(|_| Error::KeyPackage)?
         .validate(&crypto, ProtocolVersion::Mls10)
@@ -466,18 +466,29 @@ fn key_package(kp: &[u8]) -> Result<(KeyPackage, KpInfo), Error> {
     Ok((package, info))
 }
 
-/// Checks a KeyPackage as a device uploads it: the suite, the lifetime and its range, the leaf
-/// signature, the credential, and the group binding among its capabilities.
-/// Whether a stored KeyPackage is of the profile's ciphersuite. One that is not can join no
-/// group made now.
+/// Whether a stored KeyPackage is of the profile's ciphersuite and keys. One that is not can
+/// join no group made now.
 pub fn current_key_package(kp: &[u8]) -> bool {
-    let crypto = openmls_rust_crypto::RustCrypto::default();
+    let crypto = Crypto::default();
     KeyPackageIn::tls_deserialize_exact(kp)
         .ok()
         .and_then(|package| package.validate(&crypto, ProtocolVersion::Mls10).ok())
         .is_some_and(|package| package.ciphersuite() == SUITE)
 }
 
+/// Checks a KeyPackage as a device uploads it: the suite, the lifetime and its range, the leaf
+/// signature, the credential, and the group binding among its capabilities.
 pub fn check_key_package(kp: &[u8]) -> Result<KpInfo, Error> {
     key_package(kp).map(|(_, info)| info)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_group_of_bare_keys_is_of_an_older_suite() {
+        let blob = crate::fixtures::bare_group([4; 16]);
+        assert!(matches!(View::load(&blob), Err(Error::OlderSuite)));
+    }
 }

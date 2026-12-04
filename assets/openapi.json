@@ -13909,7 +13909,7 @@
           "End-to-end encryption"
         ],
         "summary": "Set your encryption identity key",
-        "description": "Sets the account identity key, or replaces it with `rotation`. A first key fails with 409\n`Identity changed. Try again.` when the account already has one; a replacement does when\n`rotation.old_pub` is not the current key. `certs` re-certify the account's devices under\nthe new key; devices left out keep a certificate the new key did not sign. Always needs\n`reauth` (purpose `rotate_e2ee_identity`, the new key as context; `fresh_session` within 15\nminutes of sign-in counts). Emits `e2ee_identity`. Requires a bearer token. Strict and\ngeneral rate-limit buckets.",
+        "description": "Sets the account identity key, or replaces it with `rotation`. A first key fails with 409\n`Identity changed. Try again.` when the account already has one; a replacement does when\n`rotation.old_pub` is not the current key. `certs` re-certify the account's devices under\nthe new key; devices left out keep a certificate the new key did not sign. Replacing a key of\nan older suite (a bare Ed25519 key) revokes every device of the account as `replaced`: each\nregisters again under the new key. Always needs\n`reauth` (purpose `rotate_e2ee_identity`, the new key as context; `fresh_session` within 15\nminutes of sign-in counts). Emits `e2ee_identity`. Requires a bearer token. Strict and\ngeneral rate-limit buckets.",
         "operationId": "e2ee_put_identity",
         "parameters": [
           {
@@ -46813,7 +46813,7 @@
           },
           "identity_pub": {
             "type": "string",
-            "description": "The account identity key (Ed25519), base64url without padding."
+            "description": "The account identity key with its suite id (Ed25519 and ML-DSA-65; a bare Ed25519 key\nfor one made before them), base64url without padding."
           },
           "identity_seq": {
             "type": "integer",
@@ -46847,7 +46847,7 @@
       },
       "AccountRecord": {
         "type": "object",
-        "description": "The account record: the identity key's Ed25519 signature over\n`lp(\"rchat account v1\") || lp(username) || u8 approved_only || u64 at`.",
+        "description": "The account record: the identity key's signature over `lp(\"rchat account v1\") ||\nlp(username) || u8 approved_only || u64 at`.",
         "required": [
           "approved_only",
           "at",
@@ -46865,7 +46865,7 @@
           },
           "sig": {
             "type": "string",
-            "description": "The Ed25519 signature by the account identity key, base64url without padding."
+            "description": "The signature by the account identity key, with its suite id, base64url without padding."
           }
         }
       },
@@ -48083,7 +48083,7 @@
         "properties": {
           "aek_sig": {
             "type": "string",
-            "description": "The recovery key's Ed25519 signature over `lp(\"rchat e2ee aek v1\") || lp(username) ||\nidentity_pub || u32 identity_seq`, base64url."
+            "description": "The recovery key's bare Ed25519 signature over `lp(\"rchat e2ee aek v2\") || lp(username)\n|| lp(identity_pub) || u32 identity_seq`, base64url."
           },
           "header": {
             "type": "string",
@@ -48095,7 +48095,7 @@
           },
           "pubs_sig": {
             "type": "string",
-            "description": "The account identity key's Ed25519 signature over `lp(\"rchat backup pubs v1\") ||\nlp(username) || u32 version || phrase_pub`, base64url."
+            "description": "The account identity key's signature, with its suite id, over `lp(\"rchat backup pubs\nv2\") || lp(username) || u32 version || lp(phrase_pub)`, base64url."
           },
           "reauth": {
             "oneOf": [
@@ -49018,7 +49018,7 @@
       },
       "Cert": {
         "type": "object",
-        "description": "A device certificate: the account identity key's Ed25519 signature over\n`lp(\"rchat device cert v1\") || u8 kind || lp(username) || lp(device_id) || signature_pub ||\nhistory_pub || u64 issued_at || u32 identity_seq`, where `lp` is a big-endian u16 length\nand the bytes, `kind` is `d` for an account device, and integers are big-endian.",
+        "description": "A device certificate: the account identity key's signature over `lp(\"rchat device cert v2\")\n|| u8 kind || lp(username) || lp(device_id) || lp(signature_pub) || lp(history_pub) || u64\nissued_at || u32 identity_seq`, where `lp` is a big-endian u16 length and the bytes, keys\ncarry their suite id, `kind` is `d` for an account device, and integers are big-endian.",
         "required": [
           "issued_at",
           "identity_seq",
@@ -49037,7 +49037,7 @@
           },
           "sig": {
             "type": "string",
-            "description": "The Ed25519 signature, base64url without padding."
+            "description": "The signature, with its suite id, base64url without padding."
           }
         }
       },
@@ -50881,7 +50881,7 @@
           },
           "history_pub": {
             "type": "string",
-            "description": "The device's history key (X25519), base64url without padding."
+            "description": "The device's history key with its suite id (X-Wing; a bare X25519 key for a device made\nbefore it), base64url without padding."
           },
           "id": {
             "type": "string",
@@ -50916,7 +50916,7 @@
           },
           "signature_pub": {
             "type": "string",
-            "description": "The device's MLS signature key (Ed25519), base64url without padding."
+            "description": "The device's MLS signature key with its suite id (Ed25519 and ML-DSA-65; a bare Ed25519\nkey for a device made before them), base64url without padding."
           },
           "state": {
             "type": "string",
@@ -50988,7 +50988,7 @@
           },
           "history_pub": {
             "type": "string",
-            "description": "The device's history key (X25519), base64url without padding."
+            "description": "The device's history key with its suite id (X-Wing), base64url without padding."
           },
           "keypackages": {
             "type": "array",
@@ -51029,7 +51029,7 @@
           },
           "signature_pub": {
             "type": "string",
-            "description": "The device's MLS signature key (Ed25519), base64url without padding."
+            "description": "The device's MLS signature key with its suite id (Ed25519 and ML-DSA-65), base64url\nwithout padding."
           }
         }
       },
@@ -53777,7 +53777,7 @@
           },
           "identity_pub": {
             "type": "string",
-            "description": "The new identity key (Ed25519), base64url without padding."
+            "description": "The new identity key with its suite id (Ed25519 and ML-DSA-65), base64url without\npadding."
           },
           "reauth": {
             "$ref": "#/components/schemas/ReAuthBody",
@@ -53845,7 +53845,7 @@
               "string",
               "null"
             ],
-            "description": "The old key's signature over `lp(\"rchat identity rotate v1\") || lp(username) || old_pub ||\nnew_pub || u32 new_seq`, when the device holds the old key."
+            "description": "The old key's signature over `lp(\"rchat identity rotate v2\") || lp(username) ||\nlp(old_pub) || lp(new_pub) || u32 new_seq`, when the device holds the old key and it is of\nthe new key's suite."
           }
         }
       },
@@ -54273,7 +54273,7 @@
               "string",
               "null"
             ],
-            "description": "The Ed25519 public key of this instance's encryption delivery service, base64url without\npadding: the external sender of every encrypted group. Null until encryption was first\nturned on. Older servers send nothing."
+            "description": "The public key of this instance's encryption delivery service, with its suite id,\nbase64url without padding: the external sender of every encrypted group. Null until\nencryption was first turned on. Older servers send nothing."
           },
           "features": {
             "$ref": "#/components/schemas/Features",
@@ -60186,7 +60186,7 @@
                   "string",
                   "null"
                 ],
-                "description": "The public key of the compliance service, which it registers when it starts; null while\nnone runs. `e2ee_compliance` can only be turned on while it is set. Older servers send\nnothing."
+                "description": "The public key of the compliance service, with its suite id, base64url without padding,\nwhich it registers when it starts; null while none runs. `e2ee_compliance` can only be\nturned on while it is set. Older servers send nothing."
               },
               "encryption_ready": {
                 "type": "string",
@@ -61186,7 +61186,7 @@
           },
           "sig": {
             "type": "string",
-            "description": "The replaced device's signature over `lp(\"rchat device replace v1\") || lp(username) ||\nlp(old_id) || lp(new_id)`."
+            "description": "The replaced device's signature, with its suite id, over `lp(\"rchat device replace v1\")\n|| lp(username) || lp(old_id) || lp(new_id)`, base64url without padding."
           }
         }
       },

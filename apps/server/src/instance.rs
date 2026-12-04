@@ -792,9 +792,9 @@ pub struct InstanceInfo {
     /// Whether this build supports end-to-end encryption. The `e2ee` switch of
     /// `GET /api/v1/settings` says whether it is on.
     pub e2ee: bool,
-    /// The Ed25519 public key of this instance's encryption delivery service, base64url without
-    /// padding: the external sender of every encrypted group. Null until encryption was first
-    /// turned on. Older servers send nothing.
+    /// The public key of this instance's encryption delivery service, with its suite id,
+    /// base64url without padding: the external sender of every encrypted group. Null until
+    /// encryption was first turned on. Older servers send nothing.
     #[serde(default)]
     #[schema(required = false)]
     pub e2ee_ds_key: Option<String>,

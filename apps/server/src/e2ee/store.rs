@@ -82,6 +82,39 @@ pub async fn reserve_group(
     Ok(gid)
 }
 
+/// Closes a group: its messages stay, under its id, and its space starts another group when it
+/// needs one.
+pub async fn close(db: &Db, gid: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE e2ee_groups SET state = 'closed' WHERE id = $1 AND state <> 'closed'")
+        .bind(gid)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Whether a group can go on: one not yet made, or one whose keys are of the profile's suite.
+/// A group of an older suite is closed by the reading.
+pub async fn current(db: &Db, gid: &str) -> Result<bool, ApiError> {
+    let made: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM e2ee_groups WHERE id = $1 AND public_state IS NOT NULL")
+            .bind(gid)
+            .fetch_optional(db)
+            .await?;
+    if made.is_none() {
+        return Ok(true);
+    }
+    Ok(matches!(
+        Views::shared().read(db, gid).await?,
+        Loaded::View(..)
+    ))
+}
+
+/// A group's view as read, or the group was of an older suite and is closed now.
+enum Loaded {
+    View(i64, Box<View>),
+    Older,
+}
+
 /// A group's public state at an epoch.
 type Held = (i64, Arc<Vec<u8>>);
 
@@ -108,8 +141,24 @@ impl Views {
     }
 
     /// The group's view at the epoch its row holds, read again when the row is newer than the
-    /// copy's.
+    /// copy's. A group whose keys are of an older suite is closed here and answers the uniform
+    /// 404: no proposal of the service's and no commit of a device of now can go into it.
     pub async fn load(&self, db: &Db, gid: &str) -> Result<(i64, View), ApiError> {
+        self.usable(db, gid)
+            .await?
+            .ok_or_else(crate::api::access::not_found)
+    }
+
+    /// The group's view as `load` reads it; `None` for a group of an older suite, which the
+    /// reading closed.
+    pub async fn usable(&self, db: &Db, gid: &str) -> Result<Option<(i64, View)>, ApiError> {
+        match self.read(db, gid).await? {
+            Loaded::View(epoch, view) => Ok(Some((epoch, *view))),
+            Loaded::Older => Ok(None),
+        }
+    }
+
+    async fn read(&self, db: &Db, gid: &str) -> Result<Loaded, ApiError> {
         let key = Views::key(db, gid);
         let epoch: Option<i64> = sqlx::query_scalar(
             "SELECT epoch FROM e2ee_groups WHERE id = $1 AND public_state IS NOT NULL",
@@ -134,10 +183,24 @@ impl Views {
                 let (epoch, blob): (i64, Vec<u8>) = (row.try_get(0)?, row.try_get(1)?);
                 let blob = Arc::new(blob);
                 self.keep(key, epoch, blob.clone());
-                return Ok((epoch, View::load(&blob).map_err(|_| invalid_state())?));
+                blob
             }
         };
-        Ok((epoch, View::load(&blob).map_err(|_| invalid_state())?))
+        match View::load(&blob) {
+            Ok(view) => Ok(Loaded::View(epoch, Box::new(view))),
+            Err(rchat_e2ee::Error::OlderSuite) => {
+                self.forget(db, gid);
+                close(db, gid).await?;
+                Ok(Loaded::Older)
+            }
+            Err(_) => Err(invalid_state()),
+        }
+    }
+
+    fn forget(&self, db: &Db, gid: &str) {
+        if let Ok(mut held) = self.held.lock() {
+            held.remove(&Views::key(db, gid));
+        }
     }
 
     /// Notes the blob a copy wrote for `epoch`.

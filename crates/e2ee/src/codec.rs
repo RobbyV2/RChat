@@ -1,7 +1,8 @@
 //! The byte formats of identities, group bindings and the records an account or device signs.
 
 use crate::Error;
-use ed25519_dalek::{Signature, VerifyingKey};
+use rchat_crypto::Suite;
+use rchat_crypto::sig::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 use tls_codec::{Deserialize as _, Serialize as _, VLBytes};
 
@@ -155,7 +156,8 @@ pub struct RChatGroup {
     pub generation: u32,
     pub compliance: bool,
     pub public: bool,
-    /// The instance compliance key its creator saw (32 bytes), empty without compliance.
+    /// The instance compliance key its creator saw, with its suite id; empty without
+    /// compliance.
     pub compliance_key: Vec<u8>,
 }
 
@@ -225,7 +227,7 @@ impl RChatGroup {
         let public = flag(byte(&mut rest)?)?;
         let compliance_key = read(&mut rest)?;
         let keyed = if compliance {
-            compliance_key.len() == 32
+            crate::profile::key_shaped(&compliance_key)
         } else {
             compliance_key.is_empty()
         };
@@ -259,22 +261,22 @@ pub fn viewset_hash(sorted_lowercase: &[&str]) -> Result<String, Error> {
     Ok(hex(&Sha256::digest(&input)))
 }
 
-/// What an account identity key signs to certify a device's keys.
+/// What an account identity key signs to certify a device's keys, each with its suite id.
 pub fn cert_bytes(
     kind: Kind,
     username: &str,
     device_id: &str,
-    signature_pub: &[u8; 32],
-    history_pub: &[u8; 32],
+    signature_pub: &[u8],
+    history_pub: &[u8],
     issued_at: u64,
     identity_seq: u32,
 ) -> Result<Vec<u8>, Error> {
-    let mut out = labelled("rchat device cert v1")?;
+    let mut out = labelled("rchat device cert v2")?;
     out.push(kind.byte());
     lp(&mut out, username.as_bytes())?;
     lp(&mut out, device_id.as_bytes())?;
-    out.extend_from_slice(signature_pub);
-    out.extend_from_slice(history_pub);
+    lp(&mut out, signature_pub)?;
+    lp(&mut out, history_pub)?;
     out.extend_from_slice(&issued_at.to_be_bytes());
     out.extend_from_slice(&identity_seq.to_be_bytes());
     Ok(out)
@@ -301,14 +303,14 @@ pub fn revoke_bytes(username: &str, device_id: &str, at: u64) -> Result<Vec<u8>,
 /// What the old account identity key signs to hand over to a new one.
 pub fn rotate_bytes(
     username: &str,
-    old_pub: &[u8; 32],
-    new_pub: &[u8; 32],
+    old_pub: &[u8],
+    new_pub: &[u8],
     new_seq: u32,
 ) -> Result<Vec<u8>, Error> {
-    let mut out = labelled("rchat identity rotate v1")?;
+    let mut out = labelled("rchat identity rotate v2")?;
     lp(&mut out, username.as_bytes())?;
-    out.extend_from_slice(old_pub);
-    out.extend_from_slice(new_pub);
+    lp(&mut out, old_pub)?;
+    lp(&mut out, new_pub)?;
     out.extend_from_slice(&new_seq.to_be_bytes());
     Ok(out)
 }
@@ -335,32 +337,35 @@ pub fn replace_bytes(username: &str, old_id: &str, new_id: &str) -> Result<Vec<u
 pub fn backup_pubs_bytes(
     username: &str,
     version: u32,
-    phrase_pub: &[u8; 32],
+    phrase_pub: &[u8],
 ) -> Result<Vec<u8>, Error> {
-    let mut out = labelled("rchat backup pubs v1")?;
+    let mut out = labelled("rchat backup pubs v2")?;
     lp(&mut out, username.as_bytes())?;
     out.extend_from_slice(&version.to_be_bytes());
-    out.extend_from_slice(phrase_pub);
+    lp(&mut out, phrase_pub)?;
     Ok(out)
 }
 
 /// What the recovery key signs to vouch for the account identity key.
-pub fn aek_bytes(
-    username: &str,
-    identity_pub: &[u8; 32],
-    identity_seq: u32,
-) -> Result<Vec<u8>, Error> {
-    let mut out = labelled("rchat e2ee aek v1")?;
+pub fn aek_bytes(username: &str, identity_pub: &[u8], identity_seq: u32) -> Result<Vec<u8>, Error> {
+    let mut out = labelled("rchat e2ee aek v2")?;
     lp(&mut out, username.as_bytes())?;
-    out.extend_from_slice(identity_pub);
+    lp(&mut out, identity_pub)?;
     out.extend_from_slice(&identity_seq.to_be_bytes());
     Ok(out)
 }
 
-/// Whether `sig` is the strict Ed25519 signature of `msg` under `public`.
-pub fn verify(public: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
-    VerifyingKey::from_bytes(public)
-        .is_ok_and(|key| key.verify_strict(msg, &Signature::from_bytes(sig)).is_ok())
+/// Whether `sig` verifies over `msg` under a device signature key as the directory keeps it:
+/// a key of the profile's suite with its id, or the bare Ed25519 key of a device made before
+/// it, whose signatures are bare too. Only a device naming the device that replaces it is
+/// checked this way; everything else takes the profile's suite alone.
+pub fn verify_stored(public: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    if public.len() != 32 {
+        return crate::profile::verify(public, msg, sig);
+    }
+    let key = VerifyingKey::from_raw(Suite::C1, public);
+    let sig = Signature::from_raw(Suite::C1, sig);
+    matches!((key, sig), (Ok(key), Ok(sig)) if key.verify(msg, &sig).is_ok())
 }
 
 #[cfg(test)]
@@ -381,16 +386,37 @@ mod tests {
     #[test]
     fn backup_records_lay_out_their_fields() {
         let mut pubs = vec![0, 20];
-        pubs.extend_from_slice(b"rchat backup pubs v1");
-        pubs.extend_from_slice(&[0, 2, b'a', b'l', 0, 0, 0, 3]);
-        pubs.extend_from_slice(&[7; 32]);
-        assert_eq!(backup_pubs_bytes("al", 3, &[7; 32]).unwrap(), pubs);
+        pubs.extend_from_slice(b"rchat backup pubs v2");
+        pubs.extend_from_slice(&[0, 2, b'a', b'l', 0, 0, 0, 3, 0, 3]);
+        pubs.extend_from_slice(&[7; 3]);
+        assert_eq!(backup_pubs_bytes("al", 3, &[7; 3]).unwrap(), pubs);
         let mut aek = vec![0, 17];
-        aek.extend_from_slice(b"rchat e2ee aek v1");
-        aek.extend_from_slice(&[0, 2, b'a', b'l']);
-        aek.extend_from_slice(&[9; 32]);
+        aek.extend_from_slice(b"rchat e2ee aek v2");
+        aek.extend_from_slice(&[0, 2, b'a', b'l', 0, 2]);
+        aek.extend_from_slice(&[9; 2]);
         aek.extend_from_slice(&[0, 0, 0, 2]);
-        assert_eq!(aek_bytes("al", &[9; 32], 2).unwrap(), aek);
+        assert_eq!(aek_bytes("al", &[9; 2], 2).unwrap(), aek);
+    }
+
+    #[test]
+    fn stored_device_keys_verify_at_their_own_suite() {
+        let seed = [5; 32];
+        let msg = replace_bytes("al", ID, ID).unwrap();
+        let hybrid = rchat_crypto::sig::SigningKey::from_seed(Suite::H1, &seed);
+        let hybrid_pub = hybrid.verifying_key().encode();
+        let hybrid_sig = hybrid.sign(&msg).encode();
+        assert!(verify_stored(&hybrid_pub, &msg, &hybrid_sig));
+        let classical = rchat_crypto::sig::SigningKey::from_seed(Suite::C1, &seed);
+        let bare_pub = classical.verifying_key().raw();
+        let bare_sig = classical.sign(&msg).raw().to_vec();
+        assert!(verify_stored(&bare_pub, &msg, &bare_sig));
+        assert!(!verify_stored(&bare_pub, b"other", &bare_sig));
+        assert!(!verify_stored(&bare_pub, &msg, &hybrid_sig));
+        assert!(!crate::profile::verify(&bare_pub, &msg, &bare_sig));
+        let tagged = classical.verifying_key().encode();
+        let tagged_sig = classical.sign(&msg).encode();
+        assert!(!crate::profile::verify(&tagged, &msg, &tagged_sig));
+        assert!(!verify_stored(&tagged, &msg, &tagged_sig));
     }
 
     #[test]
@@ -429,7 +455,9 @@ mod tests {
             generation: 3,
             compliance: true,
             public: false,
-            compliance_key: vec![9; 32],
+            compliance_key: crate::profile::SignatureKeys::from_seed(&[9; 32])
+                .public()
+                .to_vec(),
         }
     }
 

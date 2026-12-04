@@ -209,7 +209,7 @@ async fn a_device_approves_itself_only_with_the_backup_phrase() {
     let context = format!(
         "{}:{}",
         second.id,
-        URL_SAFE_NO_PAD.encode(second.mls.signature_pub().expect("key"))
+        URL_SAFE_NO_PAD.encode(second.mls.signature_pub())
     );
     let good = phrase_sign("approve_device", "alice", &nonce, &context);
     let state_after = approve_as(

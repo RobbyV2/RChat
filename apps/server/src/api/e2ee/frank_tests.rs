@@ -19,7 +19,7 @@ use crate::state::AppState;
 #[derive(Clone)]
 pub(super) struct Said {
     inner: Vec<u8>,
-    sig: [u8; 64],
+    sig: Vec<u8>,
     fk: [u8; 32],
     frank: String,
 }
@@ -73,7 +73,7 @@ pub(super) fn say(
     let inner = serde_json::to_vec(&inner).expect("inner");
     let aad = aad(gid, dm, leaf, row, target);
     Said {
-        sig: signer.mls.sign(&sig_input(&aad, &inner)).expect("sig"),
+        sig: signer.mls.sign(&sig_input(&aad, &inner)),
         frank: frank(&fk, &aad, &inner),
         inner,
         fk,
@@ -176,8 +176,7 @@ async fn frank_ok_accepts_true_and_rejects_forged() {
     let theirs = Said {
         sig: bob
             .mls
-            .sign(&sig_input(&aad(&gid, dm, 0, Row::Message, 0), &said.inner))
-            .expect("sig"),
+            .sign(&sig_input(&aad(&gid, dm, 0, Row::Message, 0), &said.inner)),
         ..said.clone()
     };
     assert_eq!(

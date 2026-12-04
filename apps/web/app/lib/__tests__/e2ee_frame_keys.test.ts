@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import { b64u, hex, unhex } from '../e2ee/bytes'
 import { encodeRChatGroup } from '../e2ee/certs'
 import { engine, type EngineDeps } from '../e2ee/engine'
@@ -465,7 +465,7 @@ describe('the engine makes call keys', () => {
           complianceKey: '',
         })
       ),
-      b64u(ed25519.getPublicKey(new Uint8Array(32).fill(3)))
+      b64u(hybrid.getPublicKey(new Uint8Array(32).fill(3)))
     )
     await e.keep(gid, 100, 0)
     const st = (await e.callState(gid))!

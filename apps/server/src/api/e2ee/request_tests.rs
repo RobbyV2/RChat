@@ -248,3 +248,102 @@ async fn the_creator_is_asked_to_commit_and_nothing_new_is_issued_meanwhile() {
     ));
     done(state, path).await;
 }
+
+#[tokio::test]
+async fn a_group_of_the_older_suite_closes_and_its_dm_starts_another() {
+    let (state, path, alice, _bob, gid) = world("e2ee_older_group").await;
+    switch(&state, true).await;
+    let dm: i64 = sqlx::query_scalar("SELECT id FROM dms WHERE user_a = 'alice'")
+        .fetch_one(&state.db)
+        .await
+        .expect("dm");
+    sqlx::query("UPDATE e2ee_groups SET state = 'live', public_state = $2, request_kind = NULL, request_device = NULL WHERE id = $1")
+        .bind(&gid)
+        .bind(rchat_e2ee::fixtures::bare_group(gid_bytes(&gid)))
+        .execute(&state.db)
+        .await
+        .expect("an older group");
+    let loaded = crate::e2ee::store::Views::shared()
+        .load(&state.db, &gid)
+        .await
+        .map(|_| ());
+    assert_eq!(
+        refused(loaded),
+        Some((StatusCode::NOT_FOUND, "Not found".to_string()))
+    );
+    let closed = group_row(&state.db, &gid)
+        .await
+        .expect("row")
+        .expect("kept");
+    assert_eq!(closed.state, "closed");
+    let (next, next_state) = ask(&state, "alice", &alice, dm, false)
+        .await
+        .expect("another group");
+    assert_ne!(next, gid);
+    assert_eq!(next_state, "creating");
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn the_dm_group_asked_for_is_checked_for_its_suite() {
+    let (state, path, alice, _bob, gid) = world("e2ee_older_group_asked").await;
+    switch(&state, true).await;
+    let dm: i64 = sqlx::query_scalar("SELECT id FROM dms WHERE user_a = 'alice'")
+        .fetch_one(&state.db)
+        .await
+        .expect("dm");
+    sqlx::query("UPDATE e2ee_groups SET state = 'live', public_state = $2, request_kind = NULL, request_device = NULL WHERE id = $1")
+        .bind(&gid)
+        .bind(rchat_e2ee::fixtures::bare_group(gid_bytes(&gid)))
+        .execute(&state.db)
+        .await
+        .expect("an older group");
+    let (next, _) = ask(&state, "alice", &alice, dm, false)
+        .await
+        .expect("another group");
+    assert_ne!(next, gid);
+    let states: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, state FROM e2ee_groups ORDER BY created_at, id")
+            .fetch_all(&state.db)
+            .await
+            .expect("groups");
+    assert!(
+        states.contains(&(gid.clone(), "closed".to_string())),
+        "{states:?}"
+    );
+    assert!(
+        states.contains(&(next, "creating".to_string())),
+        "{states:?}"
+    );
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn a_device_change_closes_a_group_of_the_older_suite_and_goes_through() {
+    let (state, path, _alice, _bob, gid) = world("e2ee_older_group_driven").await;
+    switch(&state, true).await;
+    sqlx::query("UPDATE e2ee_groups SET state = 'live', public_state = $2, request_kind = NULL, request_device = NULL WHERE id = $1")
+        .bind(&gid)
+        .bind(rchat_e2ee::fixtures::bare_group(gid_bytes(&gid)))
+        .execute(&state.db)
+        .await
+        .expect("an older group");
+    sqlx::query("INSERT INTO e2ee_pending(group_id, device_id, op, urgent, reason, due_at, created_at) SELECT $1, id, 'add', 1, 'roster', 0, 0 FROM e2ee_devices WHERE username = 'bob'")
+        .bind(&gid)
+        .execute(&state.db)
+        .await
+        .expect("a due add");
+    crate::e2ee::driver::changed(&state, crate::e2ee::driver::Change::Device { user: "bob" })
+        .await
+        .expect("the change goes through");
+    let issued = crate::e2ee::driver::issue(&state, &gid, state.clock.unix())
+        .await
+        .expect("nothing to issue");
+    assert!(issued.is_empty());
+    let row = group_row(&state.db, &gid)
+        .await
+        .expect("row")
+        .expect("kept");
+    assert_eq!(row.state, "closed");
+    done(state, path).await;
+}

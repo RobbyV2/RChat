@@ -11,7 +11,6 @@
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use rchat_e2ee::Error;
 use rchat_e2ee::client::{CommitOut, Device, Gid, Incoming};
 use rchat_e2ee::codec::{Audience, Identity, Kind, RChatGroup, hex};
@@ -363,11 +362,12 @@ fn envelope_step(w: &World) -> Result<Value, Error> {
     }
     .encode();
     let inner = vec![b'x'; 1_024];
-    let public = VerifyingKey::from_bytes(&a.signature_pub()?).map_err(|_| Error::Identity)?;
+    let public = a.signature_pub();
+    let sig_len = envelope::sig_len(&public);
     let t = Instant::now();
     let mut sealed = Vec::new();
     for i in 0..ENVELOPE_ROUNDS {
-        let sig = a.sign(&envelope::sig_input(&aad, &inner))?;
+        let sig = a.sign(&envelope::sig_input(&aad, &inner));
         let mut nonce = [0; 12];
         nonce[..8].copy_from_slice(&(i as u64).to_be_bytes());
         sealed = envelope::seal(&key, nonce, &aad, &inner, &sig, Pad::Standard)?;
@@ -377,13 +377,10 @@ fn envelope_step(w: &World) -> Result<Value, Error> {
     nonce[..8].copy_from_slice(&(ENVELOPE_ROUNDS as u64 - 1).to_be_bytes());
     let t = Instant::now();
     for _ in 0..ENVELOPE_ROUNDS {
-        let (opened, sig) = envelope::open(&key, &nonce, &aad, &sealed)?;
-        public
-            .verify(
-                &envelope::sig_input(&aad, &opened),
-                &Signature::from_bytes(&sig),
-            )
-            .map_err(|_| Error::Decrypt)?;
+        let (opened, sig) = envelope::open(&key, &nonce, &aad, &sealed, sig_len)?;
+        if !rchat_e2ee::profile::verify(&public, &envelope::sig_input(&aad, &opened), &sig) {
+            return Err(Error::Decrypt);
+        }
     }
     let open = round(ms(t) / ENVELOPE_ROUNDS as f64);
     let bytes = Envelope {

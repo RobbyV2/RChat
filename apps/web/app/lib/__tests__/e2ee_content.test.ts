@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import type { Message } from '../api/gen'
 import { messageInner, openMessage, type ContentDeps } from '../e2ee/content'
 import { open, seal, type AadFields, type Inner } from '../e2ee/envelope'
 
 const root = new Uint8Array(32).fill(7)
-const alice = ed25519.keygen()
-const mallory = ed25519.keygen()
+const alice = hybrid.keygen()
+const mallory = hybrid.keygen()
 const GID = 'ab'.repeat(16)
 const DEVICE = 'cd'.repeat(16)
 
@@ -27,7 +27,7 @@ const sealed = async (inner: Inner, key = alice.secretKey, dm = 5) => {
     root,
     f: place(dm),
     inner,
-    sign: async m => ed25519.sign(m, key),
+    sign: async m => hybrid.sign(m, key),
     pad: 'standard',
   })
   if (!out) throw new Error('did not seal')

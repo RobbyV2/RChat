@@ -56,10 +56,7 @@ fn world() -> World {
     assert_eq!(created.ext, binding());
     assert_eq!(created.external_senders, vec![ds.public()]);
     assert_eq!(created.creator.identity, identity("alice", 1));
-    assert_eq!(
-        created.creator.signature_pub,
-        alice.signature_pub().unwrap()
-    );
+    assert_eq!(created.creator.signature_pub, alice.signature_pub());
     World { ds, view, alice }
 }
 
@@ -311,7 +308,7 @@ fn welcome_trims_per_recipient() {
             part.len(),
             whole.len()
         );
-        assert!((1550..=1700).contains(&part.len()), "{}", part.len());
+        assert!((6_800..=7_000).contains(&part.len()), "{}", part.len());
         // A part for another device does not open.
         let other = &parts
             .iter()
@@ -451,7 +448,7 @@ fn key_package_checks() {
     let kp = bob.key_packages(1, false, now(), 56).unwrap().remove(0);
     let info = check_key_package(&kp).unwrap();
     assert_eq!(info.identity, identity("bob", 2));
-    assert_eq!(info.signature_pub, bob.signature_pub().unwrap());
+    assert_eq!(info.signature_pub, bob.signature_pub());
     assert_eq!(info.not_after - info.not_before, 57 * 86_400);
     assert!(!info.last_resort);
     assert_eq!(info.r#ref.len(), 48);
@@ -459,6 +456,9 @@ fn key_package_checks() {
     let classical = foreign::classical();
     assert!(!current_key_package(&classical));
     assert!(check_key_package(&classical).is_err());
+    let bare_key = foreign::bare_key();
+    assert!(!current_key_package(&bare_key));
+    assert!(check_key_package(&bare_key).is_err());
     assert!(!current_key_package(&kp[..kp.len() - 1]));
 
     assert!(matches!(
@@ -498,22 +498,39 @@ mod foreign {
         ExtensionType, KeyPackage, ProtocolVersion,
     };
     use openmls_basic_credential::SignatureKeyPair;
-    use rchat_e2ee::profile::{Provider, RCHAT_EXT, SUITE, capabilities};
+    use openmls_traits::signatures::Signer;
+    use rchat_e2ee::profile::{Provider, RCHAT_EXT, SUITE, SignatureKeys, capabilities};
 
-    fn build(suite: Ciphersuite, caps: Capabilities, identity: &[u8]) -> Vec<u8> {
-        let provider = Provider::default();
-        let signer = SignatureKeyPair::new(suite.signature_algorithm()).unwrap();
+    fn made(
+        suite: Ciphersuite,
+        caps: Capabilities,
+        identity: &[u8],
+        signer: &impl Signer,
+        public: &[u8],
+    ) -> Vec<u8> {
         let credential = CredentialWithKey {
             credential: BasicCredential::new(identity.to_vec()).into(),
-            signature_key: signer.public().into(),
+            signature_key: public.into(),
         };
         KeyPackage::builder()
             .leaf_node_capabilities(caps)
-            .build(suite, &provider, &signer, credential)
+            .build(suite, &Provider::default(), signer, credential)
             .unwrap()
             .key_package()
             .tls_serialize_detached()
             .unwrap()
+    }
+
+    /// Signed by a bare key of the suite's own signature scheme.
+    fn bare(suite: Ciphersuite, caps: Capabilities, identity: &[u8]) -> Vec<u8> {
+        let signer = SignatureKeyPair::new(suite.signature_algorithm()).unwrap();
+        made(suite, caps, identity, &signer, signer.public())
+    }
+
+    /// Signed by a key of the profile's own kind.
+    fn build(suite: Ciphersuite, caps: Capabilities, identity: &[u8]) -> Vec<u8> {
+        let signer = SignatureKeys::from_seed(&[3; 32]);
+        made(suite, caps, identity, &signer, signer.public())
     }
 
     const NAME: &[u8] = b"rchat1|d|bob|00000000000000000000000000000002";
@@ -521,6 +538,12 @@ mod foreign {
     pub fn other_suite() -> Vec<u8> {
         let suite = Ciphersuite::MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519;
         build(suite, Capabilities::default(), NAME)
+    }
+
+    /// A KeyPackage of the profile's suite whose leaf has a bare Ed25519 key, as a device made
+    /// before the profile's keys became hybrid.
+    pub fn bare_key() -> Vec<u8> {
+        bare(SUITE, capabilities(), NAME)
     }
 
     /// A KeyPackage of the classical suite a device made before the profile's suite changed.
@@ -533,7 +556,7 @@ mod foreign {
             Some(&[]),
             Some(&[CredentialType::Basic]),
         );
-        build(suite, caps, NAME)
+        bare(suite, caps, NAME)
     }
 
     pub fn no_binding() -> Vec<u8> {

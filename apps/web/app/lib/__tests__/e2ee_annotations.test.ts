@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import type { Annotation, Message } from '../api/gen'
 import { noteInner, openNote, view, type Note } from '../e2ee/annotations'
 import type { ContentDeps } from '../e2ee/content'
@@ -9,7 +9,7 @@ import { preparePoll } from '../p2p/polls'
 import type { PollReq } from '../api'
 
 const root = new Uint8Array(32).fill(9)
-const bob = ed25519.keygen()
+const bob = hybrid.keygen()
 const GID = 'ab'.repeat(16)
 const DEVICE = 'cd'.repeat(16)
 const T0 = 1_700_000_000
@@ -39,7 +39,7 @@ const sealedNote = async (
     root,
     f,
     inner,
-    sign: async m => ed25519.sign(m, bob.secretKey),
+    sign: async m => hybrid.sign(m, bob.secretKey),
     pad: 'standard',
   })
   if (!out) throw new Error('did not seal')

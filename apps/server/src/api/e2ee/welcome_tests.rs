@@ -91,7 +91,7 @@ async fn welcomes_are_trimmed_per_device_and_join() {
         assert_eq!(page.0.len(), 1);
         let welcome = &page.0[0];
         let part = URL_SAFE_NO_PAD.decode(&welcome.data).expect("part");
-        assert!((1550..=1700).contains(&part.len()), "{}", part.len());
+        assert!((6_800..=7_000).contains(&part.len()), "{}", part.len());
         let joined_tree = tree_of(&state, dev, "bob", &gid, welcome.epoch)
             .await
             .expect("tree");

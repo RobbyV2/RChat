@@ -132,8 +132,7 @@ async fn a_replaced_device_goes_with_the_next_housekeeping_batch() {
     let mut body = next.body(t, None);
     let sig = bob
         .mls
-        .sign(&rchat_e2ee::codec::replace_bytes("bob", &bob.id, &next.id).expect("bytes"))
-        .expect("sig");
+        .sign(&rchat_e2ee::codec::replace_bytes("bob", &bob.id, &next.id).expect("bytes"));
     body["replaces"] = json!({"device_id": bob.id, "sig": URL_SAFE_NO_PAD.encode(sig)});
     register(&state, session(&state, "bob", "tb", 0), body)
         .await

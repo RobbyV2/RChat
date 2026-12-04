@@ -108,7 +108,7 @@ pub(super) async fn put(
 }
 
 /// The group as `dev` makes it with `ext` and the delivery key `ds`, in a fresh MLS state.
-fn made(dev: &Dev, gid: &str, ext: &RChatGroup, ds: &[u8; 32]) -> (Vec<u8>, Vec<u8>) {
+fn made(dev: &Dev, gid: &str, ext: &RChatGroup, ds: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let mut fresh =
         rchat_e2ee::client::Device::new(dev.mls.identity().clone(), Some(dev.mls.signer_secret()))
             .expect("device");
@@ -135,7 +135,7 @@ async fn group_binding_checked_on_create() {
         },
         RChatGroup {
             compliance: true,
-            compliance_key: vec![7; 32],
+            compliance_key: rchat_e2ee::ds::DsSigner::from_secret(&[7; 32]).public(),
             ..binding()
         },
         RChatGroup {
@@ -161,7 +161,7 @@ async fn group_binding_checked_on_create() {
         .await;
         assert_eq!(refused(res), invalid(), "{ext:?}");
     }
-    let other_ds = [9u8; 32];
+    let other_ds = rchat_e2ee::ds::DsSigner::from_secret(&[9; 32]).public();
     let res = put(
         &state,
         device(&alice, "alice"),

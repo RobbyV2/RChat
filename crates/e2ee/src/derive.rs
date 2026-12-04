@@ -11,9 +11,10 @@ use sha2::{Digest, Sha256, Sha512};
 const ROUNDS: usize = 5200;
 const GROUPS: usize = 6;
 
-/// The 30 digits of `username`'s account key `aek`: `h = 0x0000 || aek || username`, then 5,200
-/// rounds of `h = SHA-512(h || aek)`; six big-endian 40-bit numbers of `h` modulo 100,000.
-pub fn fingerprint(aek: &[u8; 32], username: &str) -> String {
+/// The 30 digits of `username`'s account key `aek` (with its suite id): `h = 0x0000 || aek ||
+/// username`, then 5,200 rounds of `h = SHA-512(h || aek)`; six big-endian 40-bit numbers of `h`
+/// modulo 100,000.
+pub fn fingerprint(aek: &[u8], username: &str) -> String {
     let mut h = [&[0u8, 0][..], aek, username.to_lowercase().as_bytes()].concat();
     for _ in 0..ROUNDS {
         h = Sha512::new()
@@ -34,7 +35,7 @@ pub fn fingerprint(aek: &[u8; 32], username: &str) -> String {
 
 /// The safety number of two accounts: the fingerprint of the one whose lowercase username sorts
 /// first, then the other's, in 12 groups of five digits.
-pub fn safety_number(a: (&str, &[u8; 32]), b: (&str, &[u8; 32])) -> Vec<String> {
+pub fn safety_number(a: (&str, &[u8]), b: (&str, &[u8])) -> Vec<String> {
     let (first, second) = if a.0.to_lowercase() <= b.0.to_lowercase() {
         (a, b)
     } else {

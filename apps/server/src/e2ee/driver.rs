@@ -158,7 +158,8 @@ struct Due {
 /// which stays), a removal names the device's leaf. A proposal is logged only when the same
 /// transaction claims its row for the epoch the group is still at, so copies never issue twice.
 /// No Adds or housekeeping removals while a resync holds the group; no Adds past
-/// `E2EE_MAX_GROUP_LEAVES`. Returns the handshake ids it logged.
+/// `E2EE_MAX_GROUP_LEAVES`; nothing for a group of an older suite. Returns the handshake ids it
+/// logged.
 pub async fn issue(state: &AppState, gid: &str, now: i64) -> Result<Vec<i64>, ApiError> {
     let db = &state.db;
     let Some(group) = group_row(db, gid).await? else {
@@ -186,7 +187,10 @@ pub async fn issue(state: &AppState, gid: &str, now: i64) -> Result<Vec<i64>, Ap
         return Ok(Vec::new());
     }
     let keys = crate::e2ee::ds_keys(db).await?;
-    let (epoch, view) = Views::shared().load(db, gid).await?;
+    // A group of an older suite takes no proposal of the service's: reading it closes it.
+    let Some((epoch, view)) = Views::shared().usable(db, gid).await? else {
+        return Ok(Vec::new());
+    };
     let issued_adds: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM e2ee_pending WHERE group_id = $1 AND op = 'add' AND proposal_ref IS NOT NULL AND epoch = $2")
         .bind(gid)
         .bind(epoch)

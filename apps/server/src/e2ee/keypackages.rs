@@ -29,7 +29,8 @@ pub struct Owner<'a> {
     pub kind: Kind,
     pub username: &'a str,
     pub device_id: &'a str,
-    pub signature_pub: &'a [u8; 32],
+    /// The device's signature key, with its suite id.
+    pub signature_pub: &'a [u8],
 }
 
 /// Checks the KeyPackage `b64` (base64url of its TLS bytes, without padding) for `owner` at
@@ -51,7 +52,7 @@ pub fn check(
     let named = info.identity.kind == owner.kind
         && info.identity.username == owner.username
         && info.identity.device_id == owner.device_id
-        && &info.signature_pub == owner.signature_pub;
+        && info.signature_pub == owner.signature_pub;
     let Ok(not_after) = i64::try_from(info.not_after) else {
         return Err(bad());
     };

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import { ApiError } from '../api'
 import type { BackupOut, Cert, E2eeMe, ItemOut, ReAuthBody } from '../api/gen'
 import { derive, phraseMessage } from '../backup_phrase'
@@ -88,11 +89,11 @@ describe('vectors', () => {
     expect(new TextDecoder().decode(opened)).toBe(v.out.opened)
     expect(v.out.opened).toBe(v.in.header)
     const identity = bytes(v.in.identity_seed)
-    const identityPub = ed25519.getPublicKey(identity)
+    const identityPub = hybrid.getPublicKey(identity)
     expect(hex(identityPub)).toBe(v.out.identity_pub)
     const pubs = backupPubsBytes(v.in.username, v.in.version, k.pub)
     expect(hex(pubs)).toBe(v.out.pubs_bytes)
-    expect(hex(ed25519.sign(pubs, identity))).toBe(v.out.pubs_sig)
+    expect(hex(hybrid.sign(pubs, identity))).toBe(v.out.pubs_sig)
     const vouched = aekBytes(v.in.username, identityPub, v.in.identity_seq)
     expect(hex(vouched)).toBe(v.out.aek_bytes)
     expect(hex(ed25519.sign(vouched, k.recovery))).toBe(v.out.aek_sig)
@@ -183,7 +184,7 @@ const server = (recoveryOf: () => Uint8Array) => {
       if (!identity) throw refused(400, 'Set an encryption key first')
       const phrase = unb64u(body.phrase_pub)!
       if (
-        !ed25519.verify(
+        !hybrid.verify(
           unb64u(body.pubs_sig)!,
           backupPubsBytes(USER, body.version, phrase),
           unb64u(identity.pub)!
@@ -355,23 +356,23 @@ describe('key backup', () => {
       c.issued_at,
       1
     )
-    expect(ed25519.verify(unb64u(c.sig)!, msg, aek)).toBe(true)
+    expect(hybrid.verify(unb64u(c.sig)!, msg, aek)).toBe(true)
   })
 
   test('restore refuses a wrong aek_sig, another account key and a rolled-back version', () => {
     const k = phraseKeys(SEED)
-    const identity = ed25519.utils.randomSecretKey()
-    const identityPub = b64u(ed25519.getPublicKey(identity))
+    const identity = hybrid.keygen().secretKey
+    const identityPub = b64u(hybrid.getPublicKey(identity))
     const header = (version: number, recovery = k.recovery, key = identity) => ({
       version,
       phrase_pub: b64u(k.pub),
-      pubs_sig: b64u(ed25519.sign(backupPubsBytes(USER, version, k.pub), key)),
-      aek_sig: b64u(ed25519.sign(aekBytes(USER, ed25519.getPublicKey(identity), 3), recovery)),
+      pubs_sig: b64u(hybrid.sign(backupPubsBytes(USER, version, k.pub), key)),
+      aek_sig: b64u(ed25519.sign(aekBytes(USER, hybrid.getPublicKey(identity), 3), recovery)),
     })
     const o = { username: USER, keys: k, identityPub, identitySeq: 3, marks: null }
     expect(headerTrusted(header(4), o)).toBe(true)
     expect(headerTrusted(header(4, derive(OTHER_SEED, 'account')), o)).toBe(false)
-    expect(headerTrusted(header(4, k.recovery, ed25519.utils.randomSecretKey()), o)).toBe(false)
+    expect(headerTrusted(header(4, k.recovery, hybrid.keygen().secretKey), o)).toBe(false)
     expect(headerTrusted(header(4), { ...o, identitySeq: 2 })).toBe(false)
     expect(headerTrusted(header(4), { ...o, marks: { backupVersion: 5 } })).toBe(false)
     expect(headerTrusted(header(4), { ...o, marks: { identitySeq: 4 } })).toBe(false)
@@ -385,11 +386,11 @@ describe('key backup', () => {
       depsOf(srv, a.mls, () => a.dev.id),
       SEED
     )
-    const other = ed25519.utils.randomSecretKey()
-    const otherPub = ed25519.getPublicKey(other)
+    const other = hybrid.keygen().secretKey
+    const otherPub = hybrid.getPublicKey(other)
     srv.setIdentity(b64u(otherPub), 1)
     srv.swap({
-      pubs_sig: b64u(ed25519.sign(backupPubsBytes(USER, 1, phraseKeys(SEED).pub), other)),
+      pubs_sig: b64u(hybrid.sign(backupPubsBytes(USER, 1, phraseKeys(SEED).pub), other)),
       aek_sig: b64u(ed25519.sign(aekBytes(USER, otherPub, 1), derive(SEED, 'account'))),
     })
     const b = await device()
@@ -495,7 +496,6 @@ describe('key backup', () => {
       deviceId: b.dev.id,
       signaturePub: b.dev.signaturePub,
       historyPub: b.dev.historyPub,
-      ephPub: ask.ephPub,
       code: ask.code,
     }
     const id = (await a.e.identity())!

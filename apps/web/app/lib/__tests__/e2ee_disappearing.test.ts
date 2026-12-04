@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import {
   agreedTimer,
   dmTimersValue,
@@ -189,7 +189,7 @@ describe('the engine seals disappearing content', () => {
           complianceKey: '',
         })
       ),
-      b64u(ed25519.getPublicKey(new Uint8Array(32).fill(3)))
+      b64u(hybrid.getPublicKey(new Uint8Array(32).fill(3)))
     )
     expect(await e.keep(gid, 100, 0)).toBe(0)
     const inner = messageInner({

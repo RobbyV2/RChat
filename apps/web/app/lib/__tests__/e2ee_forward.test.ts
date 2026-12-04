@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
+import { SIG_LEN } from '../e2ee/profile'
 import { b64u, unb64u } from '../e2ee/bytes'
 import { messageInner } from '../e2ee/content'
 import {
@@ -14,7 +15,7 @@ import {
 import { checkForward, forwardOf, revealOf, type Proof } from '../e2ee/forward'
 
 const seed = new Uint8Array(32).fill(0x33)
-const pub = ed25519.getPublicKey(seed)
+const pub = hybrid.getPublicKey(seed)
 const DEVICE = '0a'.repeat(16)
 const root = new Uint8Array(32).fill(1)
 const f: AadFields = {
@@ -35,7 +36,7 @@ const proofOf = async (inner: Inner): Promise<{ proof: Proof; frank: string }> =
     root,
     f,
     inner,
-    sign: async m => ed25519.sign(m, seed),
+    sign: async m => hybrid.sign(m, seed),
     pad: 'standard',
   })
   if (!out) throw new Error('did not fit')
@@ -73,7 +74,7 @@ test('a changed text, another key or a device the directory lacks reads as unver
   const unverified = { author: null, created_at: null, text: null }
   expect(await checkForward(fwd, 'meet at five', listed)).toEqual(unverified)
   expect(await checkForward(fwd, 'meet at noon', async () => null)).toEqual(unverified)
-  const other = ed25519.getPublicKey(new Uint8Array(32).fill(9))
+  const other = hybrid.getPublicKey(new Uint8Array(32).fill(9))
   expect(await checkForward(fwd, 'meet at noon', async () => other)).toEqual(unverified)
   const sig = unb64u(fwd.original!.sig)!
   sig[0] ^= 1
@@ -119,7 +120,7 @@ test('the reveal is the signed plaintext the server splits and checks', async ()
   expect(len).toBe(proof.raw.length)
   const raw = bytes.subarray(4, 4 + len)
   const sig = bytes.subarray(4 + len)
-  expect(sig.length).toBe(64)
+  expect(sig.length).toBe(SIG_LEN)
   const fk = unb64u(String(proof.inner.fk))!
   expect(frankOf(fk, aadBytes(f), raw)).toBe(frank)
   expect(new TextDecoder().decode(raw)).toContain('reveal me')

@@ -6,6 +6,8 @@ pub mod derive;
 pub mod ds;
 pub mod envelope;
 pub mod ephemeral;
+#[cfg(any(test, feature = "fixtures"))]
+pub mod fixtures;
 pub mod hpke;
 pub mod notice;
 pub mod profile;
@@ -44,6 +46,8 @@ pub enum Error {
     Stored,
     /// A KeyPackage outside the profile.
     KeyPackage,
+    /// A group whose keys are of an older suite than the profile's.
+    OlderSuite,
 }
 
 impl fmt::Display for Error {
@@ -63,6 +67,7 @@ impl fmt::Display for Error {
             Error::Removed => "Removed from the group",
             Error::Stored => "Invalid stored state",
             Error::KeyPackage => "Invalid KeyPackage",
+            Error::OlderSuite => "Group of an older suite",
         })
     }
 }

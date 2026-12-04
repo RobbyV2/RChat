@@ -87,7 +87,7 @@ async fn dm_group(
     (gid, binding(&space))
 }
 
-async fn ds_pub(state: &AppState) -> [u8; 32] {
+async fn ds_pub(state: &AppState) -> Vec<u8> {
     crate::e2ee::ds_keys(&state.db)
         .await
         .expect("keys")

@@ -2,7 +2,6 @@
 // or registering new ones, the account's first device making the account's identity key), and
 // approving a new device of the account by its QR.
 import { sha256 } from '../crypto/hash'
-import { ed25519 } from '@noble/curves/ed25519.js'
 import type {
   AccountRecord,
   Approval,
@@ -20,22 +19,25 @@ import type {
   Share,
 } from '../api/gen'
 import { statusOf } from '../api_errors'
-import { b64u, unb64u } from './bytes'
+import { b64u, cat, lp, unb64u } from './bytes'
 import { bindBytes, certBytes, rotateBytes } from './certs'
 import { hex } from './bytes'
 import type { Mls } from './mls_client'
+import { profileKeyText, verifyProfile } from './profile'
 
+// `renewed`: this storage held a device made before the account keys became hybrid, and a new
+// device succeeds it.
 export type Setup =
   | { kind: 'bound' }
-  | { kind: 'registered'; state: 'pending' | 'active' }
-  | { kind: 'first' }
+  | { kind: 'registered'; state: 'pending' | 'active'; renewed?: true }
+  | { kind: 'first'; renewed?: true }
   | { kind: 'off' }
 
 export interface ApproveQr {
   username: string
   deviceId: string
-  signaturePub: string
-  ephPub: string
+  // The hash of the device's keys (`keysHash`), base64url.
+  keys: string
   code: string
 }
 
@@ -58,6 +60,8 @@ type DeviceCalls = Pick<
   Mls,
   | 'device'
   | 'newDevice'
+  | 'older'
+  | 'retire'
   | 'unlock'
   | 'sign'
   | 'keyPackages'
@@ -120,18 +124,27 @@ const unlock = async (d: DevicesDeps, id: string) => {
   if (!(await d.mls.unlock(share))) throw new Error('This shared device needs its session to open')
 }
 
+// The account key a device makes as it registers: the account's first, or a new one in place
+// of a key of an older suite (`from`).
+interface FirstKey {
+  reauth: () => Promise<ReAuthBody>
+  from?: string
+}
+
 const register = async (
   d: DevicesDeps,
   username: string,
   shared: boolean,
-  first: (() => Promise<ReAuthBody>) | null
+  first: FirstKey | null
 ): Promise<Setup> => {
   const now = secs(d)
   let seq: number | null = null
   if (first) {
     const made = await d.mls.newIdentity(username, now)
     try {
-      seq = (await d.ds.putIdentity({ ...made, reauth: await first() })).identity_seq
+      const rotation = first.from === undefined ? {} : { rotation: { old_pub: first.from } }
+      const reauth = await first.reauth()
+      seq = (await d.ds.putIdentity({ ...made, ...rotation, reauth })).identity_seq
     } catch (e) {
       await d.mls.dropIdentity()
       if (statusOf(e) !== 409) throw e
@@ -176,6 +189,7 @@ export async function setUp(
 ): Promise<Setup> {
   const local = await d.mls.device()
   const me = await d.ds.me()
+  if (local && local.username === o.username && (await d.mls.older())) return succeed(d, o, me)
   if (local && local.username === o.username) {
     if (me.device?.id === local.id) {
       if (local.shared) await unlock(d, local.id)
@@ -198,7 +212,26 @@ export async function setUp(
   }
   if (me.device) await d.ds.revoke(me.device.id, {})
   if (!me.account && !o.reauth) return { kind: 'first' }
-  return register(d, o.username, o.shared, me.account ? null : (o.reauth ?? null))
+  return register(d, o.username, o.shared, me.account || !o.reauth ? null : { reauth: o.reauth })
+}
+
+// A device made before the account keys became hybrid registers again in the same storage,
+// keeping the epochs it read. Under an account key of the hybrid suite it waits for approval
+// like any new device. Under a key of the older suite it makes the account's new key first,
+// which needs `reauth` (without it the answer is `first` and nothing changes); the server then
+// supersedes every device of the older key.
+const succeed = async (
+  d: DevicesDeps,
+  o: { username: string; shared: boolean; reauth?: () => Promise<ReAuthBody> },
+  me: E2eeMe
+): Promise<Setup> => {
+  const account = me.account
+  const current = !!account && profileKeyText(account.identity_pub)
+  if (!current && !o.reauth) return { kind: 'first', renewed: true }
+  await d.mls.retire()
+  const first = current || !o.reauth ? null : { reauth: o.reauth, from: account?.identity_pub }
+  const out = await register(d, o.username, o.shared, first)
+  return out.kind === 'registered' ? { ...out, renewed: true } : out
 }
 
 const KEY = /^[A-Za-z0-9_-]{43}$/
@@ -206,18 +239,27 @@ const CODE = /^[A-Za-z0-9_-]{22}$/
 const DEVICE_ID = /^[0-9a-f]{32}$/
 const USERNAME = /^[!-9;-@[-{}~]+$/
 
+// What a pending device's QR names its keys by, as they are too long for one: SHA-256 over
+// `lp("rchat approve keys v1") || lp(signature_pub) || lp(history_pub)`, base64url.
+export const keysHash = (signaturePub: string, historyPub: string) => {
+  const sig = unb64u(signaturePub)
+  const history = unb64u(historyPub)
+  if (!sig || !history) return null
+  return b64u(sha256(cat(lp('rchat approve keys v1'), lp(sig), lp(history))))
+}
+
 // The text of a pending device's QR.
 export const approveQr = (q: ApproveQr) =>
-  ['rchat-approve', '1', q.username, q.deviceId, q.signaturePub, q.ephPub, q.code].join(':')
+  ['rchat-approve', '2', q.username, q.deviceId, q.keys, q.code].join(':')
 
 export const parseApproveQr = (text: string): ApproveQr | null => {
   const parts = text.trim().split(':')
-  if (parts.length !== 7) return null
-  const [tag, v, username, deviceId, signaturePub, ephPub, code] = parts
-  if (tag !== 'rchat-approve' || v !== '1') return null
+  if (parts.length !== 6) return null
+  const [tag, v, username, deviceId, keys, code] = parts
+  if (tag !== 'rchat-approve' || v !== '2') return null
   if (!USERNAME.test(username) || !DEVICE_ID.test(deviceId)) return null
-  if (!KEY.test(signaturePub) || !KEY.test(ephPub) || !CODE.test(code)) return null
-  return { username, deviceId, signaturePub, ephPub, code }
+  if (!KEY.test(keys) || !CODE.test(code)) return null
+  return { username, deviceId, keys, code }
 }
 
 export type Checked =
@@ -234,12 +276,12 @@ export async function checkScan(
   const dir = await d.ds.directory(username)
   const device = dir.devices.find(x => x.id === q.deviceId)
   if (!device || device.state !== 'pending') return { kind: 'not_pending' }
-  if (device.signature_pub !== q.signaturePub) return { kind: 'mismatch' }
+  if (keysHash(device.signature_pub, device.history_pub) !== q.keys) return { kind: 'mismatch' }
   return { kind: 'ok', device }
 }
 
 // Approves the scanned device: certifies it with the account's identity key and leaves it the
-// key, sealed to its QR's key with its code.
+// key, sealed to its history key with its code.
 export async function approveByQr(
   d: DevicesDeps,
   username: string,
@@ -250,9 +292,8 @@ export async function approveByQr(
   const { cert, secrets } = await d.mls.sealApproval(
     {
       deviceId: q.deviceId,
-      signaturePub: q.signaturePub,
+      signaturePub: checked.device.signature_pub,
       historyPub: checked.device.history_pub,
-      ephPub: q.ephPub,
       code: q.code,
     },
     secs(d)
@@ -273,17 +314,11 @@ export const certified = (username: string, dev: Device, aek: string) => {
   const key = unb64u(aek)
   const s = dev.cert ? unb64u(dev.cert.sig) : null
   if (!dev.cert || !sig || !history || !key || !s) return false
-  if (sig.length !== 32 || history.length !== 32 || key.length !== 32 || s.length !== 64)
-    return false
-  try {
-    return ed25519.verify(
-      s,
-      certBytes('d', username, dev.id, sig, history, dev.cert.issued_at, dev.cert.identity_seq),
-      key
-    )
-  } catch {
-    return false
-  }
+  return verifyProfile(
+    key,
+    certBytes('d', username, dev.id, sig, history, dev.cert.issued_at, dev.cert.identity_seq),
+    s
+  )
 }
 
 // On the pending device, once approved: takes the bundle the approving device left, checks its
@@ -314,12 +349,7 @@ export interface Alarm {
 const verifies = (sig: string | null, msg: Uint8Array, key: string) => {
   const s = sig ? unb64u(sig) : null
   const k = unb64u(key)
-  if (!s || !k || s.length !== 64 || k.length !== 32) return false
-  try {
-    return ed25519.verify(s, msg, k)
-  } catch {
-    return false
-  }
+  return !!s && !!k && verifyProfile(k, msg, s)
 }
 
 // Whether the account's key as the directory lists it is the one this device holds (`held`),
@@ -350,8 +380,7 @@ export const ownKeyAlarm = (
     const r = dir.rotations.find(x => x.seq === seq)
     const oldKey = unb64u(key)
     const newKey = r ? unb64u(r.new_pub) : null
-    if (!r || r.old_pub !== key || !oldKey || !newKey || oldKey.length !== 32) return alarm()
-    if (newKey.length !== 32) return alarm()
+    if (!r || r.old_pub !== key || !oldKey || !newKey) return alarm()
     if (!verifies(r.sig, rotateBytes(username, oldKey, newKey, seq), key)) return alarm()
     const by = dir.devices.find(x => x.id === r.device_id)
     if (!by || by.cert === null || by.approved_at === null) return alarm()

@@ -6,12 +6,16 @@ license = "MIT"
 repository = "https://github.com/RobbyV2/RChat"
 description = "The end-to-end encryption protocol: the MLS profile and its byte formats"
 
+[features]
+# State made before the profile's keys became hybrid, for other crates' tests.
+fixtures = ["dep:openmls_basic_credential"]
+
 [dependencies]
 openmls = "=0.9.2"
 openmls_rust_crypto = { version = "=0.6.0", features = [
   "draft-ietf-mls-pq-ciphersuites",
 ] }
-openmls_basic_credential = { version = "=0.6.0", features = [
+openmls_basic_credential = { version = "=0.6.0", optional = true, features = [
   "draft-ietf-mls-pq-ciphersuites",
 ] }
 openmls_traits = { version = "=0.6.0", features = [
@@ -21,7 +25,7 @@ openmls_memory_storage = { version = "=0.6.0", features = [
   "draft-ietf-mls-pq-ciphersuites",
 ] }
 tls_codec = "0.5"
-ed25519-dalek = "2"
+rchat-crypto = { path = "../crypto" }
 sha2 = "0.10"
 aes-gcm = "0.10"
 hkdf = "0.12"
@@ -31,6 +35,9 @@ serde_json = "1"
 x25519-dalek = "2"
 
 [dev-dependencies]
+openmls_basic_credential = { version = "=0.6.0", features = [
+  "draft-ietf-mls-pq-ciphersuites",
+] }
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 base64 = "0.22"
 

@@ -4,6 +4,7 @@
 use crate::Error;
 use crate::codec::{hex, lp, opaque};
 use crate::notice::Pad;
+use crate::profile::KEY_SUITE;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use hkdf::Hkdf;
@@ -15,8 +16,12 @@ use tls_codec::{Deserialize as _, VLBytes};
 pub const ENVELOPE_MAX: usize = 65_536;
 
 const VERSION: u8 = 1;
-const SIG_LEN: usize = 64;
 const TAG_LEN: usize = 16;
+/// A signature by a leaf of the profile's suite, with its suite id: every leaf of a group the
+/// profile runs.
+pub const SIG_LEN: usize = 1 + KEY_SUITE.info().signature_len;
+/// A signature by the bare Ed25519 key of a device made before the profile's suite.
+const BARE_SIG_LEN: usize = 64;
 
 /// Encrypted content with the header the delivery service routes it by.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,9 +199,19 @@ pub fn bucket(pad: Pad, len: usize) -> Option<usize> {
     sizes.iter().copied().find(|size| len <= *size)
 }
 
-/// The bytes `inner` and its signature take before padding.
-pub fn plain_len(inner: usize) -> usize {
-    4 + inner + SIG_LEN
+/// The length of a signature by `signer`, a leaf's key as the sender's leaf map keeps it: a key
+/// of the profile's suite signs with its suite id first; the bare Ed25519 key of a device made
+/// before it signed bare.
+pub fn sig_len(signer: &[u8]) -> usize {
+    match signer.len() {
+        32 => BARE_SIG_LEN,
+        _ => SIG_LEN,
+    }
+}
+
+/// The bytes `inner` and a signature of `sig_len` bytes take before padding.
+pub fn plain_len(inner: usize, sig_len: usize) -> usize {
+    4 + inner + sig_len
 }
 
 /// Encrypts `inner` and its signature, padded to the bucket of `pad`.
@@ -205,10 +220,10 @@ pub fn seal(
     nonce: [u8; 12],
     aad: &[u8],
     inner: &[u8],
-    sig: &[u8; 64],
+    sig: &[u8],
     pad: Pad,
 ) -> Result<Vec<u8>, Error> {
-    let size = bucket(pad, plain_len(inner.len())).ok_or(Error::TooLong)?;
+    let size = bucket(pad, plain_len(inner.len(), sig.len())).ok_or(Error::TooLong)?;
     let len = u32::try_from(inner.len()).map_err(|_| Error::TooLong)?;
     let mut plain = Vec::with_capacity(size);
     plain.extend_from_slice(&len.to_be_bytes());
@@ -220,28 +235,28 @@ pub fn seal(
         .map_err(|_| Error::Envelope)
 }
 
-/// Decrypts a ciphertext into `inner` and the signature over it.
+/// Decrypts a ciphertext into `inner` and the signature over it, of `sig_len` bytes.
 pub fn open(
     key: &[u8; 32],
     nonce: &[u8; 12],
     aad: &[u8],
     ct: &[u8],
-) -> Result<(Vec<u8>, [u8; 64]), Error> {
+    sig_len: usize,
+) -> Result<(Vec<u8>, Vec<u8>), Error> {
     let plain = Aes256Gcm::new(key.into())
         .decrypt(Nonce::from_slice(nonce), Payload { msg: ct, aad })
         .map_err(|_| Error::Decrypt)?;
     let mut rest = plain.as_slice();
     let len = u32::from_be_bytes(take(&mut rest).map_err(|_| Error::Decrypt)?) as usize;
-    if rest.len() < len.saturating_add(SIG_LEN) {
+    if rest.len() < len.saturating_add(sig_len) {
         return Err(Error::Decrypt);
     }
     let (inner, rest) = rest.split_at(len);
-    let (sig, zeros) = rest.split_at(SIG_LEN);
+    let (sig, zeros) = rest.split_at(sig_len);
     if zeros.iter().any(|b| *b != 0) {
         return Err(Error::Decrypt);
     }
-    let sig: [u8; 64] = sig.try_into().map_err(|_| Error::Decrypt)?;
-    Ok((inner.to_vec(), sig))
+    Ok((inner.to_vec(), sig.to_vec()))
 }
 
 /// The commitment sent in the clear with content: lowercase hex.
@@ -292,17 +307,36 @@ mod tests {
     #[test]
     fn sealed_content_opens_only_in_its_place() {
         let key = content_key(&scope_secret(&[1; 32], "c:42").unwrap(), 3);
-        let (inner, sig) = (b"{\"v\":1}".to_vec(), [9; 64]);
+        let signer = crate::profile::SignatureKeys::from_seed(&[4; 32]);
+        let len = sig_len(signer.public());
+        let (inner, sig) = (b"{\"v\":1}".to_vec(), vec![9; len]);
         let ct = seal(&key, [2; 12], &aad(), &inner, &sig, Pad::Standard).unwrap();
-        assert_eq!(ct.len(), 256 + TAG_LEN);
-        assert_eq!(open(&key, &[2; 12], &aad(), &ct), Ok((inner.clone(), sig)));
+        assert_eq!(ct.len(), 4_096 + TAG_LEN);
+        assert_eq!(
+            open(&key, &[2; 12], &aad(), &ct, len),
+            Ok((inner.clone(), sig))
+        );
+        assert_eq!(open(&key, &[2; 12], &aad(), &ct, 64), Err(Error::Decrypt));
         let mut moved = aad();
         *moved.last_mut().unwrap() = 1;
-        assert_eq!(open(&key, &[2; 12], &moved, &ct), Err(Error::Decrypt));
+        assert_eq!(open(&key, &[2; 12], &moved, &ct, len), Err(Error::Decrypt));
         let other = content_key(&scope_secret(&[1; 32], "c:43").unwrap(), 3);
-        assert_eq!(open(&other, &[2; 12], &aad(), &ct), Err(Error::Decrypt));
+        assert_eq!(
+            open(&other, &[2; 12], &aad(), &ct, len),
+            Err(Error::Decrypt)
+        );
         let leaf = content_key(&scope_secret(&[1; 32], "c:42").unwrap(), 4);
-        assert_eq!(open(&leaf, &[2; 12], &aad(), &ct), Err(Error::Decrypt));
+        assert_eq!(open(&leaf, &[2; 12], &aad(), &ct, len), Err(Error::Decrypt));
+    }
+
+    #[test]
+    fn a_bare_key_signed_bare() {
+        assert_eq!(sig_len(&[7; 32]), 64);
+        let key = [6; 32];
+        let (inner, sig) = (b"{\"v\":1}".to_vec(), vec![9; 64]);
+        let ct = seal(&key, [2; 12], &aad(), &inner, &sig, Pad::Standard).unwrap();
+        assert_eq!(ct.len(), 256 + TAG_LEN);
+        assert_eq!(open(&key, &[2; 12], &aad(), &ct, 64), Ok((inner, sig)));
     }
 
     #[test]
@@ -376,17 +410,18 @@ mod tests {
 
     #[test]
     fn max_length_message_fits_largest_bucket() {
-        let fits = plain_len(message(12_288).len());
+        let len = SIG_LEN;
+        let fits = plain_len(message(12_288).len(), len);
         assert_eq!(bucket(Pad::Standard, fits), Some(ENVELOPE_MAX));
         assert_eq!(bucket(Pad::Large, fits), Some(ENVELOPE_MAX));
         assert_eq!(
-            bucket(Pad::Standard, plain_len(message(16_384).len())),
+            bucket(Pad::Standard, plain_len(message(16_384).len(), len)),
             None
         );
         let key = [3; 32];
         let inner = message(16_384);
         assert_eq!(
-            seal(&key, [0; 12], &aad(), &inner, &[0; 64], Pad::Off),
+            seal(&key, [0; 12], &aad(), &inner, &vec![0; len], Pad::Off),
             Err(Error::TooLong)
         );
     }

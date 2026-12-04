@@ -25,6 +25,7 @@ import { e2eeSupported } from '../sfu/e2ee'
 import {
   approveByQr,
   approveQr,
+  keysHash,
   certified,
   checkScan,
   deviceLabel,
@@ -41,6 +42,7 @@ import {
   type DevicesApi,
   type DevicesDeps,
   type Revoked,
+  type Setup,
 } from '../e2ee/devices'
 import { type Holds } from '../e2ee/leaf_policy'
 import {
@@ -137,6 +139,8 @@ export interface E2eeState {
   keyAlarm: Alarm | null
   // `needs_key`: the account has no encryption key yet and making one needs a confirmation.
   setup: 'idle' | 'working' | 'needs_key'
+  // This device was set up again because the account keys became hybrid; shown once.
+  renewed: boolean
   // What this pending device shows to be approved.
   ask: string | null
   // An approval arrived that didn't come from the device that read this one's code.
@@ -269,6 +273,7 @@ export const E2EE_EMPTY: E2eeState = {
   dms: {},
   keyAlarm: null,
   setup: 'idle',
+  renewed: false,
   ask: null,
   badApproval: false,
   dialog: null,
@@ -289,6 +294,8 @@ export const E2EE_EMPTY: E2eeState = {
   backup: BACKUP_EMPTY,
   restoring: null,
 }
+
+const renewedOf = (s: Setup) => (s.kind === 'registered' || s.kind === 'first') && !!s.renewed
 
 export interface E2eeActions {
   e2eeDialog(d: E2eeDialog | null): void
@@ -335,6 +342,8 @@ export interface E2eeActions {
   e2eeVerifyAccept(): void
   e2eeVerifyConfirm(): void
   e2eeVerifyCancel(): void
+  // Hides the notice that this device was set up again.
+  e2eeRenewedSeen(): void
   e2eeVerifyDismiss(): void
   e2eeBlockDevice(username: string, device: string, on: boolean): Promise<void>
   e2eeVerifiedOnly(on: boolean): void
@@ -750,13 +759,9 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     const device = await engine.device()
     if (!device) return
     const a = await engine.ask()
-    const qr = approveQr({
-      username,
-      deviceId: id,
-      signaturePub: device.signaturePub,
-      ephPub: a.ephPub,
-      code: a.code,
-    })
+    const keys = keysHash(device.signaturePub, device.historyPub)
+    if (!keys) return
+    const qr = approveQr({ username, deviceId: id, keys, code: a.code })
     patch(e => ({ ...e, ask: qr }))
   }
 
@@ -846,7 +851,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       if (
         current() &&
         engine.isOwner() &&
-        (!device || me?.device?.id !== device.id || device.shared)
+        (!device || me?.device?.id !== device.id || device.shared || (await engine.older()))
       ) {
         patch(e => ({ ...e, setup: 'working' }))
         const done = await setUp(devicesOf(engine), {
@@ -858,7 +863,11 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
           throw e
         })
         sharedNext = false
-        patch(e => ({ ...e, setup: done.kind === 'first' ? 'needs_key' : 'idle' }))
+        patch(e => ({
+          ...e,
+          setup: done.kind === 'first' ? 'needs_key' : 'idle',
+          renewed: e.renewed || renewedOf(done),
+        }))
         device = await engine.device()
         me = device && current() ? await api.me() : null
       }
@@ -1383,7 +1392,11 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
           ...(reauth ? { reauth: async () => reauth } : {}),
         })
         sharedNext = false
-        patch(e => ({ ...e, setup: done.kind === 'first' ? 'needs_key' : 'idle' }))
+        patch(e => ({
+          ...e,
+          setup: done.kind === 'first' ? 'needs_key' : 'idle',
+          renewed: e.renewed || renewedOf(done),
+        }))
       } catch (e) {
         patch(x => ({ ...x, setup: 'needs_key' }))
         throw e
@@ -1562,6 +1575,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     e2eeVerifyAccept: () => sas?.accept(),
     e2eeVerifyConfirm: () => sas?.confirm(),
     e2eeVerifyCancel: () => sas?.cancel(),
+    e2eeRenewedSeen: () => patch(e => ({ ...e, renewed: false })),
     e2eeVerifyDismiss: () => {
       if (sas && live(sas)) sas.cancel()
       sas = null

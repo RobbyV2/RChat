@@ -95,7 +95,7 @@ pub(crate) async fn external_commit(
     if row.0 != "device" {
         return Err(not_allowed().into());
     }
-    let signature_pub = super::key32(&row.1, "signature_pub")?;
+    let signature_pub = super::sig_key(&row.1, "signature_pub")?;
     let pending_remove = sqlx::query("SELECT 1 FROM e2ee_pending WHERE group_id = $1 AND op = 'remove' AND urgent = 1 AND proposal_ref IS NOT NULL AND epoch = $2")
         .bind(&gid)
         .bind(group.epoch)
@@ -159,7 +159,7 @@ pub(crate) async fn external_commit(
             if joiner.identity.kind == Kind::Device
                 && joiner.identity.device_id == device.id
                 && joiner.identity.username == device.username
-                && joiner.signature_pub == signature_pub =>
+                && joiner.signature_pub == signature_pub.bytes() =>
         {
             joiner.index
         }

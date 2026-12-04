@@ -2,12 +2,12 @@
 // first use), the key the user verified, the highest values the server showed, and the devices
 // the user acknowledged or blocked. The records live in the device's storage; the page keeps a
 // copy the group sync reads.
-import { ed25519 } from '@noble/curves/ed25519.js'
 import type { Directory } from '../api/gen'
 import { arr, bool, int, obj, opt, str, choice, type Infer } from '../schema'
 import { unb64u } from './bytes'
 import { accountBytes, rotateBytes } from './certs'
 import type { TrustView } from './leaf_policy'
+import { isProfileKey, verifyProfile } from './profile'
 
 export type AccountTrust = 'unverified' | 'verified' | 'changed'
 
@@ -151,18 +151,13 @@ export const merge = (local: TrustRecord, restored: TrustRecord): TrustRecord =>
 
 const verifies = (sig: string | null | undefined, msg: Uint8Array, key: Uint8Array) => {
   const s = sig ? unb64u(sig) : null
-  if (!s || s.length !== 64 || key.length !== 32) return false
-  try {
-    return ed25519.verify(s, msg, key)
-  } catch {
-    return false
-  }
+  return !!s && verifyProfile(key, msg, s)
 }
 
 // What the directory shows of `username`'s key, or null for an account without one.
 export const seenOf = (username: string, dir: Directory): Seen | null => {
   const aek = dir.identity_pub ? unb64u(dir.identity_pub) : null
-  if (!dir.identity_pub || !aek || aek.length !== 32 || dir.identity_seq === null) return null
+  if (!dir.identity_pub || !aek || !isProfileKey(aek) || dir.identity_seq === null) return null
   const rec = dir.account
   const approvedOnly =
     !!rec?.approved_only && verifies(rec.sig, accountBytes(username, true, rec.at), aek)

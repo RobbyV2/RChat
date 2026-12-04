@@ -1,10 +1,10 @@
 // Encrypted messages forwarded on: the original as its author's device signed it travels inside
 // an encrypted forward, so the recipient checks who wrote it; and the reveal a plain forward or a
 // report hands the server, which checks it against the stored commitment.
-import { ed25519 } from '@noble/curves/ed25519.js'
 import { int, obj, opt, str, type Infer } from '../schema'
 import { b64u, cat, u32, unb64u } from './bytes'
 import { parseInner, sigInput, type Inner, type SignedInner } from './envelope'
+import { sigLenOf, verifyLeaf } from './profile'
 
 const ORIGINAL = obj({ inner: str(), aad: str(), sig: str(), signature_pub: str() })
 
@@ -71,19 +71,13 @@ export async function checkForward(
   const aad = unb64u(o.aad)
   const sig = unb64u(o.sig)
   const pub = unb64u(o.signature_pub)
-  if (!raw || !aad || !sig || !pub || sig.length !== 64 || pub.length !== 32) return UNVERIFIED
+  if (!raw || !aad || !sig || !pub || sig.length !== sigLenOf(pub)) return UNVERIFIED
   const inner: Inner | null = parseInner(raw)
   if (!inner || inner.k !== 'msg' || typeof inner.text !== 'string') return UNVERIFIED
   if (inner.from.u !== f.value.author || inner.text !== text) return UNVERIFIED
   const listed = await signerOf(inner.from.u, inner.from.d)
   if (!listed || b64u(listed) !== o.signature_pub) return UNVERIFIED
-  let ok: boolean
-  try {
-    ok = ed25519.verify(sig, sigInput(aad, raw), pub)
-  } catch {
-    ok = false
-  }
-  return ok
+  return verifyLeaf(pub, sigInput(aad, raw), sig)
     ? { author: inner.from.u, created_at: f.value.created_at, text: inner.text }
     : UNVERIFIED
 }

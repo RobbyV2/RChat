@@ -139,8 +139,8 @@ pub(crate) async fn dm_group(
             .await
     };
     let group = match existing().await? {
-        Some(group) => group,
-        None => {
+        Some(group) if crate::e2ee::store::current(db, &group.0).await? => group,
+        _ => {
             let mut tx = db.begin().await?;
             sqlx::query("UPDATE e2ee_spaces SET updated_at = $2 WHERE id = $1")
                 .bind(&space.id)

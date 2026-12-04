@@ -1,6 +1,6 @@
 //! HPKE (RFC 9180) base mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-128-GCM, for
-//! what one device seals to another's key: approval bundles and backup headers. Sealed bytes are
-//! the 32-byte encapsulated key followed by the ciphertext.
+//! backup headers sealed to a phrase key, and the info approval bundles are sealed under. Sealed
+//! bytes are the 32-byte encapsulated key followed by the ciphertext.
 
 use crate::Error;
 use crate::codec::lp;
@@ -45,18 +45,18 @@ pub fn open(secret: &[u8; 32], info: &[u8], aad: &[u8], sealed: &[u8]) -> Result
         .map_err(|_| Error::Decrypt)
 }
 
-/// The info an approval bundle is sealed under: `lp("rchat approve v1") || lp(username) ||
-/// lp(device_id) || signature_pub`.
+/// The info an approval bundle is sealed under: `lp("rchat approve v2") || lp(username) ||
+/// lp(device_id) || lp(signature_pub)`, the device's signature key with its suite id.
 pub fn approve_info(
     username: &str,
     device_id: &str,
-    signature_pub: &[u8; 32],
+    signature_pub: &[u8],
 ) -> Result<Vec<u8>, Error> {
     let mut out = Vec::new();
-    lp(&mut out, b"rchat approve v1")?;
+    lp(&mut out, b"rchat approve v2")?;
     lp(&mut out, username.as_bytes())?;
     lp(&mut out, device_id.as_bytes())?;
-    out.extend_from_slice(signature_pub);
+    lp(&mut out, signature_pub)?;
     Ok(out)
 }
 

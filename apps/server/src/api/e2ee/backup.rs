@@ -7,12 +7,12 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rchat_e2ee::codec::{aek_bytes, backup_pubs_bytes, verify};
+use rchat_e2ee::codec::{aek_bytes, backup_pubs_bytes};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
-use super::{key32, sig64};
+use super::{BAD_SIG, key32, sig_key};
 use crate::api::access::not_found;
 use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, Session, check};
 use crate::api::{ApiError, ApiErrorBody, OkResp, Paged, ok};
@@ -27,7 +27,6 @@ pub const ITEM_NAME_MAX: usize = 200;
 pub const HEADER_MAX: usize = 64 * 1024;
 /// Largest item, in bytes.
 pub const ITEM_MAX: usize = 1024 * 1024;
-const BAD_SIG: &str = "That signature doesn't verify";
 const SET_PHRASE_FIRST: &str = "Set a backup phrase first";
 const FULL: &str = "Backup is full";
 const CHANGED: &str = "Backup changed. Try again.";
@@ -121,11 +120,11 @@ pub struct BackupPut {
     pub version: i64,
     /// The X25519 key the header is sealed to, base64url.
     pub phrase_pub: String,
-    /// The account identity key's Ed25519 signature over `lp("rchat backup pubs v1") ||
-    /// lp(username) || u32 version || phrase_pub`, base64url.
+    /// The account identity key's signature, with its suite id, over `lp("rchat backup pubs
+    /// v2") || lp(username) || u32 version || lp(phrase_pub)`, base64url.
     pub pubs_sig: String,
-    /// The recovery key's Ed25519 signature over `lp("rchat e2ee aek v1") || lp(username) ||
-    /// identity_pub || u32 identity_seq`, base64url.
+    /// The recovery key's bare Ed25519 signature over `lp("rchat e2ee aek v2") || lp(username)
+    /// || lp(identity_pub) || u32 identity_seq`, base64url.
     pub aek_sig: String,
     /// The sealed header, base64url, at most 64 KiB.
     pub header: String,
@@ -181,18 +180,13 @@ pub(crate) async fn put_backup(
     let (Ok(v), Ok(seq)) = (u32::try_from(version), u32::try_from(seq)) else {
         return Err(ApiError::conflict(StatusCode::CONFLICT, CHANGED));
     };
-    let aek = key32(&identity_pub, "identity_pub")?;
+    let aek = sig_key(&identity_pub, "identity_pub")?;
     let phrase = key32(&phrase_pub, "phrase_pub")?;
     let pubs = backup_pubs_bytes(&username, v, &phrase).map_err(|_| bad("pubs_sig"))?;
-    if !verify(&aek, &pubs, &sig64(&pubs_sig, "pubs_sig")?) {
-        return Err(bad("pubs_sig"));
-    }
-    let vouched = aek_bytes(&username, &aek, seq).map_err(|_| bad("aek_sig"))?;
-    if !verify(
-        &key32(&recovery, "recovery_pub")?,
-        &vouched,
-        &sig64(&aek_sig, "aek_sig")?,
-    ) {
+    aek.check(&pubs, &pubs_sig, "pubs_sig")?;
+    let vouched = aek_bytes(&username, aek.bytes(), seq).map_err(|_| bad("aek_sig"))?;
+    let recovery_key = crate::identity::p2p_key(&recovery).ok_or_else(|| bad("aek_sig"))?;
+    if !crate::identity::sig_ok(&recovery_key, &vouched, &aek_sig) {
         return Err(bad("aek_sig"));
     }
     let sealed = URL_SAFE_NO_PAD

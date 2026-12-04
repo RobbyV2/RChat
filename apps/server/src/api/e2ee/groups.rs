@@ -174,7 +174,8 @@ struct Binding {
     compliance: bool,
     public: bool,
     instance: String,
-    ds: [u8; 32],
+    /// The service's key, with its suite id.
+    ds: Vec<u8>,
 }
 
 impl Binding {
@@ -186,7 +187,7 @@ impl Binding {
             && ext.compliance == self.compliance
             && ext.public == self.public
             && ext.instance == self.instance
-            && created.external_senders == [self.ds]
+            && created.external_senders == [self.ds.clone()]
     }
 }
 
@@ -272,7 +273,7 @@ pub(crate) async fn put_group(
     let own = creator.identity.kind == Kind::Device
         && creator.identity.username == device.username
         && creator.identity.device_id == device.id
-        && URL_SAFE_NO_PAD.encode(creator.signature_pub) == signature_pub
+        && URL_SAFE_NO_PAD.encode(&creator.signature_pub) == signature_pub
         && hex::encode(created.gid) == gid;
     if !own {
         return Err(invalid());

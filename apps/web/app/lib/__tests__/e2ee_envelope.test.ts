@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import { b64u, unb64u } from '../e2ee/bytes'
 import {
   ENVELOPE_MAX,
@@ -17,8 +17,8 @@ import {
 } from '../e2ee/envelope'
 
 const seed = new Uint8Array(32).fill(0x33)
-const signer = { pub: ed25519.getPublicKey(seed), username: 'alice', device: '0a'.repeat(16) }
-const sign = async (m: Uint8Array) => ed25519.sign(m, seed)
+const signer = { pub: hybrid.getPublicKey(seed), username: 'alice', device: '0a'.repeat(16) }
+const sign = async (m: Uint8Array) => hybrid.sign(m, seed)
 const root = new Uint8Array(32).fill(1)
 const GROUP = '61'.repeat(16)
 
@@ -71,8 +71,9 @@ test('padding takes the smallest bucket of the setting that fits', async () => {
   for (const pad of ['standard', 'large', 'off'] as const)
     expect(bucket(pad, ENVELOPE_MAX + 1)).toBeNull()
 
-  expect(size((await sealed(place(), message())).env)).toBe(1_024)
-  expect(size((await sealed(place(), message({ text: 'x'.repeat(900) }))).env)).toBe(4_096)
+  // A hybrid signature alone passes 1 KiB, so a short message takes the 4 KiB bucket.
+  expect(size((await sealed(place(), message())).env)).toBe(4_096)
+  expect(size((await sealed(place(), message({ text: 'x'.repeat(900) }))).env)).toBe(16_384)
   expect(size((await sealed(place(), message(), 'large')).env)).toBe(4_096)
   expect(size((await sealed(place(), message(), 'off')).env) % 16).toBe(0)
 })
@@ -92,7 +93,7 @@ test('reactions, votes and poll closes take the smallest bucket that holds them'
   ] as const
   for (const [row, inner] of rows) {
     const f = place({ row, target: 1_234 })
-    expect(size((await sealed(f, inner)).env)).toBe(1_024)
+    expect(size((await sealed(f, inner)).env)).toBe(4_096)
     expect(size((await sealed(f, inner, 'large')).env)).toBe(4_096)
   }
 })
@@ -148,7 +149,7 @@ test('content whose own timer differs from its place is not sealed', async () =>
 test('a signature of another device, a wrong commitment and a wrong sender each fail', async () => {
   const f = place()
   const { env, frank } = await sealed(f, message())
-  const other = ed25519.getPublicKey(new Uint8Array(32).fill(0x44))
+  const other = hybrid.getPublicKey(new Uint8Array(32).fill(0x44))
   expect(await open({ root, env, f, frank, signer: { ...signer, pub: other } })).toEqual({
     ok: false,
     reason: 'signature',

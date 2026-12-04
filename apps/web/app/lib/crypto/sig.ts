@@ -30,6 +30,16 @@ export const keyOk = (publicKey: Uint8Array): boolean => roles().keyOk(publicKey
 export const verify = (publicKey: Uint8Array, msg: Uint8Array, sig: Uint8Array): Check =>
   checked(roles().verify(publicKey, msg, sig), sig)
 
+// A signature checked only under a key of `suite`: a context whose keys are all of one suite
+// refuses a key of another as a downgrade.
+export const verifyUnder = (
+  suite: SuiteId,
+  publicKey: Uint8Array,
+  msg: Uint8Array,
+  sig: Uint8Array
+): Check =>
+  publicKey[0] === suite ? verify(publicKey, msg, sig) : { ok: false, reason: 'downgrade' }
+
 // A classical signature under the cofactor rule of room events.
 export const verifyCofactored = (publicKey: Uint8Array, msg: Uint8Array, sig: Uint8Array): Check =>
   checked(roles().verifyCofactored(publicKey, msg, sig), sig)

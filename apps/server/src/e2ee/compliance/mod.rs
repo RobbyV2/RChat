@@ -13,7 +13,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::Rng;
 use rchat_e2ee::client::{Device as MlsDevice, Exports, Gid, Incoming};
 use rchat_e2ee::codec::{Identity, Kind, cert_bytes, hex};
-use rchat_e2ee::envelope::{Row, content_key, open, scope_secret};
+use rchat_e2ee::envelope::{Row, SIG_LEN, content_key, open, scope_secret};
 use rchat_e2ee::ephemeral::{step, timer_key};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -195,10 +195,10 @@ impl Service {
         let keys = Keys::load_or_create(&paths.key_file)?;
         std::fs::create_dir_all(&paths.dir)
             .map_err(|e| anyhow::anyhow!("E2EE_COMPLIANCE_DIR: {}: {e}", paths.dir.display()))?;
-        let signature_pub = ed25519_dalek::SigningKey::from_bytes(&keys.device_secret())
-            .verifying_key()
-            .to_bytes();
-        let device_id = hex(&Sha256::digest(signature_pub)[..16]);
+        let signature_pub = rchat_e2ee::profile::SignatureKeys::from_seed(&keys.device_secret())
+            .public()
+            .to_vec();
+        let device_id = hex(&Sha256::digest(&signature_pub)[..16]);
         let identity = Identity {
             kind: Kind::Compliance,
             username: "-".to_string(),
@@ -354,7 +354,7 @@ impl Service {
     /// device, and publishes the key.
     async fn register(&self, state: &AppState) -> anyhow::Result<()> {
         let now = state.clock.unix();
-        let signature_pub = self.mls.signature_pub()?;
+        let signature_pub = self.mls.signature_pub();
         let cert = cert_bytes(
             Kind::Compliance,
             "-",
@@ -420,7 +420,7 @@ impl Service {
             }
         }
         self.save()?;
-        let signature_pub = self.mls.signature_pub()?;
+        let signature_pub = self.mls.signature_pub();
         let owner = Owner {
             kind: Kind::Compliance,
             username: "-",
@@ -863,6 +863,6 @@ fn opened(row: &SealedRow, keys: &Epoch) -> Option<Value> {
     };
     let secret = Zeroizing::new(scope_secret(&root, &row.scope).ok()?);
     let key = Zeroizing::new(content_key(&secret, env.sender_leaf));
-    let (inner, _sig) = open(&key, &env.nonce, &row.aad, &env.ciphertext).ok()?;
+    let (inner, _sig) = open(&key, &env.nonce, &row.aad, &env.ciphertext, SIG_LEN).ok()?;
     serde_json::from_slice(&inner).ok()
 }

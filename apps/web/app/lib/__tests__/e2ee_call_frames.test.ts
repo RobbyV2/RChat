@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ed25519 } from '@noble/curves/ed25519.js'
+import { hybrid } from './fixtures/hybrid_keys'
 import { hex, unhex } from '../e2ee/bytes'
 import {
   acked,
@@ -48,7 +48,7 @@ const v17 = JSON.parse(
 
 const keyOf = (n: number) => {
   const sk = new Uint8Array(32).fill(n)
-  return { sk, pub: ed25519.getPublicKey(sk), sign: async (m: Uint8Array) => ed25519.sign(m, sk) }
+  return { sk, pub: hybrid.getPublicKey(sk), sign: async (m: Uint8Array) => hybrid.sign(m, sk) }
 }
 const ALICE = { username: 'alice', device: 'a'.repeat(32), ...keyOf(1) }
 const BOB = { username: 'bob', device: 'b'.repeat(32), ...keyOf(2) }
@@ -91,9 +91,9 @@ describe('call frames', () => {
     v17.in.bodies.forEach((body, i) => {
       const input = callSigInput(body)
       expect(hex(input)).toBe(v17.out.frames[i].input)
-      expect(hex(ed25519.sign(input, unhex(v17.in.device_sk)!))).toBe(v17.out.frames[i].sig)
+      expect(hex(hybrid.sign(input, unhex(v17.in.device_sk)!))).toBe(v17.out.frames[i].sig)
       expect(
-        ed25519.verify(unhex(v17.out.frames[i].sig)!, input, unhex(v17.out.signature_pub)!)
+        hybrid.verify(unhex(v17.out.frames[i].sig)!, input, unhex(v17.out.signature_pub)!)
       ).toBe(true)
     })
   })
