@@ -70,7 +70,7 @@ describe('starboard and sticky on the net', () => {
     expect(await reposts()).toEqual([])
     await b.servers.react(room, source, STAR, true)
     await pump(clock, async () => (await reposts()).length === 1, 'Bob makes it 2', 1_000)
-    expect((await reposts())[0]).toBe(`${STAR} 2 in #general\n> a great idea`)
+    expect((await reposts())[0]).toBe(`${STAR} 2 /p/#/${room}/${encodeURIComponent(ch)}/${source}/`)
     await clock.advance(20_000)
     await b.servers.react(room, source, STAR, false)
     await a.servers.react(room, source, '👍', true)

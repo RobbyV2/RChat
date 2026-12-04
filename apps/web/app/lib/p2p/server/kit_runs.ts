@@ -1,4 +1,5 @@
 import { renderTemplate, type AutoEvent } from '../../automation'
+import { placeShareUrl } from '../../message_links'
 import { isRecord } from '../../bytes'
 import { bit, toWire } from '../../perms'
 import { canView, rulesOf, SEND, VIEW } from '../acl/rules'
@@ -18,9 +19,9 @@ import type { Carried } from './runner'
 // The starboard, sticky and tickets kits on a P2P server, carried out by the runner of an event. A
 // starboard reposts a message of its source channels into its channel once enough members reacted
 // with its emoji (the author's own only with `self_star`), as a runner post whose slot names the
-// message, so readers keep one; it says the count and quotes the start of the message, and the
-// runner that posted it changes the count later, at most every `STAR_EDIT_EVERY_MS`. Messages of
-// the starboard channel, runner posts and thread replies are never reposted. A sticky posts its
+// message, so readers keep one; it says the count and links the message, and the runner that
+// posted it changes the count later, at most every `STAR_EDIT_EVERY_MS`. Messages of the
+// starboard channel, runner posts and thread replies are never reposted. A sticky posts its
 // text again at the bottom of its channel once `every` messages came after its last post and
 // `min_seconds` passed; the post before goes when this device posted it. A ticket press makes a
 // channel in the kit's category that only the presser and the staff roles see, named with the next
@@ -29,7 +30,6 @@ import type { Carried } from './runner'
 
 export const STAR_EDIT_EVERY_MS = 10_000
 const LOOK_BACK = 200
-const QUOTE = 200
 
 export type KitKind = 'repost' | 'sticky' | 'open_ticket'
 
@@ -240,10 +240,8 @@ async function repostPlan(cx: ServerCtx, room: string, r: KitRun): Promise<Plan 
   const count = await stars(cx, room, source, kit.emoji, rec.sender, kit.selfStar)
   const slot = `${r.doc}:star:${source}`
   const have = await newest(cx, room, kit.channel, posted(r, slot))
-  const name = channelOf(r.s, from)?.name ?? ''
-  const body = typeof c.body === 'string' ? c.body : ''
-  const quote = body.length > QUOTE ? `${body.slice(0, QUOTE)}…` : body
-  const text = `${kit.emoji} ${count} in #${name}\n> ${quote.replaceAll('\n', '\n> ')}`
+  const href = placeShareUrl('', { kind: 'peer', room, ch: from, event: source })
+  const text = `${kit.emoji} ${count} ${href}`
   if (!have && count < kit.threshold) return { text: null, have, slot, channel: kit.channel }
   return { text, have, slot, channel: kit.channel }
 }
