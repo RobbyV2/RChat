@@ -883,6 +883,28 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       )
       return { issued_at: issuedAt, identity_seq: seq, sig: b64u(signWith(o.fresh, bytes)) }
     },
+    // Signs this device's own certificate with the account key it holds, when that key is the
+    // account's `pub` at `seq`; null otherwise.
+    async certifyHeld(issuedAt: number, pub: string, seq: number): Promise<Signed | null> {
+      const { o, row, sealing } = await ready()
+      const id = await readIdentity(o.db)
+      if (!id || id.pub !== pub || id.seq !== seq || !profileKeyText(id.pub)) return null
+      const sk = await openIdentity(sealing, row.id, id)
+      try {
+        const bytes = certBytes(
+          'd',
+          row.username,
+          row.id,
+          keyBytes(row.signaturePub),
+          keyBytes(row.historyPub),
+          issuedAt,
+          seq
+        )
+        return { issued_at: issuedAt, identity_seq: seq, sig: b64u(signWith(sk, bytes)) }
+      } finally {
+        sk.fill(0)
+      }
+    },
     // Hands the account over from `oldPub` to the key `newIdentity` made, as `newSeq`: the old
     // key's signature when this device holds it, and certificates of `devices` under the new key
     // issued at `issuedAt`.

@@ -60,6 +60,7 @@ const CALLS = [
   'sweepWindows',
   'newIdentity',
   'certifySelf',
+  'certifyHeld',
   'rotateTo',
   'signAccount',
   'keepIdentity',

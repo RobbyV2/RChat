@@ -229,6 +229,37 @@ describe('device setup', () => {
     expect(await setUp(two, { username: 'alice', shared: false })).toEqual({ kind: 'bound' })
   })
 
+  test('a first device cut short after its key was set registers as it is, certified', async () => {
+    const ds = server('alice')
+    const api = ds.as('s1')
+    let fail = true
+    const flaky: DevicesApi = {
+      ...api,
+      registerDevice: async body => {
+        if (fail) {
+          fail = false
+          throw refused(502, 'Bad gateway')
+        }
+        return api.registerDevice(body)
+      },
+    }
+    const mls = await realEngine()
+    const d = depsOf(flaky, mls)
+    const cut = await setUp(d, { username: 'alice', shared: false, reauth: fresh }).then(
+      () => false,
+      () => true
+    )
+    expect(cut).toBe(true)
+    const made = (await mls.device())!
+    expect((await mls.identity())?.pub).toBe(ds.account()?.pub)
+    expect(await setUp(d, { username: 'alice', shared: false })).toEqual({
+      kind: 'registered',
+      state: 'active',
+    })
+    expect((await mls.device())!.id).toBe(made.id)
+    expect(ds.devices.map(x => [x.id, x.state])).toEqual([[made.id, 'active']])
+  })
+
   test('a 409 Identity changed makes the device register pending', async () => {
     const ds = server('alice')
     const first = depsOf(ds.as('s1'), await realEngine())
@@ -337,6 +368,36 @@ describe('a device made before the hybrid keys', () => {
     expect(key[0]).toBe(2)
     expect(ds.rotations.at(-1)).toMatchObject({ old_pub: bare(4), sig: null })
     expect((await mls.identity())?.pub).toBe(ds.account()!.pub)
+    expect(await kept()).toEqual([3])
+  })
+
+  test('a re-enroll cut short after the new device was made resumes it, keeping its epochs', async () => {
+    const ds = server('alice')
+    ds.older(bare(4), oldDevice(), 's1')
+    const { mls, kept } = await olderEngine()
+    const d = depsOf(ds.as('s1'), mls)
+    const refusing = async (): Promise<ReAuthBody> => {
+      throw refused(401, 'Confirm with your password')
+    }
+    const cut = await setUp(d, { username: 'alice', shared: false, reauth: refusing }).then(
+      () => false,
+      () => true
+    )
+    expect(cut).toBe(true)
+    const made = (await mls.device())!
+    expect(made.id).not.toBe(OLD_ID)
+    expect(await mls.older()).toBe(false)
+    expect(await setUp(d, { username: 'alice', shared: false })).toEqual({
+      kind: 'first',
+      renewed: true,
+    })
+    expect(await setUp(d, { username: 'alice', shared: false, reauth: fresh })).toEqual({
+      kind: 'registered',
+      state: 'active',
+      renewed: true,
+    })
+    expect((await mls.device())!.id).toBe(made.id)
+    expect(ds.devices.find(x => x.id === OLD_ID)?.state).toBe('revoked')
     expect(await kept()).toEqual([3])
   })
 

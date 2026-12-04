@@ -22,7 +22,7 @@ import { statusOf } from '../api_errors'
 import { b64u, cat, lp, unb64u } from './bytes'
 import { bindBytes, certBytes, rotateBytes } from './certs'
 import { hex } from './bytes'
-import type { Mls } from './mls_client'
+import type { DeviceInfo, Mls } from './mls_client'
 import { profileKeyText, verifyProfile } from './profile'
 
 // `renewed`: this storage held a device made before the account keys became hybrid, and a new
@@ -69,6 +69,7 @@ type DeviceCalls = Pick<
   | 'identity'
   | 'newIdentity'
   | 'certifySelf'
+  | 'certifyHeld'
   | 'keepIdentity'
   | 'dropIdentity'
   | 'signRevoke'
@@ -131,27 +132,20 @@ interface FirstKey {
   from?: string
 }
 
+// Registers this browser's device: a new one, or `local`, one this storage made whose
+// registration was cut short. Its keys are made first and the account key (`first`) is set only
+// then, so a setup cut short leaves no account key that no device holds.
 const register = async (
   d: DevicesDeps,
   username: string,
   shared: boolean,
-  first: FirstKey | null
+  first: FirstKey | null,
+  local: DeviceInfo | null = null,
+  account: { pub: string; seq: number } | null = null
 ): Promise<Setup> => {
   const now = secs(d)
-  let seq: number | null = null
-  if (first) {
-    const made = await d.mls.newIdentity(username, now)
-    try {
-      const rotation = first.from === undefined ? {} : { rotation: { old_pub: first.from } }
-      const reauth = await first.reauth()
-      seq = (await d.ds.putIdentity({ ...made, ...rotation, reauth })).identity_seq
-    } catch (e) {
-      await d.mls.dropIdentity()
-      if (statusOf(e) !== 409) throw e
-    }
-  }
-  const share = shared ? b64u(crypto.getRandomValues(new Uint8Array(32))) : undefined
-  const dev = await d.mls.newDevice(username, shared, share)
+  const share = shared && !local ? b64u(crypto.getRandomValues(new Uint8Array(32))) : undefined
+  const dev = local ?? (await d.mls.newDevice(username, shared, share))
   const days = d.limits.keypackage_days
   const keypackages = await d.mls.keyPackages(
     Math.max(1, Math.min(d.limits.keypackages_per_device, UPLOAD_MAX)),
@@ -161,9 +155,23 @@ const register = async (
   )
   const [lastResort] = await d.mls.keyPackages(1, true, now, days)
   let cert: Cert | null = null
-  if (seq !== null) {
-    cert = await d.mls.certifySelf(now, seq)
-    await d.mls.keepIdentity(seq)
+  if (first) {
+    const made = await d.mls.newIdentity(username, now)
+    let seq: number | null = null
+    try {
+      const rotation = first.from === undefined ? {} : { rotation: { old_pub: first.from } }
+      const reauth = await first.reauth()
+      seq = (await d.ds.putIdentity({ ...made, ...rotation, reauth })).identity_seq
+    } catch (e) {
+      await d.mls.dropIdentity()
+      if (statusOf(e) !== 409) throw e
+    }
+    if (seq !== null) {
+      cert = await d.mls.certifySelf(now, seq)
+      await d.mls.keepIdentity(seq)
+    }
+  } else if (local && account) {
+    cert = await d.mls.certifyHeld(now, account.pub, account.seq)
   }
   const out = await d.ds.registerDevice({
     device_id: dev.id,
@@ -206,6 +214,7 @@ export async function setUp(
     } catch (e) {
       if (statusOf(e) !== 404) throw e
     }
+    if (!local.shared && !(await listed(d, o.username, local.id))) return resume(d, o, me, local)
     await d.mls.reset()
   } else if (local) {
     await d.mls.reset()
@@ -213,6 +222,31 @@ export async function setUp(
   if (me.device) await d.ds.revoke(me.device.id, {})
   if (!me.account && !o.reauth) return { kind: 'first' }
   return register(d, o.username, o.shared, me.account || !o.reauth ? null : { reauth: o.reauth })
+}
+
+// Whether the account's directory lists device `id`, revoked ones included.
+const listed = async (d: DevicesDeps, username: string, id: string) =>
+  (await d.ds.directory(username)).devices.some(x => x.id === id)
+
+// A device this storage made whose registration was cut short (the server never listed it)
+// registers as it is, keeping what the storage holds, and certifies itself with the account key
+// it holds when that is the account's. An account key of the older suite moves first, which
+// needs `reauth`; the server then supersedes the devices of that key.
+const resume = async (
+  d: DevicesDeps,
+  o: { username: string; shared: boolean; reauth?: () => Promise<ReAuthBody> },
+  me: E2eeMe,
+  local: DeviceInfo
+): Promise<Setup> => {
+  const account = me.account
+  const current = !!account && profileKeyText(account.identity_pub)
+  const older = !!account && !current
+  if (!current && !o.reauth) return older ? { kind: 'first', renewed: true } : { kind: 'first' }
+  if (me.device && current) await d.ds.revoke(me.device.id, {})
+  const first = current || !o.reauth ? null : { reauth: o.reauth, from: account?.identity_pub }
+  const held = current ? { pub: account.identity_pub, seq: account.identity_seq } : null
+  const out = await register(d, o.username, false, first, local, held)
+  return older && out.kind === 'registered' ? { ...out, renewed: true } : out
 }
 
 // A device made before the account keys became hybrid registers again in the same storage,
