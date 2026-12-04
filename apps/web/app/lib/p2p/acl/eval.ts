@@ -1,6 +1,7 @@
 import { Equiv, Hdrs, seenOf } from './equivocation'
 import { fullFacts, inFactsScope, View, type EvalResult, type FactsQ, type StIdx } from './facts'
 import { LOCAL } from '../limits'
+import type { SavedEval } from '../eval_store'
 import { chainCover, EMPTY, firstTrue, Ix, pushM } from './reach'
 import {
   BOT,
@@ -461,7 +462,14 @@ export class FastEval extends Equiv {
   cutRank: (Rank | undefined)[] = []
   effOrd: number[] = []
   effRank: (Rank | undefined)[] = []
-  strataInfo: StratumInfo[] = []
+  private infos: StratumInfo[] = []
+  // Taken from storage (FastEval.restored): the stratum loop's own records weren't kept, and the
+  // first read of them runs it.
+  private adopted = false
+  get strataInfo(): StratumInfo[] {
+    if (this.adopted) this.rerun()
+    return this.infos
+  }
   onStratum?: (info: StratumInfo) => void
   stats: EvalStats = {
     strata: 0,
@@ -566,6 +574,98 @@ export class FastEval extends Equiv {
   run(): EvalResult {
     this.compute()
     return this.result()
+  }
+
+  // The decisions a stored evaluation keeps (eval_store.ts), of the whole index.
+  saved(): SavedEval {
+    const n = this.ix.n
+    const bits = (a: Uint8Array) => {
+      const w = new Array<number>((n + 31) >>> 5).fill(0)
+      for (let i = 0; i < n; i++) if (a[i]) w[i >>> 5] |= 1 << (i & 31)
+      return w
+    }
+    const cut: SavedEval['cut'] = []
+    const eff: SavedEval['eff'] = []
+    for (let i = 0; i < n; i++) {
+      if (this.cutOrd[i] !== -1) cut.push([i, this.cutOrd[i], this.cutRank[i] ?? null])
+      if (this.effOrd[i] !== -2) eff.push([i, this.effOrd[i], this.effRank[i] ?? null])
+    }
+    const lists = (m: Map<string, number[]>): [string, number[]][] =>
+      [...m].map(([k, l]) => [k, [...l]])
+    return {
+      F: [...this.F],
+      FI: [...this.FI],
+      RF: [...this.RF],
+      PC: [...this.PC],
+      X: bits(this.X),
+      tail: bits(this.tail),
+      tailBy: [...this.tailBy].map(([o, l]) => [o, [...l]]),
+      marks: this.marks.map(m => ({ ...m })),
+      cut,
+      eff,
+      high: { target: lists(this.highByTarget), role: lists(this.highByRole) },
+    }
+  }
+
+  // An evaluation of the whole index `ix` from its stored decisions (parseStoredEval checked
+  // their shape for `ix.n` events).
+  static restored(ix: Ix, s: SavedEval): FastEval {
+    const fe = new FastEval(ix)
+    const n = ix.n
+    const unbits = (w: readonly number[]) => {
+      const a = new Uint8Array(n)
+      for (let i = 0; i < n; i++) a[i] = (w[i >>> 5] >>> (i & 31)) & 1
+      return a
+    }
+    fe.F = new Map(s.F)
+    fe.FI = new Map(s.FI)
+    fe.RF = new Set(s.RF)
+    fe.PC = new Set(s.PC)
+    fe.X = unbits(s.X)
+    fe.tail = unbits(s.tail)
+    fe.tailBy = new Map(s.tailBy.map(([o, l]) => [o, [...l]]))
+    fe.marks = s.marks.map(m => ({ ...m }))
+    fe.cutOrd = new Array<number>(n).fill(-1)
+    fe.cutRank = new Array<Rank | undefined>(n).fill(undefined)
+    fe.effOrd = new Array<number>(n).fill(-2)
+    fe.effRank = new Array<Rank | undefined>(n).fill(undefined)
+    for (const [i, o, r] of s.cut) {
+      fe.cutOrd[i] = o
+      fe.cutRank[i] = r ?? undefined
+    }
+    for (const [i, o, r] of s.eff) {
+      fe.effOrd[i] = o
+      fe.effRank[i] = r ?? undefined
+    }
+    fe.highByTarget = new Map(s.high.target.map(([k, l]) => [k, [...l]]))
+    fe.highByRole = new Map(s.high.role.map(([k, l]) => [k, [...l]]))
+    fe.adopted = true
+    return fe
+  }
+
+  // An adopted evaluation worked out again in place (the same decisions, with the loop's records).
+  private rerun() {
+    this.adopted = false
+    const fe = new FastEval(this.ix, this.mS)
+    fe.hdrs = this.hdrs
+    fe.compute()
+    this.F = fe.F
+    this.FI = fe.FI
+    this.RF = fe.RF
+    this.PC = fe.PC
+    this.X = fe.X
+    this.tail = fe.tail
+    this.tailBy = fe.tailBy
+    this.marks = fe.marks
+    this.cutOrd = fe.cutOrd
+    this.cutRank = fe.cutRank
+    this.effOrd = fe.effOrd
+    this.effRank = fe.effRank
+    this.highByTarget = fe.highByTarget
+    this.highByRole = fe.highByRole
+    this.infos = fe.infos
+    this.stats = fe.stats
+    this.maxPos.clear()
   }
 
   private stratum(s: number, kk: Rank, tailHere: readonly number[]) {
@@ -838,7 +938,7 @@ export class FastEval extends Equiv {
         inW,
         exposed: (pe, g) => exposedE(pe, g, () => Vof(g)),
       }
-      this.strataInfo.push(info)
+      this.infos.push(info)
       this.onStratum?.(info)
       // what the stratum kept for content visibility holds only results; its caches are
       // built again by what asks

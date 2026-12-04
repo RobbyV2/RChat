@@ -1285,8 +1285,10 @@ function coldBench(shape: string, N: number, seed: number) {
     const packMs = performance.now() - tP
     const sum = JSON.stringify(toStored(room.summary()))
     const cut = w.state().cut.size
+    // As IndexedDB keeps it (a structured clone).
+    const saved = structuredClone(room.evalOut())
     gc()
-    return { items, buildS, packMs, sum, cut, liveRss: rss(), liveHeap: heap() }
+    return { items, buildS, packMs, sum, cut, saved, liveRss: rss(), liveHeap: heap() }
   }
   const L = live()
   const nEvents = L.items.length
@@ -1312,6 +1314,23 @@ function coldBench(shape: string, N: number, seed: number) {
   gc()
   const rss1 = rss()
   const heap1 = heap()
+  // The same reload taking the stored evaluation (eval_store.ts) instead of evaluating.
+  writeFileSync(file, JSON.stringify(stored))
+  const t2 = performance.now()
+  const again = JSON.parse(readFileSync(file, 'utf8')) as typeof L.items
+  unlinkSync(file)
+  const warm = new AclRoom('bench', { binds, agreed: LIM })
+  const out2 = warm.restoreEvs(again)
+  const restore2Ms = performance.now() - t2
+  const t3 = performance.now()
+  const adopted = (warm as unknown as { adopt: (x: unknown, o: unknown) => boolean }).adopt(
+    structuredClone(L.saved),
+    out2
+  )
+  const adoptMs = performance.now() - t3
+  const t4 = performance.now()
+  const same2 = JSON.stringify(toStored(warm.summary())) === L.sum
+  const sum2Ms = performance.now() - t4
   console.log(
     JSON.stringify({
       shape: `coldstart:${shape}`,
@@ -1327,6 +1346,13 @@ function coldBench(shape: string, N: number, seed: number) {
       first_eval_ms: f1(evalMs),
       cold_start_ms: f1(restoreMs + evalMs),
       same_state: same,
+      stored_kb: Math.round(JSON.stringify(L.saved).length / 1024),
+      adopted,
+      stored_restore_ms: f1(restore2Ms),
+      stored_adopt_ms: f1(adoptMs),
+      stored_summary_ms: f1(sum2Ms),
+      stored_cold_start_ms: f1(restore2Ms + adoptMs + sum2Ms),
+      stored_same_state: same2,
       rss_start_mb: rssStart,
       rss_live_mb: L.liveRss,
       live_mb: L.liveRss - rssStart,

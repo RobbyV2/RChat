@@ -231,7 +231,7 @@ describe('admission records (the evaluation cache)', () => {
     const { w } = busy()
     const live = w.room
     const { r, out } = w.restore()
-    expect(out).toEqual({ fresh: [], refused: [], mismatch: false, lost: [] })
+    expect(out).toEqual({ fresh: [], refused: [], mismatch: false, lost: [], adopted: false })
     expect(r.summary()).toEqual(live.summary())
     for (const it of w.acl) {
       expect(sets(r.r.rec(it.id).local)).toBe(sets(live.r.rec(it.id).local))

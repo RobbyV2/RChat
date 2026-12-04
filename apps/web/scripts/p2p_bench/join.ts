@@ -109,7 +109,33 @@ for (let i = 1; i < points.length; i++)
   ms += ((points[i][0] - points[i - 1][0]) * (points[i][1] + points[i - 1][1])) / 2
 const last = points[points.length - 1]
 ms += (n - last[0]) * last[1]
-const { out } = cold(items)
+const { out, room: reloaded } = cold(items)
+// The reload again, taking the evaluation stored by the replica it reloads (eval_store.ts).
+const saved = structuredClone(reloaded.evalOut())
+gc()
+const s0 = performance.now()
+const warm = new AclRoom('g0', { binds, agreed: LIM })
+const w0 = warm.restoreEvs(items)
+const s1 = performance.now()
+const adopted = (warm as unknown as { adopt: (x: unknown, o: unknown) => boolean }).adopt(
+  structuredClone(saved),
+  w0
+)
+const s2 = performance.now()
+warm.delta()
+const s3 = performance.now()
+emit('join', {
+  kind: 'stored',
+  shape: u.shape,
+  members: u.members,
+  events: n,
+  adopted,
+  stored_kb: Math.round(JSON.stringify(saved).length / 1024),
+  restore_ms: f1(s1 - s0),
+  adopt_ms: f1(s2 - s1),
+  first_summary_ms: f1(s3 - s2),
+  reload_ms: f1(s3 - s0),
+})
 emit('join', {
   kind: 'join',
   shape: u.shape,

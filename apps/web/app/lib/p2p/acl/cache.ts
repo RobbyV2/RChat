@@ -3,6 +3,7 @@ import { FastEval } from './eval'
 import { emptyResult, type EvalResult } from './facts'
 import { Ix } from './reach'
 import { evalLimits, poster, type AclEv, type Ctx } from './rules'
+import type { SavedEval } from '../eval_store'
 import { snapPacked, packedOfSets, subsetResult, snapResult, type Packed } from './packed'
 
 // Recorded states and the client's incremental evaluator. Every admitted event records
@@ -78,6 +79,18 @@ export class AclState {
       this.cur = { ...this.fe.run(), src: { fe: this.fe, len: this.ix.n } }
     }
     return this.cur
+  }
+  // The current state as stored (eval_store.ts).
+  saved(): SavedEval {
+    this.state()
+    return this.fe!.saved()
+  }
+  // A stored evaluation of exactly the indexed events, as the current state.
+  adopt(s: SavedEval) {
+    const fe = FastEval.restored(this.ix, s)
+    fe.hdrs = this.headers()
+    this.fe = fe
+    this.cur = { ...fe.result(), src: { fe, len: this.ix.n } }
   }
   // The packed form of a recorded state: its own, or a head-path snapshot's built from the
   // nearest earlier one of the same evaluation (kept for a few), or enumerated.

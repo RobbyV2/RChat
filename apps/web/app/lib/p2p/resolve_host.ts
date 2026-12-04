@@ -20,6 +20,7 @@ import type { AdmitOpts } from './acl/admit'
 import type { EvalLimits } from './acl/rules'
 import type { ContentEv } from './acl/visibility'
 import type { CheckedWire2 } from './event_v2'
+import type { StoredEval } from './eval_store'
 
 // Where the ACL evaluator of P2P servers runs. In the browser a Web Worker keeps an AclRoom per
 // room (its index, evaluation and merge caches), so an evaluation never blocks the page; elsewhere
@@ -29,15 +30,19 @@ import type { CheckedWire2 } from './event_v2'
 export interface AclHost {
   // Replaces what is known of a room with its stored events; the delta is the whole state, `fresh`
   // the events admitted again (stored without a record this build reads), `refused` stored events
-  // that aren't admitted (an import). `check`: imported content to decide.
+  // that aren't admitted (an import). `check`: imported content to decide. `ev`: the evaluation
+  // stored last (eval_store.ts), taken when it is of exactly these events (`adopted`).
   load(
     room: string,
     acl: AclItem[],
     contents: ContentEv[],
     check?: { id: string; w: CheckedWire2 }[],
     bodiless?: string[],
-    evicted?: string[]
+    evicted?: string[],
+    ev?: unknown
   ): Promise<Loaded>
+  // The current evaluation to store, when it changed since the last one.
+  evalOut(room: string): Promise<StoredEval | null>
   // `later`: the reply carries no delta; the page asks for it once a run of events is in (`delta`).
   acl(room: string, id: string, w: CheckedWire2, now: number, later?: boolean): Promise<Decided>
   delta(room: string): Promise<SumDelta | null>
@@ -88,6 +93,7 @@ export interface Decided {
 }
 
 export interface Loaded extends Restored {
+  adopted: boolean
   delta: SumDelta | null
 }
 
@@ -101,7 +107,9 @@ export type HostRequest =
       check?: { id: string; w: CheckedWire2 }[]
       bodiless?: string[]
       evicted?: string[]
+      ev?: unknown
     }
+  | { id: number; op: 'evalOut'; room: string }
   | {
       id: number
       op: 'acl'
@@ -176,9 +184,11 @@ export const runRequest = (
     case 'load': {
       const r = new AclRoom(m.room, opts)
       rooms.set(m.room, r)
-      const out = r.restore(m.acl, m.contents, m.check, m.bodiless, m.evicted)
+      const out = r.restore(m.acl, m.contents, m.check, m.bodiless, m.evicted, m.ev)
       return { ...out, delta: r.delta() } satisfies Loaded
     }
+    case 'evalOut':
+      return rooms.get(m.room)?.evalOut() ?? null
     case 'acl': {
       const r = roomOf(rooms, m.room, opts)
       const out = r.receiveAcl(m.ev, m.w, m.now)
@@ -280,7 +290,8 @@ export abstract class HostBase implements AclHost {
     contents: ContentEv[],
     check?: { id: string; w: CheckedWire2 }[],
     bodiless?: string[],
-    evicted?: string[]
+    evicted?: string[],
+    ev?: unknown
   ) {
     return this.call<Loaded>({
       op: 'load',
@@ -290,7 +301,11 @@ export abstract class HostBase implements AclHost {
       ...(check ? { check } : {}),
       ...(bodiless?.length ? { bodiless } : {}),
       ...(evicted?.length ? { evicted } : {}),
+      ...(ev !== undefined ? { ev } : {}),
     })
+  }
+  evalOut(room: string) {
+    return this.call<StoredEval | null>({ op: 'evalOut', room })
   }
   acl(room: string, ev: string, w: CheckedWire2, now: number, later = false) {
     return this.call<Decided>({ op: 'acl', room, ev, w, now, ...(later ? { later } : {}) })

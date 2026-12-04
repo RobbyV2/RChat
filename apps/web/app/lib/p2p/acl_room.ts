@@ -65,6 +65,7 @@ import type { RoomCtx } from './acl_room_ctx'
 import { aclEvOf, contentEvOf, type CheckedWire2, type WireV2 } from './event_v2'
 import type { Proven } from './proven'
 import { AGREED } from './limits'
+import { digestOf, parseStoredEval, type StoredEval } from './eval_store'
 import * as flows from './acl_room_flows'
 import * as storage from './acl_room_storage'
 import { purgeFields } from './purge'
@@ -508,11 +509,13 @@ export class AclRoom {
     contents: readonly ContentEv[],
     check: readonly { id: string; w: CheckedWire2 }[] = [],
     bodiless: readonly string[] = [],
-    evicted: readonly string[] = []
-  ): Restored {
+    evicted: readonly string[] = [],
+    ev?: unknown
+  ): Restored & { adopted: boolean } {
     const evs = items.map(it => ({ e: aclEvOf(it.id, it.w), rec: it.rec, hdr: it.hdr }))
     const out = this.restoreEvs(evs)
     for (const m of contents) this.indexCited(m.ap)
+    const adopted = ev !== undefined && this.adopt(ev, out)
     for (const m of contents) this.noteContent(trimContent(m))
     for (const id of bodiless) this.bodiless.add(id)
     for (const id of evicted) if (this.bodiless.has(id)) this.evict(id, true)
@@ -525,7 +528,31 @@ export class AclRoom {
       if (v.s !== 'C' && v.s !== 'U') out.refused.push(c.id)
     }
     this.changed()
-    return out
+    if (adopted) this.storedAt = this.evals
+    return { ...out, adopted }
+  }
+
+  // A stored evaluation of exactly the events restored, taken as the current state: only when
+  // every record was trusted (no event decided again, the sample check passed) and it is of this
+  // evaluator, room, size and event set.
+  private adopt(x: unknown, out: Restored): boolean {
+    if (out.mismatch || out.fresh.length || this.r.unknownRules !== undefined) return false
+    const acl = this.r.acl
+    const s = parseStoredEval(x, this.srv, IMPL, acl.ix.n)
+    if (!s || s.digest !== this.digest()) return false
+    acl.adopt(s.ev)
+    return true
+  }
+  private digest() {
+    return digestOf(this.r.acl.ix.ids, this.r.acl.headerIds())
+  }
+  // The current evaluation to store, when it changed since the one stored last.
+  private storedAt = -1
+  evalOut(): StoredEval | null {
+    if (this.r.unknownRules !== undefined || this.storedAt === this.evals) return null
+    this.storedAt = this.evals
+    const acl = this.r.acl
+    return { room: this.srv, impl: IMPL, digest: this.digest(), n: acl.ix.n, ev: acl.saved() }
   }
 
   // Content citing a header (hidden content storage keeps, or an import) needs it indexed for its

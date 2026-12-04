@@ -12,6 +12,7 @@ import {
 import { IMPL, trimContent, type AclItem } from '../acl_room'
 import { cacheKey, countOf, moveCounts, unindexAll, resetHeld, storedSize } from '../dag'
 import { serverWire, type RoomRecord, type ServerCache } from '../db'
+import { evalKey } from '../eval_store'
 import { contentEvOf, headerOk, validate2, type CheckedWire2 } from '../event_v2'
 import { cutOut } from '../flows'
 import { cleanName } from '../keys'
@@ -159,6 +160,8 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   }
   await resetHeld(cx.db, r.id, bodies)
   acl.sort((a, b) => a.order - b.order)
+  // The evaluation stored last: taken only for exactly these events and records.
+  const ev = records ? await cx.db.get('meta', evalKey(r.id)) : undefined
   const run = (async () => {
     const out = await cx.host.load(
       r.id,
@@ -166,7 +169,8 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       contents,
       check,
       bodiless,
-      evicted
+      evicted,
+      ev
     )
     heldBare(rt, bodiless)
     rt.want.clear()
@@ -268,6 +272,12 @@ export async function saveCache(cx: ServerCtx, room: string) {
     sum: toStored(sum),
   }
   await cx.db.put('meta', cache, cacheKey(room))
+  // The evaluation behind it, when it changed (eval_store.ts); in the background, the evaluator's
+  // requests keep their order.
+  void cx.host
+    .evalOut(room)
+    .then(ev => (ev ? cx.db.put('meta', ev, evalKey(room)) : undefined))
+    .catch(() => {})
   const n = nameOf(sum, cx.local.display)?.name
   const r = cx.rooms.get(room)
   if (r && (r.server || (n && n !== r.name)))
