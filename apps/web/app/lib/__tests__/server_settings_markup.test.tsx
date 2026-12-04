@@ -64,8 +64,15 @@ describe('hosted server settings', () => {
   test('the owner sees every section', () => {
     const profiles = initial.settings.server_profiles !== false
     const onboarding = initial.settings.server_onboarding !== false
+    const automations = initial.settings.automations !== false
     expect(entries(open('owner'))).toEqual(
-      serverSettingsSections({ perms: ALL_PERMS, builtin: false, profiles, onboarding })
+      serverSettingsSections({
+        perms: ALL_PERMS,
+        builtin: false,
+        profiles,
+        onboarding,
+        automations,
+      })
     )
     expect(entries(open('owner'))).toContain('delete')
   })
