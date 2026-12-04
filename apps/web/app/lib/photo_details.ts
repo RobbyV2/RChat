@@ -56,7 +56,8 @@ export class DetailsStay extends Error {
   }
 }
 
-const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i])
+const same = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((x, i) => x === b[i])
 
 // `file` as it may leave this device: as it is when its sender keeps photo details (`keep`) or
 // when it is no photo, else without them. Throws `DetailsStay` when they cannot be taken out.

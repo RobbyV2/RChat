@@ -459,8 +459,7 @@ export function createAttachmentsPart(
       }
       try {
         const target = room.split('#')[0].split('/')[0]
-        for (const p of list)
-          if (p.sent && p.hashed) await d.blobs.putOwn(p.sent, p.hashed, target)
+        for (const p of list) if (p.sent && p.hashed) await d.blobs.putOwn(p.sent, p.hashed, target)
       } catch (e) {
         p2pHost.toast(e instanceof Error ? e.message : String(e))
         return null
