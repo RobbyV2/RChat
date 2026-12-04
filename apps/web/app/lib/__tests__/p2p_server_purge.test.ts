@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import { signDeviceCert2 } from '../p2p/acl/binding'
 import { P } from '../p2p/acl/rules'
 import type { AclRoom } from '../p2p/acl_room'
-import { buildEvent2, signRevocation2, type ChainFields } from '../p2p/event_v2'
+import { buildEvent2, SEAL, signRevocation6, type ChainFields, type WireV2 } from '../p2p/event_v2'
 import { type Wire } from '../p2p/event_v1'
 import { serverWire } from '../p2p/db'
 import type { P2pMessage } from '../p2p/dm'
@@ -126,7 +126,7 @@ describe('orphan drops in storage', () => {
     const wJoin = await extJoin(o, room, w, clock)
     // Y's first device relays Z's revocation record 60 times at one position: void siblings.
     const at = await heads(o, room)
-    const rec = { ik: z.a, dk: z.dev, seen: 1000, rec: signRevocation2(z.ik, room, z.dev, 1000) }
+    const rec = { ik: z.a, dk: z.dev, seen: 1000, ...signRevocation6(z.ik, room, z.dev, 1000) }
     const relays: { id: string; wire: Wire }[] = []
     for (let k = 0; k < 60; k++) {
       const r = sign(
@@ -187,7 +187,10 @@ describe('orphan drops in storage', () => {
       }
       hdrIds.push(r.id)
       expect([d.hdr.ev.dev, d.hdr.c?.dk, typeof d.acl?.v]).toEqual([y.dev, z.dev, 'number'])
-      expect(d.hdr.c?.rec).toBe(rec.rec)
+      // The record's own signature is too big to keep; the header keeps its poster's.
+      expect([d.hdr.c?.ik, d.hdr.c?.rec]).toEqual([z.a, undefined])
+      const whole = r.wire as unknown as WireV2
+      expect([d.hdr.isig, d.hdr.ikh]).toEqual([whole.isig, whole.ikh])
     }
     expect(hdrIds.sort()).toEqual(
       relays
@@ -271,7 +274,7 @@ describe('orphan drops in storage', () => {
 })
 
 describe('proofs', () => {
-  test('a member that holds content evidence against a device posts a proof after a random delay, at most a few an hour', async () => {
+  test('a member that holds evidence against a device posts a proof after a random delay, at most a few an hour; its sides are signed by their identity', async () => {
     const clock = new ManualClock()
     const hub = new Hub()
     const o = await makeMember(hub, 'Olive', clock)
@@ -279,22 +282,20 @@ describe('proofs', () => {
     const ch = general(o, room)
     limits(o).server.proofsPerHour = 1
     const forked: Ext[] = []
-    for (const x of [ext(), ext()]) {
+    // Two seals at one seq, then an ACL event past them; for one more, two messages at one seq,
+    // which its identity signed neither of: no proof of that.
+    const unsigned = ext()
+    for (const x of [ext(), ext(), unsigned]) {
       const join = await extJoin(o, room, x, clock)
       const at = await heads(o, room)
-      // Two messages at one seq, then an ACL event past them.
-      for (const body of ['one', 'two'])
-        expect(
-          await deliver(
-            o,
-            room,
-            sign(x, room, 'msg', 'c', { body, ch }, { seq: 1, ap: at }, clock.now()).wire,
-            clock.now()
-          )
-        ).toBe('new')
+      for (const k of [1, 2]) {
+        const [t, c] = x === unsigned ? ['msg', { body: `m${k}`, ch }] : [SEAL, {}]
+        const ev = sign(x, room, t, 'c', c, { seq: 1, ap: at }, clock.now() + k)
+        expect(await deliver(o, room, ev.wire, clock.now())).toBe('new')
+      }
       const mark = sign(x, room, 'mark', 'a', {}, { seq: 2, ap: at, aprev: join }, clock.now())
       expect(await deliver(o, room, mark.wire, clock.now())).toBe('new')
-      forked.push(x)
+      if (x !== unsigned) forked.push(x)
     }
     const F = () => evaluator(o, room).r.state().F
     const proofs = async () =>
@@ -307,6 +308,7 @@ describe('proofs', () => {
     clock.t += 60 * 60_000
     await pump(clock, async () => (await proofs()).length === 2, 'the second', 2_000)
     expect(forked.map(x => F().get(x.dev))).toEqual([1, 1])
+    expect(F().get(unsigned.dev)).toBeUndefined()
     // Nothing left to prove: no more proofs, whatever the time.
     clock.t += 2 * 60 * 60_000
     await clock.advance(60_000)

@@ -98,6 +98,18 @@ function identityKeyBinds(e: AclEv, B?: Past): boolean {
   return keyPinned(e.relay ?? e.a, e.ikh, B, e)
 }
 
+function recordKeysPinned(e: AclEv, B: Past): boolean {
+  if (e.t === 'device_revoke' && relayed(e)) return keyPinned(e.a, keyText(e.c.rkh), B)
+  if (e.t !== 'upgrade') return true
+  const sigs: unknown = e.c.sigs
+  return Object.entries(typeof sigs === 'object' && sigs !== null ? sigs : {}).every(
+    ([o, sg]: [string, unknown]) =>
+      typeof sg === 'object' && sg !== null && keyPinned(o, keyText((sg as { k?: unknown }).k), B)
+  )
+}
+
+const keyText = (x: unknown) => (typeof x === 'string' ? x : undefined)
+
 // Whether the digest of `ikh` is every pin of identity `by` in B (and `own`'s, when it pins),
 // with one pin at least.
 function keyPinned(by: string, ikh: string | undefined, B?: Past, own?: AclEv): boolean {
@@ -288,6 +300,9 @@ export function decide(
     }
   }
   if (e.t === 'proof' && !proofOk(e, B, S)) return { ok: false, why: 'proof' }
+  // Rules 6: a relayed revocation is under the key the room pinned for its identity, and an
+  // upgrade's countersignatures under the other genesis owners' pinned keys.
+  if (quantumRules(F.rules) && !recordKeysPinned(e, B)) return { ok: false, why: 'auth' }
   // A2 timestamps: a causal lower bound only
   for (const p of e.ap) if (e.ts < ix.ev[ix.at.get(p)!].ts) return { ok: false, why: 'ts' }
   // A relayed revocation acts for its `ik` only in facts, k, self-deny and protection;
@@ -451,10 +466,19 @@ export interface ProofHeader extends Header {
   L: 'a' | 'c'
   ap?: string[]
   cprev?: string
+  // The side's identity, and from rules 6 the hybrid key it is signed under (event_v2.ts).
+  a?: string
+  ikh?: string
 }
 function proofOk(e: AclEv, B: Past, S: EvalResult): boolean {
   const { x, y } = e.c as unknown as { x: ProofHeader; y: ProofHeader }
   const ix = B.ix
+  // Rules 6: each side is its identity's, under the key the room pinned for it.
+  if (
+    quantumRules(S.facts.rules) &&
+    ![x, y].every(h => typeof h.a === 'string' && keyPinned(h.a, h.ikh, B))
+  )
+    return false
   if (
     typeof x.dev !== 'string' ||
     x.dev !== y.dev ||

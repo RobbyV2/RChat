@@ -2157,7 +2157,7 @@ describe('transfer', () => {
     const g2 = await (
       b.servers as unknown as { successorOf: (r: string) => Promise<never> }
     ).successorOf(room)
-    const sigs = { [a.node.ik]: signUpgrade(a.node.author()!.ik, room, g2) }
+    const sigs = { [a.node.ik]: signUpgrade(a.node.author()!.ik, room, g2, RULES_VERSION) }
     const up2 = await signed(d, room, 'upgrade', { g: g2, sigs }, { ap: preAp })
     for (const m of [a, b, d]) await deliver(m, room, up2.wire, clock.now())
     await pump(clock, () => a.servers.view(room)?.disputed === true, 'disputed')

@@ -11,6 +11,7 @@ import { hookOf, postMark, type RoomHook } from '../hooks'
 import { isGuestId } from '../guest_mod'
 import { parseVisitors } from '../visitors'
 import type { ProofHeader } from './admit'
+import { SEAL } from '../event_v2'
 import { offParts, partsOf, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
 import type { AclState } from './cache'
@@ -1034,8 +1035,9 @@ export class ContentView {
   // The held evidence pair against `dev` with the lowest fork point (ties: the lowest ids), from
   // its ACL events and its content: two events at one seq, two ACL events with one aprev, two
   // content events with one cprev, and a content event past an ACL event of the device that its
-  // position does not hold (the lowest such above the highest it holds).
-  evidence(dev: string): Evidence | null {
+  // position does not hold (the lowest such above the highest it holds). `signed`: only events
+  // signed by their identity (a proof's sides from rules 6): ACL events and seals.
+  evidence(dev: string, signed = false): Evidence | null {
     let best: Evidence | null = null
     const take = (f: number, a: ProofHeader, b: ProofHeader) => {
       const [x, y] = a.id < b.id ? [a, b] : [b, a]
@@ -1046,10 +1048,18 @@ export class ContentView {
       )
         best = { f, x, y }
     }
-    const acl = this.aclOf(dev)
+    const acl = this.aclOf(dev).filter(x => !signed || x.e.ikh !== undefined)
     const aclH = (x: { id: string; e: AclEv }): ProofHeader => {
-      const h: ProofHeader = { id: x.id, dev, seq: x.e.seq, L: 'a', ap: x.e.ap }
+      const h: ProofHeader = {
+        id: x.id,
+        a: x.e.relay ?? x.e.a,
+        dev,
+        seq: x.e.seq,
+        L: 'a',
+        ap: x.e.ap,
+      }
       if (x.e.aprev !== undefined) h.aprev = x.e.aprev
+      if (x.e.ikh !== undefined) h.ikh = x.e.ikh
       return h
     }
     const bySeq = new Map<number, ProofHeader>()
@@ -1067,8 +1077,10 @@ export class ContentView {
     const cSeq = new Map<number, ProofHeader>()
     const cPrev = new Map<string, ProofHeader>()
     for (const m of this.byDev.get(dev) ?? []) {
-      const h: ProofHeader = { id: m.id, dev, seq: m.seq, L: 'c', ap: m.ap }
+      if (signed && (m.t !== SEAL || m.ikh === undefined)) continue
+      const h: ProofHeader = { id: m.id, a: m.a, dev, seq: m.seq, L: 'c', ap: m.ap }
       if (m.cprev !== undefined) h.cprev = m.cprev
+      if (m.ikh !== undefined) h.ikh = m.ikh
       const a = bySeq.get(m.seq)
       if (a) take(m.seq, a, h)
       const s = cSeq.get(m.seq)

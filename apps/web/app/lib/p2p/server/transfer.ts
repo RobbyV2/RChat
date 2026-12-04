@@ -362,7 +362,7 @@ export async function transfer(cx: ServerCtx, room: string, to: string) {
   const reply = await cx.request(ses, { t: 'gxfer', room }, cx.local.server.coOwnerMs)
   const g = cx.successorOk(room, reply?.g, to)
   if (!g) throw new ServerError("They didn't take the transfer")
-  const sigs: Record<string, string> = {}
+  const sigs: Record<string, unknown> = {}
   // Co-owners who never joined or have left may not hold the server: its genesis goes along.
   const held = await cx.db.get('events', room)
   const genesis = held?.unreadable ? undefined : held?.wire
@@ -374,9 +374,10 @@ export async function transfer(cx: ServerCtx, room: string, to: string) {
     const r = os
       ? await cx.request(os, { t: 'gcosign', room, g, genesis }, cx.local.server.coOwnerMs)
       : null
-    if (typeof r?.sig !== 'string' || !upgradeSigOk(o, room, g, r.sig))
+    const sig: unknown = r?.sig
+    if (!upgradeSigOk(o, room, g, sig, s.rules))
       throw new ServerError(os ? CO_OWNER_DECLINED_TEXT : CO_OWNER_OFFLINE_TEXT, cx.nameOf(o, room))
-    sigs[o] = r.sig
+    sigs[o] = sig
   }
   await cx.emit(room, 'upgrade', () => ({ g, sigs }))
 }
@@ -458,6 +459,7 @@ export function onTransfer(cx: ServerCtx, m: Message, s: Session, kind: 'take' |
     name: typeof gname === 'string' ? clip(gname, cx.local.server.nameMax) : 'P2P server',
     to: kind === 'take' ? cx.me : (g?.ev.a ?? ''),
     ...(g ? { g } : {}),
+    ...(gen.ok ? { rules: gen.wire.c?.rules } : {}),
     s,
   })
   const drop = () => {
@@ -478,7 +480,8 @@ export async function answerTransfer(cx: ServerCtx, key: string, yes: boolean) {
     void a.s.send({ t, room: a.room, ok, ...extra }).catch(() => {})
   const author = cx.deps.node.author()
   if (!yes || !author) return send(false)
-  if (a.kind === 'cosign' && a.g) return send(true, { sig: signUpgrade(author.ik, a.room, a.g) })
+  if (a.kind === 'cosign' && a.g)
+    return send(true, { sig: signUpgrade(author.ik, a.room, a.g, a.rules) })
   send(true, { g: await cx.successorOf(a.room) })
 }
 

@@ -2,7 +2,7 @@ import type { Disowned, Reapply } from '../acl_room'
 import { banOver, endsTimeout, timeouts } from '../acl/rules'
 import { getEvents } from '../dag'
 import { serverWire, type EventRecord } from '../db'
-import { signRevocation2, signRotation2, RESIGN_CONTENT } from '../event_v2'
+import { ownRevocation, ownRotation, RESIGN_CONTENT } from '../event_v2'
 import { CANT_TEXT, effectHolds, signedAgain } from '../flows'
 import { keyId } from '../keys'
 import { memberOf } from '../state'
@@ -229,11 +229,7 @@ export async function disownDevice(cx: ServerCtx, dk: string, t: number) {
         await cx.emit(
           room,
           'primary_rotate',
-          plan => ({
-            ik: cx.me,
-            ...c,
-            rsig: signRotation2(fresh.ik, room, dev, plan.iprev, c),
-          }),
+          plan => ownRotation(fresh.ik, room, dev, plan.iprev, c, cx.sumOf(room).rules),
           { ap: d.ap }
         )
         // The old key (a move): revoked on the heads, so all it signed stands.
@@ -251,7 +247,7 @@ export async function disownDevice(cx: ServerCtx, dk: string, t: number) {
         'device_revoke',
         plan => {
           const seen = plan.seen?.[dk] ?? d.seq
-          return { ik: cx.me, dk, seen, rec: signRevocation2(fresh.ik, room, dk, seen) }
+          return ownRevocation(fresh.ik, room, dk, seen, cx.sumOf(room).rules)
         },
         { to: dk }
       )
@@ -321,7 +317,7 @@ export async function recover(cx: ServerCtx, keep: string[]) {
         const seen: Record<string, number> = {}
         for (const [v, n] of Object.entries(plan.seen ?? {})) if (!kept.includes(v)) seen[v] = n
         const c = { pcert: cx.me, keep: kept, seen }
-        return { ik: cx.me, ...c, rsig: signRotation2(author.ik, room, dev, plan.iprev, c) }
+        return ownRotation(author.ik, room, dev, plan.iprev, c, cx.sumOf(room).rules)
       })
       .then(() => {
         for (const v of live) if (v !== dev && !kept.includes(v)) out.add(v)

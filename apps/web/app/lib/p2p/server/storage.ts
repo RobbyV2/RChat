@@ -30,7 +30,7 @@ import {
   type Inserted,
 } from '../dag'
 import { serverWire, type RoomRecord } from '../db'
-import { signRevocation2, headerOk, type CheckedWire2 } from '../event_v2'
+import { headerOf, headerOk, ownRevocation, type CheckedWire2 } from '../event_v2'
 import { CANT_TEXT, VOUCH_WAIT_TEXT } from '../flows'
 import { memberBindingDue } from '../badge'
 import { cleanName, identityTexts, keyId } from '../keys'
@@ -239,12 +239,14 @@ export async function postProof(cx: ServerCtx, room: string, dev: string) {
   const ikh = identityTexts(author.ik).h
   const [c] = await cx.host.proofs(room, cx.me, keyId(author.dk.pk), ikh, [dev])
   if (!c) return
-  // A side is a stored event's core, or a dropped event's header; either must check out.
+  // A side is a stored event's core, or a dropped event's header; either must check out, with its
+  // identity signature from rules 6.
+  const rules = cx.sumOf(room).rules
   const side = async (id: string) => {
     const e = await cx.db.get('events', id)
     const w = e?.room === room ? serverWire(e) : (await cx.db.get('dropped', id))?.hdr
-    const x = w ? { ev: w.ev, sig: w.sig } : null
-    return x && headerOk(id, x, room) ? x : null
+    const x = w ? headerOf(w) : null
+    return x && headerOk(id, x, room, rules) ? x : null
   }
   const x = await side(c.x)
   const y = await side(c.y)
@@ -387,7 +389,7 @@ export async function refreshMe(cx: ServerCtx, room: string) {
         'device_revoke',
         plan => {
           const seen = plan.seen?.[old] ?? -1
-          return { ik: cx.me, dk: old, seen, rec: signRevocation2(author.ik, room, old, seen) }
+          return ownRevocation(author.ik, room, old, seen, cx.sumOf(room).rules)
         },
         { to: old }
       )

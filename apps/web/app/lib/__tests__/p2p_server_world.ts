@@ -66,9 +66,10 @@ export class ServerWorld {
     return d
   }
 
+  // `coOwners`: other genesis owners, who sign their own entries and never join.
   static create(
     owner: string,
-    extra: Record<string, unknown> = {},
+    { coOwners = [], ...extra }: Record<string, unknown> & { coOwners?: string[] } = {},
     agreed?: Agreed,
     local?: EvalLimits
   ) {
@@ -84,9 +85,22 @@ export class ServerWorld {
       name: 'Test',
       ...extra,
     }
-    if (!extra.owners) bare.owners = [{ ik: o.a, dk: o.dev, ...ownerKey(o.ik, bare.rules) }]
+    if (!extra.owners)
+      bare.owners = [o, ...coOwners.map(n => w.who(n))].map(p => ({
+        ik: p.a,
+        dk: p.dev,
+        ...ownerKey(p.ik, bare.rules),
+      }))
+    const signer = (e: { ik?: unknown; dk?: unknown }) =>
+      [...w.people.values()].find(p => p.a === e.ik && p.dev === e.dk)
     const content = knownRules(bare.rules)
-      ? { ...bare, owners: [genesisBundle(o.ik, o.dev, bare)] }
+      ? {
+          ...bare,
+          owners: (bare.owners as { ik?: unknown; dk?: unknown }[]).flatMap(e => {
+            const p = signer(e)
+            return p ? [genesisBundle(p.ik, p.dev, bare)] : []
+          }),
+        }
       : bare
     const rules = typeof bare.rules === 'number' ? bare.rules : RULES_VERSION
     const g = buildEvent2(o, null, 'genesis', 'a', content, { seq: 0 }, w.now, rules)

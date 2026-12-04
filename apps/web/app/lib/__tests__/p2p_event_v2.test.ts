@@ -481,7 +481,7 @@ describe('v2 events', () => {
     const up = (sigs: Record<string, string>) =>
       buildEvent2(O, s2, 'upgrade', 'a', { g: next, sigs }, { seq: 1, ap: [s2], aprev: s2 }, 2, 2)
     expect(
-      validate2(up({ [keyId(B.ik.pk)]: signUpgrade(B.ik, s2, { other: 1 }) }).wire, s2)
+      validate2(up({ [keyId(B.ik.pk)]: signUpgrade(B.ik, s2, { other: 1 }, 2) as string }).wire, s2)
     ).toEqual({
       ok: false,
       why: 'content',
@@ -489,7 +489,7 @@ describe('v2 events', () => {
     const none = up({})
     const v0 = validate2(none.wire, s2)
     expect(v0.ok && r.receive(aclEvOf(v0.id, v0.wire))).toEqual({ s: 'R', why: 'auth' })
-    const good = up({ [keyId(B.ik.pk)]: signUpgrade(B.ik, s2, next) })
+    const good = up({ [keyId(B.ik.pk)]: signUpgrade(B.ik, s2, next, 2) as string })
     const v1 = validate2(good.wire, s2)
     expect(v1.ok && r.receive(aclEvOf(v1.id, v1.wire))).toEqual({ s: 'A' })
     expect(r.state().facts.upgraded).toEqual([good.id])

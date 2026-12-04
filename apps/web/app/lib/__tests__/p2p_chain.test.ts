@@ -672,13 +672,13 @@ describe('P2P chain records', () => {
       expect(upgradeSigOk(I, srv, g, sig)).toBe(false)
       expect(sig).not.toBe(signRevocation2(V, srv, D1, 0))
       expect(sig).not.toBe(signRotation2(V, srv, D1, undefined, { keep: [], seen }))
-      expect(sig).not.toBe(signUpgrade(V, srv, g))
+      expect(sig).not.toBe(signUpgrade(V, srv, g, 2) as string)
     }
     for (const sig of [
       real,
       signRevocation2(V, srv, D1, 0),
       signRotation2(V, srv, D1, undefined, {}),
-      signUpgrade(V, srv, g),
+      signUpgrade(V, srv, g, 2),
     ]) {
       expect(isCreation({ ...crV, sig_ik: sig })).toBe(false)
       expect(verifyCert({ ...cert1D1, sig }, I)).toBe(false)

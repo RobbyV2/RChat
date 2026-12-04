@@ -2011,6 +2011,8 @@ export class Servers {
       name: string
       to: string
       g?: WireV2
+      // The rules of the server a countersignature is asked for, from its genesis.
+      rules?: unknown
       s: Session
     }
   >()

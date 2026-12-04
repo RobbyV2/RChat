@@ -149,7 +149,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   const stale: string[] = []
   const checked: string[] = []
   for (const d of await cx.db.getAllFromIndex('dropped', 'room', r.id)) {
-    if (held.has(d.id) || (d.imp && d.hdr && !headerOk(d.id, d.hdr, r.id))) {
+    if (held.has(d.id) || (d.imp && d.hdr && !headerOk(d.id, d.hdr, r.id, rules))) {
       stale.push(d.id)
       continue
     }

@@ -247,7 +247,7 @@ export interface AclContent {
   idb?: { ik?: unknown; dcert?: unknown }
   owners?: Owner[]
   everyone_bits?: number
-  sigs?: Record<string, string>
+  sigs?: Record<string, unknown>
   wipe?: boolean
   until?: number
   reason?: string
@@ -780,8 +780,11 @@ export function guards(e: AclEv, F: Facts, L: Agreed): boolean {
       )
     }
     case 'upgrade': {
-      const sigs = c.sigs ?? {}
-      return [...F.owners].filter(o => o !== a).every(o => typeof sigs[o] === 'string')
+      // A countersignature of each other owner, in the form of the room's rules (event_v2.ts).
+      const sigs: Record<string, unknown> = c.sigs ?? {}
+      return [...F.owners]
+        .filter(o => o !== a)
+        .every(o => (quantumRules(F.rules) ? isRecord(sigs[o]) : typeof sigs[o] === 'string'))
     }
     case 'migrate':
       return F.from !== undefined

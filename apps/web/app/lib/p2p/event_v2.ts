@@ -8,6 +8,7 @@ import {
   aclContentOk,
   knownRules,
   quantumRules,
+  RULES_QUANTUM,
   RULES_VERSION,
   type AclContent,
   type AclEv,
@@ -126,6 +127,15 @@ export const LIMITS2 = {
   prev: 10,
 }
 
+// From rules 6, the ACL types whose content carries hybrid signatures, and how big it may be: a
+// relayed revocation's record and key, a proof's two signed sides, an upgrade's countersignature
+// and key from each other genesis owner.
+const HYBRID_CONTENT: Readonly<Record<string, number>> = {
+  device_revoke: 16 * 1024,
+  proof: 32 * 1024,
+  upgrade: 128 * 1024,
+}
+
 // How many characters a field members write into an ACL event may take as it is typed: what this
 // device shows of it (limits.ts `display`), and never more than fits the event.
 export const fieldMax = (shown: number) => Math.min(shown, LIMITS2.aclContent / 4)
@@ -236,22 +246,64 @@ export const claimedId2 = (raw: unknown): string | null => {
   }
 }
 
-// A signed core of the same server (one side of a proof), verified.
-const signedHeader = (x: unknown, srv: string | null): x is { ev: CoreV2; sig: string } => {
+// A signed core and the identity signature that may come with it (`isig` under `ikh`).
+export interface SignedHeader {
+  ev: CoreV2
+  sig: string
+  isig?: string
+  ikh?: string
+}
+
+// A wire's signed core, with its identity signature when it has one.
+export const headerOf = (w: WireV2): SignedHeader => {
+  const h: SignedHeader = { ev: w.ev, sig: w.sig }
+  if (w.isig !== undefined) h.isig = w.isig
+  if (w.ikh !== undefined) h.ikh = w.ikh
+  return h
+}
+
+// A signed core of the same server (one side of a proof), verified: its device's signature, and
+// its identity's hybrid signature, which `identity` asks for (rules 6) or not (earlier rules);
+// where the rules are unknown, one that comes is checked. An identity signature is only on the
+// events rules 6 signs so (identitySigned), under a hybrid key holding the poster's key whose
+// digest the core names.
+const signedHeader = (
+  x: unknown,
+  srv: string | null,
+  identity: boolean | undefined
+): x is SignedHeader => {
   if (!isRecord(x) || !isCore2(x.ev) || x.ev.t === 'genesis' || x.ev.srv !== srv) return false
   const s = bytesOf(x.sig, 64)
   const pk = keyBytes(x.ev.dev)
+  let input: Uint8Array
   try {
-    return !!s && !!pk && verify(pk, sigInput2(eventIdBytes2(x.ev)), s)
+    input = sigInput2(eventIdBytes2(x.ev))
+    if (!s || !pk || !verify(pk, input, s)) return false
+  } catch {
+    return false
+  }
+  if (identity === false || (identity === undefined && x.isig === undefined && x.ikh === undefined))
+    return true
+  if (!identitySigned(RULES_QUANTUM, x.ev.L, x.ev.t)) return false
+  const key = hybridKeyOf(x.ev.a, x.ikh)
+  if (!key || !isHybridSig(x.isig) || x.ev.ikd !== pinDigest(key)) return false
+  try {
+    return verifyHybridSig(key, input, fromB64u(x.isig))
   } catch {
     return false
   }
 }
 
 // A dropped event's header or a proof side: the core of server `srv` with id `id`, signed by its
-// device (the signature covers the core, so content the header left out doesn't matter).
-export const headerOk = (id: string, x: unknown, srv: string): x is { ev: CoreV2; sig: string } => {
-  if (!signedHeader(x, srv)) return false
+// device (the signature covers the core, so content the header left out doesn't matter), and in a
+// room of rules 6 by its identity. `rules`: the room's, when known.
+export const headerOk = (
+  id: string,
+  x: unknown,
+  srv: string,
+  rules?: number | null
+): x is SignedHeader => {
+  if (!signedHeader(x, srv, rules == null ? undefined : quantumRules(rules))) return false
   try {
     return eventId2(x.ev) === id
   } catch {
@@ -261,33 +313,44 @@ export const headerOk = (id: string, x: unknown, srv: string): x is { ev: CoreV2
 
 export const TAG_UPGRADE = 'rchat-p2p-upgrade2\0'
 
-const upgradeInput = (srv: string, g: unknown) =>
+export const upgradeInput = (srv: string, g: unknown) =>
   concat(utf8(TAG_UPGRADE), utf8(srv), utf8('\0'), canonicalBytes(g))
 
-// A co-owner's countersignature of an upgrade of server `srv` to the new genesis `g`.
-export const signUpgrade = (ik: KeyPair, srv: string, g: unknown) =>
-  b64u(sign(ik.sk, upgradeInput(srv, g)))
+// A co-owner's countersignature of an upgrade of server `srv` to the new genesis `g`: in a room
+// of rules 6 its identity's hybrid signature `s` with its hybrid key `k`, before an Ed25519 one.
+export const signUpgrade = (ik: KeyPair, srv: string, g: unknown, rules: unknown) =>
+  quantumRules(rules)
+    ? { s: b64u(hybridSign(ik.sk, upgradeInput(srv, g))), k: identityTexts(ik).h }
+    : b64u(sign(ik.sk, upgradeInput(srv, g)))
 
-export const upgradeSigOk = (ik: string, srv: string, g: unknown, sig: unknown) => {
-  const pk = keyBytes(ik)
-  const sb = bytesOf(sig, 64)
-  try {
-    return !!pk && !!sb && verify(pk, upgradeInput(srv, g), sb)
-  } catch {
-    return false
-  }
+// Whether `sig` is identity `ik`'s countersignature in the form of the room's rules (either form
+// where they are unknown).
+export const upgradeSigOk = (
+  ik: string,
+  srv: string,
+  g: unknown,
+  sig: unknown,
+  rules?: unknown
+) => {
+  const msg = () => upgradeInput(srv, g)
+  const hybrid = rules === undefined ? isRecord(sig) : quantumRules(rules)
+  return hybrid
+    ? isRecord(sig) && hybridBy(ik, sig.k, msg, sig.s)
+    : typeof sig === 'string' && signedBy(ik, msg, sig)
 }
 
 // Identity records: a device revocation is signed by the identity's primary or recovery
 // key over (srv, dk, seen), any member may relay it; a rotation by its recovery key over the
 // record, its position (iprev) and the device that posts it, which must be the identity's (two
 // relayed copies of one record would contest it). On rules 2 the identity key is both the
-// recovery and the primary key.
+// recovery and the primary key. From rules 6 a record its identity posts is signed by the event's
+// identity signature; a relayed revocation carries the identity's hybrid signature over the record
+// (`rec`) and its hybrid key (`rkh`).
 export const TAG_REVOKE = 'rchat-p2p-revoke2\0'
 
 export const TAG_ROTATE = 'rchat-p2p-rotate2\0'
 
-const revokeInput = (srv: string, c: { ik: unknown; dk: unknown; seen: unknown }) =>
+export const revokeInput = (srv: string, c: { ik: unknown; dk: unknown; seen: unknown }) =>
   concat(
     utf8(TAG_REVOKE),
     utf8(srv),
@@ -318,6 +381,38 @@ const rotateInput = (
 export const signRevocation2 = (ik: KeyPair, srv: string, dk: string, seen: number) =>
   b64u(sign(ik.sk, revokeInput(srv, { ik: keyId(ik.pk), dk, seen })))
 
+// The content of a revocation an identity posts itself in server `srv` of `rules`: from rules 6
+// the event's identity signature signs it.
+export const ownRevocation = (
+  ik: KeyPair,
+  srv: string,
+  dk: string,
+  seen: number,
+  rules: unknown
+) => {
+  const c = { ik: keyId(ik.pk), dk, seen }
+  return quantumRules(rules) ? c : { ...c, rec: signRevocation2(ik, srv, dk, seen) }
+}
+
+// The content of a rotation an identity posts from device `dev` at position `iprev`.
+export const ownRotation = (
+  ik: KeyPair,
+  srv: string,
+  dev: string,
+  iprev: string | undefined,
+  c: { pcert: string; keep: string[]; seen: Record<string, number> },
+  rules: unknown
+) => {
+  const out = { ik: keyId(ik.pk), ...c }
+  return quantumRules(rules) ? out : { ...out, rsig: signRotation2(ik, srv, dev, iprev, c) }
+}
+
+// A revocation another member relays in a room of rules 6.
+export const signRevocation6 = (ik: KeyPair, srv: string, dk: string, seen: number) => ({
+  rec: b64u(hybridSign(ik.sk, revokeInput(srv, { ik: keyId(ik.pk), dk, seen }))),
+  rkh: identityTexts(ik).h,
+})
+
 export const signRotation2 = (
   ik: KeyPair,
   srv: string,
@@ -336,46 +431,58 @@ const signedBy = (ik: unknown, msg: () => Uint8Array, sig: unknown) => {
   }
 }
 
-const contentOk2 = (ev: CoreV2, c: Record<string, unknown>, rules: number) => {
+// A hybrid signature by identity `ik` under its hybrid key `keyh` (pinned at admission).
+const hybridBy = (ik: unknown, keyh: unknown, msg: () => Uint8Array, sig: unknown) => {
+  const key = hybridKeyOf(ik, keyh)
+  try {
+    return !!key && isHybridSig(sig) && verifyHybridSig(key, msg(), fromB64u(sig))
+  } catch {
+    return false
+  }
+}
+
+// `known`: whether the rules are the room's (else the current ones, with either form of a record
+// that verifies); `hybrid`: whether the event carries its identity's signature.
+const contentOk2 = (
+  ev: CoreV2,
+  c: Record<string, unknown>,
+  rules: number,
+  known: boolean,
+  hybrid: boolean
+) => {
   if (!knownRules(rules)) return true
   if (ev.L === 'c') return checkContent(ev.t, c)
   if (!KNOWN_ACL.includes(ev.t)) return true
   if (!aclContentOk(ev.t, c, rules)) return false
   const srv = ev.srv ?? null
-  if (ev.t === 'device_revoke')
+  const quantum = known && quantumRules(rules)
+  if (ev.t === 'device_revoke') {
+    if (srv === null) return false
+    if (c.ik === ev.a && (quantum || (!known && hybrid))) return true
+    const rec = () => revokeInput(srv, c as { ik: unknown; dk: unknown; seen: unknown })
+    return (known ? quantum : isHybridSig(c.rec))
+      ? hybridBy(c.ik, c.rkh, rec, c.rec)
+      : signedBy(c.ik, rec, c.rec)
+  }
+  if (ev.t === 'primary_rotate') {
+    if (srv === null || c.ik !== ev.a) return false
+    if (quantum || (!known && hybrid)) return true
+    return signedBy(c.ik, () => rotateInput(srv, ev.dev, ev.iprev, c as { ik: unknown }), c.rsig)
+  }
+  if (ev.t === 'proof') {
+    const identity = known ? quantum : undefined
     return (
-      srv !== null &&
-      signedBy(
-        c.ik,
-        () => revokeInput(srv, c as { ik: unknown; dk: unknown; seen: unknown }),
-        c.rec
-      )
-    )
-  if (ev.t === 'primary_rotate')
-    return (
-      srv !== null &&
-      c.ik === ev.a &&
-      signedBy(c.ik, () => rotateInput(srv, ev.dev, ev.iprev, c as { ik: unknown }), c.rsig)
-    )
-  if (ev.t === 'proof')
-    return (
-      signedHeader(c.x, srv) &&
-      signedHeader(c.y, srv) &&
+      signedHeader(c.x, srv, identity) &&
+      signedHeader(c.y, srv, identity) &&
       (c.x as { ev: CoreV2 }).ev.dev === (c.y as { ev: CoreV2 }).ev.dev
     )
+  }
   if (ev.t === 'upgrade') {
     if (!isRecord(c.g) || srv === null) return false
     const sigs = c.sigs ?? {}
     if (!isRecord(sigs)) return false
-    for (const [ik, sg] of Object.entries(sigs)) {
-      const pk = keyBytes(ik)
-      const sb = bytesOf(sg, 64)
-      try {
-        if (!pk || !sb || !verify(pk, upgradeInput(srv, c.g), sb)) return false
-      } catch {
-        return false
-      }
-    }
+    for (const [ik, sg] of Object.entries(sigs))
+      if (!upgradeSigOk(ik, srv, c.g, sg, known ? rules : undefined)) return false
   }
   return true
 }
@@ -412,11 +519,13 @@ const wireChecks = (
   const known =
     ev.t === 'genesis' ? (c && typeof c.rules === 'number' ? c.rules : undefined) : given
   const rules = known ?? RULES_VERSION
+  const hybridMax =
+    ev.L === 'a' && (known === undefined || quantumRules(known)) ? HYBRID_CONTENT[ev.t] : undefined
   const cMax =
     ev.L === 'a'
       ? ev.t === 'migrate'
         ? LIMITS2.migrateContent
-        : LIMITS2.aclContent
+        : (hybridMax ?? LIMITS2.aclContent)
       : contentMax(c)
   if (sizeOf(ev) > LIMITS2.core || (c !== null && sizeOf(c) > cMax))
     return { ok: false, why: 'size' }
@@ -446,7 +555,8 @@ const wireChecks = (
   if (quantum && signed && !verifyHybridSig(ikKey!, sigInput2(idBytes), fromB64u(isig as string)))
     return { ok: false, why: 'signature' }
   if (c !== null) {
-    if (!contentOk2(ev, c, rules)) return { ok: false, why: 'content' }
+    if (!contentOk2(ev, c, rules, known !== undefined, quantum))
+      return { ok: false, why: 'content' }
     let hash: string
     try {
       hash = contentHash(c as Content)
@@ -496,11 +606,12 @@ const KNOWN_ACL: readonly string[] = [
 ]
 
 // A proof side as the ACL core reads it (acl/admit.ts ProofHeader), from a verified signed core.
-const proofHeaderOf = (x: { ev: CoreV2 }): ProofHeader => {
-  const h: ProofHeader = { id: eventId2(x.ev), dev: x.ev.dev, seq: x.ev.seq, L: x.ev.L }
+const proofHeaderOf = (x: SignedHeader): ProofHeader => {
+  const h: ProofHeader = { id: eventId2(x.ev), a: x.ev.a, dev: x.ev.dev, seq: x.ev.seq, L: x.ev.L }
   if (x.ev.aprev !== undefined) h.aprev = x.ev.aprev
   if (x.ev.cprev !== undefined) h.cprev = x.ev.cprev
   if (x.ev.ap) h.ap = x.ev.ap
+  if (x.ikh !== undefined) h.ikh = x.ikh
   return h
 }
 
@@ -522,8 +633,8 @@ export const aclEvOf = (id: string, w: WireV2): AclEv => {
   if (w.ev.t === 'proof' && w.c)
     e.c = {
       ...w.c,
-      x: proofHeaderOf(w.c.x as { ev: CoreV2 }),
-      y: proofHeaderOf(w.c.y as { ev: CoreV2 }),
+      x: proofHeaderOf(w.c.x as unknown as SignedHeader),
+      y: proofHeaderOf(w.c.y as unknown as SignedHeader),
     } as unknown as AclContent
   if (relay) e.relay = w.ev.a
   if (w.ikh !== undefined) e.ikh = w.ikh

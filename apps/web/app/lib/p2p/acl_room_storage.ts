@@ -1,6 +1,6 @@
 import { decide, pastOf } from './acl/admit'
 import { orphanDrops, stableDeny, underDroppable } from './acl/storage'
-import type { AclContent, AclEv } from './acl/rules'
+import { quantumRules, type AclContent, type AclEv } from './acl/rules'
 import type { ContentEv } from './acl/visibility'
 import type { RoomCtx } from './acl_room_ctx'
 import type { Cause, Drops, Plan, ProofCand, Purgeable } from './acl_room'
@@ -64,7 +64,7 @@ export function proofs(
   const out: ProofCand[] = []
   let plan: Plan | null = null
   for (const d of list) {
-    const ev = d === q.dev ? null : v.evidence(d)
+    const ev = d === q.dev ? null : v.evidence(d, quantumRules(cx.r.rules))
     if (ev) plan ??= cx.plan({ t: 'proof', L: 'a', a: q.a, dev: q.dev })
     // Without a position to post from, the rest waits for the next call.
     if (plan && !plan.ap.length) return out

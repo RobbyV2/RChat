@@ -22,7 +22,7 @@ import {
   type CheckedWire,
   type Wire,
 } from './event_v1'
-import { type CheckedWire2, type WireV2 } from './event_v2'
+import { headerOf, type CheckedWire2, type WireV2 } from './event_v2'
 import type { IDBPTransaction } from 'idb'
 import {
   indexEvent,
@@ -1011,7 +1011,7 @@ export const dropServer = async (
     const w = serverWire(e)
     const out: DroppedRecord = { id, room, layer: w.ev.L }
     if (w.ev.L === 'a' && header.get(id)) {
-      out.hdr = { ev: w.ev, c: headerContent(w.c), sig: w.sig }
+      out.hdr = { ...headerOf(w), c: headerContent(w.c) }
       if (e.aseq !== undefined) out.aseq = e.aseq
       if (e.acl) out.acl = e.acl
     }
