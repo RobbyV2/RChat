@@ -451,6 +451,7 @@ export function createChatStore(acct: AccountSession) {
       ...ownLoadsInitial(),
       sealJobs: {},
       reportsRev: {},
+      automationsRev: {},
       sessionsRevision: 0,
       p2pHooksRev: 0,
       dms: [],
@@ -603,6 +604,15 @@ export function createChatStore(acct: AccountSession) {
         }
         if (ev.type === 'p2p_hook_queued') {
           if (ev.username === get().me?.username) set(s => ({ p2pHooksRev: s.p2pHooksRev + 1 }))
+          return
+        }
+        if (ev.type === 'automations_changed') {
+          set(s => ({
+            automationsRev: {
+              ...s.automationsRev,
+              [ev.server]: (s.automationsRev[ev.server] ?? 0) + 1,
+            },
+          }))
           return
         }
         if (ev.type === 'reports_changed') {

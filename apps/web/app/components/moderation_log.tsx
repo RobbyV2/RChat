@@ -1,7 +1,7 @@
 'use client'
 import { tooltipText } from '../lib/controls'
 
-import { useContext, useMemo, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ChevronDown,
   Hash,
@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { NO_FILTERS, type AuditFilters, type AuditGroup } from '../lib/audit'
+import { automationsOf } from '../lib/place/automations'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import {
   modlog as modlogFeature,
@@ -36,7 +37,7 @@ import { Grid, Inset, Row, Stack, Surface } from './layout'
 import { Loaded, More } from './loaded'
 import { Name } from './name'
 import { MemberAvatar } from './p2p/p2p_badge'
-import { Masked } from './ui'
+import { Masked, fieldCls } from './ui'
 import { usePermissionRules } from './use_permission_rules'
 
 const ICONS: Record<AuditGroup, LucideIcon> = {
@@ -231,6 +232,52 @@ function Entries({
   )
 }
 
+// Picks the automation whose acts the log shows, for those who manage automations.
+function AutomationFilter({
+  place,
+  value,
+  onChange,
+}: {
+  place: HostedServer
+  value: AuditFilters
+  onChange: (next: AuditFilters) => void
+}) {
+  const at = automationsOf(place)
+  const manages = useLive(at.manages)
+  const [list, setList] = useState<{ id: string; name: string }[]>([])
+  useEffect(() => {
+    if (!manages) return
+    let live = true
+    at.source.list().then(
+      s => live && setList(s.automations.map(a => ({ id: a.id, name: a.name }))),
+      () => live && setList([])
+    )
+    return () => {
+      live = false
+    }
+  }, [at, manages])
+  if (!manages || list.length === 0) return null
+  return (
+    <label className="col-span-2 sm:col-span-1">
+      <span className="sr-only">Automation</span>
+      <select
+        value={value.automation}
+        onChange={e => onChange({ ...value, automation: e.target.value })}
+        title="Only what this automation did"
+        aria-label="Automation"
+        className={`${fieldCls} w-full`}
+      >
+        <option value="">Any automation or member</option>
+        {list.map(a => (
+          <option key={a.id} value={a.id}>
+            {a.name || 'Automation'}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 function Body({ place, log }: { place: HostedServer | P2pRoom; log: Modlog }) {
   const visible = useContext(SettingsSectionVisible)
   const ready = usePermissionRules()
@@ -241,7 +288,14 @@ function Body({ place, log }: { place: HostedServer | P2pRoom; log: Modlog }) {
   const filtered = Object.values(filters).some(v => v !== '')
   let bar: ReactNode = null
   if (state.filters && isHosted(place))
-    bar = <AuditFilterBar server={place.server} value={raw} onChange={setRaw} />
+    bar = (
+      <AuditFilterBar
+        server={place.server}
+        value={raw}
+        onChange={setRaw}
+        automations={<AutomationFilter place={place} value={raw} onChange={setRaw} />}
+      />
+    )
   return (
     <Stack data-modlog gap="md">
       {bar}

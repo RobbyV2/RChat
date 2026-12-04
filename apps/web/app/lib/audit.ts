@@ -736,17 +736,27 @@ export const dayBound = (day: string, end: boolean): number | null => {
 export interface AuditFilters {
   group: AuditGroup | ''
   actor: string
+  // The id of the automation that did it; it stands in for `actor`.
+  automation: string
   target: string
   from: string
   to: string
 }
 
-export const NO_FILTERS: AuditFilters = { group: '', actor: '', target: '', from: '', to: '' }
+export const NO_FILTERS: AuditFilters = {
+  group: '',
+  actor: '',
+  automation: '',
+  target: '',
+  from: '',
+  to: '',
+}
 
 export function auditQuery(f: AuditFilters): Record<string, string> {
   const q: Record<string, string> = {}
   if (f.group) q.action = f.group
-  if (f.actor.trim()) q.actor = f.actor.trim().toLowerCase()
+  if (f.automation) q.actor = `@auto:${f.automation}`
+  else if (f.actor.trim()) q.actor = f.actor.trim().toLowerCase()
   if (f.target.trim()) q.target = f.target.trim()
   const from = dayBound(f.from, false)
   const to = dayBound(f.to, true)

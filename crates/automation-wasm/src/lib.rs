@@ -226,6 +226,23 @@ pub fn automation_p2p_limits() -> String {
     }))
 }
 
+/// An automation as a hosted server checks it under the default limits (`validate::validate`),
+/// or what is wrong with it. Channels, roles and the owner's permissions are the server's to
+/// check.
+#[wasm_bindgen]
+pub fn automation_validate(body: &str) -> String {
+    let Ok(a) = serde_json::from_str::<Automation>(body) else {
+        return write(&Checked::Problems(vec![validate::Problem {
+            path: String::new(),
+            reason: validate::Reason::Missing,
+        }]));
+    };
+    write(&match validate::validate(&a, &validate::Caps::default()) {
+        Ok(_) => Checked::Ok(Box::new(a)),
+        Err(problems) => Checked::Problems(problems),
+    })
+}
+
 /// A P2P automation doc's body as a server under `rules` reads it: without the instance's
 /// profanity preset, or what is wrong with it.
 #[wasm_bindgen]
@@ -741,6 +758,13 @@ struct StoredDry {
     /// What the automation's owner holds.
     #[serde(default)]
     owner_bits: f64,
+}
+
+/// The preset gallery (`presets::gallery`), in order: each preset's automations as the builder
+/// fills them in, with channel and role ids 0.
+#[wasm_bindgen]
+pub fn automation_presets() -> String {
+    write(&rchat_automation::presets::gallery())
 }
 
 /// What an automation would do on a sample event, with nothing done (`dry::dry_run`). A body

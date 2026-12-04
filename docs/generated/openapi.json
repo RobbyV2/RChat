@@ -26239,7 +26239,7 @@
           {
             "name": "actor",
             "in": "query",
-            "description": "Only entries by this username, case-insensitive.",
+            "description": "Only entries by this username, case-insensitive, or `@auto:<id>` for what automation\n`<id>` did.",
             "required": false,
             "schema": {
               "type": [

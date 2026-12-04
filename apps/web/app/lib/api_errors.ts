@@ -25,6 +25,8 @@ export interface Refusal {
   channel: number | null
   // Each value that is wrong in a config the request carried.
   problems: readonly Problem[]
+  // What the refusal points at in the request, such as the slowest of patterns too slow to run.
+  detail: string | null
   status: number | null
   // The message of the server rule that blocked it, as the server's managers wrote it.
   ruleMessage: string | null
@@ -60,6 +62,7 @@ const fromBody = (
     retryAfter: seconds(why?.retry_after) ?? seconds(retryAfter),
     channel: why?.channel ?? null,
     problems: why?.problems ?? [],
+    detail: why?.detail ?? null,
     status,
     ruleMessage: body?.rule_message ?? null,
   }
@@ -73,6 +76,7 @@ const plain = (kind: RefusalKind, message: string): Refusal => ({
   retryAfter: null,
   channel: null,
   problems: [],
+  detail: null,
   status: null,
   ruleMessage: null,
 })

@@ -35,7 +35,12 @@ import type { WireV2 } from '../event_v2'
 import { slowChanged } from '../roles'
 import type { RoleMetaPatch } from '../server/roles'
 import type { ReportAbout } from '../server/reports'
-import type { P2pDocHost, P2pJoinHost, P2pWaitingHost } from '../../automation_source'
+import type {
+  P2pAutomationHost,
+  P2pDocHost,
+  P2pJoinHost,
+  P2pWaitingHost,
+} from '../../automation_source'
 import type { GateHost } from '../member_gate'
 import { parseRoomPause, pauseUntil } from '../../invite_rules'
 import { parseFileKeep } from '../file_expiry'
@@ -1047,6 +1052,8 @@ export function createServersPart(
     // What a server's onboarding screens act through: the servers this tab runs, or null when
     // another tab runs them.
     onboardingHost: (): OnboardingHost | null => state.servers ?? null,
+    // What a server's automation screens act through, the same way.
+    automationsHost: (): P2pAutomationHost | null => state.servers ?? null,
     queuedReports: (room: string) => state.servers?.queuedReports(room) ?? Promise.resolve(0),
     reportsRev: () => state.servers?.reportsRev ?? 0,
     setReportStatus: (id: string, status: ReportStatus) =>

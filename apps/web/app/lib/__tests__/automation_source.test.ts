@@ -289,6 +289,32 @@ describe('automations on a hosted server', () => {
           calls.push(['pause', name, paused])
           return {}
         },
+        automationRuns: async (name, id) => {
+          calls.push(['runs', name, id])
+          return {
+            next: null,
+            runs: [
+              {
+                id: 5,
+                at: 40,
+                outcome: 'ok',
+                detail: { done: ['a1'], skipped: [{ aid: 'a2', why: 'lacking', target: 'bob' }] },
+              },
+              { id: 4, at: 30, outcome: 'paused', detail: { paused: 'owner_left', extra: 1 } },
+              { id: 3, at: 20, outcome: 'skipped', detail: { done: 'not a list' } },
+            ],
+          }
+        },
+        tryAutomation: async (name, body, event) => {
+          calls.push(['try', name, body, event])
+          if (answer instanceof ApiError) throw answer
+          return {
+            fires: true,
+            trigger: true,
+            conditions: [{ type: 'is_staff', met: 'no' }],
+            actions: [{ aid: 'a1', type: 'kick', after: 0, lacking: ['Kick'] }],
+          }
+        },
       },
       'club'
     )
@@ -325,6 +351,34 @@ describe('automations on a hosted server', () => {
     await source.remove('7')
     await source.setPaused(false)
     expect(await source.paused()).toBe(true)
+    expect(await source.runs('7')).toEqual([
+      {
+        id: '5',
+        at: 40_000,
+        outcome: 'ok',
+        done: ['a1'],
+        skipped: [{ aid: 'a2', why: 'lacking' }],
+        why: null,
+      },
+      { id: '4', at: 30_000, outcome: 'paused', done: [], skipped: [], why: 'owner_left' },
+      { id: '3', at: 20_000, outcome: 'skipped', done: [], skipped: [], why: null },
+    ])
+    const event = { kind: 'message_sent', at: 1, channel: '3' }
+    expect(await source.tryIt(body, event)).toEqual({
+      ok: {
+        fires: true,
+        trigger: true,
+        conditions: [{ type: 'is_staff', met: 'no' }],
+        actions: [{ aid: 'a1', type: 'kick', after: 0, lacking: ['Kick'] }],
+      },
+    })
+    answer = new ApiError('Fix the problems in the automation', 400, {
+      error: 'Fix the problems in the automation',
+      reason: { kind: 'invalid', field: 'body', problems: [{ path: 'name', reason: 'empty' }] },
+    })
+    expect(await source.tryIt(body, event)).toEqual({
+      problems: [{ path: 'name', reason: 'empty' }],
+    })
     expect(calls).toEqual([
       ['list', 'club'],
       ['create', 'club', body],
@@ -334,6 +388,9 @@ describe('automations on a hosted server', () => {
       ['delete', 'club', 7],
       ['pause', 'club', false],
       ['list', 'club'],
+      ['runs', 'club', 7],
+      ['try', 'club', body, { kind: 'message_sent', at: 1, channel: '3' }],
+      ['try', 'club', body, { kind: 'message_sent', at: 1, channel: '3' }],
     ])
   })
 })
@@ -378,6 +435,22 @@ describe('automations on a P2P server', () => {
         actions: [{ aid: 'a', type: 'counter_add', name: 'xp', amount: { fixed: 1 } }],
       })
     ).toEqual({ problems: [{ path: 'actions.0', reason: 'not_allowed' }] })
+    const admitted = { kind: 'member_admitted', at: 100, member: { name: a.node.ik } }
+    expect(await mine.tryIt(greet, admitted)).toEqual({
+      ok: {
+        fires: true,
+        trigger: true,
+        conditions: [],
+        actions: [{ aid: 'a', type: 'send_message', after: 0, lacking: [] }],
+      },
+    })
+    expect(await mine.tryIt(greet, { kind: 'member_left', at: 100 })).toMatchObject({
+      ok: { fires: false, trigger: false, actions: [] },
+    })
+    expect(await mine.tryIt({ ...greet, name: '' }, admitted)).toEqual({
+      problems: [{ path: 'name', reason: 'too_short' }],
+    })
+    expect(await mine.runs(made.id)).toEqual([])
     expect(saved(await mine.update(made.id, { ...greet, name: 'Hello' })).name).toBe('Hello')
     expect(saved(await mine.setEnabled(made.id, false)).enabled).toBe(false)
     expect((await mine.list()).automations.map(x => [x.id, x.name, x.enabled])).toEqual([

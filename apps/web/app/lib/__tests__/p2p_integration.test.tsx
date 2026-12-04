@@ -2652,6 +2652,7 @@ describe('server settings in the settings dialog', () => {
       'invites',
       'access',
       'onboarding',
+      'automations',
       'features',
       'files',
       'webhooks',

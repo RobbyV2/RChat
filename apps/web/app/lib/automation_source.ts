@@ -4,6 +4,9 @@
 import { refusalOf } from './api_errors'
 import {
   decode,
+  type AutomationRun,
+  type AutomationRuns,
+  type DryRunBody,
   type MyOnboarding,
   type OnboardingConfig,
   type ServerAutomation,
@@ -13,7 +16,9 @@ import {
 } from './api/gen'
 import {
   assembleOnboarding,
+  type AutoEvent,
   type AutomationPlace,
+  type DryRun,
   checkSave,
   needsProblems,
   ONB_PARTS,
@@ -37,6 +42,7 @@ import {
 import { b64u, canonical, randomBytes } from './p2p/canonical'
 import type { Local } from './p2p/limits'
 import { chanFactsOf, channelsOf, isOwner, managesAutomationsIn, permsOf } from './p2p/state'
+import { arr, obj, opt, str } from './schema'
 
 export type { OnboardingConfig }
 
@@ -231,6 +237,32 @@ export interface AutomationState {
 
 export type AutomationSaved = { ok: AutomationRow } | { problems: Problem[] }
 
+// One run of an automation: the instance's record on a hosted server, this device's own on a P2P
+// server (the runs other devices made aren't known here).
+export interface AutomationRunLine {
+  id: string
+  // When, in ms.
+  at: number
+  // `ok`, `skipped`, `paused`, `failed` or `expired`.
+  outcome: string
+  // The actions done, and those passed over with why, by `aid`.
+  done: string[]
+  skipped: { aid: string; why: string }[]
+  // Why the run as a whole was skipped or paused.
+  why: string | null
+}
+
+// What an automation would do on a sample event, with nothing done.
+export interface TryResult {
+  fires: boolean
+  trigger: boolean
+  conditions: { type: string; met: string }[]
+  // Each action, its delay in seconds and the permissions its owner lacks for it.
+  actions: { aid: string; type: string; after: number; lacking: string[] }[]
+}
+
+export type Tried = { ok: TryResult } | { problems: Problem[] }
+
 export interface AutomationSource {
   list(): Promise<AutomationState>
   create(body: Record<string, unknown>): Promise<AutomationSaved>
@@ -241,6 +273,10 @@ export interface AutomationSource {
   takeover(id: string): Promise<AutomationSaved>
   paused(): Promise<boolean>
   setPaused(paused: boolean): Promise<void>
+  // Its runs, newest first.
+  runs(id: string): Promise<AutomationRunLine[]>
+  // What `body` would do on `event`, as the caller would save it.
+  tryIt(body: Record<string, unknown>, event: AutoEvent): Promise<Tried>
 }
 
 export const LOCKED = 'Only the server creator can change this'
@@ -258,6 +294,12 @@ export interface HostedAutomationApi {
   deleteAutomation(name: string, id: number): Promise<unknown>
   takeOverAutomation(name: string, id: number): Promise<ServerAutomation>
   pauseAutomations(name: string, paused: boolean): Promise<unknown>
+  automationRuns(name: string, id: number): Promise<AutomationRuns>
+  tryAutomation(
+    name: string,
+    body: Record<string, unknown>,
+    event: Record<string, unknown>
+  ): Promise<DryRunBody>
 }
 
 const isLocked = (body: Record<string, unknown>) => lockedDoc({ id: '', v: 1, body, gone: false })
@@ -276,14 +318,42 @@ const hostedRow = (a: ServerAutomation): AutomationRow => ({
   locked: isLocked(a.body),
 })
 
-const hostedSaved = async (save: () => Promise<ServerAutomation>): Promise<AutomationSaved> => {
+const runDetail = obj({
+  done: opt(arr(str())),
+  skipped: opt(arr(obj({ aid: str(), why: str() }))),
+  why: opt(str()),
+  paused: opt(str()),
+})
+
+const hostedRun = (r: AutomationRun): AutomationRunLine => {
+  const read = runDetail.parse(r.detail)
+  const d = read.ok ? read.value : {}
+  return {
+    id: String(r.id),
+    at: r.at * 1000,
+    outcome: r.outcome,
+    done: d.done ?? [],
+    skipped: d.skipped ?? [],
+    why: d.why ?? d.paused ?? null,
+  }
+}
+
+// A refusal that lists problems with the automation, as problems; anything else is thrown on.
+const problemsOr = async <T>(
+  go: () => Promise<T>
+): Promise<{ ok: T } | { problems: Problem[] }> => {
   try {
-    return { ok: hostedRow(await save()) }
+    return { ok: await go() }
   } catch (e) {
     const { problems } = refusalOf(e)
     if (problems.length) return { problems: [...problems] }
     throw e
   }
+}
+
+const hostedSaved = async (save: () => Promise<ServerAutomation>): Promise<AutomationSaved> => {
+  const saved = await problemsOr(save)
+  return 'ok' in saved ? { ok: hostedRow(saved.ok) } : saved
 }
 
 export const hostedAutomations = (api: HostedAutomationApi, server: string): AutomationSource => {
@@ -309,12 +379,49 @@ export const hostedAutomations = (api: HostedAutomationApi, server: string): Aut
     setPaused: async paused => {
       await api.pauseAutomations(server, paused)
     },
+    runs: async id => (await api.automationRuns(server, Number(id))).runs.map(hostedRun),
+    tryIt: (body, event) =>
+      problemsOr(async () => {
+        const { fires, trigger, conditions, actions } = await api.tryAutomation(
+          server,
+          body,
+          event as unknown as Record<string, unknown>
+        )
+        return { fires, trigger, conditions, actions }
+      }),
   }
 }
 
 // What the P2P adapter needs of a device's P2P servers.
 export interface P2pAutomationHost extends P2pDocHost {
   setAutomationsPaused(room: string, paused: boolean): Promise<unknown>
+  automationRunsOf(
+    room: string,
+    automation: string
+  ): { at: number; event: string; carried: { aid: string; carried: string }[] }[]
+  tryDoc(room: string, body: unknown, event: AutoEvent): Promise<DryRun>
+}
+
+const p2pRun = (
+  r: { at: number; event: string; carried: { aid: string; carried: string }[] },
+  i: number
+): AutomationRunLine => {
+  const done = r.carried.filter(c => c.carried === 'done').map(c => c.aid)
+  const skipped = r.carried
+    .filter(c => c.carried !== 'done')
+    .map(c => ({ aid: c.aid, why: c.carried }))
+  return {
+    id: `${r.event}\n${i}`,
+    at: r.at,
+    outcome: r.carried.some(c => c.carried === 'failed')
+      ? 'failed'
+      : skipped.length
+        ? 'skipped'
+        : 'ok',
+    done,
+    skipped,
+    why: null,
+  }
 }
 
 // What an automation saved by `me` may name in a P2P server.
@@ -431,6 +538,16 @@ export const p2pAutomations = (host: P2pAutomationHost, room: string): Automatio
     setPaused: async paused => {
       managed()
       await host.setAutomationsPaused(room, paused)
+    },
+    runs: async id => host.automationRunsOf(room, id).map(p2pRun),
+    tryIt: async (body, event) => {
+      const s = managed()
+      await ready()
+      const checked = checkSave(body, automationPlaceOf(s, host.me, host.local.display))
+      if ('problems' in checked) return checked
+      const { verdict, actions } = await host.tryDoc(room, checked.ok, event)
+      const { fires, trigger, conditions } = verdict
+      return { ok: { fires, trigger, conditions, actions } }
     },
   }
 }

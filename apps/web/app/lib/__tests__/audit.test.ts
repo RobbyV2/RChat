@@ -468,8 +468,18 @@ describe('audit values and filters', () => {
     expect((to ?? 0) - (from ?? 0) + 1 >= 82800).toBe(true)
     expect(dayBound('nope', false)).toBeNull()
     expect(
-      auditQuery({ group: 'role', actor: ' Bob ', target: ' gen ', from: '2026-10-01', to: '' })
+      auditQuery({
+        group: 'role',
+        actor: ' Bob ',
+        automation: '',
+        target: ' gen ',
+        from: '2026-10-01',
+        to: '',
+      })
     ).toEqual({ action: 'role', actor: 'bob', target: 'gen', from: String(from) })
+    expect(auditQuery({ ...NO_FILTERS, actor: 'bob', automation: '7' })).toEqual({
+      actor: '@auto:7',
+    })
   })
 })
 

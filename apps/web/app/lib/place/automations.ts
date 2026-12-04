@@ -1,0 +1,185 @@
+import { ask, sendTo } from '../asks'
+import {
+  hostedAutomations,
+  p2pAutomations,
+  type AutomationSource,
+  type P2pAutomationHost,
+} from '../automation_source'
+import { validateHosted, validateP2p, type Problem } from '../automation'
+import { p2pName, personCalled, type NameValue } from '../names'
+import { RULES_VERSION } from '../p2p/acl/rules'
+import { isOwner, managesAutomationsIn } from '../p2p/state'
+import { myPerms } from '../selectors'
+import { Perm, hasPerm } from '../types'
+import { defineFeature, featureAt, isUnsupported, notInDms } from './feature'
+import { constant, fromStore, type Live } from './live'
+import type { HostedServer, P2pRoom } from './place'
+
+// A server's automations as its screens use them, the same on both sides: the list and what
+// changes it, who may change and lock them, and the channels and roles a builder names. Ids are
+// strings here; a hosted server's are numbers on the wire.
+
+export interface Named {
+  id: string
+  name: string
+}
+
+export interface PlaceChannel extends Named {
+  kind: 'text' | 'voice'
+}
+
+export interface AutomationsAt {
+  side: 'hosted' | 'p2p'
+  source: AutomationSource
+  // The viewer may change the server's automations.
+  manages: Live<boolean>
+  // The viewer may lock one so only they change it: the server's creator, or a P2P owner.
+  locks: Live<boolean>
+  // Counts up when the automations change elsewhere.
+  changed: Live<number>
+  // Who a new automation runs as: the viewer.
+  me: () => NameValue
+  // Who an automation runs as, by its owner (a username, or a P2P member's key).
+  ownerName: (owner: string) => NameValue
+  roles: () => Named[]
+  channels: () => PlaceChannel[]
+  categories: () => Named[]
+  // An id of this side as an automation holds it.
+  wireId: (id: string) => string | number
+  // What the shared rules find wrong with an automation here, its channels, roles and owner
+  // aside. The rules must be loaded (`ready`).
+  validate: (body: Record<string, unknown>) => Problem[]
+  // Who a sample event is by: the viewer, or a member by name.
+  myKey: () => string
+  memberKey: (name: string) => string
+}
+
+export type AutomationsPlace = HostedServer | P2pRoom
+
+const problemsOf = (out: { ok: unknown } | { problems: Problem[] }) =>
+  'problems' in out ? out.problems : []
+
+const textOrVoice = (kind: string): kind is PlaceChannel['kind'] =>
+  kind === 'text' || kind === 'voice'
+
+const hosted = (place: HostedServer): AutomationsAt => {
+  const { account, server } = place
+  const { store } = account
+  const api = {
+    automations: (name: string) => sendTo(account, ask.automations(name)),
+    createAutomation: (name: string, body: Record<string, unknown>) =>
+      sendTo(account, ask.createAutomation(name, body)),
+    updateAutomation: (
+      name: string,
+      id: number,
+      change: { enabled?: boolean; body?: Record<string, unknown> }
+    ) => sendTo(account, ask.updateAutomation(name, id, change)),
+    deleteAutomation: (name: string, id: number) => sendTo(account, ask.deleteAutomation(name, id)),
+    takeOverAutomation: (name: string, id: number) =>
+      sendTo(account, ask.takeOverAutomation(name, id)),
+    pauseAutomations: (name: string, paused: boolean) =>
+      sendTo(account, ask.pauseAutomations(name, paused)),
+    automationRuns: (name: string, id: number) => sendTo(account, ask.automationRuns(name, id)),
+    tryAutomation: (name: string, body: Record<string, unknown>, event: Record<string, unknown>) =>
+      sendTo(account, ask.tryAutomation(name, body, event)),
+  }
+  const detail = () => store.getState().servers[server]
+  return {
+    side: 'hosted',
+    source: hostedAutomations(api, server),
+    manages: fromStore(store, s => hasPerm(myPerms(s, server), Perm.ManageAutomations)),
+    locks: fromStore(store, s => {
+      const creator = s.servers[server]?.creator ?? null
+      const me = s.me?.username ?? null
+      return creator !== null ? creator === me : hasPerm(myPerms(s, server), Perm.DeleteServer)
+    }),
+    changed: fromStore(store, s => s.automationsRev[server] ?? 0),
+    me: () => {
+      const me = store.getState().me
+      return personCalled(me?.display_name ?? me?.username ?? '', me?.username ?? null, true)
+    },
+    ownerName: owner => personCalled(owner, owner),
+    roles: () => (detail()?.roles ?? []).map(r => ({ id: String(r.id), name: r.name })),
+    channels: () =>
+      (detail()?.channels ?? []).flatMap(c =>
+        textOrVoice(c.kind) ? [{ id: String(c.id), name: c.name, kind: c.kind }] : []
+      ),
+    categories: () => (detail()?.categories ?? []).map(c => ({ id: String(c.id), name: c.name })),
+    wireId: id => Number(id),
+    validate: body => problemsOf(validateHosted(body)),
+    myKey: () => store.getState().me?.username ?? '',
+    memberKey: name => name.trim().toLowerCase(),
+  }
+}
+
+// The servers this tab runs; another tab running them refuses here.
+const ELSEWHERE = 'Open this server in the tab that runs your P2P servers'
+
+const peer = (place: P2pRoom): AutomationsAt => {
+  const { app, room } = place
+  const host = (): P2pAutomationHost => {
+    const s = app.p2pServer.automationsHost()
+    if (!s) throw new Error(ELSEWHERE)
+    return s
+  }
+  const through: P2pAutomationHost = {
+    get me() {
+      return host().me
+    },
+    get local() {
+      return host().local
+    },
+    sumOf: r => host().sumOf(r),
+    docsOf: r => host().docsOf(r),
+    postDoc: (r, kind, ch, c) => host().postDoc(r, kind, ch, c),
+    setAutomationsPaused: (r, paused) => host().setAutomationsPaused(r, paused),
+    automationRunsOf: (r, id) => host().automationRunsOf(r, id),
+    tryDoc: (r, body, event) => host().tryDoc(r, body, event),
+  }
+  const view = () => app.useP2p.getState().servers[room]
+  const nameOf = (ik: string) => view()?.members.find(m => m.ik === ik)?.name ?? ik.slice(0, 8)
+  const mine = (test: (h: P2pAutomationHost, me: string) => boolean) =>
+    fromStore(app.useP2p, s => {
+      const h = app.p2pServer.automationsHost()
+      return !!s.me && !!s.servers[room] && !!h && test(h, s.me)
+    })
+  return {
+    side: 'p2p',
+    source: p2pAutomations(through, room),
+    manages: mine((h, me) => managesAutomationsIn(h.sumOf(room), me)),
+    locks: mine((h, me) => isOwner(h.sumOf(room), me)),
+    changed: constant(0),
+    me: () => p2pName(nameOf(app.useP2p.getState().me ?? ''), true),
+    ownerName: owner => p2pName(nameOf(owner)),
+    roles: () => (view()?.roles ?? []).map(r => ({ id: r.id, name: r.name })),
+    channels: () =>
+      (view()?.channels ?? []).flatMap(c =>
+        textOrVoice(c.kind) ? [{ id: c.id, name: c.name, kind: c.kind }] : []
+      ),
+    categories: () => (view()?.categories ?? []).map(c => ({ id: c.id, name: c.name })),
+    wireId: id => id,
+    validate: body => problemsOf(validateP2p(body, host().sumOf(room).rules ?? RULES_VERSION)),
+    myKey: () => app.useP2p.getState().me ?? '',
+    memberKey: name => {
+      const want = name.trim().toLowerCase()
+      return (
+        view()?.members.find(m => m.ik === name.trim() || m.name.toLowerCase() === want)?.ik ??
+        name.trim()
+      )
+    },
+  }
+}
+
+export const automations = defineFeature<AutomationsAt>('automations', {
+  hostedServer: hosted,
+  p2pRoom: peer,
+  hostedDm: () => notInDms(),
+  p2pDm: () => notInDms(),
+})
+
+// The automations of a server or a room, which both have.
+export const automationsOf = (place: AutomationsPlace): AutomationsAt => {
+  const here = featureAt(automations, place)
+  if (isUnsupported(here)) throw new Error(here.line)
+  return here
+}

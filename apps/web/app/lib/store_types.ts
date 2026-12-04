@@ -382,6 +382,8 @@ export interface RChatState extends E2eeActions {
   sealJobs: Record<string, SealJob>
   // Counts up for a server (`''`: the instance) whenever its reports change.
   reportsRev: Record<string, number>
+  // Counts up for a server whenever its automations change.
+  automationsRev: Record<string, number>
   sessionsRevision: number
   // Grows when a post starts waiting for one of the account's P2P webhooks.
   p2pHooksRev: number

@@ -23,6 +23,7 @@ import { HostedAccess, HostedInviteLinks } from './server_access'
 import { SystemMessagesSection } from './system_messages'
 import { FileExpirySection } from './upload_expiry'
 import { OnboardingSection } from './onboarding_settings'
+import { AutomationsSection } from './automations/section'
 
 export type SettingsPlace = HostedServer | P2pRoom
 
@@ -98,6 +99,7 @@ const SHARED: Record<string, (place: SettingsPlace) => ReactNode> = {
   invites: place => <InvitesSection place={place} />,
   access: place => <AccessSection place={place} />,
   onboarding: place => <OnboardingSection place={place} />,
+  automations: place => <AutomationsSection place={place} />,
   roles: place => <RolesSection place={place} />,
   channels: place => <ChannelsSection place={place} />,
   audit: place => <ModerationLogSection place={place} />,

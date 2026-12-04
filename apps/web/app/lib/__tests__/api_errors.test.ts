@@ -13,6 +13,15 @@ import {
 } from '../api_errors'
 
 describe('a refusal from an API error', () => {
+  test('carries what it points at, such as the slowest pattern', () => {
+    const r = refusalOf(
+      new ApiError('These patterns are too slow', 400, {
+        error: 'These patterns are too slow',
+        reason: { kind: 'invalid', detail: '(a+)+$' },
+      })
+    )
+    expect(r.detail).toBe('(a+)+$')
+  })
   test('carries the reason the server gave', () => {
     const r = refusalOf(
       new ApiError('Calls are full', 503, {
@@ -28,6 +37,7 @@ describe('a refusal from an API error', () => {
       retryAfter: 120,
       channel: null,
       problems: [],
+      detail: null,
       status: 503,
       ruleMessage: null,
     })

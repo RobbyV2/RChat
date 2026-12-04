@@ -4,7 +4,7 @@ import { IconButton, CardButton } from './controls'
 import { personName } from '../lib/names'
 import { Name, NameInput } from './name'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useAccount } from '../lib/client/react'
@@ -59,10 +59,13 @@ export function AuditFilterBar({
   server,
   value,
   onChange,
+  automations,
 }: {
   server: string
   value: AuditFilters
   onChange: (next: AuditFilters) => void
+  // The pick of an automation, where the viewer has one.
+  automations?: ReactNode
 }) {
   const [targetText, setTargetText] = useState(value.target)
   const target = useDebounced(targetText, TEXT_DEBOUNCE)
@@ -89,6 +92,7 @@ export function AuditFilterBar({
         </select>
       </label>
       <ActorField server={server} value={value.actor} onChange={actor => set({ actor })} />
+      {automations}
       <input
         type="search"
         value={targetText}

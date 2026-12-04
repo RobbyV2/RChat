@@ -19,12 +19,20 @@ describe('serverSettingsSections', () => {
   })
 
   test('the built-in server has no Delete, and its Access needs Manage server', () => {
-    expect(sections(ALL_PERMS, true)).toEqual(ALL.filter(s => s !== 'delete' && s !== 'onboarding'))
+    expect(sections(ALL_PERMS, true)).toEqual(
+      ALL.filter(s => s !== 'delete' && s !== 'onboarding' && s !== 'automations')
+    )
     expect(sections(Perm.ManageInvites, true)).toEqual(['invites'])
   })
 
   test('Server profiles shows only while the site has them on', () => {
     expect(sections(ALL_PERMS, false, false)).not.toContain('profiles')
+  })
+
+  test('Automations shows only while the site has them on', () => {
+    const viewer = { perms: ALL_PERMS, builtin: false, profiles: true }
+    expect(serverSettingsSections(viewer)).toContain('automations')
+    expect(serverSettingsSections({ ...viewer, automations: false })).not.toContain('automations')
   })
 
   test('a member who manages only invites sees Invites and the access it manages', () => {
@@ -48,7 +56,7 @@ describe('serverSettingsSections', () => {
       [Perm.ManageAdmins, ['invites', 'members']],
       [Perm.AssignRoles, ['invites', 'members']],
       [Perm.Kick, ['invites', 'onboarding', 'members']],
-      [Perm.ManageAutomations, ['invites', 'onboarding']],
+      [Perm.ManageAutomations, ['invites', 'onboarding', 'automations']],
       [Perm.BanMembers, ['invites', 'members', 'bans']],
       [Perm.TimeoutMembers, ['invites', 'members']],
       [Perm.ViewAuditLog, ['invites', 'audit']],

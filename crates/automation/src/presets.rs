@@ -1,12 +1,12 @@
 //! The preset gallery: ready automations the builder fills in. Nothing runs until saved.
 
 use crate::model::Automation;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
 /// A ready setup of one or more automations. Channel and role ids are 0 until the builder fills
 /// them in, and every automation is off until it is saved.
-#[derive(Clone, PartialEq, Debug, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Preset {
     pub id: String,
     pub name: String,

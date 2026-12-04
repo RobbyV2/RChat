@@ -50,6 +50,7 @@ export interface AutomationModule {
   automation_latest_press(presses: string): string | undefined
   automation_counters(presses: string, cause: string): boolean
   automation_stable(presses: string, now: number): boolean
+  automation_validate(body: string): string
   automation_validate_p2p(body: string, rules: number): string
   automation_p2p_limits(): string
   automation_collapse(posts: string): string
@@ -72,6 +73,7 @@ export interface AutomationModule {
   automation_map_roles(body: string, roles: string): string | undefined
   automation_component_press(input: string): string
   automation_dry_run(input: string): string
+  automation_presets(): string
   automation_schedule_next(
     schedule: string,
     offsets: ZoneOffsets,
@@ -284,6 +286,15 @@ export const validateP2p = (
   version: number
 ): { ok: Record<string, unknown> } | { problems: Problem[] } => {
   const out = jsonOr(rules().automation_validate_p2p(JSON.stringify(body), version), checked, null)
+  return out?.ok ? { ok: out.ok } : { problems: out?.problems ?? UNREAD }
+}
+
+// An automation as a hosted server checks it under the default limits, or what is wrong with it.
+// Channels, roles and the owner's permissions are the server's to check.
+export const validateHosted = (
+  body: unknown
+): { ok: Record<string, unknown> } | { problems: Problem[] } => {
+  const out = jsonOr(rules().automation_validate(JSON.stringify(body)), checked, null)
   return out?.ok ? { ok: out.ok } : { problems: out?.problems ?? UNREAD }
 }
 
@@ -620,6 +631,21 @@ export const dryRun = (input: FireInput & { ownerBits: number }): DryRun => {
     NO_DRY
   )
 }
+
+const presetShape = obj({
+  id: str(),
+  name: str(),
+  summary: str(),
+  offer_locked: bool,
+  gated: bool,
+  needs: arr(str()),
+  automations: arr(jsonObject),
+})
+export type Preset = Infer<typeof presetShape>
+
+// The preset gallery, in order. Channel and role ids in its automations are 0 until the builder
+// fills them in.
+export const presets = (): Preset[] => jsonOr(rules().automation_presets(), arr(presetShape), [])
 
 // This device's detector windows (rate, duplicates, cooldowns, joins) and the shared evaluator
 // over them. Each event is observed once, before automations are evaluated on it.

@@ -20,6 +20,7 @@ import {
   Users,
   Webhook,
   DoorOpen,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react'
 import { isUnsupported } from '../lib/place/feature'
@@ -42,6 +43,7 @@ const ICONS: Record<ServerSettingsSection | RoomSettingsSection, LucideIcon> = {
   profiles: IdCard,
   access: KeyRound,
   onboarding: DoorOpen,
+  automations: Workflow,
   roles: Shield,
   channels: Hash,
   members: Users,

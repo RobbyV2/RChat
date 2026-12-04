@@ -16,6 +16,7 @@ export type ServerSettingsSection =
   | 'profiles'
   | 'access'
   | 'onboarding'
+  | 'automations'
   | 'roles'
   | 'channels'
   | 'members'
@@ -34,6 +35,7 @@ export const SERVER_SECTION_LABELS: Record<ServerSettingsSection, string> = {
   profiles: 'Server profiles',
   access: 'Access',
   onboarding: 'Onboarding',
+  automations: 'Automations',
   roles: 'Roles',
   channels: 'Channels',
   members: 'Members',
@@ -52,6 +54,8 @@ export interface ServerSettingsViewer {
   profiles: boolean
   // The site has server onboarding on.
   onboarding?: boolean
+  // The site has automations on.
+  automations?: boolean
 }
 
 // The sections the viewer sees, in nav order. Invites shows to everyone who can open the settings.
@@ -60,6 +64,7 @@ export const serverSettingsSections = ({
   builtin,
   profiles,
   onboarding = true,
+  automations = true,
 }: ServerSettingsViewer): ServerSettingsSection[] => {
   const can = (perm: bigint) => hasPerm(perms, perm)
   const manage = can(Perm.ManageServer)
@@ -73,6 +78,7 @@ export const serverSettingsSections = ({
     profiles: manage && profiles,
     access: manage || (!builtin && can(Perm.ManageInvites)),
     onboarding: onboarding && !builtin && (can(Perm.ManageAutomations) || can(Perm.Kick)),
+    automations: automations && !builtin && can(Perm.ManageAutomations),
     roles: can(Perm.ManageRoles),
     channels: can(Perm.ManageChannels),
     members: can(Perm.ManageAdmins) || hasBit(perms, MEMBER_SEARCH_PERMS),
@@ -127,6 +133,11 @@ const ROWS: Record<ServerSettingsSection, RowText> = {
     label: 'Onboarding',
     line: 'Rules, questions and the waiting list for new members.',
     keywords: ['rules', 'questions', 'waiting room', 'waiting list', 'let in', 'welcome'],
+  },
+  automations: {
+    label: 'Automations',
+    line: 'Rules that act on their own: filters, welcomes, roles and more.',
+    keywords: ['automod', 'filter', 'preset', 'rules', 'bot', 'schedule', 'welcome message'],
   },
   roles: { label: 'Roles', keywords: ['permissions', 'role'] },
   channels: {
@@ -198,6 +209,7 @@ export const ROOM_SECTIONS = [
   'invites',
   'access',
   'onboarding',
+  'automations',
   'features',
   'files',
   'webhooks',
@@ -234,6 +246,10 @@ export const ROOM_SECTION_TEXT: Record<RoomSettingsSection, { label: string; key
     onboarding: {
       label: 'Onboarding',
       keywords: ['rules', 'questions', 'waiting room', 'member role', 'let in', 'welcome'],
+    },
+    automations: {
+      label: 'Automations',
+      keywords: ['automod', 'filter', 'preset', 'rules', 'bot', 'schedule', 'welcome message'],
     },
     members: { label: 'Members', keywords: ['member', 'kick', 'roles'] },
     bans: { label: 'Bans', keywords: ['banned', 'unban'] },

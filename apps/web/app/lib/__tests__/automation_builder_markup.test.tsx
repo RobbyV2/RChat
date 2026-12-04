@@ -1,0 +1,167 @@
+import { describe, expect, test } from 'bun:test'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { AutomationBuilder } from '../../components/automations/builder'
+import type { AutomationRow, AutomationSource } from '../automation_source'
+import { p2pName, personCalled } from '../names'
+import type { AutomationsAt } from '../place/automations'
+import { constant } from '../place/live'
+
+const noop = () => {}
+
+const never = (): Promise<never> => new Promise(() => {})
+
+const source: AutomationSource = {
+  list: never,
+  create: never,
+  update: never,
+  setEnabled: never,
+  remove: never,
+  takeover: never,
+  paused: never,
+  setPaused: never,
+  runs: never,
+  tryIt: never,
+}
+
+const at = (o: Partial<AutomationsAt> = {}): AutomationsAt => ({
+  side: 'hosted',
+  source,
+  manages: constant(true),
+  locks: constant(false),
+  changed: constant(0),
+  me: () => personCalled('Alice', 'alice', true),
+  ownerName: owner => personCalled(owner, owner),
+  roles: () => [{ id: '7', name: 'Muted' }],
+  channels: () => [
+    { id: '1', name: 'general', kind: 'text' },
+    { id: '2', name: 'lounge', kind: 'voice' },
+  ],
+  categories: () => [],
+  wireId: Number,
+  validate: () => [],
+  myKey: () => 'alice',
+  memberKey: name => name,
+  ...o,
+})
+
+const body = {
+  name: 'Word filter',
+  enabled: true,
+  tz: 'UTC',
+  trigger: { type: 'message_sent', channels: { except: [{ channel: 1 }] }, guard: true },
+  conditions: [{ type: 'not', of: { type: 'is_staff' } }],
+  actions: [
+    { aid: 'a1', type: 'block', message: 'Watch your language' },
+    { aid: 'a2', type: 'timeout', seconds: 600 },
+    { aid: 'a3', type: 'post_panel', channel: 1, text: 'Pick' },
+  ],
+}
+
+const row = (o: Partial<AutomationRow> = {}): AutomationRow => ({
+  id: '5',
+  name: 'Word filter',
+  enabled: true,
+  kit: null,
+  body,
+  status: 'ok',
+  statusDetail: null,
+  owner: 'bob',
+  runs: 3,
+  lastRunAt: 9,
+  locked: false,
+  ...o,
+})
+
+const draw = (place: AutomationsAt, r: AutomationRow | null = row()) =>
+  renderToStaticMarkup(
+    <AutomationBuilder
+      at={place}
+      row={r}
+      start={r?.body ?? body}
+      step={null}
+      onSaved={noop}
+      onBack={noop}
+    />
+  )
+
+describe('the automation builder', () => {
+  test('lays out when, only if and do, with what each part holds', () => {
+    const html = draw(at())
+    for (const part of ['aria-label="When"', 'aria-label="Only if"', 'aria-label="Do"'])
+      expect(html).toContain(part)
+    expect(html).toContain('value="Word filter"')
+    expect(html).toContain('<option value="except" selected="">All but some channels</option>')
+    expect(html).toContain('Check it before it posts, so it can be blocked')
+    expect(html).toContain('>Not</p>')
+    expect(html).toContain('aria-label="Condition"')
+    expect(html).toContain('1. Block the message')
+    expect(html).toContain('2. Time out')
+    expect(html).toContain('<option value="minutes" selected="">minutes</option>')
+    expect(html).toContain('Run after the message posts')
+    expect(html).toContain('3. post panel')
+    expect(html).not.toContain('Time zone')
+  })
+
+  test('every icon-only control says what it does', () => {
+    const html = draw(at())
+    for (const label of ['Back to automations', 'Move up', 'Move down', 'Remove action'])
+      expect(html).toContain(`aria-label="${label}"`)
+    expect(html).toContain('data-tooltip="Move down"')
+    const firstUp = /<button[^>]*aria-label="Move up"[^>]*>/.exec(html)?.[0] ?? ''
+    expect(firstUp).toContain('disabled')
+  })
+
+  test('says who it runs as, through the name component', () => {
+    const html = draw(at())
+    expect(/Runs as <[^>]*class="[^"]*streamer[^"]*"[^>]*>bob</.test(html)).toBe(true)
+    const fresh = draw(at(), null)
+    expect(fresh).toContain('New automation')
+    expect(/Runs as <[^>]*streamer[^>]*>Alice</.test(fresh)).toBe(true)
+    expect(fresh).not.toContain('Show runs')
+    expect(html).toContain('Show runs')
+  })
+
+  test('a locked automation reads only for someone who may not lock', () => {
+    const locked = row({ locked: true, body: { ...body, options: { locked: true } } })
+    const html = draw(at(), locked)
+    expect(html).toContain('Only the server creator can change this.')
+    expect(/<button[^>]*>Save/.exec(html)?.[0]).toContain('disabled')
+    const creator = draw(at({ locks: constant(true) }), locked)
+    expect(creator).not.toContain('Only the server creator can change this.')
+    expect(creator).toContain('aria-label="Only the server creator can change this"')
+  })
+
+  test('someone who does not manage automations only reads', () => {
+    const html = draw(at({ manages: constant(false) }))
+    expect(html).toContain('Only members who manage automations change these.')
+    expect(html).not.toContain('Delete')
+  })
+
+  test('a P2P server says its members can read automations', () => {
+    const html = draw(
+      at({
+        side: 'p2p',
+        wireId: id => id,
+        me: () => p2pName('Alice', true),
+        ownerName: () => p2pName('Bob'),
+      })
+    )
+    expect(html).toContain('Members of this server can read its automations.')
+    expect(draw(at())).not.toContain('Members of this server can read')
+  })
+
+  test('a schedule asks for its time zone', () => {
+    const html = draw(
+      at(),
+      row({
+        body: {
+          ...body,
+          trigger: { type: 'schedule', schedule: { kind: 'weekly', days: ['mon'], at: '09:30' } },
+        },
+      })
+    )
+    expect(html).toContain('aria-label="Time zone"')
+    expect(html).toContain('value="09:30"')
+    expect(html).toContain('<option value="weekly" selected="">On days of the week</option>')
+  })
+})

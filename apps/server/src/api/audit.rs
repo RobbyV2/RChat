@@ -1071,7 +1071,8 @@ pub struct AuditQuery {
     /// An action group (`member`, `role`, `channel`, `server`, `access`, `message`, `report`) or
     /// one action name such as `member.ban`.
     action: Option<String>,
-    /// Only entries by this username, case-insensitive.
+    /// Only entries by this username, case-insensitive, or `@auto:<id>` for what automation
+    /// `<id>` did.
     actor: Option<String>,
     /// Only entries whose target name contains this text, case-insensitive (at most 100
     /// characters). Hidden entries never match, and page sizes and cursors don't count them.
@@ -2215,6 +2216,9 @@ mod tests {
             status(page(&state, "alice", json!({ "cursor": "zz" })).await),
             Some(StatusCode::BAD_REQUEST)
         );
+        exec(db, "INSERT INTO audit_log(server, actor, action, created_at, automation_id) VALUES('club', '@auto:5', 'member.kick', 2000, 5)").await;
+        exec(db, "INSERT INTO audit_log(server, actor, action, created_at, automation_id) VALUES('club', 'alice', 'server.automation_update', 2001, 5)").await;
+        assert_eq!(only(json!({ "actor": "@auto:5" })).await, vec![2000]);
         let _ = general;
         done(state, path).await;
     }
