@@ -22,7 +22,7 @@ import {
 } from './acl/packed'
 import { partsOf } from '../features/parts'
 import type { ResetFact } from '../profile_reset'
-import type { EvalResult } from './acl/facts'
+import type { EvalResult, RSet } from './acl/facts'
 import type { Drop } from './acl/storage'
 import {
   canView,
@@ -73,6 +73,17 @@ import {
 import type { Proven } from './proven'
 import { AGREED } from './limits'
 import { digestOf, parseStoredEval, type StoredEval } from './eval_store'
+import { parseTransfer, type CpRefusal } from './acl/checkpoint'
+import {
+  adopt,
+  CpRun,
+  settle,
+  signerPass,
+  verifyStep,
+  type Signed,
+  type Verified,
+  type Verify,
+} from './acl_room_checkpoint'
 import * as flows from './acl_room_flows'
 import * as storage from './acl_room_storage'
 import { purgeFields } from './purge'
@@ -131,11 +142,13 @@ export interface AclItem {
   hdr?: true
 }
 
+// `prov`: decided against a checkpoint's adopted state while verifying it (acl_room_checkpoint.ts):
+// the record isn't stored and the refusal isn't final; verification decides it again.
 export type Received =
-  | { s: 'A'; rec: PackedRec; aseq: number }
+  | { s: 'A'; rec: PackedRec; aseq: number; prov?: true }
   | { s: 'C' }
   | { s: 'H' }
-  | { s: 'R'; why: string }
+  | { s: 'R'; why: string; prov?: true }
   | { s: 'M'; why: string }
   | { s: 'U'; rules: number }
   | { s: 'P'; missing: string[] }
@@ -318,12 +331,12 @@ const mapApply = (
   for (const [k, v] of set) m.set(k, v)
   return m
 }
-const setDelta = (cur: ReadonlySet<string>, base: ReadonlySet<string>) => {
+const setDelta = (cur: RSet<string>, base: RSet<string>) => {
   const add = [...cur].filter(x => !base.has(x))
   const del = [...base].filter(x => !cur.has(x))
   return add.length || del.length ? ([add, del] as [string[], string[]]) : undefined
 }
-const setApply = (base: ReadonlySet<string>, d?: [string[], string[]]): ReadonlySet<string> => {
+const setApply = (base: RSet<string>, d?: [string[], string[]]): RSet<string> => {
   if (!d) return base
   const s = new Set(base)
   for (const x of d[1]) s.delete(x)
@@ -559,7 +572,7 @@ export class AclRoom {
   // The current evaluation to store, when it changed since the one stored last.
   private storedAt = -1
   evalOut(): StoredEval | null {
-    if (this.r.unknownRules !== undefined || this.storedAt === this.evals) return null
+    if (this.r.unknownRules !== undefined || this.storedAt === this.evals || this.cpRun) return null
     this.storedAt = this.evals
     const acl = this.r.acl
     return { room: this.srv, impl: IMPL, digest: this.digest(), n: acl.ix.n, ev: acl.saved() }
@@ -825,6 +838,76 @@ export class AclRoom {
     })
   }
 
+  // ----- Checkpoints (acl_room_checkpoint.ts) -----
+
+  private cpRun: CpRun | null = null
+  private cpEnd: Verify | null = null
+
+  // The signer's pass over the current state (`sigs`: each event's wire signature, which the
+  // records digest takes): null when this room can't sign one.
+  checkpointForm(sigs: Readonly<Record<string, string>>): Signed | null {
+    return this.cpRun ? null : signerPass(this.r, () => this.freshSummary(), sigs)
+  }
+
+  // Adopts a checkpoint's transfer into this empty room: its state shows at once, marked
+  // verifying, until `verifyStep` has admitted every event again.
+  adoptCheckpoint(x: unknown): CpRefusal | null {
+    const t = parseTransfer(x)
+    if (!t) return 'shape'
+    const out = adopt(this.r, this.srv, t, IMPL)
+    if (typeof out === 'string') {
+      this.reset()
+      return out
+    }
+    this.cpRun = new CpRun(t, out.rules, out.sigs, new AclRoom(this.srv, this.opts))
+    this.cpEnd = null
+    this.changed()
+    return null
+  }
+
+  verifyState(): Verify | null {
+    return this.cpRun?.state ?? this.cpEnd
+  }
+
+  // Whether `next` (an adopted checkpoint) may take this room's place: this holds no content and
+  // nothing of the ACL that `next` doesn't hold.
+  replaceableBy(next: AclRoom) {
+    return !this.contents.size && this.r.order.every(id => next.r.admitted(id))
+  }
+
+  // Up to `budget` more events of the adopted checkpoint admitted again; at the end the verified
+  // replica replaces the adopted one, with what to store and what it doesn't keep.
+  verifyStep(now: number, budget: number): Verified | null {
+    const run = this.cpRun
+    if (!run) return null
+    const v = verifyStep(run, budget)
+    if (!v) return null
+    run.state = v
+    const { r, refused, gone } = settle(run, this.contents, now)
+    this.r = r
+    this.rejected = run.ver.rejected
+    this.unknownCount = run.ver.unknownCount
+    this.packed.clear()
+    this.built.clear()
+    this.restoredIds.clear()
+    this.cv = null
+    this.sumMemo = undefined
+    this.stab.clear()
+    this.stabAt = -1
+    for (const id of gone) this.contents.delete(id)
+    for (const i of r.acl.ix.byDev.keys()) this.dirty.add(i)
+    this.cpRun = null
+    this.cpEnd = v
+    this.changed()
+    const ix = r.acl.ix
+    const fresh: Fresh[] = []
+    for (let i = 0; i < ix.n; i++) {
+      const id = ix.ids[i]
+      fresh.push({ id, aseq: i, rec: this.pack(ix.ev[i], r.rec(id)) })
+    }
+    return { state: v, fresh, refused }
+  }
+
   // ----- Receipt (the page checked the wire and that every ACL parent is held) -----
 
   receiveAcl(id: string, w: CheckedWire2, now: number): Judged {
@@ -860,6 +943,7 @@ export class AclRoom {
     }
     const v = this.r.receive(e)
     if (v.s === 'A' || v.s === 'U') this.changed()
+    if (v.s === 'A') this.cpRun?.provA.push({ id, w })
     const out = this.out(e, v)
     this.bound(e.id, v)
     return out
@@ -891,9 +975,10 @@ export class AclRoom {
           s: 'A',
           rec: this.pack(e, this.r.rec(e.id)),
           aseq: this.r.acl.ix.at.get(e.id)!,
+          ...(this.cpRun ? { prov: true as const } : {}),
         }
       case 'R':
-        return { s: 'R', why: v.why }
+        return { s: 'R', why: v.why, ...(this.cpRun ? { prov: true as const } : {}) }
       case 'M':
         return { s: 'M', why: v.why }
       case 'U':
@@ -908,6 +993,13 @@ export class AclRoom {
   }
 
   private contentVerdict(id: string, w: CheckedWire2, now: number): Received {
+    const out = this.contentOut(id, w, now)
+    if (!this.cpRun) return out
+    if (out.s === 'C') this.cpRun.provC.add(id)
+    return out.s === 'R' ? { ...out, prov: true } : out
+  }
+
+  private contentOut(id: string, w: CheckedWire2, now: number): Received {
     if (this.r.unknownRules !== undefined) return { s: 'U', rules: this.r.unknownRules }
     const m = contentEvOf(id, w)
     const known = this.contents.has(id)

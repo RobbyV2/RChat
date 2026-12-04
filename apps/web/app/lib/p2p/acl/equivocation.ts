@@ -1,4 +1,4 @@
-import { fiOf, type EvalResult } from './facts'
+import { fiOf, type EvalResult, type RSet } from './facts'
 import { EMPTY, firstTrue, Ix, popcount, pushM } from './reach'
 import { introduces, poster, relayed, type AclEv, type Ctx, type Rec } from './rules'
 
@@ -463,8 +463,8 @@ export class Equiv {
     x: number,
     F: ReadonlyMap<string, number>,
     FI: ReadonlyMap<string, number>,
-    RF: ReadonlySet<string> | undefined,
-    PC?: ReadonlySet<string>
+    RF: RSet<string> | undefined,
+    PC?: RSet<string>
   ): boolean {
     const e = this.ix.ev[x]
     const r = this.ix.rec[x]
@@ -514,8 +514,8 @@ export class Equiv {
     x: number,
     F: ReadonlyMap<string, number>,
     FI: ReadonlyMap<string, number>,
-    RF: ReadonlySet<string> | undefined,
-    PC?: ReadonlySet<string>
+    RF: RSet<string> | undefined,
+    PC?: RSet<string>
   ) {
     const ix = this.ix
     const e = ix.ev[x]

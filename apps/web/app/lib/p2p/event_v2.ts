@@ -342,6 +342,25 @@ export const validate2 = (
   srv: string | null,
   rules: number = RULES_VERSION
 ): Checked2 => {
+  const v = wireChecks(raw, srv, rules, true)
+  return v.ok ? { ok: true, id: v.id, wire: v.wire as CheckedWire2 } : v
+}
+
+// What validate2 checks but the device's signature: an event a checkpoint's signer vouches for by
+// its id. It is not a checked wire: its signature is checked when the joiner admits it itself.
+export const unsigned2 = (
+  raw: unknown,
+  srv: string | null,
+  rules: number = RULES_VERSION
+): { ok: true; id: string; wire: WireV2 } | { ok: false; why: Invalid2 } =>
+  wireChecks(raw, srv, rules, false)
+
+const wireChecks = (
+  raw: unknown,
+  srv: string | null,
+  rules: number,
+  signed: boolean
+): { ok: true; id: string; wire: WireV2 } | { ok: false; why: Invalid2 } => {
   if (!isRecord(raw) || !hasKeys(raw, ['ev', 'c', 'sig'])) return { ok: false, why: 'shape' }
   const { ev, c, sig } = raw
   if (!isCore2(ev) || (c !== null && !isRecord(c))) return { ok: false, why: 'shape' }
@@ -362,7 +381,8 @@ export const validate2 = (
   }
   const s = bytesOf(sig, 64)
   const pk = keyBytes(ev.dev)
-  if (!s || !pk || !verify(pk, sigInput2(idBytes), s)) return { ok: false, why: 'signature' }
+  if (!s || !pk || (signed && !verify(pk, sigInput2(idBytes), s)))
+    return { ok: false, why: 'signature' }
   if (c !== null) {
     if (!contentOk2(ev, c, rules)) return { ok: false, why: 'content' }
     let hash: string
@@ -374,7 +394,7 @@ export const validate2 = (
     if (hash !== ev.ch) return { ok: false, why: 'content' }
   } else if (ev.L === 'a') return { ok: false, why: 'content' }
   const wire: WireV2 = { ev, c, sig: sig as string }
-  return { ok: true, id: b64u(idBytes), wire: wire as CheckedWire2 }
+  return { ok: true, id: b64u(idBytes), wire }
 }
 
 // The ACL types whose content has a schema (acl/rules.ts); others are stored and inert.

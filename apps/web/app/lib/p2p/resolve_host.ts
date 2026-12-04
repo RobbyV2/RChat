@@ -22,6 +22,8 @@ import type { EvalLimits } from './acl/rules'
 import type { ContentEv } from './acl/visibility'
 import type { CheckedWire2 } from './event_v2'
 import type { StoredEval } from './eval_store'
+import type { CpRefusal } from './acl/checkpoint'
+import type { Signed, Verified, Verify } from './acl_room_checkpoint'
 
 // Where the ACL evaluator of P2P servers runs. In the browser a Web Worker keeps an AclRoom per
 // room (its index, evaluation and merge caches), so an evaluation never blocks the page; elsewhere
@@ -82,7 +84,26 @@ export interface AclHost {
   stopped(room: string, ids: string[]): Promise<boolean[]>
   carried(room: string, up: string): Promise<Carried | null>
   disown(room: string, ik: string, dk: string, witnesses: string[], own?: number): Promise<Disowned>
+  // Checkpoints (acl_room_checkpoint.ts): the signer's pass; a transfer adopted into an empty
+  // room (null: adopted), with the state it shows; up to `budget` more events verified.
+  checkpoint(room: string, sigs: Record<string, string>): Promise<Signed | null>
+  adopt(room: string, t: unknown): Promise<Adopted>
+  verifyStep(room: string, now: number, budget: number): Promise<Stepped>
   drop(room: string): void
+}
+
+// `ids`: the events adopted, in the transfer's order.
+export interface Adopted {
+  why: CpRefusal | null
+  ids: string[] | null
+  delta: SumDelta | null
+}
+
+// `state`: the room's verification now (null: none, as after a load from storage).
+export interface Stepped {
+  done: Verified | null
+  state: Verify | null
+  delta: SumDelta | null
 }
 
 // What storage drops, and the change it makes to the state's heads.
@@ -160,6 +181,9 @@ export type HostRequest =
       witnesses: string[]
       own?: number
     }
+  | { id: number; op: 'checkpoint'; room: string; sigs: Record<string, string> }
+  | { id: number; op: 'adopt'; room: string; t: unknown }
+  | { id: number; op: 'verifyStep'; room: string; now: number; budget: number }
   | { id: number; op: 'drop'; room: string }
   // The account's evaluator limits, for every room made after it (sent first).
   | { id: number; op: 'local'; local: EvalLimits }
@@ -255,6 +279,27 @@ export const runRequest = (
       return roomOf(rooms, m.room, opts).carried(m.up)
     case 'disown':
       return roomOf(rooms, m.room, opts).disown(m.ik, m.dk, m.witnesses, m.own)
+    case 'checkpoint':
+      return rooms.get(m.room)?.checkpointForm(m.sigs) ?? null
+    case 'adopt': {
+      const r = new AclRoom(m.room, opts)
+      const cur = rooms.get(m.room)
+      let why = r.adoptCheckpoint(m.t)
+      if (!why && cur && !cur.replaceableBy(r)) why = 'shape'
+      if (!why) rooms.set(m.room, r)
+      return why
+        ? ({ why, ids: null, delta: null } satisfies Adopted)
+        : ({ why, ids: r.r.order.slice(), delta: r.delta() } satisfies Adopted)
+    }
+    case 'verifyStep': {
+      const r = rooms.get(m.room)
+      const done = r?.verifyStep(m.now, m.budget) ?? null
+      return {
+        done,
+        state: r?.verifyState() ?? null,
+        delta: done && r ? r.delta() : null,
+      } satisfies Stepped
+    }
     case 'drop':
       rooms.delete(m.room)
       return null
@@ -392,6 +437,15 @@ export abstract class HostBase implements AclHost {
   }
   disown(room: string, ik: string, dk: string, witnesses: string[], own = -1) {
     return this.call<Disowned>({ op: 'disown', room, ik, dk, witnesses, own })
+  }
+  checkpoint(room: string, sigs: Record<string, string>) {
+    return this.call<Signed | null>({ op: 'checkpoint', room, sigs })
+  }
+  adopt(room: string, t: unknown) {
+    return this.call<Adopted>({ op: 'adopt', room, t })
+  }
+  verifyStep(room: string, now: number, budget: number) {
+    return this.call<Stepped>({ op: 'verifyStep', room, now, budget })
   }
   abstract drop(room: string): void
 }

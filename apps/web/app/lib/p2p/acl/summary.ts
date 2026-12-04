@@ -331,8 +331,8 @@ const norm = (x: unknown, k = ''): unknown => {
   for (const key of Object.keys(x).sort()) out[key] = norm((x as Record<string, unknown>)[key], key)
   return out
 }
-export const sameSummary = (a: Summary, b: Summary) =>
-  JSON.stringify(norm(toStored(a))) === JSON.stringify(norm(toStored(b)))
+export const canonicalSummary = (s: Summary) => JSON.stringify(norm(toStored(s)))
+export const sameSummary = (a: Summary, b: Summary) => canonicalSummary(a) === canonicalSummary(b)
 
 const json = (x: unknown) =>
   JSON.stringify(x, (_k, v: unknown) =>

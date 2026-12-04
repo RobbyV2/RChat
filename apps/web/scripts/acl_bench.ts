@@ -8,6 +8,10 @@
 // the `tree` universe with a channel @everyone may view and post in: every content event admitted
 // (decideContent in St(m), which the bounded content-position cache keeps), then visibility per
 // rendered message (windows of 50 consecutive messages, first render).
+// `checkpoint:<shape> [events] [seed]`: on a store of the shape restored cold (each St(e) rebuilt
+// from its stored delta chain when read), the signer's checkpoint pass; the transfer's size; a
+// joiner's adoption to shown (the records restored, the first evaluation, the summary); and
+// verification (every event admitted again in the signer's order, then the same pass).
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { loadavg, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,6 +33,8 @@ import {
 } from '../app/lib/p2p/acl/rules'
 import { toStored } from '../app/lib/p2p/acl/summary'
 import { AclRoom, type PackedRec } from '../app/lib/p2p/acl_room'
+import { formOf } from '../app/lib/p2p/acl/checkpoint'
+import { restoreForm } from '../app/lib/p2p/acl_room_checkpoint'
 import { BenchWorld, binds, LIM, Rng, type Obj, type Opts } from './p2p_bench/world'
 
 type W = BenchWorld
@@ -1366,6 +1372,102 @@ function coldBench(shape: string, N: number, seed: number) {
   )
 }
 
+function checkpointBench(shape: string, N: number, seed: number) {
+  const gc = () => (globalThis as { Bun?: { gc: (f: boolean) => void } }).Bun?.gc(true)
+  const rss = () => Math.round(process.memoryUsage().rss / 2 ** 20)
+  clock = 1
+  probe = undefined
+  const w = new BenchWorld()
+  SHAPES[shape](w, N, new Rng(seed * 7919))
+  w.state()
+  const live = new AclRoom('bench', { binds, agreed: LIM })
+  live.r = w.ref
+  const pack = (live as unknown as { pack: (e: AclEv, r: Rec) => PackedRec }).pack.bind(live)
+  const stored = JSON.parse(
+    JSON.stringify(
+      w.ref.order.map(id => ({ e: w.ref.ev(id), rec: pack(w.ref.ev(id), w.ref.rec(id)) }))
+    )
+  ) as { e: AclEv; rec: PackedRec }[]
+  const sum = JSON.stringify(toStored(live.summary()))
+  const evs = stored.map(it => it.e)
+  gc()
+  const rss0 = rss()
+  // The signer: a store restored cold, then the pass (each St(e) rebuilt from its delta chain).
+  const signer = new AclRoom('bench', { binds, agreed: LIM })
+  const out = signer.restoreEvs(stored)
+  signer.r.state()
+  gc()
+  const rssRestored = rss()
+  const t0 = performance.now()
+  // Bench events carry no wires: a stand-in signature each.
+  const sigs = Object.fromEntries(evs.map(e => [e.id, e.id]))
+  const signed = signer.checkpointForm(sigs)!
+  const passMs = performance.now() - t0
+  const rssPass = rss()
+  const { form } = signed
+  const formJson = JSON.stringify({
+    ids: form.ids,
+    recs: form.recs,
+    packed: form.packed,
+    front: form.front,
+  })
+  const eventsMb = JSON.stringify(evs).length / 2 ** 20
+  let packedIds = 0
+  for (const p of form.packed)
+    packedIds += p.v.length + p.e.length + p.x.length + p.rf.length + p.pc.length
+  gc()
+  // The joiner: the records restored from the transfer, the first evaluation, the summary.
+  const travelled = JSON.parse(formJson) as typeof form
+  const t1 = performance.now()
+  const joiner = new AclRoom('bench', { binds, agreed: LIM })
+  const ok = restoreForm(joiner.r, evs, travelled)
+  const restoreMs = performance.now() - t1
+  const t2 = performance.now()
+  joiner.r.state()
+  const evalMs = performance.now() - t2
+  const t3 = performance.now()
+  const shown = JSON.stringify(toStored(joiner.summary()))
+  const summaryMs = performance.now() - t3
+  // Verification: every event admitted again, then the pass over the verified replica.
+  const t4 = performance.now()
+  const ver = new AclRoom('bench', { binds, agreed: LIM })
+  let refused = 0
+  for (const e of evs) if (ver.r.receive(e).s !== 'A') refused++
+  ver.r.state()
+  const admitMs = performance.now() - t4
+  const t5 = performance.now()
+  const again = formOf(
+    ver.r.acl,
+    id => ver.r.rec(id),
+    id => id
+  )
+  const verPassMs = performance.now() - t5
+  console.log(
+    JSON.stringify({
+      shape: `checkpoint:${shape}`,
+      events: evs.length,
+      restore_mismatch: out.mismatch,
+      pass_ms: f1(passMs),
+      restored_rss_mb: rssRestored - rss0,
+      pass_rss_mb: rssPass - rssRestored,
+      transfer_form_mb: f1(formJson.length / 2 ** 20),
+      transfer_events_mb: f1(eventsMb),
+      packed_ids: packedIds,
+      adopted: ok,
+      adopt_restore_ms: f1(restoreMs),
+      adopt_first_eval_ms: f1(evalMs),
+      adopt_summary_ms: f1(summaryMs),
+      adopt_to_shown_ms: f1(restoreMs + evalMs + summaryMs),
+      shown_same: shown === sum,
+      verify_admit_ms: f1(admitMs),
+      verify_pass_ms: f1(verPassMs),
+      verify_refused: refused,
+      verified: JSON.stringify(again.digests) === JSON.stringify(form.digests),
+      load1: f1(loadavg()[0]),
+    })
+  )
+}
+
 const args = process.argv.slice(2)
 const shapeArg = args[0] ?? 'all'
 const N = Number(args[1] ?? 20000)
@@ -1374,9 +1476,12 @@ const reps = Number(args[3] ?? 3)
 if (shapeArg === 'visibility')
   visibilityBench(N, seed, Number(args[3] ?? 1_000_000), Number(args[4] ?? 64))
 if (shapeArg.startsWith('coldstart:')) coldBench(shapeArg.slice(10), N, seed)
+else if (shapeArg.startsWith('checkpoint:')) checkpointBench(shapeArg.slice(11), N, seed)
 for (const name of shapeArg === 'all'
   ? Object.keys(SHAPES)
-  : shapeArg === 'visibility' || shapeArg.startsWith('coldstart:')
+  : shapeArg === 'visibility' ||
+      shapeArg.startsWith('coldstart:') ||
+      shapeArg.startsWith('checkpoint:')
     ? []
     : shapeArg.split(',')) {
   clock = 1

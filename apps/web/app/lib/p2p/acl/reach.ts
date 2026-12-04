@@ -186,6 +186,10 @@ export class Ix {
     if (w < 0) return true
     return ((this.ancWords[this.ancAt[i] + w] >>> (x & 31)) & 1) !== 0
   }
+  // Words below this one of B(i) are whole.
+  ancFloor(i: number): number {
+    return this.ancBase[i]
+  }
   // Word `w` of B(i) as a bitset over the index.
   ancWord(i: number, w: number): number {
     const k = w - this.ancBase[i]

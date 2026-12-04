@@ -230,8 +230,8 @@ export interface EvalResult {
   void: RSet<string>
   F: ReadonlyMap<string, number>
   FI: ReadonlyMap<string, number>
-  RF: ReadonlySet<string>
-  PC: ReadonlySet<string>
+  RF: RSet<string>
+  PC: RSet<string>
   idx?: StIdx
   // cache.ts: the packed statuses of a recorded state, or the evaluation and length a head-path
   // snapshot reads.

@@ -839,8 +839,8 @@ export interface Packed {
   recut?: () => Ords
   F: ReadonlyMap<string, number>
   FI: ReadonlyMap<string, number>
-  RF: ReadonlySet<string>
-  PC: ReadonlySet<string>
+  RF: RSet<string>
+  PC: RSet<string>
 }
 
 export const emptyPacked = (): Packed => ({
@@ -1252,7 +1252,7 @@ export function samePacked(a: Packed, b: Packed): boolean {
   const cb = b.cut ?? b.recut!()
   const sameMap = (x: ReadonlyMap<string, number>, y: ReadonlyMap<string, number>) =>
     x.size === y.size && [...x].every(([k, v]) => y.get(k) === v)
-  const sameSet = (x: ReadonlySet<string>, y: ReadonlySet<string>) =>
+  const sameSet = (x: RSet<string>, y: RSet<string>) =>
     x.size === y.size && [...x].every(k => y.has(k))
   return (
     eq(a.set, b.set) &&
