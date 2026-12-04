@@ -68,8 +68,9 @@ describe('rules 6', () => {
     expect([2, 3, 4, 5, 6, 7].map(knownRules)).toEqual([true, false, true, true, true, false])
     expect([5, 7, undefined].map(rulesOf)).toEqual([5, 6, 6])
     expect([2, 4, 5, 6].map(upgradeOffered)).toEqual([true, true, true, false])
-    expect(upgradeChanges(5)).toHaveLength(5)
-    expect(upgradeChanges(4).slice(-5)).toEqual(upgradeChanges(5))
+    expect(upgradeChanges(5)).toHaveLength(6)
+    expect(upgradeChanges(4).slice(-6)).toEqual(upgradeChanges(5))
+    expect(upgradeChanges(5).at(-1)).toContain('Quantum-safe')
     expect(upgradeChanges(6)).toEqual([])
   })
 

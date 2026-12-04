@@ -298,8 +298,8 @@ describe('the upgrade offer', () => {
   test('is for servers of earlier rules, and lists what each gains', () => {
     expect([2, 4, 5, 6].map(upgradeOffered)).toEqual([true, true, true, false])
     expect(upgradeChanges(6)).toEqual([])
-    expect(upgradeChanges(5)).toHaveLength(5)
-    expect(upgradeChanges(4)).toHaveLength(9)
+    expect(upgradeChanges(5)).toHaveLength(6)
+    expect(upgradeChanges(4)).toHaveLength(10)
     expect(upgradeChanges(2)).toEqual(['Text-only channels', ...upgradeChanges(4)])
     for (const line of [...upgradeChanges(2), UPGRADE_KEEPS]) expect(line).not.toContain('—')
   })

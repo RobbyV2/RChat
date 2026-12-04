@@ -1,4 +1,10 @@
-import { RULES_ADMINS, RULES_NEXT, RULES_TEXT_ONLY, RULES_VERSION } from './p2p/acl/rules'
+import {
+  RULES_ADMINS,
+  RULES_NEXT,
+  RULES_QUANTUM,
+  RULES_TEXT_ONLY,
+  RULES_VERSION,
+} from './p2p/acl/rules'
 
 // The upgrade of a P2P server to the current rules, as its settings offer it: a new copy its
 // owner signs, which members follow.
@@ -25,6 +31,9 @@ export const upgradeChanges = (rules: number): string[] => [
         'A closed server lets nobody new in',
         'Separate permissions for managing reports, webhooks and automations',
       ]
+    : []),
+  ...(rules < RULES_QUANTUM
+    ? ['Quantum-safe signatures for members, roles and settings, and sealed messages']
     : []),
 ]
 
