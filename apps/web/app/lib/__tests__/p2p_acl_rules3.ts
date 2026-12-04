@@ -9,13 +9,7 @@ import {
   type ChainRecord,
   type CreationRecord,
 } from '../p2p/chain'
-import {
-  hybridSignTagged,
-  hybridText,
-  keyId,
-  publicOf,
-  type KeyPair,
-} from '../p2p/keys'
+import { hybridSignTagged, hybridText, keyId, publicOf, type KeyPair } from '../p2p/keys'
 import {
   droppedBy,
   protection,
