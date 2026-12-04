@@ -286,8 +286,6 @@ export interface Action<A extends Args = Args> {
   // The position in this context's menu; `order` stays the static one.
   orderFor?(ctx: ActionCtx): number
   group?: PaletteGroup
-  // A built-in shortcut, as in SHORTCUTS.
-  hint?: string
   disabled?(ctx: ActionCtx): boolean
   checked?(ctx: ActionCtx): boolean
   radio?: boolean

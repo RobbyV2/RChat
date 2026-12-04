@@ -386,7 +386,16 @@ function MenuRow({
           </span>
         )
       }
-      trailing={<Indicator it={it} size={size} />}
+      trailing={
+        <>
+          {it.hint && !coarse && (
+            <kbd data-key-hint="" className="shrink-0 font-mono text-xs text-on-surface-variant">
+              {it.hint}
+            </kbd>
+          )}
+          <Indicator it={it} size={size} />
+        </>
+      }
     />
   )
 }

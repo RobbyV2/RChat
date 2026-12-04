@@ -814,7 +814,6 @@ export const peerChat = identityActions(identity => {
       icon: SquareCheck,
       scope: 'p2p',
       keywords: ['bulk', 'delete', 'export'],
-      hint: 'Mod+Shift+S',
       available: ({ s }) => {
         const st = identity().useP2p.getState()
         return !!st.chat && !s.guest && s.selection === null

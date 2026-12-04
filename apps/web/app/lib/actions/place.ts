@@ -402,7 +402,6 @@ export const placeActions: Action[] = [
     scope: 'channel',
     icon: SquareCheck,
     keywords: ['bulk', 'delete', 'export'],
-    hint: 'Mod+Shift+S',
     available: ({ s, list }) => list !== null && s.selection === null,
     run: ({ acct, list }) => {
       if (list) acct.store.getState().startSelection(list)

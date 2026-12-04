@@ -3,6 +3,9 @@
 // items run, so it is tested without a DOM.
 
 import { hostedViewSwitches } from './place/features'
+import { APP_ACTION_INFO, APP_ACTIONS } from './keybinds'
+import { micGate } from './mic_gate'
+import { bindLabel } from './voice_input'
 import { channelTarget } from './viewing'
 import {
   AtSign,
@@ -367,6 +370,23 @@ export const helpItems = (guest = false, acct = client.shown()): PaletteItem[] =
     keepOpen: true,
     run: () => openPalette(p.prefix, acct),
   })),
+  ...APP_ACTIONS.flatMap(a => {
+    const first = micGate.settings().binds[a][0]
+    return first
+      ? [
+          {
+            id: `help_key_${a}`,
+            title: APP_ACTION_INFO[a].label,
+            subtitle: 'Shortcut',
+            hint: bindLabel(first),
+            group: 'help' as const,
+            icon: Keyboard,
+            run: () =>
+              acct.store.getState().openDialog({ kind: 'settings', section: 'information' }),
+          },
+        ]
+      : []
+  }),
   ...SHORTCUTS.filter(sc => sc.where === 'anywhere').map(sc => ({
     id: `help_key_${sc.keys}`,
     title: sc.action,

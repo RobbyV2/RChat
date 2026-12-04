@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { APP_ACTIONS, appDefaults } from '../keybinds'
 import { appActionOf, keyActionRun, onKeyAction } from '../key_actions'
+import { keyHintOf } from '../key_hints'
 import { SHORTCUTS, shortcutBinds, shortcutOf } from '../shortcuts'
 import {
   DEFAULT_VOICE_INPUT,
@@ -162,5 +163,21 @@ describe('the fixed shortcuts as keys', () => {
     expect(shortcutOf(key('KeyB', { ctrl: true }), false)?.action).toBe('Bold')
     expect(shortcutOf(key('KeyQ', { ctrl: true, alt: true }), false)).toBeNull()
     expect(SHORTCUTS.every(sc => sc.keys.length > 0)).toBe(true)
+  })
+})
+
+describe('the key shown beside a menu or palette action', () => {
+  test('a bound key shows as it is bound now, a fixed one as it is, hosted and P2P alike', () => {
+    const pc = { ...DEFAULT_VOICE_INPUT, binds: defaultBinds({ apple: false, desktop: false }) }
+    expect(keyHintOf('switch_account', pc.binds)).toBe(bindLabel(pc.binds.accounts[0]))
+    const moved = addBind(pc, 'accounts', key('KeyU', { alt: true }))
+    expect(keyHintOf('switch_account', moved.binds)).toBe(bindLabel(pc.binds.accounts[0]))
+    const only = { ...moved.binds, accounts: [key('KeyU', { alt: true })] }
+    expect(keyHintOf('switch_account', only)).toBe(bindLabel(key('KeyU', { alt: true })))
+    expect(keyHintOf('switch_account', { ...only, accounts: [] })).toBeUndefined()
+    expect(keyHintOf('message_reply', pc.binds)).toBe('R')
+    expect(keyHintOf('p2p_message_reply', pc.binds)).toBe('R')
+    expect(keyHintOf('p2p_message_unpin', pc.binds)).toBe('P')
+    expect(keyHintOf('message_copy_link', pc.binds)).toBeUndefined()
   })
 })

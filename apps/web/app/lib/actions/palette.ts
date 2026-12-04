@@ -1,3 +1,4 @@
+import { keyHintOf } from '../key_hints'
 import { onIdentity } from './registry'
 import type { ArgSpec, PaletteCommand } from '../palette'
 import { actionById, allActions, guardAction, isAvailable, labelOf } from './registry'
@@ -40,7 +41,7 @@ export const paletteRow = (a: Action, ctx: ActionCtx): PaletteCommand => {
     keywords: title === a.title ? a.keywords : [...(a.keywords ?? []), a.title],
     danger: dangerOf(a, ctx),
     name: a.name,
-    hint: a.hint,
+    hint: keyHintOf(a.id),
     keepOpen: a.keepOpen,
     slash: a.slash,
     parse: step && parse && (text => guardAction(a, () => parse(text), null)),

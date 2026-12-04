@@ -116,6 +116,8 @@ export interface ContextMenuItem {
   radio?: boolean
   submenu?: ContextMenuItem[]
   action?: () => void
+  // The key that runs it, shown at the end of its row with a mouse.
+  hint?: string
 }
 
 export interface ContextMenuOptions {

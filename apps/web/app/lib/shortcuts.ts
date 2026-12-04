@@ -12,7 +12,11 @@ export interface Shortcut {
   action: string
   // Where it works.
   where: 'anywhere' | 'composer' | 'messages' | 'focused' | 'selection'
+  // The menu and palette actions it runs, which show its keys.
+  acts?: readonly string[]
 }
+
+const both = (id: string) => [`message_${id}`, `p2p_message_${id}`]
 
 export const SHORTCUTS: Shortcut[] = [
   { keys: 'Enter', action: 'Send the message', where: 'composer' },
@@ -29,24 +33,49 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: 'Mod+-', action: 'Zoom out', where: 'anywhere' },
   { keys: 'Mod+0', action: 'Reset zoom', where: 'anywhere' },
   { keys: 'Escape', action: 'Mark the conversation as read, close a panel', where: 'anywhere' },
-  { keys: 'Shift+Escape', action: 'Mark everything as read', where: 'anywhere' },
+  {
+    keys: 'Shift+Escape',
+    action: 'Mark everything as read',
+    where: 'anywhere',
+    acts: ['mark_all_read'],
+  },
   { keys: 'Shift+Click', action: 'Delete without confirming (trash icon)', where: 'messages' },
   { keys: 'Alt+Click', action: 'Mark unread from the message', where: 'messages' },
   { keys: 'Up / Down', action: 'Move to the message above or below', where: 'focused' },
   { keys: 'Home / End', action: 'Move to the first or last message shown', where: 'focused' },
   { keys: 'PageUp / PageDown', action: 'Move a page of messages', where: 'focused' },
-  { keys: 'R', action: 'Reply', where: 'focused' },
-  { keys: 'E', action: 'Edit your message', where: 'focused' },
-  { keys: 'F', action: 'Forward', where: 'focused' },
-  { keys: 'T', action: 'Open or start the thread', where: 'focused' },
-  { keys: 'P', action: 'Pin or unpin', where: 'focused' },
+  { keys: 'R', action: 'Reply', where: 'focused', acts: both('reply') },
+  { keys: 'E', action: 'Edit your message', where: 'focused', acts: both('edit') },
+  { keys: 'F', action: 'Forward', where: 'focused', acts: both('forward') },
+  { keys: 'T', action: 'Open or start the thread', where: 'focused', acts: both('thread') },
+  {
+    keys: 'P',
+    action: 'Pin or unpin',
+    where: 'focused',
+    acts: [...both('pin'), ...both('unpin')],
+  },
   { keys: '+', action: 'Add a reaction', where: 'focused' },
-  { keys: 'Backspace', action: 'Delete (with Shift, without confirming)', where: 'focused' },
-  { keys: 'Mod+C', action: 'Copy the text', where: 'focused' },
-  { keys: 'Alt+Enter', action: 'Mark unread from the message', where: 'focused' },
+  {
+    keys: 'Backspace',
+    action: 'Delete (with Shift, without confirming)',
+    where: 'focused',
+    acts: both('delete'),
+  },
+  { keys: 'Mod+C', action: 'Copy the text', where: 'focused', acts: both('copy_text') },
+  {
+    keys: 'Alt+Enter',
+    action: 'Mark unread from the message',
+    where: 'focused',
+    acts: both('mark_unread'),
+  },
   { keys: 'Enter', action: "Open the message's menu", where: 'focused' },
   { keys: 'Escape', action: 'Go back to the message box', where: 'focused' },
-  { keys: 'Mod+Shift+S', action: 'Select messages (on again to stop)', where: 'anywhere' },
+  {
+    keys: 'Mod+Shift+S',
+    action: 'Select messages (on again to stop)',
+    where: 'anywhere',
+    acts: ['select', 'p2p_select'],
+  },
   { keys: 'Mod+Click', action: 'Select or unselect a message', where: 'messages' },
   {
     keys: 'Click, then Shift+Click',

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { keyHintOf } from '../key_hints'
 import { guestPostingStatus } from '../guest_chat'
 import { openPaletteAt } from '../palette_store'
 import { useStore } from 'zustand'
@@ -63,6 +64,7 @@ const rowOf = (a: Action, ctx: ActionCtx): ContextMenuItem => ({
   icon: iconOf(a, ctx),
   checked: a.checked?.(ctx),
   radio: a.radio,
+  hint: keyHintOf(a.id),
   ...picked(a, ctx),
 })
 

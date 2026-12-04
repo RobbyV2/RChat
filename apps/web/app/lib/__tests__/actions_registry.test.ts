@@ -922,7 +922,7 @@ test('row fields reach menus and the palette: wrap, checked, radio, choice dange
       },
     ],
   })
-  def({ id: 't_kbd', title: 'Keys', scope: 'global', danger: true, hint: 'Ctrl+K', ...on })
+  def({ id: 't_kbd', title: 'Keys', scope: 'global', danger: true, ...on })
   const items = menuItems(ctx('menu', m5))
   expect(items.map(i => i.label)).toEqual(['First', 'Mid', 'Late', 'Pick'])
   expect(items[1]).toMatchObject({ wrap: true, checked: true, radio: true })
@@ -933,7 +933,6 @@ test('row fields reach menus and the palette: wrap, checked, radio, choice dange
   expect(paletteCommands(ctx('palette')).find(r => r.id === 't_kbd')).toMatchObject({
     group: 'commands',
     danger: true,
-    hint: 'Ctrl+K',
   })
 })
 
