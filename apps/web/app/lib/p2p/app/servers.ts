@@ -1057,6 +1057,9 @@ export function createServersPart(
     // What a server's automation screens act through, the same way.
     automationsHost: (): P2pAutomationHost | null => state.servers ?? null,
     commands: (room: string) => withServers(s => s.commands(room), true),
+    panelOf: (room: string, target: string) => withServers(s => s.panelOf(room, target), true),
+    press: (room: string, target: string, cid: string, values: string[]) =>
+      withServers(s => s.press(room, target, cid, values), true),
     runCommand: (room: string, ch: string, name: string, args: Record<string, string>) =>
       withServers(s => s.runCommand(room, ch, name, args), true),
     tickets: (room: string) => withServers(s => s.tickets(room), true),

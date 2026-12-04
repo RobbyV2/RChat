@@ -46,6 +46,7 @@ import { RowFiles } from './row_files'
 import { MessageToolbar, type ToolbarAction } from './message_toolbar'
 import { KeyAvatar } from './p2p/p2p_badge'
 import { PollCard } from './poll_card'
+import { PostComponents } from './automations/post_components'
 import { ProfileButton } from './profile_card'
 import { ReactionBar } from './reactions'
 import { ReplyPreview } from './replies'
@@ -509,6 +510,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         )
       )}
       {!m.forward && files}
+      {!!automationOf(m) && !m.forward && <PostComponents m={m} event={props.event} />}
       {!first && !look.compact && !m.e2ee && m.dm_id !== null && <EncryptionMark m={m} />}
       <ReactionBar m={m} canReact={canReact} canRemove={props.canUnreact} />
       {chip && m.reply_count > 0 && (

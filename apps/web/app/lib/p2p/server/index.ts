@@ -2303,6 +2303,11 @@ export class Servers {
     return tryDoc(ctx(this), room, body, event)
   }
 
+  // The components of the runner post `target` and this member's roles (`press_runs.panelOf`).
+  panelOf(room: string, target: string) {
+    return presses.panelOf(ctx(this), room, target)
+  }
+
   // Presses component `cid` of the runner post `target` (`press_runs.press`).
   press(room: string, target: string, cid: string, values: string[] = []) {
     return presses.press(ctx(this), room, target, cid, values)

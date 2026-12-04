@@ -1,0 +1,67 @@
+'use client'
+
+import { useState } from 'react'
+import type { Component } from '../../lib/automation_components'
+import { heldState } from '../../lib/automation_components'
+import { featureAt, isUnsupported } from '../../lib/place/feature'
+import { panels, type PanelsAt } from '../../lib/place/panels'
+import { usePlaceOnScreen } from '../../lib/place/react'
+import type { Message } from '../../lib/types'
+import { Loaded, useSource } from '../loaded'
+import { OnlyYouRow } from '../only_you'
+import { ComponentsView } from './components_view'
+
+const WORKING = 'Working'
+
+function Panel({ at, m, event }: { at: PanelsAt; m: Message; event: string | undefined }) {
+  const [load, source] = useSource(() => at.of(m, event), [at, m.id, event])
+  const [waiting, setWaiting] = useState<Record<string, string>>({})
+  const [answer, setAnswer] = useState<string | null>(null)
+  const go = (rows: Component[][], cid: string, values: string[]) => {
+    const c = rows.flat().find(x => x.cid === cid)
+    if (c?.type === 'button' && c.do === 'link') return at.openLink(c.url)
+    if (c?.type === 'button' && c.do === 'jump') return at.openChannel(String(c.channel))
+    setWaiting(w => ({ ...w, [cid]: WORKING }))
+    void at
+      .press(m, event, cid, values)
+      .then(text => {
+        setAnswer(text || null)
+        source.refresh()
+      })
+      .finally(() =>
+        setWaiting(w => {
+          const { [cid]: _, ...rest } = w
+          return rest
+        })
+      )
+  }
+  return (
+    <Loaded load={load} skeleton={null} empty={null} what="the buttons">
+      {panel =>
+        panel && (
+          <>
+            <ComponentsView
+              rows={panel.rows}
+              {...heldState(panel.rows, panel.held)}
+              disabled={at.disabled()}
+              waiting={waiting}
+              onPress={cid => go(panel.rows, cid, [])}
+              onPick={(cid, values) => go(panel.rows, cid, values)}
+            />
+            {answer && <OnlyYouRow text={answer} onDismiss={() => setAnswer(null)} />}
+          </>
+        )
+      }
+    </Loaded>
+  )
+}
+
+// The buttons and menus under an automation's post in a server or a room, and what a press
+// answers, for the viewer alone.
+export function PostComponents({ m, event }: { m: Message; event?: string }) {
+  const place = usePlaceOnScreen()
+  if (!place || (place.kind !== 'hostedServer' && place.kind !== 'p2pRoom')) return null
+  const at = featureAt(panels, place)
+  if (isUnsupported(at)) return null
+  return <Panel at={at} m={m} event={event} />
+}

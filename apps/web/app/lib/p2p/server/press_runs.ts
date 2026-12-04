@@ -94,6 +94,24 @@ const mayGiveOf = (body: Record<string, unknown>, role: string) => {
   )
 }
 
+// The components of the runner post `target`, as the doc it was posted for holds them, and the
+// roles this device's member holds; null for a post that isn't one this device believes.
+export async function panelOf(cx: ServerCtx, room: string, target: string) {
+  const t = await cx.db.get('events', target)
+  if (!shownPost(t, room)) return null
+  const s = cx.sumOf(room)
+  const aimed = aimedAt(s, await roomDocs(cx, room), t)
+  if (!aimed) return null
+  const actions = aimed.doc.doc.body.actions
+  const action = (Array.isArray(actions) ? actions : []).find(
+    a => isRecord(a) && a.aid === aimed.aid
+  )
+  return {
+    components: isRecord(action) ? (action.components ?? []) : [],
+    held: heldBy(s, cx.me),
+  }
+}
+
 const shownPost = (t: EventRecord | undefined, room: string): t is EventRecord =>
   !!t && t.room === room && t.type === 'msg' && !!t.chan && !t.redacted && !t.purged
 

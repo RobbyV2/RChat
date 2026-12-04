@@ -6,39 +6,14 @@ import { Stack, Row, Surface, Inset } from '../layout'
 import { AppButton, Button, CardButton } from '../controls'
 import { notAName } from '../../lib/label'
 
-// The buttons and menus under an automation's message, as the shared rules write them.
-export type ButtonStyle = 'plain' | 'primary' | 'danger'
+import type { Component } from '../../lib/automation_components'
 
-export type ButtonPress =
-  | { do: 'role'; role: number | string }
-  | { do: 'run' }
-  | { do: 'link'; url: string }
-  | { do: 'jump'; channel: number | string }
-
-export interface SelectOption {
-  value: string
-  label: string
-  emoji?: string
-  description?: string
-  role?: number | string
-}
-
-export type Component =
-  | ({
-      type: 'button'
-      cid: string
-      label: string
-      emoji?: string
-      style?: ButtonStyle
-    } & ButtonPress)
-  | {
-      type: 'select'
-      cid: string
-      placeholder?: string
-      min?: number
-      max?: number
-      options: SelectOption[]
-    }
+export type {
+  ButtonPress,
+  ButtonStyle,
+  Component,
+  SelectOption,
+} from '../../lib/automation_components'
 
 type Select = Extract<Component, { type: 'select' }>
 type Button = Extract<Component, { type: 'button' }>
