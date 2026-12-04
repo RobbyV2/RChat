@@ -108,6 +108,9 @@ const DEFAULTS = {
     peerFullMs: 10 * MIN,
     // Heads asked for are answered at most this often per link.
     headsAnswerMs: 1000,
+    // A member whose ACL state has more heads than this reconciles it by ranges with peers that
+    // can (a `want` names at most 20 of them, and a walk sends the rest again).
+    rangesHeads: 200,
   },
   gossip: {
     perRoom: 8,
@@ -584,6 +587,7 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
     deliveredWalk: [50, 50_000],
     peerFullMs: [MIN, DAY],
     headsAnswerMs: [100, 60_000],
+    rangesHeads: [1, 100_000],
   },
   gossip: {
     perRoom: [2, 32],

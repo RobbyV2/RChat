@@ -24,6 +24,7 @@ import { isEventId } from './content'
 import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import { RateWindow } from './rate'
+import { answer, ASK_MAX, IdSet, parseRanges, Reconciler } from './reconcile'
 import { PURGE_PER_MIN } from './purge'
 import type { Clock, Session } from './session'
 import { malformed, unentitled, volume } from './strike'
@@ -112,8 +113,9 @@ export interface SyncDeps {
   batch?: (link: Link) => InsertBatch
   serving?: Serving
   // Servers: the ACL heads, sent with `heads` and pulled first, and ACL events we wait for (the
-  // missing parents of pending events).
+  // missing parents of pending events); every ACL event id held, for set reconciliation.
   stateHeads?: (room: string) => Promise<string[]>
+  stateIds?: (room: string) => Promise<string[]>
   stateWanted?: (room: string) => string[]
   // A peer sent its heads (servers: moderation waits for a fresh exchange).
   onHeads?: (link: Link) => void
@@ -186,6 +188,14 @@ export class Link {
   peerHd = false
   sentHeads: string[] | null = null
   sentState: string[] | null = null
+  // The peer reconciles ACL state by ranges ('rs'); our run with it, the question in flight, and
+  // the ids it found we lack, fetched a batch at a time. Answering: our ids, kept for a while.
+  peerRs = false
+  rec: Reconciler | null = null
+  recRid = 0
+  recNeed: string[] = []
+  recAt = -Infinity
+  recSet: { set: IdSet; at: number } | null = null
   // The peer said no to history until it sends heads again.
   held = false
   headsQueued = false
@@ -209,9 +219,11 @@ const strArray = (x: unknown, max: number, ok: (v: unknown) => boolean): string[
 
 const isRid = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
 
-// What this version adds to `heads` frames: 'hd', a digest of the lists, and changes against the
-// last frame on the link.
-export const SYNC_CAPS = ['hd']
+// What this version adds: 'hd', a digest of the lists in `heads` frames and changes against the
+// last frame on the link; servers, 'rs': ACL state reconciled by ranges (reconcile.ts).
+export const SYNC_CAPS = ['hd', 'rs']
+// A peer's ids are kept this long for the questions of one reconciliation.
+const REC_KEEP_MS = 30_000
 
 const enc = new TextEncoder()
 // The digest a heads frame carries: the sorted heads and state heads with their counts.
@@ -287,6 +299,8 @@ export class Sync {
 
   attach(s: Session) {
     s.on(this.t('heads'), m => this.onHeads(m, s))
+    s.on(this.t('rs'), m => this.onRs(m, s))
+    s.on(this.t('rsa'), m => this.onRsa(m, s))
     s.on(this.t('want'), m => this.onWant(m, s))
     s.on(this.t('get'), m => this.onGet(m, s))
     s.on(this.t('events'), m => this.onEvents(m, s))
@@ -438,7 +452,7 @@ export class Sync {
       msg.heads = heads
       if (this.deps.stateHeads) msg.state = state
     }
-    msg.caps = SYNC_CAPS
+    msg.caps = this.deps.stateIds ? SYNC_CAPS : SYNC_CAPS.filter(c => c !== 'rs')
     if (ask) msg.ask = true
     link.sentHeads = heads
     link.sentState = state
@@ -469,6 +483,7 @@ export class Sync {
     const caps = m.caps === undefined ? [] : strArray(m.caps, 16, x => typeof x === 'string')
     if (!caps || (m.hd !== undefined && !isDigest(m.hd))) return s.strike(malformed('heads'))
     if (caps.includes('hd')) link.peerHd = true
+    if (caps.includes('rs')) link.peerRs = true
     const list = (x: unknown) => (x === undefined ? [] : strArray(x, max, isEventId))
     let heads: string[] | null
     let state: string[] | null
@@ -609,6 +624,19 @@ export class Sync {
       const ask = [...new Set([...link.peerState, ...(this.deps.stateWanted?.(link.room) ?? [])])]
       const have = new Set((await getEvents(this.deps.store.db, link.room, ask)).map(r => r.id))
       const state = ask.filter(h => !have.has(h) && !link.unavailable.has(h))
+      if (link.recNeed.length) return this.fetchNeed(link)
+      if (link.rec) return
+      // A member whose state has many heads can't say what it holds in a `want` (a walk would
+      // send most of it again): by ranges. One run per REC_KEEP_MS per link; what it couldn't
+      // bring is walked for.
+      if (
+        state.length &&
+        link.peerRs &&
+        this.deps.stateIds &&
+        (await this.deps.stateHeads(link.room)).length > this.limits.rangesHeads &&
+        this.deps.clock.now() - link.recAt > REC_KEEP_MS
+      )
+        return this.reconcile(link)
       if (state.length) return this.pull(link, state, true)
     }
     if (link.held) return
@@ -621,6 +649,92 @@ export class Sync {
     if (want.length) this.pull(link, [...new Set(want)])
     // Caught up: the horizon counts history again from here, not live catch-ups.
     else if (!room?.missing.length) link.pulled = 0
+  }
+
+  // ----- Reconciling ACL state by ranges -----
+
+  private async reconcile(link: Link) {
+    const ids = await this.deps.stateIds!(link.room)
+    if (link.closed || link.rec) return
+    link.recAt = this.deps.clock.now()
+    link.rec = new Reconciler(new IdSet(ids))
+    this.askRanges(link)
+  }
+
+  private askRanges(link: Link) {
+    const rec = link.rec
+    if (!rec || link.closed) return
+    const q = rec.next()
+    if (!q) {
+      link.rec = null
+      link.recNeed = [...rec.need].filter(id => !link.unavailable.has(id))
+      void this.fillGaps(link).catch(() => {})
+      return
+    }
+    link.recRid = ++link.rid
+    this.send(link, { t: this.t('rs'), rid: link.recRid, room: link.room, ranges: q })
+  }
+
+  // The ids the run found we lack, a `get` at a time.
+  private async fetchNeed(link: Link) {
+    if (link.closed || [...link.requests.values()].some(r => r.kind === 'get')) return
+    const held = new Set(
+      (
+        await getEvents(this.deps.store.db, link.room, link.recNeed.slice(0, this.limits.getIds))
+      ).map(r => r.id)
+    )
+    link.recNeed = link.recNeed.filter(id => !held.has(id) && !link.unavailable.has(id))
+    const ids = link.recNeed.splice(0, this.limits.getIds)
+    if (!ids.length) return void this.fillGaps(link).catch(() => {})
+    const rid = ++link.rid
+    link.requests.set(rid, {
+      kind: 'get',
+      room: link.room,
+      from: ids,
+      limit: ids.length,
+      answered: false,
+      state: false,
+    })
+    this.send(link, { t: this.t('get'), rid, room: link.room, ids })
+  }
+
+  // A question: our ids in each range that differs, or smaller ranges of them.
+  private onRs(m: Message, s: Session) {
+    const link = this.linkFor(s, m.room)
+    if (!link) return
+    if (!this.deps.stateIds) return s.strike(unentitled('rs'))
+    const ranges = parseRanges(m.ranges, ASK_MAX)
+    if (!isRid(m.rid) || !ranges) return s.strike(malformed('rs'))
+    if (link.serving >= this.limits.requests) return s.strike(volume('requests'))
+    link.serving += 1
+    const rid = m.rid
+    this.queue(link, 256, async () => {
+      try {
+        const now = this.deps.clock.now()
+        if (!link.recSet || now - link.recSet.at > REC_KEEP_MS)
+          link.recSet = { set: new IdSet(await this.deps.stateIds!(link.room)), at: now }
+        this.send(link, {
+          t: this.t('rsa'),
+          rid,
+          room: link.room,
+          ranges: answer(link.recSet.set, ranges),
+        })
+      } finally {
+        link.serving -= 1
+      }
+    })
+  }
+
+  // The answer to our question: settled ranges, and the next question.
+  private onRsa(m: Message, s: Session) {
+    const link = this.linkFor(s, m.room)
+    if (!link) return
+    if (!link.rec || m.rid !== link.recRid) return s.strike(unentitled('rsa'))
+    const ranges = parseRanges(m.ranges)
+    if (!ranges) return s.strike(malformed('rsa'))
+    link.rec.take(ranges)
+    link.recRid = 0
+    this.askRanges(link)
   }
 
   // Asks one peer of the room for events by id that it hasn't said it lacks (bodies we want

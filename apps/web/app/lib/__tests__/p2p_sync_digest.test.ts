@@ -93,7 +93,7 @@ describe('heads digest', () => {
     for (const frames of [fromA, fromB]) {
       expect(frames.length).toBeGreaterThan(0)
       for (const f of frames) {
-        expect(f.caps).toEqual(['hd'])
+        expect(f.caps).toEqual(['hd', 'rs'])
         expect(typeof f.hd).toBe('string')
         expect(JSON.stringify(f).length).toBeLessThanOrEqual(512)
       }

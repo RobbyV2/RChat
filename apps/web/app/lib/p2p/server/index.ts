@@ -249,6 +249,12 @@ export class Servers {
         push: (link, wire) => this.pushable(link, wire),
       },
       stateHeads: async room => this.sumOf(room).heads,
+      stateIds: room =>
+        this.db.getAllKeysFromIndex(
+          'events',
+          'room_aseq',
+          IDBKeyRange.bound([room, -Infinity], [room, Infinity])
+        ),
       stateWanted: room => this.wanted(room),
       onHeads: link => this.heard(link),
       onStored: (room, _from, added) => void this.stored(room, added).catch(() => {}),

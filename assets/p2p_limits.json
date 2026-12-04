@@ -24,6 +24,7 @@
     "sync.deliveredWalk": [500, 50, 50000],
     "sync.peerFullMs": [600000, 60000, 86400000],
     "sync.headsAnswerMs": [1000, 100, 60000],
+    "sync.rangesHeads": [200, 1, 100000],
     "gossip.perRoom": [8, 2, 32],
     "gossip.outTarget": [4, 1, 16],
     "gossip.resampleMs": [600000, 60000, 86400000],
