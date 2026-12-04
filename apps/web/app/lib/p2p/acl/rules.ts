@@ -86,8 +86,9 @@ export const RULES_HISTORY = 6
 // The rules version from which a room has admins (`admin`), a closed room takes in nobody new
 // (`join_mode`), and reports, webhooks and automations are managed by their own permission.
 export const RULES_ADMINS = 6
-// The rules version from which control events carry the identity's hybrid signature
-// (event_v2.ts), and introductions the identity's upgrade statement.
+// The rules version from which control events after the genesis carry the identity's hybrid
+// signature (event_v2.ts), and a room pins each identity at the first hybrid key it sees for it
+// (acl/admit.ts).
 export const RULES_QUANTUM = 6
 export const quantumRules = (rules: unknown): boolean =>
   typeof rules === 'number' && rules >= RULES_QUANTUM
