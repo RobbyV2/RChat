@@ -49,7 +49,7 @@ import {
   type HistoryVis,
   type SystemContent,
 } from '../state'
-import { Sync, type Check, type Link, type Walked } from '../sync'
+import { Sync, type Check, type InsertBatch, type Link, type Walked } from '../sync'
 import { rebuildStep } from '../search'
 import { Voice } from '../voice'
 import { dmRoomId, type P2pMessage } from '../dm'
@@ -93,6 +93,7 @@ import * as devices from './devices'
 import * as loader from './load'
 import * as storage from './storage'
 import * as receive from './receive'
+import type { Arrivals } from './receive'
 import * as serve from './serve'
 import * as docs from './docs'
 import { SWEEP_MS } from '../file_expiry'
@@ -235,6 +236,7 @@ export class Servers {
       allowed: link => this.may(link.room, link.ik) !== false,
       check: (link, raw) => this.check(link.room, raw),
       insert: (link, id, wire, now) => this.insert(link.room, id, wire, now),
+      batch: link => this.batch(link.room),
       serving: {
         walk: (link, from, have, limit, bytes, state) =>
           this.walk(link, from, have, limit, bytes, state),
@@ -1240,8 +1242,13 @@ export class Servers {
     return receive.insert(ctx(this), room, id, wire, receivedAt)
   }
 
-  private decidePeer(room: string, id: string, w: CheckedWire2, now: number) {
-    return receive.decidePeer(ctx(this), room, id, w, now)
+  // Events of one answer from a peer, whose summary the page takes once.
+  batch(room: string): InsertBatch {
+    return receive.batch(ctx(this), room)
+  }
+
+  private decidePeer(room: string, id: string, w: CheckedWire2, now: number, b?: Arrivals) {
+    return receive.decidePeer(ctx(this), room, id, w, now, b)
   }
 
   private wanted(room: string) {
@@ -1257,9 +1264,10 @@ export class Servers {
     id: string,
     w: CheckedWire2,
     now: number,
-    peer = false
+    peer = false,
+    b?: Arrivals
   ): Promise<Inserted> {
-    return receive.take(ctx(this), room, id, w, now, peer)
+    return receive.take(ctx(this), room, id, w, now, peer, b)
   }
 
   private reject(room: string, id: string, why: string): Inserted {
@@ -1274,8 +1282,8 @@ export class Servers {
     return receive.unpark(ctx(this), rt, id)
   }
 
-  private release(room: string, id: string, now: number) {
-    return receive.release(ctx(this), room, id, now)
+  private release(room: string, id: string, now: number, b?: Arrivals) {
+    return receive.release(ctx(this), room, id, now, b)
   }
 
   private decide(
@@ -1283,9 +1291,10 @@ export class Servers {
     id: string,
     w: CheckedWire2,
     now: number,
-    retried = false
+    retried = false,
+    b?: Arrivals
   ): Promise<Inserted> {
-    return receive.decide(ctx(this), room, id, w, now, retried)
+    return receive.decide(ctx(this), room, id, w, now, retried, b)
   }
 
   private evictBelow(room: string, rec: EventRecord) {

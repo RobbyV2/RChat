@@ -2,9 +2,11 @@
 // replica restored from the first k stored records (a cold start: restore, first evaluation, first
 // summary), then the next `--arrivals` events each through AclRoom.receiveAcl and delta(), as the
 // host's `acl` op does for every arriving ACL event. The join's worker time integrates the cost per
-// arrival over k (trapezoids from 0). Last, the cold reload of the whole universe.
+// arrival over k (trapezoids from 0). Last, the cold reload of the whole universe. `--batch B`
+// takes one delta() per B arrivals, or sooner once `--lag` ms of arrivals are in, as a page
+// does for the events of one answer (`server.copyLagMs`); the default B = 1 is one per arrival.
 // Usage: bun apps/web/scripts/p2p_bench/join.ts [--events N] [--members M] [--arrivals 30]
-//   [--samples 10 | --at k1,k2,...]
+//   [--samples 10 | --at k1,k2,...] [--batch 1] [--lag 1000]
 import { AclRoom } from '../../app/lib/p2p/acl_room'
 import { universe, type Item } from './gossip'
 import { args, binds, emit, f1, gc, heapMb, LIM, mean, med, wireOf } from './world'
@@ -15,6 +17,8 @@ const items = u.items
 const n = items.length
 const S = Math.min(a.num('arrivals', 30), n - 1)
 const samples = a.num('samples', 10)
+const B = a.num('batch', 1)
+const lag = a.num('lag', 1000)
 const ks = (
   a.list('at') ??
   Array.from({ length: samples }, (_, i) => Math.round(((i + 1) * (n - S)) / samples))
@@ -54,12 +58,20 @@ for (const k of ks) {
   const dlt: number[] = []
   const st0 = { ...room.r.acl.stats }
   let notA = 0
+  let owed = 0
+  let since = 0
   for (let j = k; j < k + S; j++) {
     const e = items[j].e
     const t0 = performance.now()
     const v = room.receiveAcl(e.id, wireOf(e), Infinity)
     const t1 = performance.now()
-    room.delta()
+    owed++
+    since += t1 - t0
+    if (owed >= B || since >= lag || j === k + S - 1) {
+      room.delta()
+      owed = 0
+      since = 0
+    }
     recv.push(t1 - t0)
     dlt.push(performance.now() - t1)
     if (v.s !== 'A') notA++
@@ -79,6 +91,7 @@ for (const k of ks) {
     k,
     ...out,
     arrivals: S,
+    batch: B,
     not_admitted: notA,
     receive_ms_med: f1(med(recv)),
     receive_ms_mean: f1(mean(recv)),
@@ -104,6 +117,7 @@ emit('join', {
   events: n,
   samples: ks.length,
   arrivals: S,
+  batch: B,
   join_cpu_s: f1(ms / 1000),
   reload: out,
 })

@@ -125,6 +125,7 @@
     "server.vouchInviterMs": [3600000, 60000, 604800000],
     "server.joinWaitMs": [30000, 5000, 600000],
     "server.saveMs": [1000, 100, 60000],
+    "server.copyLagMs": [1000, 0, 60000],
     "server.codeTtls.0": [3600000, 3600000, 3600000],
     "server.codeTtls.1": [86400000, 86400000, 86400000],
     "server.codeTtls.2": [604800000, 604800000, 604800000],

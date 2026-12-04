@@ -270,6 +270,9 @@ const DEFAULTS = {
     vouchInviterMs: HOUR,
     joinWaitMs: 30_000,
     saveMs: 1000,
+    // Events of one answer from a peer are decided before the page's copy of the state takes
+    // what they changed; a run left out of it this long is brought in first.
+    copyLagMs: 1000,
     codeTtls: [HOUR, DAY, 7 * DAY, 30 * DAY],
     // Entries per `migrate` chunk (chunks within the 16 KiB of a migrate event); how long a new
     // copy links with the old copy's members after we joined it; the ACL events of a new owner's
@@ -696,6 +699,7 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
     vouchInviterMs: [MIN, 7 * DAY],
     joinWaitMs: [5000, 10 * MIN],
     saveMs: [100, MIN],
+    copyLagMs: [0, MIN],
     codeTtls: [fixed(HOUR), fixed(DAY), fixed(7 * DAY), fixed(30 * DAY)],
     migratePer: fixed(200),
     settleMs: [10 * MIN, 7 * DAY],

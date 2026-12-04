@@ -25,7 +25,7 @@ import type { Message } from '../frames'
 import { isKeyId, verifyCert, verifyProfile, type Cert, type Profile } from '../keys'
 import type { Session } from '../session'
 import { chanFactsOf, channelPermsOf, isOwner, memberOf, membershipOf, P } from '../state'
-import type { Check } from '../sync'
+import type { Check, InsertBatch } from '../sync'
 import type { ServerCtx } from './context'
 import { followStore } from './sealing'
 import { storeDue } from './storage'
@@ -71,6 +71,38 @@ export function insert(
   return cx.locked(room, () => cx.take(room, id, wire as unknown as CheckedWire2, receivedAt, true))
 }
 
+// A run of ACL events decided one by one whose summary the page takes once (`settle`): the
+// time the first of them was left out of the page's copy, and the invites among them.
+export interface Arrivals {
+  room: string
+  owed: number | null
+  invites: [string, string][]
+}
+
+// The events of one answer from a peer, each decided and stored in turn as if it came alone;
+// the page's copy of the state follows when the answer is in. Deciding an ACL event reads the
+// copy only for the rules (a genesis is never left out of it); content, and a run left out for
+// `server.copyLagMs`, bring it up to date first.
+export function batch(cx: ServerCtx, room: string): InsertBatch {
+  const b: Arrivals = { room, owed: null, invites: [] }
+  return {
+    insert: (id, wire, now) =>
+      cx.locked(room, () => cx.take(room, id, wire as unknown as CheckedWire2, now, true, b)),
+    done: () => cx.locked(room, () => settle(cx, b)),
+  }
+}
+
+// The page's copy takes what a run changed; its invites are vouched for by what it shows.
+export async function settle(cx: ServerCtx, b: Arrivals) {
+  if (b.owed !== null) {
+    b.owed = null
+    const delta = await cx.host.delta(b.room)
+    if (delta) await cx.applyDelta(b.room, delta)
+  }
+  const rt = cx.ensureRt(b.room)
+  for (const [id, by] of b.invites.splice(0)) if (!isOwner(rt.sum, by)) rt.vouch.set(id, by)
+}
+
 // A peer's event (now, or released once its parents are here). One signed with this
 // device's key (checked by `check`), admitted and stored here, past this device's own chain:
 // another copy of this device (a profile restored from a backup) signs too.
@@ -79,13 +111,14 @@ export async function decidePeer(
   room: string,
   id: string,
   w: CheckedWire2,
-  now: number
+  now: number,
+  b?: Arrivals
 ) {
   const mine = w.ev.a === cx.me && w.ev.dev === cx.myDev()
   const chain = mine
     ? ((await cx.db.get('meta', chainKey(room, w.ev.dev))) as DevChain | undefined)
     : undefined
-  const out = await cx.decide(room, id, w, now)
+  const out = await cx.decide(room, id, w, now, false, b)
   if (mine && out.status === 'new' && w.ev.seq > (chain?.seq ?? -1)) cx.conflicted(room)
   return out
 }
@@ -110,7 +143,8 @@ export async function take(
   id: string,
   w: CheckedWire2,
   now: number,
-  peer = false
+  peer = false,
+  b?: Arrivals
 ): Promise<Inserted> {
   const rt = cx.ensureRt(room)
   await rt.loading
@@ -153,10 +187,12 @@ export async function take(
     cx.park(room, id, w, missing)
     return { status: 'quota' }
   }
-  const res = peer ? await cx.decidePeer(room, id, w, now) : await cx.decide(room, id, w, now)
+  const res = peer
+    ? await cx.decidePeer(room, id, w, now, b)
+    : await cx.decide(room, id, w, now, false, b)
   if (res.status === 'new') {
     rt.need.delete(id)
-    await cx.release(room, id, now)
+    await cx.release(room, id, now, b)
   }
   return res
 }
@@ -213,7 +249,7 @@ export function unpark(cx: ServerCtx, rt: Rt, id: string) {
 }
 
 // Events that waited on `id` and now have every ACL parent: decided in turn.
-export async function release(cx: ServerCtx, room: string, id: string, now: number) {
+export async function release(cx: ServerCtx, room: string, id: string, now: number, b?: Arrivals) {
   const rt = cx.ensureRt(room)
   const queue = [id]
   const added: Inserted[] = []
@@ -227,7 +263,7 @@ export async function release(cx: ServerCtx, room: string, id: string, now: numb
       x.missing.delete(p)
       if (x.missing.size) continue
       cx.unpark(rt, c)
-      const res = await cx.decidePeer(room, c, x.wire, now)
+      const res = await cx.decidePeer(room, c, x.wire, now, b)
       if (res.status === 'new') {
         added.push(res)
         queue.push(c)
@@ -235,6 +271,7 @@ export async function release(cx: ServerCtx, room: string, id: string, now: numb
     }
   }
   if (added.length) {
+    if (b) await settle(cx, b)
     void cx.stored(room, added).catch(() => {})
     cx.sync.announce(room)
   }
@@ -247,9 +284,12 @@ export async function decide(
   id: string,
   w: CheckedWire2,
   now: number,
-  retried = false
+  retried = false,
+  b?: Arrivals
 ): Promise<Inserted> {
   const rt = cx.ensureRt(room)
+  const due = b?.owed != null && cx.clock.now() - b.owed >= cx.local.server.copyLagMs
+  if (b && (w.ev.L === 'c' || w.ev.t === 'genesis' || due)) await settle(cx, b)
   // Someone else's content past its share of the budgets: not now, no strike.
   if (
     w.ev.L === 'c' &&
@@ -262,14 +302,16 @@ export async function decide(
     if (full) {
       const why = (await cx.deps.store.room(room))?.fullWhy ?? 'events'
       if ((await cx.evictForSpace(room, sizeOfWire(w), full === 'total')) > 0)
-        return cx.decide(room, id, w, now)
+        return cx.decide(room, id, w, now, false, b)
       return { status: 'full', why }
     }
   }
   let out: Judged
   let delta = null
-  if (w.ev.L === 'a') ({ out, delta } = await cx.host.acl(room, id, w, now))
+  const later = !!b && w.ev.L === 'a' && w.ev.t !== 'genesis'
+  if (w.ev.L === 'a') ({ out, delta } = await cx.host.acl(room, id, w, now, later))
   else out = await cx.host.content(room, id, w, now)
+  if (b && later && (out.s === 'A' || out.s === 'U')) b.owed ??= cx.clock.now()
   switch (out.s) {
     case 'M':
       return { status: 'invalid', why: 'auth' }
@@ -280,7 +322,7 @@ export async function decide(
       const stored = await getEvents(cx.db, room, out.missing)
       if (!retried && stored.length === out.missing.length) {
         await cx.reload(room)
-        return cx.decide(room, id, w, now, true)
+        return cx.decide(room, id, w, now, true, b)
       }
       cx.park(room, id, w, out.missing)
       return { status: 'quota' }
@@ -325,8 +367,10 @@ export async function decide(
     await cx.db.delete('dropped', id)
     await cx.learnFrom(res.rec)
     const to = w.c?.to
-    if (w.ev.t === 'add' && w.ev.a !== cx.me && to !== cx.me && !isOwner(rt.sum, w.ev.a))
-      rt.vouch.set(id, w.ev.a)
+    if (w.ev.t === 'add' && w.ev.a !== cx.me && to !== cx.me) {
+      if (b) b.invites.push([id, w.ev.a])
+      else if (!isOwner(rt.sum, w.ev.a)) rt.vouch.set(id, w.ev.a)
+    }
     if (delta) await cx.applyDelta(room, delta)
   } else {
     cx.evictBelow(room, res.rec)

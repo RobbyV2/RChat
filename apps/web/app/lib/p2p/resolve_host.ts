@@ -38,7 +38,9 @@ export interface AclHost {
     bodiless?: string[],
     evicted?: string[]
   ): Promise<Loaded>
-  acl(room: string, id: string, w: CheckedWire2, now: number): Promise<Decided>
+  // `later`: the reply carries no delta; the page asks for it once a run of events is in (`delta`).
+  acl(room: string, id: string, w: CheckedWire2, now: number, later?: boolean): Promise<Decided>
+  delta(room: string): Promise<SumDelta | null>
   content(room: string, id: string, w: CheckedWire2, now: number): Promise<Judged>
   plan(room: string, q: PlanReq): Promise<Plan>
   followReports(
@@ -100,7 +102,17 @@ export type HostRequest =
       bodiless?: string[]
       evicted?: string[]
     }
-  | { id: number; op: 'acl' | 'content'; room: string; ev: string; w: CheckedWire2; now: number }
+  | {
+      id: number
+      op: 'acl'
+      room: string
+      ev: string
+      w: CheckedWire2
+      now: number
+      later?: boolean
+    }
+  | { id: number; op: 'content'; room: string; ev: string; w: CheckedWire2; now: number }
+  | { id: number; op: 'delta'; room: string }
   | { id: number; op: 'plan'; room: string; q: PlanReq }
   | { id: number; op: 'followReports'; room: string; versions: Record<string, string> }
   | { id: number; op: 'display'; room: string; ids: string[] }
@@ -170,8 +182,11 @@ export const runRequest = (
     case 'acl': {
       const r = roomOf(rooms, m.room, opts)
       const out = r.receiveAcl(m.ev, m.w, m.now)
-      return { out, delta: out.s === 'A' || out.s === 'U' ? r.delta() : null } satisfies Decided
+      const moved = !m.later && (out.s === 'A' || out.s === 'U')
+      return { out, delta: moved ? r.delta() : null } satisfies Decided
     }
+    case 'delta':
+      return rooms.get(m.room)?.delta() ?? null
     case 'content':
       return roomOf(rooms, m.room, opts).receiveContent(m.ev, m.w, m.now)
     case 'plan':
@@ -273,8 +288,11 @@ abstract class Base implements AclHost {
       ...(evicted?.length ? { evicted } : {}),
     })
   }
-  acl(room: string, ev: string, w: CheckedWire2, now: number) {
-    return this.call<Decided>({ op: 'acl', room, ev, w, now })
+  acl(room: string, ev: string, w: CheckedWire2, now: number, later = false) {
+    return this.call<Decided>({ op: 'acl', room, ev, w, now, ...(later ? { later } : {}) })
+  }
+  delta(room: string) {
+    return this.call<SumDelta | null>({ op: 'delta', room })
   }
   content(room: string, ev: string, w: CheckedWire2, now: number) {
     return this.call<Judged>({ op: 'content', room, ev, w, now })

@@ -62,6 +62,7 @@
     "applyAnyway",
     "assignRole",
     "ban",
+    "batch",
     "canHide",
     "cancelMod",
     "changeFollow",

@@ -105,6 +105,9 @@ export interface SyncDeps {
   claimedId?: (raw: unknown) => string | null
   // Stores a checked event (DMs: insertEvent with the conversation's caps).
   insert?: (link: Link, id: string, wire: CheckedWire, receivedAt: number) => Promise<Inserted>
+  // Servers: stores the events of one answer in turn, and brings what follows from them up to
+  // date once, when the answer is in (`done`), instead of after each.
+  batch?: (link: Link) => InsertBatch
   serving?: Serving
   // Servers: the ACL heads, sent with `heads` and pulled first, and ACL events we wait for (the
   // missing parents of pending events).
@@ -127,6 +130,11 @@ export interface SyncDeps {
   quotaFull?: () => boolean
   // Runs before each batch is stored; lets a test stand in for a slow device.
   pace?: () => Promise<void>
+}
+
+export interface InsertBatch {
+  insert: (id: string, wire: CheckedWire, receivedAt: number) => Promise<Inserted>
+  done: () => Promise<void>
 }
 
 export const isQuotaError = (e: unknown) =>
@@ -660,92 +668,101 @@ export class Sync {
     let quota = false
     const now = this.deps.clock.now()
     const db = this.deps.store.db
-    for (const r of raw) {
-      if (link.closed) break
-      let v: Check
-      try {
-        v = this.deps.check ? await this.deps.check(link, r) : await this.checkDm(link, r)
-      } catch {
-        v = { ok: false, later: true, id: claimedId(r) }
-      }
-      if (!v.ok) {
-        if (v.later) {
-          if (v.id) later.push(v.id)
-          if (v.id) link.later.add(v.id)
+    const batch = this.deps.batch?.(link)
+    const put = (id: string, wire: CheckedWire) =>
+      batch
+        ? batch.insert(id, wire, now)
+        : this.deps.insert
+          ? this.deps.insert(link, id, wire, now)
+          : this.insertDm(link, id, wire, now)
+    try {
+      for (const r of raw) {
+        if (link.closed) break
+        let v: Check
+        try {
+          v = this.deps.check ? await this.deps.check(link, r) : await this.checkDm(link, r)
+        } catch {
+          v = { ok: false, later: true, id: claimedId(r) }
+        }
+        if (!v.ok) {
+          if (v.later) {
+            if (v.id) later.push(v.id)
+            if (v.id) link.later.add(v.id)
+            continue
+          }
+          link.session.strike(malformed('event'))
+          if (v.id) {
+            refused.push(v.id)
+            link.unavailable.add(v.id)
+          }
           continue
         }
-        link.session.strike(malformed('event'))
-        if (v.id) {
+        if (ballotWire(v.wire)) {
+          if (link.ballotTimes.count(now) >= this.limits.pushPerMin) {
+            later.push(v.id)
+            continue
+          }
+          link.ballotTimes.note(now)
+        }
+        if (purgeWire(v.wire)) {
+          if (link.purgeTimes.count(now) >= PURGE_PER_MIN) {
+            later.push(v.id)
+            continue
+          }
+          link.purgeTimes.note(now)
+        }
+        if (quota) {
+          full.push(v.id)
+          continue
+        }
+        // A since-revoked device with a time before its revocation: kept only when we have it
+        // or a good device of the sender built on it. Otherwise it may be backdated.
+        if (v.revoked && !(await this.deps.store.event(v.id))) {
+          const revs = this.deps.devices(v.wire.ev.sender)?.revocations ?? []
+          const good = (dev: string) => !revs.some(x => x.dk === dev)
+          const walk = this.deps.dag().walk
+          if (!(await vouched(db, link.room, v.id, v.wire.ev.sender, good, walk))) {
+            later.push(v.id)
+            link.later.add(v.id)
+            continue
+          }
+        }
+        let res: Inserted
+        try {
+          res = await put(v.id, v.wire)
+        } catch (e) {
+          if (!isQuotaError(e)) {
+            later.push(v.id)
+            continue
+          }
+          this.deps.onQuota?.(true)
+          quota = true
+          full.push(v.id)
+          continue
+        }
+        if (res.status === 'invalid') {
+          link.session.strike(unentitled('event'))
           refused.push(v.id)
           link.unavailable.add(v.id)
-        }
-        continue
-      }
-      if (ballotWire(v.wire)) {
-        if (link.ballotTimes.count(now) >= this.limits.pushPerMin) {
+        } else if (res.status === 'rejected') {
+          refused.push(v.id)
+          link.unavailable.add(v.id)
+        } else if (res.status === 'full') {
+          full.push(v.id)
+          this.deps.onState?.(link.room)
+        } else if (res.status === 'quota') {
+          // Past its sender's share here: not this peer's fault, and no reason to stop pushing.
           later.push(v.id)
-          continue
-        }
-        link.ballotTimes.note(now)
-      }
-      if (purgeWire(v.wire)) {
-        if (link.purgeTimes.count(now) >= PURGE_PER_MIN) {
-          later.push(v.id)
-          continue
-        }
-        link.purgeTimes.note(now)
-      }
-      if (quota) {
-        full.push(v.id)
-        continue
-      }
-      // A since-revoked device with a time before its revocation: kept only when we have it
-      // or a good device of the sender built on it. Otherwise it may be backdated.
-      if (v.revoked && !(await this.deps.store.event(v.id))) {
-        const revs = this.deps.devices(v.wire.ev.sender)?.revocations ?? []
-        const good = (dev: string) => !revs.some(x => x.dk === dev)
-        const walk = this.deps.dag().walk
-        if (!(await vouched(db, link.room, v.id, v.wire.ev.sender, good, walk))) {
-          later.push(v.id)
-          link.later.add(v.id)
-          continue
+        } else {
+          acks.push(v.id)
+          if (res.status === 'new') {
+            added.push(res)
+            this.retryLater(link, prevsOf(v.wire))
+          }
         }
       }
-      let res: Inserted
-      try {
-        res = this.deps.insert
-          ? await this.deps.insert(link, v.id, v.wire, now)
-          : await this.insertDm(link, v.id, v.wire, now)
-      } catch (e) {
-        if (!isQuotaError(e)) {
-          later.push(v.id)
-          continue
-        }
-        this.deps.onQuota?.(true)
-        quota = true
-        full.push(v.id)
-        continue
-      }
-      if (res.status === 'invalid') {
-        link.session.strike(unentitled('event'))
-        refused.push(v.id)
-        link.unavailable.add(v.id)
-      } else if (res.status === 'rejected') {
-        refused.push(v.id)
-        link.unavailable.add(v.id)
-      } else if (res.status === 'full') {
-        full.push(v.id)
-        this.deps.onState?.(link.room)
-      } else if (res.status === 'quota') {
-        // Past its sender's share here: not this peer's fault, and no reason to stop pushing.
-        later.push(v.id)
-      } else {
-        acks.push(v.id)
-        if (res.status === 'new') {
-          added.push(res)
-          this.retryLater(link, prevsOf(v.wire))
-        }
-      }
+    } finally {
+      await batch?.done().catch(() => {})
     }
     if (added.length && !quota) this.deps.onQuota?.(false)
     const max = this.limits.acksMax
