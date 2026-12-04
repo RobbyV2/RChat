@@ -366,8 +366,10 @@ export const chipLook = (on: boolean, variant: ChipVariant = 'pill') =>
           : `border-outline text-on-surface-variant ${HOVER}`
       }`
 
-// A chip that shows a value with a button that removes it: the button sits at its end.
-export const inputChipLook = `inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-secondary-container py-0.5 pr-0.5 pl-3 text-sm text-on-secondary-container pointer-coarse:min-h-11`
+// A chip that shows a value with a button that removes it: the button sits at its end, and the
+// value keeps its distance from the start.
+export const inputChipLook = `inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-secondary-container p-0.5 text-sm text-on-secondary-container pointer-coarse:min-h-11`
+export const inputChipValueLook = 'min-w-0 truncate pl-3'
 
 // A tab of a tab list: the selected one is filled.
 export const tabLook = `items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-on-surface-variant ${HOVER} ${FOCUS} selected:bg-secondary-container selected:text-on-secondary-container disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11`

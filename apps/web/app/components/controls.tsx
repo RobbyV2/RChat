@@ -24,6 +24,7 @@ import {
   chipLook,
   coverLook,
   inputChipLook,
+  inputChipValueLook,
   emojiCellLook,
   hotspotLook,
   iconBoxLook,
@@ -528,7 +529,7 @@ export function InputChip({
 }) {
   return (
     <span className={inputChipLook}>
-      <span className="min-w-0 truncate">{children}</span>
+      <span className={inputChipValueLook}>{children}</span>
       <IconButton icon={X} size="xs" label={remove.label} onClick={remove.run} />
     </span>
   )
