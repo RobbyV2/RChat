@@ -1,4 +1,4 @@
-import { afterEach, expect } from 'bun:test'
+import { afterEach, beforeEach, expect } from 'bun:test'
 import { CHANNEL_CONTENT } from '../p2p/event_v2'
 import { AclReplica, decideContent, identityHead, pastOf, type Verdict } from '../p2p/acl/admit'
 import { orphanDrops } from '../p2p/acl/equivocation'
@@ -647,8 +647,12 @@ export function diffProdWorld(w: AclWorld): string[] {
   return out
 }
 
-// Installs, in a test file: after each test the model diff of every world the test built.
+// Installs, in a test file: after each test the model diff of every world the test built. Worlds
+// another file left (some build them under a mutant evaluator on purpose) are dropped first.
 export function modelDiffAfterEach() {
+  beforeEach(() => {
+    liveWorlds.splice(0)
+  })
   afterEach(() => {
     const ws = liveWorlds.splice(0)
     for (const w of ws) expect(diffProdWorld(w)).toEqual([])
