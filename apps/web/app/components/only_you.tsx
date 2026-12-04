@@ -28,7 +28,7 @@ export function OnlyYouRow({
   onOpen?: () => void
 }) {
   return (
-    <Surface tone="low" radius="none" pad="lg" inset="bar" data-only-you>
+    <Surface tone="low" radius="none" pad="lg" inset="bar" role="note" data-only-you>
       <Stack gap="xs">
         <Row gap="sm" text="xs" ink="muted">
           <EyeOff size={14} aria-hidden className="shrink-0" />

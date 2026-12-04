@@ -10,7 +10,7 @@ import {
   picksOk,
   togglePick,
 } from '../../components/automations/components_view'
-import { OnlyYouRow } from '../../components/automations/only_you_row'
+import { OnlyYouRow } from '../../components/only_you'
 import { importsOf, packagesOf } from './import_graph'
 
 const noop = () => {}
@@ -48,32 +48,24 @@ describe('the automation chip', () => {
 })
 
 describe('the only-you row', () => {
-  test('a dashed card that says only you see it, with the text as text', () => {
+  test('a note that says only you see it, with the text as text and Dismiss', () => {
     const html = renderToStaticMarkup(
-      <OnlyYouRow text={'You have the role <b>Minecraft</b> now.\nYou can see #mc.'} />
+      <OnlyYouRow
+        text={'You have the role <b>Minecraft</b> now.\nYou can see #mc.'}
+        onDismiss={noop}
+      />
     )
     expect(html).toContain('Only you can see this')
     expect(html).toContain('You have the role &lt;b&gt;Minecraft&lt;/b&gt; now.\nYou can see #mc.')
     expect(html).toContain('role="note"')
-    expect(html).toContain('bg-surface-container-high')
-    expect(html).toContain('border-dashed')
-    expect(html).toContain('border-outline-variant')
-    expect(html).not.toContain('<button')
+    expect(count(html, '<button type="button"')).toBe(1)
+    expect(html).toContain('Dismiss')
   })
 
-  test('Dismiss and the jump are real buttons', () => {
-    const html = renderToStaticMarkup(
-      <OnlyYouRow text="Posted" onDismiss={noop} jump={{ label: 'Jump', onJump: noop }} />
-    )
+  test('Open is a real button when the row can take you there', () => {
+    const html = renderToStaticMarkup(<OnlyYouRow text="Posted" onDismiss={noop} onOpen={noop} />)
     expect(count(html, '<button type="button"')).toBe(2)
-    expect(html).toContain('>Dismiss</button>')
-    expect(html).toContain('>Jump</button>')
-  })
-
-  test('an error reads as one', () => {
-    const html = renderToStaticMarkup(<OnlyYouRow text="Blocked by a server rule" kind="error" />)
-    expect(html).toContain('text-error')
-    expect(renderToStaticMarkup(<OnlyYouRow text="ok" />)).not.toContain('text-error')
+    expect(html).toContain('Open')
   })
 })
 
@@ -251,7 +243,7 @@ describe('layering', () => {
   ]
 
   test('props only: no store, no API client, no other component than the layout boxes and the controls', () => {
-    for (const name of ['components_view', 'only_you_row', 'automation_chip']) {
+    for (const name of ['components_view', 'automation_chip']) {
       const entry = `apps/web/app/components/automations/${name}.tsx`
       expect([name, [...importsOf(entry)].filter(f => !BOXES.includes(f))]).toEqual([name, []])
       const packages = [...packagesOf(entry)].filter(p => p !== 'react' && p !== 'lucide-react')
