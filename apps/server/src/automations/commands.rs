@@ -11,8 +11,9 @@ use sqlx::{AnyConnection, Row};
 
 use super::press::{FeedbackBody, FeedbackJump, FeedbackKind, jobs_of, settle};
 use super::produce::{self, Event};
-use crate::api::ApiError;
+use crate::api::access::members::Roster;
 use crate::api::access::{CommandRight, Proof, resolve_channel};
+use crate::api::{ApiError, Settings};
 use crate::db::{User, db_now};
 use crate::state::AppState;
 
@@ -125,8 +126,8 @@ pub enum Refused {
 }
 
 /// Runs command `found` where `right` lets `user` run commands, with `args`: member arguments
-/// must be members of the server, channel arguments among the channels `viewed` that the access
-/// gate resolved for them.
+/// must be in the server's member list as `user` may see it in the channel, channel arguments
+/// among the channels `viewed` that the access gate resolved for them.
 pub async fn run(
     state: &AppState,
     right: &CommandRight<'_>,
@@ -151,7 +152,9 @@ pub async fn run(
         Ok(args) => args,
         Err(problem) => return Ok(Err(Refused::Args(problem))),
     };
-    let mut conn = state.db.acquire().await?;
+    let roster = right
+        .member_list(&state.db, &Settings::cached(&state.db).await)
+        .await?;
     for a in &found.args {
         let Some(value) = args.get_mut(&a.name) else {
             continue;
@@ -159,14 +162,11 @@ pub async fn run(
         match &a.kind {
             ArgKind::Member => {
                 let name = value.trim_start_matches('@').to_lowercase();
-                let member =
-                    sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2")
-                        .bind(server)
-                        .bind(&name)
-                        .fetch_optional(&mut *conn)
-                        .await?
-                        .is_some();
-                if !member {
+                let listed = match &roster {
+                    Roster::Shown(list) => list.has(&state.db, &name).await?,
+                    Roster::Hidden(_) => false,
+                };
+                if !listed {
                     return Ok(Err(Refused::NoMember(a.name.clone())));
                 }
                 *value = name;
@@ -190,6 +190,7 @@ pub async fn run(
     ) {
         return Ok(Err(Refused::TooMany { wait_ms }));
     }
+    let mut conn = state.db.acquire().await?;
     let notices_before = last_id(
         &mut conn,
         "SELECT MAX(id) FROM notices WHERE username = $1",

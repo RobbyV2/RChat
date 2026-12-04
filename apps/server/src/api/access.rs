@@ -3017,6 +3017,15 @@ impl CommandRight<'_> {
     pub fn server(&self) -> &str {
         self.channel.server.name()
     }
+
+    /// The server's member list as the runner may see it in the command's channel.
+    pub async fn member_list(
+        &self,
+        db: &Db,
+        settings: &crate::api::Settings,
+    ) -> Result<members::Roster<'_>, ApiError> {
+        self.channel.member_list(db, settings).await
+    }
 }
 
 /// The viewer may vote in a poll whose place accepts votes.

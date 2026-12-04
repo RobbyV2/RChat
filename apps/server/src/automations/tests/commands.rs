@@ -201,3 +201,47 @@ async fn a_member_lists_and_runs_a_command_and_hears_back_alone() {
         w.done().await;
     }
 }
+
+#[tokio::test]
+async fn a_member_argument_is_a_member_the_runner_may_see() {
+    for w in worlds("commands_hidden_members").await {
+        save(
+            &w,
+            Some("alice"),
+            json!({
+                "name": "Thanks",
+                "trigger": {"type": "command", "name": "thanks", "args": [{"name": "who", "type": "member", "required": true}]},
+                "actions": [{"aid": "n", "type": "notify", "text": "Thanks sent to {args.who}"}]
+            }),
+        )
+        .await;
+        ran(&w, "carol", "thanks", w.general, &[("who", "bob")])
+            .await
+            .expect("carol sees the member list");
+        exec(
+            w.db(),
+            "UPDATE servers SET hide_members = 1 WHERE name = 'club'",
+        )
+        .await;
+        let refusal = |e: crate::api::ApiError| {
+            let shown = format!("{e:?}");
+            (status(e), shown)
+        };
+        let Err(member) = ran(&w, "carol", "thanks", w.general, &[("who", "bob")]).await else {
+            panic!("carol can't see bob in a hidden member list");
+        };
+        let Err(nobody) = ran(&w, "carol", "thanks", w.general, &[("who", "nobody")]).await else {
+            panic!("no such member");
+        };
+        assert_eq!(
+            refusal(member),
+            refusal(nobody),
+            "a member and a stranger alike"
+        );
+        let answer = ran(&w, "alice", "thanks", w.general, &[("who", "bob")])
+            .await
+            .expect("the owner sees the list");
+        assert_eq!(plain(&answer.text), "Thanks sent to bob");
+        w.done().await;
+    }
+}
