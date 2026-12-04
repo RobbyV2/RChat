@@ -134,6 +134,8 @@ export interface Shell {
   installUpdate: () => Promise<void>
   takeLinks: (batch?: number) => Promise<string[]>
   openExternal: (url: string) => Promise<void>
+  // Whether OBS or XSplit runs on this computer now.
+  captureRunning: () => Promise<boolean>
 }
 
 export const shellOf = (call: Invoke): Shell => ({
@@ -145,6 +147,7 @@ export const shellOf = (call: Invoke): Shell => ({
   installUpdate: () => call('update_install'),
   takeLinks: batch => call('take_deep_links', batch === undefined ? undefined : { batch }),
   openExternal: url => call('open_external', { url }),
+  captureRunning: () => call('capture_running'),
 })
 
 export const shell = shellOf(invoke)

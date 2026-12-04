@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { followCapture, setFollowCapture, watchFollowCapture } from '../lib/capture_watch'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { desktopInfo, inShell } from '../lib/platform'
 import { shell, shellError, type FoundUpdate, type ShellSettings } from '../lib/platform/desktop'
 import { SettingNotes, SettingSwitch } from './settings_fields'
@@ -80,6 +81,30 @@ function Updates({
   )
 }
 
+// Streamer mode that follows OBS and XSplit, a choice of this device.
+function FollowCaptureSwitch() {
+  const on = useSyncExternalStore(
+    watchFollowCapture,
+    () => followCapture.read(),
+    () => false
+  )
+  return (
+    <>
+      <SettingSwitch
+        label="Turn on streamer mode while OBS or XSplit runs"
+        value={on}
+        onChange={setFollowCapture}
+      />
+      <SettingNotes>
+        <p className={note}>
+          Looks for them every 10 seconds. Streamer mode turns off again when they stop, unless you
+          changed it meanwhile.
+        </p>
+      </SettingNotes>
+    </>
+  )
+}
+
 // Desktop shell options. Only shown inside the shell; the settings live in the shell, not the page.
 export function DesktopSection() {
   const [settings, setSettings] = useState<ShellSettings | null>(null)
@@ -118,6 +143,9 @@ export function DesktopSection() {
         <SettingSwitch label="Start on login" value={autostart} onChange={toggleStart} />
         <SettingNotes>
           <p className={note}>Starts in the tray when you sign in to your computer.</p>
+        </SettingNotes>
+        <FollowCaptureSwitch />
+        <SettingNotes>
           {error && (
             <p role="alert" className="text-xs text-error">
               {error}

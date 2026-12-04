@@ -613,6 +613,14 @@ mod desktop {
         pub notes: Option<String>,
     }
 
+    // Whether OBS or XSplit runs now, for streamer mode while the page follows them.
+    #[tauri::command]
+    pub async fn capture_running() -> bool {
+        tauri::async_runtime::spawn_blocking(rchat_desktop_core::capture::capture_running)
+            .await
+            .unwrap_or(false)
+    }
+
     #[tauri::command]
     pub fn autostart(app: AppHandle) -> bool {
         app.autolaunch().is_enabled().unwrap_or(false)
@@ -847,6 +855,8 @@ pub fn run() {
             take_incoming_share,
             screen_start,
             screen_stop,
+            #[cfg(desktop)]
+            desktop::capture_running,
             #[cfg(desktop)]
             desktop::autostart,
             #[cfg(desktop)]

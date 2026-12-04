@@ -27,7 +27,7 @@ Most rows save as soon as you change them. The server name and the About, Appear
 - Filter profanity (General): masks profanity in the messages and names you see, P2P chats included. It changes only what you see, never what is stored or sent.
 - Links (Privacy): a warning before outside links open, removal of tracking parameters, and domains you trust.
 - Keep photo details (Privacy): off by default. A photo you send loses its location, camera, times, comments and embedded thumbnail first. The picture, its colour profile, animation and orientation stay. This covers JPEG, PNG, WebP, GIF, HEIF, AVIF and JPEG XL files in channels, DMs, P2P chats and encrypted messages. Turn the switch on to send photos as they are.
-- Streamer mode (General): blurs server names, usernames and DM names until you hover over them. A banner says it is on, with **Turn off**.
+- Streamer mode (General): blurs server names, usernames and DM names until you hover over them. A banner says it is on, with **Turn off**. In the desktop app, **Turn on streamer mode while OBS or XSplit runs** (General, Desktop app, off by default) checks every 10 seconds and turns streamer mode on while either runs, and off when they stop unless you changed it meanwhile.
 
 The instance may also filter profanity in server content before it is posted, when its admin turned that on. DMs, passwords and P2P content are never filtered by the instance.
 

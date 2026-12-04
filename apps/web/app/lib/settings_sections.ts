@@ -283,7 +283,15 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     {
       id: 'user_desktop',
       label: 'Desktop app',
-      keywords: ['close to tray', 'start on login', 'updates', 'weekly builds'],
+      keywords: [
+        'close to tray',
+        'start on login',
+        'updates',
+        'weekly builds',
+        'obs',
+        'xsplit',
+        'screen capture',
+      ],
       desktop: true,
     },
   ],

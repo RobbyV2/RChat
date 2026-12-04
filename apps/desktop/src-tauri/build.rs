@@ -17,6 +17,7 @@ fn main() {
         "take_incoming_share",
         "screen_start",
         "screen_stop",
+        "capture_running",
         "autostart",
         "set_autostart",
         "update_check",
