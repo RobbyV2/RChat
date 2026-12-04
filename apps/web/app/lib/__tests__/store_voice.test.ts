@@ -936,7 +936,7 @@ describe('timeouts in voice', () => {
     const video = () => ({ kind: 'video', enabled: true, stop: () => (stopped += 1) })
     const live = rtc as unknown as { videoTrack: unknown; screen: unknown }
     live.videoTrack = video()
-    live.screen = { video: video(), audio: null, audioNote: false }
+    live.screen = { video: video(), audio: null, audioNote: false, release: () => {} }
     st().applyWsEvent({
       type: 'voice_muted',
       server: 'lounge',
@@ -972,6 +972,7 @@ describe('timeouts in voice', () => {
       video: { kind: 'video', enabled: true, stop: () => {} },
       audio: null,
       audioNote: true,
+      release: () => {},
     })
     live.share = on => Promise.resolve(void (live.screen = on ? capture() : null))
     live.changeShare = () => Promise.resolve(void (live.screen = capture()))
@@ -1109,7 +1110,12 @@ describe('what you hold in the voice channel', () => {
   const camera = () => {
     const live = rtc as unknown as { videoTrack: unknown; screen: unknown }
     live.videoTrack = { kind: 'video', enabled: true, stop: () => {} }
-    live.screen = { video: { kind: 'video', enabled: true, stop: () => {} }, audio: null }
+    live.screen = {
+      video: { kind: 'video', enabled: true, stop: () => {} },
+      audio: null,
+      audioNote: false,
+      release: () => {},
+    }
   }
 
   afterEach(() => useStore.setState({ servers: {} }))
@@ -1384,7 +1390,7 @@ describe('what people in voice say about their own audio', () => {
     const live = rtc as unknown as { videoTrack: unknown; screen: unknown }
     const video = () => ({ kind: 'video', enabled: true, stop: () => {} })
     try {
-      live.screen = { video: video(), audio: null, audioNote: false }
+      live.screen = { video: video(), audio: null, audioNote: false, release: () => {} }
       rtc.onChange()
       await until(() => audioSent().length > 0, 2000)
       expect(audioSent()).toEqual([
