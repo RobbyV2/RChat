@@ -3,7 +3,9 @@ import { mediaError } from './rules'
 import {
   DEFAULT_SHARE_CAPS,
   DEFAULT_SHARE_OPTIONS,
+  shareFrom,
   shareTarget,
+  type ShareFrom,
   type ShareTarget,
 } from './screen_options'
 
@@ -38,6 +40,8 @@ export interface ScreenCapture {
 // What a call reads of this device's share setting: the picture and budget of a share started
 // now, whether its audio is asked for, and when either changes.
 export interface ShareSource {
+  // What a share started now captures.
+  from(): ShareFrom
   target(): ShareTarget
   audio(): boolean
   // Whether people in the call who are not watching may get a still picture of the share.
@@ -48,6 +52,7 @@ export interface ShareSource {
 // A share with the default quality that never changes, for calls that start no share of their
 // own (a guest's seat).
 export const PLAIN_SHARE: ShareSource = {
+  from: () => shareFrom(DEFAULT_SHARE_OPTIONS),
   target: () => shareTarget(DEFAULT_SHARE_OPTIONS, DEFAULT_SHARE_CAPS),
   audio: () => DEFAULT_SHARE_OPTIONS.audio,
   preview: () => DEFAULT_SHARE_OPTIONS.preview,
@@ -161,13 +166,16 @@ export async function retuneCapture(capture: ScreenCapture, target: ShareTarget)
 }
 
 // Asks for a screen, window or tab kept under `target`, with its audio when `withAudio` and the
-// browser offers it. The picker lets the sharer move to another tab or window without stopping.
-// Older browsers that reject the richer options get a plain request. Resolves to null when the
-// user closes the picker.
+// browser offers it; `from` says which the system's picker offers first, or names a capture
+// device to share instead. The picker lets the sharer move to another tab or window without
+// stopping. Older browsers that reject the richer options get a plain request. Resolves to null
+// when the user closes the picker.
 export async function captureScreen(
   target: ShareTarget,
-  withAudio: boolean
+  withAudio: boolean,
+  from: ShareFrom = { kind: 'screen' }
 ): Promise<ScreenCapture | null> {
+  if (from.kind === 'device') return captureDevice(target, from.id)
   const md = navigator.mediaDevices
   let media: MediaStream
   try {
@@ -176,6 +184,7 @@ export async function captureScreen(
         video: videoLimits(target),
         audio: withAudio ? SCREEN_AUDIO : false,
         systemAudio: withAudio ? 'include' : 'exclude',
+        displaySurface: from.kind === 'window' ? 'window' : 'monitor',
         selfBrowserSurface: 'exclude',
         surfaceSwitching: 'include',
         monitorTypeSurfaces: 'include',
@@ -208,6 +217,23 @@ export async function captureScreen(
   const release = streaming().hold(surface === 'monitor')
   video.addEventListener('ended', release, { once: true })
   return { video, audio, audioNote: plan.note, release }
+}
+
+// A capture device's picture under `target`, as a share; its sound is not shared.
+async function captureDevice(target: ShareTarget, id: string | null): Promise<ScreenCapture> {
+  const limits = videoLimits(target)
+  const stream = await navigator.mediaDevices
+    .getUserMedia({ video: id ? { ...limits, deviceId: { exact: id } } : limits, audio: false })
+    .catch((e: unknown) => {
+      throw mediaError(e, 'camera', 'share a capture device')
+    })
+  const video = stream.getVideoTracks()[0]
+  for (const track of stream.getTracks()) if (track !== video) track.stop()
+  if (!video) throw new Error('No camera available')
+  if ('contentHint' in video) video.contentHint = target.hint
+  const release = streaming().hold(false)
+  video.addEventListener('ended', release, { once: true })
+  return { video, audio: null, audioNote: false, release }
 }
 
 // What a screen sender spends: bits and frames a second, what it keeps when bandwidth is low,

@@ -1902,7 +1902,7 @@ export class P2pManager {
   }
 
   private capture() {
-    return captureScreen(this.shareFrom.target(), this.shareFrom.audio())
+    return captureScreen(this.shareFrom.target(), this.shareFrom.audio(), this.shareFrom.from())
   }
 
   private startShare(capture: ScreenCapture, id: string) {

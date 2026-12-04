@@ -194,6 +194,51 @@ describe('captureScreen', () => {
     }
   })
 
+  test('a window share asks the picker for windows first, a screen share for screens', async () => {
+    display(() => media([new Track('video', { displaySurface: 'window' })]))
+    await capture(TEXT, true, { kind: 'window' })
+    expect((asked[0] as { displaySurface?: string }).displaySurface).toBe('window')
+    display(() => media([new Track('video', { displaySurface: 'monitor' })]))
+    await capture(TEXT, true)
+    expect((asked[0] as { displaySurface?: string }).displaySurface).toBe('monitor')
+  })
+
+  test('a capture device shares its picture alone, under the share target', async () => {
+    const asks: { video: MediaTrackConstraints & { deviceId?: unknown }; audio: boolean }[] = []
+    const camera = new Track('video')
+    const sound = new Track('audio')
+    g.navigator = {
+      mediaDevices: {
+        getUserMedia: async (c: (typeof asks)[number]) => {
+          asks.push(c)
+          return media([camera, sound])
+        },
+      },
+    }
+    const got = await capture(SMOOTH, true, { kind: 'device', id: 'card' })
+    expect(asks[0].audio).toBe(false)
+    expect(asks[0].video.deviceId).toEqual({ exact: 'card' })
+    expect(asks[0].video.frameRate).toEqual({ ideal: 60, max: 60 })
+    expect(got?.video === (camera as unknown)).toBe(true)
+    expect(got?.audio).toBe(null)
+    expect(sound.stopped).toBe(true)
+    expect(camera.contentHint).toBe('motion')
+    await capture(SMOOTH, true, { kind: 'device', id: null })
+    expect(asks[1].video.deviceId).toBeUndefined()
+    g.navigator = {
+      mediaDevices: {
+        getUserMedia: async () => {
+          throw Object.assign(new Error('denied'), { name: 'NotAllowedError' })
+        },
+      },
+    }
+    const failed = await capture(SMOOTH, true, { kind: 'device', id: 'card' }).then(
+      () => null,
+      (e: unknown) => (e as Error).message
+    )
+    expect(failed).toBe('Allow camera access to share a capture device')
+  })
+
   test('asks for audio without our own playback, and tags the tracks', async () => {
     const video = new Track('video', { displaySurface: 'browser' })
     const audio = new Track('audio')
@@ -203,6 +248,7 @@ describe('captureScreen', () => {
       video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30, max: 30 } },
       audio: { restrictOwnAudio: true, suppressLocalAudioPlayback: false },
       systemAudio: 'include',
+      displaySurface: 'monitor',
       selfBrowserSurface: 'exclude',
       surfaceSwitching: 'include',
       monitorTypeSurfaces: 'include',

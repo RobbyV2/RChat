@@ -3,7 +3,7 @@
 // sends at most comes from the caps the account's instance publishes.
 
 import { SETTING_DEFAULTS as D } from './admin/rows.gen'
-import { bool, choice, int, obj, opt } from './schema'
+import { bool, choice, int, nullable, obj, opt, str } from './schema'
 import { defineSetting, versioned } from './settings'
 
 export const SHARE_PRESETS = ['text', 'smooth', 'custom'] as const
@@ -17,7 +17,24 @@ export const SOURCE_HEIGHT: ShareHeight = 2160
 export const SHARE_RATES = [15, 30, 60, 90, 120] as const
 export type ShareRate = (typeof SHARE_RATES)[number]
 
+// What a share captures: a screen or a window, picked in the system's own picker, or a capture
+// device (a camera or a capture card) picked here.
+export const SHARE_SOURCES = ['screen', 'window', 'device'] as const
+export type ShareSourceKind = (typeof SHARE_SOURCES)[number]
+
+export const SOURCE_CHOICES: readonly { value: ShareSourceKind; label: string }[] = [
+  { value: 'screen', label: 'Screen' },
+  { value: 'window', label: 'Window' },
+  { value: 'device', label: 'Capture device' },
+]
+
+// What a capture starts from; `id` names the capture device, null for the system's default.
+export type ShareFrom = { kind: 'screen' | 'window' } | { kind: 'device'; id: string | null }
+
 export interface ShareOptions {
+  source: ShareSourceKind
+  // The capture device last chosen.
+  device: string | null
   preset: SharePreset
   // The custom choice; the named presets bring their own.
   height: ShareHeight
@@ -28,6 +45,8 @@ export interface ShareOptions {
 }
 
 export const DEFAULT_SHARE_OPTIONS: ShareOptions = {
+  source: 'screen',
+  device: null,
   preset: 'text',
   height: 1080,
   fps: 30,
@@ -144,13 +163,21 @@ export const targetLine = (target: ShareTarget) =>
         target.degradation === 'maintain-framerate' ? 'motion smooth' : 'the picture sharp'
       } on a slow connection.`
 
+// What a share started with `options` captures.
+export const shareFrom = (options: ShareOptions): ShareFrom =>
+  options.source === 'device' ? { kind: 'device', id: options.device } : { kind: options.source }
+
 const stored = obj({
+  source: opt(choice(...SHARE_SOURCES)),
+  device: opt(nullable(str({ max: 512 }))),
   preset: choice(...SHARE_PRESETS),
   height: int({ min: 1, max: 100_000 }),
   fps: int({ min: 1, max: 1000 }),
   audio: bool,
   preview: opt(bool),
 }).map((r): ShareOptions => ({
+  source: r.source ?? DEFAULT_SHARE_OPTIONS.source,
+  device: r.device ?? null,
   preset: r.preset,
   height: under(SHARE_HEIGHTS, SOURCE_HEIGHT, r.height),
   fps: under(SHARE_RATES, 120, r.fps),
@@ -164,7 +191,15 @@ export const SHARE_OPTIONS = defineSetting<ShareOptions>({
   ...versioned(
     1,
     stored,
-    v => ({ preset: v.preset, height: v.height, fps: v.fps, audio: v.audio, preview: v.preview }),
+    v => ({
+      source: v.source,
+      device: v.device,
+      preset: v.preset,
+      height: v.height,
+      fps: v.fps,
+      audio: v.audio,
+      preview: v.preview,
+    }),
     DEFAULT_SHARE_OPTIONS
   ),
 })

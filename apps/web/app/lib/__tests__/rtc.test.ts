@@ -1140,6 +1140,7 @@ describe('screen share', () => {
     let options: ShareOptions = { ...DEFAULT_SHARE_OPTIONS }
     const listeners = new Set<() => void>()
     const screen: ShareSource = {
+      from: () => ({ kind: 'screen' }),
       target: () => shareTarget(options, DEFAULT_SHARE_CAPS),
       audio: () => options.audio,
       preview: () => options.preview,

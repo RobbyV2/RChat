@@ -760,7 +760,7 @@ export class RtcManager {
   }
 
   private capture() {
-    return captureScreen(this.shareFrom.target(), this.shareFrom.audio())
+    return captureScreen(this.shareFrom.target(), this.shareFrom.audio(), this.shareFrom.from())
   }
 
   // A running share takes the picture and budget this device's share setting names now.

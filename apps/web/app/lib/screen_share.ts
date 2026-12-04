@@ -3,6 +3,7 @@ import type { ShareSource } from './screen'
 import {
   DEFAULT_SHARE_OPTIONS,
   SHARE_OPTIONS,
+  shareFrom,
   shareTarget,
   type ShareCaps,
   type ShareOptions,
@@ -40,6 +41,7 @@ export const shareOptions = (): ShareOptions => {
 // What the calls of one account share with: this device's setting inside the caps of the
 // account's instance.
 export const shareSource = (caps: () => ShareCaps): ShareSource => ({
+  from: () => shareFrom(shareOptions()),
   target: () => shareTarget(shareOptions(), caps()),
   audio: () => shareOptions().audio,
   preview: () => shareOptions().preview,

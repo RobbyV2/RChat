@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { MonitorUp, ScreenShare, ScreenShareOff, Volume2, VolumeOff } from 'lucide-react'
 import type { Call, CallState } from '../lib/place/call'
+import { useCaptureDevices } from '../lib/capture_devices'
 import { unnamed, type Label } from '../lib/names'
 import { limitsOf } from '../lib/instance_limits'
 import { inShell } from '../lib/platform/desktop'
@@ -12,6 +13,7 @@ import {
   offeredRates,
   PRESET_CHOICES,
   shareTarget,
+  SOURCE_CHOICES,
   targetLine,
   type ShareCaps,
   type ShareHeight,
@@ -31,6 +33,7 @@ import { Anchored, Dialog, type Anchor } from './ui'
 export const NO_SHARE_BROWSER = "Screen sharing isn't available in this browser"
 export const NO_SHARE_DESKTOP = "Screen sharing isn't available on this desktop"
 export const NO_SHARE_AUDIO = "Share audio isn't available in this browser"
+const DEVICE_AUDIO = 'A capture device shares its picture only.'
 const AUDIO_LEFT_OUT_WHY =
   "This browser can't keep the call's own sound out of system audio, so it isn't sent, or everyone would hear an echo. Share a tab to include its audio."
 
@@ -83,18 +86,60 @@ function ShareQuality({ caps }: { caps: ShareCaps }) {
   )
 }
 
-// The question before a share starts, for the call that holds the media. Mounted once, beside
-// the call's other prompts.
+// The capture device of a share: one of the cameras and capture cards the browser lists.
+function DeviceChoice({ device }: { device: ReturnType<typeof useCaptureDevices> }) {
+  const options = useOptions()
+  const change = useShareOptions(s => s.change)
+  const { devices, named, asked, allow } = device
+  const ask = !named && !asked && (
+    <Row gap="sm">
+      <Button variant="tonal" data-share-allow onClick={() => void allow()}>
+        Allow camera access
+      </Button>
+    </Row>
+  )
+  if (!devices.length)
+    return (
+      <Stack gap="sm" data-share-devices="none">
+        <p className="text-xs text-on-surface-variant">
+          {asked
+            ? 'No cameras or capture cards found.'
+            : 'Allow camera access to see your cameras and capture cards.'}
+        </p>
+        {ask}
+      </Stack>
+    )
+  const chosen = devices.some(d => d.id === options.device) ? options.device : devices[0].id
+  return (
+    <Stack gap="sm" data-share-devices={named ? 'named' : 'unnamed'}>
+      <Choice
+        label="Device"
+        value={chosen ?? undefined}
+        options={devices.map(d => ({ value: d.id, label: d.label }))}
+        onChange={id => change({ device: id })}
+      />
+      {ask}
+    </Stack>
+  )
+}
+
+// The question before a share starts or changes, for the call that holds the media: what to
+// capture and how. Mounted once, beside the call's other prompts.
 export function CallShareSetup() {
   const start = useShareSetup(s => s.start)
   const caps = useCaps()
   const options = useOptions()
   const change = useShareOptions(s => s.change)
+  const onDevice = options.source === 'device'
+  const device = useCaptureDevices(start !== null && onDevice)
   useEffect(() => () => useShareSetup.setState({ start: null }), [])
   if (!start) return null
-  const audio = canShareAudio()
+  const audio = canShareAudio() && !onDevice
   const onClose = () => useShareSetup.setState({ start: null })
   const onShare = () => {
+    const listed = device.devices
+    if (onDevice && listed.length && !listed.some(d => d.id === options.device))
+      change({ device: listed[0].id })
     onClose()
     start()
   }
@@ -102,14 +147,25 @@ export function CallShareSetup() {
     <Dialog title="Share your screen" size="sm" onClose={onClose}>
       <Stack gap="lg">
         <SettingNotes gap="md">
+          <Choice
+            label="Share"
+            value={options.source}
+            options={SOURCE_CHOICES}
+            onChange={source => change({ source })}
+          />
+          {onDevice && <DeviceChoice device={device} />}
+        </SettingNotes>
+        <SettingNotes gap="md">
           <ShareQuality caps={caps} />
         </SettingNotes>
         <SettingSwitch
           label="Share audio"
           hint={
-            audio
-              ? 'Your browser lets you choose whether to include audio when you pick what to share.'
-              : NO_SHARE_AUDIO
+            onDevice
+              ? DEVICE_AUDIO
+              : audio
+                ? 'Your browser lets you choose whether to include audio when you pick what to share.'
+                : NO_SHARE_AUDIO
           }
           value={audio && options.audio}
           disabled={!audio}
@@ -126,7 +182,7 @@ export function CallShareSetup() {
             Cancel
           </Button>
           <Button variant="filled" icon={ScreenShare} data-share-start onClick={onShare}>
-            Choose what to share
+            {onDevice ? 'Share' : 'Choose what to share'}
           </Button>
         </Row>
       </Stack>
@@ -248,7 +304,7 @@ export function ShareControl({
           anchor={menu}
           state={state}
           onStop={() => void call.toggleShare()}
-          onChange={() => void call.changeShare()}
+          onChange={() => useShareSetup.setState({ start: () => void call.changeShare() })}
           onClose={() => setMenu(null)}
         />
       )}
