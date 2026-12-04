@@ -1307,7 +1307,10 @@ mod tests {
         const MAX: u64 = (1 << 53) - 1;
         use serde_json::{Value, json};
         let (state, path) = temp_state("instance_binding_chain").await;
-        let state = crate::api::rare::tests::unlimited(state);
+        let state =
+            crate::api::rare::tests::unlimited(state).with_clock(crate::clock::Clock::fixed(now()));
+        let clock = state.clock.clone();
+        let now = || clock.unix();
         let (addr, server) = serve(state.clone()).await;
         let base = format!("http://{addr}");
         let client = reqwest::Client::new();
