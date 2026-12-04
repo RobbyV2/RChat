@@ -20,7 +20,7 @@ import { LOCAL, type Local } from '../limits'
 import { accountLimits, instanceLocal, userLimitsKey, withChoice } from '../user_limits'
 import type { Preview } from '../files'
 import type { TabLeader } from '../leader'
-import type { P2pNode, Presence, SasView, Status } from '../node'
+import type { P2pNode, Presence, Quantum, SasView, Status } from '../node'
 import type { Calls, CallView } from '../calls'
 import type { LetIn, SearchHit, ServerView, Servers } from '../server'
 import type { IdentityScope } from './scope'
@@ -181,6 +181,7 @@ export interface P2pState {
   card: string | null
   contacts: Contact[]
   presence: Record<string, Presence>
+  quantum: Record<string, Quantum>
   // The emoji check under way with a contact.
   sas: SasView | null
   paused: boolean
@@ -475,6 +476,7 @@ export const initialPeerState = (): P2pState => ({
   card: null,
   contacts: [],
   presence: {},
+  quantum: {},
   sas: null,
   paused: false,
   home: false,

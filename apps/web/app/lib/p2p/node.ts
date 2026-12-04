@@ -28,7 +28,7 @@ import {
 import { hasSecrets, withoutSecrets, type OwnBadge, type P2pStore, type SelfRecord } from './db'
 import { cleanPic, parsePic, picWire, samePic, type P2pPic } from './pictures'
 import { replyPreference, type ReplyPreference } from '../reply_preference'
-import type { Me, Version } from './handshake'
+import type { Me, Remote, Version } from './handshake'
 import {
   bindingProof,
   cleanName,
@@ -54,6 +54,8 @@ import {
   type Profile,
   type Revocation,
   keyBytes,
+  signHcert,
+  upgradeStatement,
 } from './keys'
 import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
@@ -173,7 +175,12 @@ export interface NodeView {
   badge: OwnBadge | null
   // The emoji check under way with a contact, or the one that just ended.
   sas: SasView | null
+  quantum: Record<string, Quantum>
 }
+
+// How a contact's identity stands against a quantum computer: `safe` once it proved itself with
+// its hybrid key here, `rival` when a second, different statement for it arrived.
+export type Quantum = 'safe' | 'rival'
 
 export interface SasView {
   ik: string
@@ -322,6 +329,44 @@ export const budgetFor = (
 }
 
 const HYBRID_META = 'hybrid_devices'
+// Identities that proved themselves with their hybrid key here: the digest of that key, and when
+// a different statement for one of them arrived.
+const PINS_META = 'identity_pins'
+const RIVALS_META = 'identity_rivals'
+
+// The newest `kept` pins in `store`, and the rivals flagged for them.
+const readPins = async (store: P2pStore, kept: number) => {
+  const pins = new Map<string, string>()
+  const rivals = new Map<string, number>()
+  const stored = await store.meta<unknown>(PINS_META)
+  if (isRecord(stored))
+    for (const [ik, hk] of Object.entries(stored).slice(-kept))
+      if (typeof hk === 'string') pins.set(ik, hk)
+  const flagged = await store.meta<unknown>(RIVALS_META)
+  if (isRecord(flagged))
+    for (const [ik, at] of Object.entries(flagged))
+      if (Number.isSafeInteger(at) && pins.has(ik)) rivals.set(ik, at as number)
+  return { pins, rivals }
+}
+
+const quantumOf = (
+  iks: Iterable<string>,
+  pins: Map<string, string>,
+  rivals: Map<string, number>
+) => {
+  const out: Record<string, Quantum> = {}
+  for (const ik of iks) {
+    if (rivals.has(ik)) out[ik] = 'rival'
+    else if (pins.has(ik)) out[ik] = 'safe'
+  }
+  return out
+}
+
+// What the node of `store` holds about identities `iks`, for a tab that only reads it.
+export const storedQuantum = async (store: P2pStore, iks: Iterable<string>) => {
+  const { pins, rivals } = await readPins(store, Number.MAX_SAFE_INTEGER)
+  return quantumOf(iks, pins, rivals)
+}
 
 export class P2pNode {
   status: Status = 'starting'
@@ -332,6 +377,12 @@ export class P2pNode {
   private dialing = new Set<string>()
   // Devices that completed a hybrid handshake with us: a classical one from them is refused.
   private hybrid = new Set<string>()
+  // Identities pinned at their hybrid key (the digest of it), oldest first: only their hybrid
+  // proofs, with that key, are taken from then on.
+  private pins = new Map<string, string>()
+  private rivals = new Map<string, number>()
+  // Our hybrid proof, made once per device key.
+  private proof: { dk: string; hybrid: Me['hybrid'] } | null = null
   // Peer ids that closed on a hybrid first message, until when the classical one is offered.
   private classicalUntil = new Map<string, number>()
   private dials = new Map<string, DialState>()
@@ -397,6 +448,9 @@ export class P2pNode {
     if (Array.isArray(hybrid))
       for (const dk of hybrid.slice(-node.limits.hybridKept))
         if (typeof dk === 'string') node.hybrid.add(dk)
+    const { pins, rivals } = await readPins(deps.store, node.limits.hybridKept)
+    node.pins = pins
+    node.rivals = rivals
     const dropped = await deps.store.meta<number>('dropped')
     node.dropped = Number.isSafeInteger(dropped) ? (dropped as number) : 0
     return node
@@ -580,6 +634,7 @@ export class P2pNode {
       replyPreference: this.replyPreference,
       contacts: [...this.contacts.values()],
       presence,
+      quantum: quantumOf(this.contacts.keys(), this.pins, this.rivals),
       dropped: this.dropped,
       movedAt: this.self.moved?.at ?? null,
       movingAt: this.self.moving?.at ?? null,
@@ -847,7 +902,50 @@ export class P2pNode {
   }
 
   private me(): Me {
-    return { dk: this.self.dk, cert: this.self.cert, peer: this.peerId }
+    return { dk: this.self.dk, cert: this.self.cert, peer: this.peerId, hybrid: this.hybridMe() }
+  }
+
+  // Our identity's upgrade statement and our hybrid device certificate; none on a device that
+  // moved away or holds no identity key.
+  private hybridMe(): Me['hybrid'] {
+    const dk = this.dk
+    if (this.proof?.dk === dk) return this.proof.hybrid
+    const { ik } = this.self
+    const hybrid =
+      this.self.moved || !hasSecrets(this.self)
+        ? null
+        : { up: upgradeStatement(ik), hcert: signHcert(ik, this.self.dk) }
+    this.proof = { dk, hybrid }
+    return hybrid
+  }
+
+  // Whether a session's proof holds against what we pinned: a classical one from a device or an
+  // identity that proved itself hybrid is refused, and a hybrid one only with the key we pinned
+  // first. A different key is recorded as a rival and refused.
+  private agrees(r: Remote, v: Version) {
+    const pin = this.pins.get(r.ik)
+    if (v === 1) return !this.hybrid.has(r.dk) && pin === undefined
+    if (r.hk === null) return false
+    if (pin === undefined || pin === r.hk) return true
+    if (!this.rivals.has(r.ik)) {
+      this.rivals.set(r.ik, this.clock.now())
+      void this.deps.store.setMeta(RIVALS_META, Object.fromEntries(this.rivals)).catch(() => {})
+      this.changed()
+    }
+    return false
+  }
+
+  // Pins identity `ik` at its hybrid key `hk`, the first time it proves itself with it.
+  private pinIdentity(ik: string, hk: string | null) {
+    if (hk === null || this.pins.has(ik)) return
+    this.pins.set(ik, hk)
+    if (this.pins.size > this.limits.hybridKept) {
+      const oldest =
+        [...this.pins.keys()].find(x => !this.contacts.has(x)) ?? this.pins.keys().next().value
+      if (oldest !== undefined) this.pins.delete(oldest)
+    }
+    void this.deps.store.setMeta(PINS_META, Object.fromEntries(this.pins)).catch(() => {})
+    if (this.contacts.has(ik)) this.changed()
   }
 
   private isBanned(key: string) {
@@ -913,7 +1011,7 @@ export class P2pNode {
     role: 'initiator' | 'responder',
     pipe: Pipe,
     expect: string | null,
-    version: Version = this.versionFor(pipe.remote)
+    version: Version = this.versionFor(pipe.remote, expect)
   ) {
     return {
       role,
@@ -924,8 +1022,8 @@ export class P2pNode {
       limits: this.deps.session,
       // A device that moved away is let through only to hear that it moved (our hello says so),
       // then refused.
-      admit: (r: { ik: string; dk: string }, v: Version) =>
-        !(v === 1 && this.hybrid.has(r.dk)) &&
+      admit: (r: Remote, v: Version) =>
+        this.agrees(r, v) &&
         r.ik !== this.ik &&
         !this.isBanned(r.ik) &&
         this.contacts.get(r.ik)?.state !== 'blocked' &&
@@ -951,7 +1049,10 @@ export class P2pNode {
   private ready(s: Session) {
     this.pending.delete(s)
     const dk = s.remote?.dk as string
-    if (s.version === 2) this.pinHybrid(dk)
+    if (s.version === 2 && s.remote) {
+      this.pinHybrid(dk)
+      this.pinIdentity(s.remote.ik, s.remote.hk)
+    }
     const other = this.sessions.get(dk)
     if (other && other !== s) {
       // Both sides dialed at once: keep the session the lower peer id started, on both ends. A
@@ -1534,8 +1635,10 @@ export class P2pNode {
     return [...this.sessions.values()].some(x => !this.isKept(x))
   }
 
-  // The handshake version to offer a peer id: the hybrid one, unless it closed on that lately.
-  private versionFor(peer: string): Version {
+  // The handshake version to offer a peer id: the hybrid one, unless it closed on that lately and
+  // the identity we expect there never proved itself hybrid.
+  private versionFor(peer: string, expect: string | null = null): Version {
+    if (expect !== null && this.pins.has(expect)) return 2
     const until = this.classicalUntil.get(peer)
     if (until === undefined) return 2
     if (until > this.clock.now()) return 1
@@ -1554,9 +1657,11 @@ export class P2pNode {
   }
 
   // A peer that closed on our hybrid first message without answering runs a release that speaks
-  // only the classical version: it gets that one for a while.
-  private spokeClassical(s: Session, pipe: Pipe) {
+  // only the classical version: it gets that one for a while, unless the identity we expect
+  // there proved itself hybrid.
+  private spokeClassical(s: Session, pipe: Pipe, expect: string | null = null) {
     if (s.role !== 'initiator' || s.answered || s.offered !== 2) return false
+    if (expect !== null && this.pins.has(expect)) return false
     this.classicalUntil.set(pipe.remote, this.clock.now() + this.limits.classicalMs)
     return true
   }
@@ -1658,7 +1763,7 @@ export class P2pNode {
     return new Promise<'ok' | 'failed' | 'classical'>(resolve => {
       const s = new Session(this.sessionOpts('initiator', pipe, ik))
       s.onReady(() => resolve('ok'))
-      s.onClose(() => resolve(this.spokeClassical(s, pipe) ? 'classical' : 'failed'))
+      s.onClose(() => resolve(this.spokeClassical(s, pipe, ik) ? 'classical' : 'failed'))
       this.run(s)
     })
   }

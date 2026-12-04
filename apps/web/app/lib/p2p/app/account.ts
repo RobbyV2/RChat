@@ -31,7 +31,7 @@ import { PingLog } from '../ping_log'
 import { freeSpace, storageSpace } from '../files'
 import { deviceKeys, pausesHidden } from '../../platform'
 import { TabLeader, webLeaderDeps } from '../leader'
-import { P2pNode, squatted, type Visibility } from '../node'
+import { P2pNode, squatted, storedQuantum, type Visibility } from '../node'
 import { PeerTransport } from '../transport'
 import { PipeDialer, withPipes, type PipeSocket } from '../pipe'
 import { hidesIp } from '../../relays'
@@ -179,6 +179,7 @@ export function createAccountPart(
       fingerprint: fingerprint(v.ik),
       contacts: v.contacts,
       presence: v.presence,
+      quantum: v.quantum,
       sas: v.sas,
       paused: n.paused,
       dropped: v.dropped,
@@ -291,6 +292,17 @@ export function createAccountPart(
       useP2p.setState({ seal: { everything, available, durable, sealedAny, replacing: rekey } })
   }
 
+  const readContacts = async (s: P2pStore) => {
+    const contacts = await s.contacts()
+    return {
+      contacts,
+      quantum: await storedQuantum(
+        s,
+        contacts.map(c => c.ik)
+      ),
+    }
+  }
+
   // Another tab runs P2P: this one opens the database to show what is stored, and reloads when
   // the leader says something changed.
   const read = async (username: string, live: () => boolean) => {
@@ -336,20 +348,21 @@ export function createAccountPart(
               if (state.reader?.store === s) await parts.dms.refreshRoom(room)
             })
             .catch(() => {})
-          void s.contacts().then(
-            contacts => state.reader?.store === s && useP2p.setState({ contacts }),
+          void readContacts(s).then(
+            got => state.reader?.store === s && useP2p.setState(got),
             () => {}
           )
         }
         put.data(ch)
         ch.postMessage({ ask: 'call' })
       }
-      const contacts = await s.contacts()
+      const { contacts, quantum } = await readContacts(s)
       if (!live() || state.reader?.store !== s) return
       useP2p.setState({
         reader: true,
         me: state.reader!.me,
         contacts,
+        quantum,
         ik: state.reader!.me,
         name: self.profile.name,
         fingerprint: fingerprint(state.reader!.me),

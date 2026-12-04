@@ -12,6 +12,18 @@ import {
 } from '../p2p/node'
 import type { ChannelLike, LockLike } from '../p2p/leader'
 import type { Clock, Pipe } from '../p2p/session'
+import { b64u, canonicalBytes, concat, utf8 } from '../p2p/canonical'
+import {
+  TAG,
+  UPGRADE_CONTEXT,
+  hybridPublicOf,
+  hybridSign,
+  keyId,
+  sign,
+  type Hcert,
+  type KeyPair,
+} from '../p2p/keys'
+import { SUITE } from '../crypto/suite'
 
 // In-memory transport for P2P tests: a pair of pipes with optional delay, tampering and
 // partitions, and a manual clock.
@@ -366,4 +378,44 @@ export const bus = () => {
     chans.add(c)
     return c
   }
+}
+
+const be32 = (n: number) => {
+  const out = new Uint8Array(4)
+  new DataView(out.buffer).setUint32(0, n)
+  return out
+}
+
+// What someone who forged identity `ik`'s Ed25519 key could present: a statement for a hybrid key
+// that holds that Ed25519 key and the lattice key of `other`, and a hybrid certificate for device
+// `dk` signed by it.
+export const rivalProof = (ik: KeyPair, other: KeyPair, dk: KeyPair) => {
+  const key = concat(new Uint8Array([SUITE.h1]), ik.pk, hybridPublicOf(other.sk).subarray(33))
+  const signs = (msg: Uint8Array) =>
+    concat(
+      new Uint8Array([SUITE.h1]),
+      sign(ik.sk, concat(utf8('rchat-h1-sig\0'), msg)),
+      hybridSign(other.sk, msg).subarray(65)
+    )
+  const context = utf8(UPGRADE_CONTEXT)
+  const message = concat(
+    utf8('rchat-upgrade1\0'),
+    be32(context.length),
+    context,
+    ik.pk,
+    be32(key.length),
+    key
+  )
+  const up = concat(key, new Uint8Array([SUITE.c1]), sign(ik.sk, message), signs(message))
+  const body = {
+    v: 1 as const,
+    ik: keyId(ik.pk),
+    dk: keyId(dk.pk),
+    dkh: b64u(hybridPublicOf(dk.sk)),
+  }
+  const hcert: Hcert = {
+    ...body,
+    sig: b64u(signs(concat(utf8(TAG.hcert), canonicalBytes(body)))),
+  }
+  return { up, hcert }
 }

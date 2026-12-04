@@ -1,8 +1,26 @@
 import { sha256 } from '../crypto/hash'
-import { classical, keyOk, signer, verify as verifyStrict, verifyCofactored } from '../crypto/sig'
-import { SUITE } from '../crypto/suite'
+import {
+  classical,
+  keyOk,
+  pinned,
+  signer,
+  verify as verifyStrict,
+  verifyCofactored,
+  verifyUnder,
+} from '../crypto/sig'
+import { SUITE, isRefused } from '../crypto/suite'
 import { isRecord } from '../bytes'
-import { b64u, bytesOf, canonicalBytes, concat, nfc, randomBytes, utf8, isInt } from './canonical'
+import {
+  b64u,
+  bytesOf,
+  canonicalBytes,
+  concat,
+  fromB64u,
+  nfc,
+  randomBytes,
+  utf8,
+  isInt,
+} from './canonical'
 
 // Identity key (IK): the long-term "who"; its id is the base64url public key (43 chars).
 // Device key (DK): one per browser profile; it runs handshakes and signs events. The IK
@@ -17,6 +35,7 @@ export const TAG = {
   peer: 'rchat-p2p-peer\0',
   bind: 'rchat-p2p-bind1\0',
   offer: 'rchat-p2p-offer1\0',
+  hcert: 'rchat-p2p-hcert1\0',
 } as const
 
 export interface KeyPair {
@@ -144,6 +163,109 @@ export const verifyCert = (x: unknown, ik?: string): x is Cert => {
     return false
   }
 }
+
+// ----- Hybrid keys -----
+
+// Every identity and device key also has a hybrid key (Ed25519 and ML-DSA-65): the hybrid key of
+// the same seed, which holds the same Ed25519 key, so ids stay what they are. An identity's
+// upgrade statement binds its hybrid key to its id; a hybrid device certificate, signed by the
+// identity's hybrid key, binds a device's hybrid key to the device. A peer that has met the
+// statement takes only hybrid proofs from that identity from then on.
+
+export const UPGRADE_CONTEXT = 'rchat-p2p-upgrade1\0'
+
+const hybridSigned = <T>(sk: Uint8Array, use: (key: ReturnType<typeof signer>) => T): T => {
+  const key = signer(SUITE.h1, sk)
+  try {
+    return use(key)
+  } finally {
+    key.free()
+  }
+}
+
+// The hybrid key of a seed, with its suite id.
+export const hybridPublicOf = (sk: Uint8Array) => hybridSigned(sk, key => key.publicKey())
+
+// A hybrid signature with the key of seed `sk`, with its suite id.
+export const hybridSign = (sk: Uint8Array, msg: Uint8Array) =>
+  hybridSigned(sk, key => key.sign(msg))
+
+// Base64url text as bytes, of any length; null when it is not base64url.
+const anyBytes = (text: string) => {
+  try {
+    return fromB64u(text)
+  } catch {
+    return null
+  }
+}
+
+// The statement that moves identity `ik` to its hybrid key.
+export const upgradeStatement = (ik: KeyPair) => pinned.statement(utf8(UPGRADE_CONTEXT), ik.sk)
+
+export interface Hcert {
+  v: 1
+  ik: string
+  dk: string
+  // The device's hybrid key, with its suite id.
+  dkh: string
+  sig: string
+}
+
+const hcertBody = ({ v, ik, dk, dkh }: Hcert) => ({ v, ik, dk, dkh })
+
+export const signHcert = (ik: KeyPair, dk: KeyPair): Hcert => {
+  const body = {
+    v: 1 as const,
+    ik: keyId(ik.pk),
+    dk: keyId(dk.pk),
+    dkh: b64u(hybridPublicOf(dk.sk)),
+  }
+  return { ...body, sig: b64u(hybridSign(ik.sk, concat(utf8(TAG.hcert), canonicalBytes(body)))) }
+}
+
+const isHcert = (x: unknown): x is Hcert =>
+  isRecord(x) &&
+  onlyKeys(x, ['v', 'ik', 'dk', 'dkh', 'sig']) &&
+  x.v === 1 &&
+  isKeyId(x.ik) &&
+  isKeyId(x.dk) &&
+  typeof x.dkh === 'string' &&
+  typeof x.sig === 'string'
+
+export interface HybridProof {
+  // The identity's key as a peer pins it: its hybrid key, with its suite id.
+  pin: Uint8Array
+  // The device's hybrid key, with its suite id.
+  dkh: Uint8Array
+}
+
+// What a statement and a hybrid device certificate prove about device `dk` of identity `ik`: the
+// identity's hybrid key and the device's. Null when either fails.
+export const verifyHybrid = (
+  ik: string,
+  dk: string,
+  statement: Uint8Array,
+  hcert: unknown
+): HybridProof | null => {
+  const name = keyBytes(ik)
+  if (!name || !isHcert(hcert) || hcert.ik !== ik || hcert.dk !== dk) return null
+  const pin = pinned.upgrade(classical(name), utf8(UPGRADE_CONTEXT), statement)
+  if (isRefused(pin)) return null
+  const dkh = anyBytes(hcert.dkh)
+  const sig = anyBytes(hcert.sig)
+  const named = keyBytes(dk)
+  if (!dkh || !sig || !named || dkh[0] !== SUITE.h1 || !keyOk(dkh)) return null
+  if (!dkh.subarray(1, 33).every((b, i) => b === named[i])) return null
+  const signed = pinned.verify(pin, concat(utf8(TAG.hcert), canonicalBytes(hcertBody(hcert))), sig)
+  return signed.ok ? { pin, dkh } : null
+}
+
+// A hybrid signature by a device's hybrid key.
+export const verifyHybridSig = (dkh: Uint8Array, msg: Uint8Array, sig: Uint8Array) =>
+  verifyUnder(SUITE.h1, dkh, msg, sig).ok
+
+// The digest a peer keeps of an identity's pinned hybrid key.
+export const pinDigest = (pin: Uint8Array) => b64u(sha256(pin))
 
 // ----- Device revocation -----
 

@@ -13,6 +13,7 @@ import {
   knownFrame,
   parseData,
   Reassembler,
+  HANDSHAKE_WIRE_MAX,
   WIRE_MAX,
   type Message,
 } from './frames'
@@ -144,7 +145,8 @@ export class Session {
       if (this.state === 'closed') return
       // Checked before queuing, so a waiting frame holds at most frameBacklogBytes behind it.
       const cost = Math.max(data.byteLength, this.limits.frameCost)
-      if (data.byteLength > WIRE_MAX || this.queued + cost > this.limits.frameBacklogBytes)
+      const max = this.state === 'handshake' ? HANDSHAKE_WIRE_MAX : WIRE_MAX
+      if (data.byteLength > max || this.queued + cost > this.limits.frameBacklogBytes)
         return this.close(this.state === 'ready' ? 'strikes' : 'handshake')
       this.queued += cost
       this.rxChain = this.rxChain
@@ -532,17 +534,22 @@ export class Session {
         await this.send({ t: 'rk2', h: b64u(await resp.h1(h)) })
       } else if (msg.t === 'rk2' && this.rekeying?.init) {
         const r = await this.rekeying.init.h2(h)
-        if (r.remote.dk !== this.remote.dk) return this.close('strikes')
+        if (!this.same(r.remote)) return this.close('strikes')
         await this.send({ t: 'rk3', h: b64u(r.h3) })
         this.switchKeys(r)
       } else if (msg.t === 'rk3' && this.rekeying?.resp) {
         const r = await this.rekeying.resp.h3(h)
-        if (r.remote.dk !== this.remote.dk) return this.close('strikes')
+        if (!this.same(r.remote)) return this.close('strikes')
         this.switchKeys(r)
       } else return this.strike(unentitled('rekey'))
     } catch {
       this.close('strikes')
     }
+  }
+
+  // A rekey proves the same device, and the same hybrid identity key.
+  private same(r: Remote) {
+    return r.dk === this.remote?.dk && r.hk === this.remote.hk
   }
 
   // A rekey that never finishes leaves the two sides unsure which keys are next: drop the

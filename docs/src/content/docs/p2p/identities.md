@@ -17,6 +17,12 @@ A P2P identity is an Ed25519 key pair that lives in the browser. It belongs to n
 
 An identity made with a recovery phrase has a key chain: a creation record signed by the identity key and the recovery key, then up to 8 chain records, each signed by the recovery key in force at that point. The chain lets the owner replace and revoke keys from the phrase. An identity made without a recovery phrase lives only on its devices, and an encrypted export from Sync config moves it to another device.
 
+## Hybrid keys
+
+Each identity key and device key also has a hybrid key (Ed25519 and ML-DSA-65) made from the same seed. It holds the same Ed25519 key, so ids do not change. The identity's upgrade statement binds the two: the identity key signs the hybrid key, and the hybrid key signs back under the context `rchat-p2p-upgrade1`. A hybrid device certificate `{v, ik, dk, dkh}`, signed by the hybrid identity key, binds a device key to its hybrid key.
+
+Both travel in the hybrid handshake ([Rooms](/docs/p2p/rooms/)). A device keeps each identity at the first hybrid key it showed. From then on, a classical handshake from any device of that identity is refused, and so is a second, different statement, which the verify dialog shows as a warning. The verify dialog marks a contact quantum-safe once its identity has shown its hybrid key.
+
 Every signature covers a domain tag and the canonical JSON of the record. A signature made for one kind of record never verifies as another. Canonical JSON is the RFC 8785 subset in `canonical.ts`: keys sorted by UTF-16 code units, no whitespace, integers only within 2^53 - 1, and strings in NFC. Records that break these rules are refused.
 
 | Tag                                                                                                 | Signed record                                                                                     |

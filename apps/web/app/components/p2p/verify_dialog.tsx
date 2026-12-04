@@ -26,6 +26,7 @@ function VerifyDialogBody({ ik, tab }: { ik: string; tab?: VerifyMode }) {
   const contact = useP2p(s => s.contacts.find(c => c.ik === ik))
   const me = useP2p(s => s.ik)
   const sas = useP2p(s => s.sas)
+  const quantum = useP2p(s => s.quantum[ik])
   const all = useP2p(s => s.contacts)
   const streamer = useStore(s => s.streamer)
   const [mode, setMode] = useState<VerifyMode>(tab ?? 'number')
@@ -50,6 +51,20 @@ function VerifyDialogBody({ ik, tab }: { ik: string; tab?: VerifyMode }) {
           <Name of={p2pName(displayName(contact))} look="min-w-0 truncate font-medium" />
           <span className="text-sm text-on-surface-variant">{shieldText(shield)}</span>
         </Row>
+        {quantum === 'rival' ? (
+          <Surface role="alert" pad="md" tone="error" radius="lg" data-quantum="rival">
+            <p className="text-sm">
+              A second quantum-safe key for this contact was refused. Compare the safety number in
+              person before you trust it.
+            </p>
+          </Surface>
+        ) : (
+          <p className="text-sm text-on-surface-variant" data-quantum={quantum ?? 'no'}>
+            {quantum === 'safe'
+              ? 'Quantum-safe: their app showed a post-quantum key for this contact.'
+              : 'Not quantum-safe: their app has not shown a post-quantum key yet.'}
+          </p>
+        )}
         {contact.warning && (
           <Surface role="alert" pad="md" tone="error" radius="lg">
             <p className="text-sm">

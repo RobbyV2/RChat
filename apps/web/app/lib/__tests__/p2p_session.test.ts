@@ -1,5 +1,18 @@
 import { describe, expect, test } from 'bun:test'
-import { keyId, newKeyPair, peerId, signCert, withSuffix, type KeyPair } from '../p2p/keys'
+import {
+  hybridPublicOf,
+  keyId,
+  newKeyPair,
+  peerId,
+  pinDigest,
+  signCert,
+  signHcert,
+  upgradeStatement,
+  verifyHybrid,
+  withSuffix,
+  type KeyPair,
+} from '../p2p/keys'
+import { b64u } from '../p2p/canonical'
 import { HandshakeError, Initiator, Responder, type Me } from '../p2p/handshake'
 import {
   chunk,
@@ -10,6 +23,7 @@ import {
   encodeFrame,
   knownFrame,
   FrameType,
+  HANDSHAKE_WIRE_MAX,
   MESSAGE_MAX,
   parseData,
   Reassembler,
@@ -17,12 +31,18 @@ import {
 } from '../p2p/frames'
 import { realClock, Session, type SessionOpts } from '../p2p/session'
 import { LOCAL } from '../p2p/limits'
-import { ManualClock, pipePair, settle, waitFor } from './p2p_net'
+import { ManualClock, pipePair, rivalProof, settle, waitFor } from './p2p_net'
 
-const device = (suffix = 0): Me & { ik: KeyPair } => {
+const device = (suffix = 0): Me & { ik: KeyPair; hybrid: NonNullable<Me['hybrid']> } => {
   const ik = newKeyPair()
   const dk = newKeyPair()
-  return { ik, dk, cert: signCert(ik, dk.pk, 1, 'test'), peer: withSuffix(peerId(dk.pk), suffix) }
+  return {
+    ik,
+    dk,
+    cert: signCert(ik, dk.pk, 1, 'test'),
+    peer: withSuffix(peerId(dk.pk), suffix),
+    hybrid: { up: upgradeStatement(ik), hcert: signHcert(ik, dk) },
+  }
 }
 
 const fails = async (p: Promise<unknown>) => {
@@ -67,9 +87,50 @@ describe('handshake', () => {
       const b = await resp.h3(a.h3)
       expect([a.version, b.version]).toEqual([version, version])
       expect(eq(a.keys.send, b.keys.recv) && eq(a.keys.bulkRecv, b.keys.bulkSend)).toBe(true)
-      expect(h1.length + h2.length).toBeLessThan(version === 2 ? 4200 : 1000)
+      expect(h1.length + h2.length).toBeLessThan(version === 2 ? 30_000 : 1000)
     }
     expect(new Initiator(i, r.peer).version).toBe(2)
+  })
+
+  test('a hybrid proof holds only for its own identity, device and key', async () => {
+    const i = device()
+    const other = device()
+    const [ik, dk] = [keyId(i.ik.pk), keyId(i.dk.pk)]
+    const { up, hcert } = i.hybrid
+    const proof = verifyHybrid(ik, dk, up, hcert)
+    expect(proof?.dkh).toEqual(hybridPublicOf(i.dk.sk))
+    expect(verifyHybrid(keyId(other.ik.pk), dk, up, hcert)).toBeNull()
+    expect(verifyHybrid(ik, keyId(other.dk.pk), up, hcert)).toBeNull()
+    expect(verifyHybrid(ik, dk, other.hybrid.up, hcert)).toBeNull()
+    const swapped = { ...hcert, dkh: b64u(hybridPublicOf(other.dk.sk)) }
+    expect(verifyHybrid(ik, dk, up, swapped)).toBeNull()
+    expect(verifyHybrid(ik, dk, up.subarray(1), hcert)).toBeNull()
+    // A second statement for the same Ed25519 key holds on its own, at another key.
+    const rival = rivalProof(i.ik, newKeyPair(), i.dk)
+    const second = verifyHybrid(ik, dk, rival.up, rival.hcert)
+    expect(second && pinDigest(second.pin) !== pinDigest(proof!.pin)).toBe(true)
+    expect(verifyHybrid(ik, dk, rival.up, hcert)).toBeNull()
+
+    const r = device(2)
+    const init = new Initiator(i, r.peer)
+    const resp = new Responder(r, i.peer)
+    const a = await init.h2(await resp.h1(init.h1()))
+    const b = await resp.h3(a.h3)
+    expect(a.remote.hk).toBe(
+      pinDigest(verifyHybrid(keyId(r.ik.pk), keyId(r.dk.pk), r.hybrid.up, r.hybrid.hcert)!.pin)
+    )
+    expect(b.remote.hk).toBe(pinDigest(proof!.pin))
+    const init1 = new Initiator(i, r.peer, 'peer', 1)
+    const a1 = await init1.h2(await new Responder(r, i.peer).h1(init1.h1()))
+    expect(a1.remote.hk).toBeNull()
+  })
+
+  test('a device without a hybrid proof runs only the classical version', async () => {
+    const i = { ...device(), hybrid: null }
+    const r = device(2)
+    expect(new Initiator(i, r.peer).version).toBe(1)
+    const bare = new Responder({ ...r, hybrid: null }, i.peer)
+    expect(await fails(bare.h1(new Initiator(device(), r.peer).h1()))).toBe(true)
   })
 
   test('a responder that takes only the classical version refuses the hybrid one', async () => {
@@ -169,10 +230,15 @@ describe('frames', () => {
     expect(decodeFrame(new Uint8Array([9, 0, 0, 0, 0])).type).toBe(9)
     expect(knownFrame(9)).toBe(false)
     expect(knownFrame(FrameType.Data)).toBe(true)
+    // A handshake frame may be larger than a data frame.
+    expect(decodeFrame(encodeFrame(FrameType.H3, new Uint8Array(40 * 1024))).payload.length).toBe(
+      40 * 1024
+    )
     const bad = [
       new Uint8Array([1, 0, 0]),
       new Uint8Array([1, 0, 0, 0, 4, 1, 2, 3]),
       encodeFrame(FrameType.Data, new Uint8Array(17 * 1024)),
+      encodeFrame(FrameType.H2, new Uint8Array(HANDSHAKE_WIRE_MAX - 4)),
     ]
     for (const b of bad) {
       let threw = false

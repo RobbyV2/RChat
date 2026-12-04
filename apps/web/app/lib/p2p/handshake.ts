@@ -14,8 +14,22 @@ import {
   randomBytes,
   utf8,
 } from './canonical'
-import { gcmOpen, gcmSeal, nonceOf } from './frames'
-import { baseId, keyBytes, peerId, sign, verify, verifyCert, type Cert, type KeyPair } from './keys'
+import { gcmOpen, gcmSeal, HANDSHAKE_MAX, nonceOf } from './frames'
+import {
+  baseId,
+  hybridSign,
+  keyBytes,
+  peerId,
+  pinDigest,
+  sign,
+  verify,
+  verifyCert,
+  verifyHybrid,
+  verifyHybridSig,
+  type Cert,
+  type Hcert,
+  type KeyPair,
+} from './keys'
 import { NONCE_LEN } from './acl/rules'
 
 // SIGMA-I over the PeerJS data channel. The signaling server relays the SDP and
@@ -32,8 +46,10 @@ import { NONCE_LEN } from './acl/rules'
 //   traffic keys = HKDF-H(ss, H(T2 || H3), tx) -> k_i2r || k_r2i
 //
 // Version 2 exchanges an X-Wing key and hashes with SHA-512, so traffic recorded today stays
-// private against a quantum computer. Version 1 is X25519 with SHA-256 (the ciphertext is the
-// responder's ephemeral public key), for peers that speak no other.
+// private against a quantum computer, and proves each side with hybrid keys: the box carries the
+// identity's upgrade statement and hybrid device certificate (keys.ts), and sigR and sigI are
+// signatures by the device's hybrid key. Version 1 is X25519 with SHA-256 (the ciphertext is the
+// responder's ephemeral public key) and Ed25519 device signatures, for peers that speak no other.
 
 export type Purpose = 'peer' | 'rekey'
 
@@ -83,12 +99,17 @@ export interface Me {
   cert: Cert
   // The peer id we are registered under, suffix included.
   peer: string
+  // Our identity's upgrade statement and our hybrid device certificate; null on a device without
+  // the identity key, which runs only version 1.
+  hybrid: { up: Uint8Array; hcert: Hcert } | null
 }
 
 export interface Remote {
   cert: Cert
   ik: string
   dk: string
+  // Version 2: the digest of the identity's hybrid key its statement pins (keys.ts `pinDigest`).
+  hk: string | null
 }
 
 export interface Keys {
@@ -110,7 +131,6 @@ const fail = (why: string): never => {
   throw new HandshakeError(why)
 }
 
-const HS_MAX = 4096
 const enc = (s: string) => utf8(s)
 
 const withSuite = (suite: SuiteId, raw: Uint8Array) => {
@@ -121,7 +141,7 @@ const withSuite = (suite: SuiteId, raw: Uint8Array) => {
 }
 
 const parse = (bytes: Uint8Array, keys: string[]) => {
-  if (bytes.length > HS_MAX) fail('handshake too large')
+  if (bytes.length > HANDSHAKE_MAX) fail('handshake too large')
   let v: unknown
   try {
     v = parseCanonicalBytes(bytes)
@@ -152,25 +172,63 @@ const traffic = (
     : { send: r2i, recv: i2r, bulkSend: br2i, bulkRecv: bi2r }
 }
 
-const authBox = async (key: Uint8Array, counter: number, cert: Cert, sig: Uint8Array) =>
-  gcmSeal(key, nonceOf(counter), canonicalBytes({ cert, sig: b64u(sig) }))
+// Signs `msg` as this device under the version's keys.
+const signAs = (version: Version, me: Me, msg: Uint8Array) =>
+  version === 2 ? hybridSign(me.dk.sk, msg) : sign(me.dk.sk, msg)
 
-const openAuth = async (key: Uint8Array, counter: number, box: unknown) => {
+const authBox = async (
+  version: Version,
+  key: Uint8Array,
+  counter: number,
+  me: Me,
+  sig: Uint8Array
+) => {
+  const body =
+    version === 2 && me.hybrid
+      ? { cert: me.cert, up: b64u(me.hybrid.up), hcert: me.hybrid.hcert, sig: b64u(sig) }
+      : { cert: me.cert, sig: b64u(sig) }
+  return gcmSeal(key, nonceOf(counter), canonicalBytes(body))
+}
+
+interface Opened {
+  cert: Cert
+  hk: string | null
+  // Whether the device signed `msg` under the version's keys.
+  signed(msg: Uint8Array): boolean
+}
+
+const openAuth = async (
+  version: Version,
+  key: Uint8Array,
+  counter: number,
+  box: unknown
+): Promise<Opened> => {
   let raw: Uint8Array
   try {
     raw = await gcmOpen(key, nonceOf(counter), b64Bytes(box))
   } catch {
     return fail('handshake did not decrypt')
   }
-  const v = parse(raw, ['cert', 'sig'])
-  if (!verifyCert(v.cert)) fail('bad certificate')
-  const sig = bytesOf(v.sig, 64)
-  if (!sig) fail('bad signature')
-  return { cert: v.cert as Cert, sig: sig as Uint8Array }
+  const v = parse(raw, version === 2 ? ['cert', 'up', 'hcert', 'sig'] : ['cert', 'sig'])
+  if (!verifyCert(v.cert)) return fail('bad certificate')
+  const cert = v.cert
+  const sig = b64Bytes(v.sig)
+  if (version === 1) {
+    if (sig.length !== 64) return fail('bad signature')
+    const dk = keyBytes(cert.dk) as Uint8Array
+    return { cert, hk: null, signed: msg => verify(dk, msg, sig) }
+  }
+  const proof = verifyHybrid(cert.ik, cert.dk, b64Bytes(v.up), v.hcert)
+  if (!proof) return fail('bad hybrid proof')
+  return {
+    cert,
+    hk: pinDigest(proof.pin),
+    signed: msg => verifyHybridSig(proof.dkh, msg, sig),
+  }
 }
 
 const b64Bytes = (x: unknown): Uint8Array => {
-  if (typeof x !== 'string' || x.length > HS_MAX) return fail('malformed handshake')
+  if (typeof x !== 'string' || x.length > HANDSHAKE_MAX) return fail('malformed handshake')
   try {
     return fromB64u(x)
   } catch {
@@ -187,14 +245,18 @@ export class Initiator {
   private h1Bytes: Uint8Array | null = null
   private done = false
 
+  readonly version: Version
+
   constructor(
     private me: Me,
     // The peer id we dialed.
     private dialed: string,
     private purpose: Purpose = 'peer',
-    readonly version: Version = 2
+    // Version 2 needs our hybrid proof; without it the classical version runs.
+    version: Version = 2
   ) {
-    this.p = PARAMS[version]
+    this.version = me.hybrid ? version : 1
+    this.p = PARAMS[this.version]
     this.e = ephemeral(this.p.suite)
   }
 
@@ -222,17 +284,19 @@ export class Initiator {
       const ss = secret
       const t1 = digest(p.hash, concat(this.h1Bytes as Uint8Array, c, nr))
       const k = hsKey(p, ss, t1)
-      const { cert, sig } = await openAuth(k, 0, v.box)
+      const { cert, hk, signed } = await openAuth(this.version, k, 0, v.box)
       const dk = keyBytes(cert.dk) as Uint8Array
       if (peerId(dk) !== baseId(this.dialed)) fail('wrong peer')
-      const signed = concat(enc(`${p.auth}R`), t1, enc(this.me.peer), enc(this.dialed))
-      if (!verify(dk, signed, sig)) fail('bad responder signature')
+      if (!signed(concat(enc(`${p.auth}R`), t1, enc(this.me.peer), enc(this.dialed))))
+        fail('bad responder signature')
       const t2 = digest(p.hash, concat(t1, bytes))
-      const sigI = sign(this.me.dk.sk, concat(enc(`${p.auth}I`), t2))
-      const h3 = canonicalBytes({ box: b64u(await authBox(k, 1, this.me.cert, sigI)) })
+      const sigI = signAs(this.version, this.me, concat(enc(`${p.auth}I`), t2))
+      const h3 = canonicalBytes({
+        box: b64u(await authBox(this.version, k, 1, this.me, sigI)),
+      })
       const keys = traffic(p, ss, t2, h3, true)
       wipe(ss, k)
-      return { h3, remote: { cert, ik: cert.ik, dk: cert.dk }, keys, version: this.version }
+      return { h3, remote: { cert, ik: cert.ik, dk: cert.dk, hk }, keys, version: this.version }
     } finally {
       this.e.free()
     }
@@ -264,6 +328,7 @@ export class Responder {
     this.stage = 'h3'
     const v = parse(bytes, ['v', 'e', 'n', 'purpose'])
     if (!isVersion(v.v) || !this.versions.includes(v.v)) return fail('unsupported version')
+    if (v.v === 2 && !this.me.hybrid) return fail('unsupported version')
     const version = v.v
     const p = PARAMS[version]
     if (v.purpose !== this.purpose) fail('wrong purpose')
@@ -275,14 +340,15 @@ export class Responder {
     const ss = sent.secret
     const t1 = digest(p.hash, concat(bytes, c, this.n))
     const k = hsKey(p, ss, t1)
-    const sigR = sign(
-      this.me.dk.sk,
+    const sigR = signAs(
+      version,
+      this.me,
       concat(enc(`${p.auth}R`), t1, enc(this.from), enc(this.me.peer))
     )
     const h2 = canonicalBytes({
       e: b64u(c),
       n: b64u(this.n),
-      box: b64u(await authBox(k, 0, this.me.cert, sigR)),
+      box: b64u(await authBox(version, k, 0, this.me, sigR)),
     })
     this.state = { p, version, ss, k, t2: digest(p.hash, concat(t1, h2)) }
     return h2
@@ -294,12 +360,12 @@ export class Responder {
     this.stage = 'done'
     this.state = null
     const v = parse(bytes, ['box'])
-    const { cert, sig } = await openAuth(st.k, 1, v.box)
+    const { cert, hk, signed } = await openAuth(st.version, st.k, 1, v.box)
     const dk = keyBytes(cert.dk) as Uint8Array
     if (peerId(dk) !== baseId(this.from)) fail('wrong peer')
-    if (!verify(dk, concat(enc(`${st.p.auth}I`), st.t2), sig)) fail('bad initiator signature')
+    if (!signed(concat(enc(`${st.p.auth}I`), st.t2))) fail('bad initiator signature')
     const keys = traffic(st.p, st.ss, st.t2, bytes, false)
     wipe(st.ss, st.k)
-    return { remote: { cert, ik: cert.ik, dk: cert.dk }, keys, version: st.version }
+    return { remote: { cert, ik: cert.ik, dk: cert.dk, hk }, keys, version: st.version }
   }
 }

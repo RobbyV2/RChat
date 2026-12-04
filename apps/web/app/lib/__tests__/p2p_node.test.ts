@@ -5,6 +5,7 @@ import {
   Hub,
   makeNode,
   ManualClock,
+  rivalProof,
   settle,
   waitFor,
   type PipeEnd,
@@ -19,13 +20,23 @@ import {
 } from '../p2p/node'
 import { LOCAL } from '../p2p/limits'
 import { P2pStore, removeP2pDb, type SelfRecord } from '../p2p/db'
-import { keyId, newKeyPair, peerId, signCert, signRevocation, withSuffix } from '../p2p/keys'
+import {
+  keyId,
+  newKeyPair,
+  peerId,
+  signCert,
+  signHcert,
+  signRevocation,
+  upgradeStatement,
+  withSuffix,
+} from '../p2p/keys'
 import { encodeCard, makeCard } from '../p2p/card'
 import { requests } from '../p2p/contacts'
 import { b64u } from '../p2p/canonical'
 import { parsePic, picWire } from '../p2p/pictures'
 import { TabLeader, type ChannelLike, type LockLike } from '../p2p/leader'
 import { Session } from '../p2p/session'
+import type { Me } from '../p2p/handshake'
 
 const nodes: P2pNode[] = []
 afterEach(() => {
@@ -101,6 +112,102 @@ describe('the pairwise handshake version', () => {
     hub.classical.add(b.peerId)
     expect(await a.dialPeer(b.peerId, {})).toBeNull()
     expect(a.readySessions(b.ik)).toEqual([])
+  })
+})
+
+// A second device of `b`'s identity, on its own store, that knows `a`. `hybrid` replaces the proof
+// it presents: null for a device that speaks only the classical version.
+const secondDevice = async (
+  b: { node: P2pNode; store: P2pStore },
+  a: P2pNode,
+  hub: Hub,
+  clock: ManualClock,
+  hybrid?: (self: SelfRecord) => Me['hybrid']
+) => {
+  const bSelf = (b.node as unknown as { self: SelfRecord }).self
+  const dk = newKeyPair()
+  const cert = signCert(bSelf.ik, dk.pk, clock.now(), 'Phone')
+  const store = await P2pStore.create(`phone-${Math.random()}`)
+  const self = { ...bSelf, dk, cert, certs: [cert, ...bSelf.certs] }
+  await store.putSelf(self)
+  await store.putContact((await b.store.contact(a.ik))!)
+  const node = (await P2pNode.open({
+    store,
+    transport: hub.transport(),
+    host: 'chat.example',
+    clock,
+  })) as P2pNode
+  nodes.push(node)
+  if (hybrid)
+    (node as unknown as { proof: unknown }).proof = { dk: keyId(dk.pk), hybrid: hybrid(self) }
+  return node
+}
+
+// Takes `b` offline and lets `device` try to reach `a`.
+const tryDevice = async (a: P2pNode, b: P2pNode, device: P2pNode, clock: ManualClock) => {
+  b.stop()
+  await waitFor(() => a.presence(b.ik) === 'offline', 'the old device offline')
+  await device.start()
+  device.schedule(true)
+  await settle()
+  await clock.advance(LOCAL.node.backoff[0] + LOCAL.node.tickMs)
+  await settle()
+}
+
+describe('identities pinned at their hybrid key', () => {
+  test('a contact that proved itself hybrid is quantum-safe, also after a restart', async () => {
+    const { hub, out, clock } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    expect(a.view().quantum).toEqual({})
+    await befriend(a, b, clock)
+    expect(a.view().quantum).toEqual({ [b.ik]: 'safe' })
+    expect(b.view().quantum).toEqual({ [a.ik]: 'safe' })
+    a.stop()
+    const again = await makeNode(hub, 'Alice', { clock, db: out[0].db })
+    nodes.push(again.node)
+    expect(again.node.view().quantum).toEqual({ [b.ik]: 'safe' })
+  })
+
+  test('a contact met only over the classical version is not quantum-safe', async () => {
+    const { hub, out, clock } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    hub.classical.add(b.peerId)
+    hub.classical.add(a.peerId)
+    await befriend(a, b, clock)
+    expect(a.readySessions(b.ik).map(s => s.version)).toEqual([1])
+    expect(a.view().quantum).toEqual({})
+  })
+
+  test('another device of a pinned identity that speaks only the classical version is refused', async () => {
+    const { hub, out, clock } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    await befriend(a, b, clock)
+    const phone = await secondDevice(out[1], a, hub, clock, () => null)
+    await tryDevice(a, b, phone, clock)
+    expect(a.presence(b.ik)).toBe('offline')
+    expect(await a.dialPeer(phone.peerId, {})).toBeNull()
+    expect(a.view().quantum).toEqual({ [b.ik]: 'safe' })
+    // The same device with its hybrid proof is let in.
+    ;(phone as unknown as { proof: unknown }).proof = null
+    phone.schedule(true)
+    await clock.advance(LOCAL.node.backoff[1] + LOCAL.node.tickMs)
+    await waitFor(() => a.presence(b.ik) === 'online', 'the phone online')
+  })
+
+  test('a second statement for a pinned identity is refused and flagged', async () => {
+    const { hub, out, clock } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    await befriend(a, b, clock)
+    const phone = await secondDevice(out[1], a, hub, clock, self =>
+      rivalProof(self.ik, newKeyPair(), self.dk)
+    )
+    await tryDevice(a, b, phone, clock)
+    expect(a.presence(b.ik)).toBe('offline')
+    expect(a.view().quantum).toEqual({ [b.ik]: 'rival' })
+    a.stop()
+    const again = await makeNode(hub, 'Alice', { clock, db: out[0].db })
+    nodes.push(again.node)
+    expect(again.node.view().quantum).toEqual({ [b.ik]: 'rival' })
   })
 })
 
@@ -1113,7 +1220,13 @@ describe('P2P node', () => {
     for (let n = 0; n < LOCAL.node.handshakes; n += 1) {
       const ik = newKeyPair()
       const dk = newKeyPair()
-      const me = { ik, dk, cert: signCert(ik, dk.pk, 1, 'test'), peer: peerId(dk.pk) }
+      const me = {
+        ik,
+        dk,
+        cert: signCert(ik, dk.pk, 1, 'test'),
+        peer: peerId(dk.pk),
+        hybrid: { up: upgradeStatement(ik), hcert: signHcert(ik, dk) },
+      }
       const pipe = await t.dial(me.peer, a.peerId)
       // Finishes SIGMA, then only pings.
       const s = new Session({

@@ -27,6 +27,12 @@ export const CHUNK_DATA = FRAME_MAX - CHUNK_HEADER - TAG_LEN
 export const MESSAGE_MAX = 1024 * 1024
 // The largest frame on the wire.
 export const WIRE_MAX = HEADER + DATA_HEADER + FRAME_MAX
+// The most bytes of one handshake message, and of a handshake frame on the wire. A version 2
+// message carries hybrid keys and signatures.
+export const HANDSHAKE_MAX = 48 * 1024
+export const HANDSHAKE_WIRE_MAX = HEADER + HANDSHAKE_MAX
+const handshakeFrame = (type: number) =>
+  type === FrameType.H1 || type === FrameType.H2 || type === FrameType.H3
 // Counters stay below 2^53 so they fit a JS number; a session rekeys long before.
 const COUNTER_MAX = Number.MAX_SAFE_INTEGER
 
@@ -50,7 +56,7 @@ export const decodeFrame = (raw: ArrayBuffer | Uint8Array) => {
   if (buf.length < HEADER) fail('short frame')
   const len = new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(1)
   if (len !== buf.length - HEADER) fail('bad frame length')
-  if (buf.length > WIRE_MAX) fail('frame too large')
+  if (buf.length > (handshakeFrame(buf[0]) ? HANDSHAKE_WIRE_MAX : WIRE_MAX)) fail('frame too large')
   return { type: buf[0], payload: buf.subarray(HEADER) }
 }
 
