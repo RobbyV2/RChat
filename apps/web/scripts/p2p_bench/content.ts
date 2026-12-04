@@ -3,8 +3,8 @@
 // positions; one in ten targets an earlier message (edit, reaction, redaction or pin). Timed:
 // admission (decideContent in St(m) through the content cache), the ContentView build, the first
 // render of 50-message windows (hidden, redactedBy, editOf, reactions, pinned), and the heap. Then
-// a drop of 100 held messages: taken out of the view, and a window rendered again (a drop used to
-// build the view again: `view_build_ms`).
+// a drop of 100 held messages: taken out of the view, and a window rendered again (against
+// building the whole view: `view_build_ms`).
 // Usage: bun apps/web/scripts/p2p_bench/content.ts [--events N] [--members M] [--contents 100000]
 //   [--positions 16] [--cache 64]
 import { decideContent, pastOf } from '../../app/lib/p2p/acl/admit'

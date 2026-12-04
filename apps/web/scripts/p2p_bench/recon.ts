@@ -1,6 +1,6 @@
 // A returning member's ACL state sync, in one process: it holds the first n - k events of a
 // universe (a causally closed set), its peer all n. By ranges (reconcile.ts): the questions and
-// answers that find the k ids, then `get`s of 100 ids for them. By walking (today's `want`): every
+// answers that find the k ids, then `get`s of 100 ids for them. By walking (`want`): every
 // event of the peer's not among the ancestors of the at most 20 heads the member can name (what
 // the walks send, round after round, 200 events an answer), so also events the member holds.
 // Frames and bytes (messages as JSON) of each.

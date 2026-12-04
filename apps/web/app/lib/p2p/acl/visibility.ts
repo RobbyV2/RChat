@@ -247,7 +247,7 @@ export class ContentView {
     this.indexMarks()
   }
 
-  // Content no longer held: out of every index (each list touched filtered once), and everything
+  // Content storage let go of: out of every index (each list touched filtered once), and everything
   // worked out from what was held forgotten.
   remove(ids: Iterable<string>) {
     const gone = new Map<string, ContentEv>()

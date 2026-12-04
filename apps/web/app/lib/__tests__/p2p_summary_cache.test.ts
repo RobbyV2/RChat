@@ -59,7 +59,7 @@ describe('summary cache by member', () => {
     expect(again && sameSummary(again, a.servers.sumOf(room))).toBe(true)
   }, 90_000)
 
-  test('a cache written whole by an older build still reads', async () => {
+  test('a cache written whole, as an older build writes it, reads as well', async () => {
     const clock = new ManualClock()
     const hub = new Hub()
     const a = await makeMember(hub, 'Alice', clock)
