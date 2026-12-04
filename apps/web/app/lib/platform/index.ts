@@ -19,6 +19,7 @@ import { desktopNotifier } from './desktop_notifications'
 import { desktopSharing } from './desktop_sharing'
 import { mobileSharing } from './mobile'
 import { desktopStreaming, noStreaming, type Streaming } from './streaming'
+import { desktopShareAudio, noShareAudio, type ShareAudio } from './share_audio'
 import { desktopDocs, mobileDocs, webDocs, type DocsViewer } from './docs_viewer'
 
 export type { BlobStore, BlobWriter } from './blobs'
@@ -28,6 +29,7 @@ export type { NoticeHandle, NoticeOptions, Notifier, Permission } from './notifi
 export type { ShareData, ShareResult, Sharing } from './sharing'
 export type { QrScanner } from './qr_scanner'
 export type { Streaming } from './streaming'
+export type { ShareAudio } from './share_audio'
 export type { DocsViewer } from './docs_viewer'
 export { mobileBrowser, pausesHidden } from './background'
 export { deviceTime, setTime, time } from './time'
@@ -81,6 +83,15 @@ export const streaming = () => streamer
 
 export const setStreaming = (next: Streaming) => {
   streamer = next
+}
+
+let shareSound: ShareAudio = shell && !mobile ? desktopShareAudio(invoke) : noShareAudio
+
+// The computer's sound for a screen share, where the desktop app captures it.
+export const nativeAudio = () => shareSound
+
+export const setNativeAudio = (next: ShareAudio) => {
+  shareSound = next
 }
 
 // The shell keeps IndexedDB on disk in its own profile, so it uses the web store too.

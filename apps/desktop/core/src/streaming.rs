@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(windows)]
+pub(crate) use windows::build as windows_build;
+
 // Windows builds from this one capture screens through Windows.Graphics.Capture, which needs no
 // guard window.
 pub const WGC_SCREEN_BUILD: u32 = 26100;

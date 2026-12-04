@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { noStreaming, type Streaming } from '../platform/streaming'
-import { setStreaming } from '../platform'
+import { setNativeAudio, setStreaming } from '../platform'
+import { noShareAudio } from '../platform/share_audio'
 import { previewBudget } from '../share_preview'
 import {
   canShareAudio,
@@ -191,6 +192,45 @@ describe('captureScreen', () => {
       expect(win?.video === (video as unknown)).toBe(true)
     } finally {
       setStreaming(noStreaming)
+    }
+  })
+
+  test("the desktop app's own sound capture takes the place of the webview's", async () => {
+    const sound = new Track('audio')
+    let stopped = 0
+    let starts = 0
+    setNativeAudio({
+      system: () => true,
+      probe: async () => true,
+      start: async () => {
+        starts++
+        return {
+          track: sound as unknown as MediaStreamTrack,
+          stop: () => void stopped++,
+        }
+      },
+    })
+    try {
+      display(() => media([new Track('video', { displaySurface: 'monitor' })]))
+      const got = await capture(TEXT, true)
+      expect((asked[0] as { audio: unknown }).audio).toBe(false)
+      expect((asked[0] as { systemAudio: unknown }).systemAudio).toBe('exclude')
+      expect(got?.audio === (sound as unknown)).toBe(true)
+      expect(got?.audioNote).toBe(false)
+      expect(sound.contentHint).toBe('music')
+      if (!got) throw new Error('no capture')
+      stopScreen(got)
+      expect(stopped).toBe(1)
+      display(() => media([new Track('video', { displaySurface: 'monitor' })]))
+      expect((await capture(TEXT, false))?.audio).toBe(null)
+      expect(starts).toBe(1)
+      setNativeAudio({ system: () => true, probe: async () => true, start: async () => null })
+      display(() => media([new Track('video', { displaySurface: 'monitor' })]))
+      const without = await capture(TEXT, true)
+      expect(without?.audio).toBe(null)
+      expect(without?.audioNote).toBe(true)
+    } finally {
+      setNativeAudio(noShareAudio)
     }
   })
 

@@ -97,7 +97,7 @@ impl Drop for Worker {
     }
 }
 
-fn build() -> Option<u32> {
+pub(crate) fn build() -> Option<u32> {
     let mut info: OSVERSIONINFOW = unsafe { zeroed() };
     info.dwOSVersionInfoSize = size_of::<OSVERSIONINFOW>() as u32;
     (unsafe { RtlGetVersion(&mut info) } >= 0).then_some(info.dwBuildNumber)

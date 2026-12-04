@@ -5,6 +5,7 @@ import type { Call, CallState } from '../lib/place/call'
 import { useCaptureDevices } from '../lib/capture_devices'
 import { unnamed, type Label } from '../lib/names'
 import { limitsOf } from '../lib/instance_limits'
+import { nativeAudio } from '../lib/platform'
 import { inShell } from '../lib/platform/desktop'
 import { AUDIO_LEFT_OUT, canShareAudio, canShareScreen } from '../lib/screen'
 import {
@@ -132,7 +133,11 @@ export function CallShareSetup() {
   const change = useShareOptions(s => s.change)
   const onDevice = options.source === 'device'
   const device = useCaptureDevices(start !== null && onDevice)
+  const [native, setNative] = useState(nativeAudio().system())
   useEffect(() => () => useShareSetup.setState({ start: null }), [])
+  useEffect(() => {
+    if (start) void nativeAudio().probe().then(setNative)
+  }, [start])
   if (!start) return null
   const audio = canShareAudio() && !onDevice
   const onClose = () => useShareSetup.setState({ start: null })
@@ -163,9 +168,11 @@ export function CallShareSetup() {
           hint={
             onDevice
               ? DEVICE_AUDIO
-              : audio
-                ? 'Your browser lets you choose whether to include audio when you pick what to share.'
-                : NO_SHARE_AUDIO
+              : native
+                ? "Shares your computer's sound, without this app's."
+                : audio
+                  ? 'Your browser lets you choose whether to include audio when you pick what to share.'
+                  : NO_SHARE_AUDIO
           }
           value={audio && options.audio}
           disabled={!audio}

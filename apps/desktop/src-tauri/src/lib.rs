@@ -3,6 +3,8 @@ mod links;
 #[cfg(all(desktop, feature = "server"))]
 mod server;
 #[cfg(desktop)]
+mod share_audio;
+#[cfg(desktop)]
 mod streaming;
 #[cfg(desktop)]
 mod voice_shortcuts;
@@ -58,6 +60,8 @@ struct Shell {
     #[cfg(desktop)]
     streaming: Mutex<rchat_desktop_core::streaming::Streaming>,
     #[cfg(desktop)]
+    share_audio: Mutex<share_audio::ShareSound>,
+    #[cfg(desktop)]
     tray: Mutex<Option<tray::Tray>>,
     #[cfg(desktop)]
     reported: Mutex<tray::Reported>,
@@ -80,6 +84,8 @@ impl Shell {
             voice: Mutex::default(),
             #[cfg(desktop)]
             streaming: Mutex::default(),
+            #[cfg(desktop)]
+            share_audio: Mutex::default(),
             #[cfg(desktop)]
             tray: Mutex::new(None),
             #[cfg(desktop)]
@@ -727,6 +733,7 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 {
                     lock(&webview.state::<Shell>().voice).reset();
                     lock(&webview.state::<Shell>().streaming).reset();
+                    share_audio::reset(&webview.state::<Shell>());
                 }
             }
         })
@@ -822,6 +829,12 @@ pub fn run() {
             streaming::streaming_hold,
             #[cfg(desktop)]
             streaming::streaming_release,
+            #[cfg(desktop)]
+            share_audio::share_audio_offer,
+            #[cfg(desktop)]
+            share_audio::share_audio_start,
+            #[cfg(desktop)]
+            share_audio::share_audio_stop,
             #[cfg(all(desktop, feature = "server"))]
             server::server_status,
             #[cfg(all(desktop, feature = "server"))]
@@ -902,6 +915,7 @@ pub fn run() {
                 if window.label() == MAIN && matches!(event, tauri::WindowEvent::Destroyed) {
                     lock(&window.state::<Shell>().voice).reset();
                     lock(&window.state::<Shell>().streaming).reset();
+                    share_audio::reset(&window.state::<Shell>());
                 }
             }
             #[cfg(mobile)]
@@ -919,6 +933,9 @@ pub fn run() {
                 tauri::RunEvent::Exit => {
                     lock(&app.state::<Shell>().voice).reset();
                     lock(&app.state::<Shell>().streaming).reset();
+                    if let Some(capture) = lock(&app.state::<Shell>().share_audio).reset() {
+                        capture.stop();
+                    }
                     server::stop_now(app);
                 }
                 #[cfg(target_os = "macos")]
