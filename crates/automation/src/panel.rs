@@ -1,7 +1,10 @@
 //! The role panel reducer, the self-service check per press, and P2P press handling.
 
 use crate::grants::{self, self_service};
-use crate::model::{Component, Components, Id, Press as Does};
+use crate::model::{
+    ActionKind, Automation, ButtonStyle, COMPONENT_ROWS, Component, Components, Id, Kit, PanelRole,
+    PanelStyle, Press as Does, ROW_BUTTONS, SELECT_OPTIONS, SelectOption,
+};
 use rchat_perms::Mask;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -1138,5 +1141,164 @@ mod tests {
         assert_eq!(topo_order(&cyclic), ["c"]);
         let twice = [ev("a", &[]), ev("a", &[]), ev("b", &["a"])];
         assert_eq!(topo_order(&twice), ["a", "b"]);
+    }
+}
+
+/// The components of a role panel: a role button per role, five to a row, named by its place
+/// (`role-0`, `role-1`, ...), or one menu with an option per role whose picks the mode bounds
+/// (one for `Unique`, `n` for `Limit`).
+pub fn components_of(mode: &Mode, roles: &[PanelRole], style: PanelStyle) -> Components {
+    match style {
+        PanelStyle::Buttons => roles
+            .chunks(ROW_BUTTONS)
+            .take(COMPONENT_ROWS)
+            .enumerate()
+            .map(|(i, row)| {
+                row.iter()
+                    .enumerate()
+                    .map(|(j, r)| Component::Button {
+                        cid: format!("role-{}", i * ROW_BUTTONS + j),
+                        label: r.label.clone(),
+                        emoji: r.emoji.clone(),
+                        style: ButtonStyle::Plain,
+                        press: Does::Role {
+                            role: r.role.clone(),
+                        },
+                    })
+                    .collect()
+            })
+            .collect(),
+        PanelStyle::Menu => {
+            let options: Vec<SelectOption> = roles
+                .iter()
+                .take(SELECT_OPTIONS)
+                .map(|r| SelectOption {
+                    value: r.role.to_string(),
+                    label: r.label.clone(),
+                    emoji: r.emoji.clone(),
+                    description: String::new(),
+                    role: Some(r.role.clone()),
+                })
+                .collect();
+            let all = u8::try_from(options.len()).unwrap_or(u8::MAX);
+            let max = match mode {
+                Mode::Unique => 1,
+                Mode::Limit { n } => u8::try_from(*n).unwrap_or(u8::MAX).min(all),
+                Mode::Toggle | Mode::Verify | Mode::Drop | Mode::Reversed | Mode::Binding => all,
+            };
+            match options.is_empty() {
+                true => Vec::new(),
+                false => vec![vec![Component::Select {
+                    cid: "roles".into(),
+                    placeholder: "Pick roles".into(),
+                    min: 0,
+                    max: max.max(1),
+                    options,
+                }]],
+            }
+        }
+    }
+}
+
+/// The components of action `aid` of `automation`'s posts: a message's own, or the role panel's
+/// for `post_panel`.
+pub fn components_for(automation: &Automation, aid: &str) -> Option<Components> {
+    match &automation.actions.iter().find(|a| a.aid == aid)?.kind {
+        ActionKind::SendMessage { components, .. } => Some(components.clone()),
+        ActionKind::PostPanel { .. } => match &automation.kit {
+            Some(Kit::RolePanel { mode, roles, style }) => Some(components_of(mode, roles, *style)),
+            Some(
+                Kit::Tickets { .. }
+                | Kit::Starboard { .. }
+                | Kit::Sticky { .. }
+                | Kit::Giveaway { .. }
+                | Kit::Rooms { .. },
+            )
+            | None => None,
+        },
+        ActionKind::Block { .. }
+        | ActionKind::DeleteMessage
+        | ActionKind::Timeout { .. }
+        | ActionKind::Kick
+        | ActionKind::Ban { .. }
+        | ActionKind::Hold { .. }
+        | ActionKind::Quarantine { .. }
+        | ActionKind::StripRoles
+        | ActionKind::AddRole { .. }
+        | ActionKind::RemoveRole { .. }
+        | ActionKind::ToggleRole { .. }
+        | ActionKind::CounterAdd { .. }
+        | ActionKind::CounterSet { .. }
+        | ActionKind::Notify { .. }
+        | ActionKind::Reply { .. }
+        | ActionKind::React { .. }
+        | ActionKind::StartThread { .. }
+        | ActionKind::Pin
+        | ActionKind::Log { .. }
+        | ActionKind::Alert { .. }
+        | ActionKind::LockChannel { .. }
+        | ActionKind::UnlockChannel { .. }
+        | ActionKind::Slowmode { .. }
+        | ActionKind::PauseJoins { .. }
+        | ActionKind::RequireApproval { .. }
+        | ActionKind::RenameChannel { .. }
+        | ActionKind::DeleteOlder { .. }
+        | ActionKind::WebhookOut { .. }
+        | ActionKind::Report { .. }
+        | ActionKind::OpenTicket
+        | ActionKind::CreateRoom
+        | ActionKind::Repost
+        | ActionKind::Sticky
+        | ActionKind::PostGiveaway => None,
+    }
+}
+
+#[cfg(test)]
+mod panel_components {
+    use super::*;
+
+    fn roles(n: i64) -> Vec<PanelRole> {
+        (1..=n)
+            .map(|i| PanelRole {
+                role: Id::Num(i),
+                label: format!("R{i}"),
+                emoji: None,
+                may_give: false,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn buttons_come_five_a_row_and_a_menu_picks_as_its_mode_says() {
+        let rows = components_of(&Mode::Toggle, &roles(7), PanelStyle::Buttons);
+        assert_eq!(rows.iter().map(Vec::len).collect::<Vec<_>>(), [5, 2]);
+        assert!(matches!(
+            &rows[0][0],
+            Component::Button { cid, press: Does::Role { role: Id::Num(1) }, .. } if cid == "role-0"
+        ));
+        let max = |mode: Mode| match &components_of(&mode, &roles(4), PanelStyle::Menu)[0][0] {
+            Component::Select { max, options, .. } => (*max, options.len()),
+            Component::Button { .. } => (0, 0),
+        };
+        assert_eq!(max(Mode::Toggle), (4, 4));
+        assert_eq!(max(Mode::Unique), (1, 4));
+        assert_eq!(max(Mode::Limit { n: 2 }), (2, 4));
+        assert!(components_of(&Mode::Toggle, &[], PanelStyle::Menu).is_empty());
+    }
+
+    #[test]
+    fn a_panel_post_takes_its_components_from_the_kit() {
+        let automation: Automation = serde_json::from_value(serde_json::json!({
+            "name": "Roles",
+            "trigger": {"type": "component", "panel": "roles"},
+            "actions": [{"aid": "p", "type": "post_panel", "channel": 3, "text": "Pick"}],
+            "kit": {"kit": "role_panel", "mode": {"kind": "unique"}, "roles": [{"role": 9, "label": "Nine"}], "style": "buttons"}
+        }))
+        .expect("automation");
+        let rows = components_for(&automation, "p").expect("components");
+        assert_eq!(rows[0].len(), 1);
+        assert_eq!(components_for(&automation, "x"), None);
+        let pressed = pressed(&rows, &automation.panel_mode(), "role-0", &[], &[]);
+        assert!(matches!(pressed, Pressed::Roles { .. }));
     }
 }

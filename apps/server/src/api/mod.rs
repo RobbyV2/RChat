@@ -3123,6 +3123,10 @@ pub fn routes(
                 post(automations::take_over_automation),
             )
             .route(
+                "/servers/{name}/automations/{id}/post",
+                post(automations::post_role_panel),
+            )
+            .route(
                 "/servers/{name}/features",
                 patch(place_features::update_server_features),
             )

@@ -378,6 +378,7 @@ impl Modify for Bearer {
         super::automations::pause_automations,
         super::automations::set_role_memory,
         super::tickets::list,
+        super::automations::post_role_panel,
         super::commands::list,
         super::commands::run,
         super::reminders::create,

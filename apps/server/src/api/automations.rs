@@ -1064,6 +1064,83 @@ async fn take_over(
     Ok(Json(saved))
 }
 
+/// Post a role panel
+///
+/// Posts the automation's role panel in the channel its `post_panel` action names, its buttons or
+/// menu from the panel, as the automation, and takes away the panel it posted there before. Needs
+/// Manage automations, and an automation that is on with a role panel. Answers 404 while the
+/// site has automations off. Strict rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/servers/{name}/automations/{id}/post", tag = "Servers", operation_id = "post_role_panel",
+    params(("name" = String, Path, description = "Server name, case-insensitive"),
+           ("id" = i64, Path, description = "Automation id")),
+    responses((status = 200, description = "Posted, or queued when it took longer", body = OkResp),
+              (status = 400, description = "`This automation has no role panel to post`", body = ApiErrorBody),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn post_role_panel(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path((name, id)): Path<(String, i64)>,
+) -> Result<Json<OkResp>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    let was = one_of(db, &on, manage.server(), id).await?;
+    let body = &was.row.body;
+    let panel = matches!(
+        body.kit,
+        Some(rchat_automation::model::Kit::RolePanel { .. })
+    ) && body.actions.iter().any(|a| {
+        matches!(
+            a.kind,
+            rchat_automation::model::ActionKind::PostPanel { .. }
+        )
+    });
+    if !panel || !was.row.enabled {
+        return Err(ApiError::invalid(
+            "This automation has no role panel to post",
+            "id",
+        ));
+    }
+    let server = manage.server();
+    let mut conn = db.acquire().await?;
+    let now = crate::db::db_now(&mut conn).await?;
+    let key = format!("panel:{id}:{}", state.clock.unix_ms());
+    let ev = rchat_automation::eval::Event {
+        kind: "panel".into(),
+        at: now,
+        ..rchat_automation::eval::Event::default()
+    };
+    let payload = serde_json::json!({
+        "key": key,
+        "guard": crate::automations::exec::Phase::PANEL,
+        "event": ev,
+    });
+    let job = crate::automations::queue::insert_id(
+        &mut conn,
+        &crate::automations::queue::NewJob {
+            server: Some(server),
+            username: None,
+            automation: Some(id),
+            kind: crate::automations::queue::Kind::Event,
+            payload: &payload,
+            cause: &crate::automations::queue::Cause::none(),
+            due_at: now,
+            dedupe: Some(&format!("{id}:{key}")),
+        },
+        now,
+    )
+    .await?;
+    drop(conn);
+    crate::automations::press::settle_jobs(&state, job.as_slice()).await;
+    Ok(ok())
+}
+
 async fn own(
     state: &AppState,
     on: &On<'_, Switch>,

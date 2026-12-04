@@ -2305,6 +2305,11 @@ export class Servers {
     return tryDoc(ctx(this), room, body, event)
   }
 
+  // Posts the role panel of doc `doc` from this device (`press_runs.postPanel`).
+  postPanel(room: string, doc: string) {
+    return presses.postPanel(ctx(this), room, doc)
+  }
+
   // The components of the runner post `target` and this member's roles (`press_runs.panelOf`).
   panelOf(room: string, target: string) {
     return presses.panelOf(ctx(this), room, target)

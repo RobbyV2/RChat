@@ -282,6 +282,8 @@ export interface AutomationSource {
   tryIt(body: Record<string, unknown>, event: AutoEvent): Promise<Tried>
   // Turns role memory on (the caller becomes its owner) or off.
   setRoleMemory(on: boolean): Promise<void>
+  // Posts its role panel, in place of the one posted before.
+  postPanel(id: string): Promise<void>
 }
 
 export const LOCKED = 'Only the server creator can change this'
@@ -301,6 +303,7 @@ export interface HostedAutomationApi {
   pauseAutomations(name: string, paused: boolean): Promise<unknown>
   automationRuns(name: string, id: number): Promise<AutomationRuns>
   setRoleMemory(name: string, on: boolean): Promise<unknown>
+  postRolePanel(name: string, id: number): Promise<unknown>
   tryAutomation(
     name: string,
     body: Record<string, unknown>,
@@ -390,6 +393,9 @@ export const hostedAutomations = (api: HostedAutomationApi, server: string): Aut
     setRoleMemory: async on => {
       await api.setRoleMemory(server, on)
     },
+    postPanel: async id => {
+      await api.postRolePanel(server, Number(id))
+    },
     tryIt: (body, event) =>
       problemsOr(async () => {
         const { fires, trigger, conditions, actions } = await api.tryAutomation(
@@ -411,6 +417,7 @@ export interface P2pAutomationHost extends P2pDocHost {
   ): { at: number; event: string; carried: { aid: string; carried: string }[] }[]
   tryDoc(room: string, body: unknown, event: AutoEvent): Promise<DryRun>
   setRoleMemory(room: string, on: boolean): Promise<unknown>
+  postPanel(room: string, doc: string): Promise<unknown>
   // Who turned role memory on, null while it is off.
   memorySetter(room: string): Promise<string | null>
 }
@@ -557,6 +564,10 @@ export const p2pAutomations = (host: P2pAutomationHost, room: string): Automatio
     setRoleMemory: async on => {
       managed()
       await host.setRoleMemory(room, on)
+    },
+    postPanel: async id => {
+      managed()
+      await host.postPanel(room, id)
     },
     tryIt: async (body, event) => {
       const s = managed()

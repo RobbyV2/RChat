@@ -6592,6 +6592,7 @@ export const ops = {
   pin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
   pipe: op<never, { id: string; to: string; kind?: string | null; answer?: number | null }, never, never, false>({ method: 'GET', path: '/p2p/pipe', ok: null, paged: false }),
   place_locations: op<never, never, PlaceAddress[], (PlaceLocation | null)[], false>({ method: 'POST', path: '/places/locations', ok: arr(nullable(ref(() => decode.PlaceLocation))), paged: false }),
+  post_role_panel: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/automations/{id}/post', ok: ref(() => decode.OkResp), paged: false }),
   press_component: op<{ id: number; cid: string }, never, PressReq, FeedbackBody, false>({ method: 'POST', path: '/messages/{id}/components/{cid}', ok: ref(() => decode.FeedbackBody), paged: false }),
   preview_image: op<{ id: number; ord: number }, never, never, never, false>({ method: 'GET', path: '/messages/{id}/embeds/{ord}/image', ok: null, paged: false }),
   profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: ref(() => decode.Profile), paged: false }),

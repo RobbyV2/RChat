@@ -310,6 +310,10 @@ describe('automations on a hosted server', () => {
           calls.push(['memory', name, on])
           return {}
         },
+        postRolePanel: async (name, id) => {
+          calls.push(['panel', name, id])
+          return {}
+        },
         tryAutomation: async (name, body, event) => {
           calls.push(['try', name, body, event])
           if (answer instanceof ApiError) throw answer

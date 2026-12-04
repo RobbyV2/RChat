@@ -16,6 +16,7 @@ import {
   record,
   str,
   union,
+  anything,
 } from './schema'
 
 export const AUTOMATION_MODULE = 'rchat_automation_wasm'
@@ -73,6 +74,7 @@ export interface AutomationModule {
   automation_map_roles(body: string, roles: string): string | undefined
   automation_component_press(input: string): string
   automation_command_args(input: string): string
+  automation_post_components(input: string): string
   automation_command_role(input: string): string | undefined
   automation_dry_run(input: string): string
   automation_presets(): string
@@ -246,6 +248,11 @@ export const commandArgs = (body: unknown, args: Record<string, string>): Comman
     arg: '',
     text: 'Not a command',
   })
+
+// The components the posts of action `aid` of doc `body` carry: a message's own, or its role
+// panel's, as raw rows the client reads with `componentsOf`.
+export const postComponents = (body: unknown, aid: string): unknown =>
+  jsonOr(rules().automation_post_components(JSON.stringify({ body, aid })), arr(arr(anything)), [])
 
 // The role the command run of doc `body` picked through its choice `arg`; null for none.
 export const commandRole = (body: unknown, arg: string, args: Record<string, string>) =>

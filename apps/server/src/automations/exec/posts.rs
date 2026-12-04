@@ -266,10 +266,12 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         ActionKind::Repost => Box::pin(super::kits::repost(run, aid)).await,
         ActionKind::OpenTicket => Box::pin(super::kits::open_ticket(run, i, aid)).await,
         ActionKind::Sticky => Box::pin(super::kits::sticky(run, aid)).await,
-        ActionKind::Log { .. }
-        | ActionKind::Alert { .. }
-        | ActionKind::Report { .. }
-        | ActionKind::PostPanel { .. } => Ok(Acted::Skipped(Skip::NotBuilt)),
+        ActionKind::PostPanel { channel, text } => {
+            Box::pin(super::kits::post_panel(run, aid, channel, text)).await
+        }
+        ActionKind::Log { .. } | ActionKind::Alert { .. } | ActionKind::Report { .. } => {
+            Ok(Acted::Skipped(Skip::NotBuilt))
+        }
         ActionKind::Block { .. }
         | ActionKind::DeleteMessage
         | ActionKind::Timeout { .. }
@@ -474,9 +476,9 @@ async fn notify(run: &Run<'_>, aid: &str, text: &str) -> Result<Acted, ApiError>
 
 /// What a post says: its text, card and components.
 pub(super) struct Parts<'a> {
-    text: &'a str,
-    embed: Option<&'a Embed>,
-    components: &'a Components,
+    pub(super) text: &'a str,
+    pub(super) embed: Option<&'a Embed>,
+    pub(super) components: &'a Components,
 }
 
 impl<'a> Parts<'a> {

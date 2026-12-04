@@ -1,4 +1,5 @@
-import { ask, sendTo } from '../asks'
+import { ops } from '../api/gen'
+import { ask, operation, sendTo } from '../asks'
 import {
   hostedAutomations,
   p2pAutomations,
@@ -86,6 +87,8 @@ const hosted = (place: HostedServer): AutomationsAt => {
     tryAutomation: (name: string, body: Record<string, unknown>, event: Record<string, unknown>) =>
       sendTo(account, ask.tryAutomation(name, body, event)),
     setRoleMemory: (name: string, on: boolean) => sendTo(account, ask.setRoleMemory(name, on)),
+    postRolePanel: (name: string, id: number) =>
+      sendTo(account, operation(ops.post_role_panel, { path: { name, id } })),
   }
   const detail = () => store.getState().servers[server]
   return {
@@ -144,6 +147,7 @@ const peer = (place: P2pRoom): AutomationsAt => {
     automationRunsOf: (r, id) => host().automationRunsOf(r, id),
     tryDoc: (r, body, event) => host().tryDoc(r, body, event),
     setRoleMemory: (r, on) => host().setRoleMemory(r, on),
+    postPanel: (r, doc) => host().postPanel(r, doc),
     memorySetter: r => host().memorySetter(r),
   }
   const view = () => app.useP2p.getState().servers[room]

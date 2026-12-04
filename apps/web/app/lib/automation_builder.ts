@@ -581,6 +581,21 @@ export const KITS: readonly Spec[] = [
     fresh: { kit: 'sticky', channel: 0, text: '', every: 5, min_seconds: 30 },
   },
   {
+    type: 'role_panel',
+    label: 'Role panel',
+    fields: [
+      field('style', 'Show as', 'choice', {
+        options: [
+          ['buttons', 'Buttons'],
+          ['menu', 'A menu'],
+        ],
+      }),
+      field('mode', 'How picks work', 'json'),
+      field('roles', 'Roles', 'json'),
+    ],
+    fresh: { kit: 'role_panel', mode: { kind: 'toggle' }, roles: [], style: 'buttons' },
+  },
+  {
     type: 'tickets',
     label: 'Tickets',
     fields: [

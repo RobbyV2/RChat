@@ -403,15 +403,10 @@ pub fn automation_component_press(input: &str) -> String {
     let Ok(automation) = serde_json::from_value::<Automation>(body) else {
         return missing();
     };
-    let Some(rchat_automation::model::ActionKind::SendMessage { components, .. }) = automation
-        .actions
-        .iter()
-        .find(|a| a.aid == aid)
-        .map(|a| &a.kind)
-    else {
+    let Some(components) = panel::components_for(&automation, &aid) else {
         return missing();
     };
-    let pressed = panel::pressed(components, &automation.panel_mode(), &cid, &values, &held);
+    let pressed = panel::pressed(&components, &automation.panel_mode(), &cid, &values, &held);
     let want = panel::want_of(&pressed, &held);
     write(&serde_json::json!({"pressed": pressed, "want": want}))
 }
@@ -471,6 +466,25 @@ pub fn automation_command_role(input: &str) -> Option<String> {
         Id::Num(n) => Some(n.to_string()),
         Id::Str(s) => Some(s),
     }
+}
+
+#[derive(Deserialize)]
+struct PostOf {
+    body: serde_json::Value,
+    aid: String,
+}
+
+/// The components the posts of action `aid` of automation `body` carry: a message's own, or its
+/// role panel's; an empty list when it has none.
+#[wasm_bindgen]
+pub fn automation_post_components(input: &str) -> String {
+    let rows = read::<PostOf>(input)
+        .and_then(|p| {
+            let automation = serde_json::from_value::<Automation>(p.body).ok()?;
+            panel::components_for(&automation, &p.aid)
+        })
+        .unwrap_or_default();
+    write(&rows)
 }
 
 /// A template with its values put in as inert text.

@@ -2496,6 +2496,7 @@ mod guards;
 mod kits;
 mod memory;
 mod notices;
+mod panels;
 mod presses;
 mod reminders;
 mod runs;

@@ -412,6 +412,19 @@ export function AutomationBuilder({
       }
     ).finally(() => setBusy(false))
   }
+  const [posted, setPosted] = useState(false)
+  const postPanel = () => {
+    if (!row) return
+    setBusy(true)
+    setError(null)
+    at.source
+      .postPanel(row.id)
+      .then(
+        () => setPosted(true),
+        (e: unknown) => setError(errorText(e))
+      )
+      .finally(() => setBusy(false))
+  }
   const remove = () => {
     if (!row) return
     setBusy(true)
@@ -435,10 +448,16 @@ export function AutomationBuilder({
         <Button icon={FlaskConical} aria-pressed={trying} onClick={() => setTrying(t => !t)}>
           Try it
         </Button>
+        {row && row.enabled && manages && kit?.spec.type === 'role_panel' && (
+          <Button busy={busy} onClick={postPanel}>
+            Post panel
+          </Button>
+        )}
         <Button variant="filled" busy={busy} disabled={!editable || !loaded} onClick={save}>
           Save
         </Button>
       </Row>
+      {posted && <p className="text-sm text-on-surface-variant">Panel posted.</p>}
       {!manages && (
         <p className="text-sm text-on-surface-variant">
           Only members who manage automations change these.

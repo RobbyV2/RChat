@@ -585,7 +585,10 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         return Ok(RunOutcome::Done);
     }
     if !resume.later
-        && !matches!(phase, Phase::Queued | Phase::Join | Phase::Press)
+        && !matches!(
+            phase,
+            Phase::Queued | Phase::Join | Phase::Press | Phase::Panel
+        )
         && let Some(metered) = Box::pin(metered(state, &server, job, body, now)).await?
     {
         return Ok(metered);
@@ -672,7 +675,8 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
 /// takes its decision and runs its queued actions (`Queued`, or `Join` for a join it refused),
 /// or, once the message is stored, those that run after the post (`AfterPost`). A press on a
 /// role button or menu of an automation's post runs none of its actions: it gives and takes the
-/// roles the press decided (`Press`). Any other job runs every action.
+/// roles the press decided (`Press`). A manager's Post panel runs only the panel's post (`Panel`).
+/// Any other job runs every action.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
     Run,
@@ -680,6 +684,7 @@ pub enum Phase {
     Join,
     AfterPost,
     Press,
+    Panel,
 }
 
 impl Phase {
@@ -687,6 +692,7 @@ impl Phase {
     pub const JOIN: &str = "join";
     pub const AFTER_POST: &str = "after_post";
     pub const PRESS: &str = "press";
+    pub const PANEL: &str = "panel";
 
     pub fn of(job: &Job) -> Phase {
         match job.payload.get("guard").and_then(|g| g.as_str()) {
@@ -694,6 +700,7 @@ impl Phase {
             Some(Phase::JOIN) => Phase::Join,
             Some(Phase::AFTER_POST) => Phase::AfterPost,
             Some(Phase::PRESS) => Phase::Press,
+            Some(Phase::PANEL) => Phase::Panel,
             _ => Phase::Run,
         }
     }
@@ -711,6 +718,7 @@ impl Phase {
             }
             Phase::AfterPost => action.after_post,
             Phase::Press => false,
+            Phase::Panel => matches!(action.kind, ActionKind::PostPanel { .. }),
         }
     }
 }

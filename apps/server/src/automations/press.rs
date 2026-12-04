@@ -390,6 +390,11 @@ async fn run(
 }
 
 /// Runs `jobs` at once, within `PRESS_BUDGET`: true when they didn't all finish by then.
+/// Runs `jobs` at once within `PRESS_BUDGET`, for the API: true when they didn't all finish.
+pub(crate) async fn settle_jobs(state: &AppState, jobs: &[i64]) -> bool {
+    settle(state, jobs).await
+}
+
 pub(super) async fn settle(state: &AppState, jobs: &[i64]) -> bool {
     if jobs.is_empty() {
         return false;

@@ -3,6 +3,7 @@ import {
   applyWant,
   type CausalPress,
   componentPress,
+  postComponents,
   latestPressId,
   opCap,
   type PanelMode,
@@ -24,7 +25,9 @@ import { chanFactsOf, memberOf, permsOf, rankOf, roleRank } from '../state'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import { believedDoc, slotField } from './post_runs'
+import { redact, send } from './messages'
 import { assignRole, revokeRole } from './roles'
+import { ServerError } from './types'
 import { managesHere, take, type Taken, type Turn } from './runner'
 
 // Presses on the buttons and menus of runner posts. A press names the post, the component and,
@@ -94,6 +97,35 @@ const mayGiveOf = (body: Record<string, unknown>, role: string) => {
   )
 }
 
+// Posts the role panel of doc `doc` from this device: a runner post in the channel its
+// `post_panel` names, whose slot ends with the action, then redacts the panel posts this device
+// made for the doc before.
+export async function postPanel(cx: ServerCtx, room: string, doc: string) {
+  const held = (await roomDocs(cx, room)).autos.find(a => a.doc.id === doc && !a.doc.gone)
+  const body = held?.doc.body
+  const actions = Array.isArray(body?.actions) ? body.actions : []
+  const act = actions.find(a => isRecord(a) && a.type === 'post_panel')
+  const kit = body?.kit
+  if (!held || !isRecord(act) || typeof act.aid !== 'string' || typeof act.channel !== 'string')
+    throw new ServerError('This automation has no role panel to post')
+  if (!isRecord(kit) || kit.kit !== 'role_panel')
+    throw new ServerError('This automation has no role panel to post')
+  const ch = act.channel
+  const head = `${doc}:panel:`
+  const range = IDBKeyRange.bound([room, ch, ''], [room, ch, '\uffff'])
+  const before = (await cx.db.getAllFromIndex('events', 'room_chan_sort', range)).filter(r => {
+    if (r.type !== 'msg' || r.sender !== cx.me || r.redacted) return false
+    return !!slotField(serverWire(r).c as Record<string, unknown>)?.startsWith(head)
+  })
+  const slot = `${head}${cx.clock.now().toString(36)}:${act.aid}`
+  await send(cx, room, {
+    ch,
+    body: typeof act.text === 'string' ? act.text : '',
+    auto: { via: doc, slot },
+  })
+  for (const r of before) await redact(cx, room, r.id)
+}
+
 // The components of the runner post `target`, as the doc it was posted for holds them, and the
 // roles this device's member holds; null for a post that isn't one this device believes.
 export async function panelOf(cx: ServerCtx, room: string, target: string) {
@@ -102,12 +134,8 @@ export async function panelOf(cx: ServerCtx, room: string, target: string) {
   const s = cx.sumOf(room)
   const aimed = aimedAt(s, await roomDocs(cx, room), t)
   if (!aimed) return null
-  const actions = aimed.doc.doc.body.actions
-  const action = (Array.isArray(actions) ? actions : []).find(
-    a => isRecord(a) && a.aid === aimed.aid
-  )
   return {
-    components: isRecord(action) ? (action.components ?? []) : [],
+    components: postComponents(aimed.doc.doc.body, aimed.aid),
     held: heldBy(s, cx.me),
   }
 }

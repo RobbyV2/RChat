@@ -273,6 +273,66 @@ pub(super) async fn sticky(run: &Run<'_>, aid: &str) -> Result<Acted, ApiError> 
     Ok(Acted::Done)
 }
 
+/// Posts the role panel of action `aid` in `channel`, its buttons or menu from the kit, as the
+/// automation, then takes away the panel posts it made there before.
+pub(super) async fn post_panel(
+    run: &Run<'_>,
+    aid: &str,
+    channel: &rchat_automation::eval::Id,
+    text: &str,
+) -> Result<Acted, ApiError> {
+    let Some(components) = rchat_automation::panel::components_for(run.automation, aid) else {
+        return Ok(Acted::Skipped(Skip::NotBuilt));
+    };
+    let Some(ch) = num(&Some(channel.clone())) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let poster = format!("@auto:{}", run.acts.id());
+    let db = &run.state.db;
+    let before: Vec<i64> = sqlx::query("SELECT m.id FROM messages m JOIN automation_posts p ON p.message_id = m.id WHERE m.channel_id = $1 AND m.author = $2 AND p.components IS NOT NULL")
+        .bind(ch)
+        .bind(&poster)
+        .fetch_all(db)
+        .await?
+        .iter()
+        .map(|r| r.try_get(0))
+        .collect::<sqlx::Result<_>>()?;
+    let to = Into {
+        channel: ch,
+        thread: None,
+        reply: None,
+    };
+    let parts = Parts {
+        text,
+        embed: None,
+        components: &components,
+    };
+    let acted = Box::pin(post(run, aid, to, parts, false)).await?;
+    if !matches!(acted, Acted::Done) {
+        return Ok(acted);
+    }
+    for id in before {
+        let gone = sqlx::query("DELETE FROM messages WHERE id = $1 AND author = $2")
+            .bind(id)
+            .bind(&poster)
+            .execute(db)
+            .await?
+            .rows_affected();
+        if gone > 0 {
+            run.state.hub.broadcast(WsEvent::MessageDeleted {
+                server: Some(run.server.to_string()),
+                channel_id: Some(ch),
+                dm_id: None,
+                dm_users: None,
+                id,
+                thread_root_id: None,
+                notice: Some(false),
+            });
+        }
+    }
+    Ok(Acted::Done)
+}
+
 /// Opens a ticket for the member who pressed the ticket panel: a restricted text channel in the
 /// kit's category, made as the automation through the channel creation path, that the member
 /// and the kit's staff roles view, with the kit's intro posted in it. At most

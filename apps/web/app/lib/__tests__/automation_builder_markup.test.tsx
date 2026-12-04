@@ -22,6 +22,7 @@ const source: AutomationSource = {
   runs: never,
   tryIt: never,
   setRoleMemory: never,
+  postPanel: never,
 }
 
 const at = (o: Partial<AutomationsAt> = {}): AutomationsAt => ({
