@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Mic, Plus, X } from 'lucide-react'
+import { Mic, Plus } from 'lucide-react'
 import type { Cancel } from '../lib/clock'
 import { noiseSupported, useMicLevel, useNoiseState, type MicLevel } from '../lib/mic'
 import { micGate } from '../lib/mic_gate'
@@ -49,7 +49,7 @@ import {
   type VoiceAction,
   type VoiceInput,
 } from '../lib/voice_input'
-import { Button, CallButton, Chip, IconButton, Slider } from './controls'
+import { Button, CallButton, InputChip, Slider } from './controls'
 import { notAName } from '../lib/names'
 import { Choice } from './friends'
 import { Row, Stack } from './layout'
@@ -351,17 +351,15 @@ function ActionKeys({
       <p className="text-sm text-on-surface">{label}</p>
       <Row gap="sm" wrap>
         {binds.map(bind => (
-          <Chip key={JSON.stringify(bind)} on as="toggle" plain>
-            <Row gap="2xs">
-              <kbd className="font-mono text-sm">{bindLabel(bind)}</kbd>
-              <IconButton
-                icon={X}
-                size="xs"
-                label={notAName(`Remove ${bindLabel(bind)} from ${label}`)}
-                onClick={() => save(removeBind(input, action, bind))}
-              />
-            </Row>
-          </Chip>
+          <InputChip
+            key={JSON.stringify(bind)}
+            remove={{
+              label: notAName(`Remove ${bindLabel(bind)} from ${label}`),
+              run: () => save(removeBind(input, action, bind)),
+            }}
+          >
+            <kbd className="font-mono text-sm">{bindLabel(bind)}</kbd>
+          </InputChip>
         ))}
         {binds.length < MAX_BINDS && !recording && (
           <Button variant="tonal" icon={Plus} onClick={() => onRecord(action)}>

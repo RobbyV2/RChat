@@ -10,7 +10,7 @@ import type {
   Ref,
 } from 'react'
 import { useId } from 'react'
-import { Check, ChevronRight, Eye, LoaderCircle, type LucideIcon } from 'lucide-react'
+import { Check, ChevronRight, Eye, LoaderCircle, X, type LucideIcon } from 'lucide-react'
 import {
   BUTTON_ICON,
   CALL_ICON,
@@ -23,6 +23,7 @@ import {
   cardButtonLook,
   chipLook,
   coverLook,
+  inputChipLook,
   emojiCellLook,
   hotspotLook,
   iconBoxLook,
@@ -514,6 +515,22 @@ export function Chip<
       {Icon && <Icon size={14} aria-hidden className="shrink-0" />}
       {plain ? children : <span className="truncate">{children}</span>}
     </button>
+  )
+}
+
+// A value shown as a chip, with a button at its end that removes it.
+export function InputChip({
+  remove,
+  children,
+}: {
+  remove: { label: Label; run: () => void }
+  children: ReactNode
+}) {
+  return (
+    <span className={inputChipLook}>
+      <span className="min-w-0 truncate">{children}</span>
+      <IconButton icon={X} size="xs" label={remove.label} onClick={remove.run} />
+    </span>
   )
 }
 

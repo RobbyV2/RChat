@@ -1,6 +1,7 @@
 import { controlHasTip } from './helpers/control_markup'
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { notAName } from '../label'
 import { Download, Pin, Trash2, X } from 'lucide-react'
 import {
   Badge,
@@ -11,6 +12,7 @@ import {
   EmojiCell,
   Hotspot,
   IconButton,
+  InputChip,
   IconLink,
   LinkButton,
   ListRow,
@@ -235,6 +237,21 @@ describe('Chip', () => {
     expect(tab).toContain('aria-label="2 reactions"')
     expect(tab).toContain('<span>2</span></button>')
     expect(attr(tab, 'class')).toBe(`inline-flex ${chipLook(false, 'reaction')}`)
+  })
+})
+
+describe('InputChip', () => {
+  test('shows its value beside one remove button, never a button in a button', () => {
+    const html = renderToStaticMarkup(
+      <InputChip remove={{ label: notAName('Remove Ctrl+M'), run: () => {} }}>
+        <kbd>Ctrl+M</kbd>
+      </InputChip>
+    )
+    expect(html.startsWith('<span')).toBe(true)
+    expect(html.match(/<button/g)?.length).toBe(1)
+    expect(html).toContain('aria-label="Remove Ctrl+M"')
+    expect(html).toContain('data-tooltip="Remove Ctrl+M"')
+    expect(html).toContain('<kbd>Ctrl+M</kbd>')
   })
 })
 
