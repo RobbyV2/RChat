@@ -455,6 +455,58 @@ export const dmSendOf = (s: RChatState, dm: DmSummary, want: boolean, file = fal
 
 export const dmLockOf = (s: RChatState, dm: number) => localOf(s.e2ee.modes, dm)
 
+// An open DM needs a directory read before its first encrypted group can deliver device events.
+export function watchDmPeer(
+  acct: Pick<AccountSession, 'store' | 'time'>,
+  username: string,
+  page: EventTarget & { readonly hidden: boolean }
+) {
+  const hasDevice = (s: RChatState) => !!s.e2ee.peers[username]?.live.length
+  const firstDelay = 2_000
+  let delay = firstDelay
+  let cancel: (() => void) | undefined
+  let opened = false
+  let reading = false
+  let watching = true
+  function retry() {
+    cancel?.()
+    if (watching && !reading && !page.hidden && !hasDevice(acct.store.getState())) {
+      cancel = acct.time.after(delay, refresh)
+      delay = Math.min(60_000, delay * 2)
+    }
+  }
+  async function refresh() {
+    if (!watching || page.hidden || reading) return
+    opened = true
+    reading = true
+    await acct.store
+      .getState()
+      .e2eePeer(username)
+      .catch(() => {})
+    reading = false
+    retry()
+  }
+  const visibility = () => {
+    cancel?.()
+    delay = firstDelay
+    if (!opened || !hasDevice(acct.store.getState())) void refresh()
+  }
+  const off = acct.store.subscribe((s, prev) => {
+    if (hasDevice(s) !== hasDevice(prev)) {
+      delay = firstDelay
+      retry()
+    }
+  })
+  page.addEventListener('visibilitychange', visibility)
+  visibility()
+  return () => {
+    watching = false
+    cancel?.()
+    off()
+    page.removeEventListener('visibilitychange', visibility)
+  }
+}
+
 const NO_NOTES: Record<number, Note> = {}
 const views = new WeakMap<object, { me: string | null; author: string; v: SealedView }>()
 
@@ -783,6 +835,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     sas?.cancel()
     sas = null
     synced.clear()
+    dirs.clear()
     if (!local) followed.clear()
     calls?.end()
     calls = null
@@ -1230,17 +1283,21 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   }
 
   // Other accounts' directory entries, read once until an event says they changed.
-  const dirs = new Map<string, Promise<Directory | null>>()
-  const dirOf = (username: string, fresh = false) => {
-    let d = fresh ? undefined : dirs.get(username)
-    if (!d) {
-      d = devicesApi.directory(username).catch(() => null)
-      dirs.set(username, d)
-      void d.then(dir => {
+  const dirs = new Map<string, Directory | null | Promise<Directory | null>>()
+  const dirOf = async (username: string, fresh = false): Promise<Directory | null> => {
+    const held = dirs.get(username)
+    if (held !== undefined && (!fresh || held instanceof Promise)) return held
+    const read = devicesApi
+      .directory(username)
+      .catch(() => null)
+      .then(dir => {
+        if (dirs.get(username) !== read) return null
+        dirs.set(username, dir)
         if (dir) notePeer(username, dir)
+        return dir
       })
-    }
-    return d
+    dirs.set(username, read)
+    return read
   }
   const notePeer = (username: string, dir: Directory) =>
     patch(e => ({

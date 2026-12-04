@@ -8,11 +8,11 @@ import { handleName, personName } from '../../lib/names'
 import { asAccount } from '../../lib/people'
 import type { ShownForward } from '../../lib/e2ee/content'
 import { Name, useNameLabel } from '../name'
-import { useStore } from '../../lib/client/react'
+import { useAccount, useStore } from '../../lib/client/react'
 import { failedText } from '../../lib/e2ee/content'
 import { holdParts, toggle } from '../../lib/e2ee/dm_mode'
-import { P2pDm, type Place } from '../../lib/place/place'
-import { dmLockOf, dmViewOf, sealedPollOf, sealedViewOf } from '../../lib/slices/e2ee'
+import { HostedDm, P2pDm, type Place } from '../../lib/place/place'
+import { dmLockOf, dmViewOf, sealedPollOf, sealedViewOf, watchDmPeer } from '../../lib/slices/e2ee'
 import { Button, IconButton } from '../controls'
 import { Row, Stack } from '../layout'
 import { MarkdownMessage } from '../markdown_message'
@@ -25,9 +25,7 @@ export const ALWAYS_ENCRYPTED = 'Always end-to-end encrypted'
 // The composer's lock in a DM: on, off, or why it can't be used. A P2P DM is always encrypted.
 export function DmLock({ place }: { place: Place | null }) {
   const dm = useStore(s =>
-    s.view?.kind === 'dm'
-      ? (s.dms.find(d => d.id === (s.view as { dmId: number }).dmId) ?? null)
-      : null
+    place instanceof HostedDm ? s.dms.find(d => d.id === place.dmId) : null
   )
   if (place instanceof P2pDm)
     return (
@@ -45,18 +43,18 @@ export function DmLock({ place }: { place: Place | null }) {
 }
 
 function HostedDmLock({ dm }: { dm: DmSummary }) {
+  const acct = useAccount()
   const view = useStore(useShallow(s => dmViewOf(s, dm)))
   const local = useStore(useShallow(s => dmLockOf(s, dm.id)))
   const replyEncrypted = useStore(s => !!s.replying[`d${dm.id}`]?.message.e2ee)
-  const active = useStore(s => s.e2ee.device?.state === 'active')
-  const loadPeer = useStore(s => s.e2eePeer)
+  const canRead = view.switchOn && view.ready
   const setLock = useStore(s => s.e2eeDmLock)
   const showToast = useStore(s => s.showToast)
   const peer = dm.other.username
   const called = useNameLabel(personName(asAccount(dm.other, 'dm')))
   useEffect(() => {
-    if (active) void loadPeer(peer).catch(() => {})
-  }, [peer, active, loadPeer])
+    if (canRead) return watchDmPeer(acct, peer, document)
+  }, [acct, canRead, peer])
   if (!view.switchOn) return null
   const t = toggle(local, view, peer)
   const label = !view.switchOn
