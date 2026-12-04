@@ -6,25 +6,38 @@ import { isRecord } from '../bytes'
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 
-// The doc an op runs for, with the undo of a timed change.
-export type Via = string | { auto: string; until: number; was?: number }
+// The doc an op runs for, with the undo of a timed change, or the press it answers.
+export type Via =
+  string | { auto: string; until: number; was?: number } | { auto: string; press: string }
 
 export const viaField = (via?: Via): { via?: Record<string, unknown> } =>
   via === undefined || via === ''
     ? {}
     : typeof via === 'string'
       ? { via: { auto: via } }
-      : {
-          via: {
-            auto: via.auto,
-            until: via.until,
-            ...(via.was !== undefined ? { was: via.was } : {}),
-          },
-        }
+      : 'press' in via
+        ? { via: { auto: via.auto, press: via.press } }
+        : {
+            via: {
+              auto: via.auto,
+              until: via.until,
+              ...(via.was !== undefined ? { was: via.was } : {}),
+            },
+          }
 
 // The doc an op says it ran for, read at display only; null when it says none or can't be read.
 export const viaOf = (c: Record<string, unknown>): string | null =>
   isRecord(c.via) && typeof c.via.auto === 'string' && ID.test(c.via.auto) ? c.via.auto : null
+
+// The press a role op says it answers; null when it names none.
+export const pressCauseOf = (c: Record<string, unknown>): string | null =>
+  viaOf(c) !== null &&
+  isRecord(c.via) &&
+  typeof c.via.press === 'string' &&
+  c.via.press.length > 0 &&
+  c.via.press.length <= 128
+    ? c.via.press
+    : null
 
 const time = (x: unknown) => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0
 

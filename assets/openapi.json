@@ -22508,6 +22508,133 @@
         ]
       }
     },
+    "/api/v1/messages/{id}/components/{cid}": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Press a button or menu",
+        "description": "Presses component `cid` of an automation's message. A role button, or a menu whose options\ncarry roles, gives or takes the presser's roles as the automation that posted the message:\nonly roles within Mention everyone unless the role panel marks the role \"May give\npermissions\", checked at every press. A `run` button, or a menu without roles, runs the\nautomations of the server whose `component` trigger names `cid`. The press waits up to 2\nseconds for its runs; `more` says some went on after that. The answer is for the presser\nalone. Needs read access to the message, membership let in (not waiting or locked by the\nrules), no timeout, and automations on in the place. 10 presses per 10 seconds per account; the\nsame press repeated within 2 seconds answers as the first did without acting again. `link`\nand `jump` buttons are followed by the app and take no press.",
+        "operationId": "press_component",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "description": "The component's `cid`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PressReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What came of the press",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the channel's server, `Finish joining this server first`, `Agree to the updated rules to keep talking`, timed out, or automations are off for the server or channel (with a reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such message or component, not an automation's message, a `link` or `jump` button, options the menu doesn't offer, or a message you cannot read; identical responses. Also automations off on the site (with a reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many presses`, with `retry_after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/messages/{id}/embeds/{ord}": {
       "delete": {
         "tags": [
@@ -51638,6 +51765,110 @@
           }
         }
       },
+      "FeedbackBody": {
+        "type": "object",
+        "description": "What a press came to, for the person who pressed alone.",
+        "required": [
+          "kind",
+          "text",
+          "only_you",
+          "more",
+          "spans"
+        ],
+        "properties": {
+          "jump": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackJump",
+                "description": "Where to go next; `null` when nowhere."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedbackKind",
+            "description": "What was pressed: a role button or menu, or one that runs automations."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Runs went on past the time the press waits for them."
+          },
+          "only_you": {
+            "type": "boolean",
+            "description": "Shown to the presser only."
+          },
+          "spans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedbackSpan"
+            },
+            "description": "The parts of `text` that came from what the person typed; none for a press."
+          },
+          "text": {
+            "type": "string",
+            "description": "What came of it in plain words; empty when there is nothing to tell."
+          }
+        }
+      },
+      "FeedbackJump": {
+        "type": "object",
+        "description": "Where the person can go next.",
+        "required": [
+          "channel_id"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The channel to open."
+          },
+          "message_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The message to show there, if one."
+          }
+        }
+      },
+      "FeedbackKind": {
+        "type": "string",
+        "description": "What a press came to.",
+        "enum": [
+          "roles",
+          "run"
+        ]
+      },
+      "FeedbackSpan": {
+        "type": "object",
+        "description": "A part of `text` (UTF-16 code units) that came from what the person typed.",
+        "required": [
+          "start",
+          "end",
+          "arg"
+        ],
+        "properties": {
+          "arg": {
+            "type": "string",
+            "description": "The argument it came from."
+          },
+          "end": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Where it ends, exclusive.",
+            "minimum": 0
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Where it starts.",
+            "minimum": 0
+          }
+        }
+      },
       "Field": {
         "type": "object",
         "description": "One field of a report form.",
@@ -55409,6 +55640,16 @@
             "format": "int64",
             "description": "The channel it was sent in; `null` for direct messages."
           },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "description": "The buttons and menus of an automation's message, row by row, each as the automation\ndefines it (`type` `button` or `select`, with its `cid`); left out when it has none. A\npress is `POST /api/v1/messages/{id}/components/{cid}`; `link` and `jump` buttons are\nfollowed by the app."
+          },
           "content": {
             "type": "string",
             "description": "Text, at most `limits.message_chars` characters (by default 4000,\n`MESSAGE_MAX_CHARS`); may be empty when there is an attachment, and is empty\nfor call logs."
@@ -58685,6 +58926,19 @@
           "choice": {
             "$ref": "#/components/schemas/PresenceChoice",
             "description": "`default`, `online` or `offline`."
+          }
+        }
+      },
+      "PressReq": {
+        "type": "object",
+        "description": "The options picked in a menu.",
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The `value`s of the options picked, for a select menu; left out for a button."
           }
         }
       },

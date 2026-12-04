@@ -2956,6 +2956,35 @@ message_right!(
     /// The decision that the viewer may delete a message now.
     DeleteRight
 );
+/// The decision that the viewer may press the buttons and menus of an automation's post: a
+/// member who is let in and not timed out, in a channel where automations are on. Only
+/// `ResolvedMessage::press_right` makes one.
+pub struct PressRight<'a> {
+    _on: switches::On<'a, rchat_settings::features::Automations>,
+    message: &'a ResolvedMessage,
+    channel: &'a ResolvedChannel,
+    automation: i64,
+}
+
+impl PressRight<'_> {
+    pub fn message_id(&self) -> i64 {
+        self.message.scope.id
+    }
+
+    pub fn channel_id(&self) -> i64 {
+        self.channel.id
+    }
+
+    pub fn server(&self) -> &str {
+        self.channel.server.name()
+    }
+
+    /// The automation that posted the message.
+    pub fn automation(&self) -> i64 {
+        self.automation
+    }
+}
+
 /// The viewer may vote in a poll whose place accepts votes.
 pub struct VoteRight<'a> {
     _on: switches::On<'a, rchat_settings::features::Polls>,
@@ -3487,6 +3516,31 @@ impl ResolvedMessage {
             _on: switches.on()?,
             message: self,
             dm,
+        })
+    }
+
+    /// Pressing a component of this message now: an automation's post in a channel, by a
+    /// member who is let in and not timed out there. Anything else reads as not found.
+    pub async fn press_right<'a>(
+        &'a self,
+        db: &Db,
+        switches: &'a switches::Switches,
+    ) -> Result<PressRight<'a>, ApiError> {
+        let (Some(channel), Some(automation)) = (
+            self.channel.as_ref(),
+            crate::automations::automation_of(&self.scope.author),
+        ) else {
+            return Err(not_found());
+        };
+        let on = switches.on::<rchat_settings::features::Automations>()?;
+        channel_actor(db, channel)?;
+        channel.server.joined().check()?;
+        channel.timeout_gate(db).await?;
+        Ok(PressRight {
+            _on: on,
+            message: self,
+            channel,
+            automation,
         })
     }
 
@@ -5847,7 +5901,8 @@ mod tests {
                     .replace("{subject}", "u:alice")
                     .replace("{guest}", "@guest:00000000000000aa")
                     .replace("{follow_id}", "1")
-                    .replace("{aid}", "1");
+                    .replace("{aid}", "1")
+                    .replace("{cid}", "go");
                 assert!(!filled.contains('{'), "{route}: an unfilled part");
                 // The mention lookup checks its search text before it asks the gate.
                 let filled = match filled.ends_with("/mentions") {

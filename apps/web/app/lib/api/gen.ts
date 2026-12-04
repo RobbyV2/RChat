@@ -1133,6 +1133,28 @@ export interface Feed {
   server_time: number
 }
 
+export interface FeedbackBody {
+  jump: FeedbackJump | null
+  kind: FeedbackKind
+  more: boolean
+  only_you: boolean
+  spans: FeedbackSpan[]
+  text: string
+}
+
+export interface FeedbackJump {
+  channel_id: number
+  message_id: number | null
+}
+
+export type FeedbackKind = 'roles' | 'run'
+
+export interface FeedbackSpan {
+  arg: string
+  end: number
+  start: number
+}
+
 export interface Field {
   help?: string | null
   id: string
@@ -1881,6 +1903,7 @@ export interface Message extends MessageExtra {
   author: UserRef
   call: CallLog | null
   channel_id: number | null
+  components?: Record<string, unknown>[][]
   content: string
   created_at: number
   dm_id: number | null
@@ -2539,6 +2562,10 @@ export interface PresenceChoices {
 
 export interface PresencePatch {
   choice: PresenceChoice
+}
+
+export interface PressReq {
+  values?: string[]
 }
 
 export type PreviewKind = 'image' | 'gif'
@@ -4909,6 +4936,10 @@ export interface Decoded {
   Features: Features
   FeaturesPatch: FeaturesPatch
   Feed: Feed
+  FeedbackBody: FeedbackBody
+  FeedbackJump: FeedbackJump
+  FeedbackKind: FeedbackKind
+  FeedbackSpan: FeedbackSpan
   Field: Field
   FieldKind: FieldKind
   FilePlaceholder: FilePlaceholder
@@ -5125,6 +5156,7 @@ export interface Decoded {
   PresenceChoice: PresenceChoice
   PresenceChoices: PresenceChoices
   PresencePatch: PresencePatch
+  PressReq: PressReq
   PreviewKind: PreviewKind
   PreviewVideo: PreviewVideo
   Privacy: Privacy
@@ -5513,6 +5545,10 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Features: ref((): Schema<Features> => obj({ backup_phrase: bool, forward_attachment_choice: opt(bool), guests: bool, identity_assertions: bool, lookups: bool, p2p_attachments: bool, p2p_backup: bool, peer_wakes: opt(bool), previews: bool, report_forms: bool, reports: bool, sessions: opt(bool), uploads: bool, web_push: opt(bool) }) as Schema<Features>),
   FeaturesPatch: ref((): Schema<FeaturesPatch> => obj({ features: record(bool) }) as Schema<FeaturesPatch>),
   Feed: ref((): Schema<Feed> => obj({ announcements: arr(ref(() => decode.Announcement)), next_change: orNull(int()), server_time: int() }) as Schema<Feed>),
+  FeedbackBody: ref((): Schema<FeedbackBody> => obj({ jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.FeedbackKind), more: bool, only_you: bool, spans: arr(ref(() => decode.FeedbackSpan)), text: str() }) as Schema<FeedbackBody>),
+  FeedbackJump: ref((): Schema<FeedbackJump> => obj({ channel_id: int(), message_id: orNull(int()) }) as Schema<FeedbackJump>),
+  FeedbackKind: ref((): Schema<FeedbackKind> => choice('roles', 'run') as Schema<FeedbackKind>),
+  FeedbackSpan: ref((): Schema<FeedbackSpan> => obj({ arg: str(), end: int(), start: int() }) as Schema<FeedbackSpan>),
   Field: ref((): Schema<Field> => obj({ help: opt(nullable(str())), id: str(), kind: ref(() => decode.FieldKind), label: str(), max: opt(nullable(int())), min: opt(nullable(int())), options: opt(arr(ref(() => decode.Choice))), placeholder: opt(nullable(str())), reason: opt(bool), required: opt(bool), template: opt(nullable(str())) }) as Schema<Field>),
   FieldKind: ref((): Schema<FieldKind> => choice('short_text', 'long_text', 'single_choice', 'multiple_choice', 'checkbox', 'user', 'server', 'message') as Schema<FieldKind>),
   FilePlaceholder: ref((): Schema<FilePlaceholder> => obj({ height: int(), thumbhash: str(), width: int() }) as Schema<FilePlaceholder>),
@@ -5627,7 +5663,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MemberSort: ref((): Schema<MemberSort> => choice('name', 'joined_desc', 'joined_asc', 'created_desc', 'created_asc') as Schema<MemberSort>),
   MemberTimeout: ref((): Schema<MemberTimeout> => obj({ reason: orNull(str()), remaining: int(), until: int() }) as Schema<MemberTimeout>),
   MentionKind: ref((): Schema<MentionKind> => choice('users', 'roles', 'everyone') as Schema<MentionKind>),
-  Message: ref((): Schema<Message> => obj({ annotations: opt(arr(ref(() => decode.Annotation))), annotations_more: opt(bool), author: ref(() => decode.UserRef), call: orNull(ref(() => decode.CallLog)), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), e2ee: opt(ref(() => decode.MessageE2ee)), edited_at: orNull(int()), embeds: arr(ref(() => decode.Embed)), embeds_hidden: opt(bool), expires_at: orNull(int()), follow: opt(ref(() => decode.MessageFollow)), forward: orNull(ref(() => decode.ForwardRef)), group_mentions: opt(arr(ref(() => decode.GroupMention))), id: int(), kind: str(), media: orNull(ref(() => decode.MediaRef)), no_previews: opt(bool), pin_message_id: orNull(int()), pinned_at: orNull(int()), poll: orNull(ref(() => decode.Poll)), publish_missed: opt(bool), published_at: opt(int()), reactions: opt(arr(ref(() => decode.Reaction))), reply_count: int(), reply_to: orNull(ref(() => decode.ReplyRef)), rich_embeds: opt(arr(ref(() => decode.RichEmbed))), thread_root_id: orNull(int()), unreadable: opt(bool), webhook: orNull(ref(() => decode.MessageWebhook)) }) as Schema<Message>),
+  Message: ref((): Schema<Message> => obj({ annotations: opt(arr(ref(() => decode.Annotation))), annotations_more: opt(bool), author: ref(() => decode.UserRef), call: orNull(ref(() => decode.CallLog)), channel_id: orNull(int()), components: opt(arr(arr(jsonObject))), content: str(), created_at: int(), dm_id: orNull(int()), e2ee: opt(ref(() => decode.MessageE2ee)), edited_at: orNull(int()), embeds: arr(ref(() => decode.Embed)), embeds_hidden: opt(bool), expires_at: orNull(int()), follow: opt(ref(() => decode.MessageFollow)), forward: orNull(ref(() => decode.ForwardRef)), group_mentions: opt(arr(ref(() => decode.GroupMention))), id: int(), kind: str(), media: orNull(ref(() => decode.MediaRef)), no_previews: opt(bool), pin_message_id: orNull(int()), pinned_at: orNull(int()), poll: orNull(ref(() => decode.Poll)), publish_missed: opt(bool), published_at: opt(int()), reactions: opt(arr(ref(() => decode.Reaction))), reply_count: int(), reply_to: orNull(ref(() => decode.ReplyRef)), rich_embeds: opt(arr(ref(() => decode.RichEmbed))), thread_root_id: orNull(int()), unreadable: opt(bool), webhook: orNull(ref(() => decode.MessageWebhook)) }) as Schema<Message>),
   MessageE2ee: ref((): Schema<MessageE2ee> => obj({ device: str(), env: str(), epoch: int(), expires_at: orNull(int()), frank: str(), group: str(), media: orNull(ref(() => decode.MediaRef)), sender_leaf: int(), timer: int() }) as Schema<MessageE2ee>),
   MessageFollow: ref((): Schema<MessageFollow> => obj({ channel: str(), follow_id: orNull(int()), published_at: int(), server: str(), source_id: orNull(int()) }) as Schema<MessageFollow>),
   MessageLocation: ref((): Schema<MessageLocation> => obj({ author: ref(() => decode.UserRef), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), forward: orNull(ref(() => decode.ForwardRef)), forwarded: bool, has_media: bool, id: int(), kind: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<MessageLocation>),
@@ -5729,6 +5765,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PresenceChoice: ref((): Schema<PresenceChoice> => choice('default', 'online', 'offline') as Schema<PresenceChoice>),
   PresenceChoices: ref((): Schema<PresenceChoices> => obj({ choices: arr(ref(() => decode.ServerPresence)) }) as Schema<PresenceChoices>),
   PresencePatch: ref((): Schema<PresencePatch> => obj({ choice: ref(() => decode.PresenceChoice) }) as Schema<PresencePatch>),
+  PressReq: ref((): Schema<PressReq> => obj({ values: opt(arr(str())) }) as Schema<PressReq>),
   PreviewKind: ref((): Schema<PreviewKind> => choice('image', 'gif') as Schema<PreviewKind>),
   PreviewVideo: ref((): Schema<PreviewVideo> => obj({ looping: bool, url: str() }) as Schema<PreviewVideo>),
   Privacy: ref((): Schema<Privacy> => obj({ dms: ref(() => decode.DmPolicy), friend_requests: ref(() => decode.RequestPolicy), profile: opt(ref(() => decode.ProfilePolicy)) }) as Schema<Privacy>),
@@ -6347,6 +6384,7 @@ export const ops = {
   pin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
   pipe: op<never, { id: string; to: string; kind?: string | null; answer?: number | null }, never, never, false>({ method: 'GET', path: '/p2p/pipe', ok: null, paged: false }),
   place_locations: op<never, never, PlaceAddress[], (PlaceLocation | null)[], false>({ method: 'POST', path: '/places/locations', ok: arr(nullable(ref(() => decode.PlaceLocation))), paged: false }),
+  press_component: op<{ id: number; cid: string }, never, PressReq, FeedbackBody, false>({ method: 'POST', path: '/messages/{id}/components/{cid}', ok: ref(() => decode.FeedbackBody), paged: false }),
   preview_image: op<{ id: number; ord: number }, never, never, never, false>({ method: 'GET', path: '/messages/{id}/embeds/{ord}/image', ok: null, paged: false }),
   profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: ref(() => decode.Profile), paged: false }),
   publish_message: op<{ id: number }, never, never, Published, false>({ method: 'POST', path: '/messages/{id}/publish', ok: ref(() => decode.Published), paged: false }),

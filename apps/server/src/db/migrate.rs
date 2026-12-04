@@ -253,6 +253,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("audit_log", "automation_id {INT}"),
     ("messages", "expires_at {INT}"),
     ("users", "reply_preference TEXT"),
+    ("automation_posts", "components TEXT"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -460,7 +461,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 114: the version of the shared rules a server's guards were timed with
 /// (`servers.guards_timed_with`).
 /// 115: how an account asks to be answered (`users.reply_preference`).
-pub const SCHEMA_VERSION: i64 = 115;
+/// 116: the buttons and menus of automation posts (`automation_posts.components`).
+pub const SCHEMA_VERSION: i64 = 116;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -519,6 +521,9 @@ pub(super) const AUTOMATION_MARKS_VERSION: i64 = 113;
 /// The schema version that records the rules a server's guards were timed with.
 #[cfg(test)]
 pub(super) const GUARDS_TIMED_VERSION: i64 = 114;
+/// The schema version that keeps the components of automation posts.
+#[cfg(test)]
+pub(super) const POST_COMPONENTS_VERSION: i64 = 116;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.

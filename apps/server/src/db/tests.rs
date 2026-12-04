@@ -11632,6 +11632,48 @@ async fn guard_timing_is_added_to_an_old_database_and_keeps_its_servers() {
 }
 
 #[tokio::test]
+async fn post_components_are_added_to_an_old_database_and_keep_its_posts() {
+    on_each_database("post_components_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "ALTER TABLE automation_posts DROP COLUMN components",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)",
+            "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'general', 'text', 7)",
+            "INSERT INTO messages(channel_id, author, content, created_at) SELECT id, '@auto:1', 'Hi', 8 FROM channels WHERE server = 'club'",
+            "INSERT INTO automation_posts(message_id, server, cause, answers) SELECT id, 'club', '[1]', 'bob' FROM messages WHERE author = '@auto:1'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::POST_COMPONENTS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM automation_posts p JOIN messages m ON m.id = p.message_id WHERE p.server = 'club' AND p.cause = '[1]' AND p.answers = 'bob' AND m.content = 'Hi'").await,
+                1,
+                "{round}: the post keeps its row and its cause"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM automation_posts WHERE components IS NULL").await,
+                1 - round,
+                "{round}: an old post has no components"
+            );
+            if round == 0 {
+                let sql = "UPDATE automation_posts SET components = '[]'";
+                sqlx::query(sql).execute(&db).await.expect(sql);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn automation_marks_are_added_to_an_old_database_and_keep_its_undo_jobs() {
     on_each_database("automation_marks_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

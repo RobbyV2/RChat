@@ -355,6 +355,50 @@ pub fn automation_schedule_owed(
     schedule::owed(&s, &Device(offsets), since as i64, now as i64).map(|slot| slot as f64)
 }
 
+#[derive(Deserialize)]
+struct StoredComponentPress {
+    body: serde_json::Value,
+    aid: String,
+    cid: String,
+    #[serde(default)]
+    values: Vec<String>,
+    #[serde(default)]
+    held: Vec<Id>,
+}
+
+/// What a press on component `cid` of the post that action `aid` of the automation `body` made
+/// comes to for a member who holds `held`: `{pressed, want}` (`panel::pressed`,
+/// `panel::want_of`), in the automation's panel mode. A body, action or component that can't be
+/// read is `missing`.
+#[wasm_bindgen]
+pub fn automation_component_press(input: &str) -> String {
+    let missing = || write(&serde_json::json!({"pressed": panel::Pressed::Missing}));
+    let Some(StoredComponentPress {
+        body,
+        aid,
+        cid,
+        values,
+        held,
+    }) = read::<StoredComponentPress>(input)
+    else {
+        return missing();
+    };
+    let Ok(automation) = serde_json::from_value::<Automation>(body) else {
+        return missing();
+    };
+    let Some(rchat_automation::model::ActionKind::SendMessage { components, .. }) = automation
+        .actions
+        .iter()
+        .find(|a| a.aid == aid)
+        .map(|a| &a.kind)
+    else {
+        return missing();
+    };
+    let pressed = panel::pressed(components, &automation.panel_mode(), &cid, &values, &held);
+    let want = panel::want_of(&pressed, &held);
+    write(&serde_json::json!({"pressed": pressed, "want": want}))
+}
+
 /// A template with its values put in as inert text.
 #[wasm_bindgen]
 pub fn automation_render(text: &str, vars: &str) -> String {

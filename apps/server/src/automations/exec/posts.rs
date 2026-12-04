@@ -4,7 +4,7 @@
 //! twice and a post a moderator deleted never comes back.
 
 use rchat_automation::eval::Id;
-use rchat_automation::model::{ActionKind, Embed, Place};
+use rchat_automation::model::{ActionKind, Components, Embed, Place};
 use rchat_automation::onboarding::Gate;
 use rchat_automation::template::{self, Vars};
 use rchat_perms::Mask;
@@ -32,10 +32,11 @@ pub struct AutoPost {
     avatar: String,
     key: String,
     chain: Chain,
+    components: Components,
 }
 
 impl AutoPost {
-    fn of(run: &Run<'_>, aid: &str) -> AutoPost {
+    fn of(run: &Run<'_>, aid: &str, components: &Components) -> AutoPost {
         let avatar = match run.automation.avatar.as_deref() {
             Some(c) if valid_color(c) => c.to_lowercase(),
             Some(_) | None => "identicon".into(),
@@ -47,7 +48,13 @@ impl AutoPost {
             avatar,
             key: key_of(run, aid),
             chain: run.chain.clone(),
+            components: components.clone(),
         }
+    }
+
+    /// The buttons and menus the post carries.
+    pub fn components(&self) -> &Components {
+        &self.components
     }
 
     pub fn author(&self) -> String {
@@ -90,13 +97,18 @@ impl AutoPost {
             return Ok(false);
         }
         let cause = serde_json::to_string(self.chain.cause.ids()).unwrap_or_else(|_| "[]".into());
+        let components = match self.components.is_empty() {
+            true => None,
+            false => serde_json::to_string(&self.components).ok(),
+        };
         sqlx::query(
-            "INSERT INTO automation_posts(message_id, server, cause, answers) VALUES($1, $2, $3, $4)",
+            "INSERT INTO automation_posts(message_id, server, cause, answers, components) VALUES($1, $2, $3, $4, $5)",
         )
         .bind(message)
         .bind(&self.server)
         .bind(cause)
         .bind(&self.chain.answers)
+        .bind(components)
         .execute(conn)
         .await?;
         Ok(true)
@@ -171,7 +183,7 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
             channel,
             text,
             embed,
-            components: _,
+            components,
             ping,
         } => {
             let Some(channel) = channel_of(run, channel) else {
@@ -182,7 +194,12 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
                 thread: None,
                 reply: None,
             };
-            Box::pin(post(run, aid, to, text, embed.as_ref(), *ping)).await
+            let parts = Parts {
+                text,
+                embed: embed.as_ref(),
+                components,
+            };
+            Box::pin(post(run, aid, to, parts, *ping)).await
         }
         ActionKind::Reply { text, ping } => match message_of(run).await? {
             Some(m) => {
@@ -191,7 +208,7 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
                     thread: m.root,
                     reply: Some(m.id),
                 };
-                Box::pin(post(run, aid, to, text, None, *ping)).await
+                Box::pin(post(run, aid, to, Parts::text(text), *ping)).await
             }
             None => Ok(Acted::Skipped(Skip::Gone)),
         },
@@ -202,7 +219,7 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
                     thread: Some(m.id),
                     reply: None,
                 };
-                Box::pin(post(run, aid, to, name, None, false)).await
+                Box::pin(post(run, aid, to, Parts::text(name), false)).await
             }
             Some(_) | None => Ok(Acted::Skipped(Skip::Gone)),
         },
@@ -371,14 +388,36 @@ fn embed_of(embed: &Embed, vars: &Vars) -> Option<RichEmbed> {
         .and_then(|v| serde_json::from_value(v).ok())
 }
 
+/// What a post says: its text, card and components.
+struct Parts<'a> {
+    text: &'a str,
+    embed: Option<&'a Embed>,
+    components: &'a Components,
+}
+
+impl<'a> Parts<'a> {
+    fn text(text: &'a str) -> Parts<'a> {
+        const NONE: &Components = &Vec::new();
+        Parts {
+            text,
+            embed: None,
+            components: NONE,
+        }
+    }
+}
+
 async fn post(
     run: &Run<'_>,
     aid: &str,
     to: Into,
-    text: &str,
-    embed: Option<&Embed>,
+    parts: Parts<'_>,
     ping: bool,
 ) -> Result<Acted, ApiError> {
+    let Parts {
+        text,
+        embed,
+        components,
+    } = parts;
     if already(run, aid).await? {
         return Ok(Acted::Skipped(Skip::Already));
     }
@@ -388,7 +427,7 @@ async fn post(
     let vars = vars_of(run, to.channel, ping).await?;
     let embeds = embed.and_then(|e| embed_of(e, &vars)).into_iter().collect();
     let mass = ping && mass_pings(run).await?;
-    let as_post = AutoPost::of(run, aid);
+    let as_post = AutoPost::of(run, aid, components);
     let posted = auto_posts::post(
         run.state,
         Post {

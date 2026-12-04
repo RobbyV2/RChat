@@ -155,7 +155,7 @@ export function revokeRole(
   ik: string,
   role: string,
   reason?: string,
-  via?: string
+  via?: Via
 ) {
   if (ik === cx.me)
     return cx.emit(room, 'revoke', () => ({

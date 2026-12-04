@@ -434,6 +434,15 @@ pub(crate) const BODY_COL: usize = 42;
 const E2EE_COL: usize = 44;
 /// Where `COLS` has `m.expires_at`.
 const EXPIRES_COL: usize = 45;
+/// Where `COLS` has the components of an automation's post.
+const COMPONENTS_COL: usize = 46;
+
+/// The stored components of an automation's post; none when there are none or they don't read.
+pub(crate) fn components_of(stored: Option<&str>) -> rchat_automation::model::Components {
+    stored
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default()
+}
 
 fn row_message(
     r: &AnyRow,
@@ -598,6 +607,7 @@ fn row_message(
         annotations: Vec::new(),
         annotations_more: false,
         expires_at: r.try_get(EXPIRES_COL)?,
+        components: components_of(r.try_get::<Option<String>, _>(COMPONENTS_COL)?.as_deref()),
     })
 }
 
@@ -2007,6 +2017,14 @@ pub(in crate::api) async fn insert_message(
         annotations: Vec::new(),
         annotations_more: false,
         expires_at,
+        components: match &source {
+            PostSource::Automation(post) => post.components().clone(),
+            PostSource::Member
+            | PostSource::Sealed(_)
+            | PostSource::Frame
+            | PostSource::Webhook(_)
+            | PostSource::Follow(_) => Vec::new(),
+        },
     }];
     attach_quotes(db, &mut msgs, &HistoryFloor::NONE).await?;
     attach_placeholders(db, &mut msgs).await?;
@@ -2522,6 +2540,7 @@ async fn insert_forward(
         annotations: Vec::new(),
         annotations_more: false,
         expires_at: None,
+        components: Vec::new(),
     }];
     attach_embeds(db, &mut msgs).await?;
     crate::api::polls::attach(db, &mut msgs).await?;

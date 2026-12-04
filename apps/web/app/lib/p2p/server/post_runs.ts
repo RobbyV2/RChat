@@ -120,7 +120,7 @@ const contentOf = (r: EventRecord): Record<string, unknown> => {
   return isRecord(c) ? c : {}
 }
 
-const slotField = (c: Record<string, unknown>) =>
+export const slotField = (c: Record<string, unknown>) =>
   typeof c.slot === 'string' && c.slot.length <= 512 ? c.slot : null
 
 // The kind of post a message is, by what it carries.

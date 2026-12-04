@@ -83,6 +83,7 @@ fn message() -> Message {
         annotations: Vec::new(),
         annotations_more: false,
         expires_at: None,
+        components: Vec::new(),
     }
 }
 

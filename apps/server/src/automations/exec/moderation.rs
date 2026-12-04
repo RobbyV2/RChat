@@ -125,6 +125,15 @@ pub(super) async fn sides(conn: &mut AnyConnection, run: &Run<'_>) -> sqlx::Resu
     })
 }
 
+/// What a step of a run needs and whether it is the member's own pick: action `i`, or a press
+/// on a role button or menu of the automation's post, which is the presser's pick and needs
+/// Assign roles.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Step {
+    Action(usize),
+    Press,
+}
+
 /// Whether action `i` of the run may reach `target` (`None`: a post no member wrote) with
 /// `reach`, and for a role, its rank.
 pub(super) fn may<'a>(
@@ -135,18 +144,34 @@ pub(super) fn may<'a>(
     target: Option<(String, Standing<'a>)>,
     role: Option<Rank<'a>>,
 ) -> bool {
+    may_at(run, Step::Action(i), sides, reach, target, role)
+}
+
+/// `may` for any step of the run.
+pub(super) fn may_at<'a>(
+    run: &Run<'_>,
+    step: Step,
+    sides: &Sides,
+    reach: Reach,
+    target: Option<(String, Standing<'a>)>,
+    role: Option<Rank<'a>>,
+) -> bool {
     let Sides {
         owner,
         actor,
         guard,
     } = sides;
+    let (needs, picked) = match step {
+        Step::Action(i) => (run.compiled.action_needs[i].bits(), run.compiled.picks[i]),
+        Step::Press => (rchat_automation::grants::ASSIGN_ROLES, true),
+    };
     access::may_run(&access::Run {
         reach,
-        needs: run.compiled.action_needs[i].bits(),
+        needs,
         owner: *owner,
         actor: actor.clone(),
         target,
-        picked: run.compiled.picks[i],
+        picked,
         runner: None,
         role,
         guard: *guard,

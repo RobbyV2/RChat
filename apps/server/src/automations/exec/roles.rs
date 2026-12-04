@@ -4,7 +4,8 @@
 //! action is skipped as above what the automation can give. A run a member's act set off also
 //! gives only self-service roles and needs that member's rights for the rest
 //! (`access::grant_of`, `access::revoke_of`, `access::may_run`). A role given for a time queues
-//! its undo with the grant.
+//! its undo with the grant. A press on a role button or menu of the automation's post gives and
+//! takes roles as the presser's own pick.
 
 use rchat_automation::access;
 use rchat_automation::eval::Id;
@@ -15,7 +16,7 @@ use rchat_perms::masks::MGMT;
 use rchat_perms::rules::HOSTED;
 use sqlx::Row;
 
-use super::moderation::{Allowed, may, member_name, member_of, seat, sides};
+use super::moderation::{Allowed, Step, may_at, member_name, member_of, seat, sides};
 use super::posts::{owner, refused};
 use super::{Acted, Run, Skip};
 use crate::api::access::grants::{self, Acting};
@@ -77,7 +78,13 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         RoleRef::Id(Id::Str(_)) => return Ok(Acted::Skipped(Skip::Gone)),
         RoleRef::Arg { .. } => return Ok(Acted::Skipped(Skip::NotBuilt)),
     };
-    Box::pin(change(run, i, id, add, seconds)).await
+    Box::pin(change(run, Step::Action(i), id, add, seconds)).await
+}
+
+/// Gives role `id` to the member who pressed a role button or menu of the automation's post, or
+/// takes it, as the press decided.
+pub(super) async fn press(run: &Run<'_>, id: i64, add: bool) -> Result<Acted, ApiError> {
+    Box::pin(change(run, Step::Press, id, add, 0)).await
 }
 
 /// Whether the job resolved `toggle_role` `aid` to give the role (`true`) or take it, from the
@@ -90,7 +97,7 @@ fn toggled(run: &Run<'_>, aid: &str) -> Option<bool> {
 /// back then, unless someone gives or takes it before.
 async fn change(
     run: &Run<'_>,
-    i: usize,
+    step: Step,
     id: i64,
     add: bool,
     seconds: u32,
@@ -157,13 +164,17 @@ async fn change(
     if !hands_out || beyond {
         return Ok(Acted::Skipped(Skip::Above));
     }
+    let gives = match step {
+        Step::Press => run.automation.gives_permissions(&Id::Num(id)),
+        Step::Action(_) => false,
+    };
     let reach = match add {
-        true => access::grant_of(bits, false, run.owner.bits),
+        true => access::grant_of(bits, gives, run.owner.bits),
         false => access::revoke_of(bits, run.owner.bits, narrows),
     };
-    if !may(
+    if !may_at(
         run,
-        i,
+        step,
         &sides,
         reach,
         Some((target.clone(), them.standing)),
@@ -186,13 +197,16 @@ async fn change(
                     Ok(locked) => locked,
                     Err(e) => return refused(e),
                 };
-            let undo = (seconds > 0).then(|| {
-                let put = Restore::Role {
-                    user: target.clone(),
-                    role: id,
-                };
-                run.undo(i, put, i64::from(seconds))
-            });
+            let undo = match step {
+                Step::Action(i) if seconds > 0 => {
+                    let put = Restore::Role {
+                        user: target.clone(),
+                        role: id,
+                    };
+                    Some(run.undo(i, put, i64::from(seconds)))
+                }
+                Step::Action(_) | Step::Press => None,
+            };
             servers::assign_in(
                 &mut tx,
                 &locked,

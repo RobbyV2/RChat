@@ -59,6 +59,7 @@ pub mod place_locations;
 pub mod policy;
 pub mod polls;
 pub mod presence;
+pub mod presses;
 pub mod preview_images;
 pub mod profiles;
 pub mod push;
@@ -1348,6 +1349,33 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub expires_at: Option<i64>,
+    /// The buttons and menus of an automation's message, row by row, each as the automation
+    /// defines it (`type` `button` or `select`, with its `cid`); left out when it has none. A
+    /// press is `POST /api/v1/messages/{id}/components/{cid}`; `link` and `jump` buttons are
+    /// followed by the app.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "read_components"
+    )]
+    #[schema(required = false, value_type = Vec<Vec<Object>>)]
+    pub components: Vec<Vec<rchat_automation::model::Component>>,
+}
+
+/// The components of a message from another copy, leaving out those this build can't read.
+fn read_components<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<rchat_automation::model::Components, D::Error> {
+    let rows = Vec::<Vec<serde_json::Value>>::deserialize(d)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .filter_map(|c| serde_json::from_value(c).ok())
+                .collect::<Vec<_>>()
+        })
+        .filter(|row| !row.is_empty())
+        .collect())
 }
 
 /// The original of a forwarded message. The copy never changes when the original is edited or
@@ -3687,6 +3715,10 @@ fn api_routes(
             get(reactions::list_reactors)
                 .put(reactions::add_reaction)
                 .delete(reactions::remove_reaction),
+        )
+        .route(
+            "/messages/{id}/components/{cid}",
+            post(presses::press_component),
         )
         .route("/messages/{id}/embeds/{ord}", delete(embeds::delete_embed))
         .route(

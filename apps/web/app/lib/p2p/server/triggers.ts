@@ -2,6 +2,7 @@ import { NO_RUNS, runsHere } from '../../automation_device'
 import {
   type AutoEvent,
   type AutoMember,
+  componentPress,
   type Detectors,
   detectors,
   localTime,
@@ -49,6 +50,7 @@ import {
   rendersLocally,
   type PostRun,
 } from './post_runs'
+import { aimedAt, type Aimed, pressOf } from './press_runs'
 import { carry, type Carried, managesHere, take, type Taken, type Turn } from './runner'
 
 // The events of a P2P server as its automations read them, from the records this device admits,
@@ -75,6 +77,8 @@ export interface Lookup {
   guest?: (id: string) => boolean
   // The automation doc a message says a runner posted it for, when this device believes it.
   believed?: (r: EventRecord) => string | null
+  // The doc and action of a runner post whose components a press aims at.
+  aimed?: (r: EventRecord) => Aimed | null
 }
 
 const PENDING = 1
@@ -261,6 +265,31 @@ export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promi
           by: r.sender,
         })
       }
+    } else if (r.type === 'press' && r.chan) {
+      const p = pressOf(c)
+      if (!p || p.want !== undefined) continue
+      const t = await l.target(p.target)
+      if (!shownMessage(l, t) || t.chan !== r.chan) continue
+      const aimed = l.aimed?.(t)
+      if (!aimed) continue
+      const member = memberFacts(l, r.sender)
+      const got = componentPress(
+        aimed.doc.doc.body,
+        aimed.aid,
+        p.cid,
+        p.values ?? [],
+        member.roles ?? []
+      )
+      if (got.pressed.kind !== 'run') continue
+      add(r.id, {
+        kind: 'component',
+        at,
+        ...spot(l.s, r.chan),
+        member,
+        message: t.id,
+        component: p.cid,
+        values: got.pressed.values ?? [],
+      })
     } else if (r.type === 'react' && typeof c.on === 'boolean' && shownReaction(c)) {
       const t = await l.target(str(c.target) ?? '')
       if (!shownMessage(l, t)) continue
@@ -500,6 +529,7 @@ const lookupOf = async (cx: ServerCtx, room: string, docs: Docs, recs: readonly 
     hidden: id => hidden.has(id),
     guest: id => guests.has(id),
     believed: r => believedDoc(s, docs, r)?.doc.id ?? null,
+    aimed: r => aimedAt(s, docs, r),
   }
   return look
 }

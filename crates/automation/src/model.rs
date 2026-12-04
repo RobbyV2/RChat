@@ -123,6 +123,38 @@ impl Automation {
                 None => false,
             }
     }
+
+    /// The mode its components give and take roles in: its role panel's, `Toggle` otherwise.
+    pub fn panel_mode(&self) -> Mode {
+        match &self.kit {
+            Some(Kit::RolePanel { mode, .. }) => *mode,
+            Some(
+                Kit::Tickets { .. }
+                | Kit::Starboard { .. }
+                | Kit::Sticky { .. }
+                | Kit::Giveaway { .. }
+                | Kit::Rooms { .. },
+            )
+            | None => Mode::Toggle,
+        }
+    }
+
+    /// Whether its role panel marks `role` "May give permissions".
+    pub fn gives_permissions(&self, role: &Id) -> bool {
+        match &self.kit {
+            Some(Kit::RolePanel { roles, .. }) => {
+                roles.iter().any(|r| r.may_give && &r.role == role)
+            }
+            Some(
+                Kit::Tickets { .. }
+                | Kit::Starboard { .. }
+                | Kit::Sticky { .. }
+                | Kit::Giveaway { .. }
+                | Kit::Rooms { .. },
+            )
+            | None => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]

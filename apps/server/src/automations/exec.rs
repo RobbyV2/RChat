@@ -578,7 +578,7 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         return Ok(RunOutcome::Done);
     }
     if !resume.later
-        && !matches!(phase, Phase::Queued | Phase::Join)
+        && !matches!(phase, Phase::Queued | Phase::Join | Phase::Press)
         && let Some(metered) = Box::pin(metered(state, &server, job, body, now)).await?
     {
         return Ok(metered);
@@ -645,6 +645,9 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
             Acted::Failed(e) => detail.errors.push(e),
         }
     }
+    if phase == Phase::Press {
+        Box::pin(pressed(&run, &mut detail)).await;
+    }
     if outcome == Outcome::Ok && detail.done.is_empty() && !detail.errors.is_empty() {
         outcome = Outcome::Failed;
     } else if outcome == Outcome::Ok
@@ -660,26 +663,30 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
 
 /// Which actions of a guard a job runs: the guard decided in the send or join path, so the job
 /// takes its decision and runs its queued actions (`Queued`, or `Join` for a join it refused),
-/// or, once the message is stored, those that run after the post (`AfterPost`). Any other job
-/// runs every action.
+/// or, once the message is stored, those that run after the post (`AfterPost`). A press on a
+/// role button or menu of an automation's post runs none of its actions: it gives and takes the
+/// roles the press decided (`Press`). Any other job runs every action.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
     Run,
     Queued,
     Join,
     AfterPost,
+    Press,
 }
 
 impl Phase {
     pub const QUEUED: &str = "queued";
     pub const JOIN: &str = "join";
     pub const AFTER_POST: &str = "after_post";
+    pub const PRESS: &str = "press";
 
     pub fn of(job: &Job) -> Phase {
         match job.payload.get("guard").and_then(|g| g.as_str()) {
             Some(Phase::QUEUED) => Phase::Queued,
             Some(Phase::JOIN) => Phase::Join,
             Some(Phase::AFTER_POST) => Phase::AfterPost,
+            Some(Phase::PRESS) => Phase::Press,
             _ => Phase::Run,
         }
     }
@@ -696,6 +703,43 @@ impl Phase {
                 !action.after_post && !matches!(action.kind, ActionKind::Block { .. })
             }
             Phase::AfterPost => action.after_post,
+            Phase::Press => false,
+        }
+    }
+}
+
+/// Gives and takes the roles a press decided, each as the member's own pick, and records each
+/// under the pressed component.
+async fn pressed(run: &Run<'_>, detail: &mut Detail) {
+    let cid = run.ev.and_then(|e| e.component.clone()).unwrap_or_default();
+    let list = |key: &str| -> Vec<i64> {
+        run.job
+            .payload
+            .get("press")
+            .and_then(|p| p.get(key))
+            .and_then(|l| l.as_array())
+            .map(|l| l.iter().filter_map(|r| r.as_i64()).collect())
+            .unwrap_or_default()
+    };
+    let changes = list("remove")
+        .into_iter()
+        .map(|r| (r, false))
+        .chain(list("add").into_iter().map(|r| (r, true)));
+    for (role, add) in changes {
+        let acted = chain::within(run.chain.clone(), Box::pin(roles::press(run, role, add)))
+            .await
+            .unwrap_or_else(|e| Acted::Failed(e.to_string()));
+        let skipped = |why, target| Skipped {
+            aid: cid.clone(),
+            why,
+            target,
+        };
+        match acted {
+            Acted::Done if !detail.done.contains(&cid) => detail.done.push(cid.clone()),
+            Acted::Done => {}
+            Acted::Skipped(why) => detail.skipped.push(skipped(why, None)),
+            Acted::CantAct(target) => detail.skipped.push(skipped(Skip::CantAct, Some(target))),
+            Acted::Failed(e) => detail.errors.push(e),
         }
     }
 }

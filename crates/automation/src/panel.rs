@@ -1,6 +1,7 @@
 //! The role panel reducer, the self-service check per press, and P2P press handling.
 
 use crate::grants::{self, self_service};
+use crate::model::{Component, Components, Id, Press as Does};
 use rchat_perms::Mask;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -171,6 +172,125 @@ pub fn checked<R>(
 /// Whether a button shows as pressed for the viewer. Reversed panels show the opted-out state.
 pub fn shown_pressed<R: PartialEq>(mode: &Mode, held: &[R], role: &R) -> bool {
     held.contains(role) != matches!(mode, Mode::Reversed)
+}
+
+/// What a press on a component of an automation message comes to.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Pressed {
+    /// The automation that posted the message gives and takes the presser's roles: `change`
+    /// within `panel`, the roles the component's buttons or options stand for. `role` is the
+    /// button's.
+    Roles {
+        change: Change<Id>,
+        panel: Vec<Id>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<Id>,
+    },
+    /// The automations whose trigger is `component { panel: <cid> }` run, with the options
+    /// picked.
+    Run { values: Vec<String> },
+    /// A link or a jump: the presser's client follows it.
+    Client,
+    /// The message has no such component, or the options are not ones it offers.
+    Missing,
+}
+
+/// What a press on component `cid` of a message with `rows` comes to for a member who holds
+/// `held`, in `mode` (the posting automation's `panel_mode`). A button stands for its role, a
+/// menu whose options carry roles for the roles of the options picked in `values`, and the
+/// rest run automations.
+pub fn pressed(
+    rows: &Components,
+    mode: &Mode,
+    cid: &str,
+    values: &[String],
+    held: &[Id],
+) -> Pressed {
+    let Some(component) = rows.iter().flatten().find(|c| c.cid() == cid) else {
+        return Pressed::Missing;
+    };
+    match component {
+        Component::Button { press: does, .. } => match does {
+            Does::Role { role } => {
+                let panel: Vec<Id> = rows
+                    .iter()
+                    .flatten()
+                    .filter_map(|c| match c {
+                        Component::Button {
+                            press: Does::Role { role },
+                            ..
+                        } => Some(role.clone()),
+                        Component::Button { .. } | Component::Select { .. } => None,
+                    })
+                    .collect();
+                Pressed::Roles {
+                    change: press(mode, held, &panel, role.clone(), false),
+                    panel,
+                    role: Some(role.clone()),
+                }
+            }
+            Does::Run => Pressed::Run { values: vec![] },
+            Does::Link { .. } | Does::Jump { .. } => Pressed::Client,
+        },
+        Component::Select {
+            min, max, options, ..
+        } => {
+            let mut picked = Vec::with_capacity(values.len());
+            for v in values {
+                match options.iter().find(|o| &o.value == v) {
+                    Some(o) if !picked.contains(&o) => picked.push(o),
+                    Some(_) | None => return Pressed::Missing,
+                }
+            }
+            if !(usize::from(*min)..=usize::from(*max)).contains(&picked.len()) {
+                return Pressed::Missing;
+            }
+            let panel: Vec<Id> = options.iter().filter_map(|o| o.role.clone()).collect();
+            match panel.is_empty() {
+                true => Pressed::Run {
+                    values: picked.iter().map(|o| o.value.clone()).collect(),
+                },
+                false => {
+                    let chosen: Vec<Id> = picked.iter().filter_map(|o| o.role.clone()).collect();
+                    Pressed::Roles {
+                        change: select(mode, held, &panel, &chosen, false),
+                        panel,
+                        role: None,
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The desired state a P2P press carries for `p`: on or off for a button's role, the menu's
+/// roles after the press for a menu. `None` when the press changes no role or is refused.
+pub fn want_of(p: &Pressed, held: &[Id]) -> Option<Want<Id>> {
+    let Pressed::Roles {
+        change,
+        panel,
+        role,
+    } = p
+    else {
+        return None;
+    };
+    if change.refused.is_some() || (change.add.is_empty() && change.remove.is_empty()) {
+        return None;
+    }
+    match role {
+        Some(role) => match change.add.contains(role) {
+            true => Some(Want::On),
+            false => change.remove.contains(role).then_some(Want::Off),
+        },
+        None => Some(Want::Set(
+            held.iter()
+                .filter(|r| panel.contains(r) && !change.remove.contains(r))
+                .chain(change.add.iter())
+                .cloned()
+                .collect(),
+        )),
+    }
 }
 
 /// The desired state a P2P press carries: on or off for a button, the full set for a menu.
@@ -368,6 +488,152 @@ impl OpCap {
 mod tests {
     use super::*;
     use crate::grants::{KICK, Refusal as Grant};
+    use crate::model::{ButtonStyle, SelectOption};
+
+    fn button(cid: &str, does: Does) -> Component {
+        Component::Button {
+            cid: cid.into(),
+            label: cid.into(),
+            emoji: None,
+            style: ButtonStyle::Plain,
+            press: does,
+        }
+    }
+
+    fn menu(cid: &str, max: u8, roles: &[Option<i64>]) -> Component {
+        Component::Select {
+            cid: cid.into(),
+            placeholder: String::new(),
+            min: 0,
+            max,
+            options: roles
+                .iter()
+                .enumerate()
+                .map(|(i, role)| SelectOption {
+                    value: format!("o{i}"),
+                    label: format!("Option {i}"),
+                    emoji: None,
+                    description: String::new(),
+                    role: role.map(Id::Num),
+                })
+                .collect(),
+        }
+    }
+
+    fn ids(list: &[i64]) -> Vec<Id> {
+        list.iter().copied().map(Id::Num).collect()
+    }
+
+    #[test]
+    fn a_press_resolves_against_the_message_components() {
+        let rows = vec![
+            vec![
+                button("a", Does::Role { role: Id::Num(1) }),
+                button("b", Does::Role { role: Id::Num(2) }),
+                button("go", Does::Run),
+                button(
+                    "web",
+                    Does::Link {
+                        url: "https://example.com".into(),
+                    },
+                ),
+            ],
+            vec![menu("pick", 2, &[Some(5), Some(6), Some(7)])],
+            vec![menu("vote", 1, &[None, None])],
+        ];
+        let none: Vec<String> = vec![];
+        let toggle = Mode::Toggle;
+        let given = pressed(&rows, &toggle, "a", &none, &[]);
+        assert_eq!(
+            given,
+            Pressed::Roles {
+                change: Change {
+                    add: ids(&[1]),
+                    ..Change::default()
+                },
+                panel: ids(&[1, 2]),
+                role: Some(Id::Num(1)),
+            }
+        );
+        assert_eq!(want_of(&given, &[]), Some(Want::On));
+        let taken = pressed(&rows, &toggle, "a", &none, &ids(&[1]));
+        assert_eq!(want_of(&taken, &ids(&[1])), Some(Want::Off));
+        let unique = pressed(&rows, &Mode::Unique, "b", &none, &ids(&[1]));
+        let Pressed::Roles { change, .. } = &unique else {
+            panic!("roles");
+        };
+        assert_eq!(
+            (change.add.clone(), change.remove.clone()),
+            (ids(&[2]), ids(&[1]))
+        );
+        assert_eq!(want_of(&unique, &ids(&[1])), Some(Want::On));
+        let verify = pressed(&rows, &Mode::Verify, "a", &none, &ids(&[1]));
+        assert_eq!(want_of(&verify, &ids(&[1])), None, "it changes nothing");
+
+        let two = vec!["o0".to_string(), "o2".to_string()];
+        let menu_press = pressed(&rows, &toggle, "pick", &two, &ids(&[6, 9]));
+        let Pressed::Roles {
+            change,
+            panel,
+            role,
+        } = &menu_press
+        else {
+            panic!("roles");
+        };
+        assert_eq!(
+            (
+                change.add.clone(),
+                change.remove.clone(),
+                panel.clone(),
+                role.clone()
+            ),
+            (ids(&[5, 7]), ids(&[6]), ids(&[5, 6, 7]), None)
+        );
+        assert_eq!(
+            want_of(&menu_press, &ids(&[6, 9])),
+            Some(Want::Set(ids(&[5, 7])))
+        );
+        let limited = pressed(&rows, &Mode::Limit { n: 1 }, "pick", &two, &[]);
+        assert_eq!(want_of(&limited, &[]), None, "refused");
+
+        assert_eq!(
+            pressed(&rows, &toggle, "go", &none, &[]),
+            Pressed::Run { values: vec![] }
+        );
+        assert_eq!(
+            pressed(&rows, &toggle, "vote", &["o1".to_string()], &[]),
+            Pressed::Run {
+                values: vec!["o1".into()]
+            }
+        );
+        assert_eq!(pressed(&rows, &toggle, "web", &none, &[]), Pressed::Client);
+        assert_eq!(
+            pressed(&rows, &toggle, "nope", &none, &[]),
+            Pressed::Missing
+        );
+        for bad in [
+            vec!["o9".to_string()],
+            vec!["o0".to_string(), "o0".to_string()],
+            vec!["o0".to_string(), "o1".to_string(), "o2".to_string()],
+        ] {
+            assert_eq!(
+                pressed(&rows, &toggle, "pick", &bad, &[]),
+                Pressed::Missing,
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            pressed(
+                &rows,
+                &toggle,
+                "vote",
+                &["o0".to_string(), "o1".to_string()],
+                &[]
+            ),
+            Pressed::Missing,
+            "past the menu's max"
+        );
+    }
 
     const PANEL: [i64; 3] = [1, 2, 3];
 

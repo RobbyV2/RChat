@@ -85,6 +85,7 @@ import * as codes from './codes'
 import * as reports from './reports'
 import * as admission from './admission'
 import * as runner from './runner'
+import * as presses from './press_runs'
 import { runSlots } from './triggers'
 import { undoDue } from './undo_runs'
 import type { ReportStatus } from '../../reports'
@@ -481,8 +482,8 @@ export class Servers {
 
   // Every gossip tick: joins that wait, held events that are due, invites redeemed and never
   // used, timed changes of automations that are due their undo, the schedule slots of
-  // automations that are owed, and bans that stood long enough for what the banned member wrote
-  // to be purged.
+  // automations that are owed, the role presses that stood long enough, and bans that stood
+  // long enough for what the banned member wrote to be purged.
   private tick() {
     const now = this.clock.now()
     if (now - this.filesSweptAt >= SWEEP_MS) {
@@ -505,6 +506,7 @@ export class Servers {
       if (rt?.mods.length) void this.runMods(r.id)
       if (!r.legacy) void undoDue(ctx(this), r.id).catch(() => {})
       if (!r.legacy) void runSlots(ctx(this), r.id).catch(() => {})
+      if (!r.legacy) void presses.pressesDue(ctx(this), r.id).catch(() => {})
       if (!rt || r.legacy) continue
       storage.tick(ctx(this), r, rt, now)
     }
@@ -2226,6 +2228,11 @@ export class Servers {
 
   private mentionables(room: string) {
     return messages.mentionables(ctx(this), room)
+  }
+
+  // Presses component `cid` of the runner post `target` (`press_runs.press`).
+  press(room: string, target: string, cid: string, values: string[] = []) {
+    return presses.press(ctx(this), room, target, cid, values)
   }
 
   // The automation and onboarding docs that apply in a room.

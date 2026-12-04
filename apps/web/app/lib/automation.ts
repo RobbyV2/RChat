@@ -9,6 +9,7 @@ import {
   type Infer,
   jsonObject,
   jsonOr,
+  nullable,
   num,
   obj,
   opt,
@@ -69,6 +70,7 @@ export interface AutomationModule {
   automation_check_save(body: string, place: string): string
   automation_check_needs(body: string, place: string): string
   automation_map_roles(body: string, roles: string): string | undefined
+  automation_component_press(input: string): string
   automation_schedule_next(
     schedule: string,
     offsets: ZoneOffsets,
@@ -212,6 +214,35 @@ export const applyWant = (
     rules().automation_apply_want(JSON.stringify({ mode, want, held, panel, role })),
     change,
     noChange()
+  )
+
+const pressedShape = obj({
+  pressed: obj({
+    kind: choice('roles', 'run', 'client', 'missing'),
+    change: opt(change),
+    panel: opt(arr(str())),
+    role: opt(str()),
+    values: opt(arr(str())),
+  }),
+  want: opt(nullable(union(choice('on', 'off'), arr(str())))),
+})
+export type ComponentPress = Infer<typeof pressedShape>
+const MISSING_PRESS: ComponentPress = { pressed: { kind: 'missing' } }
+
+// What a press on component `cid` of the post that action `aid` of automation `body` made comes
+// to for a member who holds `held`: the roles it gives and takes, with the want a P2P press
+// carries; automations it runs, with the options picked; a link or jump; or nothing it offers.
+export const componentPress = (
+  body: unknown,
+  aid: string,
+  cid: string,
+  values: string[],
+  held: string[]
+): ComponentPress =>
+  jsonOr(
+    rules().automation_component_press(JSON.stringify({ body, aid, cid, values, held })),
+    pressedShape,
+    MISSING_PRESS
   )
 
 export interface CausalPress extends CausalEvent {
@@ -543,6 +574,8 @@ export interface AutoEvent {
   reason?: string
   joins?: { count: number; seconds: number }
   cause?: string[]
+  component?: string
+  values?: string[]
 }
 
 const verdict = obj({

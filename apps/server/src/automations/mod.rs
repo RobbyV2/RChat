@@ -8,6 +8,7 @@ pub mod facts;
 pub mod guard;
 pub mod marks;
 pub mod members;
+pub mod press;
 pub mod produce;
 pub mod queue;
 pub mod sched;
@@ -117,6 +118,8 @@ pub struct Runtime {
     /// The servers whose guard set this copy timed again after the shared rules changed, by the
     /// version of their automations then.
     retimed: Mutex<HashMap<String, i64>>,
+    /// The recent presses of this copy.
+    presses: Mutex<press::Presses>,
 }
 
 /// Times a guard set against a budget in microseconds.
@@ -146,6 +149,10 @@ pub enum Metered {
 impl Runtime {
     pub fn windows(&self) -> MutexGuard<'_, Memory> {
         self.detect.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn presses(&self) -> MutexGuard<'_, press::Presses> {
+        self.presses.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Takes an event of `server` into the detector windows.
