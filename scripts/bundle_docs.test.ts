@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { finish, scriptHash } from '../docs/scripts/finish'
+import { BUILDS } from './build_stamp'
 import { bundleDocs, skipped } from './bundle_docs'
 
 const read = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8')
@@ -74,7 +75,7 @@ describe('docs in the static app', () => {
   })
 
   test('the client build and the app builds bundle them', () => {
-    expect(read('package.json')).toContain('bun run build:desktop && bun scripts/bundle_docs.ts')
+    expect(BUILDS.tauri.command).toContain('bun run build:desktop && bun scripts/bundle_docs.ts')
     const recipes = read('jfiles/src/build.just')
     for (const recipe of ['build-static api_url', 'build-client'])
       expect(recipes.slice(recipes.indexOf(`${recipe}:`)).split('\n\n')[0]).toContain(

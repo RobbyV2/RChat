@@ -108,6 +108,22 @@ test('a shared build is named alone', () => {
   }
 })
 
+// Bun runs package scripts through its own shell on Windows, where a word with a pattern that
+// matches no file ends the script.
+test("the app build's package script runs under Bun's shell", () => {
+  const root = join(import.meta.dir, '..')
+  const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts
+  expect(scripts['build:tauri']).toBe('bun scripts/build_stamp.ts tauri')
+  const r = spawnSync(process.execPath, ['run', '--shell=bun', 'build:tauri', '--cache'], {
+    cwd: root,
+    encoding: 'utf8',
+  })
+  expect([r.status, r.stderr.includes('no matches found')]).toEqual([0, false])
+  const [key, ...paths] = r.stdout.trim().split('\n')
+  expect(key).toMatch(/^[0-9a-f]{64}$/)
+  expect(paths.slice(0, 2)).toEqual(['apps/web/out/index.html', 'apps/web/public/wasm'])
+}, 60_000)
+
 test('the version a tool prints is an input', () => {
   const r = repo()
   const tool = ['--tool', 'sh version.sh']

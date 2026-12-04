@@ -89,6 +89,26 @@ export const BUILDS: Record<string, Omit<StampArgs, 'name'>> = {
     outputs: ['docs/dist'],
     command: 'bun run build:docs',
   },
+  // The web client the desktop and mobile apps carry, with its wasm modules and its docs.
+  tauri: {
+    inputs: [
+      'crates',
+      'apps/web',
+      'docs',
+      'assets',
+      'Cargo.toml',
+      'Cargo.lock',
+      'package.json',
+      'bun.lock',
+      'scripts',
+    ],
+    files: ['.env', '.env.local'],
+    env: ['NEXT_PUBLIC_*', 'PUBLIC_URL'],
+    tools: [],
+    outputs: ['apps/web/out/index.html', 'apps/web/public/wasm'],
+    command:
+      'bun scripts/build_stamp.ts wasm && bun run build:desktop && bun scripts/bundle_docs.ts',
+  },
 }
 
 const USAGE =
