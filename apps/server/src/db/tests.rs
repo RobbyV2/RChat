@@ -3508,7 +3508,20 @@ async fn stale_rows_are_swept() {
     for (who, at) in [("old", t - 8 * 86_400), ("new", t - 86_400)] {
         sqlx::query("INSERT INTO notices(username, kind, text, created_at) VALUES($1, 'automation', 'Hi', $2)").bind(who).bind(at).execute(db).await.expect("notice");
     }
+    sqlx::query("INSERT INTO servers(name, display_name, created_at) VALUES('kept', 'Kept', 1) ON CONFLICT DO NOTHING").execute(db).await.expect("server");
+    for (who, at) in [("gone_long", t - 31 * 86_400), ("gone_lately", t - 86_400)] {
+        sqlx::query("INSERT INTO role_memory(server, username, roles, left_at) VALUES('kept', $1, '[1]', $2)").bind(who).bind(at).execute(db).await.expect("memory");
+    }
     let swept = sweep_stale_at(db, &state.limits, t).await.expect("sweep");
+    assert_eq!(
+        count(
+            db,
+            "SELECT COUNT(*) FROM role_memory WHERE username = 'gone_lately'"
+        )
+        .await,
+        1,
+        "roles kept within ROLE_MEMORY_DAYS stay"
+    );
     assert_eq!(
         count(db, "SELECT COUNT(*) FROM notices WHERE username = 'new'").await,
         1,
@@ -3552,6 +3565,7 @@ async fn stale_rows_are_swept() {
             expired_messages: 0,
             automations: 0,
             notices: 1,
+            role_memory: 1,
         }
     );
     assert_eq!(
@@ -11633,6 +11647,50 @@ async fn guard_timing_is_added_to_an_old_database_and_keeps_its_servers() {
             if round == 0 {
                 let sql = "UPDATE servers SET guards_timed_with = '0.3.0' WHERE name = 'club'";
                 sqlx::query(sql).execute(&db).await.expect(sql);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn role_memory_is_added_to_an_old_database_and_starts_off() {
+    on_each_database("role_memory_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE role_memory",
+            "ALTER TABLE servers DROP COLUMN role_memory_by",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::ROLE_MEMORY_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND creator = 'alice' AND role_memory_by IS NULL").await,
+                i64::from(round == 0),
+                "{round}: the server keeps its row, role memory off"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM role_memory").await,
+                round,
+                "{round}: the table starts empty"
+            );
+            if round == 0 {
+                for sql in [
+                    "UPDATE servers SET role_memory_by = 'alice' WHERE name = 'club'",
+                    "INSERT INTO role_memory(server, username, roles, left_at) VALUES('club', 'bob', '[1]', 9)",
+                ] {
+                    sqlx::query(sql).execute(&db).await.expect(sql);
+                }
             }
             close(&db).await;
         }

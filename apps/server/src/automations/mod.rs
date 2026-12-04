@@ -8,6 +8,7 @@ pub mod facts;
 pub mod guard;
 pub mod marks;
 pub mod members;
+pub mod memory;
 pub mod press;
 pub mod produce;
 pub mod queue;

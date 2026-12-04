@@ -8,6 +8,7 @@ import {
 import { validateHosted, validateP2p, type Problem } from '../automation'
 import { p2pName, personCalled, type NameValue } from '../names'
 import { RULES_VERSION } from '../p2p/acl/rules'
+import { mayRemember } from '../p2p/server/memory_runs'
 import { isOwner, managesAutomationsIn } from '../p2p/state'
 import { myPerms } from '../selectors'
 import { Perm, hasPerm } from '../types'
@@ -35,6 +36,8 @@ export interface AutomationsAt {
   manages: Live<boolean>
   // The viewer may lock one so only they change it: the server's creator, or a P2P owner.
   locks: Live<boolean>
+  // The viewer may turn role memory on or off.
+  remembers: Live<boolean>
   // Counts up when the automations change elsewhere.
   changed: Live<number>
   // Who a new automation runs as: the viewer.
@@ -82,6 +85,7 @@ const hosted = (place: HostedServer): AutomationsAt => {
     automationRuns: (name: string, id: number) => sendTo(account, ask.automationRuns(name, id)),
     tryAutomation: (name: string, body: Record<string, unknown>, event: Record<string, unknown>) =>
       sendTo(account, ask.tryAutomation(name, body, event)),
+    setRoleMemory: (name: string, on: boolean) => sendTo(account, ask.setRoleMemory(name, on)),
   }
   const detail = () => store.getState().servers[server]
   return {
@@ -92,6 +96,10 @@ const hosted = (place: HostedServer): AutomationsAt => {
       const creator = s.servers[server]?.creator ?? null
       const me = s.me?.username ?? null
       return creator !== null ? creator === me : hasPerm(myPerms(s, server), Perm.DeleteServer)
+    }),
+    remembers: fromStore(store, s => {
+      const perms = myPerms(s, server)
+      return hasPerm(perms, Perm.ManageAutomations) && hasPerm(perms, Perm.ManageAdmins)
     }),
     changed: fromStore(store, s => s.automationsRev[server] ?? 0),
     me: () => {
@@ -135,6 +143,8 @@ const peer = (place: P2pRoom): AutomationsAt => {
     setAutomationsPaused: (r, paused) => host().setAutomationsPaused(r, paused),
     automationRunsOf: (r, id) => host().automationRunsOf(r, id),
     tryDoc: (r, body, event) => host().tryDoc(r, body, event),
+    setRoleMemory: (r, on) => host().setRoleMemory(r, on),
+    memorySetter: r => host().memorySetter(r),
   }
   const view = () => app.useP2p.getState().servers[room]
   const nameOf = (ik: string) => view()?.members.find(m => m.ik === ik)?.name ?? ik.slice(0, 8)
@@ -148,6 +158,7 @@ const peer = (place: P2pRoom): AutomationsAt => {
     source: p2pAutomations(through, room),
     manages: mine((h, me) => managesAutomationsIn(h.sumOf(room), me)),
     locks: mine((h, me) => isOwner(h.sumOf(room), me)),
+    remembers: mine((h, me) => mayRemember(h.sumOf(room), me)),
     changed: constant(0),
     me: () => p2pName(nameOf(app.useP2p.getState().me ?? ''), true),
     ownerName: owner => p2pName(nameOf(owner)),

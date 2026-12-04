@@ -254,6 +254,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("messages", "expires_at {INT}"),
     ("users", "reply_preference TEXT"),
     ("automation_posts", "components TEXT"),
+    ("servers", "role_memory_by TEXT"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -463,7 +464,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 115: how an account asks to be answered (`users.reply_preference`).
 /// 116: the buttons and menus of automation posts (`automation_posts.components`).
 /// 117: replies only one member sees (`notices`).
-pub const SCHEMA_VERSION: i64 = 117;
+/// 118: the roles given back when members rejoin (`servers.role_memory_by`, `role_memory`).
+pub const SCHEMA_VERSION: i64 = 118;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -528,6 +530,9 @@ pub(super) const POST_COMPONENTS_VERSION: i64 = 116;
 /// The schema version that has notices.
 #[cfg(test)]
 pub(super) const NOTICES_VERSION: i64 = 117;
+/// The schema version that has role memory.
+#[cfg(test)]
+pub(super) const ROLE_MEMORY_VERSION: i64 = 118;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.

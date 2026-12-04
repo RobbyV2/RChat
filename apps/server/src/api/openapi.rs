@@ -376,6 +376,7 @@ impl Modify for Bearer {
         super::automations::delete_automation,
         super::automations::take_over_automation,
         super::automations::pause_automations,
+        super::automations::set_role_memory,
         super::passwords::codes::set_invite_code,
         super::passwords::codes::remove_invite_code,
         super::passwords::get_standing_invite,

@@ -74,6 +74,7 @@ pub struct Swept {
     pub expired_messages: u64,
     pub automations: u64,
     pub notices: u64,
+    pub role_memory: u64,
 }
 
 pub(crate) async fn delete_batched(db: &Db, sql: &'static str, cutoff: i64) -> sqlx::Result<u64> {
@@ -295,6 +296,12 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
             db,
             "DELETE FROM notices WHERE id IN (SELECT id FROM notices WHERE created_at < $1 LIMIT $2)",
             t - limits.notices_keep_days * 86_400,
+        )
+        .await?,
+        role_memory: delete_batched(
+            db,
+            "DELETE FROM role_memory WHERE (server, username) IN (SELECT server, username FROM role_memory WHERE left_at < $1 LIMIT $2)",
+            t - crate::automations::memory::ROLE_MEMORY_DAYS * 86_400,
         )
         .await?,
     })

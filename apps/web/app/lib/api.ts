@@ -1067,6 +1067,8 @@ export const endpoints = (c: ApiClient) => ({
     c.call(ops.pause_automations, { path: { name }, body: { paused } }),
   automationRuns: (name: string, id: number, before?: number) =>
     c.call(ops.list_runs, { path: { name, id }, query: before === undefined ? {} : { before } }),
+  setRoleMemory: (name: string, on: boolean) =>
+    c.call(ops.set_role_memory, { path: { name }, body: { on } }),
   tryAutomation: (name: string, body: Record<string, unknown>, event: Record<string, unknown>) =>
     c.call(ops.try_automation, { path: { name }, body: { body, event } }),
   waitingMembers: (name: string, cursor?: string) =>

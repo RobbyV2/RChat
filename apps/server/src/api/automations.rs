@@ -75,6 +75,10 @@ pub struct ServerAutomations {
     pub paused: bool,
     /// Goes up by one on every change to the server's automations or to Pause all.
     pub version: i64,
+    /// Who turned on "Give back roles when people rejoin", `null` while it is off. A member let
+    /// in again within 30 days of leaving gets back the roles they had that this member may still
+    /// give and that a member may get by their own act (no permissions beyond Mention everyone).
+    pub role_memory: Option<String>,
 }
 
 /// An automation to save.
@@ -426,10 +430,13 @@ pub(crate) async fn list_automations(
     let manage = access.grant::<grants::ManageAutomations>(db).await?;
     let automations = all_of(db, &on, manage.server()).await?;
     let (paused, version) = state_of(db, manage.server()).await?;
+    let mut conn = db.acquire().await?;
+    let role_memory = crate::automations::memory::owner_of(&mut conn, manage.server()).await?;
     Ok(Json(ServerAutomations {
         automations: automations.into_iter().map(|s| s.row).collect(),
         paused,
         version,
+        role_memory,
     }))
 }
 
@@ -1142,11 +1149,82 @@ async fn pause(
     )
     .await?;
     let automations = all_of(&mut *tx, &on, server).await?;
+    let role_memory = crate::automations::memory::owner_of(&mut tx, server).await?;
     tx.commit().await?;
     changed(&state, server, version);
     Ok(Json(ServerAutomations {
         automations: automations.into_iter().map(|s| s.row).collect(),
         paused,
         version,
+        role_memory,
+    }))
+}
+
+/// Whether to give back roles when people rejoin.
+#[derive(Deserialize, ToSchema)]
+pub struct RoleMemoryReq {
+    /// On: you become its owner.
+    pub on: bool,
+}
+
+/// Give back roles when people rejoin
+///
+/// Turns role memory on or off. While it is on, the roles of a member whose membership ends are
+/// kept 30 days; when they are let in again they get back those you may still give that a member
+/// may get by their own act (no permissions beyond Mention everyone), so moderator roles are never
+/// handed back on their own. You become its owner. Requires Manage automations and Manage admins.
+/// Audited; emits `automations_changed`. Answers 404 while the site has automations off. Strict
+/// rate-limit bucket.
+#[utoipa::path(put, path = "/api/v1/servers/{name}/role_memory", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    request_body = RoleMemoryReq,
+    responses((status = 200, description = "The server's automations", body = ServerAutomations),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations or Manage admins, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, or automations are off on this site", body = ApiErrorBody),
+              (status = 422, description = "Malformed request body", content_type = "text/plain", body = String),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn set_role_memory(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+    Json(req): Json<RoleMemoryReq>,
+) -> Result<Json<ServerAutomations>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    let _admins = access.grant::<grants::ManageAdmins>(db).await?;
+    let server = manage.server();
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let was = crate::automations::memory::owner_of(&mut tx, server).await?;
+    let owner = req.on.then(|| user.username.clone());
+    sqlx::query("UPDATE servers SET role_memory_by = $2 WHERE name = $1")
+        .bind(server)
+        .bind(owner.as_deref())
+        .execute(&mut *tx)
+        .await?;
+    let version = bump(&mut tx, server).await?;
+    audit::record(
+        &mut tx,
+        Entry::new(server, manage.actor(), Action::RoleMemory).details(Details::new().change(
+            "on",
+            was.is_some(),
+            req.on,
+        )),
+    )
+    .await?;
+    let (paused, _) = state_of(&mut *tx, server).await?;
+    let automations = all_of(&mut *tx, &on, server).await?;
+    tx.commit().await?;
+    changed(&state, server, version);
+    Ok(Json(ServerAutomations {
+        automations: automations.into_iter().map(|s| s.row).collect(),
+        paused,
+        version,
+        role_memory: owner,
     }))
 }

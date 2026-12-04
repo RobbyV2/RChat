@@ -1,4 +1,5 @@
 import { noteStored } from './out_hooks'
+import { mayRemember, restoreOn } from './memory_runs'
 import { runNotices } from './triggers'
 import { autoStateContent } from '../automation_docs'
 import { roomPauseContent, type RoomPause } from '../../invite_rules'
@@ -229,6 +230,7 @@ export async function emitOne(
   cx.aimed([res.rec])
   noteStored(cx, room, [res.rec])
   void runNotices(cx, room, [res.rec]).catch(() => {})
+  void restoreOn(cx, room, [res.rec]).catch(() => {})
   if (t === 'msg' && typeof sound.c?.ch === 'string') cx.deps.onOwnMessage?.(room, sound.c.ch)
   return id
 }
@@ -480,7 +482,15 @@ export async function setJoinsPause(
 export async function setAutomationsPaused(cx: ServerCtx, room: string, paused: boolean) {
   if (!managesAutomationsIn(cx.sumOf(room), cx.me)) throw new ServerError(CANT_TEXT)
   await cx.emit(room, 'auto_state', () =>
-    autoStateContent(cx.sumOf(room).autoState as Record<string, unknown> | null, paused)
+    autoStateContent(cx.sumOf(room).autoState as Record<string, unknown> | null, { paused })
+  )
+}
+
+// Turns role memory on or off: the roles of members who rejoin come back (`memory_runs.ts`).
+export async function setRoleMemory(cx: ServerCtx, room: string, memory: boolean) {
+  if (!mayRemember(cx.sumOf(room), cx.me)) throw new ServerError(CANT_TEXT)
+  await cx.emit(room, 'auto_state', () =>
+    autoStateContent(cx.sumOf(room).autoState as Record<string, unknown> | null, { memory })
   )
 }
 

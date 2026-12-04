@@ -267,6 +267,7 @@ describe('automations on a hosted server', () => {
             automations: [row({ body: { options: { locked: true } } })],
             paused: true,
             version: 4,
+            role_memory: 'alice',
           }
         },
         createAutomation: async (name, body) => {
@@ -305,6 +306,10 @@ describe('automations on a hosted server', () => {
             ],
           }
         },
+        setRoleMemory: async (name, on) => {
+          calls.push(['memory', name, on])
+          return {}
+        },
         tryAutomation: async (name, body, event) => {
           calls.push(['try', name, body, event])
           if (answer instanceof ApiError) throw answer
@@ -319,7 +324,7 @@ describe('automations on a hosted server', () => {
       'club'
     )
     const listed = await source.list()
-    expect(listed).toMatchObject({ paused: true, version: 4 })
+    expect(listed).toMatchObject({ paused: true, version: 4, roleMemory: 'alice' })
     expect(listed.automations[0]).toMatchObject({
       id: '7',
       owner: 'alice',
@@ -351,6 +356,7 @@ describe('automations on a hosted server', () => {
     await source.remove('7')
     await source.setPaused(false)
     expect(await source.paused()).toBe(true)
+    await source.setRoleMemory(false)
     expect(await source.runs('7')).toEqual([
       {
         id: '5',
@@ -388,6 +394,7 @@ describe('automations on a hosted server', () => {
       ['delete', 'club', 7],
       ['pause', 'club', false],
       ['list', 'club'],
+      ['memory', 'club', false],
       ['runs', 'club', 7],
       ['try', 'club', body, { kind: 'message_sent', at: 1, channel: '3' }],
       ['try', 'club', body, { kind: 'message_sent', at: 1, channel: '3' }],
@@ -406,7 +413,12 @@ describe('automations on a P2P server', () => {
     const room = await a.servers.create('Guild')
     const ch = general(a, room)
     const mine = p2pAutomations(a.servers, room)
-    expect(await mine.list()).toEqual({ paused: false, version: null, automations: [] })
+    expect(await mine.list()).toEqual({
+      paused: false,
+      version: null,
+      automations: [],
+      roleMemory: null,
+    })
     const greet = {
       name: 'Greeter',
       trigger: { type: 'member_admitted' },

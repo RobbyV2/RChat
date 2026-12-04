@@ -102,11 +102,15 @@ export const parsePress = (c: unknown): PressDoc | null =>
 // as not paused.
 export const autoPaused = (state: unknown) => isRecord(state) && state.paused === true
 
-// The `auto_state` register's content with `paused`, keeping the fields it does not change.
+// Whether a room gives back roles when people rejoin, from its `auto_state` register: a malformed
+// one reads as off.
+export const autoMemory = (state: unknown) => isRecord(state) && state.memory === true
+
+// The `auto_state` register's content with `patch`, keeping the fields it does not change.
 export const autoStateContent = (
   current: Record<string, unknown> | null,
-  paused: boolean
-): Record<string, unknown> => ({ ...(current ?? {}), paused })
+  patch: { paused: boolean } | { memory: boolean }
+): Record<string, unknown> => ({ ...(current ?? {}), ...patch })
 
 // Whether a doc is within the size of one content event.
 export const docFits = (c: unknown) => {

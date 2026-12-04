@@ -3717,6 +3717,17 @@ pub(crate) async fn end_membership(
             .map(|r| r.try_get::<i64, _>(0))
             .transpose()?
             .is_none_or(|gate| gate != 1 && gate != 2);
+    let at = crate::db::db_now(&mut *conn).await?;
+    match how {
+        crate::automations::members::Left::Leave => {
+            crate::automations::memory::remember(&mut *conn, server, username, at).await?
+        }
+        crate::automations::members::Left::Kick(_)
+        | crate::automations::members::Left::Ban(_)
+        | crate::automations::members::Left::Managed => {
+            crate::automations::memory::forget(&mut *conn, server, username).await?
+        }
+    }
     let removed = sqlx::query("DELETE FROM members WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(username)

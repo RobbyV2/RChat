@@ -79,6 +79,7 @@ import {
 } from './types'
 import { type Rt, type RtParts, syncPart, viewPart } from './rt'
 import * as views from './views'
+import * as memory from './memory_runs'
 import * as search from './search'
 import * as messages from './messages'
 import * as transfer from './transfer'
@@ -1533,6 +1534,16 @@ export class Servers {
   // Pauses or resumes the room's automations (the `auto_state` register).
   setAutomationsPaused(room: string, paused: boolean) {
     return emitter.setAutomationsPaused(ctx(this), room, paused)
+  }
+
+  // Whether members who rejoin get back the roles they had (`memory_runs.ts`).
+  setRoleMemory(room: string, on: boolean) {
+    return emitter.setRoleMemory(ctx(this), room, on)
+  }
+
+  // Who turned role memory on in `room`, null while it is off.
+  memorySetter(room: string) {
+    return memory.memorySetter(ctx(this), room)
   }
 
   setFileKeep(room: string, keep: number) {

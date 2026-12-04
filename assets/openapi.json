@@ -40292,6 +40292,133 @@
         ]
       }
     },
+    "/api/v1/servers/{name}/role_memory": {
+      "put": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Give back roles when people rejoin",
+        "description": "Turns role memory on or off. While it is on, the roles of a member whose membership ends are\nkept 30 days; when they are let in again they get back those you may still give that a member\nmay get by their own act (no permissions beyond Mention everyone), so moderator roles are never\nhanded back on their own. You become its owner. Requires Manage automations and Manage admins.\nAudited; emits `automations_changed`. Answers 404 while the site has automations off. Strict\nrate-limit bucket.",
+        "operationId": "set_role_memory",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleMemoryReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The server's automations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAutomations"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations or Manage admins, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/servers/{name}/roles": {
       "post": {
         "tags": [
@@ -62168,6 +62295,19 @@
           }
         }
       },
+      "RoleMemoryReq": {
+        "type": "object",
+        "description": "Whether to give back roles when people rejoin.",
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "On: you become its owner."
+          }
+        }
+      },
       "RoleOrder": {
         "type": "object",
         "description": "The role order of a server.",
@@ -63884,6 +64024,13 @@
           "paused": {
             "type": "boolean",
             "description": "Whether Pause all is on. Locked automations keep running while it is."
+          },
+          "role_memory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who turned on \"Give back roles when people rejoin\", `null` while it is off. A member let\nin again within 30 days of leaving gets back the roles they had that this member may still\ngive and that a member may get by their own act (no permissions beyond Mention everyone)."
           },
           "version": {
             "type": "integer",

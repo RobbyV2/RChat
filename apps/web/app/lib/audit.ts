@@ -630,6 +630,17 @@ export function sentence(entry: AuditEntry): Part[] {
         t(paused === false ? ' resumed all automations' : ' paused all automations'),
       ]
     }
+    case 'server.role_memory': {
+      const on = changesOf(entry).find(c => c.field === 'on')?.after
+      return [
+        ...actor,
+        t(
+          on === false
+            ? ' stopped giving back roles when people rejoin'
+            : ' turned on giving back roles when people rejoin'
+        ),
+      ]
+    }
     case 'server.features':
     case 'channel.features':
       return serverFeatures(entry, actor)

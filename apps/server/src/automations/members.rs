@@ -26,8 +26,10 @@ pub async fn joined(
     Ok(())
 }
 
-/// A member was let in.
+/// A member was let in: the roles role memory kept for them come back first.
 pub async fn admitted(conn: &mut AnyConnection, server: &str, member: &str) -> sqlx::Result<()> {
+    let at = crate::db::db_now(&mut *conn).await?;
+    super::memory::restore(&mut *conn, server, member, at).await?;
     let ev = Event::new("member_admitted", format!("{member}:{}", nonce())).about(member);
     later(conn, server, &ev).await?;
     queue_owner_checks(conn, server, member).await?;

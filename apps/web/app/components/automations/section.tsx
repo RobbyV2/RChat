@@ -193,6 +193,7 @@ function PresetGallery({
 export function AutomationsSection({ place }: { place: AutomationsPlace }) {
   const at = automationsOf(place)
   const manages = useLive(at.manages)
+  const remembers = useLive(at.remembers)
   const changed = useLive(at.changed)
   const [state, setState] = useState<AutomationState | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -263,13 +264,12 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
       (filter === 'all' || groupsOf(a.body).includes(filter as Group)) &&
       (!q || a.name.toLowerCase().includes(q))
   )
-  const setPaused = (paused: boolean) => {
+  const settle = (go: Promise<void>) => {
     setPausing(true)
-    at.source
-      .setPaused(paused)
-      .then(load, (e: unknown) => setFailed(errorText(e)))
-      .finally(() => setPausing(false))
+    go.then(load, (e: unknown) => setFailed(errorText(e))).finally(() => setPausing(false))
   }
+  const setPaused = (paused: boolean) => settle(at.source.setPaused(paused))
+  const setMemory = (on: boolean) => settle(at.source.setRoleMemory(on))
   return (
     <Stack gap="lg" data-automations-section>
       <Row gap="sm" wrap justify="end">
@@ -297,6 +297,21 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
         disabled={!manages || pausing}
         onChange={setPaused}
       />
+      <Stack gap="2xs" data-role-memory>
+        <SettingSwitch
+          label="Give back roles when people rejoin"
+          hint="Roles without permissions come back if they return within 30 days."
+          value={state.roleMemory !== null}
+          disabled={!remembers || pausing}
+          onChange={setMemory}
+        />
+        {state.roleMemory !== null && (
+          <p className="text-xs text-on-surface-variant">
+            Turned on by <Name of={at.ownerName(state.roleMemory)} />. Only roles they may give come
+            back.
+          </p>
+        )}
+      </Stack>
       {state.automations.length > 0 && (
         <Stack gap="sm">
           <input

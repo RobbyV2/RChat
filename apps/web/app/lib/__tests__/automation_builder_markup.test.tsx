@@ -21,6 +21,7 @@ const source: AutomationSource = {
   setPaused: never,
   runs: never,
   tryIt: never,
+  setRoleMemory: never,
 }
 
 const at = (o: Partial<AutomationsAt> = {}): AutomationsAt => ({
@@ -28,6 +29,7 @@ const at = (o: Partial<AutomationsAt> = {}): AutomationsAt => ({
   source,
   manages: constant(true),
   locks: constant(false),
+  remembers: constant(false),
   changed: constant(0),
   me: () => personCalled('Alice', 'alice', true),
   ownerName: owner => personCalled(owner, owner),

@@ -86,6 +86,16 @@ describe('audit sentences', () => {
       )
     expect(all(true)).toBe('Alice paused all automations')
     expect(all(false)).toBe('Alice resumed all automations')
+    const memory = (after: boolean) =>
+      sentenceText(
+        entry({
+          action: 'server.role_memory',
+          target: null,
+          details: { changes: [{ field: 'on', before: !after, after }] },
+        })
+      )
+    expect(memory(true)).toBe('Alice turned on giving back roles when people rejoin')
+    expect(memory(false)).toBe('Alice stopped giving back roles when people rejoin')
   })
 
   test('what an automation did names it and the member who set it up', () => {

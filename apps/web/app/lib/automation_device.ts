@@ -29,6 +29,9 @@ export const NO_RUNS: DeviceRuns = { v: 1, rooms: {} }
 // The key of a server's onboarding among its automations: no doc id has a colon.
 export const ONBOARDING_RUN = 'onboarding:'
 
+// The key of a server's role memory among its automations.
+export const ROLE_MEMORY_RUN = 'role_memory:'
+
 const ids = (max: number) => arr(str({ min: 1, max: 64 }), { max })
 
 const roomRun = obj({

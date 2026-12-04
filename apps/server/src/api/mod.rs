@@ -3086,6 +3086,10 @@ pub fn routes(
                 put(automations::pause_automations),
             )
             .route(
+                "/servers/{name}/role_memory",
+                put(automations::set_role_memory),
+            )
+            .route(
                 "/servers/{name}/automations/{id}",
                 patch(automations::update_automation).delete(automations::delete_automation),
             )

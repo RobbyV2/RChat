@@ -233,6 +233,9 @@ export interface AutomationState {
   // Goes up on every hosted change; null on a P2P server.
   version: number | null
   automations: AutomationRow[]
+  // Who turned on "Give back roles when people rejoin" (a username, or a P2P member's key);
+  // null while it is off.
+  roleMemory: string | null
 }
 
 export type AutomationSaved = { ok: AutomationRow } | { problems: Problem[] }
@@ -277,6 +280,8 @@ export interface AutomationSource {
   runs(id: string): Promise<AutomationRunLine[]>
   // What `body` would do on `event`, as the caller would save it.
   tryIt(body: Record<string, unknown>, event: AutoEvent): Promise<Tried>
+  // Turns role memory on (the caller becomes its owner) or off.
+  setRoleMemory(on: boolean): Promise<void>
 }
 
 export const LOCKED = 'Only the server creator can change this'
@@ -295,6 +300,7 @@ export interface HostedAutomationApi {
   takeOverAutomation(name: string, id: number): Promise<ServerAutomation>
   pauseAutomations(name: string, paused: boolean): Promise<unknown>
   automationRuns(name: string, id: number): Promise<AutomationRuns>
+  setRoleMemory(name: string, on: boolean): Promise<unknown>
   tryAutomation(
     name: string,
     body: Record<string, unknown>,
@@ -363,6 +369,7 @@ export const hostedAutomations = (api: HostedAutomationApi, server: string): Aut
       paused: all.paused,
       version: all.version,
       automations: all.automations.map(hostedRow),
+      roleMemory: all.role_memory,
     }
   }
   return {
@@ -380,6 +387,9 @@ export const hostedAutomations = (api: HostedAutomationApi, server: string): Aut
       await api.pauseAutomations(server, paused)
     },
     runs: async id => (await api.automationRuns(server, Number(id))).runs.map(hostedRun),
+    setRoleMemory: async on => {
+      await api.setRoleMemory(server, on)
+    },
     tryIt: (body, event) =>
       problemsOr(async () => {
         const { fires, trigger, conditions, actions } = await api.tryAutomation(
@@ -400,6 +410,9 @@ export interface P2pAutomationHost extends P2pDocHost {
     automation: string
   ): { at: number; event: string; carried: { aid: string; carried: string }[] }[]
   tryDoc(room: string, body: unknown, event: AutoEvent): Promise<DryRun>
+  setRoleMemory(room: string, on: boolean): Promise<unknown>
+  // Who turned role memory on, null while it is off.
+  memorySetter(room: string): Promise<string | null>
 }
 
 const p2pRun = (
@@ -473,6 +486,7 @@ export const p2pAutomations = (host: P2pAutomationHost, room: string): Automatio
     paused: autoPaused(host.sumOf(room).autoState),
     version: null,
     automations: (await held()).map(p2pRow),
+    roleMemory: await host.memorySetter(room),
   })
   const managed = () => {
     const s = host.sumOf(room)
@@ -540,6 +554,10 @@ export const p2pAutomations = (host: P2pAutomationHost, room: string): Automatio
       await host.setAutomationsPaused(room, paused)
     },
     runs: async id => host.automationRunsOf(room, id).map(p2pRun),
+    setRoleMemory: async on => {
+      managed()
+      await host.setRoleMemory(room, on)
+    },
     tryIt: async (body, event) => {
       const s = managed()
       await ready()
