@@ -13,6 +13,8 @@ use crate::{
     state::AppState,
 };
 use axum::http::StatusCode;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use rchat_crypto::{hpke, kem::EncapsulationKey};
 use rchat_notify::{Arrival, GroupKind, Thread};
 use serde::Serialize;
 use sqlx::Row;
@@ -151,15 +153,51 @@ pub(crate) async fn reaction(state: &AppState, owner: &str, id: i64) {
     personal(state, owner, id, Kind::Reaction).await
 }
 
+/// What a preview is sealed under. Its associated data is the notification's tag on the device:
+/// the device handle, a slash and `tag`.
+const PREVIEW_INFO: &[u8] = b"rchat-push-preview1";
+
+/// A message's preview text. It has no serialized form: a device gets it only sealed to its key.
+struct Preview(String);
+
+#[derive(Serialize)]
+struct Sealed<'a> {
+    body: &'a str,
+}
+
+impl Preview {
+    /// Sealed to `key` for the notification `aad`, as base64url of at most `room` characters.
+    /// The text is shortened at a character boundary to fit; nothing when none of it fits.
+    fn seal(&self, key: &EncapsulationKey, aad: &str, room: usize) -> Option<String> {
+        let mut text = self.0.as_str();
+        let inner = loop {
+            if text.is_empty() {
+                return None;
+            }
+            let inner = serde_json::to_vec(&Sealed { body: text }).ok()?;
+            if (4 * hpke::sealed_len(key.suite(), inner.len())).div_ceil(3) <= room {
+                break inner;
+            }
+            let mut chars = text.chars();
+            chars.next_back();
+            text = chars.as_str();
+        };
+        let sealed = hpke::seal(key, PREVIEW_INFO, aad.as_bytes(), &inner).ok()?;
+        Some(B64.encode(sealed))
+    }
+}
+
 #[derive(Serialize)]
 struct Payload {
     #[serde(skip)]
     class: DeliveryKind,
+    #[serde(skip)]
+    preview: Option<Preview>,
     v: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     read_through: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    fallback: Option<String>,
+    sealed: Option<String>,
     title: &'static str,
     body: String,
     tag: String,
@@ -169,14 +207,41 @@ struct Payload {
 fn notice(class: DeliveryKind, body: impl Into<String>, tag: String, path: String) -> Payload {
     Payload {
         class,
+        preview: None,
         v: 1,
         read_through: None,
-        fallback: None,
+        sealed: None,
         title: "RChat",
         body: body.into(),
         tag,
         path,
         silent: false,
+    }
+}
+
+impl Payload {
+    /// The JSON a browser `device` gets, within `limit` bytes. Its preview goes only sealed to
+    /// `key`, and only when the sealed text fits; otherwise the notice goes without it.
+    fn web(
+        mut self,
+        device: &str,
+        key: Option<&EncapsulationKey>,
+        limit: usize,
+    ) -> Option<Vec<u8>> {
+        let preview = self.preview.take();
+        let plain = serde_json::to_vec(&self).ok()?;
+        if let (Some(preview), Some(key)) = (preview, key) {
+            let room = limit.saturating_sub(plain.len() + r#","sealed":"""#.len());
+            let aad = format!("{device}/{}", self.tag);
+            self.sealed = preview.seal(key, &aad, room);
+            if let Some(out) = serde_json::to_vec(&self)
+                .ok()
+                .filter(|out| self.sealed.is_some() && out.len() <= limit)
+            {
+                return Some(out);
+            }
+        }
+        (plain.len() <= limit).then_some(plain)
     }
 }
 
@@ -225,7 +290,7 @@ async fn for_message(
     id: i64,
     personal: Option<Kind>,
     document: &PushDocument,
-    preview: bool,
+    previews: bool,
 ) -> Result<Option<Payload>, ApiError> {
     let db = &state.db;
     let access = match access::resolve_message(db, id, Some(user), &access::Proof::none()).await {
@@ -383,9 +448,8 @@ async fn for_message(
     } else {
         "New direct message".to_owned()
     };
-    let mut body = generic;
-    let mut fallback = None;
-    if preview
+    let mut preview = None;
+    if previews
         && personal != Some(Kind::Reaction)
         && !access.channel().is_some_and(|c| c.sensitive())
     {
@@ -410,16 +474,13 @@ async fn for_message(
                 }
             };
             if source_allowed {
-                fallback = Some(std::mem::replace(
-                    &mut body,
-                    raw.chars().take(180).collect(),
-                ));
+                preview = Some(Preview(raw.chars().take(180).collect()));
             }
         }
     }
-    let mut alert = notice(class, body, format!("message-{id}"), path);
+    let mut alert = notice(class, generic, format!("message-{id}"), path);
     alert.read_through = read_through;
-    alert.fallback = fallback;
+    alert.preview = preview;
     Ok(Some(alert))
 }
 
@@ -452,7 +513,7 @@ async fn payload(
     user: &db::User,
     job: &Job,
     document: &PushDocument,
-    preview: bool,
+    previews: bool,
 ) -> Result<Option<Payload>, ApiError> {
     if document
         .quiet_hours
@@ -478,7 +539,7 @@ async fn payload(
                 )
             }))
         }
-        Kind::Message => for_message(state, user, job.reference, None, document, preview).await,
+        Kind::Message => for_message(state, user, job.reference, None, document, previews).await,
         Kind::Call => {
             for_message(
                 state,
@@ -583,8 +644,22 @@ async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome,
     let Some(user) = db::get_user(&state.db, &owner).await? else {
         return Ok(Outcome::Done);
     };
+    let key = device_key(&state.db).await?;
+    let attachment: Vec<u8> = sub.try_get("attachment")?;
+    let transport: String = sub.try_get("transport")?;
+    let details = if transport == "web" {
+        let Some(details) = Attachment::open(&key, &owner, &device, &attachment) else {
+            return Ok(Outcome::Done);
+        };
+        Some(details)
+    } else {
+        None
+    };
+    // Only a browser that gave a key gets previews, sealed to it.
+    let preview_key = details.as_ref().and_then(Attachment::preview_key);
     let prefs = policy::rules(&state.db, &owner).await?;
-    let previews = options.previews && sub.try_get::<i64, _>("previews")? != 0;
+    let previews =
+        options.previews && sub.try_get::<i64, _>("previews")? != 0 && preview_key.is_some();
     let Some(mut alert) = payload(state, &user, job, &prefs.rules, previews).await? else {
         return Ok(Outcome::Done);
     };
@@ -598,11 +673,8 @@ async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome,
     } else {
         (job.born + ttl - now).max(0)
     };
-    let key = device_key(&state.db).await?;
-    let attachment: Vec<u8> = sub.try_get("attachment")?;
-    let transport: String = sub.try_get("transport")?;
     alert.silent = sub.try_get::<i64, _>("sound")? == 0;
-    if transport != "web" {
+    let Some(details) = details else {
         use super::mobile::{
             Credential,
             provider::{Notice, SendOptions, Sent},
@@ -622,7 +694,6 @@ async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome,
             path: &alert.path,
             title: alert.title,
             body: &alert.body,
-            fallback: alert.fallback.as_deref(),
             silent: alert.silent,
             read_through: alert.read_through,
         };
@@ -646,9 +717,6 @@ async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome,
             Sent::Retry(at) => Ok(Outcome::Retry(at)),
             Sent::Drop => Ok(Outcome::Done),
         };
-    }
-    let Some(details) = Attachment::open(&key, &owner, &device, &attachment) else {
-        return Ok(Outcome::Done);
     };
     let Some(keys) = Keys::parse(&details.p256dh, &details.auth) else {
         return Ok(Outcome::Done);
@@ -661,24 +729,20 @@ async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome,
         }
         Err(_) => return Ok(Outcome::Done),
     };
-    let raw = serde_json::to_vec(&alert).expect("push notification");
-    let record = crypto::encrypt(&keys, &raw, options.bytes).or_else(|| {
-        let generic = notice(
+    let limit = crypto::payload_limit(options.bytes);
+    let generic = Payload {
+        silent: alert.silent,
+        ..notice(
             alert.class,
             "New notification",
             alert.tag.clone(),
             "/".to_owned(),
-        );
-        crypto::encrypt(
-            &keys,
-            &serde_json::to_vec(&Payload {
-                silent: alert.silent,
-                ..generic
-            })
-            .ok()?,
-            options.bytes,
         )
-    });
+    };
+    let record = alert
+        .web(&device, preview_key.as_ref(), limit)
+        .or_else(|| generic.web(&device, None, limit))
+        .and_then(|raw| crypto::encrypt(&keys, &raw, options.bytes));
     let Some(record) = record else {
         return Ok(Outcome::Done);
     };
@@ -826,4 +890,63 @@ async fn expire(db: &Db, now: i64) -> Result<(), ApiError> {
         .execute(db)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rchat_crypto::{Suite, kem::DecapsulationKey};
+    use serde_json::Value;
+
+    fn alert(text: &str) -> Payload {
+        let mut alert = notice(
+            DeliveryKind::Dm,
+            "New direct message",
+            "message-9".into(),
+            "/dm/3/9/".into(),
+        );
+        alert.preview = Some(Preview(text.into()));
+        alert
+    }
+    fn read(raw: &[u8], key: &DecapsulationKey) -> (Value, Option<String>) {
+        let shown: Value = serde_json::from_slice(raw).unwrap();
+        let text = shown["sealed"].as_str().map(|s| {
+            let inner =
+                hpke::open(key, PREVIEW_INFO, b"dev/message-9", &B64.decode(s).unwrap()).unwrap();
+            let inner: Value = serde_json::from_slice(&inner).unwrap();
+            inner["body"].as_str().unwrap().to_owned()
+        });
+        (shown, text)
+    }
+
+    #[test]
+    fn a_preview_goes_sealed_shortened_at_a_character_to_fit_or_not_at_all() {
+        let key = DecapsulationKey::from_seed(Suite::H1, &[3; 32]);
+        let public = key.encapsulation_key();
+        let text = "é".repeat(100);
+        let bare = serde_json::to_vec(&alert("")).unwrap().len();
+        let whole = alert(&text).web("dev", Some(public), 4000).unwrap();
+        let (shown, opened) = read(&whole, &key);
+        assert_eq!(opened.as_deref(), Some(text.as_str()));
+        assert_eq!(shown["body"], "New direct message");
+        assert!(!String::from_utf8_lossy(&whole).contains('é'));
+        // Room for 41 bytes of text: twenty two-byte characters, never half of one.
+        let room = (4 * hpke::sealed_len(Suite::H1, r#"{"body":""}"#.len() + 41)).div_ceil(3);
+        let limit = bare + r#","sealed":"""#.len() + room;
+        let fitted = alert(&text).web("dev", Some(public), limit).unwrap();
+        assert!(fitted.len() <= limit);
+        assert_eq!(read(&fitted, &key).1, Some("é".repeat(20)));
+        // No room for one character: the notice goes without it.
+        let tight = alert(&text).web("dev", Some(public), bare + 200).unwrap();
+        assert!(read(&tight, &key).1.is_none());
+        assert_eq!(tight.len(), bare);
+        // Without a key there is no preview, and a notice that can't fit is not made.
+        let keyless = alert(&text).web("dev", None, 4000).unwrap();
+        assert_eq!(keyless.len(), bare);
+        assert!(alert(&text).web("dev", Some(public), bare - 1).is_none());
+        // Sealed for another device or notice, it does not open.
+        let (shown, _) = read(&whole, &key);
+        let sealed = B64.decode(shown["sealed"].as_str().unwrap()).unwrap();
+        assert!(hpke::open(&key, PREVIEW_INFO, b"other/message-9", &sealed).is_err());
+    }
 }

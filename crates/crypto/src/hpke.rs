@@ -115,6 +115,11 @@ pub fn seal(
     Ok(tagged(key.suite(), &[sent.ciphertext, sealed].concat()))
 }
 
+/// How long `seal` output is for `plain` bytes under `suite`.
+pub fn sealed_len(suite: Suite, plain: usize) -> usize {
+    1 + suite.info().ciphertext_len + plain + aead::TAG_LEN
+}
+
 /// Opens what `seal` made for the public half of `key`, with the same `info` and `aad`.
 pub fn open(
     key: &DecapsulationKey,
@@ -147,6 +152,7 @@ mod tests {
         let sealed = seal(key.encapsulation_key(), b"info", b"aad", b"bundle").expect("seals");
         assert_eq!(sealed[0], 2);
         assert_eq!(sealed.len(), 1 + 1120 + 6 + 16);
+        assert_eq!(sealed.len(), sealed_len(Suite::H1, 6));
         assert_eq!(
             open(&key, b"info", b"aad", &sealed).expect("opens"),
             b"bundle"

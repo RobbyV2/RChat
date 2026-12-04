@@ -218,6 +218,20 @@ printf damaged > "$2"`
     expect(read('scripts/wasm_js.ts')).toContain("'rchat_crypto_wasm'")
   })
 
+  test('every build of the wasm modules makes the push worker its crypto module', () => {
+    const line = read('package.json')
+      .split('\n')
+      .find(l => l.includes('wasm-pack build crates/wasm '))
+    expect(line).toContain('bun scripts/wasm_js.ts && bun scripts/wasm_sw.ts"')
+    const image = read('Dockerfile')
+    expect(image.indexOf('RUN bun scripts/wasm_sw.ts\n')).toBeGreaterThan(
+      image.indexOf('RUN bun scripts/wasm_opt.ts\n')
+    )
+    expect(read('scripts/build_stamp.ts')).toContain(
+      "'bun scripts/wasm_dev.ts && bun scripts/wasm_js.ts --dev && bun scripts/wasm_sw.ts'"
+    )
+  })
+
   test('every build of the wasm modules builds the photo details module, and it has a JavaScript form', () => {
     const pack =
       'wasm-pack build crates/media-strip-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release'

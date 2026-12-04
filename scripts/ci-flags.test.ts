@@ -84,6 +84,7 @@ describe('ci flags', () => {
       'scripts/build_stamp.ts',
       'scripts/install-wasm-tools.sh',
       'scripts/wasm_js.ts',
+      'scripts/wasm_sw.ts',
       'scripts/bundle_docs.ts',
     ])
       expect(flags({ CHANGED: path })).toEqual(all)

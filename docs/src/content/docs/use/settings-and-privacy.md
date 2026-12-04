@@ -35,13 +35,13 @@ The instance may also filter profanity in server content before it is posted, wh
 
 To receive alerts when RChat is closed, open **Settings > Notifications > Background notifications** and turn on **Receive on this device**. Choose **Enable notifications** in the banner and allow the browser's permission request. Set this up separately for each account and browser that should receive alerts. If the browser previously blocked notifications, change its permission for your site first.
 
-Notifications start with a short description of where the activity happened. Turn on **Message previews** to include eligible message text, or turn off **Notification sound** to receive alerts quietly. Your site can disable background delivery or previews. Streamer mode hides previews. Encrypted messages and spoilers always use a generic description.
+Notifications start with a short description of where the activity happened. Turn on **Message previews** to include eligible message text, sealed to a key only this browser holds. Turn off **Notification sound** to receive alerts quietly. Your site can disable background delivery or previews. Streamer mode hides previews. Encrypted messages and spoilers always use a generic description.
 
 Right-click or long-press a server, channel or DM to choose which messages alert you or how long to mute the place. **Settings > Notifications** also lets you choose which kinds of event alert you and set daily quiet hours in a time zone. These choices follow your account between devices. The browser permission, previews and sound belong to the device. Turning off **Receive on this device** or signing out that session stops its background alerts.
 
 Incoming P2P messages can wake this device after you enable background notifications. Turn **Wake this account for peer messages** off in the account's notification settings to stop them. An accepted contact or current room member sends a signed request to your own site. The alert says **New messages**. Open RChat to sync the conversation. Both the site setting and the device opt-in apply, and quiet hours silence these alerts.
 
-A signed iOS or Android build can receive notifications through the service its operator configured. In **Notifications**, enable background notifications for this account and allow the system prompt. A site can use its configured Apple bundle or Firebase project only with the matching installed app. Device previews and sound apply separately to each signed-in account. Turning previews off or enabling streamer mode hides message text on the device. Signing out removes that account's registration.
+A signed iOS or Android build can receive notifications through the service its operator configured. In **Notifications**, enable background notifications for this account and allow the system prompt. A site can use its configured Apple bundle or Firebase project only with the matching installed app. Sound applies separately to each signed-in account. The apps show notifications without message text. Signing out removes that account's registration.
 
 ## Sync config
 

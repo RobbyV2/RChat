@@ -49,6 +49,8 @@ COPY --from=rust-builder /app/target/wasm32-unknown-unknown/release/rust_next_wa
 RUN bun scripts/wasm_js.ts /tmp/rust_next_wasm.wasm /tmp/rchat_picture_wasm.wasm /tmp/rchat_media_strip_wasm.wasm /tmp/rchat_automation_wasm.wasm /tmp/rchat_crypto_wasm.wasm
 # The encryption module is optimized for speed with the same binaryen.
 RUN bun scripts/wasm_opt.ts
+# The crypto module for the push worker, as classic scripts.
+RUN bun scripts/wasm_sw.ts
 
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_WS_URL

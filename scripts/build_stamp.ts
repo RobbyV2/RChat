@@ -53,6 +53,8 @@ const WASM_IN = [
   'scripts/wasm_opt.ts',
   'scripts/wasm_js.ts',
   'scripts/wasm_dev.ts',
+  'scripts/wasm_sw.ts',
+  'apps/web/app/lib/capabilities.ts',
 ]
 
 export const BUILDS: Record<string, Omit<StampArgs, 'name'>> = {
@@ -70,7 +72,7 @@ export const BUILDS: Record<string, Omit<StampArgs, 'name'>> = {
     env: [],
     tools: ['rustc -V'],
     outputs: ['apps/web/public/wasm'],
-    command: 'bun scripts/wasm_dev.ts && bun scripts/wasm_js.ts --dev',
+    command: 'bun scripts/wasm_dev.ts && bun scripts/wasm_js.ts --dev && bun scripts/wasm_sw.ts',
   },
   // The site compiles the app's shared components and reads its theme and the registries in assets.
   docs: {

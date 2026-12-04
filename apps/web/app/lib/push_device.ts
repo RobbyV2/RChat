@@ -1,5 +1,8 @@
 import { mobileDisplay, mobileRead, nativePushShell } from './platform/mobile_push'
 import { fromBase64Url, toBase64Url } from './bytes'
+import { decapsulator } from './crypto/kem'
+import { ready, roles } from './crypto/load'
+import { SUITE } from './crypto/suite'
 import { time } from './platform/time'
 import { parsePath, threadKey, viewKey } from './view'
 import type { ReadMark } from './lists'
@@ -60,6 +63,28 @@ export async function writePushDisplay(
   if (nativePushShell()) return mobileDisplay(id, true, previews && !covered, sound)
   const cache = await caches.open(displayCache)
   await cache.put(scopeFor(id), Response.json({ previews, covered, sound }))
+}
+
+// The seed of the key this device's previews are sealed to, kept for its worker, which opens
+// them. It is made once for a device and removed when the device stops.
+const keyCache = 'rchat-push-key-v1'
+const SEED_BYTES = 32
+export async function previewKey(id: string) {
+  const scope = scopeFor(id)
+  const cache = await caches.open(keyCache)
+  await ready()
+  const held = await cache.match(scope)
+  let seed = held && new Uint8Array(await held.arrayBuffer())
+  if (seed?.length !== SEED_BYTES) {
+    seed = roles().randomBytes(SEED_BYTES)
+    await cache.put(scope, new Response(seed))
+  }
+  const key = decapsulator(SUITE.h1, seed)
+  try {
+    return toBase64Url(key.publicKey())
+  } finally {
+    key.free()
+  }
 }
 
 export async function closeReadPush(id: string, reads: Record<string, ReadMark>) {
@@ -151,5 +176,9 @@ export async function stopBrowserPush(id: string) {
       await reg.unregister()
     }
   }
-  await Promise.all([stop(), caches.open(displayCache).then(cache => cache.delete(scope))])
+  await Promise.all([
+    stop(),
+    caches.open(displayCache).then(cache => cache.delete(scope)),
+    caches.open(keyCache).then(cache => cache.delete(scope)),
+  ])
 }

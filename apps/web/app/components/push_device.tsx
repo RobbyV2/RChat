@@ -230,8 +230,8 @@ export function DevicePushSettings() {
               <>
                 <SettingSwitch
                   label="Message previews"
-                  value={device.previews && site.previews_allowed && !streamer}
-                  disabled={busy || !site.previews_allowed || !site.enabled || streamer}
+                  value={device.previews && site.previews_allowed && !streamer && !native}
+                  disabled={busy || !site.previews_allowed || !site.enabled || streamer || native}
                   onChange={value =>
                     run(() => changePushDevice(account, { kind: 'previews', value }))
                   }
@@ -256,11 +256,13 @@ export function DevicePushSettings() {
                     : 'Allow notifications in your browser’s site settings to receive them here.'}
                 </p>
               )}
-              {device?.enabled && (!site.previews_allowed || streamer) && (
+              {device?.enabled && (!site.previews_allowed || streamer || native) && (
                 <p>
-                  {streamer
-                    ? 'Streamer mode hides previews.'
-                    : 'Your site has turned off message previews.'}
+                  {native
+                    ? 'The app shows notifications without message text.'
+                    : streamer
+                      ? 'Streamer mode hides previews.'
+                      : 'Your site has turned off message previews.'}
                 </p>
               )}
               {error && <p role="alert">{error}</p>}

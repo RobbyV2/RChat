@@ -14,6 +14,47 @@ function messageScope(path) {
   return match && { prefix: match[1], id: Number(match[2]) }
 }
 
+// The crypto module, which opens a preview sealed to this device's key, where it loads.
+const sealing = (() => {
+  try {
+    importScripts('wasm/rchat_crypto_sw.js')
+    return self.rchatCrypto
+  } catch {
+    return undefined
+  }
+})()
+const H1 = 2
+const PREVIEW_INFO = new TextEncoder().encode('rchat-push-preview1')
+
+async function previewSeed() {
+  const cache = await caches.open('rchat-push-key-v1')
+  const response = await cache.match(self.registration.scope)
+  const seed = response && new Uint8Array(await response.arrayBuffer())
+  return seed?.length === 32 ? seed : undefined
+}
+
+// The preview sealed to this device for this notification, or nothing.
+async function openPreview(notice) {
+  if (!sealing || typeof notice?.sealed !== 'string' || typeof notice.tag !== 'string') return
+  let key
+  try {
+    const seed = await previewSeed()
+    if (!seed) return
+    const { Decapsulator } = await sealing.load()
+    key = new Decapsulator(H1, seed)
+    const sealed = Uint8Array.from(atob(notice.sealed.replace(/-/g, '+').replace(/_/g, '/')), c =>
+      c.charCodeAt(0)
+    )
+    const aad = new TextEncoder().encode(device + '/' + notice.tag)
+    const inner = JSON.parse(new TextDecoder().decode(key.hpkeOpen(PREVIEW_INFO, aad, sealed)))
+    return typeof inner?.body === 'string' ? inner.body : undefined
+  } catch {
+    return
+  } finally {
+    key?.free()
+  }
+}
+
 async function displayPreferences() {
   try {
     const cache = await caches.open('rchat-push-device-v1')
@@ -35,9 +76,7 @@ async function showPush(event) {
   const prefs = await displayPreferences()
   const content =
     prefs?.covered === false
-      ? prefs.previews === true
-        ? notice?.body
-        : (notice?.fallback ?? notice?.body)
+      ? ((prefs.previews === true ? await openPreview(notice) : undefined) ?? notice?.body)
       : undefined
   const body = typeof content === 'string' ? content.slice(0, 512) : 'New activity'
   const tag = typeof notice?.tag === 'string' ? notice.tag.slice(0, 128) : 'activity'

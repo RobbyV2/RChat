@@ -9,6 +9,7 @@ use axum::{
     extract::{Path, State},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use rchat_crypto::kem::EncapsulationKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -38,6 +39,9 @@ pub struct RegisterDevice {
     pub sound: bool,
     /// Browser subscription expiration in Unix seconds, if supplied by the browser.
     pub expires_at: Option<i64>,
+    /// Key this device's message previews are sealed to: an `h1` encapsulation key with its suite id, as unpadded base64url. A device without one gets notices without previews.
+    #[serde(default)]
+    pub kem: Option<String>,
 }
 pub(super) fn sound_on() -> bool {
     true
@@ -70,9 +74,18 @@ pub(super) struct Attachment {
     pub endpoint: String,
     pub p256dh: String,
     pub auth: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kem: Option<String>,
 }
 
 impl Attachment {
+    /// The key the device's previews are sealed to, if it gave one.
+    pub(super) fn preview_key(&self) -> Option<EncapsulationKey> {
+        let raw = B64.decode(self.kem.as_deref()?).ok()?;
+        EncapsulationKey::decode(&raw)
+            .ok()
+            .filter(|k| k.suite() == rchat_e2ee::profile::KEY_SUITE)
+    }
     fn seal(&self, key: &crypt::Key, owner: &str, device: &str) -> Vec<u8> {
         let aad = crypt::row_aad(
             "push_subscriptions",
@@ -240,6 +253,9 @@ pub async fn register_device(
             "p256dh",
         ));
     }
+    if let Some(kem) = &req.kem {
+        crate::api::e2ee::kem_key(kem, "kem")?;
+    }
     let (url, _) = checked(&state, &options, &req.endpoint).await?;
     let service = url.origin().ascii_serialization();
     let hash = B64.encode(Sha256::digest(url.as_str().as_bytes()));
@@ -247,6 +263,7 @@ pub async fn register_device(
         endpoint: url.into(),
         p256dh: req.p256dh,
         auth: req.auth,
+        kem: req.kem,
     }
     .seal(
         &device_key(&state.db).await?,

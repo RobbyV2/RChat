@@ -2914,6 +2914,7 @@ export type RegisterDevice = {
   device: string
   endpoint: string
   expires_at?: number | null
+  kem?: string | null
   label: string
   p256dh: string
   previews?: boolean
@@ -5993,7 +5994,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     voice_join: obj({ channel_id: int(), type: choice('voice_join') }),
     other: obj({ type: choice('other') }),
   }) as Schema<RefusedRequest>),
-  RegisterDevice: ref((): Schema<RegisterDevice> => obj({ auth: str(), device: str(), endpoint: str(), expires_at: opt(nullable(int())), label: str(), p256dh: str(), previews: opt(bool), sound: opt(bool) }) as Schema<RegisterDevice>),
+  RegisterDevice: ref((): Schema<RegisterDevice> => obj({ auth: str(), device: str(), endpoint: str(), expires_at: opt(nullable(int())), kem: opt(nullable(str())), label: str(), p256dh: str(), previews: opt(bool), sound: opt(bool) }) as Schema<RegisterDevice>),
   RegisterMobile: ref((): Schema<RegisterMobile> => obj({ application: str(), device: str(), label: str(), previews: opt(bool), provider: ref(() => decode.MobileTransport), sound: opt(bool), token: str() }) as Schema<RegisterMobile>),
   RegisterReq: ref((): Schema<RegisterReq> => obj({ avatar_color: opt(nullable(str())), avatar_kind: ref(() => decode.AvatarKind), password: opt(nullable(str())), username: str(), words: opt(nullable(arr(str()))) }) as Schema<RegisterReq>),
   Registration: ref((): Schema<Registration> => choice('open', 'sso', 'closed') as Schema<Registration>),

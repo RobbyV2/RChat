@@ -118,10 +118,11 @@ async fn a_mobile_registration_matches_the_site_application_and_uses_its_live_se
         .await
         .unwrap();
         let path = format!("/dms/{dm}/messages");
-        for (body, preview, visible) in [
-            ("unshared-preview", false, false),
-            ("chosen-preview", true, true),
-            ("||sensitive-content||", true, false),
+        // The app has no way to open a sealed preview: it gets none, whatever it chose.
+        for (body, preview) in [
+            ("unshared-preview", false),
+            ("chosen-preview", true),
+            ("||sensitive-content||", true),
         ] {
             registration["previews"] = preview.into();
             ok(
@@ -140,10 +141,7 @@ async fn a_mobile_registration_matches_the_site_application_and_uses_its_live_se
             assert_eq!(data["rchat_device"], "phone-one");
             assert_eq!(data["rchat_body"], "New direct message");
             assert_eq!(data["rchat_path"], format!("/dm/{dm}/{}/", msg["id"]));
-            assert_eq!(
-                data["rchat_preview"].as_str(),
-                if visible { Some(body) } else { None }
-            );
+            assert!(!pushed.to_string().contains(body));
         }
         // The OS shares one installation identifier between accounts on this phone.
         registration["device"] = "phone-two".into();
@@ -163,7 +161,7 @@ async fn a_mobile_registration_matches_the_site_application_and_uses_its_live_se
             .expect("the second account is independently enrolled");
         assert_eq!(other["message"]["fid"], TOKEN);
         assert_eq!(other["message"]["data"]["rchat_device"], "phone-two");
-        assert!(other["message"]["data"]["rchat_preview"].is_null());
+        assert!(!other.to_string().contains("private-to-second-account"));
         ok(
             &state,
             "POST",

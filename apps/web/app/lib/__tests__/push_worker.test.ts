@@ -1,38 +1,68 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { runInNewContext } from 'node:vm'
+import { createContext, runInContext } from 'node:vm'
+import fixture from './fixtures/push_sealed_preview.json'
 
-const source = readFileSync(new URL('../../../public/push-sw.js', import.meta.url), 'utf8')
+const publicDir = new URL('../../../public/', import.meta.url)
+const source = readFileSync(new URL('push-sw.js', publicDir), 'utf8')
 const origin = 'https://client.test'
 const a = 'a'.repeat(32)
 const b = 'b'.repeat(32)
 
+type Prefs = { previews: boolean; covered: boolean; sound: boolean }
+
+interface Setup {
+  // The seed in this device's key cache.
+  seed?: Uint8Array<ArrayBuffer>
+  // Where the worker runs: with WebAssembly, without it, or where its crypto module won't load.
+  realm?: 'wasm' | 'js' | 'none'
+}
+
+const fromB64u = (s: string) => Uint8Array.from(Buffer.from(s, 'base64url'))
+
 function worker(
   id: string,
-  prefs: { previews: boolean; covered: boolean; sound: boolean } | null = {
+  prefs: Prefs | null = {
     previews: false,
     covered: false,
     sound: true,
   },
-  historyAvailable = true
+  historyAvailable = true,
+  { seed, realm = 'wasm' }: Setup = {}
 ) {
   const handlers = new Map<string, (ev: object) => void>()
   const notices: { title: string; options: NotificationOptions }[] = []
   const windows: string[] = []
   const messages: unknown[] = []
-  runInNewContext(source, {
+  const scope = origin + '/push/' + id + '/'
+  const imported: string[] = []
+  const realmGlobals: Record<string, unknown> = {
     URL,
     URLSearchParams,
+    TextEncoder,
+    TextDecoder,
+    atob,
+    WebAssembly: realm === 'js' ? undefined : WebAssembly,
+    importScripts: (...urls: string[]) => {
+      for (const url of urls) {
+        if (realm === 'none') throw new Error('NetworkError')
+        imported.push(url)
+        runInContext(readFileSync(new URL(url, publicDir), 'utf8'), context)
+      }
+    },
     caches: {
-      open: async () => ({
-        match: async (scope: string) =>
-          scope === origin + '/push/' + id + '/' && prefs ? Response.json(prefs) : undefined,
+      open: async (name: string) => ({
+        match: async (at: string) => {
+          if (at !== scope) return undefined
+          if (name === 'rchat-push-device-v1') return prefs ? Response.json(prefs) : undefined
+          if (name === 'rchat-push-key-v1') return seed ? new Response(seed) : undefined
+        },
       }),
     },
     self: {
       location: new URL(origin + '/push-sw.js'),
       registration: {
-        scope: origin + '/push/' + id + '/',
+        scope,
         getNotifications: async () => {
           if (!historyAvailable) throw new Error('Notification history is unavailable.')
           return notices.map(n => ({
@@ -52,7 +82,9 @@ function worker(
         matchAll: async () => [{ postMessage: (msg: unknown) => messages.push(msg) }],
       },
     },
-  })
+  }
+  const context = createContext(realmGlobals)
+  runInContext(source, context)
   async function fire(kind: string, event: object) {
     let done
     handlers.get(kind)!({
@@ -67,6 +99,7 @@ function worker(
     notices,
     windows,
     messages,
+    imported,
     push: (raw: string) => fire('push', { data: { json: () => JSON.parse(raw) } }),
     click: (path: string) =>
       fire('notificationclick', { notification: { close() {}, data: { path } } }),
@@ -114,22 +147,57 @@ test('two accounts keep separate notification tags, click destinations and subsc
 })
 
 test('a local change to previews, sound or streamer mode covers a notification already in flight', async () => {
-  const wire = JSON.stringify({
-    v: 1,
-    body: 'Person: secret',
-    fallback: 'New direct message',
-    path: '/dm/2/5/',
-  })
+  const wire = JSON.stringify(fixture.payload)
+  const seed = fromB64u(fixture.seed)
   for (const [prefs, body, silent] of [
-    [{ previews: true, covered: false, sound: true }, 'Person: secret', false],
+    [{ previews: true, covered: false, sound: true }, fixture.preview, true],
     [{ previews: false, covered: false, sound: false }, 'New direct message', true],
-    [{ previews: true, covered: true, sound: true }, 'New activity', false],
-    [null, 'New activity', false],
+    [{ previews: true, covered: true, sound: true }, 'New activity', true],
+    [null, 'New activity', true],
   ] as const) {
-    const sw = worker(a, prefs)
+    const sw = worker(fixture.device, prefs, true, { seed })
     await sw.push(wire)
     expect(sw.notices[0].options.body).toBe(body)
     expect(sw.notices[0].options.silent).toBe(silent)
+  }
+})
+
+test('a preview sealed to this device opens with the WebAssembly build or its JavaScript build', async () => {
+  const shown = { previews: true, covered: false, sound: true }
+  const seed = fromB64u(fixture.seed)
+  for (const [realm, imports] of [
+    ['wasm', ['wasm/rchat_crypto_sw.js']],
+    ['js', ['wasm/rchat_crypto_sw.js', 'wasm/rchat_crypto_sw_js.js']],
+  ] as const) {
+    const sw = worker(fixture.device, shown, true, { seed, realm })
+    expect(sw.imported).toEqual([...imports])
+    await sw.push(JSON.stringify(fixture.payload))
+    expect(sw.notices[0].options.body).toBe(fixture.preview)
+    expect(sw.notices[0].options.tag).toBe(fixture.device + '/' + fixture.payload.tag)
+  }
+})
+
+test('a preview that does not open shows the notice without it', async () => {
+  const shown = { previews: true, covered: false, sound: true }
+  const seed = fromB64u(fixture.seed)
+  const sealed = fixture.payload.sealed
+  const flipped = sealed.slice(0, -2) + (sealed.at(-2) === 'A' ? 'B' : 'A') + sealed.at(-1)
+  const other = new Uint8Array(32).fill(1)
+  for (const [id, setup, payload] of [
+    // No key on this device, or another one.
+    [fixture.device, {}, fixture.payload],
+    [fixture.device, { seed: other }, fixture.payload],
+    // Sealed for another device or another notice, or changed on the way.
+    [a, { seed }, fixture.payload],
+    [fixture.device, { seed }, { ...fixture.payload, tag: 'message-8' }],
+    [fixture.device, { seed }, { ...fixture.payload, sealed: flipped }],
+    [fixture.device, { seed }, { ...fixture.payload, sealed: 'not base64!' }],
+    // The crypto module did not load.
+    [fixture.device, { seed, realm: 'none' }, fixture.payload],
+  ] as const) {
+    const sw = worker(id, shown, true, setup)
+    await sw.push(JSON.stringify(payload))
+    expect(sw.notices[0].options.body).toBe('New direct message')
   }
 })
 

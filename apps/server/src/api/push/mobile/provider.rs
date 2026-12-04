@@ -292,7 +292,6 @@ pub(in crate::api::push) struct Notice<'a> {
     pub path: &'a str,
     pub title: &'a str,
     pub body: &'a str,
-    pub fallback: Option<&'a str>,
     pub silent: bool,
     pub read_through: Option<i64>,
 }
@@ -306,25 +305,18 @@ impl Notice<'_> {
         serde_json::to_vec(&data).is_ok_and(|v| v.len() <= bytes.min(4096))
     }
     fn apns(&self) -> JsonValue {
-        let mut aps = json!({"alert":{"title":self.title,"body":self.fallback.unwrap_or(self.body)},
+        let mut aps = json!({"alert":{"title":self.title,"body":self.body},
             "thread-id":format!("{}/{}",self.device,self.tag),"mutable-content":1});
         if !self.silent {
             aps["sound"] = "default".into()
         }
-        let mut data = json!({"aps":aps,"rchat_device":self.device,"rchat_tag":self.tag,"rchat_path":self.path,"rchat_read_through":self.read_through});
-        if self.fallback.is_some() {
-            data["rchat_preview"] = self.body.into()
-        }
-        data
+        json!({"aps":aps,"rchat_device":self.device,"rchat_tag":self.tag,"rchat_path":self.path,"rchat_read_through":self.read_through})
     }
     fn fcm(&self, installation: &str, ttl: i64, high: bool) -> JsonValue {
         let mut data = json!({"rchat_device":self.device,"rchat_tag":self.tag,"rchat_path":self.path,
-            "rchat_title":self.title,"rchat_body":self.fallback.unwrap_or(self.body),"rchat_sound":if self.silent {"0"} else {"1"}});
+            "rchat_title":self.title,"rchat_body":self.body,"rchat_sound":if self.silent {"0"} else {"1"}});
         if let Some(mark) = self.read_through {
             data["rchat_read_through"] = mark.to_string().into()
-        }
-        if self.fallback.is_some() {
-            data["rchat_preview"] = self.body.into()
         }
         json!({"message":{"fid":installation,"data":data,
             "android":{"priority":if high{"HIGH"}else{"NORMAL"},"ttl":format!("{ttl}s")}}})
@@ -347,15 +339,11 @@ impl Providers {
             bytes,
         } = options;
         if !notice.fits(transport, token, ttl, high, bytes) {
-            notice.body = notice.fallback.unwrap_or("New notification");
-            notice.fallback = None;
+            notice.body = "New notification";
+            notice.path = "/";
+            notice.read_through = None;
             if !notice.fits(transport, token, ttl, high, bytes) {
-                notice.body = "New notification";
-                notice.path = "/";
-                notice.read_through = None;
-                if !notice.fits(transport, token, ttl, high, bytes) {
-                    return Sent::Drop;
-                }
+                return Sent::Drop;
             }
         }
         if !device_token(transport, token) {

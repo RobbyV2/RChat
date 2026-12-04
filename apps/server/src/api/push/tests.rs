@@ -10,6 +10,7 @@ use axum::{
     routing::post,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use rchat_crypto::{Suite, hpke, kem::DecapsulationKey};
 use ring::{
     aead::{AES_128_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     agreement::{ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral},
@@ -220,7 +221,8 @@ async fn opted_in_browser_receives_an_encrypted_notification_and_revocation_stop
         assert_eq!(cfg["enabled"], true);
         let key = cfg["public_key"].as_str().unwrap();
         let browser = Subscription::new();
-        let registration = browser.registration(&endpoint, "browser-one", false);
+        let registration =
+            browser.registration(&endpoint, "5e7c0a1d9b2f48e6a3c1d07f9e8b6a24", false);
         assert_eq!(
             request(
                 &state,
@@ -255,7 +257,7 @@ async fn opted_in_browser_receives_an_encrypted_notification_and_revocation_stop
             request(
                 &state,
                 "DELETE",
-                "/me/push/subscriptions/browser-one",
+                "/me/push/subscriptions/5e7c0a1d9b2f48e6a3c1d07f9e8b6a24",
                 &alice,
                 Value::Null
             )
@@ -295,7 +297,7 @@ async fn opted_in_browser_receives_an_encrypted_notification_and_revocation_stop
         assert_eq!(payload["path"], format!("/dm/{dm}/{}/", sent["id"]));
         assert!(!payload.to_string().contains("private body"));
         let preview = Subscription::new();
-        let registered = preview.registration(&endpoint, "browser-one", true);
+        let registered = preview.registration(&endpoint, "5e7c0a1d9b2f48e6a3c1d07f9e8b6a24", true);
         ok(
             &state,
             "POST",
@@ -316,7 +318,7 @@ async fn opted_in_browser_receives_an_encrypted_notification_and_revocation_stop
             "POST",
             "/me/push/subscriptions",
             &bob,
-            sealed.registration(&endpoint, "browser-one", true),
+            sealed.registration(&endpoint, "5e7c0a1d9b2f48e6a3c1d07f9e8b6a24", true),
         )
         .await;
         send(
@@ -346,14 +348,88 @@ async fn opted_in_browser_receives_an_encrypted_notification_and_revocation_stop
             "POST",
             "/me/push/subscriptions",
             &bob,
-            plain.registration(&endpoint, "browser-one", true),
+            plain.registration(&endpoint, "5e7c0a1d9b2f48e6a3c1d07f9e8b6a24", true),
         )
         .await;
         send(state.clone(), alice.clone(), "preview requested").await;
         delivery::drain(&state).await.unwrap();
+        // A browser that gave no key to seal to gets no preview.
         let shown = plain.open(&rx.try_recv().unwrap().1);
-        assert_eq!(shown["body"], "preview requested");
-        assert_eq!(shown["fallback"], "New direct message");
+        assert_eq!(shown["body"], "New direct message");
+        assert!(shown.get("sealed").is_none());
+        assert!(!shown.to_string().contains("preview requested"));
+        let opener = DecapsulationKey::from_seed(Suite::H1, &[7; 32]);
+        let keyed = Subscription::new();
+        let mut with_key = keyed.registration(&endpoint, "5e7c0a1d9b2f48e6a3c1d07f9e8b6a24", true);
+        let classic = DecapsulationKey::from_seed(Suite::C1, &[7; 32]);
+        with_key["kem"] = B64.encode(classic.encapsulation_key().encode()).into();
+        assert_eq!(
+            request(
+                &state,
+                "POST",
+                "/me/push/subscriptions",
+                &bob,
+                with_key.clone()
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+        with_key["kem"] = B64.encode(opener.encapsulation_key().encode()).into();
+        ok(&state, "POST", "/me/push/subscriptions", &bob, with_key).await;
+        let sent = send(state.clone(), alice.clone(), "preview sealed ✓").await;
+        delivery::drain(&state).await.unwrap();
+        let shown = keyed.open(&rx.try_recv().unwrap().1);
+        assert_eq!(shown["body"], "New direct message");
+        assert!(!shown.to_string().contains("preview sealed"));
+        let tag = format!("message-{}", sent["id"]);
+        assert_eq!(shown["tag"], tag);
+        let inner = hpke::open(
+            &opener,
+            b"rchat-push-preview1",
+            format!("5e7c0a1d9b2f48e6a3c1d07f9e8b6a24/{tag}").as_bytes(),
+            &B64.decode(shown["sealed"].as_str().unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&inner).unwrap(),
+            json!({"body":"preview sealed ✓"})
+        );
+        // The worker reads the same form.
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../web/app/lib/__tests__/fixtures/push_sealed_preview.json"
+        ))
+        .unwrap();
+        let keys = |v: &Value| {
+            let mut k: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
+            k.sort();
+            k
+        };
+        assert_eq!(keys(&fixture["payload"]), keys(&shown));
+        let fixed = DecapsulationKey::from_seed(
+            Suite::H1,
+            &B64.decode(fixture["seed"].as_str().unwrap())
+                .unwrap()
+                .try_into()
+                .unwrap(),
+        );
+        let opened = hpke::open(
+            &fixed,
+            b"rchat-push-preview1",
+            format!(
+                "{}/{}",
+                fixture["device"].as_str().unwrap(),
+                fixture["payload"]["tag"].as_str().unwrap()
+            )
+            .as_bytes(),
+            &B64.decode(fixture["payload"]["sealed"].as_str().unwrap())
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&opened).unwrap(),
+            json!({"body": fixture["preview"]})
+        );
         // A read on another device after commit cancels this delivery.
         let read = send(state.clone(), alice.clone(), "already read").await;
         sqlx::query(
@@ -433,7 +509,7 @@ async fn opted_in_browser_receives_an_encrypted_notification_and_revocation_stop
             "POST",
             "/me/push/subscriptions",
             &bob,
-            mention.registration(&endpoint, "browser-one", false),
+            mention.registration(&endpoint, "5e7c0a1d9b2f48e6a3c1d07f9e8b6a24", false),
         )
         .await;
         ok(

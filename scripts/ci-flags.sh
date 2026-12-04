@@ -32,7 +32,7 @@ if [ "$honored" = true ]; then
   if has 'skip e2e'; then e2e=false; fi
 fi
 
-mobile_paths='^(apps/desktop/|apps/web/|assets/|crates/|Cargo\.toml$|Cargo\.lock$|package\.json$|bun\.lock$|bunfig\.toml$|\.github/workflows/(ci|mobile)\.yml$|\.github/actions/(next-cache|reuse-build)/|scripts/(ci-flags\.sh|release\.ts|build_stamp\.ts|bundle_docs\.ts|wasm_js\.ts|install-wasm-tools\.sh)$)'
+mobile_paths='^(apps/desktop/|apps/web/|assets/|crates/|Cargo\.toml$|Cargo\.lock$|package\.json$|bun\.lock$|bunfig\.toml$|\.github/workflows/(ci|mobile)\.yml$|\.github/actions/(next-cache|reuse-build)/|scripts/(ci-flags\.sh|release\.ts|build_stamp\.ts|bundle_docs\.ts|wasm_js\.ts|wasm_sw\.ts|install-wasm-tools\.sh)$)'
 if [ "$honored" = true ] && [ "${EVENT:-}" = push ] && [ -n "${CHANGED:-}" ]; then
   if ! grep -qE -- "$mobile_paths" <<<"$CHANGED"; then mobile=false; fi
   # Checks and documentation run independently. Each packaging workflow builds its own targets.

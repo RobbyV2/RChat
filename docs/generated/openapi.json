@@ -55995,6 +55995,13 @@
             "format": "int64",
             "description": "Browser subscription expiration in Unix seconds, if supplied by the browser."
           },
+          "kem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Key this device's message previews are sealed to: an `h1` encapsulation key with its suite id, as unpadded base64url. A device without one gets notices without previews."
+          },
           "label": {
             "type": "string",
             "description": "Device name shown to the signed-in account."

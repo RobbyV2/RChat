@@ -10,6 +10,7 @@ import {
   deviceHandle,
   devicePush,
   newPushDevice,
+  previewKey,
   savePushDevice,
   stopDevicePush,
   writePushDisplay,
@@ -35,6 +36,13 @@ export function finishPeerWakeRemoval(account: AccountSession, username: string,
 type DeviceAction =
   | { kind: 'enable' | 'disable' | 'dismiss' | 'invite' | 'resume' }
   | { kind: 'previews' | 'sound'; value: boolean }
+
+// Previews reach this browser sealed to its key. Without one it gets notices without them.
+const sealedPreviews = (id: string) =>
+  previewKey(id).then(
+    kem => ({ kem }),
+    () => ({})
+  )
 
 export async function changePushDevice(account: AccountSession, action: DeviceAction) {
   const username = account.store.getState().me?.username
@@ -122,6 +130,7 @@ export async function changePushDevice(account: AccountSession, action: DeviceAc
               ...choice,
               label: 'Web browser',
               ...(await browserPushSubscription(device.id, config.public_key!)),
+              ...(choice.previews ? await sealedPreviews(device.id) : {}),
             },
           })
       if (!signedIn()) {

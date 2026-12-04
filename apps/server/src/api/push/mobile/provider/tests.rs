@@ -164,7 +164,6 @@ fn notice() -> Notice<'static> {
         path: "/c/1/27/",
         title: "RChat",
         body: "New message",
-        fallback: None,
         silent: true,
         read_through: Some(26),
     }
@@ -302,10 +301,9 @@ async fn apple_uses_http2_and_authorizes_its_topic_and_firebase_exchanges_its_ow
         "/v1/projects/rchat-fixture/messages:send"
     );
     fcm.mode.store(0, Ordering::Relaxed);
-    let large = "private".repeat(1000);
+    let large = "/c/".to_owned() + &"1".repeat(5000) + "/";
     let mut oversized = notice();
-    oversized.body = &large;
-    oversized.fallback = Some("New direct message");
+    oversized.path = &large;
     assert_eq!(
         providers
             .send("fcm", token, oversized, limits(now + 1))
@@ -315,8 +313,8 @@ async fn apple_uses_http2_and_authorizes_its_topic_and_firebase_exchanges_its_ow
     assert_eq!(fcm.requests.recv().await.unwrap().path, "/token");
     let sent = fcm.requests.recv().await.unwrap();
     let data: JsonValue = serde_json::from_slice(&sent.body).unwrap();
-    assert_eq!(data["message"]["data"]["rchat_body"], "New direct message");
-    assert!(data["message"]["data"]["rchat_preview"].is_null());
+    assert_eq!(data["message"]["data"]["rchat_body"], "New notification");
+    assert_eq!(data["message"]["data"]["rchat_path"], "/");
     assert!(sent.body.len() <= limits(now).bytes);
     assert!(!device_token("fcm", "a/b"));
     assert!(!device_token("apns", "fe00zz"));

@@ -126,6 +126,11 @@ fn record(
     Some(body)
 }
 
+/// The most bytes of payload a record of `size` bytes carries.
+pub(super) fn payload_limit(size: usize) -> usize {
+    size.saturating_sub(HEADER + TAG + 1)
+}
+
 pub(super) fn encrypt(keys: &Keys, payload: &[u8], size: usize) -> Option<Vec<u8>> {
     let rng = SystemRandom::new();
     let mut salt = [0; 16];
