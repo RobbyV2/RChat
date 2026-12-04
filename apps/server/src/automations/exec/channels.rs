@@ -141,10 +141,11 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
 pub const CLEANUP_BATCH: i64 = 200;
 
 /// Deletes the messages of `channel` older than `age_seconds`, outside threads and not pinned,
-/// oldest first and at most `CLEANUP_BATCH` a run, with the owner's access to the channel: each
-/// author's only where the run may delete their messages (`may` as for `delete_message`; a post
-/// of an automation or a webhook is no member's). One `message.bulk_delete` entry by the
-/// automation counts them by author.
+/// oldest first and at most `CLEANUP_BATCH` a run, with the owner's access to the channel and
+/// their Manage messages there: each author's only where the run may delete their messages
+/// (`may` as for `delete_message`, an automation's post counting as written by the member its
+/// cause chain answers to). One `message.bulk_delete` entry by the automation counts them by
+/// author.
 async fn delete_older(
     run: &Run<'_>,
     i: usize,
@@ -168,6 +169,9 @@ async fn delete_older(
         return Ok(acted);
     }
     let db = &run.state.db;
+    if !resolved.moderates_messages(db).await? {
+        return Ok(Acted::CantAct(String::new()));
+    }
     let before = run.state.clock.unix() - i64::from(age_seconds);
     let rows = sqlx::query("SELECT id, author, CASE WHEN webhook_id IS NULL THEN 0 ELSE 1 END, created_at, kind FROM messages WHERE channel_id = $1 AND thread_root_id IS NULL AND pinned_at IS NULL AND created_at < $2 ORDER BY id LIMIT $3")
         .bind(id)
@@ -180,7 +184,7 @@ async fn delete_older(
     }
     let mut conn = db.acquire().await?;
     let sides = sides(&mut conn, run).await?;
-    let mut verdicts: HashMap<(String, bool), bool> = HashMap::new();
+    let mut verdicts: HashMap<(String, bool, Option<Option<String>>), bool> = HashMap::new();
     let mut picked = Vec::new();
     let mut kept = None;
     for r in &rows {
@@ -191,16 +195,20 @@ async fn delete_older(
             r.try_get(3)?,
             r.try_get(4)?,
         );
-        let key = (author.clone(), hook != 0);
+        let poster = match (author.starts_with("@auto:"), hook != 0) {
+            (true, _) => Poster::Automation,
+            (false, true) => Poster::Webhook,
+            (false, false) => Poster::Member(author.clone()),
+        };
+        let caused = match poster {
+            Poster::Automation => super::posts::caused(&mut conn, mid).await?,
+            Poster::Member(_) | Poster::Webhook => None,
+        };
+        let key = (author.clone(), hook != 0, caused.clone());
         let ok = match verdicts.get(&key) {
             Some(ok) => *ok,
             None => {
-                let poster = match (author.starts_with("@auto:"), hook != 0) {
-                    (true, _) => Poster::Automation,
-                    (false, true) => Poster::Webhook,
-                    (false, false) => Poster::Member(author.clone()),
-                };
-                let target = match access::author(Reach::Message, poster, None) {
+                let target = match access::author(Reach::Message, poster, caused) {
                     Some(name) => {
                         let standing = seat(&mut conn, run.server, &name).await?.standing;
                         Some((name, standing))

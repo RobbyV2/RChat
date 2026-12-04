@@ -1,5 +1,5 @@
 import { isRecord } from '../../bytes'
-import { canView } from '../acl/rules'
+import { canView, mayDelete } from '../acl/rules'
 import type { Summary } from '../acl/summary'
 import { mayRun, mayRunHere, needsOf, type Standing } from '../automation_runner'
 import { serverWire, type EventRecord } from '../db'
@@ -51,13 +51,15 @@ const standingOf = (s: Summary, ik: string): Standing => ({
   rank: rankOf(s, ik),
 })
 
-// Whether the author and this runner may both clean the channel: each holds what it needs and
-// views the channel.
+// Whether the author and this runner may both clean the channel: each holds what it needs, views
+// the channel and may delete messages there.
 export const mayCarryCleanup = (r: CleanupRun, a: CleanupAction): boolean => {
   const needs = needsOf('delete_older', r.s.rules)
   const ch = a.channel
   if (needs === null || !ch || !channelOf(r.s, ch)) return false
-  if (![r.author, r.me].every(ik => canView(chanFactsOf(r.s), ik, ch))) return false
+  const facts = chanFactsOf(r.s)
+  if (![r.author, r.me].every(ik => canView(facts, ik, ch) && mayDelete(facts, ik, ch)))
+    return false
   return mayRunHere(standingOf(r.s, r.author), standingOf(r.s, r.me), needs, r.s.rules ?? undefined)
 }
 
@@ -70,7 +72,7 @@ export async function cleanupDue(
 ): Promise<string[]> {
   const ch = a.channel
   const needs = needsOf('delete_older', r.s.rules)
-  if (!ch || needs === null || !channelOf(r.s, ch)) return []
+  if (!ch || needs === null || !channelOf(r.s, ch) || !mayCarryCleanup(r, a)) return []
   const cutoff = cx.clock.now() - a.ageSeconds * 1000
   const author = standingOf(r.s, r.author)
   const runner = standingOf(r.s, r.me)

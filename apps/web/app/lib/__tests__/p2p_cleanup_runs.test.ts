@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { p2pAutomations } from '../automation_source'
+import { CHANNELS, MESSAGES } from '../p2p/acl/rules'
+import { mayCarryCleanup } from '../p2p/server/cleanup_runs'
 import { loadAutomation } from './helpers/automation'
 import {
   general,
@@ -85,4 +87,26 @@ describe('channel cleanup on the net', () => {
       (await a.servers.moderationLog(room, null)).events.filter(e => e.t === 'purge').length
     ).toBe(1)
   }, 120_000)
+
+  test('the author and the runner must each delete messages in the channel', async () => {
+    await loadAutomation()
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await a.servers.create('Guild')
+    await joinWithCode(clock, a, room, b)
+    const ch = general(a, room)
+    const mods = await a.servers.createRole(room, {
+      name: 'Mods',
+      color: null,
+      bits: CHANNELS | MESSAGES,
+    })
+    await a.servers.assignRole(room, b.node.ik, mods)
+    const run = () => ({ s: a.servers.sumOf(room), author: b.node.ik, me: a.node.ik, doc: 'x' })
+    const clean = { aid: 'd', channel: ch, ageSeconds: 3600 }
+    expect(mayCarryCleanup(run(), clean)).toBe(true)
+    await a.servers.setOverwrite(room, ch, `r:${mods}`, 0, MESSAGES)
+    expect(mayCarryCleanup(run(), clean)).toBe(false)
+  })
 })
