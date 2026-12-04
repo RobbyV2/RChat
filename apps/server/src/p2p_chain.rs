@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::VerifyingKey;
+use rchat_crypto::sig::VerifyingKey;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value, json};
 use sha2::{Digest, Sha256};
@@ -120,10 +120,9 @@ fn bytes<const N: usize>(text: &str) -> Option<[u8; N]> {
     (URL_SAFE_NO_PAD.encode(b) == text).then_some(b)
 }
 
-/// A key of a chain: a P2P key whose point has only this encoding.
+/// A key of a chain: a P2P key, whose point has only this encoding.
 pub fn key(id: &str) -> Option<VerifyingKey> {
-    let key = p2p_key(id)?;
-    (key.to_edwards().compress().to_bytes() == key.to_bytes()).then_some(key)
+    p2p_key(id)
 }
 
 fn closed(map: &Map<String, Value>, required: &[&str], optional: &[&str]) -> bool {

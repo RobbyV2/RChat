@@ -6,7 +6,6 @@ use tokio::time::Instant;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::{Signature, VerifyingKey};
 use rand::Rng;
 use rchat_crypto::{Pinned, Suite, sig};
 use serde::{Deserialize, Serialize};
@@ -349,37 +348,32 @@ pub fn binding2_message(sub: &str, ik: &str, head: &Head, ts: u64) -> Option<Vec
     Some([BINDING2_TAG, body.as_bytes()].concat())
 }
 
-/// A P2P identity key: base64url Ed25519, a canonical encoding and not of small order.
-pub fn p2p_key(ik: &str) -> Option<VerifyingKey> {
-    let bytes: [u8; 32] = URL_SAFE_NO_PAD.decode(ik).ok()?.try_into().ok()?;
-    let key = VerifyingKey::from_bytes(&bytes).ok()?;
-    match key.is_weak() || URL_SAFE_NO_PAD.encode(key.to_bytes()) != ik {
-        true => None,
-        false => Some(key),
-    }
+/// A P2P identity key: base64url Ed25519 in one spelling, a canonical point not of small order,
+/// read under the classical suite.
+pub fn p2p_key(ik: &str) -> Option<sig::VerifyingKey> {
+    let bytes = URL_SAFE_NO_PAD.decode(ik).ok()?;
+    let key = sig::VerifyingKey::from_raw(Suite::C1, &bytes).ok()?;
+    (URL_SAFE_NO_PAD.encode(&bytes) == ik).then_some(key)
 }
 
 /// Whether `sig` (base64url, 64 bytes) is a strict Ed25519 signature by `key` over `msg`.
-pub fn sig_ok(key: &VerifyingKey, msg: &[u8], sig: &str) -> bool {
-    let Some(sig) = URL_SAFE_NO_PAD
+pub fn sig_ok(key: &sig::VerifyingKey, msg: &[u8], sig: &str) -> bool {
+    URL_SAFE_NO_PAD
         .decode(sig)
         .ok()
-        .and_then(|b| <[u8; 64]>::try_from(b).ok())
-    else {
-        return false;
-    };
-    key.verify_strict(msg, &Signature::from_bytes(&sig)).is_ok()
+        .and_then(|bytes| sig::Signature::from_raw(Suite::C1, &bytes).ok())
+        .is_some_and(|sig| key.verify(msg, &sig).is_ok())
 }
 
 /// Whether `proof` is a signature by the key `ik` over the binding of `sub` at `ts`.
-pub fn binding_proof_ok(key: &VerifyingKey, sub: &str, ts: i64, proof: &str) -> bool {
+pub fn binding_proof_ok(key: &sig::VerifyingKey, sub: &str, ts: i64, proof: &str) -> bool {
     sig_ok(key, &binding_message(sub, ts), proof)
 }
 
 /// Whether `proof` is a signature by `key`, the primary after the record `head` of the chain of
 /// `ik`, over the binding of `sub` to `ik` at that head and `ts`.
 pub fn binding2_proof_ok(
-    key: &VerifyingKey,
+    key: &sig::VerifyingKey,
     sub: &str,
     ik: &str,
     head: &Head,
