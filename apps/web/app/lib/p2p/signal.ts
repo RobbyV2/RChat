@@ -2,6 +2,7 @@ import { isRecord } from '../bytes'
 import { validSources } from '../media_watch'
 import { declaredHosts } from '../relays'
 import type { RtcTarget, Signaler } from '../rtc'
+import { previewAsked } from '../share_preview'
 import type { RtcPayload } from '../types'
 import { bytesOf, hasKeys, pickKeys } from './canonical'
 import { isCallId } from './content'
@@ -70,7 +71,16 @@ const isCandidate = (x: unknown) =>
   shortOrNull(x.usernameFragment, 256)
 
 const FLAGS = ['muted', 'cam', 'screen', 'restart']
-const PAYLOAD_KEYS = ['description', 'candidate', ...FLAGS, 'sid', 'rsid', 'sources', 'watch']
+const PAYLOAD_KEYS = [
+  'description',
+  'candidate',
+  ...FLAGS,
+  'sid',
+  'rsid',
+  'sources',
+  'watch',
+  'preview',
+]
 
 // A negotiation payload: the fields rtc.ts knows, checked and copied; any others are dropped.
 export const readPayload = (x: unknown): RtcPayload | null => {
@@ -81,6 +91,7 @@ export const readPayload = (x: unknown): RtcPayload | null => {
     !FLAGS.every(k => x[k] === undefined || typeof x[k] === 'boolean') ||
     (x.sources !== undefined && !validSources(x.sources)) ||
     (x.watch !== undefined && !validSources(x.watch)) ||
+    (x.preview !== undefined && previewAsked(x.preview) === null) ||
     (x.sid !== undefined && !isSid(x.sid)) ||
     (x.rsid !== undefined && !isSid(x.rsid))
   )

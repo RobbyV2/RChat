@@ -35,6 +35,7 @@ import {
   type MediaSources,
   type WatchSource,
 } from './media_watch'
+import { PreviewPicture, PreviewTurn, previewAsked, previewBudget } from './share_preview'
 import {
   captureCamera,
   captureScreen,
@@ -43,6 +44,7 @@ import {
   syncStream,
   tuneScreen,
   type ScreenCapture,
+  type SendBudget,
   type ShareSource,
 } from './screen'
 import { cause, logError } from './log'
@@ -126,6 +128,8 @@ type WireMsg =
       muted?: boolean
       sources?: MediaSources
     }
+  // Asks for a still picture of the share with this id.
+  | { type: 'preview'; share: string }
   | { type: 'watch'; watch: MediaSources }
 
 // Unscoped keys and blob keys from before files were kept per account.
@@ -523,6 +527,9 @@ export class P2pManager {
   private cameraTrack: MediaStreamTrack | null = null
   private cameraId: string | null = null
   private mediaWatch = new MediaWatch()
+  // Still pictures of a share for whoever is not watching it: ours for them, theirs for us.
+  private turn = new PreviewTurn()
+  private picture = new PreviewPicture()
   private outputSteps = new Serial()
   private screen: ScreenCapture | null = null
   // Bumped whenever the call's media ends, so a camera or screen that was
@@ -1705,8 +1712,48 @@ export class P2pManager {
       if (!conn?.open || this.control !== conn) return
       this.hear()
       void conn.send({ type: 'watch', watch })
+      this.follow()
       this.onChange()
     })
+  }
+
+  // A still picture of the other side's share, while we are not watching it and one was kept.
+  get remotePicture(): string | null {
+    return this.picture.of(this.remoteShareId)
+  }
+
+  // Keeps a still picture of the other side's share while it runs and we are not watching it.
+  private follow() {
+    const share =
+      this.remoteScreenOn && !this.mediaWatch.viewing('screen') ? this.remoteShareId : null
+    this.picture.follow(share, {
+      ask: id => {
+        if (this.control?.open) void this.control.send({ type: 'preview', share: id })
+      },
+      receiver: () =>
+        this.media?.peerConnection?.connectionState === 'connected'
+          ? (this.transceivers().screen?.receiver ?? null)
+          : null,
+      changed: () => this.onChange(),
+    })
+  }
+
+  // The other side is not watching our share and asked for a still picture of it.
+  private sendPreview(share: string) {
+    if (share !== this.shareId || !this.screen || !this.shareFrom.preview()) return
+    if (this.mediaWatch.sends('screen', share)) return
+    const place = () => this.place('screen')
+    if (this.turn.start(place)) place()
+  }
+
+  // What our screen sender spends: the share's own budget while the other side watches it, a
+  // still picture's otherwise.
+  private screenBudget(): SendBudget {
+    if (this.mediaWatch.sends('screen', this.shareId)) return this.shareFrom.target()
+    const video = this.screen?.video
+    return previewBudget(
+      typeof video?.getSettings === 'function' ? video.getSettings().height : undefined
+    )
   }
 
   get watchingScreen() {
@@ -1717,8 +1764,10 @@ export class P2pManager {
     if (slot === 'mic') return this.local?.getAudioTracks()[0] ?? null
     if (slot === 'cam')
       return this.mediaWatch.sends('camera', this.cameraId) ? this.cameraTrack : null
-    if (!this.mediaWatch.sends('screen', this.shareId)) return null
-    return (slot === 'screenAudio' ? this.screen?.audio : this.screen?.video) ?? null
+    if (this.mediaWatch.sends('screen', this.shareId))
+      return (slot === 'screenAudio' ? this.screen?.audio : this.screen?.video) ?? null
+    // A still picture for a side that is not watching: the picture for a moment, never the audio.
+    return slot === 'screen' && this.turn.sending ? (this.screen?.video ?? null) : null
   }
 
   // PeerJS infers its slots from this first stream. Only these placeholders are
@@ -1757,7 +1806,7 @@ export class P2pManager {
             const track = this.trackFor(slot)
             await setOutputTrack(pc, sender, track)
             if (slot === 'screen' && track && track === this.screen?.video)
-              await tuneScreen(sender, this.shareFrom.target())
+              await tuneScreen(sender, this.screenBudget())
           })
         )
       })
@@ -1867,6 +1916,7 @@ export class P2pManager {
     this.screenView = null
     this.shareId = null
     this.shareOn = false
+    this.turn.end()
     this.place('cam', 'screen', 'screenAudio')
     this.sendCam()
     this.onChange()
@@ -1890,6 +1940,7 @@ export class P2pManager {
     const watch = this.mediaWatch.offer(this.remoteCamOn, this.remoteScreenOn, ids)
     this.remoteShareId = this.mediaWatch.available.screen
     if (watch && this.control?.open) void this.control.send({ type: 'watch', watch })
+    this.follow()
   }
 
   private setLegacy(legacy: boolean | undefined) {
@@ -1980,8 +2031,15 @@ export class P2pManager {
       const msg = d as WireMsg
       if (this.control !== conn) return
       if (msg?.type === 'watch') {
-        if (validSources(msg.watch) && this.mediaWatch.accept(msg.watch, this.sources))
+        if (validSources(msg.watch) && this.mediaWatch.accept(msg.watch, this.sources)) {
+          this.turn.reset()
           this.place('cam', 'screen', 'screenAudio')
+        }
+        return
+      }
+      if (msg?.type === 'preview') {
+        const asked = previewAsked(msg.share)
+        if (asked !== null) this.sendPreview(asked)
         return
       }
       if (msg?.type !== 'cam') return
@@ -2003,6 +2061,8 @@ export class P2pManager {
         this.remoteMuted = false
         this.remoteShareId = null
         this.mediaWatch = new MediaWatch()
+        this.turn.end()
+        this.follow()
         this.place('cam', 'screen', 'screenAudio')
         if (this.media) this.hear()
         this.onChange()
@@ -2093,6 +2153,8 @@ export class P2pManager {
     this.remoteScreenOn = false
     this.remoteMuted = false
     this.remoteShareId = null
+    this.turn.end()
+    this.picture.clear()
     this.localSpeaking = false
     this.remoteSpeaking = false
     this.offGate?.()

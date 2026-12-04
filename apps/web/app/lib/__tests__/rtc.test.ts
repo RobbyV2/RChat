@@ -7,6 +7,7 @@ import type { RtcPayload, VoiceMsg } from '../types'
 import { advance, drain } from './fixtures'
 import { MicGate, OPEN_GATE, type MicGateView } from '../mic_gate'
 import { PLAIN_SHARE, type ShareSource } from '../screen'
+import { PREVIEW } from '../share_preview'
 import {
   DEFAULT_SHARE_CAPS,
   DEFAULT_SHARE_OPTIONS,
@@ -64,7 +65,9 @@ class FakeStream {
 
 class FakeSender {
   streamId: string | null = null
-  params: { encodings: { maxBitrate?: number; maxFramerate?: number }[] } = { encodings: [{}] }
+  params: {
+    encodings: { maxBitrate?: number; maxFramerate?: number; scaleResolutionDownBy?: number }[]
+  } = { encodings: [{}] }
   constructor(public track: FakeTrack | null) {}
   async replaceTrack(track: FakeTrack | null) {
     this.track = track
@@ -376,10 +379,12 @@ function manager(
     gate?: MicGateView
     sfu?: SfuPlan
     screen?: ShareSource
+    grabFrame?: (receiver: RTCRtpReceiver, asked: () => void) => Promise<Blob | null>
   } = {}
 ) {
   const m = new RtcManager({
     sfu: opts.sfu,
+    grabFrame: opts.grabFrame,
     ice: () => ({ iceServers: [] }),
     gate: opts.gate ?? OPEN_GATE,
     screen: opts.screen ?? PLAIN_SHARE,
@@ -516,6 +521,8 @@ describe('first negotiation', () => {
         ?.stream?.getTracks()
         .map(t => t.kind)
     ).toEqual(['audio'])
+    // A still picture of the share went out for a moment; nothing else does unasked.
+    await settle(PREVIEW.burstMs)
     expect(pcOf(alice, 'bob')?.transceivers[2].sender.track).toBe(null)
     expect(pcOf(bob, 'alice')?.transceivers[3].sender.track).toBe(null)
     alice.watchControl('bob', 'screen')?.set(true)
@@ -871,7 +878,7 @@ describe('screen share', () => {
     const { alice, bob } = await pair()
     await alice.camera(true)
     await alice.share(true)
-    await settle()
+    await settle(PREVIEW.burstMs)
     const pc = pcOf(alice, 'bob') as FakePC
     expect([0, 2, 3].map(i => pc.transceivers[i].sender.track)).toEqual([null, null, null])
     expect(bob.remoteStreams().map(([key]) => key)).toEqual(['alice'])
@@ -930,7 +937,7 @@ describe('screen share', () => {
       pcOf(bob, 'alice')?.transceivers[3].sender.track === (bob.screen?.video as unknown)
     ).toBe(true)
     await alice.share(true)
-    await settle()
+    await settle(PREVIEW.burstMs)
     expect(bob.peer('alice')?.screenOn).toBe(true)
     expect(pcOf(alice, 'bob')?.transceivers[3].sender.track).toBeNull()
     bob.watchControl('alice', 'screen')?.set(true)
@@ -964,6 +971,118 @@ describe('screen share', () => {
     expect(rollbacks()).toBe(0)
   })
 
+  // The other side's connection counts as up, so it asks for pictures of a share it sees.
+  const linkUp = (m: RtcManager, user: string) => {
+    ;(pcOf(m, user) as FakePC).connectionState = 'connected'
+  }
+  const FULL = { maxBitrate: 4_500_000, maxFramerate: 30 }
+
+  test('someone who is not watching gets one picture of the share for a moment, never its audio', async () => {
+    display(true)
+    const { alice, bob } = await pair()
+    linkUp(bob, 'alice')
+    await alice.share(true)
+    await settle()
+    const capture = alice.screen as unknown as { video: FakeTrack; audio: FakeTrack }
+    const pc = pcOf(alice, 'bob') as FakePC
+    const [audio, , , video] = pc.transceivers.map(t => t.sender)
+    expect(sent.filter(w => w.from === 'bob' && w.payload.preview !== undefined)).toHaveLength(1)
+    expect(sent.find(w => w.payload.preview !== undefined)?.payload.preview).toBe(
+      alice.shareId ?? undefined
+    )
+    expect(video.track === capture.video).toBe(true)
+    expect(audio.track).toBeNull()
+    expect(video.params.encodings[0]).toEqual({ maxBitrate: 150_000, maxFramerate: 5 })
+    expect(bob.remoteStreams().map(([key]) => key)).not.toContain('alice:screen')
+    expect(bob.peer('alice')?.screen?.getVideoTracks() ?? []).toHaveLength(0)
+    await settle(PREVIEW.burstMs)
+    expect(video.track).toBeNull()
+    expect(audio.track).toBeNull()
+    expect(offersFrom('alice')).toHaveLength(0)
+  })
+
+  test('watching while a picture is on its way takes the share whole, and the end of the picture leaves it', async () => {
+    display(true)
+    const { alice, bob } = await pair()
+    linkUp(bob, 'alice')
+    await alice.share(true)
+    await settle()
+    const capture = alice.screen as unknown as { video: FakeTrack; audio: FakeTrack }
+    const [audio, , , video] = (pcOf(alice, 'bob') as FakePC).transceivers.map(t => t.sender)
+    expect(video.track === capture.video).toBe(true)
+    bob.watchControl('alice', 'screen')?.set(true)
+    await settle()
+    expect(audio.track === capture.audio).toBe(true)
+    expect(video.params.encodings[0]).toEqual(FULL)
+    await settle(PREVIEW.burstMs)
+    expect(video.track === capture.video).toBe(true)
+    expect(audio.track === capture.audio).toBe(true)
+    expect(video.params.encodings[0]).toEqual(FULL)
+  })
+
+  test('a share that ends takes its picture with it, and a sharer who shares no preview sends none', async () => {
+    display(false)
+    const { alice, bob } = await pair()
+    linkUp(bob, 'alice')
+    await alice.share(true)
+    await settle()
+    const video = (pcOf(alice, 'bob') as FakePC).transceivers[3].sender
+    expect(video.track).not.toBeNull()
+    await alice.share(false)
+    await settle()
+    expect(video.track).toBeNull()
+    alice.leave()
+    bob.leave()
+    const carol = manager('carol', { screen: { ...PLAIN_SHARE, preview: () => false } })
+    const dan = manager('dan')
+    await carol.join('carol', { channelId: 6 })
+    await dan.join('dan', { channelId: 6 })
+    carol.sync(['carol', 'dan'])
+    dan.sync(['carol', 'dan'])
+    await settle()
+    linkUp(dan, 'carol')
+    await carol.share(true)
+    await settle()
+    expect(sent.some(w => w.from === 'dan' && w.payload.preview === carol.shareId)).toBe(true)
+    expect((pcOf(carol, 'dan') as FakePC).transceivers[3].sender.track).toBeNull()
+  })
+
+  test('a share we are not watching is kept as a picture, and dropped while we watch it', async () => {
+    display(false)
+    const grabbed: RTCRtpReceiver[] = []
+    const alice = manager('alice')
+    const bob = manager('bob', {
+      grabFrame: (receiver, asked) => {
+        grabbed.push(receiver)
+        asked()
+        return Promise.resolve(new Blob(['frame'], { type: 'image/jpeg' }))
+      },
+    })
+    await alice.join('alice', { channelId: 5 })
+    await bob.join('bob', { channelId: 5 })
+    alice.sync(['alice', 'bob'])
+    bob.sync(['alice', 'bob'])
+    await settle()
+    expect(bob.peer('alice')?.picture).toBeNull()
+    linkUp(bob, 'alice')
+    await alice.share(true)
+    await settle()
+    const incoming = (pcOf(bob, 'alice') as FakePC).transceivers[3].receiver
+    expect(grabbed).toHaveLength(1)
+    expect(grabbed[0] === (incoming as unknown)).toBe(true)
+    expect(bob.peer('alice')?.picture?.startsWith('blob:')).toBe(true)
+    bob.watchControl('alice', 'screen')?.set(true)
+    await settle()
+    expect(bob.peer('alice')?.picture).toBeNull()
+    bob.watchControl('alice', 'screen')?.set(false)
+    await settle()
+    expect(grabbed).toHaveLength(2)
+    expect(bob.peer('alice')?.picture?.startsWith('blob:')).toBe(true)
+    await alice.share(false)
+    await settle()
+    expect(bob.peer('alice')?.picture).toBeNull()
+  })
+
   test('a closed picker while changing leaves the share as it is', async () => {
     display(false)
     const { alice, bob } = await pair()
@@ -991,6 +1110,7 @@ describe('screen share', () => {
     const screen: ShareSource = {
       target: () => shareTarget(options, DEFAULT_SHARE_CAPS),
       audio: () => options.audio,
+      preview: () => options.preview,
       subscribe: fn => {
         listeners.add(fn)
         return () => void listeners.delete(fn)

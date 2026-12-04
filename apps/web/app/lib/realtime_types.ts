@@ -28,6 +28,8 @@ export interface RtcPayload {
   // Published captures and the captures this connection explicitly chose to receive.
   sources?: MediaSources
   watch?: MediaSources
+  // Asks for a still picture of the sender's share with this id (share_preview.ts).
+  preview?: string
   // Asks the impolite side for an ICE restart.
   restart?: boolean
   // The sender's session, and the session of ours it is meant for.

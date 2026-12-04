@@ -17,6 +17,8 @@ Choose **Watch camera** or **Watch stream** on a tile to receive that person's v
 
 The share button asks for a quality before the first share: **Sharp text** (1080p at 30 FPS), **Smooth** (1440p at 60 FPS) or **Custom** with a resolution and frame rate of your choice. **Share audio** sends the sound of the shared tab or screen where the browser supports it. During a share, the same button opens a menu with **Stop sharing**, **Change what you share** and the quality, which applies to the running share. The device remembers these choices. The site caps every share with `SCREEN_SHARE_MAX_HEIGHT` (1440 by default), `SCREEN_SHARE_MAX_FPS` (60) and `SCREEN_SHARE_MAX_KBPS` (12000).
 
+While **Share a preview image** is on, people in the call who are not watching see a small still picture of the share on its tile, refreshed about every 4 minutes. The picture never carries the share's audio. Turn the switch off in the same dialog to send no picture.
+
 Your own share tile pauses its preview while the app's window is in the background. The share keeps running for everyone watching.
 
 A voice room or call with one person left ends after `VOICE_IDLE_SECS` (60 by default). The site admin can turn calls through the instance off (`FEATURE_CALLS`), which also ends running calls. P2P calls follow the P2P switch (`FEATURE_P2P`).

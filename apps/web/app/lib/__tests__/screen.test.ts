@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { previewBudget } from '../share_preview'
 import {
   canShareAudio,
   captureScreen as capture,
@@ -20,7 +21,7 @@ const SMOOTH = shareTarget({ ...DEFAULT_SHARE_OPTIONS, preset: 'smooth' }, DEFAU
 const captureScreen = (target: ShareTarget = TEXT, audio = true) => capture(target, audio)
 
 interface Params {
-  encodings: { maxBitrate?: number; maxFramerate?: number }[]
+  encodings: { maxBitrate?: number; maxFramerate?: number; scaleResolutionDownBy?: number }[]
   degradationPreference?: string
 }
 
@@ -76,6 +77,23 @@ describe('tuneScreen', () => {
     const s = sender({ encodings: 0 })
     await tuneScreen(s as unknown as RTCRtpSender, TEXT)
     expect(s.sets).toBe(0)
+  })
+
+  test('a preview picture is sent small and slow, and the share after it at its own size again', async () => {
+    const s = sender({ preset: true })
+    await tuneScreen(s as unknown as RTCRtpSender, previewBudget(1080))
+    expect(s.params.encodings[0]).toEqual({
+      maxBitrate: 150_000,
+      maxFramerate: 5,
+      scaleResolutionDownBy: 6,
+    })
+    await tuneScreen(s as unknown as RTCRtpSender, TEXT)
+    expect(s.params.encodings[0]).toEqual({
+      maxBitrate: 4_500_000,
+      maxFramerate: 30,
+      scaleResolutionDownBy: 1,
+    })
+    expect(s.params.degradationPreference).toBe('maintain-resolution')
   })
 
   test('a browser without setParameters is left alone', async () => {

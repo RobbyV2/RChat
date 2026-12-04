@@ -190,8 +190,12 @@ describe('call frames', () => {
       { ...ok, payload: { candidate: { candidate: 1 } } },
       { ...ok, payload: { muted: 'yes' } },
       { ...ok, payload: { sid: '<script>' } },
+      { ...ok, payload: { preview: 'screen' } },
     ]
     for (const b of bad) expect(frameOf(readRtcFrame(b))).toBeNull()
+    // A request for a still picture of a share names the share.
+    const asks = { ...ok, payload: { preview: '0123456789abcdef', sid: 'ab' } }
+    expect(frameOf(readRtcFrame(asks))).toEqual(asks as unknown as RtcFrame)
   })
 
   test('call frames: ops, video on rings, relays read on ring and accept', () => {

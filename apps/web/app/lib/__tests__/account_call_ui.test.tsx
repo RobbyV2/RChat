@@ -96,6 +96,7 @@ test('the channel sidebar uses the provider’s identity and RTC for a colliding
       stream: null,
       screen: null,
       shareId: 'share',
+      picture: null,
     })
     const html = renderToStaticMarkup(
       <AccountProvider session={b}>

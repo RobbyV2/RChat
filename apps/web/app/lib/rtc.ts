@@ -11,6 +11,7 @@ import {
   syncStream,
   tuneScreen,
   type ScreenCapture,
+  type SendBudget,
   type ShareSource,
 } from './screen'
 import {
@@ -39,6 +40,13 @@ import {
 } from './negotiation'
 import type { RtcPayload, VoiceMsg } from './types'
 import { captureId, MediaWatch, validSources, type WatchSource } from './media_watch'
+import {
+  PreviewPicture,
+  PreviewTurn,
+  previewAsked,
+  previewBudget,
+  type PreviewDeps,
+} from './share_preview'
 import { cause, label, logError } from './log'
 import { time } from './platform/time'
 import type { Cancel } from './clock'
@@ -132,6 +140,9 @@ interface Peer {
   screenOn: boolean
   shareId: string | null
   watch: MediaWatch
+  // Still pictures of a share for whoever is not watching it: ours for them, theirs for us.
+  turn: PreviewTurn
+  picture: PreviewPicture
   speaking: boolean
 }
 
@@ -142,6 +153,8 @@ export interface PeerView {
   camOn: boolean
   screenOn: boolean
   shareId: string | null
+  // A still picture of their share, while we are not watching it and one was kept.
+  picture: string | null
 }
 
 interface Detector {
@@ -186,6 +199,9 @@ export type RtcOptions = ({ signaler: Signaler } | { send: (msg: VoiceMsg) => un
   screen: ShareSource
   mediaFor?: (target: RtcTarget) => MediaSelection
   detector?: Detector
+  // Keeps a frame an incoming slot gets after a request as a picture (the browser's way, unless
+  // given).
+  grabFrame?: PreviewDeps['grab']
   connectTimeoutMs?: number
   graceMs?: number
   restartDebounceMs?: number
@@ -221,6 +237,7 @@ export class RtcManager {
   private offGate: Cancel | null = null
   private readonly shareFrom: ShareSource
   private offShare: Cancel | null = null
+  private readonly grabFrame: RtcOptions['grabFrame']
   private connectTimeoutMs: number
   private graceMs: number
   private restartDebounceMs: number
@@ -241,6 +258,7 @@ export class RtcManager {
     this.mediaFor = opts.mediaFor
     this.gate = opts.gate
     this.shareFrom = opts.screen
+    this.grabFrame = opts.grabFrame
     this.detector = opts.detector ?? new SpeakingDetector()
     this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS
     this.graceMs = opts.graceMs ?? RECOVER_GRACE_MS
@@ -535,7 +553,7 @@ export class RtcManager {
     const p = this.peers.get(user)
     if (!p) return undefined
     const { stream, screen, muted, camOn, screenOn, shareId } = p
-    return { stream, screen, muted, camOn, screenOn, shareId }
+    return { stream, screen, muted, camOn, screenOn, shareId, picture: p.picture.of(shareId) }
   }
 
   watchControl(user: string, source: WatchSource) {
@@ -545,6 +563,7 @@ export class RtcManager {
       if (!this.current(user, peer)) return
       this.hear(user, peer)
       peer.send({ watch })
+      this.follow(peer)
       this.onChange()
     })
   }
@@ -650,7 +669,7 @@ export class RtcManager {
     void this.each('rtc share', peer =>
       peer.steps.run(async () => {
         const sender = peer.slots.screen?.sender
-        if (sender?.track) await tuneScreen(sender, target)
+        if (sender?.track) await tuneScreen(sender, this.screenBudget(peer))
       })
     )
   }
@@ -691,6 +710,7 @@ export class RtcManager {
     this.screen = capture
     this.screenStream = capture ? new MediaStream([capture.video]) : null
     this.shareId = capture ? ((keep ? this.shareId : null) ?? captureId()) : null
+    if (!capture) for (const peer of this.peers.values()) peer.turn.end()
     if (capture)
       capture.video.onended = () => {
         if (this.screen === capture) void this.setScreen(null)
@@ -709,7 +729,7 @@ export class RtcManager {
       })
     )
     const screen = peer.slots.screen
-    if (screen?.sender.track) await tuneScreen(screen.sender, this.shareFrom.target())
+    if (screen?.sender.track) await tuneScreen(screen.sender, this.screenBudget(peer))
   }
 
   private mediaStatus() {
@@ -743,8 +763,56 @@ export class RtcManager {
         ? null
         : (this.local?.getAudioTracks()[0] ?? null)
     if (slot === 'cam') return peer.watch.sends('camera', this.cameraId) ? this.videoTrack : null
-    if (!peer.watch.sends('screen', this.shareId)) return null
-    return (slot === 'screenAudio' ? this.screen?.audio : this.screen?.video) ?? null
+    if (peer.watch.sends('screen', this.shareId))
+      return (slot === 'screenAudio' ? this.screen?.audio : this.screen?.video) ?? null
+    // A still picture for someone who is not watching: the picture for a moment, never the audio.
+    return slot === 'screen' && peer.turn.sending ? (this.screen?.video ?? null) : null
+  }
+
+  // What the screen sender of `peer` spends: the share's own budget for someone watching it, a
+  // still picture's otherwise.
+  private screenBudget(peer: Peer): SendBudget {
+    if (peer.watch.sends('screen', this.shareId)) return this.shareFrom.target()
+    const video = this.screen?.video
+    return previewBudget(
+      typeof video?.getSettings === 'function' ? video.getSettings().height : undefined
+    )
+  }
+
+  // Someone who is not watching our share asked for a still picture of it.
+  private sendPreview(user: string, peer: Peer, share: string) {
+    if (share !== this.shareId || !this.screen || !this.shareFrom.preview()) return
+    if (peer.watch.sends('screen', share)) return
+    const place = () =>
+      void peer.steps
+        .run(async () => {
+          if (this.current(user, peer)) await this.placeScreen(peer)
+        })
+        .catch(this.failed(user, peer, 'rtc preview'))
+    if (peer.turn.start(place)) place()
+  }
+
+  // The receiver of one of the peer's slots.
+  private incoming(peer: Peer, slot: Slot): RTCRtpReceiver | null {
+    const all = peer.pc.getTransceivers()
+    const at = slotLayout(
+      all.map(t => t.receiver.track.kind),
+      peer.remoteSid === null
+    )
+    const i = at[slot]
+    return i === undefined ? null : (all[i]?.receiver ?? null)
+  }
+
+  // Keeps a still picture of the peer's share while it runs and we are not watching it.
+  private follow(peer: Peer) {
+    const share = peer.screenOn && !peer.watch.viewing('screen') ? peer.shareId : null
+    peer.picture.follow(share, {
+      ask: preview => peer.send({ preview }),
+      receiver: () =>
+        peer.pc.connectionState === 'connected' ? this.incoming(peer, 'screen') : null,
+      changed: () => this.onChange(),
+      grab: this.grabFrame,
+    })
   }
 
   private signal(to: string, payload: RtcPayload, target: RtcTarget) {
@@ -773,6 +841,8 @@ export class RtcManager {
 
   private close(peer: Peer) {
     this.stopTimers(peer)
+    peer.turn.end()
+    peer.picture.clear()
     peer.pc.onicecandidate = null
     peer.pc.onnegotiationneeded = null
     peer.pc.onconnectionstatechange = null
@@ -820,6 +890,8 @@ export class RtcManager {
       screenOn: false,
       shareId: null,
       watch: new MediaWatch(),
+      turn: new PreviewTurn(),
+      picture: new PreviewPicture(),
       speaking: false,
     }
     peer.send = payload => {
@@ -1009,7 +1081,7 @@ export class RtcManager {
       await setOutputTrack(pc, t.sender, track)
     }
     if (peer.slots.screen?.sender.track)
-      await tuneScreen(peer.slots.screen.sender, this.shareFrom.target())
+      await tuneScreen(peer.slots.screen.sender, this.screenBudget(peer))
     await this.placeVideo(peer)
   }
 
@@ -1026,6 +1098,7 @@ export class RtcManager {
     const watch = peer.watch.offer(peer.camOn, screenOn, status.sources)
     if (watch) peer.send({ watch })
     peer.shareId = peer.watch.available.screen
+    this.follow(peer)
   }
 
   // `scope` is the channel or call of the signal. Signals for other sessions (in flight across a
@@ -1078,6 +1151,7 @@ export class RtcManager {
       peer.watch.accept(payload.watch, this.mediaStatus().sources)
     ) {
       const p = peer
+      p.turn.reset()
       await p.steps
         .run(async () => {
           if (!this.current(from, p)) return
@@ -1085,6 +1159,9 @@ export class RtcManager {
         })
         .catch(this.failed(from, p, 'rtc watch'))
     }
+    const asked = previewAsked(payload.preview)
+    if (asked !== null && sid !== undefined && rsid === this.sid)
+      this.sendPreview(from, peer, asked)
     if (restart && !peer.polite && time().now() - peer.offeredAt > this.restartDebounceMs)
       this.restart(from, peer)
     if (!negotiating) return

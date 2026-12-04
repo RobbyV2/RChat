@@ -37,6 +37,8 @@ export interface ScreenCapture {
 export interface ShareSource {
   target(): ShareTarget
   audio(): boolean
+  // Whether people in the call who are not watching may get a still picture of the share.
+  preview(): boolean
   subscribe(changed: () => void): () => void
 }
 
@@ -45,6 +47,7 @@ export interface ShareSource {
 export const PLAIN_SHARE: ShareSource = {
   target: () => shareTarget(DEFAULT_SHARE_OPTIONS, DEFAULT_SHARE_CAPS),
   audio: () => DEFAULT_SHARE_OPTIONS.audio,
+  preview: () => DEFAULT_SHARE_OPTIONS.preview,
   subscribe: () => () => {},
 }
 
@@ -201,11 +204,20 @@ export async function captureScreen(
   return { video, audio, audioNote: plan.note }
 }
 
-// Gives a screen sender the budget of `target`, and what it keeps when bandwidth is low: the
-// picture's size for text and detail, its frame rate for motion. Each step applies separately, so
-// if a browser rejects one, the other still applies. Without setParameters, or before
-// negotiation, the sender uses defaults.
-export async function tuneScreen(sender: RTCRtpSender, target: ShareTarget) {
+// What a screen sender spends: bits and frames a second, what it keeps when bandwidth is low,
+// and how far it scales the picture down (not at all unless said).
+export interface SendBudget {
+  bitrate: number
+  fps: number
+  degradation: ShareTarget['degradation']
+  scale?: number
+}
+
+// Gives a screen sender a budget, and what it keeps when bandwidth is low: the picture's size
+// for text and detail, its frame rate for motion. Each step applies separately, so if a browser
+// rejects one, the other still applies. Without setParameters, or before negotiation, the sender
+// uses defaults.
+export async function tuneScreen(sender: RTCRtpSender, target: SendBudget) {
   if (typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function')
     return
   const apply = async (edit: (params: RTCRtpSendParameters) => boolean) => {
@@ -218,9 +230,17 @@ export async function tuneScreen(sender: RTCRtpSender, target: ShareTarget) {
   }
   await apply(params => {
     const [enc] = params.encodings ?? []
-    if (!enc || (enc.maxBitrate === target.bitrate && enc.maxFramerate === target.fps)) return false
+    const scale = target.scale ?? 1
+    if (
+      !enc ||
+      (enc.maxBitrate === target.bitrate &&
+        enc.maxFramerate === target.fps &&
+        (enc.scaleResolutionDownBy ?? 1) === scale)
+    )
+      return false
     enc.maxBitrate = target.bitrate
     enc.maxFramerate = target.fps
+    if ((enc.scaleResolutionDownBy ?? 1) !== scale) enc.scaleResolutionDownBy = scale
     return true
   })
   await apply(params => {

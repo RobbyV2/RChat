@@ -37,6 +37,8 @@ export interface ShareMedia {
   stream: MediaStream | null
   id: string | null
   watch?: WatchControl | null
+  // A still picture of the share, for a reader who is not watching it.
+  picture?: string | null
 }
 
 // The line above a one-to-one call's stage.
@@ -175,6 +177,7 @@ const rtcShare = (mgr: RtcManager, who: string, self: boolean, hidden: boolean):
     stream: watch?.watching ? (peer?.screen ?? null) : null,
     id: shown ? (peer?.shareId ?? null) : null,
     watch,
+    picture: watch && !watch.watching ? (peer?.picture ?? null) : null,
   }
 }
 
@@ -365,6 +368,7 @@ const hostedCall = (place: HostedDm): StageMedia => {
         stream: watch?.watching ? p2p.remoteScreen : null,
         id: watch ? p2p.remoteShareId : null,
         watch,
+        picture: watch && !watch.watching ? p2p.remotePicture : null,
       }
     },
     join: () => {},

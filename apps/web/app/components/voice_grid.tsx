@@ -249,6 +249,8 @@ interface TileData {
   ownShare?: boolean
   // The person shares their screen (their own tile says so beside the name).
   sharing?: boolean
+  // A still picture of a share the reader is not watching.
+  picture?: string | null
 }
 
 export function LiveBadge({
@@ -454,6 +456,14 @@ export function Tile({
             </Button>
           </Stack>
         ))}
+      {watch && !watch.watching && tile.picture && (
+        <img
+          data-share-picture
+          src={tile.picture}
+          alt=""
+          className="pointer-events-none absolute inset-0 h-full w-full object-contain opacity-60"
+        />
+      )}
       {watch && !watch.watching && (
         <Button
           data-watch-source
@@ -1113,6 +1123,7 @@ function Stage({
       stream: share.stream,
       hasVideo: share.stream !== null,
       watch: share.watch,
+      picture: share.picture ?? null,
       speaking: false,
       ownCamera: false,
       screen: true,

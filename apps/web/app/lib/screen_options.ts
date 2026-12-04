@@ -3,7 +3,7 @@
 // sends at most comes from the caps the account's instance publishes.
 
 import { SETTING_DEFAULTS as D } from './admin/rows.gen'
-import { bool, choice, int, obj } from './schema'
+import { bool, choice, int, obj, opt } from './schema'
 import { defineSetting, versioned } from './settings'
 
 export const SHARE_PRESETS = ['text', 'smooth', 'custom'] as const
@@ -23,6 +23,8 @@ export interface ShareOptions {
   height: ShareHeight
   fps: ShareRate
   audio: boolean
+  // People in the call who are not watching get a still picture of the share now and then.
+  preview: boolean
 }
 
 export const DEFAULT_SHARE_OPTIONS: ShareOptions = {
@@ -30,6 +32,7 @@ export const DEFAULT_SHARE_OPTIONS: ShareOptions = {
   height: 1080,
   fps: 30,
   audio: true,
+  preview: true,
 }
 
 const PRESET: Record<Exclude<SharePreset, 'custom'>, { height: ShareHeight; fps: ShareRate }> = {
@@ -146,11 +149,13 @@ const stored = obj({
   height: int({ min: 1, max: 100_000 }),
   fps: int({ min: 1, max: 1000 }),
   audio: bool,
+  preview: opt(bool),
 }).map((r): ShareOptions => ({
   preset: r.preset,
   height: under(SHARE_HEIGHTS, SOURCE_HEIGHT, r.height),
   fps: under(SHARE_RATES, 120, r.fps),
   audio: r.audio,
+  preview: r.preview ?? DEFAULT_SHARE_OPTIONS.preview,
 }))
 
 export const SHARE_OPTIONS = defineSetting<ShareOptions>({
@@ -159,7 +164,7 @@ export const SHARE_OPTIONS = defineSetting<ShareOptions>({
   ...versioned(
     1,
     stored,
-    v => ({ preset: v.preset, height: v.height, fps: v.fps, audio: v.audio }),
+    v => ({ preset: v.preset, height: v.height, fps: v.fps, audio: v.audio, preview: v.preview }),
     DEFAULT_SHARE_OPTIONS
   ),
 })

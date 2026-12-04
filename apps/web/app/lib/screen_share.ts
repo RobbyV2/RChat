@@ -42,5 +42,6 @@ export const shareOptions = (): ShareOptions => {
 export const shareSource = (caps: () => ShareCaps): ShareSource => ({
   target: () => shareTarget(shareOptions(), caps()),
   audio: () => shareOptions().audio,
+  preview: () => shareOptions().preview,
   subscribe: changed => useShareOptions.subscribe(changed),
 })

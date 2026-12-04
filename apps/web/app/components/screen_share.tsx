@@ -115,6 +115,12 @@ export function CallShareSetup() {
           disabled={!audio}
           onChange={on => change({ audio: on })}
         />
+        <SettingSwitch
+          label="Share a preview image"
+          hint="People in the call who are not watching see a small still picture of your share."
+          value={options.preview}
+          onChange={on => change({ preview: on })}
+        />
         <Row gap="sm" justify="end" wrap>
           <Button variant="text" onClick={onClose}>
             Cancel

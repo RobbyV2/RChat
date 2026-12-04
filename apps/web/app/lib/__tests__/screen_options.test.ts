@@ -16,6 +16,7 @@ const custom = (height: ShareOptions['height'], fps: ShareOptions['fps']): Share
   height,
   fps,
   audio: true,
+  preview: true,
 })
 const WIDE = { height: 2160, fps: 120, kbps: 50_000 }
 
@@ -45,7 +46,10 @@ describe('share targets', () => {
   })
 
   test('a named preset ignores the custom numbers stored beside it', () => {
-    const target = shareTarget({ preset: 'text', height: 240, fps: 120, audio: false }, WIDE)
+    const target = shareTarget(
+      { preset: 'text', height: 240, fps: 120, audio: false, preview: true },
+      WIDE
+    )
     expect([target.height, target.fps]).toEqual([1080, 30])
   })
 
@@ -114,8 +118,20 @@ describe('share targets', () => {
 
 describe('the stored setting', () => {
   test('round trips', () => {
-    const options: ShareOptions = { preset: 'custom', height: 720, fps: 60, audio: false }
+    const options: ShareOptions = {
+      preset: 'custom',
+      height: 720,
+      fps: 60,
+      audio: false,
+      preview: false,
+    }
     expect(SHARE_OPTIONS.decode(SHARE_OPTIONS.encode(options))).toEqual(options)
+  })
+
+  test('a setting saved without the preview choice shares previews', () => {
+    expect(
+      SHARE_OPTIONS.decode('{"v":1,"preset":"smooth","height":1080,"fps":30,"audio":false}')
+    ).toEqual({ preset: 'smooth', height: 1080, fps: 30, audio: false, preview: true })
   })
 
   test('nothing saved, bad text and another version read as the defaults', () => {
@@ -129,6 +145,6 @@ describe('the stored setting', () => {
   test('numbers between the steps read as the step below', () => {
     expect(
       SHARE_OPTIONS.decode('{"v":1,"preset":"custom","height":1000,"fps":75,"audio":true}')
-    ).toEqual({ preset: 'custom', height: 720, fps: 60, audio: true })
+    ).toEqual({ preset: 'custom', height: 720, fps: 60, audio: true, preview: true })
   })
 })
