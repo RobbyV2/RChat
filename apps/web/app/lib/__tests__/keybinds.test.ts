@@ -80,6 +80,22 @@ describe('the table of bindable actions', () => {
     expect(mac.rail1.map(b => bindLabel(b, true))).toEqual(['Cmd+2'])
   })
 
+  test('the account keys: by place, next and previous everywhere but in a browser on an Apple device, last and ping in the desktop app', () => {
+    const label = (b: Bind) => bindLabel(b, false)
+    const web = appDefaults({ apple: false, desktop: false })
+    const macWeb = appDefaults({ apple: true, desktop: false })
+    const app = appDefaults({ apple: false, desktop: true })
+    expect(web.account1.map(label)).toEqual(['Ctrl+Shift+1'])
+    expect(web.account9.map(label)).toEqual(['Ctrl+Shift+9'])
+    expect(macWeb.account2.map(b => bindLabel(b, true))).toEqual(['Option+Cmd+2'])
+    expect(web.accountNext.map(label)).toEqual(['Ctrl+Shift+]'])
+    expect(macWeb.accountNext).toEqual([])
+    expect(web.accountLast).toEqual([])
+    expect(web.accountPing).toEqual([])
+    expect(app.accountLast.map(label)).toEqual(['Ctrl+J'])
+    expect(app.accountPing.map(label)).toEqual(['Ctrl+Shift+J'])
+  })
+
   test('a setting saved before the app actions existed keeps their defaults, and a changed key survives', () => {
     const old = VOICE_INPUT.decode(
       JSON.stringify({ v: 1, mode: 'activity', release: 20, sounds: false, binds: { talk: [] } })

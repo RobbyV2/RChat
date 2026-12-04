@@ -26,6 +26,19 @@ export const APP_ACTIONS = [
   'palette',
   'shortcuts',
   'accounts',
+  'account1',
+  'account2',
+  'account3',
+  'account4',
+  'account5',
+  'account6',
+  'account7',
+  'account8',
+  'account9',
+  'accountNext',
+  'accountPrev',
+  'accountLast',
+  'accountPing',
 ] as const
 export type AppAction = (typeof APP_ACTIONS)[number]
 
@@ -37,6 +50,19 @@ export interface AppActionInfo {
   // It works while a dialog is open.
   inDialogs: boolean
 }
+
+// The accounts of the switcher by their place in it, first to ninth.
+export const ACCOUNT_SLOTS = [
+  'account1',
+  'account2',
+  'account3',
+  'account4',
+  'account5',
+  'account6',
+  'account7',
+  'account8',
+  'account9',
+] as const satisfies readonly AppAction[]
 
 export const APP_ACTION_INFO: Record<AppAction, AppActionInfo> = {
   channelUp: { label: 'Go to the channel above', section: 'navigation', inDialogs: false },
@@ -71,6 +97,20 @@ export const APP_ACTION_INFO: Record<AppAction, AppActionInfo> = {
   palette: { label: 'Open the command palette', section: 'app', inDialogs: true },
   shortcuts: { label: 'Show the keyboard shortcuts', section: 'app', inDialogs: false },
   accounts: { label: 'Switch account', section: 'accounts', inDialogs: true },
+  ...(Object.fromEntries(
+    Array.from({ length: 9 }, (_, i) => [
+      `account${i + 1}`,
+      { label: `Switch to account ${i + 1}`, section: 'accounts', inDialogs: false },
+    ])
+  ) as Record<(typeof ACCOUNT_SLOTS)[number], AppActionInfo>),
+  accountNext: { label: 'Switch to the next account', section: 'accounts', inDialogs: false },
+  accountPrev: { label: 'Switch to the previous account', section: 'accounts', inDialogs: false },
+  accountLast: { label: 'Switch back to the last account', section: 'accounts', inDialogs: false },
+  accountPing: {
+    label: 'Go to the newest ping on another account',
+    section: 'accounts',
+    inDialogs: false,
+  },
 }
 
 export interface Platform {
@@ -129,4 +169,17 @@ export const appDefaults = ({ apple, desktop }: Platform): Record<AppAction, Bin
   palette: [key('KeyK', mod(apple))],
   shortcuts: [key('Slash', mod(apple))],
   accounts: [key('KeyL', mod(apple, { shift: true }))],
+  // Ctrl+Shift+1 to 9; Cmd+Option+1 to 9 on Apple devices, where Cmd+Shift+3 and 4 take screenshots.
+  ...(Object.fromEntries(
+    ACCOUNT_SLOTS.map((slot, i) => [
+      slot,
+      [key(`Digit${i + 1}`, apple ? { meta: true, alt: true } : { ctrl: true, shift: true })],
+    ])
+  ) as Record<(typeof ACCOUNT_SLOTS)[number], Bind[]>),
+  // Safari and Chrome switch tabs with Cmd+Shift+[ and ].
+  accountNext: apple && !desktop ? [] : [key('BracketRight', mod(apple, { shift: true }))],
+  accountPrev: apple && !desktop ? [] : [key('BracketLeft', mod(apple, { shift: true }))],
+  // Browsers open their downloads and developer tools with Ctrl+J and Ctrl+Shift+J.
+  accountLast: desktopOnly(desktop, key('KeyJ', mod(apple))),
+  accountPing: desktopOnly(desktop, key('KeyJ', mod(apple, { shift: true }))),
 })

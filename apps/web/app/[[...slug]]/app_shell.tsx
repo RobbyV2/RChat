@@ -93,6 +93,7 @@ import { SkipLink } from '../components/skip_link'
 import { useRailKeys, useShortcutsKey } from '../components/channel_keys'
 import { railEntries } from '../lib/nav_layout'
 import { useAppKeys } from '../components/app_keys'
+import { useAccountKeys } from '../components/account_keys'
 import { useCaptureWatch } from '../components/capture_watch'
 import { Banners } from '../components/banners'
 import { DrawerClose, useDrawerSwipe } from '../components/drawer'
@@ -497,6 +498,7 @@ function Chat() {
   const narrow = useMedia('(width < 48rem)')
   useAppKeys()
   useShortcutsKey()
+  useAccountKeys()
   useRailKeys(
     {
       entries: () => {
