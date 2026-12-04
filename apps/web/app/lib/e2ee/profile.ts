@@ -3,7 +3,7 @@
 // group, certificate or record takes keys of that suite alone.
 import { decapsulator } from '../crypto/kem'
 import { classical, keyOk, signer, verify, verifyUnder } from '../crypto/sig'
-import { SUITE } from '../crypto/suite'
+import { SUITE, suiteOf } from '../crypto/suite'
 import { unb64u } from './bytes'
 
 export const KEY_SUITE = SUITE.h1
@@ -35,8 +35,9 @@ export const signaturePubOf = (seed: Uint8Array): Uint8Array => {
   }
 }
 
-// The key a device is sealed to, of its history seed, with its suite id.
-export const historyPubOf = (seed: Uint8Array): Uint8Array => {
+// The sealing key of a 32-byte seed, with its suite id: a device's history key, or the phrase key
+// a key backup is sealed to.
+export const kemPubOf = (seed: Uint8Array): Uint8Array => {
   const key = decapsulator(KEY_SUITE, seed)
   try {
     return key.publicKey()
@@ -47,6 +48,13 @@ export const historyPubOf = (seed: Uint8Array): Uint8Array => {
 
 // Whether bytes are a signature key of the profile's suite.
 export const isProfileKey = (key: Uint8Array) => key[0] === KEY_SUITE && keyOk(key)
+
+// Whether base64url text is a sealing key of the profile's suite.
+export const kemKeyText = (text: string) => {
+  const key = unb64u(text)
+  const suite = key && key[0] === KEY_SUITE ? suiteOf(key) : null
+  return !!key && !!suite && key.length === 1 + suite.encapsulationKey
+}
 
 // Whether base64url text is a signature key of the profile's suite.
 export const profileKeyText = (text: string) => {

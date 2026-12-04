@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hybrid } from './fixtures/hybrid_keys'
-import { historyPubOf } from '../e2ee/profile'
+import { kemPubOf } from '../e2ee/profile'
 import { b64u, hex, unhex, utf8 } from '../e2ee/bytes'
 import {
   aadBytes,
@@ -83,7 +83,7 @@ test('V10: certificate, account, revocation, rotation, bind and replace bytes', 
   const aekPub = hybrid.getPublicKey(aek)
   const newAekPub = hybrid.getPublicKey(bytes(i.new_aek_seed))
   const signaturePub = hybrid.getPublicKey(device)
-  const historyPub = historyPubOf(bytes(i.history_seed))
+  const historyPub = kemPubOf(bytes(i.history_seed))
   const cert = certBytes(
     'd',
     i.username,

@@ -7,7 +7,7 @@ import { decapsulator, hpkeOpen, hpkeSeal } from '../crypto/kem'
 import { isRefused, type Refusal } from '../crypto/suite'
 import { b64u, hex, unb64u, unhex, utf8 } from './bytes'
 import { accountBytes, certBytes, revokeBytes, rotateBytes } from './certs'
-import { KEY_SUITE, historyPubOf, profileKeyText, signWith, signaturePubOf } from './profile'
+import { KEY_SUITE, kemPubOf, profileKeyText, signWith, signaturePubOf } from './profile'
 import {
   dropGroup,
   forgetOwnState,
@@ -276,12 +276,6 @@ const trustRows = (rows: readonly unknown[]): TrustRecord[] =>
     return p.ok ? [p.value] : []
   })
 const NO_IDENTITY = 'This device has no encryption key'
-
-const key32 = (t: string) => {
-  const b = unb64u(t)
-  if (!b || b.length !== 32) throw new Error('Invalid key')
-  return b
-}
 
 const keyBytes = (t: string) => {
   const b = unb64u(t)
@@ -1000,7 +994,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
           { version, key: crypto.getRandomValues(new Uint8Array(32)) },
           ...have.filter(k => k.version < version),
         ]
-        const pub = key32(phrasePub)
+        const pub = keyBytes(phrasePub)
         const plain = utf8(
           JSON.stringify({
             v: 1,
@@ -1009,8 +1003,9 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
             items_keys: keys.map(k => ({ version: k.version, key: b64u(k.key) })),
           })
         )
-        const wasm = await deps.wasm(base)
-        const header = wasm.hpkeSeal(pub, headerInfo(username, version), new Uint8Array(), plain)
+        const header = unrefused(
+          hpkeSeal(pub, headerInfo(username, version), new Uint8Array(), plain)
+        )
         plain.fill(0)
         o.freshItems?.forEach(k => k.key.fill(0))
         o.freshItems = keys
@@ -1022,28 +1017,29 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         sk.fill(0)
       }
     },
-    // Opens header `header` of `username`'s backup `version` with the phrase's secret key. Its
+    // Opens header `header` of `username`'s backup `version` with the phrase key's seed. Its
     // account key is held as `newIdentity` holds one, and its items keys until `keepBackup`;
     // null when it doesn't open or doesn't read as a header.
     async openHeader(
       username: string,
       version: number,
-      phraseSk: string,
+      phraseSeed: string,
       header: string
     ): Promise<{ identityPub: string; identitySeq: number } | null> {
       const o = opened()
-      const secret = unb64u(phraseSk)
+      const seed = unb64u(phraseSeed)
       const sealed = unb64u(header)
-      if (!secret || secret.length !== 32 || !sealed) return null
-      const wasm = await deps.wasm(base)
-      let plain: Uint8Array
+      if (!seed || seed.length !== 32 || !sealed) return null
+      const key = decapsulator(KEY_SUITE, seed)
+      seed.fill(0)
+      let got: Uint8Array | { refused: Refusal }
       try {
-        plain = wasm.hpkeOpen(secret, headerInfo(username, version), new Uint8Array(), sealed)
-      } catch {
-        return null
+        got = hpkeOpen(key, headerInfo(username, version), new Uint8Array(), sealed)
       } finally {
-        secret.fill(0)
+        key.free()
       }
+      if (isRefused(got)) return null
+      const plain = got
       const parsed = parseJson(new TextDecoder().decode(plain), HEADER)
       plain.fill(0)
       if (!parsed.ok || parsed.value.v !== 1) return null
@@ -1466,7 +1462,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
           id,
           username,
           signaturePub: b64u(mls.signaturePub()),
-          historyPub: b64u(historyPubOf(history)),
+          historyPub: b64u(kemPubOf(history)),
           shared,
         },
         { secret, history, packages: mls.exportPackages() }

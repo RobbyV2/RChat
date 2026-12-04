@@ -5,6 +5,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use ed25519_dalek::{Signer, SigningKey};
 use rchat_e2ee::codec::{aek_bytes, backup_pubs_bytes};
+use rchat_e2ee::profile::KEY_SUITE;
 use serde_json::{Value, json};
 
 use super::approval_tests::alice;
@@ -50,8 +51,11 @@ fn own(state: &AppState, token: &str) -> Session {
     s
 }
 
-/// A header body for `version`, sealed to the phrase key `phrase`.
+/// A header body for `version`, sealed to the phrase key of the seed `phrase`.
 fn header(aek: &Aek, version: u32, phrase: [u8; 32]) -> Value {
+    let phrase = rchat_crypto::kem::DecapsulationKey::from_seed(KEY_SUITE, &phrase)
+        .encapsulation_key()
+        .encode();
     let pubs = backup_pubs_bytes("alice", version, &phrase).expect("pubs");
     let vouched = aek_bytes("alice", &aek.public_bytes(), 1).expect("aek");
     json!({
@@ -180,6 +184,17 @@ async fn backup_needs_aek_sig() {
             "That signature doesn't verify".to_string()
         ))
     );
+    let mut bare = header(&aek, 1, [5; 32]);
+    bare["phrase_pub"] = json!(b64(&[5; 32]));
+    bare["pubs_sig"] = json!(aek.sign(&backup_pubs_bytes("alice", 1, &[5; 32]).expect("pubs")));
+    assert_eq!(
+        refused(put_new(&state, bare).await),
+        Some((
+            StatusCode::BAD_REQUEST,
+            "phrase_pub must be a base64url key".to_string()
+        )),
+        "a bare X25519 phrase key"
+    );
     let mut unsigned = header(&aek, 1, [5; 32]);
     unsigned["pubs_sig"] = header(&aek, 1, [6; 32])["pubs_sig"].clone();
     assert_eq!(
@@ -242,10 +257,12 @@ async fn backup_phrase_pub_change_needs_phrase() {
         refused(put(&state, "t1", header(&aek, 2, [6; 32]), Some(elsewhere)).await),
         Some((StatusCode::UNAUTHORIZED, "Wrong backup phrase".to_string()))
     );
-    let moved = put_new(&state, header(&aek, 2, [6; 32]))
-        .await
-        .expect("moved");
-    assert_eq!((moved.version, moved.phrase_pub), (2, b64(&[6; 32])));
+    let next = header(&aek, 2, [6; 32]);
+    let moved = put_new(&state, next.clone()).await.expect("moved");
+    assert_eq!(
+        (moved.version, json!(moved.phrase_pub)),
+        (2, next["phrase_pub"].clone())
+    );
     done(state, path).await;
 }
 

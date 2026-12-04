@@ -4,8 +4,10 @@
 
 use crate::Error;
 use crate::codec::lp;
+use crate::profile::KEY_SUITE;
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
+use rchat_crypto::kem::DecapsulationKey;
 use sha2::{Digest, Sha256, Sha512};
 
 const ROUNDS: usize = 5200;
@@ -233,18 +235,21 @@ pub fn open_file(
     Ok(out)
 }
 
-/// The phrase key of the key backup: the X25519 secret `HKDF-Expand(e2ee_root, lp("rchat e2ee
-/// phrase x25519 v1"), 32)` and its public key, where `e2ee_root` is `derive(seed, 'e2ee')`.
-pub fn phrase_key(e2ee_root: &[u8; 32]) -> Result<([u8; 32], [u8; 32]), Error> {
+/// The phrase key of the key backup: the seed `HKDF-Expand(e2ee_root, lp("rchat e2ee phrase kem
+/// v1"), 32)`, where `e2ee_root` is `derive(seed, 'e2ee')`, and the profile's sealing key of that
+/// seed, with its suite id.
+pub fn phrase_key(e2ee_root: &[u8; 32]) -> Result<([u8; 32], Vec<u8>), Error> {
     let mut info = Vec::new();
-    lp(&mut info, b"rchat e2ee phrase x25519 v1")?;
-    let mut sk = [0u8; 32];
+    lp(&mut info, b"rchat e2ee phrase kem v1")?;
+    let mut seed = [0u8; 32];
     Hkdf::<Sha256>::from_prk(e2ee_root)
         .map_err(|_| Error::TooLong)?
-        .expand(&info, &mut sk)
+        .expand(&info, &mut seed)
         .map_err(|_| Error::TooLong)?;
-    let public = x25519_dalek::x25519(sk, x25519_dalek::X25519_BASEPOINT_BYTES);
-    Ok((sk, public))
+    let public = DecapsulationKey::from_seed(KEY_SUITE, &seed)
+        .encapsulation_key()
+        .encode();
+    Ok((seed, public))
 }
 
 /// The HPKE info a backup header is sealed under: `lp("rchat e2ee header v1") || lp(username) ||

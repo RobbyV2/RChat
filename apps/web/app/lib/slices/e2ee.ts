@@ -47,6 +47,7 @@ import {
 import { type Holds } from '../e2ee/leaf_policy'
 import {
   approveByPhrase,
+  currentHeader,
   fillGap,
   makeBackup,
   resealBackup,
@@ -669,9 +670,13 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       backup: {
         ...e.backup,
         phrase: status ? status.set : e.backup.phrase,
-        live: live !== null,
+        live: live !== null && currentHeader(live),
         version: me.backup?.version ?? 0,
-        held: live !== null && held !== null && held.itemsVersion >= live.version,
+        held:
+          live !== null &&
+          currentHeader(live) &&
+          held !== null &&
+          held.itemsVersion >= live.version,
         off: false,
       },
     }))

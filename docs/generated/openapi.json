@@ -42685,7 +42685,7 @@
           },
           "phrase_pub": {
             "type": "string",
-            "description": "The X25519 key the header is sealed to, base64url."
+            "description": "The key the header is sealed to, with its suite id (X-Wing; a bare X25519 key for a header\nof the older suite), base64url."
           },
           "pubs_sig": {
             "type": "string",
@@ -42724,7 +42724,7 @@
           },
           "phrase_pub": {
             "type": "string",
-            "description": "The X25519 key the header is sealed to, base64url."
+            "description": "The key the header is sealed to, with its suite id (X-Wing), base64url."
           },
           "pubs_sig": {
             "type": "string",

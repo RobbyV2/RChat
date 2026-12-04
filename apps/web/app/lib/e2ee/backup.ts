@@ -5,7 +5,6 @@
 import { hkdfExpand } from '../crypto/kdf'
 import { classical, signer, verify } from '../crypto/sig'
 import { SUITE } from '../crypto/suite'
-import { x25519 } from '@noble/curves/ed25519.js'
 import type {
   BackupOut,
   BackupPut,
@@ -24,7 +23,7 @@ import type { Page } from '../lists'
 import { b64u, lp, unb64u } from './bytes'
 import { aekBytes, backupPubsBytes } from './certs'
 import type { Mls } from './mls_client'
-import { isProfileKey, verifyProfile } from './profile'
+import { isProfileKey, kemKeyText, kemPubOf, verifyProfile } from './profile'
 
 export const MISMATCH =
   "This backup doesn't match your phrase. Don't trust this server's encryption state."
@@ -40,22 +39,22 @@ const UPLOAD_ITEMS = 100
 const UPLOAD_BYTES = 4 * 1024 * 1024
 
 export interface PhraseKeys {
-  // The X25519 key the header is sealed to.
-  sk: Uint8Array
+  // The seed of the key the header is sealed to, and that key with its suite id.
+  seed: Uint8Array
   pub: Uint8Array
   // The account recovery key (Ed25519 seed) and its public key, `users.recovery_pub`.
   recovery: Uint8Array
   recoveryPub: Uint8Array
 }
 
-// What the phrase gives: the phrase key, X25519 with sk = HKDF-Expand(derive(seed, 'e2ee'),
-// lp("rchat e2ee phrase x25519 v1"), 32), and the account recovery key.
+// What the phrase gives: the phrase key, the sealing key of the seed HKDF-Expand(derive(seed,
+// 'e2ee'), lp("rchat e2ee phrase kem v1"), 32), and the account recovery key.
 export const phraseKeys = (seed: Uint8Array): PhraseKeys => {
-  const sk = hkdfExpand('sha256', derive(seed, 'e2ee'), lp('rchat e2ee phrase x25519 v1'), 32)
+  const kem = hkdfExpand('sha256', derive(seed, 'e2ee'), lp('rchat e2ee phrase kem v1'), 32)
   const recovery = derive(seed, 'account')
   return {
-    sk,
-    pub: x25519.getPublicKey(sk),
+    seed: kem,
+    pub: kemPubOf(kem),
     recovery,
     recoveryPub: recoverySigner(recovery, k => k.publicKey().subarray(1)),
   }
@@ -83,6 +82,11 @@ const verifies = (sig: string, msg: Uint8Array, key: Uint8Array) => {
   const s = unb64u(sig)
   return !!s && verifyProfile(key, msg, s)
 }
+
+// Whether a live header is sealed to a phrase key of the profile's suite. One of an older suite
+// carries an account key no device holds any more: it reads as no backup, and the next backup
+// replaces it.
+export const currentHeader = (b: Pick<BackupOut, 'phrase_pub'>) => kemKeyText(b.phrase_pub)
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((x, i) => x === b[i])
@@ -222,11 +226,11 @@ export async function resealBackup(
   account: { identityPub: string }
 ): Promise<'resealed' | 'none' | 'mismatch'> {
   const live = await d.ds.get()
-  if (!live) return 'none'
+  if (!live || !currentHeader(live)) return 'none'
   const marks = await d.mls.marks()
   const aek = unb64u(account.identityPub)
   const phrase = unb64u(live.phrase_pub)
-  if (!aek || !isProfileKey(aek) || !phrase || phrase.length !== 32) return 'mismatch'
+  if (!aek || !isProfileKey(aek) || !phrase) return 'mismatch'
   if (live.version < (marks?.backupVersion ?? 0)) return 'mismatch'
   if (marks?.phrasePub && marks.phrasePub !== live.phrase_pub) return 'mismatch'
   if (!verifies(live.pubs_sig, backupPubsBytes(d.username, live.version, phrase), aek))
@@ -251,7 +255,7 @@ export type PhraseApproval = 'approved' | 'no_backup' | 'mismatch'
 export async function approveByPhrase(d: BackupDeps, seed: Uint8Array): Promise<PhraseApproval> {
   const keys = phraseKeys(seed)
   const live = await d.ds.get()
-  if (!live) return 'no_backup'
+  if (!live || !currentHeader(live)) return 'no_backup'
   const me = await d.ds.me()
   const dev = await d.mls.device()
   if (!me.account || !dev || me.device?.id !== dev.id) return 'mismatch'
@@ -264,7 +268,7 @@ export async function approveByPhrase(d: BackupDeps, seed: Uint8Array): Promise<
     marks,
   })
   if (!trusted) return 'mismatch'
-  const opened = await d.mls.openHeader(d.username, live.version, b64u(keys.sk), live.header)
+  const opened = await d.mls.openHeader(d.username, live.version, b64u(keys.seed), live.header)
   if (
     !opened ||
     opened.identityPub !== me.account.identity_pub ||

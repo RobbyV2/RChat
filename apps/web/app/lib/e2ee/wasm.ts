@@ -54,8 +54,6 @@ export interface E2eeWasm {
   default: (init: { module_or_path: string }) => Promise<unknown>
   e2ee_version: () => string
   MlsDevice: new (username: string, deviceId: string, signer?: Uint8Array) => MlsDevice
-  hpkeSeal(publicKey: Uint8Array, info: Uint8Array, aad: Uint8Array, plain: Uint8Array): Uint8Array
-  hpkeOpen(secret: Uint8Array, info: Uint8Array, aad: Uint8Array, sealed: Uint8Array): Uint8Array
   approveInfo(username: string, deviceId: string, signaturePub: Uint8Array): Uint8Array
 }
 

@@ -5,11 +5,14 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { hybrid } from './fixtures/hybrid_keys'
+import { decapsulator, hpkeOpen } from '../crypto/kem'
+import { SUITE } from '../crypto/suite'
 import { ApiError } from '../api'
 import type { BackupOut, Cert, E2eeMe, ItemOut, ReAuthBody } from '../api/gen'
 import { derive, phraseMessage } from '../backup_phrase'
 import {
   approveByPhrase,
+  currentHeader,
   fillGap,
   headerTrusted,
   makeBackup,
@@ -63,7 +66,7 @@ describe('vectors', () => {
     const seed = bytes(v.in.seed)
     expect(hex(derive(seed, 'e2ee'))).toBe(v.out.e2ee_root)
     const k = phraseKeys(seed)
-    expect(hex(k.sk)).toBe(v.out.phrase_sk)
+    expect(hex(k.seed)).toBe(v.out.phrase_seed)
     expect(hex(k.pub)).toBe(v.out.phrase_pub)
     expect(hex(k.recoveryPub)).toBe(v.out.recovery_pub)
   })
@@ -84,9 +87,10 @@ describe('vectors', () => {
     const k = phraseKeys(bytes(v.in.seed))
     const info = headerInfo(v.in.username, v.in.version)
     expect(hex(info)).toBe(v.out.info)
-    const wasm = await realWasm()
-    const opened = wasm.hpkeOpen(k.sk, info, new Uint8Array(), bytes(v.in.sealed))
-    expect(new TextDecoder().decode(opened)).toBe(v.out.opened)
+    const key = decapsulator(SUITE.h1, k.seed)
+    const opened = hpkeOpen(key, info, new Uint8Array(), bytes(v.in.sealed))
+    key.free()
+    expect(new TextDecoder().decode(opened as Uint8Array)).toBe(v.out.opened)
     expect(v.out.opened).toBe(v.in.header)
     const identity = bytes(v.in.identity_seed)
     const identityPub = hybrid.getPublicKey(identity)
@@ -447,7 +451,7 @@ describe('key backup', () => {
     expect([...srv.items.values()].every(i => i.version === 2)).toBe(true)
 
     const b = await device()
-    const old = await b.e.openHeader(USER, 1, b64u(phraseKeys(SEED).sk), before.header)
+    const old = await b.e.openHeader(USER, 1, b64u(phraseKeys(SEED).seed), before.header)
     expect(old).not.toBeNull()
     await b.e.keepIdentity(1)
     await b.e.keepBackup(1, before.phrase_pub)
@@ -470,6 +474,29 @@ describe('key backup', () => {
     expect(await resealBackup(deps, { identityPub: pub })).toBe('mismatch')
     srv.dropHeader()
     expect(await resealBackup(deps, { identityPub: pub })).toBe('none')
+  })
+
+  test('a header sealed to a bare phrase key reads as no backup; the next backup replaces it', async () => {
+    const srv = server(() => derive(SEED, 'account'))
+    const a = await first(srv)
+    const deps = depsOf(srv, a.mls, () => a.dev.id)
+    await makeBackup(deps, SEED)
+    srv.swap({ phrase_pub: b64u(new Uint8Array(32).fill(4)) })
+    expect(currentHeader((await deps.ds.get())!)).toBe(false)
+    const pub = (await a.e.identity())!.pub
+    expect(await resealBackup(deps, { identityPub: pub })).toBe('none')
+    const b = await device()
+    srv.register(b.dev.id, b.dev.signaturePub)
+    expect(
+      await approveByPhrase(
+        depsOf(srv, b.mls, () => b.dev.id),
+        SEED
+      )
+    ).toBe('no_backup')
+    await makeBackup(deps, SEED)
+    const live = (await deps.ds.get())!
+    expect(currentHeader(live)).toBe(true)
+    expect(live.phrase_pub).toBe(b64u(phraseKeys(SEED).pub))
   })
 
   test('a gap fills only from the group that has it', async () => {

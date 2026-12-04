@@ -7,7 +7,8 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rchat_crypto::Suite;
-use rchat_crypto::kem::DecapsulationKey;
+use rchat_crypto::hpke;
+use rchat_crypto::kem::{DecapsulationKey, EncapsulationKey};
 use rchat_crypto::sig::SigningKey;
 use rchat_e2ee::codec::{
     Audience, Kind, RChatGroup, account_bytes, aek_bytes, backup_pubs_bytes, bind_bytes,
@@ -23,7 +24,6 @@ use rchat_e2ee::envelope::{
     Aad, Envelope, Row, content_key, frank, open, scope_secret, seal, sig_input, sig_len,
 };
 use rchat_e2ee::ephemeral::{TIMERS, delete_at, step, timer_key};
-use rchat_e2ee::hpke;
 use rchat_e2ee::notice::{Pad, chain_ok, notice_hash, notice_sig_input, parse_notice};
 use serde_json::{Value, json};
 use sha2::Digest as _;
@@ -613,10 +613,10 @@ fn v7_inputs() -> Value {
 fn v7(i: &Value) -> Value {
     let seed = unhex(text(i, "seed")).unwrap();
     let root = purpose_key(&seed, "e2ee");
-    let (sk, phrase_pub) = phrase_key(&root).unwrap();
+    let (phrase_seed, phrase_pub) = phrase_key(&root).unwrap();
     json!({
         "e2ee_root": hex(&root),
-        "phrase_sk": hex(&sk),
+        "phrase_seed": hex(&phrase_seed),
         "phrase_pub": hex(&phrase_pub),
         "recovery_pub": hex(&recovery(&seed).verifying_key().raw()),
     })
@@ -641,7 +641,8 @@ fn v8_inputs() -> Value {
     let identity_seed = [0x42; 32];
     let plain = v8_header(&identity_seed);
     let info = header_info("alice", 3).unwrap();
-    let sealed = hpke::seal(&phrase_pub, &info, &[], plain.as_bytes()).unwrap();
+    let key = EncapsulationKey::decode(&phrase_pub).unwrap();
+    let sealed = hpke::seal(&key, &info, &[], plain.as_bytes()).unwrap();
     json!({
         "seed": PHRASE_SEED,
         "username": "alice",
@@ -655,7 +656,8 @@ fn v8_inputs() -> Value {
 
 fn v8(i: &Value) -> Value {
     let seed = unhex(text(i, "seed")).unwrap();
-    let (sk, phrase_pub) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
+    let (phrase_seed, phrase_pub) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
+    let sk = DecapsulationKey::from_seed(Suite::H1, &phrase_seed);
     let identity = signer(i, "identity_seed");
     let identity_pub = public(&identity);
     let username = text(i, "username");
@@ -713,7 +715,8 @@ fn backup_parts_bind_their_inputs() {
         hex(&purpose_key(&seed, "e2ee")),
         "280ac01dfeb277eb8e522fa262ad6b861d799c0be8de0c134d1d1cce41548374"
     );
-    let (sk, _) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
+    let (phrase_seed, _) = phrase_key(&purpose_key(&seed, "e2ee")).unwrap();
+    let sk = DecapsulationKey::from_seed(Suite::H1, &phrase_seed);
     let i = v8_inputs();
     let sealed = unhex(text(&i, "sealed")).unwrap();
     assert!(hpke::open(&sk, &header_info("alice", 4).unwrap(), &[], &sealed).is_err());

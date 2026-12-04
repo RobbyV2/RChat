@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
-use super::{BAD_SIG, key32, sig_key};
+use super::{BAD_SIG, kem_key, sig_key};
 use crate::api::access::not_found;
 use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, Session, check};
 use crate::api::{ApiError, ApiErrorBody, OkResp, Paged, ok};
@@ -45,7 +45,8 @@ fn limit(state: &AppState) -> Result<i64, ApiError> {
 pub struct BackupOut {
     /// Counts up by one with every replacement; also the version of the newest items key.
     pub version: i64,
-    /// The X25519 key the header is sealed to, base64url.
+    /// The key the header is sealed to, with its suite id (X-Wing; a bare X25519 key for a header
+    /// of the older suite), base64url.
     pub phrase_pub: String,
     /// The account identity key's signature over the backup's keys, base64url.
     pub pubs_sig: String,
@@ -118,7 +119,7 @@ pub(crate) async fn get_backup(
 pub struct BackupPut {
     /// The stored version plus one (1 for the first).
     pub version: i64,
-    /// The X25519 key the header is sealed to, base64url.
+    /// The key the header is sealed to, with its suite id (X-Wing), base64url.
     pub phrase_pub: String,
     /// The account identity key's signature, with its suite id, over `lp("rchat backup pubs
     /// v2") || lp(username) || u32 version || lp(phrase_pub)`, base64url.
@@ -181,7 +182,7 @@ pub(crate) async fn put_backup(
         return Err(ApiError::conflict(StatusCode::CONFLICT, CHANGED));
     };
     let aek = sig_key(&identity_pub, "identity_pub")?;
-    let phrase = key32(&phrase_pub, "phrase_pub")?;
+    let phrase = kem_key(&phrase_pub, "phrase_pub")?;
     let pubs = backup_pubs_bytes(&username, v, &phrase).map_err(|_| bad("pubs_sig"))?;
     aek.check(&pubs, &pubs_sig, "pubs_sig")?;
     let vouched = aek_bytes(&username, aek.bytes(), seq).map_err(|_| bad("aek_sig"))?;
