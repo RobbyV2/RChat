@@ -194,6 +194,33 @@ describe('identities pinned at their hybrid key', () => {
     await waitFor(() => a.presence(b.ik) === 'online', 'the phone online')
   })
 
+  test('two devices of an unpinned identity with different hybrid keys: one is let in', async () => {
+    const { hub, out, clock } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    hub.classical.add(a.peerId)
+    hub.classical.add(b.peerId)
+    await befriend(a, b, clock)
+    expect(a.readySessions(b.ik).map(s => s.version)).toEqual([1])
+    const genuine = await secondDevice(out[1], a, hub, clock)
+    const rival = await secondDevice(out[1], a, hub, clock, self =>
+      rivalProof(self.ik, newKeyPair(), self.dk)
+    )
+    hub.classical.delete(a.peerId)
+    await Promise.all([genuine.start(), rival.start()])
+    genuine.schedule(true)
+    rival.schedule(true)
+    await settle()
+    await clock.advance(LOCAL.node.backoff[0] + LOCAL.node.tickMs)
+    await settle()
+    const live = a.readySessions(b.ik)
+    expect(live.filter(s => s.remote?.dk === genuine.dk || s.remote?.dk === rival.dk).length).toBe(
+      1
+    )
+    // The classical session closed once the identity was pinned.
+    expect(live.filter(s => s.version === 1)).toEqual([])
+    expect(a.view().quantum).toEqual({ [b.ik]: 'rival' })
+  })
+
   test('a second statement for a pinned identity is refused and flagged', async () => {
     const { hub, out, clock } = await setup(['Alice', 'Bob'])
     const [a, b] = out.map(x => x.node)

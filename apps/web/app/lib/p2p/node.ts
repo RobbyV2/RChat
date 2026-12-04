@@ -921,11 +921,12 @@ export class P2pNode {
 
   // Whether a session's proof holds against what we pinned: a classical one from a device or an
   // identity that proved itself hybrid is refused, and a hybrid one only with the key we pinned
-  // first. A different key is recorded as a rival and refused.
+  // first, which the first one pins. A different key is recorded as a rival and refused.
   private agrees(r: Remote, v: Version) {
     const pin = this.pins.get(r.ik)
     if (v === 1) return !this.hybrid.has(r.dk) && pin === undefined
     if (r.hk === null) return false
+    if (pin === undefined) this.pinIdentity(r.ik, r.hk)
     if (pin === undefined || pin === r.hk) return true
     if (!this.rivals.has(r.ik)) {
       this.rivals.set(r.ik, this.clock.now())
@@ -935,10 +936,11 @@ export class P2pNode {
     return false
   }
 
-  // Pins identity `ik` at its hybrid key `hk`, the first time it proves itself with it.
-  private pinIdentity(ik: string, hk: string | null) {
-    if (hk === null || this.pins.has(ik)) return
+  // Pins identity `ik` at its hybrid key `hk`. Its classical sessions close.
+  private pinIdentity(ik: string, hk: string) {
     this.pins.set(ik, hk)
+    for (const s of [...this.sessions.values(), ...this.pending])
+      if (s.remote?.ik === ik && s.version === 1) s.close('refused')
     if (this.pins.size > this.limits.hybridKept) {
       const oldest =
         [...this.pins.keys()].find(x => !this.contacts.has(x)) ?? this.pins.keys().next().value
@@ -1023,12 +1025,12 @@ export class P2pNode {
       // A device that moved away is let through only to hear that it moved (our hello says so),
       // then refused.
       admit: (r: Remote, v: Version) =>
-        this.agrees(r, v) &&
         r.ik !== this.ik &&
         !this.isBanned(r.ik) &&
         this.contacts.get(r.ik)?.state !== 'blocked' &&
         !(this.revokedDevice(r.ik, r.dk) && !this.movedDevice(r.ik, r.dk)) &&
-        (expect === null || r.ik === expect),
+        (expect === null || r.ik === expect) &&
+        this.agrees(r, v),
       hello: (r: { ik: string; dk: string }) => this.helloFor(r, pipe.remote),
       onHello: (m: Message, s: Session) => this.hello(m, s),
     }
@@ -1049,10 +1051,9 @@ export class P2pNode {
   private ready(s: Session) {
     this.pending.delete(s)
     const dk = s.remote?.dk as string
-    if (s.version === 2 && s.remote) {
-      this.pinHybrid(dk)
-      this.pinIdentity(s.remote.ik, s.remote.hk)
-    }
+    // Another session may have pinned this identity since this one was let in.
+    if (!s.remote || !this.agrees(s.remote, s.version ?? 1)) return s.close('refused')
+    if (s.version === 2) this.pinHybrid(dk)
     const other = this.sessions.get(dk)
     if (other && other !== s) {
       // Both sides dialed at once: keep the session the lower peer id started, on both ends. A
