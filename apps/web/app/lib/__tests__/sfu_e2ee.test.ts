@@ -359,26 +359,51 @@ describe('protecting senders and receivers', () => {
     const recv = pipe()
     runFrameJob(made[0].job, send)
     runFrameJob(made[1].job, recv)
-    const forward = async (n: number) => {
+    // Seals one frame and hands it to the receiver.
+    const pass = async (data: ArrayBuffer) => {
       const from = send.outs.length
-      for (let i = 0; i < n; i++) send.push({ data: payload() })
-      await settle(() => send.outs.length === from + n)
-      for (const f of send.outs.slice(from)) recv.push({ data: f.data })
+      send.push({ data })
+      await settle(() => send.outs.length === from + 1)
+      recv.push({ data: send.outs[from].data })
+      return parseFrame(new Uint8Array(send.outs[from].data))!.id
     }
-    await forward(3)
-    await new Promise(r => setTimeout(r, 20))
-    await forward(5)
-    await settle(() => recv.outs.length >= 5)
-    expect(recv.outs.every(f => hex(f.data) === hex(payload()))).toBe(true)
-    const heard = recv.outs.length
+    const forward = async (n: number) => {
+      const ids: number[] = []
+      for (let i = 0; i < n; i++) ids.push(await pass(payload()))
+      return ids
+    }
+    const isMark = (f: Frame) => f.data.byteLength === 2 && new Uint8Array(f.data)[0] === 0xee
+    const audio = () => recv.outs.filter(f => !isMark(f))
+    // The receiver opens frames in order, so a marker that comes out says every frame handed to
+    // it before was opened or dropped. One sealed under the sender's current key comes out once
+    // the sender has that key and the receiver has it too.
+    let marks = 0
+    const caughtUp = async () => {
+      const first = marks
+      const current: number[] = []
+      const out = () =>
+        recv.outs.some(f => isMark(f) && current.includes(new Uint8Array(f.data)[1]))
+      for (let tries = 0; tries < 100 && !out(); tries++) {
+        const n = marks++
+        if ((await pass(Uint8Array.of(0xee, n).buffer)) === senderKeys.current().id) current.push(n)
+        for (let i = 0; i < 200 && !out(); i++) await new Promise(r => setTimeout(r, 0))
+      }
+      expect([out(), marks - first < 100]).toEqual([true, true])
+    }
+    await caughtUp()
+    const before = await forward(5)
+    await caughtUp()
+    expect(audio().map(f => hex(f.data))).toEqual(Array(5).fill(hex(payload())))
     await provider.rotate()
-    await new Promise(r => setTimeout(r, 20))
-    await forward(5)
-    await settle(() => recv.outs.length === heard + 5)
-    expect(recv.outs.length).toBe(heard + 5)
+    await caughtUp()
+    const after = await forward(5)
+    await caughtUp()
+    expect(audio().map(f => hex(f.data))).toEqual(Array(10).fill(hex(payload())))
+    expect(new Set(after)).toEqual(new Set([senderKeys.current().id]))
+    expect(before).not.toContain(senderKeys.current().id)
     recv.push({ data: payload() })
-    await new Promise(r => setTimeout(r, 20))
-    expect(recv.outs.length).toBe(heard + 5)
+    await caughtUp()
+    expect(audio().length).toBe(10)
   })
 
   test('nothing is supported without a transform API', () => {
