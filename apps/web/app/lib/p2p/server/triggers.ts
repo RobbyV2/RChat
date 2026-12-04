@@ -454,6 +454,7 @@ export const turnOf = (
     doc: doc.doc.id,
     body: doc.doc.body,
     event: e.event,
+    eventKey: e.key,
   })
   return {
     room,

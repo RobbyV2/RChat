@@ -2653,6 +2653,7 @@ describe('server settings in the settings dialog', () => {
       'access',
       'onboarding',
       'automations',
+      'tickets',
       'features',
       'files',
       'webhooks',

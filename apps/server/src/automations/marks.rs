@@ -23,6 +23,8 @@ pub enum Restore {
     Role { user: String, role: i64 },
     /// Lifts the ban a softban set, as `by` set it.
     Ban { user: String, by: String },
+    /// A closed ticket's channel, deleted when the ticket isn't reopened first.
+    Ticket { channel: i64 },
 }
 
 impl Restore {
@@ -33,13 +35,14 @@ impl Restore {
             Restore::Slow { channel, .. } => undo::slow_key(channel),
             Restore::Role { user, role } => undo::role_key(server, user, role),
             Restore::Ban { user, .. } => undo::ban_key(server, user),
+            Restore::Ticket { channel } => format!("ticket:{channel}"),
         }
     }
 
     /// The member it is about, if one.
     pub fn user(&self) -> Option<&str> {
         match self {
-            Restore::Lock { .. } | Restore::Slow { .. } => None,
+            Restore::Lock { .. } | Restore::Slow { .. } | Restore::Ticket { .. } => None,
             Restore::Role { user, .. } | Restore::Ban { user, .. } => Some(user),
         }
     }

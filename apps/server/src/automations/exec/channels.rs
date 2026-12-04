@@ -43,7 +43,7 @@ impl<B: Bit> Placed<'_, B> {
 
 /// Decides whether action `i` may change its server or a channel of it with `B`: `Err` says
 /// what the action came to instead.
-async fn placed<'a, B: Bit>(
+pub(super) async fn placed<'a, B: Bit>(
     run: &'a Run<'a>,
     i: usize,
 ) -> sqlx::Result<Result<Placed<'a, B>, Acted>> {

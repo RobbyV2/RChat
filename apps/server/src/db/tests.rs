@@ -11655,6 +11655,50 @@ async fn guard_timing_is_added_to_an_old_database_and_keeps_its_servers() {
 }
 
 #[tokio::test]
+async fn tickets_are_added_to_an_old_database_and_keep_its_channels() {
+    on_each_database("tickets_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE tickets",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)",
+            "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'help', 'text', 7)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::TICKETS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM channels WHERE server = 'club' AND name = 'help'").await,
+                1,
+                "{round}: the channel keeps its row"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM tickets").await,
+                round,
+                "{round}: the table starts empty"
+            );
+            if round == 0 {
+                let sql = "INSERT INTO tickets(server, channel_id, number, opener, opened_at) SELECT 'club', id, 1, 'bob', 9 FROM channels WHERE name = 'help'";
+                sqlx::query(sql).execute(&db).await.expect(sql);
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM tickets WHERE status = 'open' AND claimed_by IS NULL").await,
+                    1
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn role_memory_is_added_to_an_old_database_and_starts_off() {
     on_each_database("role_memory_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

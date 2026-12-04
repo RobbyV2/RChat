@@ -2,7 +2,7 @@
 //! each action, the actions, and the run it leaves in `automation_runs`.
 
 mod channels;
-mod kits;
+pub(crate) mod kits;
 mod moderation;
 mod posts;
 mod roles;
@@ -1105,7 +1105,8 @@ async fn act(run: &Run<'_>, i: usize, action: &Action) -> Acted {
         | ActionKind::Report { .. }
         | ActionKind::PostPanel { .. }
         | ActionKind::Repost
-        | ActionKind::Sticky => Box::pin(posts::act(run, i, &action.kind))
+        | ActionKind::Sticky
+        | ActionKind::OpenTicket => Box::pin(posts::act(run, i, &action.kind))
             .await
             .unwrap_or_else(|e| Acted::Failed(e.to_string())),
         ActionKind::LockChannel { .. }
@@ -1120,13 +1121,12 @@ async fn act(run: &Run<'_>, i: usize, action: &Action) -> Acted {
         ActionKind::CounterAdd { .. }
         | ActionKind::CounterSet { .. }
         | ActionKind::WebhookOut { .. }
-        | ActionKind::OpenTicket
         | ActionKind::CreateRoom
         | ActionKind::PostGiveaway => kits(run, action),
     }
 }
 
-/// Counters, outgoing webhooks, tickets, rooms and giveaways.
+/// Counters, outgoing webhooks, rooms and giveaways.
 fn kits(_run: &Run<'_>, _action: &Action) -> Acted {
     Acted::Skipped(Skip::NotBuilt)
 }

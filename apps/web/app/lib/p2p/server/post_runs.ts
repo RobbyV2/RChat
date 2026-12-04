@@ -131,16 +131,18 @@ const postKind = (c: Record<string, unknown>) =>
       ? 'start_thread'
       : 'send_message'
 
-// Whether a kit of the doc (a starboard's or a sticky's) posts in `ch`.
-const kitPostsIn = (body: Record<string, unknown>, ch: string) => {
+// Whether a kit of the doc posts in `ch`: a starboard or a sticky in its channel, tickets in the
+// channels of their category.
+const kitPostsIn = (s: Summary, body: Record<string, unknown>, ch: string) => {
   const k = body.kit
+  const acts = (Array.isArray(body.actions) ? body.actions : []).filter(isRecord)
+  if (!isRecord(k)) return false
+  if (k.kit === 'tickets')
+    return s.chcats[ch]?.cat === k.category && acts.some(a => a.type === 'open_ticket')
   return (
-    isRecord(k) &&
     (k.kit === 'starboard' || k.kit === 'sticky') &&
     k.channel === ch &&
-    (Array.isArray(body.actions) ? body.actions : []).some(
-      a => isRecord(a) && (a.type === 'repost' || a.type === 'sticky')
-    )
+    acts.some(a => a.type === 'repost' || a.type === 'sticky')
   )
 }
 
@@ -163,7 +165,7 @@ export const believedDoc = (s: Summary, docs: Docs, r: EventRecord): Held<AutoDo
         (a.kind === kind || (kind === 'reply' && a.kind === 'send_message')) &&
         (a.channel === null || a.channel === r.chan)
     ) ||
-    (kind === 'send_message' && kitPostsIn(held.doc.body, r.chan))
+    (kind === 'send_message' && kitPostsIn(s, held.doc.body, r.chan))
   return fits && mayPost(s, held.author, r.sender, kind, r.chan) ? held : null
 }
 

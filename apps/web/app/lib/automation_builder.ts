@@ -16,6 +16,7 @@ export type FieldKind =
   | 'scope'
   | 'channel'
   | 'place'
+  | 'category'
   | 'role'
   | 'roles'
   | 'words'
@@ -578,6 +579,27 @@ export const KITS: readonly Spec[] = [
       field('min_seconds', 'And at least', 'seconds'),
     ],
     fresh: { kit: 'sticky', channel: 0, text: '', every: 5, min_seconds: 30 },
+  },
+  {
+    type: 'tickets',
+    label: 'Tickets',
+    fields: [
+      field('category', 'Open in', 'category'),
+      field('staff_roles', 'Staff', 'roles'),
+      field('name', 'Channel name', 'text'),
+      field('max_open_per_member', 'Open at once per member', 'number'),
+      field('intro', 'First message', 'long'),
+      field('close_after_days', 'Delete closed tickets after days (0: keep)', 'number'),
+    ],
+    fresh: {
+      kit: 'tickets',
+      category: 0,
+      staff_roles: [],
+      name: 'ticket-{count}',
+      max_open_per_member: 3,
+      intro: '',
+      close_after_days: 30,
+    },
   },
 ]
 

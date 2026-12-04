@@ -517,6 +517,30 @@ function FieldEditor({
       return (
         <ChannelPick label={f.label} value={v} picks={picks} here={picks.here} onChange={set} />
       )
+    case 'category': {
+      const current = idOf(v)
+      return (
+        <Labelled label={f.label}>
+          <select
+            aria-label={f.label}
+            className={`${fieldCls} max-w-72`}
+            value={current}
+            disabled={off}
+            onChange={e => set(e.target.value === '' ? 0 : picks.wireId(e.target.value))}
+          >
+            {current === '' && <option value="">Pick a category</option>}
+            {picks.categories.map(c => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+            {current !== '' && !picks.categories.some(c => c.id === current) && (
+              <option value={current}>A category that is gone</option>
+            )}
+          </select>
+        </Labelled>
+      )
+    }
     case 'role': {
       if (isRec(v) && typeof v.arg === 'string')
         return <p className="text-sm text-on-surface-variant">The role picked in the command</p>

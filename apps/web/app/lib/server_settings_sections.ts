@@ -17,6 +17,7 @@ export type ServerSettingsSection =
   | 'access'
   | 'onboarding'
   | 'automations'
+  | 'tickets'
   | 'roles'
   | 'channels'
   | 'members'
@@ -36,6 +37,7 @@ export const SERVER_SECTION_LABELS: Record<ServerSettingsSection, string> = {
   access: 'Access',
   onboarding: 'Onboarding',
   automations: 'Automations',
+  tickets: 'Tickets',
   roles: 'Roles',
   channels: 'Channels',
   members: 'Members',
@@ -79,6 +81,7 @@ export const serverSettingsSections = ({
     access: manage || (!builtin && can(Perm.ManageInvites)),
     onboarding: onboarding && !builtin && (can(Perm.ManageAutomations) || can(Perm.Kick)),
     automations: automations && !builtin && can(Perm.ManageAutomations),
+    tickets: automations && !builtin && (can(Perm.ManageChannels) || can(Perm.ManageAutomations)),
     roles: can(Perm.ManageRoles),
     channels: can(Perm.ManageChannels),
     members: can(Perm.ManageAdmins) || hasBit(perms, MEMBER_SEARCH_PERMS),
@@ -138,6 +141,11 @@ const ROWS: Record<ServerSettingsSection, RowText> = {
     label: 'Automations',
     line: 'Rules that act on their own: filters, welcomes, roles and more.',
     keywords: ['automod', 'filter', 'preset', 'rules', 'bot', 'schedule', 'welcome message'],
+  },
+  tickets: {
+    label: 'Tickets',
+    line: 'The tickets you can see, open and closed.',
+    keywords: ['support', 'help desk', 'claim'],
   },
   roles: { label: 'Roles', keywords: ['permissions', 'role'] },
   channels: {
@@ -210,6 +218,7 @@ export const ROOM_SECTIONS = [
   'access',
   'onboarding',
   'automations',
+  'tickets',
   'features',
   'files',
   'webhooks',
@@ -251,6 +260,7 @@ export const ROOM_SECTION_TEXT: Record<RoomSettingsSection, { label: string; key
       label: 'Automations',
       keywords: ['automod', 'filter', 'preset', 'rules', 'bot', 'schedule', 'welcome message'],
     },
+    tickets: { label: 'Tickets', keywords: ['support', 'help desk'] },
     members: { label: 'Members', keywords: ['member', 'kick', 'roles'] },
     bans: { label: 'Bans', keywords: ['banned', 'unban'] },
     modlog: { label: 'Moderation log', keywords: ['audit', 'reason', 'kick', 'ban', 'roles'] },

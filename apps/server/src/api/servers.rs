@@ -4716,8 +4716,62 @@ pub(crate) async fn create_channel(
     Json(req): Json<CreateChannelReq>,
 ) -> Result<Json<Channel>, ApiError> {
     let key = name.to_lowercase();
-    let channel_name = req.name.trim().to_string();
-    let kind = req.kind.unwrap_or(ChannelKind::Text);
+    let CreateChannelReq {
+        name: channel_name,
+        kind,
+        restrict_view,
+        user_limit,
+        text_only,
+        category_id,
+    } = req;
+    let new = NewChannel {
+        name: channel_name.trim().to_string(),
+        kind: kind.unwrap_or(ChannelKind::Text),
+        restrict_view,
+        user_limit,
+        text_only,
+        category_id,
+    };
+    check_name(
+        &state.db,
+        ProfanityTarget::ChannelNames,
+        "Channel name",
+        &new.name,
+    )
+    .await?;
+    let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
+    let may_manage_channels = access.grant::<grants::ManageChannels>(&state.db).await?;
+    Ok(Json(
+        add_channel(&state, &may_manage_channels.managing(), new).await?,
+    ))
+}
+
+/// A channel to make, as `create_channel` reads it from its request.
+pub(crate) struct NewChannel {
+    pub(crate) name: String,
+    pub(crate) kind: ChannelKind,
+    pub(crate) restrict_view: bool,
+    pub(crate) user_limit: i64,
+    pub(crate) text_only: bool,
+    pub(crate) category_id: Option<i64>,
+}
+
+/// Makes channel `new` in the server `manage` decided on, as `create_channel` does: the name is
+/// checked, the channel cap and the category hold, the layout version goes up, and it is audited
+/// and announced.
+pub(crate) async fn add_channel(
+    state: &AppState,
+    manage: &grants::Managing<'_, grants::ManageChannels>,
+    new: NewChannel,
+) -> Result<Channel, ApiError> {
+    let NewChannel {
+        name: channel_name,
+        kind,
+        restrict_view,
+        user_limit,
+        text_only,
+        category_id,
+    } = new;
     check_name(
         &state.db,
         ProfanityTarget::ChannelNames,
@@ -4725,22 +4779,21 @@ pub(crate) async fn create_channel(
         &channel_name,
     )
     .await?;
-    let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
-    let may_manage_channels = access.grant::<grants::ManageChannels>(&state.db).await?;
-    check_voice_user_limit(kind, req.user_limit, state.limits.voice_room_max)?;
-    if kind == ChannelKind::Voice && req.text_only {
+    let access = manage.access();
+    check_voice_user_limit(kind, user_limit, state.limits.voice_room_max)?;
+    if kind == ChannelKind::Voice && text_only {
         return Err(ApiError::invalid(
             "Text only applies to text channels",
             "text_only",
         ));
     }
     let key = access.name().to_string();
-    if let Some(category) = req.category_id
-        && !req.restrict_view
+    if let Some(category) = category_id
+        && !restrict_view
     {
-        category_perms::check_copy(&state.db, &access, category).await?;
+        category_perms::check_copy(&state.db, access, category).await?;
     }
-    let actor = may_manage_channels.actor().clone();
+    let actor = manage.actor().clone();
     let mut tx = state.db.begin().await?;
     bump(&mut tx, &key, None).await?;
     let taken = sqlx::query("SELECT 1 FROM channels WHERE server = $1 AND name = $2")
@@ -4768,7 +4821,7 @@ pub(crate) async fn create_channel(
             &rchat_settings::items::SERVER_CHANNELS_MAX,
         ));
     }
-    let sql = match req.category_id {
+    let sql = match category_id {
         Some(_) => format!(
             "INSERT INTO channels(server, name, kind, created_at, restrict_view, category_id, text_only, user_limit, position) SELECT $1, $2, $3, $4, $5, $6, $7, $8, {NEXT_POSITION} WHERE EXISTS(SELECT 1 FROM channel_categories WHERE id = $6 AND server = $1) RETURNING id"
         ),
@@ -4781,18 +4834,18 @@ pub(crate) async fn create_channel(
         .bind(&channel_name)
         .bind(kind.as_str())
         .bind(state.clock.unix())
-        .bind(i64::from(req.restrict_view))
-        .bind(req.category_id)
-        .bind(i64::from(req.text_only))
-        .bind(req.user_limit)
+        .bind(i64::from(restrict_view))
+        .bind(category_id)
+        .bind(i64::from(text_only))
+        .bind(user_limit)
         .fetch_optional(&mut *tx)
         .await?
     else {
         return Err(not_found("Category not found"));
     };
     let id: i64 = row.try_get(0)?;
-    let (synced, ruled) = match req.category_id {
-        Some(category) if !req.restrict_view => (
+    let (synced, ruled) = match category_id {
+        Some(category) if !restrict_view => (
             true,
             category_perms::copy_category_rules(&mut tx, id, category).await?,
         ),
@@ -4801,7 +4854,7 @@ pub(crate) async fn create_channel(
     let created = ChannelRef {
         id,
         name: channel_name.clone(),
-        private: req.restrict_view
+        private: restrict_view
             || (ruled
                 && audit::channel_ref(&mut *tx, id)
                     .await?
@@ -4813,9 +4866,9 @@ pub(crate) async fn create_channel(
             Details::new()
                 .channel(&created)
                 .set("kind", kind.as_str())
-                .set("user_limit", req.user_limit)
-                .set("text_only", req.text_only)
-                .set("restrict_view", req.restrict_view),
+                .set("user_limit", user_limit)
+                .set("text_only", text_only)
+                .set("restrict_view", restrict_view),
         ),
     )
     .await?;
@@ -4830,7 +4883,7 @@ pub(crate) async fn create_channel(
         name: channel_name,
         kind,
         slowmode_seconds: 0,
-        user_limit: req.user_limit,
+        user_limit,
         member_posts: true,
         announcement: false,
         auto_publish: false,
@@ -4838,11 +4891,11 @@ pub(crate) async fn create_channel(
         follows: None,
         followers: None,
         sensitive: false,
-        text_only: req.text_only,
-        restrict_view: req.restrict_view,
+        text_only,
+        restrict_view,
         restrict_send: false,
         topic: None,
-        category_id: req.category_id,
+        category_id,
         position,
         features: Vec::new(),
         perm_sync: synced,
@@ -4859,9 +4912,9 @@ pub(crate) async fn create_channel(
         });
     }
     if let Some(layout) = layout {
-        announce(&state, &key, layout, Some(id), None);
+        announce(state, &key, layout, Some(id), None);
     }
-    Ok(Json(channel))
+    Ok(channel)
 }
 
 /// Update a channel
@@ -5182,7 +5235,7 @@ pub(crate) async fn patch_channel(
 /// Tells the server of a channel's change after it committed: `channel_perms_changed` and the
 /// voice room's check when a restriction changed (`before` is how they were), then
 /// `channel_renamed` when the name changed from `old_name`, otherwise `channel_updated`.
-async fn announce_channel(
+pub(crate) async fn announce_channel(
     state: &AppState,
     server: String,
     id: i64,
@@ -5222,6 +5275,70 @@ async fn announce_channel(
     Ok(channel)
 }
 
+/// Removes a closed ticket's channel `gone` of `server` on the caller's transaction, for the
+/// ticket's automation (`actor`): the layout version goes up, it is audited, and the server stops
+/// using it as its system channel. False when it was gone already.
+pub(crate) async fn remove_ticket_channel(
+    tx: &mut sqlx::AnyConnection,
+    actor: &audit::Actor,
+    server: &str,
+    gone: &ChannelRef,
+) -> Result<bool, ApiError> {
+    let kind: Option<String> =
+        sqlx::query("SELECT kind FROM channels WHERE id = $1 AND server = $2")
+            .bind(gone.id)
+            .bind(server)
+            .fetch_optional(&mut *tx)
+            .await?
+            .map(|r| r.try_get(0))
+            .transpose()?;
+    let Some(kind) = kind else {
+        return Ok(false);
+    };
+    bump(&mut *tx, server, None).await?;
+    audit::record(
+        &mut *tx,
+        audit::channel_entry(server, actor, audit::Action::ChannelDelete, gone)
+            .details(Details::new().channel(gone).set("kind", kind.as_str())),
+    )
+    .await?;
+    sqlx::query("UPDATE servers SET system_channel_id = NULL WHERE system_channel_id = $1")
+        .bind(gone.id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM channels WHERE id = $1")
+        .bind(gone.id)
+        .execute(&mut *tx)
+        .await?;
+    if let Some(layout) = load_layout(&mut *tx, server).await? {
+        write_layout(&mut *tx, server, &layout).await?;
+    }
+    Ok(true)
+}
+
+/// Tells the server that channel `id` is gone, with its new layout.
+pub(crate) async fn announce_removed(state: &AppState, server: &str, id: i64) {
+    state.hub.broadcast(WsEvent::ChannelDeleted {
+        server: server.to_string(),
+        channel_id: id,
+        rules: None,
+    });
+    let mut conn = match state.db.acquire().await {
+        Ok(conn) => conn,
+        Err(_) => return,
+    };
+    if let Ok(Some(layout)) = load_layout(&mut conn, server).await {
+        state.hub.broadcast(WsEvent::LayoutChanged {
+            server: server.to_string(),
+            layout: layout.into(),
+            created: None,
+            deleted: None,
+            before: None,
+            after: None,
+        });
+    }
+}
+
 /// What an undo of a channel change came to.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Restored {
@@ -5247,7 +5364,9 @@ pub(crate) async fn restore_channel(
 ) -> Result<Restored, ApiError> {
     let id = match put {
         Restore::Lock { channel, .. } | Restore::Slow { channel, .. } => *channel,
-        Restore::Role { .. } | Restore::Ban { .. } => return Ok(Restored::Gone),
+        Restore::Role { .. } | Restore::Ban { .. } | Restore::Ticket { .. } => {
+            return Ok(Restored::Gone);
+        }
     };
     let mut tx = state.db.begin().await?;
     let Some(taken) = marks::take(&mut tx, key, job).await? else {
@@ -5271,7 +5390,7 @@ pub(crate) async fn restore_channel(
     let changes = match put {
         Restore::Lock { to, .. } => Details::new().change("restrict_send", before.send, *to),
         Restore::Slow { to, .. } => Details::new().change("slowmode_seconds", slow, *to),
-        Restore::Role { .. } | Restore::Ban { .. } => Details::new(),
+        Restore::Role { .. } | Restore::Ban { .. } | Restore::Ticket { .. } => Details::new(),
     };
     if !changes.has_changes() {
         tx.commit().await?;

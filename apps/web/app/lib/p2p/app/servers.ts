@@ -34,6 +34,7 @@ import { displayName } from '../contacts'
 import type { WireV2 } from '../event_v2'
 import { slowChanged } from '../roles'
 import type { RoleMetaPatch } from '../server/roles'
+import type { TicketOp } from '../server/ticket_ops'
 import type { ReportAbout } from '../server/reports'
 import type {
   P2pAutomationHost,
@@ -1055,6 +1056,9 @@ export function createServersPart(
     onboardingHost: (): OnboardingHost | null => state.servers ?? null,
     // What a server's automation screens act through, the same way.
     automationsHost: (): P2pAutomationHost | null => state.servers ?? null,
+    tickets: (room: string) => withServers(s => s.tickets(room), true),
+    ticketDo: (room: string, ch: string, op: TicketOp) =>
+      withServers(s => s.ticketDo(room, ch, op)),
     queuedReports: (room: string) => state.servers?.queuedReports(room) ?? Promise.resolve(0),
     reportsRev: () => state.servers?.reportsRev ?? 0,
     setReportStatus: (id: string, status: ReportStatus) =>

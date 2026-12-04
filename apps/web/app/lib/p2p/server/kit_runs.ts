@@ -1,30 +1,37 @@
 import { renderTemplate, type AutoEvent } from '../../automation'
 import { isRecord } from '../../bytes'
-import { canView } from '../acl/rules'
+import { bit, toWire } from '../../perms'
+import { canView, rulesOf, SEND, VIEW } from '../acl/rules'
+import { mayRunHere, needsOf } from '../automation_runner'
 import type { Summary } from '../acl/summary'
 import { viaOf } from '../automation_via'
 import { getEvents } from '../dag'
 import { serverWire, type EventRecord } from '../db'
-import { chanFactsOf, channelOf } from '../state'
+import { chanFactsOf, channelOf, permsOf, rankOf } from '../state'
+import { addChannelIn } from './categories'
 import type { ServerCtx } from './context'
+import { setOverwrite } from './emit'
 import { edit, redact, send } from './messages'
 import { mayPost, roomName, slotField, varsOf } from './post_runs'
 import type { Carried } from './runner'
 
-// The starboard and sticky kits on a P2P server, carried out by the runner of an event. A
+// The starboard, sticky and tickets kits on a P2P server, carried out by the runner of an event. A
 // starboard reposts a message of its source channels into its channel once enough members reacted
 // with its emoji (the author's own only with `self_star`), as a runner post whose slot names the
 // message, so readers keep one; it says the count and quotes the start of the message, and the
 // runner that posted it changes the count later, at most every `STAR_EDIT_EVERY_MS`. Messages of
 // the starboard channel, runner posts and thread replies are never reposted. A sticky posts its
 // text again at the bottom of its channel once `every` messages came after its last post and
-// `min_seconds` passed; the post before goes when this device posted it.
+// `min_seconds` passed; the post before goes when this device posted it. A ticket press makes a
+// channel in the kit's category that only the presser and the staff roles see, named with the next
+// number, and posts the intro there; the intro's slot names the opener and the press, so the
+// tickets of a doc are its intros in that category.
 
 export const STAR_EDIT_EVERY_MS = 10_000
 const LOOK_BACK = 200
 const QUOTE = 200
 
-export type KitKind = 'repost' | 'sticky'
+export type KitKind = 'repost' | 'sticky' | 'open_ticket'
 
 export interface KitAction {
   aid: string
@@ -33,7 +40,9 @@ export interface KitAction {
 
 export const kitActions = (body: Record<string, unknown>): KitAction[] =>
   (Array.isArray(body.actions) ? body.actions : []).flatMap(a =>
-    isRecord(a) && typeof a.aid === 'string' && (a.type === 'repost' || a.type === 'sticky')
+    isRecord(a) &&
+    typeof a.aid === 'string' &&
+    (a.type === 'repost' || a.type === 'sticky' || a.type === 'open_ticket')
       ? [{ aid: a.aid, kind: a.type as KitKind }]
       : []
   )
@@ -76,6 +85,28 @@ const stickyOf = (body: Record<string, unknown>): Sticky | null => {
   }
 }
 
+export interface Tickets {
+  category: string
+  staffRoles: string[]
+  name: string
+  maxOpen: number
+  intro: string
+}
+
+export const ticketsOf = (body: Record<string, unknown>): Tickets | null => {
+  const k = body.kit
+  if (!isRecord(k) || k.kit !== 'tickets' || typeof k.category !== 'string') return null
+  return {
+    category: k.category,
+    staffRoles: Array.isArray(k.staff_roles)
+      ? k.staff_roles.filter((r): r is string => typeof r === 'string')
+      : [],
+    name: typeof k.name === 'string' ? k.name : 'ticket-{count}',
+    maxOpen: num(k.max_open_per_member, 3),
+    intro: typeof k.intro === 'string' ? k.intro : '',
+  }
+}
+
 // One event of a doc, as its runners see it.
 export interface KitRun {
   s: Summary
@@ -84,6 +115,7 @@ export interface KitRun {
   doc: string
   body: Record<string, unknown>
   event: AutoEvent
+  eventKey: string
 }
 
 const contentOf = (r: EventRecord): Record<string, unknown> => {
@@ -94,6 +126,15 @@ const contentOf = (r: EventRecord): Record<string, unknown> => {
 // Whether the author and this runner may both carry out `a`: post in the kit's channel, and for a
 // starboard view the channel the event happened in.
 export const mayCarryKit = (r: KitRun, a: KitAction): boolean => {
+  if (a.kind === 'open_ticket') {
+    const kit = ticketsOf(r.body)
+    return (
+      !!kit &&
+      !!r.s.categories[kit.category] &&
+      !!r.event.member?.name &&
+      opensTickets(r.s, r.author, r.me)
+    )
+  }
   if (a.kind === 'sticky') {
     const kit = stickyOf(r.body)
     return (
@@ -143,6 +184,32 @@ async function newest(cx: ServerCtx, room: string, ch: string, pick: (r: EventRe
     cursor = await cursor.continue()
   }
   return null
+}
+
+// The first message of channel `ch`.
+async function firstMessage(cx: ServerCtx, room: string, ch: string) {
+  const range = IDBKeyRange.bound([room, ch, ''], [room, ch, '\uffff'])
+  let cursor = await cx.db.transaction('events').store.index('room_chan_sort').openCursor(range)
+  while (cursor) {
+    if (cursor.value.type === 'msg') return cursor.value
+    cursor = await cursor.continue()
+  }
+  return null
+}
+
+// Whether `sender` may have opened a ticket for doc author `author`: both hold what opening one
+// needs, as a runner of the doc must.
+const opensTickets = (s: Summary, author: string, sender: string) => {
+  const needs = needsOf('open_ticket', s.rules)
+  return (
+    needs !== null &&
+    mayRunHere(
+      { bits: permsOf(s, author), rank: rankOf(s, author) },
+      { bits: permsOf(s, sender), rank: rankOf(s, sender) },
+      needs,
+      rulesOf(s.rules)
+    )
+  )
 }
 
 const posted = (r: KitRun, slot: string) => (rec: EventRecord) => {
@@ -209,15 +276,70 @@ async function stickyPlan(cx: ServerCtx, room: string, r: KitRun): Promise<Plan 
   return { text, have: last, slot, channel: kit.channel }
 }
 
+// A ticket of a doc: the first message of its channel is the doc's intro, posted by a member who
+// may run the doc, whose slot names the opener and the press.
+export interface TicketIntro {
+  ch: string
+  slot: string
+  opener: string
+  at: number
+}
+
+// The tickets of doc `doc` by `author` in the channels of `category`, oldest first.
+export async function ticketIntros(
+  cx: ServerCtx,
+  room: string,
+  s: Summary,
+  doc: { id: string; author: string },
+  category: string
+): Promise<TicketIntro[]> {
+  const head = `${doc.id}:ticket:`
+  const out: TicketIntro[] = []
+  for (const [ch, c] of Object.entries(s.chcats)) {
+    if (c.cat !== category) continue
+    const intro = await firstMessage(cx, room, ch)
+    const x = intro ? contentOf(intro) : null
+    if (
+      !intro ||
+      !x ||
+      viaOf(x) !== doc.id ||
+      !slotField(x)?.startsWith(head) ||
+      !opensTickets(s, doc.author, intro.sender)
+    )
+      continue
+    const slot = slotField(contentOf(intro)) as string
+    out.push({ ch, slot, opener: slot.slice(head.length).split(':')[0], at: intro.effTs })
+  }
+  return out.sort((a, b) => a.at - b.at || (a.ch < b.ch ? -1 : 1))
+}
+
+async function ticketPlan(cx: ServerCtx, room: string, r: KitRun): Promise<Plan | null> {
+  const kit = ticketsOf(r.body)
+  const opener = r.event.member?.name
+  if (!kit || !opener) return null
+  const slot = `${r.doc}:ticket:${opener}:${r.eventKey.split('\n').slice(1).join('/')}`
+  const intros = await ticketIntros(cx, room, r.s, { id: r.doc, author: r.author }, kit.category)
+  const have = intros.find(i => i.slot === slot)
+  if (have) return { text: null, have: null, slot, channel: have.ch }
+  const mine = intros.filter(i => !!channelOf(r.s, i.ch) && i.opener === opener).length
+  if (mine >= kit.maxOpen) return { text: null, have: null, slot, channel: '' }
+  const number = String(intros.length + 1).padStart(4, '0')
+  return { text: kit.intro, have: null, slot, channel: kit.name.replace('{count}', number) }
+}
+
 const planOf = (cx: ServerCtx, room: string, r: KitRun, a: KitAction) =>
-  a.kind === 'repost' ? repostPlan(cx, room, r) : stickyPlan(cx, room, r)
+  a.kind === 'repost'
+    ? repostPlan(cx, room, r)
+    : a.kind === 'sticky'
+      ? stickyPlan(cx, room, r)
+      : ticketPlan(cx, room, r)
 
 // Whether nothing is left to do for `a`: no repost due or the one there says the count, no
 // sticky due.
 export async function kitDone(cx: ServerCtx, room: string, r: KitRun, a: KitAction) {
   const plan = await planOf(cx, room, r, a)
   if (!plan || plan.text === null) return true
-  if (a.kind === 'sticky') return false
+  if (a.kind === 'sticky' || a.kind === 'open_ticket') return false
   return !!plan.have && contentOf(plan.have).body === plan.text
 }
 
@@ -233,6 +355,18 @@ export async function carryKit(
   if (!plan || plan.text === null) return 'skipped'
   const auto = { via: r.doc, slot: plan.slot }
   try {
+    if (a.kind === 'open_ticket') {
+      const kit = ticketsOf(r.body) as Tickets
+      const opener = r.event.member?.name as string
+      const allow = VIEW | SEND | toWire(bit('ReadHistory'), rulesOf(r.s.rules))
+      const ch = await addChannelIn(cx, room, plan.channel, kit.category, { restrictView: true })
+      await setOverwrite(cx, room, ch, `u:${opener}`, allow, 0, undefined, r.doc)
+      for (const role of kit.staffRoles)
+        if (r.s.roles[role])
+          await setOverwrite(cx, room, ch, `r:${role}`, allow, 0, undefined, r.doc)
+      await send(cx, room, { ch, body: plan.text, auto })
+      return 'done'
+    }
     if (a.kind === 'repost') {
       if (!plan.have) {
         await send(cx, room, { ch: plan.channel, body: plan.text, auto })

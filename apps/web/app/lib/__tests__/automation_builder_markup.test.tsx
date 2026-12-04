@@ -163,6 +163,28 @@ describe('the automation builder', () => {
     expect(html).toContain('aria-label="Sticky message"')
     expect(html).toContain('After this many messages')
     expect(html).toContain('>Read the rules</textarea>')
+    const desk = {
+      ...body,
+      trigger: { type: 'component', panel: 'tickets' },
+      actions: [{ aid: 't', type: 'open_ticket' }],
+      kit: {
+        kit: 'tickets',
+        category: 0,
+        staff_roles: [],
+        name: 'ticket-{count}',
+        max_open_per_member: 3,
+        intro: 'We will help',
+        close_after_days: 30,
+      },
+    }
+    const tickets = draw(
+      at({ categories: () => [{ id: '4', name: 'Support' }] }),
+      row({ body: desk })
+    )
+    expect(tickets).toContain('aria-label="Tickets"')
+    expect(tickets).toContain('<option value="" selected="">Pick a category</option>')
+    expect(tickets).toContain('>Support</option>')
+    expect(tickets).toContain('>We will help</textarea>')
   })
 
   test('a schedule asks for its time zone', () => {

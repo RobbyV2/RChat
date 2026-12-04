@@ -1,4 +1,4 @@
-//! The starboard and sticky kits. A starboard reposts a message of its source channels into its
+//! The starboard, sticky and ticket kits. A starboard reposts a message of its source channels into its
 //! channel once enough members reacted with its emoji, as a post of the automation that names the
 //! count and links the message; later counts edit that post, at most every `STAR_EDIT_EVERY`
 //! seconds. Messages of the starboard channel, automations' posts, end-to-end encrypted messages
@@ -10,13 +10,20 @@ use rchat_automation::eval::Id;
 use rchat_automation::model::Kit;
 use sqlx::Row;
 
-use super::posts::{Into, Parts, num, owner, post};
+use super::posts::{Into, Parts, num, owner, post, refused};
 use super::{Acted, Run, Skip};
 use crate::api::ApiError;
+use crate::api::access::grants::{self, Managing};
+use crate::api::access::resolve_server;
 use crate::api::access::{Proof, resolve_message};
 use crate::api::messages::begin_message_write;
 use crate::api::seal::{store_parts, stored_parts};
+use crate::api::servers::{NewChannel, add_channel};
+use crate::api::tickets::rule;
+use crate::automations::marks::{self, Record, Restore, Undo};
+use crate::automations::queue::Cause;
 use crate::crypt::body::Opened;
+use crate::db::ChannelKind;
 use crate::ws::{Updated, WsEvent};
 use rchat_content::follows::Writer;
 
@@ -264,4 +271,195 @@ pub(super) async fn sticky(run: &Run<'_>, aid: &str) -> Result<Acted, ApiError> 
         });
     }
     Ok(Acted::Done)
+}
+
+/// Opens a ticket for the member who pressed the ticket panel: a restricted text channel in the
+/// kit's category, made as the automation through the channel creation path, that the member
+/// and the kit's staff roles view, with the kit's intro posted in it. At most
+/// `max_open_per_member` open tickets per member and panel (within `TICKETS_OPEN_PER_MEMBER`),
+/// and `TICKETS_OPEN_PER_SERVER` per server, counted with the number reserved under the server's
+/// lock.
+pub(super) async fn open_ticket(run: &Run<'_>, i: usize, aid: &str) -> Result<Acted, ApiError> {
+    let Some(Kit::Tickets {
+        category,
+        staff_roles,
+        name,
+        max_open_per_member,
+        intro,
+        close_after_days: _,
+    }) = &run.automation.kit
+    else {
+        return Ok(Acted::Skipped(Skip::NotBuilt));
+    };
+    let Some(opener) = super::moderation::member_of(run) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let db = &run.state.db;
+    let limits = &run.state.limits;
+    let placed = match super::channels::placed::<grants::ManageChannels>(run, i).await? {
+        Ok(placed) => placed,
+        Err(acted) => return Ok(acted),
+    };
+    let Some(user) = owner(run).await? else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let access = match resolve_server(db, run.server, Some(&user), &Proof::none()).await {
+        Ok(access) => access,
+        Err(e) => return refused(e),
+    };
+    let Some(manage) = Managing::automated(&access, &placed) else {
+        return Ok(Acted::Skipped(Skip::Unseen));
+    };
+    let at = run.state.clock.unix();
+    let per_member = i64::from(*max_open_per_member).min(limits.tickets_open_per_member);
+    let mut tx = db.begin().await?;
+    crate::db::lock_server(&mut tx, run.server).await?;
+    let mine: i64 = sqlx::query("SELECT COUNT(*) FROM tickets WHERE server = $1 AND opener = $2 AND automation_id = $3 AND status = 'open'")
+        .bind(run.server)
+        .bind(&opener)
+        .bind(run.acts.id())
+        .fetch_one(&mut *tx)
+        .await?
+        .try_get(0)?;
+    let open: i64 =
+        sqlx::query("SELECT COUNT(*) FROM tickets WHERE server = $1 AND status = 'open'")
+            .bind(run.server)
+            .fetch_one(&mut *tx)
+            .await?
+            .try_get(0)?;
+    if mine >= per_member || open >= limits.tickets_open_per_server {
+        return Ok(Acted::Skipped(Skip::Cap));
+    }
+    let reserved = sqlx::query("INSERT INTO tickets(server, automation_id, number, opener, opened_at) SELECT $1, $2, COALESCE(MAX(number), 0) + 1, $3, $4 FROM tickets WHERE server = $1 ON CONFLICT DO NOTHING RETURNING id, number")
+        .bind(run.server)
+        .bind(run.acts.id())
+        .bind(&opener)
+        .bind(at)
+        .fetch_optional(&mut *tx)
+        .await?
+        .map(|row| Ok::<_, sqlx::Error>((row.try_get::<i64, _>(0)?, row.try_get::<i64, _>(1)?)))
+        .transpose()?;
+    tx.commit().await?;
+    let Some((ticket, number)) = reserved else {
+        return Ok(Acted::Failed("No ticket number was free".into()));
+    };
+    let new = NewChannel {
+        name: name.replace("{count}", &format!("{number:04}")),
+        kind: ChannelKind::Text,
+        restrict_view: true,
+        user_limit: 0,
+        text_only: false,
+        category_id: num(&Some(category.clone())),
+    };
+    let channel = match add_channel(run.state, &manage, new).await {
+        Ok(channel) => channel,
+        Err(e) => {
+            sqlx::query("DELETE FROM tickets WHERE id = $1")
+                .bind(ticket)
+                .execute(db)
+                .await?;
+            return refused(e);
+        }
+    };
+    let mut tx = db.begin().await?;
+    rule(&mut tx, channel.id, &format!("u:{opener}"), true).await?;
+    for role in staff_roles {
+        if let Some(role) = num(&Some(role.clone())) {
+            rule(&mut tx, channel.id, &format!("r:{role}"), true).await?;
+        }
+    }
+    sqlx::query("UPDATE tickets SET channel_id = $1 WHERE id = $2")
+        .bind(channel.id)
+        .bind(ticket)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    run.state.hub.broadcast(WsEvent::ChannelPermsChanged {
+        server: run.server.to_string(),
+        channel_id: channel.id,
+    });
+    let to = Into {
+        channel: channel.id,
+        thread: None,
+        reply: None,
+    };
+    Box::pin(post(run, aid, to, Parts::text(intro), true)).await
+}
+
+/// The automation a ticket channel's ticket belongs to, as an undo record names it, with how many
+/// days its kit keeps a closed ticket.
+async fn ticket_automation(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    channel: i64,
+) -> sqlx::Result<Option<(i64, String, String, u32)>> {
+    let row = sqlx::query("SELECT a.id, a.name, a.owner, a.body FROM tickets t JOIN automations a ON a.id = t.automation_id WHERE t.channel_id = $1 AND t.server = $2")
+        .bind(channel)
+        .bind(server)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let (id, name, owner, body): (i64, String, Option<String>, String) = (
+        row.try_get(0)?,
+        row.try_get(1)?,
+        row.try_get(2)?,
+        row.try_get(3)?,
+    );
+    let days = match serde_json::from_str::<rchat_automation::model::Automation>(&body)
+        .ok()
+        .and_then(|a| a.kit)
+    {
+        Some(Kit::Tickets {
+            close_after_days, ..
+        }) => close_after_days,
+        _ => 0,
+    };
+    Ok(owner.map(|owner| (id, name, owner, days)))
+}
+
+/// Queues the deletion of closed ticket channel `channel` after its kit's `close_after_days`
+/// (none for 0), on the caller's transaction; the marker it places is the deletion's own until a
+/// reopen takes it. Answers when it is due.
+pub(crate) async fn schedule_delete(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    channel: i64,
+    at: i64,
+) -> sqlx::Result<Option<i64>> {
+    let Some((automation, name, owner, days)) =
+        ticket_automation(&mut *conn, server, channel).await?
+    else {
+        return Ok(None);
+    };
+    if days == 0 {
+        return Ok(None);
+    }
+    let due = at + i64::from(days) * 86_400;
+    let record = Record {
+        undo: Restore::Ticket { channel },
+        aid: String::new(),
+        automation,
+        name,
+        owner,
+        answers: None,
+    };
+    let undo = Undo::new(server, automation, record, Cause::none(), due);
+    marks::touch(
+        &mut *conn,
+        &Restore::Ticket { channel }.key(server),
+        Some(&undo),
+    )
+    .await?;
+    Ok(Some(due))
+}
+
+/// Keeps ticket channel `channel`: its queued deletion finds its marker gone.
+pub(crate) async fn keep(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    channel: i64,
+) -> sqlx::Result<()> {
+    marks::touch(conn, &Restore::Ticket { channel }.key(server), None).await
 }

@@ -20,7 +20,9 @@ describe('serverSettingsSections', () => {
 
   test('the built-in server has no Delete, and its Access needs Manage server', () => {
     expect(sections(ALL_PERMS, true)).toEqual(
-      ALL.filter(s => s !== 'delete' && s !== 'onboarding' && s !== 'automations')
+      ALL.filter(
+        s => s !== 'delete' && s !== 'onboarding' && s !== 'automations' && s !== 'tickets'
+      )
     )
     expect(sections(Perm.ManageInvites, true)).toEqual(['invites'])
   })
@@ -33,6 +35,7 @@ describe('serverSettingsSections', () => {
     const viewer = { perms: ALL_PERMS, builtin: false, profiles: true }
     expect(serverSettingsSections(viewer)).toContain('automations')
     expect(serverSettingsSections({ ...viewer, automations: false })).not.toContain('automations')
+    expect(serverSettingsSections({ ...viewer, automations: false })).not.toContain('tickets')
   })
 
   test('a member who manages only invites sees Invites and the access it manages', () => {
@@ -51,12 +54,12 @@ describe('serverSettingsSections', () => {
         ['invites', 'overview', 'widgets', 'messages', 'uploads', 'features', 'profiles', 'access'],
       ],
       [Perm.ManageRoles, ['invites', 'roles', 'members']],
-      [Perm.ManageChannels, ['invites', 'channels', 'integrations']],
+      [Perm.ManageChannels, ['invites', 'tickets', 'channels', 'integrations']],
       [Perm.ManageWebhooks, ['invites', 'integrations']],
       [Perm.ManageAdmins, ['invites', 'members']],
       [Perm.AssignRoles, ['invites', 'members']],
       [Perm.Kick, ['invites', 'onboarding', 'members']],
-      [Perm.ManageAutomations, ['invites', 'onboarding', 'automations']],
+      [Perm.ManageAutomations, ['invites', 'onboarding', 'automations', 'tickets']],
       [Perm.BanMembers, ['invites', 'members', 'bans']],
       [Perm.TimeoutMembers, ['invites', 'members']],
       [Perm.ViewAuditLog, ['invites', 'audit']],

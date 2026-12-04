@@ -241,6 +241,8 @@
     "syncWidens",
     "threadCounts",
     "threadOf",
+    "ticketDo",
+    "tickets",
     "timeout",
     "transfer",
     "transferAsks",

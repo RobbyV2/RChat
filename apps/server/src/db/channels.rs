@@ -146,7 +146,7 @@ pub(crate) async fn restore(
             "UPDATE channels SET slowmode_seconds = $1 WHERE id = $2",
             *to,
         ),
-        Restore::Role { .. } | Restore::Ban { .. } => return Ok(()),
+        Restore::Role { .. } | Restore::Ban { .. } | Restore::Ticket { .. } => return Ok(()),
     };
     sqlx::query(sql)
         .bind(value)

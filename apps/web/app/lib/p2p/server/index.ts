@@ -80,6 +80,7 @@ import {
 import { type Rt, type RtParts, syncPart, viewPart } from './rt'
 import * as views from './views'
 import * as memory from './memory_runs'
+import * as tickets from './ticket_ops'
 import * as search from './search'
 import * as messages from './messages'
 import * as transfer from './transfer'
@@ -1544,6 +1545,15 @@ export class Servers {
   // Who turned role memory on in `room`, null while it is off.
   memorySetter(room: string) {
     return memory.memorySetter(ctx(this), room)
+  }
+
+  // The tickets of `room` this member can view (`ticket_ops.ts`).
+  tickets(room: string) {
+    return tickets.roomTickets(ctx(this), room)
+  }
+
+  ticketDo(room: string, ch: string, op: tickets.TicketOp) {
+    return tickets.ticketDo(ctx(this), room, ch, op)
   }
 
   setFileKeep(room: string, keep: number) {

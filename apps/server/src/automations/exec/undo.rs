@@ -111,6 +111,17 @@ async fn undo(
             servers::announce_member_roles(state, server, user).await;
             Ok(Acted::Done)
         }
+        Restore::Ticket { channel } => {
+            let removed =
+                crate::api::tickets::delete_closed(state, &actor, server, &key, job.id, *channel)
+                    .await?;
+            Ok(match removed {
+                Restored::Done => Acted::Done,
+                Restored::Changed => Acted::Skipped(Skip::Changed),
+                Restored::Gone => Acted::Skipped(Skip::Gone),
+                Restored::Already => Acted::Skipped(Skip::Already),
+            })
+        }
         Restore::Ban { user, by } => {
             let mut tx = state.db.begin().await?;
             lock_server(&mut tx, server).await?;

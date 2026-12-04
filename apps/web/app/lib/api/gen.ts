@@ -707,6 +707,10 @@ export type ClientMsg = {
   type: 'e2ee_call'
 }
 
+export interface CloseTicketReq {
+  reason?: string | null
+}
+
 export interface CommitOut {
   epoch: number
   id: number
@@ -4060,6 +4064,29 @@ export interface ThreadPings {
   root_id: number
 }
 
+export interface Ticket {
+  channel_id: number | null
+  claimed_by: string | null
+  close_reason: string | null
+  closed_at: number | null
+  id: number
+  number: number
+  opened_at: number
+  opener: string | null
+  status: string
+}
+
+export interface TicketHere {
+  opener: boolean
+  staff: boolean
+  ticket: Ticket
+}
+
+export interface TicketPage {
+  next: number | null
+  tickets: Ticket[]
+}
+
 export type TicketPurpose = 'link' | 'reauth'
 
 export interface TicketReq {
@@ -4939,6 +4966,7 @@ export interface Decoded {
   ChannelPermSet: ChannelPermSet
   Choice: Choice
   ClientMsg: ClientMsg
+  CloseTicketReq: CloseTicketReq
   CommitOut: CommitOut
   CommitReq: CommitReq
   ConfigControl: ConfigControl
@@ -5413,6 +5441,9 @@ export interface Decoded {
   TemporaryPassword: TemporaryPassword
   ThreadItem: ThreadItem
   ThreadPings: ThreadPings
+  Ticket: Ticket
+  TicketHere: TicketHere
+  TicketPage: TicketPage
   TicketPurpose: TicketPurpose
   TicketReq: TicketReq
   TicketResp: TicketResp
@@ -5559,6 +5590,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     e2ee_verify: obj({ device: orNull(str()), payload: jsonObject, to: str(), txn: str(), type: choice('e2ee_verify') }),
     e2ee_call: obj({ payload: jsonObject, scope: str(), type: choice('e2ee_call') }),
   }) as Schema<ClientMsg>),
+  CloseTicketReq: ref((): Schema<CloseTicketReq> => obj({ reason: opt(nullable(str())) }) as Schema<CloseTicketReq>),
   CommitOut: ref((): Schema<CommitOut> => obj({ epoch: int(), id: int() }) as Schema<CommitOut>),
   CommitReq: ref((): Schema<CommitReq> => obj({ after: int(), commit: str(), epoch: int(), group_info: str(), refs: opt(arr(str())), welcome: opt(nullable(str())) }) as Schema<CommitReq>),
   ConfigControl: ref((): Schema<ConfigControl> => obj({ config: orNull(str()), env: str(), key: str(), pinned: bool, same: bool, value: str() }) as Schema<ConfigControl>),
@@ -6037,6 +6069,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   TemporaryPassword: ref((): Schema<TemporaryPassword> => obj({ expired: bool, expires_at: orNull(int()), issued_at: int() }) as Schema<TemporaryPassword>),
   ThreadItem: ref((): Schema<ThreadItem> => obj({ last_reply_at: int(), last_reply_id: int(), root: ref(() => decode.Message) }) as Schema<ThreadItem>),
   ThreadPings: ref((): Schema<ThreadPings> => obj({ mention_until: opt(int()), pings: int(), pings_until: int(), root_id: int() }) as Schema<ThreadPings>),
+  Ticket: ref((): Schema<Ticket> => obj({ channel_id: orNull(int()), claimed_by: orNull(str()), close_reason: orNull(str()), closed_at: orNull(int()), id: int(), number: int(), opened_at: int(), opener: orNull(str()), status: str() }) as Schema<Ticket>),
+  TicketHere: ref((): Schema<TicketHere> => obj({ opener: bool, staff: bool, ticket: ref(() => decode.Ticket) }) as Schema<TicketHere>),
+  TicketPage: ref((): Schema<TicketPage> => obj({ next: orNull(int()), tickets: arr(ref(() => decode.Ticket)) }) as Schema<TicketPage>),
   TicketPurpose: ref((): Schema<TicketPurpose> => choice('link', 'reauth') as Schema<TicketPurpose>),
   TicketReq: ref((): Schema<TicketReq> => obj({ provider: str(), purpose: ref(() => decode.TicketPurpose), reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<TicketReq>),
   TicketResp: ref((): Schema<TicketResp> => obj({ ticket: str() }) as Schema<TicketResp>),
@@ -6193,6 +6228,7 @@ export const ops = {
   add_note: op<{ id: number }, never, NoteBody, ReportDetail, false>({ method: 'POST', path: '/reports/{id}/notes', ok: ref(() => decode.ReportDetail), paged: false }),
   add_option: op<{ id: number }, never, AddOptionReq, Poll, false>({ method: 'POST', path: '/polls/{id}/options', ok: ref(() => decode.Poll), paged: false }),
   add_reaction: op<{ id: number; emoji: string }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/reactions/{emoji}', ok: ref(() => decode.OkResp), paged: false }),
+  add_ticket_person: op<{ id: number; username: string }, never, never, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/people/{username}', ok: ref(() => decode.OkResp), paged: false }),
   admin_add_to_server: op<{ username: string }, never, AddToServerReq, OkResp, false>({ method: 'POST', path: '/admin/users/{username}/servers', ok: ref(() => decode.OkResp), paged: false }),
   admin_audit: op<never, { cursor?: string | null }, never, InstanceAuditEntry[], true>({ method: 'GET', path: '/admin/audit', ok: arr(ref(() => decode.InstanceAuditEntry)), paged: true }),
   admin_ban_user: op<never, never, AdminBanReq, OkResp, false>({ method: 'POST', path: '/admin/ban', ok: ref(() => decode.OkResp), paged: false }),
@@ -6263,11 +6299,13 @@ export const ops = {
   channel_pins: op<{ id: number }, never, never, Message[], false>({ method: 'GET', path: '/channels/{id}/pins', ok: arr(ref(() => decode.Message)), paged: false }),
   channel_threads: op<{ id: number }, { q?: string | null; cursor?: string | null }, never, ThreadItem[], true>({ method: 'GET', path: '/channels/{id}/threads', ok: arr(ref(() => decode.ThreadItem)), paged: true }),
   check_onboarding: op<{ name: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/check', ok: ref(() => decode.MyOnboarding), paged: false }),
+  claim_ticket: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/claim', ok: ref(() => decode.OkResp), paged: false }),
   clear_category_perm: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/categories/{id}/perms/{subject}', ok: ref(() => decode.OkResp), paged: false }),
   clear_channel_perm: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/perms/{subject}', ok: ref(() => decode.OkResp), paged: false }),
   client_consent: op<never, never, ConsentRequest, ConsentResult, false>({ method: 'POST', path: '/auth/oidc/client-consent', ok: ref(() => decode.ConsentResult), paged: false }),
   close_dm: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/dms/{id}/close', ok: ref(() => decode.OkResp), paged: false }),
   close_poll: op<{ id: number }, never, never, Poll, false>({ method: 'POST', path: '/polls/{id}/close', ok: ref(() => decode.Poll), paged: false }),
+  close_ticket: op<{ id: number }, never, CloseTicketReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/close', ok: ref(() => decode.OkResp), paged: false }),
   confirm_role_order: op<{ name: string }, never, RoleOrderConfirmReq, RoleOrderConfirmed, false>({ method: 'POST', path: '/servers/{name}/roles/order/confirm', ok: ref(() => decode.RoleOrderConfirmed), paged: false }),
   create_automation: op<{ name: string }, never, NewAutomation, ServerAutomation, false>({ method: 'POST', path: '/servers/{name}/automations', ok: ref(() => decode.ServerAutomation), paged: false }),
   create_category: op<{ name: string }, never, CategoryReq, Category, false>({ method: 'POST', path: '/servers/{name}/categories', ok: ref(() => decode.Category), paged: false }),
@@ -6389,6 +6427,7 @@ export const ops = {
   get_share: op<{ id: string }, never, never, SharedConfig, false>({ method: 'GET', path: '/config_shares/{id}', ok: ref(() => decode.SharedConfig), paged: false }),
   get_standing_invite: op<{ name: string }, never, never, InviteLinkInfo | null, false>({ method: 'GET', path: '/servers/{name}/invite', ok: nullable(ref(() => decode.InviteLinkInfo)), paged: false }),
   get_system_messages: op<{ name: string }, never, never, SystemMessages, false>({ method: 'GET', path: '/servers/{name}/system_messages', ok: ref(() => decode.SystemMessages), paged: false }),
+  get_ticket: op<{ id: number }, never, never, TicketHere, false>({ method: 'GET', path: '/channels/{id}/ticket', ok: ref(() => decode.TicketHere), paged: false }),
   get_upload_expiry: op<{ name: string }, never, never, UploadExpiryState, false>({ method: 'GET', path: '/servers/{name}/upload_expiry', ok: ref(() => decode.UploadExpiryState), paged: false }),
   get_version: op<{ ik: string; version: number }, never, never, never, false>({ method: 'GET', path: '/me/p2p_backup/{ik}/versions/{version}', ok: null, paged: false }),
   gif_file: op<never, { u: string; s: string }, never, never, false>({ method: 'GET', path: '/gifs/file', ok: null, paged: false }),
@@ -6442,6 +6481,7 @@ export const ops = {
   list_scheduled: op<never, { scope?: string | null; status?: string | null; after?: string | null; limit?: number | null }, never, ScheduledPage, false>({ method: 'GET', path: '/me/scheduled', ok: ref(() => decode.ScheduledPage), paged: false }),
   list_seal_jobs: op<never, { place: string }, never, SealJob[], false>({ method: 'GET', path: '/seal_jobs', ok: arr(ref(() => decode.SealJob)), paged: false }),
   list_shares: op<never, never, never, ConfigShare[], false>({ method: 'GET', path: '/config_shares', ok: arr(ref(() => decode.ConfigShare)), paged: false }),
+  list_tickets: op<{ name: string }, { status?: string | null; before?: number | null }, never, TicketPage, false>({ method: 'GET', path: '/servers/{name}/tickets', ok: ref(() => decode.TicketPage), paged: false }),
   list_versions: op<{ ik: string }, never, never, BackupVersion[], false>({ method: 'GET', path: '/me/p2p_backup/{ik}/versions', ok: arr(ref(() => decode.BackupVersion)), paged: false }),
   list_voters: op<{ id: number }, { option?: number | null; cursor?: string | null; limit?: number | null }, never, PollVoter[], true>({ method: 'GET', path: '/polls/{id}/voters', ok: arr(ref(() => decode.PollVoter)), paged: true }),
   list_waiting: op<{ name: string }, { cursor?: string | null; limit?: number | null }, never, WaitingMember[], true>({ method: 'GET', path: '/servers/{name}/waiting', ok: arr(ref(() => decode.WaitingMember)), paged: true }),
@@ -6508,9 +6548,11 @@ export const ops = {
   remove_invite_code: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'DELETE', path: '/servers/{name}/invite/code', ok: ref(() => decode.InviteLinkInfo), paged: false }),
   remove_phrase: op<never, never, RecoveryRemove, RecoveryStatus, false>({ method: 'DELETE', path: '/me/recovery', ok: ref(() => decode.RecoveryStatus), paged: false }),
   remove_reaction: op<{ id: number; emoji: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/reactions/{emoji}', ok: ref(() => decode.OkResp), paged: false }),
+  remove_ticket_person: op<{ id: number; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/ticket/people/{username}', ok: ref(() => decode.OkResp), paged: false }),
   remove_timeout: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/timeouts/{username}', ok: ref(() => decode.OkResp), paged: false }),
   rename_category: op<{ id: number }, never, CategoryReq, Category, false>({ method: 'PATCH', path: '/categories/{id}', ok: ref(() => decode.Category), paged: false }),
   reopen_poll: op<{ id: number }, never, never, Poll, false>({ method: 'POST', path: '/polls/{id}/reopen', ok: ref(() => decode.Poll), paged: false }),
+  reopen_ticket: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/channels/{id}/ticket/reopen', ok: ref(() => decode.OkResp), paged: false }),
   reorder_layout: op<{ name: string }, never, LayoutReq, ChannelLayout, false>({ method: 'PUT', path: '/servers/{name}/layout', ok: ref(() => decode.ChannelLayout), paged: false }),
   reorder_roles: op<{ name: string }, never, RoleOrderReq, RoleOrder, false>({ method: 'PUT', path: '/servers/{name}/roles/order', ok: ref(() => decode.RoleOrder), paged: false }),
   reprompt: op<{ name: string }, never, RepromptReq | null, ServerOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/reprompt', ok: ref(() => decode.ServerOnboarding), paged: false }),

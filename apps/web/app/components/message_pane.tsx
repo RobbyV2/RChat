@@ -51,6 +51,7 @@ import { longPress, useMedia } from './context_menu'
 import { ProfileButton } from './profile_card'
 import { useCallShare, VoiceGrid } from './voice_grid'
 import { FollowNotice } from './channel_follows'
+import { TicketBar } from './tickets/bar'
 import { ChannelHeading } from './channel_topic'
 import { CallButtons } from './call_buttons'
 import { useChatScroll, useFocusMessage, useScrollAnchor } from './viewport_height'
@@ -586,6 +587,9 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
       </Inset>
       {view?.kind === 'channel' && channel?.kind === 'text' && !shut && (
         <FollowNotice channel={String(channel.id)} name={channel.name} />
+      )}
+      {view?.kind === 'channel' && channel?.kind === 'text' && !shut && (
+        <TicketBar channel={String(channel.id)} restricted={!!channel.restrict_view} />
       )}
       {dm && <DmTrustBanner dm={dm} />}
       {shut && view?.kind === 'channel' ? (

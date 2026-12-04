@@ -264,6 +264,7 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         ActionKind::Pin => Box::pin(pin(run)).await,
         ActionKind::Notify { text } => Box::pin(notify(run, aid, text)).await,
         ActionKind::Repost => Box::pin(super::kits::repost(run, aid)).await,
+        ActionKind::OpenTicket => Box::pin(super::kits::open_ticket(run, i, aid)).await,
         ActionKind::Sticky => Box::pin(super::kits::sticky(run, aid)).await,
         ActionKind::Log { .. }
         | ActionKind::Alert { .. }
@@ -290,7 +291,6 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         | ActionKind::RenameChannel { .. }
         | ActionKind::DeleteOlder { .. }
         | ActionKind::WebhookOut { .. }
-        | ActionKind::OpenTicket
         | ActionKind::CreateRoom
         | ActionKind::PostGiveaway => Ok(Acted::Skipped(Skip::NotBuilt)),
     }

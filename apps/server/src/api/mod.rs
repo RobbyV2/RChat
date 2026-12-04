@@ -86,6 +86,7 @@ pub mod system_messages;
 pub mod temp_passwords;
 pub mod text;
 pub mod threads;
+pub mod tickets;
 pub mod timeouts;
 pub mod upload_expiry;
 pub mod users;
@@ -3088,6 +3089,15 @@ pub fn routes(
             .route(
                 "/servers/{name}/role_memory",
                 put(automations::set_role_memory),
+            )
+            .route("/servers/{name}/tickets", get(tickets::list))
+            .route("/channels/{id}/ticket", get(tickets::get_ticket))
+            .route("/channels/{id}/ticket/claim", post(tickets::claim))
+            .route("/channels/{id}/ticket/close", post(tickets::close))
+            .route("/channels/{id}/ticket/reopen", post(tickets::reopen))
+            .route(
+                "/channels/{id}/ticket/people/{username}",
+                post(tickets::add_person).delete(tickets::remove_person),
             )
             .route(
                 "/servers/{name}/automations/{id}",
