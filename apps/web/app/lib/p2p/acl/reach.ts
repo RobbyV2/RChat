@@ -1,3 +1,4 @@
+import { Evidence } from './evidence'
 import {
   EVERYONE,
   INVITE,
@@ -163,6 +164,7 @@ export class Ix {
   idOps: number[] = []
   deathMemo = new Map<string, number[]>()
   poolIx: (Int32Array | undefined)[] = []
+  evidence = new Evidence()
 
   constructor(public cx: Ctx) {}
 
@@ -210,6 +212,7 @@ export class Ix {
     this.fixed.push(isFixedT(e.t))
     pushM(this.byAuthor, e.a, i)
     pushM(this.byDev, e.dev, i)
+    this.evidence.add(i, e, this.byDev.get(e.dev)!, this.ev, this.ids)
     const adk = `${e.a}\u0001${e.dev}`
     if (!this.byAD.has(adk)) pushM(this.adOf, e.a, adk)
     pushM(this.byAD, adk, i)

@@ -149,24 +149,44 @@ export class Equiv {
     const low = (dev: string, m: number) => {
       if (m < (F.get(dev) ?? Infinity)) F.set(dev, m)
     }
-    const devEvidence = (dev: string, es: readonly number[], hs: readonly number[]) => {
-      const bySeq = new Set<number>()
-      const byPrev = new Map<string, number>()
-      const one = (e: AclEv) => {
-        if (bySeq.has(e.seq)) low(dev, e.seq)
-        else bySeq.add(e.seq)
-        const pk = e.aprev ?? ''
-        const s2 = byPrev.get(pk)
-        if (s2 !== undefined) {
-          low(dev, Math.min(e.seq, s2))
-          byPrev.set(pk, Math.min(s2, e.seq))
-        } else byPrev.set(pk, e.seq)
-      }
-      for (const k of hs) one(H!.list[k].ev)
-      for (const i of es) if (this.inS(i)) one(ix.ev[i])
+    // Device evidence: the index's groups inside the set; a device with headers is read whole.
+    const lows = new Map<string, number>()
+    const lowAt = (dev: string, m: number) => {
+      if (m < (lows.get(dev) ?? Infinity)) lows.set(dev, m)
     }
-    for (const [dev, es] of ix.byDev) devEvidence(dev, es, H?.byDev.get(dev) ?? EMPTY)
-    if (H) for (const [dev, hs] of H.byDev) if (!ix.byDev.has(dev)) devEvidence(dev, EMPTY, hs)
+    for (const g of ix.evidence.groups) {
+      if (H?.byDev.has(g.dev)) continue
+      let k = 0
+      let m = Infinity
+      for (const j of g.ix)
+        if (this.inS(j)) {
+          k++
+          m = Math.min(m, ix.ev[j].seq)
+        }
+      if (k >= 2) lowAt(g.dev, m)
+    }
+    if (H)
+      for (const [dev, hs] of H.byDev) {
+        const bySeq = new Set<number>()
+        const byPrev = new Map<string, number>()
+        const one = (e: AclEv) => {
+          if (bySeq.has(e.seq)) lowAt(dev, e.seq)
+          else bySeq.add(e.seq)
+          const pk = e.aprev ?? ''
+          const s2 = byPrev.get(pk)
+          if (s2 !== undefined) {
+            lowAt(dev, Math.min(e.seq, s2))
+            byPrev.set(pk, Math.min(s2, e.seq))
+          } else byPrev.set(pk, e.seq)
+        }
+        for (const k of hs) one(H.list[k].ev)
+        for (const i of ix.byDev.get(dev) ?? EMPTY) if (this.inS(i)) one(ix.ev[i])
+      }
+    // In the order a pass over the devices sets them: indexed devices by their first event,
+    // then those with headers only.
+    const first = (dev: string) => ix.byDev.get(dev)?.[0] ?? ix.n + H!.byDev.get(dev)![0]
+    for (const dev of [...lows.keys()].sort((a, b) => first(a) - first(b)))
+      F.set(dev, lows.get(dev)!)
     for (const p of ix.proofEv) {
       if (!this.inS(p)) continue
       const { x, y } = ix.ev[p].c as unknown as { x: Header; y: Header }
