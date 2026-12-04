@@ -2491,6 +2491,7 @@ async fn deleting_a_message_needs_manage_messages_in_its_channel() {
 
 mod changes;
 mod cleanup;
+mod commands;
 mod guards;
 mod kits;
 mod memory;

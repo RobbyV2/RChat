@@ -4,6 +4,7 @@
 
 pub mod access;
 pub mod budget;
+pub mod command;
 pub mod detect;
 pub mod dry;
 mod entities;

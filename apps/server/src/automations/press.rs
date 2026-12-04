@@ -39,6 +39,8 @@ pub enum FeedbackKind {
     Roles,
     /// A button or menu that runs automations.
     Run,
+    /// A server command.
+    Command,
 }
 
 /// Where the person can go next.
@@ -388,7 +390,7 @@ async fn run(
 }
 
 /// Runs `jobs` at once, within `PRESS_BUDGET`: true when they didn't all finish by then.
-async fn settle(state: &AppState, jobs: &[i64]) -> bool {
+pub(super) async fn settle(state: &AppState, jobs: &[i64]) -> bool {
     if jobs.is_empty() {
         return false;
     }
@@ -406,7 +408,7 @@ async fn settle(state: &AppState, jobs: &[i64]) -> bool {
     }
 }
 
-async fn jobs_of(state: &AppState, keys: &[String]) -> sqlx::Result<Vec<i64>> {
+pub(super) async fn jobs_of(state: &AppState, keys: &[String]) -> sqlx::Result<Vec<i64>> {
     if keys.is_empty() {
         return Ok(Vec::new());
     }

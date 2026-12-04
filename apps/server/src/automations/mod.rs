@@ -3,6 +3,7 @@
 
 pub mod cache;
 pub mod chain;
+pub mod commands;
 pub mod exec;
 pub mod facts;
 pub mod guard;
@@ -121,6 +122,8 @@ pub struct Runtime {
     retimed: Mutex<HashMap<String, i64>>,
     /// The recent presses of this copy.
     presses: Mutex<press::Presses>,
+    /// The recent command runs of this copy.
+    command_runs: Mutex<commands::Runs>,
 }
 
 /// Times a guard set against a budget in microseconds.
@@ -154,6 +157,10 @@ impl Runtime {
 
     pub fn presses(&self) -> MutexGuard<'_, press::Presses> {
         self.presses.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn command_runs(&self) -> MutexGuard<'_, commands::Runs> {
+        self.command_runs.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Takes an event of `server` into the detector windows.

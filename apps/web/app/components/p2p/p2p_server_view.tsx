@@ -2,6 +2,7 @@
 import { useChannelKeys, useRailKeys, useServerKeys } from '../channel_keys'
 import { FollowNotice } from '../channel_follows'
 import { TicketBar } from '../tickets/bar'
+import { ServerCommands } from '../server_commands'
 import { ChannelHeading } from '../channel_topic'
 import { roomSwitches } from '../../lib/place/features'
 import { Name, useNameLabel, useNameLabels } from '../name'
@@ -732,6 +733,7 @@ function P2pChannelPaneBody({
           <>
             <FollowNotice channel={channel.id} name={channel.name} />
             <TicketBar channel={channel.id} restricted={!!channel.restrict_view} />
+            <ServerCommands channel={channel.id} server={v.name} />
             <ServerNotices v={v} />
           </>
         }

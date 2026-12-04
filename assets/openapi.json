@@ -33808,6 +33808,220 @@
         ]
       }
     },
+    "/api/v1/servers/{name}/commands": {
+      "get": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "List a server's commands",
+        "description": "The commands of the server's automations that run now, by name, at most\n`AUTOMATION_COMMANDS_PER_SERVER` (50 by default), each with the channels it may run in that you\ncan view. Members only, let in; empty while automations are off for the server. General\nrate-limit bucket.",
+        "operationId": "list_commands",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The commands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`Finish joining this server first` or `Agree to the updated rules to keep talking`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/commands/{command}/run": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Run a server command",
+        "description": "Runs command `command` of the server in a channel of it, as its automation, at once: the run\nwaits up to 2 seconds, and `more` says some went on after that. The answer is for the caller\nalone: `text` is what the command's `notify` actions said, `jump` its newest post. Needs read\naccess to the channel, membership let in, no timeout, and automations on in the place.\n`AUTOMATION_COMMAND_RUNS_PER_MINUTE` runs a minute per account and server (20 by default).",
+        "operationId": "run_command",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "command",
+            "in": "path",
+            "description": "The command's name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunCommandReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What came of the run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The command can't run in that channel, or an argument doesn't fit (`field` names it); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member, `Finish joining this server first`, `Agree to the updated rules to keep talking`, timed out, or automations are off for the server or channel (with a reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command, or a channel of another server or one you can't read; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many commands`, with `retry_after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/servers/{name}/everyone": {
       "patch": {
         "tags": [
@@ -50983,6 +51197,75 @@
           }
         }
       },
+      "CommandArg": {
+        "type": "object",
+        "description": "One argument of a command.",
+        "required": [
+          "name",
+          "required",
+          "kind",
+          "options"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`text`, `member`, `channel`, `number` or `choice`."
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The longest text, or the largest number."
+          },
+          "min": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The smallest number."
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is called, and what the run names it by."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The labels a choice offers, in order."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "A run must give it."
+          }
+        }
+      },
+      "CommandList": {
+        "type": "object",
+        "description": "The commands of a server.",
+        "required": [
+          "version",
+          "commands"
+        ],
+        "properties": {
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerCommand"
+            },
+            "description": "By name."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Changes when the server's automations do."
+          }
+        }
+      },
       "CommitOut": {
         "type": "object",
         "description": "An accepted commit.",
@@ -53290,7 +53573,8 @@
         "description": "What a press came to.",
         "enum": [
           "roles",
-          "run"
+          "run",
+          "command"
         ]
       },
       "FeedbackSpan": {
@@ -63745,6 +64029,30 @@
           }
         }
       },
+      "RunCommandReq": {
+        "type": "object",
+        "description": "A run of a command.",
+        "required": [
+          "channel_id"
+        ],
+        "properties": {
+          "args": {
+            "type": "object",
+            "description": "By argument name: a member by username, a channel by id, a choice by its label.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "channel_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The channel it runs in."
+          }
+        }
+      },
       "RunoffRound": {
         "type": "object",
         "description": "One instant-runoff round.",
@@ -64854,6 +65162,49 @@
           }
         ],
         "description": "A user banned from a server."
+      },
+      "ServerCommand": {
+        "type": "object",
+        "description": "A command a member may run.",
+        "required": [
+          "automation_id",
+          "name",
+          "description",
+          "args"
+        ],
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommandArg"
+            },
+            "description": "Up to 5."
+          },
+          "automation_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The automation it runs."
+          },
+          "channels": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The text channels it may run in; `null` for every channel."
+          },
+          "description": {
+            "type": "string",
+            "description": "Up to 100 characters."
+          },
+          "name": {
+            "type": "string",
+            "description": "`[a-z0-9-]`, up to 32; what the run names."
+          }
+        }
       },
       "ServerCreation": {
         "type": "string",

@@ -378,6 +378,8 @@ impl Modify for Bearer {
         super::automations::pause_automations,
         super::automations::set_role_memory,
         super::tickets::list,
+        super::commands::list,
+        super::commands::run,
         super::tickets::get_ticket,
         super::tickets::claim,
         super::tickets::close,

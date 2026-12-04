@@ -711,6 +711,20 @@ export interface CloseTicketReq {
   reason?: string | null
 }
 
+export interface CommandArg {
+  kind: string
+  max: number | null
+  min: number | null
+  name: string
+  options: string[]
+  required: boolean
+}
+
+export interface CommandList {
+  commands: ServerCommand[]
+  version: number
+}
+
 export interface CommitOut {
   epoch: number
   id: number
@@ -1182,7 +1196,7 @@ export interface FeedbackJump {
   message_id: number | null
 }
 
-export type FeedbackKind = 'roles' | 'run'
+export type FeedbackKind = 'roles' | 'run' | 'command'
 
 export interface FeedbackSpan {
   arg: string
@@ -3281,6 +3295,11 @@ export interface RulesResponse {
   rules: PushDocument
 }
 
+export interface RunCommandReq {
+  args?: Record<string, string>
+  channel_id: number
+}
+
 export interface RunoffRound {
   counts: OptionCount[]
   eliminated: number | null
@@ -3497,6 +3516,14 @@ export type ServerBan = UserRef & {
   can_unban: boolean
   expires_at: number | null
   reason: string | null
+}
+
+export interface ServerCommand {
+  args: CommandArg[]
+  automation_id: number
+  channels: number[] | null
+  description: string
+  name: string
 }
 
 export type ServerCreation = 'everyone' | 'nobody' | 'some'
@@ -4967,6 +4994,8 @@ export interface Decoded {
   Choice: Choice
   ClientMsg: ClientMsg
   CloseTicketReq: CloseTicketReq
+  CommandArg: CommandArg
+  CommandList: CommandList
   CommitOut: CommitOut
   CommitReq: CommitReq
   ConfigControl: ConfigControl
@@ -5359,6 +5388,7 @@ export interface Decoded {
   RotationRecord: RotationRecord
   RotationView: RotationView
   RulesResponse: RulesResponse
+  RunCommandReq: RunCommandReq
   RunoffRound: RunoffRound
   Schedule: Schedule
   ScheduleReq: ScheduleReq
@@ -5388,6 +5418,7 @@ export interface Decoded {
   ServerAutomations: ServerAutomations
   ServerAvailable: ServerAvailable
   ServerBan: ServerBan
+  ServerCommand: ServerCommand
   ServerCreation: ServerCreation
   ServerDetail: ServerDetail
   ServerEntry: ServerEntry
@@ -5591,6 +5622,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     e2ee_call: obj({ payload: jsonObject, scope: str(), type: choice('e2ee_call') }),
   }) as Schema<ClientMsg>),
   CloseTicketReq: ref((): Schema<CloseTicketReq> => obj({ reason: opt(nullable(str())) }) as Schema<CloseTicketReq>),
+  CommandArg: ref((): Schema<CommandArg> => obj({ kind: str(), max: orNull(int()), min: orNull(int()), name: str(), options: arr(str()), required: bool }) as Schema<CommandArg>),
+  CommandList: ref((): Schema<CommandList> => obj({ commands: arr(ref(() => decode.ServerCommand)), version: int() }) as Schema<CommandList>),
   CommitOut: ref((): Schema<CommitOut> => obj({ epoch: int(), id: int() }) as Schema<CommitOut>),
   CommitReq: ref((): Schema<CommitReq> => obj({ after: int(), commit: str(), epoch: int(), group_info: str(), refs: opt(arr(str())), welcome: opt(nullable(str())) }) as Schema<CommitReq>),
   ConfigControl: ref((): Schema<ConfigControl> => obj({ config: orNull(str()), env: str(), key: str(), pinned: bool, same: bool, value: str() }) as Schema<ConfigControl>),
@@ -5662,7 +5695,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Feed: ref((): Schema<Feed> => obj({ announcements: arr(ref(() => decode.Announcement)), next_change: orNull(int()), server_time: int() }) as Schema<Feed>),
   FeedbackBody: ref((): Schema<FeedbackBody> => obj({ jump: orNull(ref(() => decode.FeedbackJump)), kind: ref(() => decode.FeedbackKind), more: bool, only_you: bool, spans: arr(ref(() => decode.FeedbackSpan)), text: str() }) as Schema<FeedbackBody>),
   FeedbackJump: ref((): Schema<FeedbackJump> => obj({ channel_id: int(), message_id: orNull(int()) }) as Schema<FeedbackJump>),
-  FeedbackKind: ref((): Schema<FeedbackKind> => choice('roles', 'run') as Schema<FeedbackKind>),
+  FeedbackKind: ref((): Schema<FeedbackKind> => choice('roles', 'run', 'command') as Schema<FeedbackKind>),
   FeedbackSpan: ref((): Schema<FeedbackSpan> => obj({ arg: str(), end: int(), start: int() }) as Schema<FeedbackSpan>),
   Field: ref((): Schema<Field> => obj({ help: opt(nullable(str())), id: str(), kind: ref(() => decode.FieldKind), label: str(), max: opt(nullable(int())), min: opt(nullable(int())), options: opt(arr(ref(() => decode.Choice))), placeholder: opt(nullable(str())), reason: opt(bool), required: opt(bool), template: opt(nullable(str())) }) as Schema<Field>),
   FieldKind: ref((): Schema<FieldKind> => choice('short_text', 'long_text', 'single_choice', 'multiple_choice', 'checkbox', 'user', 'server', 'message') as Schema<FieldKind>),
@@ -5987,6 +6020,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RotationRecord: ref((): Schema<RotationRecord> => obj({ at: int(), device_id: orNull(str()), new_pub: str(), old_pub: orNull(str()), seq: int(), sig: orNull(str()) }) as Schema<RotationRecord>),
   RotationView: ref((): Schema<RotationView> => obj({ done: int(), ended: bool, left: int(), purposes: arr(str()), steps: int(), waiting: bool }) as Schema<RotationView>),
   RulesResponse: ref((): Schema<RulesResponse> => obj({ revision: int(), rules: ref(() => decode.PushDocument) }) as Schema<RulesResponse>),
+  RunCommandReq: ref((): Schema<RunCommandReq> => obj({ args: opt(record(str())), channel_id: int() }) as Schema<RunCommandReq>),
   RunoffRound: ref((): Schema<RunoffRound> => obj({ counts: arr(ref(() => decode.OptionCount)), eliminated: orNull(int()), exhausted: int() }) as Schema<RunoffRound>),
   Schedule: ref((): Schema<Schedule> => obj({ ends_at: int(), message: str(), starts_at: int() }) as Schema<Schedule>),
   ScheduleReq: ref((): Schema<ScheduleReq> => obj({ at: int(), channel_id: opt(nullable(int())), content: str(), dm_id: opt(nullable(int())), embeds: opt(arr(ref(() => decode.RichEmbed))), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), thread_root_id: opt(nullable(int())) }) as Schema<ScheduleReq>),
@@ -6016,6 +6050,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerAutomations: ref((): Schema<ServerAutomations> => obj({ automations: arr(ref(() => decode.ServerAutomation)), paused: bool, role_memory: orNull(str()), version: int() }) as Schema<ServerAutomations>),
   ServerAvailable: ref((): Schema<ServerAvailable> => obj({ available: bool }) as Schema<ServerAvailable>),
   ServerBan: ref((): Schema<ServerBan> => merged(ref(() => decode.UserRef), obj({ banned_at: int(), can_unban: bool, expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
+  ServerCommand: ref((): Schema<ServerCommand> => obj({ args: arr(ref(() => decode.CommandArg)), automation_id: int(), channels: orNull(arr(int())), description: str(), name: str() }) as Schema<ServerCommand>),
   ServerCreation: ref((): Schema<ServerCreation> => choice('everyone', 'nobody', 'some') as Schema<ServerCreation>),
   ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, features: opt(arr(ref(() => decode.FeatureChoice))), gate: opt(ref(() => decode.MemberGate)), guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
   ServerEntry: ref((): Schema<ServerEntry> => obj({ roles: opt(arr(int())), server: str() }) as Schema<ServerEntry>),
@@ -6452,6 +6487,7 @@ export const ops = {
   list_blocks: op<never, { cursor?: string | null; limit?: number | null; q?: string | null }, never, BlockedUser[], true>({ method: 'GET', path: '/blocks', ok: arr(ref(() => decode.BlockedUser)), paged: true }),
   list_category_perms: op<{ id: number }, { limit?: number | null; cursor?: string | null }, never, ChannelPerm[], true>({ method: 'GET', path: '/categories/{id}/perms', ok: arr(ref(() => decode.ChannelPerm)), paged: true }),
   list_channel_perms: op<{ id: number }, { limit?: number | null; cursor?: string | null }, never, ChannelPerm[], true>({ method: 'GET', path: '/channels/{id}/perms', ok: arr(ref(() => decode.ChannelPerm)), paged: true }),
+  list_commands: op<{ name: string }, never, never, CommandList, false>({ method: 'GET', path: '/servers/{name}/commands', ok: ref(() => decode.CommandList), paged: false }),
   list_deliveries: op<{ name: string; id: number }, never, never, Delivery[], false>({ method: 'GET', path: '/servers/{name}/outgoing_webhooks/{id}/deliveries', ok: arr(ref(() => decode.Delivery)), paged: false }),
   list_dms: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; ids?: string | null; sort?: 'recent' | 'oldest' | 'name' | null; friends?: boolean | null }, never, DmSummary[], true>({ method: 'GET', path: '/dms', ok: arr(ref(() => decode.DmSummary)), paged: true }),
   list_events: op<{ id: number }, { cursor?: string | null }, never, ReportEvent[], true>({ method: 'GET', path: '/reports/{id}/events', ok: arr(ref(() => decode.ReportEvent)), paged: true }),
@@ -6573,6 +6609,7 @@ export const ops = {
   room_guest_status: op<{ publication: string; channel: string }, never, never, number | null, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/guest-messages', ok: nullable(int()), paged: false }),
   room_messages: op<{ publication: string; channel: string }, { before?: string | null }, never, RoomPage, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/messages', ok: ref(() => decode.RoomPage), paged: false }),
   room_view: op<{ publication: string }, never, never, RoomView, false>({ method: 'GET', path: '/rooms/{publication}', ok: ref(() => decode.RoomView), paged: false }),
+  run_command: op<{ name: string; command: string }, never, RunCommandReq, FeedbackBody, false>({ method: 'POST', path: '/servers/{name}/commands/{command}/run', ok: ref(() => decode.FeedbackBody), paged: false }),
   search_gifs: op<never, { q: string; next?: string | null }, never, GifPage, false>({ method: 'GET', path: '/gifs/search', ok: ref(() => decode.GifPage), paged: false }),
   search_listings: op<never, { q?: string | null }, never, P2pMatch[], false>({ method: 'GET', path: '/p2p/listing_search', ok: arr(ref(() => decode.P2pMatch)), paged: false }),
   search_members: op<{ name: string }, { q?: string | null; roles?: string | null; joined_after?: number | null; joined_before?: number | null; created_after?: number | null; created_before?: number | null; via?: number | null; invited_by?: string | null; sort?: MemberSort | null; limit?: number | null; cursor?: string | null }, never, MemberHit[], true>({ method: 'GET', path: '/servers/{name}/members/search', ok: arr(ref(() => decode.MemberHit)), paged: true }),

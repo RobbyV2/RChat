@@ -52,6 +52,7 @@ import { ProfileButton } from './profile_card'
 import { useCallShare, VoiceGrid } from './voice_grid'
 import { FollowNotice } from './channel_follows'
 import { TicketBar } from './tickets/bar'
+import { ServerCommands } from './server_commands'
 import { ChannelHeading } from './channel_topic'
 import { CallButtons } from './call_buttons'
 import { useChatScroll, useFocusMessage, useScrollAnchor } from './viewport_height'
@@ -590,6 +591,9 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
       )}
       {view?.kind === 'channel' && channel?.kind === 'text' && !shut && (
         <TicketBar channel={String(channel.id)} restricted={!!channel.restrict_view} />
+      )}
+      {view?.kind === 'channel' && channel?.kind === 'text' && !shut && !guest && (
+        <ServerCommands channel={String(channel.id)} server={view.server} />
       )}
       {dm && <DmTrustBanner dm={dm} />}
       {shut && view?.kind === 'channel' ? (

@@ -65,6 +65,7 @@ import {
 import { keepNotice } from './notices'
 import { keepRun } from './run_log'
 import { aimedAt, type Aimed, pressOf } from './press_runs'
+import { argsHold, cmdOf, commandEvent, commandsOf, type RoomCommand } from './command_runs'
 import { carry, type Carried, managesHere, take, type Taken, type Turn } from './runner'
 
 // The events of a P2P server as its automations read them, from the records this device admits,
@@ -93,6 +94,8 @@ export interface Lookup {
   believed?: (r: EventRecord) => string | null
   // The doc and action of a runner post whose components a press aims at.
   aimed?: (r: EventRecord) => Aimed | null
+  // The command of the room's docs called `name`.
+  command?: (name: string) => RoomCommand | null
 }
 
 const PENDING = 1
@@ -279,6 +282,14 @@ export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promi
           by: r.sender,
         })
       }
+    } else if (r.type === 'cmd' && r.chan) {
+      const cmd = cmdOf(c)
+      const command = cmd && l.command?.(cmd.name)
+      if (!cmd || !command || !argsHold(l.s, r.sender, command.args, cmd.args)) continue
+      add(r.id, {
+        ...commandEvent(l.s, l.name, r.sender, r.chan, command, cmd.args, at),
+        member: memberFacts(l, r.sender),
+      })
     } else if (r.type === 'press' && r.chan) {
       const p = pressOf(c)
       if (!p || p.want !== undefined) continue
@@ -388,7 +399,7 @@ const allowedOf =
       covers(me) &&
       modActions(body).every(a => nothingFor(r, a) || mayCarry(r, a)) &&
       postActions(body).every(a => mayCarryPost(p, a)) &&
-      changeActions(body).every(a => mayCarryChange(c, a)) &&
+      changeActions(body, c.event).every(a => mayCarryChange(c, a)) &&
       cleanupActions(body).every(a => mayCarryCleanup(k, a)) &&
       kitActions(body).every(a => mayCarryKit(t, a))
     )
@@ -415,7 +426,7 @@ export const turnOf = (
   const actions = actionsOf(doc.doc.body)
   const mods = modActions(doc.doc.body)
   const posts = postActions(doc.doc.body)
-  const changes = changeActions(doc.doc.body)
+  const changes = changeActions(doc.doc.body, e.event)
   const cleanups = cleanupActions(doc.doc.body)
   const kits = kitActions(doc.doc.body)
   const toggles = togglesOf(cx.sumOf(room), changes, e.event.member?.name)
@@ -561,6 +572,7 @@ const lookupOf = async (cx: ServerCtx, room: string, docs: Docs, recs: readonly 
   const hidden = new Set(content.filter((_, i) => shown[i]?.hidden).map(r => r.id))
   const guests = new Set(content.filter((_, i) => shown[i]?.guest).map(r => r.id))
   const role = memberRole(assembled(docs), s)
+  const commands = commandsOf(docs)
   const look: Lookup = {
     s,
     memberRole: role,
@@ -577,6 +589,7 @@ const lookupOf = async (cx: ServerCtx, room: string, docs: Docs, recs: readonly 
     guest: id => guests.has(id),
     believed: r => believedDoc(s, docs, r)?.doc.id ?? null,
     aimed: r => aimedAt(s, docs, r),
+    command: name => commands.find(c => c.name === name) ?? null,
   }
   return look
 }
@@ -770,7 +783,7 @@ export async function runNotices(cx: ServerCtx, room: string, recs: readonly Eve
         local: localTime(typeof body.tz === 'string' ? body.tz : 'UTC', e.event.at),
       })
       if (!verdict.fires) continue
-      const vars = varsOf(s, ik => cx.nameOf(ik, room), roomName(cx, room), cx.me)
+      const vars = varsOf(s, ik => cx.nameOf(ik, room), roomName(cx, room), cx.me, e.event)
       for (const a of notifyActions(body))
         keepNotice(cx, room, {
           id: `${e.key}\n${doc.doc.id}\n${a.aid}`,

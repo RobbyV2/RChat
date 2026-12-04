@@ -416,6 +416,63 @@ pub fn automation_component_press(input: &str) -> String {
     write(&serde_json::json!({"pressed": pressed, "want": want}))
 }
 
+#[derive(Deserialize)]
+struct CommandRun {
+    body: serde_json::Value,
+    #[serde(default)]
+    arg: String,
+    #[serde(default)]
+    args: std::collections::BTreeMap<String, String>,
+}
+
+fn command_args(
+    body: serde_json::Value,
+) -> Option<(Automation, Vec<rchat_automation::model::Arg>)> {
+    let automation = serde_json::from_value::<Automation>(body).ok()?;
+    match &automation.trigger {
+        rchat_automation::model::Trigger::Command { args, .. } => {
+            let args = args.clone();
+            Some((automation, args))
+        }
+        _ => None,
+    }
+}
+
+/// The arguments a run of the command of automation `body` gives (`command::checked`):
+/// `{ok: {name: value}}`, or `{arg, text}` for the first that doesn't fit. A body that is no
+/// command answers with an empty `arg`.
+#[wasm_bindgen]
+pub fn automation_command_args(input: &str) -> String {
+    let no = || write(&serde_json::json!({"arg": "", "text": "Not a command"}));
+    let Some(run) = read::<CommandRun>(input) else {
+        return no();
+    };
+    let Some((_, args)) = command_args(run.body) else {
+        return no();
+    };
+    match rchat_automation::command::checked(&args, &run.args) {
+        Ok(ok) => write(&serde_json::json!({ "ok": ok })),
+        Err(problem) => write(&serde_json::json!({"arg": problem.arg(), "text": problem.text()})),
+    }
+}
+
+/// The role a run of the command of automation `body` picked through its choice `arg`, as text;
+/// no value for none.
+#[wasm_bindgen]
+pub fn automation_command_role(input: &str) -> Option<String> {
+    let run = read::<CommandRun>(input)?;
+    let (automation, _) = command_args(run.body)?;
+    let ev = rchat_automation::eval::Event {
+        kind: "command".into(),
+        args: run.args,
+        ..rchat_automation::eval::Event::default()
+    };
+    match rchat_automation::command::role_of(&automation.trigger, &run.arg, &ev)? {
+        Id::Num(n) => Some(n.to_string()),
+        Id::Str(s) => Some(s),
+    }
+}
+
 /// A template with its values put in as inert text.
 #[wasm_bindgen]
 pub fn automation_render(text: &str, vars: &str) -> String {

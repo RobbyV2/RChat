@@ -2374,6 +2374,22 @@ async fn channel_list_part(
 }
 
 impl ResolvedChannel {
+    /// Running the server's commands in this channel now.
+    pub async fn command_right<'a>(
+        &'a self,
+        db: &Db,
+        switches: &'a switches::Switches,
+    ) -> Result<CommandRight<'a>, ApiError> {
+        let on = switches.on::<rchat_settings::features::Automations>()?;
+        channel_actor(db, self)?;
+        self.server.joined().check()?;
+        self.timeout_gate(db).await?;
+        Ok(CommandRight {
+            _on: on,
+            channel: self,
+        })
+    }
+
     /// The view rules of this channel as stored now.
     pub(crate) async fn view_rules(&self, db: &Db) -> sqlx::Result<ViewRules> {
         view_rules(db, self.id()).await
@@ -2982,6 +2998,24 @@ impl PressRight<'_> {
     /// The automation that posted the message.
     pub fn automation(&self) -> i64 {
         self.automation
+    }
+}
+
+/// The decision that the viewer may run the server's commands in a channel: a member who is let
+/// in and not timed out, in a channel where automations are on. Only
+/// `ResolvedChannel::command_right` makes one.
+pub struct CommandRight<'a> {
+    _on: switches::On<'a, rchat_settings::features::Automations>,
+    channel: &'a ResolvedChannel,
+}
+
+impl CommandRight<'_> {
+    pub fn channel_id(&self) -> i64 {
+        self.channel.id
+    }
+
+    pub fn server(&self) -> &str {
+        self.channel.server.name()
     }
 }
 
@@ -5902,7 +5936,8 @@ mod tests {
                     .replace("{guest}", "@guest:00000000000000aa")
                     .replace("{follow_id}", "1")
                     .replace("{aid}", "1")
-                    .replace("{cid}", "go");
+                    .replace("{cid}", "go")
+                    .replace("{command}", "go");
                 assert!(!filled.contains('{'), "{route}: an unfilled part");
                 // The mention lookup checks its search text before it asks the gate.
                 let filled = match filled.ends_with("/mentions") {

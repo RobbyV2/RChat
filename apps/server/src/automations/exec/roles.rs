@@ -76,7 +76,15 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
     let id = match role {
         RoleRef::Id(Id::Num(id)) => *id,
         RoleRef::Id(Id::Str(_)) => return Ok(Acted::Skipped(Skip::Gone)),
-        RoleRef::Arg { .. } => return Ok(Acted::Skipped(Skip::NotBuilt)),
+        RoleRef::Arg { arg } => {
+            let picked = run.ev.and_then(|ev| {
+                rchat_automation::command::role_of(&run.automation.trigger, arg, ev)
+            });
+            match picked {
+                Some(Id::Num(id)) => id,
+                Some(Id::Str(_)) | None => return Ok(Acted::Skipped(Skip::Gone)),
+            }
+        }
     };
     Box::pin(change(run, Step::Action(i), id, add, seconds)).await
 }

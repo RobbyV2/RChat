@@ -17,6 +17,7 @@ pub mod bridge;
 pub mod budget;
 pub mod bulk_delete;
 pub mod categories;
+pub mod commands;
 pub mod config_shares;
 pub mod controls;
 pub mod dms;
@@ -3091,6 +3092,11 @@ pub fn routes(
                 put(automations::set_role_memory),
             )
             .route("/servers/{name}/tickets", get(tickets::list))
+            .route("/servers/{name}/commands", get(commands::list))
+            .route(
+                "/servers/{name}/commands/{command}/run",
+                post(commands::run),
+            )
             .route("/channels/{id}/ticket", get(tickets::get_ticket))
             .route("/channels/{id}/ticket/claim", post(tickets::claim))
             .route("/channels/{id}/ticket/close", post(tickets::close))

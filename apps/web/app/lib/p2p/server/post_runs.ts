@@ -233,12 +233,19 @@ export const mayCarryPost = (r: PostRun, a: PostAction) => {
 
 // The values a doc's template is rendered with: the event's member, the server and the member
 // count this device sees. Nothing pings.
-export const varsOf = (s: Summary, name: (ik: string) => string, server: string, ik?: string) => ({
+export const varsOf = (
+  s: Summary,
+  name: (ik: string) => string,
+  server: string,
+  ik?: string,
+  event?: AutoEvent
+) => ({
   name: ik ?? '',
   display: ik ? name(ik) : '',
   values: {
     server,
     count: String(membersOf(s).filter(m => m.m === 'join').length),
+    ...Object.fromEntries(Object.entries(event?.argsShown ?? {}).map(([k, v]) => [`args.${k}`, v])),
   },
   ping: false,
 })
@@ -299,7 +306,7 @@ export async function carryPost(
   const render = (t: string) =>
     renderTemplate(
       t,
-      varsOf(r.s, ik => cx.nameOf(ik, room), roomName(cx, room), r.event.member?.name)
+      varsOf(r.s, ik => cx.nameOf(ik, room), roomName(cx, room), r.event.member?.name, r.event)
     )
   const message = r.message
   try {

@@ -1,4 +1,4 @@
-import { type AutoEvent, renderTemplate } from '../../automation'
+import { commandRole, type AutoEvent, renderTemplate } from '../../automation'
 import { isRecord } from '../../bytes'
 import { parseRoomPause, roomPaused } from '../../invite_rules'
 import { canView, EVERYONE, SEND } from '../acl/rules'
@@ -49,8 +49,16 @@ const str = (v: unknown) => (typeof v === 'string' ? v : null)
 // The channel a place names: `{channel: id}`, or the event's own for `here` or none.
 const placeOf = (v: unknown) => (isRecord(v) ? str(v.channel) : null)
 
-// The actions of a doc a runner carries out as changes.
-export const changeActions = (body: Record<string, unknown>): ChangeAction[] =>
+// The role a role action names: a role of the room, or the role of the option `event`'s command
+// run picked for the choice argument it names.
+const roleOf = (body: Record<string, unknown>, role: unknown, event?: AutoEvent) =>
+  str(role) ??
+  (isRecord(role) && typeof role.arg === 'string' && event?.args
+    ? commandRole(body, role.arg, event.args)
+    : null)
+
+// The actions of a doc a runner carries out as changes, on `event`.
+export const changeActions = (body: Record<string, unknown>, event?: AutoEvent): ChangeAction[] =>
   (Array.isArray(body.actions) ? body.actions : []).flatMap(a =>
     isRecord(a) &&
     typeof a.type === 'string' &&
@@ -60,7 +68,7 @@ export const changeActions = (body: Record<string, unknown>): ChangeAction[] =>
           {
             aid: a.aid,
             kind: a.type as ChangeKind,
-            role: str(a.role),
+            role: roleOf(body, a.role, event),
             channel: a.type === 'rename_channel' ? str(a.channel) : placeOf(a.channel),
             seconds: num(a.seconds),
             minutes: num(a.minutes),
@@ -129,7 +137,7 @@ const nameFor = (cx: ServerCtx, room: string, r: ChangeRun, a: ChangeAction) =>
   clip(
     renderTemplate(
       a.text,
-      varsOf(r.s, ik => cx.nameOf(ik, room), roomName(cx, room), r.event.member?.name)
+      varsOf(r.s, ik => cx.nameOf(ik, room), roomName(cx, room), r.event.member?.name, r.event)
     ).trim(),
     cx.local.server.nameMax
   )

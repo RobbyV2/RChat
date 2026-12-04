@@ -146,6 +146,12 @@ pub struct Event {
     /// The options picked in the menu pressed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<String>,
+    /// The command run, for a `command` event.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The command's arguments by name, as `command::checked` leaves them.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
     /// The automations whose actions led to it, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cause: Vec<Id>,
@@ -203,10 +209,10 @@ fn same(want: Option<bool>, got: bool) -> bool {
 /// channels), the message and emojis of a reaction trigger, the roles of a role trigger, whether
 /// the member was kicked or banned, the audit actions, and the join count of `join_rate` past
 /// its threshold in its window. A schedule takes the event of a slot, which its runner makes for
-/// that automation alone, and a component trigger a press on the component its panel names.
-/// Guests fire nothing; commands come from their own path, and triggers no server runs take
-/// nothing. A guest's message reaches only a
-/// guard's `message_sent`: guards read what a guest posts, and nothing else fires for a guest.
+/// that automation alone, a component trigger a press on the component its panel names, and a
+/// command trigger a run of its command in its scope whose arguments fit it. Guests fire nothing,
+/// and triggers no server runs take nothing. A guest's message reaches only a guard's
+/// `message_sent`: guards read what a guest posts, and nothing else fires for a guest.
 pub fn triggered(t: &Trigger, ev: &Event) -> bool {
     if ev.author == Author::Guest && !matches!(t, Trigger::MessageSent { guard: true, .. }) {
         return false;
@@ -272,8 +278,18 @@ pub fn triggered(t: &Trigger, ev: &Event) -> bool {
         Trigger::Component { panel } => {
             kind == "component" && ev.component.as_deref() == Some(panel.as_str())
         }
-        Trigger::Command { .. }
-        | Trigger::CounterReached { .. }
+        Trigger::Command {
+            name,
+            args,
+            channels,
+            ..
+        } => {
+            kind == "command"
+                && ev.command.as_deref() == Some(name.as_str())
+                && in_scope(channels, ev)
+                && crate::command::checked(args, &ev.args).is_ok()
+        }
+        Trigger::CounterReached { .. }
         | Trigger::StaffActionRate { .. }
         | Trigger::FeedItem { .. } => false,
     }

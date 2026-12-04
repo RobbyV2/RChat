@@ -387,6 +387,10 @@ pub(super) async fn vars_of(run: &Run<'_>, channel: i64, ping: bool) -> sqlx::Re
     if let Some(here) = here {
         values.insert("channel".to_string(), format!("#{here}"));
     }
+    if let Some(ev) = run.ev {
+        let mut conn = db.acquire().await?;
+        values.extend(super::super::commands::vars(&mut conn, &run.automation.trigger, ev).await?);
+    }
     if let Some(n) = run
         .ev
         .and_then(|e| e.content.as_ref())

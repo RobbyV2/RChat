@@ -72,6 +72,8 @@ export interface AutomationModule {
   automation_check_needs(body: string, place: string): string
   automation_map_roles(body: string, roles: string): string | undefined
   automation_component_press(input: string): string
+  automation_command_args(input: string): string
+  automation_command_role(input: string): string | undefined
   automation_dry_run(input: string): string
   automation_presets(): string
   automation_schedule_next(
@@ -235,6 +237,20 @@ const MISSING_PRESS: ComponentPress = { pressed: { kind: 'missing' } }
 // What a press on component `cid` of the post that action `aid` of automation `body` made comes
 // to for a member who holds `held`: the roles it gives and takes, with the want a P2P press
 // carries; automations it runs, with the options picked; a link or jump; or nothing it offers.
+const commandArgsShape = union(obj({ ok: record(str()) }), obj({ arg: str(), text: str() }))
+export type CommandArgs = { ok: Record<string, string> } | { arg: string; text: string }
+
+// The arguments a run of the command of doc `body` gives, as the shared rules check them.
+export const commandArgs = (body: unknown, args: Record<string, string>): CommandArgs =>
+  jsonOr(rules().automation_command_args(JSON.stringify({ body, args })), commandArgsShape, {
+    arg: '',
+    text: 'Not a command',
+  })
+
+// The role the command run of doc `body` picked through its choice `arg`; null for none.
+export const commandRole = (body: unknown, arg: string, args: Record<string, string>) =>
+  rules().automation_command_role(JSON.stringify({ body, arg, args })) ?? null
+
 export const componentPress = (
   body: unknown,
   aid: string,
@@ -588,6 +604,12 @@ export interface AutoEvent {
   cause?: string[]
   component?: string
   values?: string[]
+  // The command run, and its arguments by name.
+  command?: string
+  args?: Record<string, string>
+  // How the arguments read in templates (`{args.<name>}`): members and channels by name. Kept on
+  // this device; the shared rules don't read it.
+  argsShown?: Record<string, string>
 }
 
 const verdict = obj({

@@ -269,7 +269,7 @@ async function stickyPlan(cx: ServerCtx, room: string, r: KitRun): Promise<Plan 
   }
   const text = renderTemplate(
     kit.text,
-    varsOf(r.s, ik => cx.nameOf(ik, room), roomName(cx, room), r.event.member?.name)
+    varsOf(r.s, ik => cx.nameOf(ik, room), roomName(cx, room), r.event.member?.name, r.event)
   )
   return { text, have: last, slot, channel: kit.channel }
 }
