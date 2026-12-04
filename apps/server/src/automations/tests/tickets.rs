@@ -134,6 +134,11 @@ async fn a_press_opens_a_private_ticket_that_its_opener_and_staff_work() {
             vec![format!("r:{}", d.helpers), "u:carol".to_string()]
         );
         assert_eq!(
+            int(w.db(), &format!("SELECT COUNT(*) FROM audit_log WHERE action = 'channel.perm_set' AND target_id = {channel}")).await,
+            2,
+            "the automation's rules are logged"
+        );
+        assert_eq!(
             text(w.db(), &format!("SELECT content FROM messages WHERE channel_id = {channel} AND author = '@auto:{}'", d.tickets)).await.as_deref(),
             Some("We will help"),
             "the intro"
@@ -170,6 +175,11 @@ async fn a_press_opens_a_private_ticket_that_its_opener_and_staff_work() {
         .await
         .expect("added");
         assert!(rules_of(&w, channel).await.contains(&"u:dave".to_string()));
+        assert_eq!(
+            int(w.db(), &format!("SELECT COUNT(*) FROM audit_log WHERE action = 'channel.perm_set' AND actor = 'bob' AND target_id = {channel} AND details LIKE '%dave%'")).await,
+            1,
+            "adding is logged"
+        );
         let _ = remove_person(
             State(w.state.clone()),
             as_user("bob"),
@@ -225,6 +235,11 @@ async fn a_press_opens_a_private_ticket_that_its_opener_and_staff_work() {
         .await
         .expect("carol closes");
         assert_eq!(channel_row(&w, channel).await.0, "closed-ticket-0001");
+        assert_eq!(
+            int(w.db(), &format!("SELECT COUNT(*) FROM audit_log WHERE actor = 'carol' AND target_id = {channel} AND action IN ('channel.update', 'channel.perm_clear')")).await,
+            2,
+            "the opener's close is logged: the rename and lock, and their rule"
+        );
         assert_eq!(channel_row(&w, channel).await.2, 1, "locked");
         assert!(!rules_of(&w, channel).await.contains(&"u:carol".to_string()));
         assert_eq!(

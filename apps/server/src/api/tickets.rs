@@ -13,6 +13,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::api::access::perms::Restrict;
 use crate::api::access::{Proof, ResolvedChannel, not_found, resolve_channel, resolve_server};
+use crate::api::audit::{self, Actor};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, ok};
 use crate::db::{Db, User};
 use crate::state::AppState;
@@ -98,6 +99,7 @@ pub struct TicketCaller {
     ticket: Ticket,
     server: String,
     username: String,
+    actor: Actor,
     opener: bool,
     staff: bool,
 }
@@ -142,6 +144,7 @@ impl TicketCaller {
             ticket,
             server,
             username: user.username.clone(),
+            actor: channel.server().channel_actor(false),
             staff,
         })
     }
@@ -201,13 +204,30 @@ async fn apply(state: &AppState, caller: &TicketCaller, op: Op) -> Result<(), Ap
                 .map(|r| r.trim().chars().take(REASON_MAX).collect::<String>())
                 .filter(|r| !r.is_empty());
             if let Some(opener) = &opener {
-                rule(&mut tx, channel, &format!("u:{opener}"), false).await?;
+                rule(
+                    &mut tx,
+                    &caller.server,
+                    &caller.actor,
+                    channel,
+                    &format!("u:{opener}"),
+                    false,
+                )
+                .await?;
             }
+            let closed = format!("closed-{}", plain_name(&old_name));
             sqlx::query("UPDATE channels SET name = $1, restrict_send = 1 WHERE id = $2")
-                .bind(format!("closed-{}", plain_name(&old_name)))
+                .bind(&closed)
                 .bind(channel)
                 .execute(&mut *tx)
                 .await?;
+            log_state(
+                &mut tx,
+                caller,
+                channel,
+                (&old_name, &closed),
+                (before.send, true),
+            )
+            .await?;
             let delete_at = crate::automations::exec::kits::schedule_delete(
                 &mut tx,
                 &caller.server,
@@ -229,13 +249,29 @@ async fn apply(state: &AppState, caller: &TicketCaller, op: Op) -> Result<(), Ap
                 return Ok(());
             }
             if let Some(opener) = &opener {
-                rule(&mut tx, channel, &format!("u:{opener}"), true).await?;
+                rule(
+                    &mut tx,
+                    &caller.server,
+                    &caller.actor,
+                    channel,
+                    &format!("u:{opener}"),
+                    true,
+                )
+                .await?;
             }
             sqlx::query("UPDATE channels SET name = $1, restrict_send = 0 WHERE id = $2")
                 .bind(plain_name(&old_name))
                 .bind(channel)
                 .execute(&mut *tx)
                 .await?;
+            log_state(
+                &mut tx,
+                caller,
+                channel,
+                (&old_name, plain_name(&old_name)),
+                (before.send, false),
+            )
+            .await?;
             crate::automations::exec::kits::keep(&mut tx, &caller.server, channel).await?;
             sqlx::query("UPDATE tickets SET status = 'open', closed_at = NULL, closed_by = NULL, close_reason = NULL, delete_at = NULL WHERE id = $1")
                 .bind(caller.ticket.id)
@@ -255,10 +291,26 @@ async fn apply(state: &AppState, caller: &TicketCaller, op: Op) -> Result<(), Ap
             if !member {
                 return Err(not_found());
             }
-            rule(&mut tx, channel, &format!("u:{name}"), true).await?;
+            rule(
+                &mut tx,
+                &caller.server,
+                &caller.actor,
+                channel,
+                &format!("u:{name}"),
+                true,
+            )
+            .await?;
         }
         Op::Remove(name) => {
-            rule(&mut tx, channel, &format!("u:{name}"), false).await?;
+            rule(
+                &mut tx,
+                &caller.server,
+                &caller.actor,
+                channel,
+                &format!("u:{name}"),
+                false,
+            )
+            .await?;
         }
     }
     tx.commit().await?;
@@ -271,25 +323,73 @@ async fn apply(state: &AppState, caller: &TicketCaller, op: Op) -> Result<(), Ap
     Ok(())
 }
 
-/// Gives `subject` view, send and history in `channel`, or takes its rule away.
+/// Gives `subject` view, send and history in `channel` of `server`, or takes its rule away, and
+/// logs the change as `actor`.
 pub(crate) async fn rule(
-    conn: &mut sqlx::AnyConnection,
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    server: &str,
+    actor: &Actor,
     channel: i64,
     subject: &str,
     on: bool,
-) -> sqlx::Result<()> {
-    match on {
+) -> Result<(), ApiError> {
+    let changed = match on {
         true => sqlx::query("INSERT INTO channel_perms(channel_id, subject, can_view, can_send, can_read_history) VALUES($1, $2, 1, 1, 1) ON CONFLICT(channel_id, subject) DO UPDATE SET can_view = 1, can_send = 1, can_read_history = 1")
             .bind(channel)
             .bind(subject)
-            .execute(conn)
+            .execute(&mut **tx)
             .await?,
         false => sqlx::query("DELETE FROM channel_perms WHERE channel_id = $1 AND subject = $2")
             .bind(channel)
             .bind(subject)
-            .execute(conn)
+            .execute(&mut **tx)
             .await?,
-    };
+    }
+    .rows_affected()
+        > 0;
+    if changed && let Some(at) = audit::channel_ref(&mut **tx, channel).await? {
+        let action = match on {
+            true => audit::Action::ChannelPermSet,
+            false => audit::Action::ChannelPermClear,
+        };
+        let details = audit::Details::new().channel(&at).set(
+            "subject",
+            crate::api::servers::rule_subject(tx, subject).await?,
+        );
+        audit::record(
+            tx,
+            audit::channel_entry(server, actor, action, &at).details(details),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Logs the rename and the send lock of closing or reopening ticket channel `channel`.
+async fn log_state(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    caller: &TicketCaller,
+    channel: i64,
+    names: (&str, &str),
+    locked: (bool, bool),
+) -> Result<(), ApiError> {
+    if let Some(at) = audit::channel_ref(&mut **tx, channel).await? {
+        let details = audit::Details::new()
+            .change("name", names.0.to_string(), names.1.to_string())
+            .change("restrict_send", locked.0, locked.1)
+            .channel(&at);
+        audit::record(
+            tx,
+            audit::channel_entry(
+                &caller.server,
+                &caller.actor,
+                audit::Action::ChannelUpdate,
+                &at,
+            )
+            .details(details),
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -312,6 +412,7 @@ pub(crate) async fn get_ticket(
         ticket,
         server: _,
         username: _,
+        actor: _,
         opener,
         staff,
     } = caller(&state, id, &user).await?;

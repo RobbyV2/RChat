@@ -362,10 +362,27 @@ pub(super) async fn open_ticket(run: &Run<'_>, i: usize, aid: &str) -> Result<Ac
         }
     };
     let mut tx = db.begin().await?;
-    rule(&mut tx, channel.id, &format!("u:{opener}"), true).await?;
+    let actor = manage.actor().clone();
+    rule(
+        &mut tx,
+        run.server,
+        &actor,
+        channel.id,
+        &format!("u:{opener}"),
+        true,
+    )
+    .await?;
     for role in staff_roles {
         if let Some(role) = num(&Some(role.clone())) {
-            rule(&mut tx, channel.id, &format!("r:{role}"), true).await?;
+            rule(
+                &mut tx,
+                run.server,
+                &actor,
+                channel.id,
+                &format!("r:{role}"),
+                true,
+            )
+            .await?;
         }
     }
     sqlx::query("UPDATE tickets SET channel_id = $1 WHERE id = $2")

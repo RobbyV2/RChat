@@ -7720,7 +7720,7 @@ pub(crate) async fn member_role_ids(
 
 /// A channel rule subject for the audit log: `{kind: "user", name}` or `{kind: "role", id,
 /// name}`.
-async fn rule_subject(
+pub(crate) async fn rule_subject(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     subject: &str,
 ) -> Result<serde_json::Value, ApiError> {
