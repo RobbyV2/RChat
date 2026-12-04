@@ -24,10 +24,12 @@ import {
   isKeyId,
   keyBytes,
   keyId,
+  runSigJob,
   sign,
   verify,
   verifyHybridSig,
   type KeyPair,
+  type SigJob,
 } from './keys'
 import {
   contentHash,
@@ -497,6 +499,40 @@ export const validate2 = (raw: unknown, srv: string | null, rules?: number): Che
   return v.ok ? { ok: true, id: v.id, wire: v.wire as CheckedWire2 } : v
 }
 
+// The signature checks validate2 makes of an event unsigned2 passed (`id`, `w` as it answered):
+// its device's, and its identity's when it carries one. Both pass: validate2 passes it.
+export const sigJobs = (id: string, w: WireV2): SigJob[] => {
+  const msg = sigInput2(fromB64u(id))
+  const jobs: SigJob[] = [
+    { kind: 'ed25519', key: keyBytes(w.ev.dev)!, msg, sig: bytesOf(w.sig, 64)! },
+  ]
+  if (w.isig !== undefined)
+    jobs.push({ kind: 'h1', key: hybridKeyOf(w.ev.a, w.ikh)!, msg, sig: fromB64u(w.isig) })
+  return jobs
+}
+
+// validate2 of a batch, its signatures checked at once by `verify` (verify_pool.ts), which answers
+// each job in order.
+export async function validateMany(
+  items: readonly { raw: unknown; srv: string | null; rules?: number }[],
+  verify: (jobs: SigJob[]) => Promise<boolean[]>
+): Promise<Checked2[]> {
+  const pre = items.map(it => wireChecks(it.raw, it.srv, it.rules, false))
+  const jobs: SigJob[] = []
+  const spans = pre.map(v => {
+    const from = jobs.length
+    if (v.ok) jobs.push(...sigJobs(v.id, v.wire))
+    return [from, jobs.length] as const
+  })
+  const ok = await verify(jobs)
+  return pre.map((v, i): Checked2 => {
+    if (!v.ok) return v
+    const [from, to] = spans[i]
+    for (let j = from; j < to; j++) if (ok[j] !== true) return { ok: false, why: 'signature' }
+    return { ok: true, id: v.id, wire: v.wire as CheckedWire2 }
+  })
+}
+
 // What validate2 checks but the device's signature: an event a checkpoint's signer vouches for by
 // its id. It is not a checked wire: its signature is checked when the joiner admits it itself.
 export const unsigned2 = (
@@ -538,7 +574,8 @@ const wireChecks = (
   }
   const s = bytesOf(sig, 64)
   const pk = keyBytes(ev.dev)
-  if (!s || !pk || (signed && !verify(pk, sigInput2(idBytes), s)))
+  const input = sigInput2(idBytes)
+  if (!s || !pk || (signed && !runSigJob({ kind: 'ed25519', key: pk, msg: input, sig: s })))
     return { ok: false, why: 'signature' }
   // Rules 6 control events: the identity's hybrid signature, under a hybrid key that holds the
   // poster's Ed25519 key. Where the rules are unknown, one that comes is checked and kept, for
@@ -552,7 +589,11 @@ const wireChecks = (
   const ikKey = quantum ? hybridKeyOf(ev.a, ikh) : null
   if (quantum && (!ikKey || !isHybridSig(isig) || ev.ikd !== pinDigest(ikKey)))
     return { ok: false, why: 'signature' }
-  if (quantum && signed && !verifyHybridSig(ikKey!, sigInput2(idBytes), fromB64u(isig as string)))
+  if (
+    quantum &&
+    signed &&
+    !runSigJob({ kind: 'h1', key: ikKey!, msg: input, sig: fromB64u(isig as string) })
+  )
     return { ok: false, why: 'signature' }
   if (c !== null) {
     if (!contentOk2(ev, c, rules, known !== undefined, quantum))

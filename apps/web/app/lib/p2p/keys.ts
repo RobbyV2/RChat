@@ -264,6 +264,23 @@ export const verifyHybrid = (
 export const verifyHybridSig = (dkh: Uint8Array, msg: Uint8Array, sig: Uint8Array) =>
   verifyUnder(SUITE.h1, dkh, msg, sig).ok
 
+// One signature check, as a batch carries it to wherever it runs (verify_pool.ts): an Ed25519
+// key, or a hybrid key with its suite id.
+export interface SigJob {
+  kind: 'ed25519' | 'h1'
+  key: Uint8Array
+  msg: Uint8Array
+  sig: Uint8Array
+}
+
+export const runSigJob = (j: SigJob): boolean => {
+  try {
+    return j.kind === 'ed25519' ? verify(j.key, j.msg, j.sig) : verifyHybridSig(j.key, j.msg, j.sig)
+  } catch {
+    return false
+  }
+}
+
 // An identity's hybrid key as text and its digest (`pinDigest`), made once per identity key.
 const madeTexts = new Map<string, { h: string; d: string }>()
 export const identityTexts = (ik: KeyPair) => {

@@ -8,6 +8,14 @@ import { serveAcl, type HostRequest } from './resolve_host'
 import { time } from '../platform/time'
 import { engine, serve, type Engine } from '../e2ee/engine'
 import { isFrameJob, onTransform, runFrameJob, type TransformEvent } from '../sfu/e2ee.worker'
+import { runSigJob, type SigJob } from './keys'
+import {
+  poolSize,
+  verifyPool,
+  type Verified,
+  type VerifyPool,
+  type VerifyWorker,
+} from './verify_pool'
 
 // The P2P worker, off the main thread. One script for every job, so the bundler gives every
 // instance the same bootstrap URL (two worker scripts behind one bootstrap URL can get each
@@ -21,6 +29,8 @@ import { isFrameJob, onTransform, runFrameJob, type TransformEvent } from '../sf
 //   (e2ee/engine.ts). In: `{e2ee: {id, method, args}}`; out: `{e2ee: {id, ok, value | error}}`.
 // - Call frame transforms (sfu/e2ee.worker.ts): `rtctransform` events, or `{sframe, readable,
 //   writable, port}` where only Chromium's older encoded streams exist.
+// - Signature checks of a batch (verify_pool.ts), for the ACL evaluator, which runs them across
+//   copies of this worker. In: `{verify: {id, jobs, base}}`; out: `{verified: {id, ok}}`.
 
 interface HashJob {
   id: number
@@ -40,6 +50,15 @@ rules.catch(() => {})
 const RULES_FAILED = 'The permission rules could not load'
 const rooms = new Map<string, AclRoom>()
 const opts: Partial<AdmitOpts> = {}
+// The evaluator's pool of signature checkers, copies of this worker made when a batch needs them.
+let pool: VerifyPool | null = null
+const cores = () => (self as unknown as { navigator?: { hardwareConcurrency?: number } }).navigator
+const poolFor = (base: string) =>
+  verifyPool(
+    () => new Worker((self as unknown as { location: Location }).location.href) as VerifyWorker,
+    poolSize(cores()?.hardwareConcurrency),
+    base
+  )
 
 const hash = ({ id, file }: HashJob) => {
   let last = 0
@@ -60,9 +79,19 @@ let mls: Engine | null = null
 const scope = self as unknown as { onrtctransform: ((e: TransformEvent) => void) | null }
 scope.onrtctransform = onTransform
 
-self.onmessage = (e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unknown }>) => {
+type VerifyJob = { verify: { id: number; jobs: SigJob[]; base?: string } }
+
+self.onmessage = (
+  e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unknown } | VerifyJob>
+) => {
   const m = e.data
-  if (isFrameJob(m)) {
+  if ('verify' in m) {
+    const { id, jobs, base } = m.verify
+    void cryptoReady(base === undefined ? undefined : cryptoModule(base)).then(
+      () => post({ verified: { id, ok: jobs.map(runSigJob) } } satisfies Verified),
+      (err: unknown) => post({ verified: { id, err: String(err) } } satisfies Verified)
+    )
+  } else if (isFrameJob(m)) {
     if (m.readable && m.writable) runFrameJob(m, { readable: m.readable, writable: m.writable })
   } else if ('e2ee' in m) serve((mls ??= engine()), m, post)
   else if ('op' in m && m.op === 'rules') {
@@ -70,9 +99,11 @@ self.onmessage = (e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unkno
       () => {}
     )
     rules.catch(() => post({ id: 0, err: RULES_FAILED }))
+    pool?.end()
+    pool = typeof Worker === 'undefined' ? null : poolFor(m.base)
   } else if ('op' in m)
     void rules.then(
-      () => serveAcl(rooms, m, post, opts),
+      () => serveAcl(rooms, m, post, opts, pool),
       () => post({ id: m.id, err: RULES_FAILED })
     )
   else if ('kdf' in m) void runKdfJob(m, post)

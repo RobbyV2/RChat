@@ -67,9 +67,11 @@ import {
   claimedId2,
   contentEvOf,
   validate2,
+  validateMany,
   type CheckedWire2,
   type WireV2,
 } from './event_v2'
+import type { SigJob } from './keys'
 import type { Proven } from './proven'
 import { AGREED } from './limits'
 import { digestOf, parseStoredEval, type StoredEval } from './eval_store'
@@ -822,6 +824,42 @@ export class AclRoom {
   // The wire checks of events from a peer, in order, as the page makes them (server/receive.ts
   // checkWire): before the genesis only the genesis is judged, and a genesis among them gives
   // the rules the rest are checked under.
+  // `checkWires` with the signatures checked at once by `verify`, once the rules are known.
+  async checkWiresBy(
+    raws: readonly unknown[],
+    verify: (jobs: SigJob[]) => Promise<boolean[]>
+  ): Promise<WireCheck[]> {
+    const rules = this.r.rules
+    if (typeof rules !== 'number') return this.checkWires(raws)
+    const genesisOf = (raw: unknown) => {
+      const ev = typeof raw === 'object' && raw !== null ? (raw as { ev?: unknown }).ev : undefined
+      return typeof ev === 'object' && ev !== null && (ev as { t?: unknown }).t === 'genesis'
+    }
+    const items = raws.map(raw =>
+      genesisOf(raw) ? { raw, srv: null } : { raw, srv: this.srv, rules }
+    )
+    const out = await validateMany(items, verify)
+    return out.map((v, i): WireCheck => {
+      const id = claimedId2(raws[i])
+      if (!v.ok || (items[i].srv === null && v.id !== this.srv))
+        return { ok: false, later: false, id }
+      return { ok: true, id: v.id, wire: v.wire }
+    })
+  }
+
+  // Checks the signatures of the adopted checkpoint's events at once by `verify`, for the steps of
+  // its verification to take.
+  async preverify(verify: (jobs: SigJob[]) => Promise<boolean[]>) {
+    const run = this.cpRun
+    if (!run || run.checked) return
+    const srv = run.t.cp.srv
+    const checked = await validateMany(
+      run.t.events.map((raw, i) => ({ raw, srv: i === 0 ? null : srv, rules: run.rules })),
+      verify
+    )
+    if (this.cpRun === run) run.checked ??= checked
+  }
+
   checkWires(raws: readonly unknown[]): WireCheck[] {
     let rules: unknown = this.r.rules
     return raws.map((raw): WireCheck => {

@@ -24,6 +24,8 @@ import type { CheckedWire2 } from './event_v2'
 import type { StoredEval } from './eval_store'
 import type { CpRefusal } from './acl/checkpoint'
 import type { Signed, Verified, Verify } from './acl_room_checkpoint'
+import type { SigJob } from './keys'
+import type { VerifyPool } from './verify_pool'
 
 // Where the ACL evaluator of P2P servers runs. In the browser a Web Worker keeps an AclRoom per
 // room (its index, evaluation and merge caches), so an evaluation never blocks the page; elsewhere
@@ -312,11 +314,32 @@ export const serveAcl = (
   rooms: Map<string, AclRoom>,
   m: HostRequest,
   post: (r: HostReply) => void,
-  opts: Partial<AdmitOpts>
+  opts: Partial<AdmitOpts>,
+  pool?: VerifyPool | null
 ) => {
   if (m.op === 'rules') return
   if (m.op === 'local') {
     opts.local = m.local
+    return
+  }
+  // With a pool, a batch's signatures are checked across it: wire checks, and the events of a
+  // checkpoint before its first verification step.
+  const r = rooms.get('room' in m ? m.room : '')
+  const verify = pool ? (jobs: SigJob[]) => pool.verify(jobs) : null
+  const fail = (err: unknown) =>
+    post({ id: m.id, err: err instanceof Error ? err.message : String(err) })
+  if (verify && r && m.op === 'check') {
+    void r.checkWiresBy(m.raws, verify).then(ok => post({ id: m.id, ok }), fail)
+    return
+  }
+  if (verify && r && m.op === 'verifyStep') {
+    void r.preverify(verify).then(() => {
+      try {
+        post({ id: m.id, ok: runRequest(rooms, m, opts) })
+      } catch (err) {
+        fail(err)
+      }
+    }, fail)
     return
   }
   try {

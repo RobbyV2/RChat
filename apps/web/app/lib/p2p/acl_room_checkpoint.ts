@@ -24,7 +24,14 @@ import type { Ix } from './acl/reach'
 import { aclContentOk, knownRules, type AclEv, type Cls, type Rank, type Rec } from './acl/rules'
 import { canonicalSummary, type Summary } from './acl/summary'
 import type { ContentEv } from './acl/visibility'
-import { aclEvOf, claimedId2, unsigned2, validate2, type CheckedWire2 } from './event_v2'
+import {
+  aclEvOf,
+  claimedId2,
+  unsigned2,
+  validate2,
+  type Checked2,
+  type CheckedWire2,
+} from './event_v2'
 import type { AclRoom, Fresh } from './acl_room'
 
 // Checkpoints in the room: the signer's pass, adoption, and the joiner's background
@@ -112,6 +119,8 @@ export class CpRun {
   provA: { id: string; w: CheckedWire2 }[] = []
   provC = new Set<string>()
   state: Verify = 'verifying'
+  // Each event's wire checks, when made for the whole transfer at once (acl_room.ts preverify).
+  checked: Checked2[] | null = null
   constructor(
     readonly t: Transfer,
     readonly rules: number,
@@ -249,7 +258,7 @@ export function verifyStep(run: CpRun, budget: number): Verify | null {
     mismatch: { signer: t.cp.signer, dev: t.cp.dev, first },
   })
   for (; run.at < end; run.at++) {
-    const v = validate2(t.events[run.at], run.at === 0 ? null : srv, rules)
+    const v = run.checked?.[run.at] ?? validate2(t.events[run.at], run.at === 0 ? null : srv, rules)
     if (!v.ok) return lie(claimedId2(t.events[run.at]) ?? '')
     const out = ver.receiveAcl(v.id, v.wire, Infinity)
     if (out.s !== 'A') return lie(v.id)
