@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { GATE } from '../../../public/worklets/mic_gate.js'
-import { deviceMic, gateConfig, RAW_MIC, type MicSettings } from '../mic'
+import {
+  deviceMic,
+  gateConfig,
+  micConstraints,
+  RAW_MIC,
+  useNoiseState,
+  type MicSettings,
+} from '../mic'
 import { meterAt } from '../mic_test'
 import { DEFAULT_VOICE_INPUT, type Sensitivity, type VoiceInput } from '../voice_input'
 
@@ -15,16 +22,15 @@ const settings = (input: VoiceInput): MicSettings => ({
   subscribe: () => () => {},
 })
 
-// A microphone that counts its captures and stops.
+// A microphone that counts its captures and stops, and keeps what each was asked for.
 const fakeMic = () => {
-  const made: { stopped: boolean }[] = []
-  const nav = { mediaDevices: { getUserMedia: () => {} } }
-  nav.mediaDevices.getUserMedia = () => {
-    const track = { stopped: false, stop: () => void (track.stopped = true) }
+  const made: { stopped: boolean; asked: unknown }[] = []
+  const getUserMedia = (asked: unknown) => {
+    const track = { stopped: false, asked, stop: () => void (track.stopped = true) }
     made.push(track)
     return Promise.resolve({ getTracks: () => [track] })
   }
-  return { made, nav }
+  return { made, nav: { mediaDevices: { getUserMedia } } }
 }
 
 const g = globalThis as unknown as Record<string, unknown>
@@ -48,7 +54,39 @@ describe('what the setting asks of the gate', () => {
   })
 })
 
+describe('what the browser is asked for', () => {
+  test('its own noise suppression, unless a model does it or the choice is none', () => {
+    expect(micConstraints('browser')).toBe(true)
+    for (const choice of ['rnnoise', 'speex', 'gtcrn', 'off'] as const)
+      expect(micConstraints(choice)).toEqual({ noiseSuppression: false })
+  })
+})
+
 describe("a call's microphone", () => {
+  test('a model that cannot start here gives way to the browser, and the choice shows as failed', async () => {
+    const { made, nav } = fakeMic()
+    g.navigator = nav
+    g.AudioContext = undefined
+    useNoiseState.setState({ failed: [] })
+    const mic = await deviceMic(settings({ ...DEFAULT_VOICE_INPUT, noise: 'rnnoise' })).capture()
+    expect(made.map(t => t.asked)).toEqual([
+      { audio: { noiseSuppression: false } },
+      { audio: true },
+    ])
+    expect(made.map(t => t.stopped)).toEqual([true, false])
+    expect(mic.stream.getTracks()[0] === (made[1] as unknown)).toBe(true)
+    expect(useNoiseState.getState().failed).toEqual(['rnnoise'])
+    useNoiseState.setState({ failed: [] })
+  })
+
+  test('no suppression at all is the capture itself, asked without it', async () => {
+    const { made, nav } = fakeMic()
+    g.navigator = nav
+    const mic = await deviceMic(settings({ ...DEFAULT_VOICE_INPUT, noise: 'off' })).capture()
+    expect(made.map(t => t.asked)).toEqual([{ audio: { noiseSuppression: false } }])
+    expect(mic.stream.getTracks()[0] === (made[0] as unknown)).toBe(true)
+  })
+
   test('is the capture itself while sensitivity is off, and stopping it ends the capture', async () => {
     const { made, nav } = fakeMic()
     g.navigator = nav

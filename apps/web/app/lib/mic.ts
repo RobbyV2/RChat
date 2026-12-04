@@ -1,12 +1,15 @@
 import { create } from 'zustand'
 import { thresholdOf } from '../../public/worklets/mic_gate.js'
+import { appAsset, type AppAsset } from './api/public'
 import { getBasePath } from './basePath'
 import type { Cancel } from './clock'
 import { micGate } from './mic_gate'
-import type { VoiceInput } from './voice_input'
+import { time } from './platform/time'
+import { noiseModel, type NoiseChoice, type NoiseModel, type VoiceInput } from './voice_input'
 
-// The microphone of a call. With input sensitivity on, its audio passes a gate (an audio
-// worklet) before it is sent; otherwise the call sends what the device captures.
+// The microphone of a call. As captured, or through an audio graph on the way to the call: a
+// noise suppression model that runs on this device, then the input sensitivity gate. Both are
+// audio worklets the instance serves.
 
 export interface Mic {
   stream: MediaStream
@@ -19,8 +22,13 @@ export interface MicSource {
   capture(): Promise<Mic>
 }
 
-const capture = async (): Promise<Mic> => {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+// What the browser is asked for: its own noise suppression, unless a model takes its place or
+// the choice is none. Echo cancellation and gain control stay as the browser has them.
+export const micConstraints = (noise: NoiseChoice): true | MediaTrackConstraints =>
+  noise === 'browser' ? true : { noiseSuppression: false }
+
+const capture = async (noise: NoiseChoice = 'browser'): Promise<Mic> => {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(noise) })
   return {
     stream,
     stop: () => {
@@ -30,7 +38,7 @@ const capture = async (): Promise<Mic> => {
 }
 
 // The microphone as captured, for calls outside a device's settings (tests).
-export const RAW_MIC: MicSource = { capture }
+export const RAW_MIC: MicSource = { capture: () => capture() }
 
 // What the device's voice input setting asks of the gate.
 export const gateConfig = (input: VoiceInput) => ({
@@ -50,6 +58,13 @@ export interface MicLevel {
 // The level of the microphone that last passed a gate on this device; null while none does.
 export const useMicLevel = create<{ level: MicLevel | null }>(() => ({ level: null }))
 
+// The noise models that did not start on this device since the app loaded.
+export const useNoiseState = create<{ failed: readonly NoiseModel[] }>(() => ({ failed: [] }))
+
+// Whether this device can run a noise model at all.
+export const noiseSupported = () =>
+  typeof AudioWorkletNode === 'function' && typeof WebAssembly === 'object'
+
 // The device's voice input setting, as a call's microphone follows it.
 export interface MicSettings {
   settings(): VoiceInput
@@ -57,17 +72,73 @@ export interface MicSettings {
 }
 
 const GATE_URL = () => `${getBasePath()}/worklets/mic_gate.js`
+// The models run at this rate.
+const MODEL_RATE = 48_000
 
-// Puts the gate between `mic` and the call. Null where the browser has no audio worklets or
-// the audio graph does not start: the call then sends the microphone as it is.
-export async function gated(
+const NOISE_NODE: Record<NoiseModel, string> = {
+  rnnoise: '@sapphi-red/web-noise-suppressor/rnnoise',
+  speex: '@sapphi-red/web-noise-suppressor/speex',
+  gtcrn: '@sapphi-red/web-noise-suppressor/gtcrn',
+}
+
+// A module that validates only where WebAssembly has SIMD.
+const SIMD_PROBE = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15,
+  253, 98, 11,
+])
+
+const moduleOf = (model: NoiseModel): AppAsset =>
+  model === 'rnnoise' && WebAssembly.validate(SIMD_PROBE) ? 'rnnoiseSimd' : model
+
+// The node of `model` in `context`: its worklet and its module, both from this instance.
+async function suppressor(context: AudioContext, model: NoiseModel): Promise<AudioWorkletNode> {
+  if (context.sampleRate !== MODEL_RATE) throw new Error('The models run at 48 kHz')
+  const [response] = await Promise.all([
+    appAsset(moduleOf(model)).send(),
+    context.audioWorklet.addModule(`${getBasePath()}/noise/${model}.js`),
+  ])
+  if (!response.ok) throw new Error('The model is not served here')
+  const wasmBinary = await response.arrayBuffer()
+  await WebAssembly.compile(wasmBinary)
+  return new AudioWorkletNode(context, NOISE_NODE[model], {
+    numberOfInputs: 1,
+    numberOfOutputs: 1,
+    outputChannelCount: [1],
+    channelCount: 1,
+    channelCountMode: 'explicit',
+    processorOptions: { maxChannels: 1, wasmBinary },
+  })
+}
+
+const peak = (tap: AnalyserNode) => {
+  const samples = new Float32Array(tap.fftSize)
+  tap.getFloatTimeDomainData(samples)
+  return samples.reduce((top, sample) => Math.max(top, Math.abs(sample)), 0)
+}
+
+// How long a model may give nothing but silence for a microphone that is not silent, looked at
+// twice, before the audio goes around it.
+const STUCK_MS = 1500
+
+const audioContext = (): AudioContext | null => {
+  if (typeof AudioContext !== 'function' || typeof AudioWorkletNode !== 'function') return null
+  try {
+    return new AudioContext({ latencyHint: 'interactive', sampleRate: MODEL_RATE })
+  } catch {
+    return new AudioContext({ latencyHint: 'interactive' })
+  }
+}
+
+// Puts `mic` through the audio graph: the noise model of the setting first, where one is chosen
+// and starts (`model` says so), then the gate. Null where the browser has no audio worklets or
+// the graph does not run: the call then sends the microphone as it is.
+export async function processed(
   mic: Mic,
   from: MicSettings,
   onLevel: (level: MicLevel | null) => void
-): Promise<Mic | null> {
-  const Context = typeof AudioContext === 'function' ? AudioContext : null
-  if (!Context || typeof AudioWorkletNode !== 'function') return null
-  const context = new Context({ latencyHint: 'interactive' })
+): Promise<{ mic: Mic; model: boolean } | null> {
+  const context = audioContext()
+  if (!context) return null
   try {
     await context.audioWorklet.addModule(GATE_URL())
     if (context.state !== 'running') await context.resume()
@@ -79,6 +150,8 @@ export async function gated(
     void context.close()
     return null
   }
+  const wanted = noiseModel(from.settings().noise)
+  const model = wanted ? await suppressor(context, wanted).catch(() => null) : null
   const source = context.createMediaStreamSource(mic.stream)
   const gate = new AudioWorkletNode(context, 'rchat-mic-gate', {
     numberOfInputs: 1,
@@ -89,7 +162,32 @@ export async function gated(
     processorOptions: gateConfig(from.settings()),
   })
   const out = context.createMediaStreamDestination()
-  source.connect(gate).connect(out)
+  let watch: Cancel | null = null
+  if (model) {
+    const [before, after] = [context.createAnalyser(), context.createAnalyser()]
+    source.connect(before)
+    source.connect(model).connect(gate)
+    model.connect(after)
+    let silent = 0
+    const look = () => {
+      silent = peak(before) > 1e-4 && peak(after) === 0 ? silent + 1 : 0
+      if (silent < 2) {
+        watch = silent ? time().after(STUCK_MS, look) : null
+        return
+      }
+      // The model gives nothing: the audio goes around it, and the choice shows as failed.
+      watch = null
+      source.disconnect(model)
+      model.disconnect()
+      source.connect(gate)
+      if (wanted)
+        useNoiseState.setState(s => ({
+          failed: s.failed.includes(wanted) ? s.failed : [...s.failed, wanted],
+        }))
+    }
+    watch = time().after(STUCK_MS, look)
+  } else source.connect(gate)
+  gate.connect(out)
   gate.port.onmessage = ({ data }: MessageEvent<MicLevel & { type: string }>) => {
     if (data.type === 'level')
       onLevel({ rms: data.rms, threshold: data.threshold, open: data.open })
@@ -98,33 +196,60 @@ export async function gated(
     gate.port.postMessage({ type: 'config', ...gateConfig(from.settings()) })
   )
   return {
-    stream: out.stream,
-    stop: () => {
-      off()
-      gate.port.postMessage({ type: 'stop' })
-      gate.port.onmessage = null
-      source.disconnect()
-      gate.disconnect()
-      for (const track of out.stream.getTracks()) track.stop()
-      mic.stop()
-      void context.close()
-      onLevel(null)
+    model: model !== null,
+    mic: {
+      stream: out.stream,
+      stop: () => {
+        off()
+        watch?.()
+        gate.port.postMessage({ type: 'stop' })
+        gate.port.onmessage = null
+        model?.port.postMessage('destroy')
+        source.disconnect()
+        model?.disconnect()
+        gate.disconnect()
+        for (const track of out.stream.getTracks()) track.stop()
+        mic.stop()
+        void context.close()
+        onLevel(null)
+      },
     },
   }
 }
 
-// The microphone of this device's calls: gated when the setting asks for it as the call starts.
-// A gate that is there follows the setting while the call runs; one that was not asked for at
-// the start comes with the next call.
+// The microphone as the device's setting has it now. A call sends the capture itself when
+// neither a model nor the gate is asked for; `always` builds the graph anyway, for a meter. A
+// model that does not start gives way to the browser's own suppression.
+export async function captureFor(
+  from: MicSettings,
+  always: boolean,
+  onLevel: (level: MicLevel | null) => void
+): Promise<Mic> {
+  const input = from.settings()
+  const model = noiseModel(input.noise)
+  const graph = always || model !== null || gateConfig(input).apply
+  const mic = await capture(input.noise)
+  if (!graph) return mic
+  const built = await processed(mic, from, onLevel).catch(() => null)
+  if (model === null || built?.model) return built?.mic ?? mic
+  useNoiseState.setState(s => ({
+    failed: s.failed.includes(model) ? s.failed : [...s.failed, model],
+  }))
+  ;(built?.mic ?? mic).stop()
+  const plain = await capture('browser')
+  if (!always && !gateConfig(input).apply) return plain
+  const browser: MicSettings = {
+    settings: () => ({ ...from.settings(), noise: 'browser' }),
+    subscribe: changed => from.subscribe(changed),
+  }
+  const again = await processed(plain, browser, onLevel).catch(() => null)
+  return again?.mic ?? plain
+}
+
+// The microphone of this device's calls. What a call started with stays for the call, except
+// the gate: once it is there it follows the setting while the call runs.
 export const deviceMic = (from: MicSettings): MicSource => ({
-  capture: async () => {
-    const mic = await capture()
-    if (!gateConfig(from.settings()).apply) return mic
-    const through = await gated(mic, from, level => useMicLevel.setState({ level })).catch(
-      () => null
-    )
-    return through ?? mic
-  },
+  capture: () => captureFor(from, false, level => useMicLevel.setState({ level })),
 })
 
 // The microphone source of every call on this device.

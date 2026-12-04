@@ -29,6 +29,8 @@ The site, server or voice channel can turn cameras and screen sharing off separa
 
 Settings → General → Input mode chooses between voice activity, where the microphone sends while you are in a call, and push to talk, where it sends while you hold a key.
 
+**Noise suppression** chooses what cleans the microphone. **Browser** is the browser's own suppression and the default. **RNNoise**, **Speex** and **GTCRN** run on your device before the audio is sent; the instance serves them as audio worklets and WebAssembly, and they need a browser with both. Where one does not start, the setting says "Not available on this device" and calls use the browser's suppression. **Off** sends the microphone as it is. A change during a call starts with the next call.
+
 In voice activity, **Input sensitivity** decides how loud the microphone must be to send. **Off** sends everything it picks up. **Automatic** sends when you are louder than the room: the threshold is three times the quiet level of the last 2 seconds. **Manual** sends above the level of the **Sensitivity** slider (0 to 100). The gate stays open for 180 ms after you stop. It needs a browser with audio worklets. Turned on during a call that started without it, it starts with the next call.
 
 **Test microphone** captures the microphone with these settings, plays back what it would send, and shows a meter: the bar is the level, the mark is the threshold, and the bar turns green while the microphone would send.

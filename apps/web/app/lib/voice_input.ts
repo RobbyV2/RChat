@@ -85,6 +85,27 @@ export interface Sensitivity {
 
 export const DEFAULT_SENSITIVITY: Sensitivity = { mode: 'off', level: 50 }
 
+// What cleans noise out of the microphone: the browser's own suppression, a model that runs on
+// this device before the audio is sent, or nothing.
+export const NOISE_MODELS = ['rnnoise', 'speex', 'gtcrn'] as const
+export type NoiseModel = (typeof NOISE_MODELS)[number]
+export const NOISE_KINDS = ['browser', ...NOISE_MODELS, 'off'] as const
+export type NoiseChoice = (typeof NOISE_KINDS)[number]
+
+export const NOISE_CHOICES: readonly { value: NoiseChoice; label: string }[] = [
+  { value: 'browser', label: 'Browser' },
+  { value: 'rnnoise', label: 'RNNoise' },
+  { value: 'speex', label: 'Speex' },
+  { value: 'gtcrn', label: 'GTCRN' },
+  { value: 'off', label: 'Off' },
+]
+
+export const DEFAULT_NOISE: NoiseChoice = 'browser'
+
+// The model a choice names, or null for the browser's suppression and for none.
+export const noiseModel = (choice: NoiseChoice): NoiseModel | null =>
+  choice === 'browser' || choice === 'off' ? null : choice
+
 export interface VoiceInput {
   mode: InputMode
   release: ReleaseDelay
@@ -93,6 +114,7 @@ export interface VoiceInput {
   direct: boolean
   binds: Binds
   sensitivity: Sensitivity
+  noise: NoiseChoice
 }
 
 const modKey = (code: string, apple: boolean): KeyBind => ({
@@ -122,6 +144,7 @@ export const DEFAULT_VOICE_INPUT: VoiceInput = {
   direct: false,
   binds: defaultBinds(),
   sensitivity: DEFAULT_SENSITIVITY,
+  noise: DEFAULT_NOISE,
 }
 
 const bindList = opt(arr(bindSchema, { max: MAX_BINDS }))
@@ -146,6 +169,7 @@ const stored = obj({
     disconnect: bindList,
   }),
   sensitivity: opt(obj({ mode: choice(...SENSITIVITY_MODES), level: int({ min: 0, max: 100 }) })),
+  noise: opt(choice(...NOISE_KINDS)),
 }).map((r): VoiceInput => ({
   mode: r.mode,
   release: (RELEASE_DELAYS as readonly number[]).includes(r.release)
@@ -155,6 +179,7 @@ const stored = obj({
   direct: r.direct ?? false,
   binds: fillBinds(r.binds),
   sensitivity: r.sensitivity ?? DEFAULT_SENSITIVITY,
+  noise: r.noise ?? DEFAULT_NOISE,
 }))
 
 export const VOICE_INPUT = defineSetting<VoiceInput>({
@@ -170,6 +195,7 @@ export const VOICE_INPUT = defineSetting<VoiceInput>({
       direct: v.direct,
       binds: v.binds,
       sensitivity: v.sensitivity,
+      noise: v.noise,
     }),
     DEFAULT_VOICE_INPUT
   ),

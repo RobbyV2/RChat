@@ -60,6 +60,7 @@ deploy/k8s/secrets.env
 
 # WASM build output
 /apps/web/public/wasm/
+/apps/web/public/noise/
 
 # Docs build output and generated reference pages
 /docs/dist/

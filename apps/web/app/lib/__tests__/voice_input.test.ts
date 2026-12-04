@@ -21,6 +21,7 @@ import {
   withMode,
   type KeyPress,
   type VoiceInput,
+  noiseModel,
 } from '../voice_input'
 
 const press = (code: string, mods: Partial<Omit<KeyPress, 'code'>> = {}): KeyPress => ({
@@ -135,6 +136,24 @@ describe('voice input settings', () => {
     })
     const odd = { ...older, sensitivity: { mode: 'loud', level: 500 } }
     expect(VOICE_INPUT.decode(JSON.stringify(odd))).toEqual(DEFAULT_VOICE_INPUT)
+  })
+
+  test('the noise suppression choice is kept, and a setting saved without one uses the browser', () => {
+    const set = { ...DEFAULT_VOICE_INPUT, noise: 'rnnoise' as const }
+    expect(VOICE_INPUT.decode(VOICE_INPUT.encode(set)).noise).toBe('rnnoise')
+    const { noise: _dropped, ...older } = JSON.parse(VOICE_INPUT.encode(set)!) as Record<
+      string,
+      unknown
+    >
+    expect(VOICE_INPUT.decode(JSON.stringify(older)).noise).toBe('browser')
+    expect(VOICE_INPUT.decode(JSON.stringify({ ...older, noise: 'krisp' }))).toEqual(
+      DEFAULT_VOICE_INPUT
+    )
+    expect([noiseModel('browser'), noiseModel('off'), noiseModel('gtcrn')]).toEqual([
+      null,
+      null,
+      'gtcrn',
+    ])
   })
 
   test('push to talk needs a key', () => {

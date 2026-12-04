@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { copyNoiseAssets } from './noise_assets.mjs'
+
+// The noise suppression models are served with the app's other public files.
+copyNoiseAssets(fileURLToPath(new URL('./public/noise', import.meta.url)))
 
 const staticExport = process.env.STATIC_EXPORT === 'true'
 const appMode = process.env.APP_MODE || 'full'

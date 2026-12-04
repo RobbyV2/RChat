@@ -42,6 +42,7 @@
     "zustand": "^5.0.16"
   },
   "devDependencies": {
+    "@sapphi-red/web-noise-suppressor": "0.4.2",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^26.6.5",
     "@types/react": "^19.3.0",

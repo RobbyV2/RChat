@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Plus, X } from 'lucide-react'
 import type { Cancel } from '../lib/clock'
-import { useMicLevel, type MicLevel } from '../lib/mic'
+import { noiseSupported, useMicLevel, useNoiseState, type MicLevel } from '../lib/mic'
 import { micGate } from '../lib/mic_gate'
 import { meterAt, startMicTest, stopMicTest, useMicTest } from '../lib/mic_test'
 import { useCallClaim } from '../lib/client/react'
@@ -25,7 +25,9 @@ import {
 } from '../lib/voice_keys'
 import {
   INPUT_MODE_CHOICES,
+  NOISE_CHOICES,
   SENSITIVITY_CHOICES,
+  noiseModel,
   MAX_BINDS,
   RECORDING,
   RELEASE_DELAYS,
@@ -40,6 +42,7 @@ import {
   actionsFor,
   type Bind,
   type Recording,
+  type NoiseChoice,
   type ReleaseDelay,
   type Sensitivity,
   type SensitivityMode,
@@ -527,6 +530,41 @@ function MicTest() {
   )
 }
 
+const NOISE_HINT: Record<NoiseChoice, string> = {
+  browser: "Your browser's own noise suppression.",
+  rnnoise: 'A model on this device cleans the microphone before it is sent.',
+  speex: 'A light filter on this device cleans the microphone before it is sent.',
+  gtcrn: 'A model on this device cleans the microphone before it is sent.',
+  off: 'The microphone is sent as it is.',
+}
+
+export const NOISE_UNAVAILABLE = 'Not available on this device'
+
+// What cleans noise out of the microphone. A choice that cannot run here says so, and calls
+// then use the browser's own suppression.
+function NoiseSettings({ input, save }: { input: VoiceInput; save: (next: VoiceInput) => void }) {
+  const failed = useNoiseState(s => s.failed)
+  const inCall = useCallClaim() !== null
+  const model = noiseModel(input.noise)
+  const unavailable = model !== null && (!noiseSupported() || failed.includes(model))
+  return (
+    <SettingNotes>
+      <Choice
+        label="Noise suppression"
+        value={input.noise}
+        options={NOISE_CHOICES}
+        onChange={noise => save({ ...input, noise })}
+      />
+      <p className="text-xs text-on-surface-variant" data-noise-hint>
+        {unavailable
+          ? `${NOISE_UNAVAILABLE}. Calls use your browser's noise suppression.`
+          : NOISE_HINT[input.noise]}
+        {inCall ? ' A change starts with your next call.' : ''}
+      </p>
+    </SettingNotes>
+  )
+}
+
 // How loud the microphone must be to send in voice activity, with a test of it.
 function SensitivitySettings({
   input,
@@ -620,7 +658,13 @@ export function VoiceInputSetting() {
           />
         </SettingNotes>
       )}
+      <NoiseSettings input={input} save={save} />
       {!ptt && <SensitivitySettings input={input} save={save} />}
+      {ptt && (
+        <SettingNotes>
+          <MicTest />
+        </SettingNotes>
+      )}
       <SettingNotes>
         <p className={sectionCls}>Voice keybinds</p>
         {actionsFor(input.mode).map(action => (

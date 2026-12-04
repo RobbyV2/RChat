@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { gated, type Mic, type MicLevel, type MicSettings } from './mic'
+import { captureFor, type Mic, type MicLevel, type MicSettings } from './mic'
 import { mediaError } from './rules'
 
 // A test of this device's microphone with its voice input setting: what it would send is
@@ -26,38 +26,30 @@ export function stopMicTest() {
   useMicTest.setState(IDLE)
 }
 
-// Captures the microphone, passes it through the gate as the setting has it, and plays the
-// result. A start while one runs begins again.
+// Captures the microphone as the setting has it (its noise suppression and its gate), measures
+// it and plays the result. A start while one runs begins again.
 export async function startMicTest(from: MicSettings) {
   stopMicTest()
   const mine = attempt
   useMicTest.setState({ running: true, level: null, error: null })
   let mic: Mic
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    mic = {
-      stream,
-      stop: () => {
-        for (const track of stream.getTracks()) track.stop()
-      },
-    }
+    mic = await captureFor(from, true, level => {
+      if (mine === attempt && level) useMicTest.setState({ level })
+    })
   } catch (e) {
     if (mine === attempt)
       useMicTest.setState({ ...IDLE, error: mediaError(e, 'microphone', 'test it').message })
     return
   }
-  const through = await gated(mic, from, level => {
-    if (mine === attempt && level) useMicTest.setState({ level })
-  }).catch(() => null)
-  const heard = through ?? mic
-  if (mine !== attempt) return heard.stop()
+  if (mine !== attempt) return mic.stop()
   const player = new Audio()
-  player.srcObject = heard.stream
+  player.srcObject = mic.stream
   void player.play().catch(() => {})
   stop = () => {
     player.pause()
     player.srcObject = null
-    heard.stop()
+    mic.stop()
   }
 }
 

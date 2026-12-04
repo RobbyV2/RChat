@@ -12,6 +12,11 @@ const INSTANCE_PATHS = {
 
 const ASSETS = {
   fieldNotes: '/app-examples/field-notes.json',
+  // The noise suppression models: one module each, and one for devices with SIMD.
+  rnnoise: '/noise/rnnoise.wasm',
+  rnnoiseSimd: '/noise/rnnoise_simd.wasm',
+  speex: '/noise/speex.wasm',
+  gtcrn: '/noise/gtcrn.wasm',
 } as const
 
 export type InstanceDocumentPath = keyof typeof INSTANCE_PATHS

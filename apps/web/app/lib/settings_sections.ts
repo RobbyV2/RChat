@@ -198,7 +198,7 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     {
       id: 'user_voice_input',
       label: 'Input mode',
-      line: 'Voice activity or push to talk, input sensitivity, a microphone test and the voice keys.',
+      line: 'Voice activity or push to talk, noise suppression, input sensitivity, a microphone test and the voice keys.',
       keywords: [
         'push to talk',
         'ptt',
@@ -214,6 +214,8 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
         'input sensitivity',
         'microphone test',
         'mic test',
+        'noise suppression',
+        'rnnoise',
       ],
     },
     {
