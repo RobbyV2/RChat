@@ -62,6 +62,23 @@ export async function check(cx: ServerCtx, room: string, raw: unknown): Promise<
   return v.ok ? { ...v, wire: v.wire as unknown as CheckedWire, revoked: false } : v
 }
 
+// The checks of a whole answer, made by the room's evaluator off the page (null: not held there
+// yet, checked here one by one).
+export async function checkAll(
+  cx: ServerCtx,
+  room: string,
+  raws: unknown[]
+): Promise<Check[] | null> {
+  const r = cx.rooms.get(room)
+  if (!r || r.legacy) return null
+  await cx.ensureRt(room).loading
+  const out = await cx.host.check(room, raws)
+  return (
+    out &&
+    out.map(v => (v.ok ? { ...v, wire: v.wire as unknown as CheckedWire, revoked: false } : v))
+  )
+}
+
 export function insert(
   cx: ServerCtx,
   room: string,

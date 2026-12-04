@@ -15,6 +15,7 @@ import {
   type PlanReq,
   type Judged,
   type Shown,
+  type WireCheck,
 } from './acl_room'
 import type { AdmitOpts } from './acl/admit'
 import type { EvalLimits } from './acl/rules'
@@ -43,6 +44,8 @@ export interface AclHost {
   ): Promise<Loaded>
   // The current evaluation to store, when it changed since the last one.
   evalOut(room: string): Promise<StoredEval | null>
+  // The wire checks of events from a peer (null: the room isn't held here).
+  check(room: string, raws: unknown[]): Promise<WireCheck[] | null>
   // `later`: the reply carries no delta; the page asks for it once a run of events is in (`delta`).
   acl(room: string, id: string, w: CheckedWire2, now: number, later?: boolean): Promise<Decided>
   delta(room: string): Promise<SumDelta | null>
@@ -110,6 +113,7 @@ export type HostRequest =
       ev?: unknown
     }
   | { id: number; op: 'evalOut'; room: string }
+  | { id: number; op: 'check'; room: string; raws: unknown[] }
   | {
       id: number
       op: 'acl'
@@ -189,6 +193,8 @@ export const runRequest = (
     }
     case 'evalOut':
       return rooms.get(m.room)?.evalOut() ?? null
+    case 'check':
+      return rooms.get(m.room)?.checkWires(m.raws) ?? null
     case 'acl': {
       const r = roomOf(rooms, m.room, opts)
       const out = r.receiveAcl(m.ev, m.w, m.now)
@@ -306,6 +312,9 @@ export abstract class HostBase implements AclHost {
   }
   evalOut(room: string) {
     return this.call<StoredEval | null>({ op: 'evalOut', room })
+  }
+  check(room: string, raws: unknown[]) {
+    return this.call<WireCheck[] | null>({ op: 'check', room, raws })
   }
   acl(room: string, ev: string, w: CheckedWire2, now: number, later = false) {
     return this.call<Decided>({ op: 'acl', room, ev, w, now, ...(later ? { later } : {}) })

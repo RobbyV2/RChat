@@ -105,6 +105,8 @@ export interface SyncDeps {
   strict?: boolean
   // Checks an event from a peer (DMs: the two members and their devices).
   check?: (link: Link, raw: unknown) => Promise<Check>
+  // Servers: the checks of a whole answer at once, off the page (null: check one by one).
+  checkAll?: (link: Link, raws: unknown[]) => Promise<Check[] | null>
   claimedId?: (raw: unknown) => string | null
   // Stores a checked event (DMs: insertEvent with the conversation's caps).
   insert?: (link: Link, id: string, wire: CheckedWire, receivedAt: number) => Promise<Inserted>
@@ -912,12 +914,16 @@ export class Sync {
         : this.deps.insert
           ? this.deps.insert(link, id, wire, now)
           : this.insertDm(link, id, wire, now)
+    const checks = this.deps.checkAll ? await this.deps.checkAll(link, raw).catch(() => null) : null
     try {
-      for (const r of raw) {
+      for (let i = 0; i < raw.length; i++) {
+        const r = raw[i]
         if (link.closed) break
         let v: Check
         try {
-          v = this.deps.check ? await this.deps.check(link, r) : await this.checkDm(link, r)
+          v =
+            checks?.[i] ??
+            (this.deps.check ? await this.deps.check(link, r) : await this.checkDm(link, r))
         } catch {
           v = { ok: false, later: true, id: claimedId(r) }
         }

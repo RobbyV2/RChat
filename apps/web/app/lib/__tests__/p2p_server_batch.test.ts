@@ -132,3 +132,32 @@ describe('batched P2P summaries', () => {
     expect(c.servers.sumOf(room)).toEqual(b.servers.sumOf(room))
   }, 90_000)
 })
+
+describe('wire checks off the page', () => {
+  test('the evaluator checks 500 events, 50 malformed, as the page does', async () => {
+    const { c, room, wires } = await world()
+    const ok = Array.from({ length: 450 }, (_, i) => wires[i % wires.length])
+    const w0 = wires[1] as unknown as { ev: Record<string, unknown>; c: unknown; sig: string }
+    const spoil: ((w: typeof w0) => unknown)[] = [
+      w => ({ ...w, sig: w.sig.replace(/^./, x => (x === 'A' ? 'B' : 'A')) }),
+      w => ({ ...w, ev: { ...w.ev, ts: (w.ev.ts as number) + 1 } }),
+      w => ({ ...w, ev: { ...w.ev, seq: -1 } }),
+      w => ({ ev: w.ev, c: w.c }),
+      () => 'not an event',
+      () => null,
+      w => ({ ...w, ev: { ...w.ev, ap: ['x'] } }),
+      w => ({ ...w, extra: 1, ev: { ...w.ev, a: 'nobody' } }),
+      w => ({ ...w, ev: { ...w.ev, t: 'genesis' } }),
+      w => ({ ...w, c: { body: 'x'.repeat(100_000) } }),
+    ]
+    const bad = Array.from({ length: 50 }, (_, i) => spoil[i % spoil.length](w0))
+    const all = [...ok.slice(0, 225), ...bad, ...ok.slice(225)]
+    const host = (c.servers as unknown as { host: LocalHost }).host
+    const off = await host.check(room, all)
+    const page = await Promise.all(all.map(w => c.servers.check(room, w as Wire)))
+    const plain = (v: { ok: boolean; id?: string | null; later?: boolean }) =>
+      v.ok ? { ok: true, id: v.id } : { ok: false, id: v.id, later: v.later }
+    expect(off!.map(plain)).toEqual(page.map(plain))
+    expect(off!.filter(v => !v.ok).length).toBeGreaterThanOrEqual(50)
+  }, 90_000)
+})

@@ -62,7 +62,14 @@ import {
 } from './acl/summary'
 import { ContentView, type ContentEv, type Hidden } from './acl/visibility'
 import type { RoomCtx } from './acl_room_ctx'
-import { aclEvOf, contentEvOf, type CheckedWire2, type WireV2 } from './event_v2'
+import {
+  aclEvOf,
+  claimedId2,
+  contentEvOf,
+  validate2,
+  type CheckedWire2,
+  type WireV2,
+} from './event_v2'
 import type { Proven } from './proven'
 import { AGREED } from './limits'
 import { digestOf, parseStoredEval, type StoredEval } from './eval_store'
@@ -326,6 +333,9 @@ const setApply = (base: ReadonlySet<string>, d?: [string[], string[]]): Readonly
 
 // What a cold start found to drop: stored events that are not admitted (an import), with the ids
 // of content that failed its decision.
+export type WireCheck =
+  { ok: true; id: string; wire: CheckedWire2 } | { ok: false; later: boolean; id: string | null }
+
 export interface Restored {
   fresh: Fresh[]
   refused: string[]
@@ -792,6 +802,27 @@ export class AclRoom {
       out.pool = pd
     }
     return out
+  }
+
+  // ----- Wire checks (off the page) -----
+
+  // The wire checks of events from a peer, in order, as the page makes them (server/receive.ts
+  // checkWire): before the genesis only the genesis is judged, and a genesis among them gives
+  // the rules the rest are checked under.
+  checkWires(raws: readonly unknown[]): WireCheck[] {
+    let rules: unknown = this.r.rules
+    return raws.map((raw): WireCheck => {
+      const id = claimedId2(raw)
+      const ev = typeof raw === 'object' && raw !== null ? (raw as { ev?: unknown }).ev : undefined
+      const genesis =
+        typeof ev === 'object' && ev !== null && (ev as { t?: unknown }).t === 'genesis'
+      if (!genesis && typeof rules !== 'number') return { ok: false, later: true, id }
+      const v = genesis ? validate2(raw, null) : validate2(raw, this.srv, rules as number)
+      if (!v.ok || (genesis && v.id !== this.srv)) return { ok: false, later: false, id }
+      if (genesis && typeof rules !== 'number')
+        rules = (v.wire.c as { rules?: unknown } | null)?.rules
+      return { ok: true, id: v.id, wire: v.wire }
+    })
   }
 
   // ----- Receipt (the page checked the wire and that every ACL parent is held) -----

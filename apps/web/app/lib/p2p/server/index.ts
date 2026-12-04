@@ -240,6 +240,7 @@ export class Servers {
       contact: ik => node.contact(ik),
       allowed: link => this.may(link.room, link.ik) !== false,
       check: (link, raw) => this.check(link.room, raw),
+      checkAll: (link, raws) => receive.checkAll(ctx(this), link.room, raws),
       insert: (link, id, wire, now) => this.insert(link.room, id, wire, now),
       batch: link => this.batch(link.room),
       serving: {
