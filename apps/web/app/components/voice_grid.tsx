@@ -82,6 +82,7 @@ import {
   type LiveShare,
 } from '../lib/voice_layout'
 import { CallShareSetup, ShareControl } from './screen_share'
+import { CallStack, IncomingCard } from './call_card'
 import { CallStatsWatch, ConnectionButton } from './call_details'
 import { VOICE_STATUS_ON, voiceStatus, type VoiceStatus } from '../lib/voice_status'
 import { useWindowFocused } from '../lib/window_focus'
@@ -1679,16 +1680,13 @@ export function CallBanner() {
         <CallStats />
       </CallOwner>
       <CallCameraPreview />
-      <div
-        data-call-banner
-        className="call-stack pointer-events-none fixed inset-x-0 top-app z-top flex flex-col items-center overflow-y-auto empty:hidden"
-      >
+      <CallStack>
         {sessions.map(account => (
           <AccountProvider key={account.renderKey} session={account}>
             <CallBannerBody />
           </AccountProvider>
         ))}
-      </div>
+      </CallStack>
     </>
   )
 }
@@ -1767,10 +1765,12 @@ function CallBannerBody() {
       </Surface>
     )
   return (
-    <div
-      role="alertdialog"
-      aria-label="Incoming call"
-      className="call-card max-w-screen-inset bg-surface-container-high shadow-elevation-3"
+    <IncomingCard
+      onDecline={declineCall}
+      onAccept={() => {
+        go()
+        void acceptCall()
+      }}
     >
       <span className="max-sm:hidden">{avatar(72)}</span>
       <span className="sm:hidden">{avatar(40)}</span>
@@ -1796,19 +1796,7 @@ function CallBannerBody() {
           </LinkButton>
         </span>
       </div>
-      <div className="call-card-actions">
-        <CallButton icon={PhoneOff} tone="danger" label="Decline" onClick={declineCall} />
-        <CallButton
-          icon={Phone}
-          tone="accept"
-          label="Accept"
-          onClick={() => {
-            go()
-            void acceptCall()
-          }}
-        />
-      </div>
-    </div>
+    </IncomingCard>
   )
 }
 
@@ -1817,11 +1805,11 @@ function RingAvatar({ user, size, streamer }: { user: UserRef; size: number; str
     <span className="relative flex shrink-0 rounded-full">
       <span
         aria-hidden
-        className={`absolute inset-0 rounded-full bg-status-green/40 ${FUNCTIONAL.ring}`}
+        className={`pointer-events-none absolute inset-0 rounded-full bg-status-green/40 ${FUNCTIONAL.ring}`}
       />
       <span
         aria-hidden
-        className={`absolute inset-0 rounded-full bg-status-green/30 ${FUNCTIONAL.ringLate}`}
+        className={`pointer-events-none absolute inset-0 rounded-full bg-status-green/30 ${FUNCTIONAL.ringLate}`}
       />
       <span className="relative flex rounded-full ring-2 ring-status-green">
         {streamer ? (
@@ -1920,11 +1908,14 @@ function ContactCallBanner() {
       </Surface>
     )
   return (
-    <div
-      role="alertdialog"
-      aria-label="Incoming call"
-      data-p2p-call-card
-      className="call-card max-w-screen-inset bg-surface-container-high shadow-elevation-3"
+    <IncomingCard
+      p2p
+      accepting={accepting}
+      onDecline={() => peerCall?.decline()}
+      onAccept={() => {
+        go()
+        void peerCall?.accept()
+      }}
     >
       <span className="max-sm:hidden">{avatar(72)}</span>
       <span className="sm:hidden">{avatar(40)}</span>
@@ -1939,24 +1930,6 @@ function ContactCallBanner() {
           </LinkButton>
         </span>
       </div>
-      <div className="call-card-actions">
-        <CallButton
-          icon={PhoneOff}
-          tone="danger"
-          label="Decline"
-          onClick={() => peerCall?.decline()}
-        />
-        <CallButton
-          icon={Phone}
-          tone="accept"
-          label="Accept"
-          disabled={accepting}
-          onClick={() => {
-            go()
-            void peerCall?.accept()
-          }}
-        />
-      </div>
-    </div>
+    </IncomingCard>
   )
 }

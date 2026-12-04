@@ -25,6 +25,8 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: 'Mod+K', action: 'Open the command palette', where: 'anywhere' },
   { keys: 'Mod+Shift+M', action: 'Mute or unmute in a call', where: 'anywhere' },
   { keys: 'Mod+Shift+D', action: 'Deafen or undeafen in a call', where: 'anywhere' },
+  { keys: 'Mod+Enter', action: 'Accept the incoming call', where: 'anywhere' },
+  { keys: 'Mod+Shift+Backspace', action: 'Decline the incoming call', where: 'anywhere' },
   { keys: 'Mod+=', action: 'Zoom in', where: 'anywhere' },
   { keys: 'Mod+-', action: 'Zoom out', where: 'anywhere' },
   { keys: 'Mod+0', action: 'Reset zoom', where: 'anywhere' },
@@ -90,6 +92,16 @@ export const selectKey = (
 export const allKey = (
   e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
 ) => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a'
+
+// Ctrl/Cmd+Enter, which accepts an incoming call.
+export const answerKey = (
+  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'isComposing'>
+) => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !e.isComposing && e.key === 'Enter'
+
+// Ctrl/Cmd+Shift+Backspace, which declines an incoming call.
+export const declineKey = (
+  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
+) => (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key === 'Backspace'
 
 export const switchAccountKey = (
   e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
