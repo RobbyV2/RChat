@@ -48,10 +48,12 @@ const ofTypes = async (cx: ServerCtx, room: string, types: readonly string[]) =>
   ).flat()
 
 // Who turned role memory on: the sender of the `auto_state` write, among those that count here
-// in admission order, that last switched `memory` from off to on. A write that only carries it
-// forward (a pause) leaves the setter as it was.
+// in admission order, that last switched `memory` from off to on, when they may set it now
+// (`mayRemember`). A write that only carries it forward (a pause) leaves the setter as it was; one
+// that switches it on from someone who may not set it counts for nothing.
 export async function memorySetter(cx: ServerCtx, room: string): Promise<string | null> {
-  if (!autoMemory(cx.sumOf(room).autoState)) return null
+  const s = cx.sumOf(room)
+  if (!autoMemory(s.autoState)) return null
   const recs = (await ofTypes(cx, room, ['auto_state']))
     .filter(r => r.aseq !== undefined)
     .sort((a, b) => (a.aseq ?? 0) - (b.aseq ?? 0))
@@ -65,19 +67,22 @@ export async function memorySetter(cx: ServerCtx, room: string): Promise<string 
   recs.forEach((r, i) => {
     if (counted[i] === false) return
     const memory = autoMemory(contentOf(r))
+    if (memory && !on && !mayRemember(s, r.sender)) return
     if (memory && !on) setter = r.sender
     on = memory
   })
-  return setter
+  return on ? setter : null
 }
 
 // The roles `ik` held just before they last left and when it was (ms), from the role ops that
-// count here in admission order; null when they never left, or when their last removal was a
-// kick or a ban, which keeps nothing.
+// count here in admission order; null when they never left, when their last removal was a kick or
+// a ban, which keeps nothing, or once a role of theirs other than the Member role (`memberRole`)
+// was given or taken since (the roles came back, or a moderator acted), so a restore happens once.
 export async function keptRoles(
   cx: ServerCtx,
   room: string,
-  ik: string
+  ik: string,
+  memberRole: string | null = null
 ): Promise<{ roles: string[]; at: number } | null> {
   const recs = (await ofTypes(cx, room, ['assign', 'revoke', 'kick', 'ban', 'leave']))
     .filter(r => {
@@ -95,9 +100,14 @@ export async function keptRoles(
   recs.forEach((r, i) => {
     if (counted[i] === false) return
     const role = contentOf(r).role
-    if (r.type === 'assign' && typeof role === 'string') held.add(role)
-    else if (r.type === 'revoke' && typeof role === 'string') held.delete(role)
-    else if (r.type === 'kick' || r.type === 'ban' || r.type === 'leave') {
+    const kept = role === memberRole ? null : (last as { roles: string[] } | null)
+    if (r.type === 'assign' && typeof role === 'string') {
+      if (kept?.roles.includes(role)) last = null
+      held.add(role)
+    } else if (r.type === 'revoke' && typeof role === 'string') {
+      if (kept) last = null
+      held.delete(role)
+    } else if (r.type === 'kick' || r.type === 'ban' || r.type === 'leave') {
       last = r.type === 'leave' ? { roles: [...held].sort(), at: r.effTs } : null
       held.clear()
     }
@@ -176,7 +186,7 @@ export async function restoreOn(cx: ServerCtx, room: string, recs: readonly Even
   const setter = await memorySetter(cx, room)
   if (!setter || !mayRemember(cx.sumOf(room), setter)) return
   for (const ik of admitted) {
-    const kept = await keptRoles(cx, room, ik)
+    const kept = await keptRoles(cx, room, ik, role)
     if (!kept || cx.clock.now() - kept.at > ROLE_MEMORY_DAYS * DAY_MS) continue
     void take(cx, memoryTurn(cx, room, ik, setter, kept, role))
   }

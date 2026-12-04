@@ -49,6 +49,7 @@ describe('role memory on the net', () => {
     await pump(clock, async () => rolesOf().includes(fans), 'Fans comes back', 1_000)
     await clock.advance(30_000)
     expect(rolesOf()).toEqual([fans])
+    expect(await keptRoles(ctxOf(a.servers), room, c.node.ik)).toBeNull()
   }, 180_000)
 
   test('nothing comes back while it is off', async () => {
@@ -111,6 +112,15 @@ describe('role memory on the net', () => {
       clock,
       async () => a.servers.sumOf(room).autoState?.paused === true,
       'Alice sees the pause',
+      1_000
+    )
+    expect(await memorySetter(ctxOf(a.servers), room)).toBe(a.node.ik)
+    await b.servers.setRoleMemory(room, false).catch(() => {})
+    await b.servers.setAutomationsPaused(room, false)
+    await pump(
+      clock,
+      async () => a.servers.sumOf(room).autoState?.paused === false,
+      'Alice sees the resume',
       1_000
     )
     expect(await memorySetter(ctxOf(a.servers), room)).toBe(a.node.ik)
