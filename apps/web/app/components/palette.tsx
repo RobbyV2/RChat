@@ -1,4 +1,6 @@
 'use client'
+
+import { micGate } from '../lib/mic_gate'
 import { Covered } from './covered'
 import { Name, useNameLabels } from './name'
 import { accountLabel, notAName } from '../lib/names'
@@ -25,7 +27,6 @@ import { actionsVersion, subscribeActions } from '../lib/actions/registry'
 import { useApiDoc } from '../lib/api_console'
 import {
   hasMasked,
-  isMac,
   paletteShortcut,
   parseQuery,
   prefixesFor,
@@ -117,13 +118,22 @@ export function PaletteHost() {
   )
 }
 
+// The key that opens the palette as it is bound now, or null while it has none.
+export const usePaletteKey = (): string | null =>
+  useSyncExternalStore(
+    change => micGate.subscribe(change),
+    () => paletteShortcut(),
+    () => null
+  )
+
 // Opens the palette from a header (the only way on touch screens).
 // `rail`: the button at the foot of the server rail; otherwise the one in a narrow header.
 export function PaletteButton({ rail = false }: { rail?: boolean }) {
   const acct = useAccount()
   const open = usePalette(s => s.open)
+  const key = usePaletteKey()
   if (!open) return null
-  const label = notAName(`Command palette (${paletteShortcut(isMac())})`)
+  const label = notAName(key ? `Command palette (${key})` : 'Command palette')
   return (
     <IconButton
       icon={Command}

@@ -56,7 +56,8 @@ import {
   type Recent,
 } from '../lib/home'
 import { useHome } from '../lib/home_store'
-import { isMac, paletteShortcut, usePalette } from '../lib/palette'
+import { usePalette } from '../lib/palette'
+import { usePaletteKey } from './palette'
 import { openActionMenu } from '../lib/actions/menu'
 import type { Target } from '../lib/actions/types'
 import { dmSections } from '../lib/nav_layout'
@@ -325,6 +326,7 @@ function QuickActions({
   const openDialog = useStore(s => s.openDialog)
   const canAdd = useAddingAllowed()
   const palette = usePalette(s => s.open)
+  const paletteKey = usePaletteKey()
   const p2pOn = useStore(s => s.settings.p2p)
   const p2pState = useP2pCard().state
   const [asking, setAsking] = useState(false)
@@ -407,15 +409,17 @@ function QuickActions({
           >
             <Command size={18} className="shrink-0 text-primary" />
             <span className="min-w-0 leading-tight">Command palette</span>
-            <Inset
-              as="kbd"
-              pad="xs"
-              inset="sides"
-              look="rounded-md border border-outline-variant font-sans text-xs text-on-surface-variant"
-              place="ml-auto shrink-0 max-sm:hidden"
-            >
-              {paletteShortcut(isMac())}
-            </Inset>
+            {paletteKey && (
+              <Inset
+                as="kbd"
+                pad="xs"
+                inset="sides"
+                look="rounded-md border border-outline-variant font-sans text-xs text-on-surface-variant"
+                place="ml-auto shrink-0 max-sm:hidden"
+              >
+                {paletteKey}
+              </Inset>
+            )}
           </CardButton>
         )}
         {p2pOn && (

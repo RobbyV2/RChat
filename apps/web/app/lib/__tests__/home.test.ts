@@ -18,6 +18,7 @@ import {
   unreadRows,
 } from '../home'
 import { paletteShortcut, registerPalette, usePalette } from '../palette'
+import { defaultBinds } from '../voice_input'
 
 const names = { channel: null, serverName: null }
 
@@ -155,8 +156,9 @@ describe('palette registry', () => {
     expect(usePalette.getState().open).toBe(open)
     registerPalette(null)
     expect(usePalette.getState().open).toBe(null)
-    expect(paletteShortcut(true)).toBe('⌘K')
-    expect(paletteShortcut(false)).toBe('Ctrl+K')
+    const pc = defaultBinds({ apple: false, desktop: false })
+    expect(paletteShortcut(pc)).toBe('Ctrl+K')
+    expect(paletteShortcut({ ...pc, palette: [] })).toBeNull()
   })
 })
 

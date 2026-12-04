@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { fmtSize } from '../lib/bytes'
 import { useApiDoc } from '../lib/api_console'
-import { isMac, paletteShortcut, type IndexMode } from '../lib/palette'
+import { type IndexMode } from '../lib/palette'
+import { usePaletteKey } from './palette'
 import { FULL_MAX_BYTES } from '../lib/palette_index'
 import { usePaletteUi } from '../lib/palette_store'
 import { useIndexStatus } from '../lib/palette_sync'
@@ -30,6 +31,7 @@ const MODE_NOTE: Record<IndexMode, string> = {
 
 // Settings > Command palette: the local index and the palette's local history.
 export function PaletteSettingsSection() {
+  const key = usePaletteKey()
   const { apiDoc, indexer, palettePrefs, lifetime } = useAccount()
   const guest = useStore(s => s.guest)
   const wanted = usePaletteUi(s => s.prefs.index)
@@ -51,7 +53,7 @@ export function PaletteSettingsSection() {
       <section>
         <SettingNotes>
           <p className="text-sm text-on-surface-variant">
-            Press {paletteShortcut(isMac())} anywhere, or use the palette button at the top on small
+            {key ? `Press ${key} anywhere, or use` : 'Use'} the palette button at the top on small
             screens. Start with # for channels, @ for people, &gt; for commands, / for the API and ?
             for help.
           </p>

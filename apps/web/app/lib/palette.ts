@@ -1,3 +1,5 @@
+import { micGate } from './mic_gate'
+import { bindLabel, type Binds } from './voice_input'
 import type { AccountSession } from './client/session'
 import { create } from 'zustand'
 import type { LucideIcon } from 'lucide-react'
@@ -14,7 +16,11 @@ export const usePalette = create<PaletteState>(() => ({ open: null }))
 
 export const registerPalette = (open: PaletteState['open']) => usePalette.setState({ open })
 
-export const paletteShortcut = (mac: boolean) => (mac ? '⌘K' : 'Ctrl+K')
+// The key that opens the palette as it is bound now, or null while it has none.
+export const paletteShortcut = (binds: Binds = micGate.settings().binds): string | null => {
+  const first = binds.palette[0]
+  return first ? bindLabel(first) : null
+}
 
 export const isMac = () =>
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
