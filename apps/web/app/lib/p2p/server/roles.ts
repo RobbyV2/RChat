@@ -7,7 +7,7 @@ import {
   TIMEOUT_MAX_MS,
   type AdminFact,
 } from '../acl/rules'
-import { cacheKey, countOf, moveCounts, storedSize } from '../dag'
+import { countOf, dropCache, moveCounts, storedSize } from '../dag'
 import { evalKey } from '../eval_store'
 import { CANT_TEXT } from '../flows'
 import { cleanName } from '../keys'
@@ -346,7 +346,7 @@ export async function forget(cx: ServerCtx, room: string) {
   // Its per-sender counters and cache; this device's chains stay.
   for (const lo of [`held\n${room}\n`, `share\n${room}\n`])
     await meta.delete(IDBKeyRange.bound(lo, `${lo}\uffff`))
-  await meta.delete(cacheKey(room))
+  await dropCache(meta, room)
   await meta.delete(evalKey(room))
   const rec = await tx.objectStore('rooms').get(room)
   if (rec) await moveCounts(meta, rec, { n: -n, acl: -acl, bytes: -bytes })

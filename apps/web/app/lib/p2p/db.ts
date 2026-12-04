@@ -99,6 +99,9 @@ export interface ServerCache {
   rules: number | null
   count: number
   sum: Summary
+  // Its members are kept one under each key (`sumMemberKey`), so a save writes only those that
+  // changed; `sum.members` is empty here.
+  split?: true
 }
 
 // Unread messages and pings of one server channel. `threads`: the pings on thread replies, per

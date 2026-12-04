@@ -21,9 +21,9 @@ import { roomLookOf, shownUser } from '../../server_profile'
 import type { ProfilesMode, SeparatorStyle, UserRef } from '../../types'
 import type { CategoryPatch, SeparatorPatch } from '../server/categories'
 import { BanExpiry } from '../ban_expiry'
-import type { P2pStore, RoomRecord, ServerCache } from '../db'
+import type { P2pStore, RoomRecord } from '../db'
 import { loadDmThread, loadDmThreadAround, loadDmThreads, type P2pMessage } from '../dm'
-import { cacheKey } from '../dag'
+import { metaOf, readCache } from '../dag'
 import { knownRules, rulesOf, type AdminFact } from '../acl/rules'
 import { countedInRoom } from '../group_mentions'
 import { countedView } from '../group_counts'
@@ -128,9 +128,7 @@ export function createServersPart(
   const { canView, cancelViewing, leaveVisit, requestViewing, useViewing } = scope.owner.viewing
 
   const readerView = async (s: P2pStore, r: RoomRecord, ik: string): Promise<ServerView> => {
-    const sum = r.legacy
-      ? null
-      : cachedSummary((await s.meta<ServerCache>(cacheKey(r.id))) ?? r.server)
+    const sum = r.legacy ? null : cachedSummary(await readCache(metaOf(s.db), r.id, r.server))
     const me = sum && knownRules(sum.rules) ? membershipOf(sum, ik) : null
     return countedView(useP2p, {
       id: r.id,

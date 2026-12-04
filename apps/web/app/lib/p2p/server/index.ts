@@ -620,6 +620,7 @@ export class Servers {
     if (!rt) {
       rt = {
         sum: emptySummary(),
+        sumDirty: 'all',
         lock: Promise.resolve(),
         loading: null,
         joinPosted: false,

@@ -441,6 +441,9 @@ export async function applyDelta(cx: ServerCtx, room: string, delta: SumDelta) {
   const rt = cx.ensureRt(room)
   const before = rt.sum
   syncPart(rt).sum = applySummary(rt.sum, delta)
+  if (rt.sumDirty !== 'all')
+    for (const ik of [...Object.keys(delta.put?.members ?? {}), ...(delta.del?.members ?? [])])
+      rt.sumDirty.add(ik)
   if (before.features !== rt.sum.features || before.channelFeatures !== rt.sum.channelFeatures) {
     cx.gossip.clearClosedTyping(room)
     cx.voice.refreshMedia(room)

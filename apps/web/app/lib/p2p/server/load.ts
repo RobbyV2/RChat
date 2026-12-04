@@ -10,7 +10,18 @@ import {
   type Summary,
 } from '../acl/summary'
 import { IMPL, trimContent, type AclItem } from '../acl_room'
-import { cacheKey, countOf, moveCounts, unindexAll, resetHeld, storedSize } from '../dag'
+import {
+  cacheKey,
+  countOf,
+  metaOf,
+  moveCounts,
+  readCache,
+  resetHeld,
+  storedSize,
+  sumMemberKey,
+  sumMembersOf,
+  unindexAll,
+} from '../dag'
 import { serverWire, type RoomRecord, type ServerCache } from '../db'
 import { evalKey } from '../eval_store'
 import { contentEvOf, headerOk, validate2, type CheckedWire2 } from '../event_v2'
@@ -49,7 +60,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   }
   if (r.legacy) return legacy()
   // Older builds kept the cache in the room record.
-  const kept = ((await cx.db.get('meta', cacheKey(r.id))) as ServerCache | undefined) ?? r.server
+  const kept = await readCache(metaOf(cx.db), r.id, r.server)
   const cached = cachedSummary(kept)
   if (cached && records) syncPart(rt).sum = cached
   // Imported rows: the wire checks first (an import is trusted no more than a peer).
@@ -178,6 +189,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
     storeDue(rt)
     const before = rt.sum
     syncPart(rt).sum = applySummary(emptySummary(), out.delta)
+    syncPart(rt).sumDirty = 'all'
     // A wrong restore shows in the state: the cache was written with these same events.
     if (
       records &&
@@ -264,14 +276,28 @@ export async function dropRows(cx: ServerCtx, room: string, ids: string[]) {
 
 export async function saveCache(cx: ServerCtx, room: string) {
   const sum = cx.sumOf(room)
+  const rt = cx.ensureRt(room)
+  const dirty = rt.sumDirty
+  syncPart(rt).sumDirty = new Set()
   const cache: ServerCache = {
     impl: IMPL,
     shape: SUM_SHAPE,
     rules: sum.rules,
     count: sum.count,
-    sum: toStored(sum),
+    sum: toStored({ ...sum, members: {} }),
+    split: true,
   }
-  await cx.db.put('meta', cache, cacheKey(room))
+  // The top fields, and the members that changed since the last write.
+  const tx = cx.db.transaction('meta', 'readwrite')
+  if (dirty === 'all')
+    await tx.store.delete(IDBKeyRange.bound(sumMembersOf(room), `${sumMembersOf(room)}\uffff`))
+  for (const ik of dirty === 'all' ? Object.keys(sum.members) : dirty) {
+    const m = Object.hasOwn(sum.members, ik) ? sum.members[ik] : undefined
+    if (m) await tx.store.put(toStored(m), sumMemberKey(room, ik))
+    else await tx.store.delete(sumMemberKey(room, ik))
+  }
+  await tx.store.put(cache, cacheKey(room))
+  await tx.done
   // The evaluation behind it, when it changed (eval_store.ts); in the background, the evaluator's
   // requests keep their order.
   void cx.host

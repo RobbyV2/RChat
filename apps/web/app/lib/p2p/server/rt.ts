@@ -9,6 +9,8 @@ import type { Migrated, Parked, Mod } from './types'
 // modules that post or redeem a join (codes.ts, storage.ts, transfer.ts: `joinPosted`).
 export interface SyncRt {
   sum: Summary
+  // Members whose summary changed since the cache was written ('all': write them all).
+  sumDirty: Set<string> | 'all'
   lock: Promise<unknown>
   loading: Promise<void> | null
   joinPosted: boolean

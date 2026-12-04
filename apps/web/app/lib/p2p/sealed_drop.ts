@@ -1,7 +1,7 @@
 import { time } from '../platform/time'
 import { partRange } from './blobs'
-import { blankRoom, cacheKey, countOf, moveCounts, TOTAL, TOTAL_BYTES } from './dag'
-import type { P2pDatabase, RoomRecord, ServerCache } from './db'
+import { blankRoom, countOf, dropCache, moveCounts, readCache, TOTAL, TOTAL_BYTES } from './dag'
+import type { P2pDatabase, RoomRecord } from './db'
 import { isSealedPing, logValue, parseLog, PING_LOG } from './inbox'
 import { isSealedScheduled } from './scheduled_rows'
 import { EARLIER_META } from './seal_earlier'
@@ -49,10 +49,10 @@ export async function dropSealed(db: P2pDatabase, now = time().now()): Promise<s
     for (const key of await tx.objectStore('dropped').index('room').getAllKeys(room))
       await tx.objectStore('dropped').delete(key)
     await tx.objectStore('search').delete(IDBKeyRange.bound([room, '', ''], [room, '￿', '￿']))
-    const cache = (await meta.get(cacheKey(room))) as ServerCache | undefined
+    const cache = await readCache(meta, room)
     for (const lo of [`held\n${room}\n`, `share\n${room}\n`])
       await meta.delete(IDBKeyRange.bound(lo, `${lo}\uffff`))
-    await meta.delete(cacheKey(room))
+    await dropCache(meta, room)
     await meta.delete(EARLIER_META + room)
     const rec = await tx.objectStore('rooms').get(room)
     if (!rec) continue

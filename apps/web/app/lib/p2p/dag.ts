@@ -1,4 +1,5 @@
 import type { Admitted, Drops } from './acl_room'
+import type { Summary } from './acl/summary'
 import { LOCAL, type Local } from './limits'
 import { purgeNames, readPurge } from './purge'
 import { headerContent } from './acl/storage'
@@ -42,6 +43,7 @@ import {
   type P2pDatabase,
   type P2pSchema,
   type RoomRecord,
+  type ServerCache,
 } from './db'
 import { PLAIN_FORM, searchForm, type SearchForm } from './sealed_db'
 
@@ -543,6 +545,44 @@ export const chainKey = (room: string, dev: string) => `chain2\n${room}\n${dev}`
 
 // A server's evaluation cache (db.ts ServerCache), kept apart from its room record.
 export const cacheKey = (room: string) => `cache\n${room}`
+export const sumMembersOf = (room: string) => `summ\n${room}\n`
+export const sumMemberKey = (room: string, ik: string) => `${sumMembersOf(room)}${ik}`
+const sumMembersRange = (room: string) =>
+  IDBKeyRange.bound(sumMembersOf(room), `${sumMembersOf(room)}\uffff`)
+
+type MetaRead = {
+  get(k: string): Promise<unknown>
+  getAll(q: IDBKeyRange): Promise<unknown[]>
+  getAllKeys(q: IDBKeyRange): Promise<IDBValidKey[]>
+}
+// The meta store of a database, for readCache.
+export const metaOf = (db: P2pDatabase): MetaRead => ({
+  get: k => db.get('meta', k),
+  getAll: q => db.getAll('meta', q),
+  getAllKeys: q => db.getAllKeys('meta', q),
+})
+// A server room's summary cache as written (or `kept`, the one an older build kept in the room
+// record), its members gathered from their keys.
+export const readCache = async (meta: MetaRead, room: string, kept?: ServerCache | null) => {
+  const c = ((await meta.get(cacheKey(room))) as ServerCache | undefined) ?? kept ?? undefined
+  if (!c?.split) return c
+  const range = sumMembersRange(room)
+  const [keys, vals] = await Promise.all([meta.getAllKeys(range), meta.getAll(range)])
+  const at = sumMembersOf(room).length
+  const members: Summary['members'] = {}
+  keys.forEach((k, i) => {
+    members[String(k).slice(at)] = vals[i] as Summary['members'][string]
+  })
+  return { ...c, sum: { ...c.sum, members } }
+}
+// Every key of a room's summary cache.
+export const dropCache = async (
+  meta: { delete(q: IDBKeyRange | string): Promise<unknown> },
+  room: string
+) => {
+  await meta.delete(cacheKey(room))
+  await meta.delete(sumMembersRange(room))
+}
 
 export interface ServerInsert {
   contentRules?: number
