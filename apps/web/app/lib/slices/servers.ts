@@ -1899,6 +1899,12 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       if (get().memberInfo[ev.server]) writeMemberInfo(ev.server, [[ev.member.username, ev.member]])
       if (self) void addServer(ev.server).catch(() => {})
     },
+    member_gate: ev => {
+      if (get().me?.username !== ev.username || !get().servers[ev.server]) return
+      dropLinkCards()
+      refetchServer(ev.server)
+      if (ev.state === 'in') void get().loadMembers(ev.server, true)
+    },
     member_left: onMemberGone,
     member_kicked: onMemberGone,
     member_timeout: ev => {
