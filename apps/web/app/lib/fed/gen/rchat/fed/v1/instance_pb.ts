@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file rchat/fed/v1/instance.proto.
  */
 export const file_rchat_fed_v1_instance: GenFile = /*@__PURE__*/
-  fileDesc("ChtyY2hhdC9mZWQvdjEvaW5zdGFuY2UucHJvdG8SDHJjaGF0LmZlZC52MSIzCgxIZWxsb1JlcXVlc3QSIwoGY2FsbGVyGAEgASgLMhMucmNoYXQuZmVkLnYxLkhlbGxvIkEKDUhlbGxvUmVzcG9uc2USDgoGYW5zd2VyGAEgASgMEhEKCXByb29mX2tpZBgCIAEoCRINCgVwcm9vZhgDIAEoDCJsCgtIZWxsb0Fuc3dlchIjCgZjYWxsZWUYASABKAsyEy5yY2hhdC5mZWQudjEuSGVsbG8SKwoGcG9saWN5GAIgAygLMhsucmNoYXQuZmVkLnYxLkZlYXR1cmVQb2xpY3kSCwoDbm93GAMgASgDIsMCCgVIZWxsbxIQCghzb2Z0d2FyZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEhMKC2luc3RhbmNlX2lkGAMgASgJEg4KBm9yaWdpbhgEIAEoCRIMCgRuYW1lGAUgASgJEg4KBm1ham9ycxgGIAMoDRIsCghmZWF0dXJlcxgHIAMoCzIaLnJjaGF0LmZlZC52MS5GZWF0dXJlTGV2ZWwSCwoDcmV2GAggASgEEiQKBmxpbWl0cxgJIAEoCzIULnJjaGF0LmZlZC52MS5MaW1pdHMSEQoJY2FsbF9raWRzGAogAygJEjIKDGVuZG9yc2VtZW50cxgLIAMoCzIcLnJjaGF0LmZlZC52MS5LZXlFbmRvcnNlbWVudBIsCgdidWRnZXRzGAwgAygLMhsucmNoYXQuZmVkLnYxLlNlcnZpY2VCdWRnZXQiSgoOS2V5RW5kb3JzZW1lbnQSDwoHbmV3X2tpZBgBIAEoCRIKCgJhdBgCIAEoAxIOCgZieV9raWQYAyABKAkSCwoDc2lnGAQgASgMIjoKDVNlcnZpY2VCdWRnZXQSDwoHc2VydmljZRgBIAEoCRIYChBjYWxsc19wZXJfbWludXRlGAIgASgNIkMKDUZlYXR1cmVQb2xpY3kSDAoEbmFtZRgBIAEoCRIkCgZwb2xpY3kYAiABKA4yFC5yY2hhdC5mZWQudjEuUG9saWN5ImkKBkxpbWl0cxIVCg1jYWxsX2JvZHlfa2liGAEgASgNEhAKCGZpbGVfbWliGAIgASgNEh4KFnRvdGFsX2NhbGxzX3Blcl9taW51dGUYBCABKA1KBAgDEARSEGNhbGxzX3Blcl9taW51dGUqSQoGUG9saWN5EhYKElBPTElDWV9VTlNQRUNJRklFRBAAEhMKD1BPTElDWV9BQ0NFUFRFRBABEhIKDlBPTElDWV9SRUZVU0VEEAIyUwoPSW5zdGFuY2VTZXJ2aWNlEkAKBUhlbGxvEhoucmNoYXQuZmVkLnYxLkhlbGxvUmVxdWVzdBobLnJjaGF0LmZlZC52MS5IZWxsb1Jlc3BvbnNlYgZwcm90bzM", [file_rchat_fed_v1_call]);
+  fileDesc("ChtyY2hhdC9mZWQvdjEvaW5zdGFuY2UucHJvdG8SDHJjaGF0LmZlZC52MSIzCgxIZWxsb1JlcXVlc3QSIwoGY2FsbGVyGAEgASgLMhMucmNoYXQuZmVkLnYxLkhlbGxvIkEKDUhlbGxvUmVzcG9uc2USDgoGYW5zd2VyGAEgASgMEhEKCXByb29mX2tpZBgCIAEoCRINCgVwcm9vZhgDIAEoDCJsCgtIZWxsb0Fuc3dlchIjCgZjYWxsZWUYASABKAsyEy5yY2hhdC5mZWQudjEuSGVsbG8SKwoGcG9saWN5GAIgAygLMhsucmNoYXQuZmVkLnYxLkZlYXR1cmVQb2xpY3kSCwoDbm93GAMgASgDItMCCgVIZWxsbxIQCghzb2Z0d2FyZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEhMKC2luc3RhbmNlX2lkGAMgASgJEg4KBm9yaWdpbhgEIAEoCRIMCgRuYW1lGAUgASgJEg4KBm1ham9ycxgGIAMoDRIsCghmZWF0dXJlcxgHIAMoCzIaLnJjaGF0LmZlZC52MS5GZWF0dXJlTGV2ZWwSCwoDcmV2GAggASgEEiQKBmxpbWl0cxgJIAEoCzIULnJjaGF0LmZlZC52MS5MaW1pdHMSEQoJY2FsbF9raWRzGAogAygJEjIKDGVuZG9yc2VtZW50cxgLIAMoCzIcLnJjaGF0LmZlZC52MS5LZXlFbmRvcnNlbWVudBIsCgdidWRnZXRzGAwgAygLMhsucmNoYXQuZmVkLnYxLlNlcnZpY2VCdWRnZXQSDgoGc3VpdGVzGA0gAygNIkoKDktleUVuZG9yc2VtZW50Eg8KB25ld19raWQYASABKAkSCgoCYXQYAiABKAMSDgoGYnlfa2lkGAMgASgJEgsKA3NpZxgEIAEoDCI6Cg1TZXJ2aWNlQnVkZ2V0Eg8KB3NlcnZpY2UYASABKAkSGAoQY2FsbHNfcGVyX21pbnV0ZRgCIAEoDSJDCg1GZWF0dXJlUG9saWN5EgwKBG5hbWUYASABKAkSJAoGcG9saWN5GAIgASgOMhQucmNoYXQuZmVkLnYxLlBvbGljeSJpCgZMaW1pdHMSFQoNY2FsbF9ib2R5X2tpYhgBIAEoDRIQCghmaWxlX21pYhgCIAEoDRIeChZ0b3RhbF9jYWxsc19wZXJfbWludXRlGAQgASgNSgQIAxAEUhBjYWxsc19wZXJfbWludXRlKkkKBlBvbGljeRIWChJQT0xJQ1lfVU5TUEVDSUZJRUQQABITCg9QT0xJQ1lfQUNDRVBURUQQARISCg5QT0xJQ1lfUkVGVVNFRBACMlMKD0luc3RhbmNlU2VydmljZRJACgVIZWxsbxIaLnJjaGF0LmZlZC52MS5IZWxsb1JlcXVlc3QaGy5yY2hhdC5mZWQudjEuSGVsbG9SZXNwb25zZWIGcHJvdG8z", [file_rchat_fed_v1_call]);
 
 /**
  * @generated from message rchat.fed.v1.HelloRequest
@@ -44,7 +44,7 @@ export type HelloResponse = Message<"rchat.fed.v1.HelloResponse"> & {
   answer: Uint8Array;
 
   /**
-   * A call key of the callee: Ed25519 over
+   * A call key of the callee and its signature, with its suite id first, over
    * "rchat-fed-hello1" || 0x00 || the request's jti || the callee's origin || 0x00 || answer.
    *
    * @generated from field: string proof_kid = 2;
@@ -181,6 +181,13 @@ export type Hello = Message<"rchat.fed.v1.Hello"> & {
    * @generated from field: repeated rchat.fed.v1.ServiceBudget budgets = 12;
    */
   budgets: ServiceBudget[];
+
+  /**
+   * The ids of the crypto suites this instance signs and verifies with, for example [2].
+   *
+   * @generated from field: repeated uint32 suites = 13;
+   */
+  suites: number[];
 };
 
 /**
@@ -191,7 +198,7 @@ export const HelloSchema: GenMessage<Hello> = /*@__PURE__*/
   messageDesc(file_rchat_fed_v1_instance, 3);
 
 /**
- * sig = Ed25519 under `by_kid`, a current call key, over
+ * sig is the signature of `by_kid`, a current call key, with its suite id first, over
  * "rchat-fed-rotate1" || 0x00 || at (8 bytes, big endian) || origin || 0x00 || new_kid.
  *
  * @generated from message rchat.fed.v1.KeyEndorsement

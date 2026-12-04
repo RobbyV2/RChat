@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::limits::hello::{
     BUDGETS_MAX, CALL_KIDS_MAX, ENDORSEMENTS_MAX, FEATURES_MAX, MAJORS_MAX, ORIGIN_MAX, POLICY_MAX,
-    SIG_BYTES, TEXT_MAX,
+    SIG_BYTES, SUITES_MAX, TEXT_MAX,
 };
 use crate::limits::ranges::{
     NAME_MAX, NOTE_MAX, QUERY_MAX, REF_BYTES, REPORT_IDS_MAX, SHA256_BYTES, USERNAMES_MAX,
@@ -61,6 +61,7 @@ fn hello_in_range(hello: &Hello) -> bool {
         call_kids,
         endorsements,
         budgets,
+        suites,
     } = hello;
     let statement = |end: &KeyEndorsement| {
         short(&end.new_kid) && short(&end.by_kid) && end.sig.len() <= SIG_BYTES
@@ -79,6 +80,7 @@ fn hello_in_range(hello: &Hello) -> bool {
         && endorsements.iter().all(statement)
         && budgets.len() <= BUDGETS_MAX
         && budgets.iter().all(|budget| short(&budget.service))
+        && suites.len() <= SUITES_MAX
 }
 
 impl Ranged for HelloRequest {

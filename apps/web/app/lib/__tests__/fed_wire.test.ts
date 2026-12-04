@@ -84,12 +84,12 @@ describe('the generated types on the shared vectors', () => {
       newKid: vectors.hello.rotated_kid,
       byKid: vectors.key.kid,
     })
-    expect(request.caller?.endorsements[0].sig.length).toBe(64)
+    expect(request.caller?.endorsements[0].sig.length).toBe(3374)
     expect(request.caller?.budgets).toMatchObject([{ service: 'letters', callsPerMinute: 600 }])
     expect(hex(toBinary(HelloRequestSchema, request))).toBe(vectors.hello.request)
     const response = fromBinary(HelloResponseSchema, bytes(vectors.hello.response))
     expect(response.proofKid).toBe(vectors.key.kid)
-    expect(response.proof.length).toBe(64)
+    expect(response.proof.length).toBe(3374)
     const answer = fromBinary(HelloAnswerSchema, response.answer)
     expect(answer.now).toBe(BigInt(1_800_000_000))
     expect(answer.policy).toMatchObject([{ name: 'letters', policy: Policy.ACCEPTED }])

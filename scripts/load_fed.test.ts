@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { fromBinary, toBinary, create } from '@bufbuild/protobuf'
-import { createHash, createPublicKey, verify } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { verify as verifySig } from '../apps/web/app/lib/crypto/sig'
 import {
   CallHeadSchema,
   RefusalReason,
@@ -36,7 +37,7 @@ describe('calls in the model format', () => {
   test('a signed call is the vector: head, signature and authorization', () => {
     const signer = signerOf('a.example', new Uint8Array(32).fill(7))
     expect(signer.kid).toBe(vectors.key.kid)
-    expect(signer.x).toBe(vectors.key.public)
+    expect(signer.pub).toBe(vectors.key.public)
     const call = signCall(
       { ...signer, instanceId: '00112233445566778899aabbccddeeff', helloRev: 1n },
       'https://b.example',
@@ -133,19 +134,14 @@ const fakeTarget = (keysUrl: string, opts: { verify?: boolean; pause?: boolean }
         const host = head.iss.replace('https://', '')
         const jwks = await fetch(`${keysUrl}/.well-known/jwks.json?host=${host}`)
         if (!jwks.ok) return refuse(503, 'unavailable')
-        const doc = (await jwks.json()) as { keys: { kid: string; x: string }[] }
-        known = new Map(doc.keys.map(k => [k.kid, Buffer.from(k.x, 'base64url')]))
+        const doc = (await jwks.json()) as { keys: { kid: string; pub: string }[] }
+        known = new Map(doc.keys.map(k => [k.kid, new Uint8Array(Buffer.from(k.pub, 'base64url'))]))
         keys.set(head.iss, known)
       }
       const raw = known.get(head.kid)
       if (!raw) return refuse(401, 'unauthenticated')
-      const pub = createPublicKey({
-        key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), raw]),
-        format: 'der',
-        type: 'spki',
-      })
       const signed = Buffer.concat([Buffer.from('rchat-fed-call1\u0000'), headBytes])
-      if (opts.verify !== false && !verify(null, signed, pub, unb64u(sig64)))
+      if (opts.verify !== false && !verifySig(raw, signed, unb64u(sig64)).ok)
         return refuse(401, 'unauthenticated')
       const replay = `${head.iss} ${hex(head.jti)}`
       if (seen.has(replay)) return refuse(401, 'unauthenticated')
@@ -280,11 +276,10 @@ describe('the load run against a fake target', () => {
     expect(doc).toEqual({
       keys: [
         {
-          kty: 'OKP',
-          crv: 'Ed25519',
-          x: signerOf('h0.load.test').x,
+          kty: 'RC-H1',
+          pub: signerOf('h0.load.test').pub,
           kid: signerOf('h0.load.test').kid,
-          alg: 'EdDSA',
+          alg: 'RC-H1',
           use: 'sig',
         },
       ],

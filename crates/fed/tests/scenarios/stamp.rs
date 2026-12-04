@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::SigningKey;
 use prost::Message;
+use rchat_crypto::Suite;
+use rchat_crypto::sig::SigningKey;
 use rchat_fed::call::{
     Call, CallError, CheckContext, HELLO_METHOD, KeySet, MemorySeen, Origin, Ports, SCHEME, Signer,
     check_call, sign_call,
@@ -144,8 +145,8 @@ impl CheckContext for Victim {
 
 #[tokio::test]
 async fn one_stamp_many_hellos_and_many_iss_names_buys_at_most_one_key_fetch() {
-    let key = SigningKey::from_bytes(&[5; 32]);
-    let kid = thumbprint(&key.verifying_key().to_bytes());
+    let key = SigningKey::from_seed(Suite::H1, &[5; 32]);
+    let kid = thumbprint(key.verifying_key());
     let mut victim = Victim {
         guard: KeyFetchGuard::default(),
         stamps: StampSeen::default(),
@@ -228,9 +229,9 @@ async fn one_stamp_many_hellos_and_many_iss_names_buys_at_most_one_key_fetch() {
 
 #[test]
 fn a_signed_head_carries_the_stamp_it_was_given() {
-    let key = SigningKey::from_bytes(&[5; 32]);
+    let key = SigningKey::from_seed(Suite::H1, &[5; 32]);
     let signer = Signer {
-        kid: thumbprint(&key.verifying_key().to_bytes()),
+        kid: thumbprint(key.verifying_key()),
         key,
         origin: "https://a.example".to_string(),
         instance_id: "x".to_string(),

@@ -2,14 +2,17 @@ use std::collections::BTreeSet;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::SigningKey;
 use prost::Message;
+use rchat_crypto::Suite;
+use rchat_crypto::sig::SigningKey;
 use rchat_fed::call::{
     Call, CheckContext, KeySet, MemorySeen, Origin, Ports, Signer, check_call, sign_call,
 };
 use rchat_fed::guard::Fetch;
 use rchat_fed::ids::letter_id;
-use rchat_fed::keys::{endorse, endorsement_ok, hello_proof, hello_proof_ok, thumbprint};
+use rchat_fed::keys::{
+    SUITE, endorse, endorsement_ok, hello_proof, hello_proof_ok, speaks, thumbprint,
+};
 use rchat_fed::pb::{
     CallHead, DeliverRequest, Delivery, FeatureLevel, FeaturePolicy, Hello, HelloAnswer,
     HelloRequest, HelloResponse, KeyEndorsement, LetterCore, LetterEntry, LetterKind, LetterObject,
@@ -39,11 +42,11 @@ fn bytes(v: &Value, path: &[&str]) -> Vec<u8> {
 }
 
 fn key() -> SigningKey {
-    SigningKey::from_bytes(&[7; 32])
+    SigningKey::from_seed(Suite::H1, &[7; 32])
 }
 
 fn kid() -> String {
-    thumbprint(&key().verifying_key().to_bytes())
+    thumbprint(key().verifying_key())
 }
 
 fn signer() -> Signer {
@@ -99,7 +102,7 @@ fn the_key_vector_gives_its_public_key_and_thumbprint() {
     let v = file();
     assert_eq!(bytes(&v, &["key", "seed"]), [7u8; 32]);
     assert_eq!(
-        URL_SAFE_NO_PAD.encode(key().verifying_key().to_bytes()),
+        URL_SAFE_NO_PAD.encode(key().verifying_key().encode()),
         text(&v, &["key", "public"])
     );
     assert_eq!(kid(), text(&v, &["key", "kid"]));
@@ -131,7 +134,7 @@ fn the_signed_call_is_the_models_head_signature_and_authorization() {
         },
     );
     assert_eq!(call.head, bytes(&v, &["call", "head"]));
-    assert_eq!(call.sig.to_vec(), bytes(&v, &["call", "sig"]));
+    assert_eq!(call.sig, bytes(&v, &["call", "sig"]));
     assert_eq!(call.authorization, text(&v, &["call", "authorization"]));
 }
 
@@ -187,7 +190,7 @@ impl CheckContext for Callee {
 async fn the_vector_call_checks_and_carries_its_objects_as_the_bytes_sent() {
     let v = file();
     let mut callee = Callee {
-        keys: KeySet::from([(kid(), key().verifying_key())]),
+        keys: KeySet::from([(kid(), key().verifying_key().clone())]),
         now: v["call"]["now"].as_i64().unwrap(),
         seen: MemorySeen::default(),
     };
@@ -214,8 +217,8 @@ async fn the_vector_call_checks_and_carries_its_objects_as_the_bytes_sent() {
 #[test]
 fn the_hello_request_with_its_rotation_statement_is_the_models() {
     let v = file();
-    let key2 = SigningKey::from_bytes(&[8; 32]);
-    let kid2 = thumbprint(&key2.verifying_key().to_bytes());
+    let key2 = SigningKey::from_seed(Suite::H1, &[8; 32]);
+    let kid2 = thumbprint(key2.verifying_key());
     assert_eq!(kid2, text(&v, &["hello", "rotated_kid"]));
     let at = 1_799_990_000;
     let level = |name: &str| FeatureLevel {
@@ -238,12 +241,13 @@ fn the_hello_request_with_its_rotation_statement_is_the_models() {
                 new_kid: kid2.clone(),
                 at,
                 by_kid: kid(),
-                sig: endorse(&key(), &kid2, at, A).to_vec(),
+                sig: endorse(&key(), &kid2, at, A),
             }],
             budgets: vec![ServiceBudget {
                 service: "letters".to_string(),
                 calls_per_minute: 600,
             }],
+            suites: vec![u32::from(SUITE.id())],
             ..Hello::default()
         }),
     };
@@ -259,9 +263,12 @@ fn the_hello_request_with_its_rotation_statement_is_the_models() {
     } = &caller.endorsements[0];
     assert_eq!(*by_kid, kid());
     assert_eq!(*new_kid, kid2);
-    let public = key().verifying_key();
-    assert!(endorsement_ok(&public, new_kid, *at, A, sig));
-    assert!(!endorsement_ok(&public, new_kid, *at, B, sig));
+    assert!(speaks(&caller.suites));
+    assert!(!speaks(&[1]));
+    let signing = key();
+    let public = signing.verifying_key();
+    assert!(endorsement_ok(public, new_kid, *at, A, sig));
+    assert!(!endorsement_ok(public, new_kid, *at, B, sig));
 }
 
 #[test]
@@ -278,19 +285,20 @@ fn the_hello_answer_is_the_models_and_its_proof_covers_the_answer_bytes() {
     }
     .encode_to_vec();
     let response = HelloResponse {
-        proof: hello_proof(&key(), &jti, B, &answer).to_vec(),
+        proof: hello_proof(&key(), &jti, B, &answer),
         proof_kid: kid(),
         answer,
     };
     assert_eq!(response.encode_to_vec(), bytes(&v, &["hello", "response"]));
 
     let read = HelloResponse::decode(bytes(&v, &["hello", "response"]).as_slice()).unwrap();
-    let public = key().verifying_key();
+    let signing = key();
+    let public = signing.verifying_key();
     assert_eq!(read.proof_kid, kid());
-    assert!(hello_proof_ok(&public, &jti, B, &read.answer, &read.proof));
+    assert!(hello_proof_ok(public, &jti, B, &read.answer, &read.proof));
     let mut longer = read.answer.clone();
     longer.push(0);
-    assert!(!hello_proof_ok(&public, &jti, B, &longer, &read.proof));
+    assert!(!hello_proof_ok(public, &jti, B, &longer, &read.proof));
     let decoded = HelloAnswer::decode(read.answer.as_slice()).unwrap();
     assert_eq!(decoded.now, 1_800_000_000);
     assert_eq!(decoded.policy[0].policy, Policy::Accepted as i32);

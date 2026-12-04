@@ -3,14 +3,14 @@ use std::future::Future;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::{Signer as _, SigningKey};
 use prost::Message;
+use rchat_crypto::sig::SigningKey;
 use sha2::{Digest, Sha256};
 
 use crate::connect::Code;
 use crate::guard::Fetch;
 pub use crate::keys::KeySet;
-use crate::keys::verified;
+use crate::keys::{SUITE, verified};
 use crate::limits::call::{HEAD_MAX, JTI_BYTES, JTI_KEEP, LIFE_MAX, SKEW};
 use crate::pb::CallHead;
 
@@ -41,7 +41,7 @@ pub struct Call<'a> {
 pub struct Signed {
     pub authorization: String,
     pub head: Vec<u8>,
-    pub sig: [u8; 64],
+    pub sig: Vec<u8>,
 }
 
 pub fn sign_call(signer: &Signer, call: &Call) -> Signed {
@@ -75,12 +75,12 @@ pub fn sign_call(signer: &Signer, call: &Call) -> Signed {
         stamp: stamp.to_vec(),
     }
     .encode_to_vec();
-    let sig = key.sign(&[CALL_TAG, &head].concat()).to_bytes();
+    let sig = key.sign(&[CALL_TAG, &head].concat()).encode();
     Signed {
         authorization: format!(
             "{SCHEME}{}.{}",
             URL_SAFE_NO_PAD.encode(&head),
-            URL_SAFE_NO_PAD.encode(sig)
+            URL_SAFE_NO_PAD.encode(&sig)
         ),
         head,
         sig,
@@ -216,13 +216,14 @@ fn in_window(iat: i64, exp: i64, now: i64) -> bool {
 
 fn parts(authorization: Option<&str>) -> Option<(Vec<u8>, Vec<u8>)> {
     let rest = authorization?.strip_prefix(SCHEME)?;
-    if rest.len() > (HEAD_MAX * 4).div_ceil(3) + 100 {
+    let sig_len = 1 + SUITE.info().signature_len;
+    if rest.len() > (HEAD_MAX * 4).div_ceil(3) + 1 + (sig_len * 4).div_ceil(3) {
         return None;
     }
     let (head, sig) = rest.split_once('.')?;
     let head = URL_SAFE_NO_PAD.decode(head).ok()?;
     let sig = URL_SAFE_NO_PAD.decode(sig).ok()?;
-    (head.len() <= HEAD_MAX && sig.len() == 64).then_some((head, sig))
+    (head.len() <= HEAD_MAX && sig.len() == sig_len).then_some((head, sig))
 }
 
 pub async fn check_call<C: CheckContext>(

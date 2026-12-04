@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use rchat_crypto::Suite;
+use rchat_crypto::sig::{Signature, SigningKey, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::limits::hello::ENDORSEMENTS_MAX;
@@ -13,37 +14,53 @@ pub const ROTATE_TAG: &[u8] = b"rchat-fed-rotate1\0";
 pub const HELLO_TAG: &[u8] = b"rchat-fed-hello1\0";
 pub const SELF_CHECK_NOTICE: &str = "None of this instance's signing keys is one it used before. Other instances will ask their operators to trust this instance again.";
 
+/// The suite instances sign and verify with.
+pub const SUITE: Suite = Suite::H1;
+/// The `kty` of a call key in a key set.
+pub const KTY: &str = "RC-H1";
+
+/// An instance's call keys by key id. Every key is of the instances' suite.
 pub type KeySet = BTreeMap<String, VerifyingKey>;
 
-pub fn thumbprint(raw: &[u8; 32]) -> String {
-    let x = URL_SAFE_NO_PAD.encode(raw);
-    let canonical = format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{x}"}}"#);
+/// A key's id: the SHA-256 thumbprint of its JWK's required members.
+pub fn thumbprint(key: &VerifyingKey) -> String {
+    let public = URL_SAFE_NO_PAD.encode(key.encode());
+    let canonical = format!(r#"{{"kty":"{KTY}","pub":"{public}"}}"#);
     URL_SAFE_NO_PAD.encode(Sha256::digest(canonical.as_bytes()))
 }
 
+/// A key as a key set serves it: `public` is the `pub` member, base64url of the key with its
+/// suite id first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Jwk {
     pub kid: Option<String>,
-    pub x: String,
+    pub public: String,
 }
 
 pub fn key_set(jwks: &[Jwk]) -> Option<KeySet> {
     if jwks.len() > JWKS_MAX {
         return None;
     }
-    let keys = jwks.iter().filter_map(|Jwk { kid: _, x }| {
-        let raw: [u8; 32] = URL_SAFE_NO_PAD.decode(x).ok()?.try_into().ok()?;
-        let key = VerifyingKey::from_bytes(&raw).ok()?;
-        Some((thumbprint(&raw), key))
+    let keys = jwks.iter().filter_map(|Jwk { kid: _, public }| {
+        let bytes = URL_SAFE_NO_PAD.decode(public).ok()?;
+        let key = VerifyingKey::decode(&bytes)
+            .ok()
+            .filter(|key| key.suite() == SUITE)?;
+        Some((thumbprint(&key), key))
     });
     Some(keys.collect())
 }
 
+/// Whether `sig` (with its suite id) is this key's signature over `message`.
 pub fn verified(key: &VerifyingKey, message: &[u8], sig: &[u8]) -> bool {
-    <[u8; 64]>::try_from(sig).is_ok_and(|sig| {
-        key.verify_strict(message, &Signature::from_bytes(&sig))
-            .is_ok()
-    })
+    Signature::decode(sig)
+        .and_then(|sig| key.verify(message, &sig))
+        .is_ok()
+}
+
+/// Whether a Hello's suites include the one instances sign with.
+pub fn speaks(suites: &[u32]) -> bool {
+    suites.contains(&u32::from(SUITE.id()))
 }
 
 pub fn endorsement_bytes(new_kid: &str, at: i64, origin: &str) -> Vec<u8> {
@@ -57,8 +74,8 @@ pub fn endorsement_bytes(new_kid: &str, at: i64, origin: &str) -> Vec<u8> {
     .concat()
 }
 
-pub fn endorse(old: &SigningKey, new_kid: &str, at: i64, origin: &str) -> [u8; 64] {
-    old.sign(&endorsement_bytes(new_kid, at, origin)).to_bytes()
+pub fn endorse(old: &SigningKey, new_kid: &str, at: i64, origin: &str) -> Vec<u8> {
+    old.sign(&endorsement_bytes(new_kid, at, origin)).encode()
 }
 
 pub fn endorsement_ok(
@@ -75,9 +92,9 @@ pub fn hello_proof_bytes(jti: &[u8], callee_origin: &str, answer: &[u8]) -> Vec<
     [HELLO_TAG, jti, callee_origin.as_bytes(), &[0], answer].concat()
 }
 
-pub fn hello_proof(key: &SigningKey, jti: &[u8], callee_origin: &str, answer: &[u8]) -> [u8; 64] {
+pub fn hello_proof(key: &SigningKey, jti: &[u8], callee_origin: &str, answer: &[u8]) -> Vec<u8> {
     key.sign(&hello_proof_bytes(jti, callee_origin, answer))
-        .to_bytes()
+        .encode()
 }
 
 pub fn hello_proof_ok(
@@ -118,7 +135,7 @@ pub fn endorsed_within(
     let mut signers: Vec<String> = call_keys.keys().cloned().collect();
     while let Some(kid) = signers.pop() {
         let (Some(by), Some(statements)) =
-            (trusted.get(&kid).copied(), waiting.remove(kid.as_str()))
+            (trusted.get(&kid).cloned(), waiting.remove(kid.as_str()))
         else {
             continue;
         };
@@ -139,7 +156,7 @@ pub fn endorsed_within(
             if !endorsement_ok(&by, new_kid, *at, origin, sig) {
                 continue;
             }
-            trusted.insert(new_kid.clone(), *new);
+            trusted.insert(new_kid.clone(), new.clone());
             found.kids.insert(new_kid.clone());
             signers.push(new_kid.clone());
         }

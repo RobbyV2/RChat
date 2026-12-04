@@ -5,7 +5,8 @@ package rchat.fed.v1;
 // The signed head of every instance-to-instance call. It travels in the header
 // `Authorization: RChat-Fed <base64url(head bytes)>.<base64url(sig)>`; the HTTP body is the
 // request message itself (Connect unary, `application/proto`).
-// sig = Ed25519 under the caller's call key `kid` over "rchat-fed-call1" || 0x00 || head bytes.
+// sig is the signature of the caller's call key `kid`, with its suite id first, over
+// "rchat-fed-call1" || 0x00 || head bytes.
 // The callee finds the key by the RFC 7638 thumbprint it computes itself, never by a JWKS label,
 // and accepts only keys the caller's Hello lists in `call_kids`.
 message CallHead {

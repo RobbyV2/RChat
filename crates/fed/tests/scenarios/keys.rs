@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::SigningKey;
+use rchat_crypto::Suite;
+use rchat_crypto::sig::SigningKey;
 use rchat_fed::keys::{
     Jwk, KeySet, endorse, endorsed, endorsed_keys, endorsed_within, hello_proof, hello_proof_ok,
     key_set, self_check, thumbprint,
@@ -14,19 +15,22 @@ use rchat_fed::pb::KeyEndorsement;
 const O: &str = "https://b.example";
 
 fn key(n: u8) -> SigningKey {
-    SigningKey::from_bytes(&[n; 32])
+    SigningKey::from_seed(Suite::H1, &[n; 32])
 }
 
-fn x(n: u8) -> String {
-    URL_SAFE_NO_PAD.encode(key(n).verifying_key().to_bytes())
+fn public(n: u8) -> String {
+    URL_SAFE_NO_PAD.encode(key(n).verifying_key().encode())
 }
 
 fn kid(n: u8) -> String {
-    thumbprint(&key(n).verifying_key().to_bytes())
+    thumbprint(key(n).verifying_key())
 }
 
 fn jwk(n: u8) -> Jwk {
-    Jwk { kid: None, x: x(n) }
+    Jwk {
+        kid: None,
+        public: public(n),
+    }
 }
 
 fn statement(by: u8, new: u8, signed_at: i64, at: i64, origin: &str) -> KeyEndorsement {
@@ -34,7 +38,7 @@ fn statement(by: u8, new: u8, signed_at: i64, at: i64, origin: &str) -> KeyEndor
         new_kid: kid(new),
         at,
         by_kid: kid(by),
-        sig: endorse(&key(by), &kid(new), signed_at, origin).to_vec(),
+        sig: endorse(&key(by), &kid(new), signed_at, origin),
     }
 }
 
@@ -60,29 +64,34 @@ fn jwks_labels_are_ignored_keys_count_under_their_own_thumbprint() {
     let keys = keys_of(&[
         Jwk {
             kid: Some(kid(2)),
-            x: x(1),
+            public: public(1),
         },
         jwk(2),
     ]);
     assert_eq!(keys.keys().cloned().collect::<BTreeSet<_>>(), set(&[1, 2]));
     let swapped = keys_of(&[Jwk {
         kid: Some(kid(1)),
-        x: x(9),
+        public: public(9),
     }]);
     assert!(!swapped.contains_key(&kid(1)));
     assert!(swapped.contains_key(&kid(9)));
 }
 
 #[test]
-fn a_jwk_that_is_no_ed25519_key_is_left_out() {
+fn a_jwk_that_is_no_key_of_the_instances_suite_is_left_out() {
+    let classical = SigningKey::from_seed(Suite::C1, &[4; 32]);
     let keys = keys_of(&[
         Jwk {
             kid: None,
-            x: URL_SAFE_NO_PAD.encode([1u8; 31]),
+            public: URL_SAFE_NO_PAD.encode([2u8; 31]),
         },
         Jwk {
             kid: None,
-            x: "not base64!".to_string(),
+            public: "not base64!".to_string(),
+        },
+        Jwk {
+            kid: None,
+            public: URL_SAFE_NO_PAD.encode(classical.verifying_key().encode()),
         },
         jwk(3),
     ]);

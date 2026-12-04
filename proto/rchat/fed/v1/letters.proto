@@ -40,8 +40,8 @@ service LettersService {
 message LetterObject {
   string id = 1;
   bytes core = 2;
-  // Seal bytes for an account author; for a P2P author, the device signature
-  // Ed25519(dk, "rchat-letter-p2p-sig1" || 0x00 || core) with `certs`.
+  // Seal bytes for an account author; for a P2P author, the signature of the device key, with
+  // its suite id first, over "rchat-letter-p2p-sig1" || 0x00 || core, with `certs`.
   bytes seal = 3;
   // A P2P author's device certificate and, for protected identities, its creation record and
   // chain head.
@@ -77,8 +77,8 @@ message LetterCore {
   repeated string share = 13;
   // Roots only: 16 random bytes. Keys the P2P blinds of plain letters.
   bytes salt = 14;
-  // Sealed objects only: HMAC-SHA256(content key K, "rchat-letter-kc1"), 32 bytes. An object is
-  // sealed when `kc` is set; a reply is sealed exactly when its parent is.
+  // Sealed objects only: the MAC of "rchat-letter-kc1" under the content key K, 32 bytes. An
+  // object is sealed when `kc` is set; a reply is sealed exactly when its parent is.
   bytes kc = 15;
   // Replies only: SHA-256("rchat-letter-pp2" || 0x00 || the parent's core bytes as authored ||
   // 0x00 || author || 0x00 || uid). Proves this author holds the parent: knowing its id, or
@@ -123,15 +123,15 @@ message SealedAnnotation {
   string emoji = 3;
 }
 
-// One recipient's wrap of a sealed object's content key: HPKE (RFC 9180, base mode,
-// DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM) to the recipient's letter key, with
+// One recipient's wrap of a sealed object's content key: sealed to the recipient's letter key
+// (RFC 9180, base mode, under the key's suite) with
 // info "rchat-letter-wrap1" || 0x00 || object || 0x00 || recipient address.
 message KeyWrap {
   // The sealed object (message or forward) whose K this wraps.
   string object = 1;
-  // base64url of the recipient's X25519 letter key it is wrapped to.
+  // base64url of the recipient's letter key it is wrapped to, with its suite id first.
   string key = 2;
-  // The HPKE encapsulated key (32 bytes) || the ciphertext of K.
+  // The sealed bytes: the suite id, the encapsulated key, then the ciphertext of K.
   bytes wrap = 3;
 }
 
@@ -166,7 +166,8 @@ message LetterFile {
 }
 
 // The instance seal of an account's message, annotation, leave notice or snapshot.
-// sig = Ed25519 under `kid` over "rchat-letter-seal2" || 0x00 || body.
+// sig is the signature of the key `kid`, with its suite id first, over
+// "rchat-letter-seal2" || 0x00 || body.
 message Seal {
   // SealBody bytes.
   bytes body = 1;
@@ -390,8 +391,8 @@ message GetKeyResponse {
 }
 
 // A sealed-letters key: `binding` is LetterKeyBinding bytes as the owner encoded them;
-// sig = Ed25519(aek, "rchat-letter-key2" || 0x00 || binding), where aek is the account's
-// encryption identity key.
+// sig is the signature of aek, the account's encryption identity key, with its suite id first,
+// over "rchat-letter-key2" || 0x00 || binding.
 message LetterKey {
   bytes binding = 1;
   bytes aek = 2;
@@ -402,7 +403,7 @@ message LetterKeyBinding {
   // `user@host`, lowercase.
   string user = 1;
   string uid = 2;
-  // X25519 public key, 32 bytes.
+  // The key others seal to, with its suite id first.
   bytes pub = 3;
   // Unix seconds.
   int64 created = 4;

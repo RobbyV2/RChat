@@ -31,8 +31,8 @@ export type LetterObject = Message<"rchat.fed.v1.LetterObject"> & {
   core: Uint8Array;
 
   /**
-   * Seal bytes for an account author; for a P2P author, the device signature
-   * Ed25519(dk, "rchat-letter-p2p-sig1" || 0x00 || core) with `certs`.
+   * Seal bytes for an account author; for a P2P author, the signature of the device key, with
+   * its suite id first, over "rchat-letter-p2p-sig1" || 0x00 || core, with `certs`.
    *
    * @generated from field: bytes seal = 3;
    */
@@ -157,8 +157,8 @@ export type LetterCore = Message<"rchat.fed.v1.LetterCore"> & {
   salt: Uint8Array;
 
   /**
-   * Sealed objects only: HMAC-SHA256(content key K, "rchat-letter-kc1"), 32 bytes. An object is
-   * sealed when `kc` is set; a reply is sealed exactly when its parent is.
+   * Sealed objects only: the MAC of "rchat-letter-kc1" under the content key K, 32 bytes. An
+   * object is sealed when `kc` is set; a reply is sealed exactly when its parent is.
    *
    * @generated from field: bytes kc = 15;
    */
@@ -323,8 +323,8 @@ export const SealedAnnotationSchema: GenMessage<SealedAnnotation> = /*@__PURE__*
   messageDesc(file_rchat_fed_v1_letters, 5);
 
 /**
- * One recipient's wrap of a sealed object's content key: HPKE (RFC 9180, base mode,
- * DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM) to the recipient's letter key, with
+ * One recipient's wrap of a sealed object's content key: sealed to the recipient's letter key
+ * (RFC 9180, base mode, under the key's suite) with
  * info "rchat-letter-wrap1" || 0x00 || object || 0x00 || recipient address.
  *
  * @generated from message rchat.fed.v1.KeyWrap
@@ -338,14 +338,14 @@ export type KeyWrap = Message<"rchat.fed.v1.KeyWrap"> & {
   object: string;
 
   /**
-   * base64url of the recipient's X25519 letter key it is wrapped to.
+   * base64url of the recipient's letter key it is wrapped to, with its suite id first.
    *
    * @generated from field: string key = 2;
    */
   key: string;
 
   /**
-   * The HPKE encapsulated key (32 bytes) || the ciphertext of K.
+   * The sealed bytes: the suite id, the encapsulated key, then the ciphertext of K.
    *
    * @generated from field: bytes wrap = 3;
    */
@@ -445,7 +445,8 @@ export const LetterFileSchema: GenMessage<LetterFile> = /*@__PURE__*/
 
 /**
  * The instance seal of an account's message, annotation, leave notice or snapshot.
- * sig = Ed25519 under `kid` over "rchat-letter-seal2" || 0x00 || body.
+ * sig is the signature of the key `kid`, with its suite id first, over
+ * "rchat-letter-seal2" || 0x00 || body.
  *
  * @generated from message rchat.fed.v1.Seal
  */
@@ -1190,8 +1191,8 @@ export const GetKeyResponseSchema: GenMessage<GetKeyResponse> = /*@__PURE__*/
 
 /**
  * A sealed-letters key: `binding` is LetterKeyBinding bytes as the owner encoded them;
- * sig = Ed25519(aek, "rchat-letter-key2" || 0x00 || binding), where aek is the account's
- * encryption identity key.
+ * sig is the signature of aek, the account's encryption identity key, with its suite id first,
+ * over "rchat-letter-key2" || 0x00 || binding.
  *
  * @generated from message rchat.fed.v1.LetterKey
  */
@@ -1236,7 +1237,7 @@ export type LetterKeyBinding = Message<"rchat.fed.v1.LetterKeyBinding"> & {
   uid: string;
 
   /**
-   * X25519 public key, 32 bytes.
+   * The key others seal to, with its suite id first.
    *
    * @generated from field: bytes pub = 3;
    */

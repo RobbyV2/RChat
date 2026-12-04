@@ -3,15 +3,16 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::SigningKey;
 use prost::Message;
+use rchat_crypto::Suite;
+use rchat_crypto::sig::SigningKey;
 use rchat_fed::call::{
     Call, CallError, CheckContext, HELLO_METHOD, KeySet, MemorySeen, Origin, Ports, SCHEME, Signer,
     answer_of, bare_origin, check_call, sign_call, valid_host,
 };
 use rchat_fed::connect::Code;
 use rchat_fed::guard::{Fetch, KeyFetchGuard};
-use rchat_fed::keys::thumbprint;
+use rchat_fed::keys::{SUITE, thumbprint};
 use rchat_fed::limits;
 use rchat_fed::pb::CallHead;
 
@@ -22,16 +23,21 @@ const BODY: [u8; 4] = [1, 2, 3, 4];
 const B: &str = "https://b.example";
 
 fn key(n: u8) -> SigningKey {
-    SigningKey::from_bytes(&[n; 32])
+    SigningKey::from_seed(Suite::H1, &[n; 32])
+}
+
+/// A signature's length of zero bytes: past the length check, never valid.
+fn blank_sig() -> Vec<u8> {
+    vec![0u8; 1 + SUITE.info().signature_len]
 }
 
 fn kid(n: u8) -> String {
-    thumbprint(&key(n).verifying_key().to_bytes())
+    thumbprint(key(n).verifying_key())
 }
 
 fn keys(ns: &[u8]) -> KeySet {
     ns.iter()
-        .map(|n| (kid(*n), key(*n).verifying_key()))
+        .map(|n| (kid(*n), key(*n).verifying_key().clone()))
         .collect()
 }
 
@@ -238,7 +244,7 @@ async fn the_time_window_is_symmetric_30_s_either_way() {
     let long = format!(
         "{SCHEME}{}.{}",
         URL_SAFE_NO_PAD.encode(head.encode_to_vec()),
-        URL_SAFE_NO_PAD.encode([0u8; 64])
+        URL_SAFE_NO_PAD.encode(blank_sig())
     );
     assert_eq!(
         check(&long, METHOD, &BODY, &mut Ctx::new()).await,
@@ -249,7 +255,7 @@ async fn the_time_window_is_symmetric_30_s_either_way() {
     let wild = format!(
         "{SCHEME}{}.{}",
         URL_SAFE_NO_PAD.encode(head.encode_to_vec()),
-        URL_SAFE_NO_PAD.encode([0u8; 64])
+        URL_SAFE_NO_PAD.encode(blank_sig())
     );
     assert_eq!(
         check(&wild, METHOD, &BODY, &mut Ctx::new()).await,
@@ -444,17 +450,17 @@ fn only_what_isnt_addressed_to_this_protocol_gets_404_and_calls_not_accepted_get
 
 #[tokio::test]
 async fn malformed_headers() {
-    let long = format!("{SCHEME}{}.x", "A".repeat(4000));
+    let long = format!("{SCHEME}{}.x", "A".repeat(8000));
     let padded = format!(
         "{SCHEME}{}=.{}",
         URL_SAFE_NO_PAD.encode([1u8]),
-        URL_SAFE_NO_PAD.encode([0u8; 64])
+        URL_SAFE_NO_PAD.encode(blank_sig())
     );
-    let short_sig = format!("{SCHEME}.{}", URL_SAFE_NO_PAD.encode([0u8; 63]));
+    let short_sig = format!("{SCHEME}.{}", URL_SAFE_NO_PAD.encode(&blank_sig()[1..]));
     let not_a_head = format!(
         "{SCHEME}{}.{}",
         URL_SAFE_NO_PAD.encode([0x0a, 0x05, 0x01]),
-        URL_SAFE_NO_PAD.encode([0u8; 64])
+        URL_SAFE_NO_PAD.encode(blank_sig())
     );
     for header in [
         "Bearer x",
@@ -476,7 +482,7 @@ async fn malformed_headers() {
         check_call(None, METHOD, &BODY, &mut Ctx::new()).await,
         Err(CallError::Header)
     );
-    let empty_head = format!("{SCHEME}.{}", URL_SAFE_NO_PAD.encode([0u8; 64]));
+    let empty_head = format!("{SCHEME}.{}", URL_SAFE_NO_PAD.encode(blank_sig()));
     assert_eq!(
         check(&empty_head, METHOD, &BODY, &mut Ctx::new()).await,
         Err(CallError::Iss)
@@ -494,7 +500,7 @@ async fn a_head_over_its_limit_is_refused_before_it_is_decoded() {
     let over = format!(
         "{SCHEME}{}.{}",
         URL_SAFE_NO_PAD.encode(head.encode_to_vec()),
-        URL_SAFE_NO_PAD.encode([0u8; 64])
+        URL_SAFE_NO_PAD.encode(blank_sig())
     );
     assert_eq!(
         check(&over, METHOD, &BODY, &mut Ctx::new()).await,
@@ -505,7 +511,7 @@ async fn a_head_over_its_limit_is_refused_before_it_is_decoded() {
     let under = format!(
         "{SCHEME}{}.{}",
         URL_SAFE_NO_PAD.encode(head.encode_to_vec()),
-        URL_SAFE_NO_PAD.encode([0u8; 64])
+        URL_SAFE_NO_PAD.encode(blank_sig())
     );
     assert_eq!(
         check(&under, METHOD, &BODY, &mut Ctx::new()).await,

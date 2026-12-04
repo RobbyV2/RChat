@@ -3,14 +3,11 @@
 // minted hosts saying Hello, a neighbour filling one network, and a newcomer under pressure.
 // The run fails when an honest call is refused or a forged or stale one is taken.
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
-import {
-  createHash,
-  createPrivateKey,
-  createPublicKey,
-  randomBytes,
-  sign,
-  type KeyObject,
-} from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { ensureCrypto } from '../../apps/web/app/lib/__tests__/helpers/crypto'
+import type { Signer as KeySigner } from '../../apps/web/app/lib/crypto/load'
+import { signer as keySigner } from '../../apps/web/app/lib/crypto/sig'
+import { SUITE } from '../../apps/web/app/lib/crypto/suite'
 import {
   CallHeadSchema,
   RefusalReason,
@@ -39,6 +36,9 @@ const FEATURES = [
   'directory',
 ]
 
+// Instances sign under the hybrid suite, through the crypto module.
+await ensureCrypto()
+
 const b64u = (b: Uint8Array) => Buffer.from(b).toString('base64url')
 const sha256 = (...parts: Uint8Array[]) => {
   const hash = createHash('sha256')
@@ -49,8 +49,9 @@ const sha256 = (...parts: Uint8Array[]) => {
 export type Signer = {
   host: string
   origin: string
-  key: KeyObject
-  x: string
+  key: KeySigner
+  // The key as a key set serves it: base64url of the key with its suite id first.
+  pub: string
   kid: string
   instanceId: string
   helloRev: bigint
@@ -60,18 +61,14 @@ export const signerOf = (
   host: string,
   seed: Uint8Array = sha256(Buffer.from(`rchat-load-fed\u0000${host}`))
 ): Signer => {
-  const key = createPrivateKey({
-    key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]),
-    format: 'der',
-    type: 'pkcs8',
-  })
-  const x = b64u(createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(12))
+  const key = keySigner(SUITE.h1, seed)
+  const pub = b64u(key.publicKey())
   return {
     host,
     origin: `https://${host}`,
     key,
-    x,
-    kid: b64u(sha256(Buffer.from(`{"crv":"Ed25519","kty":"OKP","x":"${x}"}`))),
+    pub,
+    kid: b64u(sha256(Buffer.from(`{"kty":"RC-H1","pub":"${pub}"}`))),
     instanceId: sha256(Buffer.from(host)).toString('hex').slice(0, 32),
     helloRev: 1n,
   }
@@ -103,7 +100,7 @@ export const signCall = (
       stamp,
     })
   )
-  const sig = new Uint8Array(sign(null, Buffer.concat([CALL_TAG, head]), s.key))
+  const sig = s.key.sign(Buffer.concat([CALL_TAG, head]))
   return { authorization: `RChat-Fed ${b64u(head)}.${b64u(sig)}`, head, sig }
 }
 
@@ -188,10 +185,8 @@ export const keyServer = (port: number, hostname = '127.0.0.1') => {
         (req.headers.get('host') ?? '').split(':')[0]
       const signer = signers.get(host)
       if (url.pathname !== JWKS_PATH || !signer) return new Response('Not found', { status: 404 })
-      const { x, kid } = signer
-      return Response.json({
-        keys: [{ kty: 'OKP', crv: 'Ed25519', x, kid, alg: 'EdDSA', use: 'sig' }],
-      })
+      const { pub, kid } = signer
+      return Response.json({ keys: [{ kty: 'RC-H1', pub, kid, alg: 'RC-H1', use: 'sig' }] })
     },
   })
   return {
@@ -294,7 +289,7 @@ const refusalOf = (text: string) => {
 type Shot = {
   network: string
   skew?: number
-  forge?: KeyObject
+  forge?: KeySigner
   stamp?: Uint8Array
   jti?: Uint8Array
   now?: number

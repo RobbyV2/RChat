@@ -70,11 +70,11 @@ const sha256 = (path: string) => createHash('sha256').update(readFileSync(path))
 
 // The first version of the schema, byte for byte.
 const FIRST_VERSION: Record<string, string> = {
-  'call.proto': 'f6bd0580369a24d6ed23bda6cc4e7a6acaaef0a13aed00e8843d679e8d9ec37b',
+  'call.proto': '08dded86668a107f71db18861432b95a7672cbefbf1d05a27e2695aa07c512b6',
   'directory.proto': '32f639023643bd2260ce25586a44a2be710e7f363f7adf0e51609db4cffc065d',
-  'instance.proto': '89cb376f8199ee65493e1f3814e9e340589e7d12388777a2e0a83cec318aac5f',
+  'instance.proto': '3b613ebc5489b15aeaa2a0afc4437b09388fbd4b41b9da554e64039f992e1e4d',
   'invites.proto': '92e0e0db080cab120b050ea4e90ef35aa465b293d7215125c21ea1c332dd36ad',
-  'letters.proto': '3501e24660c2938acfe23e294f576eec4e022437391ae835d18dd3663e345483',
+  'letters.proto': 'e7a11534b9b366ebe20e5d8288375eefbe20e5881396bc5998f12f9f3e613883',
   'profiles.proto': 'dcb9407be9f7d55540ca3fb7f1839aac7e3ef837b2bc478bef646c9e2c539cab',
   'reports.proto': '41b0ab56f1d77772cf5b182dcd22c5409bb8ceb4de688d06c84fad93f7b55ed4',
 }

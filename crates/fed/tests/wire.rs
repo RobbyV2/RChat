@@ -157,8 +157,8 @@ fn nesting_deeper_than_the_recursion_limit_is_malformed() {
 mod ranges {
     use prost::Message;
     use rchat_fed::limits::hello::{
-        BUDGETS_MAX, CALL_KIDS_MAX, ENDORSEMENTS_MAX, FEATURES_MAX, MAJORS_MAX, POLICY_MAX,
-        TEXT_MAX,
+        BUDGETS_MAX, CALL_KIDS_MAX, ENDORSEMENTS_MAX, FEATURES_MAX, HELLO_BYTES, MAJORS_MAX,
+        POLICY_MAX, SIG_BYTES, SUITES_MAX, TEXT_MAX,
     };
     use rchat_fed::limits::ranges::{NAME_MAX, QUERY_MAX, REPORT_IDS_MAX, USERNAMES_MAX};
     use rchat_fed::pb::{
@@ -270,7 +270,7 @@ mod ranges {
                     new_kid: text.clone(),
                     at: 1,
                     by_kid: text.clone(),
-                    sig: vec![7; 64]
+                    sig: vec![7; SIG_BYTES]
                 };
                 ENDORSEMENTS_MAX
             ],
@@ -281,6 +281,7 @@ mod ranges {
                 };
                 BUDGETS_MAX
             ],
+            suites: vec![2; SUITES_MAX],
         }
     }
 
@@ -305,8 +306,8 @@ mod ranges {
     fn a_hello_with_every_list_and_text_at_its_limit_is_in_range() {
         assert!(request(|_| {}).in_range());
         let bytes = request(|_| {}).encode_to_vec();
-        assert!(bytes.len() < 16 * 1024, "{}", bytes.len());
-        assert!(pb::decode_ranged::<HelloRequest>(&bytes, 16 * 1024).is_ok());
+        assert!(bytes.len() < HELLO_BYTES, "{}", bytes.len());
+        assert!(pb::decode_ranged::<HelloRequest>(&bytes, HELLO_BYTES).is_ok());
     }
 
     #[test]
@@ -333,7 +334,7 @@ mod ranges {
         assert!(!request(|h| h.budgets.push(budget())).in_range());
         let over = request(|h| h.endorsements.push(statement())).encode_to_vec();
         assert_eq!(
-            pb::decode_ranged::<HelloRequest>(&over, 64 * 1024),
+            pb::decode_ranged::<HelloRequest>(&over, HELLO_BYTES),
             Err(Malformed::Range)
         );
     }
@@ -349,8 +350,9 @@ mod ranges {
         assert!(!request(|h| h.call_kids[15] = long()).in_range());
         assert!(!request(|h| h.endorsements[0].new_kid = long()).in_range());
         assert!(!request(|h| h.endorsements[15].by_kid = long()).in_range());
-        assert!(!request(|h| h.endorsements[2].sig = vec![7; 65]).in_range());
+        assert!(!request(|h| h.endorsements[2].sig = vec![7; SIG_BYTES + 1]).in_range());
         assert!(!request(|h| h.budgets[31].service = long()).in_range());
+        assert!(!request(|h| h.suites.push(3)).in_range());
     }
 
     #[test]

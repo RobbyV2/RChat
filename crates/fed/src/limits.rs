@@ -47,7 +47,12 @@ pub mod hello {
     pub const POLICY_MAX: usize = 64;
     pub const TEXT_MAX: usize = 64;
     pub const ORIGIN_MAX: usize = 8 + 253;
-    pub const SIG_BYTES: usize = 64;
+    /// A signature of the instances' suite, with its suite id.
+    pub const SIG_BYTES: usize = 1 + 64 + 3309;
+    pub const SUITES_MAX: usize = 8;
+    /// The most bytes a Hello request or answer may take: every list and text at its limit,
+    /// with room to spare.
+    pub const HELLO_BYTES: usize = 96 * 1024;
 }
 
 pub mod strikes {

@@ -19,7 +19,7 @@ message HelloRequest {
 // is the key's own word. Later calls within the hour rest on TLS to the host.
 message HelloResponse {
   bytes answer = 1;
-  // A call key of the callee: Ed25519 over
+  // A call key of the callee and its signature, with its suite id first, over
   // "rchat-fed-hello1" || 0x00 || the request's jti || the callee's origin || 0x00 || answer.
   string proof_kid = 2;
   bytes proof = 3;
@@ -59,9 +59,11 @@ message Hello {
   repeated KeyEndorsement endorsements = 11;
   // What this instance budgets per calling host, per service; callers pace to it.
   repeated ServiceBudget budgets = 12;
+  // The ids of the crypto suites this instance signs and verifies with, for example [2].
+  repeated uint32 suites = 13;
 }
 
-// sig = Ed25519 under `by_kid`, a current call key, over
+// sig is the signature of `by_kid`, a current call key, with its suite id first, over
 // "rchat-fed-rotate1" || 0x00 || at (8 bytes, big endian) || origin || 0x00 || new_kid.
 message KeyEndorsement {
   string new_kid = 1;
