@@ -109,6 +109,29 @@ describe('joining through a checkpoint', () => {
     )
   }, 120_000)
 
+  test('a verification that fails on the way loads the server again from storage', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await member(hub, 'Alice', clock)
+    const b = await member(hub, 'Bob', clock)
+    const room = await server(clock, a, 10)
+    const host = hostOf(b)
+    host.verifyStep = () => Promise.reject(new Error('the evaluator went away'))
+    await joinWithCode(clock, a, room, b)
+    await pump(clock, () => checkpoints.verifyState(cx(b), room) === null, 'recovered')
+    expect(b.servers.view(room)?.name).toBe('Big 9')
+    expect(b.servers.view(room)?.checkpoint).toBeNull()
+    await b.servers.send(room, { ch: general(b, room), body: 'after recovery' })
+    await pump(
+      clock,
+      async () =>
+        (await a.servers.loadChannel(room, general(a, room))).messages.some(
+          m => m.body === 'after recovery'
+        ),
+      'a got it'
+    )
+  }, 120_000)
+
   test("a lying owner's checkpoint is discarded and reported to who handles reports", async () => {
     const clock = new ManualClock()
     const hub = new Hub()

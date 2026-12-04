@@ -133,7 +133,7 @@ function take(cx: ServerCtx, room: string, from: string, at: number, n: number, 
   st.fetch.delete(room)
   st.busy.add(room)
   void adoptNow(cx, room, f!.chunks.join(''))
-    .catch(() => {})
+    .catch(() => recover(cx, room))
     .finally(() => {
       st.busy.delete(room)
       cx.sync.exchange(room)
@@ -170,7 +170,20 @@ async function adoptNow(cx: ServerCtx, room: string, json: string) {
     cx.changed(room)
     return true
   })
-  if (adopted) void verifyLoop(cx, room).catch(() => {})
+  if (adopted) void verifyLoop(cx, room).catch(() => recover(cx, room))
+}
+
+// Adopting or verifying failed on the way: the room is loaded again from storage, where each
+// adopted event is checked whole and decided again, and what was held is offered again.
+async function recover(cx: ServerCtx, room: string) {
+  const st = stateOf(cx)
+  st.verify.delete(room)
+  const held = st.held.get(room) ?? []
+  st.held.delete(room)
+  st.refusedAt.set(room, cx.clock.now())
+  await cx.locked(room, () => cx.reload(room)).catch(() => {})
+  cx.changed(room)
+  for (const h of held) void cx.insert(room, h.id, h.w, cx.clock.now()).catch(() => {})
 }
 
 // Verification a step at a time, the page's requests to the evaluator going in between.
