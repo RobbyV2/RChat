@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { CALL_CARD_PLACE, CARD_FAR, CARD_STEP, nudged, placeInside } from '../call_card'
+import {
+  CALL_CARD_PLACE,
+  CALL_KEYS_AFTER_MS,
+  CARD_FAR,
+  CARD_STEP,
+  callKeyAction,
+  nudged,
+  placeInside,
+} from '../call_card'
 import { answerKey, conflicts, declineKey } from '../shortcuts'
 
 const view = { width: 1280, height: 800 }
@@ -66,6 +74,19 @@ describe('the keys of an incoming call', () => {
     expect(answerKey({ ...press('Enter', { ctrl: true }), isComposing: true })).toBe(false)
     expect(declineKey(press('Backspace', { ctrl: true }))).toBe(false)
     expect(declineKey(press('Backspace', { shift: true }))).toBe(false)
+  })
+
+  test('they act once the card has shown a moment, never while typing or held down', () => {
+    const accept = press('Enter', { ctrl: true })
+    const decline = press('Backspace', { ctrl: true, shift: true })
+    const later = CALL_KEYS_AFTER_MS
+    expect(callKeyAction({ ...accept, repeat: false }, false, later)).toBe('accept')
+    expect(callKeyAction({ ...decline, repeat: false }, false, later)).toBe('decline')
+    expect(callKeyAction({ ...accept, repeat: false }, false, later - 1)).toBeNull()
+    expect(callKeyAction({ ...accept, repeat: false }, true, later)).toBeNull()
+    expect(callKeyAction({ ...decline, repeat: false }, true, later)).toBeNull()
+    expect(callKeyAction({ ...accept, repeat: true }, false, later)).toBeNull()
+    expect(callKeyAction({ ...press('Enter'), repeat: false }, false, later)).toBeNull()
   })
 
   test('no other shortcut shares their keys', () => {

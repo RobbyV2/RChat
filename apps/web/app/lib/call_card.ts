@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { int, obj } from './schema'
 import { defineSetting, versioned } from './settings'
+import { answerKey, declineKey } from './shortcuts'
 
 // Where the cards of incoming calls sit in the app's window: under its top, or where the
 // person dragged them. The place is this device's.
@@ -82,4 +83,21 @@ export const callCardPlace = (): CardPlace | null => {
   if (!useCallCard.getState().loaded)
     useCallCard.setState({ place: CALL_CARD_PLACE.read(), loaded: true })
   return useCallCard.getState().place
+}
+
+// How long a card shows before its keys work, so a key pressed as a call comes in does nothing.
+export const CALL_KEYS_AFTER_MS = 1000
+
+type CallKey = Parameters<typeof answerKey>[0] & { repeat: boolean }
+
+// What a key press does to an incoming call whose card has shown for `shownFor` ms. Keys typed
+// into a text field outside the card do nothing.
+export const callKeyAction = (
+  e: CallKey,
+  typing: boolean,
+  shownFor: number
+): 'accept' | 'decline' | null => {
+  if (typing || e.repeat || shownFor < CALL_KEYS_AFTER_MS) return null
+  if (answerKey(e)) return 'accept'
+  return declineKey(e) ? 'decline' : null
 }

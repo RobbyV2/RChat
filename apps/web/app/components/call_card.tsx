@@ -3,14 +3,16 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { BellOff, GripHorizontal, Phone, PhoneOff } from 'lucide-react'
 import {
   callCardPlace,
+  callKeyAction,
   nudged,
   placeInside,
   useCallCard,
   type Box,
   type CardPlace,
 } from '../lib/call_card'
-import { answerKey, declineKey } from '../lib/shortcuts'
+import { time } from '../lib/platform/time'
 import { useMedia } from '../lib/use_media'
+import { typesText } from '../lib/voice_keys'
 import { CallButton, IconButton } from './controls'
 
 // The cards of incoming calls: a stack under the top of the app that its owner can drag
@@ -130,8 +132,9 @@ function CallCardHandle() {
 }
 
 // The card of one incoming call: Accept, Decline, and Ignore, which hides it on this device
-// while the call rings on. While it shows, Ctrl+Enter accepts and Ctrl+Shift+Backspace declines
-// (Cmd on Apple devices); with several cards, the first one takes the keys.
+// while the call rings on. Once it has shown a moment, Ctrl+Enter accepts and Ctrl+Shift+Backspace
+// declines (Cmd on Apple devices), except while typing in a text field; with several cards, the
+// first one takes the keys.
 export function IncomingCard({
   p2p = false,
   accepting = false,
@@ -146,27 +149,31 @@ export function IncomingCard({
   children: ReactNode
 }) {
   const [ignored, setIgnored] = useState(false)
+  const card = useRef<HTMLDivElement>(null)
   const keys = useRef({ onAccept, onDecline, accepting })
   useLayoutEffect(() => {
     keys.current = { onAccept, onDecline, accepting }
   })
   useEffect(() => {
     if (ignored) return
+    const shown = time().now()
     const press = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat) return
+      if (e.defaultPrevented) return
+      const inCard = e.target instanceof Node && card.current?.contains(e.target) === true
+      const action = callKeyAction(e, typesText(e.target) && !inCard, time().now() - shown)
       const { onAccept, onDecline, accepting } = keys.current
-      const act = answerKey(e) ? (accepting ? null : onAccept) : declineKey(e) ? onDecline : null
+      const act = action === 'accept' ? (accepting ? null : onAccept) : action && onDecline
       if (!act) return
       e.preventDefault()
-      e.stopPropagation()
       act()
     }
-    window.addEventListener('keydown', press, true)
-    return () => window.removeEventListener('keydown', press, true)
+    window.addEventListener('keydown', press)
+    return () => window.removeEventListener('keydown', press)
   }, [ignored])
   if (ignored) return null
   return (
     <div
+      ref={card}
       role="alertdialog"
       aria-label="Incoming call"
       data-p2p-call-card={p2p ? true : undefined}
