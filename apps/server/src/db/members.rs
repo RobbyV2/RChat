@@ -121,3 +121,162 @@ pub(crate) async fn facts(
     .fetch_optional(db)
     .await
 }
+
+/// A ban that stands at `$3`.
+pub(crate) const LIVE_BAN_SQL: &str = "SELECT 1 FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)";
+
+/// Whether `username` is banned from `server` at `at`.
+pub(crate) async fn banned<'e, E>(
+    ex: E,
+    server: &str,
+    username: &str,
+    at: i64,
+) -> sqlx::Result<bool>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Any>,
+{
+    Ok(sqlx::query(LIVE_BAN_SQL)
+        .bind(server)
+        .bind(username)
+        .bind(at)
+        .fetch_optional(ex)
+        .await?
+        .is_some())
+}
+
+/// Up to `limit` bans that ended at or before `t`, soonest first: the server and the member
+/// of each.
+pub(crate) async fn expired_bans(
+    db: &Db,
+    t: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<(String, String)>> {
+    sqlx::query_as("SELECT server, username FROM server_bans WHERE expires_at IS NOT NULL AND expires_at <= $1 ORDER BY expires_at LIMIT $2")
+        .bind(t)
+        .bind(limit)
+        .fetch_all(db)
+        .await
+}
+
+/// Lifts the ban of `username` from `server` when it ended at or before `t`, with a
+/// `member.unban` audit entry whose details are `details`. Whether it was lifted.
+pub(crate) async fn lift_expired_ban(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    username: &str,
+    t: i64,
+    details: &str,
+) -> sqlx::Result<bool> {
+    let gone = sqlx::query("DELETE FROM server_bans WHERE server = $1 AND username = $2 AND expires_at IS NOT NULL AND expires_at <= $3")
+        .bind(server)
+        .bind(username)
+        .bind(t)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+    if gone > 0 {
+        sqlx::query("INSERT INTO audit_log(server, actor, staff, action, target_kind, target_id, target_name, target_staff, details, created_at) VALUES($1, NULL, 0, 'member.unban', 'user', NULL, $2, 0, $3, $4)")
+            .bind(server)
+            .bind(username)
+            .bind(details)
+            .bind(t)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(gone > 0)
+}
+
+/// The timeouts of the members among `usernames` of `server` that run past `t`: the member,
+/// the end and the reason of each.
+pub(crate) async fn running_timeouts(
+    db: &Db,
+    server: &str,
+    usernames: &[String],
+    t: i64,
+) -> sqlx::Result<Vec<sqlx::any::AnyRow>> {
+    let sql = format!(
+        "SELECT username, until, reason FROM member_timeouts WHERE server = $1 AND until > $2 AND username IN ({})",
+        crate::api::placeholders(3, usernames.len())
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server).bind(t);
+    for name in usernames {
+        query = query.bind(name);
+    }
+    query.fetch_all(db).await
+}
+
+/// The end and reason of the timeout of `username` in `server` that runs past `t`.
+pub(crate) async fn timeout_of(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    username: &str,
+    t: i64,
+) -> sqlx::Result<Option<sqlx::any::AnyRow>> {
+    sqlx::query(
+        "SELECT until, reason FROM member_timeouts WHERE server = $1 AND username = $2 AND until > $3",
+    )
+    .bind(server)
+    .bind(username)
+    .bind(t)
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// Holds the membership row of `username` in `server` until the transaction ends (Postgres).
+pub(crate) async fn lock_member(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    username: &str,
+) -> sqlx::Result<()> {
+    if conn.backend_name() == "PostgreSQL" {
+        sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2 FOR UPDATE")
+            .bind(server)
+            .bind(username)
+            .fetch_optional(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// The server and member of each timeout that ended in `(since, until]`.
+pub(crate) async fn timeouts_ended(
+    db: &Db,
+    since: i64,
+    until: i64,
+) -> sqlx::Result<Vec<(String, String)>> {
+    sqlx::query_as("SELECT server, username FROM member_timeouts WHERE until > $1 AND until <= $2")
+        .bind(since)
+        .bind(until)
+        .fetch_all(db)
+        .await
+}
+
+/// Whether a timeout of `username` in `server` runs past `t`.
+pub(crate) async fn timed_out(db: &Db, server: &str, username: &str, t: i64) -> sqlx::Result<bool> {
+    Ok(sqlx::query(
+        "SELECT 1 FROM member_timeouts WHERE server = $1 AND username = $2 AND until > $3",
+    )
+    .bind(server)
+    .bind(username)
+    .bind(t)
+    .fetch_optional(db)
+    .await?
+    .is_some())
+}
+
+/// The end of the timeout of `username` in `server` that runs past `t`.
+pub(crate) async fn timeout_end(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    username: &str,
+    t: i64,
+) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar(
+        "SELECT until FROM member_timeouts WHERE server = $1 AND username = $2 AND until > $3",
+    )
+    .bind(server)
+    .bind(username)
+    .bind(t)
+    .fetch_optional(&mut *conn)
+    .await
+}

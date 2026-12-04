@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 
 use crate::api::access::{Proof, acting_on, grants, resolve_server};
 use crate::api::audit::{self, Details, Entry, Target};
-use crate::api::{ApiError, ApiErrorBody, OkResp, ok, placeholders};
+use crate::api::{ApiError, ApiErrorBody, OkResp, ok};
 use crate::api::{Authed, check_len};
 use crate::db::{Db, now};
 use crate::state::AppState;
@@ -53,15 +53,7 @@ pub(crate) async fn running_timeouts(
         return Ok(out);
     }
     let t = now();
-    let sql = format!(
-        "SELECT username, until, reason FROM member_timeouts WHERE server = $1 AND until > $2 AND username IN ({})",
-        placeholders(3, usernames.len())
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server).bind(t);
-    for name in usernames {
-        query = query.bind(name);
-    }
-    for r in &query.fetch_all(db).await? {
+    for r in &crate::db::members::running_timeouts(db, server, usernames, t).await? {
         let until: i64 = r.try_get(1)?;
         out.insert(
             r.try_get(0)?,
@@ -115,14 +107,7 @@ async fn stored(
     server: &str,
     username: &str,
 ) -> Result<Option<Stored>, ApiError> {
-    let row = sqlx::query(
-        "SELECT until, reason FROM member_timeouts WHERE server = $1 AND username = $2 AND until > $3",
-    )
-    .bind(server)
-    .bind(username)
-    .bind(now())
-    .fetch_optional(&mut *conn)
-    .await?;
+    let row = crate::db::members::timeout_of(conn, server, username, now()).await?;
     match row {
         Some(r) => Ok(Some(Stored {
             until: r.try_get(0)?,
@@ -139,14 +124,7 @@ async fn lock_member(
     server: &str,
     username: &str,
 ) -> Result<(), ApiError> {
-    if conn.backend_name() == "PostgreSQL" {
-        sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2 FOR UPDATE")
-            .bind(server)
-            .bind(username)
-            .fetch_optional(&mut *conn)
-            .await?;
-    }
-    Ok(())
+    Ok(crate::db::members::lock_member(conn, server, username).await?)
 }
 
 pub(crate) fn clean_reason(reason: Option<String>) -> Result<Option<String>, ApiError> {
@@ -265,16 +243,7 @@ pub(crate) async fn running_until(
     username: &str,
     t: i64,
 ) -> sqlx::Result<Option<i64>> {
-    sqlx::query(
-        "SELECT until FROM member_timeouts WHERE server = $1 AND username = $2 AND until > $3",
-    )
-    .bind(server)
-    .bind(username)
-    .bind(t)
-    .fetch_optional(&mut *conn)
-    .await?
-    .map(|r| r.try_get(0))
-    .transpose()
+    crate::db::members::timeout_end(conn, server, username, t).await
 }
 
 /// Locks the member's timeout row for a change (`time_out`).
@@ -373,28 +342,15 @@ pub async fn announce_expired_timeouts(
     since: i64,
     until: i64,
 ) -> sqlx::Result<()> {
-    let rows = sqlx::query(
-        "SELECT server, username FROM member_timeouts WHERE until > $1 AND until <= $2",
-    )
-    .bind(since)
-    .bind(until)
-    .fetch_all(&state.read())
-    .await?;
-    for r in &rows {
-        let (server, username): (String, String) = (r.try_get(0)?, r.try_get(1)?);
-        let running = sqlx::query(
-            "SELECT 1 FROM member_timeouts WHERE server = $1 AND username = $2 AND until > $3",
-        )
-        .bind(&server)
-        .bind(&username)
-        .bind(state.clock.unix())
-        .fetch_optional(&state.db)
-        .await?;
-        if running.is_some() {
+    let ended = crate::db::members::timeouts_ended(&state.read(), since, until).await?;
+    for (server, username) in &ended {
+        let running =
+            crate::db::members::timed_out(&state.db, server, username, state.clock.unix()).await?;
+        if running {
             continue;
         }
-        state.hub.broadcast(timeout_event(&server, &username, None));
-        crate::ws::end_voice_mute(state, &server, &username).await;
+        state.hub.broadcast(timeout_event(server, username, None));
+        crate::ws::end_voice_mute(state, server, username).await;
     }
     Ok(())
 }

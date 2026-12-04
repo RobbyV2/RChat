@@ -3,10 +3,10 @@ use serde_json::json;
 use sqlx::Row;
 use utoipa::ToSchema;
 
+use crate::api::ApiError;
 use crate::api::access::may_delete_in;
 use crate::api::bulk_delete::{JOB_LEASE, run_job};
 use crate::api::timeouts::clean_reason;
-use crate::api::{ApiError, placeholders};
 use crate::db::{Db, User, now};
 use crate::state::AppState;
 
@@ -21,22 +21,13 @@ pub const PURGE_PLACES_MAX: usize = 200;
 /// Expired bans the sweep lifts per pass.
 const SWEEP_BATCH: i64 = 500;
 
-/// A ban that still holds at `$3`.
-pub(crate) const LIVE_BAN_SQL: &str = "SELECT 1 FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)";
-
 /// Whether `username` is banned from `server` now. A ban past its end no longer holds, whether
 /// or not the sweep has deleted it.
 pub(crate) async fn banned<'e, E>(ex: E, server: &str, username: &str) -> sqlx::Result<bool>
 where
     E: sqlx::Executor<'e, Database = sqlx::Any>,
 {
-    Ok(sqlx::query(LIVE_BAN_SQL)
-        .bind(server)
-        .bind(username)
-        .bind(now())
-        .fetch_optional(ex)
-        .await?
-        .is_some())
+    crate::db::members::banned(ex, server, username, now()).await
 }
 
 /// Request body for banning a user.
@@ -151,23 +142,11 @@ pub(crate) async fn enqueue_purge(
     author: &str,
     since: i64,
 ) -> Result<Purge, ApiError> {
-    let channels: Vec<i64> =
-        sqlx::query("SELECT id FROM channels WHERE server = $1 AND kind = 'text' ORDER BY id")
-            .bind(server)
-            .fetch_all(db)
-            .await?
-            .iter()
-            .map(|r| r.try_get(0))
-            .collect::<sqlx::Result<_>>()?;
+    let channels = crate::db::purge::text_channels(db, server).await?;
     let mut purge = Purge::default();
     let t = now();
     for channel_id in channels {
-        let places = sqlx::query("SELECT thread_root_id, MIN(id), MAX(id), COUNT(*) FROM messages WHERE channel_id = $1 AND author = $2 AND created_at >= $3 GROUP BY thread_root_id ORDER BY thread_root_id")
-            .bind(channel_id)
-            .bind(author)
-            .bind(since)
-            .fetch_all(db)
-            .await?;
+        let places = crate::db::purge::places_written(db, channel_id, author, since).await?;
         if places.is_empty() {
             continue;
         }
@@ -191,21 +170,22 @@ pub(crate) async fn enqueue_purge(
                 Some(root) => format!("t{root}"),
                 None => format!("c{channel_id}"),
             };
-            let inserted = sqlx::query("INSERT INTO bulk_delete_jobs(username, scope, channel_id, except_ids, after_id, upto_id, cursor_id, estimate, claimed_at, created_at, author_filter) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10) ON CONFLICT DO NOTHING RETURNING id")
-                .bind(&actor.username)
-                .bind(&scope)
-                .bind(channel_id)
-                .bind(json!([]).to_string())
-                .bind(first - 1)
-                .bind(last)
-                .bind(last + 1)
-                .bind(estimate)
-                .bind(t)
-                .bind(author)
-                .fetch_optional(db)
-                .await?;
+            let inserted = crate::db::purge::queue_author_job(
+                db,
+                &crate::db::purge::AuthorJob {
+                    by: &actor.username,
+                    scope: &scope,
+                    channel_id,
+                    first,
+                    last,
+                    estimate,
+                    at: t,
+                    author,
+                },
+            )
+            .await?;
             match inserted {
-                Some(r) => purge.jobs.push(r.try_get(0)?),
+                Some(id) => purge.jobs.push(id),
                 None => purge.busy += 1,
             }
         }
@@ -242,52 +222,24 @@ pub(crate) fn spawn_purge(state: &AppState, jobs: Vec<i64>) {
 /// How often a purge renews the lease of its waiting jobs.
 const LEASE_HOLD: std::time::Duration = std::time::Duration::from_secs(JOB_LEASE as u64 / 3);
 
-/// Renews the lease of the running jobs among `jobs` to `t`.
-pub(crate) async fn hold_lease(db: &Db, jobs: &[i64], t: i64) -> sqlx::Result<u64> {
-    if jobs.is_empty() {
-        return Ok(0);
-    }
-    let sql = format!(
-        "UPDATE bulk_delete_jobs SET claimed_at = $1 WHERE status = 'running' AND id IN ({})",
-        placeholders(2, jobs.len())
-    );
-    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(t);
-    for id in jobs {
-        q = q.bind(id);
-    }
-    Ok(q.execute(db).await?.rows_affected())
-}
+pub(crate) use crate::db::purge::hold_lease;
 
 /// Deletes bans that ended at or before `t`, each with a `member.unban` audit entry marked
 /// `expired`. Returns how many it lifted.
 pub(crate) async fn sweep_expired(db: &Db, t: i64) -> sqlx::Result<u64> {
-    let rows = sqlx::query("SELECT server, username FROM server_bans WHERE expires_at IS NOT NULL AND expires_at <= $1 ORDER BY expires_at LIMIT $2")
-        .bind(t)
-        .bind(SWEEP_BATCH)
-        .fetch_all(db)
-        .await?;
     let mut lifted = 0;
-    for r in &rows {
-        let (server, username): (String, String) = (r.try_get(0)?, r.try_get(1)?);
+    for (server, username) in crate::db::members::expired_bans(db, t, SWEEP_BATCH).await? {
         let mut tx = db.begin().await?;
-        let gone = sqlx::query("DELETE FROM server_bans WHERE server = $1 AND username = $2 AND expires_at IS NOT NULL AND expires_at <= $3")
-            .bind(&server)
-            .bind(&username)
-            .bind(t)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        if gone > 0 {
-            sqlx::query("INSERT INTO audit_log(server, actor, staff, action, target_kind, target_id, target_name, target_staff, details, created_at) VALUES($1, NULL, 0, 'member.unban', 'user', NULL, $2, 0, $3, $4)")
-                .bind(&server)
-                .bind(&username)
-                .bind(json!({"expired": true}).to_string())
-                .bind(t)
-                .execute(&mut *tx)
-                .await?;
-        }
+        let gone = crate::db::members::lift_expired_ban(
+            &mut tx,
+            &server,
+            &username,
+            t,
+            &json!({"expired": true}).to_string(),
+        )
+        .await?;
         tx.commit().await?;
-        lifted += gone;
+        lifted += u64::from(gone);
     }
     Ok(lifted)
 }
