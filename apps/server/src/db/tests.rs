@@ -11420,6 +11420,7 @@ async fn automations_are_added_to_an_old_database_and_keep_its_servers_and_audit
             "DROP TABLE automation_marks",
             "DROP TABLE automation_runs",
             "DROP TABLE automation_jobs",
+            "DROP TABLE tickets",
             "DROP TABLE automations",
             "DROP INDEX idx_audit_log_automation",
             "ALTER TABLE audit_log DROP COLUMN automation_id",
