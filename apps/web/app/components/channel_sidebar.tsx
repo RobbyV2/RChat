@@ -1,5 +1,5 @@
 'use client'
-import { useChannelKeys } from './channel_keys'
+import { useChannelKeys, useServerKeys } from './channel_keys'
 import { Covered } from './covered'
 import { accountLabel, labelWith } from '../lib/names'
 import { Name, NameSelect } from './name'
@@ -7,7 +7,7 @@ import { useP2pApp, useP2p, P2pProvider } from '../lib/client/p2p_react'
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronDown, ListFilter, Pin, Plus, UserPlus } from 'lucide-react'
-import { badgePings, myPerms, scopeUnread, useStore } from '../lib/store'
+import { badgePings, myPerms, railOrder, scopeUnread, useStore } from '../lib/store'
 import { openActionMenu } from '../lib/actions/menu'
 import { isGuestName } from '../lib/guest_voice'
 import { dmSections, type DmSections } from '../lib/nav_layout'
@@ -733,6 +733,19 @@ export function ChannelSidebar() {
   const listed = list && !isUnsupported(list) ? list : null
   const listState = useLive(listed?.state ?? noChannels)
   useChannelKeys(listed)
+  const onServer = view?.kind === 'channel' ? view.server : null
+  const serverRail = useMemo(
+    () =>
+      onServer === null
+        ? null
+        : {
+            current: onServer,
+            order: () => railOrder(acct.store.getState()),
+            open: (name: string) => void acct.store.getState().openServer(name),
+          },
+    [onServer, acct]
+  )
+  useServerKeys(serverRail)
 
   const dmBeside = useP2p(s => s.home && s.dmList && s.chat !== null)
   if (view?.kind === 'dm' || dmBeside)

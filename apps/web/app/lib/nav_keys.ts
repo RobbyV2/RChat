@@ -1,5 +1,6 @@
-// The keys that move between the channels of the server on screen: to the next or previous one,
-// to the next with unread messages, and to the next that mentions you.
+// The keys that move between the channels of the server on screen (to the next or previous one,
+// to the next with unread messages, and to the next that mentions you) and between the servers of
+// the rail.
 
 import type { CategoryEntry, ChannelEnding, ChannelEntry, ChannelsState } from './place/channels'
 
@@ -19,6 +20,30 @@ export const channelMove = (e: Press): ChannelMove | null => {
   if (mod && !e.shiftKey) return null
   const dir = e.key === 'ArrowUp' ? -1 : 1
   return { dir, to: mod ? 'mention' : e.shiftKey ? 'unread' : 'any' }
+}
+
+// Mod+Alt+Up and Mod+Alt+Down move a server in the rail.
+export const serverMove = (e: Press): -1 | 1 | null =>
+  (e.ctrlKey || e.metaKey) &&
+  e.altKey &&
+  !e.shiftKey &&
+  (e.key === 'ArrowUp' || e.key === 'ArrowDown')
+    ? e.key === 'ArrowUp'
+      ? -1
+      : 1
+    : null
+
+// The server a move goes to from `current` in a rail that lists `order`, around its ends; from a
+// server the rail does not list (one previewed), to the first or the last.
+export const serverAfter = (
+  order: readonly string[],
+  current: string,
+  dir: -1 | 1
+): string | null => {
+  const from = order.indexOf(current)
+  if (from < 0) return order.length === 0 ? null : dir > 0 ? order[0] : order[order.length - 1]
+  if (order.length < 2) return null
+  return order[(from + dir + order.length) % order.length]
 }
 
 // Mod+/ opens the list of shortcuts.

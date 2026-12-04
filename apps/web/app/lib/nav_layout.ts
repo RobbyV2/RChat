@@ -253,8 +253,14 @@ export const railItems = <T>(
   return [...saved, ...fresh]
 }
 
+// The keys of the servers of a rail in the order it shows them, a folder's in its place.
+export const railKeys = <T>(items: T[], keyOf: (item: T) => string, entries: RailEntry[]) =>
+  railItems(items, keyOf, entries).flatMap(i =>
+    i.kind === 'server' ? [keyOf(i.server)] : i.servers.map(keyOf)
+  )
+
 export const railNames = (loaded: string[], entries: RailEntry[]): string[] =>
-  railItems(loaded, n => n, entries).flatMap(i => (i.kind === 'server' ? [i.server] : i.servers))
+  railKeys(loaded, n => n, entries)
 
 export const folderTitle = (name: string | null, servers: string[]) => {
   if (name) return name

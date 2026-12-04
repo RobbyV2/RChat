@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { channelAfter, channelMove, listedChannels, shortcutsKey } from '../nav_keys'
+import {
+  channelAfter,
+  channelMove,
+  listedChannels,
+  serverAfter,
+  serverMove,
+  shortcutsKey,
+} from '../nav_keys'
+import { railKeys, type Folder } from '../nav_layout'
 import type { ChannelEnding, ChannelEntry, ChannelsState } from '../place/channels'
 import { SHORTCUTS, conflicts } from '../shortcuts'
 
@@ -166,6 +174,41 @@ describe('the keys that move between channels', () => {
       'Mod+/',
     ])
       expect(keys).toContain(listed)
+    expect(conflicts()).toEqual([])
+  })
+})
+
+describe('server keys', () => {
+  test('Mod+Alt+Up and Mod+Alt+Down move a server, and leave the channel keys alone', () => {
+    expect(serverMove(press('ArrowUp', { ctrl: true, alt: true }))).toBe(-1)
+    expect(serverMove(press('ArrowDown', { meta: true, alt: true }))).toBe(1)
+    expect(serverMove(press('ArrowDown', { alt: true }))).toBeNull()
+    expect(serverMove(press('ArrowDown', { ctrl: true }))).toBeNull()
+    expect(serverMove(press('ArrowDown', { ctrl: true, alt: true, shift: true }))).toBeNull()
+    expect(channelMove(press('ArrowDown', { ctrl: true, alt: true }))).toBeNull()
+  })
+
+  test('a move goes around the ends of the rail', () => {
+    const order = ['a', 'b', 'c']
+    expect(serverAfter(order, 'b', 1)).toBe('c')
+    expect(serverAfter(order, 'c', 1)).toBe('a')
+    expect(serverAfter(order, 'a', -1)).toBe('c')
+  })
+
+  test('from a server the rail does not list, a move goes to its first or last', () => {
+    expect(serverAfter(['a', 'b'], 'preview', 1)).toBe('a')
+    expect(serverAfter(['a', 'b'], 'preview', -1)).toBe('b')
+    expect(serverAfter([], 'preview', 1)).toBeNull()
+    expect(serverAfter(['a'], 'a', 1)).toBeNull()
+  })
+
+  test('the rail order puts the servers of a folder in its place and new servers last', () => {
+    const folder: Folder = { id: 'f', name: null, servers: ['d', 'a'], open: false }
+    expect(railKeys(['a', 'b', 'c', 'd'], n => n, ['b', folder])).toEqual(['b', 'd', 'a', 'c'])
+  })
+
+  test('the server keys are in the shortcut list, with no clash', () => {
+    expect(SHORTCUTS.some(s => s.keys === 'Mod+Alt+Up / Mod+Alt+Down')).toBe(true)
     expect(conflicts()).toEqual([])
   })
 })

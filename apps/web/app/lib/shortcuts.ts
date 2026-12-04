@@ -35,6 +35,11 @@ export const SHORTCUTS: Shortcut[] = [
     action: 'Go to the channel above or below that mentions you',
     where: 'anywhere',
   },
+  {
+    keys: 'Mod+Alt+Up / Mod+Alt+Down',
+    action: 'Go to the server above or below',
+    where: 'anywhere',
+  },
   { keys: 'Mod+Shift+M', action: 'Mute or unmute in a call', where: 'anywhere' },
   { keys: 'Mod+Shift+D', action: 'Deafen or undeafen in a call', where: 'anywhere' },
   { keys: 'Mod+Enter', action: 'Accept the incoming call', where: 'anywhere' },

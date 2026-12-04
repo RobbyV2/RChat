@@ -1,5 +1,5 @@
 'use client'
-import { useChannelKeys } from '../channel_keys'
+import { useChannelKeys, useServerKeys } from '../channel_keys'
 import { FollowNotice } from '../channel_follows'
 import { ChannelHeading } from '../channel_topic'
 import { roomSwitches } from '../../lib/place/features'
@@ -47,7 +47,7 @@ import { unreadTarget } from '../../lib/unread_edges'
 import type { MemberView, ServerView } from '../../lib/p2p/server'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
 import { mutedOf } from '../../lib/notify'
-import { folderKey, railItems, serverKey, type Folder } from '../../lib/nav_layout'
+import { folderKey, railItems, railKeys, serverKey, type Folder } from '../../lib/nav_layout'
 import { folderStyle } from '../../lib/folder_colors'
 import { ctxFor } from '../../lib/actions/ctx'
 import { registerAppActions } from '../../lib/actions'
@@ -325,6 +325,10 @@ function P2pJoinTileBody() {
   )
 }
 
+// The P2P servers of an identity as the rail lists them before its own order applies.
+const byName = (servers: Record<string, ServerView>) =>
+  Object.values(servers).sort((a, b) => (a.name < b.name ? -1 : 1))
+
 // The P2P servers and folders, last in the rail under a dashed line.
 function P2pServerRailBody({ actorLabel }: { actorLabel?: string }) {
   const identity = useP2pApp()!
@@ -332,10 +336,7 @@ function P2pServerRailBody({ actorLabel }: { actorLabel?: string }) {
   const servers = useP2p(s => s.servers)
   const layout = useP2p(s => s.layout)
   const loading = useP2p(serversLoading)
-  const list = useMemo(
-    () => Object.values(servers).sort((a, b) => (a.name < b.name ? -1 : 1)),
-    [servers]
-  )
+  const list = useMemo(() => byName(servers), [servers])
   if (!enabled || (!list.length && !loading)) return null
   const items = railItems(list, v => v.id, layout.servers)
   const section = (
@@ -396,6 +397,21 @@ function P2pServerSidebarBody() {
   const listed = list && !isUnsupported(list) ? list : null
   const listState = useLive(listed?.state ?? noChannels)
   useChannelKeys(listed)
+  const serverRail = useMemo(
+    () =>
+      room === null
+        ? null
+        : {
+            current: room,
+            order: () => {
+              const s = identity.useP2p.getState()
+              return railKeys(byName(s.servers), x => x.id, s.layout.servers)
+            },
+            open: (id: string) => identity.p2pServer.open(id),
+          },
+    [room, identity]
+  )
+  useServerKeys(serverRail)
   if (!v || !listed)
     return (
       <aside className="flex h-full w-60 shrink-0 flex-col bg-surface-container-low md:w-pane-channels">
