@@ -13,7 +13,7 @@ import {
   type DevChain,
 } from '../p2p/dag'
 import type { RoomRecord, ServerCache } from '../p2p/db'
-import { buildEvent2, type WireV2 } from '../p2p/event_v2'
+import { buildEvent2, SEAL, type WireV2 } from '../p2p/event_v2'
 import { type Wire } from '../p2p/event_v1'
 import { genesisBundle } from '../p2p/acl/binding'
 import { b64u, randomBytes } from '../p2p/canonical'
@@ -434,7 +434,19 @@ describe('storage', () => {
       { seq: seq + 1, cprev: early.id }
     )
     expect(await deliver(a, room, real.wire, clock.now())).toBe('new')
-    expect((await stored(a, id))?.redacted).toBe(true)
+    // Rules 6: it hides its target at once, and purges it once its device's seal vouches for it.
+    expect(await bodies(a, room, ch)).toEqual([])
+    expect((await stored(a, id))?.redacted).toBe(false)
+    const seal = await signed(b, room, SEAL, {}, { seq: seq + 2, cprev: real.id })
+    // Stored as sync stores it, with what follows storing.
+    const v = await a.servers.check(room, seal.wire)
+    if (!v.ok) throw new Error('the seal')
+    const ins = await a.servers.insert(room, v.id, v.wire, clock.now())
+    const after = a.servers as unknown as {
+      stored: (r: string, l: (typeof ins)[]) => Promise<void>
+    }
+    await after.stored(room, [ins])
+    await pump(clock, async () => (await stored(a, id))?.redacted === true, 'purged once sealed')
     // On a forked device chain (a seq used twice): void, it purges nothing.
     await b.node.setPaused(false)
     const id2 = await b.servers.send(room, { ch, body: 'also kept' })

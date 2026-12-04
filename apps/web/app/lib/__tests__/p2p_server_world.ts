@@ -1,5 +1,5 @@
 import { genesisBundle, ownerKey, signDeviceCert2 } from '../p2p/acl/binding'
-import { CHANNEL_CONTENT } from '../p2p/event_v2'
+import { CHANNEL_CONTENT, SEAL } from '../p2p/event_v2'
 import { knownRules, P, RULES_TEXT_ONLY, RULES_VERSION, type EvalLimits } from '../p2p/acl/rules'
 import type { ContentEv } from '../p2p/acl/visibility'
 import { AclRoom, type AclItem, type Plan, type Received } from '../p2p/acl_room'
@@ -112,7 +112,7 @@ export class ServerWorld {
 
   plan(name: string, t: string, to?: string): Plan {
     const w = this.who(name)
-    const L = CHANNEL_CONTENT.includes(t) ? 'c' : 'a'
+    const L = CHANNEL_CONTENT.includes(t) || t === SEAL ? 'c' : 'a'
     return this.room.plan({ t, L, a: w.a, dev: w.dev, to })
   }
 
@@ -124,7 +124,7 @@ export class ServerWorld {
     over: Over = {}
   ) {
     const w = this.who(name)
-    const L = CHANNEL_CONTENT.includes(t) ? 'c' : 'a'
+    const L = CHANNEL_CONTENT.includes(t) || t === SEAL ? 'c' : 'a'
     const to = over.to ?? (content as { to?: string }).to
     const p = this.room.plan({ t, L, a: w.a, dev: w.dev, to })
     const fields: ChainFields = { seq: p.seq + 1, ap: p.ap }

@@ -35,6 +35,7 @@ import {
   mayMentionEveryone,
   mayPin,
   minR,
+  quantumRules,
   rank,
   skipsSlowMode,
   textOnlyChannel,
@@ -69,6 +70,9 @@ export interface ContentEv {
 
 export type Hidden =
   | { why: 'fork' }
+  // Rules 6: a content event its device's seal leaves out (another one holds its place in the
+  // sealed chain, or it is built on one that is left out). Nobody is blamed for it.
+  | { why: 'excluded' }
   | { why: 'revoked'; by: string }
   | { why: 'cut'; at: Rank }
   | { why: 'removed'; by: string }
@@ -124,6 +128,29 @@ const slot = (l: readonly ContentEv[], m: ContentEv) => {
   return lo
 }
 
+// Rules 6: one seal's walk down its device's `cprev` chain, through the held events: the events
+// it reaches, and the device's seqs it fixes, from its lowest held event (or the start, where the
+// chain begins) to the seal.
+interface Walk {
+  ids: Set<string>
+  lo: number
+  hi: number
+  head: string
+}
+
+// What a device's seals vouch for: the events their walks reach, which event follows each
+// predecessor in them (`''` for the chain's first), and where two walks contradict each other in a
+// stretch both fix (the device's own fork: its seq and two events).
+interface Sealed {
+  covered: Set<string>
+  walks: Walk[]
+  next: Map<string, string>
+  fork: { at: number; pair: [string, string] } | null
+}
+
+// A device whose seals head more walks than this is forked at its lowest contradiction found.
+const WALKS_MAX = 16
+
 export class ContentView {
   private fe: FastEval
   private ix: Ix
@@ -145,6 +172,10 @@ export class ContentView {
   private memo = new Map<string, Hidden | null>()
   private busy = new Set<string>()
   private fcMemo = new Map<string, number>()
+  private sealMemo = new Map<string, Sealed>()
+  private exclMemo = new Map<string, boolean>()
+  // Held content events by the predecessor their `cprev` names.
+  private byPrev = new Map<string, ContentEv[]>()
   private cl = new Map<string, { bits: Uint32Array; hi: number }>()
   private anchors = new Map<string, Anchor>()
 
@@ -170,6 +201,11 @@ export class ContentView {
     const l = this.byDev.get(m.dev)
     if (l) l.push(m)
     else this.byDev.set(m.dev, [m])
+    if (m.cprev !== undefined) {
+      const kids = this.byPrev.get(m.cprev)
+      if (kids) kids.push(m)
+      else this.byPrev.set(m.cprev, [m])
+    }
     const la = this.byAuthor.get(m.a)
     if (la) la.push(m)
     else this.byAuthor.set(m.a, [m])
@@ -244,6 +280,8 @@ export class ContentView {
     this.memo.clear()
     this.baseMemo.clear()
     this.fcMemo.clear()
+    this.sealMemo.clear()
+    this.exclMemo.clear()
     this.aclM.clear()
     this.anchors.clear()
     this.hideMemo.clear()
@@ -271,6 +309,7 @@ export class ContentView {
       if (m.t === 'fstate' && typeof m.c?.f === 'string') touch(this.statusEvents, m.c.f)
       touch(this.byDev, m.dev)
       touch(this.byAuthor, m.a)
+      if (m.cprev !== undefined) touch(this.byPrev, m.cprev)
       const k = msgKey(m)
       if (k !== null) touch(this.msgs, k)
       const t = target(m)
@@ -293,6 +332,8 @@ export class ContentView {
     this.memo.clear()
     this.baseMemo.clear()
     this.fcMemo.clear()
+    this.sealMemo.clear()
+    this.exclMemo.clear()
     this.cl.clear()
     this.anchors.clear()
     this.hideMemo.clear()
@@ -306,6 +347,10 @@ export class ContentView {
     const before = this.fcMemo.get(m.dev)
     this.index(m)
     this.fcMemo.delete(m.dev)
+    // Rules 6: a seal, or an event others of its device were waiting for (a gap filled, or one
+    // arriving after its successors), can change what the device's seals vouch for and leave out.
+    const resealed = this.quantum() && (m.t === SEAL || this.byPrev.has(m.id))
+    if (resealed) this.sealMemo.delete(m.dev)
     const up = (id: string | null) => {
       const seen = new Set<string>()
       while (id !== null && !seen.has(id)) {
@@ -315,9 +360,10 @@ export class ContentView {
         id = x ? target(x) : null
       }
     }
-    if (before !== undefined && this.forkPoint(m.dev) !== before) {
+    if (resealed || (before !== undefined && this.forkPoint(m.dev) !== before)) {
       for (const y of this.byDev.get(m.dev) ?? []) {
         this.baseMemo.delete(y.id)
+        this.exclMemo.delete(y.id)
         up(y.id)
       }
       for (const y of this.byAuthor.get(m.a) ?? []) this.memo.delete(y.id)
@@ -414,17 +460,26 @@ export class ContentView {
 
   // Fc(dev): the content-layer fork point, from the ACL fork point and the held evidence: two
   // events at one seq, two content events with one cprev, and a content event past an ACL event of
-  // its device that its position does not hold.
+  // its device that its position does not hold. From rules 6 only evidence its identity signed
+  // counts: content its seals vouch for (two walks that contradict each other, or vouched content
+  // against a control event); what else contradicts them is left out (`excluded`), and content
+  // neither vouches for nor leaves out proves nothing.
   forkPoint(dev: string): number {
     let f = this.fcMemo.get(dev)
     if (f !== undefined) return f
     f = this.S.F.get(dev) ?? Infinity
-    const acl = this.aclOf(dev)
-    const aclSeqs = new Set(acl.map(x => x.e.seq))
+    if (this.quantum()) {
+      const sealed = this.sealedOf(dev)
+      if (sealed.fork) f = Math.min(f, sealed.fork.at)
+      for (const y of this.byDev.get(dev) ?? [])
+        if (sealed.covered.has(y.id)) f = Math.min(f, this.aclClash(y))
+      this.fcMemo.set(dev, f)
+      return f
+    }
     const bySeq = new Set<number>()
     const byPrev = new Map<string, number>()
     for (const y of this.byDev.get(dev) ?? []) {
-      if (aclSeqs.has(y.seq) || bySeq.has(y.seq)) f = Math.min(f, y.seq)
+      if (bySeq.has(y.seq)) f = Math.min(f, y.seq)
       bySeq.add(y.seq)
       const pk = y.cprev ?? ''
       const s2 = byPrev.get(pk)
@@ -432,15 +487,110 @@ export class ContentView {
         f = Math.min(f, s2, y.seq)
         byPrev.set(pk, Math.min(s2, y.seq))
       } else byPrev.set(pk, y.seq)
-      for (let k = acl.length - 1; k >= 0; k--) {
-        const x = acl[k]
-        if (x.e.seq >= y.seq) continue
-        if (x.i >= 0 && this.inC(y, x.i)) break
-        f = Math.min(f, x.e.seq)
-      }
+      f = Math.min(f, this.aclClash(y))
     }
     this.fcMemo.set(dev, f)
     return f
+  }
+
+  // Where content event y contradicts its device's ACL events: one at its seq, or one below it
+  // that its position does not hold (the lowest such above the highest it holds); else Infinity.
+  private aclClash(y: ContentEv): number {
+    const acl = this.aclOf(y.dev)
+    let f = Infinity
+    for (let k = acl.length - 1; k >= 0; k--) {
+      const x = acl[k]
+      if (x.e.seq === y.seq) f = Math.min(f, y.seq)
+      if (x.e.seq >= y.seq) continue
+      if (x.i >= 0 && this.inC(y, x.i)) break
+      f = Math.min(f, x.e.seq)
+    }
+    return f
+  }
+
+  private quantum() {
+    return quantumRules(this.S.facts.rules)
+  }
+
+  // Rules 6: what device `dev`'s seals vouch for, from the held content. Each seal no later
+  // seal's walk reached heads a walk.
+  private sealedOf(dev: string): Sealed {
+    let out = this.sealMemo.get(dev)
+    if (out) return out
+    const mine = this.byDev.get(dev) ?? EMPTY_EVS
+    const seals = mine
+      .filter(m => m.t === SEAL)
+      .sort((a, b) => b.seq - a.seq || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    const covered = new Set<string>()
+    const walks: Walk[] = []
+    for (const s of seals) {
+      if (covered.has(s.id) || walks.length >= WALKS_MAX) continue
+      const ids = new Set<string>()
+      let lo = s.seq
+      for (let x: ContentEv | undefined = s; x && !ids.has(x.id);) {
+        ids.add(x.id)
+        lo = x.seq
+        if (x.cprev === undefined) {
+          lo = -Infinity
+          break
+        }
+        const p = this.byId.get(x.cprev)
+        x = p && p.dev === dev && p.seq < x.seq ? p : undefined
+      }
+      walks.push({ ids, lo, hi: s.seq, head: s.id })
+      for (const id of ids) covered.add(id)
+    }
+    const next = new Map<string, string>()
+    let fork: Sealed['fork'] = null
+    const note = (at: number, a: string, b: string) => {
+      if (!fork || at < fork.at) fork = { at, pair: [a, b] }
+    }
+    for (const w of walks)
+      for (const id of w.ids) {
+        const e = this.byId.get(id)!
+        next.set(e.cprev ?? '', id)
+        for (const v of walks)
+          if (v !== w && e.seq >= v.lo && e.seq <= v.hi && !v.ids.has(id)) note(e.seq, id, v.head)
+      }
+    out = { covered, walks, next, fork }
+    this.sealMemo.set(dev, out)
+    return out
+  }
+
+  // Rules 6: whether m is positively left out by its device's seals: not vouched for, and in a
+  // stretch a seal fixes, in the place of a vouched event's successor, against one of its
+  // device's control events, or built on an event left out. Content past what any seal reached,
+  // or below a gap in the chain held, is not decided.
+  private excluded(m: ContentEv): boolean {
+    if (!this.quantum()) return false
+    const sealed = this.sealedOf(m.dev)
+    const path: ContentEv[] = []
+    const seen = new Set<string>()
+    let out = false
+    for (let x: ContentEv | undefined = m; x && !seen.has(x.id);) {
+      const memo = this.exclMemo.get(x.id)
+      if (memo !== undefined) {
+        out = memo
+        break
+      }
+      if (sealed.covered.has(x.id)) break
+      seen.add(x.id)
+      path.push(x)
+      const taken = sealed.next.get(x.cprev ?? '')
+      const at = x.seq
+      if (
+        sealed.walks.some(w => at >= w.lo && at <= w.hi) ||
+        (taken !== undefined && taken !== x.id) ||
+        this.aclClash(x) < Infinity
+      ) {
+        out = true
+        break
+      }
+      const p: ContentEv | undefined = x.cprev === undefined ? undefined : this.byId.get(x.cprev)
+      x = p && p.dev === x.dev ? p : undefined
+    }
+    for (const x of path) this.exclMemo.set(x.id, out)
+    return out
   }
 
   // The ACL events of a device as evidence, by seq: those of S (`i`), and the headers of dropped
@@ -649,6 +799,7 @@ export class ContentView {
     const ix = this.ix
     let h: Hidden | null = null
     if (m.seq >= this.forkPoint(m.dev)) h = { why: 'fork' }
+    else if (this.excluded(m)) h = { why: 'excluded' }
     else {
       for (const { r, seen } of this.marks.get(m.dev) ?? [])
         if (m.seq > seen) {
@@ -1106,16 +1257,30 @@ export class ContentView {
   // header when the rest past Fc goes.
   fcPair(dev: string): Set<string> {
     const out = new Set<string>()
+    if (this.quantum()) {
+      const fork = this.sealedOf(dev).fork
+      const f = this.forkPoint(dev)
+      if (fork && fork.at === f && f < (this.S.F.get(dev) ?? Infinity))
+        for (const id of fork.pair) out.add(id)
+      return out
+    }
     const ev = this.evidence(dev)
     if (!ev || !(ev.f < (this.S.F.get(dev) ?? Infinity))) return out
     for (const h of [ev.x, ev.y]) if (h.L === 'c') out.add(h.id)
     return out
   }
 
+  // Whether content event r may purge what it removes: from rules 6, once its device's seal
+  // vouches for it (until then it hides, and what it hides keeps its body).
+  vouched(r: ContentEv): boolean {
+    return !this.quantum() || this.sealedOf(r.dev).covered.has(r.id)
+  }
+
   // A visible redaction of t by t's own author, positioned at or after t, whatever else hides t
-  // (self-redactions purge at once).
-  selfRedacted(t: ContentEv): boolean {
-    const own = (r: ContentEv) => r.a === t.a && sameCh(t, r) && this.after(t, r) && this.visible(r)
+  // (self-redactions purge at once), and trusted to purge (`sure`; by default, vouched for).
+  selfRedacted(t: ContentEv, sure = (r: ContentEv) => this.vouched(r)): boolean {
+    const own = (r: ContentEv) =>
+      r.a === t.a && sameCh(t, r) && this.after(t, r) && this.visible(r) && sure(r)
     return (
       (this.aimed.get(t.id) ?? []).some(r => r.t === 'redact' && own(r)) ||
       this.purgesOf(t).some(r => this.names(r, t) && own(r))

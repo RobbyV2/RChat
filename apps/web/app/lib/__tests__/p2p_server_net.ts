@@ -2,7 +2,7 @@ import { RULES_VERSION } from '../p2p/acl/rules'
 import { waitUntil } from './helpers/test_clock'
 import { own } from './helpers/fixture'
 import { Hub, makeNode, ManualClock, prng, waitFor } from './p2p_net'
-import { CHANNEL_CONTENT } from '../p2p/event_v2'
+import { CHANNEL_CONTENT, SEAL } from '../p2p/event_v2'
 import { chainKey, type DevChain } from '../p2p/dag'
 import { Dms } from '../p2p/dm'
 import { buildEvent2, type ChainFields } from '../p2p/event_v2'
@@ -184,7 +184,7 @@ export const signed = async (
   content: Record<string, unknown>,
   over: Partial<ChainFields> & { ts?: number } = {}
 ) => {
-  const L = CHANNEL_CONTENT.includes(t) ? 'c' : 'a'
+  const L = CHANNEL_CONTENT.includes(t) || t === SEAL ? 'c' : 'a'
   const plan = await planOf(m, room, t, L)
   const fields: ChainFields = { seq: plan.seq + 1, ap: plan.ap }
   const chain =

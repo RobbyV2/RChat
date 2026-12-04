@@ -15,6 +15,7 @@ import {
   ManualClock,
   planOf,
   pump,
+  restart,
   stopAll,
   type Member,
 } from './p2p_server_net'
@@ -146,4 +147,95 @@ describe('seals', () => {
     )
     expect((await rowOf(a, room, 'late'))?.seal).toBe('verified')
   })
+
+  test('a message its seal leaves out goes from every member, nobody is struck, and a restart reads the same; two seals that disagree fork their device', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    let a = await makeMember(hub, 'Ann', clock)
+    const b = await makeMember(hub, 'Ben', clock)
+    const room = await a.servers.create('Relayed')
+    await joinWithCode(clock, a, room, b)
+    // Someone who sends its events to Ann and to Ben, the forged one among them.
+    const ik: KeyPair = newKeyPair()
+    const dk: KeyPair = newKeyPair()
+    const x = { ik, dk, a: keyId(ik.pk), dev: keyId(dk.pk) }
+    const sign = (
+      t: string,
+      L: 'a' | 'c',
+      c: Record<string, unknown>,
+      f: ChainFields,
+      ts = clock.now()
+    ) => {
+      const out = buildEvent2(x, room, t, L, c, f, ts, RULES_VERSION)
+      return { id: out.id, wire: out.wire as unknown as Wire }
+    }
+    const emit = (
+      a.servers as unknown as {
+        emit: (room: string, t: string, make: () => Record<string, unknown>) => Promise<string>
+      }
+    ).emit.bind(a.servers)
+    await emit(room, 'add', () => ({ to: x.a }))
+    await pump(
+      clock,
+      async () =>
+        (await planOf(b, room, 'mark')).ap.join() === (await planOf(a, room, 'mark')).ap.join(),
+      'Ben has the add',
+      100
+    )
+    const ap = async () => (await planOf(a, room, 'mark')).ap
+    const join = sign(
+      'join',
+      'a',
+      { idb: { ik: x.a, dcert: signDeviceCert2(x.ik, room, x.a, x.dev) } },
+      { seq: 0, ap: await ap() }
+    )
+    const both = async (e: { wire: Wire }) => {
+      expect(await arrive(a, room, e.wire, clock.now())).toBe('new')
+      expect(await arrive(b, room, e.wire, clock.now())).toBe('new')
+    }
+    await both(join)
+    const ch = general(a, room)
+    const at = await ap()
+    const real = sign('msg', 'c', { body: 'real', ch }, { seq: 1, ap: at })
+    const forged = sign('msg', 'c', { body: 'forged', ch }, { seq: 1, ap: at }, clock.now() + 1)
+    const shown = async (m: Member) =>
+      (await m.servers.loadChannel(room, general(m, room))).messages
+        .map(r => r.body)
+        .filter(t => t === 'real' || t === 'forged' || t.startsWith('x '))
+        .sort()
+    // Reordered for Ben: the forged one first.
+    expect(await arrive(a, room, real.wire, clock.now())).toBe('new')
+    expect(await arrive(a, room, forged.wire, clock.now())).toBe('new')
+    expect(await arrive(b, room, forged.wire, clock.now())).toBe('new')
+    expect(await arrive(b, room, real.wire, clock.now())).toBe('new')
+    // Unsealed, both show on both members: nothing is decided yet.
+    expect(await shown(a)).toEqual(['forged', 'real'])
+    expect(await shown(b)).toEqual(['forged', 'real'])
+    const seal = sign(SEAL, 'c', {}, { seq: 2, ap: at, cprev: real.id })
+    await both(seal)
+    for (const m of [a, b]) {
+      expect(await shown(m)).toEqual(['real'])
+      expect((await rowOf(m, room, 'real'))?.seal).toBe('verified')
+      for (const l of m.servers.sync.linksOf(room)) expect(l.session.strikes).toBe(0)
+    }
+    // Later messages of the device show: it isn't forked.
+    const later = sign('msg', 'c', { body: 'x later', ch }, { seq: 3, ap: at, cprev: seal.id })
+    await both(later)
+    expect(await shown(b)).toEqual(['real', 'x later'])
+    a = await restart(hub, a, clock)
+    expect(await shown(a)).toEqual(['real', 'x later'])
+    // Two seals its identity signed that disagree: the device is forked where they part.
+    const other = sign(
+      'msg',
+      'c',
+      { body: 'x other', ch },
+      { seq: 3, ap: at, cprev: seal.id },
+      clock.now() + 2
+    )
+    const sealA = sign(SEAL, 'c', {}, { seq: 4, ap: at, cprev: later.id })
+    const sealB = sign(SEAL, 'c', {}, { seq: 4, ap: at, cprev: other.id }, clock.now() + 3)
+    for (const e of [sealA, other, sealB]) await both(e)
+    expect(await shown(a)).toEqual(['real'])
+    expect(await shown(b)).toEqual(['real'])
+  }, 60_000)
 })

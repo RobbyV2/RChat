@@ -46,23 +46,30 @@ export const sealState = (
         ? 'pending'
         : 'unverified'
 
-// Marks what newly stored seals cover, and what fills a gap of an earlier one.
+// Marks what newly stored seals cover, and what fills a gap of an earlier one. A removal
+// vouched for now purges what it removes (storage purges only for vouched removals).
 export async function sealsStored(cx: ServerCtx, room: string, recs: readonly EventRecord[]) {
   if (!quantumRules(cx.sumOf(room).rules)) return
   const part = partOf(cx.ensureRt(room))
-  let marked = false
+  const marked: EventRecord[] = []
   for (const rec of recs) {
     if (rec.layer !== 'c' || !rec.dev) continue
     if (rec.type !== SEAL && !rec.vouched) waitFor(cx, room, part, rec.receivedAt)
     const gap = part.gaps.get(rec.id)
     if (rec.type === SEAL)
-      marked = (await vouch(cx, part, rec.dev, serverWire(rec).ev.cprev)) || marked
+      marked.push(...(await vouch(cx, part, rec.dev, serverWire(rec).ev.cprev)))
     else if (gap === rec.dev) {
       part.gaps.delete(rec.id)
-      marked = (await vouch(cx, part, rec.dev, rec.id)) || marked
+      marked.push(...(await vouch(cx, part, rec.dev, rec.id)))
     }
   }
-  if (marked) cx.changed(room)
+  if (!marked.length) return
+  cx.changed(room)
+  if (marked.some(r => r.type === 'purge')) await cx.purgePass(room, false)
+  else {
+    const targets = marked.flatMap(r => (r.type === 'redact' && r.target ? [r.target] : []))
+    if (targets.length) await cx.purgePass(room, false, targets)
+  }
 }
 
 // A message not vouched for shows as unverified once the wait passes: the room is shown again
@@ -79,9 +86,10 @@ function waitFor(cx: ServerCtx, room: string, part: Part, at: number) {
   part.wake = cx.clock.set(wake, part.due - cx.clock.now())
 }
 
-// Walks a device's chain back from `from`, marking each event until one already marked.
+// Walks a device's chain back from `from`, marking each event until one already marked; the
+// events marked.
 async function vouch(cx: ServerCtx, part: Part, dev: string, from: string | undefined) {
-  let marked = false
+  const marked: EventRecord[] = []
   for (let id = from; id !== undefined;) {
     const tx = cx.db.transaction('events', 'readwrite')
     const rec = await tx.store.get(id)
@@ -92,7 +100,7 @@ async function vouch(cx: ServerCtx, part: Part, dev: string, from: string | unde
     if (rec.dev !== dev || rec.layer !== 'c' || rec.vouched) break
     await tx.store.put({ ...rec, vouched: true })
     await tx.done
-    marked = true
+    marked.push(rec)
     id = serverWire(rec).ev.cprev
   }
   return marked

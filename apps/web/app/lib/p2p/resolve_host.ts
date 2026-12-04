@@ -66,7 +66,8 @@ export interface AclHost {
   // back, bodies purged or restored, and what a member may be sent.
   drops(room: string, mine?: string): Promise<Dropped>
   proofs(room: string, a: string, dev: string, ikh: string, devs?: string[]): Promise<ProofCand[]>
-  purgeable(room: string, only?: string[]): Promise<Purgeable>
+  // `mine`: this device, whose own removals purge without waiting for its seal.
+  purgeable(room: string, only?: string[], mine?: string): Promise<Purgeable>
   wanted(room: string): Promise<string[]>
   bodies(room: string, ids: string[], have: boolean, evicted?: boolean): Promise<null>
   acks(room: string, me: string): Promise<string[]>
@@ -155,7 +156,7 @@ export type HostRequest =
   | { id: number; op: 'diff'; room: string; from: string[]; have: string[]; limit: number }
   | { id: number; op: 'drops'; room: string; mine?: string }
   | { id: number; op: 'proofs'; room: string; a: string; dev: string; ikh: string; devs?: string[] }
-  | { id: number; op: 'purgeable'; room: string; only?: string[] }
+  | { id: number; op: 'purgeable'; room: string; only?: string[]; mine?: string }
   | { id: number; op: 'wanted'; room: string }
   | { id: number; op: 'bodies'; room: string; ids: string[]; have: boolean; evicted?: boolean }
   | { id: number; op: 'acks'; room: string; me: string }
@@ -249,7 +250,7 @@ export const runRequest = (
     case 'proofs':
       return roomOf(rooms, m.room, opts).proofs({ a: m.a, dev: m.dev, ikh: m.ikh }, m.devs)
     case 'purgeable':
-      return roomOf(rooms, m.room, opts).purgeable(m.only)
+      return roomOf(rooms, m.room, opts).purgeable(m.only, m.mine)
     case 'wanted':
       return roomOf(rooms, m.room, opts).wanted()
     case 'bodies':
@@ -414,8 +415,13 @@ export abstract class HostBase implements AclHost {
   proofs(room: string, a: string, dev: string, ikh: string, devs?: string[]) {
     return this.call<ProofCand[]>({ op: 'proofs', room, a, dev, ikh, ...(devs ? { devs } : {}) })
   }
-  purgeable(room: string, only?: string[]) {
-    return this.call<Purgeable>({ op: 'purgeable', room, ...(only ? { only } : {}) })
+  purgeable(room: string, only?: string[], mine?: string) {
+    return this.call<Purgeable>({
+      op: 'purgeable',
+      room,
+      ...(only ? { only } : {}),
+      ...(mine ? { mine } : {}),
+    })
   }
   wanted(room: string) {
     return this.call<string[]>({ op: 'wanted', room })
