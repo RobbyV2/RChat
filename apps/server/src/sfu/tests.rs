@@ -164,7 +164,7 @@ async fn join_with(sfu: &Arc<Sfu>, user: &str, target: SfuTarget, publish: Publi
 
 async fn join_as(sfu: &Arc<Sfu>, admitted: Admitted, publish: Publish) -> Client {
     let (mut rtc, socket, pending, offer, mids) = offerer(publish).await;
-    let (out, signals) = mpsc::channel(super::SIGNALS);
+    let (out, signals) = mpsc::channel(sfu.signal_room());
     let (sid, answer) = sfu.join(admitted, offer, out).await.expect("joined");
     let answer = SdpAnswer::from_sdp_string(&answer).expect("answer");
     rtc.sdp_api()
@@ -1176,6 +1176,127 @@ async fn bad_layers_frames_keep_the_socket() {
         .expect("leave");
     assert_eq!(next_frame(&mut ws).await["type"], "left");
     done(state, path).await;
+}
+
+#[tokio::test]
+async fn a_newcomer_hears_of_everyone_in_a_large_call() {
+    let sfu = Arc::new(Sfu::start(&config()).await.expect("sfu"));
+    let there = super::SIGNALS + 2;
+    let mut held = Vec::new();
+    for n in 0..there {
+        let (_rtc, _socket, _pending, offer, _mids) = offerer(AUDIO).await;
+        let (out, signals) = mpsc::channel(sfu.signal_room());
+        sfu.join(Admitted::fixture(&format!("user{n}"), p2p(1)), offer, out)
+            .await
+            .expect("joined");
+        held.push(signals);
+    }
+    let (_rtc, _socket, _pending, offer, _mids) = offerer(AUDIO).await;
+    let (out, mut signals) = mpsc::channel(sfu.signal_room());
+    sfu.join(Admitted::fixture("last", p2p(1)), offer, out)
+        .await
+        .expect("joined");
+    let _ = sfu.counters().await;
+    let mut peers = 0;
+    while let Ok(signal) = signals.try_recv() {
+        match signal {
+            Signal::Peer { sid: _, user: _ } => peers += 1,
+            Signal::Left => panic!("the newcomer was dropped"),
+            Signal::Offer(_) | Signal::Answer(_) | Signal::Gone { sid: _ } | Signal::Error(_) => {}
+        }
+    }
+    assert_eq!(peers, there);
+}
+
+#[tokio::test]
+async fn a_long_frame_fits_while_calls_may_be_large() {
+    use super::signal::frame_max;
+    assert_eq!(frame_max(2), 70 * 1024);
+    assert_eq!(frame_max(100), 364 * 1024);
+    assert_eq!(frame_max(10_000), 4 * 1024 * 1024);
+    let (state, path, addr) = sfu_state("sfu_long_frame").await;
+    let ann = account(&state, "ann").await;
+    let mut ws = dial(addr, Some(&ann)).await;
+    let p2p = json!({ "kind": "p2p", "rid": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE" });
+    assert_eq!(join_frame(&mut ws, p2p).await["type"], "joined");
+    let long = json!({ "type": "layers", "pad": "x".repeat(300 * 1024) });
+    ws.send(T::text(long.to_string()))
+        .await
+        .expect("a long frame");
+    ws.send(T::text(json!({ "type": "leave" }).to_string()))
+        .await
+        .expect("leave");
+    assert_eq!(next_frame(&mut ws).await["type"], "left");
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn offers_to_a_participant_keep_their_pace() {
+    use super::peer::{OFFER_EVERY, OFFER_PER_LINE, OutMedia, OutState, Peer, TrackOut};
+    fn answer(signals: &mut mpsc::Receiver<Signal>, client: &mut Rtc, peer: &mut Peer) -> usize {
+        let Ok(Signal::Offer(sdp)) = signals.try_recv() else {
+            panic!("an offer");
+        };
+        let offer = SdpOffer::from_sdp_string(&sdp).expect("offer");
+        let answer = client.sdp_api().accept_offer(offer).expect("answer");
+        peer.answered(&answer.to_sdp_string());
+        sdp.matches("m=audio").count()
+    }
+    let now = Instant::now().into_std();
+    let mut client = client_rtc();
+    let mut change = client.sdp_api();
+    change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
+    let (offer, pending) = change.apply().expect("offer");
+    let mut rtc = Rtc::builder()
+        .set_ice_lite(true)
+        .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
+        .clear_codecs()
+        .enable_opus(true, false)
+        .build(now);
+    let first = rtc.sdp_api().accept_offer(offer).expect("answer");
+    client
+        .sdp_api()
+        .accept_answer(pending, first)
+        .expect("accepted");
+    let (out, mut signals) = mpsc::channel(8);
+    let mut peer = Peer::new(1, Admitted::fixture("ann", p2p(1)), rtc, out, now);
+    let track = |from: Sid| TrackOut {
+        from: (from, Mid::from("a")),
+        media: OutMedia::Audio,
+        state: OutState::ToOpen,
+    };
+
+    peer.tracks_out.push(track(2));
+    peer.negotiate(now);
+    let lines = answer(&mut signals, &mut client, &mut peer);
+
+    peer.tracks_out.push(track(3));
+    peer.negotiate(now + OFFER_EVERY / 2);
+    assert!(signals.try_recv().is_err(), "an offer inside the pace");
+    peer.poll(&mut Vec::new());
+    assert!(peer.next <= now + OFFER_EVERY, "it wakes for what waits");
+
+    peer.tracks_out.push(track(4));
+    peer.negotiate(now + OFFER_EVERY);
+    let both = answer(&mut signals, &mut client, &mut peer);
+    assert_eq!(both, lines + 2, "what waited goes out together");
+
+    peer.negotiate(now + OFFER_EVERY * 4);
+    assert!(signals.try_recv().is_err(), "nothing waits");
+
+    // With many tracks, offers are as far apart as the tracks make them.
+    let at = now + OFFER_EVERY * 4;
+    for from in 5..60 {
+        peer.tracks_out.push(track(from));
+    }
+    peer.negotiate(at);
+    answer(&mut signals, &mut client, &mut peer);
+    peer.tracks_out.push(track(60));
+    let spaced = OFFER_PER_LINE * u32::try_from(peer.tracks_out.len()).expect("tracks");
+    peer.negotiate(at + OFFER_EVERY);
+    assert!(signals.try_recv().is_err(), "a large call waits longer");
+    peer.negotiate(at + spaced);
+    answer(&mut signals, &mut client, &mut peer);
 }
 
 #[tokio::test]

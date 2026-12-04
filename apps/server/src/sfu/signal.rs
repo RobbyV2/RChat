@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use utoipa::ToSchema;
 
 use super::video::Role;
-use super::{Layers, Refusal, SIGNALS, Sfu, Sid, Signal};
+use super::{Layers, Refusal, Sfu, Sid, Signal};
 use crate::api::access::perms::held;
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{Proof, acting_refusal, not_found, resolve_channel, resolve_dm};
@@ -277,8 +277,20 @@ impl<'a> ServerFrame<'a> {
     }
 }
 
-/// Frames are at most this long: an SDP offer with many m-lines fits.
-const FRAME_MAX: usize = 64 * 1024;
+/// A frame is at most this long, and this much longer for each participant a call may hold: a
+/// browser's SDP answer takes about 1 KiB for each of the three tracks of each other
+/// participant.
+const FRAME_BASE: usize = 64 * 1024;
+const FRAME_PER_PARTICIPANT: usize = 3 * 1024;
+const FRAME_CEILING: usize = 4 * 1024 * 1024;
+
+/// The longest frame a signaling socket takes while calls hold up to `max_participants`.
+pub(super) fn frame_max(max_participants: usize) -> usize {
+    FRAME_BASE
+        .saturating_add(max_participants.saturating_mul(FRAME_PER_PARTICIPANT))
+        .min(FRAME_CEILING)
+}
+
 const AUTH_WAIT: Duration = Duration::from_secs(10);
 /// How often a participant's account and access are read again.
 const RECHECK_EVERY: Duration = Duration::from_secs(5);
@@ -303,7 +315,8 @@ const FRAMES_PER_SEC: f64 = 10.0;
 /// `sid`, followed by `-screen` for a screen), `gone` `{sid}`, `error` `{message}` and `left`.
 /// A voice channel needs the account in it, a DM call needs the account in the answered call,
 /// and P2P calls need an account; anything else is `Not found`. Video is forwarded only from
-/// participants the call lets publish it. Frames are at most 64 KiB.
+/// participants the call lets publish it. A frame is at most 64 KiB plus 3 KiB for each
+/// participant `SFU_MAX_PARTICIPANTS` allows, and at most 4 MiB.
 #[utoipa::path(get, path = "/api/v1/sfu/ws", tag = "Realtime", responses((status = 101, description = "WebSocket upgrade"), (status = 404, description = "The media server does not run here", body = crate::api::ApiErrorBody)), security(()))]
 pub async fn sfu_socket(
     State(state): State<AppState>,
@@ -316,8 +329,9 @@ pub async fn sfu_socket(
         Ok(ws) => ws,
         Err(rejection) => return rejection.into_response(),
     };
-    ws.max_message_size(FRAME_MAX)
-        .max_frame_size(FRAME_MAX)
+    let longest = frame_max(sfu.max_participants);
+    ws.max_message_size(longest)
+        .max_frame_size(longest)
         .on_upgrade(move |socket| Box::pin(session(state, sfu, socket)))
 }
 
@@ -462,7 +476,7 @@ async fn client_frame(
                 }
             };
             let (user, target) = (admitted.user.clone(), admitted.target.clone());
-            let (out, signals) = mpsc::channel::<Signal>(SIGNALS);
+            let (out, signals) = mpsc::channel::<Signal>(sfu.signal_room());
             match sfu.join(admitted, sdp, out).await {
                 Ok((sid, answer)) => {
                     *joined = Some(Joined {

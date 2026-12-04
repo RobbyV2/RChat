@@ -108,7 +108,7 @@ An upgrade past `WS_SOCKETS_PER_IP` connections from one address answers 429. A 
 
 ## Media server signaling
 
-`GET /api/v1/sfu/ws` is a second WebSocket, for calls through the media server. It answers 404 unless `SFU_ENABLED` is on and the process has the `sfu` role. Frames are JSON objects tagged by `type`, at most 64 KiB; unknown types and fields are ignored. Media goes over UDP to `SFU_PUBLIC_IP` on `SFU_PORT`.
+`GET /api/v1/sfu/ws` is a second WebSocket, for calls through the media server. It answers 404 unless `SFU_ENABLED` is on and the process has the `sfu` role. Frames are JSON objects tagged by `type`; unknown types and fields are ignored. A frame is at most 64 KiB plus 3 KiB for each participant `SFU_MAX_PARTICIPANTS` allows (364 KiB by default), and at most 4 MiB. Media goes over UDP to `SFU_PUBLIC_IP` on `SFU_PORT`.
 
 | Client `type` | Fields                 | What it does                                                                                                                                                                                                                                                                                                                        |
 | ------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

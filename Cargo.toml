@@ -138,3 +138,7 @@ opt-level = 3
 
 [profile.release.package.hmac]
 opt-level = 3
+
+# The media server forwards every packet through str0m, where speed matters more than size.
+[profile.release.package.str0m]
+opt-level = 3

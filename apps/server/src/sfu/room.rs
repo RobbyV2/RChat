@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -47,7 +47,7 @@ pub(super) struct Core {
     budget: Budget,
     streams: usize,
     next_sid: Sid,
-    dirty: Vec<Sid>,
+    dirty: VecDeque<Sid>,
     marked: HashSet<Sid>,
     polled: Vec<Polled>,
     pub counters: Counters,
@@ -73,7 +73,7 @@ impl Core {
             by_addr: HashMap::new(),
             streams: 0,
             next_sid: 1,
-            dirty: Vec::new(),
+            dirty: VecDeque::new(),
             marked: HashSet::new(),
             polled: Vec::new(),
             counters: Counters::default(),
@@ -82,7 +82,7 @@ impl Core {
 
     fn mark(&mut self, sid: Sid) {
         if self.marked.insert(sid) {
-            self.dirty.push(sid);
+            self.dirty.push_back(sid);
         }
     }
 
@@ -331,7 +331,7 @@ impl Core {
 
     /// Polls every marked peer until nothing is left to do, then drops the dead.
     pub fn settle(&mut self, now: Instant) {
-        while let Some(sid) = self.dirty.pop() {
+        while let Some(sid) = self.dirty.pop_front() {
             self.marked.remove(&sid);
             self.drive(sid, now);
         }
@@ -355,7 +355,7 @@ impl Core {
             let Some(peer) = self.peers.get_mut(&sid) else {
                 return;
             };
-            peer.negotiate();
+            peer.negotiate(now);
             peer.poll(&mut polled);
         }
         for p in polled.drain(..) {
@@ -644,7 +644,7 @@ impl Core {
                 Err(_) => o.dead = true,
             }
             if marked.insert(other) {
-                dirty.push(other);
+                dirty.push_back(other);
             }
         }
         for enc in asks {

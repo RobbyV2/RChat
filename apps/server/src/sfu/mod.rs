@@ -140,10 +140,21 @@ pub struct Sfu {
     pub local: SocketAddr,
     /// The address clients reach it on.
     pub public: SocketAddr,
+    /// Most participants in one call (`SFU_MAX_PARTICIPANTS`).
+    pub max_participants: usize,
     task: AbortHandle,
 }
 
-/// Signals a participant's socket may hold before the participant is dropped.
+/// The media socket's buffers ask the system for this much, so a busy moment of the media task
+/// doesn't drop datagrams. The system may give less.
+const SOCKET_BUFFER: usize = 4 << 20;
+
+/// Datagrams the media task takes in one turn before it polls the participants they touched, so
+/// a participant that many of them reach is polled once or twice for all of them.
+const BATCH: usize = 64;
+
+/// Signals a participant's socket may hold before the participant is dropped, beside those a
+/// whole call coming or going brings at once.
 pub(crate) const SIGNALS: usize = 64;
 
 impl Sfu {
@@ -152,6 +163,9 @@ impl Sfu {
         let socket = UdpSocket::bind(config.bind)
             .await
             .map_err(|e| anyhow::anyhow!("SFU_PORT {}: {e}", config.bind.port()))?;
+        let buffers = socket2::SockRef::from(&socket);
+        let _ = buffers.set_recv_buffer_size(SOCKET_BUFFER);
+        let _ = buffers.set_send_buffer_size(SOCKET_BUFFER);
         let local = socket.local_addr()?;
         let public = match config.public.port() {
             0 => SocketAddr::new(config.public.ip(), local.port()),
@@ -170,8 +184,15 @@ impl Sfu {
             tx,
             local,
             public,
+            max_participants: config.max_participants,
             task,
         })
+    }
+
+    /// How many signals a participant's socket may hold before the participant is dropped: a
+    /// newcomer hears of everyone in its call at once, and everyone of a call that empties.
+    pub(crate) fn signal_room(&self) -> usize {
+        SIGNALS + 2 * self.max_participants
     }
 
     /// Adds a participant from its SDP offer; the answer comes back with its id.
@@ -245,6 +266,9 @@ async fn run(mut core: room::Core, socket: Arc<UdpSocket>, mut rx: mpsc::Receive
     let mut buf = vec![0u8; 2048];
     loop {
         let now = tokio::time::Instant::now().into_std();
+        if core.next_wake(now) <= now {
+            core.timeouts(now);
+        }
         core.settle(now);
         let wake = core.next_wake(now);
         tokio::select! {
@@ -255,6 +279,12 @@ async fn run(mut core: room::Core, socket: Arc<UdpSocket>, mut rx: mpsc::Receive
             },
             got = socket.recv_from(&mut buf) => {
                 if let Ok((n, from)) = got {
+                    core.datagram(&buf[..n], from, tokio::time::Instant::now().into_std());
+                }
+                for _ in 1..BATCH {
+                    let Ok((n, from)) = socket.try_recv_from(&mut buf) else {
+                        break;
+                    };
                     core.datagram(&buf[..n], from, tokio::time::Instant::now().into_std());
                 }
             }

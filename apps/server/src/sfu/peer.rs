@@ -13,6 +13,13 @@ use super::{Sid, Signal};
 /// How long a subscriber's bandwidth share holds before it is worked out again.
 const SHARE_EVERY: Duration = Duration::from_millis(250);
 
+/// A participant gets an offer at most this often, and at most once per `OFFER_PER_LINE` for
+/// each track it gets. Tracks that start or end in between go out together in the next one, so
+/// a call that fills up at once costs each participant a few offers, whose size grows with the
+/// call.
+pub(super) const OFFER_EVERY: Duration = Duration::from_millis(250);
+pub(super) const OFFER_PER_LINE: Duration = Duration::from_millis(10);
+
 /// One track a peer publishes.
 pub(super) struct TrackIn {
     pub mid: Mid,
@@ -174,6 +181,9 @@ pub(super) struct Peer {
     pub tracks_out: Vec<TrackOut>,
     pub sub: Sub,
     pending: Option<SdpPendingOffer>,
+    /// When its last offer went out, and when the changes that wait may go out.
+    offered: Option<Instant>,
+    offer_due: Option<Instant>,
 }
 
 /// What polling a peer gave besides packets: events for the room.
@@ -203,6 +213,8 @@ impl Peer {
             tracks_out: Vec::new(),
             sub: Sub::default(),
             pending: None,
+            offered: None,
+            offer_due: None,
         }
     }
 
@@ -222,7 +234,7 @@ impl Peer {
             }
             match self.rtc.poll_output() {
                 Ok(Output::Timeout(t)) => {
-                    self.next = t;
+                    self.next = self.offer_due.map_or(t, |due| t.min(due));
                     return;
                 }
                 Ok(Output::Transmit(t)) => into.push(Polled::Transmit(t)),
@@ -235,9 +247,23 @@ impl Peer {
         }
     }
 
-    /// Offers the m-lines that changed, unless an offer is out already.
-    pub fn negotiate(&mut self) {
+    /// Offers the m-lines that changed, unless an offer is out already or the last one went out
+    /// too recently; the peer then wakes when the next may go.
+    pub fn negotiate(&mut self, now: Instant) {
         if self.pending.is_some() || self.dead {
+            return;
+        }
+        let waits = self
+            .tracks_out
+            .iter()
+            .any(|t| matches!(t.state, OutState::ToOpen | OutState::ToStop(_)));
+        let lines = u32::try_from(self.tracks_out.len()).unwrap_or(u32::MAX);
+        let every = OFFER_EVERY.max(OFFER_PER_LINE.saturating_mul(lines));
+        self.offer_due = match self.offered.map(|at| at + every) {
+            Some(due) if waits && now < due => Some(due),
+            Some(_) | None => None,
+        };
+        if !waits || self.offer_due.is_some() {
             return;
         }
         let mut change = self.rtc.sdp_api();
@@ -267,6 +293,7 @@ impl Peer {
             return;
         };
         self.pending = Some(pending);
+        self.offered = Some(now);
         self.tell(Signal::Offer(offer.to_sdp_string()));
     }
 
