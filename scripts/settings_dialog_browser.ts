@@ -102,6 +102,16 @@ try {
     const { page, errors } = await open(browser, 'settings/general')
     await page.locator('[data-settings-part="user_streamer"]').click()
     await flashes(page, 'row-user_streamer')
+    const highlight = await page.locator('#row-user_streamer').evaluate(row => {
+      const css = getComputedStyle(row)
+      return {
+        padding: [css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft],
+        animation: css.animationName,
+      }
+    })
+    assert(parseFloat(highlight.padding[0]) > 0)
+    assert(highlight.padding.every(side => side === highlight.padding[0]))
+    assert.equal(highlight.animation, 'none')
     assert(await page.locator('#row-user_streamer').isVisible())
     await page.waitForFunction(
       () => !document.getElementById('row-user_streamer')?.hasAttribute('data-flash')
@@ -315,27 +325,35 @@ try {
   }
 
   {
-    // Switching sections keeps unsaved edits; the sections left stay hidden.
+    // An unsaved server color holds the current section until the edit is reset.
     const { page, errors } = await open(browser, 'server')
     await page.locator('[data-settings-section="overview"]').click()
-    const save = page.getByRole('button', { name: 'Save colors' })
-    assert(await save.isDisabled())
+    const bar = page.getByRole('region', { name: 'Unsaved changes' })
+    assert.equal(await bar.count(), 0)
     await page
       .getByRole('button', { name: /^Banner color: / })
       .first()
       .click()
-    assert(await save.isEnabled())
+    assert(await bar.getByRole('button', { name: 'Save changes' }).isEnabled())
     await page.locator('[data-settings-section="roles"]').click()
-    assert(!(await save.isVisible()))
+    await bar.getByText('Save or reset your changes first.').waitFor()
+    assert.equal(
+      await page.locator('[data-section-body]:visible').getAttribute('data-section-body'),
+      'overview'
+    )
+    await bar.getByRole('button', { name: 'Reset' }).click()
+    await page.locator('[data-settings-section="roles"]').click()
     assert.equal(await page.locator('[data-section-body]:visible').count(), 1)
-    await page.locator('[data-settings-section="overview"]').click()
-    assert(await save.isEnabled())
+    assert.equal(
+      await page.locator('[data-section-body]:visible').getAttribute('data-section-body'),
+      'roles'
+    )
     assert.deepEqual(errors, [])
     await page.close()
   }
 
   {
-    // The same for an unsaved About me in user Settings and a server name in P2P settings.
+    // An About me draft survives section changes. A P2P server name uses the shared save bar.
     const user = await open(browser, 'settings/profile')
     await user.page.getByLabel('About me').fill('Draft about me')
     await user.page.locator('[data-settings-section="general"]').click()
@@ -347,7 +365,10 @@ try {
     const p2p = await open(browser, 'p2p/overview')
     await p2p.page.getByLabel('Server name').fill('Draft name')
     await p2p.page.locator('[data-settings-section="roles"]').click()
-    await p2p.page.locator('[data-settings-section="overview"]').click()
+    await p2p.page
+      .getByRole('region', { name: 'Unsaved changes' })
+      .getByText('Save or reset your changes first.')
+      .waitFor()
     assert.equal(await p2p.page.getByLabel('Server name').inputValue(), 'Draft name')
     assert.deepEqual(p2p.errors, [])
     await p2p.page.close()

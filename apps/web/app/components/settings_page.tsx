@@ -94,7 +94,7 @@ export function PageRow({
     <div
       id={rowAnchor(id)}
       data-setting-row
-      className={`scroll-mt-4 rounded-xl data-[flash]:bg-secondary-container ${moves ? 'transition-colors duration-500' : ''} ${className}`}
+      className={`scroll-mt-4 rounded-xl data-[flash]:bg-secondary-container/50 ${moves ? 'transition-colors duration-500' : ''} ${className}`}
     >
       {children}
     </div>

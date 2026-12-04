@@ -467,7 +467,11 @@ body {
   font-weight: 600;
 }
 
-[data-flash] {
+[data-setting-row] {
+  padding: var(--space-md);
+}
+
+[data-row-focus][data-flash] {
   animation: message-flash 2.2s ease-out;
 }
 
