@@ -269,9 +269,21 @@ pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Ac
         ActionKind::PostPanel { channel, text } => {
             Box::pin(super::kits::post_panel(run, aid, channel, text)).await
         }
-        ActionKind::Log { .. } | ActionKind::Alert { .. } | ActionKind::Report { .. } => {
-            Ok(Acted::Skipped(Skip::NotBuilt))
+        ActionKind::Log { channel, content } => {
+            Box::pin(super::kits::card_post(run, aid, channel, *content, None)).await
         }
+        ActionKind::Alert { channel, text } => {
+            let metadata = rchat_automation::model::LogContent::Metadata;
+            Box::pin(super::kits::card_post(
+                run,
+                aid,
+                channel,
+                metadata,
+                Some(text),
+            ))
+            .await
+        }
+        ActionKind::Report { .. } => Ok(Acted::Skipped(Skip::NotBuilt)),
         ActionKind::Block { .. }
         | ActionKind::DeleteMessage
         | ActionKind::Timeout { .. }

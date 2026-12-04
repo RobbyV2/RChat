@@ -273,6 +273,59 @@ pub(super) async fn sticky(run: &Run<'_>, aid: &str) -> Result<Acted, ApiError> 
     Ok(Acted::Done)
 }
 
+/// Posts a log card (or an alert's, `alert` its text) in `channel` as the automation: what the
+/// event was, to or by whom and where (`card::card`), with the message's text quoted only for a
+/// `log` with `content: text` (which a trigger that lists its channels one by one allows) and a
+/// message that isn't encrypted.
+pub(super) async fn card_post(
+    run: &Run<'_>,
+    aid: &str,
+    channel: &rchat_automation::eval::Id,
+    content: rchat_automation::model::LogContent,
+    alert: Option<&str>,
+) -> Result<Acted, ApiError> {
+    let Some(ev) = run.ev else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let Some(ch) = num(&Some(channel.clone())) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let at: Option<String> = match num(&ev.channel) {
+        Some(id) => sqlx::query("SELECT name FROM channels WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&run.state.db)
+            .await?
+            .map(|r| r.try_get(0))
+            .transpose()?,
+        None => None,
+    };
+    let quoted = match content {
+        rchat_automation::model::LogContent::Text => ev
+            .content
+            .as_ref()
+            .filter(|c| !c.encrypted)
+            .and_then(|c| c.text.as_deref()),
+        rchat_automation::model::LogContent::Metadata => None,
+    };
+    let card = rchat_automation::card::card(ev, at.as_deref(), quoted);
+    let body = match alert {
+        Some(text) => {
+            let vars = super::posts::vars_of(run, ch, false).await?;
+            format!(
+                "{}\n\n{card}",
+                rchat_automation::template::render(text, &vars)
+            )
+        }
+        None => card,
+    };
+    let to = Into {
+        channel: ch,
+        thread: None,
+        reply: None,
+    };
+    Box::pin(post(run, aid, to, Parts::text(&body), false)).await
+}
+
 /// Posts the role panel of action `aid` in `channel`, its buttons or menu from the kit, as the
 /// automation, then takes away the panel posts it made there before.
 pub(super) async fn post_panel(

@@ -487,6 +487,23 @@ pub fn automation_post_components(input: &str) -> String {
     write(&rows)
 }
 
+#[derive(Deserialize)]
+struct CardOf {
+    event: rchat_automation::eval::Event,
+    #[serde(default)]
+    channel: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+/// The text of a log or alert card for `event` (`card::card`); empty when the input can't be read.
+#[wasm_bindgen]
+pub fn automation_card(input: &str) -> String {
+    read::<CardOf>(input)
+        .map(|c| rchat_automation::card::card(&c.event, c.channel.as_deref(), c.text.as_deref()))
+        .unwrap_or_default()
+}
+
 /// A template with its values put in as inert text.
 #[wasm_bindgen]
 pub fn automation_render(text: &str, vars: &str) -> String {

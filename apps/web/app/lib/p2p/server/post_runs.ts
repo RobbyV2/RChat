@@ -1,4 +1,4 @@
-import { collapseSlots, renderTemplate, topoOrder, type AutoEvent } from '../../automation'
+import { card, collapseSlots, renderTemplate, topoOrder, type AutoEvent } from '../../automation'
 import { isRecord } from '../../bytes'
 import { canSend, canView, mayPin, SEND, type Rank } from '../acl/rules'
 import type { Summary } from '../acl/summary'
@@ -6,7 +6,7 @@ import type { AutoDoc, Docs, Held } from '../automation_docs'
 import { mayRun, type Standing } from '../automation_runner'
 import { viaOf } from '../automation_via'
 import { serverWire, type EventRecord } from '../db'
-import { chanFactsOf, membersOf, nameOf, permsOf, rankOf } from '../state'
+import { chanFactsOf, channelOf, membersOf, nameOf, permsOf, rankOf } from '../state'
 import type { ServerCtx } from './context'
 import { pin, react, send } from './messages'
 import { managesHere, type Carried } from './runner'
@@ -17,7 +17,7 @@ import { managesHere, type Carried } from './runner'
 // among posts whose poster may run the doc there, and shows that one as the automation's; a post
 // from anyone else stays its poster's own and hides nothing.
 
-export type PostKind = 'send_message' | 'reply' | 'start_thread' | 'react' | 'pin'
+export type PostKind = 'send_message' | 'reply' | 'start_thread' | 'react' | 'pin' | 'log' | 'alert'
 
 export interface PostAction {
   aid: string
@@ -33,7 +33,17 @@ const REACTIONS_MAX = 3
 // How far back in a channel a runner looks for a post of its slot.
 const LOOK_BACK = 200
 
-const POSTS: readonly string[] = ['send_message', 'reply', 'start_thread', 'react', 'pin']
+const POSTS: readonly string[] = [
+  'send_message',
+  'reply',
+  'start_thread',
+  'react',
+  'pin',
+  'log',
+  'alert',
+]
+// Cards a doc posts in the channel it names, as a message.
+const CARDS: readonly string[] = ['log', 'alert']
 
 const textOf = (a: Record<string, unknown>) =>
   typeof a.text === 'string' ? a.text : typeof a.name === 'string' ? a.name : ''
@@ -43,7 +53,11 @@ export const postActions = (body: Record<string, unknown>): PostAction[] =>
   (Array.isArray(body.actions) ? body.actions : []).flatMap(a => {
     if (!isRecord(a) || typeof a.aid !== 'string' || typeof a.type !== 'string') return []
     if (!POSTS.includes(a.type)) return []
-    const named = isRecord(a.channel) ? a.channel.channel : undefined
+    const named = isRecord(a.channel)
+      ? a.channel.channel
+      : CARDS.includes(a.type)
+        ? a.channel
+        : undefined
     return [
       {
         aid: a.aid,
@@ -163,7 +177,9 @@ export const believedDoc = (s: Summary, docs: Docs, r: EventRecord): Held<AutoDo
   const fits =
     postActions(held.doc.body).some(
       a =>
-        (a.kind === kind || (kind === 'reply' && a.kind === 'send_message')) &&
+        (a.kind === kind ||
+          (kind === 'reply' && a.kind === 'send_message') ||
+          (kind === 'send_message' && CARDS.includes(a.kind))) &&
         (a.channel === null || a.channel === r.chan)
     ) ||
     (kind === 'send_message' && kitPostsIn(s, held.doc.body, r.chan))
@@ -229,15 +245,19 @@ export interface PostRun {
 
 // Where an action posts or acts: its channel, and the message it is about.
 const whereOf = (r: PostRun, a: PostAction): string | null =>
-  a.kind === 'send_message' ? (a.channel ?? r.event.channel ?? null) : (r.message?.chan ?? null)
+  CARDS.includes(a.kind)
+    ? a.channel
+    : a.kind === 'send_message'
+      ? (a.channel ?? r.event.channel ?? null)
+      : (r.message?.chan ?? null)
 
 // Whether the author and this runner may both carry out `a` here.
 export const mayCarryPost = (r: PostRun, a: PostAction) => {
   const ch = whereOf(r, a)
   if (!ch) return false
-  if (a.kind !== 'send_message' && !r.message) return false
+  if (a.kind !== 'send_message' && !CARDS.includes(a.kind) && !r.message) return false
   if (a.kind === 'start_thread' && r.message?.thread) return false
-  return mayPost(r.s, r.author, r.me, a.kind, ch)
+  return mayPost(r.s, r.author, r.me, CARDS.includes(a.kind) ? 'send_message' : a.kind, ch)
 }
 
 // The values a doc's template is rendered with: the event's member, the server and the member
@@ -341,6 +361,17 @@ export async function carryPost(
       case 'pin':
         await pin(cx, room, message?.id as string, true, r.doc)
         break
+      case 'log':
+      case 'alert': {
+        const at = r.event.channel ? channelOf(r.s, r.event.channel) : undefined
+        const text = card(r.event, typeof at?.name === 'string' ? at.name : null)
+        await send(cx, room, {
+          ch,
+          body: a.kind === 'alert' && a.text ? `${render(a.text)}\n\n${text}` : text,
+          auto,
+        })
+        break
+      }
     }
   } catch {
     return 'failed'

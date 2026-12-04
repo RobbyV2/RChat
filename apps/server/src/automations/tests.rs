@@ -2494,6 +2494,7 @@ mod cleanup;
 mod commands;
 mod guards;
 mod kits;
+mod logs;
 mod memory;
 mod notices;
 mod panels;

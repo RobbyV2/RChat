@@ -259,9 +259,10 @@ export const carry = (kind: string): Carry => {
     case 'start_thread':
     case 'pin':
       return 'post'
-    case 'notify':
     case 'log':
     case 'alert':
+      return 'post'
+    case 'notify':
     case 'report':
     case 'post_panel':
       return 'not_built'
