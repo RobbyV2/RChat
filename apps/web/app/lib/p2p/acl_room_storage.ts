@@ -43,7 +43,7 @@ export function drops(cx: RoomCtx, mine?: string): Drops {
       cx.contents.delete(id)
       cx.bodiless.delete(id)
     }
-    cx.cv = null
+    cx.cv?.remove(content)
   }
   return { acl, content }
 }
@@ -191,7 +191,7 @@ export function unhold(cx: RoomCtx, ids: readonly string[]) {
     cx.bodiless.delete(id)
   }
   if (!devs.size) return
-  cx.cv = null
+  cx.cv?.remove(ids)
   for (const d of devs) cx.maxContent.delete(d)
   for (const m of cx.contents.values())
     if (devs.has(m.dev)) cx.maxContent.set(m.dev, Math.max(cx.maxContent.get(m.dev) ?? -1, m.seq))

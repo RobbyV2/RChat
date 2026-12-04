@@ -247,6 +247,55 @@ export class ContentView {
     this.indexMarks()
   }
 
+  // Content no longer held: out of every index (each list touched filtered once), and everything
+  // worked out from what was held forgotten.
+  remove(ids: Iterable<string>) {
+    const gone = new Map<string, ContentEv>()
+    for (const id of ids) {
+      const m = this.byId.get(id)
+      if (m) gone.set(id, m)
+    }
+    if (!gone.size) return
+    const touched = new Map<Map<string, ContentEv[]>, Set<string>>()
+    const touch = (map: Map<string, ContentEv[]>, key: string) => {
+      let s = touched.get(map)
+      if (!s) touched.set(map, (s = new Set()))
+      s.add(key)
+    }
+    for (const m of gone.values()) {
+      this.byId.delete(m.id)
+      this.follows.remove(m)
+      if (m.t === 'fstate' && typeof m.c?.f === 'string') touch(this.statusEvents, m.c.f)
+      touch(this.byDev, m.dev)
+      touch(this.byAuthor, m.a)
+      const k = msgKey(m)
+      if (k !== null) touch(this.msgs, k)
+      const t = target(m)
+      if (t !== null) touch(this.aimed, t)
+      const post = postKey(m)
+      if (post !== null) touch(this.posts, post)
+      const purge = this.purges.get(m.id)
+      if (purge) {
+        this.purges.delete(m.id)
+        if (purge.ids) for (const id of purge.ids) touch(this.aimed, id)
+        else touch(this.ranged, chOf(m))
+      }
+    }
+    for (const [map, keys] of touched)
+      for (const key of keys) {
+        const kept = (map.get(key) ?? EMPTY_EVS).filter(x => !gone.has(x.id))
+        if (kept.length) map.set(key, kept)
+        else map.delete(key)
+      }
+    this.memo.clear()
+    this.baseMemo.clear()
+    this.fcMemo.clear()
+    this.cl.clear()
+    this.anchors.clear()
+    this.hideMemo.clear()
+    this.aclM.clear()
+  }
+
   // A content event held from now on. What its arrival can change is forgotten: the fork point of
   // its device (and so its device's events), and its target's visibility up the target chain.
   add(m: ContentEv) {

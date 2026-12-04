@@ -2,7 +2,9 @@
 // by random member devices, each at its device's latest ACL event plus one of `--positions` P later
 // positions; one in ten targets an earlier message (edit, reaction, redaction or pin). Timed:
 // admission (decideContent in St(m) through the content cache), the ContentView build, the first
-// render of 50-message windows (hidden, redactedBy, editOf, reactions, pinned), and the heap.
+// render of 50-message windows (hidden, redactedBy, editOf, reactions, pinned), and the heap. Then
+// a drop of 100 held messages: taken out of the view, and a window rendered again (a drop used to
+// build the view again: `view_build_ms`).
 // Usage: bun apps/web/scripts/p2p_bench/content.ts [--events N] [--members M] [--contents 100000]
 //   [--positions 16] [--cache 64]
 import { decideContent, pastOf } from '../../app/lib/p2p/acl/admit'
@@ -110,6 +112,15 @@ for (let k = 0; k < windows; k++) {
 }
 const firstMs = performance.now() - t2
 const sorted = [...per].sort((p, q) => p - q)
+const dropped = new Set(Array.from({ length: 100 }, () => rng.pick(msgs).id))
+const t3 = performance.now()
+view.remove(dropped)
+const removeMs = performance.now() - t3
+const kept = msgs.filter(m => !dropped.has(m.id))
+const at = rng.int(Math.max(1, Math.floor(kept.length / 50))) * 50
+const t4 = performance.now()
+for (let j = at; j < Math.min(kept.length, at + 50); j++) view.hidden(kept[j])
+const rerenderMs = performance.now() - t4
 emit('content', {
   shape: u.shape,
   members: u.members,
@@ -125,6 +136,8 @@ emit('content', {
   admit_ms_per_position: f1(admitMs / Math.max(1, subsets)),
   refused: Object.fromEntries(why),
   view_build_ms: Math.round(viewMs),
+  drop_remove_ms: +removeMs.toFixed(2),
+  drop_window_ms: +rerenderMs.toFixed(2),
   heap_content_mb: heapAfter,
   rendered: windows * 50,
   hidden,

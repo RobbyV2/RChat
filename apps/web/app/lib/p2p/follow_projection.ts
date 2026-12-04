@@ -59,6 +59,16 @@ export class FollowCopies {
     else this.slots.set(key, [e])
   }
 
+  remove(e: ContentEv) {
+    if (typeof e.c?.ch !== 'string') return
+    const original = originalOf(e)
+    if (!original) return
+    const key = e.c.ch + '|' + original
+    const kept = (this.slots.get(key) ?? []).filter(x => x.id !== e.id)
+    if (kept.length) this.slots.set(key, kept)
+    else this.slots.delete(key)
+  }
+
   label(row: ContentEv, rights: Rights): FollowLabel | null {
     const copy = row.copy
     if (!copy || typeof row.c?.ch !== 'string') return null
