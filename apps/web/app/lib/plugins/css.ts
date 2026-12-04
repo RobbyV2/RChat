@@ -37,6 +37,7 @@ export const APP_VARIABLES = [
   '--gear-',
   '--hdr-',
   '--embed-',
+  '--stage-',
 ] as const
 
 // Font families of the app's own and Tailwind's stacks, and generic names, in lower case. A
