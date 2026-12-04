@@ -10,7 +10,7 @@ use rchat_automation::model::Id;
 use rchat_automation::onboarding::{self, Facts, Onboarding, Part, Rules};
 use rchat_automation::panel::{self, Change, Event, Mode, Press, Want};
 use rchat_automation::runner::{self, Post};
-use rchat_automation::schedule::{Clock, Day};
+use rchat_automation::schedule::{self, Clock, Day, Schedule, Zone};
 use rchat_automation::template::{self, Vars};
 use rchat_automation::validate;
 use rchat_automation::{grants, guard, keywords, links, regex, undo};
@@ -313,6 +313,46 @@ pub fn automation_links(text: &str) -> String {
         .map(|links::Link { url, host, invite }| StoredLink { url, host, invite })
         .collect();
     write(&found)
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// A time zone of the device's time zone database.
+    pub type Offsets;
+
+    /// Seconds east of UTC at a unix time, or NaN when the device can't tell.
+    #[wasm_bindgen(structural, method)]
+    fn at(this: &Offsets, seconds: f64) -> f64;
+}
+
+struct Device<'a>(&'a Offsets);
+
+impl Zone for Device<'_> {
+    fn offset(&self, at: i64) -> Option<i32> {
+        let seconds = self.0.at(at as f64);
+        (seconds.is_finite() && seconds.abs() <= 86_400.0).then_some(seconds as i32)
+    }
+}
+
+/// The first slot of a schedule after `after`, in the zone the device gives. No value when
+/// there is none or the schedule can't be read.
+#[wasm_bindgen]
+pub fn automation_schedule_next(schedule: &str, offsets: &Offsets, after: f64) -> Option<f64> {
+    let s = read::<Schedule>(schedule)?;
+    schedule::next(&s, &Device(offsets), after as i64).map(|slot| slot as f64)
+}
+
+/// The slot a device owes at `now` for a schedule set at `since` (`schedule::owed`), in the zone
+/// the device gives.
+#[wasm_bindgen]
+pub fn automation_schedule_owed(
+    schedule: &str,
+    offsets: &Offsets,
+    since: f64,
+    now: f64,
+) -> Option<f64> {
+    let s = read::<Schedule>(schedule)?;
+    schedule::owed(&s, &Device(offsets), since as i64, now as i64).map(|slot| slot as f64)
 }
 
 /// A template with its values put in as inert text.

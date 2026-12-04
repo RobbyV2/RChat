@@ -69,6 +69,17 @@ export interface AutomationModule {
   automation_check_save(body: string, place: string): string
   automation_check_needs(body: string, place: string): string
   automation_map_roles(body: string, roles: string): string | undefined
+  automation_schedule_next(
+    schedule: string,
+    offsets: ZoneOffsets,
+    after: number
+  ): number | undefined
+  automation_schedule_owed(
+    schedule: string,
+    offsets: ZoneOffsets,
+    since: number,
+    now: number
+  ): number | undefined
   OpCap: new () => OpCapHandle
   Detectors: new () => DetectorsHandle
   Guards: new (input: string) => GuardsHandle
@@ -630,4 +641,78 @@ export const localTime = (tz: string, at: number): { day: string; at: string } |
   return day && /^\d\d$/.test(hour) && /^\d\d$/.test(minute)
     ? { day, at: `${hour}:${minute}` }
     : null
+}
+
+// What the shared rules read of a time zone: its seconds east of UTC at a unix second, or NaN
+// when the device can't tell.
+export interface ZoneOffsets {
+  at(seconds: number): number
+}
+
+const ZONES_KEPT = 32
+const zones = new Map<string, ZoneOffsets | null>()
+
+const offsetsOf = (tz: string): ZoneOffsets | null => {
+  let clock: Intl.DateTimeFormat
+  try {
+    clock = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+      hourCycle: 'h23',
+    })
+  } catch {
+    return null
+  }
+  return {
+    at: seconds => {
+      const parts = clock.formatToParts(new Date(seconds * 1000))
+      const n = (type: string) => Number(parts.find(p => p.type === type)?.value)
+      const wall = Date.UTC(
+        n('year'),
+        n('month') - 1,
+        n('day'),
+        n('hour'),
+        n('minute'),
+        n('second')
+      )
+      return wall / 1000 - seconds
+    },
+  }
+}
+
+// The offsets of the IANA zone `tz` from this device's time zone database, or null for a zone
+// it doesn't know.
+export const zoneOffsets = (tz: string): ZoneOffsets | null => {
+  const kept = zones.get(tz)
+  if (kept !== undefined) return kept
+  const made = offsetsOf(tz)
+  if (zones.size >= ZONES_KEPT) zones.clear()
+  zones.set(tz, made)
+  return made
+}
+
+// The first slot of a schedule after unix second `after` in the zone `tz`, or null when there is
+// none or this device doesn't know the zone.
+export const scheduleNext = (schedule: unknown, tz: string, after: number): number | null => {
+  const offsets = zoneOffsets(tz)
+  if (!offsets) return null
+  return rules().automation_schedule_next(JSON.stringify(schedule), offsets, after) ?? null
+}
+
+// The slot a device owes at unix second `now` for a schedule set at `since`: the latest one that
+// came due after `since`, unless it is more than an hour old.
+export const scheduleOwed = (
+  schedule: unknown,
+  tz: string,
+  since: number,
+  now: number
+): number | null => {
+  const offsets = zoneOffsets(tz)
+  if (!offsets) return null
+  return rules().automation_schedule_owed(JSON.stringify(schedule), offsets, since, now) ?? null
 }

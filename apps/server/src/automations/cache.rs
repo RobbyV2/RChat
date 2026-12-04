@@ -192,6 +192,20 @@ impl Cache {
         self.masks.load().all & bit != 0
     }
 
+    /// The servers with an automation that listens to the trigger `kind`.
+    pub fn listening(&self, kind: &str) -> Vec<String> {
+        let Some(bit) = validate::event_bit(kind) else {
+            return Vec::new();
+        };
+        self.masks
+            .load()
+            .by
+            .iter()
+            .filter(|(_, mask)| *mask & bit != 0)
+            .map(|(server, _)| server.clone())
+            .collect()
+    }
+
     /// Drops what is kept of `server`, after a change on this copy or another.
     pub fn forget(&self, server: &str) {
         self.servers

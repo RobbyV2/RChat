@@ -29,6 +29,7 @@ use super::cache::{Entry, Status};
 use super::chain::{self, Chain};
 use super::marks::{Record, Restore, Undo};
 use super::queue::{EXPIRES, Job, Kind, NewJob};
+use super::sched::{self, Slot};
 use crate::api::Settings;
 use crate::api::access::switches::On;
 use crate::api::access::{member_views, plain_member_perms_in};
@@ -99,6 +100,8 @@ pub enum Skip {
     /// What it would undo changed since: a person, or another change of the automations, took
     /// it over.
     Changed,
+    /// Its slot came due more than an hour before a worker took it.
+    Missed,
 }
 
 /// What a run came to, as `automation_runs.outcome` keeps it.
@@ -391,7 +394,8 @@ pub async fn queue_owner_checks(
 /// Runs a claimed job. `now` is the database's time at the claim.
 pub async fn run(state: &AppState, job: &Job, now: i64) -> RunOutcome {
     let ran = match job.kind {
-        Kind::Event | Kind::Schedule => Box::pin(automation(state, job, now)).await,
+        Kind::Event => Box::pin(automation(state, job, now)).await,
+        Kind::Schedule => Box::pin(scheduled(state, job, now)).await,
         Kind::OwnerCheck => Box::pin(owner_check(state, job)).await,
         Kind::Fanout if job.due_at < now - EXPIRES => Ok(RunOutcome::Done),
         Kind::Fanout => Box::pin(super::produce::fan_out(state, job)).await,
@@ -399,6 +403,15 @@ pub async fn run(state: &AppState, job: &Job, now: i64) -> RunOutcome {
         Kind::Finish | Kind::Onboarding | Kind::Personal => Box::pin(kept(state, job, now)).await,
     };
     ran.unwrap_or_else(|e| RunOutcome::Retry(e.to_string()))
+}
+
+/// A run of a `schedule` job. The job of a slot queues the slot after it once it is done.
+async fn scheduled(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOutcome> {
+    let ran = Box::pin(automation(state, job, now)).await?;
+    if let (RunOutcome::Done, Some(slot)) = (&ran, sched::slot_of(job)) {
+        sched::follow(state, job, slot, now).await?;
+    }
+    Ok(ran)
 }
 
 /// What the job's automation is, read through the cache: `None` when the job has no server or
@@ -418,7 +431,8 @@ async fn entry_of(
     Ok(rules.get(id).is_some().then(|| (server.clone(), rules, id)))
 }
 
-/// A run of an automation for an event or a schedule slot.
+/// A run of an automation for an event or a schedule slot. A slot that is not one of the
+/// schedule as it is now is dropped, and one that waited more than an hour is skipped.
 async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOutcome> {
     let settings = Settings::cached(&state.db).await;
     let Some(on) = On::<Automations>::at_site(&settings) else {
@@ -477,6 +491,17 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         record(&mut conn, id, now, Outcome::Skipped, &skipped(why), false).await?;
         return Ok(RunOutcome::Done);
     }
+    if let Some(slot) = sched::slot_of(job) {
+        match sched::standing(&rules, id, slot, now) {
+            Slot::Due => {}
+            Slot::Stale => return Ok(RunOutcome::Done),
+            Slot::Missed => {
+                let detail = skipped(Skip::Missed);
+                record(&mut conn, id, now, Outcome::Skipped, &detail, false).await?;
+                return Ok(RunOutcome::Done);
+            }
+        }
+    }
     let Some((body, compiled)) = entry.live() else {
         return Ok(RunOutcome::Done);
     };
@@ -504,8 +529,8 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
     };
     let mut ev = match job.kind {
         Kind::Event => Some(event_of(job)),
-        Kind::Schedule
-        | Kind::Undo
+        Kind::Schedule => Some(slot_event(job)),
+        Kind::Undo
         | Kind::Finish
         | Kind::Onboarding
         | Kind::Personal
@@ -806,6 +831,16 @@ fn event_of(job: &Job) -> eval::Event {
         .unwrap_or_default();
     ev.cause = job.cause.ids().iter().map(|i| Id::Num(*i)).collect();
     ev
+}
+
+/// The event of a `schedule` job: its slot coming due, with the job's cause chain.
+fn slot_event(job: &Job) -> eval::Event {
+    eval::Event {
+        kind: "schedule".into(),
+        at: sched::at_of(job),
+        cause: job.cause.ids().iter().map(|i| Id::Num(*i)).collect(),
+        ..eval::Event::default()
+    }
 }
 
 /// What the server brings to the evaluator: a draw of its random source, the wall clock of the

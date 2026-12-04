@@ -22,12 +22,15 @@ import {
   pressChange,
   ready,
   renderTemplate,
+  scheduleNext,
+  scheduleOwed,
   selfService,
   topoOrder,
   undoOwners,
   unload,
   validateP2p,
   type Want,
+  zoneOffsets,
 } from '../automation'
 import { KICK, P } from '../p2p/acl/rules'
 import { LOCAL } from '../p2p/limits'
@@ -179,6 +182,27 @@ for (const [name, build] of builds)
       expect(rates).toEqual([
         { key: '30:33', event: { kind: 'join_rate', at: 1011, joins: { count: 12, seconds: 30 } } },
       ])
+    })
+
+    test('schedules: the next slot, and the slot a device owes, by its own time zone database', async () => {
+      await load()
+      const cases = file('schedules').cases
+      expect(cases.length).toBe(53)
+      const slots = cases.filter(c => c.due === undefined)
+      expect(slots.length).toBe(48)
+      for (const c of slots) {
+        const tz = c.tz as string
+        const got =
+          c.since === undefined
+            ? scheduleNext(c.schedule, tz, c.after as number)
+            : scheduleOwed(c.schedule, tz, c.since as number, c.now as number)
+        const want = (c.since === undefined ? c.next : c.owed) as number | null
+        expect([c.note, got]).toEqual([c.note, want])
+      }
+      const daily = { kind: 'daily', every: 1, at: '09:00' }
+      expect(scheduleNext(daily, 'Not/AZone', 1_714_435_200)).toBeNull()
+      expect(scheduleOwed(daily, 'Not/AZone', 0, 1_714_554_000)).toBeNull()
+      expect(scheduleNext({ kind: 'never' }, 'UTC', 1_714_435_200)).toBeNull()
     })
 
     test('keywords', async () => {
@@ -419,5 +443,17 @@ describe('the wall clock of a time zone', () => {
     expect(localTime('UTC', 1_700_000_000)).toEqual({ day: 'tue', at: '22:13' })
     expect(localTime('Asia/Tokyo', 1_700_000_000)).toEqual({ day: 'wed', at: '07:13' })
     expect(localTime('Not/AZone', 1_700_000_000)).toBeNull()
+  })
+
+  test('a zone gives its seconds east of UTC at a unix time', () => {
+    expect(zoneOffsets('UTC')?.at(1_700_000_000)).toBe(0)
+    expect(zoneOffsets('Asia/Kolkata')?.at(1_700_000_000)).toBe(19_800)
+    const berlin = zoneOffsets('Europe/Berlin')
+    expect(berlin?.at(1_711_846_799)).toBe(3600)
+    expect(berlin?.at(1_711_846_800)).toBe(7200)
+    expect(berlin?.at(1_729_990_800)).toBe(3600)
+    expect(zoneOffsets('America/New_York')?.at(1_700_000_000)).toBe(-18_000)
+    expect(zoneOffsets('Europe/Berlin')).toBe(berlin)
+    expect(zoneOffsets('Not/AZone')).toBeNull()
   })
 })

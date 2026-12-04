@@ -10,6 +10,7 @@ pub mod marks;
 pub mod members;
 pub mod produce;
 pub mod queue;
+pub mod sched;
 pub mod windows;
 
 #[cfg(test)]
@@ -232,14 +233,23 @@ impl Runtime {
 /// How long idle workers wait before they look for due jobs again.
 const IDLE: Duration = Duration::from_secs(1);
 
-/// Starts the workers and the cache's follower of `automations_changed`.
+/// Reads which servers have automations and queues the slots their schedules lack.
+async fn catch_up(state: &AppState) {
+    if let Err(e) = state.automations.cache.load_masks(&state.db).await {
+        tracing::warn!("reading which servers have automations failed: {e}");
+    }
+    if let Err(e) = sched::keep_all(state).await {
+        tracing::warn!("queueing schedule slots failed: {e}");
+    }
+}
+
+/// Starts the workers, the cache's follower of `automations_changed`, which also keeps the
+/// schedule slots of a changed server in line, and the keeper of the slots of every server.
 pub fn spawn(state: &AppState) -> Vec<JoinHandle<()>> {
     let follower = state.clone();
     let mut events = state.hub.subscribe();
     let follow = tokio::spawn(async move {
-        if let Err(e) = follower.automations.cache.load_masks(&follower.db).await {
-            tracing::warn!("reading which servers have automations failed: {e}");
-        }
+        catch_up(&follower).await;
         loop {
             match events.recv().await {
                 Ok(WsEvent::AutomationsChanged { server, version: _ }) => {
@@ -252,15 +262,25 @@ pub fn spawn(state: &AppState) -> Vec<JoinHandle<()>> {
                     {
                         tracing::warn!("reading the automations of a server failed: {e}");
                     }
+                    if let Err(e) = sched::keep(&follower, &server).await {
+                        tracing::warn!("queueing the schedule slots of a server failed: {e}");
+                    }
                 }
                 Ok(_) => {}
                 Err(broadcast::error::RecvError::Lagged(_)) => {
                     follower.automations.cache.forget_all();
-                    if let Err(e) = follower.automations.cache.load_masks(&follower.db).await {
-                        tracing::warn!("reading which servers have automations failed: {e}");
-                    }
+                    catch_up(&follower).await;
                 }
                 Err(broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    });
+    let keeper = state.clone();
+    let keep = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(sched::KEEP_EVERY).await;
+            if let Err(e) = sched::keep_all(&keeper).await {
+                tracing::warn!("queueing schedule slots failed: {e}");
             }
         }
     });
@@ -274,7 +294,7 @@ pub fn spawn(state: &AppState) -> Vec<JoinHandle<()>> {
             }
         }
     });
-    vec![follow, work]
+    vec![follow, work, keep]
 }
 
 /// Saves automation `body` of `server` owned by `owner` as the API would, switched on, and drops

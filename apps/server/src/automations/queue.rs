@@ -361,6 +361,36 @@ pub async fn run_now(state: &AppState, ids: &[i64]) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// The `schedule` jobs of `server`, each with whether a worker holds it now.
+pub async fn schedule_jobs(
+    conn: &mut AnyConnection,
+    server: &str,
+    now: i64,
+) -> sqlx::Result<Vec<(Job, bool)>> {
+    let rows = sqlx::query(AssertSqlSafe(format!("SELECT {JOB_COLUMNS}, claimed_until FROM automation_jobs WHERE server = $1 AND kind = 'schedule' ORDER BY id")))
+        .bind(server)
+        .fetch_all(conn)
+        .await?;
+    let mut jobs = Vec::with_capacity(rows.len());
+    for r in &rows {
+        if let Some(job) = job_of(r)? {
+            jobs.push((job, r.try_get::<i64, _>(10)? >= now));
+        }
+    }
+    Ok(jobs)
+}
+
+/// Deletes a queued job no worker holds, leaving no dedupe key. False when one took it.
+pub async fn drop_unheld(conn: &mut AnyConnection, job: &Job, now: i64) -> sqlx::Result<bool> {
+    let gone = sqlx::query("DELETE FROM automation_jobs WHERE id = $1 AND claimed_until < $2")
+        .bind(job.id)
+        .bind(now)
+        .execute(conn)
+        .await?
+        .rows_affected();
+    Ok(gone == 1)
+}
+
 /// Deletes a finished job the token still holds and keeps its dedupe key for `TOMBSTONE`
 /// seconds. False when the lease was lost.
 pub async fn finish(db: &Db, token: &Token, job: &Job) -> sqlx::Result<bool> {

@@ -7,6 +7,8 @@ import {
   localTime,
   needsProblems,
   ready,
+  scheduleNext,
+  scheduleOwed,
   type Verdict,
 } from '../../automation'
 import { isRecord } from '../../bytes'
@@ -435,8 +437,11 @@ export const turnOf = (
 interface TriggerState {
   d: Detectors
   docs: Map<string, { mark: string; docs: Docs }>
-  // `join_rate` events this device fired, by room: each window at most once.
+  // `join_rate` events and schedule slots this device fired, by room: each at most once.
   rated: Map<string, string[]>
+  // The scheduled docs this device looked at, by room and doc: the version it saw and its
+  // first slot after that look. Nothing new is owed before then.
+  slots: Map<string, { saved: string; next: number | null }>
 }
 
 const states = new WeakMap<object, TriggerState>()
@@ -445,7 +450,7 @@ const RATED_KEPT = 64
 const stateOf = (cx: ServerCtx): TriggerState => {
   let st = states.get(cx)
   if (!st) {
-    st = { d: detectors(), docs: new Map(), rated: new Map() }
+    st = { d: detectors(), docs: new Map(), rated: new Map(), slots: new Map() }
     states.set(cx, st)
   }
   return st
@@ -553,23 +558,31 @@ async function fire(
   return Promise.all(taken)
 }
 
+// The automation docs of `room` when this device runs automations there, with its state. A
+// room without automation docs costs one count and never loads the shared rules.
+const running = async (cx: ServerCtx, room: string) => {
+  const s = cx.sumOf(room)
+  if (s.upgraded || s.rules === null) return null
+  if (!runsHere(cx.deps.automations?.() ?? NO_RUNS, room, managesHere(s, cx.me))) return null
+  const autos = await docCount(cx, room, 'auto')
+  if (!autos) return null
+  await ready()
+  const st = stateOf(cx)
+  const docs = await docsOf(cx, st, room, autos)
+  return docs.autos.length ? { st, docs } : null
+}
+
 // Runs the automations of `room` on events this device just took, when it runs automations
-// there. A room without automation docs costs one count and never loads the shared rules.
+// there.
 export async function runEvents(
   cx: ServerCtx,
   room: string,
   events: (look: Lookup) => Promise<Keyed[]>,
   recs: readonly EventRecord[] = []
 ): Promise<Taken[]> {
-  const s = cx.sumOf(room)
-  if (s.upgraded || s.rules === null) return []
-  if (!runsHere(cx.deps.automations?.() ?? NO_RUNS, room, managesHere(s, cx.me))) return []
-  const autos = await docCount(cx, room, 'auto')
-  if (!autos) return []
-  await ready()
-  const st = stateOf(cx)
-  const docs = await docsOf(cx, st, room, autos)
-  if (!docs.autos.length) return []
+  const live = await running(cx, room)
+  if (!live) return []
+  const { st, docs } = live
   const look = await lookupOf(cx, room, docs, recs)
   const taken: Promise<Taken[]>[] = []
   const rateDocs = docs.autos.filter(
@@ -595,6 +608,52 @@ export async function runEvents(
           true
         )
       )
+  }
+  return (await Promise.all(taken)).flat()
+}
+
+// The slot of a scheduled doc that this device owes at `now` and has not looked at yet. A doc's
+// schedule counts from when the doc was saved, so no slot before it is owed.
+const owedSlot = async (
+  cx: ServerCtx,
+  st: TriggerState,
+  room: string,
+  doc: Held<AutoDoc>,
+  now: number
+): Promise<number | null> => {
+  const trigger = doc.doc.body.trigger
+  if (!isRecord(trigger) || trigger.type !== 'schedule') return null
+  const tz = typeof doc.doc.body.tz === 'string' ? doc.doc.body.tz : 'UTC'
+  const key = `${room}\n${doc.doc.id}`
+  const kept = st.slots.get(key)
+  if (kept?.saved === doc.event && (kept.next === null || now < kept.next)) return null
+  const saved = await cx.db.get('events', doc.event)
+  if (!saved) return null
+  const owed = scheduleOwed(trigger.schedule, tz, seconds(saved.effTs), now)
+  st.slots.set(key, { saved: doc.event, next: scheduleNext(trigger.schedule, tz, now) })
+  return owed
+}
+
+// Takes a turn on each schedule slot of `room` that is owed, when this device runs automations
+// there: the slot's event goes to its doc alone, once on this device. Called on every tick.
+export async function runSlots(cx: ServerCtx, room: string): Promise<Taken[]> {
+  const live = await running(cx, room)
+  if (!live) return []
+  const now = seconds(cx.clock.now())
+  const taken: Promise<Taken[]>[] = []
+  for (const doc of live.docs.autos) {
+    const slot = await owedSlot(cx, live.st, room, doc, now)
+    if (slot === null) continue
+    taken.push(
+      fire(
+        cx,
+        live.st,
+        room,
+        { ...live.docs, autos: [doc] },
+        { key: `schedule\n${slot}`, event: { kind: 'schedule', at: slot } },
+        true
+      )
+    )
   }
   return (await Promise.all(taken)).flat()
 }

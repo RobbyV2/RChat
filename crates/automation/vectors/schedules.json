@@ -472,6 +472,140 @@
    "due": 1714640400,
    "now": 1714564800,
    "next": 1714640400
+  },
+  {
+   "note": "owed: the latest slot of the last hour",
+   "schedule": {
+    "kind": "every",
+    "minutes": 10
+   },
+   "tz": "UTC",
+   "since": 0,
+   "now": 1700000000,
+   "owed": 1699999800
+  },
+  {
+   "note": "owed: a schedule set at the slot's time starts after it",
+   "schedule": {
+    "kind": "every",
+    "minutes": 10
+   },
+   "tz": "UTC",
+   "since": 1699999800,
+   "now": 1700000000,
+   "owed": null
+  },
+  {
+   "note": "owed: a daily slot an hour ago",
+   "schedule": {
+    "kind": "daily",
+    "every": 1,
+    "at": "09:00"
+   },
+   "tz": "Europe/Berlin",
+   "since": 0,
+   "now": 1714550400,
+   "owed": 1714546800
+  },
+  {
+   "note": "owed: a daily slot more than an hour ago is skipped",
+   "schedule": {
+    "kind": "daily",
+    "every": 1,
+    "at": "09:00"
+   },
+   "tz": "Europe/Berlin",
+   "since": 0,
+   "now": 1714550401,
+   "owed": null
+  },
+  {
+   "note": "owed: a skipped wall time at the end of the gap",
+   "schedule": {
+    "kind": "daily",
+    "every": 1,
+    "at": "02:30"
+   },
+   "tz": "Europe/Berlin",
+   "since": 0,
+   "now": 1711846860,
+   "owed": 1711846800
+  },
+  {
+   "note": "owed: once, set before its time",
+   "schedule": {
+    "kind": "once",
+    "at": 1714557600
+   },
+   "tz": "UTC",
+   "since": 1714557590,
+   "now": 1714557605,
+   "owed": 1714557600
+  },
+  {
+   "note": "owed: once, set at its time",
+   "schedule": {
+    "kind": "once",
+    "at": 1714557600
+   },
+   "tz": "UTC",
+   "since": 1714557600,
+   "now": 1714557605,
+   "owed": null
+  },
+  {
+   "note": "owed: hourly in a zone half an hour off",
+   "schedule": {
+    "kind": "hourly",
+    "every": 1,
+    "minute": 0
+   },
+   "tz": "Asia/Kolkata",
+   "since": 0,
+   "now": 1700000000,
+   "owed": 1699997400
+  },
+  {
+   "note": "owed: weekly on its day",
+   "schedule": {
+    "kind": "weekly",
+    "days": [
+     "mon",
+     "thu"
+    ],
+    "at": "18:00"
+   },
+   "tz": "America/New_York",
+   "since": 0,
+   "now": 1714689000,
+   "owed": 1714687200
+  },
+  {
+   "note": "owed: weekly on another day",
+   "schedule": {
+    "kind": "weekly",
+    "days": [
+     "mon",
+     "thu"
+    ],
+    "at": "18:00"
+   },
+   "tz": "America/New_York",
+   "since": 0,
+   "now": 1714775400,
+   "owed": null
+  },
+  {
+   "note": "owed: monthly on the last day of a short month",
+   "schedule": {
+    "kind": "monthly",
+    "day": 31,
+    "at": "12:00"
+   },
+   "tz": "UTC",
+   "since": 0,
+   "now": 1714478460,
+   "owed": 1714478400
   }
  ]
 }

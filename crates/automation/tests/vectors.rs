@@ -536,7 +536,7 @@ fn runner_topological_order_vector() {
 fn schedules_vectors_on_the_system_and_the_bundled_time_zone_database() {
     use rchat_automation::schedule::{self, Schedule};
     let all = cases("schedules");
-    assert_eq!(all.len(), 42);
+    assert_eq!(all.len(), 53);
     let bundled = jiff::tz::TimeZoneDatabase::bundled();
     for c in all {
         let s: Schedule = read(&c["schedule"]);
@@ -546,11 +546,17 @@ fn schedules_vectors_on_the_system_and_the_bundled_time_zone_database() {
             schedule::zone(&name).expect("zone"),
             bundled.get(&name).expect("bundled zone"),
         ];
-        let want: Option<i64> = read(&c["next"]);
         for tz in &zones {
-            let got = match c.get("due") {
-                Some(due) => schedule::resume(&s, tz, read(due), read(&c["now"])),
-                None => schedule::next(&s, tz, read(&c["after"])),
+            let (got, want): (Option<i64>, Option<i64>) = match (c.get("due"), c.get("since")) {
+                (Some(due), _) => (
+                    schedule::resume(&s, tz, read(due), read(&c["now"])),
+                    read(&c["next"]),
+                ),
+                (None, Some(since)) => (
+                    schedule::owed(&s, tz, read(since), read(&c["now"])),
+                    read(&c["owed"]),
+                ),
+                (None, None) => (schedule::next(&s, tz, read(&c["after"])), read(&c["next"])),
             };
             assert_eq!(got, want, "{c}");
         }
