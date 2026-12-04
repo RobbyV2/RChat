@@ -276,7 +276,8 @@ pub(super) async fn sticky(run: &Run<'_>, aid: &str) -> Result<Acted, ApiError> 
 /// Posts a log card (or an alert's, `alert` its text) in `channel` as the automation: what the
 /// event was, to or by whom and where (`card::card`), with the message's text quoted only for a
 /// `log` with `content: text` (which a trigger that lists its channels one by one allows) and a
-/// message that isn't encrypted.
+/// message that isn't encrypted. The post renders the alert's text as a template once; the card
+/// stays as written.
 pub(super) async fn card_post(
     run: &Run<'_>,
     aid: &str,
@@ -307,15 +308,11 @@ pub(super) async fn card_post(
             .and_then(|c| c.text.as_deref()),
         rchat_automation::model::LogContent::Metadata => None,
     };
-    let card = rchat_automation::card::card(ev, at.as_deref(), quoted);
+    let card = rchat_automation::card::card(ev, at.as_deref(), quoted)
+        .replace('{', "{{")
+        .replace('}', "}}");
     let body = match alert {
-        Some(text) => {
-            let vars = super::posts::vars_of(run, ch, false).await?;
-            format!(
-                "{}\n\n{card}",
-                rchat_automation::template::render(text, &vars)
-            )
-        }
+        Some(text) => format!("{text}\n\n{card}"),
         None => card,
     };
     let to = Into {

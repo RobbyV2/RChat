@@ -32,7 +32,7 @@ async fn logs_and_alerts_post_their_cards_in_their_channel() {
             }),
         )
         .await;
-        send(&w, "carol", w.general, "the plan is here").await;
+        send(&w, "carol", w.general, "the plan is here {server}").await;
         send(&w, "carol", w.general, "help me").await;
         queue::run_due(&w.state).await.expect("run");
         let card = |id: i64| {
@@ -45,7 +45,7 @@ async fn logs_and_alerts_post_their_cards_in_their_channel() {
         };
         assert_eq!(
             card(logs).await.as_deref(),
-            Some("Message sent \u{b7} carol \u{b7} in #general\n> the plan is here")
+            Some("Message sent \u{b7} carol \u{b7} in #general\n> the plan is here {server}")
         );
         assert_eq!(
             card(alerts).await.as_deref(),

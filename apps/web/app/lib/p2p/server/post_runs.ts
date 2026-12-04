@@ -251,10 +251,14 @@ const whereOf = (r: PostRun, a: PostAction): string | null =>
       ? (a.channel ?? r.event.channel ?? null)
       : (r.message?.chan ?? null)
 
-// Whether the author and this runner may both carry out `a` here.
+// Whether the author and this runner may both carry out `a` here: both view the channel the
+// event happened in, so a post never tells of a channel they can't see.
 export const mayCarryPost = (r: PostRun, a: PostAction) => {
   const ch = whereOf(r, a)
   if (!ch) return false
+  const seen = r.event.channel
+  const F = chanFactsOf(r.s)
+  if (seen && ![r.author, r.me].every(ik => canView(F, ik, seen))) return false
   if (a.kind !== 'send_message' && !CARDS.includes(a.kind) && !r.message) return false
   if (a.kind === 'start_thread' && r.message?.thread) return false
   return mayPost(r.s, r.author, r.me, CARDS.includes(a.kind) ? 'send_message' : a.kind, ch)

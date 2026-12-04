@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { consent, NO_RUNS } from '../automation_device'
 import { p2pAutomations } from '../automation_source'
+import { automationManagerBits, P, ROLES } from '../p2p/acl/rules'
 import { loadAutomation } from './helpers/automation'
 import {
   general,
@@ -56,5 +58,54 @@ describe('log cards on the net', () => {
       'Message sent · Cora · in #general',
       'Someone asks: Cora\n\nMessage sent · Cora · in #general',
     ])
+  }, 180_000)
+
+  test("a card never tells of a channel its author can't see", async () => {
+    await loadAutomation()
+    const clock = new ManualClock()
+    const hub = new Hub()
+    let aliceRuns = NO_RUNS
+    const a = await makeMember(hub, 'Alice', clock, { servers: { automations: () => aliceRuns } })
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await a.servers.create('Guild')
+    await joinWithCode(clock, a, room, b)
+    const managers = await a.servers.createRole(room, {
+      name: 'Managers',
+      color: null,
+      bits: ROLES | automationManagerBits(6) | P.ViewChannel | P.SendMessages,
+    })
+    await a.servers.assignRole(room, b.node.ik, managers)
+    aliceRuns = consent(NO_RUNS, room, b.node.ik)
+    const ch = general(a, room)
+    const hideout = await a.servers.addChannel(room, 'hideout', { restrictView: true })
+    await pump(
+      clock,
+      async () => !!b.servers.sumOf(room).members[b.node.ik]?.roles.includes(managers),
+      'Bob manages automations',
+      1_000
+    )
+    const saved = await p2pAutomations(b.servers, room).create({
+      name: 'Help',
+      trigger: { type: 'message_sent' },
+      conditions: [{ type: 'keywords', list: ['help'] }],
+      actions: [{ aid: 'l', type: 'log', channel: ch }],
+    })
+    if (!('ok' in saved)) throw new Error(JSON.stringify(saved.problems))
+    await pump(
+      clock,
+      async () => (await a.servers.docsOf(room)).autos.length === 1,
+      'Alice has the doc',
+      1_000
+    )
+    await a.servers.send(room, { ch: hideout, body: 'help in secret' })
+    await clock.advance(30_000)
+    await a.servers.send(room, { ch, body: 'help out here' })
+    const cards = async () =>
+      (await b.servers.loadChannel(room, ch, { limit: 10_000 })).messages
+        .filter(x => !x.system && x.body.startsWith('Message sent'))
+        .map(x => plain(x.body))
+    await pump(clock, async () => (await cards()).length === 1, 'the open card', 1_000)
+    await clock.advance(60_000)
+    expect(await cards()).toEqual(['Message sent \u00b7 Alice \u00b7 in #general'])
   }, 180_000)
 })
