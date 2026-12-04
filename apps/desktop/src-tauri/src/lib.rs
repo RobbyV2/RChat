@@ -744,6 +744,10 @@ pub fn run() {
     if std::env::args().any(|a| a == tray_smoke::FLAG) {
         return tray_smoke::run(context);
     }
+    #[cfg(all(desktop, feature = "server"))]
+    if std::env::args().any(|a| a == rchat_desktop_core::server::smoke::FLAG) {
+        std::process::exit(rchat_desktop_core::server::smoke::run());
+    }
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = {

@@ -807,6 +807,20 @@ mod tests {
         assert!(!bench.dir.join("unused").exists());
     }
 
+    #[test]
+    fn the_smoke_start_answers_ready_from_an_empty_folder_and_stops() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp("server smoke");
+        let verdict = crate::server::smoke::check(&dir);
+        let _ = fs::remove_dir_all(&dir);
+        let line = verdict.expect("the smoke start passes");
+        assert!(line.contains("/api/ready 200, stopped"), "{line}");
+        assert!(
+            line.contains(&format!("schema {}", rust_next::db::SCHEMA_VERSION)),
+            "{line}"
+        );
+    }
+
     // Files of this process open under `dir`, where the system lists them.
     fn open_under(dir: &Path) -> usize {
         match cfg!(target_os = "linux") {

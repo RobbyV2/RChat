@@ -8,6 +8,7 @@ pub mod env;
 pub mod form;
 pub mod logs;
 pub mod ports;
+pub mod smoke;
 pub mod supervisor;
 
 pub use supervisor::{State, Status, Supervisor};

@@ -187,6 +187,17 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then app="target/$TARGET/release/bundle/macos/RChat.app/Contents/MacOS/rchat"; fi
           "$app" --tray-smoke | tee "$RUNNER_TEMP/tray-smoke.log"
           grep -q '^TRAY SMOKE PASS' "$RUNNER_TEMP/tray-smoke.log"
+      # The app's own server as the app runs it: from an empty folder until it answers /api/ready.
+      - name: Server smoke
+        timeout-minutes: 3
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          app=target/release/rchat
+          if [ "$RUNNER_OS" = Windows ]; then app=target/release/rchat.exe; fi
+          if [ "$RUNNER_OS" = macOS ]; then app="target/$TARGET/release/bundle/macos/RChat.app/Contents/MacOS/rchat"; fi
+          "$app" --server-smoke | tee "$RUNNER_TEMP/server-smoke.log"
+          grep -q '^SERVER SMOKE PASS' "$RUNNER_TEMP/server-smoke.log"
       # Linux: under a session bus with a small StatusNotifierWatcher, which also clicks the tray.
       # The .deb and the .rpm must not depend on a tray library.
       - uses: ./.github/actions/linux-desktop-session

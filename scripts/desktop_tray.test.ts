@@ -61,7 +61,7 @@ describe('desktop tray', () => {
     test('runs on every OS after the build, before the bundles are collected', () => {
       const at = (name: string) => job.indexOf(`- name: ${name}\n`)
       expect(at('Build')).toBeGreaterThan(0)
-      for (const name of ['Tray smoke', 'Tray smoke (Linux)']) {
+      for (const name of ['Tray smoke', 'Tray smoke (Linux)', 'Server smoke']) {
         expect(at(name)).toBeGreaterThan(at('Build'))
         expect(at(name)).toBeLessThan(at('Collect'))
       }
@@ -71,6 +71,16 @@ describe('desktop tray', () => {
       expect(others).toContain("grep -q '^TRAY SMOKE PASS'")
       expect(others).toContain('RChat.app/Contents/MacOS/rchat')
       expect(others).toContain('target/release/rchat.exe')
+      const server = step('Server smoke')
+      expect(server).not.toContain('if:')
+      expect(server).toContain('"$app" --server-smoke | tee "$RUNNER_TEMP/server-smoke.log"')
+      expect(server).toContain("grep -q '^SERVER SMOKE PASS'")
+      for (const app of [
+        'app=target/release/rchat\n',
+        'target/release/rchat.exe',
+        'RChat.app/Contents/MacOS/rchat',
+      ])
+        expect(server).toContain(app)
       const linux = step('Tray smoke (Linux)')
       expect(linux).toContain("if: matrix.os == 'linux'")
       expect(linux).toContain('sudo apt-get install -y xvfb dbus python3-dbus python3-gi rpm')
@@ -108,6 +118,13 @@ describe('desktop tray', () => {
       ])
         expect(smoke).toContain(line)
       expect(smoke).toContain('seconds("RCHAT_TRAY_SMOKE_HOLD")')
+      const server = read('apps/desktop/core/src/server/smoke.rs')
+      expect(server).toContain('pub const FLAG: &str = "--server-smoke";')
+      for (const line of ['SERVER SMOKE PASS', 'SERVER SMOKE FAIL', '"/api/ready"'])
+        expect(server).toContain(line)
+      expect(read('apps/desktop/src-tauri/src/lib.rs')).toContain(
+        'std::process::exit(rchat_desktop_core::server::smoke::run());'
+      )
       const script = read('apps/desktop/scripts/tray-smoke.sh')
       expect(script).toContain('export RCHAT_TRAY_SMOKE_HOLD=30')
       expect(script).toContain('"$APP" --tray-smoke > "$WORK/app.log"')
