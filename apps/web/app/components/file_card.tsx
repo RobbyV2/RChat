@@ -76,9 +76,13 @@ interface CardProps {
   // After the size, such as a duration.
   detail?: string
   progress: { got: number; total: number } | null
-  primary: FilePrimary
+  // None for a file on its way up, which has nothing to download yet.
+  primary: FilePrimary | null
   // Turns the button into Cancel while a download runs.
   onCancel?: () => void
+  // What the file does while it moves away from this device ("Uploading"): the bar and the
+  // cancel button say so. A file that comes in is "Downloading".
+  leaving?: string
   // Buttons before the primary one, hidden while a download runs; the menu has them too.
   extra?: FileExtra[]
   // Above the row, such as a thumbnail.
@@ -94,6 +98,7 @@ interface CardProps {
 }
 
 export interface FileCardProps extends CardProps {
+  primary: FilePrimary
   own: boolean
   fileMask: boolean
   // What the menu may do besides the card's buttons: start a download (null while none may),
@@ -127,6 +132,34 @@ export function useFileMenu(current: FileMenu): ((x: number, y: number) => void)
   return selecting ? null : (x, y) => openActionMenu(x, y, target, undefined, acct)
 }
 
+// The square button that downloads or saves the file of a card showing `shown`.
+function PrimaryButton({ primary, shown }: { primary: FilePrimary; shown: string }) {
+  const { label, title } = primaryText(primary.label, shown, primary.hint)
+  return primary.href !== undefined ? (
+    <IconLink
+      href={primary.href}
+      download={primary.download}
+      icon={Download}
+      label={label}
+      tooltip={title}
+      tone="filled"
+      size="xl"
+      shape="square"
+    />
+  ) : (
+    <IconButton
+      icon={Download}
+      label={label}
+      tooltip={title}
+      onClick={primary.onClick}
+      disabled={primary.disabled}
+      tone="filled"
+      size="xl"
+      shape="square"
+    />
+  )
+}
+
 // The card for `shown`, the name as the filter shows it (as long as `name`). `open`: its menu,
 // none when right-click and long-press belong to the row.
 export function FileCardBody({
@@ -138,6 +171,7 @@ export function FileCardBody({
   progress,
   primary,
   onCancel,
+  leaving,
   extra,
   preview,
   dashed = false,
@@ -151,39 +185,19 @@ export function FileCardBody({
   const Icon = ICONS[kind]
   const percent = progress ? pct(progress) : null
   const sizeLine = [size !== null ? fmtSize(size) : '', detail ?? ''].join('')
-  const { label, title } = primaryText(primary.label, shown, primary.hint)
+  const moving = leaving ?? 'Downloading'
   const button =
-    progress && onCancel ? (
+    onCancel && (progress || leaving) ? (
       <IconButton
         icon={X}
-        label="Cancel download"
+        label={notAName(leaving ? 'Cancel upload' : 'Cancel download')}
         onClick={onCancel}
         tone="tonal"
         size="xl"
         shape="square"
       />
-    ) : primary.href !== undefined ? (
-      <IconLink
-        href={primary.href}
-        download={primary.download}
-        icon={Download}
-        label={label}
-        tooltip={title}
-        tone="filled"
-        size="xl"
-        shape="square"
-      />
     ) : (
-      <IconButton
-        icon={Download}
-        label={label}
-        tooltip={title}
-        onClick={primary.onClick}
-        disabled={primary.disabled}
-        tone="filled"
-        size="xl"
-        shape="square"
-      />
+      primary && <PrimaryButton primary={primary} shown={shown} />
     )
   return (
     <div
@@ -220,7 +234,7 @@ export function FileCardBody({
             </MaskedTogether>
             {(percent !== null || sizeLine) && (
               <div className="text-xs text-on-surface-variant tabular-nums">
-                {percent !== null ? `Downloading ${percent}%` : sizeLine}
+                {percent !== null ? `${moving} ${percent}%` : sizeLine}
               </div>
             )}
           </div>
@@ -243,7 +257,7 @@ export function FileCardBody({
         {percent !== null && (
           <div
             role="progressbar"
-            aria-label={`Downloading ${shown}`}
+            aria-label={`${moving} ${shown}`}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}

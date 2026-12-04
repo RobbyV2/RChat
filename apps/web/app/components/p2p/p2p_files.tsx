@@ -21,7 +21,7 @@ import { FILE_EXPIRED_TEXT } from '../../lib/p2p/file_expiry'
 import { AUTO_PAUSED_TEXT } from '../../lib/p2p/dm'
 import { SpoilerCover } from '../markdown_message'
 import { FileCard } from '../file_card'
-import { cardMenu, fileKind, pct } from '../../lib/file_card'
+import { cardMenu, fileKind, pct, sendingTo } from '../../lib/file_card'
 import { ViewableImage } from '../media_lightbox'
 import { VideoAttachment } from '../video_attachment'
 import { Masked } from '../ui'
@@ -189,6 +189,14 @@ export function TileView({
   const hidden = !!att.spoiler && !revealed
   const status = statusText(v)
   const busy = v?.state === 'downloading'
+  // A file of ours on its way to the people fetching it now.
+  const out = own && v?.out ? v.out : null
+  // Under a picture, a video or a player, which have no bar of their own.
+  const going = out && (
+    <p data-p2p-out className="msg-part-loose text-xs text-on-surface-variant tabular-nums">
+      {sendingTo(out.to)} {pct(out)}%
+    </p>
+  )
   const canGet = canFetch && !done && !busy && v?.state !== 'removed' && !!v && v.holders > 0
 
   const caption = (
@@ -272,6 +280,7 @@ export function TileView({
         data={{ 'data-p2p-file': att.h }}
       >
         {caption}
+        {going}
       </ViewableImage>
     )
 
@@ -300,7 +309,8 @@ export function TileView({
           <FileCard
             {...card}
             data={{ 'data-p2p-file': att.h, 'data-state': 'done' }}
-            progress={null}
+            progress={out ? { got: out.got, total: out.total } : null}
+            leaving={out ? sendingTo(out.to) : undefined}
           >
             {stored}
           </FileCard>
@@ -310,7 +320,12 @@ export function TileView({
 
   if (done && url && kind === 'audio')
     return (
-      <FileCard {...card} data={{ 'data-p2p-file': att.h }} progress={null}>
+      <FileCard
+        {...card}
+        data={{ 'data-p2p-file': att.h }}
+        progress={out ? { got: out.got, total: out.total } : null}
+        leaving={out ? sendingTo(out.to) : undefined}
+      >
         <audio src={url} controls className="msg-part-loose w-full" />
       </FileCard>
     )
@@ -319,8 +334,11 @@ export function TileView({
     <FileCard
       {...card}
       data={{ 'data-p2p-file': att.h, 'data-state': v?.state ?? 'none' }}
-      progress={busy && v ? { got: v.got, total: v.total } : null}
-      onCancel={cancel}
+      progress={
+        busy && v ? { got: v.got, total: v.total } : out ? { got: out.got, total: out.total } : null
+      }
+      leaving={out ? sendingTo(out.to) : undefined}
+      onCancel={busy ? cancel : undefined}
       preview={
         thumb && (
           <img

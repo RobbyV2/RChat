@@ -1,6 +1,7 @@
 // What one API operation takes and answers: its method and path under the versioned base, the
 // decoder of its answer (null for an answer that is not JSON) and whether it pages with
 // `X-Next-Cursor`. The generated table (`ops` in `gen.ts`) is the only source of these.
+import type { Sent } from './watched'
 import type { Page } from '../lists'
 import type { Schema } from '../schema'
 
@@ -33,6 +34,8 @@ export interface CallOptions {
   headers?: Record<string, string>
   keepalive?: boolean
   timeoutMs?: number
+  // Hears how the body leaves: how much of it is sent, of how much.
+  sent?: Sent
 }
 
 // The arguments of a call to `o`: its path parameters, query and body, each only when it has

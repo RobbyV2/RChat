@@ -13,6 +13,7 @@ import {
   type Status as ReportStatus,
 } from './api/gen'
 import type { ArgsOf, CallOptions, Op, ResultOf } from './api/ops'
+import { sendWatched, watchable, type Sent } from './api/watched'
 import type { E2eeSend } from './api/gen'
 import { Refused, unavailable } from './refusal'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
@@ -156,6 +157,8 @@ export interface SendOptions {
   referrerPolicy?: ReferrerPolicy
   // False for a request that must answer or fail at once.
   retry?: boolean
+  // Hears how the body leaves: how much of it is sent, of how much.
+  sent?: Sent
 }
 
 export const isJson = (res: Response) =>
@@ -401,7 +404,7 @@ export class ApiClient {
     for (let attempt = 0; ; attempt += 1) {
       let response: Response
       try {
-        response = await fetch(url, init)
+        response = await this.carry(url, init, headers, opts.sent)
       } catch {
         if (!again || stop?.aborted || attempt >= RETRY_AFTER_MS.length) throw unreachable()
         await this.pace.wait(RETRY_AFTER_MS[attempt], stop).catch(() => {
@@ -418,6 +421,32 @@ export class ApiClient {
         throw unreachable()
       })
     }
+  }
+
+  // One try of a request. A body someone watches leaves through the watched transport, which
+  // says how much of it is sent; where that cannot keep the request's cookie rule, and for every
+  // other request, it leaves through fetch.
+  private carry(
+    url: string,
+    init: RequestInit,
+    headers: Record<string, string>,
+    sent: Sent | undefined
+  ): Promise<Response> {
+    const credentials = init.credentials ?? 'same-origin'
+    const page = typeof location === 'undefined' ? null : location.href
+    const body = init.body
+    const watched =
+      sent !== undefined &&
+      page !== null &&
+      (body instanceof FormData || body instanceof Blob) &&
+      watchable(url, credentials, page)
+    if (!watched) return fetch(url, init)
+    const signal = init.signal ?? undefined
+    return sendWatched(
+      url,
+      { method: init.method ?? 'GET', headers, body, credentials, signal },
+      sent
+    )
   }
 
   // The instance's description of its API (`/openapi.json`), as it is.
@@ -449,6 +478,7 @@ export class ApiClient {
       headers: a.headers,
       keepalive: a.keepalive,
       timeoutMs: a.timeoutMs,
+      sent: a.sent,
     })
     if (!response.ok) return failed(response)
     if (!o.ok) return response as ResultOf<O>
@@ -1391,11 +1421,11 @@ export const endpoints = (c: ApiClient) => ({
   postReadBatch: (scopes: string[]) =>
     c.call(ops.mark_read_batch, { body: { scopes }, headers: BACKGROUND }),
   // The instance takes the photo details out of the file unless `keep` says the account keeps
-  // them.
+  // them. `sent` hears how much of the upload is up, and `signal` stops it.
   uploadMedia: (
     file: File,
     place: string | null = null,
-    { keep = false, signal }: { keep?: boolean; signal?: AbortSignal } = {}
+    { keep = false, signal, sent }: { keep?: boolean; signal?: AbortSignal; sent?: Sent } = {}
   ) => {
     const form = new FormData()
     form.append('file', file, file.name)
@@ -1403,13 +1433,18 @@ export const endpoints = (c: ApiClient) => ({
       query: { place, details: keep ? 'keep' : undefined },
       body: form,
       signal,
+      sent,
     })
   },
   // A file sealed end to end for one encrypted message.
-  uploadSealed: (sealed: Blob, place: string | null = null) => {
+  uploadSealed: (
+    sealed: Blob,
+    place: string | null = null,
+    { signal, sent }: { signal?: AbortSignal; sent?: Sent } = {}
+  ) => {
     const form = new FormData()
     form.append('file', sealed, 'file')
-    return c.call(ops.upload_media, { query: { place, e2ee: 1 }, body: form })
+    return c.call(ops.upload_media, { query: { place, e2ee: 1 }, body: form, signal, sent })
   },
   getSettings: (background = false) =>
     c.call(ops.get_settings, { headers: background ? BACKGROUND : {} }),

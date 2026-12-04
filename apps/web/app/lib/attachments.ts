@@ -14,6 +14,18 @@ export interface PendingUpload {
   alt?: string
 }
 
+// What follows the upload of a send's file: `sent` hears how much is up, `signal` stops it, and
+// `done` says the file is up, after which the send is no longer stopped.
+export interface UploadWatch {
+  signal: AbortSignal
+  sent: (bytes: number, total: number) => void
+  done: () => void
+}
+
+// The share of an upload that is up, as a whole percent.
+export const uploadPercent = (upload: { sent: number; total: number }) =>
+  upload.total > 0 ? Math.min(100, Math.floor((upload.sent / upload.total) * 100)) : 0
+
 // Where an upload for the view `key` will be posted, so the server can store it encrypted from
 // its first byte when that place stores its messages encrypted: `c:<channel id>` (a thread
 // posts in its channel, which `threadChannel` gives for its root) or `d:<dm id>`; null for

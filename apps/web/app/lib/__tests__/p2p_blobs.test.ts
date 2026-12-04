@@ -434,6 +434,63 @@ describe('bulk transfers', () => {
     expect(hub.bulkDials).toBeGreaterThan(0)
   }, 60_000)
 
+  test('a file of ours says how far it has gone out to the person fetching it', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await node(hub, 'Alice', clock)
+    const b = await node(hub, 'Bob', clock)
+    await befriend(a, b)
+    const data = bytes(4 * BLOCK + 99, 3)
+    const att = await attOf(data)
+    const ba = blobsOn(a, clock)
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
+    const seen: { to: number; got: number; total: number }[] = []
+    ba.onChange(h => {
+      const out = ba.view(h, data.length).out
+      if (out) seen.push(out)
+    })
+    expect(ba.view(att.h, data.length).out).toBeUndefined()
+    const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
+    await bb.download(att)
+    await eventually(async () => !!(await bb.record(att.h))?.done, 'download')
+    await eventually(async () => ba.view(att.h, data.length).out === undefined, 'all of it out')
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.filter(o => o.to !== 1 || o.total !== data.length)).toEqual([])
+    const got = seen.map(o => o.got)
+    expect(got.filter(n => n <= 0 || n >= data.length)).toEqual([])
+    expect(got).toEqual([...got].sort((x, y) => x - y))
+    // The reader's own view of the file never says it is going out.
+    expect(bb.view(att.h, data.length).out).toBeUndefined()
+  }, 60_000)
+
+  test('someone who stops fetching a file of ours is no longer counted', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await node(hub, 'Alice', clock)
+    const b = await node(hub, 'Bob', clock)
+    await befriend(a, b)
+    const data = bytes(24 * BLOCK, 5)
+    const att = await attOf(data)
+    const ba = blobsOn(a, clock)
+    await ba.putOwn(madeHere(new Blob([data as BlobPart])), await hashBytes(data))
+    const bb = blobsOn(b, clock, { members: async () => [a.node.ik] })
+    let stopped = false
+    let counted = 0
+    ba.onChange(h => {
+      const out = ba.view(h, data.length).out
+      if (!out) return
+      counted += 1
+      if (stopped) return
+      stopped = true
+      void bb.cancel(att.h)
+    })
+    await bb.download(att)
+    await eventually(async () => stopped, 'a first block went out')
+    await eventually(async () => ba.view(att.h, data.length).out === undefined, 'forgotten')
+    expect(counted).toBeGreaterThan(0)
+    expect(!!(await bb.record(att.h))?.done).toBe(false)
+  }, 60_000)
+
   test('a corrupt block is refused and fetched from another holder', async () => {
     const clock = new ManualClock()
     const hub = new Hub()

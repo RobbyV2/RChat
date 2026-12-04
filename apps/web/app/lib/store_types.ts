@@ -15,7 +15,7 @@ import type { RefusedLoads } from './own_loads'
 import type { StatusChoice, StoredChoices } from './place_presence'
 import type { PickKey, Selection } from './selection'
 import type { E2eeActions } from './slices/e2ee'
-import type { PendingUpload } from './attachments'
+import type { PendingUpload, UploadWatch } from './attachments'
 import type { Decision, RelayChoice, RelayPrefs } from './relays'
 import type { LinkPrefs, Site } from './link_safety'
 import type { PreviewMode } from './link_previews'
@@ -266,7 +266,10 @@ export interface Outgoing {
   sealed?: boolean
   // A server rule refused it: the rule's own message, '' when it has none.
   blocked?: string
-  send: (opts: SendOpts) => Promise<Message>
+  // How much of its file is up, while the file uploads; Cancel upload stops it then.
+  upload?: { sent: number; total: number }
+  // `watch` follows the upload of a file the send uploads itself.
+  send: (opts: SendOpts, watch?: UploadWatch) => Promise<Message>
 }
 
 // A short neutral message at the top; `name` is shown after `text` with the streamer blur.

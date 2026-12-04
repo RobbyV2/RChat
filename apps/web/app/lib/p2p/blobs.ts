@@ -638,6 +638,9 @@ export interface BlobView {
   // Sniffed type once stored.
   type: string | null
   error: string | null
+  // A file of ours going out now: the people fetching it, and how much of it they have of
+  // what they are to get. None while nobody fetches it.
+  out?: { to: number; got: number; total: number }
 }
 
 export const EMPTY_VIEW: BlobView = {
@@ -725,6 +728,8 @@ export class Blobs {
   readonly limits: BulkLimits
   private clock: Clock
   private links = new Set<BulkLink>()
+  // The blocks of our own files each open link has taken, while it has not taken them all.
+  private taking = new Map<string, Map<BulkLink, Set<number>>>()
   // Pipes peers opened to us, counted from the moment they arrive.
   private inbound = new Set<BulkLink>()
   private dialing = new Map<Session, Promise<BulkLink | null>>()
@@ -862,7 +867,36 @@ export class Blobs {
         const dl = this.downloads.get(h)
         if (dl) hit.add(dl)
       }
+    // Someone who was fetching a file of ours is gone: it no longer goes out to them.
+    for (const [h, takers] of this.taking)
+      if (takers.delete(link)) {
+        if (takers.size === 0) this.taking.delete(h)
+        this.changed(h)
+      }
     if (hit.size) this.pumpAll()
+  }
+
+  // A block of our own file `h` went out whole to `link`. Once the link has every block the file
+  // is no longer on its way to it.
+  private gave(link: BulkLink, h: string, size: number, block: number) {
+    const takers = this.taking.get(h) ?? new Map<BulkLink, Set<number>>()
+    const blocks = takers.get(link) ?? new Set<number>()
+    blocks.add(block)
+    if (blocks.size >= blockCount(size)) takers.delete(link)
+    else takers.set(link, blocks)
+    if (takers.size) this.taking.set(h, takers)
+    else this.taking.delete(h)
+    this.changed(h)
+  }
+
+  // How far the file `h` of `size` bytes has gone out to the people fetching it now.
+  private out(h: string, size: number): Pick<BlobView, 'out'> {
+    const takers = this.taking.get(h)
+    if (!takers?.size) return {}
+    let blocks = 0
+    for (const taken of takers.values()) blocks += taken.size
+    const total = takers.size * size
+    return { out: { to: takers.size, got: Math.min(total, blocks * BLOCK), total } }
   }
 
   // ----- Serving -----
@@ -951,6 +985,12 @@ export class Blobs {
       at >= 0 ? link.serveQueue.splice(at, 1)[0] : link.serveCur?.key === key ? link.serveCur : null
     // Cancels cost us work and them nothing: only far more than any client sends count.
     if (link.tally('cancel', this.limits.cancelsFree)) link.strike(volume('blob_cancel'))
+    // They stopped fetching the file: it no longer goes out to them.
+    const takers = this.taking.get(h as string)
+    if (takers?.delete(link)) {
+      if (takers.size === 0) this.taking.delete(h as string)
+      this.changed(h as string)
+    }
     if (!req) return
     req.cancelled = true
     if (link.serveCur === req) link.serveCur = null
@@ -1011,7 +1051,10 @@ export class Blobs {
       await link.send({ t: 'blob_no', h, block, why: 'missing' })
       return
     }
-    if (await link.sendBlock(h, block, data, () => !req.cancelled, release)) this.touch(h)
+    if (await link.sendBlock(h, block, data, () => !req.cancelled, release)) {
+      this.touch(h)
+      if (rec?.own) this.gave(link, h, rec.size, block)
+    }
   }
 
   // Control requests are answered in turn, up to controlMax at once. Our own downloader never has
@@ -1761,7 +1804,7 @@ export class Blobs {
     const dl = this.downloads.get(h)
     const holders = this.holders.get(h)
     const n = holders ? [...holders.links].filter(l => l.state === 'open').length : 0
-    if (!dl) return { ...EMPTY_VIEW, total: size, holders: n }
+    if (!dl) return { ...EMPTY_VIEW, total: size, holders: n, ...this.out(h, size) }
     let got = dl.got
     for (const l of this.links) for (const f of l.fetches.values()) if (f.dl === dl) got += f.got
     return {

@@ -15,10 +15,12 @@ import { type PageOpts, type SearchParams, type SendOpts } from '../api'
 import {
   type PendingUpload,
   type UploadMode,
+  type UploadWatch,
   attachModes,
   p2pIdTaken,
   startMode,
   uploadPlace,
+  uploadPercent,
 } from '../attachments'
 import { accountPrompt } from '../features'
 import {
@@ -960,7 +962,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         rich_embeds: cards,
         expires_at: timer ? created + timer : null,
       },
-      send: async opts => {
+      send: async (opts, watch) => {
         const prepared = prepare ? await prepare() : opts
         const extra = {
           ...prepared,
@@ -972,7 +974,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         if (view.kind === 'thread') return api.sendThreadMessage(view.root, content, extra)
         if (encrypted && view.kind === 'dm') {
           const dmId = view.dmId
-          const file = pending ? await sealedUpload(pending, `d:${dmId}`) : null
+          const file = pending ? await sealedUpload(pending, `d:${dmId}`, watch) : null
           return get().e2eeSendDm(
             dmId,
             content,
@@ -1469,27 +1471,32 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     }
     return hash
   }
-  const warmHash = (file: File) => void cleanOf(file).then(hashOf).catch(() => {})
+  const warmHash = (file: File) =>
+    void cleanOf(file)
+      .then(hashOf)
+      .catch(() => {})
 
   const p2pExpiry = (expiresIn: number | null | undefined) =>
     expiresIn == null ? null : Math.floor(acct.time.now() / 1000) + expiresIn
 
   // Seals the file of an encrypted message and uploads the ciphertext; its key goes into the
   // message.
-  const sealedUpload = async (pending: PendingUpload, place: string) => {
+  const sealedUpload = async (pending: PendingUpload, place: string, watch?: UploadWatch) => {
     if (pending.mode !== 'server') throw new Error("P2P files can't be encrypted yet")
     const max = limitsOf(get().instance).upload_bytes
     const sent = await cleanOf(pending.file)
     const facts = await imageFacts(sent)
     const { sealed, key } = await sealFile(sent, facts ?? {})
     if (sealed.size > max) throw new Error(tooLargeText(max))
-    const uploaded = await api.uploadSealed(sealed, place)
+    const uploaded = await api.uploadSealed(sealed, place, watch)
+    watch?.done()
     return { key: { ...key, media_id: uploaded.id } }
   }
 
   const buildSendOpts = async (
     pending: PendingUpload | null,
-    p2pExpiresIn: number | null | undefined
+    p2pExpiresIn: number | null | undefined,
+    watch?: UploadWatch
   ): Promise<{ opts: SendOpts; p2pId: string | null }> => {
     if (!pending) return { opts: {}, p2pId: null }
     const { file, spoiler, mode } = pending
@@ -1524,7 +1531,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       return panel?.kind === 'thread' && panel.root.id === root ? panel.root.channel_id : null
     })
     const keep = keepsPhotoDetails(home, get().me?.username)
-    const uploaded = await api.uploadMedia(file, place, { keep })
+    const uploaded = await api.uploadMedia(file, place, { keep, ...watch })
+    watch?.done()
     return {
       opts: { media_id: uploaded.id, media_spoiler: spoiler, ...(media_alt ? { media_alt } : {}) },
       p2pId: null,
@@ -1558,6 +1566,47 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         },
       }
     })
+
+  // Per session: the uploads on their way, by the send they belong to. A send leaves the map
+  // once its file is up: from then on it goes out whole.
+  let uploads = new Map<number, AbortController>()
+
+  const patchUpload = (key: string, tempId: number, upload: Outgoing['upload']) =>
+    set(s => {
+      const list = s.outbox[key]
+      if (!list) return {}
+      const withUpload = ({ upload: _, ...o }: Outgoing): Outgoing =>
+        upload ? { ...o, upload } : o
+      return {
+        outbox: {
+          ...s.outbox,
+          [key]: list.map(o => (o.tempId === tempId ? withUpload(o) : o)),
+        },
+      }
+    })
+
+  // What follows the upload of the send `tempId`: its row shows each new percent.
+  const watchUpload = (key: string, tempId: number): UploadWatch => {
+    const stop = new AbortController()
+    const mine = uploads
+    mine.set(tempId, stop)
+    let shown = -1
+    return {
+      signal: stop.signal,
+      sent: (bytes, total) => {
+        const upload = { sent: bytes, total }
+        const percent = uploadPercent(upload)
+        if (percent === shown || stop.signal.aborted || mine !== uploads) return
+        shown = percent
+        patchUpload(key, tempId, upload)
+      },
+      done: () => {
+        if (mine.get(tempId) !== stop) return
+        mine.delete(tempId)
+        patchUpload(key, tempId, undefined)
+      },
+    }
+  }
 
   // The send `tempId` goes out now: it takes the time, and the sends queued behind it go out no
   // earlier.
@@ -1617,6 +1666,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         let real: Message
         let sentAt = 0
         let post: ReturnType<typeof beginChannelPost> | undefined
+        const watch = head.pending?.mode === 'server' ? watchUpload(key, head.tempId) : undefined
         try {
           post = beginChannelPost(
             acct,
@@ -1626,7 +1676,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
             throw new Error('This channel only accepts text')
           const built = head.sealed
             ? { opts: {}, p2pId: null }
-            : await buildSendOpts(head.pending, head.p2pExpiresIn)
+            : await buildSendOpts(head.pending, head.p2pExpiresIn, watch)
           if (mine !== draining) return
           if (head.pending) stampOutgoing(key, head.tempId)
           const { opts } = built
@@ -1635,7 +1685,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           sends.add(key)
           try {
             try {
-              real = await head.send(opts)
+              real = await head.send(opts, watch)
             } catch (e) {
               if (mine !== draining) throw e
               if (p2pId === null || !p2pIdTaken(e) || !head.pending || !opts.p2p) throw e
@@ -1662,6 +1712,15 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           if (p2pId !== null) p2p.posted(p2pId, real.id)
         } catch (e) {
           if (mine !== draining) return
+          watch?.done()
+          // An upload the sender stopped: its row is gone, and the sends behind it go on.
+          if (watch?.signal.aborted) {
+            const held = heldBack(key)
+            if (held.length) set(appendLive(key, held) ?? holdLive(key, held))
+            settleSent(head.tempId, null, e)
+            post?.failed(e)
+            continue
+          }
           const form = waitingForms.has(head.tempId)
           if (form) set(s => ({ outbox: dropOutgoing(s.outbox, key, head.tempId) }))
           else {
@@ -1691,6 +1750,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           break
         }
         if (mine !== draining) return
+        watch?.done()
         const sample = clockSample(sentAt, acct.time.now(), real.created_at)
         if (sample !== null) clock = pushOffset(clock, sample)
         if (holding(key)) holdTail(key, real)
@@ -1846,6 +1906,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     for (const id of [...sentWaiters.keys()]) settleSent(id, null)
     quoteGen += 1
     draining = new Set()
+    for (const upload of uploads.values()) upload.abort()
+    uploads = new Map()
     clock = []
     answering = new Set()
     reactionQueue = new Map()
@@ -2595,6 +2657,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     },
 
     cancelOutgoing: (key, tempId) => {
+      const row = get().outbox[key]?.find(o => o.tempId === tempId)
+      const upload = uploads.get(tempId)
+      // A send whose file is up is on its way whole: nothing is left to stop.
+      if (row?.status === 'sending' && !upload) return
+      upload?.abort()
       set(s => ({ outbox: dropOutgoing(s.outbox, key, tempId) }))
       settleSent(tempId, null)
       void drain(key)

@@ -13,6 +13,8 @@ In a text channel, messages support replies, mentions, reactions, edits, pins, f
 
 A reply pings the author it answers while the `@` switch in the reply bar is on. Settings → General → When people reply to me sets how that switch starts for replies to your messages: on, off, or as the person replying last left it. Turning the switch against your choice shows the replier what you chose.
 
+A message sent with a file shows the file's card while it uploads, with the share that is up. **Cancel upload** stops the upload and removes the message. An upload that fails leaves the message with **Retry** and **Delete**.
+
 Choose **Forward** from a message’s menu, then open the destination conversation. **Forward options** lets you include or exclude attachments and, for a channel message, choose whether to show its source name. Select **Forward** to send the copy.
 
 Channel options, set by people who manage channels:

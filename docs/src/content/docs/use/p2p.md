@@ -31,6 +31,8 @@ In a channel message, type `@` to choose a person or role. The channel’s **Men
 
 P2P DMs and P2P servers have voice and video calls and file attachments, all between devices. A file stays on the sender's device and moves straight to the people who open it, in 1 MiB blocks checked against their hash. Members you connect with can see your IP address unless you use relay only (Settings → General → Connection helpers).
 
+While someone fetches a file you sent, its card reads **Sending to 1 person** (or the number of people) with the share they have. The line goes away when they have the file, stop the download or disconnect.
+
 Hosted channels and DMs can carry P2P attachments too, when the instance allows them: the message goes through the instance, and the file stays in the sender's browser while it is open.
 
 When forwarding a P2P message to a hosted conversation, open **Forward options** to choose **Include attachments**. Files start off. If you turn them on, **Upload and forward** decrypts a copy on your device and uploads it to the selected conversation. People there can download the files. Choosing **Copy text** sends only the text.

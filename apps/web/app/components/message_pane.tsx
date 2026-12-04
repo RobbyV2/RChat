@@ -26,7 +26,16 @@ import { slowTitle } from '../lib/slowmode'
 import { openActionMenu } from '../lib/actions/menu'
 import { HeaderMore } from './header_more'
 import { hostedViewSwitches } from '../lib/place/features'
-import { useStore, viewKey, allPings, type ContextMenuOptions, type Outgoing } from '../lib/store'
+import {
+  useMask,
+  useStore,
+  viewKey,
+  allPings,
+  type ContextMenuOptions,
+  type Outgoing,
+} from '../lib/store'
+import { fileKind } from '../lib/file_card'
+import { FileCardBody } from './file_card'
 import type { Message, UserRef } from '../lib/types'
 import { UserAvatar } from './user_avatar'
 import { UnreadDivider } from './unread_banner'
@@ -124,6 +133,29 @@ const outgoingLabel = (o: Outgoing) =>
       : 'Queued'
 
 // One of my sends on its way: a header row with its status, or dimmed under the group it joins.
+// The file of a send on its way: its card, with the upload's progress and Cancel upload while
+// the file goes up to the instance.
+function OutgoingFile({ o, onCancel }: { o: Outgoing; onCancel: () => void }) {
+  const file = o.pending?.file
+  const shown = useMask(true, false)(file?.name ?? '')
+  if (!o.pending || !file) return null
+  const uploading = o.pending.mode === 'server' && o.status !== 'failed'
+  return (
+    <FileCardBody
+      name={file.name}
+      shown={shown}
+      kind={fileKind(file.name, file.type || null)}
+      size={file.size}
+      progress={o.upload ? { got: o.upload.sent, total: o.upload.total } : null}
+      primary={null}
+      leaving={uploading ? 'Uploading' : undefined}
+      onCancel={uploading && (o.status === 'queued' || o.upload) ? onCancel : undefined}
+      data={{ 'data-outgoing-file': o.status }}
+      open={null}
+    />
+  )
+}
+
 export function OutgoingRow({
   o,
   author,
@@ -151,14 +183,18 @@ export function OutgoingRow({
   const blocked = failed && o.blocked !== undefined
   const label = outgoingLabel(o)
   const face = useFace(author)
+  // A send with a file keeps its card at full strength, for the bar and Cancel upload; only its
+  // text waits dimmed.
+  const carded = o.pending !== null && !failed
+  const text = o.msg.forward ? (
+    <ForwardCard m={o.msg} canDelete={false} sending />
+  ) : (
+    <MarkdownMessage message={o.msg} canDelete={false} />
+  )
   const body = (
     <>
-      {o.msg.forward ? (
-        <ForwardCard m={o.msg} canDelete={false} sending />
-      ) : (
-        <MarkdownMessage message={o.msg} canDelete={false} />
-      )}
-      {o.pending && <span className="text-xs text-on-surface-variant">{o.pending.file.name}</span>}
+      {carded ? <div className="opacity-50">{text}</div> : text}
+      {o.pending && <OutgoingFile o={o} onCancel={onCancel} />}
       {blocked && o.blocked && <p className="text-xs text-error">{o.blocked}</p>}
       {failed && (
         <Row gap="md" text="xs" look="msg-part font-medium">
@@ -179,7 +215,7 @@ export function OutgoingRow({
   )
   return (
     <div
-      className={`group relative ${groupPadCls(place.first, place.last)} ${failed ? '' : 'opacity-50'}`}
+      className={`group relative ${groupPadCls(place.first, place.last)} ${failed || carded ? '' : 'opacity-50'}`}
     >
       {o.msg.reply_to && <ReplyPreview quote={o.msg.reply_to} avatar={size} onJump={onJump} />}
       {place.first ? (

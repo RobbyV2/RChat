@@ -217,8 +217,7 @@ describe('a P2P row', () => {
   })
 })
 
-const outgoing = (status: Outgoing['status'], blocked?: string): Outgoing => ({
-  ...(blocked === undefined ? {} : { blocked }),
+const outgoing = (status: Outgoing['status']): Outgoing => ({
   tempId: -1,
   key: 'c1',
   status,
@@ -232,10 +231,10 @@ const outgoing = (status: Outgoing['status'], blocked?: string): Outgoing => ({
   send: () => Promise.reject(new Error('unused')),
 })
 
-const outgoingRow = (status: Outgoing['status'], first: boolean, blocked?: string) =>
+const outgoingRow = (status: Outgoing['status'], first: boolean, over: Partial<Outgoing> = {}) =>
   renderToStaticMarkup(
     <OutgoingRow
-      o={outgoing(status, blocked)}
+      o={{ ...outgoing(status), ...over }}
       author={user('alice', { display_name: 'Ally' })}
       server={null}
       place={{ first, last: true }}
@@ -248,9 +247,64 @@ const outgoingRow = (status: Outgoing['status'], first: boolean, blocked?: strin
     />
   )
 
+const withFile = (mode: 'server' | 'p2p' = 'server'): Partial<Outgoing> => ({
+  pending: {
+    file: new File(['x'.repeat(2048)], 'holiday.png', { type: 'image/png' }),
+    spoiler: false,
+    mode,
+    scope: 'c1',
+  },
+})
+
+describe('a send whose file is on its way up', () => {
+  test('its card shows how far the upload is and stops it with Cancel upload', () => {
+    const html = outgoingRow('sending', true, { ...withFile(), upload: { sent: 30, total: 100 } })
+    expect(html).toContain('data-outgoing-file="sending"')
+    expect(html).toContain('holiday')
+    expect(html).toContain('Uploading 30%')
+    expect(html).toContain('role="progressbar"')
+    expect(html).toContain('aria-valuenow="30"')
+    expect(html).toContain('aria-label="Cancel upload"')
+    expect(html.includes('aria-label="Download')).toBe(false)
+    // The card keeps its full strength; the text beside it waits dimmed.
+    expect(html).toContain('<div class="opacity-50">')
+    expect(html.match(/opacity-50/g)?.length).toBe(1)
+  })
+
+  test('waiting for its turn it can be cancelled before any byte moves', () => {
+    const html = outgoingRow('queued', true, withFile())
+    expect(html).toContain('aria-label="Cancel upload"')
+    expect(html.includes('role="progressbar"')).toBe(false)
+    expect(html).toContain('2 KB')
+  })
+
+  test('once the file is up the card offers nothing to stop', () => {
+    const html = outgoingRow('sending', true, withFile())
+    expect(html).toContain('data-outgoing-file="sending"')
+    expect(html.includes('Cancel upload')).toBe(false)
+    expect(html.includes('role="progressbar"')).toBe(false)
+  })
+
+  test('a failed one keeps its card with Retry and Delete', () => {
+    const html = outgoingRow('failed', true, withFile())
+    expect(html).toContain('data-outgoing-file="failed"')
+    expect(html).toContain('>Retry</button>')
+    expect(html).toContain('>Delete</button>')
+    expect(html.includes('Cancel upload')).toBe(false)
+    expect(html.includes('opacity-50')).toBe(false)
+  })
+
+  test('a file that stays on this device for its readers shows no upload', () => {
+    const html = outgoingRow('sending', true, withFile('p2p'))
+    expect(html).toContain('holiday')
+    expect(html.includes('Uploading')).toBe(false)
+    expect(html.includes('Cancel upload')).toBe(false)
+  })
+})
+
 describe('a send on its way to the server', () => {
   test('a send a server rule blocked keeps its text with Edit, Copy and Delete in place of Retry', () => {
-    const html = outgoingRow('failed', true, 'No links here.')
+    const html = outgoingRow('failed', true, { blocked: 'No links here.' })
     expect(html).toContain('>Blocked by a server rule</span>')
     expect(html).toContain('>No links here.</p>')
     expect(html).toContain('on its way')

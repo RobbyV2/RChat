@@ -127,6 +127,10 @@ export const expiryTitle = (expiresAt: number, locale?: string) =>
   )
 
 // A download's progress in whole percent.
+// What a file of yours does while people fetch it from this device.
+export const sendingTo = (people: number) =>
+  people === 1 ? 'Sending to 1 person' : `Sending to ${people} people`
+
 export const pct = (p: { got: number; total: number } | undefined) =>
   p && p.total > 0 ? Math.min(100, Math.floor((p.got / p.total) * 100)) : 0
 
