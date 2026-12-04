@@ -150,6 +150,10 @@ const DEFAULTS = {
     // Of those, sessions with identities that aren't mutual contacts (P2P server members): they
     // never push out a contact's session.
     memberSessions: 32,
+    // A member of many servers: member sessions grow by this many a server room past the base,
+    // up to the max, and the whole budget with them.
+    memberSessionsPerRoom: 6,
+    memberSessionsMax: 96,
     // Incoming connections still in their handshake (unauthenticated): a pool of their own, so
     // they never push out established sessions.
     handshakes: 8,
@@ -618,6 +622,8 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
   node: {
     sessions: [8, 512],
     memberSessions: [4, 512],
+    memberSessionsPerRoom: [1, 32],
+    memberSessionsMax: [4, 512],
     handshakes: [2, 64],
     inFlight: [1, 32],
     backoff: [

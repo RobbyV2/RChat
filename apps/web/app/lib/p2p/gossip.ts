@@ -45,7 +45,14 @@ export interface Candidate {
   shared: number
   moderator: boolean
   live: boolean
+  // How long we have seen them up: their longest session with us, or the one open now (ms).
+  up?: number
 }
+
+// Every hour of uptime seen raises a member's weight by one, up to this.
+export const UP_WEIGHT_MAX = 4
+const HOUR = 60 * 60_000
+const UPS_KEPT = 4096
 
 // FNV-1a over a string, as a number in [0, 1): a stable shuffle within one sampling period.
 export const salted = (salt: string, ik: string) => {
@@ -59,8 +66,14 @@ export const salted = (salt: string, ik: string) => {
 }
 
 // A weighted random order (Efraimidis-Spirakis): each member draws salted^(1/weight), highest
-// first. Shared rooms, moderation and a live session raise the weight; nobody is always first.
-export const weightOf = (c: Candidate) => 1 + c.shared + (c.moderator ? 1 : 0) + (c.live ? 2 : 0)
+// first. Shared rooms, moderation, a live session and uptime raise the weight (members who stay
+// up make the links that last); nobody is always first.
+export const weightOf = (c: Candidate) =>
+  1 +
+  c.shared +
+  (c.moderator ? 1 : 0) +
+  (c.live ? 2 : 0) +
+  Math.min(UP_WEIGHT_MAX, (c.up ?? 0) / HOUR)
 
 export const rankCandidates = (list: Candidate[], salt: string) => {
   const key = new Map(list.map(c => [c.ik, Math.pow(salted(salt, c.ik), 1 / weightOf(c))]))
@@ -143,6 +156,8 @@ export class Gossip {
   private rankCache = new Map<string, { key: string; members: string[]; list: Candidate[] }>()
   // Sessions and when they came up: one without room links after askMs is handed back.
   private since = new Map<Session, number>()
+  // The longest session each identity had with us that ended (the latest UPS_KEPT identities).
+  private ups = new Map<string, number>()
   private timers: unknown[] = []
   private stopped = false
 
@@ -190,6 +205,13 @@ export class Gossip {
     if (!ik) return
     this.since.set(s, this.deps.clock.now())
     s.onClose(() => {
+      const t = this.since.get(s)
+      if (t !== undefined) {
+        const up = Math.max(this.ups.get(ik) ?? 0, this.deps.clock.now() - t)
+        this.ups.delete(ik)
+        this.ups.set(ik, up)
+        if (this.ups.size > UPS_KEPT) this.ups.delete(this.ups.keys().next().value as string)
+      }
       this.since.delete(s)
       this.closed(s)
     })
@@ -297,6 +319,17 @@ export class Gossip {
     return list
   }
 
+  // How long we have seen `ik` up: its longest ended session with us, or one open now.
+  private upOf(ik: string) {
+    const now = this.deps.clock.now()
+    let up = this.ups.get(ik) ?? 0
+    for (const s of this.deps.sessions(ik)) {
+      const t = this.since.get(s)
+      if (t !== undefined) up = Math.max(up, now - t)
+    }
+    return up
+  }
+
   private rank(room: string) {
     const list = this.deps
       .members(room)
@@ -306,6 +339,7 @@ export class Gossip {
         shared: this.deps.shared(ik),
         moderator: this.deps.moderator(room, ik),
         live: this.deps.sessions(ik).length > 0,
+        up: this.upOf(ik),
       }))
     return rankCandidates(list, this.salt)
   }

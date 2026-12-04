@@ -378,6 +378,7 @@ export class Servers {
         s.on('onb_answer', m => void admission.onAnswer(ctx(this), m, s))
         s.on('onb_answered', m => this.onRedeemed(m, s))
       },
+      rooms: () => this.activeRooms().length,
       ready: s => {
         this.gossip.ready(s)
         this.voice.ready(s)

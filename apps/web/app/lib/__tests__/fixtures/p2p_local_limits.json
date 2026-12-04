@@ -45,6 +45,8 @@
   "gossip.archiveOutTarget": 1,
   "node.sessions": 48,
   "node.memberSessions": 32,
+  "node.memberSessionsPerRoom": 6,
+  "node.memberSessionsMax": 96,
   "node.handshakes": 8,
   "node.inFlight": 4,
   "node.backoff.0": 30000,

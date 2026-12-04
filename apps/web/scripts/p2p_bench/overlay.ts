@@ -9,8 +9,12 @@
 // a neighbour without it pulls it from the first neighbour that announces it: while that pull
 // runs, no other link asks for the same id, so one copy comes (`event_copies_in_per_member`);
 // without that rule it pulled from every neighbour one hop closer
-// (`event_copies_in_per_member_every_link`). `--runs` events from random members.
+// (`event_copies_in_per_member_every_link`). `--runs` events from random members. `--rooms R`:
+// every member is in R servers of disjoint members and spreads its member sessions over them
+// (`--budget B`, default the budget for R rooms; `--budget 32` is a flat one), so it links at most
+// B / R members a room.
 // Usage: bun apps/web/scripts/p2p_bench/overlay.ts [--members M] [--runs 20] [--seed S]
+//   [--rooms R] [--budget B]
 import { buildEvent2 } from '../../app/lib/p2p/event_v2'
 import {
   chunk,
@@ -23,6 +27,7 @@ import {
 } from '../../app/lib/p2p/frames'
 import { newKeyPair } from '../../app/lib/p2p/keys'
 import { LOCAL } from '../../app/lib/p2p/limits'
+import { budgetFor } from '../../app/lib/p2p/node'
 import { headsDigest, SYNC, SYNC_CAPS } from '../../app/lib/p2p/sync'
 import { args, emit, Rng } from './world'
 
@@ -96,7 +101,11 @@ emit('overlay', { kind: 'frames', heads_max: headsMax, ...frames })
 
 const M = a.members
 const runs = a.num('runs', 20)
-const { perRoom, outTarget } = LOCAL.gossip
+const R = a.num('rooms', 1)
+const budget = a.num('budget', budgetFor(LOCAL.node, R).memberSessions)
+const each = Math.floor(budget / R)
+const perRoom = Math.min(LOCAL.gossip.perRoom, each)
+const outTarget = Math.min(LOCAL.gossip.outTarget, each)
 const rng = new Rng(M * a.seed)
 const adj: number[][] = Array.from({ length: M }, () => [])
 const out = new Int32Array(M)
@@ -148,6 +157,8 @@ emit('overlay', {
   kind: 'overlay',
   members: M,
   runs,
+  rooms: R,
+  member_sessions: budget,
   per_room: perRoom,
   out_target: outTarget,
   links_mean: +links.toFixed(2),

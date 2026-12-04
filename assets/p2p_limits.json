@@ -47,6 +47,8 @@
     "gossip.archiveOutTarget": [1, 1, 4],
     "node.sessions": [48, 8, 512],
     "node.memberSessions": [32, 4, 512],
+    "node.memberSessionsPerRoom": [6, 1, 32],
+    "node.memberSessionsMax": [96, 4, 512],
     "node.handshakes": [8, 2, 64],
     "node.inFlight": [4, 1, 32],
     "node.backoff.0": [30000, 5000, 600000],

@@ -270,6 +270,8 @@ export interface NodeExt {
   devices?: (ik: string) => { certs: Cert[]; revocations: Revocation[] } | null
   // The fellow member a device key is certified for, if we know it.
   owner?: (dk: string) => string | null
+  // Server rooms it links: the budget of member sessions grows with them.
+  rooms?: () => number
 }
 
 // What a dial to a peer id we only know from an invite code says in its hello.
@@ -301,6 +303,22 @@ export const victimFor = (
     if (best === null || x.lastUseful < held[best].lastUseful) best = i
   })
   return best
+}
+
+// The session budget with `rooms` server rooms joined: members' sessions grow by
+// memberSessionsPerRoom a room past their base, up to memberSessionsMax, and the total with them.
+export const budgetFor = (
+  limits: Pick<
+    NodeLimits,
+    'sessions' | 'memberSessions' | 'memberSessionsPerRoom' | 'memberSessionsMax'
+  >,
+  rooms: number
+) => {
+  const memberSessions = Math.max(
+    limits.memberSessions,
+    Math.min(limits.memberSessionsMax, limits.memberSessionsPerRoom * rooms)
+  )
+  return { memberSessions, sessions: limits.sessions + memberSessions - limits.memberSessions }
 }
 
 const HYBRID_META = 'hybrid_devices'
@@ -1023,7 +1041,7 @@ export class P2pNode {
     const i = victimFor(
       held,
       { contact: this.isContactSession(keep), kept: this.isKept(keep) },
-      this.limits
+      this.budget()
     )
     if (i === null) return false
     if (i >= 0) others[i].close('closed')
@@ -1461,7 +1479,7 @@ export class P2pNode {
           target.certs.some(c => this.sessions.has(c.dk))
         )
           continue
-        if (this.sessions.size + this.dialing.size >= this.limits.sessions && !this.evictable())
+        if (this.sessions.size + this.dialing.size >= this.budget().sessions && !this.evictable())
           break
         const c = this.contacts.get(ik)
         if (c?.state === 'blocked' || this.isBanned(ik)) continue
@@ -1476,7 +1494,7 @@ export class P2pNode {
       }
     for (const c of this.contacts.values()) {
       if (this.dialing.size >= this.limits.inFlight) return
-      if (this.sessions.size + this.dialing.size >= this.limits.sessions) return
+      if (this.sessions.size + this.dialing.size >= this.budget().sessions) return
       if (c.state !== 'mutual' && c.state !== 'outgoing') continue
       if (this.dialing.has(c.ik) || this.sessionsOf(c.ik).length > 0) continue
       if (this.isBanned(c.ik)) continue
@@ -1487,7 +1505,7 @@ export class P2pNode {
     for (const x of this.exts)
       for (const target of x.targets?.() ?? []) {
         if (this.dialing.size >= this.limits.inFlight) return
-        if (this.sessions.size + this.dialing.size >= this.limits.sessions) return
+        if (this.sessions.size + this.dialing.size >= this.budget().sessions) return
         const { ik } = target
         if (ik === this.ik || this.dialing.has(ik) || this.sessionsOf(ik).length > 0) continue
         const c = this.contacts.get(ik)
@@ -1501,6 +1519,14 @@ export class P2pNode {
           true
         )
       }
+  }
+
+  // The session budget now (budgetFor), with the server rooms every extension links.
+  budget() {
+    return budgetFor(
+      this.limits,
+      this.exts.reduce((n, x) => n + (x.rooms?.() ?? 0), 0)
+    )
   }
 
   // A held session that may make room for a voice participant.
