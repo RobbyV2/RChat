@@ -2,7 +2,7 @@ import { Hdrs } from './equivocation'
 import { FastEval } from './eval'
 import { emptyResult, type EvalResult } from './facts'
 import { Ix } from './reach'
-import { evalLimits, poster, type AclEv, type Ctx } from './rules'
+import { evalLimits, poster, rkey, type AclEv, type Ctx } from './rules'
 import type { SavedEval } from '../eval_store'
 import { snapPacked, packedOfSets, subsetResult, snapResult, type Packed } from './packed'
 
@@ -25,7 +25,7 @@ export class AclState {
   content = new Map<string, EvalResult>()
   contentCap: number
   contentBytes: number
-  stats = { head: 0, full: 0, subsets: 0, hits: 0, contentHits: 0 }
+  stats = { head: 0, conc: 0, full: 0, subsets: 0, hits: 0, contentHits: 0 }
   constructor(public cx: Ctx) {
     this.ix = new Ix(cx)
     const l = evalLimits(cx).cache
@@ -193,22 +193,67 @@ export class AclState {
   // marks the current state stale.
   append(id: string): void {
     const ev = this.cx.ev(id)
-    const onHeads =
+    const cl =
       this.cur !== undefined &&
+      this.fe !== undefined &&
       ev.ap.length > 0 &&
       ev.t !== 'proof' &&
-      this.ix.closure(ev.ap).size === this.ix.n &&
       !this.nearHeaders(ev)
+        ? this.ix.closure(ev.ap)
+        : undefined
+    const onHeads = cl !== undefined && cl.size === this.ix.n
+    const conc = !onHeads && cl !== undefined && this.concurrentOk(ev, cl.bits)
     const i = this.ix.add(id)
-    if (onHeads && this.fe) {
+    if ((onHeads || conc) && this.fe) {
       this.fe.appendHead(i)
       this.cur = snapResult(this.fe, this.ix.n)
-      this.stats.head++
+      if (onHeads) this.stats.head++
+      else this.stats.conc++
     } else {
       this.cur = undefined
       this.fe = undefined
       this.stats.full++
     }
+  }
+  // The second exact head-path case: e is no deny of any kind (class D: denies, self-denies,
+  // revocations, rotations), no event concurrent with it (in S, not in C(ap)) is one or of e's
+  // identity, and Eval(S) agrees with St(e) on every event of C(ap) (X, tail, cut and its rank,
+  // effective). Then Eval(S ∪ {e}) = Eval(S) ⊕ e: S's statuses stand, and e is void iff it is a
+  // candidate under S's fork points, else live, never cut.
+  private concurrentOk(e: AclEv, bits: Uint32Array): boolean {
+    if (this.cx.rec(e.id).cls === 'D' || e.t === 'genesis') return false
+    const ix = this.ix
+    const fe = this.fe!
+    const inC = (x: number) => ((bits[x >>> 5] >>> (x & 31)) & 1) === 1
+    for (let x = 0; x < ix.n; x++) {
+      if (inC(x)) continue
+      if (ix.ev[x].a === e.a || ix.isD[x]) return false
+    }
+    // Agreement, by counts inside C(ap) (St(e)'s sets hold only events of C(ap)), then each
+    // member of St(e)'s sets (few: an honest past has none in X or tail).
+    const st = this.stateOf(e.ap)
+    let nX = 0
+    let nT = 0
+    let nE = 0
+    let nC = 0
+    for (let x = 0; x < ix.n; x++) {
+      if (!inC(x)) continue
+      if (fe.X[x] === 1) nX++
+      if (fe.tail[x] === 1) nT++
+      if (fe.isEffI(x)) nE++
+      if (fe.cutOrd[x] >= 0) nC++
+    }
+    if (nX !== st.X.size || nT !== st.tail.size || nE !== st.eff.size || nC !== st.cut.size)
+      return false
+    const at = (id: string) => ix.at.get(id) ?? -1
+    for (const id of st.X) if (fe.X[at(id)] !== 1) return false
+    for (const id of st.tail) if (fe.tail[at(id)] !== 1) return false
+    for (const id of st.eff) if (!fe.isEffI(at(id))) return false
+    for (const [id, k] of st.cut) {
+      const x = at(id)
+      if (x < 0 || fe.cutOrd[x] < 0 || rkey(fe.cutRank[x]!) !== rkey(k)) return false
+    }
+    return true
   }
   // Forgets the current state (the next state() re-runs the stratum loop over the kept index).
   invalidate() {

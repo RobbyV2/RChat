@@ -101,6 +101,7 @@ for (const k of ks) {
     full_rerun_ms: f1(rerun),
     subsets: st.subsets - st0.subsets,
     head_path: st.head - st0.head,
+    concurrent_path: st.conc - st0.conc,
   })
 }
 
