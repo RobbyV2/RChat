@@ -164,6 +164,6 @@ placeContract(thread, (kind, world) => {
     expect(html).toContain('data-thread-panel')
     expect(html).toContain('who brings the map')
     expect(html).toContain('2 replies')
-    expect(html.match(/data-row/g)).toHaveLength(2)
+    expect(html.match(/data-row=/g)).toHaveLength(2)
   })
 })
