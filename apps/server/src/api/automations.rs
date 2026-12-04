@@ -555,7 +555,8 @@ pub struct TryReq {
     pub body: Automation,
     /// The event: `kind` (a trigger's name), `at` (unix seconds) and what its trigger and
     /// conditions read, such as `channel`, `member` (`name`), `content` (`text`), `emoji` or
-    /// `role`. The member's roles and dates are read as they are now.
+    /// `role`. A member of the server has their roles and dates read as they are now; anyone
+    /// else is a name only. `message` is passed over: the message is what `content` says.
     #[schema(value_type = Object)]
     pub event: rchat_automation::eval::Event,
 }

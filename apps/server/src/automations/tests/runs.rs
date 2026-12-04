@@ -152,6 +152,44 @@ async fn a_dry_run_says_what_would_run_with_nothing_done_or_kept() {
             "nothing was stored, sent or audited"
         );
 
+        let secret = send(&w, "carol", w.general, "the spam secret").await;
+        let mut sample = said("hello");
+        sample["message"] = json!(secret);
+        let probed = try_it(&w, "bob", body.clone(), sample)
+            .await
+            .expect("probe");
+        assert!(
+            !probed.fires,
+            "a stored message is never read: only what the sample says"
+        );
+        let roles = json!({
+            "name": "Role check",
+            "trigger": {"type": "message_sent"},
+            "conditions": [{"type": "has_role", "roles": [w.mods]}],
+            "actions": [{"aid": "n", "type": "notify", "text": "Hi"}]
+        });
+        let member = |name: &str| json!({"kind": "message_sent", "at": 100, "channel": w.general, "member": {"name": name, "roles": [w.mods]}, "content": {"text": "hi"}});
+        assert!(
+            try_it(&w, "bob", roles.clone(), member("bob"))
+                .await
+                .expect("bob")
+                .fires
+        );
+        assert!(
+            !try_it(&w, "bob", roles.clone(), member("carol"))
+                .await
+                .expect("carol")
+                .fires,
+            "a member's roles are read, not taken from the sample"
+        );
+        assert!(
+            !try_it(&w, "bob", roles, member("stranger"))
+                .await
+                .expect("stranger")
+                .fires,
+            "someone who isn't a member is a name only"
+        );
+
         let mut broken = body.clone();
         broken["actions"] = json!([{"aid": "s", "type": "send_message", "channel": {"channel": 999_999}, "text": "Hi"}]);
         let problems = try_it(&w, "bob", broken, said("spam"))

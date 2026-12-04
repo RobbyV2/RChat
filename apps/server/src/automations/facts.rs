@@ -41,6 +41,43 @@ pub async fn load(
     Ok(())
 }
 
+/// Fills a sample event of a dry run with what it may read: the category of a channel of
+/// `server`, and the facts of a member of `server`. A stored message is never read: the sample
+/// holds what its message says, and anyone else is a name only.
+pub async fn load_sample(
+    conn: &mut AnyConnection,
+    server: &str,
+    ev: &mut Event,
+) -> sqlx::Result<()> {
+    ev.message = None;
+    ev.cause.clear();
+    if let Some(Id::Num(channel)) = ev.channel {
+        ev.category = sqlx::query("SELECT category_id FROM channels WHERE id = $1 AND server = $2")
+            .bind(channel)
+            .bind(server)
+            .fetch_optional(&mut *conn)
+            .await?
+            .and_then(|r| r.try_get::<Option<i64>, _>(0).ok().flatten())
+            .map(Id::Num);
+    }
+    if let Some(m) = &mut ev.member {
+        let here = sqlx::query("SELECT 1 FROM members WHERE server = $1 AND username = $2")
+            .bind(server)
+            .bind(&m.name)
+            .fetch_optional(&mut *conn)
+            .await?
+            .is_some();
+        *m = Member {
+            name: std::mem::take(&mut m.name),
+            ..Member::default()
+        };
+        if here {
+            member(conn, server, m).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn member(conn: &mut AnyConnection, server: &str, m: &mut Member) -> sqlx::Result<()> {
     let row = sqlx::query("SELECT u.display_name, u.created_at, m.joined_at, m.gate FROM users u LEFT JOIN members m ON m.server = $1 AND m.username = u.username WHERE u.username = $2")
         .bind(server)

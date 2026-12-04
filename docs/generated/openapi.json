@@ -59188,7 +59188,7 @@
           },
           "event": {
             "type": "object",
-            "description": "The event: `kind` (a trigger's name), `at` (unix seconds) and what its trigger and\nconditions read, such as `channel`, `member` (`name`), `content` (`text`), `emoji` or\n`role`. The member's roles and dates are read as they are now."
+            "description": "The event: `kind` (a trigger's name), `at` (unix seconds) and what its trigger and\nconditions read, such as `channel`, `member` (`name`), `content` (`text`), `emoji` or\n`role`. A member of the server has their roles and dates read as they are now; anyone\nelse is a name only. `message` is passed over: the message is what `content` says."
           }
         }
       },

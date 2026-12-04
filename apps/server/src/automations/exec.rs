@@ -906,7 +906,8 @@ impl Env for Here {
 }
 
 /// What `body` would do on `ev` in `server` for an owner `owner`, with nothing done or kept
-/// (`dry::dry_run`): the event's facts read as they are now, the owner's bits as a member.
+/// (`dry::dry_run`): the sample's facts as `facts::load_sample` reads them, the owner's bits as
+/// a member.
 pub async fn dry_run(
     state: &AppState,
     server: &str,
@@ -916,8 +917,7 @@ pub async fn dry_run(
     mut ev: eval::Event,
 ) -> sqlx::Result<rchat_automation::dry::DryRun> {
     let mut conn = state.db.acquire().await?;
-    ev.cause.clear();
-    super::facts::load(&mut conn, state, server, &mut ev).await?;
+    super::facts::load_sample(&mut conn, server, &mut ev).await?;
     let bits = plain_member_perms_in(&mut conn, server, owner).await? as Mask;
     Ok(rchat_automation::dry::dry_run(
         &Id::Num(0),
