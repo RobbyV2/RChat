@@ -372,7 +372,6 @@ export class RtcManager {
     this.peers.clear()
     this.retired.clear()
     this.early.clear()
-    for (const track of this.local?.getTracks() ?? []) track.stop()
     this.micOff?.()
     this.micOff = null
     if (this.screen) stopScreen(this.screen)
