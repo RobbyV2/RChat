@@ -197,8 +197,8 @@ pub struct BridgeCard {
     pub peer: String,
     /// The instance's host.
     pub host: String,
-    /// EdDSA JWT by the instance key with audience `rchat-p2p-bridge`: `ik` and `peer` are this
-    /// instance's bridge, `sub` is `bridge@` and the instance's host. Valid for 7 days.
+    /// JWT by the instance key (`alg` `RC-H1`) with audience `rchat-p2p-bridge`: `ik` and `peer`
+    /// are this instance's bridge, `sub` is `bridge@` and the instance's host. Valid for 7 days.
     pub proof: String,
     /// P2P servers published here now.
     pub servers: i64,

@@ -1489,7 +1489,7 @@
         "value": "https://chat.example.com/peerjs"
       },
       {
-        "note": "# Ed25519 seeds (base64url, comma separated) or PEM. Default: a key in the database."
+        "note": "# 32-byte seeds (base64url, comma separated) or Ed25519 PEM keys. Default: a key in the database."
       },
       {
         "env": "INSTANCE_SIGNING_KEY",

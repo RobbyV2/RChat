@@ -279,7 +279,7 @@
     "badge.refreshMs": [86400000, 3600000, 259200000],
     "badge.tickMs": [600000, 60000, 86400000],
     "badge.keepExpiredMs": [2592000000, 86400000, 31536000000],
-    "badge.tokenMax": [4096, 1024, 65536],
+    "badge.tokenMax": [8192, 1024, 65536],
     "badge.refusedMax": [256, 16, 100000],
     "badge.memberLeftMs": [302400000, 86400000, 518400000],
     "display.name": [100, 32, 1024],

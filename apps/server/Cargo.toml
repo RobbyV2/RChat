@@ -89,6 +89,7 @@ jsonwebtoken = { version = "11", default-features = false, features = [
   "use_pem",
 ] }
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
+rchat-crypto = { path = "../../crates/crypto", features = ["pem"] }
 base64 = "0.22"
 ring = "0.17"
 regex = "1"

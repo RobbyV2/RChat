@@ -6,9 +6,9 @@ use tokio::time::Instant;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::pkcs8::DecodePrivateKey;
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use rand::Rng;
+use rchat_crypto::{Pinned, Suite, sig};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -24,7 +24,12 @@ pub const BRIDGE_AUD: &str = "rchat-p2p-bridge";
 const BINDING_TAG: &[u8] = b"rchat-p2p-bind1\0";
 const BINDING2_TAG: &[u8] = b"rchat-p2p-bind2\0";
 pub const JWKS_PATH: &str = "/.well-known/jwks.json";
-pub const ALG: &str = "EdDSA";
+/// What this instance's tokens say they are signed with: the hybrid suite.
+pub const ALG: &str = "RC-H1";
+/// The `kty` of a hybrid key in a key set.
+pub const KTY: &str = "RC-H1";
+/// The algorithm of tokens from an instance that publishes classical keys alone.
+const CLASSICAL_ALG: &str = "EdDSA";
 const TYP: &str = "JWT";
 pub const JWKS_TTL: Duration = Duration::from_secs(600);
 const REFETCH_EVERY: Duration = Duration::from_secs(30);
@@ -56,6 +61,9 @@ pub struct Jwk {
     pub crv: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub x: String,
+    /// A hybrid key: base64url of the key with its suite id first.
+    #[serde(rename = "pub", default, skip_serializing_if = "String::is_empty")]
+    pub public: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kid: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,24 +73,35 @@ pub struct Jwk {
 }
 
 impl Jwk {
-    fn verifying_key(&self) -> Option<VerifyingKey> {
+    /// The key at the suite its `kty` names, when it is a signing key this build reads.
+    fn pinned(&self) -> Option<Pinned> {
         let Jwk {
             kty,
             crv,
             x,
+            public,
             kid: _,
             alg,
             key_use,
         } = self;
-        let usable = kty == "OKP"
-            && crv == "Ed25519"
-            && alg.as_deref().is_none_or(|a| a == ALG)
-            && key_use.as_deref().is_none_or(|u| u == "sig");
-        if !usable {
+        if key_use.as_deref().is_some_and(|u| u != "sig") {
             return None;
         }
-        let bytes: [u8; 32] = URL_SAFE_NO_PAD.decode(x).ok()?.try_into().ok()?;
-        VerifyingKey::from_bytes(&bytes).ok()
+        let named = |name: &str| alg.as_deref().is_none_or(|a| a == name);
+        match (kty.as_str(), crv.as_str()) {
+            (KTY, "") if named(ALG) => {
+                let bytes = URL_SAFE_NO_PAD.decode(public).ok()?;
+                Pinned::stored(&bytes)
+                    .ok()
+                    .filter(|key| key.suite() == Suite::H1)
+            }
+            ("OKP", "Ed25519") if named(CLASSICAL_ALG) => {
+                let bytes = URL_SAFE_NO_PAD.decode(x).ok()?;
+                let key = sig::VerifyingKey::from_raw(Suite::C1, &bytes).ok()?;
+                Pinned::classical(key).ok()
+            }
+            (_, _) => None,
+        }
     }
 }
 
@@ -91,36 +110,68 @@ pub struct JwkSet {
     pub keys: Vec<Jwk>,
 }
 
-impl JwkSet {
-    fn find(&self, kid: &str) -> Option<&Jwk> {
-        let mut found = self.keys.iter().filter(|k| k.kid.as_deref() == Some(kid));
+/// The keys an issuer signs with, at the strongest suite it publishes. A set with a hybrid key
+/// has no classical keys: a token signed with one finds no key here.
+struct IssuerKeys {
+    suite: Suite,
+    keys: Vec<(String, Pinned)>,
+}
+
+impl IssuerKeys {
+    fn find(&self, kid: &str) -> Option<&Pinned> {
+        let mut found = self.keys.iter().filter(|(id, _)| id == kid);
         match (found.next(), found.next()) {
-            (Some(key), None) => Some(key),
+            (Some((_, key)), None) => Some(key),
             (_, _) => None,
         }
     }
 }
 
-pub fn thumbprint(x: &str) -> String {
-    let canonical = format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{x}"}}"#);
+impl JwkSet {
+    fn issuer_keys(&self) -> IssuerKeys {
+        let all: Vec<(String, Pinned)> = self
+            .keys
+            .iter()
+            .filter_map(|jwk| Some((jwk.kid.clone()?, jwk.pinned()?)))
+            .collect();
+        let suite = match all.iter().any(|(_, key)| key.suite() == Suite::H1) {
+            true => Suite::H1,
+            false => Suite::C1,
+        };
+        IssuerKeys {
+            suite,
+            keys: all
+                .into_iter()
+                .filter(|(_, key)| key.suite() == suite)
+                .collect(),
+        }
+    }
+}
+
+/// The key id of a hybrid key: the SHA-256 thumbprint of its JWK's required members.
+pub fn thumbprint(public: &str) -> String {
+    let canonical = format!(r#"{{"kty":"{KTY}","pub":"{public}"}}"#);
     URL_SAFE_NO_PAD.encode(Sha256::digest(canonical.as_bytes()))
 }
 
 pub struct InstanceKey {
     pub kid: String,
-    signing: SigningKey,
+    signing: sig::SigningKey,
     pub jwk: Jwk,
 }
 
 impl InstanceKey {
-    fn from_signing(signing: SigningKey) -> InstanceKey {
-        let x = URL_SAFE_NO_PAD.encode(signing.verifying_key().to_bytes());
-        let kid = thumbprint(&x);
+    /// The hybrid key of a 32-byte seed. Its Ed25519 half is the Ed25519 key of that seed.
+    fn from_seed_bytes(seed: &[u8; 32]) -> InstanceKey {
+        let signing = sig::SigningKey::from_seed(Suite::H1, seed);
+        let public = URL_SAFE_NO_PAD.encode(signing.verifying_key().encode());
+        let kid = thumbprint(&public);
         InstanceKey {
             jwk: Jwk {
-                kty: "OKP".to_string(),
-                crv: "Ed25519".to_string(),
-                x,
+                kty: KTY.to_string(),
+                crv: String::new(),
+                x: String::new(),
+                public,
                 kid: Some(kid.clone()),
                 alg: Some(ALG.to_string()),
                 key_use: Some("sig".to_string()),
@@ -137,13 +188,13 @@ impl InstanceKey {
         let seed: [u8; 32] = bytes
             .try_into()
             .map_err(|_| anyhow::anyhow!("signing key seed must be 32 bytes"))?;
-        Ok(InstanceKey::from_signing(SigningKey::from_bytes(&seed)))
+        Ok(InstanceKey::from_seed_bytes(&seed))
     }
 
     pub fn from_pem(pem: &str) -> anyhow::Result<InstanceKey> {
-        let signing = SigningKey::from_pkcs8_pem(pem)
-            .map_err(|e| anyhow::anyhow!("signing key is not an Ed25519 PKCS#8 PEM: {e}"))?;
-        Ok(InstanceKey::from_signing(signing))
+        let seed = sig::seed_from_pkcs8_pem(pem)
+            .map_err(|_| anyhow::anyhow!("signing key is not an Ed25519 PKCS#8 PEM"))?;
+        Ok(InstanceKey::from_seed_bytes(&seed))
     }
 }
 
@@ -211,12 +262,12 @@ impl Keyring {
             payload,
             signature,
         } = split_token(token).ok()?;
-        let kid = parse_header(header).ok()?;
+        let (kid, suite) = parse_header(header).ok()?;
         let key = self.keys.iter().find(|k| k.kid == kid)?;
-        let signature: [u8; 64] = decode_part(signature).ok()?.try_into().ok()?;
+        let signature = signature_of(suite, signature).ok()?;
         key.signing
             .verifying_key()
-            .verify_strict(input.as_bytes(), &Signature::from_bytes(&signature))
+            .verify(input.as_bytes(), &signature)
             .ok()?;
         serde_json::from_slice(&decode_part(payload).ok()?).ok()
     }
@@ -232,7 +283,7 @@ impl Keyring {
         let signature = key.signing.sign(input.as_bytes());
         Ok(format!(
             "{input}.{}",
-            URL_SAFE_NO_PAD.encode(signature.to_bytes())
+            URL_SAFE_NO_PAD.encode(signature.encode())
         ))
     }
 }
@@ -359,7 +410,9 @@ impl std::fmt::Display for VerifyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             VerifyError::Malformed => write!(f, "malformed assertion"),
-            VerifyError::Algorithm => write!(f, "assertion is not signed with EdDSA"),
+            VerifyError::Algorithm => {
+                write!(f, "assertion is not signed with an accepted algorithm")
+            }
             VerifyError::Issuer => write!(f, "issuer is not an RChat origin"),
             VerifyError::UnknownKey => write!(f, "unknown signing key"),
             VerifyError::Signature => write!(f, "bad signature"),
@@ -562,12 +615,15 @@ fn split_token(token: &str) -> Result<Parts<'_>, VerifyError> {
     }
 }
 
-fn parse_header(raw: &str) -> Result<String, VerifyError> {
+/// The key id of a token's header, and the suite its `alg` names.
+fn parse_header(raw: &str) -> Result<(String, Suite), VerifyError> {
     let value: serde_json::Value =
         serde_json::from_slice(&decode_part(raw)?).map_err(|_| VerifyError::Malformed)?;
-    if value.get("alg").and_then(|a| a.as_str()) != Some(ALG) {
-        return Err(VerifyError::Algorithm);
-    }
+    let suite = match value.get("alg").and_then(|a| a.as_str()) {
+        Some(ALG) => Suite::H1,
+        Some(CLASSICAL_ALG) => Suite::C1,
+        Some(_) | None => return Err(VerifyError::Algorithm),
+    };
     match value.get("kid") {
         Some(serde_json::Value::String(_)) => {}
         Some(_) | None => return Err(VerifyError::UnknownKey),
@@ -575,9 +631,23 @@ fn parse_header(raw: &str) -> Result<String, VerifyError> {
     let Header { alg: _, kid, typ } =
         serde_json::from_value(value).map_err(|_| VerifyError::Malformed)?;
     match typ == TYP && !kid.is_empty() {
-        true => Ok(kid),
+        true => Ok((kid, suite)),
         false => Err(VerifyError::Malformed),
     }
+}
+
+/// The signature part of a token: a hybrid one carries its suite id, a classical one is the 64
+/// bytes alone.
+fn signature_of(suite: Suite, part: &str) -> Result<sig::Signature, VerifyError> {
+    let bytes = decode_part(part)?;
+    let read = match suite {
+        Suite::H1 => sig::Signature::decode(&bytes).and_then(|s| match s.suite() {
+            Suite::H1 => Ok(s),
+            Suite::C1 => Err(rchat_crypto::Error::Malformed),
+        }),
+        Suite::C1 => sig::Signature::from_raw(Suite::C1, &bytes),
+    };
+    read.map_err(|_| VerifyError::Malformed)
 }
 
 pub fn verify_with(
@@ -593,15 +663,15 @@ pub fn verify_with(
         payload,
         signature,
     } = split_token(token)?;
-    let kid = parse_header(header)?;
-    let key = keys
-        .find(&kid)
-        .and_then(Jwk::verifying_key)
-        .ok_or(VerifyError::UnknownKey)?;
-    let signature: [u8; 64] = decode_part(signature)?
-        .try_into()
-        .map_err(|_| VerifyError::Malformed)?;
-    key.verify_strict(input.as_bytes(), &Signature::from_bytes(&signature))
+    let (kid, suite) = parse_header(header)?;
+    let keys = keys.issuer_keys();
+    // An issuer that publishes a hybrid key signs with it: its classical tokens are not taken.
+    if !suite.at_least(keys.suite) {
+        return Err(VerifyError::Algorithm);
+    }
+    let key = keys.find(&kid).ok_or(VerifyError::UnknownKey)?;
+    let signature = signature_of(suite, signature)?;
+    key.verify(input.as_bytes(), &signature)
         .map_err(|_| VerifyError::Signature)?;
     let claims: Claims =
         serde_json::from_slice(&decode_part(payload)?).map_err(|_| VerifyError::Malformed)?;
@@ -907,21 +977,59 @@ mod tests {
             b64(&serde_json::to_value(claims).unwrap())
         );
         let sig = ring.active().signing.sign(input.as_bytes());
-        format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()))
+        format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.encode()))
     }
+
+    /// The key set and a token of an instance that publishes a classical key alone.
+    fn classical_issuer(seed: u8, claims: &Claims) -> (JwkSet, String) {
+        use ed25519_dalek::Signer as _;
+        let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
+        let x = URL_SAFE_NO_PAD.encode(key.verifying_key().to_bytes());
+        let kid = format!("classical-{seed}");
+        let jwks = JwkSet {
+            keys: vec![Jwk {
+                kty: "OKP".to_string(),
+                crv: "Ed25519".to_string(),
+                x,
+                public: String::new(),
+                kid: Some(kid.clone()),
+                alg: Some(CLASSICAL_ALG.to_string()),
+                key_use: Some("sig".to_string()),
+            }],
+        };
+        let input = format!(
+            "{}.{}",
+            b64(&serde_json::json!({"alg": CLASSICAL_ALG, "kid": kid, "typ": "JWT"})),
+            b64(&serde_json::to_value(claims).unwrap())
+        );
+        let sig = key.sign(input.as_bytes());
+        let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()));
+        (jwks, token)
+    }
+
+    const SEED: &str = "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A";
 
     #[test]
     fn jwks_shape_and_thumbprint() {
-        let ring = Keyring::parse("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A").unwrap();
+        let ring = Keyring::parse(SEED).unwrap();
         let jwks = serde_json::to_value(ring.jwks()).unwrap();
         let key = &jwks["keys"][0];
-        assert_eq!(key["kty"], "OKP");
-        assert_eq!(key["crv"], "Ed25519");
-        assert_eq!(key["alg"], "EdDSA");
+        assert_eq!(key["kty"], "RC-H1");
+        assert_eq!(key["alg"], "RC-H1");
         assert_eq!(key["use"], "sig");
-        assert_eq!(key["x"], "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo");
-        assert_eq!(key["kid"], "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k");
-        assert!(key.get("d").is_none(), "{key}");
+        assert_eq!(key["kid"], SEED_KID);
+        let public = key["pub"].as_str().unwrap();
+        assert_eq!(key["kid"], thumbprint(public));
+        let bytes = URL_SAFE_NO_PAD.decode(public).unwrap();
+        assert_eq!((bytes.len(), bytes[0]), (1985, Suite::H1.id()));
+        // The Ed25519 half is the Ed25519 key of the same seed.
+        assert_eq!(
+            URL_SAFE_NO_PAD.encode(&bytes[1..33]),
+            "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+        );
+        for absent in ["d", "x", "crv"] {
+            assert!(key.get(absent).is_none(), "{absent}");
+        }
         let two = Keyring::parse(&format!("{},{}", new_seed(), new_seed())).unwrap();
         assert_eq!(two.jwks().keys.len(), 2);
         assert!(Keyring::parse("").is_err());
@@ -932,10 +1040,7 @@ mod tests {
     fn pem_keys_parse_and_duplicate_kids_are_rejected() {
         let pem = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g\n-----END PRIVATE KEY-----\n";
         let ring = Keyring::parse(pem).unwrap();
-        assert_eq!(
-            ring.active().kid,
-            "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"
-        );
+        assert_eq!(ring.active().kid, SEED_KID);
         let err = Keyring::parse(&format!("{pem}{pem}")).err().unwrap();
         assert!(err.to_string().contains("twice"), "{err}");
         let seed = new_seed();
@@ -943,18 +1048,75 @@ mod tests {
     }
 
     #[test]
-    fn signs_a_strict_eddsa_header() {
+    fn signs_a_strict_header_under_the_hybrid_suite() {
         let ring = Keyring::parse(&new_seed()).unwrap();
         let token = ring.sign(&claims(ISS, SUB, AUD, 300, None)).unwrap();
-        let header: serde_json::Value = serde_json::from_slice(
-            &URL_SAFE_NO_PAD
-                .decode(token.split('.').next().unwrap())
-                .unwrap(),
-        )
-        .unwrap();
+        let mut parts = token.split('.');
+        let header: serde_json::Value =
+            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts.next().unwrap()).unwrap())
+                .unwrap();
         assert_eq!(
             header,
-            serde_json::json!({"alg": "EdDSA", "kid": ring.active().kid, "typ": "JWT"})
+            serde_json::json!({"alg": "RC-H1", "kid": ring.active().kid, "typ": "JWT"})
+        );
+        let signature = URL_SAFE_NO_PAD.decode(parts.nth(1).unwrap()).unwrap();
+        assert_eq!((signature.len(), signature[0]), (3374, Suite::H1.id()));
+    }
+
+    #[test]
+    fn a_classical_issuer_verifies_until_it_publishes_a_hybrid_key() {
+        let body = claims(ISS, SUB, AUD, 300, None);
+        let (classical, token) = classical_issuer(3, &body);
+        assert_eq!(
+            verify_with(&token, &classical, &issuer(ISS), AUD, None).map(|c| c.sub),
+            Ok(SUB.to_string())
+        );
+        // The same issuer with a hybrid key beside the classical one: the classical token, still
+        // a valid signature of a published key, is not taken.
+        let ring = Keyring::parse(&new_seed()).unwrap();
+        let mut both = ring.jwks();
+        both.keys.extend(classical.keys.clone());
+        assert_eq!(
+            verify_with(&token, &both, &issuer(ISS), AUD, None),
+            Err(VerifyError::Algorithm)
+        );
+        let hybrid = ring.sign(&body).unwrap();
+        assert!(verify_with(&hybrid, &both, &issuer(ISS), AUD, None).is_ok());
+        // A classical header naming the hybrid key, and a hybrid header naming the classical one.
+        let relabeled = with_header(
+            &ring,
+            serde_json::json!({"alg": "EdDSA", "kid": ring.active().kid, "typ": "JWT"}),
+            &body,
+        );
+        assert_eq!(
+            verify_with(&relabeled, &both, &issuer(ISS), AUD, None),
+            Err(VerifyError::Algorithm)
+        );
+        let crossed = with_header(
+            &ring,
+            serde_json::json!({"alg": "RC-H1", "kid": "classical-3", "typ": "JWT"}),
+            &body,
+        );
+        assert_eq!(
+            verify_with(&crossed, &both, &issuer(ISS), AUD, None),
+            Err(VerifyError::UnknownKey)
+        );
+        // A hybrid token against a classical key set finds a key of another suite.
+        let mut renamed = classical.clone();
+        renamed.keys[0].kid = Some(ring.active().kid.clone());
+        assert_eq!(
+            verify_with(&hybrid, &renamed, &issuer(ISS), AUD, None),
+            Err(VerifyError::Signature)
+        );
+        // A key the set calls hybrid that holds classical bytes is no key.
+        let mut mislabeled = classical.clone();
+        mislabeled.keys[0].kty = KTY.to_string();
+        mislabeled.keys[0].crv = String::new();
+        mislabeled.keys[0].alg = Some(ALG.to_string());
+        mislabeled.keys[0].public = URL_SAFE_NO_PAD.encode([&[1u8][..], &[7u8; 32]].concat());
+        assert_eq!(
+            verify_with(&token, &mislabeled, &issuer(ISS), AUD, None),
+            Err(VerifyError::UnknownKey)
         );
     }
 
@@ -963,10 +1125,14 @@ mod tests {
     const BIND_IK: &str = "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw";
     const BIND_PROOF: &str =
         "8U4Mtq2GXpao_qppPrPJ0hRcVcGtMYUcmpNk-KubIef9gx8k0kdgWwhUw8QN60CtMhcnbNL09X7RJ3TLJn0xAA";
-    const BIND_TOKEN: &str = "eyJhbGciOiJFZERTQSIsImtpZCI6ImtQcktfcW14VldhWVZBOXd3QkY2SXVvM3ZWeno3VHhIQ1R3WEJ5Z3JTNGsiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjM4MjEiLCJzdWIiOiJhbGljZUAxMjcuMC4wLjE6MzgyMSIsImF1ZCI6InJjaGF0LXAycC1iaW5kIiwiaWsiOiI2a3BzWS1LY1VncS05VkI3RXk3Ri1aVkhkcTYtdm51U1FoN3FhUlJHMGl3IiwiaWF0IjoxNzkzMDU2MzA2LCJleHAiOjE3OTM2NjExMDZ9.fc47iS6ATl5Vb9s-ZMHAemFri8l87vnGKjCsw7yWG5kR5S892h3A9LFLEUczeCC1xQ6LqPJ8_qHxznRAHMi7AA";
+    /// The kid of `SEED`, and the SHA-256 of the binding token it signs below.
+    const SEED_KID: &str = "drj4bs9VZAmg4VX4GIft8I1pWWMsPFz09_XffS0mjUQ";
+    const BIND_TOKEN_SHA256: &str =
+        "52182dc02d287632ce765686903c4435da4be4cc654c7b50a98d7be42d6a93f9";
 
     #[test]
     fn binding_proofs_and_tokens_match_the_fixed_vectors() {
+        use ed25519_dalek::SigningKey;
         let signer = SigningKey::from_bytes(&[7u8; 32]);
         assert_eq!(
             URL_SAFE_NO_PAD.encode(signer.verifying_key().to_bytes()),
@@ -1024,7 +1190,7 @@ mod tests {
             assert!(p2p_key(&URL_SAFE_NO_PAD.encode(weak)).is_none());
         }
         assert!(p2p_key("short").is_none());
-        let ring = Keyring::parse("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A").unwrap();
+        let ring = Keyring::parse(SEED).unwrap();
         let token = ring
             .sign(&BindingClaims {
                 iss: "http://127.0.0.1:3821".to_string(),
@@ -1036,7 +1202,15 @@ mod tests {
                 head: None,
             })
             .unwrap();
-        assert_eq!(token, BIND_TOKEN);
+        assert_eq!(token.len(), 4831);
+        assert_eq!(
+            hex::encode(Sha256::digest(token.as_bytes())),
+            BIND_TOKEN_SHA256
+        );
+        assert_eq!(
+            ring.signed::<BindingClaims>(&token).map(|c| c.ik),
+            Some(BIND_IK.to_string())
+        );
     }
 
     // The bytes are the client's: `rchat-p2p-bind2`, a zero byte and the canonical JSON of
@@ -1188,7 +1362,7 @@ mod tests {
         let body = claims(ISS, SUB, AUD, 60, None);
         let good = with_header(
             &ring,
-            serde_json::json!({"alg": "EdDSA", "kid": kid, "typ": "JWT"}),
+            serde_json::json!({"alg": ALG, "kid": kid, "typ": "JWT"}),
             &body,
         );
         assert!(verify_with(&good, &jwks, &issuer(ISS), AUD, None).is_ok());
@@ -1213,6 +1387,8 @@ mod tests {
         for alg in [
             serde_json::json!("HS256"),
             serde_json::json!("eddsa"),
+            serde_json::json!("EdDSA"),
+            serde_json::json!("rc-h1"),
             serde_json::json!("ES256"),
             serde_json::json!(null),
         ] {
@@ -1237,9 +1413,9 @@ mod tests {
             Err(VerifyError::Algorithm)
         );
         for header in [
-            serde_json::json!({"alg": "EdDSA", "typ": "JWT"}),
-            serde_json::json!({"alg": "EdDSA", "kid": 7, "typ": "JWT"}),
-            serde_json::json!({"alg": "EdDSA", "kid": "other", "typ": "JWT"}),
+            serde_json::json!({"alg": ALG, "typ": "JWT"}),
+            serde_json::json!({"alg": ALG, "kid": 7, "typ": "JWT"}),
+            serde_json::json!({"alg": ALG, "kid": "other", "typ": "JWT"}),
         ] {
             let token = with_header(&ring, header.clone(), &body);
             assert_eq!(
@@ -1249,11 +1425,11 @@ mod tests {
             );
         }
         for header in [
-            serde_json::json!({"alg": "EdDSA", "kid": kid}),
-            serde_json::json!({"alg": "EdDSA", "kid": kid, "typ": "at+jwt"}),
-            serde_json::json!({"alg": "EdDSA", "kid": "", "typ": "JWT"}),
-            serde_json::json!({"alg": "EdDSA", "kid": kid, "typ": "JWT", "crit": ["exp"]}),
-            serde_json::json!({"alg": "EdDSA", "kid": kid, "typ": "JWT", "jku": "https://evil.example/k"}),
+            serde_json::json!({"alg": ALG, "kid": kid}),
+            serde_json::json!({"alg": ALG, "kid": kid, "typ": "at+jwt"}),
+            serde_json::json!({"alg": ALG, "kid": "", "typ": "JWT"}),
+            serde_json::json!({"alg": ALG, "kid": kid, "typ": "JWT", "crit": ["exp"]}),
+            serde_json::json!({"alg": ALG, "kid": kid, "typ": "JWT", "jku": "https://evil.example/k"}),
         ] {
             let token = with_header(&ring, header.clone(), &body);
             assert_eq!(

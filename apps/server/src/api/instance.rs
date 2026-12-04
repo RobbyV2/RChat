@@ -204,11 +204,13 @@ pub(crate) async fn well_known(state: State<AppState>, peer: Peer, headers: Head
 
 /// Get the instance signing keys
 ///
-/// The public Ed25519 keys this instance signs identity assertions and P2P bindings with, as a
-/// JSON Web Key Set. Verify a token from `POST /api/v1/identity/assertion` or
-/// `POST /api/v1/identity/p2p_binding` against the key whose `kid` matches the JWT header. No
-/// authentication. Cached for 300 seconds. General rate-limit bucket.
-#[utoipa::path(get, path = "/.well-known/jwks.json", tag = "Instance", responses((status = 200, description = "Public signing keys of this instance as a JSON Web Key Set (RFC 7517); kid is the RFC 7638 thumbprint, the first key signs", body = Object), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(()))]
+/// The public keys this instance signs identity assertions and P2P bindings with, as a JSON Web
+/// Key Set. Each key has `kty` `RC-H1` and `pub`: base64url of a hybrid key (Ed25519 and
+/// ML-DSA-65) with its suite id first. Verify a token from `POST /api/v1/identity/assertion` or
+/// `POST /api/v1/identity/p2p_binding` against the key whose `kid` matches the JWT header: both
+/// halves of the signature must verify. No authentication. Cached for 300 seconds. General
+/// rate-limit bucket.
+#[utoipa::path(get, path = "/.well-known/jwks.json", tag = "Instance", responses((status = 200, description = "Public signing keys of this instance as a JSON Web Key Set (RFC 7517); kid is the SHA-256 thumbprint of the kty and pub members, the first key signs", body = Object), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(()))]
 pub(crate) async fn jwks(State(state): State<AppState>) -> Response {
     discovery_response(&state, state.instance.keys.jwks(), 300)
 }
@@ -228,8 +230,8 @@ pub struct AssertionRequest {
 /// A signed identity assertion.
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct Assertion {
-    /// Compact EdDSA JWT with claims `iss`, `sub`, `aud`, `iat`, `exp`, `jti` and the
-    /// optional `nonce`.
+    /// Compact JWT with `alg` `RC-H1` and claims `iss`, `sub`, `aud`, `iat`, `exp`, `jti` and
+    /// the optional `nonce`.
     pub token: String,
     /// Issuer: this instance's origin.
     #[schema(example = "https://chat.example.com")]
@@ -247,7 +249,7 @@ pub struct Assertion {
 /// instance, for the audience named in `aud`. The audience verifies it with the keys at
 /// `/.well-known/jwks.json` of the issuer. Requires a bearer token; guests can't call it. No
 /// side effects. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/identity/assertion", tag = "Instance", request_body = AssertionRequest, responses((status = 200, description = "Short-lived EdDSA JWT proving the caller is sub = user@host on this instance", body = Assertion), (status = 400, description = "Missing or oversized aud or nonce", body = ApiErrorBody), (status = 401, description = "Not signed in", body = ApiErrorBody), (status = 403, description = "The username contains '@' (allowed for older accounts) and so has no unambiguous user@host form", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/identity/assertion", tag = "Instance", request_body = AssertionRequest, responses((status = 200, description = "Short-lived JWT signed by the instance key (alg RC-H1) proving the caller is sub = user@host on this instance", body = Assertion), (status = 400, description = "Missing or oversized aud or nonce", body = ApiErrorBody), (status = 401, description = "Not signed in", body = ApiErrorBody), (status = 403, description = "The username contains '@' (allowed for older accounts) and so has no unambiguous user@host form", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn assertion(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -322,8 +324,8 @@ pub struct BindingRequest {
 /// A signed P2P identity binding.
 #[derive(Serialize, Deserialize, ToSchema)]
 pub struct Binding {
-    /// Compact EdDSA JWT with claims `iss`, `sub`, `aud` (`rchat-p2p-bind`), `ik`, `iat` and
-    /// `exp`.
+    /// Compact JWT with `alg` `RC-H1` and claims `iss`, `sub`, `aud` (`rchat-p2p-bind`), `ik`,
+    /// `iat` and `exp`.
     pub token: String,
     /// Issuer: this instance's origin.
     #[schema(example = "https://chat.example.com")]
@@ -356,7 +358,7 @@ pub struct Binding {
 /// switch of `GET /api/v1/settings` is off. Strict rate-limit bucket.
 /// Bindings are rare requests: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and
 /// `RARE_REQUESTS_PER_DAY` (100) a day per account by default.
-#[utoipa::path(post, path = "/api/v1/identity/p2p_binding", tag = "Instance", request_body = BindingRequest, responses((status = 200, description = "EdDSA JWT binding ik to sub = user@host for 7 days; with `cr`, its `head` claim names the head", body = Binding), (status = 400, description = "ik is not a valid Ed25519 key, ts is more than 5 minutes from the server clock, or proof is not a signature by ik over this account and ts. With `cr` (each with reason `invalid` and the `field`): `cr and chain go together`, `cr and chain must be at most 9 records and 7 KiB`, `cr and chain are not a valid key chain of ik`, `The key chain holds two resets by one key`, or `proof is not a signature by a head's primary over this account, ik, head and ts`", body = ApiErrorBody), (status = 401, description = "Not signed in (guests included)", body = ApiErrorBody), (status = 403, description = "The username contains '@' (allowed for older accounts) and so has no unambiguous user@host form", body = ApiErrorBody), (status = 404, description = "`Not found` with reason `off_site` and control `p2p`: the `p2p` switch is off", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/identity/p2p_binding", tag = "Instance", request_body = BindingRequest, responses((status = 200, description = "JWT signed by the instance key (alg RC-H1) binding ik to sub = user@host for 7 days; with `cr`, its `head` claim names the head", body = Binding), (status = 400, description = "ik is not a valid Ed25519 key, ts is more than 5 minutes from the server clock, or proof is not a signature by ik over this account and ts. With `cr` (each with reason `invalid` and the `field`): `cr and chain go together`, `cr and chain must be at most 9 records and 7 KiB`, `cr and chain are not a valid key chain of ik`, `The key chain holds two resets by one key`, or `proof is not a signature by a head's primary over this account, ik, head and ts`", body = ApiErrorBody), (status = 401, description = "Not signed in (guests included)", body = ApiErrorBody), (status = 403, description = "The username contains '@' (allowed for older accounts) and so has no unambiguous user@host form", body = ApiErrorBody), (status = 404, description = "`Not found` with reason `off_site` and control `p2p`: the `p2p` switch is off", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn p2p_binding(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -905,7 +907,7 @@ mod tests {
         .await;
         assert_eq!(spoofed["public_url"], "http://localhost");
         assert_eq!(jwks["keys"][0]["kid"], state.instance.keys.active().kid);
-        assert_eq!(jwks["keys"][0]["kty"], "OKP");
+        assert_eq!(jwks["keys"][0]["kty"], "RC-H1");
         assert!(jwks["keys"][0].get("d").is_none());
 
         let unauthed = client
@@ -1161,7 +1163,7 @@ mod tests {
         let parts: Vec<&str> = jwt.split('.').collect();
         assert_eq!(parts.len(), 3);
         let header: serde_json::Value = serde_json::from_slice(&unb64url(parts[0])).unwrap();
-        assert_eq!(header["alg"], "EdDSA");
+        assert_eq!(header["alg"], "RC-H1");
         assert_eq!(header["typ"], "JWT");
         let key = jwks["keys"]
             .as_array()
@@ -1169,14 +1171,13 @@ mod tests {
             .iter()
             .find(|k| k["kid"] == header["kid"])
             .expect("kid in the JWKS");
-        let x: [u8; 32] = unb64url(key["x"].as_str().unwrap()).try_into().unwrap();
-        let sig: [u8; 64] = unb64url(parts[2]).try_into().unwrap();
-        ed25519_dalek::VerifyingKey::from_bytes(&x)
-            .unwrap()
-            .verify_strict(
-                format!("{}.{}", parts[0], parts[1]).as_bytes(),
-                &ed25519_dalek::Signature::from_bytes(&sig),
-            )
+        assert_eq!(key["kty"], "RC-H1");
+        let public =
+            rchat_crypto::sig::VerifyingKey::decode(&unb64url(key["pub"].as_str().unwrap()))
+                .expect("a hybrid key");
+        let sig = rchat_crypto::sig::Signature::decode(&unb64url(parts[2])).expect("a signature");
+        public
+            .verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig)
             .expect("signed by the instance key");
         serde_json::from_slice(&unb64url(parts[1])).unwrap()
     }

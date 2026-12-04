@@ -483,7 +483,8 @@ const DEFAULTS = {
     tickMs: 10 * MIN,
     // A binding that expired this long ago is forgotten.
     keepExpiredMs: 30 * DAY,
-    tokenMax: 4096,
+    // A binding token: about 4,800 characters under the hybrid suite.
+    tokenMax: 8192,
     // Tokens that failed their check, remembered so a peer repeating one costs nothing.
     refusedMax: 256,
     // Our server member events are posted again when the binding in them has less than this left.

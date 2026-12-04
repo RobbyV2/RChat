@@ -1,5 +1,4 @@
-import { decodeJwt } from 'jose'
-import { AssertionError, jwksUrl, type BindingClaims } from '../identity'
+import { AssertionError, claimedExpiry, jwksUrl, type BindingClaims } from '../identity'
 import type { Contact } from './contacts'
 import type { OwnBadge, P2pStore } from './db'
 import { isKeyId } from './keys'
@@ -98,12 +97,8 @@ export const memberBindingDue = (
 ) => {
   if (current === null || posted === current) return false
   if (typeof posted !== 'string') return true
-  try {
-    const { exp } = decodeJwt(posted)
-    return typeof exp !== 'number' || exp * 1000 - now < lim.memberLeftMs
-  } catch {
-    return true
-  }
+  const exp = claimedExpiry(posted)
+  return exp === null || exp * 1000 - now < lim.memberLeftMs
 }
 
 const sameAccount = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()

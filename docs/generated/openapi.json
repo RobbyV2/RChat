@@ -22,11 +22,11 @@
           "Instance"
         ],
         "summary": "Get the instance signing keys",
-        "description": "The public Ed25519 keys this instance signs identity assertions and P2P bindings with, as a\nJSON Web Key Set. Verify a token from `POST /api/v1/identity/assertion` or\n`POST /api/v1/identity/p2p_binding` against the key whose `kid` matches the JWT header. No\nauthentication. Cached for 300 seconds. General rate-limit bucket.",
+        "description": "The public keys this instance signs identity assertions and P2P bindings with, as a JSON Web\nKey Set. Each key has `kty` `RC-H1` and `pub`: base64url of a hybrid key (Ed25519 and\nML-DSA-65) with its suite id first. Verify a token from `POST /api/v1/identity/assertion` or\n`POST /api/v1/identity/p2p_binding` against the key whose `kid` matches the JWT header: both\nhalves of the signature must verify. No authentication. Cached for 300 seconds. General\nrate-limit bucket.",
         "operationId": "jwks",
         "responses": {
           "200": {
-            "description": "Public signing keys of this instance as a JSON Web Key Set (RFC 7517); kid is the RFC 7638 thumbprint, the first key signs",
+            "description": "Public signing keys of this instance as a JSON Web Key Set (RFC 7517); kid is the SHA-256 thumbprint of the kty and pub members, the first key signs",
             "content": {
               "application/json": {
                 "schema": {
@@ -10676,7 +10676,7 @@
         },
         "responses": {
           "200": {
-            "description": "Short-lived EdDSA JWT proving the caller is sub = user@host on this instance",
+            "description": "Short-lived JWT signed by the instance key (alg RC-H1) proving the caller is sub = user@host on this instance",
             "content": {
               "application/json": {
                 "schema": {
@@ -10784,7 +10784,7 @@
         },
         "responses": {
           "200": {
-            "description": "EdDSA JWT binding ik to sub = user@host for 7 days; with `cr`, its `head` claim names the head",
+            "description": "JWT signed by the instance key (alg RC-H1) binding ik to sub = user@host for 7 days; with `cr`, its `head` claim names the head",
             "content": {
               "application/json": {
                 "schema": {
@@ -41763,7 +41763,7 @@
           },
           "token": {
             "type": "string",
-            "description": "Compact EdDSA JWT with claims `iss`, `sub`, `aud`, `iat`, `exp`, `jti` and the\noptional `nonce`."
+            "description": "Compact JWT with `alg` `RC-H1` and claims `iss`, `sub`, `aud`, `iat`, `exp`, `jti` and\nthe optional `nonce`."
           }
         }
       },
@@ -42348,7 +42348,7 @@
           },
           "token": {
             "type": "string",
-            "description": "Compact EdDSA JWT with claims `iss`, `sub`, `aud` (`rchat-p2p-bind`), `ik`, `iat` and\n`exp`."
+            "description": "Compact JWT with `alg` `RC-H1` and claims `iss`, `sub`, `aud` (`rchat-p2p-bind`), `ik`,\n`iat` and `exp`."
           }
         }
       },
@@ -42520,7 +42520,7 @@
           },
           "proof": {
             "type": "string",
-            "description": "EdDSA JWT by the instance key with audience `rchat-p2p-bridge`: `ik` and `peer` are this\ninstance's bridge, `sub` is `bridge@` and the instance's host. Valid for 7 days."
+            "description": "JWT by the instance key (`alg` `RC-H1`) with audience `rchat-p2p-bridge`: `ik` and `peer`\nare this instance's bridge, `sub` is `bridge@` and the instance's host. Valid for 7 days."
           },
           "servers": {
             "type": "integer",

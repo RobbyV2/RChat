@@ -46,6 +46,16 @@ fn h1_message(msg: &[u8]) -> Vec<u8> {
     [H1_FRAME, msg].concat()
 }
 
+/// The seed in an Ed25519 PKCS#8 PEM key. The signing key of that seed under `c1` is the key the
+/// file holds, and under `h1` it is the hybrid key with the same Ed25519 half.
+#[cfg(feature = "pem")]
+pub fn seed_from_pkcs8_pem(pem: &str) -> Result<[u8; SEED_LEN], Error> {
+    use ed25519_dalek::pkcs8::DecodePrivateKey as _;
+    ed25519_dalek::SigningKey::from_pkcs8_pem(pem)
+        .map(|key| key.to_bytes())
+        .map_err(|_| Error::Malformed)
+}
+
 /// A signature, with its suite.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Signature {
@@ -87,6 +97,7 @@ impl Signature {
     }
 }
 
+#[derive(Clone)]
 enum Secret {
     Classical(ed25519_dalek::SigningKey),
     Hybrid {
@@ -96,10 +107,19 @@ enum Secret {
 }
 
 /// A signing key.
+#[derive(Clone)]
 pub struct SigningKey {
     suite: Suite,
     secret: Secret,
     public: VerifyingKey,
+}
+
+impl core::fmt::Debug for SigningKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SigningKey")
+            .field("public", &self.public)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SigningKey {
@@ -359,6 +379,24 @@ fn ml_ok(key: &ml_dsa::VerifyingKey<MlDsa65>, msg: &[u8], sig: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "pem")]
+    #[test]
+    fn a_pem_key_gives_its_seed() {
+        // RFC 8410, section 10.3: an Ed25519 private key.
+        let pem = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEINTuctv5E1hK1bbY8fdp+K06/nwoy/HU++CXqI9EdVhC\n-----END PRIVATE KEY-----\n";
+        let seed = seed_from_pkcs8_pem(pem).expect("a key");
+        assert_eq!(
+            seed.to_vec(),
+            unhex("d4ee72dbf913584ad5b6d8f1f769f8ad3afe7c28cbf1d4fbe097a88f44755842")
+        );
+        let key = SigningKey::from_seed(Suite::C1, &seed);
+        assert_eq!(
+            key.verifying_key().raw(),
+            unhex("19bf44096984cdfe8541bac167dc3b96c85086aa30b6b6cb0c5c38ad703166e1")
+        );
+        assert_eq!(seed_from_pkcs8_pem("not a key"), Err(Error::Malformed));
+    }
 
     fn unhex(s: &str) -> Vec<u8> {
         (0..s.len())

@@ -277,7 +277,7 @@
   "badge.refreshMs": 86400000,
   "badge.tickMs": 600000,
   "badge.keepExpiredMs": 2592000000,
-  "badge.tokenMax": 4096,
+  "badge.tokenMax": 8192,
   "badge.refusedMax": 256,
   "badge.memberLeftMs": 302400000,
   "display.name": 100,

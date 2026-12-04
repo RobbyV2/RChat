@@ -92,6 +92,17 @@ export const instanceDocument = (origin: string, path: InstanceDocumentPath, tim
     timeoutMs,
   })
 
+// The signing keys an instance publishes, at the address its accepted issuer gives.
+export const issuerKeySet = (issuer: { readonly keys: string }, timeoutMs: number) =>
+  new PublicRequest(made, {
+    url: issuer.keys,
+    method: 'GET',
+    redirect: 'error',
+    json: true,
+    hideReferrer: true,
+    timeoutMs,
+  })
+
 // The public settings of the instance whose API root is `apiRoot`.
 export const publicSettings = (apiRoot: string, timeoutMs: number) =>
   new PublicRequest(made, {

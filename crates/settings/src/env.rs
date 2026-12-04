@@ -114,7 +114,9 @@ pub const BLOCKS: &[&[Line]] = &[
             &PUBLIC_PEERJS_URL.setting,
             "https://chat.example.com/peerjs",
         ),
-        n("# Ed25519 seeds (base64url, comma separated) or PEM. Default: a key in the database."),
+        n(
+            "# 32-byte seeds (base64url, comma separated) or Ed25519 PEM keys. Default: a key in the database.",
+        ),
         shown(&INSTANCE_SIGNING_KEY.setting, ""),
         n(
             "# Ports other instances may use for the identities this one accepts, comma separated, 1 to 65535. Empty means any port; 443 means only the default HTTPS port.",

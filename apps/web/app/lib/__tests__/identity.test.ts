@@ -21,6 +21,9 @@ import {
   verifyBinding,
 } from '../identity'
 import { writeJson } from '../api/masks'
+import { sha256 } from '../crypto/hash'
+import { signer } from '../crypto/sig'
+import { SUITE } from '../crypto/suite'
 
 const ISS = 'https://chat.example.com'
 const AUD = 'https://other.example'
@@ -524,3 +527,132 @@ describe('Rust-issued assertion', () => {
 const RUST_IAT = 1793056306
 const RUST_TOKEN =
   'eyJ0eXAiOiJKV1QiLCJhbGciOiJFZERTQSIsImtpZCI6ImtQcktfcW14VldhWVZBOXd3QkY2SXVvM3ZWeno3VHhIQ1R3WEJ5Z3JTNGsifQ.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjM4MjEiLCJzdWIiOiJhbGljZUAxMjcuMC4wLjE6MzgyMSIsImF1ZCI6Imh0dHBzOi8vb3RoZXIuZXhhbXBsZSIsImlhdCI6MTc5MzA1NjMwNiwiZXhwIjoxNzkzMDU2NjA2LCJqdGkiOiIzZDI5ZmJiMDRiYjVjMjA2YzJmMzM3NDdiYzhiNTM4OCIsIm5vbmNlIjoicnVzdC1ub25jZSJ9.EWf0xvIIoBP4_CHZrISAiQ2dmfhla0he9sBC8BMzbikw6zB2PRUIdhCogzYHDlhXBpGgNIcQH_gbzQV9w2wFAw'
+
+const b64u = (bytes: Uint8Array | string) => Buffer.from(bytes).toString('base64url')
+const text = (s: string) => new TextEncoder().encode(s)
+
+// An instance key under the hybrid suite, as the server makes it from a seed.
+const hybridKey = (seed: Uint8Array) => {
+  const key = signer(SUITE.h1, seed)
+  const pub = b64u(key.publicKey())
+  const kid = b64u(sha256(text(`{"kty":"RC-H1","pub":"${pub}"}`)))
+  return { key, jwk: { kty: 'RC-H1', pub, kid, alg: 'RC-H1', use: 'sig' } }
+}
+type HybridKey = ReturnType<typeof hybridKey>
+
+// A compact token from the exact header and claims text.
+const compact = (key: HybridKey, header: string, claims: string) => {
+  const input = `${b64u(header)}.${b64u(claims)}`
+  return `${input}.${b64u(key.key.sign(text(input)))}`
+}
+
+const signHybrid = (
+  key: HybridKey,
+  claims: Record<string, unknown> = {},
+  header: Record<string, unknown> = { alg: 'RC-H1', kid: key.jwk.kid, typ: 'JWT' }
+) => {
+  const iat = Math.floor(Date.now() / 1000)
+  return compact(
+    key,
+    JSON.stringify(header),
+    JSON.stringify({
+      iss: ISS,
+      sub: 'alice@chat.example.com',
+      aud: AUD,
+      iat,
+      exp: iat + 300,
+      jti: 'j1',
+      ...claims,
+    })
+  )
+}
+
+describe('tokens under the hybrid suite', () => {
+  test('verify against the issuer hybrid key, and fail as classical ones do', async () => {
+    const key = hybridKey(new Uint8Array(32).fill(1))
+    const other = hybridKey(new Uint8Array(32).fill(2))
+    const keys = { keys: [key.jwk] }
+    const token = signHybrid(key, { nonce: 'n1' })
+    expect(token.length).toBeGreaterThan(4500)
+    const claims = await verifyAssertion(token, { aud: AUD, nonce: 'n1', keys })
+    expect([claims.sub, claims.iss]).toEqual(['alice@chat.example.com', ISS])
+    expect(await code(verifyAssertion(token, { aud: 'https://x.example', keys }))).toBe('audience')
+    expect(await code(verifyAssertion(token, { aud: AUD, keys: { keys: [other.jwk] } }))).toBe(
+      'unknown_key'
+    )
+    const swapped = { ...other.jwk, kid: key.jwk.kid }
+    expect(await code(verifyAssertion(token, { aud: AUD, keys: { keys: [swapped] } }))).toBe(
+      'signature'
+    )
+    const [head, , sig] = token.split('.')
+    const forged = b64u(
+      JSON.stringify({ iss: ISS, sub: 'root@chat.example.com', aud: AUD, iat: 1, exp: 9e9 })
+    )
+    expect(await code(verifyAssertion(`${head}.${forged}.${sig}`, { aud: AUD, keys }))).toBe(
+      'signature'
+    )
+    const extra = signHybrid(key, {}, { alg: 'RC-H1', kid: key.jwk.kid, typ: 'JWT', jku: 'x' })
+    expect(await code(verifyAssertion(extra, { aud: AUD, keys }))).toBe('malformed')
+    for (const alg of ['rc-h1', 'constructor', 'none'])
+      expect(
+        await code(
+          verifyAssertion(signHybrid(key, {}, { alg, kid: key.jwk.kid, typ: 'JWT' }), {
+            aud: AUD,
+            keys,
+          })
+        )
+      ).toBe('algorithm')
+    const bound = signHybrid(key, { aud: BINDING_AUD, ik: IK, exp: undefined, jti: undefined })
+    expect(await code(verifyBinding(bound, { ik: IK, keys }))).toBe('malformed')
+  })
+
+  test('an issuer that publishes a hybrid key is not taken at its classical one', async () => {
+    const classicalKey = await newKey()
+    const hybrid = hybridKey(new Uint8Array(32).fill(3))
+    const old = await sign(classicalKey)
+    // Alone, the classical key verifies its token.
+    expect(await code(verifyAssertion(old, { aud: AUD, keys: { keys: [classicalKey.jwk] } }))).toBe(
+      'ok'
+    )
+    // Beside a hybrid key it does not, though the signature is still a valid one of a listed key.
+    const both = { keys: [classicalKey.jwk, hybrid.jwk] }
+    expect(await code(verifyAssertion(old, { aud: AUD, keys: both }))).toBe('algorithm')
+    expect(await code(verifyAssertion(signHybrid(hybrid), { aud: AUD, keys: both }))).toBe('ok')
+    // A classical header that names the hybrid key, and a hybrid header that names the classical.
+    const relabeled = signHybrid(hybrid, {}, { alg: 'EdDSA', kid: hybrid.jwk.kid, typ: 'JWT' })
+    expect(await code(verifyAssertion(relabeled, { aud: AUD, keys: both }))).toBe('algorithm')
+    const crossed = signHybrid(hybrid, {}, { alg: 'RC-H1', kid: classicalKey.jwk.kid, typ: 'JWT' })
+    expect(await code(verifyAssertion(crossed, { aud: AUD, keys: both }))).toBe('unknown_key')
+    // A key set that calls classical bytes a hybrid key has no key.
+    const mislabeled = { kty: 'RC-H1', pub: b64u(new Uint8Array(33).fill(1)), kid: 'k' }
+    const named = signHybrid(hybrid, {}, { alg: 'RC-H1', kid: 'k', typ: 'JWT' })
+    expect(await code(verifyAssertion(named, { aud: AUD, keys: { keys: [mislabeled] } }))).toBe(
+      'unknown_key'
+    )
+  })
+
+  test('the server and this client sign one binding to the same bytes', async () => {
+    const key = hybridKey(new Uint8Array(Buffer.from(RUST_SEED, 'base64url')))
+    expect(key.jwk.kid).toBe(RUST_HYBRID_KID)
+    const token = compact(
+      key,
+      `{"alg":"RC-H1","kid":"${key.jwk.kid}","typ":"JWT"}`,
+      `{"iss":"http://127.0.0.1:3821","sub":"alice@127.0.0.1:3821","aud":"${BINDING_AUD}","ik":"${RUST_BIND_IK}","iat":${RUST_BIND_IAT},"exp":${RUST_BIND_IAT + BINDING_MAX_TTL}}`
+    )
+    expect(token.length).toBe(4831)
+    expect(Buffer.from(sha256(text(token))).toString('hex')).toBe(RUST_HYBRID_BIND_SHA256)
+    const claims = await verifyBinding(token, {
+      ik: RUST_BIND_IK,
+      keys: { keys: [key.jwk] },
+      now: new Date(RUST_BIND_IAT * 1000),
+      host: '127.0.0.1:3821',
+    })
+    expect(claims.sub).toBe('alice@127.0.0.1:3821')
+  })
+})
+
+// The seed, key id and binding token hash of the Rust tests `jwks_shape_and_thumbprint` and
+// `binding_proofs_and_tokens_match_the_fixed_vectors`.
+const RUST_SEED = 'nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A'
+const RUST_HYBRID_KID = 'drj4bs9VZAmg4VX4GIft8I1pWWMsPFz09_XffS0mjUQ'
+const RUST_HYBRID_BIND_SHA256 = '52182dc02d287632ce765686903c4435da4be4cc654c7b50a98d7be42d6a93f9'
