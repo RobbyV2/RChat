@@ -333,7 +333,7 @@ function AccountList({
               {(model.groups.length > 1 || manage) && (
                 <Surface
                   tone="base"
-                  radius="none"
+                  radius="lg"
                   pad="md"
                   inset="bar"
                   place="sticky top-0 z-raised"
