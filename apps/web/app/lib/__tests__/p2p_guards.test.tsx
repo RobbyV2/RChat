@@ -51,6 +51,8 @@ const summary = {
     bob: { m: 'join', perms: 0x7fffffff, roles: [], rank: [5, ''] },
     dan: { m: 'join', perms: 1, roles: ['mem'], rank: [2, ''] },
   },
+  channels: { c1: {} },
+  overwrites: {},
   chcats: {},
 } as unknown as Summary
 
@@ -229,7 +231,13 @@ describe('a runner carrying out a guard', () => {
       s: summary,
       author: 'own',
       me: 'own',
-      event: { kind: 'message_sent', at: 1, author: { kind: 'guest' }, message: 'm9' },
+      event: {
+        kind: 'message_sent',
+        at: 1,
+        channel: 'c1',
+        author: { kind: 'guest' },
+        message: 'm9',
+      },
       memberRole: 'mem',
       writer: 'bridge',
     }
