@@ -1063,8 +1063,12 @@ function P2pCard({ actor }: { actor?: HomeActor } = {}) {
         <Line>
           <Row gap="sm">
             <Waypoints size={18} className="shrink-0 text-tertiary" />
-            <h2 id={heading} className="min-w-0 truncate font-medium text-on-surface">
-              {actor ? <AccountTag row={actor.row} name={actor.instance} /> : 'Peer-to-peer'}
+            <h2 id={heading} className="flex min-w-0 font-medium text-on-surface">
+              {actor ? (
+                <AccountTag row={actor.row} name={actor.instance} />
+              ) : (
+                <span className="truncate">Peer-to-peer</span>
+              )}
             </h2>
             <P2pBadge />
             <Button onClick={() => p2p?.openHome()} place="ml-auto shrink-0">
