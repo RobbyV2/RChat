@@ -108,7 +108,7 @@ describe("the receiver's picture of a share", () => {
     kept.clear()
   })
 
-  test('a share that is no longer followed drops its picture and a frame that comes late', async () => {
+  test('a share we stopped following drops its picture and a frame that comes late', async () => {
     const clock = testClock()
     let deliver: (frame: Blob) => void = () => {}
     const w = world(() => new Promise<Blob | null>(done => (deliver = done)))
