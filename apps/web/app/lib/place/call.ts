@@ -57,6 +57,9 @@ export interface Call {
   toggleShare: () => Promise<void>
   // Asks for something else to share in place of the running share.
   changeShare: () => Promise<void>
+  // The stats of every connection the call holds now, by whose it is ('' for the media
+  // server's).
+  stats: () => Promise<[string, Iterable<unknown>][]>
 }
 
 const NONE: readonly string[] = []
@@ -162,6 +165,7 @@ const hostedVoice = ({ account, server }: HostedServer): Call => {
     },
     streams: () => rtc.remoteStreams(),
     leave: () => store.getState().leaveVoice(),
+    stats: () => rtc.stats(),
     ...accountActions(account),
   }
 }
@@ -196,6 +200,15 @@ const hostedCall = ({ account, dmId }: HostedDm): Call => {
         }
       }
     )
+  // The other person of a direct call, as its streams and stats name them.
+  const directPeer = () => {
+    const { call, me, dms } = store.getState()
+    return (
+      dms.find(dm => dm.id === dmId)?.other.username ??
+      (me && call?.dmUsers.find(user => user !== me.username)) ??
+      `@dm-${dmId}`
+    )
+  }
   return {
     state: {
       get: state(false),
@@ -203,12 +216,9 @@ const hostedCall = ({ account, dmId }: HostedDm): Call => {
       subscribe: changed => store.subscribe(changed),
     },
     streams: () => {
-      const { call, me, dms } = store.getState()
+      const { call } = store.getState()
       if (call?.kind !== 'p2p') return rtc.remoteStreams()
-      const peer =
-        dms.find(dm => dm.id === dmId)?.other.username ??
-        (me && call.dmUsers.find(user => user !== me.username)) ??
-        `@dm-${dmId}`
+      const peer = directPeer()
       return [
         ...(p2p.remote ? [[peer, p2p.remote] as [string, MediaStream]] : []),
         ...(p2p.remoteScreen && p2p.watchingScreen
@@ -217,6 +227,11 @@ const hostedCall = ({ account, dmId }: HostedDm): Call => {
       ]
     },
     leave: () => store.getState().hangupCall(),
+    stats: async () => {
+      if (store.getState().call?.kind !== 'p2p') return rtc.stats()
+      const report = await p2p.callStats()
+      return report ? [[directPeer(), report]] : []
+    },
     ...accountActions(account),
   }
 }
@@ -279,6 +294,7 @@ const roomVoice = (place: P2pRoom): Call => {
     },
     streams: () => app.callRtc.remoteStreams(),
     leave: () => app.p2pVoice.leave(),
+    stats: () => app.callRtc.stats(),
     ...accountActions(account),
   }
 }
@@ -318,6 +334,7 @@ const contactCall = (place: P2pDm): Call => {
     },
     streams: () => app.callRtc.remoteStreams(),
     leave: () => app.p2pCall.hangup(),
+    stats: () => app.callRtc.stats(),
     ...accountActions(account),
   }
 }

@@ -29,6 +29,8 @@ The site, server or voice channel can turn cameras and screen sharing off separa
 
 Audio and video go between browsers over WebRTC. The instance relays the signaling to set up each connection and, by default, nothing else.
 
+The signal icon beside **Voice Connected** compares the call's current round trip with its usual one: four bars within 70 ms of it, three within 160 ms, two within 300 ms, one beyond. Select the icon for the ping, jitter and packet loss of the call, the route its media takes (direct, relayed or through the server), a chart of the last 30 readings and, in a group, each person's ping. The app reads these from the call's own connections every 2 seconds and sends them nowhere.
+
 Settings → General → Connection helpers decides how far that goes:
 
 - Use connection helpers: lets calls and P2P files connect across networks through the STUN servers and relay the instance offers. Helpers see your IP address, and what passes through them stays encrypted. Without helpers, devices connect only directly, which works on one network.

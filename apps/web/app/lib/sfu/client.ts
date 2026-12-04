@@ -177,6 +177,12 @@ export class SfuClient {
     return t.sender
   }
 
+  // The stats of the connection to the server; null before it is up.
+  async stats(): Promise<Iterable<unknown> | null> {
+    const report = await this.pc?.getStats()
+    return report ? [...report.values()] : null
+  }
+
   leave() {
     if (this.ended) return
     try {
@@ -254,6 +260,8 @@ export interface SfuLink {
   leave(): void
   // Names tracks whose participant became known since they arrived.
   refresh?(): void
+  // The stats of the connection to the server; null before it is up.
+  stats?(): Promise<Iterable<unknown> | null>
 }
 
 // What the media server tells a call: someone's microphone arrived or left, or the server is gone.
@@ -323,6 +331,7 @@ export function sfuLink(
       await client.publish(mic, 'audio')
     },
     leave: () => client.leave(),
+    stats: () => client.stats(),
     refresh: () => {
       for (const [sid, t] of waiting) {
         const user = named(sid)

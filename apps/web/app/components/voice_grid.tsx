@@ -78,6 +78,7 @@ import {
   type LiveShare,
 } from '../lib/voice_layout'
 import { CallShareSetup, ShareControl } from './screen_share'
+import { CallStatsWatch, ConnectionButton } from './call_details'
 import { VOICE_STATUS_ON, voiceStatus, type VoiceStatus } from '../lib/voice_status'
 import { useWindowFocused } from '../lib/window_focus'
 import { VoiceStatusIcons } from './voice_status'
@@ -231,6 +232,12 @@ function VoiceAudio() {
 }
 
 const NO_TIMEOUTS: readonly { who: string; until: number }[] = []
+
+// Measures the connections of the call that holds the media.
+function CallStats() {
+  const here = useCall()
+  return here ? <CallStatsWatch call={here.call} connected={here.state.connected} /> : null
+}
 
 interface TileData {
   key: string
@@ -797,6 +804,52 @@ const QUALITY: Record<LinkQuality, { label: string; cls: string; Icon: typeof Si
   bad: { label: 'Connection lost', cls: 'text-status-red', Icon: SignalLow },
 }
 
+const CALLING = { label: 'Calling…', cls: 'text-status-yellow', Icon: SignalMedium }
+
+// The line a call's dock shows for it: ringing, connecting, lost or connected.
+function useCallLine() {
+  const { voice, call, roomCall, roomVoice, quality, relay } = useCallMedia()
+  const inVoice = voice !== null || roomVoice !== null
+  const ringing = !inVoice && (roomCall ? roomCall.state === 'ringing' : call?.state === 'ringing')
+  const channel = voice ? String(voice.channelId) : (roomVoice?.ch ?? null)
+  return {
+    status: ringing ? CALLING : QUALITY[quality],
+    measured: !ringing && quality === 'good',
+    relay,
+    channel,
+  }
+}
+
+// The signal of the call that holds the media, with its details on a press.
+function CallSignal() {
+  const claim = useCallClaim()
+  const { status, measured, relay, channel } = useCallLine()
+  const stages = claim ? featureAt(stageFeature, claim.place) : null
+  const stage = stages && !isUnsupported(stages) ? stages.at(channel) : null
+  // A person of the call by the name the stage shows them under.
+  const nameOf = (who: string) => {
+    if (!stage) return who
+    const user = stage.user(who)
+    return stage.state.get().local ? (
+      <Name of={p2pName(user.display_name, false)} look="truncate" />
+    ) : (
+      <Name of={personName(shownUser(user, null))} look="truncate" />
+    )
+  }
+  return <ConnectionButton fixed={measured ? null : status} server={relay} nameOf={nameOf} />
+}
+
+// The call's signal and state in a line, where no dock shows them (a phone's call page).
+function CallLine() {
+  const { status } = useCallLine()
+  return (
+    <Row gap="sm" data-call-line>
+      <CallSignal />
+      <span className={`min-w-0 truncate text-sm font-semibold ${status.cls}`}>{status.label}</span>
+    </Row>
+  )
+}
+
 // How far a P2P voice mesh goes, past `voice.fitAudio` people (`fitVideo` with video). Joining
 // is never blocked.
 export function MeshNotice({ users, at }: { users: readonly VoiceUser[]; at: 'stage' | 'dock' }) {
@@ -897,7 +950,10 @@ export function ExpandedCallPane() {
       onClose={client.calls.collapse}
     >
       <CallOwner>
-        <ExpandedStage place={call.place} />
+        <Stack gap="sm">
+          <ExpandedStage place={call.place} />
+          <CallLine />
+        </Stack>
       </CallOwner>
     </Dialog>
   )
@@ -948,18 +1004,13 @@ function VoiceDockBody() {
     voice || roomVoice || roomCall ? undefined : dms.find(d => d.id === call?.dmId)?.other
   const inVoice = voice !== null || roomVoice !== null
   const ringing = !inVoice && (roomCall ? roomCall.state === 'ringing' : call?.state === 'ringing')
-  const status = ringing
-    ? { label: 'Calling…', cls: 'text-status-yellow', Icon: SignalMedium }
-    : QUALITY[quality]
-  const { Icon } = status
+  const status = ringing ? CALLING : QUALITY[quality]
   return (
     <Surface pad="sm" tone="base" radius="none" border="top" safe place="shrink-0">
       <Stack gap="sm">
         <Surface pad="2xs" tone="plain" radius="none">
           <Row gap="sm">
-            <span title={status.label} className={`flex shrink-0 ${status.cls}`}>
-              <Icon size={18} strokeWidth={2.5} />
-            </span>
+            <CallSignal />
             <div className="min-w-0 flex-1">
               {account !== client.shown() && <AccountLabel />}
               <Row gap="sm">
@@ -1489,6 +1540,7 @@ export function CallBanner() {
       <CallOwner>
         <VoiceAudio />
         <CallShareSetup />
+        <CallStats />
       </CallOwner>
       <CallCameraPreview />
       <div

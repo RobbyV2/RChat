@@ -583,6 +583,29 @@ export class RtcManager {
     return linkQuality([...this.peers.values()].map(p => p.pc.connectionState))
   }
 
+  // The stats of every connection the call holds now: each person's by their name, and the
+  // media server's under ''. A connection that fails to answer is left out.
+  async stats(): Promise<[string, Iterable<unknown>][]> {
+    const read = async (
+      who: string,
+      get: () => Promise<Iterable<unknown> | null> | undefined
+    ): Promise<[string, Iterable<unknown>][]> => {
+      try {
+        const report = await get()
+        return report ? [[who, report]] : []
+      } catch {
+        return []
+      }
+    }
+    const peers = [...this.peers].filter(([, p]) => p.pc.connectionState === 'connected')
+    const server = this.server
+    const all = await Promise.all([
+      ...peers.map(([who, p]) => read(who, async () => [...(await p.pc.getStats()).values()])),
+      ...(server?.up ? [read('', () => server.link.stats?.())] : []),
+    ])
+    return all.flat()
+  }
+
   setMuted(muted: boolean) {
     this.muted = muted
     gateMic(this.local?.getAudioTracks()[0], muted, this.gate)

@@ -173,6 +173,15 @@ class FakePC {
     return [...this.transceivers]
   }
 
+  // What the connection reports about itself; a test sets it.
+  report: unknown[] | null = [
+    { id: 'P', type: 'candidate-pair', nominated: true, state: 'succeeded' },
+  ]
+  async getStats() {
+    if (this.report === null) throw new Error('closed')
+    return new Map(this.report.map((stat, i) => [String(i), stat]))
+  }
+
   private needed() {
     setTimeout(() => {
       const unassociated = this.transceivers.some(t => t.mid === null)
@@ -801,6 +810,27 @@ describe('push to talk', () => {
     m.leave()
     gate.press('talk', 'Space')
     expect(mic.enabled).toBe(false)
+  })
+})
+
+describe('connection stats', () => {
+  test('every connected peer answers with its report, and one that fails is left out', async () => {
+    const names = ['alice', 'bob', 'carol']
+    const [alice, ...others] = names.map(name => manager(name))
+    for (const [i, m] of [alice, ...others].entries()) await m.join(names[i], { channelId: 5 })
+    for (const m of [alice, ...others]) m.sync(names)
+    await settle()
+    const [toBob, toCarol] = [pcOf(alice, 'bob') as FakePC, pcOf(alice, 'carol') as FakePC]
+    toBob.connectionState = 'connected'
+    toCarol.connectionState = 'connecting'
+    toBob.report = [{ id: 'P', type: 'candidate-pair', currentRoundTripTime: 0.02 }]
+    const one = await alice.stats()
+    expect(one.map(([who]) => who)).toEqual(['bob'])
+    expect([...one[0][1]]).toEqual(toBob.report)
+    toCarol.connectionState = 'connected'
+    expect((await alice.stats()).map(([who]) => who).sort()).toEqual(['bob', 'carol'])
+    toCarol.report = null
+    expect((await alice.stats()).map(([who]) => who)).toEqual(['bob'])
   })
 })
 

@@ -1648,6 +1648,17 @@ export class P2pManager {
     return this.local !== null
   }
 
+  // The stats of the call's connection, once it is up.
+  async callStats(): Promise<Iterable<unknown> | null> {
+    const pc = this.media?.peerConnection
+    if (pc?.connectionState !== 'connected') return null
+    try {
+      return [...(await pc.getStats()).values()]
+    } catch {
+      return null
+    }
+  }
+
   // The share's system audio was left out; see shareAudio.
   get audioNote(): boolean {
     return this.screen?.audioNote ?? false
