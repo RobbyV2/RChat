@@ -170,6 +170,7 @@ const RAN_AS: Record<string, string[]> = {
   chperm: ['lock_channel', 'unlock_channel'],
   channel: ['slowmode', 'rename_channel'],
   joins: ['pause_joins'],
+  purge: ['delete_older'],
 }
 
 const standingOf = (s: Summary, ik: string) => ({ bits: permsOf(s, ik), rank: rankOf(s, ik) })
@@ -186,7 +187,7 @@ const ranFor = (s: Summary, author: string, e: LogEvent, kinds: string[]) => {
   const p = standingOf(s, e.a)
   return kinds.some(kind => {
     const needs = needsOf(kind, s.rules) ?? assignBit(s.rules)
-    if (e.t === 'chperm' || e.t === 'channel' || e.t === 'joins')
+    if (e.t === 'chperm' || e.t === 'channel' || e.t === 'joins' || e.t === 'purge')
       return mayRunHere(a, p, needs, rules)
     if (to === null) return false
     const ranks = mayRun(

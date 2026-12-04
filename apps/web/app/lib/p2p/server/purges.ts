@@ -1,5 +1,7 @@
 import type { LogEvent } from '../../audit_format'
+import { isRecord } from '../../bytes'
 import { mayDelete } from '../acl/rules'
+import { type Via, viaField } from '../automation_via'
 import { getEvents } from '../dag'
 import { serverWire, type EventRecord } from '../db'
 import {
@@ -81,9 +83,10 @@ export async function purgeCount(
   return { held, more: cut || !!purge.range }
 }
 
-// Signs a purge of `ch`. Listed messages we may not delete are left out; a range is signed as
-// asked, and every device decides message by message what it may delete.
-export function purge(cx: ServerCtx, room: string, ch: string, req: PurgeReq) {
+// Signs a purge of `ch`, for the automation doc `via` when a runner signs it. Listed messages we
+// may not delete are left out; a range is signed as asked, and every device decides message by
+// message what it may delete.
+export function purge(cx: ServerCtx, room: string, ch: string, req: PurgeReq, via?: Via) {
   return cx.locked(room, async () => {
     const sum = cx.sumOf(room)
     if (!sum.channels[ch] || !cx.canViewCh(room, ch)) throw new ServerError('Channel not found')
@@ -95,7 +98,7 @@ export function purge(cx: ServerCtx, room: string, ch: string, req: PurgeReq) {
         .map(r => r.id)
       if (!ids.length) throw new ServerError(NONE_TEXT)
     }
-    const body = { ...purgeBody(ids ? { ...req, ids } : req), ch }
+    const body = { ...purgeBody(ids ? { ...req, ids } : req), ch, ...viaField(via) }
     if (!purgePaced(cx.db, cx.clock.now())) throw new ServerError(PURGE_PACE_TEXT)
     const id = await cx.emitNow(room, 'purge', () => body, { L: 'c' })
     for (const target of ids ?? []) {
@@ -158,6 +161,7 @@ export async function purgeLog(
       c: {
         ch,
         ...(p.thread ? { thread: p.thread } : {}),
+        ...(isRecord(w.c) && isRecord(w.c.via) ? { via: w.c.via } : {}),
         count: gone.length,
         more: cut || !!p.range,
         authors: authors.slice(0, PURGE_AUTHORS).map(([ik]) => ik),

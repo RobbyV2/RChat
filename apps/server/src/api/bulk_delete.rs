@@ -419,12 +419,11 @@ struct AuditPlace {
 
 fn audit_entry(
     place: &AuditPlace,
-    username: &str,
+    actor: &audit::Actor,
     tally: &Tally,
     total: i64,
     scope: &str,
 ) -> audit::Entry {
-    let actor = audit::Actor::recorded(username, tally.staff);
     let (authors, more) = tally.details();
     let mut details = audit::Details::new()
         .channel(&place.channel)
@@ -435,13 +434,33 @@ fn audit_entry(
     if scope.starts_with('t') {
         details = details.set("thread", true);
     }
-    audit::Entry::new(&place.server, &actor, audit::Action::MessageBulkDelete)
+    audit::Entry::new(&place.server, actor, audit::Action::MessageBulkDelete)
         .target(audit::Target::with_id(
             audit::TargetKind::Channel,
             place.channel.id,
             Some(&place.channel.name),
         ))
         .details(details)
+}
+
+/// The one entry of messages an automation deleted from a channel of `server` in a run: how many
+/// of each author's, by `actor`.
+pub(crate) fn deleted_by_automation(
+    server: &str,
+    channel: audit::ChannelRef,
+    actor: &audit::Actor,
+    authors: &BTreeMap<String, i64>,
+) -> audit::Entry {
+    let mut tally = Tally::default();
+    for (name, n) in authors {
+        tally.add(name, *n);
+    }
+    let place = AuditPlace {
+        server: server.to_string(),
+        channel,
+    };
+    let total = tally.count();
+    audit_entry(&place, actor, &tally, total, "c")
 }
 
 async fn audit_place(db: &Db, channel_id: Option<i64>) -> Result<Option<AuditPlace>, ApiError> {
@@ -902,9 +921,10 @@ async fn delete_ids(
     if let Some(at) = &audit_at
         && tally.count() > 0
     {
+        let actor = audit::Actor::recorded(&user.username, tally.staff);
         audit::record(
             &mut tx,
-            audit_entry(at, &user.username, &tally, gone.len() as i64, scope_tag),
+            audit_entry(at, &actor, &tally, gone.len() as i64, scope_tag),
         )
         .await?;
     }
@@ -1383,7 +1403,8 @@ async fn step(state: &AppState, id: i64) -> Result<bool, ApiError> {
     if let Some(at) = &audit_at
         && tally.count() > 0
     {
-        let entry = audit_entry(at, &username, &tally, deleted, &scope);
+        let actor = audit::Actor::recorded(&username, tally.staff);
+        let entry = audit_entry(at, &actor, &tally, deleted, &scope);
         match audit_id {
             Some(entry_id) => audit::rewrite(&mut tx, entry_id, entry).await?,
             None => {

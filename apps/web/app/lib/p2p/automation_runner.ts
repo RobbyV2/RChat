@@ -125,6 +125,7 @@ const NEEDS = new Map<string, number>([
   ['unlock_channel', CHANNELS],
   ['slowmode', CHANNELS],
   ['rename_channel', CHANNELS],
+  ['delete_older', CHANNELS | MESSAGES],
   // Kick, and Manage server for the room's `joins` register.
   ['pause_joins', KICK | SERVER],
 ])

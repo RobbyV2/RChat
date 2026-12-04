@@ -221,7 +221,7 @@ export type ActionKind =
 
 // What a runner does with one action of a doc: a moderation kind, a post or a change of roles,
 // channels or joins it carries out through the ops the room has, or one it skips.
-export type Carry = 'moderation' | 'post' | 'change' | 'not_built' | 'unknown'
+export type Carry = 'moderation' | 'post' | 'change' | 'cleanup' | 'not_built' | 'unknown'
 
 // What came of one action on this device.
 export type Carried = 'done' | 'skipped' | 'refused' | 'failed' | 'not_built' | 'unknown'
@@ -234,7 +234,7 @@ const never = (kind: never): Carry => {
 // What a runner does with one action of a doc. Kicks, bans, timeouts, holds, role strips,
 // message deletes and a guard's block (the deletion of what it matched); messages, replies,
 // thread starts, reactions and pins; roles given and taken, channel locks, slow mode and names,
-// and paused joins are carried out; the rest are not built on P2P yet.
+// and paused joins; and channel cleanups are carried out; the rest are not built on P2P yet.
 export const carry = (kind: string): Carry => {
   const k = kind as ActionKind
   switch (k) {
@@ -273,6 +273,7 @@ export const carry = (kind: string): Carry => {
     case 'pause_joins':
       return 'change'
     case 'delete_older':
+      return 'cleanup'
     case 'require_approval':
       return 'not_built'
     case 'counter_add':

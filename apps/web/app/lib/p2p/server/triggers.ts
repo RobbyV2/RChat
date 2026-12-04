@@ -28,6 +28,13 @@ import { assembled, memberRole, waits } from './admission'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import {
+  carryCleanup,
+  cleanupActions,
+  cleanupDue,
+  type CleanupRun,
+  mayCarryCleanup,
+} from './cleanup_runs'
+import {
   carryChange,
   changeActions,
   changeDone,
@@ -352,7 +359,8 @@ const allowedOf =
     me: string,
     run: (s: Summary) => ModRun,
     post: (s: Summary) => PostRun,
-    change: (s: Summary) => ChangeRun
+    change: (s: Summary) => ChangeRun,
+    clean: (s: Summary) => CleanupRun
   ) =>
   (s: Summary) => {
     const body = doc.doc.body
@@ -371,12 +379,14 @@ const allowedOf =
     const r = run(s)
     const p = post(s)
     const c = change(s)
+    const k = clean(s)
     return (
       covers(doc.author) &&
       covers(me) &&
       modActions(body).every(a => nothingFor(r, a) || mayCarry(r, a)) &&
       postActions(body).every(a => mayCarryPost(p, a)) &&
-      changeActions(body).every(a => mayCarryChange(c, a))
+      changeActions(body).every(a => mayCarryChange(c, a)) &&
+      cleanupActions(body).every(a => mayCarryCleanup(k, a))
     )
   }
 
@@ -402,6 +412,7 @@ export const turnOf = (
   const mods = modActions(doc.doc.body)
   const posts = postActions(doc.doc.body)
   const changes = changeActions(doc.doc.body)
+  const cleanups = cleanupActions(doc.doc.body)
   const toggles = togglesOf(cx.sumOf(room), changes, e.event.member?.name)
   const docs: Docs = facts.docs ?? { autos: [doc], onboarding: {} }
   const options = doc.doc.body.options
@@ -430,6 +441,7 @@ export const turnOf = (
     event: e.event,
     toggles,
   })
+  const clean = (s: Summary): CleanupRun => ({ s, author: doc.author, me: cx.me, doc: doc.doc.id })
   return {
     room,
     event: `${e.key}\n${doc.doc.id}`,
@@ -438,13 +450,14 @@ export const turnOf = (
     locked: isRecord(options) && options.locked === true,
     pausable: true,
     moderation: mods.length > 0 || changes.some(a => a.kind === 'pause_joins'),
-    allowed: allowedOf(doc, cx.me, run, post, change),
+    allowed: allowedOf(doc, cx.me, run, post, change, clean),
     eligible: managesHere,
     done: async s => {
-      if (!mods.length && !posts.length && !changes.length) return false
+      if (!mods.length && !posts.length && !changes.length && !cleanups.length) return false
       for (const a of mods) if (!(await effectOf(cx, run(s), room, a))) return false
       for (const a of posts) if (!(await postDone(cx, room, docs, post(s), a))) return false
       for (const a of changes) if (!changeDone(cx, room, change(s), a)) return false
+      for (const a of cleanups) if ((await cleanupDue(cx, room, clean(s), a)).length) return false
       return true
     },
     act: async () => {
@@ -453,15 +466,18 @@ export const turnOf = (
         const mod = mods.find(m => m.aid === a.aid)
         const posted = posts.find(p => p.aid === a.aid)
         const changed = changes.find(c => c.aid === a.aid)
+        const cleaned = cleanups.find(c => c.aid === a.aid)
         const how: Carried = mod
           ? await carryOut(cx, room, run(cx.sumOf(room)), mod, doc.doc.id)
           : posted
             ? await carryPost(cx, room, docs, post(cx.sumOf(room)), posted)
             : changed
               ? await carryChange(cx, room, change(cx.sumOf(room)), changed)
-              : carry(a.kind) === 'unknown'
-                ? 'unknown'
-                : 'not_built'
+              : cleaned
+                ? await carryCleanup(cx, room, clean(cx.sumOf(room)), cleaned)
+                : carry(a.kind) === 'unknown'
+                  ? 'unknown'
+                  : 'not_built'
         carried.push({ ...a, carried: how })
       }
       const ran = { automation: doc.doc.id, event: e.key, verdict, carried }

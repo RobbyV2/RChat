@@ -111,7 +111,7 @@ describe('what a runner changes', () => {
     ])
       expect(carry(kind)).toBe('change')
     expect(carry('require_approval')).toBe('not_built')
-    expect(carry('delete_older')).toBe('not_built')
+    expect(carry('delete_older')).toBe('cleanup')
     const actions = changeActions({
       actions: [
         { aid: 'a', type: 'add_role', role: 'fans' },
