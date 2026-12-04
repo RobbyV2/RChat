@@ -211,6 +211,17 @@ pub async fn issue(state: &AppState, gid: &str, now: i64) -> Result<Vec<i64>, Ap
                     continue;
                 };
                 let data: Vec<u8> = kp.try_get(1)?;
+                // A KeyPackage of another ciphersuite can join no group made now: it is used up
+                // here, so the device's next one is tried and the device tops up.
+                if !rchat_e2ee::ds::current_key_package(&data) {
+                    let kp_ref: String = kp.try_get(0)?;
+                    sqlx::query("DELETE FROM e2ee_keypackages WHERE device_id = $1 AND ref = $2")
+                        .bind(&device)
+                        .bind(&kp_ref)
+                        .execute(db)
+                        .await?;
+                    continue;
+                }
                 let Ok((proposed, kp_ref)) = view.add_proposal(&data, &keys.signer) else {
                     continue;
                 };

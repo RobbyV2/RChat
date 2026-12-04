@@ -3,7 +3,9 @@
 use rchat_e2ee::Error;
 use rchat_e2ee::client::{CommitOut, Device, Gid, Incoming};
 use rchat_e2ee::codec::{Audience, Identity, Kind, RChatGroup};
-use rchat_e2ee::ds::{DsSigner, Proposed, View, check_key_package, trim_welcome};
+use rchat_e2ee::ds::{
+    DsSigner, Proposed, View, check_key_package, current_key_package, trim_welcome,
+};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const GID: Gid = [7; 16];
@@ -309,7 +311,7 @@ fn welcome_trims_per_recipient() {
             part.len(),
             whole.len()
         );
-        assert!((400..=480).contains(&part.len()), "{}", part.len());
+        assert!((1550..=1700).contains(&part.len()), "{}", part.len());
         // A part for another device does not open.
         let other = &parts
             .iter()
@@ -452,7 +454,12 @@ fn key_package_checks() {
     assert_eq!(info.signature_pub, bob.signature_pub().unwrap());
     assert_eq!(info.not_after - info.not_before, 57 * 86_400);
     assert!(!info.last_resort);
-    assert_eq!(info.r#ref.len(), 32);
+    assert_eq!(info.r#ref.len(), 48);
+    assert!(current_key_package(&kp));
+    let classical = foreign::classical();
+    assert!(!current_key_package(&classical));
+    assert!(check_key_package(&classical).is_err());
+    assert!(!current_key_package(&kp[..kp.len() - 1]));
 
     assert!(matches!(
         bob.key_packages(1, false, now(), 90),
@@ -487,10 +494,11 @@ fn key_package_checks() {
 mod foreign {
     use openmls::prelude::tls_codec::Serialize as _;
     use openmls::prelude::{
-        BasicCredential, Capabilities, Ciphersuite, CredentialWithKey, KeyPackage,
+        BasicCredential, Capabilities, Ciphersuite, CredentialType, CredentialWithKey,
+        ExtensionType, KeyPackage, ProtocolVersion,
     };
     use openmls_basic_credential::SignatureKeyPair;
-    use rchat_e2ee::profile::{Provider, SUITE, capabilities};
+    use rchat_e2ee::profile::{Provider, RCHAT_EXT, SUITE, capabilities};
 
     fn build(suite: Ciphersuite, caps: Capabilities, identity: &[u8]) -> Vec<u8> {
         let provider = Provider::default();
@@ -513,6 +521,19 @@ mod foreign {
     pub fn other_suite() -> Vec<u8> {
         let suite = Ciphersuite::MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519;
         build(suite, Capabilities::default(), NAME)
+    }
+
+    /// A KeyPackage of the classical suite a device made before the profile's suite changed.
+    pub fn classical() -> Vec<u8> {
+        let suite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+        let caps = Capabilities::new(
+            Some(&[ProtocolVersion::Mls10]),
+            Some(&[suite]),
+            Some(&[ExtensionType::Unknown(RCHAT_EXT), ExtensionType::LastResort]),
+            Some(&[]),
+            Some(&[CredentialType::Basic]),
+        );
+        build(suite, caps, NAME)
     }
 
     pub fn no_binding() -> Vec<u8> {

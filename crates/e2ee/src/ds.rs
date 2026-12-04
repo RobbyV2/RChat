@@ -468,6 +468,16 @@ fn key_package(kp: &[u8]) -> Result<(KeyPackage, KpInfo), Error> {
 
 /// Checks a KeyPackage as a device uploads it: the suite, the lifetime and its range, the leaf
 /// signature, the credential, and the group binding among its capabilities.
+/// Whether a stored KeyPackage is of the profile's ciphersuite. One that is not can join no
+/// group made now.
+pub fn current_key_package(kp: &[u8]) -> bool {
+    let crypto = openmls_rust_crypto::RustCrypto::default();
+    KeyPackageIn::tls_deserialize_exact(kp)
+        .ok()
+        .and_then(|package| package.validate(&crypto, ProtocolVersion::Mls10).ok())
+        .is_some_and(|package| package.ciphersuite() == SUITE)
+}
+
 pub fn check_key_package(kp: &[u8]) -> Result<KpInfo, Error> {
     key_package(kp).map(|(_, info)| info)
 }

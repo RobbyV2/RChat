@@ -1,4 +1,7 @@
 //! The MLS profile: one ciphersuite, one group configuration, and the lifetimes of KeyPackages.
+//!
+//! The ciphersuite exchanges keys with X-Wing (X25519 and ML-KEM-768) and encrypts with
+//! AES-256-GCM, so messages recorded today stay private against a quantum computer.
 
 use openmls::prelude::{
     BasicCredential, Capabilities, Ciphersuite, CredentialType, Extension, ExtensionType,
@@ -9,7 +12,7 @@ use openmls::prelude::{
 
 use crate::Error;
 
-pub const SUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+pub const SUITE: Ciphersuite = Ciphersuite::MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519;
 /// The private extension type that binds a group to its space.
 pub const RCHAT_EXT: u16 = 0xF2A0;
 /// The library caps a leaf lifetime range at 84 days plus an hour; a day of it is the backdating.
