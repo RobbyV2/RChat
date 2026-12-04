@@ -585,10 +585,7 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         return Ok(RunOutcome::Done);
     }
     if !resume.later
-        && !matches!(
-            phase,
-            Phase::Queued | Phase::Join | Phase::Press | Phase::Panel
-        )
+        && !matches!(phase, Phase::Queued | Phase::Join | Phase::Press)
         && let Some(metered) = Box::pin(metered(state, &server, job, body, now)).await?
     {
         return Ok(metered);

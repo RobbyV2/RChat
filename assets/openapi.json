@@ -33224,7 +33224,7 @@
           "Servers"
         ],
         "summary": "Post a role panel",
-        "description": "Posts the automation's role panel in the channel its `post_panel` action names, its buttons or\nmenu from the panel, as the automation, and takes away the panel it posted there before. Needs\nManage automations, and an automation that is on with a role panel. Answers 404 while the\nsite has automations off. Strict rate-limit bucket.",
+        "description": "Posts the automation's role panel in the channel its `post_panel` action names, its buttons or\nmenu from the panel, as the automation, and takes away the panel it posted there before. Needs\nManage automations and every permission the automation uses, and an automation that is on\nwith a role panel; a locked one only for the server's creator, or with no creator Delete\nserver holders. The post counts against the automation's posting buckets. Answers 404 while\nthe site has automations off. Strict rate-limit bucket.",
         "operationId": "post_role_panel",
         "parameters": [
           {
@@ -33288,7 +33288,7 @@
             }
           },
           "403": {
-            "description": "Missing Manage automations, or the built-in server",
+            "description": "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server",
             "content": {
               "application/json": {
                 "schema": {

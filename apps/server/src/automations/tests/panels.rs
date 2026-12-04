@@ -26,6 +26,17 @@ async fn holds(w: &World, who: &str, role: i64) -> bool {
         == 1
 }
 
+fn locked_body(fans: i64, general: i64, locked: bool) -> String {
+    json!({
+        "name": "Roles",
+        "options": {"locked": locked},
+        "trigger": {"type": "component", "panel": "roles"},
+        "actions": [{"aid": "p", "type": "post_panel", "channel": general, "text": "Pick your roles"}],
+        "kit": {"kit": "role_panel", "mode": {"kind": "toggle"}, "roles": [{"role": fans, "label": "Fans"}], "style": "buttons"}
+    })
+    .to_string()
+}
+
 #[tokio::test]
 async fn a_posted_role_panel_gives_its_roles_and_posting_again_replaces_it() {
     for w in worlds("panels_post").await {
@@ -54,6 +65,18 @@ async fn a_posted_role_panel_gives_its_roles_and_posting_again_replaces_it() {
             panic!("carol doesn't manage automations");
         };
         assert_eq!(e.status().as_u16(), 403);
+        let lock = |on: bool| {
+            format!("UPDATE automations SET body = $1 WHERE id = {id}")
+                .replace("$1", &format!("'{}'", locked_body(fans, w.general, on)))
+        };
+        exec(w.db(), &lock(true)).await;
+        w.state.automations.cache.forget("club");
+        let Err(e) = post("bob").await else {
+            panic!("bob manages automations but the panel is locked");
+        };
+        assert_eq!(e.status().as_u16(), 403);
+        exec(w.db(), &lock(false)).await;
+        w.state.automations.cache.forget("club");
         let _ = post("alice").await.expect("alice posts it");
         let first = panel_posts(&w, id).await;
         assert_eq!(first.len(), 1);
