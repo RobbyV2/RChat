@@ -15,6 +15,8 @@ import { api, home } from './home_instance'
 import { client } from '../client/client'
 import { parseBook, type Book } from '../client/book'
 import { EMPTY_NOTIFY } from '../notify'
+import { shortcutLabel } from '../shortcuts'
+import { bindLabel, defaultBinds } from '../voice_input'
 
 import type { PaletteCommand } from '../palette'
 import { buildSections, flatItems, type ResultCtx } from '../palette_results'
@@ -443,13 +445,15 @@ const SELECTION_IDS = [
   'selection_exit',
 ]
 
+const selectHint = shortcutLabel('Mod+Shift+S')
+const binds = defaultBinds()
 const LOOKS = [
   ['home', 'Go home', 'navigation', 'House', '', '', ''],
   ['inbox', 'Open inbox', 'commands', 'Inbox', '', '', ''],
   ['mark_read_here', 'Mark #general as read', 'commands', 'Check', '', '', ''],
   ['jump_unread', 'Jump to first unread', 'commands', 'AtSign', '', '', ''],
   ['jump_present', 'Jump to present', 'commands', 'CheckCheck', '', '', ''],
-  ['select', 'Select messages', 'commands', 'SquareCheck', '', 'Mod+Shift+S', ''],
+  ['select', 'Select messages', 'commands', 'SquareCheck', '', selectHint, ''],
   ['pins', 'Show pinned messages', 'commands', 'Pin', '', '', ''],
   ['open_threads', 'Show threads', 'commands', 'MessagesSquare', '', '', ''],
   ['copy_link_here', 'Copy Channel Link', 'commands', 'Link', '', '', ''],
@@ -468,7 +472,15 @@ const LOOKS = [
   ['leave_server', 'Leave this server', 'commands', 'LogOut', '', '', 'danger'],
   ['poll', 'Create poll', 'commands', 'ChartColumn', '', '', ''],
   ['embed', 'Create embed', 'commands', 'PanelTop', '', '', ''],
-  ['switch_account', 'Switch account', 'navigation', 'Command', '', 'Mod+Shift+L', ''],
+  [
+    'switch_account',
+    'Switch account',
+    'navigation',
+    'Command',
+    '',
+    bindLabel(binds.accounts[0]),
+    '',
+  ],
   ['manage_accounts', 'Manage accounts', 'commands', 'Command', '', '', ''],
   ['mark_all_read', 'Mark everything as read', 'commands', 'CheckCheck', '', 'Shift+Escape', ''],
   ['mark_dms_read', 'Mark all DMs as read', 'commands', 'Check', '', '', ''],
@@ -545,8 +557,8 @@ const OTHER_LOOKS: Record<string, string[][]> = {
     ['untimeout_s_bob', 'Remove timeout: Bobby', 'commands', 'TimerOff', '', '', 'name'],
     ['hangup', 'Leave call', 'commands', 'Phone', '', '', 'danger'],
     ['leave_voice', 'Leave voice channel', 'commands', 'Phone', '', '', 'danger'],
-    ['mute_mic', 'Toggle microphone', 'commands', 'Phone', '', '', ''],
-    ['deafen', 'Toggle deafen', 'commands', 'Phone', '', '', ''],
+    ['mute_mic', 'Toggle microphone', 'commands', 'Phone', '', bindLabel(binds.toggleMute[0]), ''],
+    ['deafen', 'Toggle deafen', 'commands', 'Phone', '', bindLabel(binds.toggleDeafen[0]), ''],
   ],
   mutedState: [
     ['unmute_here', 'Unmute this channel', 'commands', 'Bell', '', '', ''],
@@ -907,7 +919,7 @@ test('every pinned palette command id is offered (usage counts key on them)', ()
 test('titles, hints and danger of the rows', () => {
   const byId = rowsById(channelState())
   expect(byId.mark_read_here.title).toBe('Mark #general as read')
-  expect(byId.select.hint).toBe('Mod+Shift+S')
+  expect(byId.select.hint).toBe(selectHint)
   expect(byId.mark_all_read.hint).toBe('Shift+Escape')
   expect(byId.untimeout_s_bob).toMatchObject({ title: 'Remove timeout: Bob', name: true })
   expect(byId.leave_server.danger).toBe(true)
