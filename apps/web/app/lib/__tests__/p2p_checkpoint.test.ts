@@ -3,11 +3,13 @@ import {
   conflicting,
   parseTransfer,
   recordOf,
+  signCheckpoint,
   signedBytes,
   type Checkpoint,
   type Transfer,
 } from '../p2p/acl/checkpoint'
-import { BOT, P, type AclEv, type Cls, type Rec } from '../p2p/acl/rules'
+import { BOT, P, RULES_VERSION, type AclEv, type Cls, type Rec } from '../p2p/acl/rules'
+import { rivalKey } from './p2p_net'
 import { sameSummary } from '../p2p/acl/summary'
 import { AclRoom, IMPL } from '../p2p/acl_room'
 import { restoreForm, type Signed } from '../p2p/acl_room_checkpoint'
@@ -105,6 +107,25 @@ const verifyAll = (r: AclRoom, now: number) => {
 }
 
 describe('checkpoints', () => {
+  test("in a server of rules 6 a joiner adopts a checkpoint only under the signing owner's hybrid key its genesis entry names", () => {
+    const w = ServerWorld.create('O', { rules: RULES_VERSION })
+    w.channel('O')
+    w.join('O', 'M')
+    w.ok('M', 'mark')
+    const O = w.who('O')
+    const base = transferOf(w.room, w.wires, O.a, O)
+    expect(joiner(w).adoptCheckpoint(wire(base))).toBe('sig')
+    const { sig: _s, isig: _i, ikh: _k, ...body } = base.cp
+    const rival = rivalKey(O.ik, newKeyPair())
+    const forged = { ...base.cp, isig: b64u(rival.signs(signedBytes(body))), ikh: b64u(rival.key) }
+    expect(joiner(w).adoptCheckpoint(wire({ ...base, cp: forged }))).toBe('sig')
+    const j = joiner(w)
+    expect(
+      j.adoptCheckpoint(wire({ ...base, cp: signCheckpoint(body, O, RULES_VERSION) }))
+    ).toBeNull()
+    expect(verifyAll(j, w.now).state).toBe('verified')
+  })
+
   test('checkpoint: a joiner adopts at once from the packed states, shows the frontier state, and background verification agrees', () => {
     const { w } = universe()
     const O = w.who('O')

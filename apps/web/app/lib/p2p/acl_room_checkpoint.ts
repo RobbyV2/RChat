@@ -21,15 +21,7 @@ import {
 } from './acl/checkpoint'
 import type { EvalResult } from './acl/facts'
 import type { Ix } from './acl/reach'
-import {
-  aclContentOk,
-  knownRules,
-  ownersOf,
-  type AclEv,
-  type Cls,
-  type Rank,
-  type Rec,
-} from './acl/rules'
+import { aclContentOk, knownRules, type AclEv, type Cls, type Rank, type Rec } from './acl/rules'
 import { canonicalSummary, type Summary } from './acl/summary'
 import type { ContentEv } from './acl/visibility'
 import { aclEvOf, claimedId2, unsigned2, validate2, type CheckedWire2 } from './event_v2'
@@ -162,7 +154,7 @@ export function adopt(
   const genesis = aclEvOf(g.id, g.wire)
   const rules = genesis.c.rules
   if (!knownRules(rules)) return 'shape'
-  const why = checkTransfer(x, ownersOf(genesis.c), srv, impl)
+  const why = checkTransfer(x, genesis.c.owners ?? [], srv, impl, rules)
   if (why) return why
   const evs: AclEv[] = [genesis]
   const sigs = new Map([[g.id, g.wire.sig]])

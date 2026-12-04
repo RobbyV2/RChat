@@ -1,11 +1,22 @@
 import { sha256, sha256Parts } from '../../crypto/hash'
 import { b64u, fromB64u, utf8 } from '../canonical'
-import { isKeyId, verify } from '../keys'
+import {
+  hybridKeyOf,
+  hybridSign,
+  identityTexts,
+  isHybridSig,
+  isKeyId,
+  pinDigest,
+  sign,
+  verify,
+  verifyHybridSig,
+  type KeyPair,
+} from '../keys'
 import type { AclState } from './cache'
 import type { EvalResult, RSet } from './facts'
 import { bitsIn, CB, ordRank, ordsIn, packedResult, type Bits, type Packed } from './packed'
 import type { Ix } from './reach'
-import { rkey, type Cls, type Rank, type Rec } from './rules'
+import { quantumRules, rkey, type Cls, type Owner, type Rank, type Rec } from './rules'
 
 // The checkpoint artifact: what an owner's device signs so a joiner can show a server's state
 // before it has admitted the history itself. It changes no rule and no result. Every event of
@@ -58,6 +69,27 @@ export interface Checkpoint {
   signer: string
   dev: string
   sig: string
+  // In a server of rules 6, the signing owner's hybrid signature and key, whose digest is the
+  // owner's genesis entry `ikd`: a joiner trusts what it adopts under that key.
+  isig?: string
+  ikh?: string
+}
+
+export type CheckpointBody = Omit<Checkpoint, 'sig' | 'isig' | 'ikh'>
+
+// A checkpoint signed by the owner's device, and from rules 6 by the owner's identity.
+export const signCheckpoint = (
+  c: CheckpointBody,
+  author: { ik: KeyPair; dk: KeyPair },
+  rules: unknown
+): Checkpoint => {
+  const bytes = signedBytes(c)
+  const cp: Checkpoint = { ...c, sig: b64u(sign(author.dk.sk, bytes)) }
+  if (quantumRules(rules)) {
+    cp.isig = b64u(hybridSign(author.ik.sk, bytes))
+    cp.ikh = identityTexts(author.ik).h
+  }
+  return cp
 }
 
 // An event's admission record without its admission state. Infinite ranks travel as +-2^53.
@@ -155,7 +187,7 @@ export const hdrsDigest = (ids: readonly string[]) => digest(JSON.stringify([...
 export const sumDigest = (canonical: string) => digest(canonical)
 
 // The bytes signed: the tag, then the content in a fixed order.
-export const signedBytes = (c: Omit<Checkpoint, 'sig'>) =>
+export const signedBytes = (c: CheckpointBody) =>
   utf8(
     CHECKPOINT_TAG +
       JSON.stringify([
@@ -493,6 +525,7 @@ const cpOk = (c: unknown): c is Checkpoint => {
     isStrs(q.frontier) &&
     Number.isSafeInteger(q.count) &&
     [q.recs, q.front, q.hdrs, q.sum, q.signer, q.dev, q.sig].every(v => typeof v === 'string') &&
+    [q.isig, q.ikh].every(v => v === undefined || typeof v === 'string') &&
     Number.isSafeInteger(q.impl)
   )
 }
@@ -530,20 +563,24 @@ const inRange = (t: Transfer) => {
 
 // The checks before adopting, but the records digest (it takes the events' signatures) and the
 // signing device (its binding and liveness): of this evaluator version, a genesis owner signed
-// for server `srv`, the signature verifies, the ids are `count` in id order with the frontier
-// among them, and the frontier state and headers match their digests.
+// for server `srv` of `rules`, the signatures verify (from rules 6 the owner's under the key its
+// genesis entry names), the ids are `count` in id order with the frontier among them, and the
+// frontier state and headers match their digests.
 export function checkTransfer(
   t: Transfer,
-  owners: readonly string[],
+  owners: readonly Owner[],
   srv: string,
-  impl: number
+  impl: number,
+  rules: unknown
 ): CpRefusal | null {
   const { cp } = t
   if (cp.impl !== impl) return 'impl'
   if (cp.srv !== srv) return 'srv'
-  if (!owners.includes(cp.signer)) return 'signer'
+  const owner = owners.find(o => o.ik === cp.signer)
+  if (!owner) return 'signer'
   if (!isKeyId(cp.dev)) return 'sig'
   if (!signedBy(cp)) return 'sig'
+  if (quantumRules(rules) && !ownerSigned(cp, owner)) return 'sig'
   const ids = t.ids
   for (let i = 1; i < ids.length; i++) if (ids[i - 1] >= ids[i]) return 'records'
   if (ids.length !== cp.count || !cp.frontier.every(f => bsearch(ids, f) >= 0)) return 'frontier'
@@ -556,6 +593,20 @@ export function checkTransfer(
 const signedBy = ({ sig, ...rest }: Checkpoint) => {
   try {
     return verify(fromB64u(rest.dev), signedBytes(rest), fromB64u(sig))
+  } catch {
+    return false
+  }
+}
+
+const ownerSigned = (cp: Checkpoint, owner: Owner) => {
+  const key = hybridKeyOf(owner.ik, cp.ikh)
+  try {
+    return (
+      !!key &&
+      owner.ikd === pinDigest(key) &&
+      isHybridSig(cp.isig) &&
+      verifyHybridSig(key, signedBytes(cp), fromB64u(cp.isig))
+    )
   } catch {
     return false
   }

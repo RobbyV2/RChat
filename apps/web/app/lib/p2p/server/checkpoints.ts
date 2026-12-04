@@ -1,11 +1,10 @@
-import { signedBytes, type Checkpoint } from '../acl/checkpoint'
+import { signCheckpoint, type CheckpointBody } from '../acl/checkpoint'
 import { IMPL } from '../acl_room'
 import type { Verify } from '../acl_room_checkpoint'
-import { b64u } from '../canonical'
 import { putAdopted } from '../dag'
 import { serverWire } from '../db'
 import type { CheckedWire2, WireV2 } from '../event_v2'
-import { keyId, sign } from '../keys'
+import { keyId } from '../keys'
 import type { CpServing } from '../sync'
 import type { ServerCtx } from './context'
 import { report, retryReports } from './reports'
@@ -299,7 +298,7 @@ async function build(cx: ServerCtx, room: string, key: string) {
   if (!signed) return
   const { form, sum } = signed
   if (!form.order.every(id => rows.has(id))) return
-  const c: Omit<Checkpoint, 'sig'> = {
+  const c: CheckpointBody = {
     v: 2,
     srv: room,
     frontier: form.frontier,
@@ -313,7 +312,7 @@ async function build(cx: ServerCtx, room: string, key: string) {
     dev: keyId(author.dk.pk),
   }
   const json = JSON.stringify({
-    cp: { ...c, sig: b64u(sign(author.dk.sk, signedBytes(c))) },
+    cp: signCheckpoint(c, author, cx.sumOf(room).rules),
     events: form.order.map(id => serverWire(rows.get(id)!)),
     ids: form.ids,
     recs: form.recs,

@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { recsDigest, signedBytes, type Checkpoint, type Transfer } from '../p2p/acl/checkpoint'
-import { b64u } from '../p2p/canonical'
+import {
+  recsDigest,
+  signCheckpoint,
+  type CheckpointBody,
+  type Transfer,
+} from '../p2p/acl/checkpoint'
 import { claimedId2, type WireV2 } from '../p2p/event_v2'
 import type { Message } from '../p2p/frames'
-import { sign } from '../p2p/keys'
+import { RULES_VERSION } from '../p2p/acl/rules'
 import type { Session } from '../p2p/session'
 import type { ServerCtx } from '../p2p/server/context'
 import * as checkpoints from '../p2p/server/checkpoints'
@@ -147,9 +151,9 @@ describe('joining through a checkpoint', () => {
     const k = t.recs.findIndex(r => r.cls !== 'D' && r.depth < 0)
     t.recs[k] = { ...t.recs[k], depth: t.recs[k].depth - 1 }
     const author = a.node.author()!
-    const { sig: _s, ...rest } = t.cp
+    const { sig: _s, isig: _i, ikh: _k, ...rest } = t.cp
     const sigs = new Map(t.events.map(e => [claimedId2(e), (e as WireV2).sig]))
-    const c2: Omit<Checkpoint, 'sig'> = {
+    const c2: CheckpointBody = {
       ...rest,
       recs: recsDigest(
         t.ids,
@@ -158,7 +162,7 @@ describe('joining through a checkpoint', () => {
         t.packed
       ),
     }
-    t.cp = { ...c2, sig: b64u(sign(author.dk.sk, signedBytes(c2))) }
+    t.cp = signCheckpoint(c2, author, RULES_VERSION)
     const json = JSON.stringify(t)
     // Served in parts of the size it had (a server's checkpoint spans more than one).
     const part = served.chunk(room, 0)!.data.length
