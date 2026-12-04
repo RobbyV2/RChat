@@ -9,7 +9,8 @@ import {
   importedText,
   keysFileName,
 } from '../../lib/e2ee/keys_file'
-import { Cancelled, fastKdf, percent, whileSlow } from '../../lib/p2p/transfer'
+import { ready as cryptoReady } from '../../lib/crypto/load'
+import { Cancelled, whileSlow } from '../../lib/p2p/transfer'
 import { sharing } from '../../lib/platform'
 import { time } from '../../lib/platform/time'
 import { errorText } from '../../lib/slices/ctx'
@@ -24,31 +25,17 @@ import { Chips, Dialog, FieldError, fieldCls } from '../ui'
 // The key derivation runs while the dialog is open; `stop` cancels it.
 const useKdf = () => {
   const ctl = useRef<AbortController | null>(null)
-  const [part, setPart] = useState<number | null>(null)
   const [late, setLate] = useState(false)
   useEffect(() => {
-    void fastKdf()
+    void cryptoReady().catch(() => {})
     return () => ctl.current?.abort()
   }, [])
-  const run = async <T,>(
-    work: (w: { progress: (p: number) => void; signal: AbortSignal }) => Promise<T>
-  ) => {
+  const run = async <T,>(work: (w: { signal: AbortSignal }) => Promise<T>) => {
     const c = new AbortController()
     ctl.current = c
-    setPart(null)
-    try {
-      return await whileSlow(work({ progress: setPart, signal: c.signal }), setLate)
-    } finally {
-      setPart(null)
-    }
+    return whileSlow(work({ signal: c.signal }), setLate)
   }
-  const progress =
-    part !== null ? (
-      <p role="status" className="text-xs text-on-surface-variant tabular-nums">
-        {percent(part)}
-      </p>
-    ) : null
-  return { run, stop: () => ctl.current?.abort(), slow: late ? <SlowNote /> : null, progress }
+  return { run, stop: () => ctl.current?.abort(), slow: late ? <SlowNote /> : null }
 }
 
 export function ExportKeys({ onClose }: { onClose: () => void }) {
@@ -113,7 +100,6 @@ export function ExportKeys({ onClose }: { onClose: () => void }) {
                 Include my account key
               </Row>
             )}
-            {kdf.progress}
             {kdf.slow}
             <FieldError message={error} />
             <Row gap="sm" justify="end">
@@ -197,7 +183,6 @@ export function ImportKeys({ onClose }: { onClose: () => void }) {
               aria-label="Passphrase"
               className={fieldCls}
             />
-            {kdf.progress}
             {kdf.slow}
             <FieldError message={error} />
             <Row gap="sm" justify="end">

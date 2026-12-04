@@ -21,7 +21,7 @@ import { addExports, localKeys, openStore, readExports, readMarks, wipe } from '
 import { E2EE_MODULE, type E2eeWasm } from '../e2ee/wasm'
 import { fromB64u, utf8 } from '../p2p/canonical'
 import type { Kdf } from '../p2p/section'
-import { fastKdf, passKey, slowKdf, TransferError, WRONG_PASS } from '../p2p/transfer'
+import { passKey, passwordKey, TransferError, WRONG_PASS } from '../p2p/transfer'
 import { built } from './helpers/perms'
 
 const DIR = join(
@@ -122,12 +122,16 @@ const depsOf = (mls: Mls): KeysDeps => ({ mls, kdf: SMALL, bounds: LOOSE })
 const textOf = (b: Blob) => b.text()
 
 describe('V15', () => {
-  test('the passphrase key, in WebAssembly and in JavaScript', async () => {
-    const password = utf8(v15.in.passphrase)
+  test('the passphrase key, on the page and in a worker', async () => {
     const salt = fromB64u(v15.in.salt)
-    expect(hex(await slowKdf(password, salt, v15.in.kdf))).toBe(v15.out.key)
-    const fast = await fastKdf(true)
-    expect(hex(await fast!(utf8(v15.in.passphrase), salt, v15.in.kdf))).toBe(v15.out.key)
+    expect(hex(await passwordKey(utf8(v15.in.passphrase), salt, v15.in.kdf, {}, null))).toBe(
+      v15.out.key
+    )
+    const spawn = () =>
+      new Worker(new URL('../p2p/p2p.worker.ts', import.meta.url), { type: 'module' })
+    expect(hex(await passwordKey(utf8(v15.in.passphrase), salt, v15.in.kdf, {}, spawn))).toBe(
+      v15.out.key
+    )
   })
 
   test('what the file binds, and its sealed text', async () => {

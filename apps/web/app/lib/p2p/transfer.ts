@@ -1,8 +1,9 @@
 import { hkdf } from '../crypto/kdf'
 import { isRecord } from '../bytes'
-import { capabilities } from '../platform'
-import { eachPercent, type KdfJob, type KdfReply } from './kdf_job'
-import { argon2idAsync } from '@noble/hashes/argon2.js'
+import { argon2id } from '../crypto/kdf'
+import { ready } from '../crypto/load'
+import { rulesBase } from '../perms_load'
+import type { KdfJob, KdfReply } from './kdf_job'
 import {
   b64u,
   bytesOf,
@@ -124,7 +125,7 @@ export const kdfBounds = (t: Tl): KdfBounds => ({
   max: { m: t.kdfMaxM, t: t.kdfMaxT, p: t.kdfMaxP },
 })
 
-// Shown while the key is made in JavaScript, once that has run `SLOW_AFTER` ms.
+// Shown while the passphrase key is being made, once that has run `SLOW_AFTER` ms.
 export const SLOW_KDF = 'This can take a minute or two on this device.'
 export const SLOW_AFTER = 2000
 
@@ -142,8 +143,6 @@ export const IMPORTED_HERE =
   'This file was already imported in this browser. Export again from the device you use now.'
 
 export class TransferError extends Error {}
-
-export const percent = (part: number) => `${Math.floor(part * 100)}%`
 
 // The user stopped the key derivation.
 export class Cancelled extends TransferError {
@@ -167,9 +166,8 @@ export const whileSlow = async <T>(
   }
 }
 
-// `progress` gets the part done (0 to 1) while the key is made in JavaScript; `signal` stops it.
+// `signal` stops the key while it is being made.
 export interface KdfWatch {
-  progress?: (part: number) => void
   signal?: AbortSignal
 }
 
@@ -224,32 +222,6 @@ export const passAad = (tag: string, kdf: Kdf, salt: string) =>
 
 const aad = (kdf: Kdf, salt: string) => passAad(AAD_TAG, kdf, salt)
 
-type Argon = (password: Uint8Array, salt: Uint8Array, kdf: Kdf) => Promise<Uint8Array>
-
-// The passphrase key is argon2id. It is made in WebAssembly, and where the page can't run that
-// or the module doesn't load, in JavaScript: the same parameters and the same key, only slower.
-// Null: this page makes it in JavaScript.
-export const fastKdf = (
-  wasm = capabilities().wasm,
-  load = () => import('hash-wasm')
-): Promise<Argon | null> =>
-  wasm
-    ? load().then(
-        ({ argon2id }) =>
-          (password, salt, kdf) =>
-            argon2id({
-              password,
-              salt,
-              parallelism: kdf.p,
-              iterations: kdf.t,
-              memorySize: kdf.m,
-              hashLength: 32,
-              outputType: 'binary',
-            }),
-        () => null
-      )
-    : Promise.resolve(null)
-
 // The worker could not be started; the page does the work itself.
 class NoWorker extends Error {}
 
@@ -262,8 +234,8 @@ const inWorker = (
   spawn: KdfSpawn,
   password: Uint8Array,
   salt: Uint8Array,
-  kdf: Kdf,
-  { progress, signal }: KdfWatch
+  kdf: Pick<Kdf, 'm' | 't' | 'p'>,
+  { signal }: KdfWatch
 ) =>
   new Promise<Uint8Array>((done, fail) => {
     if (signal?.aborted) return fail(new Cancelled())
@@ -284,7 +256,6 @@ const inWorker = (
     signal?.addEventListener('abort', stop)
     w.onmessage = (e: MessageEvent<KdfReply>) => {
       const m = e.data
-      if ('part' in m) return progress?.(m.part)
       end()
       if ('key' in m) done(m.key)
       else fail(new Error(m.err))
@@ -295,44 +266,35 @@ const inWorker = (
     }
     const job: KdfJob = {
       id: 1,
-      kdf: { password, salt, m: kdf.m, t: kdf.t, p: kdf.p, maxmem: kdf.m * 1024 },
+      kdf: { password, salt, m: kdf.m, t: kdf.t, p: kdf.p },
+      base: rulesBase(),
     }
     w.postMessage(job)
   })
 
-// Gives the page a turn every few milliseconds.
-const onPage = (
+// Where no worker starts: on the page, in one step.
+const onPage = async (
   password: Uint8Array,
   salt: Uint8Array,
-  kdf: Kdf,
-  { progress, signal }: KdfWatch
+  kdf: Pick<Kdf, 'm' | 't' | 'p'>,
+  { signal }: KdfWatch
 ) => {
-  const report = eachPercent(part => progress?.(part))
-  return argon2idAsync(password, salt, {
-    m: kdf.m,
-    t: kdf.t,
-    p: kdf.p,
-    dkLen: 32,
-    maxmem: kdf.m * 1024,
-    asyncTick: 8,
-    onProgress: part => {
-      if (signal?.aborted) throw new Cancelled()
-      report(part)
-    },
-  })
+  await ready()
+  if (signal?.aborted) throw new Cancelled()
+  return argon2id(password, salt, kdf.m, kdf.t, kdf.p, 32)
 }
 
-// The key in JavaScript: in a worker, so the page stays usable and the work can be stopped at
-// once; on the page itself where there is no worker.
-export const slowKdf = (
+// The passphrase key (argon2id, through the crypto module): in a worker, so the page stays
+// usable and the work can be stopped at once; on the page itself where there is no worker.
+export const passwordKey = (
   password: Uint8Array,
   salt: Uint8Array,
-  kdf: Kdf,
+  kdf: Pick<Kdf, 'm' | 't' | 'p'>,
   watch: KdfWatch = {},
   spawn: KdfSpawn | null = typeof window === 'undefined' || typeof Worker === 'undefined'
     ? null
     : kdfWorker
-) =>
+): Promise<Uint8Array> =>
   spawn
     ? inWorker(spawn, password, salt, kdf, watch).catch((e: unknown) => {
         if (e instanceof NoWorker) return onPage(password, salt, kdf, watch)
@@ -342,9 +304,8 @@ export const slowKdf = (
 
 const deriveRaw = async (pass: string, salt: Uint8Array, kdf: Kdf, watch?: KdfWatch) => {
   const password = utf8(nfc(pass))
-  const fast = await fastKdf()
   if (watch?.signal?.aborted) throw new Cancelled()
-  return fast ? fast(password, salt, kdf) : slowKdf(password, salt, kdf, watch)
+  return passwordKey(password, salt, kdf, watch)
 }
 
 const aesKey = (raw: Uint8Array) =>

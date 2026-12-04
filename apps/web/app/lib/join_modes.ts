@@ -3,7 +3,7 @@
 // room's `join_mode` register with its password.
 
 import { sha256 } from './crypto/hash'
-import { argon2idAsync } from '@noble/hashes/argon2.js'
+import { passwordKey } from './p2p/transfer'
 import type { JoinMode } from './api/gen'
 import { isRecord } from './bytes'
 import { b64u, bytesOf, fromB64u, randomBytes, utf8 } from './p2p/canonical'
@@ -125,12 +125,7 @@ export const roomJoinContent = (
 
 // The key `password` makes with the room's KDF settings: what a joiner sends.
 export const roomPasswordKey = (password: string, pw: Omit<RoomPassword, 'h'>) =>
-  argon2idAsync(utf8(password.normalize('NFC')), fromB64u(pw.salt), {
-    m: pw.m,
-    t: pw.t,
-    p: pw.p,
-    dkLen: 32,
-  })
+  passwordKey(utf8(password.normalize('NFC')), fromB64u(pw.salt), pw)
 
 const hashOf = (key: Uint8Array) => b64u(sha256(key))
 

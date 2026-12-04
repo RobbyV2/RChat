@@ -10,14 +10,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { client } from '../../lib/client/client'
 import { useStore } from '../../lib/store'
 import { type FilesPart, type Unlocked } from '../../lib/p2p/app'
-import {
-  Cancelled,
-  fastKdf,
-  percent,
-  summaryText,
-  whileSlow,
-  type P2pSection,
-} from '../../lib/p2p/transfer'
+import { ready as cryptoReady } from '../../lib/crypto/load'
+import { Cancelled, summaryText, whileSlow, type P2pSection } from '../../lib/p2p/transfer'
 import { fmtSize } from '../../lib/bytes'
 import { FieldError, fieldCls } from '../ui'
 import { PassphrasePair, SlowNote, type PassPair } from '../passphrase_fields'
@@ -71,10 +65,11 @@ function FilesOption({ value, onChange }: { value: boolean; onChange: (on: boole
   )
 }
 
-// Loads the WebAssembly key module once the user gets to the passphrase (`wanted`).
+// Loads the crypto module that makes the passphrase key once the user gets to the passphrase
+// (`wanted`).
 const usePreloadKdf = (wanted: boolean) =>
   useEffect(() => {
-    if (wanted) void fastKdf()
+    if (wanted) void cryptoReady().catch(() => {})
   }, [wanted])
 
 function P2pExportOptionBody({
@@ -159,7 +154,6 @@ function P2pImportBody({
   const [unlocked, setUnlocked] = useState<Unlocked | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [read, setRead] = useState(0)
-  const [part, setPart] = useState<number | null>(null)
   const stop = useRef<AbortController | null>(null)
   const [late, setLate] = useState(false)
   usePreloadKdf(signedIn)
@@ -170,9 +164,8 @@ function P2pImportBody({
     stop.current = ctl
     setBusy('unlock')
     setError(null)
-    setPart(null)
     try {
-      const watch = { progress: setPart, signal: ctl.signal }
+      const watch = { signal: ctl.signal }
       const result = await whileSlow(p2pTransfer.unlock(section, pass, files, watch), setLate)
       if (
         enrolling &&
@@ -197,7 +190,6 @@ function P2pImportBody({
       if (!(e instanceof Cancelled)) setError(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(null)
-      setPart(null)
     }
   }
 
@@ -282,16 +274,10 @@ function P2pImportBody({
             className={`${fieldCls} min-w-48 flex-1`}
           />
           <Button type="submit" variant="filled" size="md" disabled={!pass || busy !== null}>
-            {busy !== 'unlock'
-              ? 'Unlock'
-              : part === null
-                ? 'Unlocking…'
-                : `Unlocking ${percent(part)}`}
+            {busy !== 'unlock' ? 'Unlock' : 'Unlocking…'}
           </Button>
-          {busy === 'unlock' && part !== null && part < 1 && (
-            <Button onClick={() => stop.current?.abort()}>Cancel</Button>
-          )}
-          {busy === 'unlock' && part !== null && late && (
+          {busy === 'unlock' && <Button onClick={() => stop.current?.abort()}>Cancel</Button>}
+          {busy === 'unlock' && late && (
             <Stack gap="none" place="w-full">
               <SlowNote />
             </Stack>

@@ -75,7 +75,7 @@ self.onmessage = (e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unkno
       () => serveAcl(rooms, m, post, opts),
       () => post({ id: m.id, err: RULES_FAILED })
     )
-  else if ('kdf' in m) runKdfJob(m, post)
+  else if ('kdf' in m) void runKdfJob(m, post)
   else
     void cryptoReady(m.base === undefined ? undefined : cryptoModule(m.base)).then(
       () => hash(m),

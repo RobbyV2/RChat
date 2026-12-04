@@ -16,5 +16,15 @@ export const hkdfExtract = (hash: HashName, salt: Uint8Array, ikm: Uint8Array): 
 export const hkdfExpand = (hash: HashName, prk: Uint8Array, info: Uint8Array, len: number): Bytes =>
   roles().hkdfExpand(HASH[hash], prk, info, len)
 
+// Argon2id, the key of a passphrase. Memory in KiB.
+export const argon2id = (
+  password: Uint8Array,
+  salt: Uint8Array,
+  memoryKib: number,
+  passes: number,
+  lanes: number,
+  len: number
+): Bytes => roles().argon2id(password, salt, memoryKib, passes, lanes, len)
+
 // The seed of one role, from a 32-byte seed that serves several.
 export const roleSeed = (seed: Uint8Array, label: string): Bytes => roles().roleSeed(seed, label)

@@ -11,15 +11,13 @@ import { settingsActions } from '../actions/settings'
 import { probe, probeWasm, unavailable, UNAVAILABLE } from '../capabilities'
 import {
   Cancelled,
-  fastKdf,
   kdfBounds,
   kdfFor,
   open,
-  percent,
+  passwordKey,
   seal,
   SLOW_AFTER,
   SLOW_KDF,
-  slowKdf,
   TransferError,
   whileSlow,
   type Kdf,
@@ -264,42 +262,24 @@ describe('P2P passphrase protection without WebAssembly', () => {
       (e: unknown) => e
     )
 
-  test('the fast module is not loaded where WebAssembly cannot run, and may fail to load', async () => {
-    let loads = 0
-    const load = () => {
-      loads += 1
-      return import('hash-wasm')
-    }
-    expect(await fastKdf(false, load)).toBe(null)
-    expect(loads).toBe(0)
-    expect(await fastKdf(true, () => Promise.reject(new Error('chunk gone')))).toBe(null)
-    expect(typeof (await fastKdf(true, load))).toBe('function')
-    expect(loads).toBe(1)
-    setCapabilities({ wasm: false })
-    expect(await fastKdf()).toBe(null)
-  })
+  const spawn = () =>
+    new Worker(new URL('../p2p/p2p.worker.ts', import.meta.url), { type: 'module' })
+  const password = () => new TextEncoder().encode(PASS.normalize('NFC'))
+  const text = (s: string) => new TextEncoder().encode(s)
 
-  test('the JavaScript key is the WebAssembly key, byte for byte', async () => {
-    const fast = await fastKdf(true)
-    if (!fast) throw new Error('no fast module')
-    const password = new TextEncoder().encode(PASS.normalize('NFC'))
-    for (const kdf of [
-      SMALL,
-      { alg: 'argon2id', m: 8192, t: 3, p: 1 },
-      { alg: 'argon2id', m: 4096, t: 2, p: 4 },
-    ] as Kdf[]) {
-      const slow = await slowKdf(password, SALT, kdf)
-      expect([slow.length, hex(slow)]).toEqual([32, hex(await fast(password, SALT, kdf))])
-    }
-  })
-
-  test('the same holds with the parameters exports use', async () => {
-    const fast = await fastKdf(true)
-    if (!fast) throw new Error('no fast module')
-    const password = new TextEncoder().encode(PASS.normalize('NFC'))
+  test('the key is argon2id through the crypto module, the same on the page and in a worker', async () => {
+    // The reference answer of m=256 KiB, t=2, p=1 (the crate's vectors).
+    const reference = '9dfeb910e80bad0311fee20f9c0e2b12c17987b4cac90c2ef54d5b3021c68bfe'
+    const small = { m: 256, t: 2, p: 1 }
+    expect(hex(await passwordKey(text('password'), text('somesalt'), small, {}, null))).toBe(
+      reference
+    )
+    expect(hex(await passwordKey(text('password'), text('somesalt'), small, {}, spawn))).toBe(
+      reference
+    )
     const mobile = kdfFor(LOCAL.transfer, true)
-    const slow = await slowKdf(password, SALT, mobile)
-    expect(hex(slow)).toBe(hex(await fast(password, SALT, mobile)))
+    const onPage = await passwordKey(password(), SALT, mobile, {}, null)
+    expect(hex(await passwordKey(password(), SALT, mobile, {}, spawn))).toBe(hex(onPage))
   }, 120_000)
 
   test('a file sealed without WebAssembly opens with it, and the other way round', async () => {
@@ -316,148 +296,72 @@ describe('P2P passphrase protection without WebAssembly', () => {
     expect((wrong as Error).message).toBe('Wrong passphrase, or the file was changed')
   })
 
-  test('the slow work reports each percent once, up to all of it', async () => {
-    setCapabilities({ wasm: false })
-    const parts: number[] = []
-    await seal(new Uint8Array([1]), PASS, { ...SMALL, m: 4096 }, { progress: p => parts.push(p) })
-    expect(parts.length).toBeGreaterThan(50)
-    expect(parts.length).toBeLessThanOrEqual(101)
-    expect(parts.every((p, i) => i === 0 || p > parts[i - 1])).toBe(true)
-    expect(parts[parts.length - 1]).toBe(1)
-    expect([percent(0), percent(0.429), percent(1)]).toEqual(['0%', '42%', '100%'])
-  })
-
-  test('the slow work stops when the user cancels, on export and on unlock', async () => {
-    setCapabilities({ wasm: false })
-    const heavy: Kdf = { ...SMALL, m: 16384, t: 3 }
-    const stopAt = (ctl: AbortController, seen: number[]) => (p: number) => {
-      seen.push(p)
-      if (p >= 0.1) ctl.abort()
-    }
-    const a = new AbortController()
-    const sealed: number[] = []
-    const failed = await refusal(
-      seal(new Uint8Array([1]), PASS, heavy, { progress: stopAt(a, sealed), signal: a.signal })
-    )
-    expect(failed instanceof Cancelled).toBe(true)
-    expect(failed instanceof TransferError).toBe(true)
-    expect(Math.max(...sealed)).toBeLessThan(0.2)
-    const section = await seal(new Uint8Array([1]), PASS, SMALL)
-    const b = new AbortController()
-    const opened: number[] = []
-    const unlock = open({ ...section, kdf: heavy }, PASS, LOOSE, {
-      progress: stopAt(b, opened),
-      signal: b.signal,
-    })
-    expect((await refusal(unlock)) instanceof Cancelled).toBe(true)
-    expect(Math.max(...opened)).toBeLessThan(0.2)
-    const c = new AbortController()
-    c.abort()
-    const never = seal(new Uint8Array([1]), PASS, SMALL, { signal: c.signal })
-    expect((await refusal(never)) instanceof Cancelled).toBe(true)
-    setCapabilities({ wasm: true })
-    expect(
-      (await refusal(seal(new Uint8Array([1]), PASS, SMALL, { signal: c.signal }))) instanceof
-        Cancelled
-    ).toBe(true)
-  })
-
-  test('the page gets turns while the key is made', async () => {
-    setCapabilities({ wasm: false })
-    let turns = 0
-    const timer = setInterval(() => {
-      turns += 1
-    }, 1)
-    await seal(new Uint8Array([1]), PASS, { ...SMALL, m: 32768, t: 3 })
-    clearInterval(timer)
-    expect(turns).toBeGreaterThan(3)
-  })
-
-  const spawn = () =>
-    new Worker(new URL('../p2p/p2p.worker.ts', import.meta.url), { type: 'module' })
-  const password = () => new TextEncoder().encode(PASS.normalize('NFC'))
-
-  test('the worker job gives the same key and each percent once', async () => {
-    const fast = await fastKdf(true)
-    if (!fast) throw new Error('no fast module')
-    const kdf: Kdf = { ...SMALL, m: 4096, t: 2 }
+  test('the worker job gives the key, wipes the password, and reports a refusal', async () => {
     const replies: KdfReply[] = []
     const mine = password()
-    runKdfJob(
-      { id: 7, kdf: { password: mine, salt: SALT, m: kdf.m, t: kdf.t, p: kdf.p, maxmem: 2 ** 28 } },
-      m => replies.push(m)
+    await runKdfJob({ id: 7, kdf: { password: mine, salt: SALT, ...SMALL }, base: '' }, m =>
+      replies.push(m)
     )
-    const last = replies[replies.length - 1]
-    if (!('key' in last)) throw new Error('no key')
-    expect(hex(last.key)).toBe(hex(await fast(password(), SALT, kdf)))
-    const parts = replies.slice(0, -1).map(m => ('part' in m ? m.part : -1))
-    expect(parts.length).toBeGreaterThan(50)
-    expect(parts.every((p, i) => p >= 0 && (i === 0 || p > parts[i - 1]))).toBe(true)
-    expect(parts[parts.length - 1]).toBe(1)
-    expect(replies.every(m => m.id === 7)).toBe(true)
-    expect(mine.every(b => b === 0)).toBe(true)
+    const [reply] = replies
+    if (!reply || !('key' in reply)) throw new Error('no key')
+    expect(hex(reply.key)).toBe(hex(await passwordKey(password(), SALT, SMALL, {}, null)))
+    expect([replies.length, reply.id, mine.every(b => b === 0)]).toEqual([1, 7, true])
     const refused: KdfReply[] = []
-    runKdfJob(
-      { id: 8, kdf: { password: password(), salt: SALT, m: 4096, t: 1, p: 1, maxmem: 1024 } },
+    await runKdfJob(
+      { id: 8, kdf: { password: password(), salt: SALT, m: 1024, t: 1, p: 0 }, base: '' },
       m => refused.push(m)
     )
     expect(refused.length).toBe(1)
     expect('err' in refused[0]).toBe(true)
   })
 
-  test('in a worker: the same key, progress, and a stop that ends the work at once', async () => {
-    const fast = await fastKdf(true)
-    if (!fast) throw new Error('no fast module')
-    const kdf: Kdf = { ...SMALL, m: 8192, t: 3 }
-    const parts: number[] = []
-    const key = await slowKdf(password(), SALT, kdf, { progress: p => parts.push(p) }, spawn)
-    expect(hex(key)).toBe(hex(await fast(password(), SALT, kdf)))
-    expect(parts[parts.length - 1]).toBe(1)
-    expect(parts.length).toBeGreaterThan(50)
+  test('a stop ends the work in a worker at once, and a stopped export or unlock never starts', async () => {
+    let terminated = 0
+    const watched = () => {
+      const w = spawn()
+      const end = w.terminate.bind(w)
+      w.terminate = () => {
+        terminated += 1
+        end()
+      }
+      return w
+    }
     const ctl = new AbortController()
-    const seen: number[] = []
-    const heavy: Kdf = { ...SMALL, m: 65536, t: 10 }
-    const started = Date.now()
-    const stopped = await refusal(
-      slowKdf(
-        password(),
-        SALT,
-        heavy,
-        {
-          progress: p => {
-            seen.push(p)
-            ctl.abort()
-          },
-          signal: ctl.signal,
-        },
-        spawn
-      )
+    const work = passwordKey(
+      password(),
+      SALT,
+      { m: 65536, t: 40, p: 1 },
+      { signal: ctl.signal },
+      watched
     )
-    expect(stopped instanceof Cancelled).toBe(true)
-    expect(seen.length).toBe(1)
-    expect(Date.now() - started).toBeLessThan(20_000)
-    const before = new AbortController()
-    before.abort()
+    setTimeout(() => ctl.abort(), 30)
+    expect((await refusal(work)) instanceof Cancelled).toBe(true)
+    expect(terminated).toBe(1)
+    const c = new AbortController()
+    c.abort()
+    const sealed = await refusal(seal(new Uint8Array([1]), PASS, SMALL, { signal: c.signal }))
+    expect(sealed instanceof Cancelled && sealed instanceof TransferError).toBe(true)
+    const section = await seal(new Uint8Array([1]), PASS, SMALL)
+    expect(
+      (await refusal(open(section, PASS, LOOSE, { signal: c.signal }))) instanceof Cancelled
+    ).toBe(true)
     let spawned = 0
     const counted = () => {
       spawned += 1
       return spawn()
     }
-    const never = slowKdf(password(), SALT, SMALL, { signal: before.signal }, counted)
+    const never = passwordKey(password(), SALT, SMALL, { signal: c.signal }, counted)
     expect((await refusal(never)) instanceof Cancelled).toBe(true)
     expect(spawned).toBe(0)
-    const heavyFail = await refusal(slowKdf(password(), SALT, { ...SMALL, m: 2 ** 22 }, {}, spawn))
-    expect(heavyFail instanceof Error && !(heavyFail instanceof TransferError)).toBe(true)
   }, 60_000)
 
-  test('where the worker cannot start, the page makes the key itself', async () => {
-    const fast = await fastKdf(true)
-    if (!fast) throw new Error('no fast module')
-    const want = hex(await fast(password(), SALT, SMALL))
+  test('where the worker cannot start or breaks, the page makes the key itself', async () => {
+    const want = hex(await passwordKey(password(), SALT, SMALL, {}, null))
     const refusedToStart = () => {
       throw new Error('no workers here')
     }
-    expect(hex(await slowKdf(password(), SALT, SMALL, {}, refusedToStart))).toBe(want)
+    expect(hex(await passwordKey(password(), SALT, SMALL, {}, refusedToStart))).toBe(want)
+    const made: { terminated: number }[] = []
     const broken = () => {
       const w = {
         onmessage: null as unknown,
@@ -471,13 +375,8 @@ describe('P2P passphrase protection without WebAssembly', () => {
       made.push(w)
       return w as unknown as Worker
     }
-    const made: { terminated: number }[] = []
-    const parts: number[] = []
-    const key = await slowKdf(password(), SALT, SMALL, { progress: p => parts.push(p) }, broken)
-    expect(hex(key)).toBe(want)
+    expect(hex(await passwordKey(password(), SALT, SMALL, {}, broken))).toBe(want)
     expect(made.map(w => w.terminated)).toEqual([1])
-    expect(parts[parts.length - 1]).toBe(1)
-    expect(hex(await slowKdf(password(), SALT, SMALL, {}, null))).toBe(want)
   })
 
   test('the export option and the import say nothing up front about a slow key', () => {
@@ -578,18 +477,22 @@ describe('P2P passphrase protection without WebAssembly', () => {
         s.close()
         return [self?.moving ?? null, self?.exported ?? null]
       }
-      // Cancel at 100%: the work that is left is quick, and nothing is written.
+      // Cancel once the key is made (when it is imported for sealing): nothing is written.
       const ctl = new AbortController()
-      const parts: number[] = []
-      const watch = {
-        progress: (p: number) => {
-          parts.push(p)
-          if (p === 1) ctl.abort()
-        },
-        signal: ctl.signal,
+      const subtle = crypto.subtle as unknown as { importKey: (...a: unknown[]) => unknown }
+      const importKey = subtle.importKey
+      subtle.importKey = (...args: unknown[]) => {
+        ctl.abort()
+        return importKey.apply(crypto.subtle, args)
       }
-      const dropped = await refusal(p2pTransfer.exportSection(PASS, SMALL, false, watch))
-      expect(parts[parts.length - 1]).toBe(1)
+      let dropped: unknown
+      try {
+        dropped = await refusal(
+          p2pTransfer.exportSection(PASS, SMALL, false, { signal: ctl.signal })
+        )
+      } finally {
+        subtle.importKey = importKey
+      }
       expect(dropped instanceof Cancelled).toBe(true)
       expect(useP2p.getState().movingAt).toBeNull()
       expect(await stored()).toEqual([null, null])

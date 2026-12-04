@@ -52,14 +52,7 @@ import { FieldError, LinkPage, fieldCls, sectionCls } from './ui'
 import { CopyButton, QrCode } from './share_code'
 import { fmtSize } from '../lib/bytes'
 import { type FilesPart } from '../lib/p2p/app'
-import {
-  Cancelled,
-  filesHead,
-  passProblem,
-  percent,
-  whileSlow,
-  type FilesKey,
-} from '../lib/p2p/transfer'
+import { Cancelled, filesHead, passProblem, whileSlow, type FilesKey } from '../lib/p2p/transfer'
 import { IdentityEnrollment } from './p2p/identity_enrollment'
 import { p2pTrustText } from '../lib/add_instance'
 import { shellInfo } from '../lib/platform'
@@ -386,8 +379,6 @@ function ExportBlock({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [writing, setWriting] = useState<number | null>(null)
-  // The part of the key derivation done, where it is slow enough to show and to stop.
-  const [part, setPart] = useState<number | null>(null)
   const [late, setLate] = useState(false)
   const stop = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
@@ -414,15 +405,9 @@ function ExportBlock({
       acct.identities.get(identity.localId) === identity
     setBusy(true)
     setError(null)
-    setPart(null)
     setLate(false)
     try {
-      const watch = {
-        progress: (n: number) => {
-          if (valid()) setPart(n)
-        },
-        signal: ctl.signal,
-      }
+      const watch = { signal: ctl.signal }
       const made = await whileSlow(
         identity.p2pTransfer.exportSection(pass, undefined, files, watch),
         on => valid() && setLate(on)
@@ -440,10 +425,7 @@ function ExportBlock({
     } catch (e) {
       if (valid() && !(e instanceof Cancelled)) setError(errorText(e))
     } finally {
-      if (stop.current === ctl) {
-        setBusy(false)
-        setPart(null)
-      }
+      if (stop.current === ctl) setBusy(false)
     }
   }
   const fileOnly = text.length > TEXT_MAX || !!attachments
@@ -475,18 +457,14 @@ function ExportBlock({
             disabled={p2p === null || busy}
             onClick={() => p2p && void create(p2p)}
           >
-            {!busy
-              ? 'Create export'
-              : part === null
-                ? 'Encrypting…'
-                : `Encrypting ${percent(part)}`}
+            {busy ? 'Encrypting…' : 'Create export'}
           </Button>
-          {busy && part !== null && part < 1 && (
+          {busy && (
             <Button size="md" onClick={() => stop.current?.abort()}>
               Cancel
             </Button>
           )}
-          {busy && part !== null && late && (
+          {busy && late && (
             <div className="w-full">
               <SlowNote />
             </div>
