@@ -46,6 +46,8 @@ interface Seed {
   friend: string
   club: string
   general: number
+  gate: string
+  gateChannel: number
 }
 
 async function seed(): Promise<Seed> {
@@ -66,7 +68,59 @@ async function seed(): Promise<Seed> {
   )
   await api('PUT', `/messages/${hello.id}/reactions/${encodeURIComponent('👍')}`, undefined, token)
   await api('PATCH', `/channels/${general}`, { topic: 'Audit topic line' }, token)
-  return { token, friend, club: club.name, general }
+  const { automations } = await api('GET', `/servers/${club.name}/automations`, undefined, token)
+  if (!automations.length)
+    await api(
+      'POST',
+      `/servers/${club.name}/automations`,
+      {
+        body: {
+          name: 'Audit greeting',
+          trigger: { type: 'message_sent', channels: 'all' },
+          conditions: [{ type: 'keywords', list: ['hello'] }],
+          actions: [{ aid: 'n', type: 'notify', text: 'Hello there' }],
+        },
+      },
+      token
+    )
+  if (!(await api('GET', '/me/reminders', undefined, token)).length)
+    await api(
+      'POST',
+      '/me/reminders',
+      { due_at: Math.floor(Date.now() / 1000) + 86_400, note: 'Audit reminder' },
+      token
+    )
+  let gate
+  try {
+    gate = await api('POST', '/servers', { name: 'audit-gate' }, friend)
+    await api(
+      'PUT',
+      `/servers/${gate.name}/onboarding`,
+      {
+        enabled: true,
+        rules: { intro: 'Read these first', items: [{ id: 'kind', text: 'Be kind' }] },
+        questions: [
+          {
+            id: 'why',
+            title: 'What brings you here?',
+            kind: 'single',
+            required: true,
+            when: 'before',
+            options: [
+              { id: 'art', label: 'Art' },
+              { id: 'music', label: 'Music' },
+            ],
+          },
+        ],
+      },
+      friend
+    )
+    await api('POST', `/servers/${gate.name}/join`, {}, token)
+  } catch {
+    gate = await api('GET', '/servers/audit-gate', undefined, token)
+  }
+  const gateChannel = gate.channels.find((c: { kind: string }) => c.kind === 'text').id
+  return { token, friend, club: club.name, general, gate: gate.name, gateChannel }
 }
 
 async function friendInClub(s: Seed) {
@@ -160,6 +214,31 @@ const settings =
     await page.locator('button[aria-label="Settings"]:visible').first().click()
     await page.getByRole('dialog').last().waitFor({ timeout: 15000 })
     if (section) await page.locator(`[data-settings-section="${section}"]:visible`).first().click()
+    await settle(page)
+  }
+
+const serverSettings =
+  (section?: string): Scene =>
+  async (page, s, f) => {
+    await channel(page, s, f)
+    await openMenu(page)
+    await page.locator('[aria-label="Server settings"]:visible').first().click()
+    await page.getByRole('dialog').last().waitFor({ timeout: 15000 })
+    if (section) await page.locator(`[data-settings-section="${section}"]:visible`).first().click()
+    await settle(page)
+  }
+
+// A server the owner has joined and not finished joining: its banner, or its steps.
+const gate =
+  (steps: boolean): Scene =>
+  async (page, s) => {
+    await page.goto(`${BASE}/s/${s.gate}/${s.gateChannel}/`, { waitUntil: 'domcontentloaded' })
+    const banner = page.locator('[data-join-banner]:visible').first()
+    await banner.waitFor({ timeout: 30000 })
+    if (steps) {
+      await banner.getByRole('button', { name: 'Finish joining' }).click()
+      await page.getByRole('dialog', { name: 'Finish joining' }).waitFor()
+    }
     await settle(page)
   }
 
@@ -930,6 +1009,15 @@ const SCENES: Record<string, Scene> = {
     await page.locator('[data-inbox-button]:visible').first().click()
     await settle(page, 1000)
   },
+  'inbox-reminders': async (page, s, f) => {
+    await channel(page, s, f)
+    await page.locator('[data-inbox-button]:visible').first().click()
+    await page.getByRole('tab', { name: 'Reminders' }).click()
+    await page.locator('[data-reminder-row]:visible').first().waitFor({ timeout: 15000 })
+    await settle(page)
+  },
+  'join-banner': gate(false),
+  'join-steps': gate(true),
   switcher: async page => {
     await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
     await settle(page, 1500)
@@ -970,11 +1058,25 @@ const SCENES: Record<string, Scene> = {
     await page.getByRole('dialog').last().waitFor({ timeout: 15000 })
     await settle(page)
   },
-  'server-settings': async (page, s, f) => {
-    await channel(page, s, f)
-    await openMenu(page)
-    await page.locator('[aria-label="Server settings"]:visible').first().click()
-    await page.getByRole('dialog').last().waitFor({ timeout: 15000 })
+  'server-settings': serverSettings(),
+  ...Object.fromEntries(
+    ['onboarding', 'automations', 'tickets'].map(section => [
+      `server-${section}`,
+      serverSettings(section),
+    ])
+  ),
+  'automation-builder': async (page, s, f) => {
+    await serverSettings('automations')(page, s, f)
+    const section = page.locator('[data-automations-section]:visible').first()
+    await section.getByRole('button', { name: 'New', exact: true }).click()
+    await page.locator('[data-automation-builder]:visible').first().waitFor({ timeout: 15000 })
+    await settle(page)
+  },
+  'automation-presets': async (page, s, f) => {
+    await serverSettings('automations')(page, s, f)
+    const section = page.locator('[data-automations-section]:visible').first()
+    await section.getByRole('button', { name: 'Presets' }).click()
+    await page.locator('[data-automation-presets]:visible').first().waitFor({ timeout: 15000 })
     await settle(page)
   },
   'add-server': async (page, s, f) => {

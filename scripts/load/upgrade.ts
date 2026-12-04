@@ -108,18 +108,32 @@ export const apiBaseOf = (base: string, doc: unknown) => {
 const apiOf = async (base: string) =>
   apiBaseOf(base, await (await fetch(base + '/api/instance')).json())
 
-async function call<T>(api: string, path: string, token?: string, body?: unknown) {
+async function send(api: string, path: string, token?: string, body?: unknown, method?: string) {
   const headers: Record<string, string> = {}
   if (token) headers.Authorization = 'Bearer ' + token
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const r = await fetch(api + path, {
-    method: body !== undefined ? 'POST' : 'GET',
+  return fetch(api + path, {
+    method: method ?? (body !== undefined ? 'POST' : 'GET'),
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
+}
+
+async function call<T>(api: string, path: string, token?: string, body?: unknown, method?: string) {
+  const r = await send(api, path, token, body, method)
   const text = await r.text()
   if (!r.ok) throw new Error(`${path}: ${r.status} ${text.slice(0, 200)}`)
   return JSON.parse(text) as T
+}
+
+// The first value `get` gives within 30 s, polled every quarter second.
+async function poll<T>(get: () => Promise<T | undefined>) {
+  const until = Date.now() + 30_000
+  for (;;) {
+    const got = await get()
+    if (got !== undefined || Date.now() >= until) return got
+    await sleep(250)
+  }
 }
 
 function expect(ok: boolean, what: string) {
@@ -172,6 +186,67 @@ async function readBack(api: string, s: Seeded) {
   const dm = await call<Msg[]>(api, `/dms/${s.dm}/messages`, s.bob)
   expect(has(dm, 'upgrade dm', 'upgrade dm reply'), 'DM history lost messages')
   await call<Auth>(api, '/auth/login', undefined, { username: 'bob', password: PASSWORD })
+}
+
+// Onboarding and a role panel set up on the upgraded server: a member from before keeps talking,
+// one who joins now waits until a moderator lets them in, and a press on the panel gives its role.
+async function community(api: string, s: Seeded) {
+  await call(
+    api,
+    '/servers/upgrade/onboarding',
+    s.alice,
+    { enabled: true, requirements: { approval: true } },
+    'PUT'
+  )
+  const carol = (
+    await call<Auth>(api, '/auth/register', undefined, {
+      username: 'carol',
+      password: PASSWORD,
+      avatar_kind: 'identicon',
+    })
+  ).token
+  const joined = await call<{ gate?: { state?: string } }>(api, '/servers/upgrade/join', carol, {})
+  expect(joined.gate?.state === 'pending', `a new member is ${JSON.stringify(joined.gate)}`)
+  const early = await send(api, `/channels/${s.channel}/messages`, carol, { content: 'too early' })
+  expect(!early.ok, 'a member waiting to be let in posted')
+  await call(api, `/channels/${s.channel}/messages`, s.bob, { content: 'upgrade still here' })
+  await call(api, '/servers/upgrade/waiting/carol/admit', s.alice, {})
+  await call(api, `/channels/${s.channel}/messages`, carol, { content: 'upgrade let in' })
+  const fans = await call<{ id: number }>(api, '/servers/upgrade/roles', s.alice, {
+    name: 'Fans',
+    color: '#1565c0',
+    perms: 0,
+  })
+  const panel = await call<{ id: number }>(api, '/servers/upgrade/automations', s.alice, {
+    body: {
+      name: 'Roles',
+      trigger: { type: 'component', panel: 'roles' },
+      actions: [{ aid: 'p', type: 'post_panel', channel: s.channel, text: 'upgrade panel' }],
+      kit: {
+        kit: 'role_panel',
+        mode: { kind: 'toggle' },
+        roles: [{ role: fans.id, label: 'Fans' }],
+        style: 'buttons',
+      },
+    },
+  })
+  await call(api, `/servers/upgrade/automations/${panel.id}/post`, s.alice, {})
+  const posted = await poll(async () =>
+    (await call<Msg[]>(api, `/channels/${s.channel}/messages`, s.bob)).find(
+      m => m.content.replaceAll('\u2060', '') === 'upgrade panel'
+    )
+  )
+  expect(!!posted, 'the role panel was not posted')
+  await call(api, `/messages/${posted?.id}/components/role-0`, s.bob, { values: [] })
+  const given = await poll(async () => {
+    const [bob] = await call<{ role_ids: number[] }[]>(
+      api,
+      '/servers/upgrade/members?usernames=bob',
+      s.alice
+    )
+    return bob?.role_ids.includes(fans.id) ? true : undefined
+  })
+  expect(!!given, 'the press on the role panel gave no role')
 }
 
 async function runCheck(db: 'sqlite' | 'postgres', target: string, statements: string[]) {
@@ -283,10 +358,12 @@ async function main() {
     await stop(await start(newBin, 'new-1'))
     const second = await start(newBin, 'new-2')
     await readBack(await apiOf(base), seeded)
-    const waited = wait ? await checkUntil(() => runCheck(db, target, statements), wait * 1000) : []
+    const results = wait
+      ? await checkUntil(() => runCheck(db, target, statements), wait * 1000)
+      : await runCheck(db, target, statements)
+    await community(await apiOf(base), seeded)
     await stop(second)
     if (check) {
-      const results = wait ? waited : await runCheck(db, target, statements)
       for (const { sql, rows } of results)
         console.log(`${sql}\n  -> ${JSON.stringify(rows.map(r => r.map(String)))}`)
       const failed = failures(results)

@@ -1,0 +1,628 @@
+// Run with bun scripts/community_browser.ts [base url] against a fresh instance (it registers its
+// own accounts; the first becomes the site admin) and Playwright Chromium installed. Walks the
+// community features with three accounts and two P2P identities, on a desktop and a phone, in the
+// dark and the light theme: onboarding with a waiting room and approval, a word filter and a log
+// card, a role panel, a server command, tickets, reminders, and an automation that a P2P member's
+// device runs. Fails on a missed step, a page error or a page wider than its screen.
+// CHECKS=a,b runs only those checks. SHOTS=<dir> keeps a screenshot of each step.
+import { chromium, type Locator, type Page } from 'playwright-core'
+import { join } from 'node:path'
+
+const BASE = process.argv[2] ?? 'http://127.0.0.1:4670'
+const PASSWORD = 'community-check-password-9'
+const ONLY = (process.env.CHECKS ?? '').split(',').filter(Boolean)
+const SHOTS = process.env.SHOTS
+const RUN = Date.now().toString(36).slice(-6)
+
+async function api(method: string, path: string, body?: unknown, token?: string) {
+  const res = await fetch(`${BASE}/api/v1${path}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  if (!res.ok) throw new Error(`${method} ${path} ${res.status} ${text.slice(0, 200)}`)
+  return text ? JSON.parse(text) : null
+}
+
+const until = async (fn: () => Promise<boolean>, ms = 30000, every = 250) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await fn().catch(() => false)) return true
+    await new Promise(r => setTimeout(r, every))
+  }
+  return false
+}
+
+function must(ok: boolean, what: string): asserts ok {
+  if (!ok) throw new Error(what)
+}
+
+const plain = (s: string) => s.replaceAll('⁠', '')
+
+interface User {
+  username: string
+  token: string
+}
+
+const register = async (name: string): Promise<User> => {
+  const username = name + RUN
+  const { token } = await api('POST', '/auth/register', {
+    username,
+    password: PASSWORD,
+    avatar_kind: 'identicon',
+  })
+  return { username, token }
+}
+
+type Size = 'desktop' | 'phone'
+type Theme = 'dark' | 'light'
+
+const errors: string[] = []
+
+async function signIn(user: User, size: Size, theme: Theme) {
+  const phone = size === 'phone'
+  const ctx = await browser.newContext({
+    viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    hasTouch: phone,
+    isMobile: phone,
+    colorScheme: theme,
+    serviceWorkers: 'block',
+  })
+  await ctx.addInitScript(theme => localStorage.setItem('rchat_theme', theme), theme)
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(30000)
+  page.on('pageerror', e => errors.push(`${user.username}: ${e.message}`))
+  await page.goto(`${BASE}/login/`, { waitUntil: 'domcontentloaded' })
+  for (let tries = 0; tries < 4 && page.url().includes('/login'); tries++) {
+    await page.getByRole('textbox', { name: 'Username' }).fill(user.username)
+    await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+    await page.locator('form button[type=submit]').last().click()
+    await page
+      .waitForURL(url => !url.pathname.startsWith('/login'), { timeout: 15000 })
+      .catch(() => {})
+  }
+  await page.waitForTimeout(1500)
+  return page
+}
+
+async function at(user: User, size: Size, theme: Theme, server: string, channel: number) {
+  const page = await signIn(user, size, theme)
+  await page.goto(`${BASE}/s/${server}/${channel}/`, { waitUntil: 'domcontentloaded' })
+  return page
+}
+
+const composer = (page: Page) => page.locator('textarea[data-composer]:visible').first()
+
+const send = async (page: Page, text: string) => {
+  await composer(page).waitFor({ timeout: 60000 })
+  await composer(page).fill(text)
+  await page.keyboard.press('Enter')
+}
+
+const sees = (page: Page | Locator, text: string, ms = 30000) =>
+  until(async () => (await page.getByText(text).count()) > 0, ms)
+
+// The page fits its screen; a screenshot of it goes to SHOTS.
+async function looked(page: Page, name: string) {
+  const wide = await page.evaluate(() => {
+    const doc = document.scrollingElement ?? document.documentElement
+    return doc.scrollWidth > doc.clientWidth + 1
+  })
+  must(!wide, `${name}: the page is wider than the screen`)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `community-${name}.png`) })
+}
+
+async function serverSettings(page: Page, section: string) {
+  const menu = page.locator('[aria-label="Menu"]:visible').first()
+  const gear = page.locator('[aria-label="Server settings"]:visible').first()
+  must(
+    await until(async () => (await gear.count()) + (await menu.count()) > 0, 60000),
+    'the server view loads'
+  )
+  if (!(await gear.count())) await menu.click()
+  await gear.click()
+  await page.locator(`[data-settings-section="${section}"]:visible`).first().click()
+}
+
+async function messages(
+  channel: number,
+  token: string
+): Promise<{ id: number; content: string }[]> {
+  const list = await api('GET', `/channels/${channel}/messages`, undefined, token)
+  return Array.isArray(list) ? list : []
+}
+
+const close = (page: Page) => page.context().close()
+
+async function server(name: string, ...members: User[]) {
+  const sv = await api('POST', '/servers', { name: name + RUN }, alice.token)
+  for (const m of members) await api('POST', `/servers/${sv.name}/join`, {}, m.token)
+  const general: number = sv.channels.find((c: { kind: string }) => c.kind === 'text').id
+  return { n: sv.name as string, general }
+}
+
+const role = (n: string, name: string, perms = 0) =>
+  api('POST', `/servers/${n}/roles`, { name, color: '#1565c0', perms }, alice.token)
+
+const automation = async (n: string, body: unknown) => {
+  const made = await api('POST', `/servers/${n}/automations`, { body }, alice.token)
+  must(made.status === 'ok', `automation ${JSON.stringify(made).slice(0, 200)}`)
+  return made
+}
+
+const KICK = 4
+
+const CHECKS: Record<string, () => Promise<void>> = {
+  onboarding: async () => {
+    const { n } = await server('gate', carol)
+    const room = await api('POST', `/servers/${n}/channels`, { name: 'waiting-room' }, alice.token)
+    const mods = await role(n, 'Mods', KICK)
+    const gamer = await role(n, 'Gamer')
+    await api(
+      'POST',
+      `/servers/${n}/roles/${mods.id}/assign`,
+      { username: carol.username },
+      alice.token
+    )
+    await api(
+      'PUT',
+      `/servers/${n}/onboarding`,
+      {
+        enabled: true,
+        pending_view: 'waiting_room',
+        waiting_room: [room.id],
+        requirements: { approval: true },
+        rules: {
+          intro: 'Read these first',
+          items: [{ id: 'kind', text: 'Be kind to each other' }],
+        },
+        questions: [
+          {
+            id: 'play',
+            title: 'Do you play?',
+            kind: 'single',
+            required: true,
+            when: 'before',
+            options: [
+              { id: 'yes', label: 'Yes', roles: [gamer.id] },
+              { id: 'no', label: 'No' },
+            ],
+          },
+        ],
+      },
+      alice.token
+    )
+    const joined = await api('POST', `/servers/${n}/join`, {}, bob.token)
+    must(joined.gate?.state === 'pending', 'bob waits')
+    const seen = await api('GET', `/servers/${n}`, undefined, bob.token)
+    must(
+      seen.channels.every((c: { id: number }) => c.id === room.id),
+      'a pending member sees only the waiting room'
+    )
+    const page = await at(bob, 'desktop', 'dark', n, room.id)
+    const banner = page.locator('[data-join-banner]:visible').first()
+    must(await until(() => banner.isVisible(), 60000), 'the join banner')
+    await looked(page, 'onboarding-banner-desktop-dark')
+    await banner.getByRole('button', { name: 'Finish joining' }).click()
+    const steps = page.getByRole('dialog', { name: 'Finish joining' })
+    await steps.getByRole('checkbox', { name: /read the rules and agree/ }).check()
+    await steps.getByRole('button', { name: 'Agree', exact: true }).click()
+    await steps.getByRole('radio', { name: 'Yes' }).check()
+    await steps.getByRole('button', { name: 'Save answers' }).click()
+    must(await sees(steps, 'Still to do'), 'approval is still to do')
+    await looked(page, 'onboarding-steps-desktop-dark')
+    await page.keyboard.press('Escape')
+
+    const mod = await at(carol, 'phone', 'light', n, room.id)
+    await serverSettings(mod, 'onboarding')
+    const waiting = mod.locator('[data-waiting-list]:visible').first()
+    const row = waiting.locator(`[data-waiting="${bob.username}"]`)
+    await row.waitFor()
+    await looked(mod, 'onboarding-waiting-phone-light')
+    await waiting.getByRole('button', { name: 'Let in', exact: true }).click()
+    must(await until(async () => (await row.count()) === 0), 'the waiting row goes')
+    await close(mod)
+
+    must(await until(async () => !(await banner.isVisible()), 60000), 'bob is in without a reload')
+    must(
+      await until(async () => (await page.getByText('general', { exact: true }).count()) > 0),
+      'the channels open to him without a reload'
+    )
+    const [member] = await api(
+      'GET',
+      `/servers/${n}/members?usernames=${bob.username}`,
+      undefined,
+      alice.token
+    )
+    must(member?.role_ids?.includes(gamer.id), 'the answer gave Gamer')
+    await looked(page, 'onboarding-in-desktop-dark')
+    await close(page)
+  },
+
+  filters: async () => {
+    const { n, general } = await server('filters', bob)
+    const log = await api('POST', `/servers/${n}/channels`, { name: 'mod-log' }, alice.token)
+    await automation(n, {
+      name: 'No ads',
+      trigger: { type: 'message_sent', channels: 'all', guard: true },
+      conditions: [{ type: 'keywords', list: ['nitro'] }],
+      actions: [{ aid: 'b', type: 'block', message: 'No ads here, please.' }],
+    })
+    await automation(n, {
+      name: 'Plans',
+      trigger: { type: 'message_sent', channels: { only: [{ channel: general }] } },
+      conditions: [{ type: 'keywords', list: ['plan'] }],
+      actions: [{ aid: 'l', type: 'log', channel: log.id, content: 'text' }],
+    })
+    const page = await at(bob, 'phone', 'light', n, general)
+    await send(page, 'get free nitro here')
+    must(await sees(page, 'No ads here, please.'), 'the rule message')
+    must(await sees(page, 'Blocked by a server rule'), 'the blocked row')
+    for (const label of ['Edit', 'Copy', 'Delete'])
+      must(
+        (await page.getByRole('button', { name: label, exact: true }).count()) > 0,
+        `the blocked row offers ${label}`
+      )
+    await looked(page, 'filters-blocked-phone-light')
+    await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
+    must(
+      await until(async () => (await composer(page).inputValue()).includes('free nitro')),
+      'Edit puts the text back'
+    )
+    await send(page, 'the plan for Friday')
+    must(
+      await until(async () =>
+        (await messages(general, alice.token)).some(m => m.content === 'the plan for Friday')
+      ),
+      'the message is sent'
+    )
+    await close(page)
+    const owner = await at(alice, 'desktop', 'dark', n, log.id)
+    must(await sees(owner, 'the plan for Friday', 60000), 'the log card quotes the message')
+    await looked(owner, 'filters-log-desktop-dark')
+    await close(owner)
+  },
+
+  'role-panel': async () => {
+    const { n, general } = await server('panel', bob)
+    const fans = await role(n, 'Fans')
+    const players = await role(n, 'Players')
+    const made = await automation(n, {
+      name: 'Roles',
+      trigger: { type: 'component', panel: 'roles' },
+      actions: [{ aid: 'p', type: 'post_panel', channel: general, text: 'Pick your side' }],
+      kit: {
+        kit: 'role_panel',
+        mode: { kind: 'unique' },
+        roles: [
+          { role: fans.id, label: 'Fans' },
+          { role: players.id, label: 'Players' },
+        ],
+        style: 'buttons',
+      },
+    })
+    await api('POST', `/servers/${n}/automations/${made.id}/post`, {}, alice.token)
+    const page = await at(bob, 'phone', 'dark', n, general)
+    const button = (name: string) => page.getByRole('button', { name, exact: true }).first()
+    await button('Fans').waitFor({ timeout: 60000 })
+    await button('Fans').click()
+    must(
+      await until(async () => (await button('Fans').getAttribute('aria-pressed')) === 'true'),
+      'Fans held'
+    )
+    must(await sees(page, 'Only you can see this'), 'the answer shows only to bob')
+    await button('Players').click()
+    must(
+      await until(
+        async () =>
+          (await button('Players').getAttribute('aria-pressed')) === 'true' &&
+          (await button('Fans').getAttribute('aria-pressed')) === 'false'
+      ),
+      'one pick swaps the other'
+    )
+    await looked(page, 'role-panel-phone-dark')
+    await close(page)
+  },
+
+  command: async () => {
+    const { n, general } = await server('cmds', bob, carol)
+    await automation(n, {
+      name: 'Thanks',
+      trigger: {
+        type: 'command',
+        name: 'thanks',
+        description: 'Thank someone',
+        args: [{ name: 'who', type: 'member', required: true }],
+      },
+      actions: [
+        { aid: 'n', type: 'notify', text: 'Thanks sent to {args.who}' },
+        { aid: 'p', type: 'send_message', channel: 'here', text: 'Thanks {args.who}!' },
+      ],
+    })
+    const page = await at(bob, 'desktop', 'light', n, general)
+    await composer(page).waitFor({ timeout: 60000 })
+    await page.keyboard.press('Control+k')
+    await page.locator('[data-palette-input]:visible').first().fill('thanks')
+    const item = page.locator('[data-palette-item$=".thanks"]:visible').first()
+    await item.waitFor()
+    await looked(page, 'command-palette-desktop-light')
+    await item.click()
+    const arg = page.getByRole('textbox', { name: 'Username' })
+    await arg.fill(carol.username)
+    await arg.press('Enter')
+    must(await sees(page, 'Thanks sent to'), 'the answer shows')
+    must(
+      await until(async () =>
+        (await messages(general, bob.token)).some(
+          m => plain(m.content) === `Thanks ${carol.username}!`
+        )
+      ),
+      'the command posts'
+    )
+    await looked(page, 'command-answer-desktop-light')
+    await close(page)
+  },
+
+  tickets: async () => {
+    const { n, general } = await server('desk', bob, carol)
+    const staff = await role(n, 'Helpers')
+    await api(
+      'POST',
+      `/servers/${n}/roles/${staff.id}/assign`,
+      { username: carol.username },
+      alice.token
+    )
+    const support = await api('POST', `/servers/${n}/categories`, { name: 'Support' }, alice.token)
+    await automation(n, {
+      name: 'Tickets',
+      trigger: { type: 'component', panel: 'tickets' },
+      actions: [{ aid: 't', type: 'open_ticket' }],
+      kit: {
+        kit: 'tickets',
+        category: support.id,
+        staff_roles: [staff.id],
+        name: 'ticket-{count}',
+        max_open_per_member: 3,
+        intro: 'We will help you here.',
+        close_after_days: 30,
+      },
+    })
+    await automation(n, {
+      name: 'Panel',
+      trigger: { type: 'message_sent', channels: { only: [{ channel: general }] } },
+      conditions: [{ type: 'keywords', list: ['panel'] }],
+      actions: [
+        {
+          aid: 'p',
+          type: 'send_message',
+          channel: { channel: general },
+          text: 'Need help?',
+          components: [[{ type: 'button', cid: 'tickets', label: 'Open a ticket', do: 'run' }]],
+        },
+      ],
+    })
+    await api('POST', `/channels/${general}/messages`, { content: 'panel please' }, alice.token)
+    const opener = await at(bob, 'phone', 'light', n, general)
+    const open = opener.getByRole('button', { name: 'Open a ticket' }).first()
+    await open.waitFor({ timeout: 60000 })
+    await open.click()
+    let ticket = 0
+    must(
+      await until(async () => {
+        const sv = await api('GET', `/servers/${n}`, undefined, alice.token)
+        ticket = sv.channels.find((c: { name: string }) => c.name === 'ticket-0001')?.id ?? 0
+        return ticket > 0
+      }),
+      'the ticket channel is made'
+    )
+    await opener.goto(`${BASE}/s/${n}/${ticket}/`, { waitUntil: 'domcontentloaded' })
+    must(await sees(opener, 'We will help you here.', 60000), 'the intro')
+    await looked(opener, 'tickets-opener-phone-light')
+    await close(opener)
+
+    const page = await at(carol, 'desktop', 'dark', n, ticket)
+    const bar = page.locator('[data-ticket-bar]:visible').first()
+    await bar.waitFor({ timeout: 60000 })
+    const state = async () =>
+      (await api('GET', `/channels/${ticket}/ticket`, undefined, carol.token)).ticket
+    await bar.getByRole('button', { name: 'Claim', exact: true }).click()
+    must(await until(async () => (await state()).claimed_by === carol.username), 'claimed')
+    await bar.getByRole('button', { name: 'Close', exact: true }).click()
+    await page
+      .getByRole('dialog', { name: 'Close ticket' })
+      .getByRole('button', { name: 'Close ticket' })
+      .click()
+    must(await until(async () => (await state()).status === 'closed'), 'closed')
+    await bar.getByRole('button', { name: 'Reopen', exact: true }).click()
+    must(await until(async () => (await state()).status === 'open'), 'reopened')
+    await looked(page, 'tickets-staff-desktop-dark')
+    await close(page)
+    const owner = await at(alice, 'phone', 'dark', n, general)
+    await serverSettings(owner, 'tickets')
+    must(await sees(owner, 'ticket-0001'), 'the tickets list')
+    await looked(owner, 'tickets-list-phone-dark')
+    await close(owner)
+  },
+
+  reminders: async () => {
+    const { n, general } = await server('remind', bob)
+    await api(
+      'POST',
+      `/channels/${general}/messages`,
+      { content: 'Read the release notes' },
+      alice.token
+    )
+    const page = await at(bob, 'desktop', 'dark', n, general)
+    const row = page.locator('[data-row]').filter({ hasText: 'Read the release notes' }).first()
+    await row.waitFor({ timeout: 60000 })
+    await row.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Remind me' }).click()
+    const when = page
+      .getByRole('menuitem', { name: 'In 20 minutes' })
+      .or(page.getByRole('option', { name: 'In 20 minutes' }))
+      .first()
+    await when.click()
+    must(await sees(page, "I'll remind you in 20 minutes"), 'told when')
+    await close(page)
+    const phone = await at(bob, 'phone', 'light', n, general)
+    await composer(phone).waitFor({ timeout: 60000 })
+    await phone
+      .getByRole('link', { name: 'Inbox' })
+      .or(phone.getByRole('button', { name: 'Inbox' }))
+      .first()
+      .click()
+    await phone.getByRole('tab', { name: 'Reminders' }).click()
+    const list = phone.locator('[data-reminders]:visible').first()
+    must(
+      await until(async () => (await list.locator('[data-reminder-row]').count()) > 0),
+      'the inbox lists it'
+    )
+    await looked(phone, 'reminders-inbox-phone-light')
+    await close(phone)
+  },
+
+  p2p: async () => {
+    const A = await signIn(alice, 'desktop', 'light')
+    const B = await signIn(bob, 'phone', 'dark')
+    await turnOnP2p(A, 'Alice')
+    await turnOnP2p(B, 'Bob')
+    const name = 'Glade' + RUN
+    await p2pRoom(A, B, name)
+    await A.locator(`[aria-label*="${name}"]:visible`).first().click({ button: 'right' })
+    await A.getByRole('menuitem', { name: 'Server Settings' }).click()
+    await A.locator('[data-settings-section="automations"]:visible').first().click()
+    const section = A.locator('[data-automations-section]:visible').first()
+    await section.getByRole('button', { name: 'New', exact: true }).click()
+    const b = A.locator('[data-automation-builder]:visible').first()
+    await b.getByRole('textbox', { name: 'Name', exact: true }).fill('Help')
+    const condition = b.getByRole('combobox', { name: 'Add condition' })
+    must(await until(async () => !(await condition.isDisabled())), 'the builder is ready')
+    await condition.selectOption('keywords')
+    const words = b.getByRole('textbox', { name: /^Words/ })
+    await words.fill('help')
+    await words.blur()
+    await b.getByRole('combobox', { name: 'Add action' }).selectOption('alert')
+    await b
+      .getByRole('combobox', { name: 'In', exact: true })
+      .last()
+      .selectOption({ label: '#general' })
+    await b.getByRole('textbox', { name: 'Text', exact: true }).last().fill('Someone asks for help')
+    await looked(A, 'p2p-builder-desktop-light')
+    await b.getByRole('button', { name: 'Save', exact: true }).click()
+    must(
+      await until(
+        async () =>
+          (await section.locator('[data-automation-row]').filter({ hasText: 'Help' }).count()) > 0
+      ),
+      'listed'
+    )
+    await A.keyboard.press('Escape')
+    await B.locator('textarea[data-composer="p2p"]:visible').first().fill('help me please')
+    await B.keyboard.press('Enter')
+    must(await sees(B, 'Someone asks for help', 90000), "Alice's device posts the alert")
+    await looked(B, 'p2p-alert-phone-dark')
+    await close(A)
+    await close(B)
+  },
+}
+
+async function typeIn(field: Locator, text: string) {
+  await field.click()
+  await field.page().keyboard.press('Control+a')
+  await field.page().keyboard.press('Delete')
+  await field.pressSequentially(text)
+}
+
+async function openP2p(page: Page, ready: Locator) {
+  const rail = page.locator('[aria-label="Peer-to-peer"]:visible').first()
+  const opened = await until(
+    async () => {
+      if (await ready.first().isVisible()) return true
+      const menu = page.locator('[aria-label="Menu"]:visible').first()
+      if (!(await rail.count()) && (await menu.count())) await menu.click()
+      if ((await rail.count()) && (await rail.getAttribute('aria-pressed')) !== 'true')
+        await rail.click()
+      return false
+    },
+    60000,
+    700
+  )
+  must(opened, 'the P2P view opens')
+}
+
+async function turnOnP2p(page: Page, name: string) {
+  const off = page.getByRole('button', { name: 'Turn on P2P' })
+  await openP2p(page, off)
+  await off.first().click()
+  await page.getByRole('button', { name: 'I trust this app', exact: true }).click()
+  await typeIn(page.getByRole('textbox', { name: 'Identity name', exact: true }), name)
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('button', { name: 'Create without a recovery phrase', exact: true }).click()
+  await openP2p(page, page.locator('[data-p2p-status]'))
+  must(
+    await until(async () => (await page.locator('[data-p2p-status="online"]').count()) > 0, 60000),
+    `${name} comes online`
+  )
+}
+
+// A makes a P2P server and B joins it with its invite code.
+async function p2pRoom(A: Page, B: Page, name: string) {
+  await A.locator('[aria-label="Create or join a P2P server"]:visible').first().click()
+  await typeIn(A.getByRole('textbox', { name: 'Server name' }), name)
+  await A.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click()
+  await A.waitForTimeout(1500)
+  await A.locator(`[aria-label*="${name}"]:visible`).first().click({ button: 'right' })
+  await A.getByRole('menuitem', { name: 'Invite People' }).click()
+  const field = A.getByRole('dialog', { name: 'Invite people' }).locator('textarea[data-p2p-code]')
+  await field.waitFor()
+  const code = await field.inputValue()
+  await A.keyboard.press('Escape')
+  await B.locator('[aria-label="Create or join a P2P server"]:visible').first().click()
+  await B.getByRole('tab', { name: 'Join with a code' }).click()
+  await typeIn(B.getByRole('textbox', { name: 'Invite code' }), code)
+  await B.getByRole('button', { name: 'Join', exact: true }).click()
+  must(
+    await until(
+      async () => (await B.locator('textarea[data-composer="p2p"]:visible').count()) > 0,
+      60000
+    ),
+    'B gets into the P2P server'
+  )
+}
+
+await register('site')
+const alice = await register('alice')
+const carol = await register('carol')
+const bob = await register('bob')
+const browser = await chromium.launch({
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+})
+let failed = 0
+try {
+  for (const [name, run] of Object.entries(CHECKS)) {
+    if (ONLY.length && !ONLY.includes(name)) continue
+    const before = errors.length
+    try {
+      await run()
+      const thrown = errors.slice(before)
+      if (thrown.length) throw new Error(`page errors:\n${thrown.join('\n')}`)
+      console.log(`ok   ${name}`)
+    } catch (e) {
+      failed++
+      console.log(`FAIL ${name}: ${String(e).trim().split('\n').slice(0, 6).join('\n')}`)
+      const pages = browser.contexts().flatMap(ctx => ctx.pages())
+      if (SHOTS)
+        for (const [i, page] of pages.entries())
+          await page.screenshot({ path: join(SHOTS, `community-${name}-failed-${i}.png`) })
+      for (const ctx of browser.contexts()) await ctx.close()
+    }
+  }
+} finally {
+  await browser.close()
+}
+console.log(failed ? `${failed} community checks failed` : 'Community checks passed.')
+process.exit(failed ? 1 : 0)
