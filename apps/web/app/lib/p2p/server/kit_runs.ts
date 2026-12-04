@@ -5,6 +5,7 @@ import { bit, toWire } from '../../perms'
 import { canView, rulesOf, SEND, VIEW } from '../acl/rules'
 import { mayRunHere, needsOf } from '../automation_runner'
 import type { Summary } from '../acl/summary'
+import type { Docs } from '../automation_docs'
 import { viaOf } from '../automation_via'
 import { getEvents } from '../dag'
 import { serverWire, type EventRecord } from '../db'
@@ -13,7 +14,7 @@ import { addChannelIn } from './categories'
 import type { ServerCtx } from './context'
 import { setOverwrite } from './emit'
 import { edit, redact, send } from './messages'
-import { mayPost, roomName, slotField, varsOf } from './post_runs'
+import { believedDoc, mayPost, roomName, slotField, varsOf } from './post_runs'
 import type { Carried } from './runner'
 
 // The starboard, sticky and tickets kits on a P2P server, carried out by the runner of an event. A
@@ -110,6 +111,7 @@ export const ticketsOf = (body: Record<string, unknown>): Tickets | null => {
 // One event of a doc, as its runners see it.
 export interface KitRun {
   s: Summary
+  docs: Docs
   author: string
   me: string
   doc: string
@@ -212,10 +214,11 @@ const opensTickets = (s: Summary, author: string, sender: string) => {
   )
 }
 
-const posted = (r: KitRun, slot: string) => (rec: EventRecord) => {
-  const c = contentOf(rec)
-  return viaOf(c) === r.doc && slotField(c) === slot && !rec.redacted && !rec.purged
-}
+// Whether `rec` is a post this device believes the runner of `r.doc` made.
+const ours = (r: KitRun, rec: EventRecord) => believedDoc(r.s, r.docs, rec)?.doc.id === r.doc
+
+const posted = (r: KitRun, slot: string) => (rec: EventRecord) =>
+  slotField(contentOf(rec)) === slot && !rec.redacted && !rec.purged && ours(r, rec)
 
 interface Plan {
   // What to post, or to put in the post this device made; null when nothing is due.
@@ -249,11 +252,8 @@ async function repostPlan(cx: ServerCtx, room: string, r: KitRun): Promise<Plan 
 async function stickyPlan(cx: ServerCtx, room: string, r: KitRun): Promise<Plan | null> {
   const kit = stickyOf(r.body)
   if (!kit || r.event.channel !== kit.channel) return null
-  const slotted = (rec: EventRecord) => {
-    const c = contentOf(rec)
-    const slot = slotField(c)
-    return viaOf(c) === r.doc && !!slot && slot.startsWith(`${r.doc}:sticky:`) && !rec.redacted
-  }
+  const slotted = (rec: EventRecord) =>
+    !!slotField(contentOf(rec))?.startsWith(`${r.doc}:sticky:`) && !rec.redacted && ours(r, rec)
   const last = await newest(cx, room, kit.channel, slotted)
   const slot = `${r.doc}:sticky:${last?.id ?? 'first'}`
   if (last) {

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { p2pAutomations } from '../automation_source'
+import type { ServerCtx } from '../p2p/server/context'
+import { send } from '../p2p/server/messages'
 import { loadAutomation } from './helpers/automation'
 import {
   general,
@@ -110,6 +112,66 @@ describe('starboard and sticky on the net', () => {
         )
       },
       'posted again at the bottom, the last one gone',
+      1_000
+    )
+  }, 180_000)
+
+  test("a member's post in a kit's slot is not the runner's post", async () => {
+    const { clock, hub, a, c, room, ch } = await setup()
+    const b = await makeMember(hub, 'Bob', clock)
+    await joinWithCode(clock, a, room, b)
+    const board = await a.servers.addChannel(room, 'stars', {})
+    const star = await p2pAutomations(a.servers, room).create({
+      name: 'Starboard',
+      trigger: { type: 'reaction_added', emojis: [STAR], channels: { only: [{ channel: ch }] } },
+      actions: [{ aid: 'r', type: 'repost' }],
+      kit: { kit: 'starboard', emoji: STAR, threshold: 1, channel: board, self_star: false },
+    })
+    if (!('ok' in star)) throw new Error(JSON.stringify(star.problems))
+    const sticky = await p2pAutomations(a.servers, room).create({
+      name: 'Sticky',
+      trigger: { type: 'message_sent', channels: { only: [{ channel: ch }] } },
+      actions: [{ aid: 's', type: 'sticky' }],
+      kit: { kit: 'sticky', channel: ch, text: 'Read the rules', every: 2, min_seconds: 30 },
+    })
+    if (!('ok' in sticky)) throw new Error(JSON.stringify(sticky.problems))
+    await pump(
+      clock,
+      async () =>
+        (await c.servers.docsOf(room)).autos.length === 2 &&
+        (await b.servers.docsOf(room)).autos.length === 2,
+      'Bob and Cora have the docs',
+      1_000
+    )
+    const cora = c.servers as unknown as ServerCtx
+    await send(cora, room, {
+      ch,
+      body: 'not the sticky',
+      auto: { via: sticky.ok.id, slot: `${sticky.ok.id}:sticky:first` },
+    })
+    const source = await c.servers.send(room, { ch, body: 'a great idea' })
+    await send(cora, room, {
+      ch: board,
+      body: 'not the repost',
+      auto: { via: star.ok.id, slot: `${star.ok.id}:star:${source}` },
+    })
+    await pump(
+      clock,
+      async () => (await bodies(a, room, board)).includes('not the repost'),
+      'the copies arrive',
+      1_000
+    )
+    await pump(
+      clock,
+      async () => (await bodies(a, room, ch)).includes('Read the rules'),
+      'the sticky posts',
+      1_000
+    )
+    await b.servers.react(room, source, STAR, true)
+    await pump(
+      clock,
+      async () => (await bodies(a, room, board)).some(x => x.startsWith(STAR)),
+      'the starboard posts',
       1_000
     )
   }, 180_000)

@@ -449,6 +449,7 @@ export const turnOf = (
   const clean = (s: Summary): CleanupRun => ({ s, author: doc.author, me: cx.me, doc: doc.doc.id })
   const kit = (s: Summary): KitRun => ({
     s,
+    docs,
     author: doc.author,
     me: cx.me,
     doc: doc.doc.id,
