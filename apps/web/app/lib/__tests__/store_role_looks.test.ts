@@ -213,6 +213,15 @@ describe('role events', () => {
 })
 
 describe('the groups of the member list', () => {
+  test("the channel an earlier session's member list showed is forgotten with it", async () => {
+    st().scopeMembers('s', 77)
+    const kept = { me: st().me, servers: st().servers }
+    resetSessionCaches()
+    useStore.setState(kept)
+    await st().loadGroup('s', 'rest', true)
+    expect(requests).toEqual(['/api/servers/s/members?limit=50&unhoisted=true'])
+  })
+
   test('a group loads a page of its members and the rest loads its own', async () => {
     await st().loadGroup('s', 1, true, 20)
     await st().loadGroup('s', 'rest', true)

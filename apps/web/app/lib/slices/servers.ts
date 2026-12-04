@@ -1083,6 +1083,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     groupsFor.clear()
     bannedHere.clear()
     listSince.clear()
+    listScope.clear()
     pastOnline.clear()
     layoutSends.clear()
     reading.clear()
