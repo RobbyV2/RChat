@@ -1531,8 +1531,8 @@ async fn run_time_conditions_are_recorded_with_the_run() {
             json!([{"type": "keywords", "met": "yes"}, {"type": "has_role", "met": "yes"}])
         );
         assert_eq!(
-            all[1].1["skipped"],
-            json!([{"aid": "n", "why": "not_built"}])
+            (all[1].0.as_str(), &all[1].1["done"]),
+            ("ok", &json!(["n"]))
         );
         w.done().await;
     }
