@@ -39,6 +39,8 @@
     "allow-voice-shortcuts",
     "allow-renew-voice-shortcuts",
     "allow-stop-voice-shortcuts",
+    "allow-streaming-hold",
+    "allow-streaming-release",
     "allow-server-status",
     "allow-server-save",
     "allow-server-start",

@@ -1,3 +1,4 @@
+import { streaming } from './platform'
 import { mediaError } from './rules'
 import {
   DEFAULT_SHARE_CAPS,
@@ -30,6 +31,8 @@ export interface ScreenCapture {
   audio: MediaStreamTrack | null
   // System audio was left out by the echo rule below, so the sharer is told.
   audioNote: boolean
+  // Ends what the device does for the share; the capture's end does it too.
+  release: () => void
 }
 
 // What a call reads of this device's share setting: the picture and budget of a share started
@@ -54,6 +57,7 @@ export const PLAIN_SHARE: ShareSource = {
 export function stopScreen(capture: ScreenCapture) {
   capture.video.stop()
   capture.audio?.stop()
+  capture.release()
 }
 
 // Keeps the stream object a peer is shown with and swaps its tracks, so the
@@ -201,7 +205,9 @@ export async function captureScreen(
     audio = null
   }
   if (audio && 'contentHint' in audio) audio.contentHint = 'music'
-  return { video, audio, audioNote: plan.note }
+  const release = streaming().hold(surface === 'monitor')
+  video.addEventListener('ended', release, { once: true })
+  return { video, audio, audioNote: plan.note, release }
 }
 
 // What a screen sender spends: bits and frames a second, what it keeps when bandwidth is low,

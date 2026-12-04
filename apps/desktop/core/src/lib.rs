@@ -7,5 +7,6 @@ pub mod pixmap;
 #[cfg(all(feature = "server", not(any(target_os = "android", target_os = "ios"))))]
 pub mod server;
 pub mod settings;
+pub mod streaming;
 pub mod tray_menu;
 pub mod voice_keys;

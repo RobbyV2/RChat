@@ -18,6 +18,7 @@ import { inShell, invoke, mobileOs } from './desktop'
 import { desktopNotifier } from './desktop_notifications'
 import { desktopSharing } from './desktop_sharing'
 import { mobileSharing } from './mobile'
+import { desktopStreaming, noStreaming, type Streaming } from './streaming'
 import { desktopDocs, mobileDocs, webDocs, type DocsViewer } from './docs_viewer'
 
 export type { BlobStore, BlobWriter } from './blobs'
@@ -26,6 +27,7 @@ export type { DeviceKey, DeviceKeys, KeyVault } from './device_keys'
 export type { NoticeHandle, NoticeOptions, Notifier, Permission } from './notifications'
 export type { ShareData, ShareResult, Sharing } from './sharing'
 export type { QrScanner } from './qr_scanner'
+export type { Streaming } from './streaming'
 export type { DocsViewer } from './docs_viewer'
 export { mobileBrowser, pausesHidden } from './background'
 export { deviceTime, setTime, time } from './time'
@@ -71,6 +73,14 @@ export const sharing = (owner?: AccountSession, valid = () => true): Sharing => 
 
 export const setSharing = (next: Sharing) => {
   sharer = next
+}
+
+let streamer: Streaming = shell && !mobile ? desktopStreaming(invoke) : noStreaming
+
+export const streaming = () => streamer
+
+export const setStreaming = (next: Streaming) => {
+  streamer = next
 }
 
 // The shell keeps IndexedDB on disk in its own profile, so it uses the web store too.

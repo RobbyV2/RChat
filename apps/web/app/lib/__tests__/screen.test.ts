@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { noStreaming, type Streaming } from '../platform/streaming'
+import { setStreaming } from '../platform'
 import { previewBudget } from '../share_preview'
 import {
   canShareAudio,
   captureScreen as capture,
   PLAIN_SHARE,
+  stopScreen,
   retuneCapture,
   shareAudio,
   tuneScreen,
@@ -108,7 +111,7 @@ describe('tuneScreen', () => {
   })
 })
 
-class Track {
+class Track extends EventTarget {
   contentHint = ''
   stopped = false
   constraints: Record<string, unknown> = {}
@@ -116,7 +119,9 @@ class Track {
     public kind: 'audio' | 'video',
     private base: Record<string, unknown> = {},
     private applies = false
-  ) {}
+  ) {
+    super()
+  }
   stop() {
     this.stopped = true
   }
@@ -153,6 +158,41 @@ describe('captureScreen', () => {
       },
     }
   }
+
+  test('the device works for a share until it is stopped or ends, guarding whole screens', async () => {
+    const holds: { screen: boolean; ended: number }[] = []
+    const fake: Streaming = {
+      hold: screen => {
+        const hold = { screen, ended: 0 }
+        holds.push(hold)
+        return () => void hold.ended++
+      },
+    }
+    setStreaming(fake)
+    try {
+      display(() => media([new Track('video', { displaySurface: 'monitor' })]))
+      const screen = await captureScreen()
+      expect(holds).toEqual([{ screen: true, ended: 0 }])
+      if (!screen) throw new Error('no capture')
+      stopScreen(screen)
+      expect(holds[0].ended).toBe(1)
+      const video = new Track('video', { displaySurface: 'window' })
+      display(() => media([video]))
+      const win = await captureScreen()
+      expect(holds[1]).toEqual({ screen: false, ended: 0 })
+      video.dispatchEvent(new Event('ended'))
+      video.dispatchEvent(new Event('ended'))
+      expect(holds[1].ended).toBe(1)
+      display(() => {
+        throw Object.assign(new Error('closed'), { name: 'NotAllowedError' })
+      })
+      expect(await captureScreen()).toBe(null)
+      expect(holds).toHaveLength(2)
+      expect(win?.video === (video as unknown)).toBe(true)
+    } finally {
+      setStreaming(noStreaming)
+    }
+  })
 
   test('asks for audio without our own playback, and tags the tracks', async () => {
     const video = new Track('video', { displaySurface: 'browser' })
@@ -276,7 +316,7 @@ describe('captureScreen', () => {
   test('a running capture takes a new hint and picture limits', async () => {
     const video = new Track('video')
     await retuneCapture(
-      { video, audio: null, audioNote: false } as unknown as ScreenCapture,
+      { video, audio: null, audioNote: false, release: () => {} } as unknown as ScreenCapture,
       SMOOTH
     )
     expect(video.contentHint).toBe('motion')

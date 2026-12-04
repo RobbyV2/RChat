@@ -3,6 +3,8 @@ mod links;
 #[cfg(all(desktop, feature = "server"))]
 mod server;
 #[cfg(desktop)]
+mod streaming;
+#[cfg(desktop)]
 mod voice_shortcuts;
 // A build without the app's own server: none runs, and the tray has no server block.
 #[cfg(all(desktop, not(feature = "server")))]
@@ -54,6 +56,8 @@ struct Shell {
     #[cfg(desktop)]
     voice: Mutex<voice_shortcuts::CallShortcuts>,
     #[cfg(desktop)]
+    streaming: Mutex<rchat_desktop_core::streaming::Streaming>,
+    #[cfg(desktop)]
     tray: Mutex<Option<tray::Tray>>,
     #[cfg(desktop)]
     reported: Mutex<tray::Reported>,
@@ -74,6 +78,8 @@ impl Shell {
             saves: files::Saves::default(),
             #[cfg(desktop)]
             voice: Mutex::default(),
+            #[cfg(desktop)]
+            streaming: Mutex::default(),
             #[cfg(desktop)]
             tray: Mutex::new(None),
             #[cfg(desktop)]
@@ -718,7 +724,10 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             if let PageLoadEvent::Started = payload.event() {
                 webview.state::<Shell>().saves.clear();
                 #[cfg(desktop)]
-                lock(&webview.state::<Shell>().voice).reset();
+                {
+                    lock(&webview.state::<Shell>().voice).reset();
+                    lock(&webview.state::<Shell>().streaming).reset();
+                }
             }
         })
         .on_new_window(move |url, _| {
@@ -805,6 +814,10 @@ pub fn run() {
             voice_shortcuts::renew_voice_shortcuts,
             #[cfg(desktop)]
             voice_shortcuts::stop_voice_shortcuts,
+            #[cfg(desktop)]
+            streaming::streaming_hold,
+            #[cfg(desktop)]
+            streaming::streaming_release,
             #[cfg(all(desktop, feature = "server"))]
             server::server_status,
             #[cfg(all(desktop, feature = "server"))]
@@ -884,6 +897,7 @@ pub fn run() {
                 desktop::on_window_event(window, event);
                 if window.label() == MAIN && matches!(event, tauri::WindowEvent::Destroyed) {
                     lock(&window.state::<Shell>().voice).reset();
+                    lock(&window.state::<Shell>().streaming).reset();
                 }
             }
             #[cfg(mobile)]
@@ -900,6 +914,7 @@ pub fn run() {
                 // The server ends with the app: open requests get their time to finish.
                 tauri::RunEvent::Exit => {
                     lock(&app.state::<Shell>().voice).reset();
+                    lock(&app.state::<Shell>().streaming).reset();
                     server::stop_now(app);
                 }
                 #[cfg(target_os = "macos")]

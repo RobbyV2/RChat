@@ -25,6 +25,8 @@ fn main() {
         "voice_shortcuts",
         "renew_voice_shortcuts",
         "stop_voice_shortcuts",
+        "streaming_hold",
+        "streaming_release",
         "server_status",
         "server_save",
         "server_start",
