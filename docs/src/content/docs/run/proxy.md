@@ -14,6 +14,8 @@ Set on the server:
 
 Other instances accept this instance's identity assertions only when its public address uses port 443.
 
+Offer the hybrid key exchange `X25519MLKEM768` at the proxy, so recorded traffic stays private against a future quantum computer. nginx built with OpenSSL 3.5 or newer takes `ssl_ecdh_curve X25519MLKEM768:X25519;`. The server's own outgoing connections offer it first.
+
 ## nginx
 
 ```nginx
@@ -26,6 +28,7 @@ server {
     listen 443 ssl;
     server_name chat.example.com;
     # ssl_certificate and ssl_certificate_key for the domain
+    # ssl_ecdh_curve X25519MLKEM768:X25519;  # with OpenSSL 3.5 or newer
 
     client_max_body_size 65m;
 

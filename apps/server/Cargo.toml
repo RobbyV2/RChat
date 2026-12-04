@@ -67,6 +67,11 @@ memorable-wordlist = "0.1.7"
 argon2 = "0.6"
 utoipa = { version = "6", features = ["axum_extras"] }
 utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
+# Outgoing TLS offers the hybrid X25519MLKEM768 key exchange first.
+rustls = { version = "0.23.46", default-features = false, features = [
+  "aws_lc_rs",
+  "prefer-post-quantum",
+] }
 reqwest = { version = "0.13", default-features = false, features = [
   "rustls",
   "form",

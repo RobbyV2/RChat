@@ -97,4 +97,15 @@ mod tests {
         );
         assert_eq!(Value::Secret(&Secret::new("t".to_string())).text(), "t");
     }
+
+    #[test]
+    fn outgoing_tls_offers_the_hybrid_key_exchange_first() {
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
+        let groups: Vec<_> = provider.kx_groups.iter().map(|g| g.name()).collect();
+        assert_eq!(
+            groups.first(),
+            Some(&rustls::NamedGroup::X25519MLKEM768),
+            "{groups:?}"
+        );
+    }
 }
