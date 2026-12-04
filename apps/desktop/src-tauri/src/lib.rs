@@ -414,6 +414,46 @@ async fn share_text(app: AppHandle, title: Option<String>, text: String) -> Resu
     }
 }
 
+// The phone's screen as a share: pictures go to `frames` until the page stops it or the system
+// ends it. Android only.
+#[tauri::command]
+async fn screen_start(
+    app: AppHandle,
+    frames: tauri::ipc::Channel,
+    height: u32,
+    fps: u32,
+) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_rchat_share::ShareExt;
+        app.share()
+            .screen_start(frames, height.clamp(144, 1080), fps.clamp(1, 30))
+            .await
+            .map_err(|e| plain(e, "Could not share the screen"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, frames, height, fps);
+        Err("Screen sharing isn't available on this device".into())
+    }
+}
+
+#[tauri::command]
+fn screen_stop(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_rchat_share::ShareExt;
+        app.share()
+            .screen_stop()
+            .map_err(|e| plain(e, "Could not stop sharing the screen"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
 #[cfg(desktop)]
 mod desktop {
     use super::*;
@@ -805,6 +845,8 @@ pub fn run() {
             take_deep_links,
             share_text,
             take_incoming_share,
+            screen_start,
+            screen_stop,
             #[cfg(desktop)]
             desktop::autostart,
             #[cfg(desktop)]

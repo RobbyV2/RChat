@@ -15,6 +15,8 @@ fn main() {
         "take_deep_links",
         "share_text",
         "take_incoming_share",
+        "screen_start",
+        "screen_stop",
         "autostart",
         "set_autostart",
         "update_check",

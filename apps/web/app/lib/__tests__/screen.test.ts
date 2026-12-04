@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { noStreaming, type Streaming } from '../platform/streaming'
-import { setNativeAudio, setStreaming } from '../platform'
+import { setNativeAudio, setPhoneScreen, setStreaming } from '../platform'
+import { noPhoneScreen } from '../platform/mobile_screen'
 import { noShareAudio } from '../platform/share_audio'
 import { previewBudget } from '../share_preview'
 import {
   canShareAudio,
+  canShareScreen,
   captureScreen as capture,
   PLAIN_SHARE,
   stopScreen,
@@ -231,6 +233,40 @@ describe('captureScreen', () => {
       expect(without?.audioNote).toBe(true)
     } finally {
       setNativeAudio(noShareAudio)
+    }
+  })
+
+  test("a phone without screen capture in its webview shares the app's mirror of the screen", async () => {
+    g.navigator = { mediaDevices: {} }
+    expect(canShareScreen()).toBe(false)
+    const mirror = new Track('video')
+    const asks: [number, number][] = []
+    let stopped = 0
+    let answer = true
+    setPhoneScreen({
+      available: () => true,
+      capture: async (height, fps) => {
+        asks.push([height, fps])
+        return answer
+          ? { track: mirror as unknown as MediaStreamTrack, stop: () => void stopped++ }
+          : null
+      },
+    })
+    try {
+      expect(canShareScreen()).toBe(true)
+      expect(canShareAudio()).toBe(false)
+      const got = await capture(SMOOTH, true)
+      expect(asks).toEqual([[1440, 60]])
+      expect(got?.video === (mirror as unknown)).toBe(true)
+      expect(got?.audio).toBe(null)
+      expect(got?.audioNote).toBe(false)
+      expect(mirror.contentHint).toBe('motion')
+      mirror.dispatchEvent(new Event('ended'))
+      expect(stopped).toBe(1)
+      answer = false
+      expect(await capture(TEXT, false)).toBe(null)
+    } finally {
+      setPhoneScreen(noPhoneScreen)
     }
   })
 

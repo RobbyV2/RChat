@@ -1,4 +1,4 @@
-import { nativeAudio, streaming } from './platform'
+import { nativeAudio, phoneScreen, streaming } from './platform'
 import { mediaError } from './rules'
 import {
   DEFAULT_SHARE_CAPS,
@@ -75,8 +75,10 @@ export function syncStream(stream: MediaStream | null, tracks: (MediaStreamTrack
   return stream
 }
 
-export const canShareScreen = () =>
+const canDisplay = () =>
   typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function'
+
+export const canShareScreen = () => canDisplay() || phoneScreen().available()
 
 const cancelled = (e: unknown) =>
   typeof e === 'object' &&
@@ -149,7 +151,7 @@ const canRestrict = () => supported().restrictOwnAudio === true
 // Whether this browser can hand over a tab's or the system's audio with a capture at all: the
 // ones that can name the display audio constraints among those they support.
 export const canShareAudio = () => {
-  if (!canShareScreen()) return false
+  if (!canDisplay()) return false
   if (nativeAudio().system()) return true
   const known = supported()
   return known.restrictOwnAudio === true || known.suppressLocalAudioPlayback === true
@@ -177,6 +179,7 @@ export async function captureScreen(
   from: ShareFrom = { kind: 'screen' }
 ): Promise<ScreenCapture | null> {
   if (from.kind === 'device') return captureDevice(target, from.id)
+  if (!canDisplay()) return capturePhone(target)
   const md = navigator.mediaDevices
   // The desktop app's own capture of the computer's sound takes the place of the webview's.
   const native = withAudio && nativeAudio().system()
@@ -227,6 +230,21 @@ export async function captureScreen(
   }
   video.addEventListener('ended', release, { once: true })
   return { video, audio, audioNote: plan.note || (native && !own), release }
+}
+
+// The phone's own screen, mirrored by the app; it has no sound.
+async function capturePhone(target: ShareTarget): Promise<ScreenCapture | null> {
+  const got = await phoneScreen().capture(target.height, target.fps)
+  if (!got) return null
+  const video = got.track
+  if ('contentHint' in video) video.contentHint = target.hint
+  const hold = streaming().hold(false)
+  const release = () => {
+    hold()
+    got.stop()
+  }
+  video.addEventListener('ended', release, { once: true })
+  return { video, audio: null, audioNote: false, release }
 }
 
 // A capture device's picture under `target`, as a share; its sound is not shared.

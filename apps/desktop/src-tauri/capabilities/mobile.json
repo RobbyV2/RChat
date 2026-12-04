@@ -23,6 +23,8 @@
     "allow-take-deep-links",
     "allow-share-text",
     "allow-take-incoming-share",
+    "allow-screen-start",
+    "allow-screen-stop",
     "rchat-push:allow-application",
     "rchat-push:allow-token",
     "rchat-push:allow-display",

@@ -23,6 +23,18 @@ mod mobile {
         shared: bool,
     }
 
+    #[derive(Serialize)]
+    struct Screen {
+        frames: tauri::ipc::Channel,
+        height: u32,
+        fps: u32,
+    }
+
+    #[derive(Deserialize)]
+    struct Started {
+        started: bool,
+    }
+
     #[derive(Deserialize, Serialize)]
     pub struct ReceivedFile {
         name: String,
@@ -43,6 +55,35 @@ mod mobile {
         pub fn take_incoming(&self) -> Result<Incoming, String> {
             self.0
                 .run_mobile_plugin("takeIncoming", ())
+                .map_err(|e| e.to_string())
+        }
+
+        // Asks to share the screen and mirrors it to `frames` as JPEG pictures; false when the
+        // user said no.
+        pub async fn screen_start(
+            &self,
+            frames: tauri::ipc::Channel,
+            height: u32,
+            fps: u32,
+        ) -> Result<bool, String> {
+            self.0
+                .run_mobile_plugin_async::<Started>(
+                    "startScreen",
+                    Screen {
+                        frames,
+                        height,
+                        fps,
+                    },
+                )
+                .await
+                .map(|s| s.started)
+                .map_err(|e| e.to_string())
+        }
+
+        pub fn screen_stop(&self) -> Result<(), String> {
+            self.0
+                .run_mobile_plugin::<serde::de::IgnoredAny>("stopScreen", ())
+                .map(|_| ())
                 .map_err(|e| e.to_string())
         }
 

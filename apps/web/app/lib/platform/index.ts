@@ -20,6 +20,7 @@ import { desktopSharing } from './desktop_sharing'
 import { mobileSharing } from './mobile'
 import { desktopStreaming, noStreaming, type Streaming } from './streaming'
 import { desktopShareAudio, noShareAudio, type ShareAudio } from './share_audio'
+import { androidScreen, noPhoneScreen, type PhoneScreen } from './mobile_screen'
 import { desktopDocs, mobileDocs, webDocs, type DocsViewer } from './docs_viewer'
 
 export type { BlobStore, BlobWriter } from './blobs'
@@ -30,6 +31,7 @@ export type { ShareData, ShareResult, Sharing } from './sharing'
 export type { QrScanner } from './qr_scanner'
 export type { Streaming } from './streaming'
 export type { ShareAudio } from './share_audio'
+export type { PhoneScreen } from './mobile_screen'
 export type { DocsViewer } from './docs_viewer'
 export { mobileBrowser, pausesHidden } from './background'
 export { deviceTime, setTime, time } from './time'
@@ -92,6 +94,15 @@ export const nativeAudio = () => shareSound
 
 export const setNativeAudio = (next: ShareAudio) => {
   shareSound = next
+}
+
+let screenOfPhone: PhoneScreen = mobileOs() === 'android' ? androidScreen(invoke) : noPhoneScreen
+
+// The phone's screen for a share, where the app captures it (Android).
+export const phoneScreen = () => screenOfPhone
+
+export const setPhoneScreen = (next: PhoneScreen) => {
+  screenOfPhone = next
 }
 
 // The shell keeps IndexedDB on disk in its own profile, so it uses the web store too.

@@ -2,6 +2,7 @@ package io.github.robbyv2.rchat.share
 
 import android.app.Activity
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -11,9 +12,13 @@ import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import androidx.activity.result.ActivityResult
+import androidx.core.content.ContextCompat
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Channel
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
@@ -22,6 +27,13 @@ import app.tauri.plugin.Plugin
 class ShareArgs {
   lateinit var text: String
   var title: String? = null
+}
+
+@InvokeArg
+class ScreenArgs {
+  lateinit var frames: Channel
+  var height: Int = 720
+  var fps: Int = 10
 }
 
 // Hands text to the Android share sheet. Android does not say whether the user picked a target,
@@ -33,6 +45,7 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
   private var pending: Intent? = null
   private var web: WebView? = null
   private val expire = Runnable { synchronized(lock) { pending = null } }
+  private var screen: ScreenArgs? = null
 
   override fun load(webView: WebView) {
     web = webView
@@ -118,6 +131,50 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
       invoke.resolve(JSObject().put("text", "").put("files", JSONArray())
         .put("error", "Could not open this share. Choose up to 8 files totaling 8 MB."))
     }
+  }
+
+  // Asks the system to share the screen, then starts the service that mirrors it to the page.
+  @Command
+  fun startScreen(invoke: Invoke) {
+    val args = invoke.parseArgs(ScreenArgs::class.java)
+    val manager = activity.getSystemService(MediaProjectionManager::class.java)
+    if (manager == null) {
+      invoke.reject("Screen sharing isn't available on this device")
+      return
+    }
+    screen = args
+    startActivityForResult(invoke, manager.createScreenCaptureIntent(), "screenChosen")
+  }
+
+  @ActivityCallback
+  fun screenChosen(invoke: Invoke, result: ActivityResult) {
+    val args = screen
+    screen = null
+    val data = result.data
+    if (args == null || result.resultCode != Activity.RESULT_OK || data == null) {
+      invoke.resolve(JSObject().put("started", false))
+      return
+    }
+    val frames = args.frames
+    ScreenService.sink = { message -> frames.send(message) }
+    val start = Intent(activity, ScreenService::class.java)
+      .putExtra(ScreenService.CODE, result.resultCode)
+      .putExtra(ScreenService.DATA, data)
+      .putExtra(ScreenService.HEIGHT, args.height)
+      .putExtra(ScreenService.FPS, args.fps)
+    try {
+      ContextCompat.startForegroundService(activity, start)
+      invoke.resolve(JSObject().put("started", true))
+    } catch (e: Exception) {
+      ScreenService.sink = null
+      invoke.reject(e.message ?: "Could not share the screen")
+    }
+  }
+
+  @Command
+  fun stopScreen(invoke: Invoke) {
+    ScreenService.stop(activity)
+    invoke.resolve(JSObject())
   }
 
   @Command

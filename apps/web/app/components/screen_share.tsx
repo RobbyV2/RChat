@@ -6,7 +6,7 @@ import { useCaptureDevices } from '../lib/capture_devices'
 import { unnamed, type Label } from '../lib/names'
 import { limitsOf } from '../lib/instance_limits'
 import { nativeAudio } from '../lib/platform'
-import { inShell } from '../lib/platform/desktop'
+import { inShell, mobileOs } from '../lib/platform/desktop'
 import { AUDIO_LEFT_OUT, canShareAudio, canShareScreen } from '../lib/screen'
 import {
   heightLabel,
@@ -33,7 +33,9 @@ import { Anchored, Dialog, type Anchor } from './ui'
 
 export const NO_SHARE_BROWSER = "Screen sharing isn't available in this browser"
 export const NO_SHARE_DESKTOP = "Screen sharing isn't available on this desktop"
+export const NO_SHARE_DEVICE = "Screen sharing isn't available on this device"
 export const NO_SHARE_AUDIO = "Share audio isn't available in this browser"
+const NO_SHARE_AUDIO_DEVICE = "Share audio isn't available on this device"
 const DEVICE_AUDIO = 'A capture device shares its picture only.'
 const AUDIO_LEFT_OUT_WHY =
   "This browser can't keep the call's own sound out of system audio, so it isn't sent, or everyone would hear an echo. Share a tab to include its audio."
@@ -155,7 +157,7 @@ export function CallShareSetup() {
           <Choice
             label="Share"
             value={options.source}
-            options={SOURCE_CHOICES}
+            options={SOURCE_CHOICES.filter(c => c.value !== 'window' || !mobileOs())}
             onChange={source => change({ source })}
           />
           {onDevice && <DeviceChoice device={device} />}
@@ -172,7 +174,9 @@ export function CallShareSetup() {
                 ? "Shares your computer's sound, without this app's."
                 : audio
                   ? 'Your browser lets you choose whether to include audio when you pick what to share.'
-                  : NO_SHARE_AUDIO
+                  : mobileOs()
+                    ? NO_SHARE_AUDIO_DEVICE
+                    : NO_SHARE_AUDIO
           }
           value={audio && options.audio}
           disabled={!audio}
@@ -283,7 +287,7 @@ export function ShareControl({
         icon={ScreenShareOff}
         tone="idle"
         size={size}
-        label={inShell() ? NO_SHARE_DESKTOP : NO_SHARE_BROWSER}
+        label={mobileOs() ? NO_SHARE_DEVICE : inShell() ? NO_SHARE_DESKTOP : NO_SHARE_BROWSER}
         aria-disabled
         data-share-unavailable
       />
