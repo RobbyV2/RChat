@@ -319,6 +319,8 @@ const DEFAULTS = {
     maskSwitch: 32,
     s2Events: 3,
     s2Ids: 2,
+    // Workers the evaluator of P2P servers runs in: one per server up to this many, then shared.
+    workers: 4,
   },
   cache: {
     // Whole enumerations and facts of recorded states per index; the packed chunk size; the merge
@@ -738,6 +740,7 @@ const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly 
     maskSwitch: fixed(32),
     s2Events: fixed(3),
     s2Ids: fixed(2),
+    workers: [1, 16],
   },
   cache: {
     lruCap: [4, 4096],

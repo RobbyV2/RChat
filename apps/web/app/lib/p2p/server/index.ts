@@ -35,7 +35,8 @@ import type { ProfilesMode, SeparatorStyle } from '../../types'
 import { mergeCerts, mergeRevocations, displayName } from '../contacts'
 import { LOCAL, type Local } from '../limits'
 import { RateWindow, clip } from '../rate'
-import { LocalHost, WorkerHost, type AclHost, type WorkerLike } from '../resolve_host'
+import { LocalHost, type AclHost, type WorkerLike } from '../resolve_host'
+import { WorkerPool } from '../worker_pool'
 import { realClock, type Clock, type Session } from '../session'
 import {
   can,
@@ -211,18 +212,21 @@ export class Servers {
     this.host =
       deps.resolver ??
       (typeof window !== 'undefined' && typeof Worker !== 'undefined'
-        ? new WorkerHost(
+        ? new WorkerPool(
             () =>
               new Worker(new URL('../p2p.worker.ts', import.meta.url), {
                 type: 'module',
               }) as unknown as WorkerLike,
+            this.local.acl.workers,
             evaluator
           )
         : new LocalHost({ local: evaluator }))
-    if (this.host instanceof WorkerHost)
-      this.host.onLost = () => {
-        for (const r of this.rooms.values())
-          void this.locked(r.id, () => this.load(r)).catch(() => {})
+    if (this.host instanceof WorkerPool)
+      this.host.onLost = rooms => {
+        for (const id of rooms) {
+          const r = this.rooms.get(id)
+          if (r) void this.locked(id, () => this.load(r)).catch(() => {})
+        }
       }
     const { node } = deps
     this.sync = new Sync({
@@ -477,7 +481,7 @@ export class Servers {
     this.voice.stop()
     this.gossip.stop()
     this.sync.stop()
-    if (this.host instanceof WorkerHost) this.host.stop()
+    if (this.host instanceof WorkerPool) this.host.stop()
   }
 
   // Every gossip tick: joins that wait, held events that are due, invites redeemed and never

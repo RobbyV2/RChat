@@ -266,10 +266,14 @@ export const serveAcl = (
   }
 }
 
-type Body<T> = T extends unknown ? Omit<T, 'id'> : never
+export type Body<T> = T extends unknown ? Omit<T, 'id'> : never
 
-abstract class Base implements AclHost {
+export abstract class HostBase implements AclHost {
   protected abstract call<T>(m: Body<HostRequest>): Promise<T>
+  // One request, as the typed methods below send it.
+  request<T>(m: Body<HostRequest>): Promise<T> {
+    return this.call<T>(m)
+  }
   load(
     room: string,
     acl: AclItem[],
@@ -368,7 +372,7 @@ abstract class Base implements AclHost {
   abstract drop(room: string): void
 }
 
-export class LocalHost extends Base {
+export class LocalHost extends HostBase {
   rooms = new Map<string, AclRoom>()
   constructor(private opts?: Partial<AdmitOpts>) {
     super()
@@ -391,7 +395,7 @@ export interface WorkerLike {
 // The evaluator in a worker. Requests run in order; if the worker fails or cannot load the
 // permission rules, its rooms are lost: the owner reloads them (`onLost`) into this thread, which
 // serves every request from then on.
-export class WorkerHost extends Base {
+export class WorkerHost extends HostBase {
   private worker: WorkerLike | null
   private seq = 0
   private jobs = new Map<number, { done: (r: unknown) => void; fail: (e: Error) => void }>()
@@ -443,6 +447,11 @@ export class WorkerHost extends Base {
     if (this.worker)
       this.worker.postMessage({ id: ++this.seq, op: 'drop', room } satisfies HostRequest)
     else this.local?.drop(room)
+  }
+
+  // Whether requests still go to the worker.
+  get live() {
+    return this.worker !== null
   }
 
   stop() {

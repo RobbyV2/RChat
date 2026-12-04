@@ -161,6 +161,7 @@
   "acl.maskSwitch": 32,
   "acl.s2Events": 3,
   "acl.s2Ids": 2,
+  "acl.workers": 4,
   "cache.lruCap": 16,
   "cache.factsCap": 1024,
   "cache.chunk": 2048,
