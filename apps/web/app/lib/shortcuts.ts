@@ -1,8 +1,10 @@
-// The keyboard shortcuts, listed under Settings > Information. A new shortcut goes here first,
-// and the test checks that no two of them share a key in the same place. The formatting keys come
-// from `FORMATS`.
+// The keyboard shortcuts with fixed keys, listed under Settings > Information after the actions a
+// person may bind again (`keybinds.ts`, the voice actions). A new fixed shortcut goes here first,
+// and the test checks that no two of them share a key in the same place and that none takes a
+// default key of a bindable action. The formatting keys come from `FORMATS`.
 
 import { FORMATS, isApple, keysLabel } from './format'
+import { sameBind, type Bind, type KeyBind } from './voice_input'
 
 export interface Shortcut {
   // Keys as shown, "Mod" being Ctrl (Cmd on Apple devices).
@@ -20,28 +22,7 @@ export const SHORTCUTS: Shortcut[] = [
   ...FORMATS.flatMap(({ label, keys }): Shortcut[] =>
     keys === null ? [] : [{ keys, action: label, where: 'composer' }]
   ),
-  { keys: 'Mod+Shift+L', action: 'Switch account', where: 'anywhere' },
   { keys: 'Mod+F', action: 'Search messages', where: 'messages' },
-  { keys: 'Mod+K', action: 'Open the command palette', where: 'anywhere' },
-  { keys: 'Mod+/', action: 'Show the keyboard shortcuts', where: 'anywhere' },
-  { keys: 'Alt+Up / Alt+Down', action: 'Go to the channel above or below', where: 'anywhere' },
-  {
-    keys: 'Alt+Shift+Up / Alt+Shift+Down',
-    action: 'Go to the unread channel above or below',
-    where: 'anywhere',
-  },
-  {
-    keys: 'Mod+Alt+Shift+Up / Mod+Alt+Shift+Down',
-    action: 'Go to the channel above or below that mentions you',
-    where: 'anywhere',
-  },
-  {
-    keys: 'Mod+Alt+Up / Mod+Alt+Down',
-    action: 'Go to the server above or below',
-    where: 'anywhere',
-  },
-  { keys: 'Mod+Shift+M', action: 'Mute or unmute in a call', where: 'anywhere' },
-  { keys: 'Mod+Shift+D', action: 'Deafen or undeafen in a call', where: 'anywhere' },
   { keys: 'Mod+Enter', action: 'Accept the incoming call', where: 'anywhere' },
   { keys: 'Mod+Shift+Backspace', action: 'Decline the incoming call', where: 'anywhere' },
   { keys: 'Mod+=', action: 'Zoom in', where: 'anywhere' },
@@ -78,6 +59,48 @@ export const SHORTCUTS: Shortcut[] = [
 ]
 
 export { isApple }
+
+const KEY_CODES: Record<string, string> = {
+  Up: 'ArrowUp',
+  Down: 'ArrowDown',
+  Left: 'ArrowLeft',
+  Right: 'ArrowRight',
+  '=': 'Equal',
+  '-': 'Minus',
+  '/': 'Slash',
+  '[': 'BracketLeft',
+  ']': 'BracketRight',
+  '+': 'Equal',
+}
+
+// The keys of a shortcut as binds, for comparing with what a person binds: each of its
+// alternatives ("Up / Down") that is a key, Mod being Ctrl (Cmd on Apple devices). Mouse clicks
+// are left out.
+export const shortcutBinds = (keys: string, apple = isApple()): KeyBind[] =>
+  keys.split(' / ').flatMap(one => {
+    const parts = one.split('+').filter(Boolean)
+    const plus = one === '+' || one.endsWith('++')
+    const name = plus ? '+' : parts.at(-1)
+    if (!name || /Click/.test(one)) return []
+    const mods = plus ? parts : parts.slice(0, -1)
+    const code =
+      KEY_CODES[name] ??
+      (/^[A-Z]$/.test(name) ? `Key${name}` : /^\d$/.test(name) ? `Digit${name}` : name)
+    return [
+      {
+        kind: 'key',
+        code,
+        ctrl: mods.includes('Ctrl') || (mods.includes('Mod') && !apple),
+        shift: mods.includes('Shift') || name === '+',
+        alt: mods.includes('Alt'),
+        meta: mods.includes('Mod') && apple,
+      },
+    ]
+  })
+
+// The fixed shortcut that uses `bind`, if one does.
+export const shortcutOf = (bind: Bind, apple = isApple()): Shortcut | null =>
+  SHORTCUTS.find(sc => shortcutBinds(sc.keys, apple).some(b => sameBind(b, bind))) ?? null
 
 export const shortcutLabel = (keys: string, apple = isApple()) => keysLabel(keys, apple)
 
@@ -119,7 +142,3 @@ export const answerKey = (
 export const declineKey = (
   e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
 ) => (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key === 'Backspace'
-
-export const switchAccountKey = (
-  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
-) => (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l'

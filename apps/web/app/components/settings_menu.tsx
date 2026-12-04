@@ -25,7 +25,10 @@ import { client } from '../lib/client/client'
 import { useAccount } from '../lib/client/react'
 
 import { AnnouncementSetting } from './announcements'
-import { VoiceInputSetting } from './voice_input'
+import { ActionKeys, VoiceInputSetting, useVoiceInput } from './voice_input'
+import { APP_ACTION_INFO, APP_ACTIONS, type AppSection } from '../lib/keybinds'
+import { actionsFor, type KeyAction, type VoiceInput } from '../lib/voice_input'
+import { saveVoiceInput } from '../lib/voice_keys'
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
@@ -1205,6 +1208,46 @@ const WHERE: Record<Shortcut['where'], string> = {
   selection: 'While selecting',
 }
 
+const KEY_SECTIONS: { section: AppSection; title: string }[] = [
+  { section: 'navigation', title: 'Navigation' },
+  { section: 'accounts', title: 'Accounts' },
+  { section: 'app', title: 'App' },
+]
+
+// The actions whose keys a person may change, by section, the voice actions of the input mode
+// last. The keys are kept on this device.
+function KeyActionList() {
+  const input = useVoiceInput()
+  const [recording, setRecording] = useState<KeyAction | null>(null)
+  const save = (next: VoiceInput) => saveVoiceInput(next)
+  const group = (title: string, actions: readonly KeyAction[]) => (
+    <Stack key={title} gap="sm">
+      <p className={sectionCls}>{title}</p>
+      {actions.map(action => (
+        <ActionKeys
+          key={action}
+          action={action}
+          input={input}
+          recording={recording === action}
+          onRecord={setRecording}
+          save={save}
+        />
+      ))}
+    </Stack>
+  )
+  return (
+    <Stack gap="lg">
+      {KEY_SECTIONS.map(({ section, title }) =>
+        group(
+          title,
+          APP_ACTIONS.filter(a => APP_ACTION_INFO[a].section === section)
+        )
+      )}
+      {group('Voice', actionsFor(input.mode))}
+    </Stack>
+  )
+}
+
 function ShortcutList() {
   return (
     <Grid as="dl" cols="pair" gap="lg" lineGap="xs">
@@ -1317,6 +1360,8 @@ function InformationSection() {
           below. Spoilers are written as ||text|| and stay hidden until clicked, unless Show
           spoilers is set to Always.
         </p>
+        <KeyActionList />
+        <p className={sectionCls}>Other keys</p>
         <ShortcutList />
       </Info>
       <Info id="user_info_moderation" title="Moderation">

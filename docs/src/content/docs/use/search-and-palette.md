@@ -42,6 +42,8 @@ Settings → Command palette chooses what its search index keeps. Loaded only in
 
 ## Keyboard shortcuts
 
+Settings → Information → Keyboard shortcuts lists every key. The navigation, account, app and voice keys can be changed there: **Add a key** takes the next key you press, the × on a key removes it, and **Reset** brings back the default. A key belongs to one action, and a key a fixed shortcut uses is refused. The keys are kept on this device.
+
 | Keys                          | Action                                       |
 | ----------------------------- | -------------------------------------------- |
 | Enter                         | Send the message                             |

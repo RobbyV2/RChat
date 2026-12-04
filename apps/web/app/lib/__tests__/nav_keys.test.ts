@@ -1,26 +1,30 @@
 import { describe, expect, test } from 'bun:test'
-import {
-  channelAfter,
-  channelMove,
-  listedChannels,
-  serverAfter,
-  serverMove,
-  shortcutsKey,
-} from '../nav_keys'
+import { appActionOf } from '../key_actions'
+import { channelAfter, listedChannels, serverAfter } from '../nav_keys'
 import { railKeys, type Folder } from '../nav_layout'
 import type { ChannelEnding, ChannelEntry, ChannelsState } from '../place/channels'
-import { SHORTCUTS, conflicts } from '../shortcuts'
+import { defaultBinds } from '../voice_input'
 
+const PC = defaultBinds({ apple: false, desktop: false })
+const MAC = defaultBinds({ apple: true, desktop: false })
+
+// What the default keys of the app do for a press of `code` with the modifiers `held`.
 const press = (
-  key: string,
-  held: Partial<Record<'ctrl' | 'meta' | 'shift' | 'alt', boolean>> = {}
-) => ({
-  key,
-  ctrlKey: held.ctrl ?? false,
-  metaKey: held.meta ?? false,
-  shiftKey: held.shift ?? false,
-  altKey: held.alt ?? false,
-})
+  code: string,
+  held: Partial<Record<'ctrl' | 'meta' | 'shift' | 'alt', boolean>> = {},
+  binds = PC
+) =>
+  appActionOf(
+    binds,
+    {
+      code,
+      ctrlKey: held.ctrl ?? false,
+      metaKey: held.meta ?? false,
+      shiftKey: held.shift ?? false,
+      altKey: held.alt ?? false,
+    },
+    false
+  )
 
 const channel = (key: string, over: Partial<ChannelEntry> = {}): ChannelEntry => ({
   key,
@@ -76,39 +80,24 @@ const NONE = new Map<string, ChannelEnding>()
 
 describe('the keys that move between channels', () => {
   test('Alt with an arrow moves; Shift looks for unread, Mod and Shift for a mention', () => {
-    expect(channelMove(press('ArrowUp', { alt: true }))).toEqual({ dir: -1, to: 'any' })
-    expect(channelMove(press('ArrowDown', { alt: true }))).toEqual({ dir: 1, to: 'any' })
-    expect(channelMove(press('ArrowDown', { alt: true, shift: true }))).toEqual({
-      dir: 1,
-      to: 'unread',
-    })
-    expect(channelMove(press('ArrowUp', { alt: true, shift: true, ctrl: true }))).toEqual({
-      dir: -1,
-      to: 'mention',
-    })
-    expect(channelMove(press('ArrowUp', { alt: true, shift: true, meta: true }))?.to).toBe(
-      'mention'
-    )
-    const others = [
+    expect(press('ArrowUp', { alt: true })).toBe('channelUp')
+    expect(press('ArrowDown', { alt: true })).toBe('channelDown')
+    expect(press('ArrowDown', { alt: true, shift: true })).toBe('unreadDown')
+    expect(press('ArrowUp', { alt: true, shift: true, ctrl: true })).toBe('mentionUp')
+    expect(press('ArrowUp', { alt: true, shift: true, meta: true }, MAC)).toBe('mentionUp')
+    expect(press('ArrowUp', { alt: true, shift: true, ctrl: true }, MAC)).toBeNull()
+    expect([
       press('ArrowUp'),
       press('ArrowUp', { shift: true }),
-      press('ArrowUp', { alt: true, ctrl: true }),
       press('ArrowLeft', { alt: true }),
-      press('k', { alt: true }),
-    ].map(channelMove)
-    expect(others).toEqual(others.map(() => null))
+      press('KeyK', { alt: true }),
+    ]).toEqual([null, null, null, null])
   })
 
   test('Mod+/ asks for the list of shortcuts, and nothing else does', () => {
-    expect([press('/', { ctrl: true }), press('/', { meta: true })].map(shortcutsKey)).toEqual([
-      true,
-      true,
-    ])
-    expect(
-      [press('/'), press('/', { ctrl: true, shift: true }), press('?', { ctrl: true })].map(
-        shortcutsKey
-      )
-    ).toEqual([false, false, false])
+    expect(press('Slash', { ctrl: true })).toBe('shortcuts')
+    expect(press('Slash', { meta: true }, MAC)).toBe('shortcuts')
+    expect([press('Slash'), press('Slash', { ctrl: true, shift: true })]).toEqual([null, null])
   })
 
   test('the list is the text channels in the order shown, a folded category only when asked', () => {
@@ -164,28 +153,14 @@ describe('the keys that move between channels', () => {
     expect(channelAfter(state('lobby'), ends, { dir: -1, to: 'mention' })).toBe('games')
     expect(channelAfter(state('lobby'), NONE, { dir: 1, to: 'mention' })).toBeNull()
   })
-
-  test('the keys are listed among the shortcuts, with no conflict', () => {
-    const keys = SHORTCUTS.map(s => s.keys)
-    for (const listed of [
-      'Alt+Up / Alt+Down',
-      'Alt+Shift+Up / Alt+Shift+Down',
-      'Mod+Alt+Shift+Up / Mod+Alt+Shift+Down',
-      'Mod+/',
-    ])
-      expect(keys).toContain(listed)
-    expect(conflicts()).toEqual([])
-  })
 })
 
 describe('server keys', () => {
   test('Mod+Alt+Up and Mod+Alt+Down move a server, and leave the channel keys alone', () => {
-    expect(serverMove(press('ArrowUp', { ctrl: true, alt: true }))).toBe(-1)
-    expect(serverMove(press('ArrowDown', { meta: true, alt: true }))).toBe(1)
-    expect(serverMove(press('ArrowDown', { alt: true }))).toBeNull()
-    expect(serverMove(press('ArrowDown', { ctrl: true }))).toBeNull()
-    expect(serverMove(press('ArrowDown', { ctrl: true, alt: true, shift: true }))).toBeNull()
-    expect(channelMove(press('ArrowDown', { ctrl: true, alt: true }))).toBeNull()
+    expect(press('ArrowUp', { ctrl: true, alt: true })).toBe('serverUp')
+    expect(press('ArrowDown', { meta: true, alt: true }, MAC)).toBe('serverDown')
+    expect(press('ArrowDown', { ctrl: true })).toBeNull()
+    expect(press('ArrowDown', { ctrl: true, alt: true, shift: true })).toBe('mentionDown')
   })
 
   test('a move goes around the ends of the rail', () => {
@@ -205,10 +180,5 @@ describe('server keys', () => {
   test('the rail order puts the servers of a folder in its place and new servers last', () => {
     const folder: Folder = { id: 'f', name: null, servers: ['d', 'a'], open: false }
     expect(railKeys(['a', 'b', 'c', 'd'], n => n, ['b', folder])).toEqual(['b', 'd', 'a', 'c'])
-  })
-
-  test('the server keys are in the shortcut list, with no clash', () => {
-    expect(SHORTCUTS.some(s => s.keys === 'Mod+Alt+Up / Mod+Alt+Down')).toBe(true)
-    expect(conflicts()).toEqual([])
   })
 })

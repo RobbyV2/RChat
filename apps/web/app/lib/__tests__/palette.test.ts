@@ -11,7 +11,6 @@ import {
   USED_MAX,
   frecency,
   noteUse,
-  paletteKey,
   paletteValue,
   parsePalette,
   parseQuery,
@@ -23,7 +22,6 @@ import { buildSections, flatItems, snippet, type ResultCtx } from '../palette_re
 import { usePaletteUi } from '../palette_store'
 import { REDACTED, parseOpenApi } from '../openapi'
 import { useStore } from '../store'
-import { SHORTCUTS, conflicts } from '../shortcuts'
 import { emptySelection, selectAll, toggle } from '../selection'
 import type { RChatState } from '../store_types'
 
@@ -99,16 +97,6 @@ describe('prefixes and prefs', () => {
     expect(parseQuery('/get me')).toEqual({ mode: 'api', q: 'get me' })
     expect(parseQuery('?')).toEqual({ mode: 'help', q: '' })
     expect(parseQuery('general #x')).toEqual({ mode: 'all', q: 'general #x' })
-  })
-
-  test('Ctrl/Cmd+K only, and the shortcut list stays free of clashes', () => {
-    const k = { key: 'k', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false }
-    expect(paletteKey(k)).toBe(true)
-    expect(paletteKey({ ...k, ctrlKey: false, metaKey: true })).toBe(true)
-    expect(paletteKey({ ...k, shiftKey: true })).toBe(false)
-    expect(paletteKey({ ...k, ctrlKey: false })).toBe(false)
-    expect(SHORTCUTS.some(s => s.keys === 'Mod+K')).toBe(true)
-    expect(conflicts()).toEqual([])
   })
 
   test('prefs are parsed defensively and usage is capped', () => {

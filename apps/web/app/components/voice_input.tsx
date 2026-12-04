@@ -33,12 +33,16 @@ import {
   RELEASE_DELAYS,
   addBind,
   bindLabel,
+  bindOwner,
+  defaultBinds,
+  keyActionLabel,
   needsKey,
   recordKey,
   releaseLabel,
   removeBind,
+  resetBinds,
+  sameBinds,
   withMode,
-  VOICE_ACTION_LABELS,
   actionsFor,
   type Bind,
   type Recording,
@@ -46,10 +50,11 @@ import {
   type ReleaseDelay,
   type Sensitivity,
   type SensitivityMode,
-  type VoiceAction,
+  type KeyAction,
   type VoiceInput,
 } from '../lib/voice_input'
-import { Button, CallButton, InputChip, Slider } from './controls'
+import { shortcutOf } from '../lib/shortcuts'
+import { Button, CallButton, InputChip, LinkButton, Slider } from './controls'
 import { notAName } from '../lib/names'
 import { Choice } from './friends'
 import { Row, Stack } from './layout'
@@ -330,25 +335,42 @@ function KeyRecorder({ onBind, onStop }: { onBind: (bind: Bind) => void; onStop:
   )
 }
 
-// One action's keys: each with a remove button, and a button that takes another.
-function ActionKeys({
+// One action's keys: each with a remove button, a button that takes another, and Reset while
+// they differ from the defaults. A key another action or a fixed shortcut uses is refused.
+export function ActionKeys({
   action,
   input,
   recording,
   onRecord,
   save,
 }: {
-  action: VoiceAction
+  action: KeyAction
   input: VoiceInput
   recording: boolean
-  onRecord: (action: VoiceAction | null) => void
+  onRecord: (action: KeyAction | null) => void
   save: (input: VoiceInput) => void
 }) {
   const binds = input.binds[action]
-  const label = VOICE_ACTION_LABELS[action]
+  const label = keyActionLabel(action)
+  const [refused, setRefused] = useState<string | null>(null)
+  const take = (bind: Bind) => {
+    const now = micGate.settings()
+    const owner = bindOwner(now, bind)
+    const fixed = shortcutOf(bind)
+    const usedFor =
+      owner !== null && owner !== action ? keyActionLabel(owner) : (fixed?.action ?? null)
+    setRefused(usedFor === null ? null : `${bindLabel(bind)} is already used for ${usedFor}.`)
+    if (usedFor === null) save(addBind(now, action, bind))
+  }
+  const changed = !sameBinds(binds, defaultBinds()[action])
   return (
     <Stack gap="xs">
-      <p className="text-sm text-on-surface">{label}</p>
+      <Row gap="sm" justify="between">
+        <p className="text-sm text-on-surface">{label}</p>
+        {changed && !recording && (
+          <LinkButton onClick={() => save(resetBinds(input, action))}>Reset</LinkButton>
+        )}
+      </Row>
       <Row gap="sm" wrap>
         {binds.map(bind => (
           <InputChip
@@ -362,16 +384,23 @@ function ActionKeys({
           </InputChip>
         ))}
         {binds.length < MAX_BINDS && !recording && (
-          <Button variant="tonal" icon={Plus} onClick={() => onRecord(action)}>
+          <Button
+            variant="tonal"
+            icon={Plus}
+            onClick={() => {
+              setRefused(null)
+              onRecord(action)
+            }}
+          >
             {action === 'talk' && binds.length === 0 ? 'Set a push to talk key' : 'Add a key'}
           </Button>
         )}
       </Row>
-      {recording && (
-        <KeyRecorder
-          onBind={bind => save(addBind(micGate.settings(), action, bind))}
-          onStop={() => onRecord(null)}
-        />
+      {recording && <KeyRecorder onBind={take} onStop={() => onRecord(null)} />}
+      {refused && (
+        <p role="status" className="text-sm text-error">
+          {refused}
+        </p>
       )}
     </Stack>
   )
@@ -619,7 +648,7 @@ function StreamWatchSetting() {
 export function VoiceInputSetting() {
   const input = useVoiceInput()
   const coarse = useMedia(COARSE_QUERY)
-  const [recording, setRecording] = useState<VoiceAction | null>(null)
+  const [recording, setRecording] = useState<KeyAction | null>(null)
   useEffect(() => loadVoiceInput(), [])
   const save = (next: VoiceInput) => saveVoiceInput(next)
   const ptt = input.mode === 'ptt'

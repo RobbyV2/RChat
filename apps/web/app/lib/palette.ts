@@ -19,11 +19,6 @@ export const paletteShortcut = (mac: boolean) => (mac ? '⌘K' : 'Ctrl+K')
 export const isMac = () =>
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
 
-// Ctrl/Cmd+K, the palette toggle. No text box uses it for anything else.
-export const paletteKey = (
-  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
-) => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k'
-
 // What the text typed so far asks for. A leading prefix narrows the list.
 export type PaletteMode = 'all' | 'channels' | 'people' | 'commands' | 'api' | 'help'
 

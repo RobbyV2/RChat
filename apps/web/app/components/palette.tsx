@@ -26,7 +26,6 @@ import { useApiDoc } from '../lib/api_console'
 import {
   hasMasked,
   isMac,
-  paletteKey,
   paletteShortcut,
   parseQuery,
   prefixesFor,
@@ -48,7 +47,8 @@ import {
 } from '../lib/palette_store'
 import type { AccountSession } from '../lib/client/session'
 import { useIndexStatus } from '../lib/palette_sync'
-import { shortcutLabel, switchAccountKey } from '../lib/shortcuts'
+import { shortcutLabel } from '../lib/shortcuts'
+import { useKeyAction } from './app_keys'
 import { useMask, useStore } from '../lib/store'
 import { ApiConsoleFor } from './api_console'
 import { useMedia } from './context_menu'
@@ -79,33 +79,27 @@ export function PaletteHost() {
     }
   }, [])
 
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      const switching = switchAccountKey(e)
-      if ((!switching && !paletteKey(e)) || e.isComposing || e.repeat) return
-      if (
-        client.live().some(account => {
-          const state = account.store.getState()
-          return (
-            state.confirm ||
-            account.viewing.useViewing.getState().prompt ||
-            state.activeDialog?.kind === 'app_preview'
-          )
-        })
+  // A question or a consent prompt on screen keeps these keys from the palette and the switcher.
+  const asking = () =>
+    client.live().some(account => {
+      const state = account.store.getState()
+      return (
+        !!state.confirm ||
+        !!account.viewing.useViewing.getState().prompt ||
+        state.activeDialog?.kind === 'app_preview'
       )
-        return
-      e.preventDefault()
-      e.stopPropagation()
-      if (switching) {
-        closePalette()
-        const state = acct.store.getState()
-        if (state.activeDialog?.kind === 'account_switcher') state.closeDialog()
-        else state.openDialog({ kind: 'account_switcher' })
-      } else togglePalette(acct)
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [acct])
+    })
+  useKeyAction('palette', () => {
+    if (asking()) return false
+    togglePalette(acct)
+  })
+  useKeyAction('accounts', () => {
+    if (asking()) return false
+    closePalette()
+    const state = acct.store.getState()
+    if (state.activeDialog?.kind === 'account_switcher') state.closeDialog()
+    else state.openDialog({ kind: 'account_switcher' })
+  })
 
   return (
     <>

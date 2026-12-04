@@ -91,6 +91,7 @@ import { CallBanner, ExpandedCallPane } from '../components/voice_grid'
 import { AnnouncementBanner } from '../components/announcements'
 import { SkipLink } from '../components/skip_link'
 import { useShortcutsKey } from '../components/channel_keys'
+import { useAppKeys } from '../components/app_keys'
 import { useCaptureWatch } from '../components/capture_watch'
 import { Banners } from '../components/banners'
 import { DrawerClose, useDrawerSwipe } from '../components/drawer'
@@ -493,6 +494,7 @@ function Chat() {
   const drawer = opened?.side
   const closeDrawer = useCallback(() => setOpened(null), [])
   const narrow = useMedia('(width < 48rem)')
+  useAppKeys()
   useShortcutsKey()
   useCaptureWatch()
   const phoneId = useId()

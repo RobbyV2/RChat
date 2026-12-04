@@ -244,9 +244,11 @@ describe('voice keybinds', () => {
   }
 
   test('toggle mute and deafen start on Ctrl+Shift+M and D, Cmd on Apple devices', () => {
-    expect(defaultBinds(false).toggleMute.map(b => bindLabel(b, false))).toEqual(['Ctrl+Shift+M'])
-    expect(defaultBinds(true).toggleDeafen.map(b => bindLabel(b, true))).toEqual(['Shift+Cmd+D'])
-    expect(defaultBinds(false).talk).toEqual([])
+    const pc = { apple: false, desktop: false }
+    const mac = { apple: true, desktop: false }
+    expect(defaultBinds(pc).toggleMute.map(b => bindLabel(b, false))).toEqual(['Ctrl+Shift+M'])
+    expect(defaultBinds(mac).toggleDeafen.map(b => bindLabel(b, true))).toEqual(['Shift+Cmd+D'])
+    expect(defaultBinds(pc).talk).toEqual([])
   })
 
   test("a setting saved before an action existed keeps that action's default keys", () => {

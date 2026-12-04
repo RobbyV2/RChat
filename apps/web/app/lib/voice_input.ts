@@ -3,6 +3,14 @@
 // identity on the device, read by every call (hosted voice and calls, P2P rooms and calls).
 
 import { isApple } from './format'
+import {
+  APP_ACTION_INFO,
+  APP_ACTIONS,
+  appDefaults,
+  type AppAction,
+  type Platform,
+} from './keybinds'
+import { desktopInfo, inShell } from './platform/desktop'
 import { arr, bool, choice, int, obj, opt, str, tagged, type Infer } from './schema'
 import { defineSetting, versioned } from './settings'
 
@@ -64,7 +72,17 @@ const bindSchema = tagged('kind', {
 export type Bind = Infer<typeof bindSchema>
 export type KeyBind = Extract<Bind, { kind: 'key' }>
 
-export type Binds = Readonly<Record<VoiceAction, readonly Bind[]>>
+// Every action a key can be bound to: the voice actions and the app's own.
+export const KEY_ACTIONS = [...VOICE_ACTIONS, ...APP_ACTIONS] as const
+export type KeyAction = VoiceAction | AppAction
+
+export type Binds = Readonly<Record<KeyAction, readonly Bind[]>>
+
+const isVoice = (a: KeyAction): a is VoiceAction => (VOICE_ACTIONS as readonly string[]).includes(a)
+
+// What an action is called on screen.
+export const keyActionLabel = (a: KeyAction): string =>
+  isVoice(a) ? VOICE_ACTION_LABELS[a] : APP_ACTION_INFO[a].label
 
 // In voice activity, how loud the microphone must be to send: always (off), above a level
 // that follows the room (auto), or above the level set by hand.
@@ -126,15 +144,21 @@ const modKey = (code: string, apple: boolean): KeyBind => ({
   meta: apple,
 })
 
-// Toggle mute is Ctrl+Shift+M and toggle deafen Ctrl+Shift+D (Cmd on Apple devices); the rest start
-// unbound.
-export const defaultBinds = (apple = isApple()): Binds => ({
+export const thisPlatform = (): Platform => ({
+  apple: isApple(),
+  desktop: inShell() && desktopInfo() !== null,
+})
+
+// Toggle mute is Ctrl+Shift+M and toggle deafen Ctrl+Shift+D (Cmd on Apple devices); the other
+// voice actions start unbound. The app's actions take their keys from `appDefaults`.
+export const defaultBinds = (platform: Platform = thisPlatform()): Binds => ({
   talk: [],
   mute: [],
-  toggleMute: [modKey('KeyM', apple)],
-  toggleDeafen: [modKey('KeyD', apple)],
+  toggleMute: [modKey('KeyM', platform.apple)],
+  toggleDeafen: [modKey('KeyD', platform.apple)],
   toggleCamera: [],
   disconnect: [],
+  ...appDefaults(platform),
 })
 
 export const DEFAULT_VOICE_INPUT: VoiceInput = {
@@ -150,24 +174,21 @@ export const DEFAULT_VOICE_INPUT: VoiceInput = {
 const bindList = opt(arr(bindSchema, { max: MAX_BINDS }))
 
 // An action a stored setting does not name keeps its default keys.
-const fillBinds = (saved: Partial<Record<VoiceAction, readonly Bind[] | undefined>>): Binds => {
+const fillBinds = (saved: Partial<Record<KeyAction, readonly Bind[] | undefined>>): Binds => {
   const base = defaultBinds()
-  return Object.fromEntries(VOICE_ACTIONS.map(a => [a, saved[a] ?? base[a]])) as Binds
+  return Object.fromEntries(KEY_ACTIONS.map(a => [a, saved[a] ?? base[a]])) as Binds
 }
+
+const storedBinds = obj(
+  Object.fromEntries(KEY_ACTIONS.map(a => [a, bindList])) as Record<KeyAction, typeof bindList>
+)
 
 const stored = obj({
   mode: choice(...INPUT_MODES),
   release: int({ min: 0, max: 60_000 }),
   sounds: bool,
   direct: opt(bool),
-  binds: obj({
-    talk: bindList,
-    mute: bindList,
-    toggleMute: bindList,
-    toggleDeafen: bindList,
-    toggleCamera: bindList,
-    disconnect: bindList,
-  }),
+  binds: storedBinds,
   sensitivity: opt(obj({ mode: choice(...SENSITIVITY_MODES), level: int({ min: 0, max: 100 }) })),
   noise: opt(choice(...NOISE_KINDS)),
 }).map((r): VoiceInput => ({
@@ -205,20 +226,38 @@ export const withMode = (v: VoiceInput, mode: InputMode): VoiceInput => ({ ...v,
 
 // The action's keys with `bind` added (once; the oldest goes past `MAX_BINDS`), and taken off any
 // other action that held it.
-export const addBind = (v: VoiceInput, action: VoiceAction, bind: Bind): VoiceInput => {
+export const addBind = (v: VoiceInput, action: KeyAction, bind: Bind): VoiceInput => {
   const binds = Object.fromEntries(
-    VOICE_ACTIONS.map(a => {
+    KEY_ACTIONS.map(a => {
       const rest = v.binds[a].filter(b => !sameBind(b, bind))
       return [a, a === action ? [...rest, bind].slice(-MAX_BINDS) : rest]
     })
-  ) as Record<VoiceAction, Bind[]>
+  ) as Record<KeyAction, Bind[]>
   return { ...v, binds }
 }
 
-export const removeBind = (v: VoiceInput, action: VoiceAction, bind: Bind): VoiceInput => ({
+export const removeBind = (v: VoiceInput, action: KeyAction, bind: Bind): VoiceInput => ({
   ...v,
   binds: { ...v.binds, [action]: v.binds[action].filter(b => !sameBind(b, bind)) },
 })
+
+// The action's keys as they are by default, taken off any other action that held one of them.
+export const resetBinds = (
+  v: VoiceInput,
+  action: KeyAction,
+  platform: Platform = thisPlatform()
+): VoiceInput =>
+  defaultBinds(platform)[action].reduce<VoiceInput>((next, bind) => addBind(next, action, bind), {
+    ...v,
+    binds: { ...v.binds, [action]: [] },
+  })
+
+// The action that holds `bind`, if one does.
+export const bindOwner = (v: VoiceInput, bind: Bind): KeyAction | null =>
+  KEY_ACTIONS.find(a => v.binds[a].some(b => sameBind(b, bind))) ?? null
+
+export const sameBinds = (a: readonly Bind[], b: readonly Bind[]) =>
+  a.length === b.length && a.every(x => b.some(y => sameBind(x, y)))
 
 export const sameBind = (a: Bind, b: Bind): boolean => {
   switch (a.kind) {

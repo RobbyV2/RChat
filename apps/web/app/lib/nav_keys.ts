@@ -1,10 +1,8 @@
-// The keys that move between the channels of the server on screen (to the next or previous one,
-// to the next with unread messages, and to the next that mentions you) and between the servers of
+// Where the keys that move between the channels of the server on screen go (to the next or previous
+// one, to the next with unread messages, to the next that mentions you) and between the servers of
 // the rail.
 
 import type { CategoryEntry, ChannelEnding, ChannelEntry, ChannelsState } from './place/channels'
-
-type Press = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
 
 export interface ChannelMove {
   dir: -1 | 1
@@ -12,43 +10,6 @@ export interface ChannelMove {
   // you.
   to: 'any' | 'unread' | 'mention'
 }
-
-// Alt+Up and Alt+Down move a channel; with Shift, to an unread one; with Mod too, to a mention.
-export const channelMove = (e: Press): ChannelMove | null => {
-  if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return null
-  const mod = e.ctrlKey || e.metaKey
-  if (mod && !e.shiftKey) return null
-  const dir = e.key === 'ArrowUp' ? -1 : 1
-  return { dir, to: mod ? 'mention' : e.shiftKey ? 'unread' : 'any' }
-}
-
-// Mod+Alt+Up and Mod+Alt+Down move a server in the rail.
-export const serverMove = (e: Press): -1 | 1 | null =>
-  (e.ctrlKey || e.metaKey) &&
-  e.altKey &&
-  !e.shiftKey &&
-  (e.key === 'ArrowUp' || e.key === 'ArrowDown')
-    ? e.key === 'ArrowUp'
-      ? -1
-      : 1
-    : null
-
-// The server a move goes to from `current` in a rail that lists `order`, around its ends; from a
-// server the rail does not list (one previewed), to the first or the last.
-export const serverAfter = (
-  order: readonly string[],
-  current: string,
-  dir: -1 | 1
-): string | null => {
-  const from = order.indexOf(current)
-  if (from < 0) return order.length === 0 ? null : dir > 0 ? order[0] : order[order.length - 1]
-  if (order.length < 2) return null
-  return order[(from + dir + order.length) % order.length]
-}
-
-// Mod+/ opens the list of shortcuts.
-export const shortcutsKey = (e: Press) =>
-  (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '/'
 
 const text = (channels: readonly ChannelEntry[]) => channels.filter(c => c.kind === 'text')
 
@@ -82,4 +43,16 @@ export const channelAfter = (
     if (!channel.active && wanted(ends.get(channel.key), move.to)) return channel.key
   }
   return null
+}
+// The server a move goes to from `current` in a rail that lists `order`, around its ends; from a
+// server the rail does not list (one previewed), to the first or the last.
+export const serverAfter = (
+  order: readonly string[],
+  current: string,
+  dir: -1 | 1
+): string | null => {
+  const from = order.indexOf(current)
+  if (from < 0) return order.length === 0 ? null : dir > 0 ? order[0] : order[order.length - 1]
+  if (order.length < 2) return null
+  return order[(from + dir + order.length) % order.length]
 }
