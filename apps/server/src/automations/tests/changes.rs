@@ -409,10 +409,19 @@ async fn a_burst_of_joins_pauses_joins_and_latches_approval_on_who_joins_in_the_
         }
         queue::run_due(&w.state).await.expect("run");
         let detail = last_run(&w, id).await.1;
-        assert_eq!(detail["done"], json!(["a1", "a2"]), "{detail}");
+        assert_eq!(detail["done"], json!(["a1", "a2", "a3"]), "{detail}");
+        assert_eq!(detail["skipped"], Value::Null, "{detail}");
         assert_eq!(
-            detail["skipped"],
-            json!([{"aid": "a3", "why": "not_built"}])
+            int(
+                w.db(),
+                &format!(
+                    "SELECT COUNT(*) FROM messages WHERE channel_id = {} AND author = '@auto:{id}'",
+                    w.general
+                )
+            )
+            .await,
+            1,
+            "the alert"
         );
         assert_eq!(
             int(
