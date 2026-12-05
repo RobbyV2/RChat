@@ -45,7 +45,7 @@ export class WorkerPool extends HostBase {
     this.onLost?.(rooms)
   }
 
-  protected call<T>(m: Body<HostRequest>): Promise<T> {
+  protected dispatch<T>(m: Body<HostRequest>): Promise<T> {
     return this.hostOf((m as { room: string }).room).request<T>(m)
   }
 

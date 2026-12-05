@@ -32,7 +32,14 @@ import type { VerifyPool } from './verify_pool'
 // (tests, or a browser without workers) it runs in this thread. Replies that can change the
 // current state carry what changed since the last reply for that room (acl_room.ts SumDelta).
 
+type JudgeWire = (id: string, wire: CheckedWire2, now: number) => Promise<Judged>
+
 export interface AclHost {
+  storeRun<T>(
+    room: string,
+    write: (judge: JudgeWire) => Promise<T>,
+    restore: () => Promise<void>
+  ): Promise<T | null>
   // Replaces what is known of a room with its stored events; the delta is the whole state, `fresh`
   // the events admitted again (stored without a record this build reads), `refused` stored events
   // that aren't admitted (an import). `check`: imported content to decide. `ev`: the evaluation
@@ -353,10 +360,63 @@ export const serveAcl = (
 export type Body<T> = T extends unknown ? Omit<T, 'id'> : never
 
 export abstract class HostBase implements AclHost {
-  protected abstract call<T>(m: Body<HostRequest>): Promise<T>
+  protected abstract dispatch<T>(m: Body<HostRequest>): Promise<T>
+  private writing = new Map<string, { done: Promise<void>; restored?: () => void }>()
+
+  // Readers can inspect only committed admissions. On an aborted write, let the load from
+  // storage replace the evaluator before servicing readers queued for this room.
+  async storeRun<T>(
+    room: string,
+    write: (judge: JudgeWire) => Promise<T>,
+    restore: () => Promise<void>
+  ): Promise<T | null> {
+    while (this.writing.has(room)) await this.writing.get(room)!.done
+    let release!: () => void
+    const writer = {
+      done: new Promise<void>(resolve => {
+        release = resolve
+      }),
+      restored: undefined as (() => void) | undefined,
+    }
+    this.writing.set(room, writer)
+    const finish = () => {
+      if (this.writing.get(room) === writer) this.writing.delete(room)
+      release()
+    }
+    try {
+      return await write(async (ev, w, now) =>
+        w.ev.L === 'a'
+          ? (await this.dispatch<Decided>({ op: 'acl', room, ev, w, now, later: true })).out
+          : this.dispatch<Judged>({ op: 'content', room, ev, w, now })
+      )
+    } catch {
+      writer.restored = finish
+      try {
+        await restore()
+      } finally {
+        if (this.writing.get(room) === writer) this.drop(room)
+      }
+      return null
+    } finally {
+      finish()
+    }
+  }
+
   // One request, as the typed methods below send it.
   request<T>(m: Body<HostRequest>): Promise<T> {
     return this.call<T>(m)
+  }
+  protected call<T>(m: Body<HostRequest>): Promise<T> {
+    const pending = 'room' in m && this.writing.get(m.room)
+    if (!pending) return this.dispatch<T>(m)
+    if (m.op === 'load' && pending.restored) {
+      const finish = pending.restored
+      return this.dispatch<T>(m).then(result => {
+        finish()
+        return result
+      })
+    }
+    return pending.done.then(() => this.call<T>(m))
   }
   load(
     room: string,
@@ -478,7 +538,7 @@ export class LocalHost extends HostBase {
   constructor(private opts?: Partial<AdmitOpts>) {
     super()
   }
-  protected async call<T>(m: Body<HostRequest>) {
+  protected async dispatch<T>(m: Body<HostRequest>) {
     return runRequest(this.rooms, { ...m, id: 0 } as HostRequest, this.opts) as T
   }
   drop(room: string) {
@@ -535,7 +595,7 @@ export class WorkerHost extends HostBase {
     this.onLost?.()
   }
 
-  protected call<T>(m: Body<HostRequest>): Promise<T> {
+  protected dispatch<T>(m: Body<HostRequest>): Promise<T> {
     if (!this.worker) return (this.local as LocalHost)['call']<T>(m)
     const id = ++this.seq
     return new Promise<T>((done, fail) => {

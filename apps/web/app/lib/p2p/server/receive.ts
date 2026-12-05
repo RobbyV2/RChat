@@ -5,7 +5,7 @@ import { restoreOn } from './memory_runs'
 import { runNotices, runStored } from './triggers'
 import { filesExpired, parseFileKeep } from '../file_expiry'
 import { isRecord } from '../../bytes'
-import { checkedUnder, richMessage, RULES_VERSION, textOnlyRules } from '../acl/rules'
+import { checkedUnder, knownRules, richMessage, RULES_VERSION, textOnlyRules } from '../acl/rules'
 import { applySummary, type SumDelta } from '../acl/summary'
 import type { Judged } from '../acl_room'
 import {
@@ -13,6 +13,9 @@ import {
   contentCounts,
   getEvents,
   insertServer,
+  insertPeerRows,
+  peerRowsReady,
+  type PeerRow,
   SERVER_TOTAL_BYTES,
   withinShareNow,
   type DevChain,
@@ -32,7 +35,7 @@ import type { Check, InsertBatch } from '../sync'
 import type { ServerCtx } from './context'
 import { followStore } from './sealing'
 import { storeDue } from './storage'
-import { holdRefused } from './checkpoints'
+import { holdRefused, verifying } from './checkpoints'
 import { sizeOfWire, type ServerArrival } from './types'
 import { type Rt, syncPart } from './rt'
 import { malformed, unentitled } from '../strike'
@@ -107,10 +110,83 @@ export interface Arrivals {
 export function batch(cx: ServerCtx, room: string): InsertBatch {
   const b: Arrivals = { room, owed: null, invites: [] }
   return {
+    many: (checks, now) => cx.locked(room, () => receiveRun(cx, b, checks, now)),
     insert: (id, wire, now) =>
       cx.locked(room, () => cx.take(room, id, wire as unknown as CheckedWire2, now, true, b)),
     done: () => cx.locked(room, () => settle(cx, b)),
   }
+}
+
+// A contiguous run whose events have no intervening page-side effects. The worker admits
+// in wire order. Storage owns the final parent, duplicate, budget and share checks.
+async function receiveRun(cx: ServerCtx, b: Arrivals, checks: Check[], now: number) {
+  const { room } = b
+  const rt = cx.ensureRt(room)
+  await rt.loading
+  const single = (n: number) => ({ stored: [], singles: Math.max(1, n) })
+  if (!knownRules(rt.sum.rules) || verifying(cx, room) || !cx.local.server.copyLagMs)
+    return single(checks.length)
+  const first = checks[0]
+  if (
+    first?.ok &&
+    b.owed !== null &&
+    ((first.wire as unknown as CheckedWire2).ev.L === 'c' ||
+      cx.clock.now() - b.owed >= cx.local.server.copyLagMs)
+  )
+    await settle(cx, b)
+  const items: Pick<PeerRow, 'id' | 'wire'>[] = []
+  for (const v of checks) {
+    if (!v.ok || v.revoked) break
+    const w = v.wire as unknown as CheckedWire2
+    const ev = w.ev
+    if (
+      ev.L !== (items[0]?.wire.ev.L ?? ev.L) ||
+      (ev.a === cx.me && ev.dev === cx.myDev()) ||
+      rt.waits.has(v.id) ||
+      rt.rejected.has(v.id) ||
+      ev.ap?.some(p => rt.rejected.has(p))
+    )
+      break
+    if (ev.L === 'a') {
+      if (['genesis', 'migrate', 'add', 'join', 'device_add', 'store'].includes(ev.t)) break
+    } else if (ev.t !== 'msg' || membershipOf(rt.sum, ev.a) !== 'join') break
+    items.push({ id: v.id, wire: w })
+  }
+  if (items.length < 2 || !(await peerRowsReady(cx.db, room, items).catch(() => false)))
+    return single(items.length)
+  const acl = items[0].wire.ev.L === 'a'
+  const start = cx.clock.now()
+  const run = await cx.host.storeRun(
+    room,
+    async judge => {
+      const rows: PeerRow[] = []
+      for (const item of items) {
+        if (rows.length && cx.clock.now() - (b.owed ?? start) >= cx.local.server.copyLagMs) break
+        const verdict = await judge(item.id, item.wire, now)
+        if (verdict.s !== 'A' && verdict.s !== 'C') break
+        rows.push({ ...item, verdict })
+      }
+      if (!rows.length) return single(1)
+      const out = await insertPeerRows(cx.db, room, rows, now, {
+        me: cx.me,
+        lim: cx.storeLimits(),
+        ...checkedUnder(rows[0].verdict.s, rt.sum.rules),
+      })
+      if (!out) throw new Error('Room storage changed')
+      const last = out[out.length - 1].rec.seq
+      const cached = cx.rooms.get(room)
+      if (cached && cached.lastSeq < last) cx.rooms.set(room, { ...cached, lastSeq: last })
+      for (const { rec } of out) {
+        rt.need.delete(rec.id)
+        if (!acl) cx.evictBelow(room, rec)
+      }
+      storeDue(rt)
+      if (acl) b.owed ??= start
+      return { stored: out, singles: 0 }
+    },
+    () => cx.reload(room)
+  )
+  return run ?? single(items.length)
 }
 
 // The page's copy takes what a run changed; its invites are vouched for by what it shows.
@@ -310,7 +386,8 @@ export async function decide(
 ): Promise<Inserted> {
   const rt = cx.ensureRt(room)
   const due = b?.owed != null && cx.clock.now() - b.owed >= cx.local.server.copyLagMs
-  if (b && (w.ev.L === 'c' || w.ev.t === 'genesis' || due)) await settle(cx, b)
+  const barrier = w.ev.t === 'genesis' || w.ev.t === 'store'
+  if (b && (w.ev.L === 'c' || barrier || due)) await settle(cx, b)
   // Someone else's content past its share of the budgets: not now, no strike.
   if (
     w.ev.L === 'c' &&
@@ -329,7 +406,7 @@ export async function decide(
   }
   let out: Judged
   let delta = null
-  const later = !!b && w.ev.L === 'a' && w.ev.t !== 'genesis'
+  const later = !!b && w.ev.L === 'a' && !barrier
   if (w.ev.L === 'a') ({ out, delta } = await cx.host.acl(room, id, w, now, later))
   else out = await cx.host.content(room, id, w, now)
   if (b && later && (out.s === 'A' || out.s === 'U')) b.owed ??= cx.clock.now()

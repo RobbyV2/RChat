@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { EventRecord } from '../p2p/db'
 import type { Wire } from '../p2p/event_v1'
 import type { AclRoom } from '../p2p/acl_room'
-import type { LocalHost } from '../p2p/resolve_host'
+import { LocalHost } from '../p2p/resolve_host'
 import {
   deliver,
   general,
@@ -12,6 +12,9 @@ import {
   ManualClock,
   pump,
   signed,
+  stopMember,
+  restart,
+  bodies,
   type Member,
 } from './p2p_server_net'
 
@@ -29,10 +32,16 @@ const asBatch = async (m: Member, room: string, wires: Wire[], now: number) => {
   const batch = m.servers.batch(room)
   const out: string[] = []
   try {
-    for (const w of wires) {
-      const v = await m.servers.check(room, w)
-      if (!v.ok) out.push(v.later ? 'later' : 'malformed')
-      else out.push((await batch.insert(v.id, v.wire, now)).status)
+    const checks = await Promise.all(wires.map(w => m.servers.check(room, w)))
+    for (let i = 0; i < checks.length;) {
+      const { stored, singles } = await batch.many(checks.slice(i), now)
+      out.push(...stored.map(r => r.status))
+      i += stored.length
+      for (const v of checks.slice(i, i + singles)) {
+        if (!v.ok) out.push(v.later ? 'later' : 'malformed')
+        else out.push((await batch.insert(v.id, v.wire, now)).status)
+      }
+      i += singles
     }
   } finally {
     await batch.done()
@@ -160,4 +169,149 @@ describe('wire checks off the page', () => {
     expect(off!.map(plain)).toEqual(page.map(plain))
     expect(off!.filter(v => !v.ok).length).toBeGreaterThanOrEqual(50)
   }, 90_000)
+})
+
+async function backlog(n: number) {
+  const clock = new ManualClock()
+  const hub = new Hub()
+  const a = await makeMember(hub, 'Alice', clock)
+  const b = await makeMember(hub, 'Bob', clock)
+  const room = await a.servers.create('History')
+  const ch = general(a, room)
+  await joinWithCode(clock, a, room, b)
+  await pump(
+    clock,
+    () => a.servers.sumOf(room).count === b.servers.sumOf(room).count,
+    'members agree'
+  )
+  await b.node.setPaused(true)
+  const ids: string[] = []
+  for (let i = 0; i < n; i++) ids.push(await a.servers.send(room, { ch, body: 'History ' + i }))
+  const rows = await Promise.all(ids.map(id => a.store.db.get('events', id)))
+  return { clock, hub, b, room, ch, ids, wires: rows.map(r => r!.wire) }
+}
+
+describe('peer history writes', () => {
+  test('a 200-message answer commits once, in order, and survives a restart', async () => {
+    const { clock, hub, b, room, ch, ids, wires } = await backlog(200)
+    const prior = (await b.store.room(room))!
+    const orig = IDBDatabase.prototype.transaction
+    let writes = 0
+    IDBDatabase.prototype.transaction = function (stores, mode, options) {
+      const names = typeof stores === 'string' ? [stores] : [...stores]
+      if (this.name === b.db && mode === 'readwrite' && names.includes('events')) writes++
+      return orig.call(this, stores, mode, options)
+    }
+    try {
+      expect(await asBatch(b, room, wires, clock.now())).toEqual(ids.map(() => 'new'))
+    } finally {
+      IDBDatabase.prototype.transaction = orig
+    }
+    expect(writes).toBe(1)
+    expect(await asBatch(b, room, wires, clock.now())).toEqual(ids.map(() => 'dup'))
+    const rows = (await roomEvents(b, room)).filter(r => r.seq > prior.lastSeq)
+    expect(rows.map(r => r.id)).toEqual(ids)
+    expect(rows.map(r => r.seq)).toEqual(ids.map((_, i) => prior.lastSeq + 1 + i))
+    expect((await b.store.db.getAllKeys('outbox')).filter(k => ids.includes(k))).toHaveLength(0)
+    const saved = (await b.store.room(room))!
+    expect(saved.count).toBe(prior.count + 200)
+    stopMember(b)
+    const reopened = await restart(hub, b, clock)
+    expect(
+      (await roomEvents(reopened, room)).filter(r => r.seq > prior.lastSeq).map(r => r.id)
+    ).toEqual(ids)
+    expect((await reopened.store.room(room))!.heads).toEqual(saved.heads)
+    expect(await bodies(reopened, room, ch)).toContain('History 199')
+  }, 90000)
+
+  test('an evaluator reader cannot see an admission before its write commits', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const host = new LocalHost()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock, { servers: { resolver: host } })
+    const room = await a.servers.create('Room')
+    await joinWithCode(clock, a, room, b)
+    await pump(
+      clock,
+      () => a.servers.sumOf(room).count === b.servers.sumOf(room).count,
+      'members agree'
+    )
+    await b.node.setPaused(true)
+    const first = await a.servers.setName(room, 'First')
+    const last = await a.servers.setName(room, 'Last')
+    const checks = await Promise.all(
+      [first, last].map(async id =>
+        b.servers.check(room, (await a.store.db.get('events', id))!.wire)
+      )
+    )
+    const original = IDBObjectStore.prototype.put
+    let read: Promise<string[]> | undefined
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.transaction.db.name === b.db && this.name === 'events' && value.id === last) {
+        read = host.diff(room, [room, last], [], 100)
+        throw new DOMException('Interrupted', 'AbortError')
+      }
+      return original.call(this, value, key)
+    }
+    try {
+      const batch = b.servers.batch(room)
+      expect((await batch.many(checks, clock.now())).stored).toEqual([])
+      expect(read).not.toBeUndefined()
+      expect(await read).toEqual([room])
+      expect(b.servers.sumOf(room).settings?.name).toBe('Room')
+      for (const v of checks) {
+        if (!v.ok) throw new Error('wire')
+        IDBObjectStore.prototype.put = original
+        expect((await batch.insert(v.id, v.wire, clock.now())).status).toBe('new')
+      }
+      await batch.done()
+      expect(await host.diff(room, [last], [], 100)).toContain(last)
+      expect(b.servers.sumOf(room).settings?.name).toBe('Last')
+    } finally {
+      IDBObjectStore.prototype.put = original
+    }
+  }, 90000)
+
+  test('a storage failure commits only the individually retried prefix', async () => {
+    const { clock, hub, b, room, ids, wires } = await backlog(12)
+    const prior = (await b.store.room(room))!
+    const original = IDBObjectStore.prototype.put
+    const seen: string[] = []
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.transaction.db.name === b.db && this.name === 'events' && value.id === ids[5]) {
+        throw new DOMException('No space', 'QuotaExceededError')
+      }
+      return original.call(this, value, key)
+    }
+    try {
+      const checks = await Promise.all(wires.map(w => b.servers.check(room, w)))
+      const batch = b.servers.batch(room)
+      const retry = await batch.many(checks, clock.now())
+      expect(retry.stored).toHaveLength(0)
+      expect((await b.store.room(room))!.lastSeq).toBe(prior.lastSeq)
+      for (const v of checks) {
+        if (!v.ok) throw new Error('wire')
+        try {
+          expect((await batch.insert(v.id, v.wire, clock.now())).status).toBe('new')
+          seen.push(v.id)
+        } catch (e) {
+          if (!(e instanceof DOMException && e.name === 'QuotaExceededError')) throw e
+          break
+        }
+      }
+      await batch.done()
+    } finally {
+      IDBObjectStore.prototype.put = original
+    }
+    expect(seen).toEqual(ids.slice(0, 5))
+    stopMember(b)
+    const reopened = await restart(hub, b, clock)
+    const left = (await roomEvents(reopened, room)).filter(r => r.seq > prior.lastSeq)
+    expect(left.map(r => r.id)).toEqual(seen)
+    expect(await asBatch(reopened, room, wires.slice(5), clock.now())).toEqual(
+      ids.slice(5).map(() => 'new')
+    )
+    expect((await reopened.store.room(room))!.count).toBe(prior.count + ids.length)
+  }, 90000)
 })

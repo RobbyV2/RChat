@@ -781,6 +781,13 @@ export const putAdopted = async (
   }
 }
 
+const serverWrite = (db: P2pDatabase, local?: ServerInsert['local']) => {
+  const stores = ['rooms', 'events', 'children', 'meta', 'dropped', 'search'] as const
+  return db.transaction(local ? [...stores, 'outbox' as const] : stores, 'readwrite')
+}
+
+type ServerWrite = ReturnType<typeof serverWrite>
+
 export const insertServer = async (
   db: P2pDatabase,
   room: string,
@@ -789,25 +796,177 @@ export const insertServer = async (
   receivedAt: number,
   ctx: ServerInsert
 ): Promise<ServerInserted> => {
-  const stores = ['rooms', 'events', 'children', 'meta', 'dropped', 'search'] as const
-  const tx = db.transaction(ctx.local ? [...stores, 'outbox' as const] : stores, 'readwrite')
-  tx.done.catch(() => {})
+  const tx = serverWrite(db, ctx.local)
+  const rooms = tx.objectStore('rooms')
+  try {
+    const result = await insertServerRow(
+      db,
+      tx,
+      await rooms.get(room),
+      r => rooms.put(r),
+      tx.objectStore('meta'),
+      room,
+      id,
+      wire,
+      receivedAt,
+      ctx
+    )
+    if (ctx.local && result.status === 'new') {
+      await tx.objectStore('outbox').put({ id, room, created: receivedAt, deliveredTo: [] })
+    }
+    await tx.done
+    return result
+  } catch (e) {
+    await abortWrite(tx)
+    throw e
+  }
+}
+
+async function abortWrite(tx: ServerWrite) {
+  try {
+    tx.abort()
+  } catch {
+    /* The browser may already have aborted it. */
+  }
+  await tx.done.catch(() => {})
+}
+
+export interface PeerRow {
+  id: string
+  wire: CheckedWire2
+  verdict: Admitted
+}
+
+type PeerWire = Pick<PeerRow, 'id' | 'wire'>
+
+// A normal run needs no body restore, pending-parent release or immediate purge.
+// A parent in this answer counts only if it precedes its child.
+async function readyRows(
+  events: {
+    get(id: string): Promise<EventRecord | undefined>
+    getKey(id: string): Promise<unknown>
+    index(name: 'room_target'): { getKey(key: [string, string]): Promise<unknown> }
+  },
+  dropped: { getKey(key: string): Promise<unknown> },
+  room: string,
+  rows: PeerWire[]
+) {
+  const ids = new Set<string>()
+  const parents = new Set<string>()
+  const tests: Promise<unknown>[] = []
+  for (const { id, wire } of rows) {
+    if (ids.has(id)) {
+      await Promise.all(tests)
+      return false
+    }
+    for (const p of wire.ev.ap ?? []) if (!ids.has(p)) parents.add(p)
+    ids.add(id)
+    tests.push(events.getKey(id), dropped.getKey(id))
+    if (wire.ev.L === 'c') tests.push(events.index('room_target').getKey([room, id]))
+  }
+  const [held, acl] = await Promise.all([
+    Promise.all(tests),
+    Promise.all([...parents].map(p => events.get(p))),
+  ])
+  return (
+    held.every(k => k === undefined) &&
+    acl.every(r => r?.room === room && (r.aseq !== undefined || r.layer === 'a'))
+  )
+}
+
+export function peerRowsReady(db: P2pDatabase, room: string, rows: PeerWire[]) {
+  const tx = db.transaction(['events', 'dropped'])
+  return readyRows(tx.objectStore('events'), tx.objectStore('dropped'), room, rows)
+}
+
+export type NewEvent = Extract<Inserted, { status: 'new' }>
+
+// Counts, shares and the device chain include every preceding row in this transaction.
+// Flush their final values once. A storage error rolls the whole run back for individual retry.
+export async function insertPeerRows(
+  db: P2pDatabase,
+  room: string,
+  rows: PeerRow[],
+  now: number,
+  ctx: Pick<ServerInsert, 'me' | 'lim' | 'contentRules'>
+): Promise<NewEvent[] | null> {
+  const tx = serverWrite(db)
+  const rooms = tx.objectStore('rooms')
+  const meta = tx.objectStore('meta')
+  const values = new Map<string, unknown>()
+  const dirty = new Set<string>()
+  const pending: MetaRW = {
+    async get(key) {
+      if (!values.has(key)) values.set(key, await meta.get(key))
+      return values.get(key)
+    },
+    async put(value, key) {
+      values.set(key, value)
+      dirty.add(key)
+    },
+  }
+  const out: NewEvent[] = []
+  try {
+    if (!(await readyRows(tx.objectStore('events'), tx.objectStore('dropped'), room, rows))) {
+      await tx.done
+      return null
+    }
+    let r = await rooms.get(room)
+    for (const { id, wire, verdict } of rows) {
+      const result = await insertServerRow(
+        db,
+        tx,
+        r,
+        async next => {
+          r = next
+        },
+        pending,
+        room,
+        id,
+        wire,
+        now,
+        { ...ctx, verdict }
+      )
+      if (result.status !== 'new') {
+        await abortWrite(tx)
+        return null
+      }
+      out.push(result)
+    }
+    if (r) await rooms.put(r)
+    await Promise.all([...dirty].map(k => meta.put(values.get(k), k)))
+    await tx.done
+    return out
+  } catch (e) {
+    await abortWrite(tx)
+    throw e
+  }
+}
+
+const insertServerRow = async (
+  db: P2pDatabase,
+  tx: ServerWrite,
+  r: RoomRecord | undefined,
+  putRoom: (r: RoomRecord) => Promise<unknown>,
+  meta: MetaRW,
+  room: string,
+  id: string,
+  wire: CheckedWire2,
+  receivedAt: number,
+  ctx: ServerInsert
+): Promise<ServerInserted> => {
   const events = tx.objectStore('events')
   const have = await events.get(id)
   if (have && !have.unreadable) {
-    await tx.done
     return { status: 'dup', rec: have }
   }
-  const r = await tx.objectStore('rooms').get(room)
   if (!r || r.kind !== 'server') {
-    tx.abort()
     return { status: 'invalid', why: 'auth' }
   }
   const { verdict } = ctx
   const unknown = verdict.s === 'U'
   const aseq = verdict.s === 'A' ? verdict.aseq : undefined
   const ev = wire.ev
-  const meta = tx.objectStore('meta')
   const ck = chainKey(room, ev.dev)
   const chain = ((await meta.get(ck)) as DevChain | undefined) ?? null
   if (
@@ -816,7 +975,6 @@ export const insertServer = async (
       chain?.cprev !== ctx.local.chain?.cprev ||
       chain?.aprev !== ctx.local.chain?.aprev)
   ) {
-    tx.abort()
     return { status: 'stale' }
   }
   const acl = ev.L === 'a'
@@ -840,9 +998,7 @@ export const insertServer = async (
           ? 'bytes'
           : null
   if (full) {
-    if (!r.full || r.fullWhy !== full)
-      await tx.objectStore('rooms').put({ ...r, full: true, fullWhy: full })
-    await tx.done
+    if (!r.full || r.fullWhy !== full) await putRoom({ ...r, full: true, fullWhy: full })
     return { status: 'full', why: full }
   }
   // Someone else's content counts against its share; past it, not stored for now (no strike).
@@ -851,7 +1007,6 @@ export const insertServer = async (
       ? await shareOf(k => meta.get(k), room, ev.a, size, receivedAt, ctx.lim)
       : null
   if (share && !share.ok) {
-    await tx.done
     return { status: 'quota' }
   }
   const c = wire.c as Record<string, unknown> | null
@@ -906,7 +1061,6 @@ export const insertServer = async (
   // Aimed at an event of another room held here: what we hold decides it, not the wire, so the
   // relay may be honest: refused, no strike.
   if (tid && target?.room !== undefined && target.room !== room) {
-    tx.abort()
     return { status: 'rejected', why: 'target' }
   }
   if (tid) rec.target = tid
@@ -977,10 +1131,7 @@ export const insertServer = async (
     },
     { ...countOf({ layer: ev.L, ...(gone ? { purged: true } : {}) }), bytes: storedBytes }
   )
-  await tx.objectStore('rooms').put(moved)
-  if (ctx.local)
-    await tx.objectStore('outbox').put({ id, room, created: receivedAt, deliveredTo: [] })
-  await tx.done
+  await putRoom(moved)
   return { status: 'new', rec, ping: null, unread: false, freed: [], thread: null }
 }
 

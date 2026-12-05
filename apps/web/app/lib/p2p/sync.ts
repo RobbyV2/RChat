@@ -156,6 +156,10 @@ export interface CpServing {
 }
 
 export interface InsertBatch {
+  many: (
+    checks: Check[],
+    now: number
+  ) => Promise<{ stored: Extract<Inserted, { status: 'new' }>[]; singles: number }>
   insert: (id: string, wire: CheckedWire, receivedAt: number) => Promise<Inserted>
   done: () => Promise<void>
 }
@@ -1006,10 +1010,31 @@ export class Sync {
           ? this.deps.insert(link, id, wire, now)
           : this.insertDm(link, id, wire, now)
     const checks = this.deps.checkAll ? await this.deps.checkAll(link, raw).catch(() => null) : null
+    let nextRun = 0
     try {
       for (let i = 0; i < raw.length; i++) {
         const r = raw[i]
         if (link.closed) break
+        if (i >= nextRun && batch && checks && !quota && i + 1 < checks.length) {
+          let end = i
+          while (end < checks.length) {
+            const v = checks[end]
+            if (!v.ok || v.revoked || ballotWire(v.wire) || purgeWire(v.wire)) break
+            end++
+          }
+          const { stored, singles } =
+            end - i > 1 ? await batch.many(checks.slice(i, end), now) : { stored: [], singles: 1 }
+          nextRun = i + stored.length + singles
+          if (stored.length) {
+            for (const result of stored) {
+              added.push(result)
+              acks.push(result.rec.id)
+              this.retryLater(link, prevsOf(result.rec.wire))
+            }
+            i += stored.length - 1
+            continue
+          }
+        }
         let v: Check
         try {
           v =
