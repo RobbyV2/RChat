@@ -10,12 +10,13 @@ import { clearHiddenForward } from '../forward_viewing'
 import { readLocal, writeLocal } from '../instances'
 import { coversInstance, parseOn, p2pKey } from '../p2p/app/store'
 import { createP2pApp, type P2pApp } from '../p2p/app/runtime'
-import { createP2pInbox, startP2pPings } from '../p2p/inbox_source'
+import { startP2pPings } from '../p2p/inbox_source'
 import { startP2pIndex } from '../p2p/palette_source'
 import { startP2pListings } from '../p2p/listing_refresh'
 import { startP2pHooks } from '../p2p/hook_keeper'
 import { startP2pOutHooks } from '../p2p/out_hook_keeper'
 import { removeP2pDb } from '../p2p/db'
+import { built } from '../place/live'
 import { viewKey } from '../view'
 import type { AccountSession } from './session'
 import { time } from '../platform/time'
@@ -54,7 +55,7 @@ function savedIds(key: string): string[] {
 }
 
 export class P2pIdentities {
-  private entries = new Map<string, { app: P2pApp; manifest: string; detach: () => void }>()
+  private entries: { app: P2pApp; manifest: string; detach: () => void }[] = []
   private listeners = new Set<() => void>()
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -106,7 +107,7 @@ export class P2pIdentities {
     const ids = new Set([
       'main',
       ...savedIds(this.account.keys.local('rchat_p2p_identities')),
-      ...this.entries.keys(),
+      ...this.list().map(app => app.localId),
     ])
     return [...ids].filter(id =>
       parseOn(readLocal(peerStorage(this.account.conn, username, id).scoped(p2pKey(username))))
@@ -117,7 +118,8 @@ export class P2pIdentities {
     const before = this.running
     this.running = ids
     if (!this.username) return
-    for (const [id, { app }] of this.entries) {
+    for (const app of this.list()) {
+      const id = app.localId
       const enabled = parseOn(
         readLocal(peerStorage(this.account.conn, this.username, id).scoped(p2pKey(this.username)))
       )
@@ -137,13 +139,18 @@ export class P2pIdentities {
 
   constructor(private readonly account: AccountSession) {}
 
-  get(localId = 'main') {
-    return this.entries.get(localId)?.app
+  private entry(localId: string) {
+    return this.entries.find(({ app }) => app.localId === localId)
   }
 
-  list() {
-    return Array.from(this.entries.values(), entry => entry.app)
+  get(localId = 'main') {
+    return this.entry(localId)?.app
   }
+
+  list = built(
+    () => [this.entries] as const,
+    ([entries]): readonly P2pApp[] => entries.map(entry => entry.app)
+  )
 
   // Settings can remove a saved identity even when the operator prohibits running P2P.
   offlineData() {
@@ -256,7 +263,6 @@ export class P2pIdentities {
         instanceUncovered(account)
       account.home.noteP2pVisit(now, before, time().now(), localId)
     })
-    const inbox = createP2pInbox(account, app, live)
     const stopIndex = startP2pIndex(app)
     const stopPings = startP2pPings(account, app)
     const stopListings = startP2pListings(account, app)
@@ -271,14 +277,15 @@ export class P2pIdentities {
       stopListings()
       stopHooks()
       stopOutHooks()
-      account.inbox.removeInboxAdapter(inbox.id)
     }
-    this.entries.set(localId, { app, manifest: account.keys.local('rchat_p2p_identities'), detach })
+    this.entries = [
+      ...this.entries,
+      { app, manifest: account.keys.local('rchat_p2p_identities'), detach },
+    ]
     const enabled = parseOn(
       readLocal(peerStorage(account.conn, username, localId).scoped(p2pKey(username)))
     )
     if (!enabled || !this.running || this.running.has(localId)) void app.p2pAccount(username)
-    account.inbox.addInboxAdapter(inbox)
     this.changed()
     return app
   }
@@ -324,14 +331,14 @@ export class P2pIdentities {
     const existing = this.get(localId)
     if (existing) return existing
     const key = this.account.keys.local('rchat_p2p_identities')
-    if (this.entries.size >= MAX_IDENTITIES || !this.saveSlot(key, localId))
+    if (this.entries.length >= MAX_IDENTITIES || !this.saveSlot(key, localId))
       throw new Error('Unable to save P2P identities (maximum eight)')
     return this.attach(localId, username)
   }
 
   // The caller handles deletion of peer data through the app before unregistering its slot.
   unregister(localId: string) {
-    const entry = this.entries.get(localId)
+    const entry = this.entry(localId)
     if (
       !entry ||
       localId === 'main' ||
@@ -353,7 +360,7 @@ export class P2pIdentities {
 
   // A detached enrollment still owns its original namespaced manifest entry.
   releaseSlot(localId: string, manifest: string, emptyOnly = false) {
-    const entry = this.entries.get(localId)
+    const entry = this.entry(localId)
     const attached = entry?.manifest === manifest ? entry : undefined
     if (localId === 'main' || (emptyOnly && attached?.app.useP2p.getState().ik)) return false
     const ids = savedIds(manifest)
@@ -376,7 +383,7 @@ export class P2pIdentities {
         ))
     )
       state.clearForward()
-    this.entries.delete(localId)
+    this.entries = this.entries.filter(entry => entry !== attached)
     attached.detach()
     if (covered && !this.coversView()) instanceUncovered(this.account)
     this.changed()
@@ -387,8 +394,9 @@ export class P2pIdentities {
     this.generation++
     this.username = null
     this.viewedId = 'main'
-    for (const entry of this.entries.values()) entry.detach()
-    this.entries.clear()
+    const entries = this.entries
+    if (entries.length) this.entries = []
+    for (const entry of entries) entry.detach()
     this.changed()
   }
 

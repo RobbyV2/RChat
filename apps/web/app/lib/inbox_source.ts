@@ -5,6 +5,8 @@ import type { AccountSession } from './client/session'
 
 import { DM_PLACE, entryOf, type InboxAdapter, type InboxEntry, type InboxView } from './inbox'
 import { groupKindsShown, pingShown, type NotifyPrefs } from './notify'
+import { holderSources } from './place/holder'
+import { inboxSource } from './place/inbox_source'
 import { Ended } from './slices/ctx'
 import type { GroupKind, InboxItem, InboxUntil } from './types'
 
@@ -127,35 +129,32 @@ export function createInboxSources(acct: AccountSession) {
     },
   }
 
-  // Sources the inbox merges. Other sources (P2P) add theirs with `addInboxAdapter`.
-  let adapters: InboxAdapter[] = [instanceInbox]
-
-  const inboxAdapters = () => adapters
-
+  const sources = holderSources(acct, inboxSource)
+  const empty: InboxAdapter[] = []
+  const inboxAdapters = () => (disposed ? empty : sources.get())
   const listeners = new Set<() => void>()
   const subscribeAdapters = (listener: () => void) => {
-    if (!disposed) listeners.add(listener)
+    if (disposed) return () => {}
+    let before = inboxAdapters()
+    const changed = () => {
+      const next = inboxAdapters()
+      if (next === before) return
+      before = next
+      listener()
+    }
+    listeners.add(changed)
     return () => {
-      listeners.delete(listener)
+      listeners.delete(changed)
     }
   }
-  const updateAdapters = (next: InboxAdapter[]) => {
-    adapters = next
-    for (const listener of listeners) listener()
+  const notify = () => {
+    for (const changed of listeners) changed()
   }
-
-  const addInboxAdapter = (adapter: InboxAdapter) => {
-    if (disposed || adapters.includes(adapter)) return
-    updateAdapters([...adapters.filter(a => a.id !== adapter.id), adapter])
-  }
-
-  const removeInboxAdapter = (id: string) => {
-    if (adapters.some(a => a.id === id)) updateAdapters(adapters.filter(a => a.id !== id))
-  }
-
-  const adapterCounts = () => adapters.reduce((total, a) => total + (a.count?.() ?? 0), 0)
+  const offIdentities = sources.subscribe(notify)
+  const adapterCounts = () => inboxAdapters().reduce((total, a) => total + (a.count?.() ?? 0), 0)
   const subscribeCounts = (listener: () => void) => {
-    const subscribe = () => adapters.flatMap(a => (a.subscribe ? [a.subscribe(listener)] : []))
+    const subscribe = () =>
+      inboxAdapters().flatMap(a => (a.subscribe ? [a.subscribe(listener)] : []))
     let offs = subscribe()
     const offRegistry = subscribeAdapters(() => {
       offs.forEach(off => off())
@@ -170,25 +169,20 @@ export function createInboxSources(acct: AccountSession) {
 
   return {
     instanceInbox,
-    adapterOf: (id: string) => adapters.find(a => a.id === id),
+    adapterOf: (id: string) => inboxAdapters().find(a => a.id === id),
     inboxAdapters,
     subscribeAdapters,
     adapterCounts,
     subscribeCounts,
-    addInboxAdapter,
-    removeInboxAdapter,
     dispose() {
       disposed = true
       bounds.views.clear()
-      updateAdapters([])
+      offIdentities()
+      notify()
       listeners.clear()
     },
   }
 }
-export const inboxAdapters = () => client.shown().inbox.inboxAdapters()
-export const addInboxAdapter = (adapter: InboxAdapter) =>
-  client.shown().inbox.addInboxAdapter(adapter)
-export const removeInboxAdapter = (id: string) => client.shown().inbox.removeInboxAdapter(id)
 export const instanceInbox: InboxAdapter = {
   id: INSTANCE_INBOX,
   load: (...args) => client.shown().inbox.instanceInbox.load(...args),

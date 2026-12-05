@@ -1,6 +1,7 @@
 import type { AccountSession } from '../client/session'
 import type { P2pApp } from '../p2p/app/runtime'
-import type { Unsupported } from './feature'
+import { isUnsupported, type Unsupported } from './feature'
+import { derived, type Live } from './live'
 
 // Who holds places: an account on an instance (its servers and DMs), or a P2P identity (its
 // rooms and conversations). What spans a holder's places (what is unread in them, its
@@ -76,4 +77,15 @@ export function featureOf<F>(feature: HolderFeature<F>, holder: Holder): F | Uns
     holder.kind === 'hostedAccount' ? impl.hostedAccount(holder) : impl.p2pIdentity(holder)
   known.set(feature, fresh)
   return fresh
+}
+
+// One source per holder. Switching the foreground identity keeps the existing snapshot.
+export function holderSources<F>(account: AccountSession, feature: HolderFeature<F>): Live<F[]> {
+  const { list: get, subscribe } = account.identities
+  return derived({ get, subscribe }, apps =>
+    [HostedAccount.of(account), ...apps.map(app => P2pIdentity.of(app))].flatMap(holder => {
+      const value = featureOf(feature, holder)
+      return isUnsupported(value) ? [] : [value]
+    })
+  )
 }

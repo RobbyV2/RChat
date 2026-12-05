@@ -257,16 +257,12 @@ const actorName = (st: P2pState, p: PingRec, app: P2pApp) => {
 }
 
 // P2P mentions, @everyone, replies and reactions, from the pings this browser noted.
-export const createP2pInbox = (
-  account: AccountSession,
-  app: P2pApp,
-  live: () => boolean = () => true
-): InboxAdapter => {
-  if (app.owner !== account) throw new Error('P2P inbox owner mismatch')
+export const createP2pInbox = (app: P2pApp): InboxAdapter => {
+  const account = app.owner
   const { useP2p, p2pPings, p2p } = app
   const listed = listedStore(app)
   const id = `${P2P_INBOX}:${encodeURIComponent(app.localId)}`
-  const active = () => live() && app.isCurrent()
+  const active = () => account.identities.get(app.localId) === app && app.isCurrent()
   const owns = (entry: InboxEntry) => entry.adapter === id
   return {
     id,

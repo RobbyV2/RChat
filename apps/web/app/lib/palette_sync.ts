@@ -4,8 +4,7 @@
 // backfills recent history there in the background, within the size cap.
 //
 // Sources: an account's channels and DMs and each of its P2P identities are one source each
-// (`place/index_source.ts`). The instance's is always listed; an identity lists its own with
-// `registerIndexSource` while its index runs, and feeds its own documents.
+// (`place/index_source.ts`). An attached identity feeds its own documents.
 
 import { ask, sendTo } from './asks'
 import { create } from 'zustand'
@@ -27,9 +26,9 @@ import {
   type IndexDoc,
 } from './palette_index'
 import type { RChatState } from './store_types'
-import { isUnsupported } from './place/feature'
+import { derived } from './place/live'
 import { hostedSwitches } from './place/features'
-import { featureOf, type Holder } from './place/holder'
+import { holderSources } from './place/holder'
 import { indexSource as holderSource } from './place/index_source'
 import type { ServerDetail, Member, Message, UserRef, WsEvent } from './types'
 import { sleep, type Cancel } from './clock'
@@ -128,21 +127,11 @@ export function createPaletteIndexer(acct: AccountSession) {
   const { tapWs } = store
   const { canView } = acct.viewing
   const { loadPalettePrefs, usePaletteUi } = acct.palettePrefs
-  // The sources whose documents are listed now, each with what listed it.
-  const sources = new Map<string, { source: IndexSource; by: object }>()
-
-  // Lists the documents of `holder` while its index runs; the returned function ends that.
-  const registerIndexSource = (holder: Holder) => {
-    const source = featureOf(holderSource, holder)
-    if (isUnsupported(source)) return () => {}
-    const by = {}
-    sources.set(source.id, { source, by })
-    return () => {
-      if (sources.get(source.id)?.by === by) sources.delete(source.id)
-    }
-  }
-
-  const sourceOf = (id: string) => sources.get(id)?.source
+  const sources = derived(
+    holderSources(acct, holderSource),
+    rows => new Map(rows.map(row => [row.id, row]))
+  )
+  const sourceOf = (id: string): IndexSource | undefined => sources.get().get(id)
 
   // Lets other sources add and drop their documents.
   const indexDocs = (docs: IndexDoc[]) => {
@@ -301,7 +290,6 @@ export function createPaletteIndexer(acct: AccountSession) {
       return `#${name ?? 'channel'}${d.thread !== null ? ' thread' : ''}`
     },
   }
-  sources.set(instanceSource.id, { source: instanceSource, by: instanceSource })
 
   // Whether a document may be shown now, by the rules of where it comes from.
   const docVisible = (s: RChatState, d: IndexDoc): boolean =>
@@ -810,7 +798,6 @@ export function createPaletteIndexer(acct: AccountSession) {
     useIndexStatus,
     __sync,
     instanceSource,
-    registerIndexSource,
     indexSource: sourceOf,
     indexDocs,
     dropIndexBucket,
@@ -826,15 +813,11 @@ export function createPaletteIndexer(acct: AccountSession) {
     dispose() {
       if (stop) stop()
       else reset()
-      sources.clear()
-      sources.set(instanceSource.id, { source: instanceSource, by: instanceSource })
       useIndexStatus.setState(IDLE)
     },
   }
 }
 export const useIndexStatus = accountBoundStore<IndexStatus>(acct => acct.indexer.useIndexStatus)
-export const registerIndexSource = (holder: Holder) =>
-  client.shown().indexer.registerIndexSource(holder)
 export const indexSource = (id: string) => client.shown().indexer.indexSource(id)
 export const indexDocs = (docs: IndexDoc[]) => client.shown().indexer.indexDocs(docs)
 export const dropIndexBucket = (bucket: string) => client.shown().indexer.dropIndexBucket(bucket)

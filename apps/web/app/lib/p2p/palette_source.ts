@@ -1,5 +1,4 @@
 import { roomSwitches } from '../place/features'
-import { P2pIdentity } from '../place/holder'
 import type { IndexDoc, PaletteIndex } from '../palette_index'
 import type { AccountSession } from '../client/session'
 import type { IndexSource } from '../palette_sync'
@@ -215,8 +214,7 @@ export const startP2pIndex = (app: P2pApp) => {
   let stopped = false
   const active = () => !stopped && app.isCurrent()
   const { indexer } = account
-  const { dropIndexBucket, dropIndexWhere, paletteIndex, registerIndexSource, useIndexStatus } =
-    indexer
+  const { dropIndexBucket, dropIndexWhere, paletteIndex, useIndexStatus } = indexer
   let ix: PaletteIndex | null = null
   let run = 0
   // The message list of the open place last indexed, and the places filled from storage.
@@ -338,7 +336,6 @@ export const startP2pIndex = (app: P2pApp) => {
       backfill()
   })
 
-  const offSource = registerIndexSource(P2pIdentity.of(app))
   ix = paletteIndex()
   if (ix) indexChat(useP2p.getState())
   backfill()
@@ -349,7 +346,6 @@ export const startP2pIndex = (app: P2pApp) => {
     timer?.()
     offIndex()
     offP2p()
-    offSource()
-    if (app) dropIndexWhere(d => d.source === source)
+    dropIndexWhere(d => d.source === source)
   }
 }

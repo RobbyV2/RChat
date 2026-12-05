@@ -33,6 +33,10 @@ test('guest sign-in opens saved identity slots only after settings allow P2P', a
       'p2p:main',
       'p2p:work',
     ])
+    const adapters = account.inbox.inboxAdapters()
+    const work = account.identities.get('work')!
+    account.identities.show(work)
+    expect(account.inbox.inboxAdapters()).toBe(adapters)
     expect(account.indexer.indexSource('p2p:work')?.id).toBe('p2p:work')
     for (let i = 1; i <= 6; ++i) account.identities.add('slot-' + i)
     expect(account.identities.add('work')).toBe(account.identities.get('work')!)
