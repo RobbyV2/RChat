@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAccount, useStore } from '../lib/client/react'
 import { client } from '../lib/client/client'
 import { known } from '../lib/asks'
-import { changePushDevice, pushConfig } from '../lib/client/push'
+import { allowsSealedPreviews, changePushDevice, pushConfig } from '../lib/client/push'
 import {
   closeReadPush,
   devicePush,
@@ -230,8 +230,10 @@ export function DevicePushSettings() {
               <>
                 <SettingSwitch
                   label="Message previews"
-                  value={device.previews && site.previews_allowed && !streamer && !native}
-                  disabled={busy || !site.previews_allowed || !site.enabled || streamer || native}
+                  value={device.previews && allowsSealedPreviews(site) && !streamer && !native}
+                  disabled={
+                    busy || !allowsSealedPreviews(site) || !site.enabled || streamer || native
+                  }
                   onChange={value =>
                     run(() => changePushDevice(account, { kind: 'previews', value }))
                   }
@@ -256,13 +258,15 @@ export function DevicePushSettings() {
                     : 'Allow notifications in your browser’s site settings to receive them here.'}
                 </p>
               )}
-              {device?.enabled && (!site.previews_allowed || streamer || native) && (
+              {device?.enabled && (!allowsSealedPreviews(site) || streamer || native) && (
                 <p>
                   {native
                     ? 'The app shows notifications without message text.'
                     : streamer
                       ? 'Streamer mode hides previews.'
-                      : 'Your site has turned off message previews.'}
+                      : site.previews_allowed
+                        ? 'This site does not support sealed message previews.'
+                        : 'Your site has turned off message previews.'}
                 </p>
               )}
               {error && <p role="alert">{error}</p>}

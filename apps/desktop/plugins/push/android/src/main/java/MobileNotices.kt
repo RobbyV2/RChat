@@ -82,9 +82,6 @@ internal object MobileNotices {
       if (!sound) notificationChannel.setSound(null, null)
       manager.createNotificationChannel(notificationChannel)
     }
-    val message =
-      if (choices.optBoolean("previews")) data["rchat_preview"] ?: data["rchat_body"]
-      else data["rchat_body"]
     val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
     launch.putExtra("rchat_device", id).putExtra("rchat_path", path)
     launch.data = Uri.Builder().scheme("rchat-notice").authority(id).appendPath(tag).build()
@@ -98,7 +95,7 @@ internal object MobileNotices {
     val note =
       NotificationCompat.Builder(context, channel)
         .setContentTitle("RChat")
-        .setContentText(message ?: "New notification")
+        .setContentText(data["rchat_body"] ?: "New notification")
         .setSmallIcon(context.applicationInfo.icon)
         .setContentIntent(click)
         .setAutoCancel(true)

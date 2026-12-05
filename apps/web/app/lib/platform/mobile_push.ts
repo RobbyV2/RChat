@@ -46,12 +46,12 @@ export async function mobileSubscription(
 export async function mobileDisplay(
   device: string,
   enabled: boolean,
-  previews: boolean,
   sound: boolean,
   call: Invoke = invoke
 ) {
   if (!deviceHandle.test(device)) return
-  await call(command('display'), { settings: { device, enabled, previews, sound } })
+  // Older shells require the previews field. Native notifications use the generic body.
+  await call(command('display'), { settings: { device, enabled, previews: false, sound } })
 }
 export async function mobileRead(
   device: string,

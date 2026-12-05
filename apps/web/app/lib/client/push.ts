@@ -2,7 +2,7 @@ import { statusOf } from '../api_errors'
 import { retryWakeRemoval } from '../p2p/wake_receipts'
 import { notifications } from '../platform'
 import { mobileSubscription, nativePushShell } from '../platform/mobile_push'
-import { ops } from '../api/gen'
+import { ops, type PushConfig } from '../api/gen'
 import { operation, sendTo } from '../asks'
 import { accountPath, messagePath, parseAccountPath, parsePath, viewPath } from '../view'
 import {
@@ -22,6 +22,9 @@ import type { AccountSession } from './session'
 
 export const pushConfig = (signal?: AbortSignal) => operation(ops.push_config, { signal })
 
+export const allowsSealedPreviews = (site: PushConfig) =>
+  site.sealed_previews === true && site.previews_allowed
+
 export function finishPeerWakeRemoval(account: AccountSession, username: string, local?: string) {
   return retryWakeRemoval(
     account,
@@ -36,13 +39,6 @@ export function finishPeerWakeRemoval(account: AccountSession, username: string,
 type DeviceAction =
   | { kind: 'enable' | 'disable' | 'dismiss' | 'invite' | 'resume' }
   | { kind: 'previews' | 'sound'; value: boolean }
-
-// Previews reach this browser sealed to its key. Without one it gets notices without them.
-const sealedPreviews = (id: string) =>
-  previewKey(id).then(
-    kem => ({ kem }),
-    () => ({})
-  )
 
 export async function changePushDevice(account: AccountSession, action: DeviceAction) {
   const username = account.store.getState().me?.username
@@ -118,19 +114,26 @@ export async function changePushDevice(account: AccountSession, action: DeviceAc
     try {
       const choice = {
         device: device.id,
-        previews: previews && config.previews_allowed && !covered(),
         sound,
       }
+      const kem =
+        !mobile && previews && allowsSealedPreviews(config) && !covered()
+          ? await previewKey(device.id).catch(() => undefined)
+          : undefined
       const request = mobile
         ? operation(ops.register_mobile_push, {
-            body: { ...choice, ...(await mobileSubscription(device.id, config.mobile)) },
+            body: {
+              ...choice,
+              previews: false,
+              ...(await mobileSubscription(device.id, config.mobile)),
+            },
           })
         : operation(ops.register_push_subscription, {
             body: {
               ...choice,
               label: 'Web browser',
               ...(await browserPushSubscription(device.id, config.public_key!)),
-              ...(choice.previews ? await sealedPreviews(device.id) : {}),
+              ...(kem && !covered() ? { previews: true, kem } : { previews: false }),
             },
           })
       if (!signedIn()) {
@@ -139,7 +142,7 @@ export async function changePushDevice(account: AccountSession, action: DeviceAc
       }
       await sendTo(account, request)
       if (signedIn()) {
-        await writePushDisplay(device.id, previews && config.previews_allowed, covered(), sound)
+        await writePushDisplay(device.id, !!kem, covered(), sound)
         if (signedIn()) save({ enabled: true, removing: false, dismissed: true, previews, sound })
         else if (fresh) await stopDevicePush(device.id)
       } else if (fresh) await stopDevicePush(device.id)

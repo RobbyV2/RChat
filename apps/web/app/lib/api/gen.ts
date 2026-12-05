@@ -2776,6 +2776,7 @@ export interface PushConfig {
   mobile: MobileApplications | null
   previews_allowed: boolean
   public_key: string | null
+  sealed_previews?: boolean
 }
 
 export interface PushDevice {
@@ -5971,7 +5972,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ProviderInfo: ref((): Schema<ProviderInfo> => obj({ id: str(), name: str() }) as Schema<ProviderInfo>),
   PublicSettings: ref((): Schema<PublicSettings> => merged(ref(() => decode.Settings), obj({ e2ee_compliance_key: orNull(str()), encryption_ready: opt(str()), encryption_required: opt(bool), guest_servers: opt(arr(str())) })) as Schema<PublicSettings>),
   Published: ref((): Schema<Published> => obj({ followers: int(), id: int(), published_at: int() }) as Schema<Published>),
-  PushConfig: ref((): Schema<PushConfig> => obj({ enabled: bool, mobile: orNull(ref(() => decode.MobileApplications)), previews_allowed: bool, public_key: orNull(str()) }) as Schema<PushConfig>),
+  PushConfig: ref((): Schema<PushConfig> => obj({ enabled: bool, mobile: orNull(ref(() => decode.MobileApplications)), previews_allowed: bool, public_key: orNull(str()), sealed_previews: opt(bool) }) as Schema<PushConfig>),
   PushDevice: ref((): Schema<PushDevice> => obj({ created_at: int(), expires_at: orNull(int()), id: str(), label: str(), last_ok: orNull(int()), previews: bool, service: str(), sound: bool }) as Schema<PushDevice>),
   PushDocument: ref((): Schema<PushDocument> => obj({ channels: opt(record(ref(() => decode.NotifyRule))), dms: opt(record(ref(() => decode.NotifyRule))), kinds: opt(ref(() => decode.PushKinds)), quiet_hours: opt(nullable(ref(() => decode.QuietHours))), servers: opt(record(ref(() => decode.NotifyRule))), threads: opt(record(bool)), v: opt(int()) }) as Schema<PushDocument>),
   PushKinds: ref((): Schema<PushKinds> => obj({ calls: opt(bool), dms: opt(bool), friend_requests: opt(bool), mentions: opt(bool), p2p_wakes: opt(bool), replies: opt(bool) }) as Schema<PushKinds>),

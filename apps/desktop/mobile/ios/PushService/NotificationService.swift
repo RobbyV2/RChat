@@ -9,14 +9,12 @@ final class NotificationService: UNNotificationServiceExtension {
   override func didReceive(_ request: UNNotificationRequest,
                            withContentHandler contentHandler: @escaping (UNNotificationContent)
                              -> Void) {
-    guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
-      contentHandler(request.content)
-      return
-    }
+    let content = request.content.mutableCopy() as? UNMutableNotificationContent
+      ?? UNMutableNotificationContent()
     let info = content.userInfo
     let device = info["rchat_device"] as? String
     let choices = device.flatMap { PushState.settings($0) }
-    // Only the displayed body may retain an opted-in preview after the service finishes.
+    // Older sites could attach preview text separately from the generic alert.
     var publicInfo = info
     publicInfo.removeValue(forKey: "rchat_preview")
     content.userInfo = publicInfo
@@ -32,9 +30,6 @@ final class NotificationService: UNNotificationServiceExtension {
     fallback = content.copy() as? UNNotificationContent
     lock.unlock()
 
-    if choices?["previews"] == true, let text = info["rchat_preview"] as? String {
-      content.body = text
-    }
     if let id = device, let path = info["rchat_path"] as? String,
        let (scope, _) = PushState.scope(path), let mark = info["rchat_read_through"] as? NSNumber {
       PushState.read(id, scopes: [scope: mark.int64Value])

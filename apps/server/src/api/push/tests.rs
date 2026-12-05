@@ -219,6 +219,7 @@ async fn opted_in_browser_receives_an_encrypted_notification_and_revocation_stop
             .to_owned();
         let cfg = ok(&state, "GET", "/push/config", "", Value::Null).await;
         assert_eq!(cfg["enabled"], true);
+        assert_eq!(cfg["sealed_previews"], true);
         let key = cfg["public_key"].as_str().unwrap();
         let browser = Subscription::new();
         let registration =

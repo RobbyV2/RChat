@@ -162,6 +162,15 @@ test('a local change to previews, sound or streamer mode covers a notification a
   }
 })
 
+test('an older site’s message preview displays its generic fallback', async () => {
+  const notice = JSON.stringify({ v: 1, body: 'Message text', fallback: 'New direct message' })
+  for (const previews of [true, false]) {
+    const sw = worker(a, { previews, covered: false, sound: false })
+    await sw.push(notice)
+    expect(sw.notices[0].options.body).toBe('New direct message')
+  }
+})
+
 test('a preview sealed to this device opens with the WebAssembly build or its JavaScript build', async () => {
   const shown = { previews: true, covered: false, sound: true }
   const seed = fromB64u(fixture.seed)

@@ -38,7 +38,7 @@ class MobileNoticesTest {
   }
 
   @Test
-  fun eachAccountKeepsItsOwnPreviewClickAndReadState() {
+  fun legacyPreviewChoicesKeepTheGenericBodyAndEachAccountsClickAndReadState() {
     val app: Application = RuntimeEnvironment.getApplication()
     val manager = app.getSystemService(NotificationManager::class.java)
     val launcher = ComponentName(app, "org.example.Launcher")
@@ -79,12 +79,12 @@ class MobileNoticesTest {
     show(alice, "/s/foo/3/4/")
     show(bob, "/s/foo/3/4/")
     assertEquals("New message", text(alice))
-    assertEquals("Private text", text(bob))
+    assertEquals("New message", text(bob))
     MobileNotices.read(app, alice, mapOf("c3" to 3L))
     assertEquals("New message", text(alice))
     MobileNotices.read(app, alice, mapOf("c3" to 4L))
     assertNull(text(alice))
-    assertEquals("Private text", text(bob))
+    assertEquals("New message", text(bob))
     fun click(id: String) =
       Intent().putExtra("rchat_device", id).putExtra("rchat_path", "/s/foo/3/4/")
     MobileNotices.accept(app, click(bob))

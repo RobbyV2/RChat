@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { decode } from '../api/gen'
-import { changePushDevice } from '../client/push'
+import { allowsSealedPreviews, changePushDevice } from '../client/push'
 import { devicePush } from '../push_device_settings'
 import { notifications, setNotifier } from '../platform'
 import { Secret } from '../secret'
@@ -17,13 +17,19 @@ import {
 } from '../platform/mobile_push'
 import type { Invoke, InvokeArgs } from '../platform/desktop'
 
-test('a legacy push site without mobile identifiers continues to decode', () => {
+test('a site without sealed previews or mobile identifiers can deliver generic alerts', () => {
   const decoded = decode.PushConfig.parse({
     enabled: true,
-    previews_allowed: false,
+    previews_allowed: true,
     public_key: 'old-public-key',
   })
-  expect(decoded).toMatchObject({ ok: true, value: { enabled: true, mobile: null } })
+  if (!decoded.ok) throw new Error('Expected push configuration')
+  expect(decoded.value).toMatchObject({ enabled: true, mobile: null })
+  expect(allowsSealedPreviews(decoded.value)).toBe(false)
+  expect(allowsSealedPreviews({ ...decoded.value, sealed_previews: true })).toBe(true)
+  expect(
+    allowsSealedPreviews({ ...decoded.value, sealed_previews: true, previews_allowed: false })
+  ).toBe(false)
 })
 
 const device = 'ab'.repeat(16)
@@ -71,7 +77,7 @@ test('a phone requests its own provider token only for the matching site and ins
 })
 test('mobile presentation choices, read cursors and opens belong to the current private device handle', async () => {
   const f = fixture()
-  await mobileDisplay(device, true, false, false, f.call)
+  await mobileDisplay(device, true, false, f.call)
   await mobileRead(
     device,
     {
@@ -97,7 +103,7 @@ test('mobile presentation choices, read cursors and opens belong to the current 
     f.open(link)
     expect(await takeMobileOpen(f.call)).toBeNull()
   }
-  await mobileDisplay('invalid', true, true, true, f.call)
+  await mobileDisplay('invalid', true, true, f.call)
   expect(f.requests.filter(([cmd]) => cmd.endsWith('|display')).length).toBe(1)
 })
 
@@ -133,7 +139,13 @@ test('the installed app enrolls through its account, applies stricter local choi
     args: { body?: Record<string, unknown>; path?: { id: string } }
   ) => {
     if (op.method === 'GET')
-      return { enabled: true, previews_allowed: true, public_key: null, mobile: { fcm: project } }
+      return {
+        enabled: true,
+        previews_allowed: true,
+        sealed_previews: true,
+        public_key: null,
+        mobile: { fcm: project },
+      }
     if (op.method === 'POST' && args.body) rows.push(args.body)
     if (op.method === 'DELETE') removed = args.path?.id ?? ''
     return {}
@@ -159,15 +171,19 @@ test('the installed app enrolls through its account, applies stricter local choi
     token: 'local-token',
   })
   await changePushDevice(account, { kind: 'previews', value: true })
-  expect(rows[1].previews).toBe(true)
-  account.store.setState({ streamer: true })
+  expect(rows[1].previews).toBe(false)
+  expect(devicePush.read(origin, user)?.previews).toBe(true)
   await changePushDevice(account, { kind: 'resume' })
   expect(rows[2].previews).toBe(false)
+  account.store.setState({ streamer: true })
+  await changePushDevice(account, { kind: 'resume' })
+  expect(rows[3].previews).toBe(false)
   const displays = () =>
     native.requests
       .filter(([cmd]) => cmd.endsWith('|display'))
       .map(([, args]) => (args as { settings: { enabled: boolean; previews: boolean } }).settings)
   expect(displays().at(-1)).toMatchObject({ enabled: true, previews: false })
+  expect(displays().every(settings => settings.previews === false)).toBe(true)
   await changePushDevice(account, { kind: 'disable' })
   expect(removed).toBe(bound.id)
   expect(devicePush.read(origin, user)?.enabled).toBe(false)

@@ -74,9 +74,11 @@ async function showPush(event) {
     // A browser can deliver a wake without a readable payload.
   }
   const prefs = await displayPreferences()
+  // Earlier sites put the generic description in fallback when body contained a preview.
+  const generic = notice?.fallback ?? notice?.body
   const content =
     prefs?.covered === false
-      ? ((prefs.previews === true ? await openPreview(notice) : undefined) ?? notice?.body)
+      ? ((prefs.previews === true ? await openPreview(notice) : undefined) ?? generic)
       : undefined
   const body = typeof content === 'string' ? content.slice(0, 512) : 'New activity'
   const tag = typeof notice?.tag === 'string' ? notice.tag.slice(0, 128) : 'activity'

@@ -71,6 +71,9 @@ pub struct PushConfig {
     pub enabled: bool,
     /// Whether this site permits a device to opt into text previews.
     pub previews_allowed: bool,
+    /// Whether this site can seal a browser preview to the device's registered key.
+    #[serde(default)]
+    pub sealed_previews: bool,
     /// Base64url uncompressed P-256 public key to pass as applicationServerKey when subscribing.
     pub public_key: Option<String>,
     /// Supported mobile application identifiers for this site. An unavailable provider has no identifier.
@@ -92,6 +95,7 @@ pub async fn config(State(state): State<AppState>) -> Result<Json<PushConfig>, A
     Ok(Json(PushConfig {
         enabled: options.enabled,
         previews_allowed: options.previews,
+        sealed_previews: true,
         public_key,
         mobile: Some(
             state

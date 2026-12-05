@@ -60,7 +60,7 @@ export async function writePushDisplay(
   covered: boolean,
   sound: boolean
 ) {
-  if (nativePushShell()) return mobileDisplay(id, true, previews && !covered, sound)
+  if (nativePushShell()) return mobileDisplay(id, true, sound)
   const cache = await caches.open(displayCache)
   await cache.put(scopeFor(id), Response.json({ previews, covered, sound }))
 }
@@ -152,7 +152,7 @@ export async function browserPushSubscription(id: string, publicKey: string) {
 }
 
 export async function stopDevicePush(id: string) {
-  if (nativePushShell()) return mobileDisplay(id, false, false, false)
+  if (nativePushShell()) return mobileDisplay(id, false, false)
   if (
     typeof navigator !== 'undefined' &&
     'serviceWorker' in navigator &&
