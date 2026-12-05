@@ -263,7 +263,7 @@ export const createP2pInbox = (
   live: () => boolean = () => true
 ): InboxAdapter => {
   if (app.owner !== account) throw new Error('P2P inbox owner mismatch')
-  const { useP2p, p2pPings, p2pOpenAt, p2p } = app
+  const { useP2p, p2pPings, p2p } = app
   const listed = listedStore(app)
   const id = `${P2P_INBOX}:${encodeURIComponent(app.localId)}`
   const active = () => live() && app.isCurrent()
@@ -315,7 +315,7 @@ export const createP2pInbox = (
       const p = entry.raw as PingRec
       if (!active() || !owns(entry)) return
       account.identities.show(app)
-      return p2pOpenAt(p.room, p.ch, p.kind === 'reaction' ? (p.target ?? p.id) : p.id)
+      return app.p2pOpenAt(p.room, p.ch, p.kind === 'reaction' ? (p.target ?? p.id) : p.id)
     },
     countReady: () => {
       const loaded = useP2p.getState().countsLoaded

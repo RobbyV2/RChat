@@ -257,7 +257,7 @@ export class P2pIdentities {
       account.home.noteP2pVisit(now, before, time().now(), localId)
     })
     const inbox = createP2pInbox(account, app, live)
-    const stopIndex = startP2pIndex(account, { app })
+    const stopIndex = startP2pIndex(app)
     const stopPings = startP2pPings(account, app)
     const stopListings = startP2pListings(account, app)
     const stopHooks = startP2pHooks(account, app)

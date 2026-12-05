@@ -1,6 +1,7 @@
 import { controlHasTip } from './helpers/control_markup'
 import { pagesOf, readyLoad } from './helpers/loads'
-import { flush } from './helpers/test_clock'
+import { peerBadge } from './helpers/peer_badge'
+import { flush, testClock } from './helpers/test_clock'
 import { peerStorage } from '../client/keys'
 import { peerChat } from '../actions/p2p_chat'
 import { ForwardBar } from '../../components/forwards'
@@ -35,7 +36,6 @@ import type { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.
 import type {} from '../store'
 import { resetMasking, setMasking } from '../profanity'
 import { DEFAULT_VIEW, type InboxView } from '../inbox'
-const { addInboxAdapter, removeInboxAdapter } = peerOwner.inbox
 import { EMPTY_NOTIFY, setLevel } from '../notify'
 import { parseHome, pushP2pRecent, recentKey, recentShown } from '../home'
 import { messageItems, type ResultCtx } from '../palette_results'
@@ -46,14 +46,12 @@ import { blankRoom } from '../p2p/dag'
 import { P2pStore, type EventRecord } from '../p2p/db'
 import { b64u } from '../p2p/canonical'
 import { p2pPlace, textHash, type HeldOriginal } from '../forward_pill'
-import { createP2pApp } from '../p2p/app/runtime'
 import { home, pinEmptyBook } from './home_instance'
 import { P2pOffSection, P2pSection } from '../../components/p2p/p2p_settings'
 import type { Fwd } from '../p2p/content'
 import { rowActs } from '../place/row_acts'
 import { channelSettings } from '../place/channel_settings'
 import { featureAt, isUnsupported } from '../place/feature'
-import { P2pIdentity } from '../place/holder'
 import { P2pDm, P2pRoom } from '../place/place'
 import { shownOf } from '../place/shown'
 import type { P2pApp } from '../p2p/app/runtime'
@@ -90,8 +88,6 @@ import {
   listedMentions,
   pingInputsChanged,
   pingNotifies,
-  createP2pInbox,
-  startP2pPings,
   p2pPingCount,
   worldOf,
 } from '../p2p/inbox_source'
@@ -103,8 +99,7 @@ import {
   p2pDocVisible,
   placesOf,
 } from '../p2p/palette_source'
-const { __sync, indexDocs, paletteIndex, registerIndexSource } = peerOwner.indexer
-import { startP2pIndex } from '../p2p/palette_source'
+const { __sync, indexDocs, paletteIndex } = peerOwner.indexer
 import { ServerRail } from '../../components/server_rail'
 import { ChannelSidebar } from '../../components/channel_sidebar'
 import { dmRoomId } from '../p2p/dm'
@@ -1946,12 +1941,8 @@ describe('P2P inbox in the app', () => {
     expect(p2pPingCount(st, EMPTY_NOTIFY, new Map([[ROOM, 9]]))).toBe(2)
     expect(p2pPingCount(st, EMPTY_NOTIFY, new Map())).toBe(0)
     Object.assign(initial, { me: me('bob') })
-    addInboxAdapter({ ...createP2pInbox(peerOwner, peerApp), id: 'counted', count: () => 4 })
-    try {
-      expect(render(<InboxButton />)).toContain('data-tooltip="Inbox, 4 notifications"')
-    } finally {
-      removeInboxAdapter('counted')
-    }
+    peerBadge(peerApp, 4)
+    expect(render(<InboxButton />)).toContain('data-tooltip="Inbox, 4 notifications"')
   })
 
   test('a thread ping counts in the bell like a channel ping', () => {
@@ -2055,7 +2046,7 @@ describe('P2P inbox in the app', () => {
 
   test('without P2P the source lists nothing', async () => {
     p2pState({ enabled: false })
-    expect(await createP2pInbox(peerOwner, peerApp).load(DEFAULT_VIEW, null)).toEqual({
+    expect(await peerOwner.inbox.adapterOf('p2p:main')!.load(DEFAULT_VIEW, null)).toEqual({
       entries: [],
       next: null,
     })
@@ -2088,11 +2079,13 @@ describe('P2P in the palette index', () => {
   test('two identities index, count and open coincident messages independently', async () => {
     Object.assign(globalThis, { localStorage: memoryStorage })
     memoryStorage.setItem('rchat_palette:bob', JSON.stringify({ v: 1, used: {}, index: 'loaded' }))
-    accountStore.setState({ me: me('bob') })
-    __sync.switchOwner('bob', false)
-    const account = peerOwner
-    const bind = (id: string) => {
-      const app = createP2pApp(account, id)
+    const clock = testClock()
+    const account = testSession(home)
+    const main = createPeerFixture(account, 'bob')
+    const { indexer } = account
+    indexer.__sync.switchOwner('bob', false)
+    const bind = (app: P2pApp) => {
+      const id = app.localId
       app.useP2p.setState({
         enabled: true,
         countsLoaded: {},
@@ -2138,17 +2131,15 @@ describe('P2P in the palette index', () => {
       app.p2pPings.mark = async ids => {
         marked.push(...ids)
       }
-      const inbox = createP2pInbox(account, app)
-      const stopPings = startP2pPings(account, app)
-      const stopIndex = startP2pIndex(account, { app })
-      return { app, inbox, opened, marked, stopPings, stopIndex }
+      const inbox = account.inbox.adapterOf('p2p:' + id)!
+      return { app, inbox, opened, marked }
     }
-    // A Full index written by the single-identity client already contains this message.
     const historical = p2pDoc(ROOM, null, msg('same', 'old text'), 'Alice')!
-    indexDocs([historical])
-    const a = bind('main')
-    const b = bind('second')
+    indexer.indexDocs([historical])
+    const a = bind(main)
+    const b = bind(account.identities.add('second'))
     try {
+      await clock.pass(LOCAL.inbox.recountMs)
       const [first, second] = await Promise.all(
         [a, b].map(async x => (await x.inbox.load(DEFAULT_VIEW, null)).entries[0])
       )
@@ -2169,11 +2160,11 @@ describe('P2P in the palette index', () => {
         identity.app.p2pPings.read = async () => ({ list: pings, readSeq: new Map() })
         expect((await identity.inbox.load(DEFAULT_VIEW, null)).entries).toHaveLength(pageSize)
       }
-      const docs = (app: typeof a.app) => paletteIndex()!.docsIn(p2pBucket(ROOM, null, app))
+      const docs = (app: typeof a.app) => indexer.paletteIndex()!.docsIn(p2pBucket(ROOM, null, app))
       const [da] = docs(a.app)
       const [db] = docs(b.app)
       expect(da).toMatchObject({ id: 'psame', source: 'p2p', bucket: `p:${ROOM}` })
-      expect(paletteIndex()!.docsIn(historical.bucket)).toEqual([da])
+      expect(indexer.paletteIndex()!.docsIn(historical.bucket)).toEqual([da])
       expect(da.id).not.toBe(db.id)
       expect(da.source).not.toBe(db.source)
       expect(da.bucket).not.toBe(db.bucket)
@@ -2186,39 +2177,31 @@ describe('P2P in the palette index', () => {
       expect(a.opened).toEqual([])
       expect(a.marked).toEqual(['same'])
       expect(b.marked).toEqual([])
-      // An old registration can outlive its username while the account and app are reused.
-      let live = true
-      const old = createP2pInbox(account, a.app, () => live)
-      const pending = old.load(DEFAULT_VIEW, null)
-      const pendingMark = old.markAll(DEFAULT_VIEW, [first])
-      live = false
+      expect(account.identities.viewed()).toBe(b.app)
+      const pending = b.inbox.load(DEFAULT_VIEW, null)
+      const pendingMark = b.inbox.markAll(DEFAULT_VIEW, [second])
+      account.identities.unregister('second')
+      const replacement = account.identities.add('second')
+      expect(replacement).not.toBe(b.app)
+      expect(account.identities.viewed()).toBe(a.app)
       expect(await pending).toEqual({ entries: [], next: null })
       await pendingMark
-      await old.markRead(first)
-      await old.open(first)
-      expect(old.canPreview!(first)).toBe(false)
-      expect(old.count!()).toBe(0)
-      expect(a.opened).toEqual([])
-      expect(a.marked).toEqual(['same'])
+      await b.inbox.markRead(second)
+      await b.inbox.open(second)
+      expect(b.inbox.canPreview!(second)).toBe(false)
+      expect(b.inbox.count!()).toBe(0)
+      expect(b.opened).toEqual(['same', 'same'])
+      expect(b.marked).toEqual([])
       expect(a.inbox.count!()).toBe(1)
-      a.stopPings()
-      b.stopIndex()
-      expect(a.inbox.count!()).toBe(0)
-      expect(b.inbox.count!()).toBe(1)
-      expect(account.indexer.indexSource(db.source)).toBeUndefined()
-      expect(account.indexer.indexSource(da.source)).not.toBeUndefined()
       expect(docs(b.app)).toEqual([])
       expect(docs(a.app)).toEqual([da])
-      a.stopIndex()
+      account.identities.unregister('second')
+      expect(indexer.indexSource(db.source)).toBeUndefined()
+      expect(indexer.indexSource(da.source)).not.toBeUndefined()
+      account.identities.setAccount(null)
       expect(docs(a.app)).toEqual([])
     } finally {
-      a.stopPings()
-      a.stopIndex()
-      b.stopPings()
-      b.stopIndex()
-      a.app.dispose()
-      b.app.dispose()
-      __sync.switchOwner(null, false)
+      indexer.__sync.switchOwner(null, false)
       memoryStorage.clear()
     }
   })
@@ -2347,24 +2330,19 @@ describe('P2P in the palette index', () => {
       p2pDoc(ROOM, null, msg('pd', 'private words'), 'Alice')!,
     ])
     const read: string[] = []
-    const stop = startP2pIndex(peerOwner, {
-      app: peerApp,
-      recent: async (room: string, ch: string | null) => {
-        read.push(p2pBucket(room, ch))
-        return ch === CH ? [msg('pa', 'kept words')] : []
-      },
-      refreshMs: 5,
-    })
-    const until = async (ok: () => boolean) => {
-      for (let i = 0; i < 100 && !ok(); i++) await new Promise(r => setTimeout(r, 10))
+    const clock = testClock()
+    const recent = peerApp.p2pRecent
+    peerApp.p2pRecent = async (room, ch) => {
+      read.push(p2pBucket(room, ch))
+      return ch === CH ? [msg('pa', 'kept words')] : []
     }
     try {
       // Typing and presence rebuild the views without storing anything.
       useP2p.setState({ servers: { [SRV]: { ...v, online: 1 } }, rooms: { ...rooms } })
-      await new Promise(r => setTimeout(r, 60))
+      await clock.pass(LOCAL.misc.paletteRefreshMs)
       expect(read).toEqual([])
       useP2p.setState({ servers: { [SRV]: { ...v, seq: 8 } } })
-      await until(() => read.length >= 2)
+      await clock.pass(LOCAL.misc.paletteRefreshMs + LOCAL.misc.paletteGapMs)
       expect(read.sort()).toEqual([p2pBucket(SRV, CH), p2pBucket(SRV, CH2)])
       const ids = (b: string) => ix.docsIn(b).map(d => d.id)
       expect(ids(p2pBucket(SRV, CH))).toEqual(['ppa'])
@@ -2376,38 +2354,33 @@ describe('P2P in the palette index', () => {
       expect(ids(p2pBucket(ROOM, null))).toEqual([])
       expect(ids(p2pBucket(SRV, CH))).toEqual(['ppa'])
     } finally {
-      stop()
+      peerApp.p2pRecent = recent
       __sync.switchOwner(null, false)
       memoryStorage.clear()
     }
   })
 
   test('the palette finds a P2P message, shows its place and opens it through P2P', () => {
-    const off = registerIndexSource(P2pIdentity.of(peerApp))
-    try {
-      p2pState({
-        enabled: true,
-        rooms: { [ROOM]: { id: ROOM, peer: ALICE, unread: 0, pings: 0 } } as never,
-        contacts: [contact(ALICE, 'Alice')],
-      })
-      const index = new PaletteIndex(1_000_000)
-      index.add([p2pDoc(ROOM, null, msg('e9', 'pineapple pizza tonight'), 'Alice')!])
-      const ctx = {
-        index,
-        visible: (d: Parameters<typeof p2pDocVisible>[1]) =>
-          p2pDocVisible(useP2p.getState(), d, peerApp),
-        mask: (t: string) => t,
-      } as unknown as ResultCtx
-      const s = { ...accountStore.getState(), streamer: false }
-      const [hit] = messageItems(s, ctx, 'pineapple', 5, peerOwner)
-      expect(hit.item.title).toContain('pineapple pizza tonight')
-      expect(hit.item.subtitle).toContain('Alice')
-      expect(hit.item.subtitle).toContain('P2P direct message')
-      p2pState({ enabled: true, contacts: [contact(ALICE, 'Alice', 'blocked')] })
-      expect(messageItems(s, ctx, 'pineapple', 5, peerOwner)).toEqual([])
-    } finally {
-      off()
-    }
+    p2pState({
+      enabled: true,
+      rooms: { [ROOM]: { id: ROOM, peer: ALICE, unread: 0, pings: 0 } } as never,
+      contacts: [contact(ALICE, 'Alice')],
+    })
+    const index = new PaletteIndex(1_000_000)
+    index.add([p2pDoc(ROOM, null, msg('e9', 'pineapple pizza tonight'), 'Alice')!])
+    const ctx = {
+      index,
+      visible: (d: Parameters<typeof p2pDocVisible>[1]) =>
+        p2pDocVisible(useP2p.getState(), d, peerApp),
+      mask: (t: string) => t,
+    } as unknown as ResultCtx
+    const s = { ...accountStore.getState(), streamer: false }
+    const [hit] = messageItems(s, ctx, 'pineapple', 5, peerOwner)
+    expect(hit.item.title).toContain('pineapple pizza tonight')
+    expect(hit.item.subtitle).toContain('Alice')
+    expect(hit.item.subtitle).toContain('P2P direct message')
+    p2pState({ enabled: true, contacts: [contact(ALICE, 'Alice', 'blocked')] })
+    expect(messageItems(s, ctx, 'pineapple', 5, peerOwner)).toEqual([])
   })
 })
 

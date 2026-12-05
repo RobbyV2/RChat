@@ -64,15 +64,19 @@ test('the instance says where its documents are and opens their messages', () =>
   expect(account.indexer.docVisible(s, doc({ source: 'nowhere' }))).toBe(false)
 })
 
-test('a holder is listed while its index runs, and the newest listing is the one that ends it', () => {
-  const { account, app, theirs } = sides()
-  const { indexer } = account
-  const first = indexer.registerIndexSource(P2pIdentity.of(app))
-  const second = indexer.registerIndexSource(P2pIdentity.of(app))
+test('the index follows attached identities, including a replacement in the same slot', () => {
+  const { account, theirs } = sides()
+  const { indexer, identities } = account
+  const first = identities.add('work')
+  const source = indexer.indexSource(p2pSourceId(first))
+  expect(featureOf(indexSource, P2pIdentity.of(first))).toBe(source!)
+  identities.show(first)
   expect(indexer.indexSource(theirs.id)).toBe(theirs)
-  first()
-  expect(indexer.indexSource(theirs.id)).toBe(theirs)
-  second()
-  expect(indexer.indexSource(theirs.id)).toBeUndefined()
+  identities.unregister('work')
+  expect(indexer.indexSource(p2pSourceId(first))).toBeUndefined()
+  const next = identities.add('work')
+  expect(featureOf(indexSource, P2pIdentity.of(next))).toBe(indexer.indexSource(p2pSourceId(next))!)
+  expect(indexer.indexSource(p2pSourceId(next))).not.toBe(source)
+  identities.unregister('work')
   expect(indexer.indexSource('instance')).toBe(indexer.instanceSource)
 })

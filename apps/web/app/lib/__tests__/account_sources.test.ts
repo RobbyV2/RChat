@@ -1,3 +1,4 @@
+import { createPeerFixture } from './peer_fixture'
 import { expect, test } from 'bun:test'
 import { closePalette, openPalette } from '../palette_store'
 import { Ended } from '../slices/ctx'
@@ -61,7 +62,8 @@ test('inbox watermarks and delayed responses belong to their requesting session'
   a.api.inbox = () => pending.promise
   b.api.inbox = async () => ({ items: [], next: null, until: bound(2) })
   const late = a.inbox.instanceInbox.load(view, null)
-  a.inbox.addInboxAdapter({ ...a.inbox.instanceInbox, id: 'custom' })
+  createPeerFixture(a, 'alice')
+  expect(a.inbox.adapterOf('p2p:main')).not.toBeUndefined()
   expect(b.inbox.inboxAdapters().map(x => x.id)).toEqual(['instance'])
   await b.inbox.instanceInbox.load(view, null)
   a.inbox.dispose()

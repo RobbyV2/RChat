@@ -1,3 +1,5 @@
+import { createPeerFixture } from './peer_fixture'
+import { peerBadge } from './helpers/peer_badge'
 import { expect, test } from 'bun:test'
 import 'fake-indexeddb/auto'
 import { startAccountCounts, pollAccountCounts, totalInboxCount } from '../client/account_counts'
@@ -40,9 +42,9 @@ test('the device badge counts each account and sibling inbox source once and fol
   const offA = startAccountCounts(a),
     offB = startAccountCounts(b)
   try {
-    a.inbox.addInboxAdapter({ ...a.inbox.instanceInbox, id: 'p2p:main', count: () => 3 })
-    a.inbox.addInboxAdapter({ ...a.inbox.instanceInbox, id: 'p2p:work', count: () => 2 })
-    b.inbox.addInboxAdapter({ ...b.inbox.instanceInbox, id: 'p2p:main', count: () => 4 })
+    peerBadge(createPeerFixture(a, 'sam'), 3)
+    peerBadge(a.identities.add('work'), 2)
+    peerBadge(createPeerFixture(b, 'sam'), 4)
     expect(totalInboxCount([a, a, b])).toBe(9)
     expect(a.counts.breakdown()).toEqual({
       incoming: 0,
@@ -71,6 +73,7 @@ test('the device badge counts each account and sibling inbox source once and fol
     tab.events.dispatchEvent(Object.assign(new Event('storage'), { key }))
     expect(totalInboxCount([a, b])).toBe(9)
   } finally {
+    a.identities.unregister('work')
     offA()
     offB()
     tab.restore()
@@ -175,10 +178,11 @@ test('parked polls retain peer badges, incoming requests, concurrent clears and 
   const reply = () => batch.resolve(Response.json({ items: [summary], more: false }))
   try {
     memoryStorage.setItem(token, 'test-reader')
-    a.inbox.addInboxAdapter({ ...a.inbox.instanceInbox, id: 'p2p:work', count: () => 4 })
+    createPeerFixture(a, 'sam')
+    peerBadge(a.identities.add('work'), 4)
     a.mode = 'parked'
     a.counts.modeChanged()
-    a.inbox.removeInboxAdapter('p2p:work')
+    a.identities.unregister('work')
     // A connected tab published newer peer counts before our storage event arrived.
     memoryStorage.setItem(snapshot, JSON.stringify({ instance: 1, peers: { work: 6 }, unread: 0 }))
     let pending = a.counts.poll()

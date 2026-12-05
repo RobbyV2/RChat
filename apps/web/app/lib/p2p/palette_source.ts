@@ -207,15 +207,8 @@ export const changedRooms = (
 
 // Follows P2P and the palette index; returns the cleanup. Stored pages are read `misc.paletteGapMs`
 // apart, and changed places again `misc.paletteRefreshMs` after a change.
-export const startP2pIndex = (
-  account: AccountSession,
-  {
-    app,
-    recent = app.p2pRecent,
-    refreshMs,
-  }: { app: P2pApp; recent?: P2pApp['p2pRecent']; refreshMs?: number }
-) => {
-  if (app.owner !== account) throw new Error('P2P palette owner mismatch')
+export const startP2pIndex = (app: P2pApp) => {
+  const account = app.owner
   const { useP2p, p2p } = app
   const source = p2pSourceId(app)
   const bucket = (room: string, ch: string | null) => p2pBucket(room, ch, app)
@@ -245,7 +238,7 @@ export const startP2pIndex = (
     const mark = account.lifetime.sessionMark()
     for (const p of places) {
       if (!active() || mine !== run || mark !== account.lifetime.sessionMark() || !ix) return
-      const list = await recent(p.room, p.ch)
+      const list = await app.p2pRecent(p.room, p.ch)
       if (!active() || mine !== run || mark !== account.lifetime.sessionMark() || !ix) return
       if (list) reconcilePlace(indexer, useP2p.getState(), p.room, p.ch, list, app)
       await wait(p2p.limits().misc.paletteGapMs)
@@ -339,8 +332,7 @@ export const startP2pIndex = (
         if (!st.contacts.some(x => x.ik === c.ik)) dropDm(c.ik)
     }
     for (const room of changedRooms(prev, st)) dirty.add(room)
-    if (dirty.size && !timer)
-      timer = time().after(refreshMs ?? p2p.limits().misc.paletteRefreshMs, refresh)
+    if (dirty.size && !timer) timer = time().after(p2p.limits().misc.paletteRefreshMs, refresh)
     if (st.chat !== prev.chat) indexChat(st)
     if (st.rooms !== prev.rooms || st.servers !== prev.servers || st.contacts !== prev.contacts)
       backfill()

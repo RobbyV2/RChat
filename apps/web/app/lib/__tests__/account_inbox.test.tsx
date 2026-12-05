@@ -1,3 +1,5 @@
+import { createPeerFixture } from './peer_fixture'
+import { peerBadge } from './helpers/peer_badge'
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { InboxButton } from '../../components/inbox'
@@ -11,8 +13,8 @@ test('the inbox bell renders counts from its nearest provider', () => {
   const shown = client.shown
   try {
     client.shown = () => a
-    a.inbox.addInboxAdapter({ ...a.inbox.instanceInbox, id: 'extra', count: () => 7 })
-    b.inbox.addInboxAdapter({ ...b.inbox.instanceInbox, id: 'extra', count: () => 3 })
+    peerBadge(createPeerFixture(a, 'a'), 7)
+    peerBadge(createPeerFixture(b, 'b'), 3)
     expect(renderToStaticMarkup(<InboxButton />)).toContain('aria-label="Inbox, 7 notifications"')
     expect(
       renderToStaticMarkup(
@@ -26,49 +28,29 @@ test('the inbox bell renders counts from its nearest provider', () => {
   }
 })
 
-test('existing badge subscribers follow added, replaced and removed adapters until disposal', () => {
+test('badge subscribers follow identities through replacement, removal and disposal', () => {
   const account = testAccount('a')
-  const { inbox } = account
+  const { inbox, identities } = account
   const counts: number[] = []
-  const source = () => {
-    const listeners = new Set<() => void>()
-    let count = 0
-    return {
-      listeners,
-      emit() {
-        count++
-        listeners.forEach(fn => fn())
-      },
-      adapter: {
-        ...inbox.instanceInbox,
-        id: 'p2p',
-        count: () => count,
-        subscribe(fn: () => void) {
-          listeners.add(fn)
-          return () => {
-            listeners.delete(fn)
-          }
-        },
-      },
-    }
-  }
-  const a = source()
-  const b = source()
   const off = inbox.subscribeCounts(() => counts.push(inbox.adapterCounts()))
   try {
-    inbox.addInboxAdapter(a.adapter)
-    a.emit()
-    inbox.addInboxAdapter(b.adapter)
-    expect(a.listeners.size).toBe(0)
-    a.emit()
-    b.emit()
-    inbox.removeInboxAdapter('p2p')
-    expect(b.listeners.size).toBe(0)
-    b.emit()
-    inbox.addInboxAdapter(a.adapter)
+    const first = createPeerFixture(account, 'a')
+    peerBadge(first, 3)
+    expect(counts.at(-1)).toBe(3)
+    identities.setAccount(null)
+    expect(counts.at(-1)).toBe(0)
+    identities.setAccount('a')
+    const second = identities.get()!
+    peerBadge(second, 4)
+    expect(counts.at(-1)).toBe(4)
+    const length = counts.length
+    peerBadge(first, 6)
+    expect(counts.length).toBe(length)
     inbox.dispose()
-    expect(a.listeners.size).toBe(0)
-    expect(counts).toEqual([0, 1, 0, 1, 0, 2, 0])
+    expect(counts.at(-1)).toBe(0)
+    const disposed = counts.length
+    peerBadge(second, 7)
+    expect(counts.length).toBe(disposed)
   } finally {
     off()
   }

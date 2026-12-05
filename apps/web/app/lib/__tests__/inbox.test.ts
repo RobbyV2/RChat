@@ -1,3 +1,5 @@
+import { createPeerFixture } from './peer_fixture'
+import { testAccount } from './test_account'
 import { serverDetail } from './fixtures'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { allPings, useStore } from '../store'
@@ -18,14 +20,7 @@ import {
   type InboxEntry,
   type SourceState,
 } from '../inbox'
-import {
-  addInboxAdapter,
-  inboxAdapters,
-  instanceInbox,
-  itemNotifies,
-  removeInboxAdapter,
-  untilFor,
-} from '../inbox_source'
+import { instanceInbox, itemNotifies, untilFor } from '../inbox_source'
 import { inboxParams } from '../api'
 import { seenGroupMessages } from '../group_pings'
 import { EMPTY_NOTIFY, setLevel, setSuppress } from '../notify'
@@ -310,14 +305,18 @@ describe('the instance source', () => {
     expect(inboxParams({ dms: true })).toBe('dms=true&limit=30')
   })
 
-  test('other sources can be added and removed', () => {
-    const p2p: InboxAdapter = { ...instanceInbox, id: 'p2p' }
-    addInboxAdapter(p2p)
-    expect(inboxAdapters().map(a => a.id)).toEqual(['instance', 'p2p'])
-    addInboxAdapter(p2p)
-    expect(inboxAdapters().length).toBe(2)
-    removeInboxAdapter('p2p')
-    expect(inboxAdapters().map(a => a.id)).toEqual(['instance'])
+  test('each attached identity supplies one inbox', () => {
+    const account = testAccount('alex')
+    const ids = () => account.inbox.inboxAdapters().map(source => source.id)
+    expect(ids()).toEqual(['instance'])
+    createPeerFixture(account, 'alex')
+    const work = account.identities.add('work')
+    expect(account.identities.add('work')).toBe(work)
+    expect(ids()).toEqual(['instance', 'p2p:main', 'p2p:work'])
+    account.identities.unregister('work')
+    expect(ids()).toEqual(['instance', 'p2p:main'])
+    account.identities.setAccount(null)
+    expect(ids()).toEqual(['instance'])
   })
 
   const realFetch = globalThis.fetch
