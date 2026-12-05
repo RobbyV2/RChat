@@ -1398,8 +1398,8 @@ export class AclRoom {
     return storage.proofs(ctx(this), q, devs)
   }
 
-  purgeable(only?: readonly string[], mine?: string): Purgeable {
-    return storage.purgeable(ctx(this), only, mine)
+  purgeable(only?: readonly string[]): Purgeable {
+    return storage.purgeable(ctx(this), only)
   }
 
   wanted(): string[] {

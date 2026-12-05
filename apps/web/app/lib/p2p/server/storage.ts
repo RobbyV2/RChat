@@ -116,7 +116,7 @@ export async function refreshRoom(cx: ServerCtx, room: string) {
 // (they can be fetched again), keeping its files as an eviction does. `only`: just these
 // content events. Returns how many went.
 export async function purgePass(cx: ServerCtx, room: string, pressure: boolean, only?: string[]) {
-  const p = await cx.host.purgeable(room, only, cx.myDev() ?? undefined)
+  const p = await cx.host.purgeable(room, only)
   const now = cx.clock.now()
   const old = cx.rooms.get(room)?.causes ?? {}
   const causes: Record<string, number> = only ? { ...old } : {}

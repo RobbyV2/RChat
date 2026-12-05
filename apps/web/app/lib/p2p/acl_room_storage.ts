@@ -89,9 +89,8 @@ export function proofs(
 }
 
 // The causes hiding held content that still has its body (of `only`, when given),
-// with S2 and S3 worked out once per state. A removal purges once its device's seal vouches for
-// it (rules 6), at once when it is this device's (`mine`).
-export function purgeable(cx: RoomCtx, only?: readonly string[], mine?: string): Purgeable {
+// with S2 and S3 worked out once per state.
+export function purgeable(cx: RoomCtx, only?: readonly string[]): Purgeable {
   const ix = cx.r.acl.ix
   const out: Purgeable = { live: [], causes: [], other: [] }
   if (ix.genesis < 0 || cx.r.unknownRules !== undefined) return out
@@ -120,17 +119,16 @@ export function purgeable(cx: RoomCtx, only?: readonly string[], mine?: string):
     if (x === undefined) cx.stab.set(key, (x = f()))
     return x
   }
-  const sure = (r: ContentEv) => r.dev === mine || v.vouched(r)
   for (const m of pool) {
     if (cx.bodiless.has(m.id)) continue
-    if (v.selfRedacted(m, sure)) {
+    if (v.selfRedacted(m)) {
       const c = by.get('') ?? { id: '', kind: 'self' as const, stable: true, ids: [] }
       c.ids.push(m.id)
       by.set('', c)
       continue
     }
     const h = v.hidden(m)
-    if (!h) continue
+    if (!h || h.why === 'unsealed') continue
     let c: Cause | undefined
     if (h.why === 'removed' || h.why === 'wipe') {
       const i = ix.at.get(h.by)!
@@ -140,7 +138,7 @@ export function purgeable(cx: RoomCtx, only?: readonly string[], mine?: string):
         stable: stable(h.by, () => stableDeny(fe, i)),
         ids: [],
       }
-    } else if (h.why === 'redacted' && sure(v.byIdOf(h.by)!)) {
+    } else if (h.why === 'redacted') {
       const r = v.byIdOf(h.by)!
       c = by.get(h.by) ?? {
         id: h.by,

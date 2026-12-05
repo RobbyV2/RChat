@@ -598,12 +598,12 @@ export async function learnFrom(cx: ServerCtx, rec: EventRecord) {
 // Counts, pings and alerts for stored messages that show, and files.
 export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
   const fresh = added.flatMap(a => (a.status === 'new' ? [a.rec] : []))
-  cx.aimed(fresh)
-  noteStored(cx, room, fresh)
-  void sealsStored(cx, room, fresh).catch(() => {})
-  void runStored(cx, room, fresh).catch(() => {})
+  const ready = await sealsStored(cx, room, fresh)
+  cx.aimed(ready)
+  noteStored(cx, room, ready)
+  void runStored(cx, room, ready).catch(() => {})
   void notePresses(cx, room, fresh).catch(() => {})
-  void runNotices(cx, room, fresh).catch(() => {})
+  void runNotices(cx, room, ready).catch(() => {})
   void restoreOn(cx, room, fresh).catch(() => {})
   if (cx.rt(room)?.mods.length) void cx.runMods(room)
   const r = cx.rooms.get(room)

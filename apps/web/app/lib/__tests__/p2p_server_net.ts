@@ -184,7 +184,7 @@ export const signed = async (
   content: Record<string, unknown>,
   over: Partial<ChainFields> & { ts?: number } = {}
 ) => {
-  const L = CHANNEL_CONTENT.includes(t) || t === SEAL ? 'c' : 'a'
+  const L = CHANNEL_CONTENT.includes(t) || t === 'purge' || t === SEAL ? 'c' : 'a'
   const plan = await planOf(m, room, t, L)
   const fields: ChainFields = { seq: plan.seq + 1, ap: plan.ap }
   const chain =
@@ -203,7 +203,7 @@ export const signed = async (
     ts ?? plan.ts + 1,
     RULES_VERSION
   )
-  return { id: out.id, wire: out.wire as unknown as Wire }
+  return { id: out.id, seq: out.wire.ev.seq, wire: out.wire as unknown as Wire }
 }
 
 // Delivers an event to `m` as sync would: the wire checks, then admission and storage.

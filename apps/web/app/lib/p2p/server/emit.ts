@@ -23,7 +23,7 @@ import type { Judged, Plan } from '../acl_room'
 import type { Summary } from '../acl/summary'
 import { b64u, bytesOf, randomBytes } from '../canonical'
 import { blankRoom, chainKey, insertServer, type DevChain } from '../dag'
-import { buildEvent2, LIMITS2, SEAL, validate2, type ChainFields } from '../event_v2'
+import { buildEvent2, LIMITS2, validate2, type ChainFields } from '../event_v2'
 import { LIMITS as EV, sizeOf } from '../content'
 import { type Wire } from '../event_v1'
 import {
@@ -127,7 +127,7 @@ export async function emitNow(
   const L = opts.L ?? 'a'
   const chainNow = async () =>
     ((await cx.db.get('meta', chainKey(room, dev))) as DevChain | undefined) ?? null
-  return cx.withDevice(dev, async () => {
+  const id = await cx.withDevice(dev, async () => {
     let chain = await chainNow()
     const req = { t, L, a: cx.me, dev, to: opts.to, ...(opts.ap ? { ap: opts.ap } : {}) }
     let plan = await cx.host.plan(room, req)
@@ -157,6 +157,8 @@ export async function emitNow(
     )
     return cx.emitOne(room, t, make(plan, signedMs), L, chain, plan, signedMs)
   })
+  if (L === 'c') await owe(cx, room, t)
+  return id
 }
 
 export async function emitOne(
@@ -237,13 +239,10 @@ export async function emitOne(
   cx.sync.push(room, id, sound as unknown as Wire)
   cx.sync.announce(room)
   cx.changed(room)
-  cx.aimed([res.rec])
-  noteStored(cx, room, [res.rec])
-  if (L === 'c') {
-    void sealsStored(cx, room, [res.rec]).catch(() => {})
-    if (t !== SEAL) owe(cx, room)
-  }
-  void runNotices(cx, room, [res.rec]).catch(() => {})
+  const ready = L === 'c' ? await sealsStored(cx, room, [res.rec]) : [res.rec]
+  cx.aimed(ready)
+  noteStored(cx, room, ready)
+  void runNotices(cx, room, ready).catch(() => {})
   void restoreOn(cx, room, [res.rec]).catch(() => {})
   if (t === 'msg' && typeof sound.c?.ch === 'string') cx.deps.onOwnMessage?.(room, sound.c.ch)
   return id

@@ -283,8 +283,10 @@ describe('storage', () => {
     expect(await failure(deliver(a, room, r.wire, clock.now()))).toBe('quota')
     expect(await bodies(a, room, ch)).toEqual(['keep'])
     expect(loads).toBe(0)
-    // Delivered again, it is stored and counts.
     expect(await deliver(a, room, r.wire, clock.now())).toBe('new')
+    expect(await bodies(a, room, ch)).toEqual(['keep'])
+    const seal = await signed(b, room, SEAL, {}, { seq: r.seq + 1, cprev: r.id })
+    expect(await deliver(a, room, seal.wire, clock.now())).toBe('new')
     expect(await bodies(a, room, ch)).toEqual([])
   }, 60_000)
 
@@ -434,8 +436,8 @@ describe('storage', () => {
       { seq: seq + 1, cprev: early.id }
     )
     expect(await deliver(a, room, real.wire, clock.now())).toBe('new')
-    // Rules 6: it hides its target at once, and purges it once its device's seal vouches for it.
-    expect(await bodies(a, room, ch)).toEqual([])
+    // The message stays visible until the seal covers the deletion.
+    expect(await bodies(a, room, ch)).toEqual(['keep me'])
     expect((await stored(a, id))?.redacted).toBe(false)
     const seal = await signed(b, room, SEAL, {}, { seq: seq + 2, cprev: real.id })
     // Stored as sync stores it, with what follows storing.

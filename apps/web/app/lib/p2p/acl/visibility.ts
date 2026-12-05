@@ -6,7 +6,7 @@ import { channelTakes, mayPublish } from '../../channel_follows'
 import { publicationOf } from '../announcements'
 import { latestPreview, previewChoice, type PreviewChoice } from '../preview_visibility'
 import { previewHidden, removedCardKey } from '../content'
-import { purgeNames, readPurge, type Purge } from '../purge'
+import { isRemoval, purgeNames, readPurge, type Purge } from '../purge'
 import { hookOf, postMark, type RoomHook } from '../hooks'
 import { isGuestId } from '../guest_mod'
 import { parseVisitors } from '../visitors'
@@ -73,6 +73,7 @@ export type Hidden =
   // Rules 6: a content event its device's seal leaves out (another one holds its place in the
   // sealed chain, or it is built on one that is left out). Nobody is blamed for it.
   | { why: 'excluded' }
+  | { why: 'unsealed' }
   | { why: 'revoked'; by: string }
   | { why: 'cut'; at: Rank }
   | { why: 'removed'; by: string }
@@ -360,20 +361,23 @@ export class ContentView {
         id = x ? target(x) : null
       }
     }
+    const invalidate = (event: ContentEv) => {
+      up(event.id)
+      const purge = this.purges.get(event.id)
+      if (purge?.ids) for (const id of purge.ids) up(id)
+      else if (purge) this.memo.clear()
+    }
     if (resealed || (before !== undefined && this.forkPoint(m.dev) !== before)) {
       for (const y of this.byDev.get(m.dev) ?? []) {
         this.baseMemo.delete(y.id)
         this.exclMemo.delete(y.id)
-        up(y.id)
+        invalidate(y)
       }
       for (const y of this.byAuthor.get(m.a) ?? []) this.memo.delete(y.id)
     }
-    up(target(m))
+    invalidate(m)
     const post = postKey(m)
     if (post !== null) for (const x of this.posts.get(post) ?? EMPTY_EVS) this.memo.delete(x.id)
-    const purge = this.purges.get(m.id)
-    if (purge?.ids) for (const id of purge.ids) up(id)
-    else if (purge) this.memo.clear()
     // A removal may arrive before its target. Its authority then gains the target's author.
     for (const r of this.aimed.get(m.id) ?? []) {
       if (r.t !== 'redact' && r.t !== 'unembed' && r.t !== 'poll_state') continue
@@ -632,6 +636,8 @@ export class ContentView {
   private decide(m: ContentEv): Hidden | null {
     const b = this.base(m)
     if (b) return b
+    if (isRemoval(m.t) && this.quantum() && !this.sealedOf(m.dev).covered.has(m.id))
+      return { why: 'unsealed' }
     const r = this.redactedBy(m)
     if (r) return { why: 'redacted', by: r.id }
     if (this.guestRefused(m)) return { why: 'guest' }
@@ -1270,17 +1276,9 @@ export class ContentView {
     return out
   }
 
-  // Whether content event r may purge what it removes: from rules 6, once its device's seal
-  // vouches for it (until then it hides, and what it hides keeps its body).
-  vouched(r: ContentEv): boolean {
-    return !this.quantum() || this.sealedOf(r.dev).covered.has(r.id)
-  }
-
-  // A visible redaction of t by t's own author, positioned at or after t, whatever else hides t
-  // (self-redactions purge at once), and trusted to purge (`sure`; by default, vouched for).
-  selfRedacted(t: ContentEv, sure = (r: ContentEv) => this.vouched(r)): boolean {
-    const own = (r: ContentEv) =>
-      r.a === t.a && sameCh(t, r) && this.after(t, r) && this.visible(r) && sure(r)
+  // A counted redaction of t by its own author, whatever else hides t.
+  selfRedacted(t: ContentEv): boolean {
+    const own = (r: ContentEv) => r.a === t.a && sameCh(t, r) && this.after(t, r) && this.visible(r)
     return (
       (this.aimed.get(t.id) ?? []).some(r => r.t === 'redact' && own(r)) ||
       this.purgesOf(t).some(r => this.names(r, t) && own(r))

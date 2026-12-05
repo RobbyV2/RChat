@@ -1,11 +1,10 @@
 import { expect, test } from 'bun:test'
-import { RULES_VERSION } from '../p2p/acl/rules'
 import { logLines } from '../audit_format'
 import { P } from '../p2p/acl/rules'
-import { chainKey, insertEvent, type DevChain } from '../p2p/dag'
+import { insertEvent } from '../p2p/dag'
 import { dmRoomId, loadMessages } from '../p2p/dm'
 import { buildEvent, type Wire } from '../p2p/event_v1'
-import { buildEvent2, CHANNEL_CONTENT, type ChainFields } from '../p2p/event_v2'
+import { CHANNEL_CONTENT, SEAL } from '../p2p/event_v2'
 import { keyId } from '../p2p/keys'
 import { LOCAL } from '../p2p/limits'
 import {
@@ -28,6 +27,7 @@ import {
   ManualClock,
   planOf,
   pump,
+  signed,
   type Member,
 } from './p2p_server_net'
 
@@ -93,33 +93,6 @@ test('one sender signs a bounded number of purges a minute', () => {
   expect(purgePaced(owner, 62_000)).toBe(true)
   expect(purgePaced({}, 2000)).toBe(true)
 })
-
-// A content event of a kind outside the channel kinds, signed as an honest client would.
-const signedContent = async (
-  m: Member,
-  room: string,
-  t: string,
-  content: Record<string, unknown>,
-  over: Partial<ChainFields> & { ts?: number } = {}
-) => {
-  const plan = await planOf(m, room, t, 'c')
-  const fields: ChainFields = { seq: plan.seq + 1, ap: plan.ap }
-  const chain =
-    (await m.store.meta<DevChain>(chainKey(room, keyId(m.node.author()!.dk.pk)))) ?? null
-  if (chain?.cprev) fields.cprev = chain.cprev
-  const { ts, ...rest } = over
-  const out = buildEvent2(
-    m.node.author()!,
-    room,
-    t,
-    'c',
-    content,
-    { ...fields, ...rest },
-    ts ?? plan.ts + 1,
-    RULES_VERSION
-  )
-  return { id: out.id, wire: out.wire as unknown as Wire }
-}
 
 const room3 = async () => {
   const clock = new ManualClock()
@@ -234,11 +207,11 @@ test('a purge reaches a message its signer never held, and not one positioned af
   await settled(['seen'])
   // Cora signs a message that reaches nobody yet.
   const before = await planOf(c, room, 'msg', 'c')
-  const late = await signedContent(c, room, 'msg', { body: 'unseen', ch })
+  const late = await signed(c, room, 'msg', { body: 'unseen', ch })
   await clock.advance(1000)
   // Bob signs a purge at his position now, dated a little ahead; it is delivered after the room
   // changes.
-  const purge = await signedContent(
+  const purge = await signed(
     b,
     room,
     'purge',
@@ -252,7 +225,7 @@ test('a purge reaches a message its signer never held, and not one positioned af
     'Cora has the role',
     100
   )
-  const after = await signedContent(
+  const after = await signed(
     c,
     room,
     'msg',
@@ -261,6 +234,9 @@ test('a purge reaches a message its signer never held, and not one positioned af
   )
   expect(clock.now()).toBeLessThan((purge.wire.ev as unknown as { ts: number }).ts)
   expect(await deliver(a, room, purge.wire, clock.now())).toBe('new')
+  expect(await shows(a)).toEqual(['seen'])
+  const seal = await signed(b, room, SEAL, {}, { cprev: purge.id, seq: purge.seq + 1 })
+  expect(await deliver(a, room, seal.wire, clock.now())).toBe('new')
   expect(await shows(a)).toEqual([])
   expect(await deliver(a, room, late.wire, clock.now())).toBe('new')
   expect(await shows(a)).toEqual([])
@@ -400,17 +376,18 @@ test('purges past the pace a link takes wait for the next sync, at no cost to th
   await say(a, 'kept')
   await pump(clock, async () => (await bodies(a, room, ch)).length === ids.length + 1, 'all sent')
   const purges: Wire[] = []
-  let cprev: string | undefined
+  let prev: { id: string; seq: number } | undefined
   for (const target of ids) {
-    const p: { id: string; wire: Wire } = await signedContent(
+    const purge = await signed(
       b,
       room,
       'purge',
       { ch, ids: [target] },
-      cprev ? { cprev, seq: (await planOf(b, room, 'purge', 'c')).seq + 1 + purges.length } : {}
+      prev ? { cprev: prev.id, seq: prev.seq + 1 } : {}
     )
-    cprev = p.id
-    purges.push(p.wire)
+    const seal = await signed(b, room, SEAL, {}, { cprev: purge.id, seq: purge.seq + 1 })
+    purges.push(purge.wire, seal.wire)
+    prev = seal
   }
   const link = a.servers.sync.linksOf(room).find(l => l.ik === b.node.ik)
   const ingest = (

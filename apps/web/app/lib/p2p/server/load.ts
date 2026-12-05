@@ -1,3 +1,4 @@
+import { restoreSealGaps, sealGapKey } from './seals'
 import { RULES_VERSION, textOnlyRules } from '../acl/rules'
 import type { ContentEv } from '../acl/visibility'
 import {
@@ -24,7 +25,7 @@ import {
 } from '../dag'
 import { serverWire, type RoomRecord, type ServerCache } from '../db'
 import { evalKey } from '../eval_store'
-import { contentEvOf, headerOk, validate2, type CheckedWire2 } from '../event_v2'
+import { contentEvOf, headerOk, SEAL, validate2, type CheckedWire2 } from '../event_v2'
 import { cutOut } from '../flows'
 import { cleanName } from '../keys'
 import { roomExtras, sameExtras } from '../../profile_fields'
@@ -75,6 +76,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   // Bodies evicted for space: wanted back only when viewed, after a start too.
   const evicted: string[] = []
   const held = new Set<string>()
+  const gaps = new Map<string, number>()
   const imported: string[] = []
   const checkedContent = new Set<string>()
   const bodies = new Map<string, number>()
@@ -97,6 +99,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       break
     }
     held.add(x.id)
+    if (gaps.size && x.dev) gaps.delete(sealGapKey(x.dev, x.id))
     if (x.layer === 'c' && !x.purged && !x.redacted)
       bodies.set(
         x.sender,
@@ -131,6 +134,10 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
               ...(x.target !== undefined ? { target: x.target } : {}),
               ...(x.thread !== undefined ? { thread: x.thread } : {}),
             }
+        }
+        if ((m.t === SEAL || x.vouched) && m.cprev && !held.has(m.cprev)) {
+          const key = sealGapKey(m.dev, m.cprev)
+          gaps.set(key, Math.max(m.seq, gaps.get(key) ?? -1))
         }
         contents.push(trimContent(m))
       }
@@ -183,6 +190,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       evicted,
       ev
     )
+    restoreSealGaps(rt, gaps)
     heldBare(rt, bodiless)
     rt.want.clear()
     rt.views.clear()

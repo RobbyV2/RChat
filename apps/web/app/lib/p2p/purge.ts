@@ -7,6 +7,8 @@ import { RateWindow } from './rate'
 // once: the ones it lists, or the ones a time range covers. Whether it may delete a message is
 // decided where it is shown, message by message.
 
+export const isRemoval = (type: string) => type === 'redact' || type === 'purge'
+
 // Most messages a purge lists, and most it leaves out of a range.
 export const PURGE_IDS = 200
 // Purges one sender signs, and one link takes, in a minute.

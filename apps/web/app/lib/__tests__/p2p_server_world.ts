@@ -112,7 +112,7 @@ export class ServerWorld {
 
   plan(name: string, t: string, to?: string): Plan {
     const w = this.who(name)
-    const L = CHANNEL_CONTENT.includes(t) || t === SEAL ? 'c' : 'a'
+    const L = CHANNEL_CONTENT.includes(t) || t === 'purge' || t === SEAL ? 'c' : 'a'
     return this.room.plan({ t, L, a: w.a, dev: w.dev, to })
   }
 
@@ -124,7 +124,7 @@ export class ServerWorld {
     over: Over = {}
   ) {
     const w = this.who(name)
-    const L = CHANNEL_CONTENT.includes(t) || t === SEAL ? 'c' : 'a'
+    const L = CHANNEL_CONTENT.includes(t) || t === 'purge' || t === SEAL ? 'c' : 'a'
     const to = over.to ?? (content as { to?: string }).to
     const p = this.room.plan({ t, L, a: w.a, dev: w.dev, to })
     const fields: ChainFields = { seq: p.seq + 1, ap: p.ap }

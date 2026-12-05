@@ -122,6 +122,35 @@ describe('rules-6 forks', () => {
     expect(why(r, forged.id)).toBe('excluded')
   })
 
+  for (const kind of ['redact', 'list', 'range'] as const) {
+    test(`a ${kind} takes effect only when a seal reaches it, including across a gap`, () => {
+      const { w, say, take, shown, why } = room()
+      const m = say('keep until sealed')
+      expect(take(m)).toEqual(['C'])
+      const ch = CH
+      const rem =
+        kind === 'redact'
+          ? w.build('O', 'redact', { ch, target: m.id })
+          : w.build(
+              'O',
+              'purge',
+              kind === 'list' ? { ch, ids: [m.id] } : { ch, range: { to: m.wire.ev.ts } }
+            )
+      expect(take(rem)).toEqual(['C'])
+      const target = () => w.room.purgeable([m.id])
+      expect(shown(m.id)).toBeNull()
+      expect(target()).toMatchObject({ causes: [], other: [] })
+      const gap = w.build('O', 'msg', { ch, body: 'later' })
+      const seal = w.build('O', SEAL, {}, { seq: gap.wire.ev.seq + 1, cprev: gap.id })
+      expect(take(seal)).toEqual(['C'])
+      expect(shown(m.id)).toBeNull()
+      expect(take(gap)).toEqual(['C'])
+      expect(shown(m.id)).toBe('redacted')
+      expect(target().causes).toMatchObject([{ id: rem.id, kind: 'redact' }])
+      expect(why(w.restore().r, m.id)).toBe('redacted')
+    })
+  }
+
   test('a redaction purges only once its device’s seal vouches for it', () => {
     const { w, say, seal, take } = room()
     const m1 = say('mine')

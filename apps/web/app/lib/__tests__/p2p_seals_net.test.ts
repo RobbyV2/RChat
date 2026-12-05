@@ -103,7 +103,7 @@ describe('seals', () => {
   test('a message no seal covers shows unverified after the wait; a seal that comes first vouches for it when it comes', async () => {
     const clock = new ManualClock()
     const hub = new Hub()
-    const a = await makeMember(hub, 'Ann', clock)
+    let a = await makeMember(hub, 'Ann', clock)
     const room = await a.servers.create('Unsealed')
     // Someone whose events are delivered by hand.
     const ik: KeyPair = newKeyPair()
@@ -138,6 +138,7 @@ describe('seals', () => {
     const seal = sign(SEAL, 'c', {}, { seq: 3, ap: await ap(), cprev: two.id })
     expect(await arrive(a, room, seal.wire, clock.now())).toBe('new')
     expect((await rowOf(a, room, 'unsealed'))?.seal).toBe('unverified')
+    a = await restart(hub, a, clock)
     expect(await arrive(a, room, two.wire, clock.now())).toBe('new')
     await pump(
       clock,
@@ -146,6 +147,26 @@ describe('seals', () => {
       100
     )
     expect((await rowOf(a, room, 'late'))?.seal).toBe('verified')
+
+    const targets: string[] = []
+    const off = a.servers.onAimed(ids => targets.push(...ids))
+    const removal = sign(
+      'redact',
+      'c',
+      { target: two.id, ch },
+      { seq: 4, ap: await ap(), cprev: seal.id }
+    )
+    expect(await arrive(a, room, removal.wire, clock.now())).toBe('new')
+    await clock.advance(limits(a).server.sealWaitMs)
+    expect((await rowOf(a, room, 'late'))?.body).toBe('late')
+    expect(targets).toEqual([])
+    const confirmed = sign(SEAL, 'c', {}, { seq: 5, ap: await ap(), cprev: removal.id })
+    expect(await arrive(a, room, confirmed.wire, clock.now())).toBe('new')
+    expect(await arrive(a, room, confirmed.wire, clock.now())).toBe('dup')
+    expect(targets).toEqual([two.id])
+    expect(await rowOf(a, room, 'late')).toBeUndefined()
+    expect((await a.store.db.get('events', two.id))?.wire.c).toBeNull()
+    off()
   })
 
   test('a message its seal leaves out goes from every member, nobody is struck, and a restart reads the same; two seals that disagree fork their device', async () => {
