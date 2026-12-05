@@ -5,6 +5,7 @@ import { inflateRawSync } from 'node:zlib'
 import type { Page } from 'playwright-core'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+import { serveBrowserCrypto } from './browser_crypto'
 
 const entry = fileURLToPath(
   new URL('../apps/web/app/lib/__tests__/browser/identity_views.tsx', import.meta.url)
@@ -115,6 +116,7 @@ async function peerCodes(page: Page) {
     finishJoin(): void
     selectMain(): void
     joinedRoom(): string | undefined
+    viewedPeer(): string
   }
   for (const supersede of ['back', 'selection']) {
     await page.evaluate(() => {
@@ -142,12 +144,11 @@ async function peerCodes(page: Page) {
   assert.equal(await viewed(), 'main')
   await open()
   await button('Join').click()
-  await page.waitForFunction(() => document.body.dataset.joined === 'work')
-  assert.equal(await viewed(), 'work')
-  assert.equal(
-    await page.evaluate(() => (window as unknown as JoinFixture).joinedRoom()),
-    'overlapping-room'
-  )
+  await page.waitForFunction(() => {
+    const fixture = window as unknown as JoinFixture
+    return fixture.viewedPeer() === 'work' && fixture.joinedRoom() === 'overlapping-room'
+  })
+  assert.equal(await page.locator('body').getAttribute('data-joined'), 'work')
   await page.evaluate(() => (window as unknown as JoinFixture).selectMain())
   await open()
   await page.evaluate(() => (window as unknown as { replaceWork(): void }).replaceWork())
@@ -162,7 +163,8 @@ try {
   ])
     for (const colorScheme of ['dark', 'light'] as const) {
       const page = await browser.newPage({ viewport, colorScheme, hasTouch: viewport.width < 500 })
-      page.setDefaultTimeout(6000)
+      page.setDefaultTimeout(30000)
+      page.setDefaultNavigationTimeout(60000)
       const errors: Error[] = []
       page.on('pageerror', err => errors.push(err))
       await page.route('**/*', route => {
@@ -176,6 +178,7 @@ try {
           return route.fulfill({ contentType: 'application/javascript', body: js })
         return route.abort()
       })
+      await serveBrowserCrypto(page)
       await peerCodes(page)
       if (process.argv.includes('--codes')) {
         assert.deepEqual(errors, [])

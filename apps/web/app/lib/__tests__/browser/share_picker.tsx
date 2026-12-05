@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ShareTarget } from '../../../components/share_target'
+import { ready as cryptoReady } from '../../crypto/load'
 import { addAccount, addInstance } from '../../client/book'
 import { client } from '../../client/client'
 import { accountStorage, peerStorage } from '../../client/keys'
@@ -9,10 +10,11 @@ import { blank } from '../../p2p/contacts'
 import { dmRoomId } from '../../p2p/dm'
 import { keyId, newKeyPair } from '../../p2p/keys'
 import { p2pKey } from '../../p2p/app/store'
-import type { ServerView } from '../../p2p/server'
+import { peerChannelView, peerServerView } from '../helpers/server_view'
 import type { Me } from '../../types'
 import { Secret } from '../../secret'
 
+await cryptoReady()
 const self = keyId(newKeyPair().pk)
 const contact = keyId(newKeyPair().pk)
 const username = 'reader'
@@ -108,17 +110,10 @@ for (const account of accounts) {
         account: username,
         contacts: [{ ...blank(contact, 0), state: 'mutual', name: 'Hidden contact ' + host }],
         servers: {
-          garden: {
-            id: 'garden',
+          garden: peerServerView('garden', self, {
             name: 'Hidden room',
-            me: 'join',
-            channels: [{ id: 'chat', name: 'Hidden channel', kind: 'text', send: true }],
-            chans: {},
-            members: [],
-            roles: [],
-            owners: [],
-            voice: {},
-          } as unknown as ServerView,
+            channels: [peerChannelView('chat', 'Hidden channel', 'text')],
+          }),
         },
       })
     }

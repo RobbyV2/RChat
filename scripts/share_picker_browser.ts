@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
+import { serveBrowserCrypto } from './browser_crypto'
 
 const build = await Bun.build({
   entrypoints: ['apps/web/app/lib/__tests__/browser/share_picker.tsx'],
@@ -30,6 +31,7 @@ try {
     if (url.pathname === '/api/me') await release.promise
     await route.fulfill({ json: {} })
   })
+  await serveBrowserCrypto(page)
   const inspect = () =>
     page.evaluate(() =>
       (

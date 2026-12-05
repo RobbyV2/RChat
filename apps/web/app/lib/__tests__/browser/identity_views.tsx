@@ -11,10 +11,11 @@ import { ContactRow } from '../../../components/p2p/p2p_home'
 import { ConfigSyncSection } from '../../../components/config_sync'
 import AppShell from '../../../[[...slug]]/app_shell'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
+import { ready as cryptoReady } from '../../crypto/load'
 import { dmRoomId } from '../../p2p/dm'
 import type { P2pApp } from '../../p2p/app/runtime'
 import { P2pStore } from '../../p2p/db'
-import type { ServerView } from '../../p2p/server'
+import { peerChannelView, peerServerView } from '../helpers/server_view'
 import { CallBanner } from '../../../components/voice_grid'
 import { client } from '../../client/client'
 import { selectPageAccount } from '../../client/account_paths'
@@ -66,6 +67,7 @@ const me: Me = {
   password_temporary: null,
 }
 
+await cryptoReady()
 const account = new AccountSession(
   new InstanceConnection(endpointsFrom('https://owner.test', null))
 )
@@ -180,20 +182,10 @@ async function dockFixture(voice: boolean, background: boolean) {
   const peerRoom = dmRoomId(self, ik)
   sibling.callRtc.active = () => true
   sibling.put.reader({ me: self, store: await P2pStore.create('dock-fixture') })
-  const server = {
-    id: 'server',
+  const server = peerServerView('server', self, {
     name: 'Work server',
-    me: 'join',
-    owner: self,
-    owners: [self],
-    channels: [{ id: 'voice', name: 'Work channel', kind: 'voice' }],
-    roles: [],
-    members: [],
-    chans: {},
-    voice: {},
-    perms: 0,
-    rank: [0],
-  } as unknown as ServerView
+    channels: [peerChannelView('voice', 'Work channel', 'voice')],
+  })
   sibling.useP2p.setState({
     servers: { server },
     home: false,
@@ -397,7 +389,7 @@ function peerCodeFixture() {
   for (const app of [main, sibling]) {
     app.useP2p.setState({ account: 'sam', name: app.localId, status: 'online' })
     app.put.servers({
-      voice: { back() {}, goodbye() {} },
+      voice: { current: () => null, back() {}, goodbye() {} },
       stop() {},
       async redeem() {
         if (delay)
