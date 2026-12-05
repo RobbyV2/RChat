@@ -66,6 +66,7 @@ export const offRefusal = (off: Off): Refusal => {
 }
 
 export class Switches {
+  static readonly #pending = new Switches(null)
   readonly #states: ReturnType<typeof featureStates> | null
   private constructor(states: ReturnType<typeof featureStates> | null) {
     this.#states = states
@@ -74,7 +75,7 @@ export class Switches {
   // The switches of a place with these levels. Before the shared rules are loaded (a server
   // render) every feature reads as off at the site, so no entry point shows before it is decided.
   static of(levels: FeatureLevels): Switches {
-    return new Switches(loaded() ? featureStates(levels) : null)
+    return loaded() ? new Switches(featureStates(levels)) : Switches.#pending
   }
 
   on<K extends FeatureKey>(key: K): On<K> | Off {

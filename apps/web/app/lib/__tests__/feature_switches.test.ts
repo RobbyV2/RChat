@@ -9,6 +9,7 @@ import {
   p2pSiteChoices,
   siteChoices,
 } from '../features/switches'
+import { unload } from '../perms'
 import { loadPerms } from './helpers/perms'
 
 beforeAll(() => loadPerms())
@@ -17,6 +18,22 @@ const at = (server: Record<string, boolean> | null, site: Record<string, boolean
   Switches.of({ site, server, channel: null, textOnly: false })
 
 describe('feature switches', () => {
+  test('feature reads have a stable snapshot while the permission rules load', async () => {
+    const levels = { attachments: true }
+    unload()
+    let pending: Switches
+    try {
+      pending = at(levels)
+      expect(pending.part('attachments')).toBeNull()
+      expect(at(levels)).toBe(pending)
+    } finally {
+      await loadPerms()
+    }
+    expect(at(levels)).not.toBe(pending)
+    expect(at(levels).part('attachments') instanceof On).toBe(true)
+    expect(pending.part('attachments')).toBeNull()
+  })
+
   test('only switches decide that a feature is on', () => {
     expect(at({}).on('attachments') instanceof On).toBe(true)
     expect(() => new On(Symbol('mine') as never, 'attachments')).toThrow()
