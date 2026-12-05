@@ -17,7 +17,11 @@ import { myPerms } from '../store'
 import { Perm, hasPerm } from '../types'
 import { signedIn } from './global'
 import { notifySettings } from './notify'
-import { HostedServer } from '../place/place'
+import { HostedServer, P2pRoom } from '../place/place'
+import { channels } from '../place/channels'
+import { featureAt, isUnsupported } from '../place/feature'
+import { viewCan } from '../p2p/roles'
+import { P } from '../p2p/state'
 import { invitePerms } from '../place/invites'
 import { mayCreateInvite } from '../perms'
 import { systemChannelAction } from './system_channel'
@@ -31,6 +35,15 @@ const categoryOf = ({ target }: ActionCtx) => (target.kind === 'category' ? targ
 
 const manages = ({ s }: ActionCtx, server: string) =>
   signedIn(s) && hasPerm(myPerms(s, server), Perm.ManageChannels)
+
+const renameTarget = (ctx: ActionCtx) => {
+  const { target, identity } = ctx
+  if (target.kind === 'channel' && manages(ctx, target.server))
+    return { place: HostedServer.open(ctx.acct, target.server), key: String(target.channel.id) }
+  if (target.kind === 'p2p_channel' && identity && viewCan(target.v, P.ManageChannels))
+    return { place: P2pRoom.open(identity, target.v.id), key: target.ch.id }
+  return null
+}
 
 // Each category of the server, as the sidebar lists them.
 const categoryIds = (ctx: ActionCtx, server: string) => {
@@ -181,18 +194,16 @@ export const channelActions: Action[] = [
   {
     id: 'channel_rename',
     title: 'Rename Channel',
-    ...onChannel,
+    scope: 'channel',
+    targets: ['channel', 'p2p_channel'],
     order: 910,
-    available: ctx => {
-      const at = channelOf(ctx)
-      return at !== null && manages(ctx, at.server)
-    },
+    orderFor: ctx => (ctx.target.kind === 'p2p_channel' ? 301 : 910),
+    available: ctx => renameTarget(ctx) !== null,
     run: ctx => {
-      const at = channelOf(ctx)
-      if (at)
-        ctx.acct.channelEdit
-          .getState()
-          .start({ mode: 'rename', server: at.server, id: at.channel.id }, at.channel.name)
+      const at = renameTarget(ctx)
+      if (!at) return
+      const list = featureAt(channels, at.place)
+      if (!isUnsupported(list)) list.startRename(at.key)
     },
   },
   {

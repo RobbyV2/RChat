@@ -183,6 +183,7 @@ export interface Channels {
   draft: Live<ChannelDraft | null>
   // Opens the field that names a new channel in `category` (null: outside any).
   startCreate: (category: string | null) => void
+  startRename: (key: string) => void
   // Asks for a new category's name, from a control at a point.
   addCategory: (x: number, y: number) => void
   nameDraft: (name: string) => void
@@ -454,6 +455,10 @@ const hosted = (account: AccountSession, server: string): Channels => {
       const id = category === null ? null : Number(category)
       if (id !== null) store.getState().setCategoriesCollapsed(server, [id], false)
       edit.getState().start({ mode: 'create', server, kind: 'text', category: id }, '')
+    },
+    startRename: key => {
+      const channel = detail()?.channels.find(c => String(c.id) === key)
+      if (channel) edit.getState().start({ mode: 'rename', server, id: channel.id }, channel.name)
     },
     nameDraft: name => edit.getState().setName(name),
     setDraftKind: kind => edit.getState().setKind(kind),
@@ -748,6 +753,11 @@ const peer = (app: P2pApp, room: string): Channels => {
         max: app.p2p.limits().server.nameMax,
       })
     },
+    startRename: key => {
+      const channel = view()?.channels.find(c => c.id === key)
+      if (channel)
+        setDraft({ mode: 'rename', key, name: channel.name, max: app.p2p.limits().server.nameMax })
+    },
     nameDraft: name => {
       if (drafted) setDraft({ ...drafted, name })
     },
@@ -759,7 +769,11 @@ const peer = (app: P2pApp, room: string): Channels => {
       const made = drafted
       setDraft(null)
       const name = made?.name.trim()
-      if (made?.mode !== 'create' || !name) return
+      if (!made || !name) return
+      if (made.mode === 'rename') {
+        void p2pServer.editChannel(room, made.key, { name })
+        return
+      }
       const adding =
         made.category === null
           ? p2pServer.addChannel(room, name, made.kind)

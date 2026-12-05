@@ -505,6 +505,7 @@ describe("a P2P channel's menu", () => {
       'Mute Channel',
       'Notification settings',
       'Edit Channel',
+      'Rename Channel',
       'Permissions',
       'Channel features',
       'Delete Channel',
@@ -556,6 +557,7 @@ describe("a P2P channel's menu", () => {
     expect(labels(t)).toEqual([
       'Join Voice',
       'Edit Channel',
+      'Rename Channel',
       'Permissions',
       'Channel features',
       'Delete Channel',

@@ -470,6 +470,42 @@ placeContract(channels, (kind, world) => {
     expect(here.draft.get()).toBeNull()
   })
 
+  test('renaming a sidebar channel edits its own name and leaves its topic alone', () => {
+    const here = listed()
+    const { ann, room } = world()
+    const calls: unknown[][] = []
+    if (ann.app)
+      Object.assign(ann.app.p2pServer, {
+        editChannel: async (...args: unknown[]) => {
+          calls.push(args)
+        },
+      })
+    else
+      ann.account.store.setState({
+        renameChannel: async (...args) => {
+          calls.push(args)
+        },
+      })
+    here.startRename(ids[1])
+    expect(here.draft.get()).toMatchObject({ mode: 'rename', key: ids[1], name: 'c2' })
+    const html = renderToStaticMarkup(
+      <AccountProvider session={ann.account}>
+        <PlaceProvider place={ann.place}>
+          <ChannelList channels={here} state={here.state.get()} />
+        </PlaceProvider>
+      </AccountProvider>
+    )
+    expect(html).toContain('aria-label="Channel name"')
+    here.nameDraft('  library  ')
+    here.submitDraft()
+    expect(here.draft.get()).toBeNull()
+    expect(calls).toEqual([hosted ? [2, 'library'] : [room, ids[1], { name: 'library' }]])
+    here.startRename(ids[1])
+    here.dropDraft()
+    here.submitDraft()
+    expect(calls).toHaveLength(1)
+  })
+
   test('one list draws either side', () => {
     const here = listed()
     const html = renderToStaticMarkup(
