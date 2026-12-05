@@ -1,3 +1,4 @@
+import { resumeSeal, stopSeals } from './seals'
 import { claimedId2 } from '../event_v2'
 import type { PollReq } from '../../api/gen'
 import type { PollAction } from '../polls'
@@ -436,6 +437,7 @@ export class Servers {
       if (r.kind !== 'server') continue
       this.rooms.set(r.id, r)
       await this.load(r)
+      await resumeSeal(ctx(this), r.id)
       if (generation !== this.generation) return
     }
     // Rooms that filled under lower limits than these take events again; one whose rules this
@@ -492,6 +494,7 @@ export class Servers {
     this.stopped = true
     for (const t of this.lockTimers.values()) this.clock.clear(t)
     this.lockTimers.clear()
+    for (const rt of this.rts.values()) stopSeals(ctx(this), rt)
     this.voice.leave()
     this.followDelivery.stop()
     this.voice.stop()

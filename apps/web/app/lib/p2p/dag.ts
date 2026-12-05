@@ -591,7 +591,7 @@ export interface ServerInsert {
   // record, and the events of a server of unknown rules are stored unchecked.
   verdict: Admitted
   // Our own event: the device chain must still be where it was read when the event was built.
-  chain?: DevChain | null
+  local?: { chain: DevChain | null }
   // Content caps (per room and for every server together) and shares; ACL events always fit,
   // and so do the events of a server of unknown rules (stored unchecked) up to
   // `unknownEvents` and `unknownBytes`.
@@ -789,10 +789,8 @@ export const insertServer = async (
   receivedAt: number,
   ctx: ServerInsert
 ): Promise<ServerInserted> => {
-  const tx = db.transaction(
-    ['rooms', 'events', 'children', 'meta', 'dropped', 'search'],
-    'readwrite'
-  )
+  const stores = ['rooms', 'events', 'children', 'meta', 'dropped', 'search'] as const
+  const tx = db.transaction(ctx.local ? [...stores, 'outbox' as const] : stores, 'readwrite')
   tx.done.catch(() => {})
   const events = tx.objectStore('events')
   const have = await events.get(id)
@@ -812,7 +810,12 @@ export const insertServer = async (
   const meta = tx.objectStore('meta')
   const ck = chainKey(room, ev.dev)
   const chain = ((await meta.get(ck)) as DevChain | undefined) ?? null
-  if (ctx.chain !== undefined && (chain?.seq ?? -1) !== (ctx.chain?.seq ?? -1)) {
+  if (
+    ctx.local &&
+    ((chain?.seq ?? -1) !== (ctx.local.chain?.seq ?? -1) ||
+      chain?.cprev !== ctx.local.chain?.cprev ||
+      chain?.aprev !== ctx.local.chain?.aprev)
+  ) {
     tx.abort()
     return { status: 'stale' }
   }
@@ -975,6 +978,8 @@ export const insertServer = async (
     { ...countOf({ layer: ev.L, ...(gone ? { purged: true } : {}) }), bytes: storedBytes }
   )
   await tx.objectStore('rooms').put(moved)
+  if (ctx.local)
+    await tx.objectStore('outbox').put({ id, room, created: receivedAt, deliveredTo: [] })
   await tx.done
   return { status: 'new', rec, ping: null, unread: false, freed: [], thread: null }
 }

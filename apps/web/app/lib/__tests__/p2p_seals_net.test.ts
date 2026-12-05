@@ -4,6 +4,8 @@ import { RULES_VERSION } from '../p2p/acl/rules'
 import { buildEvent2, SEAL, type ChainFields } from '../p2p/event_v2'
 import { type Wire } from '../p2p/event_v1'
 import { keyId, newKeyPair, type KeyPair } from '../p2p/keys'
+import { chainKey } from '../p2p/dag'
+import { STORAGE_FULL_TEXT } from '../p2p/dm'
 import { sealState } from '../p2p/server/seals'
 import {
   deliver,
@@ -17,6 +19,7 @@ import {
   pump,
   restart,
   stopAll,
+  stopMember,
   type Member,
 } from './p2p_server_net'
 
@@ -40,6 +43,25 @@ const arrive = async (m: Member, room: string, wire: Wire, now: number) => {
 
 const seals = async (m: Member, room: string) =>
   (await m.store.db.getAll('events')).filter(r => r.room === room && r.type === SEAL)
+
+// Fail a write on one device at the same boundary as an IndexedDB quota abort.
+function withFullStore<T>(
+  m: Member,
+  refuse: (store: string, row: { type?: string; vouched?: boolean }) => boolean,
+  run: () => Promise<T>
+) {
+  const put = IDBObjectStore.prototype.put
+  IDBObjectStore.prototype.put = function (row, key) {
+    if (this.transaction.db.name === m.store.db.name && refuse(this.name, row)) {
+      this.transaction.abort()
+      throw new DOMException('full', 'QuotaExceededError')
+    }
+    return put.call(this, row, key)
+  }
+  return run().finally(() => {
+    IDBObjectStore.prototype.put = put
+  })
+}
 
 describe('seals', () => {
   test('verified once covered, pending within the wait, unverified after it; nothing before rules 6', () => {
@@ -76,6 +98,153 @@ describe('seals', () => {
     // A seal shows no row.
     const bodies = (await b.servers.loadChannel(room, ch)).messages.map(x => x.body)
     expect(bodies.filter(x => x === 'one' || x === 'two')).toEqual(['one', 'two'])
+  })
+
+  test('the latest local deletion is sealed after a quota failure and a restart', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    let a = await makeMember(hub, 'Ann', clock)
+    const b = await makeMember(hub, 'Ben', clock)
+    const room = await a.servers.create('Recovered')
+    await joinWithCode(clock, a, room, b)
+    const ch = general(a, room)
+    const other = await b.servers.send(room, { ch, body: 'neighbor' })
+    await pump(
+      clock,
+      async () => (await rowOf(a, room, 'neighbor'))?.seal === 'verified',
+      'neighbor sealed'
+    )
+    const keep = await a.servers.send(room, { ch, body: 'keep' })
+    const gone = await a.servers.send(room, { ch, body: 'remove' })
+    const removal = await withFullStore(
+      a,
+      (store, row) => store === 'events' && row.type === SEAL,
+      async () => {
+        const id = await a.servers.redact(room, gone)
+        await pump(
+          clock,
+          async () => !!(await b.store.db.get('events', id)),
+          'pending deletion delivered',
+          100
+        )
+        expect((await rowOf(b, room, 'remove'))?.id).toBe(gone)
+        return id
+      }
+    )
+    expect(a.servers.storageFull).toBe(true)
+    stopMember(a)
+    a = await restart(hub, a, clock)
+    await pump(
+      clock,
+      async () => !!(await b.store.db.get('events', removal))?.vouched,
+      'recovered seal delivered',
+      500
+    )
+    for (const m of [a, b]) {
+      expect(await rowOf(m, room, 'remove')).toBeUndefined()
+      expect((await rowOf(m, room, 'keep'))?.seal).toBe('verified')
+      expect((await rowOf(m, room, 'neighbor'))?.id).toBe(other)
+      expect((await m.store.db.get('events', keep))?.wire.c).not.toBeNull()
+    }
+  }, 60_000)
+
+  test('storage recovery retries an ordinary post without another send', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Ann', clock)
+    const b = await makeMember(hub, 'Ben', clock)
+    const room = await a.servers.create('Retry')
+    await joinWithCode(clock, a, room, b)
+    await withFullStore(
+      a,
+      (store, row) => store === 'events' && row.type === SEAL,
+      async () => {
+        await a.servers.send(room, { ch: general(a, room), body: 'waiting' })
+        await pump(clock, () => a.servers.storageFull, 'seal hits quota', 500)
+        expect((await rowOf(a, room, 'waiting'))?.seal).toBe('pending')
+      }
+    )
+    await pump(
+      clock,
+      async () => (await rowOf(b, room, 'waiting'))?.seal === 'verified',
+      'seal retried',
+      500
+    )
+    expect(a.servers.storageFull).toBe(false)
+  }, 60_000)
+
+  test('a stored seal finishes marking its chain after a restart without signing again', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    let a = await makeMember(hub, 'Ann', clock)
+    const b = await makeMember(hub, 'Ben', clock)
+    const room = await a.servers.create('Interrupted')
+    await joinWithCode(clock, a, room, b)
+    const ch = general(a, room)
+    await a.servers.send(room, { ch, body: 'keep' })
+    const target = await a.servers.send(room, { ch, body: 'remove' })
+    await withFullStore(
+      a,
+      (store, row) => store === 'events' && row.vouched === true,
+      async () => {
+        await a.servers.redact(room, target)
+        expect((await seals(a, room)).length).toBe(1)
+        expect((await a.store.db.get('events', target))?.vouched).toBeUndefined()
+      }
+    )
+    stopMember(a)
+    a = await restart(hub, a, clock)
+    await pump(
+      clock,
+      async () => (await rowOf(b, room, 'keep'))?.seal === 'verified',
+      'recipient sees seal',
+      100
+    )
+    for (const m of [a, b]) {
+      expect((await rowOf(m, room, 'keep'))?.seal).toBe('verified')
+      expect(await rowOf(m, room, 'remove')).toBeUndefined()
+      expect((await m.store.db.get('events', target))?.wire.c).toBeNull()
+      expect((await seals(m, room)).length).toBe(1)
+    }
+  }, 60_000)
+
+  test('a restart without a local outbox entry at the device head never signs it', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    let a = await makeMember(hub, 'Ann', clock)
+    const room = await a.servers.create('No receipt')
+    const id = await a.servers.send(room, { ch: general(a, room), body: 'unconfirmed' })
+    stopMember(a)
+    await a.store.db.delete('outbox', id)
+    a = await restart(hub, a, clock)
+    await clock.advance(limits(a).server.sealWaitMs)
+    expect(await seals(a, room)).toEqual([])
+    expect((await rowOf(a, room, 'unconfirmed'))?.seal).toBe('unverified')
+  })
+
+  test('an outbox quota abort rolls back the post and its local signing position', async () => {
+    const clock = new ManualClock()
+    const a = await makeMember(new Hub(), 'Ann', clock)
+    const room = await a.servers.create('Atomic')
+    const ch = general(a, room)
+    const chain = chainKey(room, keyId(a.node.author()!.dk.pk))
+    const before = await a.store.db.get('meta', chain)
+    await withFullStore(
+      a,
+      store => store === 'outbox',
+      async () => {
+        const result = await a.servers.send(room, { ch, body: 'uncommitted' }).catch(e => e.message)
+        expect(result).toBe(STORAGE_FULL_TEXT)
+      }
+    )
+    expect(await a.store.db.get('meta', chain)).toEqual(before)
+    expect(await rowOf(a, room, 'uncommitted')).toBeUndefined()
+    await a.servers.send(room, { ch, body: 'saved' })
+    await pump(
+      clock,
+      async () => (await rowOf(a, room, 'saved'))?.seal === 'verified',
+      'saved normally'
+    )
   })
 
   test('sealAfter messages are sealed at once, and leaving seals what is left', async () => {

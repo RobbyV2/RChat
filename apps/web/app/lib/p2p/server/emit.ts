@@ -75,6 +75,7 @@ import {
   SYNC_TEXT,
   VERIFYING_TEXT,
   ServerError,
+  ServerStorageFull,
   newShortId,
   EVERYONE_BITS,
   sizeOfWire,
@@ -129,6 +130,7 @@ export async function emitNow(
     ((await cx.db.get('meta', chainKey(room, dev))) as DevChain | undefined) ?? null
   const id = await cx.withDevice(dev, async () => {
     let chain = await chainNow()
+    if (opts.sealOf !== undefined && chain?.cprev !== opts.sealOf) throw new ServerError(SYNC_TEXT)
     const req = { t, L, a: cx.me, dev, to: opts.to, ...(opts.ap ? { ap: opts.ap } : {}) }
     let plan = await cx.host.plan(room, req)
     if (!plan.ap.length) throw new ServerError('Unknown server')
@@ -209,7 +211,7 @@ export async function emitOne(
     res = await insertServer(cx.db, room, id, sound, now, {
       me: cx.me,
       ...checkedUnder(out.s, cx.sumOf(room).rules),
-      chain,
+      local: { chain },
       verdict: out,
       lim: cx.storeLimits(),
     })
@@ -217,17 +219,16 @@ export async function emitOne(
     await cx.reload(room)
     if (!isQuotaError(e)) throw e
     cx.storageFull = true
-    throw new ServerError(STORAGE_FULL_TEXT)
+    throw new ServerStorageFull(STORAGE_FULL_TEXT)
   }
   if (res.status !== 'new') {
     // The evaluator took it but it isn't stored: start again from what is.
     await cx.reload(room)
-    if (res.status === 'full') throw new ServerError(cx.deps.dms.fullText(res.why))
+    if (res.status === 'full') throw new ServerStorageFull(cx.deps.dms.fullText(res.why))
     throw new ServerError("Couldn't save that")
   }
   cx.storageFull = false
   if (t === 'migrate') cx.migrateArrived(cx.ensureRt(room))
-  await cx.db.put('outbox', { id, room, created: now, deliveredTo: [] })
   const cached = cx.rooms.get(room)
   if (cached && cached.lastSeq < res.rec.seq)
     cx.rooms.set(room, { ...cached, lastSeq: res.rec.seq })

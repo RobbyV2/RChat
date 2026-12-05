@@ -1,4 +1,7 @@
 import { quantumRules } from '../acl/rules'
+import { chainKey, type DevChain } from '../dag'
+import { ServerStorageFull } from './types'
+import { isQuotaError } from '../sync'
 import { serverWire, type EventRecord } from '../db'
 import { SEAL } from '../event_v2'
 import { isRemoval } from '../purge'
@@ -50,8 +53,22 @@ export const sealState = (
 export const sealGapKey = (dev: string, id: string) => `${dev}/${id}`
 
 // Keep waiting for missing predecessors across a restart.
-export function restoreSealGaps(rt: Rt, gaps: Part['gaps']) {
-  partOf(rt).gaps = gaps
+export async function restoreSealGaps(
+  cx: ServerCtx,
+  room: string,
+  gaps: Part['gaps'],
+  unmarked: Set<string>
+) {
+  const part = partOf(cx.ensureRt(room))
+  part.gaps = gaps
+  const marked: EventRecord[] = []
+  for (const [key, seq] of gaps) {
+    const [dev, id] = key.split('/')
+    if (!unmarked.has(id)) continue
+    marked.push(...(await vouch(cx, room, part, dev, seq, id)))
+    gaps.delete(key)
+  }
+  await releaseRemovals(cx, room, marked)
 }
 
 // Releases a removal to the timeline, storage and event listeners when its seal covers it.
@@ -70,10 +87,14 @@ export async function sealsStored(cx: ServerCtx, room: string, recs: EventRecord
         ...(await vouch(cx, room, part, rec.dev, serverWire(rec).ev.seq, serverWire(rec).ev.cprev))
       )
     if (gap !== undefined) {
-      part.gaps.delete(key)
       marked.push(...(await vouch(cx, room, part, rec.dev, gap, rec.id)))
+      part.gaps.delete(key)
     }
   }
+  return ready.concat(await releaseRemovals(cx, room, marked))
+}
+
+async function releaseRemovals(cx: ServerCtx, room: string, marked: EventRecord[]) {
   if (marked.length) cx.changed(room)
   const removals = marked.filter(rec => isRemoval(rec.type))
   if (removals.length) {
@@ -85,9 +106,8 @@ export async function sealsStored(cx: ServerCtx, room: string, recs: EventRecord
         removals.flatMap(r => (r.target ? [r.target] : []))
       )
     if (removals.some(r => r.sender !== cx.me)) cx.noteRedaction(room)
-    ready.push(...removals)
   }
-  return ready
+  return removals
 }
 
 // A message not vouched for shows as unverified once the wait passes: the room is shown again
@@ -115,8 +135,9 @@ async function vouch(
   from: string | undefined
 ) {
   const marked: EventRecord[] = []
+  const tx = cx.db.transaction('events', 'readwrite')
+  tx.done.catch(() => {})
   for (let id = from; id !== undefined;) {
-    const tx = cx.db.transaction('events', 'readwrite')
     const rec = await tx.store.get(id)
     if (!rec) {
       const key = sealGapKey(dev, id)
@@ -128,36 +149,101 @@ async function vouch(
     if (ev.seq >= seq) break
     seq = ev.seq
     await tx.store.put({ ...rec, vouched: true })
-    await tx.done
     marked.push(rec)
     id = ev.cprev
   }
+  await tx.done
   return marked.reverse()
 }
 
-// Called with the room lock held. Removals take effect as soon as their author sends them.
+// Only a committed local post of this device can be the head of a seal we resume.
+// A received event can advance the stored chain too, but has no local outbox entry.
+async function localHead(cx: ServerCtx, room: string) {
+  const dev = cx.myDev()
+  if (
+    !dev ||
+    cx.stopped ||
+    cx.frozen(room) ||
+    cx.rt(room)?.conflict ||
+    cx.myMembership(room) !== 'join'
+  )
+    return
+  const tx = cx.db.transaction(['meta', 'events', 'outbox'])
+  const chain = (await tx.objectStore('meta').get(chainKey(room, dev))) as DevChain | undefined
+  if (!chain?.cprev) return
+  const [rec, own] = await Promise.all([
+    tx.objectStore('events').get(chain.cprev),
+    tx.objectStore('outbox').get(chain.cprev),
+  ])
+  if (
+    own?.room === room &&
+    rec?.room === room &&
+    rec.layer === 'c' &&
+    rec.dev === dev &&
+    rec.sender === cx.me &&
+    !rec.imp &&
+    !rec.unreadable &&
+    !rec.vouched
+  )
+    return rec
+}
+
+function schedule(cx: ServerCtx, room: string, part: Part) {
+  if (part.timer !== null || cx.stopped) return
+  part.timer = cx.clock.set(() => {
+    part.timer = null
+    const rt = cx.rt(room)
+    if (cx.stopped || !rt || parts.get(rt) !== part) return
+    void sealNow(cx, room).catch(() => schedule(cx, room, part))
+  }, cx.local.server.sealMs)
+}
+
+export async function resumeSeal(cx: ServerCtx, room: string) {
+  if (!quantumRules(cx.sumOf(room).rules)) return
+  const head = await localHead(cx, room)
+  if (!head || head.type === SEAL) return
+  const part = partOf(cx.ensureRt(room))
+  part.owed = Math.max(1, part.owed)
+  schedule(cx, room, part)
+}
+
+export function stopSeals(cx: ServerCtx, rt: Rt) {
+  const part = parts.get(rt)
+  if (!part) return
+  cx.clock.clear(part.timer)
+  cx.clock.clear(part.wake)
+  parts.delete(rt)
+}
+
+// Called with the room lock held. The removal itself is durable even if its seal must wait.
 export async function owe(cx: ServerCtx, room: string, type: string) {
   if (!quantumRules(cx.sumOf(room).rules) || type === SEAL) return
   const part = partOf(cx.ensureRt(room))
   part.owed += 1
-  if (part.timer === null)
-    part.timer = cx.clock.set(() => {
-      part.timer = null
-      void sealNow(cx, room).catch(() => {})
-    }, cx.local.server.sealMs)
-  if (isRemoval(type)) await sealOwed(cx, room, part)
-  else if (part.owed >= cx.local.server.sealAfter) void sealNow(cx, room).catch(() => {})
+  schedule(cx, room, part)
+  if (isRemoval(type)) {
+    try {
+      await sealOwed(cx, room, part)
+    } catch (e) {
+      if (!(e instanceof ServerStorageFull) && !isQuotaError(e)) throw e
+    }
+  } else if (part.owed >= cx.local.server.sealAfter) void sealNow(cx, room).catch(() => {})
 }
 
 async function sealOwed(cx: ServerCtx, room: string, part: Part) {
   if (!part.owed) return
-  await cx.emitNow(room, SEAL, () => ({}), { L: 'c' })
+  const head = await localHead(cx, room)
+  if (head?.type === SEAL) {
+    // The seal committed, but storage may have filled while marking its predecessors.
+    const ready = await sealsStored(cx, room, [head])
+    cx.aimed(ready)
+  } else if (head) await cx.emitNow(room, SEAL, () => ({}), { L: 'c', sealOf: head.id })
   cx.clock.clear(part.timer)
   part.timer = null
   part.owed = 0
 }
 
 export async function sealNow(cx: ServerCtx, room: string) {
-  if (!quantumRules(cx.sumOf(room).rules)) return
+  if (cx.stopped || !quantumRules(cx.sumOf(room).rules)) return
   await cx.locked(room, () => sealOwed(cx, room, partOf(cx.ensureRt(room))))
 }

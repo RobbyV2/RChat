@@ -107,6 +107,8 @@ export class ServerError extends Error {
 }
 
 // Slow mode holds our message in a channel for `waitMs` more.
+export class ServerStorageFull extends ServerError {}
+
 export class SlowModeError extends ServerError {
   constructor(readonly waitMs: number) {
     super(slowText(waitMs))
@@ -606,6 +608,8 @@ export interface ServerDeps {
 export const MENTION_EVERYONE = /(^|[^\p{L}\p{N}\p{M}_])@everyone(?![\p{L}\p{N}\p{M}_])/iu
 
 export interface EmitOpts {
+  // Recheck the local content head under the device signing lock.
+  sealOf?: string
   // A decision that acts on content already seen sorts after it, even in the same millisecond.
   afterMs?: number
   L?: 'a' | 'c'

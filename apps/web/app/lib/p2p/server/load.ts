@@ -1,5 +1,5 @@
 import { restoreSealGaps, sealGapKey } from './seals'
-import { RULES_VERSION, textOnlyRules } from '../acl/rules'
+import { quantumRules, RULES_VERSION, textOnlyRules } from '../acl/rules'
 import type { ContentEv } from '../acl/visibility'
 import {
   applySummary,
@@ -77,6 +77,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
   const evicted: string[] = []
   const held = new Set<string>()
   const gaps = new Map<string, number>()
+  const unmarked = new Set<string>()
   const imported: string[] = []
   const checkedContent = new Set<string>()
   const bodies = new Map<string, number>()
@@ -99,7 +100,6 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       break
     }
     held.add(x.id)
-    if (gaps.size && x.dev) gaps.delete(sealGapKey(x.dev, x.id))
     if (x.layer === 'c' && !x.purged && !x.redacted)
       bodies.set(
         x.sender,
@@ -135,7 +135,13 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
               ...(x.thread !== undefined ? { thread: x.thread } : {}),
             }
         }
-        if ((m.t === SEAL || x.vouched) && m.cprev && !held.has(m.cprev)) {
+        if (x.vouched) gaps.delete(sealGapKey(m.dev, x.id))
+        else if (quantumRules(rules)) unmarked.add(x.id)
+        if (
+          (m.t === SEAL || x.vouched) &&
+          m.cprev &&
+          (!held.has(m.cprev) || unmarked.has(m.cprev))
+        ) {
           const key = sealGapKey(m.dev, m.cprev)
           gaps.set(key, Math.max(m.seq, gaps.get(key) ?? -1))
         }
@@ -190,7 +196,6 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       evicted,
       ev
     )
-    restoreSealGaps(rt, gaps)
     heldBare(rt, bodiless)
     rt.want.clear()
     rt.views.clear()
@@ -239,6 +244,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       }
       await tx.done
     }
+    await restoreSealGaps(cx, r.id, gaps, unmarked)
     await cx.saveCache(r.id)
     await cx.afterState(r.id, before)
   })()
