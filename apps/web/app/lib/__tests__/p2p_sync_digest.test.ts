@@ -4,6 +4,8 @@ import type { Session } from '../p2p/session'
 import { headsDigest, type Link, type Sync } from '../p2p/sync'
 import {
   bodies,
+  deliver,
+  signed,
   general,
   Hub,
   joinWithCode,
@@ -93,7 +95,7 @@ describe('heads digest', () => {
     for (const frames of [fromA, fromB]) {
       expect(frames.length).toBeGreaterThan(0)
       for (const f of frames) {
-        expect(f.caps).toEqual(['hd', 'rs'])
+        expect(f.caps).toEqual(['hd', 'rs', 'hf'])
         expect(typeof f.hd).toBe('string')
         expect(JSON.stringify(f).length).toBeLessThanOrEqual(512)
       }
@@ -124,6 +126,75 @@ describe('heads digest', () => {
     for (const f of fromA) expect(Array.isArray(f.heads)).toBe(true)
     expect(strikes(a, room) + strikes(b, room)).toBe(0)
   }, 90_000)
+
+  for (const mode of ['filter', 'exact', 'retry'] as const) {
+    test(`a returning peer walks from its held heads in ${mode} mode`, async () => {
+      const old = mode === 'exact'
+      const { clock, a, b, room, ch } = await setup(old)
+      const alice = syncOf(a).linksOf(room)[0]
+      const bob = syncOf(b).linksOf(room)[0]
+      const sends: Message[] = []
+      const replies: Message[] = []
+      for (const [link, log] of [
+        [alice, replies],
+        [bob, sends],
+      ] as const) {
+        const send = link.session.send.bind(link.session)
+        link.session.send = m => {
+          const request = sends.find(w => w.t === 'swant' && w.rid === m.rid && w.hf)
+          const reply =
+            mode === 'retry' && link === alice && m.t === 'sevents' && request
+              ? { ...m, evs: [], more: false }
+              : m
+          log.push(reply)
+          return send(reply)
+        }
+      }
+      for (let i = 0; i < 32; i++) {
+        const event = await signed(a, room, 'msg', { ch, body: 'Branch ' + i }, { prev: [] })
+        expect(await deliver(a, room, event.wire, clock.now())).toBe('new')
+        expect(await deliver(b, room, event.wire, clock.now())).toBe('new')
+      }
+      const heads = (await b.store.room(room))!.heads.map(h => h.id)
+      expect(heads.length).toBeGreaterThanOrEqual(32)
+      syncOf(b).announce(room)
+      await pump(clock, () => alice.peerHeads.includes(heads[27]), 'branches announced', 300)
+      const next = await signed(
+        a,
+        room,
+        'msg',
+        { ch, body: 'Merged branches' },
+        { prev: heads.slice(20, 28) }
+      )
+      expect(await deliver(a, room, next.wire, clock.now())).toBe('new')
+      syncOf(a).announce(room)
+      await pump(
+        clock,
+        async () => !!(await b.store.db.get('events', next.id)),
+        'new head stored',
+        300
+      )
+      const want = sends.find(m => m.t === 'swant' && (m.from as string[]).includes(next.id))!
+      expect(want).not.toBeUndefined()
+      const reply = replies.find(m => m.t === 'sevents' && m.rid === want.rid)!
+      if (old) {
+        expect(want.hf).toBeUndefined()
+        expect((reply.evs as unknown[]).length).toBeGreaterThan(1)
+      } else if (mode === 'retry') {
+        expect(reply.evs).toHaveLength(0)
+        const second = sends.find(
+          m => m.t === 'swant' && m.rid !== want.rid && (m.from as string[]).includes(next.id)
+        )
+        expect(second?.have).toHaveLength(20)
+        expect(second?.hf).toBeUndefined()
+      } else {
+        expect(typeof want.hf).toBe('string')
+        expect(want.have).toHaveLength(1)
+        expect(reply.evs).toHaveLength(1)
+      }
+      expect(strikes(a, room) + strikes(b, room)).toBe(0)
+    }, 90000)
+  }
 
   test('a digest of the wrong size is a strike; unknown caps and a stale base are not', async () => {
     const { clock, a, b, room } = await setup()

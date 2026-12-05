@@ -1,3 +1,4 @@
+import { haveFilter, readHaveFilter } from './have_filter'
 import { isRecord } from '../bytes'
 import { sha256 } from '../crypto/hash'
 import { b64u, fromB64u } from './canonical'
@@ -174,6 +175,7 @@ interface Request {
   limit: number
   // A walk over the state DAG.
   state: boolean
+  filtered?: boolean
   // The answer came and waits to be stored; the credit returns once it is.
   answered: boolean
 }
@@ -208,6 +210,8 @@ export class Link {
   peerState: string[] = []
   // The peer takes heads as changes against its last frame from us (it sent `caps` with 'hd'),
   // and the lists that frame left it with.
+  peerHf = false
+  exactHave = false
   peerHd = false
   sentHeads: string[] | null = null
   sentState: string[] | null = null
@@ -250,7 +254,7 @@ const isRid = (x: unknown): x is number => Number.isSafeInteger(x) && (x as numb
 // What this version adds: 'hd', a digest of the lists in `heads` frames and changes against the
 // last frame on the link; servers, 'rs': ACL state reconciled by ranges (reconcile.ts), and 'cp':
 // a checkpoint served to joiners (`cpq` asks for a chunk, `cp` carries it).
-export const SYNC_CAPS = ['hd', 'rs']
+export const SYNC_CAPS = ['hd', 'rs', 'hf']
 // A peer's ids are kept this long for the questions of one reconciliation.
 const REC_KEEP_MS = 30_000
 
@@ -528,6 +532,7 @@ export class Sync {
     const max = this.limits.headsMax
     const caps = m.caps === undefined ? [] : strArray(m.caps, 16, x => typeof x === 'string')
     if (!caps || (m.hd !== undefined && !isDigest(m.hd))) return s.strike(malformed('heads'))
+    if (caps.includes('hf')) link.peerHf = true
     if (caps.includes('hd')) link.peerHd = true
     if (caps.includes('rs')) link.peerRs = true
     link.peerCp = caps.includes('cp')
@@ -672,6 +677,15 @@ export class Sync {
         from: ids,
         have,
         limit,
+      }
+      // The other device already has our advertised heads. A compact membership test lets
+      // its walk use more of them than fit in the exact list. Explicit parallel pulls stay exact.
+      if (link.peerHf && !link.exactHave && held.length >= 4) {
+        const req = link.requests.get(rid)
+        if (!req) return
+        req.filtered = true
+        msg.hf = haveFilter(held.slice(0, this.limits.headsMax))
+        msg.have = [...theirs.slice(0, half), held[0]]
       }
       if (state) msg.state = true
       this.send(link, msg)
@@ -955,8 +969,14 @@ export class Sync {
       try {
         if (req.state) await this.stateRate(link, evs.length)
         const added = await this.ingest(link, evs)
-        if (!denied && (evs.length === 0 || (!more && added === 0)))
+        if (req.filtered && !denied && !added) {
+          // A stale advertised head or Bloom false positive may have cut the walk short.
+          // Retry with the exact list before declaring any requested event unavailable.
+          link.exactHave = true
+          if (!req.state) link.pulled -= evs.length
+        } else if (!denied && (evs.length === 0 || (!more && added === 0))) {
           for (const id of req.from) link.unavailable.add(id)
+        }
       } finally {
         link.requests.delete(rid as number)
         this.land(link, req.from)
@@ -1182,6 +1202,17 @@ export class Sync {
       : -1
     if (!from || !have || limit < 1) return s.strike(malformed('want'))
     const state = m.state === true
+    const hf = m.hf === undefined ? null : readHaveFilter(m.hf)
+    if (m.hf !== undefined && !hf) return s.strike(malformed('want'))
+    if (hf) {
+      const roots = new Set(from)
+      const seen = new Set(have)
+      for (const id of state ? link.peerState : link.peerHeads)
+        if (!roots.has(id) && !seen.has(id) && hf(id)) {
+          have.push(id)
+          seen.add(id)
+        }
+    }
     const bytes = this.limits.responseBytes
     this.serve(link, m.rid, () =>
       this.deps.serving
