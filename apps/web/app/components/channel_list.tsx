@@ -1,7 +1,7 @@
 'use client'
 
 import { AnnouncementIcon } from './channel_topic'
-import type { ReactNode } from 'react'
+import { VoiceRow } from './voice_row'
 import { ChevronDown, FolderPlus, Hash, Lock, Plus, Volume2 } from 'lucide-react'
 import {
   showChannelUnread,
@@ -175,17 +175,15 @@ function CreateField({
 }
 
 // The channels of a server or a room in their categories, whichever place they are in, with the
-// fields that add or rename a channel. A voice channel's row is the caller's.
+// fields that add or rename a channel.
 export function ChannelList({
   channels,
   state,
-  voice,
   rowProps,
   categoryProps,
 }: {
   channels: Channels
   state: ChannelsState
-  voice: (channel: ChannelEntry, drag?: DragSpec) => ReactNode
   rowProps?: (channel: ChannelEntry) => Record<`data-${string}`, string>
   categoryProps?: (category: CategoryEntry) => Record<`data-${string}`, string>
 }) {
@@ -286,7 +284,13 @@ export function ChannelList({
     draft?.mode === 'rename' && draft.key === c.key ? (
       <RenameField key={c.key} channels={channels} draft={draft} />
     ) : c.kind === 'voice' ? (
-      voice(c, rowDrag('channel', c.key))
+      <VoiceRow
+        key={c.key}
+        channel={c}
+        own={state.ownPlace}
+        menu={(x, y, options) => channels.channelMenu(c.key, x, y, options)}
+        drag={rowDrag('channel', c.key)}
+      />
     ) : (
       textRow(c)
     )

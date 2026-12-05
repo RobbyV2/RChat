@@ -22,7 +22,6 @@ import { featureAt, isUnsupported } from '../../lib/place/feature'
 import { channels as channelsFeature, noChannels } from '../../lib/place/channels'
 import { PlaceHeader } from '../server_header'
 import { ChannelList } from '../channel_list'
-import { VoiceRow } from '../voice_row'
 import { Button, IconButton, LinkButton, Tile } from '../controls'
 import MemberSidebar from '../member_sidebar'
 
@@ -444,15 +443,6 @@ function P2pServerSidebarBody() {
         <ChannelList
           channels={listed}
           state={listState}
-          voice={(entry, drag) => (
-            <VoiceRow
-              key={entry.key}
-              channel={entry}
-              drag={drag}
-              own={listState.ownPlace}
-              menu={(x, y, options) => listed.channelMenu(entry.key, x, y, options)}
-            />
-          )}
           rowProps={c => ({ 'data-p2p-channel': c.name })}
           categoryProps={category => ({ 'data-p2p-category': category.name })}
         />

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { ChannelList } from '../../components/channel_list'
 import { ProfileVoice } from '../../components/profile_voice'
 import { PlaceHeader } from '../../components/server_header'
+import { PlaceProvider } from '../place/react'
 import { AccountProvider } from '../client/react'
 import type { MemberView, ServerView } from '../p2p/server'
 import { P } from '../p2p/state'
@@ -14,6 +15,7 @@ import type { RChatState } from '../store_types'
 import { ChannelPermBit, type Channel } from '../types'
 import { channelTarget } from '../viewing'
 import { member, serverDetail, textChannel } from './fixtures'
+import { peerServerView } from './peer_fixture'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 
 // Ann's side of a server or room she manages: one loose channel on screen, and a category with
@@ -51,7 +53,7 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
     Object.assign(world.ann.account.store.getInitialState(), world.ann.account.store.getState())
   } else if (place.kind === 'p2pRoom') {
     const view = {
-      id: world.room,
+      ...peerServerView(world.room, 'A'),
       name: 'Harbor',
       me: 'join',
       perms: P.ManageChannels | P.Invite,
@@ -193,7 +195,7 @@ placeContract(channels, (kind, world) => {
     if (ann.app) Object.assign(ann.app.useP2p.getInitialState(), ann.app.useP2p.getState())
     const html = renderToStaticMarkup(
       <AccountProvider session={ann.account}>
-        <ChannelList channels={here} state={here.state.get()} voice={() => null} />
+        <ChannelList channels={here} state={here.state.get()} />
       </AccountProvider>
     )
     expect(html).toContain(hosted ? 'data-typing-dots' : '>2<')
@@ -262,7 +264,7 @@ placeContract(channels, (kind, world) => {
       if (ann.app) Object.assign(ann.app.useP2p.getInitialState(), ann.app.useP2p.getState())
       return renderToStaticMarkup(
         <AccountProvider session={ann.account}>
-          <ChannelList channels={here} state={here.state.get()} voice={() => null} />
+          <ChannelList channels={here} state={here.state.get()} />
         </AccountProvider>
       )
     }
@@ -355,7 +357,7 @@ placeContract(channels, (kind, world) => {
           {who && (ann.place.kind === 'p2pRoom' || ann.place.kind === 'hostedServer') ? (
             <ProfileVoice place={ann.place} who={who} close={() => {}} />
           ) : (
-            <ChannelList channels={here} state={here.state.get()} voice={() => null} />
+            <ChannelList channels={here} state={here.state.get()} />
           )}
         </AccountProvider>
       )
@@ -444,7 +446,7 @@ placeContract(channels, (kind, world) => {
     })
     const html = renderToStaticMarkup(
       <AccountProvider session={ann.account}>
-        <ChannelList channels={here} state={here.state.get()} voice={() => null} />
+        <ChannelList channels={here} state={here.state.get()} />
       </AccountProvider>
     )
     expect(html).toContain('aria-label="New channel name"')
@@ -472,16 +474,14 @@ placeContract(channels, (kind, world) => {
     const here = listed()
     const html = renderToStaticMarkup(
       <AccountProvider session={world().ann.account}>
-        <ChannelList
-          channels={here}
-          state={here.state.get()}
-          voice={c => <b key={c.key}>{`voice ${c.key}`}</b>}
-        />
+        <PlaceProvider place={world().ann.place}>
+          <ChannelList channels={here} state={here.state.get()} />
+        </PlaceProvider>
       </AccountProvider>
     )
     expect(html).toContain('c1')
     expect(html).toContain('Deck')
-    expect(html).toContain(`<b>voice ${ids[2]}</b>`)
+    expect(html).toContain('data-voice-channel="c3"')
     expect(html).toContain('aria-expanded="true"')
     expect(html).toContain('>Channels<')
     expect(html).toContain('aria-label="Create category"')
