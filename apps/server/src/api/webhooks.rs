@@ -19,6 +19,7 @@ use sqlx::Row;
 use tokio::sync::mpsc;
 use url::Url;
 use utoipa::{IntoParams, ToSchema};
+use zeroize::Zeroizing;
 
 use crate::api::access::perms::Perm;
 use crate::api::access::switches::{On, Switches};
@@ -3391,54 +3392,18 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
         record.as_deref(),
         stored,
     );
-    let switches = Switches::site(&Settings::cached(db).await);
-    let delivering = switches.part::<OutgoingWebhooks>();
-    let give_up = async |why: &str| {
-        finish(
-            state,
-            HOSTED,
-            id,
-            hook,
-            "failed",
-            attempts,
-            None,
-            None,
-            Some(why),
-            at,
-            false,
-        )
-        .await
-    };
-    let on = match (delivering, enabled) {
-        (Some(on), enabled) if enabled != 0 => on,
-        (delivering, _) => {
-            give_up(match delivering {
-                None => "Outgoing webhooks are turned off on this instance",
-                Some(_) => "This webhook is off",
-            })
-            .await?;
-            return Ok(false);
-        }
-    };
-    let secret = match open_or(
-        db,
-        HOOK_TABLE,
-        HOOK_COLUMN,
-        &hook.to_string(),
-        sealed,
+    let claimed = Claimed {
+        id,
+        hook,
+        attempts,
         secret,
-    )
-    .await
-    {
-        Ok(secret) => secret,
-        Err(e) => match e.downcast::<sqlx::Error>() {
-            Ok(e) => return Err(e.into()),
-            Err(e) => {
-                tracing::warn!("outgoing webhook {hook}: {e:#}");
-                give_up(SECRET_LOST).await?;
-                return Ok(false);
-            }
-        },
+        sealed,
+        enabled,
+    };
+    let give_up = async |why: &str| claimed.give_up(state, HOSTED, why, at).await;
+    let switches = Switches::site(&Settings::cached(db).await);
+    let Some((on, secret)) = claimed.admit(state, &switches, HOSTED, at).await? else {
+        return Ok(false);
     };
     let Some(owner) = hook_owner(db, &server, owner.as_deref()).await? else {
         give_up(OWNER_GONE).await?;
@@ -3483,6 +3448,87 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
         at,
     )
     .await
+}
+
+/// A queued delivery of either source as its row tells: its hook, the hook's switch and its
+/// secret, plain or sealed.
+pub(super) struct Claimed {
+    pub id: i64,
+    pub hook: i64,
+    pub attempts: i64,
+    pub secret: String,
+    pub sealed: Option<Vec<u8>>,
+    pub enabled: i64,
+}
+
+impl Claimed {
+    /// Ends the delivery as failed for `why`.
+    pub(super) async fn give_up(
+        &self,
+        state: &AppState,
+        tables: Tables,
+        why: &str,
+        at: i64,
+    ) -> Result<(), ApiError> {
+        finish(
+            state,
+            tables,
+            self.id,
+            self.hook,
+            "failed",
+            self.attempts,
+            None,
+            None,
+            Some(why),
+            at,
+            false,
+        )
+        .await
+    }
+
+    /// The checks every delivery takes before its event: the site's switch and the hook's own,
+    /// then the hook's secret. A failed check gives the delivery up and answers None.
+    pub(super) async fn admit<'s>(
+        &self,
+        state: &AppState,
+        switches: &'s Switches,
+        tables: Tables,
+        at: i64,
+    ) -> Result<Option<(On<'s, OutgoingWebhooks>, Zeroizing<String>)>, ApiError> {
+        let on = match (switches.part::<OutgoingWebhooks>(), self.enabled) {
+            (Some(on), enabled) if enabled != 0 => on,
+            (delivering, _) => {
+                let why = match delivering {
+                    None => "Outgoing webhooks are turned off on this instance",
+                    Some(_) => "This webhook is off",
+                };
+                self.give_up(state, tables, why, at).await?;
+                return Ok(None);
+            }
+        };
+        let (table, column) = tables.secret();
+        let hook = self.hook.to_string();
+        match open_or(
+            &state.db,
+            table,
+            column,
+            &hook,
+            self.sealed.clone(),
+            self.secret.clone(),
+        )
+        .await
+        {
+            Ok(secret) => Ok(Some((on, secret))),
+            Err(e) => match e.downcast::<sqlx::Error>() {
+                Ok(e) => Err(e.into()),
+                Err(e) => {
+                    tracing::warn!("outgoing webhook {hook} of {table}: {e:#}");
+                    self.give_up(state, tables, SECRET_LOST, at).await?;
+                    Ok(None)
+                }
+            },
+        }
+    }
 }
 
 /// A claimed delivery with everything one try needs.

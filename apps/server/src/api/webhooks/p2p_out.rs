@@ -11,15 +11,15 @@ use utoipa::ToSchema;
 
 use super::Switches;
 use super::{
-    Delivery, PAYLOAD_MAX, PEER, Ready, SECRET_LOST, attempt, check_events, check_url,
-    delivery_log, finish, new_secret,
+    Claimed, Delivery, PAYLOAD_MAX, PEER, Ready, attempt, check_events, check_url, delivery_log,
+    new_secret,
 };
 use crate::api::access::{P2pKept, not_found, p2p_owned};
 use crate::api::features::Feature;
 use crate::api::rare::{self, Rare};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Settings, ok, seal};
 use crate::crypt::copies::{self, OUT_DELIVERIES};
-use crate::crypt::secrets::{OUT_HOOK_COLUMN, OUT_HOOK_TABLE, Sealer, open_or};
+use crate::crypt::secrets::{OUT_HOOK_COLUMN, OUT_HOOK_TABLE, Sealer};
 use crate::db::job_queue::PEER_OUTGOING;
 use crate::db::p2p_hooks as store;
 use crate::db::{Db, is_sqlite};
@@ -27,7 +27,6 @@ use crate::identity::p2p_key;
 use crate::net_guard::Policy;
 use crate::state::AppState;
 use rchat_content::hooks::{Data, data, known_event};
-use rchat_settings::features::OutgoingWebhooks;
 
 /// Events each account handed over for its outgoing P2P webhooks lately
 /// (`P2P_OUT_EVENTS_PER_MINUTE`), across copies when the instance has Redis.
@@ -758,57 +757,21 @@ pub(super) async fn deliver(
         record.as_deref(),
         row.try_get(2)?,
     );
-    let give_up = async |why: &str| {
-        finish(
-            state,
-            PEER,
-            id,
-            hook,
-            "failed",
-            attempts,
-            None,
-            None,
-            Some(why),
-            at,
-            false,
-        )
-        .await
+    let claimed = Claimed {
+        id,
+        hook,
+        attempts,
+        secret,
+        sealed,
+        enabled,
     };
     let switches = Switches::site(&Settings::cached(db).await);
-    let on = match (switches.part::<OutgoingWebhooks>(), enabled) {
-        (Some(on), enabled) if enabled != 0 => on,
-        (delivering, _) => {
-            give_up(match delivering {
-                None => "Outgoing webhooks are turned off on this instance",
-                Some(_) => "This webhook is off",
-            })
-            .await?;
-            return Ok(false);
-        }
-    };
-    let secret = match open_or(
-        db,
-        OUT_HOOK_TABLE,
-        OUT_HOOK_COLUMN,
-        &hook.to_string(),
-        sealed,
-        secret,
-    )
-    .await
-    {
-        Ok(secret) => secret,
-        Err(e) => match e.downcast::<sqlx::Error>() {
-            Ok(e) => return Err(e.into()),
-            Err(e) => {
-                tracing::warn!("outgoing P2P webhook {hook}: {e:#}");
-                give_up(SECRET_LOST).await?;
-                return Ok(false);
-            }
-        },
+    let Some((on, secret)) = claimed.admit(state, &switches, PEER, at).await? else {
+        return Ok(false);
     };
     let told = stored.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
     let (Some(event), Some(told)) = (known_event(&event), told) else {
-        give_up("Unknown event").await?;
+        claimed.give_up(state, PEER, "Unknown event", at).await?;
         return Ok(false);
     };
     attempt(

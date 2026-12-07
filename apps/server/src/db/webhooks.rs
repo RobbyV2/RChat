@@ -12,6 +12,8 @@ use crate::db::{Db, LIVE_MESSAGE, is_sqlite};
 /// The columns of an incoming webhook.
 pub(crate) const HOOK_COLS: &str = "id, server, channel_id, name, avatar_kind, avatar_color, creator, creator_mentions, created_at, last_used_at, token_hash, kind";
 
+use crate::crypt::secrets;
+
 /// The columns of an outgoing webhook.
 pub(crate) const OUT_COLS: &str =
     "id, name, url, events, creator, enabled, disabled_at, failures, created_at, disabled_reason";
@@ -21,22 +23,30 @@ pub(crate) const OUT_COLS: &str =
 pub(crate) struct Tables {
     deliveries: &'static str,
     hooks: &'static str,
+    // The sealed secret's table and plain column (`crypt::secrets`).
+    secret: (&'static str, &'static str),
 }
 
 impl Tables {
     pub(crate) fn hooks(self) -> &'static str {
         self.hooks
     }
+
+    pub(crate) fn secret(self) -> (&'static str, &'static str) {
+        self.secret
+    }
 }
 
 pub(crate) const HOSTED: Tables = Tables {
     deliveries: "webhook_deliveries",
     hooks: "outgoing_webhooks",
+    secret: (secrets::HOOK_TABLE, secrets::HOOK_COLUMN),
 };
 
 pub(crate) const PEER: Tables = Tables {
     deliveries: "p2p_out_deliveries",
     hooks: "p2p_out_hooks",
+    secret: (secrets::OUT_HOOK_TABLE, secrets::OUT_HOOK_COLUMN),
 };
 
 /// The id, name and avatar of the webhooks among `ids` (at most 500) that still exist.
@@ -697,7 +707,11 @@ pub(crate) async fn finish(
     kept: i64,
 ) -> sqlx::Result<bool> {
     let Ended { status, tried, at } = ended;
-    let Tables { deliveries, hooks } = tables;
+    let Tables {
+        deliveries,
+        hooks,
+        secret: _,
+    } = tables;
     let run = |sql: String| sqlx::query(sqlx::AssertSqlSafe(sql));
     run(format!("UPDATE {deliveries} SET status = $1, attempts = $2, last_code = COALESCE($3, last_code), last_ms = COALESCE($4, last_ms), last_error = $5, payload = NULL, payload_sealed = NULL, finished_at = $6 WHERE id = $7"))
         .bind(*status)
