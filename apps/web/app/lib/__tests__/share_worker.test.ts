@@ -176,10 +176,12 @@ test('separate launches consume once, with expiry, ticket count and aggregate ca
   expect((await post(form('next'))).res.status).toBe(303)
 })
 
-test('opening an installed peer path fetches the shell and suppresses its referrer', async () => {
+function peerShell(kept: string | null, online: boolean) {
   const handles = new Map<string, (event: unknown) => void>()
   const requests: [string, RequestInit][] = []
-  const misses: string[] = []
+  const stored = new Map<string, Response>()
+  if (kept !== null)
+    stored.set(origin + '/', new Response(kept, { headers: { 'Content-Type': 'text/html' } }))
   runInNewContext(source, {
     self: {
       location: new URL(origin),
@@ -190,31 +192,60 @@ test('opening an installed peer path fetches the shell and suppresses its referr
     Response,
     caches: {
       open: async () => ({
-        match: async (path: string) => {
-          misses.push(path)
-          return undefined
+        match: async (path: string) => stored.get(path)?.clone(),
+        put: async (path: string, res: Response) => {
+          stored.set(path, res)
         },
       }),
     },
     fetch: async (path: string, init: RequestInit) => {
       requests.push([path, init])
-      return new Response('<html>RChat</html>', { headers: { 'Content-Type': 'text/html' } })
+      if (!online) throw new TypeError('offline')
+      return new Response('<html>RChat new</html>', { headers: { 'Content-Type': 'text/html' } })
     },
   })
-  let response!: Promise<Response>
-  handles.get('fetch')?.({
-    request: {
-      url: origin + '/@sam@rchat.test/p/private-room/private-channel/private-event/',
-      method: 'GET',
-      mode: 'navigate',
-    },
-    respondWith: (pending: Promise<Response>) => {
-      response = pending
-    },
-  })
-  const res = await response
+  const open = async () => {
+    let response!: Promise<Response>
+    handles.get('fetch')?.({
+      request: {
+        url: origin + '/@sam@rchat.test/p/private-room/private-channel/private-event/',
+        method: 'GET',
+        mode: 'navigate',
+      },
+      respondWith: (pending: Promise<Response>) => {
+        response = pending
+      },
+    })
+    return response
+  }
+  return { open, requests, stored }
+}
+
+test('opening an installed peer path fetches the shell and suppresses its referrer', async () => {
+  const shell = peerShell(null, true)
+  const res = await shell.open()
   expect(await res.text()).toContain('RChat')
   expect(res.headers.get('referrer-policy')).toBe('no-referrer')
-  expect(requests).toEqual([[origin + '/', { referrerPolicy: 'no-referrer' }]])
-  expect(misses).toEqual([origin + '/'])
+  expect(shell.requests).toEqual([[origin + '/', { referrerPolicy: 'no-referrer' }]])
+})
+
+test('a peer path gets the current shell while the site answers, and keeps it', async () => {
+  const shell = peerShell('<html>RChat old</html>', true)
+  const res = await shell.open()
+  expect(await res.text()).toBe('<html>RChat new</html>')
+  expect(res.headers.get('referrer-policy')).toBe('no-referrer')
+  expect(
+    await shell.stored
+      .get(origin + '/')
+      ?.clone()
+      .text()
+  ).toBe('<html>RChat new</html>')
+})
+
+test('a peer path opens from the kept shell when the site is unreachable', async () => {
+  const shell = peerShell('<html>RChat old</html>', false)
+  const res = await shell.open()
+  expect(await res.text()).toBe('<html>RChat old</html>')
+  expect(res.headers.get('referrer-policy')).toBe('no-referrer')
+  expect(shell.requests).toEqual([[origin + '/', { referrerPolicy: 'no-referrer' }]])
 })

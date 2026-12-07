@@ -177,14 +177,21 @@ self.addEventListener('fetch', event => {
     return
   }
 
-  // A peer address opened from outside the app needs only its shell. Keep both its URL
-  // and the referrer of later asset requests free of the room and event.
+  // A peer address opened from outside the app needs only the site's current shell, or the kept
+  // one while the site is unreachable. Keep both its URL and the referrer of later asset
+  // requests free of the room and event.
   if (request.mode === 'navigate' && /^\/(?:@[^/]+\/)?p(?:\/|$)/.test(url.pathname)) {
     event.respondWith(
       caches.open(CACHE).then(async cache => {
         const page = url.origin + '/'
-        const shell =
-          (await cache.match(page)) ?? (await fetch(page, { referrerPolicy: 'no-referrer' }))
+        const kept = () => cache.match(page)
+        const shell = await fetch(page, { referrerPolicy: 'no-referrer' })
+          .then(async res => {
+            if (!res.ok || !html(res)) return (await kept()) ?? res
+            cache.put(page, res.clone())
+            return res
+          })
+          .catch(async () => (await kept()) ?? Response.error())
         if (!shell.ok || !html(shell)) return Response.error()
         const headers = new self.Headers(shell.headers)
         headers.set('Referrer-Policy', 'no-referrer')
