@@ -14,7 +14,7 @@ import { PAGE } from '../../lib/slices/ctx'
 import { DmListControl, useHeldOrder } from '../dm_list_control'
 import { Button, LinkButton } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { DmListSkeleton } from '../skeletons'
+import { DmListSkeleton, Held } from '../skeletons'
 import { UnreadEdges } from '../unread_edges'
 
 export function PeerConversationList({
@@ -107,7 +107,7 @@ export function PeerConversationList({
           </Row>
         </Surface>
         {loading && !recent.length && !pinned.length && (
-          <DmListSkeleton seed={app.localId} label="Loading contacts" />
+          <Placeholder where={where} seed={app.localId} />
         )}
         {(pinned.length > 0 || dragging) && (
           <Surface
@@ -154,4 +154,13 @@ export function PeerConversationList({
       </div>
     </UnreadEdges>
   )
+}
+
+function Placeholder({ where, seed }: { where: 'dms' | 'home'; seed: string }) {
+  const skeleton = (
+    <Surface pad="sm" tone="plain" radius="none">
+      <DmListSkeleton seed={seed} rows={where === 'dms' ? 3 : undefined} label="Loading contacts" />
+    </Surface>
+  )
+  return where === 'dms' ? <Held>{skeleton}</Held> : skeleton
 }

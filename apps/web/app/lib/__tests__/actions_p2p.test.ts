@@ -1405,6 +1405,7 @@ test("a contact's menu: mutual and pending", () => {
   const menu = (c: Contact) => labels({ kind: 'p2p_contact', c, me })
   expect(menu(contact(bob, 'Bob'))).toEqual([
     'Message',
+    'Pin DM',
     'Mute DM',
     'Notification settings',
     'Rename',
