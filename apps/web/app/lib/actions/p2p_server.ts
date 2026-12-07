@@ -46,19 +46,8 @@ import {
 import { muteEnd, mutedText, parentScope, untilText, type NotifyScope } from '../notify'
 import { serverPings, serverUnread } from '../p2p/alerts'
 
-import { ROLE_DOWN_TEXT, TRANSFER_CO_OWNERS_TEXT, transferText, WITHDRAW_TEXT } from '../p2p/flows'
-import {
-  displayMoves,
-  mayTakeRole,
-  peerVoiceFull,
-  movesWarn,
-  placeRole,
-  shownOrder,
-  type DisplayMove,
-  type Move,
-  subjectName,
-} from '../p2p/roles'
-import { stepRole } from '../hierarchy'
+import { TRANSFER_CO_OWNERS_TEXT, transferText, WITHDRAW_TEXT } from '../p2p/flows'
+import { mayTakeRole, peerVoiceFull, subjectName } from '../p2p/roles'
 import { ownsP2pServer, type MemberView, type RoleView, type ServerView } from '../p2p/server/types'
 import { reportManagerBits } from '../p2p/acl/rules'
 import { P } from '../p2p/state'
@@ -106,7 +95,6 @@ export const peerServer = identityActions(identity => {
   const serverOf = ({ target }: ActionCtx) => (target.kind === 'p2p_server' ? target : null)
   const channelOf = ({ target }: ActionCtx) => (target.kind === 'p2p_channel' ? target : null)
   const memberOf = ({ target }: ActionCtx) => (target.kind === 'p2p_member' ? target : null)
-  const roleOf = ({ target }: ActionCtx) => (target.kind === 'p2p_role' ? target : null)
 
   // A text channel's own notifications (voice channels have none).
   const textScope = (ctx: ActionCtx): NotifyScope | null => {
@@ -202,24 +190,6 @@ export const peerServer = identityActions(identity => {
   const roleMask = (v: ServerView, acct = identity().owner) =>
     maskOf(acct.store.getState(), ownsP2pServer(v, me()))
 
-  const moveRoles = (v: ServerView, moves: Move[], acct = identity().owner) => {
-    if (!moves.length) return
-    const go = () => void identity().p2pServer.moveRoles(v.id, moves)
-    if (movesWarn(v.roles, moves))
-      acct.store
-        .getState()
-        .askConfirm({ title: 'Move Role Down', body: ROLE_DOWN_TEXT, confirm: 'Move', action: go })
-    else go()
-  }
-
-  const deleteRole = (v: ServerView, r: RoleView, acct = identity().owner) =>
-    acct.store.getState().askConfirm({
-      title: 'Delete Role',
-      body: `Delete ${roleMask(v, acct)(r.name)}? ${r.holders ? 'Members who have it lose it.' : ''}`.trim(),
-      confirm: 'Delete',
-      action: identity().inIdentity(() => void identity().p2pServer.deleteRole(v.id, r.id)),
-    })
-
   // Whether we may give `r` to `m` (assign): Manage roles, ranked above the role and the
   // member.
   const mayGive = (v: ServerView, m: MemberView, r: RoleView) =>
@@ -252,45 +222,6 @@ export const peerServer = identityActions(identity => {
     })
   }
 
-  // The role's place among those we may move, and how many outrank us.
-  // Where a role shows: one step among the roles we may change, in display order.
-  const shownStep = (ctx: ActionCtx, step: -1 | 1) => {
-    const t = roleOf(ctx)
-    if (!t || !can(t.v, P.ManageRoles) || !t.r.below) return null
-    const movable = t.v.roles.filter(r => r.below)
-    const order = stepRole(
-      shownOrder(t.v.roles),
-      movable.map(r => r.id),
-      t.r.id,
-      step
-    )
-    const gap = identity().p2p.limits().server.roleStep
-    const moves = order && displayMoves(t.v.roles, order, r => r.below, gap)
-    return moves?.length ? { v: t.v, moves } : null
-  }
-
-  // Showing roles in role order again: we clear the display positions of the roles we may change,
-  // and only when that shows every role in role order.
-  const followMoves = (ctx: ActionCtx) => {
-    const t = roleOf(ctx)
-    if (!t || !can(t.v, P.ManageRoles)) return null
-    const ours = t.v.roles.filter(r => r.dpos !== null && r.below)
-    const after = t.v.roles.map(r => (r.below ? { ...r, dpos: null } : r))
-    if (!ours.length || shownOrder(after).some((id, i) => id !== t.v.roles[i].id)) return null
-    return { v: t.v, moves: ours.map(r => ({ role: r.id, dpos: null })) }
-  }
-
-  const show = (moves: { v: ServerView; moves: DisplayMove[] } | null) => {
-    if (moves) void identity().p2pServer.showRoles(moves.v.id, moves.moves)
-  }
-
-  const rolePlace = (ctx: ActionCtx) => {
-    const t = roleOf(ctx)
-    if (!t || !can(t.v, P.ManageRoles) || !t.r.below) return null
-    const at = t.v.roles.findIndex(x => x.id === t.r.id)
-    return { ...t, at, fixed: t.v.roles.filter(x => !x.below).length }
-  }
-
   const p2pFolder = ({ target }: ActionCtx) => {
     if (target.kind !== 'folder' || target.p2p !== true) return null
     const id = target.folder.id
@@ -317,7 +248,6 @@ export const peerServer = identityActions(identity => {
   const onFolder = { scope: 'p2p', targets: ['folder'] } as const
   const onChannel = { scope: 'p2p', targets: ['p2p_channel'] } as const
   const onMember = { scope: 'p2p', targets: ['p2p_member'] } as const
-  const onRole = { scope: 'p2p', targets: ['p2p_role'] } as const
 
   const serverActions: Action[] = [
     {
@@ -1105,89 +1035,6 @@ export const peerServer = identityActions(identity => {
     },
   ]
 
-  const roleActions: Action[] = [
-    {
-      id: 'p2p_role_up',
-      title: 'Move Up',
-      ...onRole,
-      order: 100,
-      available: ctx => {
-        const p = rolePlace(ctx)
-        return !!p && p.at > p.fixed
-      },
-      run: ctx => {
-        const p = rolePlace(ctx)
-        if (p)
-          moveRoles(
-            p.v,
-            placeRole(p.v.roles, p.r.id, p.at - 1, p.v.rank, identity().p2p.limits().server),
-            ctx.acct
-          )
-      },
-    },
-    {
-      id: 'p2p_role_down',
-      title: 'Move Down',
-      ...onRole,
-      order: 110,
-      available: ctx => {
-        const p = rolePlace(ctx)
-        return !!p && p.at < p.v.roles.length - 1
-      },
-      run: ctx => {
-        const p = rolePlace(ctx)
-        if (p)
-          moveRoles(
-            p.v,
-            placeRole(p.v.roles, p.r.id, p.at + 1, p.v.rank, identity().p2p.limits().server),
-            ctx.acct
-          )
-      },
-    },
-    {
-      id: 'p2p_role_show_up',
-      title: 'Show Higher',
-      subtitle: () => 'In the member list',
-      ...onRole,
-      order: 120,
-      available: ctx => shownStep(ctx, -1) !== null,
-      run: ctx => show(shownStep(ctx, -1)),
-    },
-    {
-      id: 'p2p_role_show_down',
-      title: 'Show Lower',
-      subtitle: () => 'In the member list',
-      ...onRole,
-      order: 130,
-      available: ctx => shownStep(ctx, 1) !== null,
-      run: ctx => show(shownStep(ctx, 1)),
-    },
-    {
-      id: 'p2p_role_show_ranked',
-      title: 'Show in Role Order',
-      ...onRole,
-      order: 140,
-      available: ctx => followMoves(ctx) !== null,
-      run: ctx => show(followMoves(ctx)),
-    },
-    {
-      // Its channel rows hold its holders back: deleting it needs Manage channels.
-      id: 'p2p_role_delete',
-      title: 'Delete Role',
-      danger: true,
-      ...onRole,
-      order: 200,
-      available: ctx => {
-        const p = rolePlace(ctx)
-        return !!p && (!p.r.held || can(p.v, P.ManageChannels))
-      },
-      run: ctx => {
-        const p = rolePlace(ctx)
-        if (p) deleteRole(p.v, p.r, ctx.acct)
-      },
-    },
-  ]
-
   // Categories: who manages channels creates, renames and deletes them, moves channels between
   // them and syncs a channel's overwrites with its category's.
   const categoryOf = ({ target }: ActionCtx) => (target.kind === 'p2p_category' ? target : null)
@@ -1814,7 +1661,6 @@ export const peerServer = identityActions(identity => {
     ...folderActions,
     ...channelActions,
     ...memberActions,
-    ...roleActions,
     ...categoryActions,
     ...separatorActions,
     ...webhookActions,
@@ -1828,8 +1674,6 @@ export const peerServer = identityActions(identity => {
     transferRequest,
     confirmForget,
     roleMask,
-    moveRoles,
-    deleteRole,
     takeRole,
   }
 })

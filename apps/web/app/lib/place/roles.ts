@@ -1,7 +1,7 @@
 import { registerAppActions } from '../actions'
 import { ctxFor } from '../actions/ctx'
 import { itemFor, openActionMenu } from '../actions/menu'
-import { peerServer } from '../actions/p2p_server'
+import { deleteHostedRole, deletePeerRole, movePeerRoles } from '../actions/role'
 import type { Target } from '../actions/types'
 import type { AccountSession } from '../client/session'
 import { droppedOrder } from '../hierarchy'
@@ -301,7 +301,10 @@ export const hostedRoles = (
       }),
     setTimer: setRoleTimer(get, hostedTimer(account, server, 'role', done)),
     setMentionable: (key, on) => update(key, { mentionable: on }),
-    remove: key => void store.getState().deleteRole(server, Number(key)).then(done),
+    remove: key => {
+      const r = role(key)
+      if (r) deleteHostedRole(account, server, r, done)
+    },
     create: (name, color) =>
       store.getState().createRole(server, { name, color, perms: 0n }).then(done),
     move: (key, index) => {
@@ -446,16 +449,19 @@ const peer = (app: P2pApp, room: string): Roles => {
     remove: key => {
       const v = view()
       const r = roleOf(key)
-      if (v && r) peerServer.forIdentity(app).deleteRole(v, r, account)
+      if (v && r) deletePeerRole(app, v, r, account)
     },
     create: (name, color) => p2pServer.createRole(room, { name, color: fromHex(color), bits: 0 }),
     move: (key, index) => {
       const v = view()
       if (!v) return
       const fixed = v.roles.filter(r => !(viewCan(v, P.ManageRoles) && r.below)).length
-      peerServer
-        .forIdentity(app)
-        .moveRoles(v, placeRole(v.roles, key, fixed + index, v.rank, p2p.limits().server), account)
+      movePeerRoles(
+        app,
+        v,
+        placeRole(v.roles, key, fixed + index, v.rank, p2p.limits().server),
+        account
+      )
     },
     confirmOrder: () => {},
     menu: (key, x, y) => {
@@ -466,7 +472,7 @@ const peer = (app: P2pApp, room: string): Roles => {
     step: (key, step) => {
       const r = roleOf(key)
       const t = r ? target(r) : null
-      return t ? runOf(account, `p2p_role_${step}`, t, app) : undefined
+      return t ? runOf(account, `role_${step}`, t, app) : undefined
     },
   }
 }

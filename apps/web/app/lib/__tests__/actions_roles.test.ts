@@ -48,14 +48,15 @@ const items = (t: Target) => menuItems(ctxFor(useStore.getState(), t, 'menu'))
 const labels = (t: Target) => items(t).map(i => i.label)
 const MOVES = ['Move Up', 'Move Down']
 const SHOWN = ['Show Higher', 'Show Lower']
+const DELETE = 'Delete Role'
 
 test('a role row moves the role among those you may move', () => {
   state()
-  expect(labels(at(3, [2, 3, 4]))).toEqual([...MOVES, ...SHOWN])
-  expect(labels(at(2, [2, 3, 4]))).toEqual(['Move Down', 'Show Lower'])
-  expect(labels(at(4, [2, 3, 4]))).toEqual(['Move Up', 'Show Higher'])
+  expect(labels(at(3, [2, 3, 4]))).toEqual([...MOVES, ...SHOWN, DELETE])
+  expect(labels(at(2, [2, 3, 4]))).toEqual(['Move Down', 'Show Lower', DELETE])
+  expect(labels(at(4, [2, 3, 4]))).toEqual(['Move Up', 'Show Higher', DELETE])
   expect(labels(at(1, [2, 3, 4]))).toEqual([])
-  expect(labels(at(3, [3]))).toEqual([])
+  expect(labels(at(3, [3]))).toEqual([DELETE])
 })
 
 test('the display order moves on its own and goes back to the role order', async () => {
@@ -65,16 +66,26 @@ test('the display order moves on its own and goes back to the role order', async
     ...MOVES,
     'Show Lower',
     'Show in Role Order',
+    DELETE,
   ])
   expect(labels(at(2, [2, 3, 4], undefined, display, false))).toEqual([
     'Move Down',
     ...SHOWN,
     'Show in Role Order',
+    DELETE,
   ])
   // Back to the role order would move role 1, which you may not move.
-  expect(labels(at(3, [2, 3, 4], undefined, [3, 1, 2, 4], false))).toEqual([...MOVES, 'Show Lower'])
+  expect(labels(at(3, [2, 3, 4], undefined, [3, 1, 2, 4], false))).toEqual([
+    ...MOVES,
+    'Show Lower',
+    DELETE,
+  ])
   // Back to the role order would move role 3, which you may not move.
-  expect(labels(at(2, [2, 4], undefined, display, false))).toEqual(['Move Down', 'Show Lower'])
+  expect(labels(at(2, [2, 4], undefined, display, false))).toEqual([
+    'Move Down',
+    'Show Lower',
+    DELETE,
+  ])
   const calls: unknown[][] = []
   let after = 0
   useStore.setState({
@@ -136,4 +147,36 @@ test('a role deleted while its menu is open does not move', async () => {
   up?.action?.()
   await drain()
   expect(calls).toEqual([])
+})
+
+test('deleting a role asks first, and a role that limits a channel stays', async () => {
+  state()
+  const calls: unknown[][] = []
+  let after = 0
+  useStore.setState({
+    deleteRole: (...a: unknown[]) => {
+      calls.push(a)
+      return Promise.resolve()
+    },
+  })
+  items(at(3, [2, 3, 4], () => after++))
+    .find(i => i.label === DELETE)
+    ?.action?.()
+  const ask = useStore.getState().confirm
+  expect(ask?.title).toBe(DELETE)
+  expect(calls).toEqual([])
+  ask?.action('confirm')
+  await drain()
+  expect(calls).toEqual([['s', 3]])
+  expect(after).toBe(1)
+  useStore.setState({
+    servers: {
+      s: serverDetail('s', {
+        roles,
+        roles_version: 7,
+        role_limits: { held_above: [], channel_denies: [3], channel_grants: [] },
+      }),
+    },
+  })
+  expect(labels(at(3, [2, 3, 4]))).toEqual([...MOVES, ...SHOWN])
 })
