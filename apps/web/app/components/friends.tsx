@@ -985,23 +985,30 @@ function ProfileChoiceRow() {
   const options = profileOptions(settings)
   const line = profileChoiceLine(settings)
   if (!settings.profile_visibility) return null
+  const value = privacy ? shownProfileChoice(privacy.profile, settings) : undefined
   return (
-    <Stack gap="sm">
-      {options.length > 0 ? (
-        <Choice
-          label={label}
-          value={privacy ? shownProfileChoice(privacy.profile, settings) : undefined}
-          options={options}
-          onChange={profile => void setPrivacy({ profile })}
-        />
-      ) : (
-        <p className="text-sm text-on-surface">{label}</p>
-      )}
-      {line && <p className="text-sm text-on-surface-variant">{line}</p>}
-      <p className="text-xs text-on-surface-variant">
-        Your name still shows next to your messages.
-      </p>
-    </Stack>
+    <SettingRow
+      title={label}
+      control={
+        options.length > 0 && (
+          <Chips
+            label={label}
+            value={value}
+            options={options}
+            onChange={profile => void setPrivacy({ profile })}
+            disabled={value === undefined}
+          />
+        )
+      }
+      notes={
+        <>
+          {line && <p className="text-xs text-on-surface-variant">{line}</p>}
+          <p className="text-xs text-on-surface-variant">
+            Your name still shows next to your messages.
+          </p>
+        </>
+      }
+    />
   )
 }
 
