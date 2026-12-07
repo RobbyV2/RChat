@@ -2,7 +2,10 @@
 
 import { useMemo, type ReactNode } from 'react'
 import { EyeOff } from 'lucide-react'
-import { serverName } from '../lib/names'
+import { roomName, serverName } from '../lib/names'
+import { useP2p, useP2pApp } from '../lib/client/p2p_react'
+import { ownsP2pServer } from '../lib/p2p/server/types'
+import type { LocalNotice } from '../lib/p2p/server/notices'
 import { inChannel, unseenNotices } from '../lib/only_you'
 import { useStore } from '../lib/store'
 import { Button } from './controls'
@@ -63,15 +66,28 @@ export function ChannelOnlyYou({ channelId }: { channelId: number }) {
   )
 }
 
-// The inbox's notices: every unseen reply only you see, with its server, and Open to go to its
-// channel. `onOpen` runs after going there.
+const NO_PEER: Readonly<Record<string, readonly LocalNotice[]>> = {}
+
+// The inbox's notices: every unseen reply only you see, hosted and from the P2P servers of the
+// identity shown, with its server, and Open to go to its channel. `onOpen` runs after going there.
 export function InboxNotices({ onOpen }: { onOpen?: () => void }) {
   const onlyYou = useStore(s => s.onlyYou)
   const servers = useStore(s => s.me?.servers)
   const dismiss = useStore(s => s.dismissNotices)
   const openChannel = useStore(s => s.openChannel)
+  const identity = useP2pApp()
+  const peerKept = useP2p(s => s.onlyYou ?? NO_PEER)
+  const rooms = useP2p(s => s.servers)
   const rows = useMemo(() => unseenNotices(onlyYou), [onlyYou])
-  if (!rows.length) return null
+  const peerRows = useMemo(
+    () =>
+      Object.entries(peerKept)
+        .flatMap(([room, kept]) => kept.map(n => ({ room, n })))
+        .sort((a, b) => a.n.at - b.n.at)
+        .slice(-20),
+    [peerKept]
+  )
+  if (!rows.length && !peerRows.length) return null
   return (
     <Surface tone="plain" radius="none" border="bottom" pad="md" inset="bar" place="shrink-0">
       <Stack gap="sm" data-inbox-notices>
@@ -97,6 +113,27 @@ export function InboxNotices({ onOpen }: { onOpen?: () => void }) {
             />
           )
         })}
+        {identity &&
+          peerRows.map(({ room, n }) => {
+            const v = rooms[room]
+            const own = !!v && ownsP2pServer(v, identity.useP2p.getState().me)
+            return (
+              <OnlyYouRow
+                key={`${room}/${n.id}`}
+                text={n.text}
+                from={v ? <Name of={roomName(v.name, own)} look="truncate" /> : undefined}
+                onDismiss={() => identity.p2pServer.dismissOnlyYou(room, n.id)}
+                onOpen={
+                  v
+                    ? () => {
+                        void identity.p2pServer.open(room, n.channel)
+                        onOpen?.()
+                      }
+                    : undefined
+                }
+              />
+            )
+          })}
       </Stack>
     </Surface>
   )
