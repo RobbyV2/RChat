@@ -295,20 +295,29 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
     let mut lossy = epoch.borrow_and_update().lossy;
     let settings = Settings::cached(&state.read()).await;
     let account = match &token {
-        Some(token) => match socket_account(&state.read(), &state.limits, token).await {
-            Ok(account) => account,
-            Err(e) => return refuse(e),
-        },
+        Some(token) => {
+            match socket_account(&state.read(), &state.limits, &state.clock, token).await {
+                Ok(account) => account,
+                Err(e) => return refuse(e),
+            }
+        }
         None => SocketAccount::Missing,
     };
-    let (username, is_site_admin, since, password_expires) = match account {
+    let (username, is_site_admin, since, password_expires, session_ends) = match account {
         SocketAccount::Open {
             username,
             is_site_admin,
             since,
             password_expires,
-        } => (Some(username), is_site_admin, Some(since), password_expires),
-        SocketAccount::Missing => (None, false, None, None),
+            session_ends,
+        } => (
+            Some(username),
+            is_site_admin,
+            Some(since),
+            password_expires,
+            session_ends,
+        ),
+        SocketAccount::Missing => (None, false, None, None, None),
         SocketAccount::Restricted => {
             let _ = socket.send(close_frame(CLOSE_PASSWORD_CHANGE)).await;
             return;
@@ -324,7 +333,15 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
         state.hub.listen(conn, &[Topic::User(user.clone())]);
         // Once listening, read presence and the credential from the primary together. A later
         // presence change or revocation arrives through the account's subscription.
-        let row = match socket_session(&crate::ws::LAYER, &state.db, &state.limits, token).await {
+        let row = match socket_session(
+            &crate::ws::LAYER,
+            &state.db,
+            &state.limits,
+            state.clock.unix(),
+            token,
+        )
+        .await
+        {
             Ok(Some(row)) => row,
             Ok(None) => return,
             Err(e) => return refuse(e),
@@ -376,6 +393,8 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
     }
     access.since = since;
     access.password_expires = password_expires;
+    access.session_ends = session_ends;
+    access.clock = state.clock.clone();
     access.reading = Some((settings.server_joining, settings.public_reading));
     access.member_lists = Some(settings.member_lists);
     access.password_change = Some(settings.password_change);
@@ -408,10 +427,14 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
     }
     access.sync(&state.hub, conn);
     loop {
-        let until_expiry = access.password_expires.map(|at| {
-            let epoch = std::time::Duration::from_millis(state.clock.unix_ms().max(0) as u64);
-            std::time::Duration::from_secs(at.max(0) as u64).saturating_sub(epoch)
-        });
+        let until_expiry = [access.password_expires, access.session_ends]
+            .into_iter()
+            .flatten()
+            .min()
+            .map(|at| {
+                let epoch = std::time::Duration::from_millis(state.clock.unix_ms().max(0) as u64);
+                std::time::Duration::from_secs(at.max(0) as u64).saturating_sub(epoch)
+            });
         if until_expiry == Some(std::time::Duration::ZERO) {
             match access.token_live(&state.db, &state.limits).await {
                 Ok(true) => continue,

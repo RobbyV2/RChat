@@ -2775,25 +2775,25 @@ pub(crate) async fn socket_session(
     _: &crate::ws::Layer,
     db: &Db,
     limits: &crate::limits::Limits,
+    now: i64,
     token: &str,
 ) -> sqlx::Result<Option<AnyRow>> {
-    token_row(db, limits, token).await
+    token_row(db, limits, now, token).await
 }
 
-/// The account row (`users.*`, plus the session's `session_created_at`) holding session
-/// `token`, `None` when no live account has it. REST sign-in and the realtime sign-in and
-/// session checks all use it. Never answers a client.
-/// The account row of session `token`, with `session_created_at`: `None` for an unknown
-/// token, an account being deleted, or a session past `SESSION_MAX_AGE_SECS` or idle past
-/// `SESSION_IDLE_SECS`.
+/// The account row of session `token` at `now`, with `session_created_at` and
+/// `session_used_at`: `None` for an unknown token, an account being deleted, or a session past
+/// `SESSION_MAX_AGE_SECS` or idle past `SESSION_IDLE_SECS`. REST sign-in and the realtime
+/// sign-in and session checks all use it. Never answers a client.
 async fn token_row(
     db: &Db,
     limits: &crate::limits::Limits,
+    now: i64,
     token: &str,
 ) -> sqlx::Result<Option<AnyRow>> {
-    let (born_after, used_after) = limits.session_cutoffs(crate::db::now());
+    let (born_after, used_after) = limits.session_cutoffs(now);
     sqlx::query(
-        "SELECT u.*, t.created_at AS session_created_at, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE t.token = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
+        "SELECT u.*, t.created_at AS session_created_at, t.last_used_at AS session_used_at, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE t.token = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
     )
     .bind(crate::db::secret_key(token))
     .bind(born_after)
@@ -2854,7 +2854,7 @@ pub(crate) async fn session_for_token(
 /// password. Only the request extractors call it, and they refuse such a session everywhere
 /// outside `RESTRICTED_MAY`.
 async fn any_session(state: &AppState, token: &str) -> Result<Option<(User, i64)>, ApiError> {
-    let row = token_row(&state.read(), &state.limits, token)
+    let row = token_row(&state.read(), &state.limits, state.clock.unix(), token)
         .await
         .map_err(auth_unavailable)?;
     if let Some(row) = &row {

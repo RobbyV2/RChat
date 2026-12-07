@@ -422,6 +422,11 @@ pub(super) struct Access {
     /// saw it.
     pub(super) password_change: Option<TempChange>,
     pub(super) password_expires: Option<i64>,
+    /// When the session's age or idle limit ends it unless it was used since
+    /// (`Limits::session_ends`), as the last check saw it.
+    pub(super) session_ends: Option<i64>,
+    /// The wall clock the session checks read (`AppState::clock`).
+    pub(super) clock: crate::clock::Clock,
     pub(super) restricted: bool,
     /// The app announced `e2ee1`: it gets the `e2ee_*` events.
     pub(super) e2ee: bool,
@@ -480,6 +485,8 @@ impl Access {
             reading: None,
             password_change: None,
             password_expires: None,
+            session_ends: None,
+            clock: crate::clock::Clock::system(),
             restricted: false,
             e2ee: false,
             e2ee_pace: Default::default(),
@@ -1096,11 +1103,14 @@ impl Access {
         let Some(token) = self.token.as_deref() else {
             return Ok(false);
         };
-        match socket_account(db, limits, token).await? {
+        match socket_account(db, limits, &self.clock, token).await? {
             SocketAccount::Open {
-                password_expires, ..
+                password_expires,
+                session_ends,
+                ..
             } => {
                 self.password_expires = password_expires;
+                self.session_ends = session_ends;
                 Ok(true)
             }
             SocketAccount::Restricted => {
@@ -1185,6 +1195,7 @@ pub(super) enum SocketAccount {
         is_site_admin: bool,
         since: i64,
         password_expires: Option<i64>,
+        session_ends: Option<i64>,
     },
     Restricted,
     Missing,
@@ -1193,11 +1204,17 @@ pub(super) enum SocketAccount {
 pub(super) async fn socket_account(
     db: &Db,
     limits: &Limits,
+    clock: &crate::clock::Clock,
     token: &str,
 ) -> sqlx::Result<SocketAccount> {
-    let Some(row) = socket_session(&crate::ws::LAYER, db, limits, token).await? else {
+    let Some(row) = socket_session(&crate::ws::LAYER, db, limits, clock.unix(), token).await?
+    else {
         return Ok(SocketAccount::Missing);
     };
+    let session_ends = limits.session_ends(
+        sqlx::Row::try_get(&row, "session_created_at")?,
+        sqlx::Row::try_get(&row, "session_used_at")?,
+    );
     let user = User::from_row(&row)?;
     if restricted(db, &user).await {
         Ok(SocketAccount::Restricted)
@@ -1208,6 +1225,7 @@ pub(super) async fn socket_account(
             is_site_admin,
             since: user.created_at,
             password_expires: user.temp.and_then(|temp| temp.expires_at),
+            session_ends,
         })
     }
 }

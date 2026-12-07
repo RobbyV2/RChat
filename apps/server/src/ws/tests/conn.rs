@@ -297,6 +297,74 @@ async fn silent_sockets_close_and_addresses_are_capped() {
 }
 
 #[tokio::test]
+async fn open_sockets_close_when_their_session_ages_out_or_idles() {
+    const T: i64 = 1_000_000;
+    let (state, path) = crate::api::test_util::temp_state("ws_session_limits").await;
+    let clock = crate::clock::Clock::fixed(T);
+    let state = state
+        .with_clock(clock.clone())
+        .with_limits(std::sync::Arc::new(crate::limits::Limits {
+            session_max_age_secs: 3600,
+            session_idle_secs: 300,
+            ..crate::limits::Limits::default()
+        }));
+    let addr = serve(&state).await;
+    add_user_row(&state.db, "alice").await;
+    for (token, created, used) in [
+        ("aged", T - 3600, T),
+        ("idle", T - 1000, T - 300),
+        ("used", T - 1000, T - 300),
+        ("fresh", T, T),
+    ] {
+        sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at) VALUES($1, 'alice', $2, $3)")
+            .bind(crate::db::secret_key(token))
+            .bind(created)
+            .bind(used)
+            .execute(&state.db)
+            .await
+            .expect("token");
+    }
+    let mut sockets = Vec::new();
+    for (i, token) in ["aged", "idle", "used", "fresh"].into_iter().enumerate() {
+        let mut ws = dial(addr, &format!("203.0.113.{}", 20 + i))
+            .await
+            .expect("dial");
+        send_auth(&mut ws, Some(token)).await;
+        sockets.push(ws);
+    }
+    until(|| state.hub.is_online_anywhere("alice")).await;
+    for ws in &mut sockets {
+        assert_eq!(closed_with(ws, Duration::from_millis(200)).await, None);
+    }
+    sqlx::query("UPDATE tokens SET last_used_at = $1 WHERE token = $2")
+        .bind(T + 1)
+        .bind(crate::db::secret_key("used"))
+        .execute(&state.db)
+        .await
+        .expect("use");
+    clock.advance(2);
+    let ceiling = Duration::from_secs(30);
+    let [aged, idle, used, fresh] = &mut sockets[..] else {
+        panic!("four sockets")
+    };
+    assert!(
+        closed_with(aged, ceiling).await.is_some(),
+        "past SESSION_MAX_AGE_SECS"
+    );
+    assert!(
+        closed_with(idle, ceiling).await.is_some(),
+        "past SESSION_IDLE_SECS"
+    );
+    assert_eq!(
+        closed_with(used, Duration::from_millis(1500)).await,
+        None,
+        "a session used again stays"
+    );
+    assert_eq!(closed_with(fresh, Duration::from_millis(50)).await, None);
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
 async fn a_recovery_closes_the_sockets_of_old_sessions() {
     use crate::api::test_util::{PHRASE_KEY, phrase_sign};
     let (state, path, addr) = live("ws_recovery").await;

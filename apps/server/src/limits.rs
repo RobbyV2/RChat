@@ -1602,6 +1602,22 @@ impl Limits {
 
     /// The oldest creation time and the oldest last use a session may have at `now` (Unix
     /// seconds): `SESSION_MAX_AGE_SECS` and `SESSION_IDLE_SECS`, `i64::MIN` for no limit.
+    /// The first second a session made at `created_at` and last used at `used_at` is past
+    /// `SESSION_MAX_AGE_SECS` or `SESSION_IDLE_SECS`, unless it is used again first. `None`
+    /// without either limit.
+    pub fn session_ends(&self, created_at: i64, used_at: Option<i64>) -> Option<i64> {
+        let after =
+            |from: i64, secs: i64| (secs > 0).then(|| from.saturating_add(secs).saturating_add(1));
+        let used = used_at.map_or(created_at, |used| used.max(created_at));
+        [
+            after(created_at, self.session_max_age_secs),
+            after(used, self.session_idle_secs),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+
     pub fn session_cutoffs(&self, now: i64) -> (i64, i64) {
         let cutoff = |secs: i64| match secs {
             0 => i64::MIN,
