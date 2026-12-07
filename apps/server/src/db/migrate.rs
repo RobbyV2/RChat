@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{AnyConnection, Row};
 
 use super::indexes::{ONLINE_INDEXES, build_inline, create_indexes};
-use super::schema::{POSTGRES_SCHEMA, POSTGRES_TRIGGERS, SQLITE_SCHEMA, SQLITE_TRIGGERS};
+use super::schema::{POSTGRES_TRIGGERS, SQLITE_TRIGGERS, schema};
 use super::secrets::secret_key;
 use super::{BUILTIN_STATE, NO_EXTRA_HASH, now};
 use crate::api::access::perms::{PRE_REPORT_PERMS, PRE_SPLIT_PERMS, Perm};
@@ -837,11 +837,7 @@ pub(super) async fn init_schema(
     ring: Option<&Ring>,
     supplied: Supplied,
 ) -> anyhow::Result<ConfigStart> {
-    let schema = match is_sqlite {
-        true => SQLITE_SCHEMA,
-        false => POSTGRES_SCHEMA,
-    };
-    let (tables, rest): (Vec<&str>, Vec<&str>) = schema
+    let (tables, rest): (Vec<&str>, Vec<&str>) = schema(is_sqlite)
         .split(';')
         .map(str::trim)
         .filter(|s| !s.is_empty())

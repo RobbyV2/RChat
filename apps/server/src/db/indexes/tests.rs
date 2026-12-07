@@ -2,7 +2,7 @@ use sqlx::{AnyConnection, Connection, Row};
 
 use super::super::migrate::late_indexes;
 use super::super::pool::{close, open_started, temp_db_path};
-use super::super::schema::{POSTGRES_SCHEMA, SQLITE_SCHEMA};
+use super::super::schema::schema;
 use super::*;
 use crate::api::test_util::pg_temp;
 
@@ -1216,7 +1216,7 @@ fn created_indexes(sql: &str) -> Vec<(String, String)> {
 
 #[test]
 fn new_indexes_on_big_tables_are_online_indexes() {
-    let inline: Vec<(String, String)> = [SQLITE_SCHEMA, POSTGRES_SCHEMA]
+    let inline: Vec<(String, String)> = [schema(true), schema(false)]
         .into_iter()
         .map(str::to_string)
         .chain([late_indexes(true).join(";"), late_indexes(false).join(";")])

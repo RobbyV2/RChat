@@ -12238,3 +12238,48 @@ async fn message_expiry_is_added_to_an_old_database_and_keeps_its_messages() {
     })
     .await;
 }
+
+/// The columns of every table of the schema, as a fresh database of either kind has them.
+async fn schema_columns(db: &Db) -> Vec<(String, Vec<String>)> {
+    let sql = match is_sqlite(db) {
+        true => "SELECT name FROM pragma_table_info($1) ORDER BY name",
+        false => {
+            "SELECT CAST(column_name AS TEXT) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 ORDER BY column_name"
+        }
+    };
+    let mut out = Vec::new();
+    for table in schema(true)
+        .split(';')
+        .filter_map(|stmt| stmt.trim().strip_prefix("CREATE TABLE IF NOT EXISTS "))
+        .filter_map(|rest| rest.split('(').next())
+    {
+        let columns: Vec<String> = sqlx::query_scalar(sql)
+            .bind(table)
+            .fetch_all(db)
+            .await
+            .expect("columns");
+        assert!(!columns.is_empty(), "{table} exists");
+        out.push((table.to_string(), columns));
+    }
+    out
+}
+
+#[tokio::test]
+async fn both_databases_get_the_same_tables_and_columns() {
+    let seen = std::sync::Mutex::new(Vec::new());
+    on_each_database("same_schema", |url| {
+        let seen = &seen;
+        async move {
+            let db = open(Some(&url)).await.expect("open");
+            let columns = schema_columns(&db).await;
+            seen.lock().expect("seen").push(columns);
+            close(&db).await;
+        }
+    })
+    .await;
+    let seen = seen.into_inner().expect("seen");
+    assert!(seen[0].len() > 100, "{}", seen[0].len());
+    if let [sqlite, postgres] = seen.as_slice() {
+        assert_eq!(sqlite, postgres);
+    }
+}
