@@ -131,5 +131,99 @@ export const measure = (page: Page) =>
             : null,
       })
     }
+    // Group headings: the room between the text of a heading and the block above it, and the
+    // block under it. A heading that is the first thing in a padded box or beside something has
+    // no block above it.
+    const inFlow = (el: Element) => {
+      const k = getComputedStyle(el)
+      return (
+        visible(el) &&
+        k.display !== 'contents' &&
+        k.position !== 'absolute' &&
+        k.position !== 'fixed'
+      )
+    }
+    const sibling = (el: Element, way: 'previousElementSibling' | 'nextElementSibling') => {
+      for (let s = el[way]; s; s = s[way]) {
+        const r = s.getBoundingClientRect()
+        if (inFlow(s) && r.height > 0) return r
+      }
+      return null
+    }
+    const near = (el: Element, way: 'previousElementSibling' | 'nextElementSibling') => {
+      for (let at: Element = el; at.parentElement && at !== document.body; at = at.parentElement) {
+        const r = sibling(at, way)
+        if (r) return r
+        const p = at.parentElement
+        const pc = getComputedStyle(p)
+        const padded =
+          parseFloat(way === 'previousElementSibling' ? pc.paddingTop : pc.paddingBottom) > 0 ||
+          parseFloat(way === 'previousElementSibling' ? pc.borderTopWidth : pc.borderBottomWidth) >
+            0
+        if (padded || pc.overflowY !== 'visible' || p.matches('[role=dialog],dialog,main'))
+          return null
+      }
+      return null
+    }
+    for (const el of document.querySelectorAll('h2,h3,h4,h5,h6,p,span,div,legend')) {
+      const cs = getComputedStyle(el)
+      const caps = cs.textTransform === 'uppercase' && !!ownText(el) && cs.display === 'block'
+      if (!caps && !el.matches('h2,h3,h4,h5,h6')) continue
+      if (!visible(el) || el.closest('button,a,[role=button],[role=tab],[role=option]')) continue
+      const r = el.getBoundingClientRect()
+      if (r.height === 0) continue
+      const top = r.top + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth)
+      const bottom = r.bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.borderBottomWidth)
+      const before = near(el, 'previousElementSibling')
+      if (!before || before.bottom > top + 1) continue
+      const after = near(el, 'nextElementSibling')
+      audit.push({
+        label: describe(el),
+        surface: false,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        gap: null,
+        centers: null,
+        heading: {
+          above: top - before.bottom,
+          below: after && after.top >= bottom - 1 ? after.top - bottom : null,
+        },
+      })
+    }
+    // A radio or check at the start of a row: how far its center is from the middle of the
+    // first line of the row's text.
+    for (const el of document.querySelectorAll(
+      'input[type=radio],input[type=checkbox],[role=radio],[role=checkbox]'
+    )) {
+      if (ownText(el) || (el as HTMLElement).innerText?.trim()) continue
+      // A button that draws its box inside its own padding is measured by that box.
+      const drawn = [...el.querySelectorAll('*')].find(
+        d => parseFloat(getComputedStyle(d).borderTopWidth) > 0
+      )
+      const box = (drawn ?? el).getBoundingClientRect()
+      if (box.width === 0 || box.height === 0) continue
+      if (!el.checkVisibility({ visibilityProperty: true })) continue
+      let row: Element | null = el.closest('label')
+      for (let up = el.parentElement, i = 0; !row && up && i < 4; up = up.parentElement, i++)
+        if ((up as HTMLElement).innerText?.trim()) row = up
+      if (!row) continue
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+      let line: DOMRect | null = null
+      for (let t = walker.nextNode(); t && !line; t = walker.nextNode()) {
+        if (!t.textContent?.trim() || el.contains(t) || !t.parentElement) continue
+        if (!t.parentElement.checkVisibility({ opacityProperty: true })) continue
+        const range = document.createRange()
+        range.selectNodeContents(t)
+        line = range.getClientRects()[0] ?? null
+      }
+      if (!line || box.right > line.left + 1) continue
+      audit.push({
+        label: describe(row),
+        surface: false,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        gap: null,
+        centers: null,
+        mark: { offset: (box.top + box.bottom) / 2 - (line.top + line.bottom) / 2 },
+      })
+    }
     return { layout, audit, frame: { width: innerWidth, height: innerHeight, safe } }
   })

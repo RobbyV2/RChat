@@ -3,7 +3,9 @@
 // screen and dialog on a desktop and a phone, in the dark and the light theme, and fails on
 // overflow, overlap and safe-area faults (lib/layout_check.ts) and on spacing faults: unevenly
 // padded surfaces, gaps and padding off the spacing scale, centered rows whose children do not
-// share one center line (lib/layout_audit.ts). SCENES=a,b runs only those scenes.
+// share one center line, group headings as close to the block above them as to their own rows,
+// and radios or checks off the middle of their row's first line (lib/layout_audit.ts).
+// SCENES=a,b runs only those scenes.
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
 import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'

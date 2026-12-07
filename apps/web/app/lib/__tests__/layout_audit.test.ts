@@ -2,7 +2,14 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { SPACES } from '../layout'
-import { SCALE_PX, auditIssues, describeAudit, type AuditNode, lines } from '../layout_audit'
+import {
+  HEADING_ROOM_PX,
+  SCALE_PX,
+  auditIssues,
+  describeAudit,
+  type AuditNode,
+  lines,
+} from '../layout_audit'
 
 const css = readFileSync(fileURLToPath(new URL('../../globals.css', import.meta.url)), 'utf8')
 
@@ -68,4 +75,28 @@ test('a row that wraps is checked line by line', () => {
     }),
   ])
   expect(issue).toEqual({ kind: 'misaligned', label: 'chips', spread: 4 })
+})
+
+test('a group heading needs more room above it than under it, and at least the least room', () => {
+  const heading = (above: number, below: number | null) =>
+    auditIssues([node({ label: 'h2 "ALL SERVERS"', heading: { above, below } })])
+  expect(heading(24, 8)).toEqual([])
+  expect(heading(16, null)).toEqual([])
+  expect(heading(0, 8).map(describeAudit)).toEqual([
+    'h2 "ALL SERVERS" is a group heading 0px under the block above it',
+  ])
+  expect(heading(8, 8).map(i => i.kind)).toEqual(['flush-heading'])
+  expect(heading(16, 16).map(i => i.kind)).toEqual(['flush-heading'])
+  expect(heading(HEADING_ROOM_PX - 2, null).map(i => i.kind)).toEqual(['flush-heading'])
+})
+
+test('a radio or check off the middle of its first line is found, either way', () => {
+  expect(auditIssues([node({ mark: { offset: 0.8 } })])).toEqual([])
+  expect(auditIssues([node({ mark: { offset: -1.4 } })])).toEqual([])
+  const [up] = auditIssues([node({ label: 'label "Full address"', mark: { offset: -3 } })])
+  expect(describeAudit(up)).toBe(
+    'label "Full address" has its control 3px above the middle of its first line'
+  )
+  const [down] = auditIssues([node({ label: 'label', mark: { offset: 2.5 } })])
+  expect(down).toEqual({ kind: 'off-first-line', label: 'label', offset: 2.5 })
 })
