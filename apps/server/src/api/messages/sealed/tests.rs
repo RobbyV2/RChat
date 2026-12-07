@@ -208,6 +208,55 @@ async fn corpus_in_both(state: &AppState, seed: u64) -> (Vec<String>, Vec<String
 }
 
 #[tokio::test]
+async fn encrypted_search_shares_one_connection_with_another_request() {
+    use crate::api::access::subjects_walk::serve;
+    use crate::api::test_util::each_db_one_connection;
+
+    for (state, temp) in each_db_one_connection("single_search").await {
+        let db = &state.db;
+        assert_eq!(state.read().options().get_max_connections(), 1);
+        assert_eq!(db.options().get_max_connections(), 1);
+        let (sealed, plain) = two_places(&state).await;
+        crate::db::NewUser::plain("alice").add(db).await;
+        sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, 'alice', $2)")
+            .bind(crate::db::secret_key("alice-session"))
+            .bind(state.clock.unix())
+            .execute(db)
+            .await
+            .expect("session");
+        let id = send(&state, sealed, "find the sealed needle").await;
+        if is_sqlite(db) {
+            crate::db::build_channel_index(db).await.expect("index");
+            assert!(crate::db::has_channel_index(db).await.expect("ready"));
+        }
+        state
+            .crypt
+            .rotate(db, crate::crypt::Purpose::Search)
+            .await
+            .expect("rotate")
+            .expect("new search key");
+        state.crypt.forget_data_keys();
+        let (base, server) = serve(&state).await;
+        let client = reqwest::Client::new();
+        let request = client
+            .get(format!("{base}/api/v1/search?q=needle"))
+            .bearer_auth("alice-session");
+        let (response, _) = tokio::join!(request.send(), send(&state, plain, "other work"));
+        let response = response.expect("search");
+        let status = response.status();
+        let body: serde_json::Value =
+            serde_json::from_str(&response.text().await.expect("response")).expect("JSON");
+        assert_eq!(status, reqwest::StatusCode::OK, "{body}");
+        assert_eq!(body.as_array().expect("matches").len(), 1);
+        assert_eq!(body[0]["message"]["id"], id);
+        assert_eq!(body[0]["message"]["content"], "find the sealed needle");
+        server.abort();
+        let _ = server.await;
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
 async fn keyed_search_finds_what_plain_search_finds() {
     for (state, temp) in each_db_keyed("keyed_search").await {
         let db = &state.db;

@@ -63,22 +63,24 @@ impl Grams {
     /// The keyers of `channels` under the stored `search` key (set 0), and while a rotation of
     /// that key has messages left under the keys it replaces, under each of those (sets 1 on).
     pub async fn every_of_channels(
-        db: &Db,
+        ring: &Ring,
+        conn: &mut sqlx::AnyConnection,
         channels: impl IntoIterator<Item = i64>,
     ) -> anyhow::Result<Vec<(i64, usize, Grams)>> {
         let channels: Vec<i64> = channels.into_iter().collect();
-        let mut out: Vec<(i64, usize, Grams)> = Grams::of_channels(db, channels.iter().copied())
-            .await?
-            .into_iter()
-            .map(|(channel, keyer)| (channel, 0, keyer))
-            .collect();
-        let ring = crate::db::ring(db);
+        let mut out = Vec::new();
+        if let Some((id, dek)) = ring.stored_data_key_on(conn, Purpose::Search).await? {
+            out.extend(channels.iter().map(|channel| {
+                let key = ring.subkeys.get(id, &dek, &Scope::Channel(*channel).key());
+                (*channel, 0, Grams::new(key))
+            }));
+        }
         if !ring.rotating(Purpose::Search) {
             return Ok(out);
         }
         let mut set = 0;
-        for id in ring.retiring_ids(db, Purpose::Search).await? {
-            let Some((Purpose::Search, dek)) = ring.key_by_id(db, id).await? else {
+        for id in ring.retiring_ids_on(conn, Purpose::Search).await? {
+            let Some((Purpose::Search, dek)) = ring.key_by_id_on(conn, id).await? else {
                 continue;
             };
             set += 1;

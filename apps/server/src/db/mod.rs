@@ -61,7 +61,7 @@ pub use pool::{
 };
 #[cfg(test)]
 pub(crate) use pool::{
-    keyed_ring, open_keyed, open_keyed_scan, open_started, test_ring, test_sources,
+    keyed_ring, keyed_ring_with, open_keyed, open_started, test_ring, test_sources,
 };
 pub use schema::has_fts;
 #[cfg(test)]

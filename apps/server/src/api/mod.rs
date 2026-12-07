@@ -4135,31 +4135,46 @@ pub(crate) mod test_util {
     /// `each_db` on databases whose ring holds a root key, so encrypted storage can be turned
     /// on. The Postgres one has "every copy runs this build" confirmed.
     pub(crate) async fn each_db_keyed(tag: &str) -> Vec<(AppState, TempDb)> {
-        each_db_ringed(tag, false).await
+        each_db_ringed(tag, false, Default::default()).await
     }
 
     /// `each_db_keyed` with `SEARCH_SEALED=scan`.
     pub(crate) async fn each_db_scanning(tag: &str) -> Vec<(AppState, TempDb)> {
-        each_db_ringed(tag, true).await
+        each_db_ringed(tag, true, Default::default()).await
     }
 
-    async fn each_db_ringed(tag: &str, scan: bool) -> Vec<(AppState, TempDb)> {
-        let open = |url: Option<String>| async move {
-            match scan {
-                true => crate::db::open_keyed_scan(url.as_deref()).await,
-                false => crate::db::open_keyed(url.as_deref()).await,
-            }
+    pub(crate) async fn each_db_one_connection(tag: &str) -> Vec<(AppState, TempDb)> {
+        let limits = crate::limits::Limits {
+            database_read_connections: Some(1),
+            database_max_connections: Some(1),
+            database_acquire_timeout_secs: Some(2),
+            ..Default::default()
+        };
+        each_db_ringed(tag, false, limits).await
+    }
+
+    async fn each_db_ringed(
+        tag: &str,
+        scan: bool,
+        limits: crate::limits::Limits,
+    ) -> Vec<(AppState, TempDb)> {
+        let open = |url: String| {
+            let opts = crate::db::DbOptions {
+                limits: limits.clone(),
+                ring: Some(crate::db::keyed_ring_with(scan)),
+                controls: Some(Default::default()),
+                ..Default::default()
+            };
+            async move { crate::db::open_with(Some(&url), &opts).await }
         };
         let path = crate::db::temp_db_path(tag);
         let _ = std::fs::remove_file(&path);
         let mut opened = vec![(
-            open(path.to_str().map(str::to_owned))
-                .await
-                .expect("open db"),
+            open(path.display().to_string()).await.expect("open db"),
             TempDb::Sqlite(path),
         )];
         if let Some(temp) = pg_temp(tag).await {
-            let db = open(Some(temp.url.clone())).await.expect("open postgres");
+            let db = open(temp.url.clone()).await.expect("open postgres");
             sqlx::query("INSERT INTO settings(key, value) VALUES($1, $2)")
                 .bind(super::seal::COPIES)
                 .bind(env!("CARGO_PKG_VERSION"))

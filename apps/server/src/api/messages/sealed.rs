@@ -103,7 +103,8 @@ pub(super) async fn channels(
 /// the search key and 1 on for the keys a rotation replaces. `None` when no stream is of one,
 /// or the site has no search key.
 pub(super) async fn keyed_terms(
-    db: &Db,
+    ring: &crate::crypt::ring::Ring,
+    conn: &mut sqlx::AnyConnection,
     streams: &[Stream],
     sealed: &[i64],
     runs: &[String],
@@ -116,7 +117,7 @@ pub(super) async fn keyed_terms(
     if wanted.is_empty() || runs.is_empty() {
         return Ok(None);
     }
-    let keyers = Grams::every_of_channels(db, wanted)
+    let keyers = Grams::every_of_channels(ring, conn, wanted)
         .await
         .map_err(ApiError::internal)?;
     let mut terms = Vec::new();

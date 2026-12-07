@@ -4991,6 +4991,9 @@ async fn read_streams(
 /// each search key's terms (`set`) are walked on their own.
 /// A true phrase occurs in every required posting list of its representation, so each stream
 /// walks the list whose newest entry is oldest and none where a term is missing.
+const CANDIDATE_COLS: &str =
+    "m.id,m.content,m.author,m.created_at,CAST(m.media_id IS NOT NULL AS INTEGER)";
+
 fn walk_sql(short_spans: bool, keyed: bool) -> String {
     let short_spans = match short_spans {
         true => {
@@ -5015,7 +5018,7 @@ fn walk_sql(short_spans: bool, keyed: bool) -> String {
             SELECT id,stream,term,floor FROM ranked WHERE choice=1 AND id IS NOT NULL UNION ALL
             SELECT ({POSTING_NEXT}),h.stream,h.term,h.floor FROM hits h WHERE h.id IS NOT NULL
             ORDER BY 1 DESC LIMIT {})
-        SELECT h.id,m.content,m.author,m.created_at,CAST(m.media_id IS NOT NULL AS INTEGER),
+        SELECT {CANDIDATE_COLS},
             CAST({LIVE_AUTHOR} AS INTEGER),m.channel_id,m.body
         FROM hits h CROSS JOIN messages m WHERE m.id=h.id",FTS_BATCH*FTS_ROUNDS as i64)
 }
@@ -5040,20 +5043,18 @@ impl Needle {
     /// Whether the message `id` holds the text: its plain `content`, or its `record` opened.
     async fn found_in(
         &mut self,
-        db: &Db,
+        opener: &Opener,
         id: i64,
         channel: Option<i64>,
         author: &str,
         content: &str,
-        record: Option<Vec<u8>>,
+        record: Option<&[u8]>,
     ) -> sqlx::Result<bool> {
         let Some(record) = record else {
             return self.found(content).await;
         };
         let scope = SealScope::of(channel, None);
-        let opened =
-            crate::crypt::body::open_body(db, id, scope, author, Some(record), Parts::default())
-                .await?;
+        let opened = opener.message(id, scope, author, Some(record), Parts::default());
         Ok(!opened.unreadable && crate::crypt::grams::found(&opened.parts.content, &self.text))
     }
 
@@ -5083,7 +5084,7 @@ struct Work {
 /// the query's filters and containing its text.
 async fn findable(
     tx: &mut sqlx::AnyConnection,
-    db: &Db,
+    ring: &std::sync::Arc<crate::crypt::ring::Ring>,
     scope: &Scope,
     sq: &SearchQuery,
     needle: &mut Needle,
@@ -5092,13 +5093,20 @@ async fn findable(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let (sql, binds) = search_sql(db, scope, sq.clone(), Scan::Rows(ids), SEARCH_PAGE);
+    let (sql, binds) = scan_sql(
+        SearchBackend::SqliteFts,
+        scope,
+        sq.clone(),
+        Scan::Rows(ids),
+        SEARCH_PAGE,
+    );
     let rows = bind_all(
         bind_all(sqlx::query(sqlx::AssertSqlSafe(sql)), &scope.binds),
         &binds,
     )
     .fetch_all(&mut *tx)
     .await?;
+    let opener = Opener::on_rows(ring.clone(), tx, &rows, BODY_COL).await?;
     let mut found = Vec::with_capacity(rows.len());
     for row in rows {
         let record = row.try_get::<Option<Vec<u8>>, _>(BODY_COL)?;
@@ -5108,7 +5116,14 @@ async fn findable(
             row.try_get::<String, _>(4)?,
         );
         if needle
-            .found_in(db, id, channel, &author, row.try_get(5)?, record)
+            .found_in(
+                &opener,
+                id,
+                channel,
+                &author,
+                row.try_get(5)?,
+                record.as_deref(),
+            )
             .await?
         {
             found.push(row);
@@ -5126,14 +5141,32 @@ async fn findable(
 async fn channel_paged(
     db: &Db,
     scope: &Scope,
-    mut sq: SearchQuery,
+    sq: SearchQuery,
     text: &str,
     resume: Option<Pass>,
 ) -> Result<(Vec<SearchResult>, Option<SearchCursor>, Work), ApiError> {
-    use futures_util::TryStreamExt;
     let Some(bottom) = sq.after.unwrap_or(0).max(0).checked_add(1) else {
         return Ok((Vec::new(), None, Work::default()));
     };
+    let sealed = sealed::channels(db, db, scope, &sq).await?;
+    let ring = crate::db::ring(db);
+    let mut tx = db.begin().await?;
+    let (rows, next, work) =
+        channel_rows(&mut tx, &ring, scope, sq, text, (bottom, resume), &sealed).await?;
+    tx.commit().await?;
+    Ok((search_results(db, &rows).await?, next, work))
+}
+
+async fn channel_rows(
+    tx: &mut sqlx::AnyConnection,
+    ring: &std::sync::Arc<crate::crypt::ring::Ring>,
+    scope: &Scope,
+    mut sq: SearchQuery,
+    text: &str,
+    (bottom, resume): (i64, Option<Pass>),
+    sealed: &[i64],
+) -> Result<(Vec<AnyRow>, Option<SearchCursor>, Work), ApiError> {
+    use futures_util::TryStreamExt;
     let upper = sq
         .before
         .map_or(i64::MAX, |before| before.saturating_sub(1));
@@ -5161,7 +5194,6 @@ async fn channel_paged(
         .collect();
     let short_spans = !(text.is_ascii() && crate::db::has_long_span(text));
     let buckets: std::collections::BTreeSet<_> = keys.iter().map(|(_, bucket)| bucket).collect();
-    let sealed = sealed::channels(db, db, scope, &sq).await?;
     let runs = match sealed.is_empty() {
         true => Vec::new(),
         false => spread(crate::crypt::grams::windows(&crate::crypt::grams::fold(
@@ -5174,8 +5206,7 @@ async fn channel_paged(
     let mut skip = sq.offset.take().unwrap_or(0).clamp(0, SEARCH_OFFSET_MAX);
     let from = sq.from.as_ref().map(|s| s.to_lowercase());
     let budget = FTS_BATCH * FTS_ROUNDS as i64;
-    let mut tx = db.begin().await?;
-    let places = search_places(&mut tx, scope, &sq).await?;
+    let places = search_places(tx, scope, &sq).await?;
     let mut pass = match resume {
         Some(Pass { below, floor, held }) => {
             let floor = floor.max(bottom);
@@ -5183,7 +5214,7 @@ async fn channel_paged(
                 .into_iter()
                 .filter(|id| *id >= floor && *id <= upper)
                 .collect();
-            let held = findable(&mut tx, db, scope, &sq, &mut needle, held)
+            let held = findable(tx, ring, scope, &sq, &mut needle, held)
                 .await?
                 .iter()
                 .map(|row| row.try_get(0))
@@ -5200,7 +5231,7 @@ async fn channel_paged(
     };
     let low = pass.as_ref().map_or(bottom, reach);
     let below = pass.as_ref().map(|pass| pass.below);
-    let mut streams = read_streams(&mut tx, &sq, places, (low, upper), below, room + 1).await?;
+    let mut streams = read_streams(tx, &sq, places, (low, upper), below, room + 1).await?;
     // The newest id a stream this request leaves unread may hold.
     let ahead = streams.get(room).map(|stream| stream.head);
     streams.truncate(room);
@@ -5225,7 +5256,7 @@ async fn channel_paged(
             .collect::<Vec<_>>()
             .join(",")
     );
-    let keyed = sealed::keyed_terms(db, &streams, &sealed, &runs).await?;
+    let keyed = sealed::keyed_terms(ring, tx, &streams, sealed, &runs).await?;
     let mut read = 0;
     let mut ids = Vec::new();
     let mut last = 0;
@@ -5238,15 +5269,13 @@ async fn channel_paged(
             Some(keyed) => walk.bind(keyed),
             None => walk,
         };
-        let mut candidates = walk.fetch(&mut *tx);
-        while let Some(row) = candidates.try_next().await? {
+        let mut consider = async |row: &AnyRow, opener: &Opener| -> Result<bool, ApiError> {
             let id: i64 = row.try_get(0)?;
             if let Some(Pass { held, .. }) = &pass
                 && held.len() == page
                 && id < held[page - 1]
             {
-                settled = true;
-                break;
+                return Ok(true);
             }
             last = id;
             read += 1;
@@ -5258,12 +5287,12 @@ async fn channel_paged(
                 || (sq.narrow.has.contains(&narrow::HasKind::File)
                     && row.try_get::<i64, _>(4)? == 0)
             {
-                continue;
+                return Ok(false);
             }
-            let record = row.try_get::<Option<Vec<u8>>, _>(7)?;
+            let record = row.try_get::<Option<&[u8]>, _>(7)?;
             if !needle
                 .found_in(
-                    db,
+                    opener,
                     id,
                     row.try_get(6)?,
                     row.try_get(2)?,
@@ -5272,15 +5301,14 @@ async fn channel_paged(
                 )
                 .await?
             {
-                continue;
+                return Ok(false);
             }
             match &mut pass {
                 None if skip > 0 => skip -= 1,
                 None => {
                     ids.push(last);
                     if ids.len() == page {
-                        settled = true;
-                        break;
+                        return Ok(true);
                     }
                 }
                 Some(Pass { held, .. }) => {
@@ -5290,9 +5318,43 @@ async fn channel_paged(
                     held.truncate(page);
                     // The candidates come newest first: below a full page nothing can enter it.
                     if held.len() == page && last <= held[page - 1] {
+                        return Ok(true);
+                    }
+                }
+            }
+            Ok(false)
+        };
+        // A streaming statement borrows the connection. On a cold key, retain only
+        // the remaining ids, then open their records a page at a time on that connection.
+        let mut pending = Vec::new();
+        {
+            let mut candidates = walk.fetch(&mut *tx);
+            while let Some(row) = candidates.try_next().await? {
+                if pending.is_empty()
+                    && let Some(opener) = Opener::cached(ring, row.try_get(7)?)
+                {
+                    if consider(&row, &opener).await? {
                         settled = true;
                         break;
                     }
+                } else {
+                    pending.push(row.try_get::<i64, _>(0)?);
+                }
+            }
+        }
+        let sql = format!(
+            "SELECT {CANDIDATE_COLS},CAST({LIVE_AUTHOR} AS INTEGER),m.channel_id,m.body FROM json_each($1) j CROSS JOIN messages m WHERE m.id = j.value ORDER BY j.key"
+        );
+        'pending: for ids in pending.chunks(page) {
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(serde_json::to_string(ids).expect("message ids"))
+                .fetch_all(&mut *tx)
+                .await?;
+            let opener = Opener::on_rows(ring.clone(), tx, &rows, 7).await?;
+            for row in rows {
+                if consider(&row, &opener).await? {
+                    settled = true;
+                    break 'pending;
                 }
             }
         }
@@ -5309,7 +5371,6 @@ async fn channel_paged(
                 && ahead >= reach(&pass)
             {
                 pass.below = stream.head;
-                tx.commit().await?;
                 let next = SearchCursor {
                     before: sq.before,
                     skip,
@@ -5329,13 +5390,19 @@ async fn channel_paged(
     let rows = match (held, ids.is_empty()) {
         (_, true) => Vec::new(),
         (true, false) => {
-            let found = findable(&mut tx, db, scope, &sq, &mut needle, ids).await?;
+            let found = findable(tx, ring, scope, &sq, &mut needle, ids).await?;
             let skipped = found.len().min(usize::try_from(skip).unwrap_or(0));
             skip -= skipped as i64;
             found.into_iter().skip(skipped).collect()
         }
         (false, false) => {
-            let (sql, binds) = search_sql(db, scope, sq, Scan::Rows(ids), SEARCH_PAGE);
+            let (sql, binds) = scan_sql(
+                SearchBackend::SqliteFts,
+                scope,
+                sq,
+                Scan::Rows(ids),
+                SEARCH_PAGE,
+            );
             bind_all(
                 bind_all(sqlx::query(sqlx::AssertSqlSafe(sql)), &scope.binds),
                 &binds,
@@ -5344,13 +5411,12 @@ async fn channel_paged(
             .await?
         }
     };
-    tx.commit().await?;
     let next = before.map(|before| SearchCursor {
         before: Some(before),
         skip,
         pass: None,
     });
-    Ok((search_results(db, &rows).await?, next, heads))
+    Ok((rows, next, heads))
 }
 
 /// Searches run against `messages`, per database, for tests that count them.
@@ -5815,8 +5881,34 @@ async fn on_server(db: &Db, mut scope: Scope, server: &str) -> Result<Option<Sco
 }
 
 /// One search query under `scope`, with the binds that follow the scope's.
+#[derive(Clone, Copy)]
+enum SearchBackend {
+    SqliteFts,
+    SqliteLike,
+    Postgres,
+}
+
 fn search_sql(
     db: &Db,
+    scope: &Scope,
+    sq: SearchQuery,
+    scan: Scan,
+    limit: i64,
+) -> (String, Vec<Bind>) {
+    let backend = if is_sqlite(db) {
+        if has_fts(db) {
+            SearchBackend::SqliteFts
+        } else {
+            SearchBackend::SqliteLike
+        }
+    } else {
+        SearchBackend::Postgres
+    };
+    scan_sql(backend, scope, sq, scan, limit)
+}
+
+fn scan_sql(
+    backend: SearchBackend,
     scope: &Scope,
     sq: SearchQuery,
     scan: Scan,
@@ -5840,7 +5932,8 @@ fn search_sql(
         Scan::Window(lo, hi) | Scan::Sealed { lo, hi, .. } => (lo, hi),
         Scan::All | Scan::ChannelText | Scan::Rows(_) => (i64::MIN, before.unwrap_or(i64::MAX)),
     };
-    let pg_sealed = matches!(scan, Scan::Sealed { .. }) && !is_sqlite(db);
+    let pg_sealed =
+        matches!(scan, Scan::Sealed { .. }) && matches!(backend, SearchBackend::Postgres);
     let pg_channels = matches!(scan, Scan::ChannelText) || pg_sealed;
     let mut place = scope.place();
     let mut conds = match pg_channels {
@@ -5896,7 +5989,9 @@ fn search_sql(
         }
         (_, None) => {}
         (Scan::All | Scan::Window(_, _), Some(text)) => {
-            match text.chars().count() >= FTS_MIN_CHARS && has_fts(db) {
+            match text.chars().count() >= FTS_MIN_CHARS
+                && matches!(backend, SearchBackend::SqliteFts)
+            {
                 true => {
                     binds.push(Bind::S(fts_phrase(text)));
                     binds.push(Bind::I(lo));

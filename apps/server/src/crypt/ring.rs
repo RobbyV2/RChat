@@ -1284,11 +1284,20 @@ impl Ring {
 
     /// The retiring data keys of `purpose`.
     pub async fn retiring_ids(&self, db: &Db, purpose: Purpose) -> sqlx::Result<Vec<u32>> {
+        self.retiring_ids_on(&mut *db.acquire().await?, purpose)
+            .await
+    }
+
+    pub(crate) async fn retiring_ids_on(
+        &self,
+        conn: &mut AnyConnection,
+        purpose: Purpose,
+    ) -> sqlx::Result<Vec<u32>> {
         let ids: Vec<i64> = sqlx::query_scalar(
             "SELECT id FROM data_keys WHERE purpose = $1 AND state = 'retiring' ORDER BY id",
         )
         .bind(purpose.name())
-        .fetch_all(db)
+        .fetch_all(conn)
         .await?;
         Ok(ids
             .into_iter()

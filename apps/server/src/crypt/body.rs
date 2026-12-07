@@ -211,6 +211,18 @@ pub struct Opener {
 }
 
 impl Opener {
+    /// An opener for a row that can be read while a query is streaming on its connection.
+    pub(crate) fn cached(ring: &Arc<Ring>, record: Option<&[u8]>) -> Option<Self> {
+        if let Some(id) = record
+            .and_then(|bytes| header(bytes).ok())
+            .map(|h| h.key_id)
+            && ring.held(id).is_none()
+        {
+            return None;
+        }
+        Some(Self { ring: ring.clone() })
+    }
+
     /// An opener for `rows`, whose column `at` is a `body`.
     pub async fn of_rows(db: &Db, rows: &[sqlx::any::AnyRow], at: usize) -> sqlx::Result<Opener> {
         let records = records(rows, at)?;
