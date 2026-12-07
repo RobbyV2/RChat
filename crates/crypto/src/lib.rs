@@ -10,6 +10,7 @@ pub mod hash;
 pub mod hpke;
 pub mod kdf;
 pub mod kem;
+pub mod pairing;
 pub mod pinned;
 pub mod random;
 pub mod sig;

@@ -26,6 +26,54 @@ export interface Decapsulator {
   free(): void
 }
 
+// The new device's side of a move pairing, before the old device answers. `answer` uses it up.
+export interface MoveOffer {
+  hello(): Bytes
+  fingerprint(): Bytes
+  answer(origin: string, slot: string, reply: Uint8Array): MoveChecked
+  free(): void
+}
+
+// The old device's side of a move pairing. `reveal` uses it up.
+export interface MoveJoin {
+  reply(): Bytes
+  reveal(origin: string, slot: string, reveal: Uint8Array): MoveChecked
+  free(): void
+}
+
+// Either side once the digits are known. `paired` uses it up.
+export interface MoveChecked {
+  digits(): string
+  reveal(): Bytes
+  confirm(): Bytes
+  paired(theirs: Uint8Array): MovePaired
+  free(): void
+}
+
+export interface MovePaired {
+  role(): number
+  export(): Bytes
+  tag(origin: string, username: string): Bytes
+  redeemSigner(origin: string, username: string): Signer
+  secretFor(label: string): Bytes
+  link(): MoveLinking
+  linkWith(nonce: Uint8Array): MoveLinking
+  free(): void
+}
+
+export interface MoveLinking {
+  frame(): Bytes
+  finish(theirs: Uint8Array): MoveLink
+  free(): void
+}
+
+export interface MoveLink {
+  seal(plain: Uint8Array, last: boolean): Bytes
+  open(frame: Uint8Array): Bytes
+  ended(): boolean
+  free(): void
+}
+
 // SHA-256 of data that arrives in parts. `finish` ends it.
 export interface Sha256Stream {
   update(data: Uint8Array): void
@@ -80,6 +128,21 @@ export interface CryptoModule {
   ): Bytes
   randomBytes(len: number): Bytes
   Sha256: new () => Sha256Stream
+  MoveOffer: {
+    new (): MoveOffer
+    fromParts(seed: Uint8Array, nonce: Uint8Array): MoveOffer
+  }
+  MoveJoin: {
+    new (hello: Uint8Array, scanned?: Uint8Array | null): MoveJoin
+    withParts(
+      hello: Uint8Array,
+      scanned: Uint8Array | null | undefined,
+      randomness: Uint8Array,
+      nonce: Uint8Array
+    ): MoveJoin
+  }
+  MovePaired: { restore(bytes: Uint8Array): MovePaired }
+  moveRedeemMessage(origin: string, grant: string, tag: Uint8Array): Bytes
 }
 
 export const cryptoModule = (from: string) => builtModule<CryptoModule>(from, CRYPTO_MODULE)

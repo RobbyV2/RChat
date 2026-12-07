@@ -6,6 +6,7 @@ use rchat_crypto::aead::{self, Aead};
 use rchat_crypto::cache::Cache;
 use rchat_crypto::hash::{self, Hash};
 use rchat_crypto::kem::{DecapsulationKey, EncapsulationKey};
+use rchat_crypto::pairing::{self, Checked, Join, Link, Linking, Offer, Paired};
 use rchat_crypto::pinned::{self, Pinned, Upgrade};
 use rchat_crypto::sig::{Signature, SigningKey, VerifyingKey};
 use rchat_crypto::suite::SUITES;
@@ -360,6 +361,197 @@ impl Sha256 {
     pub fn finish(self) -> Vec<u8> {
         self.0.finish().to_vec()
     }
+}
+
+fn nonce(bytes: &[u8]) -> Result<[u8; pairing::NONCE_LEN], JsError> {
+    bytes.try_into().map_err(|_| refused(Error::Length))
+}
+
+/// The new device's side of a move pairing, before the old device answers.
+#[wasm_bindgen]
+pub struct MoveOffer(Offer);
+
+#[wasm_bindgen]
+impl MoveOffer {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Result<MoveOffer, JsError> {
+        Offer::new().map(MoveOffer).map_err(refused)
+    }
+
+    /// An offer from given randomness. Only for known-answer tests.
+    #[wasm_bindgen(js_name = fromParts)]
+    pub fn from_parts(seed_bytes: &[u8], nonce_bytes: &[u8]) -> Result<MoveOffer, JsError> {
+        Ok(MoveOffer(Offer::from_parts(
+            &seed(seed_bytes)?,
+            &nonce(nonce_bytes)?,
+        )))
+    }
+
+    pub fn hello(&self) -> Vec<u8> {
+        self.0.hello()
+    }
+
+    pub fn fingerprint(&self) -> Vec<u8> {
+        self.0.fingerprint().to_vec()
+    }
+
+    /// Takes the old device's reply. The offer is used up either way.
+    pub fn answer(self, origin: &str, slot: &str, reply: &[u8]) -> Result<MoveChecked, JsError> {
+        self.0
+            .answer(origin, slot, reply)
+            .map(MoveChecked)
+            .map_err(refused)
+    }
+}
+
+/// The old device's side of a move pairing, after the new device's first frame.
+#[wasm_bindgen]
+pub struct MoveJoin(Join);
+
+#[wasm_bindgen]
+impl MoveJoin {
+    /// `scanned` is the fingerprint from a scanned code, or nothing when the code was typed.
+    #[wasm_bindgen(constructor)]
+    pub fn new(hello: &[u8], scanned: Option<Vec<u8>>) -> Result<MoveJoin, JsError> {
+        Join::new(hello, scanned.as_deref())
+            .map(MoveJoin)
+            .map_err(refused)
+    }
+
+    /// A join from given randomness. Only for known-answer tests.
+    #[wasm_bindgen(js_name = withParts)]
+    pub fn with_parts(
+        hello: &[u8],
+        scanned: Option<Vec<u8>>,
+        randomness: &[u8],
+        nonce_bytes: &[u8],
+    ) -> Result<MoveJoin, JsError> {
+        let randomness: [u8; 64] = randomness.try_into().map_err(|_| refused(Error::Length))?;
+        Join::with_parts(hello, scanned.as_deref(), &randomness, &nonce(nonce_bytes)?)
+            .map(MoveJoin)
+            .map_err(refused)
+    }
+
+    pub fn reply(&self) -> Vec<u8> {
+        self.0.reply()
+    }
+
+    /// Takes the new device's revealed nonce. The join is used up either way.
+    pub fn reveal(self, origin: &str, slot: &str, reveal: &[u8]) -> Result<MoveChecked, JsError> {
+        self.0
+            .reveal(origin, slot, reveal)
+            .map(MoveChecked)
+            .map_err(refused)
+    }
+}
+
+/// Either side once the digits are known, before both people confirmed them.
+#[wasm_bindgen]
+pub struct MoveChecked(Checked);
+
+#[wasm_bindgen]
+impl MoveChecked {
+    pub fn digits(&self) -> String {
+        self.0.digits().to_string()
+    }
+
+    /// The frame the new device sends next; empty on the old device.
+    pub fn reveal(&self) -> Vec<u8> {
+        self.0.reveal()
+    }
+
+    pub fn confirm(&self) -> Vec<u8> {
+        self.0.confirm()
+    }
+
+    /// The pair, once the other side's confirmation checks. Used up either way.
+    pub fn paired(self, theirs: &[u8]) -> Result<MovePaired, JsError> {
+        self.0.paired(theirs).map(MovePaired).map_err(refused)
+    }
+}
+
+/// Two devices that confirmed the same digits.
+#[wasm_bindgen]
+pub struct MovePaired(Paired);
+
+#[wasm_bindgen]
+impl MovePaired {
+    /// 1 on the new device, 2 on the old one.
+    pub fn role(&self) -> u8 {
+        self.0.role().id()
+    }
+
+    pub fn export(&self) -> Vec<u8> {
+        self.0.export()
+    }
+
+    pub fn restore(bytes: &[u8]) -> Result<MovePaired, JsError> {
+        Paired::restore(bytes).map(MovePaired).map_err(refused)
+    }
+
+    pub fn tag(&self, origin: &str, username: &str) -> Vec<u8> {
+        self.0.tag(origin, username).to_vec()
+    }
+
+    #[wasm_bindgen(js_name = redeemSigner)]
+    pub fn redeem_signer(&self, origin: &str, username: &str) -> Signer {
+        Signer(self.0.redeem_key(origin, username))
+    }
+
+    #[wasm_bindgen(js_name = secretFor)]
+    pub fn secret_for(&self, label: &str) -> Vec<u8> {
+        self.0.secret_for(label).to_vec()
+    }
+
+    pub fn link(&self) -> Result<MoveLinking, JsError> {
+        self.0.link().map(MoveLinking).map_err(refused)
+    }
+
+    /// A link from a given nonce. Only for known-answer tests.
+    #[wasm_bindgen(js_name = linkWith)]
+    pub fn link_with(&self, nonce_bytes: &[u8]) -> Result<MoveLinking, JsError> {
+        Ok(MoveLinking(self.0.link_with(&nonce(nonce_bytes)?)))
+    }
+}
+
+/// One side's half of a link, waiting for the other's.
+#[wasm_bindgen]
+pub struct MoveLinking(Linking);
+
+#[wasm_bindgen]
+impl MoveLinking {
+    pub fn frame(&self) -> Vec<u8> {
+        self.0.frame()
+    }
+
+    pub fn finish(self, theirs: &[u8]) -> Result<MoveLink, JsError> {
+        self.0.finish(theirs).map(MoveLink).map_err(refused)
+    }
+}
+
+/// One connection's sealed frames.
+#[wasm_bindgen]
+pub struct MoveLink(Link);
+
+#[wasm_bindgen]
+impl MoveLink {
+    pub fn seal(&mut self, plain: &[u8], last: bool) -> Result<Vec<u8>, JsError> {
+        self.0.seal(plain, last).map_err(refused)
+    }
+
+    pub fn open(&mut self, frame: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.0.open(frame).map_err(refused)
+    }
+
+    pub fn ended(&self) -> bool {
+        self.0.ended()
+    }
+}
+
+/// What the new device signs to redeem a sign-in grant.
+#[wasm_bindgen(js_name = moveRedeemMessage)]
+pub fn move_redeem_message(origin: &str, grant: &str, tag: &[u8]) -> Vec<u8> {
+    pairing::redeem_message(origin, grant, tag)
 }
 
 #[cfg(test)]

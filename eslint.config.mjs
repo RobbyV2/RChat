@@ -116,6 +116,7 @@ const REQUEST_SINKS = [
   'apps/web/app/lib/widget_connection.ts',
 ]
 const STORE_SINKS = ['apps/web/app/lib/client/credentials.ts']
+const CRYPTO_SINKS = ['apps/web/app/lib/move/protocol.ts']
 const SCREEN_SINKS = ['apps/web/app/components/**', 'apps/web/app/**/page.tsx']
 const TEST_FILES = ['apps/web/app/**/__tests__/**', 'apps/web/app/**/*.test.{ts,tsx}']
 
@@ -501,6 +502,7 @@ export default tseslint.config(
   ...rtWriters(),
   { files: REQUEST_SINKS, rules: sinkRule(['TO_REQUEST']) },
   { files: STORE_SINKS, rules: sinkRule(['TO_STORE']) },
+  { files: CRYPTO_SINKS, rules: sinkRule(['TO_CRYPTO']) },
   { files: SCREEN_SINKS, ignores: TEST_FILES, rules: sinkRule(['TO_SCREEN']) },
   {
     files: ['apps/web/public/sw.js', 'apps/web/public/push-sw.js'],
