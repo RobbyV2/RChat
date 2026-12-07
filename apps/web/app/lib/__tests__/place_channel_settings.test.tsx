@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ChannelsSection, ChannelsSectionOf } from '../../components/channels_section'
+import { ChannelAccess } from '../../components/p2p/p2p_server_roles'
+import { peerChannelView, peerServerView } from './helpers/server_view'
 import { P2pProvider } from '../client/p2p_react'
 import { AccountProvider } from '../client/react'
 import type { ServerView } from '../p2p/server'
@@ -148,6 +150,22 @@ placeContract(channelSettings, (kind, world) => {
         ? [['timer', world().server, 'channel', 1, 300]]
         : [['rename', world().room, 'c1', { disappear_seconds: 300 }, true]]
     )
+  })
+
+  test("a channel's permissions leave slow mode to its row, as on the other side", () => {
+    const { account, app } = world().ann
+    if (!app) return
+    const deck = peerChannelView('c1', 'deck', 'text')
+    const v = peerServerView(world().room, 'A', { perms: P.ManageChannels, channels: [deck] })
+    const html = renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <P2pProvider identity={app}>
+          <ChannelAccess v={v} c={deck} />
+        </P2pProvider>
+      </AccountProvider>
+    )
+    expect(html).toContain('data-p2p-channel-access')
+    expect(html.includes('Slow mode')).toBe(false)
   })
 
   test('saving checks the latest site maximum, target kind and manage permission', async () => {
