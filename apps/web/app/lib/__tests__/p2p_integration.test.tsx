@@ -2220,6 +2220,66 @@ describe('P2P in the palette index', () => {
     }
   })
 
+  test('a parked identity keeps its loaded documents; turning P2P off drops them', () => {
+    Object.assign(globalThis, { localStorage: memoryStorage })
+    memoryStorage.setItem('rchat_palette:bob', JSON.stringify({ v: 1, used: {}, index: 'loaded' }))
+    const account = testSession(home)
+    const main = createPeerFixture(account, 'bob')
+    const { indexer } = account
+    indexer.__sync.switchOwner('bob', false)
+    try {
+      main.useP2p.setState({
+        account: 'bob',
+        enabled: true,
+        me: BOB,
+        contacts: [contact(ALICE, 'main')],
+        chat: {
+          room: ROOM,
+          peer: ALICE,
+          messages: [msg('kept', 'harbor plans')],
+          readSeq: 0,
+          more: false,
+          loading: false,
+          missed: [],
+        },
+      })
+      const docs = () => indexer.paletteIndex()!.docsIn(p2pBucket(ROOM, null, main))
+      expect(docs().map(d => d.text)).toEqual(['harbor plans'])
+      main.useP2p.setState({ account: null, enabled: false, me: null, chat: null })
+      expect(docs().map(d => d.text)).toEqual(['harbor plans'])
+      main.useP2p.setState({ account: 'bob', enabled: true, me: BOB })
+      expect(docs().map(d => d.text)).toEqual(['harbor plans'])
+      main.useP2p.setState({ enabled: false })
+      expect(docs()).toEqual([])
+      const again = () =>
+        main.useP2p.setState({
+          enabled: true,
+          chat: {
+            room: ROOM,
+            peer: ALICE,
+            messages: [msg('kept', 'harbor plans')],
+            readSeq: 0,
+            more: false,
+            loading: false,
+            missed: [],
+          },
+        })
+      again()
+      expect(docs()).toHaveLength(1)
+      // Parked, then running with another key: what the first key loaded goes.
+      main.useP2p.setState({ account: null, enabled: false, me: null, chat: null })
+      main.useP2p.setState({ account: 'bob', enabled: true, me: ALICE })
+      expect(docs()).toEqual([])
+      again()
+      expect(docs()).toHaveLength(1)
+      account.identities.dataRemoved('bob', 'main')
+      expect(docs()).toEqual([])
+    } finally {
+      indexer.__sync.switchOwner(null, false)
+      memoryStorage.clear()
+    }
+  })
+
   test('documents name no instance server and keep spoilers out', () => {
     expect(p2pBucket(ROOM, null)).toBe(`p:${ROOM}`)
     expect(bucketPlace(p2pBucket(SRV, CH))).toEqual({ room: SRV, ch: CH })

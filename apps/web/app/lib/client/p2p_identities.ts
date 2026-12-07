@@ -11,7 +11,7 @@ import { readLocal, writeLocal } from '../instances'
 import { coversInstance, parseOn, p2pKey } from '../p2p/app/store'
 import { createP2pApp, type P2pApp } from '../p2p/app/runtime'
 import { startP2pPings } from '../p2p/inbox_source'
-import { startP2pIndex } from '../p2p/palette_source'
+import { p2pSourceId, startP2pIndex } from '../p2p/palette_source'
 import { startP2pListings } from '../p2p/listing_refresh'
 import { startP2pHooks } from '../p2p/hook_keeper'
 import { startP2pOutHooks } from '../p2p/out_hook_keeper'
@@ -230,6 +230,8 @@ export class P2pIdentities {
   }
 
   dataRemoved(username: string, localId: string) {
+    const app = this.get(localId)
+    if (app) this.account.indexer.dropIndexWhere(d => d.source === p2pSourceId(app))
     if (markWakeRemoval(this.account, username, localId).size)
       void import('./push')
         .then(({ finishPeerWakeRemoval }) => finishPeerWakeRemoval(this.account, username, localId))

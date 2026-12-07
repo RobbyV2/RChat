@@ -294,11 +294,18 @@ export const startP2pIndex = (app: P2pApp) => {
     backfill()
   })
 
+  // The account and key the documents were made for: a parked identity (another one runs P2P
+  // now) keeps them, hidden until it runs again for the same account and key. Turning P2P off,
+  // removing its data, another account or another key drops them.
+  let madeFor = { account: useP2p.getState().account, me: useP2p.getState().me }
   const offP2p = useP2p.subscribe((st, prev) => {
+    const other = (now: string | null, was: string | null) =>
+      now !== null && was !== null && now !== was
     const removed =
-      st.account !== prev.account ||
-      (prev.enabled && !st.enabled) ||
-      (prev.me !== null && st.me !== null && prev.me !== st.me)
+      other(st.account, madeFor.account) ||
+      other(st.me, madeFor.me) ||
+      (st.account !== null && prev.enabled && !st.enabled)
+    madeFor = { account: st.account ?? madeFor.account, me: st.me ?? madeFor.me }
     if (removed) {
       reset()
       dropIndexWhere(d => d.source === source)
