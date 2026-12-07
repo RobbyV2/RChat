@@ -28,8 +28,8 @@ import type { CreatePollTarget, PeerPollTarget } from '../lib/place/composer'
 import { DM_POLL_PRIVACY, PEER_POLL_PRIVACY } from '../lib/p2p/polls'
 import { errorText } from '../lib/slices/ctx'
 import { EmojiPicker } from './emoji_picker'
-import { Button, IconButton } from './controls'
-import { Row, Stack, Surface } from './layout'
+import { Button, IconButton, CheckRow } from './controls'
+import { Row, Stack } from './layout'
 import { SendLaterDialog } from './scheduled'
 import { Chips, Dialog, FieldError, fieldCls, smallFieldCls } from './ui'
 import { labelWith } from '../lib/names'
@@ -65,24 +65,14 @@ function Toggle({
   onChange: (on: boolean) => void
 }) {
   return (
-    <label className="flex cursor-pointer">
-      <Surface as="span" pad="2xs" tone="plain" radius="none" place="flex-1">
-        <Row as="span" gap="md" align="start">
-          <input
-            type="checkbox"
-            disabled={disabled}
-            aria-label={label}
-            checked={on}
-            onChange={e => onChange(e.target.checked)}
-            className="size-4 shrink-0 accent-primary"
-          />
-          <span className="min-w-0">
-            <span className="block text-sm text-on-surface">{label}</span>
-            <span className="block text-xs text-on-surface-variant">{hint}</span>
-          </span>
-        </Row>
-      </Surface>
-    </label>
+    <CheckRow
+      disabled={disabled}
+      aria-label={label}
+      checked={on}
+      onChange={onChange}
+      label={label}
+      line={hint}
+    />
   )
 }
 

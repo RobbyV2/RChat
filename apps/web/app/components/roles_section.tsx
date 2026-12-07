@@ -13,7 +13,7 @@ import {
   type RolesState,
 } from '../lib/place/roles'
 import { longPress } from './context_menu'
-import { Button, IconButton } from './controls'
+import { Button, IconButton, CheckRow } from './controls'
 import { dragScope } from './drag'
 import { Row, Stack, Surface } from './layout'
 import { Name, useNameLabels } from './name'
@@ -112,23 +112,16 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
         </Row>
         <Row {...keepPress} gap="sm" wrap>
           {r.mentionable !== null && (
-            <label
+            <CheckRow
               title={
                 r.mentionBlock ?? 'Members without Mention everyone and roles can mention it too'
               }
-              className={`flex min-w-0 flex-1 text-sm ${r.mentionBlock ? 'opacity-60' : ''}`}
-            >
-              <Row as="span" gap="xs" place="flex-1">
-                <input
-                  type="checkbox"
-                  checked={r.mentionable}
-                  disabled={r.mentionBlock !== null}
-                  onChange={() => roles.setMentionable(r.key, !r.mentionable)}
-                  className="accent-primary"
-                />
-                Allow anyone to mention this role
-              </Row>
-            </label>
+              checked={r.mentionable}
+              disabled={r.mentionBlock !== null}
+              onChange={() => roles.setMentionable(r.key, !r.mentionable)}
+              label="Allow anyone to mention this role"
+              place="flex-1"
+            />
           )}
           {r.holders !== null && (
             <p className="text-xs text-on-surface-variant">

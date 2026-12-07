@@ -18,7 +18,7 @@ import {
 import { CategoryLine, ChannelSeparatorRow } from './channel_separator'
 import { categoryStyleOf, CATEGORIES_ZONE, NO_CATEGORY, fullIndex, zoneOf } from '../lib/categories'
 import { longPress } from './context_menu'
-import { IconButton, SideRow } from './controls'
+import { IconButton, SideRow, CheckRow } from './controls'
 import { OverflowTip, Tooltip } from './tooltip'
 import { channelHint } from './channel_hint'
 import { Covered } from './covered'
@@ -163,15 +163,12 @@ function CreateField({
         <NameField channels={channels} draft={draft} blurSubmits={false} />
       </Row>
       {draft.kind === 'text' && draft.textOnly !== null && (
-        <Row as="label" gap="sm" onMouseDown={e => e.preventDefault()}>
-          <input
-            type="checkbox"
-            className="accent-primary"
-            checked={draft.textOnly}
-            onChange={e => channels.setDraftTextOnly(e.target.checked)}
-          />
-          <span className="text-sm">Text only</span>
-        </Row>
+        <CheckRow
+          onMouseDown={e => e.preventDefault()}
+          checked={draft.textOnly}
+          onChange={on => channels.setDraftTextOnly(on)}
+          label="Text only"
+        />
       )}
     </Surface>
   )

@@ -37,7 +37,7 @@ import { copyText } from '../lib/clipboard'
 import { useStore } from '../lib/store'
 import { CodeBlock } from './code_block'
 import { SettingSwitch } from './settings_fields'
-import { Button, Cover, IconButton } from './controls'
+import { Button, Cover, IconButton, CheckRow } from './controls'
 import { Grid, Inset, Row, Stack, Surface } from './layout'
 import { useCopied } from '../lib/use_copied'
 import { useInstanceLabel } from './instance_badge'
@@ -119,14 +119,12 @@ function FieldInput({
       </label>
       <span className="text-2xs text-on-surface-variant">{typeLabel(field)}</span>
       {field.nullable && (
-        <Row as="label" gap="2xs" place="ml-auto">
-          <input
-            type="checkbox"
-            checked={isNull}
-            onChange={e => onChange(e.target.checked ? null : emptyValue(field))}
-          />
-          <span className="text-2xs text-on-surface-variant">null</span>
-        </Row>
+        <CheckRow
+          checked={isNull}
+          onChange={on => onChange(on ? null : emptyValue(field))}
+          label="null"
+          place="ml-auto w-fit"
+        />
       )}
     </Row>
   )

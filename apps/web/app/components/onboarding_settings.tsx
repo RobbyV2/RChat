@@ -10,7 +10,7 @@ import { missingLine } from '../lib/onboarding_text'
 import { errorText } from '../lib/store'
 import { p2pName, personCalled } from '../lib/names'
 import { Name } from './name'
-import { Button, IconButton } from './controls'
+import { Button, IconButton, CheckRow } from './controls'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Row, Stack, Surface } from './layout'
 import { FieldError, fieldCls, sectionCls } from './ui'
@@ -175,22 +175,20 @@ function Editor({
         {draft.pending_view === 'waiting_room' && (
           <SettingNotes gap="xs">
             {channels.map(c => (
-              <Row as="label" key={c.id} gap="xs" text="sm">
-                <input
-                  type="checkbox"
-                  disabled={locked}
-                  checked={waitingRoom.includes(c.id)}
-                  onChange={e =>
-                    set({
-                      waiting_room: (e.target.checked
-                        ? [...waitingRoom, c.id]
-                        : waitingRoom.filter(id => id !== c.id)
-                      ).map(at.wireId),
-                    })
-                  }
-                />
-                #{c.name}
-              </Row>
+              <CheckRow
+                key={c.id}
+                disabled={locked}
+                checked={waitingRoom.includes(c.id)}
+                onChange={on =>
+                  set({
+                    waiting_room: (on
+                      ? [...waitingRoom, c.id]
+                      : waitingRoom.filter(id => id !== c.id)
+                    ).map(at.wireId),
+                  })
+                }
+                label={`#${c.name}`}
+              />
             ))}
             <SettingSwitch
               label="People can talk here before they're let in"
@@ -332,15 +330,13 @@ function Editor({
                 Ask everyone to agree again
               </Button>
               {!p2p && (
-                <Row as="label" gap="xs" text="sm">
-                  <input
-                    type="checkbox"
-                    checked={hold}
-                    disabled={locked}
-                    onChange={e => setHold(e.target.checked)}
-                  />
-                  Hold them until they agree
-                </Row>
+                <CheckRow
+                  checked={hold}
+                  disabled={locked}
+                  onChange={setHold}
+                  label="Hold them until they agree"
+                  place="w-fit"
+                />
               )}
             </>
           )}
@@ -387,15 +383,13 @@ function Editor({
                 <option value="before">Before joining</option>
                 <option value="after">After joining</option>
               </select>
-              <Row as="label" gap="xs" text="sm">
-                <input
-                  type="checkbox"
-                  checked={q.required === true}
-                  disabled={locked}
-                  onChange={e => setQuestion(i, { required: e.target.checked })}
-                />
-                Required
-              </Row>
+              <CheckRow
+                checked={q.required === true}
+                disabled={locked}
+                onChange={on => setQuestion(i, { required: on })}
+                label="Required"
+                place="w-fit"
+              />
             </Row>
             {(q.options ?? []).map((o, k) => (
               <Row key={o.id} gap="sm" wrap>

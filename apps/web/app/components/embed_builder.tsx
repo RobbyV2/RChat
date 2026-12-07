@@ -26,7 +26,7 @@ import { useClock } from '../lib/client/react'
 import { labelWith, notAName } from '../lib/names'
 import type { RichEmbed } from '../lib/types'
 import { ColorField } from './color_field'
-import { Button, IconButton } from './controls'
+import { Button, IconButton, CheckRow } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Dialog, FieldError, fieldCls } from './ui'
 
@@ -88,19 +88,7 @@ function Check({
   on: boolean
   onChange: (on: boolean) => void
 }) {
-  return (
-    <label className="flex min-h-11 cursor-pointer md:min-h-0">
-      <Row as="span" gap="sm">
-        <input
-          type="checkbox"
-          checked={on}
-          onChange={e => onChange(e.target.checked)}
-          className="size-4 shrink-0 accent-primary"
-        />
-        <span className="text-sm text-on-surface">{label}</span>
-      </Row>
-    </label>
-  )
+  return <CheckRow checked={on} onChange={onChange} label={label} />
 }
 
 function FieldRows({

@@ -44,7 +44,7 @@ import { PictureField, type PictureSource } from './avatar_upload'
 import { BannerPicker } from './settings_menu'
 import { useLook } from './shown_user'
 import { useNow } from './timeout_dialog'
-import { Button, Chip } from './controls'
+import { Button, Chip, CheckRow } from './controls'
 import { Grid, Row, Stack, Surface, Inset, Lift } from './layout'
 import { Dialog, FieldError, Masked, fieldCls } from './ui'
 import { UserAvatar } from './user_avatar'
@@ -564,15 +564,12 @@ export function ProfileReset({
             Reset
           </legend>
           {RESET_FIELDS.map(f => (
-            <label key={f} className="flex min-h-9 items-center text-sm text-on-surface">
-              <Row as="span" gap="md">
-                <input
-                  type="checkbox"
-                  checked={fields.includes(f)}
-                  onChange={() => toggle(f)}
-                  className="size-4 accent-primary"
-                />
-                <span className="min-w-0">
+            <CheckRow
+              key={f}
+              checked={fields.includes(f)}
+              onChange={() => toggle(f)}
+              label={
+                <>
                   {RESET_LABELS[f]}
                   {f === 'name' && source.name !== null && (
                     <Name
@@ -582,9 +579,9 @@ export function ProfileReset({
                       look="text-on-surface-variant"
                     />
                   )}
-                </span>
-              </Row>
-            </label>
+                </>
+              }
+            />
           ))}
         </Stack>
         <Stack gap="sm">

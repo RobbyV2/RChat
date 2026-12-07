@@ -46,7 +46,7 @@ import {
   type ConfigSource,
   type SectionKey,
 } from '../lib/config_transfer'
-import { Button, Cover, IconButton } from './controls'
+import { Button, Cover, IconButton, CheckRow } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { FieldError, LinkPage, fieldCls, sectionCls } from './ui'
 import { CopyButton, QrCode } from './share_code'
@@ -200,32 +200,18 @@ function ImportPreview({
                 : null
           return (
             <li key={c.key}>
-              <Surface
-                as="label"
-                pad="md"
-                inset="bar"
-                gap="md"
-                row
-                tone="plain"
-                radius="lg"
-                align="start"
-                look={`hover:bg-surface-container-high ${ok ? '' : 'opacity-60'}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={picked.has(c.key)}
-                  disabled={!ok}
-                  onChange={() => toggle(c.key)}
-                  className="accent-primary"
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm text-on-surface">{c.label}</span>
-                  <span className="block text-xs break-words text-on-surface-variant">
+              <CheckRow
+                checked={picked.has(c.key)}
+                disabled={!ok}
+                onChange={() => toggle(c.key)}
+                label={c.label}
+                line={
+                  <>
                     {c.same || c.now === null ? c.next : `${c.now} → ${c.next}`}
                     {note && ` · ${note}`}
-                  </span>
-                </span>
-              </Surface>
+                  </>
+                }
+              />
             </li>
           )
         })}
@@ -261,16 +247,14 @@ function IncludeList({
       {SECTIONS.map(s => {
         const ok = available(s.key)
         return (
-          <Row as="label" key={s.key} gap="sm" title={ok ? undefined : 'Needs an account'}>
-            <input
-              type="checkbox"
-              checked={ok && include.has(s.key)}
-              disabled={!ok}
-              onChange={() => onToggle(s.key)}
-              className={`accent-primary ${ok ? '' : 'opacity-60'}`}
-            />
-            <span className={`text-sm ${ok ? '' : 'opacity-60'}`}>{s.label}</span>
-          </Row>
+          <CheckRow
+            key={s.key}
+            title={ok ? undefined : 'Needs an account'}
+            checked={ok && include.has(s.key)}
+            disabled={!ok}
+            onChange={() => onToggle(s.key)}
+            label={s.label}
+          />
         )
       })}
     </Stack>

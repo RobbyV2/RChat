@@ -8,7 +8,7 @@ import { sendTo } from '../lib/asks'
 import { useAccount, useStore } from '../lib/client/react'
 import { tooltipText } from '../lib/controls'
 import { formatStamp, fullTime } from '../lib/timestamps'
-import { Button } from './controls'
+import { Button, CheckRow } from './controls'
 import { Covered } from './covered'
 import { longPress } from './context_menu'
 import { Row, Stack, Surface } from './layout'
@@ -146,22 +146,12 @@ function SignOutDialog({
               <>
                 {list.notice}
                 {target === 'others' && e2eeOn && (
-                  <Row
-                    as="label"
-                    gap="md"
-                    text="sm"
-                    ink="strong"
-                    look="min-h-11 cursor-pointer"
-                    place="md:min-h-0"
-                  >
-                    <input
-                      type="checkbox"
-                      data-e2ee-remove
-                      checked={removeE2ee}
-                      onChange={e => setRemoveE2ee(e.target.checked)}
-                    />
-                    Also remove their encryption access
-                  </Row>
+                  <CheckRow
+                    data-e2ee-remove
+                    checked={removeE2ee}
+                    onChange={setRemoveE2ee}
+                    label="Also remove their encryption access"
+                  />
                 )}
                 <ReAuthPrompt
                   purpose="sign_out_sessions"

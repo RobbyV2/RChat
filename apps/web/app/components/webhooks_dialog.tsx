@@ -40,7 +40,7 @@ import {
 } from '../lib/webhooks'
 import { AvatarPicker } from './avatar_picker'
 import { UserAvatar } from './user_avatar'
-import { Button, IconButton, Tab } from './controls'
+import { Button, IconButton, Tab, CheckRow } from './controls'
 import { Grid, Row, Stack, Surface } from './layout'
 import { Dialog, FieldError, fieldCls, Masked, sectionCls } from './ui'
 import { useCopied } from '../lib/use_copied'
@@ -593,17 +593,14 @@ function OutEditor({
       </Stack>
       <Stack as="fieldset" gap="2xs">
         <legend className="text-sm text-on-surface-variant">Events</legend>
-        <Grid cols={{ base: 1, sm: 2 }} gap="2xs">
+        <Grid cols={{ base: 1, sm: 2 }} gap="none">
           {OUTGOING_EVENTS.map(e => (
-            <Row as="label" key={e.key} gap="sm" text="sm" ink="strong" look="min-h-9">
-              <input
-                type="checkbox"
-                checked={form.events.includes(e.key)}
-                onChange={() => toggle(e.key)}
-                className="h-4 w-4 accent-primary"
-              />
-              {e.label}
-            </Row>
+            <CheckRow
+              key={e.key}
+              checked={form.events.includes(e.key)}
+              onChange={() => toggle(e.key)}
+              label={e.label}
+            />
           ))}
         </Grid>
       </Stack>

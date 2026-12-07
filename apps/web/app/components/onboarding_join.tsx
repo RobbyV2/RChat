@@ -8,7 +8,7 @@ import { useFeature } from '../lib/place/react'
 import { missingLine } from '../lib/onboarding_text'
 import { errorText } from '../lib/store'
 import { useClock } from '../lib/client/react'
-import { Button } from './controls'
+import { Button, CheckRow } from './controls'
 import { GateNote } from './gate_note'
 import { Row, Stack } from './layout'
 import { Dialog, FieldError, sectionCls } from './ui'
@@ -139,14 +139,12 @@ function JoinSteps({
             </ol>
             {behind && (
               <Row gap="sm" wrap>
-                <Row as="label" gap="xs" text="sm">
-                  <input
-                    type="checkbox"
-                    checked={agreed}
-                    onChange={e => setAgreed(e.target.checked)}
-                  />
-                  I&apos;ve read the rules and agree
-                </Row>
+                <CheckRow
+                  checked={agreed}
+                  onChange={setAgreed}
+                  label="I've read the rules and agree"
+                  place="w-fit"
+                />
                 <Button
                   variant="filled"
                   disabled={!agreed}

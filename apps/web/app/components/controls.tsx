@@ -7,6 +7,7 @@ import type {
   CSSProperties,
   HTMLAttributes,
   InputHTMLAttributes,
+  MouseEventHandler,
   ReactNode,
   Ref,
 } from 'react'
@@ -1094,8 +1095,11 @@ export function SwitchRow<
 
 type ChoiceInput = Omit<
   InputHTMLAttributes<HTMLInputElement>,
-  'type' | 'className' | 'style' | 'children' | 'checked' | 'onChange' | 'title'
->
+  'type' | 'className' | 'style' | 'children' | 'checked' | 'onChange' | 'title' | 'onMouseDown'
+> & {
+  // Pressed anywhere on the row.
+  onMouseDown?: MouseEventHandler<HTMLLabelElement>
+}
 
 type ChoiceRowProps<S extends string> = ChoiceInput &
   Placed<S> & {
@@ -1113,10 +1117,11 @@ function ChoiceRow<const S extends string>({
   title,
   place,
   onPick,
+  onMouseDown,
   ...input
 }: ChoiceRowProps<S> & { kind: 'radio' | 'checkbox'; onPick: (checked: boolean) => void }) {
   return (
-    <label title={title} className={placed('flex', choiceRowLook, place)}>
+    <label title={title} onMouseDown={onMouseDown} className={placed('flex', choiceRowLook, place)}>
       <span className={choiceBoxLook}>
         <input
           {...input}

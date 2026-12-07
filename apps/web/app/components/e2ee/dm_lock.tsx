@@ -13,7 +13,7 @@ import { failedText } from '../../lib/e2ee/content'
 import { holdParts, toggle } from '../../lib/e2ee/dm_mode'
 import { HostedDm, P2pDm, type Place } from '../../lib/place/place'
 import { dmLockOf, dmViewOf, sealedPollOf, sealedViewOf, watchDmPeer } from '../../lib/slices/e2ee'
-import { Button, IconButton } from '../controls'
+import { Button, IconButton, CheckRow } from '../controls'
 import { Row, Stack } from '../layout'
 import { MarkdownMessage } from '../markdown_message'
 import { PollCard } from '../poll_card'
@@ -194,17 +194,7 @@ export function IntroDialog() {
             </li>
           )}
         </Stack>
-        <Row
-          as="label"
-          gap="md"
-          text="sm"
-          ink="strong"
-          look="min-h-11 cursor-pointer"
-          place="md:min-h-0"
-        >
-          <input type="checkbox" checked={again} onChange={e => setAgain(e.target.checked)} />
-          Don&apos;t show again
-        </Row>
+        <CheckRow checked={again} onChange={setAgain} label="Don't show again" />
         <Row gap="sm" justify="end" wrap>
           <Button onClick={cancel}>Cancel</Button>
           <Button

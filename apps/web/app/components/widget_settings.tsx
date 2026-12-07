@@ -15,7 +15,7 @@ import {
 import type { HostedServer, P2pRoom } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { embedCode, type WidgetMode } from '../lib/widgets'
-import { Button } from './controls'
+import { Button, CheckRow } from './controls'
 import { Loaded, More, usePages } from './loaded'
 import { Row, Stack } from './layout'
 import { fieldCls } from './ui'
@@ -202,28 +202,22 @@ function WidgetForm({
           onChange={e => setOrigins(e.target.value)}
         />
       </label>
-      <Row gap="lg" wrap>
-        <label className="cursor-pointer text-sm">
-          <input
-            className="cursor-pointer"
-            type="checkbox"
-            checked={enabled}
-            disabled={locked !== null}
-            onChange={e => setEnabled(e.target.checked)}
-          />{' '}
-          Enabled
-        </label>
+      <Row gap="none" wrap>
+        <CheckRow
+          checked={enabled}
+          disabled={locked !== null}
+          onChange={setEnabled}
+          label="Enabled"
+          place="w-fit"
+        />
         {!voice && ['public_chat', 'members'].includes(mode) && (
-          <label className="cursor-pointer text-sm">
-            <input
-              type="checkbox"
-              className="cursor-pointer"
-              checked={composer}
-              disabled={locked !== null}
-              onChange={e => setComposer(e.target.checked)}
-            />{' '}
-            Show chat composer
-          </label>
+          <CheckRow
+            checked={composer}
+            disabled={locked !== null}
+            onChange={setComposer}
+            label="Show chat composer"
+            place="w-fit"
+          />
         )}
       </Row>
       <Row gap="sm" wrap>

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { ArrowRight, TriangleAlert } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { RISK_TEXT, linkRisks, siteOf, webLink } from '../lib/link_safety'
-import { Button } from './controls'
+import { Button, CheckRow } from './controls'
 import { FirstLine, Row, Stack, Surface } from './layout'
 import { Dialog } from './ui'
 
@@ -74,20 +74,16 @@ function ExternalLinkBody({ href, label }: { href: string; label: string | null 
           )}
         </Stack>
         {site && (
-          <label className="flex cursor-pointer text-sm text-on-surface">
-            <Row as="span" gap="sm" align="start">
-              <input
-                type="checkbox"
-                checked={trust}
-                onChange={e => setTrust(e.target.checked)}
-                className="size-4 shrink-0 accent-primary"
-              />
-              <span>
+          <CheckRow
+            checked={trust}
+            onChange={setTrust}
+            label={
+              <>
                 Always trust <span className="font-semibold break-all">{site}</span> and skip this
                 warning next time
-              </span>
-            </Row>
-          </label>
+              </>
+            }
+          />
         )}
         <Row gap="sm" justify="end" wrap>
           <Button size="md" autoFocus onClick={closeDialog}>

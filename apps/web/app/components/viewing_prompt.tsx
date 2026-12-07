@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { AccountProvider, useAccount, useLiveSessions } from '../lib/client/react'
 import type { AccountSession } from '../lib/client/session'
 import type { PromptHost } from '../lib/viewing'
-import { Button } from './controls'
+import { Button, CheckRow } from './controls'
 import { Row, Stack } from './layout'
 import { Masked, TopDialog } from './ui'
 
@@ -66,17 +66,7 @@ function Warning({
           <p className="break-words font-medium">
             <Masked text={prompt.target.name} />
           </p>
-          <label className="flex min-h-11 cursor-pointer items-center text-sm">
-            <Row as="span" gap="sm">
-              <input
-                type="checkbox"
-                className="cursor-pointer"
-                checked={remember}
-                onChange={e => setRemember(e.target.checked)}
-              />
-              Remember on this device
-            </Row>
-          </label>
+          <CheckRow checked={remember} onChange={setRemember} label="Remember on this device" />
         </Stack>
         <Row gap="sm" justify="end">
           <Button ref={back} size="md" onClick={() => host.answer(prompt, false, false)}>

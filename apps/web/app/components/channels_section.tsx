@@ -21,7 +21,7 @@ import { voiceLimitProblem } from '../lib/voice_capacity'
 import { useStore } from '../lib/store'
 import { useP2p, withP2pIdentity } from '../lib/client/p2p_react'
 import { TopicEditor } from './channel_topic'
-import { Button, IconButton } from './controls'
+import { Button, IconButton, CheckRow } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { useNameLabels } from './name'
 import { ChannelAccess } from './p2p/p2p_server_roles'
@@ -279,17 +279,12 @@ function ChannelCard({
       {state.canManage && (
         <Row gap="sm" wrap>
           {row.sensitive !== null && (
-            <label className="flex min-h-11 cursor-pointer items-center text-sm">
-              <Row as="span" gap="xs">
-                <input
-                  type="checkbox"
-                  className="cursor-pointer accent-primary"
-                  checked={row.sensitive}
-                  onChange={() => settings.setSensitive(row.key, !row.sensitive)}
-                />
-                Sensitive channel
-              </Row>
-            </label>
+            <CheckRow
+              checked={row.sensitive}
+              onChange={() => settings.setSensitive(row.key, !row.sensitive)}
+              label="Sensitive channel"
+              place="w-fit"
+            />
           )}
           {state.slowmode && !voice && (
             <SlowmodeField current={row.slow} onApply={n => settings.setSlowmode(row.key, n)} />

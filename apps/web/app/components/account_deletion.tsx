@@ -11,8 +11,8 @@ import {
 import { useAccount, useStore } from '../lib/client/react'
 import type { LinkedProvider } from '../lib/types'
 import { ReAuthPrompt } from './backup_phrase/reauth_prompt'
-import { Button } from './controls'
-import { Row, Stack } from './layout'
+import { Button, CheckRow } from './controls'
+import { Stack } from './layout'
 import { Dialog } from './ui'
 import { Banner, BannerAction } from './banner'
 import { time } from '../lib/platform/time'
@@ -52,22 +52,12 @@ function DeleteDialog({ links, close }: { links: LinkedProvider[]; close(): void
         <p className="text-sm text-on-surface-variant">{DELETION_TEXT}</p>
         {held && (
           <Stack gap="2xs">
-            <Row
-              as="label"
-              gap="md"
-              text="sm"
-              ink="strong"
-              look="min-h-11 cursor-pointer"
-              place="md:min-h-0"
-            >
-              <input
-                type="checkbox"
-                data-account-deletion="p2p"
-                checked={removeP2p}
-                onChange={e => setRemoveP2p(e.target.checked)}
-              />
-              {DELETION_P2P_LABEL}
-            </Row>
+            <CheckRow
+              data-account-deletion="p2p"
+              checked={removeP2p}
+              onChange={setRemoveP2p}
+              label={DELETION_P2P_LABEL}
+            />
             <p className="text-xs text-on-surface-variant">
               {removeP2p
                 ? 'They leave every P2P server and are deleted from this browser with their device keys.'

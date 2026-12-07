@@ -20,7 +20,7 @@ import { PAUSE_CHOICES } from '../lib/invite_rules'
 import { untilText } from '../lib/notify'
 import { useAccount } from '../lib/client/react'
 import { useStore } from '../lib/store'
-import { Button } from './controls'
+import { Button, CheckRow } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Name, NameInput, NameSelect } from './name'
 import { CopyButton, QrCode } from './share_code'
@@ -472,15 +472,12 @@ function InviteForm({
                 </Row>
                 {(state.guestVisits || state.side === 'p2p') && (
                   <Stack gap="2xs">
-                    <Row as="label" gap="xs">
-                      <input
-                        type="checkbox"
-                        checked={guestsOnly && !!state.guestVisits}
-                        disabled={!state.guestVisits}
-                        onChange={e => setGuestsOnly(e.target.checked)}
-                      />
-                      Visit as guest
-                    </Row>
+                    <CheckRow
+                      checked={guestsOnly && !!state.guestVisits}
+                      disabled={!state.guestVisits}
+                      onChange={setGuestsOnly}
+                      label="Visit as guest"
+                    />
                     <p className="text-xs text-on-surface-variant">
                       {state.guestVisits ?? 'Guest visits need a hosted server.'}
                     </p>

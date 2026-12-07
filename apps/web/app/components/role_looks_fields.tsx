@@ -1,7 +1,7 @@
 'use client'
 import { useRef, useState } from 'react'
 import { SmilePlus, X } from 'lucide-react'
-import { IconButton } from './controls'
+import { IconButton, CheckRow } from './controls'
 import { EmojiPicker } from './emoji_picker'
 import { Row } from './layout'
 import { useNameLabels } from './name'
@@ -40,18 +40,14 @@ export function RoleLooksFields({
       ? labelWith`Change the icon of ${called}`
       : labelWith`Add an icon to ${called}`
   const check = (checked: boolean, text: string, hint: string, flip: () => void) => (
-    <label title={locked ?? hint} className={`flex text-sm ${locked ? 'opacity-60' : ''}`}>
-      <Row as="span" gap="xs">
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={!!locked}
-          onChange={flip}
-          className="accent-primary"
-        />
-        {text}
-      </Row>
-    </label>
+    <CheckRow
+      title={locked ?? hint}
+      checked={checked}
+      disabled={!!locked}
+      onChange={flip}
+      label={text}
+      place="w-fit"
+    />
   )
   return (
     <Row data-role-looks gap="lg" wrap>

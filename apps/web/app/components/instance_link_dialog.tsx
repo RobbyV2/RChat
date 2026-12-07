@@ -5,7 +5,7 @@ import { AccountProvider, useStore } from '../lib/client/react'
 import { client } from '../lib/client/client'
 import type { InstanceLinkDialog } from '../lib/client/instance_links'
 import { AddInstanceFlow } from './add_instance'
-import { Button } from './controls'
+import { Button, CheckRow } from './controls'
 import { useNameLabels } from './name'
 import { accountLabel, instanceAddress, labelWith } from '../lib/names'
 import { Row, Stack } from './layout'
@@ -37,13 +37,14 @@ function Choose({ dialog, close }: { dialog: InstanceLinkDialog; close: () => vo
             ))}
           </select>
         </Stack>
-        <Row as="label" gap="sm">
-          <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
-          {label.line(
+        <CheckRow
+          checked={remember}
+          onChange={setRemember}
+          label={label.line(
             'Remember my account for matching links',
             () => labelWith`Always use this account for links to ${label(instanceAddress(host))}`
           )}
-        </Row>
+        />
         <Row gap="sm" justify="end">
           <Button size="md" onClick={close}>
             Cancel

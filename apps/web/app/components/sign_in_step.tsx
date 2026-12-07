@@ -1,8 +1,8 @@
 'use client'
 import { instanceAddress } from '../lib/names'
 import { Name } from './name'
-import { Button, Chip } from './controls'
-import { Row, Stack, Surface } from './layout'
+import { Button, Chip, CheckRow } from './controls'
+import { Stack, Surface } from './layout'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { useAccount, useStore } from '../lib/client/react'
@@ -222,22 +222,12 @@ export function SignInStep({
             />
           )}
           {e2eeOn && (
-            <Row
-              as="label"
-              gap="md"
-              text="sm"
-              ink="strong"
-              look="min-h-11 cursor-pointer"
-              place="md:min-h-0"
-            >
-              <input
-                type="checkbox"
-                data-e2ee-shared
-                checked={shared}
-                onChange={e => setShared(e.target.checked)}
-              />
-              Shared computer
-            </Row>
+            <CheckRow
+              data-e2ee-shared
+              checked={shared}
+              onChange={setShared}
+              label="Shared computer"
+            />
           )}
           {error && (
             <Surface as="p" tone="error" radius="md" pad="md">

@@ -8,6 +8,7 @@ import {
   Button,
   ButtonLink,
   CallButton,
+  CheckRow,
   Chip,
   EmojiCell,
   Hotspot,
@@ -18,6 +19,7 @@ import {
   ListRow,
   Pressable,
   Pill,
+  RadioRow,
   SectionHeading,
   SideRow,
   Swatch,
@@ -397,5 +399,40 @@ describe('Pressable', () => {
     expect(attr(round, 'class')).toContain('rounded-full')
     const row = renderToStaticMarkup(<Pressable shape="row">x</Pressable>)
     expect(attr(row, 'class')).toContain('w-full rounded-lg -outline-offset-2')
+  })
+})
+
+describe('radio and check rows', () => {
+  test('a row is a label around the native control, its mark and its text', () => {
+    const html = renderToStaticMarkup(
+      <CheckRow
+        checked
+        data-test-check
+        onChange={() => {}}
+        onMouseDown={() => {}}
+        label="Remember on this device"
+        line="Kept in this browser"
+      />
+    )
+    expect(html.startsWith('<label')).toBe(true)
+    expect(html).toContain('type="checkbox"')
+    expect(html).toContain('checked=""')
+    expect(html).toContain('data-test-check="true"')
+    expect(html).toContain('aria-hidden="true"')
+    expect(html.indexOf('Remember on this device')).toBeLessThan(
+      html.indexOf('Kept in this browser')
+    )
+  })
+
+  test('radios of one group share the name and only one is chosen', () => {
+    const html = renderToStaticMarkup(
+      <>
+        <RadioRow name="kind" checked onChange={() => {}} label="Generate" />
+        <RadioRow name="kind" checked={false} onChange={() => {}} label="Custom" />
+      </>
+    )
+    expect(html.match(/type="radio"/g)?.length).toBe(2)
+    expect(html.match(/name="kind"/g)?.length).toBe(2)
+    expect(html.match(/checked=""/g)?.length).toBe(1)
   })
 })

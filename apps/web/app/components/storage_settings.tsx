@@ -13,7 +13,7 @@ import {
   type SealState,
 } from '../lib/sealing'
 import { errorText } from '../lib/store'
-import { Button } from './controls'
+import { Button, CheckRow } from './controls'
 import { Row, Stack } from './layout'
 import { SettingSwitch } from './settings_fields'
 import { Dialog, FieldError, sectionCls } from './ui'
@@ -127,16 +127,7 @@ function EarlierDialog({
       <Stack gap="md">
         <p className="text-sm text-on-surface-variant">{sealDescription(place)}</p>
         {turnOn && (
-          <Row as="label" htmlFor={boxId} gap="sm">
-            <input
-              id={boxId}
-              type="checkbox"
-              checked={earlier}
-              onChange={e => setEarlier(e.target.checked)}
-              className="size-4 accent-primary"
-            />
-            <span className="text-sm">{EARLIER_LABEL}</span>
-          </Row>
+          <CheckRow id={boxId} checked={earlier} onChange={setEarlier} label={EARLIER_LABEL} />
         )}
         {earlier ? (
           <>

@@ -6,7 +6,7 @@ import { CUSTOM, SLOWMODE_PRESETS, customSeconds, isPreset, slowLabel } from '..
 import { restrictionItems, type RestrictKey } from '../lib/channel_access'
 import { hasBit } from '../lib/perms'
 import { ROW_INSET, type Space } from '../lib/layout'
-import { Button, SwitchRow } from './controls'
+import { Button, SwitchRow, CheckRow } from './controls'
 import { Inset, Row, Stack } from './layout'
 import { colorSwatchCls, fieldCls, smallFieldCls } from './ui'
 import { type Said } from '../lib/names'
@@ -147,20 +147,19 @@ export function PermChecks({
   locked?: string | null
 }) {
   return (
-    <Row gap="md" wrap>
+    <Row gap="none" wrap>
       {items.map(({ label, bit, hint }) => {
         const off = !!locked || (allowed !== undefined && !allowed(value ^ bit))
         return (
-          <Row as="label" key={bit} gap="xs" title={off ? (locked ?? GRANT_NOTE) : hint}>
-            <input
-              type="checkbox"
-              checked={hasBit(value, bit)}
-              disabled={off}
-              onChange={() => onChange(value ^ bit)}
-              className={`accent-primary ${off ? 'opacity-60' : ''}`}
-            />
-            <span className={`text-sm ${off ? 'opacity-60' : ''}`}>{label}</span>
-          </Row>
+          <CheckRow
+            key={bit}
+            title={off ? (locked ?? GRANT_NOTE) : hint}
+            checked={hasBit(value, bit)}
+            disabled={off}
+            onChange={() => onChange(value ^ bit)}
+            label={label}
+            place="w-fit"
+          />
         )
       })}
     </Row>
@@ -369,18 +368,13 @@ export function RestrictionToggles({
       {restrictionItems(nobody)
         .filter(r => r.key === 'restrict_view' || send)
         .map(r => (
-          <Row as="label" key={r.key} gap="sm" align="baseline">
-            <input
-              type="checkbox"
-              checked={!!value[r.key]}
-              onChange={() => onToggle(r.key)}
-              className="accent-primary"
-            />
-            <span className="min-w-0 text-sm">
-              <span className="block">{r.label}</span>
-              <span className="block text-xs text-on-surface-variant">{r.detail}</span>
-            </span>
-          </Row>
+          <CheckRow
+            key={r.key}
+            checked={!!value[r.key]}
+            onChange={() => onToggle(r.key)}
+            label={r.label}
+            line={r.detail}
+          />
         ))}
     </>
   )

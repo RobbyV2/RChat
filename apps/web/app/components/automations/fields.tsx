@@ -27,7 +27,7 @@ import {
 import type { Named, PlaceChannel } from '../../lib/place/automations'
 import { time } from '../../lib/platform/time'
 import { anything, parseJson } from '../../lib/schema'
-import { IconButton } from '../controls'
+import { IconButton, CheckRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { FieldError, fieldCls } from '../ui'
 
@@ -68,15 +68,13 @@ function Check({
   onChange: (on: boolean) => void
 }) {
   return (
-    <Row as="label" gap="xs" text="sm">
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={e => onChange(e.target.checked)}
-      />
-      {label}
-    </Row>
+    <CheckRow
+      checked={checked}
+      disabled={disabled}
+      onChange={onChange}
+      label={label}
+      place="w-fit"
+    />
   )
 }
 

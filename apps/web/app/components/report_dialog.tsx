@@ -6,7 +6,7 @@ import { reports as reportsFeature, type ReportPlace, type Reports } from '../li
 import { REPORT_NOTE_MAX, formFor, reasonsOf, type ReportAbout } from '../lib/reports'
 import { useStore } from '../lib/store'
 import { useSource, Loaded } from './loaded'
-import { Button, Chip } from './controls'
+import { Button, Chip, CheckRow } from './controls'
 import { Row, Stack } from './layout'
 import { Dialog, FieldError, fieldCls } from './ui'
 
@@ -127,17 +127,11 @@ function ReportForm({
                 />
               </Stack>
               {withContext && (
-                <label className="flex cursor-pointer text-sm text-on-surface">
-                  <Row as="span" gap="sm">
-                    <input
-                      type="checkbox"
-                      checked={context}
-                      onChange={e => setContext(e.target.checked)}
-                      className="accent-primary"
-                    />
-                    <span>Include up to 10 earlier messages</span>
-                  </Row>
-                </label>
+                <CheckRow
+                  checked={context}
+                  onChange={setContext}
+                  label="Include up to 10 earlier messages"
+                />
               )}
               {notice && <p className="text-sm text-on-surface-variant">{notice}</p>}
               <FieldError message={error} />

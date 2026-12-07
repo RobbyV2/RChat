@@ -14,7 +14,7 @@ import { Cancelled, whileSlow } from '../../lib/p2p/transfer'
 import { sharing } from '../../lib/platform'
 import { time } from '../../lib/platform/time'
 import { errorText } from '../../lib/slices/ctx'
-import { Button } from '../controls'
+import { Button, CheckRow } from '../controls'
 import { Row, Stack } from '../layout'
 import { PassphrasePair, SlowNote, passPairProblem, type PassPair } from '../passphrase_fields'
 import { Chips, Dialog, FieldError, fieldCls } from '../ui'
@@ -84,21 +84,7 @@ export function ExportKeys({ onClose }: { onClose: () => void }) {
             </p>
             <PassphrasePair value={pass} onChange={setPass} limits={limits} />
             {holdsKey && (
-              <Row
-                as="label"
-                gap="md"
-                text="sm"
-                ink="strong"
-                look="min-h-11 cursor-pointer"
-                place="md:min-h-0"
-              >
-                <input
-                  type="checkbox"
-                  checked={withKey}
-                  onChange={e => setWithKey(e.target.checked)}
-                />
-                Include my account key
-              </Row>
+              <CheckRow checked={withKey} onChange={setWithKey} label="Include my account key" />
             )}
             {kdf.slow}
             <FieldError message={error} />

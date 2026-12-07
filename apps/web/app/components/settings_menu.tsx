@@ -82,7 +82,7 @@ import { InstanceDetails, useInstanceLabel } from './instance_badge'
 import { UserAvatar } from './user_avatar'
 import { AnimationsSetting } from './animations_setting'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { Button, ButtonLink, LinkButton } from './controls'
+import { Button, ButtonLink, LinkButton, CheckRow } from './controls'
 import Link from 'next/link'
 import { Row, Stack, Surface, Grid, Lift } from './layout'
 import { AVATAR_MODE_CHOICES, AVATAR_MODE_NOTES } from '../lib/avatar_setting'
@@ -674,22 +674,12 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
               Other devices and browsers are signed out when you change your password.
             </p>
             {e2eeOn && !first && (
-              <Row
-                as="label"
-                gap="md"
-                text="sm"
-                ink="strong"
-                look="min-h-11 cursor-pointer"
-                place="md:min-h-0"
-              >
-                <input
-                  type="checkbox"
-                  data-e2ee-remove
-                  checked={removeE2ee}
-                  onChange={e => setRemoveE2ee(e.target.checked)}
-                />
-                Also remove other devices&apos; encryption access
-              </Row>
+              <CheckRow
+                data-e2ee-remove
+                checked={removeE2ee}
+                onChange={setRemoveE2ee}
+                label="Also remove other devices' encryption access"
+              />
             )}
             <FieldError message={error} />
             {done && (

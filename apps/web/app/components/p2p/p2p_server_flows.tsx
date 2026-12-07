@@ -7,7 +7,7 @@ import { useConfirmation } from '../sso/use_confirmation'
 import { p2pKey, p2pName, roomName } from '../../lib/names'
 import { fingerprint } from '../../lib/p2p/keys'
 import { identityPerson } from '../../lib/people'
-import { Button, IconButton, ListRow, LinkButton } from '../controls'
+import { Button, IconButton, ListRow, LinkButton, CheckRow } from '../controls'
 import { localInput } from '../../lib/scheduled'
 import { client } from '../../lib/client/client'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -578,24 +578,18 @@ function CoOwnerPickerBody({
             const full = value.length >= CO_OWNERS_MAX && !value.includes(c.ik)
             return (
               <li key={c.ik} className={online && !full ? undefined : 'opacity-60'}>
-                <Surface as="label" pad="sm" tone="plain" radius="lg">
-                  <Row as="span" gap="md">
-                    <input
-                      type="checkbox"
-                      className="accent-primary"
-                      disabled={!online || full}
-                      checked={value.includes(c.ik)}
-                      onChange={e =>
-                        onChange(
-                          e.target.checked ? [...value, c.ik] : value.filter(ik => ik !== c.ik)
-                        )
-                      }
-                    />
-                    <KeyAvatar person={identityPerson(c.ik, 'contact')} size={24} />
-                    <Name of={p2pName(displayName(c))} look="min-w-0 flex-1 truncate text-sm" />
-                    {!online && <span className="text-xs text-on-surface-variant">Offline</span>}
-                  </Row>
-                </Surface>
+                <CheckRow
+                  disabled={!online || full}
+                  checked={value.includes(c.ik)}
+                  onChange={on => onChange(on ? [...value, c.ik] : value.filter(ik => ik !== c.ik))}
+                  label={
+                    <Row as="span" gap="sm">
+                      <KeyAvatar person={identityPerson(c.ik, 'contact')} size={20} />
+                      <Name of={p2pName(displayName(c))} look="min-w-0 flex-1 truncate" />
+                      {!online && <span className="text-xs text-on-surface-variant">Offline</span>}
+                    </Row>
+                  }
+                />
               </li>
             )
           })}
@@ -902,24 +896,19 @@ function RecoverDialogBody() {
         <Stack as="fieldset" gap="2xs">
           <legend className="text-xs text-on-surface-variant">Devices to keep</legend>
           {others.map(d => (
-            <Surface as="label" key={d.dk} pad="sm" tone="plain" radius="lg">
-              <Row as="span" gap="md">
-                <input
-                  type="checkbox"
-                  className="accent-primary"
-                  checked={keep.includes(d.dk)}
-                  onChange={e =>
-                    setKeep(e.target.checked ? [...keep, d.dk] : keep.filter(x => x !== d.dk))
-                  }
-                />
-                <span className="min-w-0 flex-1 truncate text-sm">
+            <CheckRow
+              key={d.dk}
+              checked={keep.includes(d.dk)}
+              onChange={on => setKeep(on ? [...keep, d.dk] : keep.filter(x => x !== d.dk))}
+              label={
+                <span className="block truncate">
                   {d.label}{' '}
                   <span className="font-mono text-2xs text-on-surface-variant">
                     {d.dk.slice(0, 12)}
                   </span>
                 </span>
-              </Row>
-            </Surface>
+              }
+            />
           ))}
           <Surface pad="sm" inset="bar" tone="plain" radius="none">
             <p className="text-xs text-on-surface-variant">This device stays.</p>

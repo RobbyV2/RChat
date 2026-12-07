@@ -1,7 +1,7 @@
 'use client'
 import { guestCalled, handleName, personCalled } from '../lib/names'
 import { Name } from '../components/name'
-import { Button, IconButton } from '../components/controls'
+import { Button, IconButton, CheckRow } from '../components/controls'
 import { asAccount } from '../lib/people'
 import { useAccount } from '../lib/client/react'
 import {
@@ -667,18 +667,15 @@ export default function WidgetPage() {
             <summary className="w-fit cursor-pointer text-on-surface-variant">
               Viewing options
             </summary>
-            <Row as="label" gap="sm" look="min-h-8 cursor-pointer" place="w-fit">
-              <input
-                type="checkbox"
-                className="cursor-pointer"
-                checked={personallyMarked(target)}
-                onChange={e => {
-                  prompted.current = target.key
-                  markPersonally(target, e.target.checked)
-                }}
-              />
-              Mark sensitive on this device
-            </Row>
+            <CheckRow
+              checked={personallyMarked(target)}
+              onChange={on => {
+                prompted.current = target.key
+                markPersonally(target, on)
+              }}
+              label="Mark sensitive on this device"
+              place="w-fit"
+            />
             {room && needsWarning(target) && (
               <Button
                 onClick={() => {

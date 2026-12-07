@@ -1,12 +1,12 @@
 'use client'
 import { Covered } from '../covered'
-import { Button } from '../controls'
+import { Button, CheckRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { client } from '../../lib/client/client'
 import { useStore } from '../../lib/store'
 import { type FilesPart, type Unlocked } from '../../lib/p2p/app'
@@ -15,6 +15,7 @@ import { Cancelled, summaryText, whileSlow, type P2pSection } from '../../lib/p2
 import { fmtSize } from '../../lib/bytes'
 import { FieldError, fieldCls } from '../ui'
 import { PassphrasePair, SlowNote, type PassPair } from '../passphrase_fields'
+import { SettingNotes } from '../settings_fields'
 
 // The P2P part of Sync config: an encrypted copy of the identity and history for moving to a
 // new device, and its import.
@@ -30,7 +31,6 @@ function FilesOption({ value, onChange }: { value: boolean; onChange: (on: boole
   const { p2pTransfer } = identity
 
   const [size, setSize] = useState<number | null>(null)
-  const id = useId()
   useEffect(() => {
     let live = true
     void p2pTransfer.filesSize().then(n => live && setSize(n))
@@ -39,29 +39,21 @@ function FilesOption({ value, onChange }: { value: boolean; onChange: (on: boole
     }
   }, [])
   return (
-    <Row gap="sm" align="baseline">
-      <input
-        id={id}
-        type="checkbox"
-        checked={value}
-        disabled={size === 0}
-        onChange={e => onChange(e.target.checked)}
-        className="accent-primary"
-        data-p2p-include-files
-      />
-      <Stack gap="3xs">
-        <Row as="label" htmlFor={id} gap="sm">
-          <span className="text-sm">Include downloaded attachments</span>
+    <CheckRow
+      checked={value}
+      disabled={size === 0}
+      onChange={onChange}
+      data-p2p-include-files
+      label={
+        <>
+          Include downloaded attachments{' '}
           {size !== null && (
             <span className="text-xs text-on-surface-variant tabular-nums">({fmtSize(size)})</span>
           )}
-        </Row>
-        <p className="text-xs text-on-surface-variant">
-          Files you sent go too, in the downloaded file only (not the text or QR code). Without
-          this, the new device downloads them again from contacts who have them.
-        </p>
-      </Stack>
-    </Row>
+        </>
+      }
+      line="Files you sent go too, in the downloaded file only (not the text or QR code). Without this, the new device downloads them again from contacts who have them."
+    />
   )
 }
 
@@ -86,39 +78,27 @@ function P2pExportOptionBody({
   const identity = useP2pApp()!
   const { p2p } = identity
 
-  const id = useId()
   usePreloadKdf(on)
   return (
-    <Row gap="sm" align="baseline">
-      <input
-        id={id}
-        type="checkbox"
-        checked={on}
-        onChange={e => onToggle(e.target.checked)}
-        className="cursor-pointer accent-primary"
-      />
-      <Stack gap="sm" place="flex-1">
-        <label htmlFor={id} className="cursor-pointer text-sm">
-          Include P2P identity and history
-        </label>
-        {on && (
-          <>
-            <p className="text-xs text-on-surface-variant">
-              Encrypted with a passphrase. Anyone with the file and the passphrase can use your P2P
-              identity. Sending pauses here after the export, and stops for good once the new device
-              has it. Never in share links. This is for moving, not for a lost or stolen device:
-              reset your identity for that. Scheduled messages stay on this device.
-            </p>
-            <PassphrasePair
-              value={value}
-              onChange={v => onChange({ ...value, ...v })}
-              limits={p2p.limits().transfer}
-            />
-            <FilesOption value={!!value.files} onChange={files => onChange({ ...value, files })} />
-          </>
-        )}
-      </Stack>
-    </Row>
+    <Stack gap="none">
+      <CheckRow checked={on} onChange={onToggle} label="Include P2P identity and history" />
+      {on && (
+        <SettingNotes>
+          <p className="text-xs text-on-surface-variant">
+            Encrypted with a passphrase. Anyone with the file and the passphrase can use your P2P
+            identity. Sending pauses here after the export, and stops for good once the new device
+            has it. Never in share links. This is for moving, not for a lost or stolen device: reset
+            your identity for that. Scheduled messages stay on this device.
+          </p>
+          <PassphrasePair
+            value={value}
+            onChange={v => onChange({ ...value, ...v })}
+            limits={p2p.limits().transfer}
+          />
+          <FilesOption value={!!value.files} onChange={files => onChange({ ...value, files })} />
+        </SettingNotes>
+      )}
+    </Stack>
   )
 }
 
