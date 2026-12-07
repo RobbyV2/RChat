@@ -270,7 +270,7 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 
 // A `||spoiler||`: a dark pill until clicked (or Enter / Space), for this view only. "Show
 // spoilers: Always" starts them open, except in streamer mode.
-const useSpoilersOpen = () => useStore(s => s.showSpoilers === 'always' && !s.streamer)
+export const useSpoilersOpen = () => useStore(s => s.showSpoilers === 'always' && !s.streamer)
 
 // Spoilers whose reveal is shared, so the pieces of one that formatting split open together.
 const RevealedSpoilers = createContext<{
@@ -557,6 +557,32 @@ const fmtExpiry = (ts: number | null) =>
   ts === null ? 'Indefinite' : expiryText(ts - Math.floor(time().now() / 1000))
 
 // The cover of a hidden spoiler attachment.
+// A spoiler-marked picture, blurred under a Spoiler chip until pressed, hosted and P2P.
+export function SpoilerImage({ src, onReveal }: { src: string; onReveal: () => void }) {
+  return (
+    <div className="msg-part">
+      <MediaButton
+        title="Reveal"
+        data-spoiler-media
+        onClick={onReveal}
+        label="Spoiler image, press to reveal"
+      >
+        <img src={src} alt="Spoiler" className="max-h-80 max-w-full blur-2xl" />
+        <span className="absolute inset-0 flex items-center justify-center">
+          <Inset
+            as="span"
+            pad="md"
+            inset="chip"
+            look="rounded-full bg-scrim/70 text-xs font-medium tracking-wide text-on-scrim uppercase"
+          >
+            Spoiler
+          </Inset>
+        </span>
+      </MediaButton>
+    </div>
+  )
+}
+
 export function SpoilerCover<const L extends string = never>({
   title,
   onReveal,
@@ -579,7 +605,7 @@ export function SpoilerCover<const L extends string = never>({
           as="span"
           pad="sm"
           inset="chip"
-          look="rounded-full bg-spoiler text-xs font-medium tracking-wide text-white uppercase"
+          look="rounded-full bg-spoiler text-xs font-medium tracking-wide text-on-scrim uppercase"
         >
           Spoiler
         </Inset>
@@ -1031,30 +1057,7 @@ export function MediaAttachment({
       />
     )
   if (image && typeof src === 'string') {
-    if (hidden) {
-      return (
-        <div className="msg-part">
-          <MediaButton
-            title="Reveal"
-            data-spoiler-media
-            onClick={() => setRevealed(true)}
-            label="Spoiler image, press to reveal"
-          >
-            <img src={src} alt="Spoiler" className="max-h-80 max-w-full blur-2xl" />
-            <span className="absolute inset-0 flex items-center justify-center">
-              <Inset
-                as="span"
-                pad="md"
-                inset="chip"
-                look="rounded-full bg-scrim/70 text-xs font-medium tracking-wide text-white uppercase"
-              >
-                Spoiler
-              </Inset>
-            </span>
-          </MediaButton>
-        </div>
-      )
-    }
+    if (hidden) return <SpoilerImage src={src} onReveal={() => setRevealed(true)} />
     return (
       <ViewableImage
         message={messageId}
@@ -1480,7 +1483,7 @@ function SpoilerLinkCard({ url }: { url: string }) {
         as="span"
         pad="sm"
         inset="chip"
-        look="rounded-full bg-spoiler text-xs font-medium tracking-wide text-white uppercase"
+        look="rounded-full bg-spoiler text-xs font-medium tracking-wide text-on-scrim uppercase"
       >
         Spoiler
       </Inset>

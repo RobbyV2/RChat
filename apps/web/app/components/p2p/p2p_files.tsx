@@ -1,6 +1,6 @@
 'use client'
 import { placeholderUrl } from '../../lib/thumbhash'
-import { IconButton, MediaButton } from '../controls'
+import { IconButton } from '../controls'
 import { Name } from '../name'
 import { instanceName, notAName } from '../../lib/names'
 import { altText } from '../../lib/alt_text'
@@ -19,14 +19,14 @@ import { type FileView } from '../../lib/p2p/app'
 import type { Attachment } from '../../lib/p2p/content'
 import { FILE_EXPIRED_TEXT } from '../../lib/p2p/file_expiry'
 import { AUTO_PAUSED_TEXT } from '../../lib/p2p/dm'
-import { SpoilerCover } from '../markdown_message'
+import { SpoilerCover, SpoilerImage, useSpoilersOpen } from '../markdown_message'
 import { FileCard } from '../file_card'
 import { cardMenu, fileKind, pct, sendingTo } from '../../lib/file_card'
 import { ViewableImage } from '../media_lightbox'
 import { VideoAttachment } from '../video_attachment'
 import { Masked } from '../ui'
 import { useInstanceLabel } from '../instance_badge'
-import { Row, Stack, Inset } from '../layout'
+import { Row, Stack } from '../layout'
 
 // P2P attachments in messages and in the composer. What a file is shown as comes from its
 // stored bytes only (sniff.ts): images, video and audio play inline, everything else (SVG and
@@ -186,7 +186,8 @@ export function TileView({
   const [revealed, setRevealed] = useState(false)
   const done = v?.state === 'done'
   const kind = done && v.type ? kindOf(v.type) : null
-  const hidden = !!att.spoiler && !revealed
+  const always = useSpoilersOpen()
+  const hidden = !!att.spoiler && !revealed && !always
   const status = statusText(v)
   const busy = v?.state === 'downloading'
   // A file of ours on its way to the people fetching it now.
@@ -234,20 +235,8 @@ export function TileView({
   if (hidden) {
     if (kind === 'image' && url)
       return (
-        <div className="msg-part">
-          <MediaButton data-file-spoiler title="Click to reveal" onClick={() => setRevealed(true)}>
-            <img src={url} alt="Spoiler" className="max-h-80 max-w-full blur-2xl" />
-            <span className="absolute inset-0 flex items-center justify-center">
-              <Inset
-                as="span"
-                pad="md"
-                inset="chip"
-                look="rounded-full bg-scrim/70 text-xs font-medium tracking-wide text-white uppercase"
-              >
-                Spoiler
-              </Inset>
-            </span>
-          </MediaButton>
+        <div data-file-spoiler>
+          <SpoilerImage src={url} onReveal={() => setRevealed(true)} />
         </div>
       )
     return (

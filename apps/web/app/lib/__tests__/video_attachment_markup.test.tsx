@@ -514,3 +514,48 @@ describe('a video while it loads', () => {
     useStore.setState({ contextMenu: null })
   })
 })
+
+describe('a P2P room picture marked as a spoiler', () => {
+  const att = {
+    h: 'p1',
+    size: 512,
+    blocks: 1,
+    name: 'cat.png',
+    mime: 'image/png',
+    spoiler: true as const,
+  }
+  const v = {
+    state: 'done' as const,
+    got: 512,
+    total: 512,
+    holders: 1,
+    type: 'image/png',
+    error: null,
+    own: false,
+    paused: null,
+  }
+  const props = {
+    att,
+    canFetch: true,
+    own: false,
+    v,
+    url: 'blob:room-cat',
+    thumb: null,
+    save: () => {},
+    get: () => {},
+    cancel: () => {},
+  }
+
+  test('is covered like a hosted one, with its label, until spoilers show always', () => {
+    const html = renderToStaticMarkup(<TileView {...props} />)
+    expect(html).toContain('data-file-spoiler')
+    expect(html).toContain('aria-label="Spoiler image, press to reveal"')
+    expect(html).toContain('blur-2xl')
+    Object.assign(initial, { showSpoilers: 'always' })
+    const open = renderToStaticMarkup(<TileView {...props} />)
+    expect(open.includes('data-file-spoiler')).toBe(false)
+    expect(open.includes('blur-2xl')).toBe(false)
+    Object.assign(initial, { streamer: true })
+    expect(renderToStaticMarkup(<TileView {...props} />)).toContain('data-file-spoiler')
+  })
+})
