@@ -19,6 +19,7 @@ use crate::db::{Db, now};
 use crate::instance::Instance;
 use crate::limits::Limits;
 use crate::net_guard::Policy;
+use crate::single_flight::SingleFlight;
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
 use rchat_settings::features::{AssetPreviews, Gifs};
@@ -213,19 +214,24 @@ fn fetches() -> Arc<Fetches> {
         Err(poisoned) => Arc::clone(&poisoned.into_inner()),
     }
 }
-static IN_FLIGHT: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
-    LazyLock::new(Default::default);
+static IN_FLIGHT: SingleFlight = SingleFlight::new();
+
+/// The key a link is kept under in this process's memory: a fixed-size digest, whatever the
+/// link's length.
+pub(crate) fn link_key(url: &str) -> [u8; 32] {
+    <sha2::Sha256 as sha2::Digest>::digest(url.as_bytes()).into()
+}
 
 const FAILED_FOR: Duration = Duration::from_secs(60);
 const FAILED_MAX: usize = 10_000;
 
-static FAILED: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
+static FAILED: LazyLock<Mutex<HashMap<[u8; 32], Instant>>> = LazyLock::new(Default::default);
 
 fn failed_lately(url: &str, now: Instant) -> bool {
     FAILED
         .lock()
         .ok()
-        .and_then(|map| map.get(url).copied())
+        .and_then(|map| map.get(&link_key(url)).copied())
         .is_some_and(|at| now.duration_since(at) < FAILED_FOR)
 }
 
@@ -237,7 +243,7 @@ fn note_failure(url: &str, now: Instant) {
                 map.clear();
             }
         }
-        map.insert(url.to_string(), now);
+        map.insert(link_key(url), now);
     }
 }
 
@@ -254,10 +260,10 @@ const HELD_MAX: usize = 2_000;
 
 type HeldCard = (Instant, Meta, Option<&'static str>);
 
-static HELD: LazyLock<Mutex<HashMap<String, HeldCard>>> = LazyLock::new(Default::default);
+static HELD: LazyLock<Mutex<HashMap<[u8; 32], HeldCard>>> = LazyLock::new(Default::default);
 
-fn held_key(db: &Db, url: &str) -> String {
-    format!("{}\n{url}", crate::db::pool_key(db))
+fn held_key(db: &Db, url: &str) -> [u8; 32] {
+    link_key(&format!("{}\n{url}", crate::db::pool_key(db)))
 }
 
 fn held(db: &Db, url: &str, now: Instant) -> Option<(Meta, Option<&'static str>)> {
@@ -307,12 +313,8 @@ async fn resolve(
     policy: &Policy,
     keep: Keep,
 ) -> anyhow::Result<Option<Embed>> {
-    let lock = match IN_FLIGHT.lock() {
-        Ok(mut map) => map.entry(url.to_string()).or_default().clone(),
-        Err(_) => Arc::default(),
-    };
-    let held = lock.lock().await;
-    let out = match failed_lately(url, Instant::now()) {
+    let _flight = IN_FLIGHT.enter(&hex::encode(link_key(url))).await;
+    match failed_lately(url, Instant::now()) {
         true => Ok(None),
         false => {
             let out = resolve_once(db, url, policy, keep).await;
@@ -321,16 +323,7 @@ async fn resolve(
             }
             out
         }
-    };
-    drop(held);
-    if let Ok(mut map) = IN_FLIGHT.lock()
-        && map
-            .get(url)
-            .is_some_and(|l| Arc::ptr_eq(l, &lock) && Arc::strong_count(l) <= 2)
-    {
-        map.remove(url);
     }
-    out
 }
 
 async fn resolve_once(
@@ -1118,6 +1111,10 @@ pub(crate) mod tests {
 
     /// `state` for an instance whose own address is `https://chat.example`, so pages of the test
     /// upstreams on 127.0.0.1 are someone else's.
+    pub(crate) fn failed_lately_for(url: &str) -> bool {
+        failed_lately(url, Instant::now())
+    }
+
     pub(crate) fn elsewhere(state: AppState) -> AppState {
         let mut instance = std::sync::Arc::into_inner(Instance::ephemeral()).expect("instance");
         instance.public_url = Some(Url::parse("https://chat.example").expect("url"));

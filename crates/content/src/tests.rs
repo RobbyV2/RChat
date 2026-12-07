@@ -141,3 +141,26 @@ fn webhook_keys_distinguish_users_from_hooks() {
     assert_eq!(hooks::hook_of("123"), None);
     assert_eq!(hooks::hook_of("@webhook:apple"), None);
 }
+
+#[test]
+fn links_past_the_length_limit_get_no_preview() {
+    let link = |len: usize| format!("https://x.example/{}", "a".repeat(len - 18));
+    assert_eq!(
+        links::normalize(&link(links::URL_MAX)).map(|u| u.len()),
+        Some(links::URL_MAX)
+    );
+    assert_eq!(links::normalize(&link(links::URL_MAX + 1)), None);
+    assert_eq!(links::normalize(&link(650_000)), None);
+    let escaped = format!("https://x.example/{}x", "\u{e9}".repeat(600));
+    assert!(escaped.len() <= links::URL_MAX);
+    assert_eq!(
+        links::normalize(&escaped),
+        None,
+        "a link that grows past the limit once cleaned"
+    );
+    let content = format!("{} https://ok.example/", link(5_000));
+    assert_eq!(
+        links::preview_links(&content, links::MAX_URLS, links::normalize).shown,
+        vec!["https://ok.example/".to_string()]
+    );
+}

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -332,8 +332,7 @@ async fn fetch_from(
     anyhow::bail!("too many redirects")
 }
 
-static IN_FLIGHT: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
-    LazyLock::new(Default::default);
+static IN_FLIGHT: crate::single_flight::SingleFlight = crate::single_flight::SingleFlight::new();
 
 fn cache_key(source: &str) -> String {
     hex::encode(sha2::Sha256::digest(source.as_bytes()))
@@ -473,12 +472,8 @@ async fn image(
     if let Some(hit) = cached(db, limits, &key).await? {
         return Ok(hit);
     }
-    let lock = match IN_FLIGHT.lock() {
-        Ok(mut map) => map.entry(key.clone()).or_default().clone(),
-        Err(_) => Arc::default(),
-    };
-    let held = lock.lock().await;
-    let out = match cached(db, limits, &key).await? {
+    let _flight = IN_FLIGHT.enter(&key).await;
+    match cached(db, limits, &key).await? {
         Some(hit) => Ok(hit),
         None => match tokio::time::timeout(FETCH_WAIT, FETCHES.clone().acquire_owned()).await {
             Ok(Ok(permit)) => {
@@ -498,16 +493,7 @@ async fn image(
             // Too busy: not remembered, so a later view tries again.
             Ok(Err(_)) | Err(_) => Ok(None),
         },
-    };
-    drop(held);
-    if let Ok(mut map) = IN_FLIGHT.lock()
-        && map
-            .get(&key)
-            .is_some_and(|l| Arc::ptr_eq(l, &lock) && Arc::strong_count(l) <= 2)
-    {
-        map.remove(&key);
     }
-    out
 }
 
 /// Stores the outcome of a fetch and returns what `image` answers.

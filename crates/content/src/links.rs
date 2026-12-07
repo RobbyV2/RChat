@@ -2,6 +2,8 @@ use serde::Serialize;
 use std::collections::HashSet;
 
 pub const MAX_URLS: usize = 3;
+/// Longest link, in bytes, as written and once cleaned, that gets a preview.
+pub const URL_MAX: usize = 2048;
 /// Most characters of a card's site name, title and description.
 pub const SITE_NAME_MAX: usize = 200;
 pub const TITLE_MAX: usize = 300;
@@ -121,6 +123,9 @@ pub fn public_query(query: &str) -> String {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn normalize(raw: &str) -> Option<String> {
+    if raw.len() > URL_MAX {
+        return None;
+    }
     let mut url = url::Url::parse(raw).ok()?;
     if url.host().is_none() || invite_path(url.path()) {
         return None;
@@ -130,7 +135,7 @@ pub fn normalize(raw: &str) -> Option<String> {
     url.set_fragment(None);
     let query = public_query(url.query().unwrap_or_default());
     url.set_query((!query.is_empty()).then_some(query.as_str()));
-    Some(url.into())
+    Some(String::from(url)).filter(|clean| clean.len() <= URL_MAX)
 }
 
 /// Every link of `content` in text order, scrubbed, with whether it is inside or touching a

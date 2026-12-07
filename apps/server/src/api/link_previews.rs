@@ -52,7 +52,7 @@ static FETCHES: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::
 
 type HeldImage = (Instant, &'static str, axum::body::Bytes);
 
-static HELD: LazyLock<Mutex<HashMap<String, HeldImage>>> = LazyLock::new(Default::default);
+static HELD: LazyLock<Mutex<HashMap<[u8; 32], HeldImage>>> = LazyLock::new(Default::default);
 
 /// The links to build previews for.
 #[derive(Deserialize, ToSchema)]
@@ -192,17 +192,17 @@ async fn previews_with(
     Ok(out)
 }
 
-fn held(key: &str, at: Instant) -> Option<(&'static str, axum::body::Bytes)> {
+fn held(key: &[u8; 32], at: Instant) -> Option<(&'static str, axum::body::Bytes)> {
     let map = HELD.lock().ok()?;
     let (since, mime, bytes) = map.get(key)?;
     (at.duration_since(*since) < HELD_FOR).then(|| (*mime, bytes.clone()))
 }
 
-fn hold(key: String, mime: &'static str, bytes: axum::body::Bytes, at: Instant) {
+fn hold(key: [u8; 32], mime: &'static str, bytes: axum::body::Bytes, at: Instant) {
     if let Ok(mut map) = HELD.lock() {
         map.retain(|_, (since, _, _)| at.duration_since(*since) < HELD_FOR);
         let size =
-            |map: &HashMap<String, HeldImage>| map.values().map(|v| v.2.len()).sum::<usize>();
+            |map: &HashMap<[u8; 32], HeldImage>| map.values().map(|v| v.2.len()).sum::<usize>();
         if map.len() >= HELD_MAX || size(&map) + bytes.len() > HELD_BYTES {
             map.clear();
         }
@@ -228,7 +228,7 @@ async fn image_with(
     let source = keyed_source(db, username, key, now())
         .await?
         .ok_or_else(not_found)?;
-    let cache = format!("{}\n{source}", pool_key(db));
+    let cache = super::embeds::link_key(&format!("{}\n{source}", pool_key(db)));
     let (mime, bytes) = match held(&cache, Instant::now()) {
         Some(hit) => hit,
         None => {
@@ -429,6 +429,31 @@ mod tests {
         assert!(own.is_empty());
         assert_eq!(page.hits(), 0, "nothing refused is fetched");
         assert_eq!(cards(&state.db).await, 1);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_link_past_the_length_limit_is_never_fetched() {
+        let (state, path) = temp_state("sender_previews_long").await;
+        let state = elsewhere(state);
+        let page = upstream(response(
+            "200 OK",
+            &[("content-type", "text/html".to_string())],
+            PAGE,
+        ))
+        .await;
+        let policy = page.policy();
+        let long = page.url(&format!("/article/{}", "a".repeat(links::URL_MAX)));
+        let got = previews_with(&state, "alice", std::slice::from_ref(&long), &policy)
+            .await
+            .expect("previews");
+        assert!(got.is_empty());
+        assert_eq!(page.hits(), 0, "a long link is left out before any fetch");
+        assert!(!super::super::embeds::tests::failed_lately_for(&long));
+        let short = previews_with(&state, "alice", &[page.url("/article")], &policy)
+            .await
+            .expect("short");
+        assert_eq!(short.len(), 1);
         done(state, path).await;
     }
 
