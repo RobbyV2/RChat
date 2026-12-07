@@ -1,28 +1,17 @@
 'use client'
 
 import { useState } from 'react'
-import { about as aboutFeature, type AboutGlyph, type PlaceAbout } from '../lib/place/about'
+import { about as aboutFeature, type PlaceAbout } from '../lib/place/about'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import type { Place } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { Button } from './controls'
 import { Row, Stack } from './layout'
 import { NameInput } from './name'
-import { P2pServerGlyph } from './p2p/p2p_server_glyph'
-import { AboutEditor, ServerIcon } from './server_about'
-import { ServerGlyph } from './server_rail'
+import { AboutIcon } from './about_icon'
+import { AboutEditor } from './server_about'
 import { FieldError } from './ui'
 import { useUnsaved } from './unsaved'
-
-function Glyph({ glyph }: { glyph: AboutGlyph }) {
-  if (glyph.kind === 'hosted')
-    return <ServerGlyph name={glyph.server} displayName={glyph.displayName} animate />
-  return (
-    <P2pServerGlyph pic={glyph.pic} animate>
-      <ServerIcon seed={glyph.seed} name={glyph.name} kind={glyph.icon} color={glyph.color} />
-    </P2pServerGlyph>
-  )
-}
 
 function Rename({
   about,
@@ -116,7 +105,7 @@ function Body({ about }: { about: PlaceAbout }) {
         picture={
           s.picture
             ? {
-                glyph: <Glyph glyph={s.glyph} />,
+                glyph: <AboutIcon animate glyph={s.glyph} />,
                 subject:
                   s.glyph.kind === 'hosted'
                     ? { kind: 'server', server: s.glyph.server }

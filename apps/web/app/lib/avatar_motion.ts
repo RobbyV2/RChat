@@ -12,7 +12,7 @@ export const ANIMATE_MODE_CHOICES: readonly { value: AnimateMode; label: string 
 
 export const ANIMATE_MODE_NOTES: Record<AnimateMode, string> = {
   hover:
-    'Animated pictures play while the pointer is over them or their row, while that person speaks, and in an open profile.',
+    'Animated pictures play when pointed at or focused, while that person speaks, and in an open profile.',
   always: 'Animated pictures on screen play, up to 8 at once.',
   never: 'Animated pictures show their first frame.',
 }
@@ -82,6 +82,9 @@ const start = () => {
     tell()
   }
   // A voice row marks who speaks in the page: the pictures in it follow that mark.
+  const blur = () => queueMicrotask(tell)
+  document.addEventListener('focusin', tell)
+  document.addEventListener('focusout', blur)
   const speaking = new MutationObserver(tell)
   document.addEventListener('pointerover', over, { passive: true })
   document.addEventListener('pointerout', out, { passive: true })
@@ -93,6 +96,8 @@ const start = () => {
   return () => {
     document.removeEventListener('pointerover', over)
     document.removeEventListener('pointerout', out)
+    document.removeEventListener('focusin', tell)
+    document.removeEventListener('focusout', blur)
     speaking.disconnect()
     hovered = null
   }
@@ -115,4 +120,9 @@ export const watchPointed = (fn: Listener) => {
 // Whether something points at the picture `el`: the pointer is over it or the row that holds
 // it, or it sits in something marked as speaking.
 export const pointedAt = (el: Element | null) =>
-  !!el && ((hovered !== null && hovered.contains(el)) || el.closest('[data-speaking]') !== null)
+  !!el &&
+  ((hovered !== null && hovered.contains(el)) ||
+    !!el.ownerDocument.activeElement
+      ?.closest(HOVER_SCOPES + ', [aria-haspopup="menu"]')
+      ?.contains(el) ||
+    el.closest('[data-speaking]') !== null)

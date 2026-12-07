@@ -85,22 +85,14 @@ function PictureRow() {
   if (!me) return null
   return (
     <PictureField
-      avatar={<KeyAvatar person={identityPerson(me, 'own')} size={48} />}
+      avatar={<KeyAvatar person={identityPerson(me, 'own')} size={48} animate />}
       note="Your contacts and the members of your P2P servers see it. Your key's identicon shows while it loads."
       source={{
         off: maker.off,
         maxBytes: maker.maxBytes,
         has,
-        upload: async (file, crop) => {
-          const made = await maker.make(file, crop, 'identity')
-          if (typeof made === 'string') return made
-          await p2p.setPic(made)
-          return null
-        },
-        remove: async () => {
-          await p2p.setPic(null)
-          return null
-        },
+        upload: (file, crop) => maker.edit('identity', { file, crop }, p2p.setPic),
+        remove: () => maker.edit('identity', null, p2p.setPic),
       }}
     />
   )

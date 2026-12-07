@@ -1,3 +1,4 @@
+import { cleanPic } from '../pictures'
 import { isRecord } from '../../bytes'
 import { b64u, bytesOf, fromB64u, randomBytes } from '../canonical'
 import { blankRoom } from '../dag'
@@ -644,6 +645,7 @@ export function sendInvite(cx: ServerCtx, s: Session, room: string) {
         t: 'ginvite',
         room,
         name: nameOf(cx.sumOf(room), cx.local.display)?.name ?? 'P2P server',
+        pic: cleanPic(cx.sumOf(room).about?.pic),
         ev: rec.wire,
       })
       .catch(() => {})
@@ -681,7 +683,7 @@ export async function onInvite(cx: ServerCtx, m: Message, s: Session) {
   await cx.putRoom({
     ...(cur ?? { ...blankRoom(room, '', now), kind: 'server', chans: {}, server: null }),
     name: clip(m.name, cx.local.server.nameMax),
-    invite: { from, at: now, wire: v.wire },
+    invite: { from, at: now, wire: v.wire, pic: cleanPic(m.pic) },
   })
   cx.ensureRt(room)
   cx.changed(room)

@@ -1,10 +1,10 @@
 'use client'
 
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { openActionMenu } from '../lib/actions/menu'
 import { useAccount } from '../lib/client/react'
 import { useP2pApp } from '../lib/client/p2p_react'
-import { originalPicture, type PictureSubject } from '../lib/original_picture'
+import { type PictureSubject } from '../lib/original_picture'
 import { longPress } from './context_menu'
 import { Pressable } from './controls'
 
@@ -20,20 +20,6 @@ export function PictureMenu({
   const acct = useAccount()
   const app = useP2pApp()
   const peer = subject.kind === 'peer' || subject.kind === 'room' ? app : null
-  const shown = () => originalPicture(acct, peer, subject) !== null
-  const has = useSyncExternalStore(
-    listener => {
-      const off = acct.store.subscribe(listener)
-      const offPeer = peer?.useP2p.subscribe(listener)
-      return () => {
-        off()
-        offPeer?.()
-      }
-    },
-    shown,
-    shown
-  )
-  if (!has) return <>{children}</>
   const open = (x: number, y: number) =>
     openActionMenu(x, y, { kind: 'picture', subject }, undefined, acct, peer)
   return (

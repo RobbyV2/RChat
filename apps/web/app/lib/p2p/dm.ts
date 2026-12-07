@@ -1020,6 +1020,7 @@ export class Dms {
       store: deps.store,
       clock: this.clock,
       limits: { ...this.local.bulk, ...deps.bulk },
+      pictures: deps.pictures,
       entitled: async (ik, h) =>
         (await this.entitled(ik, h)) ||
         ((await this.moreEntitled?.(ik, h)) ?? false) ||

@@ -5,7 +5,7 @@ import { ops } from '../../api/gen'
 import { publicPeerWake } from '../../api/public'
 import { PeerWakeRoutes } from '../wake_routes'
 import { pictureGate } from '../picture_gate'
-import type { P2pPic } from '../pictures'
+import { samePic, type P2pPic } from '../pictures'
 import type { ReplyPreference } from '../../reply_preference'
 import { pictureFactsReader } from './pictures'
 import { persistently } from '../../own_loads'
@@ -470,7 +470,7 @@ export function createAccountPart(
         ownFeatureChoices,
         pictures: pictureGate(
           () => readPictureFacts(useP2p.getState()),
-          (h, scope) => parts.attachments.p2pFiles.madePicture(h, scope)
+          h => parts.attachments.p2pFiles.pictureScopes(h)
         ),
         label: homeLabel,
         room: freeSpace,
@@ -835,7 +835,7 @@ export function createAccountPart(
       k.start()
       await parts.scheduled.startScheduled(s, n.ik, () => state.node === n).catch(() => {})
       if (state.node !== n) return
-      void d.blobs.resume().catch(() => {})
+      void d.blobs.resume(parts.attachments.p2pFiles.reconcilePictures).catch(() => {})
       void checkAddress(n, deps.account).catch(() => {})
       void keep(storageManager())
     } catch {
@@ -1042,7 +1042,14 @@ export function createAccountPart(
     sasCancel: () => state.node?.sasCancel(),
     sasDismiss: () => state.node?.sasDismiss(),
     setName: (name: string) => withNode(n => n.setName(name)),
-    setPic: (pic: P2pPic | null) => withNode(n => n.setPic(pic)),
+    setPic: async (pic: P2pPic | null) => {
+      const n = state.node
+      if (!n || !scope.current()) return 'P2P is not running on this device'
+      await n.setPic(pic)
+      if (!samePic(n.pic, pic)) return 'Could not change the picture'
+      state.servers?.refreshProfiles()
+      return null
+    },
     // How this identity asks to be answered: told to its contacts, and written into the profile
     // of every server it is in.
     async setReplyPreference(asked: ReplyPreference | null) {

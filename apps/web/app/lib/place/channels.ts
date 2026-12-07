@@ -74,6 +74,7 @@ export interface CategoryEntry {
 
 // What heads a server's sidebar: what the server is called and how, and what its header offers.
 export interface PlaceHead {
+  glyph?: import('./about').AboutGlyph
   name: ServerName
   // The app's own server shows the logo in place of its name.
   logo: boolean
@@ -403,6 +404,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
         const me = s.me?.username ?? null
         return [
           detail?.display_name,
+          detail?.icon_image,
           detail?.banner_color ?? null,
           detail?.name_color ?? null,
           detail !== undefined &&
@@ -413,11 +415,12 @@ const hosted = (account: AccountSession, server: string): Channels => {
           !s.guest && !!s.me?.servers.some(x => x.name === server),
         ] as const
       },
-      ([name, banner, nameColor, own, stored, canSet, member]): PlaceHead | null =>
+      ([name, image, banner, nameColor, own, stored, canSet, member]): PlaceHead | null =>
         name === undefined
           ? null
           : {
               name: serverCalled(name, own),
+              ...(image ? { glyph: { kind: 'hosted' as const, server, displayName: name } } : {}),
               logo: server === 'rchat',
               banner,
               nameColor,
@@ -686,6 +689,18 @@ const peer = (app: P2pApp, room: string): Channels => {
           ? null
           : {
               name: roomName(v.name, ownsP2pServer(v, me)),
+              ...(v.about?.pic
+                ? {
+                    glyph: {
+                      kind: 'room' as const,
+                      seed: room,
+                      name: v.name,
+                      icon: v.about.icon,
+                      color: roomBanner(v) ?? null,
+                      pic: v.about.pic,
+                    },
+                  }
+                : {}),
               logo: false,
               banner: roomBanner(v) ?? null,
               nameColor: v.colors.name,

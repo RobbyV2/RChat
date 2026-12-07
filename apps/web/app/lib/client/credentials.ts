@@ -1,7 +1,14 @@
 import { clientOnly, localKeys, readLocal, writeLocal, type InstanceConnection } from '../instances'
 import { accountUsername } from '../qualified'
 import { accountStorage, peerStorage, SSO_LOGOUT_KEY } from './keys'
-import { addInstance, addAccount, addIdentity, type Book, type BookAccount } from './book'
+import {
+  accountAvatarOf,
+  addInstance,
+  addAccount,
+  addIdentity,
+  type Book,
+  type BookAccount,
+} from './book'
 import type { Me } from '../types'
 import { sameSecret, Secret, TO_STORE } from '../secret'
 import { jsonObject, jsonOr, parseJson, record, str } from '../schema'
@@ -161,7 +168,7 @@ export function accountUpdate(conn: InstanceConnection, me: Me) {
       ...old,
       username: me.username,
       display: me.display_name ?? null,
-      avatar: me.avatar_kind ? { kind: me.avatar_kind, color: me.avatar_color } : null,
+      avatar: accountAvatarOf(me),
     }
     book = addAccount(book, instance.origin, account, own)
     return main

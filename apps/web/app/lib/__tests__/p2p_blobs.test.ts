@@ -3,6 +3,7 @@ import { flush, waitUntil } from './helpers/test_clock'
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { Hub, makeNode, ManualClock, settle, waitFor } from './p2p_net'
+import { pictureGate, type PictureFacts } from '../p2p/picture_gate'
 import type { P2pNode } from '../p2p/node'
 import type { P2pStore } from '../p2p/db'
 import { b64u, fromB64u } from '../p2p/canonical'
@@ -375,15 +376,30 @@ describe('picture files made here', () => {
     const b = blobsOn(a, clock)
     const put = async (data: Uint8Array, picture: boolean) => {
       const h = await hashBytes(data)
-      await b.putOwn(madeHere(new Blob([data as BlobPart])), h, undefined, picture)
-      if (picture) await b.markPicture(h.h, 'identity')
+      await b.putOwn(
+        madeHere(new Blob([data as BlobPart])),
+        h,
+        undefined,
+        picture ? 'identity' : undefined
+      )
       return h.h
     }
     const old = await put(bytes(64, 1), true)
     const shared = await put(bytes(64, 2), true)
     await put(bytes(64, 2), false)
     const next = await put(bytes(64, 3), true)
+    const sameFile = bytes(64, 4)
+    const inRoom = await put(sameFile, true)
+    await b.putOwn(
+      madeHere(new Blob([sameFile as BlobPart])),
+      await hashBytes(sameFile),
+      undefined,
+      'about:book'
+    )
     await b.releasePicture('identity', [next])
+    expect((await b.record(inRoom))?.pic).toEqual(['about:book'])
+    await b.releasePicture('about:book', [])
+    expect(await b.record(inRoom)).toBeUndefined()
     expect(await a.store.db.get('blobs', old)).toBeUndefined()
     const kept = await a.store.db.get('blobs', shared)
     expect(kept?.pic ?? []).toEqual([])
@@ -393,6 +409,67 @@ describe('picture files made here', () => {
 })
 
 describe('bulk transfers', () => {
+  test('a joined member serves a verified room portrait after its maker disconnects', async () => {
+    const hub = new Hub()
+    const clock = new ManualClock()
+    const maker = await node(hub, 'Maker', clock)
+    const relay = await node(hub, 'Relay', clock)
+    const viewer = await node(hub, 'Viewer', clock)
+    const bytes = jpeg(128, 128)
+    const hashed = await hashBytes(bytes)
+    const file = { h: hashed.h, size: bytes.length }
+    const pic = { s: file, l: file }
+    const peers = [maker, relay, viewer]
+    const storage = (me: Node) => {
+      const facts: PictureFacts = {
+        me: me.node.ik,
+        own: me === maker ? pic : null,
+        contacts: [],
+        rooms: [
+          {
+            id: 'books',
+            mine: null,
+            identity: true,
+            about: null,
+            members: peers
+              .filter(p => p !== me)
+              .map(p => ({ ik: p.node.ik, pic: p === maker ? pic : null })),
+          },
+        ],
+      }
+      const pictures = pictureGate(
+        () => facts,
+        async h => (await me.store.db.get('blobs', h))?.pic ?? []
+      )
+      const blobs = blobsOn(me, clock, {
+        pictures,
+        entitled: pictures.entitled,
+        members: async h => pictures.holders(h),
+      })
+      return { blobs, facts, pictures }
+    }
+    const a = storage(maker),
+      b = storage(relay),
+      c = storage(viewer)
+    await a.blobs.putOwn(madeHere(new Blob([bytes as BlobPart])), hashed, undefined, 'identity')
+    await befriend(maker, relay)
+    await b.blobs.download(file)
+    await eventually(async () => !!(await b.blobs.record(file.h))?.done, 'relay has the portrait')
+    expect(await b.pictures.entitled(viewer.node.ik, file.h)).toBe(true)
+    expect(await b.pictures.entitled('outside', file.h)).toBe(false)
+    maker.node.stop()
+    await befriend(relay, viewer)
+    expect(await c.blobs.record(file.h)).toBeUndefined()
+    await c.blobs.download(file)
+    await eventually(
+      async () => !!(await c.blobs.record(file.h))?.done,
+      'viewer receives the portrait'
+    )
+    expect(await contentsOf(await c.blobs.file(file.h))).toEqual(bytes)
+    b.facts.rooms = []
+    expect(await b.pictures.entitled(viewer.node.ik, file.h)).toBe(false)
+  })
+
   test('files probed for holders and never downloaded are not kept forever', async () => {
     const clock = new ManualClock()
     const hub = new Hub()

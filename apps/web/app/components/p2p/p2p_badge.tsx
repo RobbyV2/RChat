@@ -65,11 +65,13 @@ export function MemberAvatar({
   members,
   ik,
   size,
+  animate,
 }: {
   members:
     readonly { ik: string; name: string; av?: { kind: AvatarKind; bg?: string } }[] | undefined
   ik: string
   size?: number
+  animate?: boolean
 }) {
   const look = roomLookOf(members?.find(m => m.ik === ik))
   return (
@@ -85,6 +87,7 @@ export function MemberAvatar({
         look
       )}
       size={size}
+      animate={animate}
     />
   )
 }

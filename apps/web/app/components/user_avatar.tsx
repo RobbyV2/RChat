@@ -4,11 +4,13 @@ import { useMemo, useRef } from 'react'
 import { User } from 'lucide-react'
 import { builtIn } from '../lib/avatar_setting'
 import { identiconBackground, identiconSvg } from '../lib/identicon'
+import type { AccountSession } from '../lib/client/session'
 import type { Person } from '../lib/people'
 import { useAccountAnimation, useAccountPicture, useAvatarView, usePlays } from '../lib/avatar_view'
 import { PictureOver } from './avatar_picture'
 
 interface Props {
+  source?: Pick<AccountSession, 'api'>
   person: Person
   size?: number
   // A picture streamer mode hides: the viewer's own, outside a chat.
@@ -19,12 +21,12 @@ interface Props {
 
 // The picture of an account, as the person given is drawn: the built-in avatar, and their
 // uploaded picture over it where this device shows pictures.
-export function UserAvatar({ person, size = 32, covered = false, animate = false }: Props) {
+export function UserAvatar({ person, size = 32, covered = false, animate = false, source }: Props) {
   const view = useAvatarView()
   const { username } = person
   const { kind: avatarKind, color: avatarColor } = builtIn(person, view.mode)
-  const picture = useAccountPicture(person.avatar_image ?? null, size, view)
-  const animation = useAccountAnimation(person.avatar_image ?? null, size, view)
+  const picture = useAccountPicture(person.avatar_image ?? null, size, view, source)
+  const animation = useAccountAnimation(person.avatar_image ?? null, size, view, source)
   const box = useRef<HTMLSpanElement>(null)
   const plays = usePlays(box, animation !== null, animate)
   const background = identiconBackground(avatarKind, avatarColor)

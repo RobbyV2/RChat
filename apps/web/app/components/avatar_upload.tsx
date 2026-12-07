@@ -16,7 +16,8 @@ import {
 import { Button, Slider } from './controls'
 import { Row, Stack } from './layout'
 import { Dialog, FieldError } from './ui'
-import { useMotionAllowed } from '../lib/motion/use_motion'
+import { usePlays } from '../lib/avatar_view'
+import { useStore } from '../lib/store'
 import { notAName } from '../lib/names'
 
 // Where a profile editor keeps an uploaded picture: an account or a server profile on an
@@ -108,7 +109,8 @@ function CropDialog({
   const previews = useRef<(HTMLCanvasElement | null)[]>([])
   const drag = useRef<{ x: number; y: number } | null>(null)
   const most = maxZoom(width, height)
-  const moves = useMotionAllowed() === 'full' && ANIMATED_SOURCES.includes(file.type)
+  const enabled = useStore(s => s.settings.animated_profile_pictures)
+  const moves = usePlays(stage, enabled && ANIMATED_SOURCES.includes(file.type), true)
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
     if (!moves) return
@@ -176,12 +178,33 @@ function CropDialog({
           value={zoomOf(width, height, crop)}
           onChange={zoom}
         />
+        {crop.size < width && (
+          <Slider
+            label="Horizontal crop position"
+            min={0}
+            max={width - crop.size}
+            step={1}
+            value={crop.x}
+            onChange={x => setCrop(c => moved(width, height, c, x - c.x, 0))}
+          />
+        )}
+        {crop.size < height && (
+          <Slider
+            label="Vertical crop position"
+            min={0}
+            max={height - crop.size}
+            step={1}
+            value={crop.y}
+            onChange={y => setCrop(c => moved(width, height, c, 0, y - c.y))}
+          />
+        )}
         <Row gap="lg" align="end" justify="center" aria-label="Preview" role="group">
           {PREVIEWS.map((side, i) => (
             <Stack key={side} gap="xs" align="center">
-              {src && <MovingPreview src={src} image={image} crop={crop} side={side} />}
+              {moves && src && <MovingPreview src={src} image={image} crop={crop} side={side} />}
               <canvas
-                hidden={!!src}
+                hidden={moves && !!src}
+                aria-hidden
                 ref={el => {
                   previews.current[i] = el
                 }}
@@ -246,10 +269,15 @@ export function PictureField({
   }
   const run = async (work: () => Promise<string | null>, done: () => void) => {
     setBusy(true)
-    const failed = await work()
-    setBusy(false)
-    if (failed) setError(failed)
-    else done()
+    try {
+      const failed = await work()
+      if (failed) setError(failed)
+      else done()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not change the picture')
+    } finally {
+      setBusy(false)
+    }
   }
   return (
     <Stack data-avatar-picture-field gap="sm">
@@ -296,7 +324,9 @@ export function PictureField({
           file={picked.file}
           busy={busy}
           error={error}
-          onClose={close}
+          onClose={() => {
+            if (!busy) close()
+          }}
           onUse={crop => void run(() => source.upload(picked.file, crop, picked.image), close)}
         />
       )}

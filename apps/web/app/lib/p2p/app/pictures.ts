@@ -17,24 +17,36 @@ export const pictureFactsReader = () => {
   let last: {
     servers: P2pState['servers']
     contacts: P2pState['contacts']
+    invites: P2pState['serverInvites']
     facts: PictureFacts
   } | null = null
-  return (s: Pick<P2pState, 'ik' | 'pic' | 'contacts' | 'servers'>): PictureFacts => {
-    if (last?.servers === s.servers && last.contacts === s.contacts && last.facts.own === s.pic)
+  return (
+    s: Pick<P2pState, 'ik' | 'pic' | 'contacts' | 'servers' | 'serverInvites'>
+  ): PictureFacts => {
+    if (
+      last?.servers === s.servers &&
+      last.contacts === s.contacts &&
+      last.facts.own === s.pic &&
+      last.facts.me === s.ik &&
+      last.invites === s.serverInvites
+    )
       return last.facts
     const facts = factsOf(s)
-    last = { servers: s.servers, contacts: s.contacts, facts }
+    last = { servers: s.servers, contacts: s.contacts, invites: s.serverInvites, facts }
     return facts
   }
 }
 
-const factsOf = (s: Pick<P2pState, 'ik' | 'pic' | 'contacts' | 'servers'>): PictureFacts => {
+const factsOf = (
+  s: Pick<P2pState, 'ik' | 'pic' | 'contacts' | 'servers' | 'serverInvites'>
+): PictureFacts => {
   const facts: PictureFacts = {
     me: s.ik,
     own: s.pic,
     contacts: s.contacts
       .filter(c => c.state === 'mutual')
       .map(c => ({ ik: c.ik, pic: parsePic(c.pic) ?? null })),
+    invites: s.serverInvites?.map(i => ({ room: i.room, from: i.from, pic: i.about.pic ?? null })),
     rooms: Object.values(s.servers)
       .filter(v => v.me === 'join')
       .map(v => {
@@ -46,6 +58,9 @@ const factsOf = (s: Pick<P2pState, 'ik' | 'pic' | 'contacts' | 'servers'>): Pict
           // our identity.
           identity: mine === null && !v.profile.av,
           about: v.about.pic ?? null,
+          invitees: v.members
+            .filter(m => m.m === 'invite' && m.myInvite && m.contact)
+            .map(m => m.ik),
           members: v.members
             .filter(m => m.m === 'join' && m.ik !== s.ik)
             .map(m => ({ ik: m.ik, pic: m.pic ?? null })),

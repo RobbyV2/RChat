@@ -2,6 +2,7 @@ import { revokeOnLeaving } from '../own_loads'
 import { time } from '../platform/time'
 import { readLocal, setMediaCookie, writeLocal } from '../instances'
 import {
+  accountAvatarOf,
   moveInstance,
   moveAccount,
   moveIdentity,
@@ -58,6 +59,7 @@ export interface SwitcherRow extends Actor {
 }
 
 interface Snapshot extends Actor {
+  avatar?: BookAccount['avatar']
   display?: string
   status: Status
   badge: number
@@ -98,7 +100,7 @@ export function switcherRows(book: Book, snapshots: readonly Snapshot[], actor: 
           saved,
           display: live?.display || display,
           status: live?.status ?? status,
-          avatar,
+          avatar: live?.avatar ?? avatar,
           ik: live?.ik ?? ik,
           badge,
           unread: live?.unread ?? false,
@@ -220,6 +222,7 @@ export function liveSwitcherRows() {
         ...id,
         local: null,
         display: st?.me?.display_name || undefined,
+        avatar: st?.me ? accountAvatarOf(st.me) : undefined,
         status: paused
           ? 'Paused'
           : !st?.me || st.wsStatus !== 'green'

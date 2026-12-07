@@ -785,12 +785,14 @@ function ServerInviteRowsBody() {
               <Surface pad="md" tone="plain" radius="none">
                 <Row gap="md">
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-tertiary font-semibold">
-                    <ServerIcon
-                      seed={i.room}
-                      name={i.name}
-                      kind={i.about.icon}
-                      color={hex(i.color)}
-                    />
+                    <P2pServerGlyph pic={i.about.pic} animate>
+                      <ServerIcon
+                        seed={i.room}
+                        name={i.name}
+                        kind={i.about.icon}
+                        color={hex(i.color)}
+                      />
+                    </P2pServerGlyph>
                   </span>
                   <div className="min-w-0 flex-1">
                     <Name as="p" of={roomName(i.name)} look="truncate text-sm font-medium" />

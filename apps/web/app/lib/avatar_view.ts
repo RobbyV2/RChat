@@ -3,6 +3,7 @@ import { avatarAnimatedUrlOf, avatarUrlOf } from './asks'
 import { animatedSizeFor, hasAnimation, sizeFor } from './avatar_images'
 import { picturesShown, type AvatarView } from './avatar_setting'
 import { pointedAt, slots, wantsToPlay, watchPointed } from './avatar_motion'
+import type { AccountSession } from './client/session'
 import { useAccount } from './client/react'
 import { useMotionAllowed } from './motion/use_motion'
 import { useStore } from './store'
@@ -17,19 +18,31 @@ export function useAvatarView(): AvatarView {
 
 // The address of the animation of an account's or a hosted server's picture for a drawing of
 // `size` CSS pixels; null when the picture has none or the site keeps none.
-export function useAccountAnimation(image: string | null, size: number, view: AvatarView) {
+export function useAccountAnimation(
+  image: string | null,
+  size: number,
+  view: AvatarView,
+  source?: Pick<AccountSession, 'api'>
+) {
   const account = useAccount()
   const kept = useStore(s => s.settings.animated_profile_pictures)
   return image && kept && hasAnimation(image) && picturesShown(view)
-    ? avatarAnimatedUrlOf(account, image, animatedSizeFor(size, 1))
+    ? avatarAnimatedUrlOf(source ?? account, image, animatedSizeFor(size, 1))
     : null
 }
 
 // The address of an account's uploaded picture for a drawing of `size` CSS pixels; null when
 // this device draws no picture for it.
-export function useAccountPicture(image: string | null, size: number, view: AvatarView) {
+export function useAccountPicture(
+  image: string | null,
+  size: number,
+  view: AvatarView,
+  source?: Pick<AccountSession, 'api'>
+) {
   const account = useAccount()
-  return image && picturesShown(view) ? avatarUrlOf(account, image, sizeFor(size, 2)) : null
+  return image && picturesShown(view)
+    ? avatarUrlOf(source ?? account, image, sizeFor(size, 2))
+    : null
 }
 
 const watchNothing = () => () => {}

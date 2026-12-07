@@ -1,10 +1,13 @@
+import { Serial } from '../../negotiation'
+import { keptPic, P2P_NOT_RUNNING } from './pictures'
+import type { pictureFiles } from '../../picture_files'
 import { altError, altToSend } from '../../alt_text'
 import { instanceLabel } from '../../instance_label'
 import { writeLocal } from '../../instances'
 import { fitContent, LIMITS as EV, type Attachment } from '../content'
 import { assemble, EMPTY_VIEW, offText } from '../blobs'
 import type { Hashed } from '../hashing'
-import type { P2pFile } from '../pictures'
+import { picFiles, parsePic, type P2pPic, type P2pFile } from '../pictures'
 import type { PictureScope } from '../picture_gate'
 import { cleanFile, DetailsStay, madeHere, type Cleaned } from '../../photo_details'
 import { ANIMATION_TYPE, AVATAR_IMAGES } from '../../avatar_images'
@@ -205,6 +208,16 @@ export function createAttachmentsPart(
     }
   }
 
+  const pictureEdits = new Serial()
+  const currentPicture = (key: PictureScope) => {
+    if (key === 'identity') return state.node?.pic
+    const view = state.servers?.view(key.slice(key.indexOf(':') + 1))
+    if (!view || view.awaitingAcl || view.me !== 'join') return undefined
+    return key.startsWith('about:')
+      ? (view.about.pic ?? null)
+      : (parsePic(view.profile.rpic) ?? null)
+  }
+
   const p2pFiles = {
     // A tile is shown: keep its state current and ask who has it.
     watch(att: Pick<Attachment, 'h' | 'size'>) {
@@ -294,27 +307,61 @@ export function createAttachmentsPart(
 
     unusePicture: (h: string) => pictureUrls.unuse(h),
 
-    // Whether the file `h` was made on this device as the picture `scope` names.
-    madePicture: async (h: string, scope: PictureScope) =>
-      (await recordOf(h))?.pic?.includes(scope) === true,
+    pictureScopes: async (h: string) => (await recordOf(h))?.pic ?? [],
 
-    // Keeps the files of a picture made on this device for `scope`, so the people shown it can
-    // fetch them.
-    async keepPicture(files: readonly Blob[], scope: PictureScope): Promise<P2pFile[] | null> {
+    reconcilePictures(scopes: ReadonlyMap<PictureScope, readonly string[]>) {
       const d = state.dms
-      if (!d) return null
-      const kept: P2pFile[] = []
-      for (const file of files.map(madeHere)) {
-        const hashed = await hashFile(file)
-        await d.blobs.putOwn(file, hashed, undefined, true)
-        await d.blobs.markPicture(hashed.h, scope)
-        kept.push({ h: hashed.h, size: hashed.size })
-      }
-      await d.blobs.releasePicture(
-        scope,
-        kept.map(f => f.h)
-      )
-      return kept
+      const current = parts.dms.currentSession()
+      return pictureEdits.run(async () => {
+        for (const [key, candidates] of scopes) {
+          if (!current() || !d) return
+          const live = currentPicture(key)
+          if (live !== undefined)
+            await d.blobs.releasePicture(
+              key,
+              picFiles(live).map(f => f.h),
+              candidates
+            )
+        }
+      })
+    },
+
+    editPicture(
+      key: PictureScope,
+      source: Awaited<ReturnType<typeof pictureFiles>> | null,
+      publish: (pic: P2pPic | null) => Promise<string | null>
+    ): Promise<string | null> {
+      const current = parts.dms.currentSession()
+      const d = state.dms
+      return pictureEdits.run(async () => {
+        if (!d || !current()) return P2P_NOT_RUNNING
+        const candidates = picFiles(currentPicture(key)).map(f => f.h)
+        const keeper = {
+          async keepPicture(files: readonly Blob[]) {
+            const kept: P2pFile[] = []
+            for (const file of files.map(madeHere)) {
+              const hashed = await hashFile(file)
+              candidates.push(hashed.h)
+              await d.blobs.putOwn(file, hashed, undefined, key)
+              kept.push({ h: hashed.h, size: hashed.size })
+            }
+            return kept
+          },
+        }
+        try {
+          const made = source && (await keptPic(keeper, source, key))
+          if (typeof made === 'string') return made
+          return current() ? await publish(made) : P2P_NOT_RUNNING
+        } finally {
+          const live = current() ? currentPicture(key) : undefined
+          if (live !== undefined)
+            await d.blobs.releasePicture(
+              key,
+              picFiles(live).map(f => f.h),
+              candidates
+            )
+        }
+      })
     },
 
     // The stored file's URL while it is live (made by `url` and not dropped since).

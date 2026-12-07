@@ -1,5 +1,5 @@
 import { accountUsername } from '../qualified'
-import type { AvatarKind } from '../types'
+import type { AvatarKind, Me } from '../types'
 import { jsonObject, jsonOr } from '../schema'
 
 export interface BookIdentity {
@@ -14,11 +14,22 @@ export interface BookIdentity {
 export interface BookAccount {
   username: string
   display: string | null
-  avatar: { kind: AvatarKind; color: string | null } | null
+  avatar: { kind: AvatarKind; color: string | null; image?: string } | null
   primary?: true
   connect: boolean
   added: number
   identities: BookIdentity[]
+}
+export function accountAvatarOf(
+  me: Pick<Me, 'avatar_kind' | 'avatar_color' | 'avatar_image'>
+): BookAccount['avatar'] {
+  return me.avatar_kind
+    ? {
+        kind: me.avatar_kind,
+        color: me.avatar_color,
+        ...(me.avatar_image ? { image: me.avatar_image } : {}),
+      }
+    : null
 }
 export interface BookInstance {
   origin: string
@@ -237,7 +248,13 @@ export function parseBook(raw: string | null): Book {
       const av = a.avatar
       const avatar =
         record(av) && (av.kind === 'color' || av.kind === 'identicon')
-          ? { kind: av.kind as AvatarKind, color: typeof av.color === 'string' ? av.color : null }
+          ? {
+              kind: av.kind as AvatarKind,
+              color: typeof av.color === 'string' ? av.color : null,
+              ...(typeof av.image === 'string' && /^[0-9a-f]{32}(?:-a)?$/.test(av.image)
+                ? { image: av.image }
+                : {}),
+            }
           : null
       book = addAccount(
         book,

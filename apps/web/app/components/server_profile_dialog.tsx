@@ -412,7 +412,7 @@ function Editor({ source, onClose }: { source: Shown; onClose: () => void }) {
 }
 
 export const accountAvatar = (user: Person, size: number) => (
-  <UserAvatar person={user} size={size} />
+  <UserAvatar person={user} size={size} animate />
 )
 
 function HostedProfileDialog({ server }: { server: string }) {

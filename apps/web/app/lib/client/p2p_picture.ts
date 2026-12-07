@@ -6,7 +6,7 @@ import { parsePic, stillFor, type P2pFile, type P2pPic } from '../p2p/pictures'
 import { useP2p, useP2pApp } from './p2p_react'
 import type { AvatarCrop } from '../avatar_images'
 import { limitsOf } from '../instance_limits'
-import { P2P_NOT_RUNNING, keptPic } from '../p2p/app/pictures'
+import { P2P_NOT_RUNNING } from '../p2p/app/pictures'
 import type { PictureScope } from '../p2p/picture_gate'
 import { pictureFiles } from '../picture_files'
 import { useStore } from '../store'
@@ -91,13 +91,17 @@ export function useP2pPictureMaker() {
   const served = useStore(s => s.settings.profile_pictures)
   const maxBytes = useStore(s => limitsOf(s.instance).avatar_upload_bytes)
   const animated = useStore(s => s.settings.animated_profile_pictures)
-  const make = async (
-    file: Blob,
-    crop: AvatarCrop,
-    scope: PictureScope
-  ): Promise<P2pPic | string> =>
+  const edit = async (
+    scope: PictureScope,
+    file: { file: Blob; crop: AvatarCrop } | null,
+    publish: (pic: P2pPic | null) => Promise<string | null>
+  ) =>
     identity
-      ? keptPic(identity.p2pFiles, await pictureFiles(file, crop, animated), scope)
+      ? identity.p2pFiles.editPicture(
+          scope,
+          file && (await pictureFiles(file.file, file.crop, animated)),
+          publish
+        )
       : P2P_NOT_RUNNING
-  return { off: served ? null : 'Profile pictures are turned off on this site', maxBytes, make }
+  return { off: served ? null : 'Profile pictures are turned off on this site', maxBytes, edit }
 }

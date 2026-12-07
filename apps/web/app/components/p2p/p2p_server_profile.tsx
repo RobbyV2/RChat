@@ -19,7 +19,7 @@ import { looksAt } from '../../lib/place/looks'
 import { P2pRoom } from '../../lib/place/place'
 
 // A P2P identity's picture: its key's identicon, under the avatar set for the server.
-const keyAvatar = (user: Person, size: number) => <KeyAvatar person={user} size={size} />
+const keyAvatar = (user: Person, size: number) => <KeyAvatar person={user} size={size} animate />
 
 // Your own profile in a P2P server: what this device signs into it next to your P2P name.
 function ServerProfileDialogBody({ room }: { room: string }) {
@@ -62,15 +62,18 @@ function ServerProfileDialogBody({ room }: { room: string }) {
             maxBytes: maker.maxBytes,
             has: held.profile.rpic !== undefined,
             look: { avatar_pic: parsePic(held.profile.rpic) ?? null },
-            upload: async (file, crop) => {
-              const made = await maker.make(file, crop, `profile:${room}`)
-              if (typeof made === 'string') return made
-              return p2pServer.setRoomProfile(room, { ...held.profile, rpic: picWire(made) })
-            },
-            remove: () => {
-              const { rpic: _, ...rest } = held.profile
-              return p2pServer.setRoomProfile(room, rest)
-            },
+            upload: (file, crop) =>
+              maker.edit(`profile:${room}`, { file, crop }, pic =>
+                p2pServer.setRoomProfile(room, {
+                  ...held.profile,
+                  ...(pic ? { rpic: picWire(pic) } : {}),
+                })
+              ),
+            remove: () =>
+              maker.edit(`profile:${room}`, null, () => {
+                const { rpic: _, ...rest } = held.profile
+                return p2pServer.setRoomProfile(room, rest)
+              }),
           },
         }),
         avatar: keyAvatar,
@@ -81,7 +84,7 @@ function ServerProfileDialogBody({ room }: { room: string }) {
             ...extrasOf(names ? to : { ...to, name: draftOfExtras(v.profile).name }),
             ...kept,
           }),
-        clear: () => p2pServer.setRoomProfile(room, {}),
+        clear: () => maker.edit(`profile:${room}`, null, () => p2pServer.setRoomProfile(room, {})),
       }}
     />
   )

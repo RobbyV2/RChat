@@ -142,7 +142,7 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
       )}
       <Row gap="sm">
         <PictureMenu subject={{ kind: 'peer', room, ik }}>
-          <MemberAvatar members={v.members} ik={m.ik} size={40} />
+          <MemberAvatar members={v.members} ik={m.ik} size={40} animate />
         </PictureMenu>
         <span className="flex min-w-0 flex-1 flex-col">
           <Name

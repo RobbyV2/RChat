@@ -109,6 +109,7 @@ export const settingsActions: Action[] = [
   },
   {
     id: 'avatars',
+    targets: ['picture'],
     title: 'Profile pictures',
     subtitle: ({ s }) => AVATAR_MODE_LABELS[parseAvatarMode(s.avatarMode)],
     scope: 'global',

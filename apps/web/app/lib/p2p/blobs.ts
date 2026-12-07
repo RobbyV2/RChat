@@ -1,4 +1,5 @@
 import { hkdf } from '../crypto/kdf'
+import { authoredPictureScope, type PictureGate, type PictureScope } from './picture_gate'
 import type { Cleaned } from '../photo_details'
 import { imageSize, NEUTRAL_TYPE, safeType, SNIFF_BYTES } from '../sniff'
 import { b64u, bytesOf, concat, equalBytes, fromB64u, randomBytes, utf8 } from './canonical'
@@ -271,6 +272,7 @@ export class BulkLink {
   hasWant = new Map<string, ((have: boolean) => void)[]>()
   hasBusy = false
   metas = new Map<string, SmallMeta>()
+  pictureOffers = new Map<string, string[]>()
   fetches = new Map<string, Fetch>()
   abandoned = new Map<string, Abandoned[]>()
   lastChunk = 0
@@ -700,6 +702,7 @@ export class Download {
 export type Gate = 'yes' | 'no' | 'off'
 
 export interface BlobsDeps {
+  pictures?: PictureGate
   node: P2pNode
   store: P2pStore
   clock?: Clock
@@ -1093,7 +1096,7 @@ export class Blobs {
       return null
     }
     const have: string[] = []
-    const metas: { h: string; size: number; blocks: string[] }[] = []
+    const metas: { h: string; size: number; blocks: string[]; pictures?: string[] }[] = []
     for (const h of new Set(hs as string[])) {
       if ((await this.gate(link, h)) !== 'yes') continue
       const rec = await this.db.get('blobs', h)
@@ -1106,7 +1109,9 @@ export class Blobs {
       const blocks: string[] = []
       for (let i = 0; i < count; i += 1)
         blocks.push(b64u(page.data.subarray(i * HASH, (i + 1) * HASH)))
-      metas.push({ h, size: rec.size, blocks })
+      const pictures =
+        rec.pic?.length && link.ik ? this.deps.pictures?.offers(link.ik, h, rec.pic) : undefined
+      metas.push({ h, size: rec.size, blocks, ...(pictures?.length ? { pictures } : {}) })
     }
     return { t: 'blob_has_ok', rid: m.rid, have, metas, credit: this.limits.serveMax }
   }
@@ -1263,14 +1268,19 @@ export class Blobs {
       link.strike(malformed('block'))
       return
     }
-    dl.writes = dl.writes.then(() => this.storeBlock(dl, f))
+    const offers = link.pictureOffers.get(dl.h)
+    const pictures =
+      dl.count === 1 && link.ik && offers?.length
+        ? this.deps.pictures?.received(link.ik, dl.h, f.buf, offers)
+        : undefined
+    dl.writes = dl.writes.then(() => this.storeBlock(dl, f, pictures))
     await dl.writes
     this.giveBack(dl, f.block)
     link.session.useful()
   }
 
   // One part and the small progress record: the same work for every block, whatever the size.
-  private async storeBlock(dl: Download, f: Fetch) {
+  private async storeBlock(dl: Download, f: Fetch, pictures?: string[]) {
     if (dl.state === 'removed' || dl.have.has(f.block)) return
     try {
       dl.sealed ??= await sealsFile(this.db, dl.h)
@@ -1284,7 +1294,12 @@ export class Blobs {
         return
       }
       await tx.objectStore('blob_parts').put(part)
-      await tx.objectStore('blobs').put({ ...rec, have: rec.have + 1, lastUsed: this.clock.now() })
+      await tx.objectStore('blobs').put({
+        ...rec,
+        ...(pictures?.length ? { pic: [...new Set([...(rec.pic ?? []), ...pictures])] } : {}),
+        have: rec.have + 1,
+        lastUsed: this.clock.now(),
+      })
       await tx.done
       dl.have.add(f.block)
     } catch (e) {
@@ -1401,6 +1416,7 @@ export class Blobs {
           return list
         })
         const ans = await link.call({ t: 'blob_has', hs: batch }, 'blob_has_ok')
+        for (const h of batch) link.pictureOffers.delete(h)
         const have = new Set<string>()
         if (ans?.t === 'blob_has_ok') {
           this.creditFrom(link, ans)
@@ -1420,7 +1436,7 @@ export class Blobs {
     if (!Array.isArray(m.metas)) return
     for (const x of m.metas.slice(0, this.limits.hasMax) as unknown[]) {
       if (!x || typeof x !== 'object') continue
-      const { h, size, blocks } = x as Record<string, unknown>
+      const { h, size, blocks, pictures } = x as Record<string, unknown>
       if (
         !hashOk(h) ||
         !have.has(h) ||
@@ -1432,6 +1448,16 @@ export class Blobs {
         !blocks.every(hashOk)
       )
         continue
+      if (
+        blocks.length === 1 &&
+        Array.isArray(pictures) &&
+        pictures.length <= 16 &&
+        pictures.every(p => typeof p === 'string' && p.length <= 180)
+      ) {
+        link.pictureOffers.set(h, pictures)
+        if (link.pictureOffers.size > 4 * this.limits.hasMax)
+          link.pictureOffers.delete(link.pictureOffers.keys().next().value as string)
+      }
       link.metas.delete(h)
       link.metas.set(h, { size: size as number, blocks: blocks as string[] })
     }
@@ -1784,8 +1810,20 @@ export class Blobs {
   }
 
   // Unfinished downloads the user asked for continue once someone who has the file is online.
-  async resume() {
+  async resume(reconcile?: (scopes: ReadonlyMap<PictureScope, string[]>) => Promise<void>) {
     const list = await this.db.getAll('blobs')
+    if (reconcile) {
+      const scopes = new Map<PictureScope, string[]>()
+      for (const r of list) {
+        for (const key of r.pic ?? []) {
+          if (!authoredPictureScope(key)) continue
+          const hashes = scopes.get(key)
+          if (hashes) hashes.push(r.h)
+          else scopes.set(key, [r.h])
+        }
+      }
+      if (scopes.size) await reconcile(scopes)
+    }
     for (const r of list)
       if (r.wanted && !r.done && !this.downloads.has(r.h))
         await this.download({ h: r.h, size: r.size }).catch(() => {})
@@ -1849,17 +1887,40 @@ export class Blobs {
   // download of the same file go: the whole file replaces them. A file sealed rooms refer to is
   // kept as sealed blocks instead (sealed_files.ts), also when it was kept plain before.
   // `picture`: it is kept for a picture made here, not for a message.
-  async putOwn(file: Cleaned<Blob>, hashed: Hashed, room?: string, picture = false) {
+  private readonly ownWrites = new Map<string, Promise<void>>()
+
+  async putOwn(file: Cleaned<Blob>, hashed: Hashed, room?: string, picture?: PictureScope) {
+    const previous = this.ownWrites.get(hashed.h)
+    const write = (previous ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => this.storeOwn(file, hashed, room, picture))
+    this.ownWrites.set(hashed.h, write)
+    try {
+      await write
+    } finally {
+      if (this.ownWrites.get(hashed.h) === write) this.ownWrites.delete(hashed.h)
+    }
+  }
+
+  private async storeOwn(
+    file: Cleaned<Blob>,
+    hashed: Hashed,
+    room?: string,
+    picture?: PictureScope
+  ) {
     const space = await this.shareRoom()
     const sealed = await sealsFile(this.db, hashed.h, room)
-    const rec0 = await this.db.get('blobs', hashed.h)
-    if (rec0?.picOnly && !picture)
-      await this.store.updateBlob(hashed.h, cur => {
-        if (!cur?.picOnly) return null
-        const { picOnly: _, ...rest } = cur
-        return rest
-      })
-    if (rec0?.done) {
+    const kept = await this.store.updateBlob(hashed.h, cur => {
+      if (!cur?.done) return null
+      const { picOnly, ...rest } = cur
+      return {
+        ...rest,
+        own: true,
+        ...(picture && picOnly ? { picOnly } : {}),
+        ...(picture ? { pic: [...new Set([...(cur.pic ?? []), picture])] } : {}),
+      }
+    })
+    if (kept?.done) {
       if (sealed) await this.sealStored(hashed.h)
       return
     }
@@ -1882,7 +1943,7 @@ export class Blobs {
       ...(sealed ? {} : { file }),
       type: safeType(head),
       own: true,
-      ...(picture ? { picOnly: true as const } : {}),
+      ...(picture ? { picOnly: true as const, pic: [picture] } : {}),
       wanted: false,
       created: now,
       lastUsed: now,
@@ -1907,27 +1968,31 @@ export class Blobs {
     this.changed(h)
   }
 
-  // Marks a file made and kept here (`putOwn`) as the picture `scope` names: the picture gate
-  // serves a file only as a picture it was made for.
-  async markPicture(h: string, scope: string) {
-    await this.store.updateBlob(h, cur =>
-      cur?.own && cur.done && !cur.pic?.includes(scope)
-        ? { ...cur, pic: [...(cur.pic ?? []), scope] }
-        : null
-    )
-  }
-
   // The picture `scope` names only the files `keep` now: the others stop being it, and one kept
   // only for pictures that no picture names any more is deleted.
-  async releasePicture(scope: string, keep: readonly string[]) {
-    for (const rec of await this.db.getAll('blobs')) {
-      if (!rec.pic?.includes(scope) || keep.includes(rec.h)) continue
+  async releasePicture(scope: string, keep: readonly string[], candidates?: readonly string[]) {
+    const tx = this.db.transaction(['blobs', 'blob_parts', 'blob_hashes', 'events'], 'readwrite')
+    const blobs = tx.objectStore('blobs')
+    const removed: string[] = []
+    for (const h of new Set(candidates ?? (await blobs.getAllKeys()))) {
+      if (keep.includes(h)) continue
+      const rec = await blobs.get(h)
+      if (!rec?.pic?.includes(scope)) continue
       const pic = rec.pic.filter(s => s !== scope)
-      if (pic.length === 0 && rec.picOnly) await this.remove(rec.h)
-      else
-        await this.store.updateBlob(rec.h, cur =>
-          cur ? { ...cur, pic: (cur.pic ?? []).filter(s => s !== scope) } : null
-        )
+      if (pic.length || !rec.picOnly || (await tx.objectStore('events').index('att').count(h))) {
+        await blobs.put({ ...rec, pic })
+      } else {
+        await tx.objectStore('blob_parts').delete(partRange(h))
+        await tx.objectStore('blob_hashes').delete(partRange(h))
+        await blobs.delete(h)
+        removed.push(h)
+      }
+    }
+    await tx.done
+    for (const h of removed) {
+      for (const link of this.links) link.recs.delete(h)
+      this.holders.delete(h)
+      this.changed(h)
     }
   }
 
@@ -1956,7 +2021,8 @@ export class Blobs {
     keepOwn = false
   ) {
     for (const h of hs) {
-      if (keepOwn && (await this.db.get('blobs', h))?.own) continue
+      const rec = await this.db.get('blobs', h)
+      if ((keepOwn && rec?.own) || rec?.pic?.length) continue
       let keep = false
       for (const r of await this.db.getAllFromIndex('events', 'att', h))
         if (!r.redacted && (await counts(r))) {

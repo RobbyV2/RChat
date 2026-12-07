@@ -140,10 +140,11 @@ describe('what the picture gate reads from the state', () => {
         mine: null,
         identity: true,
         about: pic(11),
+        invitees: [],
         members: [{ ik: 'carol', pic: pic(7) }],
       },
-      { id: 'r3', mine: pic(9), identity: false, about: null, members: [] },
-      { id: 'r4', mine: null, identity: false, about: null, members: [] },
+      { id: 'r3', mine: pic(9), identity: false, about: null, invitees: [], members: [] },
+      { id: 'r4', mine: null, identity: false, about: null, invitees: [], members: [] },
     ])
     expect(read(state)).toBe(facts)
     expect(pictureFactsReader()(state)).not.toBe(facts)

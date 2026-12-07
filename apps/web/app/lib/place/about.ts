@@ -3,7 +3,6 @@ import { ask, sendTo } from '../asks'
 import type { AccountSession } from '../client/session'
 import { errorText } from '../slices/ctx'
 import { limitsOf } from '../instance_limits'
-import { keptPic } from '../p2p/app/pictures'
 import type { P2pApp } from '../p2p/app/runtime'
 import type { P2pPic } from '../p2p/pictures'
 import { roomBanner, viewCan } from '../p2p/roles'
@@ -218,15 +217,16 @@ const peer = (app: P2pApp, room: string): PlaceAbout => {
     save: change => p2pServer.setAbout(room, change),
     upload: async (file, crop) => {
       const animated = site.getState().settings.animated_profile_pictures
-      const made = await keptPic(
-        app.p2pFiles,
+      return app.p2pFiles.editPicture(
+        `about:${room}`,
         await pictureFiles(file, crop, animated),
-        `about:${room}`
+        pic => failed(p2pServer.setAbout(room, { pic }))
       )
-      if (typeof made === 'string') return made
-      return failed(p2pServer.setAbout(room, { pic: made }))
     },
-    removePicture: () => failed(p2pServer.setAbout(room, { pic: null })),
+    removePicture: () =>
+      app.p2pFiles.editPicture(`about:${room}`, null, () =>
+        failed(p2pServer.setAbout(room, { pic: null }))
+      ),
   }
 }
 

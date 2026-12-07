@@ -1,70 +1,148 @@
-import { picFiles, type P2pPic } from './pictures'
+import { AVATAR_IMAGES } from '../avatar_images'
+import { gifFrames, imageSize, safeType } from '../sniff'
+import { PIC_LIMITS, picFiles, type P2pPic } from './pictures'
 
-// What a picture file was made for on this device: the picture of our identity, our picture in
-// one room, or one room's own picture.
 export type PictureScope = 'identity' | `profile:${string}` | `about:${string}`
+export const authoredPictureScope = (s: string): s is PictureScope =>
+  s === 'identity' || s.startsWith('profile:') || s.startsWith('about:')
+type RelayScope = `room:${string}:${string}` | `peer:${string}`
+export type StoredPictureScope = PictureScope | RelayScope
 
-// Who may fetch a picture's files from this device, and whom to ask for someone's. A picture is
-// no message attachment: the gates of conversations know nothing of it, so it has its own.
 export interface PictureGate {
-  // Whether `ik` may fetch the file `h` from us.
   entitled: (ik: string, h: string) => Promise<boolean>
-  // Who to ask for the file `h`.
   holders: (h: string) => string[]
+  offers: (ik: string, h: string, stored: readonly string[]) => string[]
+  received: (ik: string, h: string, bytes: Uint8Array, offers: readonly string[]) => string[]
 }
 
-// What the gate reads: our own pictures, our contacts, and the rooms we are in.
 export interface PictureFacts {
   me: string | null
-  // The picture of our identity.
   own: P2pPic | null
-  // The contacts we exchange files with, each with the picture they sent.
   contacts: readonly { ik: string; pic: P2pPic | null }[]
-  // The rooms we are joined in: our picture there (`mine`), whether the room shows the picture
-  // of our identity instead (`identity`), the room's own picture, and the other joined members
-  // with the picture each of them names.
+  invites?: readonly { room: string; from: string; pic: P2pPic | null }[]
   rooms: readonly {
     id: string
     mine: P2pPic | null
     identity: boolean
     about: P2pPic | null
+    invitees?: readonly string[]
     members: readonly { ik: string; pic: P2pPic | null }[]
   }[]
 }
 
 const has = (pic: P2pPic | null, h: string) => picFiles(pic).some(f => f.h === h)
 
-// This device serves a file only as the picture it made it for (`made`): the picture of our
-// identity to our contacts and to the joined members of the rooms that show it, our picture in
-// a room to that room's joined members, and a room's own picture to its joined members. A file
-// made for one of these never answers for another, and a hash someone names as a picture
-// entitles nobody to a file we hold for another reason, so naming the hash of a file learned
-// elsewhere fetches nothing. A picture is asked of the one who names it as theirs; a room's of
-// its members.
+interface Share {
+  local?: StoredPictureScope
+  relay?: RelayScope
+  pic: P2pPic
+}
+
+function* shares(f: PictureFacts, ik: string, h: string, invitePreview = true): Generator<Share> {
+  if (!f.me || ik === f.me) return
+  if (f.own && has(f.own, h) && f.contacts.some(c => c.ik === ik))
+    yield { local: 'identity', relay: `peer:${f.me}`, pic: f.own }
+  for (const room of f.rooms) {
+    const joined = room.members.some(m => m.ik === ik)
+    const icon = room.about
+    if (
+      icon &&
+      has(icon, h) &&
+      (joined ||
+        (invitePreview && room.invitees?.includes(ik) && (icon.s.h === h || icon.a?.h === h)))
+    )
+      yield { local: `about:${room.id}`, relay: `room:${room.id}:about`, pic: icon }
+    if (!joined) continue
+    const own = room.identity ? f.own : room.mine
+    if (own && has(own, h))
+      yield {
+        local: room.identity ? 'identity' : `profile:${room.id}`,
+        relay: `room:${room.id}:${f.me}`,
+        pic: own,
+      }
+    for (const m of room.members)
+      if (m.pic && has(m.pic, h))
+        yield { local: `peer:${m.ik}`, relay: `room:${room.id}:${m.ik}`, pic: m.pic }
+  }
+}
+
+function matchesFile(pic: P2pPic, h: string, bytes: Uint8Array) {
+  const type = safeType(bytes)
+  if (type === 'image/gif') {
+    if (pic.a?.h !== h || pic.a.size !== bytes.length || bytes.length > PIC_LIMITS.animated)
+      return false
+    const gif = gifFrames(bytes)
+    return (
+      !!gif &&
+      gif.w === 128 &&
+      gif.h === 128 &&
+      gif.frames > 0 &&
+      gif.frames <= AVATAR_IMAGES.p2p_animation.frames
+    )
+  }
+  if (type !== 'image/jpeg' && type !== 'image/png') return false
+  const size = imageSize(bytes)
+  if (!size || size.w !== size.h || bytes.length > PIC_LIMITS.still) return false
+  const file = size.w === 128 ? pic.s : size.w === 512 ? pic.l : null
+  return file?.h === h && file.size === bytes.length
+}
+
+// A receipt belongs to the room and the profile that introduced the bytes. It can travel
+// with a verified whole picture from a joined member, never with an ordinary attachment.
 export const pictureGate = (
   facts: () => PictureFacts,
-  made: (h: string, scope: PictureScope) => Promise<boolean>
+  stored: (h: string) => Promise<readonly string[]>
 ): PictureGate => ({
   async entitled(ik, h) {
+    const candidates = Array.from(shares(facts(), ik, h))
+    if (!candidates.length) return false
+    const scopes = await stored(h)
+    return candidates.some(
+      ({ local, relay }) => (local && scopes.includes(local)) || (relay && scopes.includes(relay))
+    )
+  },
+  offers(ik, h, stored) {
+    return [
+      ...new Set(
+        Array.from(shares(facts(), ik, h)).flatMap(({ local, relay }) =>
+          relay && (stored.includes(relay) || (local && stored.includes(local))) ? [relay] : []
+        )
+      ),
+    ].slice(0, 16)
+  },
+  received(ik, h, bytes, offers) {
     const f = facts()
-    if (ik === f.me) return false
-    const scopes = new Set<PictureScope>()
-    if (has(f.own, h) && f.contacts.some(c => c.ik === ik)) scopes.add('identity')
-    for (const room of f.rooms) {
-      if (!room.members.some(m => m.ik === ik)) continue
-      if (has(room.mine, h)) scopes.add(`profile:${room.id}`)
-      if (room.identity && has(f.own, h)) scopes.add('identity')
-      if (has(room.about, h)) scopes.add(`about:${room.id}`)
-    }
-    for (const scope of scopes) if (await made(h, scope)) return true
-    return false
+    const direct = f.contacts.find(c => c.ik === ik)?.pic
+    const identity = `peer:${ik}`
+    const received =
+      direct && offers.includes(identity) && matchesFile(direct, h, bytes) ? [identity] : []
+    const invited = (f.invites ?? []).flatMap(i => {
+      const relay = `room:${i.room}:about`
+      return i.from === ik &&
+        i.pic &&
+        offers.includes(relay) &&
+        (i.pic.s.h === h || i.pic.a?.h === h) &&
+        matchesFile(i.pic, h, bytes)
+        ? [relay]
+        : []
+    })
+    return received.concat(
+      invited,
+      Array.from(shares(f, ik, h, false)).flatMap(({ relay, pic }) =>
+        relay && relay.startsWith('room:') && offers.includes(relay) && matchesFile(pic, h, bytes)
+          ? [relay]
+          : []
+      )
+    )
   },
   holders(h) {
     const f = facts()
     const out = new Set<string>()
     for (const c of f.contacts) if (has(c.pic, h)) out.add(c.ik)
+    for (const i of f.invites ?? []) if (i.pic?.s.h === h || i.pic?.a?.h === h) out.add(i.from)
     for (const room of f.rooms)
-      for (const m of room.members) if (has(m.pic, h) || has(room.about, h)) out.add(m.ik)
+      if (has(room.about, h) || room.members.some(m => has(m.pic, h)))
+        for (const m of room.members) out.add(m.ik)
     if (f.me) out.delete(f.me)
     return [...out]
   },

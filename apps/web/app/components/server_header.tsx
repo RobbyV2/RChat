@@ -1,5 +1,6 @@
 'use client'
 
+import { AboutIcon } from './about_icon'
 import { CardButton, IconButton } from './controls'
 import { Name } from './name'
 import type { CSSProperties } from 'react'
@@ -48,6 +49,14 @@ export function ServerHeader({
   const named = (
     <span className="flex min-w-0 flex-col items-start">
       <Row as="span" gap="xs" place="w-full">
+        {head.glyph && !head.logo && (
+          <span
+            aria-hidden
+            className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg"
+          >
+            <AboutIcon glyph={head.glyph} />
+          </span>
+        )}
         {head.logo ? (
           <img src="/rchat_logo.png" alt="RChat" className="h-8 w-auto" />
         ) : (

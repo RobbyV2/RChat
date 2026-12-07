@@ -1,5 +1,12 @@
 'use client'
 
+import { useMemo } from 'react'
+import { AccountProvider, useAccount, useLiveSessions } from '../lib/client/react'
+import { P2pProvider } from '../lib/client/p2p_react'
+import { switcherSession } from '../lib/client/switch_actor'
+import { savedConnection } from '../lib/instances'
+import { useAvatarView } from '../lib/avatar_view'
+import { picturesShown } from '../lib/avatar_setting'
 import { accountLabel, instanceName } from '../lib/names'
 import { Name, useNameLabel } from './name'
 import { identityPerson, pictured } from '../lib/people'
@@ -26,6 +33,11 @@ export function InstanceTag({ origin, name }: { origin: string; name: string }) 
   )
 }
 export function ActorAvatar({ row, size = 32 }: { row: ActorTagRow; size?: number }) {
+  const active = useAccount()
+  useLiveSessions()
+  const session = switcherSession(row)
+  const shown = picturesShown(useAvatarView())
+  const source = useMemo(() => session ?? savedConnection(row.origin), [session, row.origin])
   return (
     <span
       aria-hidden="true"
@@ -35,9 +47,14 @@ export function ActorAvatar({ row, size = 32 }: { row: ActorTagRow; size?: numbe
       }
     >
       {row.local ? (
-        <KeyAvatar person={identityPerson(row.ik ?? row.local, 'own')} size={size} covered />
+        <AccountProvider session={session ?? active}>
+          <P2pProvider identity={shown ? (session?.identities.get(row.local) ?? null) : null}>
+            <KeyAvatar person={identityPerson(row.ik ?? row.local, 'own')} size={size} covered />
+          </P2pProvider>
+        </AccountProvider>
       ) : (
         <UserAvatar
+          source={source}
           person={pictured(row.username ?? 'Guest', row.avatar, 'own')}
           size={size}
           covered

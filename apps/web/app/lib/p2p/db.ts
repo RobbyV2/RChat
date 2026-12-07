@@ -190,7 +190,7 @@ export interface RoomRecord {
   // before then arrives as nothing new).
   viewFrom?: Record<string, number>
   // An invite from a contact we haven't answered: who sent it and their invite (`add`) event.
-  invite?: { from: string; at: number; wire: WireV2 } | null
+  invite?: { from: string; at: number; wire: WireV2; pic?: PicWire } | null
   // Causes that hide content (removals, bans that hide everything, moderators'
   // redactions): since when (by our clock) each has stood in the state here (S4).
   causes?: Record<string, number>

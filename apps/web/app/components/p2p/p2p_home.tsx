@@ -693,7 +693,7 @@ function ContactDialog({ ik }: { ik: string }) {
         <Row gap="md">
           <span className="relative">
             <PictureMenu subject={{ kind: 'peer', ik }}>
-              <KeyAvatar person={identityPerson(c.ik, 'contact')} size={48} />
+              <KeyAvatar person={identityPerson(c.ik, 'contact')} size={48} animate />
             </PictureMenu>
             <PresenceDot presence={presence} />
           </span>

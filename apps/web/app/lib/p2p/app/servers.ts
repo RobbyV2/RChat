@@ -1,3 +1,4 @@
+import { samePic, picFiles } from '../pictures'
 import type { Narrowing } from '../../search_query'
 import type { RuleHide } from '../rule_hide'
 import type { DeviceRuns } from '../../automation_device'
@@ -117,12 +118,12 @@ const inviteRows = (sv: Servers) =>
     name: r.name ?? 'P2P server',
     from: r.invite?.from ?? '',
     at: r.invite?.at ?? 0,
-    about: p2pAbout(sv.sumOf(r.id).about),
+    about: p2pAbout({ ...sv.sumOf(r.id).about, pic: r.invite?.pic }),
     color: roomColor(sv.sumOf(r.id)),
   }))
 
 export function createServersPart(
-  parts: Pick<P2pParts, 'viewing' | 'store' | 'dms' | 'inbox' | 'calls'>,
+  parts: Pick<P2pParts, 'viewing' | 'store' | 'dms' | 'inbox' | 'calls' | 'attachments'>,
   scope: IdentityScope
 ) {
   const state = parts.store
@@ -222,6 +223,12 @@ export function createServersPart(
     if (!sv) return
     const v = sv.view(room)
     const st = useP2p.getState()
+    const former = st.servers[room]?.about?.pic
+    if (former && v && !samePic(former, v.about.pic)) {
+      void parts.attachments.p2pFiles
+        .reconcilePictures(new Map([[`about:${room}` as const, picFiles(former).map(f => f.h)]]))
+        .catch(() => {})
+    }
     const servs = { ...st.servers }
     if (v && !sv.serverRooms().find(r => r.id === room)?.invite)
       servs[room] = countedView(useP2p, v)
@@ -956,7 +963,8 @@ export function createServersPart(
     revokeCode: (room: string, hash: string) => withServers(s => s.revokeCodeSynced(room, hash)),
     codes: (room: string) => withServers(s => s.codes(room)),
     rename: (room: string, name: string) => withServers(s => s.setName(room, name)),
-    setAbout: (room: string, change: AboutChange) => withServers(s => s.setAbout(room, change)),
+    setAbout: (room: string, change: AboutChange) =>
+      withServers(s => s.setAbout(room, change), true),
     setMemberList: (room: string, change: P2pMemberListChange) =>
       withServers(s => s.setMemberList(room, change)),
     setColors: (room: string, change: RoomColorsChange) =>

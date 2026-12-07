@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { b64u } from '../p2p/canonical'
-import { pictureGate, type PictureFacts, type PictureScope } from '../p2p/picture_gate'
+import { pictureGate, type PictureFacts, type StoredPictureScope } from '../p2p/picture_gate'
 import type { P2pPic } from '../p2p/pictures'
 
 const h = (n: number) => b64u(new Uint8Array(32).fill(n))
@@ -52,12 +52,17 @@ const facts: PictureFacts = {
 }
 
 // What this device made each file for.
-const madeFor = new Map<string, PictureScope>([
-  ...[mine.s.h, mine.l.h, mine.a!.h].map(file => [file, 'identity'] as [string, PictureScope]),
-  ...[inRoom.s.h, inRoom.l.h].map(file => [file, 'profile:r1'] as [string, PictureScope]),
-  ...[roomPic.s.h, roomPic.l.h].map(file => [file, 'about:r1'] as [string, PictureScope]),
+const madeFor = new Map<string, StoredPictureScope>([
+  ...[mine.s.h, mine.l.h, mine.a!.h].map(
+    file => [file, 'identity'] as [string, StoredPictureScope]
+  ),
+  ...[inRoom.s.h, inRoom.l.h].map(file => [file, 'profile:r1'] as [string, StoredPictureScope]),
+  ...[roomPic.s.h, roomPic.l.h].map(file => [file, 'about:r1'] as [string, StoredPictureScope]),
 ])
-const made = async (file: string, scope: PictureScope) => madeFor.get(file) === scope
+const made = async (file: string) => {
+  const scope = madeFor.get(file)
+  return scope ? [scope] : []
+}
 const gate = pictureGate(() => facts, made)
 
 describe('the gate of picture files', () => {
@@ -102,10 +107,50 @@ describe('the gate of picture files', () => {
     expect(await naming.entitled('bob', held)).toBe(false)
   })
 
-  test('a picture is asked of the one who names it, and a room picture of its members', () => {
+  test('only a matching picture supplied in its scope can be relayed', async () => {
+    const bytes = Uint8Array.from([
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 128, 0, 0, 0, 128,
+    ])
+    const preview = { ...bobs, s: { h: bobs.s.h, size: bytes.length } }
+    const file = preview.s.h
+    const room = {
+      ...facts.rooms[0],
+      members: [
+        { ik: 'bob', pic: preview },
+        { ik: 'erin', pic: null },
+      ],
+    }
+    const received: string[] = []
+    const observer = pictureGate(
+      () => ({ ...facts, contacts: [{ ik: 'bob', pic: preview }], rooms: [room] }),
+      async () => received
+    )
+    expect(observer.received('bob', file, bytes, [])).toEqual([])
+    expect(observer.received('bob', file, bytes, ['room:r2:bob'])).toEqual([])
+    expect(observer.received('erin', file, bytes, ['peer:bob'])).toEqual([])
+    expect(observer.received('bob', file, bytes.subarray(1), ['room:r1:bob'])).toEqual([])
+    expect(await observer.entitled('erin', file)).toBe(false)
+    received.push(...observer.received('bob', file, bytes, ['peer:bob']))
+    expect(received).toEqual(['peer:bob'])
+    expect(observer.offers('erin', file, received)).toEqual(['room:r1:bob'])
+    expect(await observer.entitled('erin', file)).toBe(true)
+    expect(await observer.entitled('stranger', file)).toBe(false)
+  })
+
+  test('an outstanding invitation allows the server preview only', async () => {
+    const room = { ...facts.rooms[0], invitees: ['invitee'] }
+    const invite = pictureGate(() => ({ ...facts, rooms: [room] }), made)
+    expect(await invite.entitled('invitee', roomPic.s.h)).toBe(true)
+    expect(await invite.entitled('invitee', roomPic.l.h)).toBe(false)
+    expect(await invite.entitled('invitee', inRoom.s.h)).toBe(false)
+    room.invitees = []
+    expect(await invite.entitled('invitee', roomPic.s.h)).toBe(false)
+  })
+
+  test('a picture is asked of its contact or the joined members that may hold it', () => {
     expect(gate.holders(bobs.s.h)).toEqual(['bob'])
-    expect(gate.holders(carols.l.h)).toEqual(['carol'])
-    expect(gate.holders(held)).toEqual(['mallory'])
+    expect(gate.holders(carols.l.h)).toEqual(['carol', 'erin', 'mallory'])
+    expect(gate.holders(held)).toEqual(['carol', 'erin', 'mallory'])
     expect(gate.holders(theirRoomPic.s.h)).toEqual(['fay'])
     expect(gate.holders(mine.s.h)).toEqual(['gus'])
     expect(gate.holders(h(7))).toEqual([])
