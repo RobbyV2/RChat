@@ -2992,7 +2992,7 @@
         "value": "deactivate"
       },
       {
-        "note": "# Sign-ins from this provider link to SCIM accounts by username."
+        "note": "# Sign-ins from this provider link to the SCIM account whose externalId is their sub claim."
       },
       {
         "env": "SCIM_PROVIDER",

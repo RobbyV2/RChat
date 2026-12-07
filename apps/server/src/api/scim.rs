@@ -459,8 +459,8 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
         None => &old_external,
     };
     if deleted.is_some() || changed || renamed || *key != old_key || *external != old_external {
-        sqlx::query("UPDATE scim_users SET updated_at=$1,deleted_at=NULL,user_name_key=$2,external_id=$3 WHERE id=$4")
-            .bind(t).bind(key).bind(external).bind(&id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE scim_users SET updated_at=$1,deleted_at=NULL,user_name_key=$2,external_id=$3,external_key=$4 WHERE id=$5")
+            .bind(t).bind(key).bind(external).bind(external.as_deref().map(|e| accounts::oidc_key(e).as_str().to_owned())).bind(&id).execute(&mut *tx).await?;
     }
     let value = get_in(&mut tx, &id).await?;
     tx.commit().await?;

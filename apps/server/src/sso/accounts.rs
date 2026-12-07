@@ -48,8 +48,6 @@ pub struct Identity {
     pub issuer: String,
     pub subject: OidcKey,
     pub username_claim: Option<String>,
-    #[serde(default)]
-    pub scim_key: Option<String>,
     pub display: Option<String>,
     pub groups: Vec<String>,
     pub sid: Option<OidcKey>,
@@ -202,19 +200,21 @@ async fn sign_in_once(
     let t = state.clock.unix();
     let already_linked = linked.is_some();
     let mut username = linked;
-    if username.is_none()
-        && directory_login
-        && let Some(key) = id.scim_key.as_deref()
-    {
-        username = sqlx::query_scalar(
+    if username.is_none() && directory_login {
+        let found: Vec<String> = sqlx::query_scalar(
             "SELECT s.username FROM scim_users s JOIN users u ON u.username = s.username
-             WHERE s.user_name_key = $1 AND s.deleted_at IS NULL
-             AND NOT EXISTS(SELECT 1 FROM sso_links l WHERE l.username = s.username AND l.issuer = $2)",
+             WHERE s.external_key = $1 AND s.deleted_at IS NULL
+             AND NOT EXISTS(SELECT 1 FROM sso_links l WHERE l.username = s.username AND l.issuer = $2)
+             LIMIT 2",
         )
-        .bind(key)
+        .bind(id.subject.as_str())
         .bind(&id.issuer)
-        .fetch_optional(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
+        username = match <[String; 1]>::try_from(found) {
+            Ok([only]) => Some(only),
+            Err(_) => None,
+        };
     }
     let mut joined = None;
     let username = match username {

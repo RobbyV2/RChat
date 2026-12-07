@@ -26,7 +26,6 @@ fn identity() -> Identity {
         provider: "one".into(),
         issuer: "https://one.example".into(),
         subject: oidc_key("Subject@corp.example"),
-        scim_key: None,
         username_claim: Some("Alice@corp.example".into()),
         display: Some("Alice Smith".into()),
         groups: vec!["private-group".into()],
@@ -208,27 +207,9 @@ async fn scim_users_link_on_first_sign_in() {
         configure(&mut state, true, true);
         super::tests::account(&state, "alice").await;
         let mut id = identity();
-        sqlx::query("INSERT INTO scim_users(id,username,user_name_key,created_at,updated_at) VALUES('managed','alice',$1,0,0)")
-            .bind(user_name_key("alice")).execute(&state.db).await.unwrap();
-        // A callback created before SCIM was enabled carries only a local suggestion.
-        let old_callback = Identity {
-            username_claim: Some("Alice".into()),
-            ..id.clone()
-        };
-        assert!(matches!(
-            sign_in(&state, &old_callback, None).await.unwrap(),
-            SignIn::NeedsUsername {
-                reason: NameIssue::Taken,
-                ..
-            }
-        ));
-        id.scim_key = Some(user_name_key("Alice@corp.example"));
+        sqlx::query("INSERT INTO scim_users(id,username,user_name_key,external_id,external_key,created_at,updated_at) VALUES('managed','alice',$1,'Subject@corp.example',$2,0,0)")
+            .bind(user_name_key("alice")).bind(oidc_key("Subject@corp.example").as_str()).execute(&state.db).await.unwrap();
         id.username_claim = Some("Alice".into());
-        sqlx::query("UPDATE scim_users SET user_name_key=$1 WHERE id='managed'")
-            .bind(user_name_key(" alice@corp.example "))
-            .execute(&state.db)
-            .await
-            .unwrap();
         sqlx::query("UPDATE scim_users SET deleted_at=1")
             .execute(&state.db)
             .await
@@ -269,6 +250,17 @@ async fn scim_users_link_on_first_sign_in() {
                 ..
             }
         ));
+        let claimed = Identity {
+            subject: oidc_key("alice"),
+            ..id.clone()
+        };
+        assert!(matches!(
+            sign_in(&state, &claimed, None).await.unwrap(),
+            SignIn::NeedsUsername {
+                reason: NameIssue::Taken,
+                ..
+            }
+        ));
         assert_eq!(
             session(sign_in(&state, &id, None).await.unwrap(), false).username,
             "alice"
@@ -281,6 +273,25 @@ async fn scim_users_link_on_first_sign_in() {
                 ..
             }
         ));
+        db.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn a_shared_external_id_links_no_directory_account() {
+    for (mut state, db) in each_db("sso_scim_shared").await {
+        configure(&mut state, true, true);
+        let id = Identity {
+            username_claim: Some("carol".into()),
+            ..identity()
+        };
+        for name in ["alice", "bob"] {
+            super::tests::account(&state, name).await;
+            sqlx::query("INSERT INTO scim_users(id,username,user_name_key,external_id,external_key,created_at,updated_at) VALUES($1,$1,$2,'Subject@corp.example',$3,0,0)")
+                .bind(name).bind(user_name_key(name)).bind(oidc_key("Subject@corp.example").as_str()).execute(&state.db).await.unwrap();
+        }
+        let created = session(sign_in(&state, &id, None).await.unwrap(), true);
+        assert_eq!(created.username, "carol");
         db.done(state).await;
     }
 }

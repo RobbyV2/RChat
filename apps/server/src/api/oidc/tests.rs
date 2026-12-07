@@ -311,7 +311,7 @@ async fn pending_identity_retains_only_the_fields_used_at_exchange() {
     let identity = &stored["identity"];
     assert_eq!(identity["subject"], oidc_key(subject).as_str());
     assert_eq!(identity["sid"], oidc_key(sid).as_str());
-    assert_eq!(identity["scim_key"], user_name_key(&name_claim));
+    assert!(identity.get("scim_key").is_none());
     assert_eq!(identity["username_claim"], f.name);
     assert!(identity["display"].is_null());
     assert_eq!(identity["groups"], json!(["Mapped"]));
@@ -323,10 +323,10 @@ async fn pending_identity_retains_only_the_fields_used_at_exchange() {
     assert_eq!(taken.status(), StatusCode::BAD_REQUEST);
     assert_eq!(pending().await.unwrap(), data);
 
-    // Provision the matching account before retry. Only the original email's lookup key
-    // can resolve it. The cleaned suggestion alone still collides with the local account.
-    sqlx::query("INSERT INTO scim_users(id,username,user_name_key,created_at,updated_at) VALUES($1,$2,$3,0,0)")
-        .bind(new_token()).bind(&f.name).bind(user_name_key(&name_claim))
+    // Provision the matching account before retry. Only the subject's lookup key can resolve
+    // it. The cleaned suggestion alone still collides with the local account.
+    sqlx::query("INSERT INTO scim_users(id,username,user_name_key,external_id,external_key,created_at,updated_at) VALUES($1,$2,$3,$4,$5,0,0)")
+        .bind(new_token()).bind(&f.name).bind(user_name_key(&name_claim)).bind(subject).bind(oidc_key(subject).as_str())
         .execute(&f.state.db).await.unwrap();
     let session = body(f.exchange(&code, &f.verifier, None).await).await;
     assert_eq!(session["kind"], "session");
@@ -348,6 +348,75 @@ async fn pending_identity_retains_only_the_fields_used_at_exchange() {
     for row in audit {
         assert!(!row.contains('@') && !row.contains("unmapped-private"));
     }
+}
+
+#[tokio::test]
+async fn a_directory_account_links_only_to_its_own_subject() {
+    use crate::sso::{
+        accounts::{oidc_key, user_name_key},
+        config::{ScimConfig, ScimDelete},
+    };
+
+    let f = Fixture::configured(
+        |_, _| {},
+        |config| {
+            config.scim = Some(ScimConfig {
+                token_sha256: [0; 32],
+                provider: Some("fake".into()),
+                delete: ScimDelete::Deactivate,
+            });
+        },
+        None,
+    )
+    .await;
+    let _registered = crate::api::auth::register(
+        axum::extract::State(f.state.clone()),
+        axum::Json(
+            serde_json::from_value(json!({
+                "username": f.name, "password": "test", "avatar_kind": "identicon"
+            }))
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO scim_users(id,username,user_name_key,created_at,updated_at) VALUES('managed',$1,$2,0,0)")
+        .bind(&f.name).bind(user_name_key(&f.name))
+        .execute(&f.state.db).await.unwrap();
+    sqlx::query(
+        "UPDATE scim_users SET external_id='directory-person', external_key=$1 WHERE id='managed'",
+    )
+    .bind(oidc_key("directory-person").as_str())
+    .execute(&f.state.db)
+    .await
+    .unwrap();
+    let links = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM sso_links")
+            .fetch_one(&f.state.db)
+            .await
+            .unwrap()
+    };
+    f.idp
+        .set_claims(json!({"sub":"someone-else","preferred_username":f.name,"name":f.name}));
+    let code = param(&f.returned("web").await, "code");
+    let other = body(f.exchange(&code, &f.verifier, None).await).await;
+    assert_eq!(other["kind"], "pick_username", "{other}");
+    assert_eq!(links().await, 0);
+    f.idp.set_claims(
+        json!({"sub":"directory-person","preferred_username":"renamed","name":"renamed"}),
+    );
+    let code = param(&f.returned("web").await, "code");
+    let own = body(f.exchange(&code, &f.verifier, None).await).await;
+    assert_eq!(own["kind"], "session", "{own}");
+    let me = f
+        .client
+        .get(format!("{}/api/me", f.origin))
+        .bearer_auth(own["token"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(body(me).await["username"], f.name);
+    assert_eq!(links().await, 1);
 }
 
 #[tokio::test]

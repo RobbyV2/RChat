@@ -665,7 +665,9 @@ pub const BLOCKS: &[&[Line]] = &[
             "# What a SCIM delete does: deactivate (suspend, keep data) or delete (delete the account).",
         ),
         shown(&SCIM_DELETE.setting, "deactivate"),
-        n("# Sign-ins from this provider link to SCIM accounts by username."),
+        n(
+            "# Sign-ins from this provider link to the SCIM account whose externalId is their sub claim.",
+        ),
         shown(&SCIM_PROVIDER.setting, "okta"),
         n("# Group to the servers it joins and the roles it grants. Roles given by hand stay."),
         shown(

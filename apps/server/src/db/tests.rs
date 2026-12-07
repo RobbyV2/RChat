@@ -12171,3 +12171,46 @@ async fn timer_upgrade_keeps_existing_rows_untimed_and_reopens_with_new_deadline
         }
     }).await;
 }
+
+#[tokio::test]
+async fn scim_external_keys_are_added_to_an_old_database() {
+    on_each_database("scim_external_key_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP INDEX idx_scim_users_external_key",
+            "ALTER TABLE scim_users DROP COLUMN external_key",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'alice', '!', 'text', 'identicon', 1), ('bob', 'bob', '!', 'text', 'identicon', 1)",
+            "INSERT INTO scim_users(id, username, user_name_key, external_id, created_at, updated_at) VALUES('a', 'alice', 'ka', 'person-a', 2, 3), ('b', 'bob', 'kb', NULL, 4, 5)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::SCIM_EXTERNAL_KEY_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        let keyed = crate::sso::accounts::oidc_key("person-a");
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                sqlx::query_scalar::<_, Option<String>>("SELECT external_key FROM scim_users WHERE id = 'a' AND username = 'alice' AND user_name_key = 'ka' AND external_id = 'person-a' AND created_at = 2 AND updated_at = 3")
+                    .fetch_one(&db)
+                    .await
+                    .expect("alice")
+                    .as_deref(),
+                Some(keyed.as_str()),
+                "{round}: the external id gets its key"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM scim_users WHERE id = 'b' AND username = 'bob' AND external_id IS NULL AND external_key IS NULL").await,
+                1,
+                "{round}: an account without an external id keeps no key"
+            );
+            assert_eq!(index_count(&db, "idx_scim_users_external_key").await, 1, "{round}");
+            close(&db).await;
+        }
+    })
+    .await;
+}

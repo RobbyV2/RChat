@@ -13,6 +13,14 @@ use futures_util::{SinkExt, StreamExt, future::join_all};
 use reqwest::{Client, Method};
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
+async fn external_key(state: &AppState, username: &str) -> Option<String> {
+    sqlx::query_scalar("SELECT external_key FROM scim_users WHERE username=$1")
+        .bind(username)
+        .fetch_one(&state.db)
+        .await
+        .unwrap()
+}
+
 fn configured(state: AppState, delete: ScimDelete) -> AppState {
     state.with_sso(Arc::new(
         Sso::new(SsoConfig {
@@ -198,6 +206,10 @@ async fn provisioning_lifecycle() {
         assert_eq!(v["userName"], "alice");
         assert_eq!(v["displayName"], "Alice Smith");
         assert_eq!(v["externalId"], "employee1");
+        assert_eq!(
+            external_key(&state, "alice").await.as_deref(),
+            Some(crate::sso::accounts::oidc_key("employee1").as_str())
+        );
         assert_eq!(v["active"], true);
         assert!(v.get("emails").is_none());
         let id = v["id"].as_str().unwrap();
@@ -370,6 +382,7 @@ async fn provisioning_lifecycle() {
         assert_eq!(replaced["userName"], "alice");
         assert_eq!(replaced["displayName"], "New Display");
         assert!(replaced["externalId"].is_null());
+        assert_eq!(external_key(&state, "alice").await, None);
         assert_eq!(replaced["active"], false);
         server.ask(Method::PUT, &path, replaced, 200).await;
         let lookup = "Users?filter=userName%20eq%20%22different%40example.test%22";
@@ -724,7 +737,12 @@ async fn scim_withdrawal_supersedes_only_its_own_claims() {
             .unwrap();
         let server = Server::start(state.clone(), true).await;
         let user = server
-            .ask(Method::POST, "Users", json!({"userName":"alice"}), 201)
+            .ask(
+                Method::POST,
+                "Users",
+                json!({"userName":"alice","externalId":"one"}),
+                201,
+            )
             .await;
         let member = json!({"value":user["id"]});
         let mut identity = Identity {
@@ -732,7 +750,6 @@ async fn scim_withdrawal_supersedes_only_its_own_claims() {
             issuer: "https://one.example".into(),
             subject: oidc_key("one"),
             username_claim: Some("alice".into()),
-            scim_key: Some(crate::sso::accounts::user_name_key("alice")),
             display: None,
             groups: vec!["Engineering".into(), "guid".into(), "extra".into()],
             sid: None,

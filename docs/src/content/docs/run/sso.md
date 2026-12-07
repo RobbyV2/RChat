@@ -30,7 +30,7 @@ Single sign-on works only with `PUBLIC_URL` set. At the provider, register `<API
 Set `SCIM_TOKEN` (32 characters or more, or `SCIM_TOKEN_FILE`) and enter `PUBLIC_URL/scim/v2` at the provider as its base URL, with that bearer token.
 
 - `SCIM_DELETE`: `deactivate` (default) suspends a deleted user and keeps their data, `delete` deletes the account.
-- `SCIM_PROVIDER`: sign-ins from this OIDC provider link to SCIM accounts by username.
+- `SCIM_PROVIDER`: sign-ins from this OIDC provider link to the SCIM account whose `externalId` is their `sub` claim.
 - `SSO_GROUP_MAP`: JSON from a group to the servers it joins and the roles it grants, for example `'{"engineering":[{"server":"eng","role":"Developer"},{"server":"lobby"}]}'`. Roles given by hand stay.
 
 The [settings reference](/docs/reference/settings/) has notes for Okta and Auth0. `deploy/authentik/README.md` walks through a local Authentik instance with sign-in, provisioning and group mapping.

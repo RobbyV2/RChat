@@ -258,6 +258,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("users", "reply_preference TEXT"),
     ("automation_posts", "components TEXT"),
     ("servers", "role_memory_by TEXT"),
+    ("scim_users", "external_key TEXT"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -471,7 +472,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 119: tickets (`tickets`).
 /// 120: reminders (`reminders`).
 /// 121: disappearing messages by channel and sender role, and deadlines on their uploads.
-pub const SCHEMA_VERSION: i64 = 121;
+/// 122: the lookup key of a SCIM account's `externalId` (`scim_users.external_key`).
+pub const SCHEMA_VERSION: i64 = 122;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -544,6 +546,9 @@ pub(super) const ROLE_MEMORY_VERSION: i64 = 118;
 pub(super) const TICKETS_VERSION: i64 = 119;
 #[cfg(test)]
 pub(super) const REMINDERS_VERSION: i64 = 120;
+/// The schema version that keys SCIM accounts by their `externalId`.
+#[cfg(test)]
+pub(super) const SCIM_EXTERNAL_KEY_VERSION: i64 = 122;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.
@@ -577,7 +582,7 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 29] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 30] {
     [
         "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_seal_key ON avatar_images(seal_key) WHERE seal_key IS NOT NULL",
@@ -615,6 +620,7 @@ pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 29] {
         "CREATE INDEX IF NOT EXISTS idx_servers_upload_expiry_by ON servers(upload_expiry_by) WHERE upload_expiry_by IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_server_bans_expires ON server_bans(expires_at) WHERE expires_at IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_follow_copies_media ON follow_copies(media_id, server) WHERE media_id IS NOT NULL",
+        "CREATE INDEX IF NOT EXISTS idx_scim_users_external_key ON scim_users(external_key) WHERE external_key IS NOT NULL",
     ]
 }
 
@@ -684,6 +690,37 @@ async fn hash_stored_secrets(conn: &mut AnyConnection) -> anyhow::Result<()> {
         if total > 0 {
             tracing::info!("hashed {total} stored {table} rows");
         }
+    }
+    Ok(())
+}
+
+/// Stores the lookup key (`accounts::oidc_key`) of every SCIM account's `externalId` that has
+/// none: rows from before the column existed.
+async fn key_scim_externals(conn: &mut AnyConnection) -> anyhow::Result<()> {
+    let mut total = 0;
+    loop {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, external_id FROM scim_users WHERE external_id IS NOT NULL AND external_key IS NULL LIMIT 500",
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        if rows.is_empty() {
+            break;
+        }
+        for (id, external) in &rows {
+            sqlx::query(
+                "UPDATE scim_users SET external_key = $1 WHERE id = $2 AND external_id = $3",
+            )
+            .bind(crate::sso::accounts::oidc_key(external).as_str())
+            .bind(id)
+            .bind(external)
+            .execute(&mut *conn)
+            .await?;
+        }
+        total += rows.len();
+    }
+    if total > 0 {
+        tracing::info!("keyed {total} SCIM accounts by their external id");
     }
     Ok(())
 }
@@ -888,6 +925,7 @@ pub(super) async fn init_schema(
         crate::api::sessions::assign_handles(conn, None).await?;
     }
     key_usernames(conn).await?;
+    key_scim_externals(conn).await?;
     sqlx::query("UPDATE server_passwords SET hash = $1 WHERE hash <> $1")
         .bind(NO_EXTRA_HASH)
         .execute(&mut *conn)

@@ -27,7 +27,6 @@ fn configure(state: &mut AppState) -> Identity {
         issuer: "https://one.example".into(),
         subject: oidc_key("subject"),
         username_claim: Some("alice".into()),
-        scim_key: None,
         display: None,
         groups: vec![],
         sid: None,

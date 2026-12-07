@@ -543,17 +543,6 @@ async fn complete(
         provider: cfg.id.clone(),
         issuer: p.issuer,
         username_claim: username.and_then(accounts::clean_username),
-        scim_key: username
-            .filter(|_| {
-                state
-                    .sso
-                    .config
-                    .scim
-                    .as_ref()
-                    .and_then(|scim| scim.provider.as_ref())
-                    == Some(&cfg.id)
-            })
-            .map(accounts::user_name_key),
         display,
         subject: accounts::oidc_key(&claims.sub),
         groups: groups
