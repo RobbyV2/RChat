@@ -6,6 +6,7 @@ import type {
   ComponentType,
   CSSProperties,
   HTMLAttributes,
+  InputHTMLAttributes,
   ReactNode,
   Ref,
 } from 'react'
@@ -21,7 +22,11 @@ import {
   buttonLook,
   callButtonLook,
   cardButtonLook,
+  checkMarkLook,
   chipLook,
+  choiceBoxLook,
+  choiceInputLook,
+  choiceRowLook,
   coverLook,
   inputChipLook,
   inputChipValueLook,
@@ -36,6 +41,8 @@ import {
   placed,
   pollChoiceLook,
   pressableLook,
+  radioDotLook,
+  radioMarkLook,
   railToggleLook,
   rowLook,
   sectionHeadingLook,
@@ -1083,6 +1090,71 @@ export function SwitchRow<
       </span>
     </button>
   )
+}
+
+type ChoiceInput = Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'className' | 'style' | 'children' | 'checked' | 'onChange' | 'title'
+>
+
+type ChoiceRowProps<S extends string> = ChoiceInput &
+  Placed<S> & {
+    checked: boolean
+    // What it says, and a line under that.
+    label: ReactNode
+    line?: ReactNode
+    title?: string
+  }
+
+function ChoiceRow<const S extends string>({
+  kind,
+  label,
+  line,
+  title,
+  place,
+  onPick,
+  ...input
+}: ChoiceRowProps<S> & { kind: 'radio' | 'checkbox'; onPick: (checked: boolean) => void }) {
+  return (
+    <label title={title} className={placed('flex', choiceRowLook, place)}>
+      <span className={choiceBoxLook}>
+        <input
+          {...input}
+          type={kind}
+          onChange={e => onPick(e.target.checked)}
+          className={choiceInputLook}
+        />
+        <span aria-hidden className={kind === 'radio' ? radioMarkLook : checkMarkLook}>
+          {kind === 'radio' ? (
+            <span className={radioDotLook} />
+          ) : (
+            <Check size={14} strokeWidth={3} />
+          )}
+        </span>
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col break-words">
+        <span>{label}</span>
+        {line && <span className="text-xs text-on-surface-variant">{line}</span>}
+      </span>
+    </label>
+  )
+}
+
+// One choice of a radio group as a row: its ring on the middle of the label's first line, the
+// label and a line under it. The whole row picks it; `name` makes the group.
+export function RadioRow<const S extends string = never>({
+  onChange,
+  ...rest
+}: ChoiceRowProps<S> & { onChange: () => void }) {
+  return <ChoiceRow {...rest} kind="radio" onPick={() => onChange()} />
+}
+
+// A check with its label as a row, like `RadioRow`: pressing the row turns it on or off.
+export function CheckRow<const S extends string = never>({
+  onChange,
+  ...rest
+}: ChoiceRowProps<S> & { onChange: (checked: boolean) => void }) {
+  return <ChoiceRow {...rest} kind="checkbox" onPick={onChange} />
 }
 
 // A labelled range: the label, and `shown` (the value as read) at the other end, above the

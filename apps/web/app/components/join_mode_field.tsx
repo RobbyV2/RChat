@@ -9,7 +9,7 @@ import { joining as joiningFeature, type Joining } from '../lib/place/joining'
 import type { Place } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { useStore } from '../lib/store'
-import { Button } from './controls'
+import { Button, RadioRow } from './controls'
 import { Row, Stack } from './layout'
 import { NameInput } from './name'
 import { SettingSwitch } from './settings_fields'
@@ -87,26 +87,17 @@ function Field({ joining }: { joining: Joining }) {
   return (
     <Stack gap="md" data-join-mode={state.mode}>
       <p className={sectionCls}>Who can join</p>
-      <Stack as="fieldset" gap="sm" disabled={!state.canSet || busy}>
+      <Stack as="fieldset" gap="none" disabled={!state.canSet || busy}>
         <legend className="sr-only">Who can join</legend>
         {JOIN_CHOICES.map(c => (
-          <label key={c.value} className="flex cursor-pointer text-sm">
-            <Row as="span" gap="sm" align="start">
-              <input
-                type="radio"
-                name={name}
-                checked={mode === c.value}
-                onChange={() => setPicked(c.value)}
-                className="accent-primary"
-              />
-              <Stack as="span" gap="3xs">
-                <span className="text-on-surface">{c.label}</span>
-                <span className="text-xs text-on-surface-variant">
-                  {state.side === 'hosted' ? c.hosted : c.p2p}
-                </span>
-              </Stack>
-            </Row>
-          </label>
+          <RadioRow
+            key={c.value}
+            name={name}
+            checked={mode === c.value}
+            onChange={() => setPicked(c.value)}
+            label={c.label}
+            line={state.side === 'hosted' ? c.hosted : c.p2p}
+          />
         ))}
       </Stack>
       {state.canSet && mode === 'password' && (

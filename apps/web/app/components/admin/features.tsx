@@ -32,7 +32,7 @@ import { useStore } from '../../lib/store'
 import type { SiteSettings, SiteSettingsPatch } from '../../lib/types'
 import { PageGroups, PageRow } from '../settings_page'
 import { SettingSwitch } from '../settings_fields'
-import { Button, IconButton } from '../controls'
+import { Button, IconButton, RadioRow } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
 import { ConfigTrouble, useConfigStore, useControl, usePinned } from './config_state'
@@ -78,34 +78,17 @@ function ChoiceControl({ row }: { row: ChoiceRow }) {
     <Surface tone="plain" pad="sm" gap="xs">
       <RowText row={row} />
       {row.list ? (
-        <Stack role="radiogroup" aria-label={row.label} gap="2xs">
+        <Stack role="radiogroup" aria-label={row.label} gap="none">
           {options.map(o => (
-            <Surface
-              as="label"
+            <RadioRow
               key={o.value}
-              pad="sm"
-              inset="bar"
-              gap="md"
-              row
-              tone="plain"
-              radius="lg"
-              align="start"
-              look={`pointer-coarse:min-h-11 ${pinned ? 'cursor-not-allowed opacity-60' : 'hover:bg-surface-container'}`}
-              place="min-w-0"
-            >
-              <input
-                type="radio"
-                name={name}
-                checked={value === o.value}
-                disabled={pinned}
-                onChange={() => set(o.value)}
-                className="h-4 w-4 shrink-0 accent-primary"
-              />
-              <Stack as="span" gap="none">
-                <span className="text-sm">{o.label}</span>
-                {o.line && <span className="text-xs text-on-surface-variant">{o.line}</span>}
-              </Stack>
-            </Surface>
+              name={name}
+              checked={value === o.value}
+              disabled={pinned}
+              onChange={() => set(o.value)}
+              label={o.label}
+              line={o.line}
+            />
           ))}
         </Stack>
       ) : (

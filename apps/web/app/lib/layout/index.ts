@@ -400,6 +400,16 @@ export const gridLook = (
 // puts the icon on the middle of the first line.
 export const firstLineLook = 'h-lh shrink-0 items-center'
 
+// The inset of a row of settings and of the controls that are such a row (a switch, a radio or
+// a check with its label): a step more at the sides than above and below, so that the titles of
+// every row of a page start on one line.
+export const ROW_INSET = { pad: 'md', inset: 'bar' } as const satisfies {
+  pad: Space
+  inset: SurfaceInset
+}
+
+export const rowInsetLook = `${PAD_X[ROW_INSET.pad]} ${PAD_Y[blockPad(ROW_INSET.pad, ROW_INSET.inset)]}`
+
 // Where a bar at the bottom of a pane sits (the composer, or what stands in for it): inset from the
 // sides, and above the home indicator or, while it is open, the on-screen keyboard.
 export const dockLook = (gap: Space = 'none') =>

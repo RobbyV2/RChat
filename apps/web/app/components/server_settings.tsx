@@ -54,7 +54,7 @@ import { LabelText } from './instance_badge'
 import { ServerSettingsPage } from './server_settings_page'
 import { HostedServer } from '../lib/place/place'
 import { type ServerSettingsSection } from '../lib/server_settings_sections'
-import { Button } from './controls'
+import { Button, CheckRow, RadioRow } from './controls'
 
 function LockedNote() {
   return (
@@ -327,59 +327,28 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
               {choices.map((c: OptionChoice) => (
                 <div
                   key={c.value}
-                  className={`rounded-xl border ${
+                  className={`overflow-hidden rounded-xl border ${
                     c.value === choice
                       ? 'border-primary bg-surface-container-highest'
                       : 'border-outline-variant hover:bg-surface-container-highest'
                   }`}
                 >
-                  <Surface
-                    as="label"
-                    pad="md"
-                    inset="bar"
-                    gap="md"
-                    row
-                    tone="plain"
-                    radius="none"
-                    align="stretch"
-                    look="cursor-pointer"
-                  >
-                    <input
-                      type="radio"
-                      name={name}
-                      value={c.value}
-                      checked={c.value === choice}
-                      onChange={() => setChoice(c.value)}
-                      className="shrink-0 accent-primary"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium text-on-surface">{c.label}</span>
-                      <span className="block text-xs text-on-surface-variant">{c.detail}</span>
-                    </span>
-                  </Surface>
+                  <RadioRow
+                    name={name}
+                    value={c.value}
+                    checked={c.value === choice}
+                    onChange={() => setChoice(c.value)}
+                    label={<span className="font-medium">{c.label}</span>}
+                    line={c.detail}
+                  />
                   {c.option && c.value === choice && (
-                    <Inset
-                      as="label"
-                      row
-                      pad="md"
-                      inset="bar"
-                      gap="md"
-                      align="stretch"
-                      border="top"
-                      look="cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
+                    <Inset pad="none" border="top">
+                      <CheckRow
                         checked={optionOn}
-                        onChange={e => setOptionOn(e.target.checked)}
-                        className="shrink-0 accent-primary"
+                        onChange={setOptionOn}
+                        label={c.option.label}
+                        line={c.option.detail}
                       />
-                      <span className="min-w-0">
-                        <span className="block text-sm text-on-surface">{c.option.label}</span>
-                        <span className="block text-xs text-on-surface-variant">
-                          {c.option.detail}
-                        </span>
-                      </span>
                     </Inset>
                   )}
                 </div>
@@ -388,14 +357,7 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
           )}
         </Stack>
         {request.remember && (
-          <Row as="label" gap="sm">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={e => setRemember(e.target.checked)}
-            />
-            {request.remember}
-          </Row>
+          <CheckRow checked={remember} onChange={setRemember} label={request.remember} />
         )}
         {request.reason && (
           <Stack as="label" gap="2xs">

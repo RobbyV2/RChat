@@ -7,12 +7,16 @@ import {
   buttonLook,
   callButtonLook,
   cardButtonLook,
+  checkMarkLook,
   chipLook,
+  choiceBoxLook,
+  choiceRowLook,
   coverLook,
   iconButtonLook,
   linkLook,
   pillLook,
   placed,
+  radioMarkLook,
   rowLook,
   sideRowButtonLook,
   switchRowLook,
@@ -353,4 +357,25 @@ test('the padding, margins and gaps the controls set are steps of the spacing sc
       !SCALE_STEPS.includes(w.replace(/^.*-/, ''))
   )
   expect(off).toEqual([])
+})
+
+describe('radio and check rows', () => {
+  test('the mark sits in a box one line of the label high, inset like a switch row', () => {
+    has(choiceBoxLook, 'h-lh', 'items-center')
+    has(choiceRowLook, 'items-start', 'px-(--space-md)', 'py-(--space-sm)')
+    has(switchRowLook, 'px-(--space-md)', 'py-(--space-sm)')
+    has(choiceRowLook, 'pointer-coarse:py-(--space-md)')
+  })
+
+  test('the mark shows the state of the control under it and its focus ring', () => {
+    for (const mark of [radioMarkLook, checkMarkLook])
+      has(
+        mark,
+        'pointer-events-none',
+        'peer-checked:border-primary',
+        'peer-focus-visible:outline-2'
+      )
+    has(radioMarkLook, 'rounded-full')
+    has(checkMarkLook, 'peer-checked:bg-primary')
+  })
 })

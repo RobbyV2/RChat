@@ -65,7 +65,7 @@ import type {
 import { WITH_OPTION, keepGuestsChoices } from './server_settings'
 import { SettingSwitch } from './settings_fields'
 import { GuestChatSwitch, GuestVoiceSwitch } from './guest_switches'
-import { Button, IconButton } from './controls'
+import { Button, IconButton, RadioRow } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
 import { Chips, Dialog, FieldError, fieldCls, sectionCls } from './ui'
 import { time } from '../lib/platform/time'
@@ -422,25 +422,21 @@ function NewPasswordDialog({
           </Stack>
           <Stack as="fieldset" gap={custom ? 'sm' : '2xs'}>
             <legend className="text-xs text-on-surface-variant">Password</legend>
-            <Row gap="lg" wrap>
+            <Row gap="none" wrap>
               {(
                 [
                   [false, 'Generate'],
                   [true, 'Custom'],
                 ] as const
               ).map(([value, text]) => (
-                <label key={text} className="flex cursor-pointer text-sm">
-                  <Row as="span" gap="sm">
-                    <input
-                      type="radio"
-                      name={`${ids}pw`}
-                      checked={custom === value}
-                      onChange={() => setCustom(value)}
-                      className="accent-primary"
-                    />
-                    {text}
-                  </Row>
-                </label>
+                <RadioRow
+                  key={text}
+                  name={`${ids}pw`}
+                  checked={custom === value}
+                  onChange={() => setCustom(value)}
+                  label={text}
+                  place="w-fit"
+                />
               ))}
             </Row>
             {custom ? (

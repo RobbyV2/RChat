@@ -4,7 +4,7 @@ import { useStore } from '../../lib/client/react'
 import { parseApproveQr, type ApproveQr, type Checked } from '../../lib/e2ee/devices'
 import { errorText } from '../../lib/slices/ctx'
 import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
-import { Button } from '../controls'
+import { Button, CheckRow, RadioRow } from '../controls'
 import { Row, Stack } from '../layout'
 import { QrScan } from '../p2p/qr_scan'
 import { QrCode } from '../share_controls'
@@ -201,25 +201,15 @@ function Revoke({ id, label, onClose }: { id: string; label: string | null; onCl
     }
   }
   const pick = (value: 'lost' | 'retired', text: string) => (
-    <Row
-      as="label"
-      gap="md"
-      text="sm"
-      ink="strong"
-      look="min-h-11 cursor-pointer"
-      place="md:min-h-0"
-    >
-      <input
-        type="radio"
-        name="e2ee-revoke-reason"
-        checked={reason === value}
-        onChange={() => {
-          setReason(value)
-          setNewKey(value === 'lost')
-        }}
-      />
-      {text}
-    </Row>
+    <RadioRow
+      name="e2ee-revoke-reason"
+      checked={reason === value}
+      onChange={() => {
+        setReason(value)
+        setNewKey(value === 'lost')
+      }}
+      label={text}
+    />
   )
   return (
     <Dialog title="Revoke device" onClose={onClose} layer="confirm">
@@ -227,23 +217,13 @@ function Revoke({ id, label, onClose }: { id: string; label: string | null; onCl
         <p className="text-sm text-on-surface">
           Revoke {label ?? 'this device'}? It can&apos;t read new messages after this.
         </p>
-        <Stack as="fieldset" gap="2xs">
+        <Stack as="fieldset" gap="none">
           <legend className="text-xs text-on-surface-variant">Why</legend>
           {pick('lost', 'Lost or stolen')}
           {pick('retired', 'No longer used')}
         </Stack>
         {reason === 'lost' && (
-          <Row
-            as="label"
-            gap="md"
-            text="sm"
-            ink="strong"
-            look="min-h-11 cursor-pointer"
-            place="md:min-h-0"
-          >
-            <input type="checkbox" checked={newKey} onChange={e => setNewKey(e.target.checked)} />
-            Make a new encryption key
-          </Row>
+          <CheckRow checked={newKey} onChange={setNewKey} label="Make a new encryption key" />
         )}
         {holdsKey ? (
           <>

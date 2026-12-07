@@ -5,6 +5,8 @@
 // type, so every control of a kind looks the same. On a coarse pointer every control is at least
 // 44 px high (and an icon button 44 px wide); with a mouse it keeps its size.
 
+import { rowInsetLook } from './layout'
+
 export const tooltipText = (text: string | undefined) => ({ 'data-tooltip': text })
 
 export type ButtonVariant =
@@ -565,7 +567,22 @@ export const swatchLook =
   'size-8 items-center justify-center rounded-full border border-outline-variant outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-high pressed:ring-2 pressed:ring-primary pressed:ring-offset-2 pressed:ring-offset-surface-container-high pointer-coarse:size-11'
 
 // A switch with its label (and a hint under it) as one row to press.
-export const switchRowLook = `w-full min-w-0 items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm ${HOVER} ${FOCUS} disabled:opacity-50 pointer-coarse:min-h-11`
+export const switchRowLook = `w-full min-w-0 items-center justify-between gap-3 rounded-lg ${rowInsetLook} text-left text-sm ${HOVER} ${FOCUS} disabled:opacity-50 pointer-coarse:min-h-11`
+
+// A radio or a check with its label (and a line under it) as one row to press, inset like a
+// switch row. Its mark sits in a box one line of the label high, so it is on the middle of the
+// first line whatever the type size and however many lines the label takes. On a coarse pointer
+// a one-line row is 44 px high.
+export const choiceRowLook = `w-full min-w-0 cursor-pointer items-start gap-3 rounded-lg ${rowInsetLook} text-left text-sm text-on-surface ${HOVER} has-disabled:cursor-not-allowed has-disabled:opacity-50 pointer-coarse:py-(--space-md)`
+export const choiceBoxLook = 'relative flex h-lh shrink-0 items-center'
+// The native control, over its mark and unseen: it takes the clicks, the keys and the focus.
+export const choiceInputLook = 'peer absolute inset-0 m-0 size-full cursor-[inherit] opacity-0'
+const MARK = `pointer-events-none flex size-5 shrink-0 items-center justify-center border-2 border-outline text-transparent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary`
+// A radio's mark: a ring, and a dot in it when it is the chosen one.
+export const radioMarkLook = `${MARK} rounded-full peer-checked:border-primary peer-checked:text-primary`
+export const radioDotLook = 'size-2.5 rounded-full bg-current'
+// A check's mark: a box, filled with a tick when it is on.
+export const checkMarkLook = `${MARK} rounded-md peer-checked:border-primary peer-checked:bg-primary peer-checked:text-on-primary`
 export const switchTrackLook =
   'h-6 w-10 shrink-0 items-center rounded-full border border-outline bg-surface-container-highest p-0.5 transition-colors group-checked/switch:justify-end group-checked/switch:border-transparent group-checked/switch:bg-primary'
 export const switchThumbLook =
