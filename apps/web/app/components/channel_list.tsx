@@ -1,7 +1,7 @@
 'use client'
 
 import { AnnouncementIcon } from './channel_topic'
-import type { ReactNode, Ref } from 'react'
+import type { ReactNode } from 'react'
 import { ChevronDown, FolderPlus, Hash, Lock, Plus, Volume2 } from 'lucide-react'
 import {
   showChannelUnread,
@@ -14,17 +14,16 @@ import {
   type ChannelsState,
   type EndingsState,
   type ListEntry,
-  type SeparatorEntry,
 } from '../lib/place/channels'
 import { CategoryLine, ChannelSeparatorRow } from './channel_separator'
-import { categoryStyleOf } from '../lib/categories'
+import { categoryStyleOf, CATEGORIES_ZONE, NO_CATEGORY, fullIndex, zoneOf } from '../lib/categories'
 import { longPress } from './context_menu'
 import { IconButton, SideRow } from './controls'
 import { OverflowTip, Tooltip } from './tooltip'
 import { channelHint } from './channel_hint'
 import { Covered } from './covered'
 import { useNameLabels } from './name'
-import type { DragSpec } from './drag'
+import { dragScope, useDrag, type DragSpec } from './drag'
 import { Row, Stack, Surface } from './layout'
 import { Masked, renameFieldCls } from './ui'
 import { enterKey } from '../lib/keys'
@@ -48,21 +47,6 @@ function PrivateIcon() {
       <Lock size={12} />
     </span>
   )
-}
-
-// How a list's channels and categories are moved by dragging.
-export interface ChannelDrag {
-  scope: Ref<HTMLDivElement>
-  channel: (channel: ChannelEntry) => DragSpec | undefined
-  category: (category: CategoryEntry) => DragSpec | undefined
-  separator?: (separator: SeparatorEntry) => DragSpec | undefined
-  // The drop zone of a category's channels (null: the channels outside any), and the one the
-  // categories themselves are ordered in.
-  zoneOf: (category: string | null) => string
-  categoriesZone: string
-  // A channel is being dragged, and the zone it is over.
-  moving: boolean
-  over: string | null
 }
 
 // The people in the hidden voice channels, and the pings, typing or unread dot for hidden text channels.
@@ -199,14 +183,12 @@ export function ChannelList({
   channels,
   state,
   voice,
-  drag,
   rowProps,
   categoryProps,
 }: {
   channels: Channels
   state: ChannelsState
-  voice: (channel: ChannelEntry) => ReactNode
-  drag?: ChannelDrag
+  voice: (channel: ChannelEntry, drag?: DragSpec) => ReactNode
   rowProps?: (channel: ChannelEntry) => Record<`data-${string}`, string>
   categoryProps?: (category: CategoryEntry) => Record<`data-${string}`, string>
 }) {
@@ -215,6 +197,44 @@ export function ChannelList({
   const mutedUnread = useDisplay(s => s.display.mutedUnread)
   const channelTyping = useDisplay(s => s.display.channelTyping)
   useLoaded(useServerLooks(ends.server), ends.ask)
+  const moving = useDrag(s => s.group === 'channel')
+  const over = useDrag(s => s.zone)
+  const rowKey = (r: ListEntry) =>
+    r.kind === 'channel' ? `ch:${r.channel.key}` : `sep:${r.separator.key}`
+  const rowDrag = (kind: 'channel' | 'separator', key: string): DragSpec | undefined => {
+    if (!state.canManage) return
+    const dragKey = (kind === 'channel' ? 'ch:' : 'sep:') + key
+    return {
+      group: 'channel',
+      key: dragKey,
+      zones: zone => zone === NO_CATEGORY || state.categories.some(c => zoneOf(c.key) === zone),
+      onDrop: ({ zone, index }) => {
+        const now = channels.state.get()
+        if (!now.canManage) return
+        const dest = now.categories.find(c => zoneOf(c.key) === zone)
+        if (!dest && zone !== NO_CATEGORY) return
+        const full = dest?.rows ?? now.loose
+        const shown = dest ? unfoldedRows(dest) : full
+        channels.move({
+          kind,
+          key,
+          category: dest?.key ?? null,
+          index: fullIndex(full.map(rowKey), shown.map(rowKey), dragKey, index),
+        })
+      },
+    }
+  }
+  const categoryDrag = (key: string): DragSpec | undefined =>
+    state.canManage
+      ? {
+          group: 'category',
+          key: 'cat:' + key,
+          zones: zone => zone === CATEGORIES_ZONE,
+          onDrop: ({ index }) => {
+            if (channels.state.get().canManage) channels.move({ kind: 'category', key, index })
+          },
+        }
+      : undefined
   const textRow = (c: ChannelEntry) => {
     const end = ends.of.get(c.key)
     const muted = end?.muted ?? false
@@ -231,7 +251,10 @@ export function ChannelList({
           {...rowProps?.(c)}
           data-unread-target={end && unreadTarget(end.unread, !!end.mentioned, end.muted)}
           onClick={() => channels.open(c.key)}
-          {...longPress((x, y) => channels.channelMenu(c.key, x, y, { header }), drag?.channel(c))}
+          {...longPress(
+            (x, y) => channels.channelMenu(c.key, x, y, { header }),
+            rowDrag('channel', c.key)
+          )}
           tone={bold ? 'strong' : 'plain'}
           current={c.active}
           dim={muted}
@@ -266,7 +289,7 @@ export function ChannelList({
     draft?.mode === 'rename' && draft.key === c.key ? (
       <RenameField key={c.key} channels={channels} draft={draft} />
     ) : c.kind === 'voice' ? (
-      voice(c)
+      voice(c, rowDrag('channel', c.key))
     ) : (
       textRow(c)
     )
@@ -284,22 +307,22 @@ export function ChannelList({
         style={r.separator.style}
         own={state.ownPlace}
         menu={(x, y) => channels.separatorMenu(r.separator.key, x, y)}
-        drag={drag?.separator?.(r.separator)}
+        drag={rowDrag('separator', r.separator.key)}
       />
     )
   const zoneCls = (zone: string | undefined, empty: boolean) =>
     `flex flex-col rounded-lg transition-colors ${
-      drag?.moving && empty
+      moving && empty
         ? 'min-h-8 w-side-row self-center border-2 border-dashed border-outline-variant'
         : ''
-    } ${drag?.moving && zone !== undefined && drag.over === zone ? 'bg-primary-container/40' : ''}`
+    } ${moving && zone !== undefined && over === zone ? 'bg-primary-container/40' : ''}`
 
   const categoryBlock = (category: CategoryEntry) => {
     const visible = unfoldedRows(category)
     const kept = unfolded(category)
     const hidden = category.open ? [] : category.channels.filter(c => !kept.includes(c))
     const hiddenEnds = hidden.map(c => ends.of.get(c.key)).filter(e => e && !e.muted)
-    const zone = drag?.zoneOf(category.key)
+    const zone = zoneOf(category.key)
     const header = channelHint(category.name, state.ownPlace, say.hiding)
     return (
       <Surface
@@ -322,7 +345,7 @@ export function ChannelList({
                 onClick={() => channels.setOpen(category.key, !category.open)}
                 {...longPress(
                   (x, y) => channels.categoryMenu(category.key, x, y, { header }),
-                  drag?.category(category)
+                  categoryDrag(category.key)
                 )}
                 tone="heading"
                 open={category.open}
@@ -370,7 +393,7 @@ export function ChannelList({
     )
   }
 
-  const loose = drag?.zoneOf(null)
+  const loose = NO_CATEGORY
   return (
     <>
       <Surface pad="lg" inset="bar" tone="plain" radius="none">
@@ -397,7 +420,7 @@ export function ChannelList({
         </Row>
       </Surface>
       <UnreadEdges fill>
-        <div ref={drag?.scope} className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={dragScope} className="min-h-0 flex-1 overflow-y-auto">
           <Stack gap="md">
             <div
               data-drop-zone={loose}
@@ -408,7 +431,7 @@ export function ChannelList({
               {createRow(null)}
             </div>
             {state.categories.length > 0 && (
-              <Stack data-drop-zone={drag?.categoriesZone} gap="md">
+              <Stack data-drop-zone={CATEGORIES_ZONE} gap="md">
                 {state.categories.map(categoryBlock)}
               </Stack>
             )}

@@ -76,6 +76,7 @@ export interface ServerCtx {
   loadChannel: Servers['loadChannel']
   loadPins: Servers['loadPins']
   loadThread: Servers['loadThread']
+  view: Servers['view']
   locked: Servers['locked']
   lostByCascade: Servers['lostByCascade']
   markArchive: Servers['markArchive']

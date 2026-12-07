@@ -1,6 +1,12 @@
 import type { ContextMenuOptions } from '../store_types'
 import { actionPress, openActionMenu } from '../actions/menu'
-import { categoryStyleOf, channelGroups, roomGroups, separatorStyleOf } from '../categories'
+import {
+  categoryStyleOf,
+  channelGroups,
+  roomGroups,
+  separatorStyleOf,
+  type SidebarMove,
+} from '../categories'
 import type { AccountSession } from '../client/session'
 import type { P2pApp } from '../p2p/app/runtime'
 import { roomBanner, viewCan } from '../p2p/roles'
@@ -173,6 +179,7 @@ export interface Channels {
   openSettings: () => void
   invite: () => void
   ends: Live<EndingsState>
+  move: (move: SidebarMove) => void
   draft: Live<ChannelDraft | null>
   // Opens the field that names a new channel in `category` (null: outside any).
   startCreate: (category: string | null) => void
@@ -433,6 +440,15 @@ const hosted = (account: AccountSession, server: string): Channels => {
     )
   const detail = () => store.getState().servers[server]
   return {
+    move: move => {
+      const s = store.getState()
+      if (move.kind === 'category') s.moveCategory(server, Number(move.key), move.index)
+      else {
+        const category = move.category === null ? null : Number(move.category)
+        if (move.kind === 'channel') s.moveChannel(server, Number(move.key), category, move.index)
+        else s.moveSeparator(server, Number(move.key), category, move.index)
+      }
+    },
     draft: { get: draft, subscribe: changed => edit.subscribe(changed) },
     startCreate: category => {
       const id = category === null ? null : Number(category)
@@ -713,6 +729,7 @@ const peer = (app: P2pApp, room: string): Channels => {
     )
   const view = () => useP2p.getState().servers[room]
   return {
+    move: move => void p2pServer.moveInList(room, move),
     draft: {
       get: () => drafted,
       subscribe: changed => {

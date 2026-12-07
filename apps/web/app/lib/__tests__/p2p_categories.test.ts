@@ -193,6 +193,42 @@ const two = async () => {
 const overOf = (m: Member, room: string, ch: string) => m.servers.sumOf(room).overwrites?.[ch] ?? {}
 
 describe('categories in the app', () => {
+  test('a room manager orders categories and moves channels and separators for both members', async () => {
+    const { clock, a, b, room } = await two()
+    const first = await a.servers.createCategory(room, 'First')
+    const last = await a.servers.createCategory(room, 'Last')
+    const voice = await a.servers.addChannelIn(room, 'Voice', first, { kind: 'voice' })
+    await a.servers.editChannel(room, voice, { userLimit: 3 })
+    const text = await a.servers.addChannelIn(room, 'Text', first)
+    const sep = await a.servers.createSeparator(room, 'Break', 'dots', first)
+    const items = (m: Member, cat: string) =>
+      roomGroups(m.servers.view(room)!, true)
+        .categories.find(g => g.category.id === cat)
+        ?.items.map(i => (i.kind === 'channel' ? i.channel.id : i.separator.id))
+    await a.servers.moveInList(room, { kind: 'separator', key: sep, category: first, index: 1 })
+    expect(items(a, first)).toEqual([voice, sep, text])
+    await a.servers.moveInList(room, { kind: 'channel', key: text, category: first, index: 0 })
+    expect(items(a, first)).toEqual([text, voice, sep])
+    expect(a.servers.sumOf(room).chcats[text].sync).toBe(true)
+    await a.servers.moveInList(room, { kind: 'category', key: last, index: 0 })
+    await a.servers.moveInList(room, { kind: 'channel', key: voice, category: last, index: 0 })
+    await pump(clock, () => items(b, last)?.[0] === voice, 'both see the move')
+    expect(items(b, first)).toEqual([text, sep])
+    expect(b.servers.view(room)!.categories.map(c => c.id)).toEqual([last, first])
+    expect(b.servers.view(room)!.channels.find(c => c.id === voice)).toMatchObject({
+      cat: last,
+      sync: false,
+      userLimit: 3,
+    })
+    const refusal = await b.servers
+      .moveInList(room, { kind: 'category', key: first, index: 0 })
+      .then(
+        () => '',
+        (error: Error) => error.message
+      )
+    expect(refusal).toContain('manage channels')
+  })
+
   test('channels made in a category copy its overwrites and follow them until moved or edited', async () => {
     const { clock, a, b, room } = await two()
     const bob = `u:${b.node.ik}`

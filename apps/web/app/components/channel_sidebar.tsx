@@ -7,7 +7,7 @@ import { useP2pApp, useP2p, P2pProvider } from '../lib/client/p2p_react'
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronDown, Pin, Plus, UserPlus } from 'lucide-react'
-import { badgePings, myPerms, railOrder, scopeUnread, useStore } from '../lib/store'
+import { badgePings, railOrder, scopeUnread, useStore } from '../lib/store'
 import { DmListControl, useHeldOrder } from './dm_list_control'
 import { isGuestName } from '../lib/guest_voice'
 import { dmSections, type DmSections } from '../lib/nav_layout'
@@ -29,31 +29,19 @@ import { switchActor, switcherSession } from '../lib/client/switch_actor'
 import type { AccountSession } from '../lib/client/session'
 import { useAddingAllowed } from './add_instance'
 import { AccountProvider, useAccount, useStoreApi } from '../lib/client/react'
-import { Perm, hasPerm, type Category, type Channel, type DmSummary } from '../lib/types'
-import {
-  CATEGORIES_ZONE,
-  NO_CATEGORY,
-  categoryKey,
-  categoryOfZone,
-  channelGroups,
-  fullIndex,
-  itemKey,
-  type ChannelItem,
-  separatorKey,
-  zoneOf,
-} from '../lib/categories'
+import { type DmSummary } from '../lib/types'
 import { PlaceHeader } from './server_header'
 import { ChannelList } from './channel_list'
 import { useLoaded, useLooks } from '../lib/place/use_looks'
 import { VoiceRow } from './voice_row'
 import { featureAt, isUnsupported } from '../lib/place/feature'
-import { channels as channelsFeature, noChannels, type ChannelEntry } from '../lib/place/channels'
+import { channels as channelsFeature, noChannels } from '../lib/place/channels'
 import { FriendsEntry } from './friends'
-import { dragScope, useDrag, type DragSpec } from './drag'
+import { dragScope, useDrag } from './drag'
 import { VoiceDock } from './voice_grid'
 import { Button, IconButton, LinkButton, SideRow } from './controls'
 import { Row, Surface, Stack } from './layout'
-import { Sentinel, useOwnServer, renameFieldCls } from './ui'
+import { Sentinel, renameFieldCls } from './ui'
 import { scopePings } from '../lib/pings'
 import { useHostedServer, useLive } from '../lib/place/react'
 
@@ -607,16 +595,7 @@ export function ChannelSidebar() {
   const acct = useAccount()
 
   const view = useStore(s => s.view)
-  const ownServer = useOwnServer(view?.kind === 'channel' ? view.server : null)
-  const perms = useStore(s => (s.view?.kind === 'channel' ? myPerms(s, s.view.server) : 0n))
   const servers = useStore(s => s.servers)
-  const layout = useStore(s => s.layout)
-  const dragGroup = useDrag(s => s.group)
-  const dropZone = useDrag(s => s.zone)
-  const moveChannel = useStore(s => s.moveChannel)
-  const moveSeparator = useStore(s => s.moveSeparator)
-  const moveCategory = useStore(s => s.moveCategory)
-  const voice = useStore(s => s.voice)
   useStore(s => s.reads)
   useStore(s => s.notifyPrefs)
   useStore(s => s.rtcTick)
@@ -673,111 +652,21 @@ export function ChannelSidebar() {
         <ChannelListSkeleton seed={view.server} header className="min-h-0 flex-1" />
       </aside>
     )
-  const canManage = hasPerm(perms, Perm.ManageChannels)
-  const server = detail.name
-  const groups = channelGroups(detail, canManage)
-  const shut = new Set(layout.collapsed[server] ?? [])
-  const activeId = view?.kind === 'channel' ? view.channelId : null
-  const channelDrag = dragGroup === 'channel'
-
-  // Here only: a field started for another server waits for it.
-
-  const allCategories = groups.categories.map(g => g.category.id)
-
-  const keepShown = (c: Channel) => c.id === activeId || voice?.channelId === c.id
-
-  // A collapsed category shows only the open channel and the one in voice, without separators.
-  const shownItems = (items: ChannelItem[], open: boolean) =>
-    open ? items : items.filter(i => i.kind === 'channel' && keepShown(i.channel))
-
-  const shownIn = (category: number | null) => {
-    const items =
-      category === null
-        ? groups.loose
-        : groups.categories.find(g => g.category.id === category)?.items
-    if (!items) return { full: [], shown: [] }
-    const open = category === null || !shut.has(category)
-    return { full: items.map(itemKey), shown: shownItems(items, open).map(itemKey) }
-  }
-
-  const rowDragSpec = (key: string, move: (category: number | null, index: number) => void) =>
-    canManage
-      ? ({
-          group: 'channel',
-          key,
-          zones: zone => categoryOfZone(zone) !== undefined,
-          onDrop: ({ zone, index }) => {
-            const category = categoryOfZone(zone)
-            if (category === undefined) return
-            move(category, index)
-          },
-        } satisfies DragSpec)
-      : undefined
-
-  const channelDragSpec = (c: Channel): DragSpec | undefined =>
-    rowDragSpec(`ch:${c.id}`, (category, index) => {
-      const { full, shown } = shownIn(category)
-      moveChannel(server, c.id, category, fullIndex(full, shown, `c${c.id}`, index))
-    })
-
-  const separatorDragSpec = (id: number): DragSpec | undefined =>
-    rowDragSpec(separatorKey(id), (category, index) => {
-      const { full, shown } = shownIn(category)
-      moveSeparator(server, id, category, fullIndex(full, shown, `s${id}`, index))
-    })
-
-  const categoryDragSpec = (category: Category): DragSpec | undefined =>
-    canManage
-      ? {
-          group: 'category',
-          key: categoryKey(category.id),
-          zones: zone => zone === CATEGORIES_ZONE,
-          onDrop: ({ index }) =>
-            moveCategory(
-              server,
-              category.id,
-              fullIndex(allCategories, allCategories, category.id, index)
-            ),
-        }
-      : undefined
-
-  const byKey = new Map(detail.channels.map(c => [String(c.id), c]))
-  const categoryByKey = new Map((detail.categories ?? []).map(c => [String(c.id), c]))
-  const channelOf = (entry: ChannelEntry) => byKey.get(entry.key)
   return (
     <aside className={base}>
       <PlaceHeader channels={listed} />
       <ChannelList
         channels={listed}
         state={listState}
-        voice={entry => {
-          const c = channelOf(entry)
-          return (
-            <VoiceRow
-              key={entry.key}
-              channel={entry}
-              own={ownServer}
-              menu={(x, y, options) => listed.channelMenu(entry.key, x, y, options)}
-              drag={c ? channelDragSpec(c) : undefined}
-            />
-          )
-        }}
-        drag={{
-          scope: dragScope,
-          channel: entry => {
-            const c = channelOf(entry)
-            return c ? channelDragSpec(c) : undefined
-          },
-          category: entry => {
-            const category = categoryByKey.get(entry.key)
-            return category ? categoryDragSpec(category) : undefined
-          },
-          separator: entry => separatorDragSpec(Number(entry.key)),
-          zoneOf: category => (category === null ? NO_CATEGORY : zoneOf(Number(category))),
-          categoriesZone: CATEGORIES_ZONE,
-          moving: channelDrag,
-          over: dropZone,
-        }}
+        voice={(entry, drag) => (
+          <VoiceRow
+            key={entry.key}
+            channel={entry}
+            own={listState.ownPlace}
+            menu={(x, y, options) => listed.channelMenu(entry.key, x, y, options)}
+            drag={drag}
+          />
+        )}
       />
       <VoiceDock />
     </aside>

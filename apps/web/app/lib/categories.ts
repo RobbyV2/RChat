@@ -13,7 +13,7 @@ import type {
 export const NO_CATEGORY = 'c:none'
 export const CATEGORIES_ZONE = 'cats'
 
-export const zoneOf = (category: number | null) =>
+export const zoneOf = (category: number | string | null) =>
   category === null ? NO_CATEGORY : `c:${category}`
 
 export const categoryOfZone = (zone: string): number | null | undefined => {
@@ -100,6 +100,43 @@ export const mergeChannelsAndSeparators = <Ch, Sep extends { after: number }>(
     if (k < channels.length) out.push({ kind: 'channel', channel: channels[k] })
   }
   return out
+}
+
+// The index is counted after taking the moving item out of the destination.
+export type SidebarMove =
+  | { kind: 'category'; key: string; index: number }
+  | { kind: 'channel' | 'separator'; key: string; category: string | null; index: number }
+
+export interface PositionedRow {
+  kind: SidebarMove['kind']
+  id: string
+  pos: number
+}
+
+// Make room for one integer position among ordered channel, separator or category registers.
+// Shift neighbours from the far end first, so an interrupted move keeps their relative order.
+export function insertPosition(rest: PositionedRow[], moving: PositionedRow, index: number) {
+  const at = Math.max(0, Math.min(index, rest.length))
+  const above = rest[at - 1]?.pos
+  const below = rest[at]?.pos
+  let pos =
+    above === undefined ? (below === undefined ? 0 : Math.ceil(below) - 1) : Math.floor(above) + 1
+  if (
+    Number.isSafeInteger(moving.pos) &&
+    (above === undefined || moving.pos > above) &&
+    (below === undefined || moving.pos < below)
+  )
+    pos = moving.pos
+  const inserted = { ...moving, pos }
+  const shifted: PositionedRow[] = []
+  for (const row of rest.slice(at)) {
+    if (row.pos > pos) break
+    shifted.push({ ...row, pos: ++pos })
+  }
+  if (!Number.isSafeInteger(pos) || !Number.isSafeInteger(inserted.pos)) {
+    return [...rest.slice(0, at), moving, ...rest.slice(at)].map((row, i) => ({ ...row, pos: i }))
+  }
+  return [...shifted.reverse(), inserted]
 }
 
 // The sidebar order of hosted servers and P2P rooms alike: channels without a category first,

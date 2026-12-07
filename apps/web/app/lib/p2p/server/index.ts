@@ -1756,6 +1756,10 @@ export class Servers {
     return categories.deleteSeparator(ctx(this), room, id)
   }
 
+  moveInList(room: string, move: import('../../categories').SidebarMove) {
+    return categories.moveInList(ctx(this), room, move)
+  }
+
   placeChannel(room: string, ch: string, cat: string | null) {
     return categories.placeChannel(ctx(this), room, ch, cat)
   }

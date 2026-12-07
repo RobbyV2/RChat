@@ -1164,6 +1164,8 @@ export function createServersPart(
     editSeparator: (room: string, id: string, patch: SeparatorPatch) =>
       withServers(s => s.editSeparator(room, id, patch)),
     deleteSeparator: (room: string, id: string) => withServers(s => s.deleteSeparator(room, id)),
+    moveInList: (room: string, move: import('../../categories').SidebarMove) =>
+      withServers(s => s.moveInList(room, move)),
     placeChannel: (room: string, ch: string, cat: string | null) =>
       withServers(s => s.placeChannel(room, ch, cat)),
     setCategoryOverwrite: (

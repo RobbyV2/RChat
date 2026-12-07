@@ -1,5 +1,12 @@
 import { fromWire, outranks, widened } from '../../perms'
-import { SEPARATOR_LABEL_MAX, separatorLabel } from '../../categories'
+import {
+  SEPARATOR_LABEL_MAX,
+  separatorLabel,
+  insertPosition,
+  roomGroups,
+  type PositionedRow,
+  type SidebarMove,
+} from '../../categories'
 import type { CategoryStyle, SeparatorStyle } from '../../types'
 import { EVERYONE, rulesOf, tiered } from '../acl/rules'
 import {
@@ -11,7 +18,8 @@ import {
 } from '../acl/summary'
 import { AGREED } from '../limits'
 import { clip } from '../rate'
-import { channelOf, rankOf, roleRank } from '../state'
+import { viewCan } from '../roles'
+import { P, channelOf, knownChannel, rankOf, roleRank } from '../state'
 import type { ServerCtx } from './context'
 import { addChannel, lastPlace, setOverwrite } from './emit'
 import { ServerError, newShortId } from './types'
@@ -190,6 +198,86 @@ export async function placeChannel(cx: ServerCtx, room: string, ch: string, cat:
   if (cat !== null) categoryOf(cx, room, cat)
   const cur = cx.sumOf(room).chcats?.[ch]
   return cx.emit(room, 'chcat', () => ({ ...cur?.extra, ch, cat, sync: false }))
+}
+
+export function moveInList(cx: ServerCtx, room: string, move: SidebarMove) {
+  return cx.locked(room, async () => {
+    const view = cx.view(room)
+    if (!view || !viewCan(view, P.ManageChannels))
+      throw new ServerError('You cannot manage channels here.')
+    const groups = roomGroups(
+      { ...view, channels: view.channels.filter(c => c.kind === 'text' || c.kind === 'voice') },
+      true
+    )
+    const group =
+      move.kind === 'category' || move.category === null
+        ? null
+        : groups.categories.find(g => g.category.id === move.category)
+    if (group === undefined) throw new ServerError(NO_CATEGORY)
+    const rows: PositionedRow[] =
+      move.kind === 'category'
+        ? groups.categories.map(({ category }) => ({
+            kind: 'category',
+            id: category.id,
+            pos: category.pos,
+          }))
+        : (group?.items ?? groups.loose).map(item =>
+            item.kind === 'channel'
+              ? { kind: 'channel', id: item.channel.id, pos: item.channel.pos }
+              : { kind: 'separator', id: item.separator.id, pos: item.separator.pos }
+          )
+    const source =
+      move.kind === 'category'
+        ? view.categories
+        : move.kind === 'channel'
+          ? view.channels
+          : view.separators
+    const item = source.find(row => row.id === move.key)
+    if (!item) throw new ServerError('Unknown list item')
+    const rest = rows.filter(row => row.kind !== move.kind || row.id !== move.key)
+    const category = move.kind === 'category' ? null : move.category
+    const changes = insertPosition(
+      rest,
+      { kind: move.kind, id: item.id, pos: item.pos },
+      move.index
+    )
+    for (const { kind, id, pos } of changes) {
+      const s = cx.sumOf(room)
+      if (kind === 'category') {
+        const c = categoryOf(cx, room, id)
+        if (c.pos !== pos)
+          await cx.emitNow(room, 'category', () => ({
+            ...c.extra,
+            id,
+            name: c.name,
+            pos,
+            ...(c.style && { style: c.style }),
+          }))
+      } else if (kind === 'separator') {
+        const sep = separatorOf(cx, room, id)
+        const cat = move.kind === kind && id === move.key ? category : sep.cat
+        if (sep.pos !== pos || sep.cat !== cat)
+          await cx.emitNow(room, 'chsep', () => ({
+            ...separatorContent(id, sep),
+            pos,
+            cat,
+          }))
+      } else {
+        const ch = channelOf(s, id)
+        if (!ch) throw new ServerError('Unknown channel')
+        if (ch.pos !== pos)
+          await cx.emitNow(room, 'channel', () => ({ ...knownChannel(ch), id, pos }))
+        const current = s.chcats?.[id]
+        if (id === move.key && kind === move.kind && (current?.cat ?? null) !== category)
+          await cx.emitNow(room, 'chcat', () => ({
+            ...current?.extra,
+            ch: id,
+            cat: category,
+            sync: false,
+          }))
+      }
+    }
+  })
 }
 
 const sameOver = (a: OverSum | undefined, b: OverSum | undefined) =>

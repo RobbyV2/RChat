@@ -444,10 +444,11 @@ function P2pServerSidebarBody() {
         <ChannelList
           channels={listed}
           state={listState}
-          voice={entry => (
+          voice={(entry, drag) => (
             <VoiceRow
               key={entry.key}
               channel={entry}
+              drag={drag}
               own={listState.ownPlace}
               menu={(x, y, options) => listed.channelMenu(entry.key, x, y, options)}
             />
