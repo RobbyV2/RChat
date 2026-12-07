@@ -45,6 +45,8 @@ export interface Voice {
   channel: (key: string) => Live<VoiceChannelState>
   // Joins the channel, or shows it when you are in it already.
   enter: (key: string) => void
+  // Leaves the place's voice channel you are in.
+  leave: () => void
   // The menu of someone in a channel, where the place has one for them here.
   seatMenu: ((channel: string, seat: string, x: number, y: number) => void) | null
 }
@@ -170,6 +172,7 @@ const hosted = (account: AccountSession, server: string): Voice => {
       if (!state.connected && state.off !== null) return
       void store.getState().joinVoice(server, Number(key))
     },
+    leave: () => store.getState().leaveVoice(),
     seatMenu: null,
   }
 }
@@ -271,6 +274,7 @@ const peer = (app: P2pApp, room: string): Voice => {
         if (state.off === null) void p2pVoice.join(room, key)
       }
     },
+    leave: () => p2pVoice.leave(),
     seatMenu: (_channel, seat, x, y) => {
       const v = useP2p.getState().servers[room]
       if (v && guestIdOf(seat) !== null) {

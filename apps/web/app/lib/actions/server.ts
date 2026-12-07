@@ -58,22 +58,6 @@ export const serverActions: Action[] = [
     return server ? HostedServer.open(ctx.acct, server) : null
   }),
   {
-    id: 'server_create_category',
-    title: 'Create category',
-    ...onServer,
-    order: 200,
-    available: ctx => {
-      const server = railServer(ctx)
-      return (
-        server !== null && signedIn(ctx.s) && hasPerm(myPerms(ctx.s, server), Perm.ManageChannels)
-      )
-    },
-    run: ctx => {
-      const server = railServer(ctx)
-      if (server) ctx.acct.store.getState().openDialog({ kind: 'category', server })
-    },
-  },
-  {
     id: 'server_create_invite',
     title: 'Invite People',
     icon: UserPlus,

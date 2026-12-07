@@ -9,7 +9,6 @@ import { webhooks as webhooksFeature, type HookRow } from '../place/webhooks'
 import { outgoingWebhooks as outgoingFeature, type OutRow } from '../place/outgoing_webhooks'
 import { invites as invitesFeature } from '../place/invites'
 import { onboarding as onboardingFeature } from '../place/onboarding'
-import { viewingActions } from './viewing'
 
 import {
   AppWindow,
@@ -40,29 +39,19 @@ import {
   Trash2,
   UserCheck,
   UserPlus,
-  Volume2,
   Webhook,
 } from 'lucide-react'
 import { muteEnd, mutedText, parentScope, untilText, type NotifyScope } from '../notify'
 import { serverPings, serverUnread } from '../p2p/alerts'
 
 import { TRANSFER_CO_OWNERS_TEXT, transferText, WITHDRAW_TEXT } from '../p2p/flows'
-import { mayTakeRole, peerVoiceFull, subjectName } from '../p2p/roles'
+import { mayTakeRole } from '../p2p/roles'
 import { ownsP2pServer, type MemberView, type RoleView, type ServerView } from '../p2p/server/types'
 import { reportManagerBits } from '../p2p/acl/rules'
 import { P } from '../p2p/state'
 import { guestIdOf } from '../p2p/voice_guests'
 import { editsRoomProfile } from '../server_profile_editor'
 import { peerTimeout } from '../timeouts'
-import {
-  CATEGORY_STYLES,
-  STYLE_NAMES,
-  categoryStyleOf,
-  roomGroups,
-  roomSeparatorStep,
-  subjectNames,
-  syncConfirmText,
-} from '../categories'
 import { copyText } from '../clipboard'
 import { NOT_PUBLISHED_TEXT, PUBLISH_WARNING } from '../p2p/bridge_label'
 import { maskOf } from '../store'
@@ -73,17 +62,7 @@ import type { Action, ActionCtx, ArgChoice, Target } from './types'
 import { labelsOf, markedLabelsOf } from './ctx'
 import { identityActions } from './identity'
 import { time } from '../platform/time'
-import { VOICE_CHANNEL_FULL } from '../voice_capacity'
-import { systemChannelAction } from './system_channel'
-import {
-  instanceAddress,
-  unnamed,
-  labelWith,
-  p2pName,
-  type Label,
-  type Said,
-  notAName,
-} from '../names'
+import { instanceAddress, unnamed, labelWith, p2pName, type Label, type Said } from '../names'
 export const peerServer = identityActions(identity => {
   const can = (v: ServerView, bit: number) => v.me === 'join' && (v.perms & bit) !== 0
 
@@ -93,14 +72,7 @@ export const peerServer = identityActions(identity => {
     acct.store.getState().streamer ? 'this member' : name
 
   const serverOf = ({ target }: ActionCtx) => (target.kind === 'p2p_server' ? target : null)
-  const channelOf = ({ target }: ActionCtx) => (target.kind === 'p2p_channel' ? target : null)
   const memberOf = ({ target }: ActionCtx) => (target.kind === 'p2p_member' ? target : null)
-
-  // A text channel's own notifications (voice channels have none).
-  const textScope = (ctx: ActionCtx): NotifyScope | null => {
-    const t = channelOf(ctx)
-    return t && t.ch.kind !== 'voice' ? identity().channelScope(t.v.id, t.ch.id) : null
-  }
 
   const tileScope = (ctx: ActionCtx): NotifyScope | null => {
     const t = serverOf(ctx)
@@ -235,7 +207,6 @@ export const peerServer = identityActions(identity => {
   }
 
   const onServer = { scope: 'p2p', targets: ['p2p_server'] } as const
-  const onChannel = { scope: 'p2p', targets: ['p2p_channel'] } as const
   const onMember = { scope: 'p2p', targets: ['p2p_member'] } as const
 
   const serverActions: Action[] = [
@@ -496,187 +467,6 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = serverOf(ctx)
         if (t) confirmForget(t.v, ctx.acct)
-      },
-    },
-  ]
-
-  const inVoice = (v: ServerView, ch: string) => {
-    const here = identity().useP2p.getState().voice
-    return here?.room === v.id && here.ch === ch
-  }
-
-  const voiceChannel = (ctx: ActionCtx) => {
-    const t = channelOf(ctx)
-    return t && t.ch.kind === 'voice' ? t : null
-  }
-
-  const fullVoice = (ctx: ActionCtx) => {
-    const t = voiceChannel(ctx)
-    if (!t) return false
-    const app = identity()
-    const s = app.useP2p.getState()
-    if (!peerVoiceFull(s.servers[t.v.id], t.ch.id, s.me)) return false
-    const target = app.peerTarget(s, t.v.id, t.ch.id)
-    return !target || !!app.owner.viewing.canView(target)
-  }
-
-  const managed = (ctx: ActionCtx) => {
-    const t = channelOf(ctx)
-    return t && can(t.v, P.ManageChannels) ? t : null
-  }
-
-  const channelActions: Action[] = [
-    ...viewingActions(
-      'p2p_channel',
-      ctx => {
-        const t = channelOf(ctx)
-        return t && (identity().peerTarget(identity().useP2p.getState(), t.v.id, t.ch.id) ?? null)
-      },
-      ctx => !!managed(ctx),
-      (ctx, sensitive) => {
-        const t = managed(ctx)
-        if (t) void identity().p2pServer.editChannel(t.v.id, t.ch.id, { sensitive })
-      }
-    ),
-    {
-      id: 'p2p_channel_join_voice',
-      title: 'Join Voice',
-      icon: Volume2,
-      ...onChannel,
-      order: 100,
-      disabled: fullVoice,
-      subtitle: ctx => (fullVoice(ctx) ? VOICE_CHANNEL_FULL : undefined),
-      available: ctx => {
-        const t = voiceChannel(ctx)
-        return !!t && !inVoice(t.v, t.ch.id)
-      },
-      run: ctx => {
-        const t = voiceChannel(ctx)
-        if (!t) return
-        if (fullVoice(ctx)) return ctx.acct.store.getState().setError(VOICE_CHANNEL_FULL)
-        void identity().p2pVoice.join(t.v.id, t.ch.id)
-      },
-    },
-    {
-      id: 'p2p_channel_leave_voice',
-      title: 'Leave Voice',
-      icon: Volume2,
-      danger: true,
-      ...onChannel,
-      order: 100,
-      available: ctx => {
-        const t = voiceChannel(ctx)
-        return !!t && inVoice(t.v, t.ch.id)
-      },
-      run: () => identity().p2pVoice.leave(),
-    },
-    {
-      id: 'p2p_channel_mark_read',
-      title: 'Mark as read',
-      icon: CheckCheck,
-      ...onChannel,
-      order: 110,
-      disabled: ctx => {
-        const t = channelOf(ctx)
-        const c = t?.v.chans[t.ch.id]
-        return !c || !(c.unread || c.pings)
-      },
-      available: ctx => textScope(ctx) !== null,
-      run: ctx => {
-        const t = channelOf(ctx)
-        if (t) void identity().p2pServer.markRead(t.v.id, t.ch.id)
-      },
-    },
-    ...muteActions('channel', 'Channel', ['p2p_channel'], textScope),
-    notifySettings('p2p_channel_notify', 'p2p', ['p2p_channel'], textScope),
-    {
-      id: 'p2p_channel_invite',
-      title: 'Invite to Channel',
-      ...onChannel,
-      order: 205,
-      available: ctx => {
-        const t = channelOf(ctx)
-        return !!t && t.ch.kind !== 'voice' && can(t.v, P.Invite)
-      },
-      run: ctx => {
-        const t = channelOf(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'server_invite', room: t.v.id, ch: t.ch.id })
-      },
-    },
-    {
-      id: 'p2p_channel_edit',
-      title: 'Edit Channel',
-      ...onChannel,
-      order: 300,
-      available: ctx => managed(ctx) !== null,
-      run: ctx => {
-        const t = managed(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'server_settings', room: t.v.id, tab: 'channels' })
-      },
-    },
-    {
-      id: 'p2p_channel_permissions',
-      title: 'Permissions',
-      ...onChannel,
-      order: 302,
-      available: ctx => managed(ctx) !== null,
-      run: ctx => {
-        const t = managed(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'perms', room: t.v.id, ch: t.ch.id })
-      },
-    },
-    {
-      id: 'p2p_channel_features',
-      title: 'Channel features',
-      ...onChannel,
-      order: 303,
-      available: ctx => managed(ctx) !== null,
-      run: ctx => {
-        const t = managed(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'channel_features', room: t.v.id, ch: t.ch.id })
-      },
-    },
-    systemChannelAction('p2p_channel_system_here', 'p2p', ['p2p_channel'], 305, ctx => {
-      const t = channelOf(ctx)
-      return (
-        t && {
-          place: P2pRoom.open(identity(), t.v.id),
-          channel: t.ch.id,
-          text: t.ch.kind === 'text',
-        }
-      )
-    }),
-    {
-      id: 'p2p_channel_delete',
-      title: 'Delete Channel',
-      danger: true,
-      ...onChannel,
-      order: 310,
-      available: ctx => managed(ctx) !== null,
-      run: ctx => {
-        const t = managed(ctx)
-        if (!t) return
-        const { v, ch } = t
-        ctx.acct.store.getState().askConfirm({
-          title: 'Delete Channel',
-          body:
-            ch.kind === 'voice'
-              ? `Delete ${ch.name}?`
-              : `Delete #${ch.name}? Its messages stay on members' devices but can't be opened.`,
-          confirm: 'Delete',
-          action: identity().inIdentity(() => void identity().p2pServer.removeChannel(v.id, ch.id)),
-        })
-      },
-    },
-    {
-      id: 'p2p_channel_copy_id',
-      title: 'Copy Channel ID',
-      ...onChannel,
-      order: 400,
-      available: ctx => channelOf(ctx) !== null,
-      run: ctx => {
-        const t = channelOf(ctx)
-        if (t) void copyText(t.ch.id)
       },
     },
   ]
@@ -999,338 +789,6 @@ export const peerServer = identityActions(identity => {
     },
   ]
 
-  // Categories: who manages channels creates, renames and deletes them, moves channels between
-  // them and syncs a channel's overwrites with its category's.
-  const categoryOf = ({ target }: ActionCtx) => (target.kind === 'p2p_category' ? target : null)
-  const managedCategory = (ctx: ActionCtx) => {
-    const t = categoryOf(ctx)
-    return t && can(t.v, P.ManageChannels) ? t : null
-  }
-  const nameArg = (prompt: string) => ({
-    kind: 'text' as const,
-    name: 'name',
-    prompt,
-    check: (text: string) => (text.trim() ? null : 'Enter a name'),
-  })
-  const onCategory = { scope: 'p2p', targets: ['p2p_category'] } as const
-
-  const categoryActions: Action[] = [
-    {
-      id: 'p2p_category_create',
-      title: 'Create Category',
-      scope: 'p2p',
-      targets: ['p2p_server'],
-      order: 260,
-      args: [nameArg('Category name')],
-      available: ctx => {
-        const t = ctx.target.kind === 'p2p_server' ? ctx.target : null
-        return !!t && can(t.v, P.ManageChannels)
-      },
-      run: (ctx, { name }) => {
-        const t = ctx.target.kind === 'p2p_server' ? ctx.target : null
-        if (t && name?.trim()) void identity().p2pServer.createCategory(t.v.id, name)
-      },
-    },
-    {
-      id: 'p2p_category_channel',
-      title: 'Create Channel',
-      ...onCategory,
-      order: 100,
-      args: [nameArg('Channel name')],
-      available: ctx => managedCategory(ctx) !== null,
-      run: (ctx, { name }) => {
-        const t = managedCategory(ctx)
-        if (t && name?.trim()) void identity().p2pServer.addChannelIn(t.v.id, name, t.cat.id)
-      },
-    },
-    {
-      id: 'p2p_category_edit',
-      title: 'Rename Category',
-      ...onCategory,
-      order: 110,
-      args: [nameArg('Category name')],
-      available: ctx => managedCategory(ctx) !== null,
-      run: (ctx, { name }) => {
-        const t = managedCategory(ctx)
-        if (t && name?.trim()) void identity().p2pServer.editCategory(t.v.id, t.cat.id, { name })
-      },
-    },
-    {
-      id: 'p2p_category_style',
-      title: 'Category Style',
-      ...onCategory,
-      order: 115,
-      args: [
-        {
-          kind: 'choice',
-          name: 'style',
-          prompt: 'Style',
-          choices: ctx =>
-            CATEGORY_STYLES.map(value => ({
-              value,
-              label: notAName(STYLE_NAMES[value]),
-              radio: true,
-              checked: categoryOf(ctx)?.cat.style === value,
-            })),
-        },
-      ],
-      available: ctx => managedCategory(ctx) !== null,
-      run: (ctx, { style }) => {
-        const t = managedCategory(ctx)
-        if (t && style !== undefined)
-          void identity().p2pServer.editCategory(t.v.id, t.cat.id, {
-            style: categoryStyleOf(style),
-          })
-      },
-    },
-    {
-      id: 'p2p_category_permissions',
-      title: 'Permissions',
-      ...onCategory,
-      order: 120,
-      available: ctx => managedCategory(ctx) !== null,
-      run: ctx => {
-        const t = managedCategory(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'perms', room: t.v.id, cat: t.cat.id })
-      },
-    },
-    {
-      id: 'p2p_category_delete',
-      title: 'Delete Category',
-      danger: true,
-      ...onCategory,
-      order: 130,
-      available: ctx => managedCategory(ctx) !== null,
-      run: ctx => {
-        const t = managedCategory(ctx)
-        if (!t) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'Delete Category',
-          body: `Delete the category ${t.cat.name}? Its channels are kept and move out of it.`,
-          confirm: 'Delete',
-          action: identity().inIdentity(
-            () => void identity().p2pServer.deleteCategory(t.v.id, t.cat.id)
-          ),
-        })
-      },
-    },
-    {
-      id: 'p2p_channel_move_category',
-      title: 'Move to Category',
-      scope: 'p2p',
-      targets: ['p2p_channel'],
-      order: 305,
-      args: [
-        {
-          kind: 'choice',
-          name: 'cat',
-          prompt: 'Category',
-          choices: ctx => {
-            const t = managed(ctx)
-            if (!t) return []
-            return [
-              { value: '', label: unnamed('No category'), checked: t.ch.cat === null },
-              ...t.v.categories.map(c => ({
-                value: c.id,
-                label: markedLabelsOf(ctx).covered(c.name, 'Category', ownsP2pServer(t.v, me())),
-                name: true,
-                checked: t.ch.cat === c.id,
-              })),
-            ]
-          },
-        },
-      ],
-      available: ctx => {
-        const t = managed(ctx)
-        return !!t && t.v.categories.length > 0
-      },
-      run: (ctx, { cat }) => {
-        const t = managed(ctx)
-        if (t && cat !== undefined && (cat || null) !== t.ch.cat)
-          void identity().p2pServer.placeChannel(t.v.id, t.ch.id, cat || null)
-      },
-    },
-    {
-      id: 'p2p_channel_perm_sync',
-      title: 'Sync Permissions',
-      subtitle: () => 'With its category',
-      scope: 'p2p',
-      targets: ['p2p_channel'],
-      order: 306,
-      available: ctx => {
-        const t = managed(ctx)
-        return !!t && t.ch.cat !== null && !t.ch.sync
-      },
-      run: async ctx => {
-        const t = managed(ctx)
-        const cat = t && t.v.categories.find(c => c.id === t.ch.cat)
-        if (!t || !cat) return
-        const widens = await identity().p2pServer.syncWidens(t.v.id, t.ch.id)
-        if (widens === null) return
-        const go = () => void identity().p2pServer.syncChannel(t.v.id, t.ch.id)
-        if (!widens.length) return go()
-        ctx.acct.store.getState().askConfirm({
-          title: 'Sync Permissions',
-          body: syncConfirmText(
-            cat.name,
-            `#${t.ch.name}`,
-            subjectNames(widens, subj =>
-              subjectName(t.v, subj, labelsOf(ctx), ownsP2pServer(t.v, me()))
-            )
-          ),
-          confirm: 'Sync',
-          action: identity().inIdentity(go),
-        })
-      },
-    },
-  ]
-
-  // Separators of the channel list: who manages channels makes, edits, moves and deletes them.
-  const separatorOf = ({ target }: ActionCtx) => (target.kind === 'p2p_separator' ? target : null)
-  const managedSeparator = (ctx: ActionCtx) => {
-    const t = separatorOf(ctx)
-    return t && can(t.v, P.ManageChannels) ? t : null
-  }
-  const newSeparatorAt = (ctx: ActionCtx) => {
-    const t = ctx.target
-    const at =
-      t.kind === 'p2p_category'
-        ? { v: t.v, cat: t.cat.id }
-        : t.kind === 'p2p_server'
-          ? { v: t.v, cat: null }
-          : null
-    return at && can(at.v, P.ManageChannels) ? at : null
-  }
-  // The place a separator takes one row up or down its list, as the sidebar shows it.
-  const stepOf = (ctx: ActionCtx, step: -1 | 1) => {
-    const t = managedSeparator(ctx)
-    if (!t) return null
-    const groups = roomGroups(
-      {
-        channels: t.v.channels.filter(c => c.kind === 'text' || c.kind === 'voice'),
-        categories: t.v.categories,
-        separators: t.v.separators,
-      },
-      true
-    )
-    const items =
-      t.sep.cat === null
-        ? groups.loose
-        : (groups.categories.find(g => g.category.id === t.sep.cat)?.items ?? [])
-    return roomSeparatorStep(items, t.sep.id, step)
-  }
-  const moveStep = (step: -1 | 1) => (ctx: ActionCtx) => {
-    const t = managedSeparator(ctx)
-    const pos = stepOf(ctx, step)
-    if (t && pos !== null) void identity().p2pServer.editSeparator(t.v.id, t.sep.id, { pos })
-  }
-  const onSeparator = { scope: 'p2p', targets: ['p2p_separator'] } as const
-
-  const separatorActions: Action[] = [
-    {
-      id: 'p2p_channel_separator_create',
-      title: 'Create Separator',
-      scope: 'p2p',
-      targets: ['p2p_server', 'p2p_category'],
-      orderFor: ctx => (ctx.target.kind === 'p2p_category' ? 105 : 265),
-      available: ctx => newSeparatorAt(ctx) !== null,
-      run: ctx => {
-        const at = newSeparatorAt(ctx)
-        if (at) identity().p2p.openDialog({ kind: 'separator', room: at.v.id, cat: at.cat })
-      },
-    },
-    {
-      id: 'p2p_channel_separator_edit',
-      title: 'Edit Separator',
-      ...onSeparator,
-      order: 100,
-      available: ctx => managedSeparator(ctx) !== null,
-      run: ctx => {
-        const t = managedSeparator(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'separator', room: t.v.id, id: t.sep.id })
-      },
-    },
-    {
-      id: 'p2p_channel_separator_move_up',
-      title: 'Move Up',
-      ...onSeparator,
-      order: 110,
-      available: ctx => stepOf(ctx, -1) !== null,
-      run: moveStep(-1),
-    },
-    {
-      id: 'p2p_channel_separator_move_down',
-      title: 'Move Down',
-      ...onSeparator,
-      order: 111,
-      available: ctx => stepOf(ctx, 1) !== null,
-      run: moveStep(1),
-    },
-    {
-      id: 'p2p_channel_separator_move_category',
-      title: 'Move to Category',
-      ...onSeparator,
-      order: 112,
-      args: [
-        {
-          kind: 'choice',
-          name: 'cat',
-          prompt: 'Category',
-          choices: ctx => {
-            const t = managedSeparator(ctx)
-            if (!t) return []
-            return [
-              {
-                value: '',
-                label: unnamed('No category'),
-                radio: true,
-                checked: t.sep.cat === null,
-              },
-              ...t.v.categories.map(c => ({
-                value: c.id,
-                label: markedLabelsOf(ctx).covered(c.name, 'Category', ownsP2pServer(t.v, me())),
-                name: true,
-                radio: true,
-                checked: t.sep.cat === c.id,
-              })),
-            ]
-          },
-        },
-      ],
-      available: ctx => {
-        const t = managedSeparator(ctx)
-        return !!t && t.v.categories.length > 0
-      },
-      run: (ctx, { cat }) => {
-        const t = managedSeparator(ctx)
-        if (t && cat !== undefined && (cat || null) !== t.sep.cat)
-          void identity().p2pServer.editSeparator(t.v.id, t.sep.id, { cat: cat || null })
-      },
-    },
-    {
-      id: 'p2p_channel_separator_delete',
-      title: 'Delete Separator',
-      danger: true,
-      ...onSeparator,
-      order: 120,
-      available: ctx => managedSeparator(ctx) !== null,
-      run: ctx => {
-        const t = managedSeparator(ctx)
-        if (!t) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'Delete Separator',
-          body: t.sep.label
-            ? `Delete the separator ${t.sep.label}? The channels around it stay.`
-            : 'Delete this separator? The channels around it stay.',
-          confirm: 'Delete',
-          action: identity().inIdentity(
-            () => void identity().p2pServer.deleteSeparator(t.v.id, t.sep.id)
-          ),
-        })
-      },
-    },
-  ]
-
   // A room's incoming webhooks: who manages them opens the list from the server or a text
   // channel, and each row of the list has its menu.
   const hooksAt = (ctx: ActionCtx) => {
@@ -1622,10 +1080,7 @@ export const peerServer = identityActions(identity => {
       const t = serverOf(ctx)
       return t ? P2pRoom.open(identity(), t.v.id) : null
     }),
-    ...channelActions,
     ...memberActions,
-    ...categoryActions,
-    ...separatorActions,
     ...webhookActions,
     ...outWebhookActions,
     ...voiceGuestActions,

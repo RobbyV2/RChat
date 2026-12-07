@@ -187,6 +187,7 @@ const recorder = () => {
     'deleteCategory',
     'renameCategory',
     'moveSeparator',
+    'moveChannel',
     'deleteSeparator',
     'setCategoriesCollapsed',
     'askMarkAllRead',
@@ -267,8 +268,8 @@ test('server icon: a channel manager, inside a folder, and the rchat server', ()
     'Mute Server',
     'Notification settings',
     'Your status in this server',
-    'Create category',
-    'Create separator',
+    'Create Category',
+    'Create Separator',
     'App previews',
     'Commands here',
     'Copy Server Link',
@@ -330,8 +331,8 @@ test('each server row item runs its store action', async () => {
     ['Default', [['setPresenceChoice', 's', 'default']]],
     ['Online', [['setPresenceChoice', 's', 'online']]],
     ['Appear offline', [['setPresenceChoice', 's', 'offline']]],
-    ['Create category', [['openDialog', { kind: 'category', server: 's' }]]],
-    ['Create separator', [['openDialog', { kind: 'separator', server: 's', category: null }]]],
+    ['Create Category', []],
+    ['Create Separator', [['openDialog', { kind: 'separator', server: 's', category: null }]]],
     ['App previews', [['openDialog', { kind: 'app_preview', server: 's' }]]],
     ['Create a channel', [['openHereRequest', 'here_channel']]],
     ['Copy Server Link', [['copy', 'https://chat.test/s/s/']]],
@@ -483,6 +484,7 @@ test('a text and a voice channel, as a member and as a manager', () => {
   ])
   expect(row(channelAt(random), 'Mark as read')?.disabled).toBe(true)
   expect(labels(channelAt(talk))).toEqual([
+    'Join Voice',
     'Mark sensitive on this device',
     'Copy Channel Link',
     'Copy Channel ID',
@@ -499,18 +501,23 @@ test('a text and a voice channel, as a member and as a manager', () => {
     'Copy Channel Link',
     'Copy Channel ID',
     'Rename Channel',
+    'Edit Channel',
     'Permissions',
     'Channel features',
+    'Move to Category',
     'Delete Channel',
   ])
   expect(labels(channelAt(talk))).toEqual([
+    'Join Voice',
     'Mark sensitive on this device',
     'Mark sensitive for everyone',
     'Copy Channel Link',
     'Copy Channel ID',
     'Rename Channel',
+    'Edit Channel',
     'Permissions',
     'Channel features',
+    'Move to Category',
     'Delete Channel',
   ])
   expect(row(channelAt(talk), 'Delete Channel')?.danger).toBe(true)
@@ -538,6 +545,10 @@ test('channel rows: mark read, copy, rename and delete', async () => {
     ['Copy Channel Link', [['copy', 'https://chat.test/s/s/1/']]],
     ['Copy Channel ID', [['copy', '1']]],
     ['Rename Channel', []],
+    [
+      'Edit Channel',
+      [['openDialog', { kind: 'server_settings', server: 's', section: 'channels' }]],
+    ],
     ['Permissions', [['openDialog', { kind: 'perms', server: 's', channel: 1 }]]],
     ['Channel features', [['openDialog', { kind: 'channel_features', server: 's', channel: 1 }]]],
     [
@@ -589,8 +600,14 @@ test('a channel row acts on its own channel, not the open one', async () => {
     ['Copy Channel Link', [['copy', 'https://chat.test/s/s/2/']]],
     ['Copy Channel ID', [['copy', '2']]],
     ['Rename Channel', []],
+    [
+      'Edit Channel',
+      [['openDialog', { kind: 'server_settings', server: 's', section: 'channels' }]],
+    ],
     ['Permissions', [['openDialog', { kind: 'perms', server: 's', channel: 2 }]]],
     ['Channel features', [['openDialog', { kind: 'channel_features', server: 's', channel: 2 }]]],
+    ['No category', [['moveChannel', 's', 2, null, 2]]],
+    ['Chat', []],
     ['Sync Permissions', [['syncChannelPerms', 's', 2]]],
     [
       'Delete Channel',
@@ -621,37 +638,37 @@ test('a category, as a member and as a manager', async () => {
   expect(labels(categoryAt)).toEqual(['Collapse all', 'Expand all', 'Copy Category ID'])
   railState({ perms: Perm.ManageChannels })
   expect(labels(categoryAt)).toEqual([
-    'Create channel here',
-    'Create separator',
-    'Rename category',
-    'Category style',
+    'Create Channel',
+    'Create Separator',
+    'Rename Category',
+    'Category Style',
     'Permissions',
-    'Delete category',
+    'Delete Category',
     'Collapse all',
     'Expand all',
     'Copy Category ID',
   ])
-  expect(row(categoryAt, 'Delete category')?.danger).toBe(true)
+  expect(row(categoryAt, 'Delete Category')?.danger).toBe(true)
   expect(await effects(items(categoryAt))).toEqual([
-    ['Create channel here', [['setCategoriesCollapsed', 's', [7], false]]],
+    ['Create Channel', [['setCategoriesCollapsed', 's', [7], false]]],
     [
-      'Create separator',
+      'Create Separator',
       [
         ['setCategoriesCollapsed', 's', [7], false],
         ['openDialog', { kind: 'separator', server: 's', category: 7 }],
       ],
     ],
-    ['Rename category', [['openDialog', { kind: 'category', server: 's', id: 7 }]]],
+    ['Rename Category', []],
     ['Plain caps', [['renameCategory', 7, 'Chat', 'default']]],
     ['Dotted line', [['renameCategory', 7, 'Chat', 'dots']]],
     ['Solid line', [['renameCategory', 7, 'Chat', 'line']]],
     ['Permissions', [['openDialog', { kind: 'perms', server: 's', category: 7 }]]],
     [
-      'Delete category',
+      'Delete Category',
       [
         [
           'askConfirm',
-          'Delete category',
+          'Delete Category',
           'Delete the category Chat? Its channels are kept and move out of it.',
           'Delete',
         ],
@@ -662,8 +679,11 @@ test('a category, as a member and as a manager', async () => {
     ['Expand all', [['setCategoriesCollapsed', 's', [7], false]]],
     ['Copy Category ID', [['copy', '7']]],
   ])
-  recorder()
-  row(categoryAt, 'Create channel here')?.action?.()
+  const calls = recorder()
+  const ctx = ctxFor(useStore.getState(), categoryAt, 'menu')
+  await actionById('category_rename')!.run(ctx, { name: ' Talk ' })
+  expect(calls).toEqual([['renameCategory', 7, 'Talk', 'default']])
+  row(categoryAt, 'Create Channel')?.action?.()
   expect(useChannelEdit.getState()).toMatchObject({
     editing: { mode: 'create', server: 's', kind: 'text', category: 7 },
     name: '',
@@ -681,24 +701,24 @@ test('a separator, as a member and as a manager', async () => {
   expect(labels(separatorAt)).toEqual([])
   withSeparator(Perm.ManageChannels)
   expect(labels(separatorAt)).toEqual([
-    'Edit separator',
-    'Move up',
-    'Move down',
-    'Move to category',
-    'Delete separator',
+    'Edit Separator',
+    'Move Up',
+    'Move Down',
+    'Move to Category',
+    'Delete Separator',
   ])
   expect(await effects(items(separatorAt))).toEqual([
-    ['Edit separator', [['openDialog', { kind: 'separator', server: 's', id: 4 }]]],
-    ['Move up', [['moveSeparator', 's', 4, null, 0]]],
-    ['Move down', [['moveSeparator', 's', 4, null, 2]]],
+    ['Edit Separator', [['openDialog', { kind: 'separator', server: 's', id: 4 }]]],
+    ['Move Up', [['moveSeparator', 's', 4, null, 0]]],
+    ['Move Down', [['moveSeparator', 's', 4, null, 2]]],
     ['No category', []],
     ['Chat', [['moveSeparator', 's', 4, 7, 1]]],
     [
-      'Delete separator',
+      'Delete Separator',
       [
         [
           'askConfirm',
-          'Delete separator',
+          'Delete Separator',
           'Delete the separator News? The channels around it stay.',
           'Delete',
         ],

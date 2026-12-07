@@ -298,6 +298,8 @@ const recorder = () => {
     'editSeparator',
     'deleteSeparator',
     'placeChannel',
+    'moveInList',
+    'createCategory',
     'syncWidens',
     'syncChannel',
     'muteVoiceGuest',
@@ -374,13 +376,13 @@ describe("a P2P server's menu (rail tile and header)", () => {
       'Mark as read',
       'Mute Server',
       'Notification settings',
+      'Create Category',
       'Invite People',
+      'Create Separator',
       'Server Settings',
       'Run automations on this device',
       'Reports',
       'Edit Server Profile',
-      'Create Category',
-      'Create Separator',
       'Copy Server Link',
       'Copy Server ID',
       'Leave Server',
@@ -472,7 +474,13 @@ describe("a P2P folder's menu", () => {
     const folder: Folder = { id: 'p1', name: 'Fun', servers: [SRV], open: false }
     shownPeer().useP2p.setState({ layout: { ...emptyLayout, servers: [folder] } })
     const t: Target = { kind: 'folder', folder, p2p: true }
-    expect(labels(t)).toEqual(['Folder color', 'Edit folder', 'Ungroup'])
+    expect(labels(t)).toEqual([
+      'Mark as read',
+      'Mute folder',
+      'Folder color',
+      'Edit folder',
+      'Ungroup',
+    ])
     expect(await run(row(t, 'Edit folder'))).toEqual([
       ['p2p.openDialog', { kind: 'p2p_folder', id: 'p1' }],
     ])
@@ -504,13 +512,13 @@ describe("a P2P channel's menu", () => {
       'Mark as read',
       'Mute Channel',
       'Notification settings',
-      'Edit Channel',
+      'Copy Channel Link',
+      'Copy Channel ID',
       'Rename Channel',
+      'Edit Channel',
       'Permissions',
       'Channel features',
       'Delete Channel',
-      'Copy Channel Link',
-      'Copy Channel ID',
     ])
     expect(row(t, 'Delete Channel')?.danger).toBe(true)
     expect(await run(row(t, 'Edit Channel'))).toEqual([
@@ -556,20 +564,20 @@ describe("a P2P channel's menu", () => {
     ])
     expect(labels(t)).toEqual([
       'Join Voice',
-      'Edit Channel',
+      'Copy Channel Link',
+      'Copy Channel ID',
       'Rename Channel',
+      'Edit Channel',
       'Permissions',
       'Channel features',
       'Delete Channel',
-      'Copy Channel Link',
-      'Copy Channel ID',
     ])
     expect(row(t, 'Join Voice')?.icon).toBe(Volume2)
     expect(await run(row(t, 'Join Voice'))).toEqual([['voice.join', SRV, 'v1']])
     expect((await run(row(t, 'Delete Channel')))[0]).toEqual([
       'confirm',
       'Delete Channel',
-      'Delete Lounge?',
+      'Delete the voice channel Lounge?',
       'Delete',
     ])
     shownPeer().useP2p.setState({ voice: { room: SRV, ch: 'v1' } as never })
@@ -1492,7 +1500,7 @@ describe('categories', () => {
   test('only those who manage channels see the category and sync rows', async () => {
     state()
     const plain = server({ categories: [CAT] })
-    expect(labels(onCategory(plain))).toEqual([])
+    expect(labels(onCategory(plain))).toEqual(['Collapse all', 'Expand all', 'Copy Category ID'])
     expect(labels(onChannel(plain, IN))).not.toContain('Sync Permissions')
     const v = server({ perms: P.ManageChannels, categories: [CAT] })
     expect(labels(onCategory(v))).toEqual([
@@ -1502,6 +1510,9 @@ describe('categories', () => {
       'Category Style',
       'Permissions',
       'Delete Category',
+      'Collapse all',
+      'Expand all',
+      'Copy Category ID',
     ])
     expect(labels(onChannel(v, IN)).filter(l => /Category|Sync/.test(l))).toEqual([
       'Move to Category',
@@ -1527,7 +1538,9 @@ describe('categories', () => {
     state()
     const v = server({ perms: P.ManageChannels, categories: [CAT] })
     const none = row(onChannel(v, IN), 'Move to Category')!.submenu![0]
-    expect(await run(none)).toEqual([['server.placeChannel', SRV, TEXT.id, null]])
+    expect(await run(none)).toEqual([
+      ['server.moveInList', SRV, { kind: 'channel', key: TEXT.id, category: null, index: 0 }],
+    ])
     expect(await run(row(onCategory(v), 'Delete Category'))).toEqual([
       [
         'confirm',
@@ -1560,7 +1573,11 @@ describe('categories', () => {
 describe('separators', () => {
   const CAT = { id: 'k1', name: 'Team', pos: 0, style: 'dots' as const, over: {} }
   const SEP = { id: 'p1', label: 'News', style: 'dots' as const, cat: null, pos: 0.5 }
-  const onSep = (v: ServerView, sep = SEP): Target => ({ kind: 'p2p_separator', v, sep })
+  // A separator row, with the room as the list shows it.
+  const onSep = (v: ServerView, sep = SEP): Target => {
+    shownPeer().useP2p.setState(s => ({ servers: { ...s.servers, [v.id]: v } }))
+    return { kind: 'p2p_separator', v, sep }
+  }
 
   test('only those who manage channels get the separator rows; a row moves only where it can', () => {
     state()
@@ -1602,13 +1619,15 @@ describe('separators', () => {
       ['p2p.openDialog', { kind: 'separator', room: SRV, cat: 'k1' }],
     ])
     expect(await run(row(onSep(v), 'Move Up'))).toEqual([
-      ['server.editSeparator', SRV, 'p1', { pos: -1 }],
+      ['server.moveInList', SRV, { kind: 'separator', key: 'p1', category: null, index: 0 }],
     ])
     expect(await run(row(onSep(v), 'Move Down'))).toEqual([
-      ['server.editSeparator', SRV, 'p1', { pos: 2 }],
+      ['server.moveInList', SRV, { kind: 'separator', key: 'p1', category: null, index: 2 }],
     ])
     const team = row(onSep(v), 'Move to Category')!.submenu!.find(i => i.label === 'Team')
-    expect(await run(team)).toEqual([['server.editSeparator', SRV, 'p1', { cat: 'k1' }]])
+    expect(await run(team)).toEqual([
+      ['server.moveInList', SRV, { kind: 'separator', key: 'p1', category: 'k1', index: 0 }],
+    ])
     const line = row({ kind: 'p2p_category', v, cat: CAT }, 'Category Style')!.submenu![2]
     expect(await run(line)).toEqual([['server.editCategory', SRV, 'k1', { style: 'line' }]])
     expect(await run(row(onSep(v), 'Delete Separator'))).toEqual([

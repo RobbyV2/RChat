@@ -112,6 +112,10 @@ const notifyTarget = (ctx: ActionCtx): NotifyScope | null => {
       return t.channel.kind === 'text'
         ? { kind: 'channel', id: t.channel.id, server: t.server }
         : null
+    case 'p2p_channel':
+      return ctx.identity && t.ch.kind !== 'voice'
+        ? ctx.identity.channelScope(t.v.id, t.ch.id)
+        : null
     default:
       return notifyHere(ctx)
   }
@@ -366,15 +370,23 @@ export const placeActions: Action[] = [
     icon: Check,
     iconFor: ({ via }) => (via === 'menu' ? CheckCheck : Check),
     keywords: ['read', 'unread'],
-    targets: ['dm', 'channel'],
+    targets: ['dm', 'channel', 'p2p_channel'],
     order: 110,
-    disabled: ({ s, list }) => list === null || !scopeMarkTargets(s, list).length,
-    available: ({ s, list, target }) =>
+    disabled: ({ s, list, target }) => {
+      if (target.kind !== 'p2p_channel') return list === null || !scopeMarkTargets(s, list).length
+      const c = target.v.chans[target.ch.id]
+      return !c || !(c.unread || c.pings)
+    },
+    available: ({ s, list, target, identity }) =>
       target.kind === 'channel'
         ? target.channel.kind === 'text' && !!s.me?.servers.some(x => x.name === target.server)
-        : list !== null,
-    run: ({ acct, list }) => {
-      if (list) void acct.store.getState().markScopesRead([list])
+        : target.kind === 'p2p_channel'
+          ? !!identity && target.ch.kind !== 'voice'
+          : list !== null,
+    run: ({ acct, list, target, identity }) => {
+      if (target.kind === 'p2p_channel')
+        void identity?.p2pServer.markRead(target.v.id, target.ch.id)
+      else if (list) void acct.store.getState().markScopesRead([list])
     },
   },
   {
@@ -468,8 +480,8 @@ export const placeActions: Action[] = [
     of: notifyTarget,
     name: what,
     menu: {
-      targets: ['dm', 'channel'],
-      noun: ({ target }) => (target.kind === 'channel' ? 'Channel' : 'DM'),
+      targets: ['dm', 'channel', 'p2p_channel'],
+      noun: ({ target }) => (target.kind === 'dm' ? 'DM' : 'Channel'),
     },
   }),
   {

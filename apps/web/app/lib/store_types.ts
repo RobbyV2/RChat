@@ -221,7 +221,6 @@ export type ActiveDialog =
       section?: SettingsAsk
     }
   | { kind: 'rename_folder'; id: string; focus?: 'color' }
-  | { kind: 'category'; server: string; id?: number }
   // A new separator at the end of `category` (null: of the channels without one), or separator `id`.
   | { kind: 'separator'; server: string; id?: number; category?: number | null }
   | { kind: 'add_friends'; names: string[]; id: number }

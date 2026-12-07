@@ -512,7 +512,12 @@ const hosted = (account: AccountSession, server: string): Channels => {
           account
         )?.(0, 0)
     },
-    addCategory: () => store.getState().openDialog({ kind: 'category', server }),
+    addCategory: (x, y) =>
+      actionPress(
+        'server_create_category',
+        { kind: 'server', server, folder: null, at: 0 },
+        account
+      )?.(x, y),
     open: key => void store.getState().openChannel(server, Number(key)),
     setOpen: (category, open) =>
       store.getState().setCategoriesCollapsed(server, [Number(category)], !open),
@@ -835,7 +840,7 @@ const peer = (app: P2pApp, room: string): Channels => {
       const v = view()
       if (v)
         actionPress(
-          'p2p_category_create',
+          'server_create_category',
           { kind: 'p2p_server', v, folder: null, at: 0 },
           app.owner,
           app

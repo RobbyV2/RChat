@@ -64,8 +64,6 @@ const PLAIN: Record<string, string> = {
   role_show_ranked: 'changes where roles show; moving them again puts them back',
   channel_system_here:
     'chooses where join and leave messages go; another channel can be chosen again',
-  p2p_channel_system_here:
-    'chooses where join and leave messages go; another channel can be chosen again',
   e2ee_block_device:
     'holds your own sends while that device is in the conversation; Unblock device lifts it',
 }
@@ -120,9 +118,10 @@ test('the actions marked as danger', () => {
     'file_remove',
     'server_pause_invites',
     'role_delete',
+    'channel_leave_voice',
     'channel_delete',
-    'channel_separator_delete',
     'category_delete',
+    'channel_separator_delete',
     'voice_guest_disconnect',
     'p2p_contact_block',
     'p2p_contact_remove',
@@ -130,8 +129,6 @@ test('the actions marked as danger', () => {
     'p2p_server_leave',
     'p2p_server_remove',
     'p2p_server_pause_invites',
-    'p2p_channel_leave_voice',
-    'p2p_channel_delete',
     'p2p_member_send_to_waiting_room',
     'p2p_member_kick',
     'p2p_member_profile_reset',
@@ -141,8 +138,6 @@ test('the actions marked as danger', () => {
     'p2p_member_revoke_invites',
     'p2p_member_ban',
     'p2p_member_timeout',
-    'p2p_category_delete',
-    'p2p_channel_separator_delete',
     'p2p_webhook_delete',
     'p2p_out_webhook_delete',
     'p2p_voice_guest_disconnect',

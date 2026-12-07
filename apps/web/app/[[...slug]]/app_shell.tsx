@@ -49,7 +49,7 @@ import { MessagePane } from '../components/message_pane'
 import { HomePage } from '../components/home'
 import { ServerDialogs } from '../components/server_dialogs'
 import { FolderDialog } from '../components/folder_dialog'
-import { CategoryDialog, SeparatorDialog } from '../components/category_dialog'
+import { SeparatorDialog } from '../components/category_dialog'
 import { HeldReminderRunner } from '../components/reminders'
 import { SealEarlierDialog } from '../components/server_storage'
 import { E2eeDialogs } from '../components/e2ee/approve_device'
@@ -406,7 +406,6 @@ function OverlayLayer() {
       <AppPreview />
       <ServerDialogs />
       <FolderDialog />
-      <CategoryDialog />
       <SeparatorDialog />
       <HeldReminderRunner />
       <SealEarlierDialog />

@@ -12,7 +12,6 @@ import {
   orderKeys,
   subjectNames,
   roomGroups,
-  roomSeparatorStep,
   separatorLabel,
   separatorStyleOf,
   syncConfirmText,
@@ -375,12 +374,6 @@ describe('separators', () => {
       items.map(i => (i.kind === 'channel' ? i.channel.id : `|${i.separator.id}`))
     expect(keys(groups.loose)).toEqual(['a', '|x', 'b', '|y', '|w'])
     expect(keys(groups.categories[0].items)).toEqual(['c', '|z'])
-    expect(roomSeparatorStep(groups.loose, 'x', -1)).toBe(-1)
-    expect(roomSeparatorStep(groups.loose, 'x', 1)).toBe(2)
-    expect(roomSeparatorStep(groups.loose, 'y', 1)).toBe(10)
-    expect(roomSeparatorStep(groups.loose, 'w', 1)).toBeNull()
-    expect(roomSeparatorStep(groups.categories[0].items, 'z', -1)).toBe(0)
-    expect(roomSeparatorStep(groups.loose, 'q', 1)).toBeNull()
     const hidden = roomGroups(
       {
         channels: [chan('a', 0, null)],

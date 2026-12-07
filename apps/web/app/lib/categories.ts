@@ -224,27 +224,6 @@ export const roomGroups = (
   }
 }
 
-// Where a separator of a room goes when it moves one row up (-1) or down (1) in its list: the
-// place between its new neighbours, null at the end of the list.
-export const roomSeparatorStep = (
-  items: readonly RoomItem[],
-  id: string,
-  step: -1 | 1
-): number | null => {
-  const at = items.findIndex(i => i.kind === 'separator' && i.separator.id === id)
-  const to = at + step
-  if (at < 0 || to < 0 || to >= items.length) return null
-  const rest = items.filter((_, i) => i !== at)
-  const posOf = (i: RoomItem | undefined) =>
-    i === undefined ? undefined : i.kind === 'channel' ? i.channel.pos : i.separator.pos
-  const above = posOf(rest[to - 1])
-  const below = posOf(rest[to])
-  if (above === undefined && below === undefined) return null
-  if (above === undefined) return below! - 1
-  if (below === undefined) return above + 1
-  return (above + below) / 2
-}
-
 // "@everyone, Mods and bob".
 export const namesText = (names: readonly string[]) =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`

@@ -1,18 +1,17 @@
 import type { ViewingTarget } from '../viewing'
-import type { Action, ActionCtx, Target } from './types'
+import type { Action, ActionCtx } from './types'
 
-// Instance and peer channel menus use the same local choices.
+// A channel's choices about viewing it, hosted and P2P.
 export const viewingActions = (
-  kind: Extract<Target['kind'], 'channel' | 'p2p_channel'>,
   target: (ctx: ActionCtx) => ViewingTarget | null,
   manages: (ctx: ActionCtx) => boolean,
   label: (ctx: ActionCtx, sensitive: boolean) => void
 ): Action[] => {
-  const at = { scope: kind === 'channel' ? 'channel' : 'p2p', targets: [kind], order: 880 } as const
+  const at = { scope: 'channel', targets: ['channel', 'p2p_channel'], order: 880 } as const
   return [
     {
       ...at,
-      id: kind + '_personal_label',
+      id: 'channel_personal_label',
       title: 'Mark sensitive on this device',
       available: ctx => !!target(ctx),
       checked: ctx => {
@@ -26,7 +25,7 @@ export const viewingActions = (
     },
     {
       ...at,
-      id: kind + '_hide_content',
+      id: 'channel_hide_content',
       title: 'Hide channel again',
       available: ctx => {
         const t = target(ctx)
@@ -39,7 +38,7 @@ export const viewingActions = (
     },
     {
       ...at,
-      id: kind + '_shared_label',
+      id: 'channel_shared_label',
       title: 'Mark sensitive for everyone',
       available: ctx => !!target(ctx) && manages(ctx),
       checked: ctx => target(ctx)?.sensitive === true,

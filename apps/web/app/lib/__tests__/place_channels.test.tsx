@@ -17,6 +17,9 @@ import { channelTarget } from '../viewing'
 import { member, serverDetail, textChannel } from './fixtures'
 import { peerServerView } from './peer_fixture'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
+import { client } from '../client/client'
+import { closePalette } from '../palette_store'
+import { registerAppActions } from '../actions'
 
 // Ann's side of a server or room she manages: one loose channel on screen, and a category with
 // a text channel and a private voice channel. What the side is asked is recorded.
@@ -562,7 +565,12 @@ placeContract(channels, (kind, world) => {
       world().ann.account.store.setState({
         openDialog: (d: unknown) => void calls.push(['dialog', d]),
       } as never)
+    registerAppActions()
     here.addCategory(4, 5)
-    if (hosted) expect(calls).toEqual([['dialog', { kind: 'category', server: world().server }]])
+    expect(calls).toEqual([])
+    const palette = client.palette.store.getState()
+    expect(palette.open).toBe(true)
+    expect(palette.view.kind === 'arg' ? palette.view.item.id : null).toBe('server_create_category')
+    closePalette()
   })
 })
