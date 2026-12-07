@@ -23,6 +23,7 @@ import {
   sideRowButtonLook,
   switchRowLook,
   tabLook,
+  tickLook,
   tileLook,
   triLook,
   type ButtonSize,
@@ -403,4 +404,9 @@ describe('radio and check rows', () => {
     has(radioMarkLook, 'rounded-full')
     has(checkMarkLook, 'peer-checked:bg-primary')
   })
+})
+
+test('a tick beside a list row sits on its first line and stays 44 px high', () => {
+  has(tickLook(), 'p-3')
+  has(tickLook(true), 'px-3', 'pt-2', 'pb-4')
 })

@@ -1220,13 +1220,14 @@ export function Slider<const L extends string = never, const H extends string = 
   )
 }
 
-// The box that selects a row: ticked or not.
+// The box that selects a row: ticked or not. `row` puts it beside a list row, on its first line.
 export function Tick<const L extends string = never>({
   checked,
   label,
+  row = false,
   type = 'button',
   ...rest
-}: NativeButton & { checked: boolean; label: Said<L> }) {
+}: NativeButton & { checked: boolean; label: Said<L>; row?: boolean }) {
   return (
     <button
       type={type}
@@ -1235,7 +1236,7 @@ export function Tick<const L extends string = never>({
       aria-checked={checked}
       aria-label={label}
       {...tooltipText(label)}
-      className={`flex ${tickLook}`}
+      className={`flex ${tickLook(row)}`}
     >
       <span className={`flex ${tickBoxLook}`}>
         {checked && <Check size={14} strokeWidth={3} aria-hidden />}

@@ -91,8 +91,9 @@ function AutomationLine({
           }`
   return (
     <Stack gap="2xs" as="li" data-automation-row={row.id}>
-      <Row gap="sm">
+      <Row gap="sm" align="start">
         <Tick
+          row
           checked={row.enabled}
           label="On"
           disabled={!manages || busy}

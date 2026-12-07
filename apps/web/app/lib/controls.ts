@@ -605,7 +605,10 @@ export const resizeHandleLook = (axis: 'x' | 'y', edge: 'start' | 'end') =>
   }`
 
 // The box one ticks to select a row: it fills the row's leading edge, so the whole edge ticks it.
-export const tickLook = 'group/tick shrink-0 items-start p-3 outline-none'
+// Beside a list row (`row`) its box sits on the middle of the row's first line, and it stays 44 px
+// high.
+export const tickLook = (row = false) =>
+  `group/tick shrink-0 items-start outline-none ${row ? 'px-3 pt-2 pb-4' : 'p-3'}`
 export const tickBoxLook =
   'size-5 items-center justify-center rounded-md border-2 border-outline bg-surface group-hover/tick:border-primary group-focus-visible/tick:outline-2 group-focus-visible/tick:outline-primary group-checked/tick:border-primary group-checked/tick:bg-primary group-checked/tick:text-on-primary'
 
