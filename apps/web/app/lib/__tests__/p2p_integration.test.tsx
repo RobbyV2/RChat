@@ -518,6 +518,15 @@ describe('threads in a P2P conversation', () => {
     expect(readText(html)).toContain('2 replies')
   })
 
+  test('the header has the select, inbox and clock buttons a hosted header has', () => {
+    conversation()
+    const html = render(<P2pDmPane onBack={() => {}} onMenu={() => {}} />)
+    const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
+    expect(controlHasTip(header, 'Select messages')).toBe(true)
+    expect(header).toContain('aria-label="Inbox"')
+    expect(header).toContain('title="Local time"')
+  })
+
   test('the open Threads list searches the conversation', () => {
     conversation({ threads: ROOM })
     const html = render(<P2pDmPane onBack={() => {}} onMenu={() => {}} />)

@@ -66,13 +66,13 @@ import type { DropTarget } from '../../lib/drag'
 import { AboutLine, ServerIcon } from '../server_about'
 import { P2pServerGlyph } from './p2p_server_glyph'
 import { longPress } from '../context_menu'
-import { PingBadge, RailPingBadge, pingLabel } from '../ping_badge'
+import { RailPingBadge, pingLabel } from '../ping_badge'
 import { RailVoiceBadge, useP2pVoice } from '../rail_voice_badge'
 import { voiceLabel } from '../../lib/voice_rail'
 import { MutedIcon } from '../notify_menu'
-import { PinsButton } from '../pins'
-import { ThreadsButton } from '../threads'
-import { HeaderMore } from '../header_more'
+import { PaneActions, PaneHeader } from '../pane_header'
+import { identityScopeKey } from '../../lib/p2p/app/host'
+import { chatScope } from '../../lib/p2p/app'
 import { Masked } from '../ui'
 import { Row, Stack, Surface, Inset, Grid } from '../layout'
 import { KeyAvatar, P2pBadge } from './p2p_badge'
@@ -564,30 +564,7 @@ function P2pChannelPaneBody({
 
   const others = v.members.some(m => m.m === 'join' && m.online && m.ik !== me)
   const header = (
-    <Inset
-      as="header"
-      row
-      pad="md"
-      inset="sides"
-      gap="sm"
-      border="bottom"
-      look="@container h-14"
-      place="shrink-0"
-    >
-      <IconButton
-        icon={Menu}
-        label="Menu"
-        tooltip={menuPings ? `Menu, ${pingLabel(menuPings)}` : 'Menu'}
-        onClick={onMenu}
-        size="lg"
-        tone="inherit"
-        place="relative md:hidden"
-      >
-        <PingBadge
-          count={menuPings}
-          className="absolute -top-1 -right-1.5 border-2 border-surface"
-        />
-      </IconButton>
+    <PaneHeader menuPings={menuPings} onMenu={onMenu}>
       <PeerActorTag header />
       <ChannelHeading channel={channel} fallback={v.name} own={own}>
         {channel?.restrict_view && (
@@ -615,37 +592,43 @@ function P2pChannelPaneBody({
       <span className={voiceCh ? 'flex' : 'max-sm:hidden'}>
         <P2pBadge />
       </span>
-      <Row gap="2xs" place="ml-auto shrink-0">
-        {chat && !voiceCh && (
-          <PlaceProvider place={P2pRoom.open(identity, room)}>
-            <PinsButton narrowHidden />
-            <ThreadsButton narrowHidden />
-            <HeaderMore scope={null} search={false} />
-          </PlaceProvider>
-        )}
-        {!v.readOnly && searchOn && (
-          <IconButton
-            icon={Search}
-            label="Search"
-            aria-pressed={searchOpen}
-            onClick={() => (searchOpen ? p2pSearch.close() : p2pSearch.open())}
-            size="lg"
-            tone="inherit"
-            pressed={searchOpen}
-          />
-        )}
-        <IconButton
-          icon={Users}
-          label="Members"
-          tooltip={membersOpen ? 'Hide members' : 'Show members'}
-          aria-pressed={membersOpen}
-          onClick={onMembers}
-          size="lg"
-          tone="inherit"
-          pressed={membersOpen}
+      <PlaceProvider place={P2pRoom.open(identity, room)}>
+        <PaneActions
+          scope={
+            chat && !voiceCh
+              ? identityScopeKey(identity.localId, chatScope(chat.room, chat.ch))
+              : null
+          }
+          inbox
+          search={
+            !v.readOnly &&
+            searchOn && (
+              <IconButton
+                icon={Search}
+                label="Search"
+                aria-pressed={searchOpen}
+                onClick={() => (searchOpen ? p2pSearch.close() : p2pSearch.open())}
+                size="lg"
+                tone="inherit"
+                pressed={searchOpen}
+              />
+            )
+          }
+          after={
+            <IconButton
+              icon={Users}
+              label="Members"
+              tooltip={membersOpen ? 'Hide members' : 'Show members'}
+              aria-pressed={membersOpen}
+              onClick={onMembers}
+              size="lg"
+              tone="inherit"
+              pressed={membersOpen}
+            />
+          }
         />
-      </Row>
-    </Inset>
+      </PlaceProvider>
+    </PaneHeader>
   )
 
   if (voiceCh && !v.readOnly && !v.upgraded && v.me === 'join')

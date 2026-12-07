@@ -17,7 +17,7 @@ import { copyText } from '../lib/clipboard'
 import { BLOCKED } from '../lib/guard_text'
 
 import { Fragment, useEffect, useMemo, useRef } from 'react'
-import { Clock, Lock, Menu, MessagesSquare, NotebookPen, Search, Users } from 'lucide-react'
+import { Clock, Lock, MessagesSquare, NotebookPen, Search, Users } from 'lucide-react'
 import { newSince } from '../lib/lists'
 import { SELF_DM_TEXT, SELF_DM_TITLE } from '../lib/dm_list'
 import { dayStarts } from '../lib/date_dividers'
@@ -25,7 +25,7 @@ import { escapeMarksRead } from '../lib/follow'
 import { useLive } from '../lib/place/react'
 import { slowTitle } from '../lib/slowmode'
 import { openActionMenu } from '../lib/actions/menu'
-import { HeaderMore } from './header_more'
+import { PaneActions, PaneHeader } from './pane_header'
 import { hostedViewSwitches } from '../lib/place/features'
 import {
   useMask,
@@ -45,8 +45,6 @@ import { MarkdownMessage } from './markdown_message'
 import { ShownName } from './shown_user'
 import { ComposerStatus } from './typing_indicator'
 import { Composer } from './composer'
-import StatusClock from './status_clock'
-import { InboxButton } from './inbox'
 import { longPress, useMedia } from './context_menu'
 import { ProfileButton } from './profile_card'
 import { useCallShare, VoiceGrid } from './voice_grid'
@@ -58,7 +56,6 @@ import { CallButtons } from './call_buttons'
 import { useChatScroll, useFocusMessage, useScrollAnchor } from './viewport_height'
 import { useEscape, useOwnServer } from './ui'
 import { showsUsername } from '../lib/display_name'
-import { PingBadge, pingLabel } from './ping_badge'
 import { groupPadCls } from './grouped_row'
 import { QuickReactions, rowAt } from './reactions'
 import { ReplyPreview } from './replies'
@@ -69,18 +66,18 @@ import { useFace } from '../lib/place/use_looks'
 import { useRows } from '../lib/place/use_rows'
 import { useLoadedPeople } from '../lib/place/use_looks'
 import { useMessages } from '../lib/place/use_messages'
-import { PinsButton, PinsWindow } from './pins'
+import { PinsWindow } from './pins'
 import { ListedRow } from './listed_row'
 import { HostedDm, HostedServer } from '../lib/place/place'
 import { useRowHandlers } from './row_handlers'
 import { useFileDrop } from './file_drop'
 import { useRowFlags } from './row_flags'
-import { ThreadsButton, ThreadsWindow } from './threads'
+import { ThreadsWindow } from './threads'
 import { hostedDmSeal } from '../lib/sealing'
 import { messagePlaces, type GroupPlace } from '../lib/message_groups'
 import { BlockedList } from './blocking'
-import { Row, Stack, Surface, Inset } from './layout'
-import { BulkJobBar, SelectButton, Selectable, SelectionBar, useSelectionKeys } from './selection'
+import { Row, Stack, Surface } from './layout'
+import { BulkJobBar, Selectable, SelectionBar, useSelectionKeys } from './selection'
 import { ChatWorkNotices } from './own_load'
 import { Button, IconButton, LinkButton } from './controls'
 import { playsOn } from '../lib/motion/play'
@@ -469,30 +466,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
       data-share-drop-pane
       {...drop.handlers}
     >
-      <Inset
-        as="header"
-        row
-        pad="lg"
-        inset="sides"
-        gap="md"
-        border="bottom"
-        look="@container h-14"
-        place="shrink-0"
-      >
-        <IconButton
-          icon={Menu}
-          label="Menu"
-          tooltip={menuPings ? `Menu, ${pingLabel(menuPings)}` : 'Menu'}
-          onClick={onMenu}
-          size="lg"
-          tone="inherit"
-          place="relative md:hidden"
-        >
-          <PingBadge
-            count={menuPings}
-            className="absolute -top-1 -right-1.5 border-2 border-surface"
-          />
-        </IconButton>
+      <PaneHeader menuPings={menuPings} onMenu={onMenu}>
         {view?.kind === 'channel' && (
           <ChannelHeading channel={channel} own={ownServer}>
             {channel?.restrict_view && (
@@ -546,46 +520,36 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
           </Row>
         )}
         <ViewActorTag header />
-        <Row gap="2xs" place="ml-auto shrink-0">
-          {dm && !dm.is_self && !guest && !otherBlocked && <CallButtons dm={dm} />}
-          <StatusClock timeCls="@max-lg:hidden" />
-          {scope && <SelectButton scope={scope} narrowHidden />}
-          {scope && <PinsButton narrowHidden />}
-          {scope && <ThreadsButton narrowHidden />}
-          {!guest && <InboxButton />}
-          {view?.kind === 'channel' && !isVoice && searchOn && (
-            <IconButton
-              icon={Search}
-              label="Search"
-              onClick={() => openSearch()}
-              size="lg"
-              tone="inherit"
-              place="@max-sm:hidden"
-            />
-          )}
-          {dmSearch && (
-            <IconButton
-              icon={Search}
-              label="Search"
-              onClick={() => openSearch()}
-              size="lg"
-              tone="inherit"
-              place="@max-sm:hidden"
-            />
-          )}
-          <HeaderMore scope={scope} search={view?.kind === 'channel' && !isVoice && searchOn} />
-          {view?.kind === 'channel' && (
-            <IconButton
-              icon={Users}
-              label="Members"
-              onClick={onMembers}
-              size="lg"
-              tone="inherit"
-              place="lg:hidden"
-            />
-          )}
-        </Row>
-      </Inset>
+        <PaneActions
+          scope={scope}
+          inbox={!guest}
+          calls={dm && !dm.is_self && !guest && !otherBlocked && <CallButtons dm={dm} />}
+          search={
+            ((view?.kind === 'channel' && !isVoice && searchOn) || dmSearch) && (
+              <IconButton
+                icon={Search}
+                label="Search"
+                onClick={() => openSearch()}
+                size="lg"
+                tone="inherit"
+                place="@max-sm:hidden"
+              />
+            )
+          }
+          after={
+            view?.kind === 'channel' && (
+              <IconButton
+                icon={Users}
+                label="Members"
+                onClick={onMembers}
+                size="lg"
+                tone="inherit"
+                place="lg:hidden"
+              />
+            )
+          }
+        />
+      </PaneHeader>
       {view?.kind === 'channel' && channel?.kind === 'text' && !shut && (
         <FollowNotice channel={String(channel.id)} name={channel.name} />
       )}

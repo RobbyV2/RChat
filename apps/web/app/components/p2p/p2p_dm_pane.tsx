@@ -13,16 +13,15 @@ import { withP2pIdentity } from '../../lib/client/p2p_react'
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
 import { useId, useMemo, type ReactNode } from 'react'
-import { ArrowLeft, Menu } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { useStore } from '../../lib/store'
 import { allPings } from '../../lib/selectors'
 import { P2P_DM_INTRO } from '../../lib/home'
 
 import { displayName, shieldOf } from '../../lib/p2p/contacts'
-import { PinsButton } from '../pins'
-import { ThreadsButton } from '../threads'
-import { HeaderMore } from '../header_more'
-import { PingBadge, pingLabel } from '../ping_badge'
+import { PaneActions, PaneHeader } from '../pane_header'
+import { identityScopeKey } from '../../lib/p2p/app/host'
+import { chatScope } from '../../lib/p2p/app'
 import {
   AccountChip,
   ContactShield,
@@ -36,7 +35,7 @@ import { IncomingCallBar, P2pCallButtons } from './p2p_call'
 import { P2pDm } from '../../lib/place/place'
 import { PlaceProvider } from '../../lib/place/react'
 import { P2pChatBody, P2pIntro } from './p2p_chat'
-import { Row, Inset } from '../layout'
+import { Row } from '../layout'
 
 const IntroBanner = ({ name }: { name: NameValue }) => (
   <P2pIntro id={P2P_DM_INTRO}>
@@ -112,30 +111,7 @@ function P2pDmPaneBody({ onBack, onMenu }: { onBack?: () => void; onMenu: () => 
   if (!chat) return null
 
   const header = (
-    <Inset
-      as="header"
-      row
-      pad="md"
-      inset="sides"
-      gap="2xs"
-      border="bottom"
-      look="@container h-14"
-      place="shrink-0"
-    >
-      <IconButton
-        icon={Menu}
-        label="Menu"
-        tooltip={menuPings ? `Menu, ${pingLabel(menuPings)}` : 'Menu'}
-        tone="inherit"
-        size="lg"
-        onClick={onMenu}
-        place="relative md:hidden"
-      >
-        <PingBadge
-          count={menuPings}
-          className="absolute -top-1 -right-1.5 border-2 border-surface"
-        />
-      </IconButton>
+    <PaneHeader menuPings={menuPings} onMenu={onMenu}>
       <PeerActorTag header />
       {onBack && (
         <IconButton
@@ -200,15 +176,16 @@ function P2pDmPaneBody({ onBack, onMenu }: { onBack?: () => void; onMenu: () => 
         <P2pBadge />
       </span>
       {(room?.store?.on || sealAll) && <StoredLock />}
-      <Row gap="2xs" place="ml-auto shrink-0">
-        <P2pCallButtons peer={peerIk} name={peerCalled} online={online} canCall={canAct} />
-        <PlaceProvider place={P2pDm.open(identity, chat.room)}>
-          <PinsButton narrowHidden />
-          <ThreadsButton narrowHidden />
-          <HeaderMore scope={null} search={false} />
-        </PlaceProvider>
-      </Row>
-    </Inset>
+      <PlaceProvider place={P2pDm.open(identity, chat.room)}>
+        <PaneActions
+          scope={identityScopeKey(identity.localId, chatScope(chat.room, chat.ch))}
+          inbox
+          calls={
+            <P2pCallButtons peer={peerIk} name={peerCalled} online={online} canCall={canAct} />
+          }
+        />
+      </PlaceProvider>
+    </PaneHeader>
   )
 
   const above = (
