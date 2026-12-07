@@ -65,7 +65,11 @@ import { Perm, hasPerm } from '../types'
 import { viewKey } from '../view'
 import { signedIn, username, usernameStep } from './global'
 import { muteStep, muteUntil } from './notify'
-import { railServer } from './server'
+import { railServer, tileOf } from './server'
+import { serverPings, serverUnread } from '../p2p/alerts'
+import { viewCan } from '../p2p/roles'
+import { P } from '../p2p/state'
+import { editsRoomProfile } from '../server_profile_editor'
 import type { Action, ActionCtx, ArgChoice, ArgStep, Scope, Target } from './types'
 import { labelsOf, markedLabelsOf } from './ctx'
 import { time } from '../platform/time'
@@ -121,10 +125,33 @@ const notifyTarget = (ctx: ActionCtx): NotifyScope | null => {
   }
 }
 
-// A rail server icon's, else the open server's.
+// A rail server icon's or P2P server's, else the open server's.
 const notifyServer = (ctx: ActionCtx): NotifyScope | null => {
-  const server = ctx.target.kind === 'server' ? railServer(ctx) : ctx.server
-  return server === null ? null : { kind: 'server', name: server }
+  if (ctx.target.kind === 'server' || ctx.target.kind === 'p2p_server')
+    return tileOf(ctx)?.scope ?? null
+  return ctx.server === null ? null : { kind: 'server', name: ctx.server }
+}
+
+// A P2P server's tile or header, or our own row in its member list.
+const peerTile = ({ target, identity }: ActionCtx) => {
+  if (!identity) return null
+  if (target.kind === 'p2p_server') return { app: identity, v: target.v }
+  if (target.kind === 'p2p_member' && target.m.ik === identity.useP2p.getState().me)
+    return { app: identity, v: target.v }
+  return null
+}
+
+// The server a tile or header names, else the open one.
+const hostedTile = (ctx: ActionCtx) =>
+  ctx.target.kind === 'server' ? railServer(ctx) : ctx.target.kind === 'none' ? ctx.server : null
+
+// A P2P server published through this site's bridge, for who manages it.
+const bridged = (ctx: ActionCtx) => {
+  const t = peerTile(ctx)
+  const bridge = t?.app.useP2p.getState().bridge
+  return t && ctx.target.kind === 'p2p_server' && bridge && t.v.bridgesIn.includes(bridge.ik)
+    ? t
+    : null
 }
 
 const mutedNow = (s: RChatState, scope: NotifyScope) => {
@@ -491,13 +518,22 @@ export const placeActions: Action[] = [
     scope: 'server',
     icon: Check,
     iconFor: ({ via }) => (via === 'menu' ? CheckCheck : Check),
-    targets: ['server'],
+    targets: ['server', 'p2p_server'],
     order: 110,
-    disabled: ({ s, server }) => server === null || !serversMarkTargets(s, [server]).length,
+    disabled: ({ s, server, target }) => {
+      if (target.kind !== 'p2p_server')
+        return server === null || !serversMarkTargets(s, [server]).length
+      return !(serverUnread(target.v, s.notifyPrefs) || serverPings(target.v, s.notifyPrefs) > 0)
+    },
     available: ctx =>
-      ctx.target.kind === 'server' ? !!ctx.s.me && railServer(ctx) !== null : ctx.server !== null,
-    run: ({ acct, server }) => {
-      if (server) void acct.store.getState().markServerRead(server)
+      ctx.target.kind === 'server'
+        ? !!ctx.s.me && railServer(ctx) !== null
+        : ctx.target.kind === 'p2p_server'
+          ? !!ctx.identity
+          : ctx.server !== null,
+    run: ({ acct, server, target, identity }) => {
+      if (target.kind === 'p2p_server') void identity?.p2pServer.markAllRead(target.v.id)
+      else if (server) void acct.store.getState().markServerRead(server)
     },
   },
   ...notifyActions({
@@ -505,18 +541,27 @@ export const placeActions: Action[] = [
     scope: 'server',
     of: notifyServer,
     name: 'this server',
-    menu: { targets: ['server'], noun: () => 'Server' },
+    menu: { targets: ['server', 'p2p_server'], noun: () => 'Server' },
   }),
   {
     id: 'server_settings',
     title: 'Server settings',
+    label: ({ via }) => unnamed(via === 'menu' ? 'Server Settings' : 'Server settings'),
     scope: 'server',
     group: 'settings',
     icon: Settings,
-    available: ({ s, server }) =>
-      signedIn(s) && server !== null && serverAdminPerms(s, server) !== 0n,
-    run: ({ acct, server }) => {
-      if (server) acct.store.getState().openDialog({ kind: 'server_settings', server })
+    targets: ['server', 'p2p_server'],
+    order: 210,
+    available: ctx => {
+      if (ctx.target.kind === 'p2p_server') return peerTile(ctx)?.v.me === 'join'
+      const server = hostedTile(ctx)
+      return signedIn(ctx.s) && server !== null && serverAdminPerms(ctx.s, server) !== 0n
+    },
+    run: ctx => {
+      const t = ctx.target.kind === 'p2p_server' ? peerTile(ctx) : null
+      if (t) return t.app.p2p.openDialog({ kind: 'server_settings', room: t.v.id })
+      const server = hostedTile(ctx)
+      if (server) ctx.acct.store.getState().openDialog({ kind: 'server_settings', server })
     },
   },
   {
@@ -526,9 +571,13 @@ export const placeActions: Action[] = [
     scope: 'server',
     group: 'settings',
     icon: AppWindow,
-    targets: ['server'],
+    targets: ['server', 'p2p_server'],
     order: 204,
     available: ctx => {
+      if (ctx.target.kind === 'p2p_server') {
+        const t = bridged(ctx)
+        return !!t && viewCan(t.v, P.ManageServer)
+      }
       const server = ctx.target.kind === 'server' ? railServer(ctx) : ctx.server
       return (
         signedIn(ctx.s) &&
@@ -538,6 +587,8 @@ export const placeActions: Action[] = [
       )
     },
     run: async ctx => {
+      const t = bridged(ctx)
+      if (t) return t.app.p2p.openDialog({ kind: 'server_settings', room: t.v.id, tab: 'visitors' })
       const server = ctx.target.kind === 'server' ? railServer(ctx) : ctx.server
       if (!server) return
       const { openServer, openDialog } = ctx.acct.store.getState()
@@ -547,17 +598,22 @@ export const placeActions: Action[] = [
   },
   {
     id: 'server_profile',
-    title: 'Edit server profile',
+    title: 'Edit Server Profile',
     scope: 'server',
     group: 'settings',
     icon: IdCard,
-    targets: ['server'],
+    targets: ['server', 'p2p_server', 'p2p_member'],
     order: 205,
     available: ctx => {
+      const t = peerTile(ctx)
+      if (t) return editsRoomProfile(t.v)
+      if (ctx.target.kind === 'p2p_member' || ctx.target.kind === 'p2p_server') return false
       const server = ctx.target.kind === 'server' ? railServer(ctx) : ctx.server
       return server !== null && signedIn(ctx.s) && mayEditProfile(ctx.s, server)
     },
     run: ctx => {
+      const t = peerTile(ctx)
+      if (t) return t.app.p2p.openDialog({ kind: 'server_profile', room: t.v.id })
       const server = ctx.target.kind === 'server' ? railServer(ctx) : ctx.server
       if (server) ctx.acct.store.getState().openDialog({ kind: 'server_profile', server })
     },
@@ -631,24 +687,35 @@ export const placeActions: Action[] = [
     scope: 'server',
     icon: LogOut,
     danger: true,
-    targets: ['server'],
+    targets: ['server', 'p2p_server'],
     order: 950,
     args: [
       {
         kind: 'confirm',
         title: 'Leave Server',
-        body: () => 'Leave this server? You can join it again later.',
+        body: ctx => {
+          if (ctx.target.kind !== 'p2p_server')
+            return 'Leave this server? You can join it again later.'
+          const name = ctx.s.streamer ? 'this server' : ctx.target.v.name
+          return `Leave ${name}? Someone who can invite has to let you in again.`
+        },
         confirm: 'Leave',
       },
     ],
-    available: ({ s, server, target }) =>
-      server !== null &&
-      server !== 'rchat' &&
-      (target.kind === 'server'
-        ? serverNames(s).includes(server)
-        : signedIn(s) && !!s.me?.servers.some(x => x.name === server)),
-    run: ({ acct, server }) => {
-      if (server) void acct.store.getState().leaveServer(server)
+    available: ({ s, server, target, identity }) => {
+      if (target.kind === 'p2p_server')
+        return !!identity && (target.v.me === 'join' || target.v.me === 'invite')
+      return (
+        server !== null &&
+        server !== 'rchat' &&
+        (target.kind === 'server'
+          ? serverNames(s).includes(server)
+          : signedIn(s) && !!s.me?.servers.some(x => x.name === server))
+      )
+    },
+    run: ({ acct, server, target, identity }) => {
+      if (target.kind === 'p2p_server') void identity?.p2pServer.leave(target.v.id)
+      else if (server) void acct.store.getState().leaveServer(server)
     },
   },
   {

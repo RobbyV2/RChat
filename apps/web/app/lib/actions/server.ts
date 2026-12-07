@@ -12,7 +12,11 @@ import { signedIn } from './global'
 import { mayCreateInvite } from '../perms'
 import { invitePerms } from '../place/invites'
 import { openReport, openReports } from '../place/moderation'
-import { HostedServer } from '../place/place'
+import { HostedServer, P2pRoom } from '../place/place'
+import type { NotifyScope } from '../notify'
+import { reportManagerBits } from '../p2p/acl/rules'
+import { viewCan } from '../p2p/roles'
+import { P } from '../p2p/state'
 import { pauseActions } from './invite_pause'
 import { notifySettings } from './notify'
 import { statusAction } from './status'
@@ -28,13 +32,63 @@ export const railServer = ({ s, target }: ActionCtx): string | null =>
 const previewed = ({ s, target }: ActionCtx): string | null =>
   target.kind === 'server' && previewServer(s) === target.server ? target.server : null
 
+// The server a rail tile or a server's header names, hosted or P2P, with what its rows do.
+export interface Tile {
+  place: HostedServer | P2pRoom
+  id: string
+  scope: NotifyScope
+  invite: (() => void) | null
+  reports: (() => void) | null
+  // Takes the tile out of its folder; null outside one.
+  unfold: (() => void) | null
+}
+
+export const tileOf = (ctx: ActionCtx): Tile | null => {
+  const t = ctx.target
+  if (t.kind === 'server') {
+    const server = railServer(ctx)
+    if (server === null) return null
+    const { s, acct } = ctx
+    const store = () => acct.store.getState()
+    const perms = signedIn(s) ? myPerms(s, server) : 0n
+    return {
+      place: HostedServer.open(acct, server),
+      id: server,
+      scope: { kind: 'server', name: server },
+      invite:
+        signedIn(s) && !!s.servers[server] && mayCreateInvite(invitePerms(s, server), 'link')
+          ? () => store().openDialog({ kind: 'server_invite', server })
+          : null,
+      reports:
+        signedIn(s) && s.settings.server_reports && hasPerm(perms, Perm.ManageReports)
+          ? () => openReports(HostedServer.open(acct, server))
+          : null,
+      unfold: t.folder === null ? null : () => store().moveServer(server, t.at + 1),
+    }
+  }
+  if (t.kind === 'p2p_server' && ctx.identity) {
+    const app = ctx.identity
+    const { v } = t
+    const place = P2pRoom.open(app, v.id)
+    return {
+      place,
+      id: v.id,
+      scope: app.serverScope(v.id),
+      invite: viewCan(v, P.Invite)
+        ? () => app.p2p.openDialog({ kind: 'server_invite', room: v.id })
+        : null,
+      reports: viewCan(v, reportManagerBits(v.rules)) ? () => openReports(place) : null,
+      unfold: t.folder === null ? null : () => app.p2pRail.move(v.id, t.at + 1),
+    }
+  }
+  return null
+}
+
 const onServer = { scope: 'server', targets: ['server'] } as const
+const onTile = { scope: 'server', targets: ['server', 'p2p_server'] } as const
 
 export const serverActions: Action[] = [
-  ...pauseActions('server', 'server', ['server'], ctx => {
-    const server = railServer(ctx)
-    return server ? HostedServer.open(ctx.acct, server) : null
-  }),
+  ...pauseActions('server', 'server', onTile.targets, ctx => tileOf(ctx)?.place ?? null),
   {
     id: 'apps.preview',
     title: 'App previews',
@@ -49,30 +103,16 @@ export const serverActions: Action[] = [
       if (server) s.openDialog({ kind: 'app_preview', server })
     },
   },
-  notifySettings('server_notify', 'server', ['server'], ctx => {
-    const server = railServer(ctx)
-    return server === null ? null : { kind: 'server', name: server }
-  }),
-  statusAction('server_status', 'server', ['server'], ctx => {
-    const server = railServer(ctx)
-    return server ? HostedServer.open(ctx.acct, server) : null
-  }),
+  notifySettings('server_notify', 'server', onTile.targets, ctx => tileOf(ctx)?.scope ?? null),
+  statusAction('server_status', 'server', onTile.targets, ctx => tileOf(ctx)?.place ?? null),
   {
     id: 'server_create_invite',
     title: 'Invite People',
     icon: UserPlus,
-    ...onServer,
+    ...onTile,
     order: 205,
-    available: ctx => {
-      const server = railServer(ctx)
-      if (server === null || !signedIn(ctx.s)) return false
-      const detail = ctx.s.servers[server]
-      return !!detail && mayCreateInvite(invitePerms(ctx.s, server), 'link')
-    },
-    run: ctx => {
-      const server = railServer(ctx)
-      if (server) ctx.acct.store.getState().openDialog({ kind: 'server_invite', server })
-    },
+    available: ctx => !!tileOf(ctx)?.invite,
+    run: ctx => tileOf(ctx)?.invite?.(),
   },
   {
     id: 'server_copy_invite',
@@ -112,21 +152,10 @@ export const serverActions: Action[] = [
     id: 'reports_open',
     title: 'Reports',
     icon: Inbox,
-    ...onServer,
+    ...onTile,
     order: 215,
-    available: ctx => {
-      const server = railServer(ctx)
-      return (
-        server !== null &&
-        signedIn(ctx.s) &&
-        ctx.s.settings.server_reports &&
-        hasPerm(myPerms(ctx.s, server), Perm.ManageReports)
-      )
-    },
-    run: ctx => {
-      const server = railServer(ctx)
-      if (server) openReports(HostedServer.open(ctx.acct, server))
-    },
+    available: ctx => !!tileOf(ctx)?.reports,
+    run: ctx => tileOf(ctx)?.reports?.(),
   },
   {
     id: 'server_report',
@@ -152,26 +181,21 @@ export const serverActions: Action[] = [
   {
     id: 'server_copy_id',
     title: 'Copy Server ID',
-    ...onServer,
+    ...onTile,
     order: 910,
-    available: ctx => railServer(ctx) !== null,
+    available: ctx => tileOf(ctx) !== null,
     run: ctx => {
-      const server = railServer(ctx)
-      if (server) void copyText(server)
+      const tile = tileOf(ctx)
+      if (tile) void copyText(tile.id)
     },
   },
   {
     id: 'server_remove_from_folder',
     title: 'Remove from folder',
-    ...onServer,
+    ...onTile,
     order: 920,
-    available: ctx =>
-      railServer(ctx) !== null && ctx.target.kind === 'server' && ctx.target.folder !== null,
-    run: ctx => {
-      const server = railServer(ctx)
-      if (server && ctx.target.kind === 'server')
-        ctx.acct.store.getState().moveServer(server, ctx.target.at + 1)
-    },
+    available: ctx => !!tileOf(ctx)?.unfold,
+    run: ctx => tileOf(ctx)?.unfold?.(),
   },
   {
     id: 'guest_server_join',

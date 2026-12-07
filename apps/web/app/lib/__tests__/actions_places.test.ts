@@ -269,6 +269,7 @@ test('server icon: a channel manager, inside a folder, and the rchat server', ()
     'Notification settings',
     'Your status in this server',
     'Create Category',
+    'Server Settings',
     'Create Separator',
     'App previews',
     'Commands here',
@@ -332,6 +333,7 @@ test('each server row item runs its store action', async () => {
     ['Online', [['setPresenceChoice', 's', 'online']]],
     ['Appear offline', [['setPresenceChoice', 's', 'offline']]],
     ['Create Category', []],
+    ['Server Settings', [['openDialog', { kind: 'server_settings', server: 's' }]]],
     ['Create Separator', [['openDialog', { kind: 'separator', server: 's', category: null }]]],
     ['App previews', [['openDialog', { kind: 'app_preview', server: 's' }]]],
     ['Create a channel', [['openHereRequest', 'here_channel']]],
@@ -887,13 +889,13 @@ test('private server and thread links copy their place without requesting an inv
 
 test('your server profile opens from the server icon while the server shows profiles', async () => {
   railState()
-  expect(labels(serverAt('s'))).not.toContain('Edit server profile')
+  expect(labels(serverAt('s'))).not.toContain('Edit Server Profile')
   useStore.setState(s => ({ settings: { ...s.settings, server_profiles: true } }))
-  expect(await effects([row(serverAt('s'), 'Edit server profile')!])).toEqual([
-    ['Edit server profile', [['openDialog', { kind: 'server_profile', server: 's' }]]],
+  expect(await effects([row(serverAt('s'), 'Edit Server Profile')!])).toEqual([
+    ['Edit Server Profile', [['openDialog', { kind: 'server_profile', server: 's' }]]],
   ])
-  expect(labels(serverAt('b'))).toContain('Edit server profile')
+  expect(labels(serverAt('b'))).toContain('Edit Server Profile')
   expect(labels(serverAt('nowhere'))).toEqual([])
   useStore.setState(s => ({ servers: { s: { ...s.servers.s, profiles_mode: 'off' } } }))
-  expect(labels(serverAt('s'))).not.toContain('Edit server profile')
+  expect(labels(serverAt('s'))).not.toContain('Edit Server Profile')
 })

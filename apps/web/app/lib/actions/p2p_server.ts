@@ -1,9 +1,8 @@
 // The menus of a P2P server: its rail tile and header, a P2P rail folder, its channels, its
 // members and its roles.
 
-import { askKick, openBan, openReport, openReports, openTimeout } from '../place/moderation'
+import { askKick, openBan, openReport, openTimeout } from '../place/moderation'
 import { P2pRoom } from '../place/place'
-import { pauseActions } from './invite_pause'
 import { featureAt, isUnsupported } from '../place/feature'
 import { webhooks as webhooksFeature, type HookRow } from '../place/webhooks'
 import { outgoingWebhooks as outgoingFeature, type OutRow } from '../place/outgoing_webhooks'
@@ -11,57 +10,41 @@ import { invites as invitesFeature } from '../place/invites'
 import { onboarding as onboardingFeature } from '../place/onboarding'
 
 import {
-  AppWindow,
-  Bell,
   Bot,
-  BellOff,
-  CheckCheck,
   Copy,
   Crown,
   Eraser,
   Flag,
   Globe,
   GlobeLock,
-  IdCard,
-  Inbox,
   KeyRound,
   Link2,
   LockOpen,
-  LogOut,
   Mic,
   MicOff,
   PhoneOff,
   Send,
-  Settings,
   ShieldCheck,
   ShieldMinus,
   ShieldPlus,
   Trash2,
   UserCheck,
-  UserPlus,
   Webhook,
 } from 'lucide-react'
-import { muteEnd, mutedText, parentScope, untilText, type NotifyScope } from '../notify'
-import { serverPings, serverUnread } from '../p2p/alerts'
 
 import { TRANSFER_CO_OWNERS_TEXT, transferText, WITHDRAW_TEXT } from '../p2p/flows'
 import { mayTakeRole } from '../p2p/roles'
 import { ownsP2pServer, type MemberView, type RoleView, type ServerView } from '../p2p/server/types'
-import { reportManagerBits } from '../p2p/acl/rules'
 import { P } from '../p2p/state'
 import { guestIdOf } from '../p2p/voice_guests'
-import { editsRoomProfile } from '../server_profile_editor'
 import { peerTimeout } from '../timeouts'
 import { copyText } from '../clipboard'
 import { NOT_PUBLISHED_TEXT, PUBLISH_WARNING } from '../p2p/bridge_label'
 import { maskOf } from '../store'
 import type { ConfirmRequest } from '../store_types'
-import { muteStep, muteUntil, notifySettings } from './notify'
-import { statusAction } from './status'
-import type { Action, ActionCtx, ArgChoice, Target } from './types'
+import type { Action, ActionCtx, ArgChoice } from './types'
 import { labelsOf, markedLabelsOf } from './ctx'
 import { identityActions } from './identity'
-import { time } from '../platform/time'
 import { instanceAddress, unnamed, labelWith, p2pName, type Label, type Said } from '../names'
 export const peerServer = identityActions(identity => {
   const can = (v: ServerView, bit: number) => v.me === 'join' && (v.perms & bit) !== 0
@@ -73,61 +56,6 @@ export const peerServer = identityActions(identity => {
 
   const serverOf = ({ target }: ActionCtx) => (target.kind === 'p2p_server' ? target : null)
   const memberOf = ({ target }: ActionCtx) => (target.kind === 'p2p_member' ? target : null)
-
-  const tileScope = (ctx: ActionCtx): NotifyScope | null => {
-    const t = serverOf(ctx)
-    return t && identity().serverScope(t.v.id)
-  }
-
-  // Mute and unmute for the place `of` names in its menu: a channel's mute says when its server's
-  // mute ends.
-  const muteActions = (
-    key: string,
-    noun: string,
-    targets: readonly Target['kind'][],
-    of: (ctx: ActionCtx) => NotifyScope | null
-  ): Action[] => {
-    const end = (ctx: ActionCtx, scope: NotifyScope | null) =>
-      scope && muteEnd(ctx.s.notifyPrefs, scope, time().now())
-    return [
-      {
-        id: `p2p_${key}_mute`,
-        title: `Mute ${noun}`,
-        icon: BellOff,
-        scope: 'p2p',
-        targets,
-        order: 120,
-        args: [muteStep],
-        subtitle: ctx => {
-          const scope = of(ctx)
-          const server = end(ctx, scope && parentScope(scope))
-          return server ? `Server muted ${untilText(server, time().now())}` : undefined
-        },
-        available: ctx => of(ctx) !== null && end(ctx, of(ctx)) === null,
-        run: (ctx, { value }) => {
-          const scope = of(ctx)
-          if (scope) ctx.acct.store.getState().muteScope(scope, muteUntil(value))
-        },
-      },
-      {
-        id: `p2p_${key}_unmute`,
-        title: `Unmute ${noun}`,
-        icon: Bell,
-        scope: 'p2p',
-        targets,
-        order: 120,
-        subtitle: ctx => {
-          const until = end(ctx, of(ctx))
-          return until ? mutedText(until, time().now()) : undefined
-        },
-        available: ctx => !!end(ctx, of(ctx)),
-        run: ctx => {
-          const scope = of(ctx)
-          if (scope) ctx.acct.store.getState().muteScope(scope, null)
-        },
-      },
-    ]
-  }
 
   // Withdrawing an invite: the inviter, or a moderator who may kick.
   const withdrawRequest = (v: ServerView, m: MemberView): ConfirmRequest => ({
@@ -194,87 +122,10 @@ export const peerServer = identityActions(identity => {
     })
   }
 
-  // The server whose profile of ours a tile, a header or our own member row opens: one we are
-  // in, that still takes writes and shows profiles.
-  const profileRoom = ({ target }: ActionCtx) => {
-    const v =
-      target.kind === 'p2p_server'
-        ? target.v
-        : target.kind === 'p2p_member' && target.m.ik === me()
-          ? target.v
-          : null
-    return v && editsRoomProfile(v) ? v.id : null
-  }
-
   const onServer = { scope: 'p2p', targets: ['p2p_server'] } as const
   const onMember = { scope: 'p2p', targets: ['p2p_member'] } as const
 
   const serverActions: Action[] = [
-    {
-      id: 'p2p_server_mark_read',
-      title: 'Mark as read',
-      icon: CheckCheck,
-      ...onServer,
-      order: 110,
-      disabled: ctx => {
-        const t = serverOf(ctx)
-        const prefs = ctx.s.notifyPrefs
-        return !t || !(serverUnread(t.v, prefs) || serverPings(t.v, prefs) > 0)
-      },
-      available: ctx => serverOf(ctx) !== null,
-      run: ctx => {
-        const t = serverOf(ctx)
-        if (t) void identity().p2pServer.markAllRead(t.v.id)
-      },
-    },
-    ...muteActions('server', 'Server', ['p2p_server'], tileScope),
-    notifySettings('p2p_server_notify', 'p2p', ['p2p_server'], tileScope),
-    statusAction('p2p_server_status', 'p2p', ['p2p_server'], ctx => {
-      const t = serverOf(ctx)
-      return t ? P2pRoom.open(identity(), t.v.id) : null
-    }),
-    {
-      id: 'p2p_server_invite',
-      title: 'Invite People',
-      icon: UserPlus,
-      ...onServer,
-      order: 200,
-      available: ctx => {
-        const t = serverOf(ctx)
-        return !!t && can(t.v, P.Invite)
-      },
-      run: ctx => {
-        const t = serverOf(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'server_invite', room: t.v.id })
-      },
-    },
-    {
-      id: 'p2p_reports_open',
-      title: 'Reports',
-      icon: Inbox,
-      ...onServer,
-      order: 215,
-      available: ctx => {
-        const t = serverOf(ctx)
-        return !!t && can(t.v, reportManagerBits(t.v.rules))
-      },
-      run: ctx => {
-        const t = serverOf(ctx)
-        if (t) openReports(P2pRoom.open(identity(), t.v.id))
-      },
-    },
-    {
-      id: 'p2p_server_settings',
-      title: 'Server Settings',
-      icon: Settings,
-      ...onServer,
-      order: 210,
-      available: ctx => serverOf(ctx)?.v.me === 'join',
-      run: ctx => {
-        const t = serverOf(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'server_settings', room: t.v.id })
-      },
-    },
     {
       id: 'p2p_server_automations_device',
       title: 'Run automations on this device',
@@ -289,19 +140,6 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = serverOf(ctx)
         if (t) identity().p2p.openDialog({ kind: 'automation_device', room: t.v.id })
-      },
-    },
-    {
-      id: 'p2p_server_profile',
-      title: 'Edit Server Profile',
-      icon: IdCard,
-      scope: 'p2p',
-      targets: ['p2p_server', 'p2p_member'],
-      order: 215,
-      available: ctx => profileRoom(ctx) !== null,
-      run: ctx => {
-        const room = profileRoom(ctx)
-        if (room) identity().p2p.openDialog({ kind: 'server_profile', room })
       },
     },
     {
@@ -394,72 +232,11 @@ export const peerServer = identityActions(identity => {
       },
     },
     {
-      id: 'p2p_server_frames',
-      title: 'Widgets',
-      keywords: ['embed', 'frame', 'iframe', 'bridge'],
-      icon: AppWindow,
-      ...onServer,
-      order: 223,
-      available: ctx => {
-        const t = serverOf(ctx)
-        const bridge = identity().useP2p.getState().bridge
-        return !!t && !!bridge && can(t.v, P.ManageServer) && t.v.bridgesIn.includes(bridge.ik)
-      },
-      run: ctx => {
-        const t = serverOf(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'server_settings', room: t.v.id, tab: 'visitors' })
-      },
-    },
-    {
-      id: 'p2p_server_copy_id',
-      title: 'Copy Server ID',
-      ...onServer,
-      order: 300,
-      available: ctx => serverOf(ctx) !== null,
-      run: ctx => {
-        const t = serverOf(ctx)
-        if (t) void copyText(t.v.id)
-      },
-    },
-    {
-      id: 'p2p_server_remove_from_folder',
-      title: 'Remove from folder',
-      ...onServer,
-      order: 310,
-      available: ctx => (serverOf(ctx)?.folder ?? null) !== null,
-      run: ctx => {
-        const t = serverOf(ctx)
-        if (t) identity().p2pRail.move(t.v.id, t.at + 1)
-      },
-    },
-    {
-      id: 'p2p_server_leave',
-      title: 'Leave Server',
-      icon: LogOut,
-      danger: true,
-      ...onServer,
-      order: 800,
-      available: ctx => {
-        const m = serverOf(ctx)?.v.me
-        return m === 'join' || m === 'invite'
-      },
-      run: ctx => {
-        const t = serverOf(ctx)
-        if (!t) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'Leave Server',
-          body: `Leave ${ctx.acct.store.getState().streamer ? 'this server' : t.v.name}? Someone who can invite has to let you in again.`,
-          confirm: 'Leave',
-          action: identity().inIdentity(() => void identity().p2pServer.leave(t.v.id)),
-        })
-      },
-    },
-    {
       id: 'p2p_server_remove',
       title: 'Remove from this device',
       danger: true,
       ...onServer,
-      order: 800,
+      order: 950,
       available: ctx => {
         const t = serverOf(ctx)
         return !!t && t.v.me !== 'join' && t.v.me !== 'invite'
@@ -1076,10 +853,6 @@ export const peerServer = identityActions(identity => {
 
   const p2pServerActions: Action[] = [
     ...serverActions,
-    ...pauseActions('p2p_server', 'p2p', ['p2p_server'], ctx => {
-      const t = serverOf(ctx)
-      return t ? P2pRoom.open(identity(), t.v.id) : null
-    }),
     ...memberActions,
     ...webhookActions,
     ...outWebhookActions,

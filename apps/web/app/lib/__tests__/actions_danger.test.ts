@@ -56,7 +56,6 @@ const PLAIN: Record<string, string> = {
   card_forget: 'takes a card off your own Home; it comes back when you visit the place',
   visited_room_remove:
     'takes a published P2P server off your own rail; it comes back when you open its link',
-  p2p_server_remove_from_folder: 'moves a P2P server out of a folder on your own rail',
   role_up: 'moves a role one step; a move that takes rights away asks first',
   role_down: 'moves a role one step; a move that takes rights away asks first',
   role_show_up: 'changes where a role shows; Show Lower puts it back',
@@ -126,9 +125,7 @@ test('the actions marked as danger', () => {
     'p2p_contact_block',
     'p2p_contact_remove',
     'p2p_server_unpublish',
-    'p2p_server_leave',
     'p2p_server_remove',
-    'p2p_server_pause_invites',
     'p2p_member_send_to_waiting_room',
     'p2p_member_kick',
     'p2p_member_profile_reset',

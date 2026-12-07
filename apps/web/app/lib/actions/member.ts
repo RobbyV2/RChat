@@ -258,7 +258,7 @@ export const memberActions: Action[] = [
   },
   {
     id: 'member_profile_self',
-    title: 'Edit server profile',
+    title: 'Edit Server Profile',
     icon: IdCard,
     ...onMemberOrAuthor,
     order: 210,

@@ -358,8 +358,8 @@ describe("a P2P server's menu (rail tile and header)", () => {
       ['Mark as read', false, CheckCheck],
       ['Mute Server', false, BellOff],
       ['Notification settings', false, null],
-      ['Server Settings', false, Settings],
       ['Edit Server Profile', false, IdCard],
+      ['Server Settings', false, Settings],
       ['Copy Server Link', false, Link],
       ['Copy Server ID', false, null],
       ['Leave Server', true, LogOut],
@@ -377,12 +377,12 @@ describe("a P2P server's menu (rail tile and header)", () => {
       'Mute Server',
       'Notification settings',
       'Create Category',
+      'Edit Server Profile',
       'Invite People',
-      'Create Separator',
       'Server Settings',
+      'Create Separator',
       'Run automations on this device',
       'Reports',
-      'Edit Server Profile',
       'Copy Server Link',
       'Copy Server ID',
       'Leave Server',
@@ -398,8 +398,8 @@ describe("a P2P server's menu (rail tile and header)", () => {
       'Mark as read',
       'Unmute Server',
       'Notification settings',
-      'Server Settings',
       'Edit Server Profile',
+      'Server Settings',
       'Copy Server Link',
       'Copy Server ID',
       'Remove from folder',
@@ -1008,7 +1008,7 @@ test('P2P server, channel, member and role rows stay out of the palette', () => 
   const added = allActions()
     .map(a => a.id)
     .filter(id => /^p2p_(server|channel|member|role|folder)_/.test(id))
-  expect(added.length).toBeGreaterThan(25)
+  expect(added.length).toBeGreaterThan(15)
   expect(added.filter(id => ids.has(id))).toEqual([])
   for (const a of allActions().filter(x => added.includes(x.id))) expect(a.scope).toBe('p2p')
 })

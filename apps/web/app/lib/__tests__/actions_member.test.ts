@@ -882,7 +882,7 @@ const profilesOn = (mode: 'all' | 'no_names' | 'off' = 'all') =>
     servers: { s: { ...s.servers.s, profiles_mode: mode } },
   }))
 
-const EDIT = 'Edit server profile'
+const EDIT = 'Edit Server Profile'
 const RESET = 'Reset server profile'
 const UNLOCK = 'Unlock server profile'
 
