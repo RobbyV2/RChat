@@ -41,7 +41,7 @@ test('a surface is a padded card around a column of its children', () => {
     'gap-(--space-md)',
     'bg-surface-container-high',
     'rounded-2xl',
-    'border',
+    'edge-outline-variant',
     'w-fit'
   )
 })
