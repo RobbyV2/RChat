@@ -1,3 +1,4 @@
+import { p2pName } from '../names'
 import { create } from 'zustand'
 import type { InboxAdapter, InboxEntry, InboxView } from '../inbox'
 import { badgeOf, groupKindsShown, type NotifyPrefs } from '../notify'
@@ -266,6 +267,7 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
   const owns = (entry: InboxEntry) => entry.adapter === id
   return {
     id,
+    actorName: entry => p2pName(entry.actor.display_name),
     canPreview: entry => {
       const p = entry.raw as PingRec
       return active() && owns(entry) && (!p.ch || app.peerVisible(useP2p.getState(), p.room, p.ch))

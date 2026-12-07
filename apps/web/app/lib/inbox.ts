@@ -1,3 +1,4 @@
+import type { P2pName } from './names'
 import type { InboxFilter, InboxItem, InboxKind, UserRef } from './types'
 import type { ViewingTarget } from './viewing'
 import { previewParts } from './invite'
@@ -53,6 +54,8 @@ export interface InboxAdapter {
   id: string
   load: (view: InboxView, cursor: string | null) => Promise<SourcePage>
   canPreview?: (entry: InboxEntry) => boolean
+  // How an entry names who it is from, where that isn't an account (a P2P key's name).
+  actorName?: (entry: InboxEntry) => P2pName
   // The room whose local viewing choice reveals a closed entry's preview.
   previewTarget?: (entry: InboxEntry) => ViewingTarget | null
   markRead: (entry: InboxEntry) => Promise<void>

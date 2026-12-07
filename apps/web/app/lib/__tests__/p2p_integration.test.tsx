@@ -30,6 +30,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, beforeAll, describe, expect, test } from 'bun:test'
 import { openDB } from 'idb'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { Name } from '../../components/name'
 import { type ReactElement } from 'react'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import type { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime'
@@ -2044,6 +2045,17 @@ describe('P2P inbox in the app', () => {
     p2pState({ enabled: true, me: BOB })
     expect(p2pMarkAll().pending).toBe(false)
     expect(markAllReadItem(peerOwner).disabled).toBe(true)
+  })
+
+  test("an entry names its sender by the room's name for them, never by the key", () => {
+    const inbox = peerOwner.inbox.adapterOf('p2p:main')!
+    const entry = {
+      actor: { username: ALICE, display_name: 'Alice' },
+    } as unknown as Parameters<NonNullable<typeof inbox.actorName>>[0]
+    const html = renderToStaticMarkup(<Name of={inbox.actorName!(entry)} />)
+    expect(html).toContain('>Alice<')
+    expect(html).toContain('streamer')
+    expect(html.includes(ALICE)).toBe(false)
   })
 
   test('without P2P the source lists nothing', async () => {

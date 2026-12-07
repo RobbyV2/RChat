@@ -246,11 +246,18 @@ function EntryRow({
           <Stack as="span" gap="3xs" place="min-w-0 flex-1">
             <Row as="span" gap="xs" align="baseline">
               <span className="min-w-0 truncate text-sm">
-                <Name
-                  of={personName(actor)}
-                  withUsername
-                  look={entry.unread ? 'font-semibold' : 'font-medium'}
-                />{' '}
+                {adapter.actorName ? (
+                  <Name
+                    of={adapter.actorName(entry)}
+                    look={entry.unread ? 'font-semibold' : 'font-medium'}
+                  />
+                ) : (
+                  <Name
+                    of={personName(actor)}
+                    withUsername
+                    look={entry.unread ? 'font-semibold' : 'font-medium'}
+                  />
+                )}{' '}
                 {isWebhookAuthor(entry.actor.username) && (
                   <>
                     <WebhookBadge />{' '}
