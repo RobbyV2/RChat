@@ -121,6 +121,12 @@ const returning = async (aliceRs: boolean) => {
     await emitOf(b)(room, 'mark', () => ({}))
   }
   const count = async (m: Member) => (await m.store.room(room))?.acount ?? 0
+  const caughtUp = async () => {
+    if ((await count(b)) !== (await count(a))) return false
+    const mine = new Set(a.servers.sumOf(room).heads)
+    const theirs = b.servers.sumOf(room).heads
+    return mine.size === theirs.length && theirs.every(id => mine.has(id))
+  }
   await pump(clock, async () => (await count(b)) === (await count(a)), 'b has them', 300)
   expect(await count(b)).toBeGreaterThanOrEqual(SYNC.wantLimit)
   await b.node.setPaused(true)
@@ -136,8 +142,8 @@ const returning = async (aliceRs: boolean) => {
     return out(l, x)
   }
   await b.node.setPaused(false)
-  await pump(clock, async () => (await count(b)) === (await count(a)), 'b caught up', 300, 60_000)
-  expect(a.servers.sumOf(room).heads).toEqual(b.servers.sumOf(room).heads)
+  await pump(clock, caughtUp, 'b caught up to the same heads', 300, 60_000)
+  expect(new Set(a.servers.sumOf(room).heads)).toEqual(new Set(b.servers.sumOf(room).heads))
   return { asked }
 }
 
