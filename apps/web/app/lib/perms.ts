@@ -179,6 +179,9 @@ export interface PermsModule {
   content_poll_results_visible(setting: string, closed: boolean, voted: boolean): boolean
   content_upload_lifetime(stored: number | undefined, capDays: number): number | undefined
   content_hook_events(): string
+  content_reaction_key(text: string): string | undefined
+  content_reactions_max(): number
+  content_reaction_takes(distinct: number, has: boolean): boolean
   notify_resolve(
     direct: boolean,
     own: number,

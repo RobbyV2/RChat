@@ -1,4 +1,4 @@
-use rchat_content::{expiry::UploadExpiry, hooks, links, mentions, polls};
+use rchat_content::{expiry::UploadExpiry, hooks, links, mentions, polls, reactions};
 use wasm_bindgen::prelude::*;
 
 // Use the platform URL parser on both sides. The browser already provides the URL standard's
@@ -57,6 +57,24 @@ pub fn content_upload_lifetime(stored: Option<f64>, cap_days: u32) -> Option<f64
     choice
         .lifetime(i64::from(cap_days))
         .map(|seconds| seconds as f64)
+}
+
+/// The stored form of a reaction, or undefined when `text` is not one emoji.
+#[wasm_bindgen]
+pub fn content_reaction_key(text: &str) -> Option<String> {
+    reactions::key(text)
+}
+
+/// Distinct emojis one message can carry.
+#[wasm_bindgen]
+pub fn content_reactions_max() -> usize {
+    reactions::REACTIONS_MAX
+}
+
+/// Whether a message carrying `distinct` emojis takes one more, or one it `has` already.
+#[wasm_bindgen]
+pub fn content_reaction_takes(distinct: usize, has: bool) -> bool {
+    reactions::takes(distinct, has)
 }
 
 #[wasm_bindgen]

@@ -1,7 +1,7 @@
 import { sha256 } from '../crypto/hash'
 import type { RichEmbed } from '../types'
 import { isRecord } from '../bytes'
-import { looksLikeEmoji } from '../emoji'
+import { reactionKey } from '../reactions'
 import {
   b64u,
   bytesOf,
@@ -188,7 +188,6 @@ export const LIMITS = {
   body: 4000,
   prev: 10,
   mentions: 20,
-  reactKey: 32,
   name: 64,
   // Files per message, and the content size a message with files may reach (thumbnails).
   att: 50,
@@ -349,13 +348,12 @@ const isMentions = (x: unknown): x is string[] =>
   new Set(x).size === x.length &&
   x.every(isKeyId)
 
-const reactKeyOk = (x: unknown): x is string =>
-  typeof x === 'string' && x.length > 0 && utf8(x).length <= LIMITS.reactKey
+const reactKeyOk = (x: unknown): x is string => typeof x === 'string' && x.length > 0
 
 // Any short key is admitted (versions must agree), but only an emoji shows: a chip, a ping, a
 // notification. Others are inert.
 export const shownReaction = (c: unknown) =>
-  isRecord(c) && typeof c.key === 'string' && looksLikeEmoji(c.key)
+  isRecord(c) && typeof c.key === 'string' && reactionKey(c.key) !== null
 
 // The content kinds about another event (`target`): edits, redactions, reactions and pins.
 export const TARGETED: readonly string[] = [

@@ -254,9 +254,9 @@ describe('event validation', () => {
       'content',
     ],
     [
-      'reaction key too long',
+      'reaction key that is no emoji, kept but inert',
       () => craft(alice, room, 'react', { target: id64, key: '🙂'.repeat(9), on: true }),
-      'content',
+      'ok',
     ],
     [
       'reaction key ok',
@@ -738,6 +738,15 @@ describe('P2P DMs', () => {
     const expected = [{ key: '❤️', count: 2, me: true, first: 2, by: ['ME', 'B'] }]
     expect(reactionsOf(hearts, me)).toEqual(expected)
     expect(reactionsOf(hearts.reverse(), me)).toEqual(expected)
+    // The rules of hosted reactions: any one emoji up to 64 bytes, at most 20 on a message.
+    const kiss = '\u{1f469}\u{1f3fb}\u200d\u2764\ufe0f\u200d\u{1f48b}\u200d\u{1f468}\u{1f3ff}'
+    expect(reactionsOf([rec('react', 'B', 20, { target: 'm', key: kiss, on: true })], me)).toEqual([
+      { key: kiss, count: 1, me: false, first: 20, by: ['B'] },
+    ])
+    const many = [...'🍎🍐🍊🍋🍌🍉🍇🍓🫐🍈🍒🍑🥭🍍🥥🥝🍅🍆🥑🥦🥬🥒'].map((key, i) =>
+      rec('react', 'B', 30 + i, { target: 'm', key, on: true })
+    )
+    expect(reactionsOf(many, me)).toHaveLength(20)
   })
 
   test('outbox: pending while the other side is away, delivered when it is back', async () => {

@@ -99,7 +99,6 @@ rchat-crypto = { path = "../../crates/crypto", features = ["pem"] }
 base64 = "0.22"
 ring = "0.17"
 regex = "1"
-emojis = "0.9.1"
 # Stored username keys are made with these four (api/names.rs): raise names::KEY_VERSION when one changes.
 unicode-security = "=0.1.2"
 caseless = "=0.2.2"

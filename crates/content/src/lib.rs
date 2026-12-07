@@ -6,6 +6,7 @@ pub mod hooks;
 pub mod links;
 pub mod mentions;
 pub mod polls;
+pub mod reactions;
 pub mod spoilers;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

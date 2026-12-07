@@ -7059,7 +7059,6 @@ dependencies = [
  "clap",
  "dotenvy",
  "ed25519-dalek 2.2.0",
- "emojis",
  "futures-util",
  "hashbrown 0.16.1",
  "hex",

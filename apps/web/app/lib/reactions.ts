@@ -1,11 +1,12 @@
 import { nameWithUsername } from './display_name'
 import { shortcodeOf, type Emoji, type EmojiPrefs } from './emoji'
+import { notAName } from './names'
+import { sharedRules } from './perms'
 import type { Message, Reaction, ServerDetail, UserRef } from './types'
 import { emojiKey, sameEmoji } from './reaction_key'
 
 export { emojiKey, sameEmoji }
 
-export const REACTIONS_MAX = 20
 const NAMES_SHOWN = 10
 
 const EMPTY: Reaction[] = []
@@ -62,22 +63,31 @@ export function withReaction(
 export const reacted = (m: Message, emoji: string) =>
   m.reactions?.some(r => r.me && sameEmoji(r.emoji, emoji)) === true
 
-// Adding a new emoji past the per-message cap would be refused by the server.
+// The stored form of a reaction, or null when `text` is not one emoji; the server and the P2P
+// rooms take only these.
+export const reactionKey = (text: string) => sharedRules().content_reaction_key(text) ?? null
+
+// Adding a new emoji past the per-message cap is refused on both sides.
 export const canAddEmoji = (m: Message, emoji: string) => {
   const list = m.reactions ?? EMPTY
-  return list.some(r => sameEmoji(r.emoji, emoji)) || list.length < REACTIONS_MAX
+  return sharedRules().content_reaction_takes(
+    list.length,
+    list.some(r => sameEmoji(r.emoji, emoji))
+  )
 }
 
 export const reactionsFullFor = (list: readonly { key: string }[], emoji: string) =>
-  list.length >= REACTIONS_MAX && !list.some(r => sameEmoji(r.key, emoji))
+  !sharedRules().content_reaction_takes(list.length, list.some(r => sameEmoji(r.key, emoji)))
 
 // A channel where the viewer may read but not send: no new reactions, own ones can go.
 export const readOnly = (detail: ServerDetail | undefined, channelId: number | null) =>
   channelId !== null && (detail?.read_only?.includes(channelId) ?? false)
 
-export const reactionsFull = (m: Message) => (m.reactions?.length ?? 0) >= REACTIONS_MAX
+export const reactionsFull = (m: Message) =>
+  !sharedRules().content_reaction_takes(m.reactions?.length ?? 0, false)
 
-export const FULL_TITLE = `This message has ${REACTIONS_MAX} reactions already`
+export const fullTitle = () =>
+  notAName(`This message has ${sharedRules().content_reactions_max()} reactions already`)
 
 export const reactorKey = (messageId: number, emoji: string) => `${messageId}:${emojiKey(emoji)}`
 

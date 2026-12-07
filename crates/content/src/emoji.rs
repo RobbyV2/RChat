@@ -1,12 +1,23 @@
-pub(crate) fn canonical(text: &str) -> Option<String> {
-    if text.is_empty() || text.len() > 64 {
-        return None;
+use crate::reactions::EMOJI_MAX_BYTES;
+
+/// The fully-qualified sequence of `text` when it is exactly one emoji of the Unicode list.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn known(text: &str) -> Option<&'static str> {
+    match text.is_empty() || text.len() > EMOJI_MAX_BYTES {
+        true => None,
+        false => emojis::get(text).map(|emoji| emoji.as_str()),
     }
+}
+
+pub(crate) fn canonical(text: &str) -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
-    return emojis::get(text).map(|emoji| emoji.as_str().to_owned());
+    return known(text).map(str::to_owned);
 
     #[cfg(target_arch = "wasm32")]
     {
+        if text.is_empty() || text.len() > EMOJI_MAX_BYTES {
+            return None;
+        }
         let trie = zerotrie::ZeroTriePerfectHash::from_bytes(include_bytes!(concat!(
             env!("OUT_DIR"),
             "/emoji_spellings.trie"

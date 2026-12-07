@@ -1,4 +1,5 @@
 import { lessDmPings, withCount } from './inbox'
+import { sharedRules } from '../perms'
 import { sha256 } from '../crypto/hash'
 import { time } from '../platform/time'
 import {
@@ -31,7 +32,7 @@ import { latestPreview, previewChoice, type PreviewChoice } from './preview_visi
 import { withAlts } from '../alt_text'
 import { removalProblem, visibleCards, type PeerEmbeds } from './embed_removal'
 import type { RichEmbed } from '../types'
-import { emojiKey, FULL_TITLE, REACTIONS_MAX, reactionsFullFor, sameEmoji } from '../reactions'
+import { emojiKey, FULL_TITLE, reactionsFullFor, sameEmoji } from '../reactions'
 import { b64u, concat, utf8 } from './canonical'
 import {
   aimedAt,
@@ -276,8 +277,7 @@ export const reactionsOf = (
     if (r.type !== type || r.redacted || !r.wire.c || !shownReaction(r.wire.c)) continue
     if (type === 'line_react' && !checkContent(type, r.wire.c)) continue
     const c = r.wire.c as ReactContent
-    const k = `${r.sender}
-${emojiKey(c.key)}`
+    const k = `${r.sender}\n${emojiKey(c.key)}`
     const cur = latest.get(k)
     if (!cur || newer(r, cur)) latest.set(k, r)
   }
@@ -300,7 +300,7 @@ ${emojiKey(c.key)}`
   }
   return [...chips.values()]
     .sort((a, b) => a.first - b.first || (a.key < b.key ? -1 : 1))
-    .slice(0, REACTIONS_MAX)
+    .slice(0, sharedRules().content_reactions_max())
 }
 
 // The latest pin event for a message, either member's.

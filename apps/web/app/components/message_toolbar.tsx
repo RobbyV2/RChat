@@ -10,7 +10,7 @@ import {
 import { MoreHorizontal, SmilePlus, type LucideIcon } from 'lucide-react'
 import { useChat } from '../lib/place/use_chat'
 import type { Message } from '../lib/types'
-import { FULL_TITLE, canAddEmoji, reacted, reactionsFull } from '../lib/reactions'
+import { fullTitle, canAddEmoji, reacted, reactionsFull } from '../lib/reactions'
 import { keptWhenTight, toolbarFit } from '../lib/toolbar_fit'
 import { EmojiPicker, useTopEmojis } from './emoji_picker'
 import { useShownReactions } from './reactions'
@@ -152,7 +152,7 @@ export function MessageToolbar({
                     }}
                     glyph={e}
                     label={notAName(`React with ${e}`)}
-                    tooltip={blocked ? FULL_TITLE : `React with ${e}`}
+                    tooltip={blocked ? fullTitle() : notAName(`React with ${e}`)}
                     shape="square"
                     pressed={reacted(m, e)}
                   />
@@ -163,7 +163,7 @@ export function MessageToolbar({
           <IconButton
             icon={SmilePlus}
             label="Add reaction"
-            tooltip={full ? FULL_TITLE : 'Add reaction'}
+            tooltip={full ? fullTitle() : 'Add reaction'}
             ref={addRef}
             aria-disabled={full || undefined}
             aria-expanded={open}

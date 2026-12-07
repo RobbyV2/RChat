@@ -9,7 +9,7 @@ import { SmilePlus } from 'lucide-react'
 import { useMask, useStore } from '../lib/store'
 import type { Message, Reaction, UserRef } from '../lib/types'
 import {
-  FULL_TITLE,
+  fullTitle,
   canAddEmoji,
   reactionsFull,
   emojiCode,
@@ -167,7 +167,7 @@ export function AddReactionChip({ m }: { m: Message }) {
       <IconButton
         icon={SmilePlus}
         label="Add reaction"
-        tooltip={full ? FULL_TITLE : 'Add reaction'}
+        tooltip={full ? fullTitle() : 'Add reaction'}
         ref={ref}
         data-add-reaction=""
         aria-haspopup="dialog"
@@ -361,7 +361,7 @@ export function QuickReactions({ m: stored, anchor }: { m: Message; anchor: HTML
             }}
             glyph={e}
             label={notAName(`React with ${e}`)}
-            tooltip={blocked ? FULL_TITLE : `React with ${e}`}
+            tooltip={blocked ? fullTitle() : notAName(`React with ${e}`)}
             tone="tonal"
             size="xl"
             pressed={on}
@@ -371,7 +371,7 @@ export function QuickReactions({ m: stored, anchor }: { m: Message; anchor: HTML
       <IconButton
         icon={SmilePlus}
         label="Add reaction"
-        tooltip={full ? FULL_TITLE : 'Add reaction'}
+        tooltip={full ? fullTitle() : 'Add reaction'}
         aria-disabled={full || undefined}
         onClick={() => {
           if (full) return

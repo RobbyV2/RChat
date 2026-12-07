@@ -20,11 +20,8 @@ use crate::db::{Db, User};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
-/// Longest accepted reaction in UTF-8 bytes (the longest emoji the picker offers, a kiss with
-/// two skin tones, takes 35).
-pub const EMOJI_MAX_BYTES: usize = 64;
 /// Distinct emojis one message can carry.
-pub const REACTIONS_MAX: i64 = 20;
+pub const REACTIONS_MAX: i64 = rchat_content::reactions::REACTIONS_MAX as i64;
 const REACTORS_MAX: i64 = 100;
 
 /// One emoji on a message.
@@ -53,10 +50,7 @@ pub struct ReactorsQuery {
 /// tones, ZWJ sequences, keycaps and flags included): its fully-qualified sequence, so U+2764 and
 /// U+2764 U+FE0F (red heart) are the same reaction.
 pub fn canonical_emoji(text: &str) -> Option<&'static str> {
-    match text.is_empty() || text.len() > EMOJI_MAX_BYTES {
-        true => None,
-        false => emojis::get(text).map(|e| e.as_str()),
-    }
+    rchat_content::reactions::stored(text)
 }
 
 fn check_emoji(emoji: &str) -> Result<&'static str, ApiError> {

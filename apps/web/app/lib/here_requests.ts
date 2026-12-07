@@ -14,7 +14,6 @@ import {
 import type { AccountSession } from './client/session'
 import { MESSAGE_TIMER_OPTIONS, TIMER_RULE } from './disappearing'
 import { validTimerSetting } from './message_timer'
-import { looksLikeEmoji } from './emoji'
 import type { HereRequest, HereResult } from './here_request'
 import type { PlaceTarget } from './message_links'
 import { hasInviteCode, INVITE_POST_TEXT } from './p2p/flows'
@@ -27,7 +26,7 @@ import { changeHere, hereAt, jumpHere, sendHere, type HereAt, type HereRow } fro
 import { invites } from './place/invites'
 import { publishIn } from './place/following'
 import { inDm } from './place/place'
-import { canAddEmoji, reacted, FULL_TITLE } from './reactions'
+import { canAddEmoji, reacted, fullTitle, reactionKey } from './reactions'
 import { charCount, SLOWMODE_MAX } from './rules'
 import { slowModeRefusal } from './slowmode'
 
@@ -199,12 +198,12 @@ function chatCommands(at: HereAt): Command[] {
       target: last,
       allowed: (fresh, row) => !!row && !fresh.guest && fresh.flags(row).canReact,
       check: (value, _fresh, row) =>
-        !looksLikeEmoji(value.trim())
+        reactionKey(value.trim()) === null
           ? 'Choose an emoji'
           : reacted(row!.message, value.trim())
             ? 'You already reacted with this emoji'
             : !canAddEmoji(row!.message, value.trim())
-              ? FULL_TITLE
+              ? fullTitle()
               : null,
       run: async (fresh, row, value) => {
         await changeHere(fresh, row!, 'react', value.trim())
