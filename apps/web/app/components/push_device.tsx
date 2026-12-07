@@ -247,19 +247,25 @@ export function DevicePushSettings() {
               </>
             )}
             <SettingNotes>
-              {!site.enabled && <p>Your site has turned off background notifications.</p>}
+              {!site.enabled && (
+                <p className="text-xs text-on-surface-variant">
+                  Your site has turned off background notifications.
+                </p>
+              )}
               {site.enabled && native && !matchingMobile(app, site.mobile) && (
-                <p>This site has not enabled notifications for the installed mobile app.</p>
+                <p className="text-xs text-on-surface-variant">
+                  This site has not enabled notifications for the installed mobile app.
+                </p>
               )}
               {allowed === 'denied' && (
-                <p>
+                <p className="text-xs text-on-surface-variant">
                   {native
                     ? 'Allow notifications in your phone’s app settings.'
                     : 'Allow notifications in your browser’s site settings to receive them here.'}
                 </p>
               )}
               {device?.enabled && (!allowsSealedPreviews(site) || streamer || native) && (
-                <p>
+                <p className="text-xs text-on-surface-variant">
                   {native
                     ? 'The app shows notifications without message text.'
                     : streamer
@@ -269,7 +275,11 @@ export function DevicePushSettings() {
                         : 'Your site has turned off message previews.'}
                 </p>
               )}
-              {error && <p role="alert">{error}</p>}
+              {error && (
+                <p role="alert" className="text-xs text-error">
+                  {error}
+                </p>
+              )}
               {error && device?.enabled && (
                 <LinkButton
                   disabled={busy}

@@ -1,13 +1,13 @@
 'use client'
 
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import { SLOWMODE_MAX } from '../lib/rules'
 import { CUSTOM, SLOWMODE_PRESETS, customSeconds, isPreset, slowLabel } from '../lib/slowmode'
 import { restrictionItems, type RestrictKey } from '../lib/channel_access'
 import { hasBit } from '../lib/perms'
-import type { Space } from '../lib/layout'
+import { ROW_INSET, type Space } from '../lib/layout'
 import { Button, SwitchRow } from './controls'
-import { Row, Surface } from './layout'
+import { Inset, Row, Stack } from './layout'
 import { colorSwatchCls, fieldCls, smallFieldCls } from './ui'
 import { type Said } from '../lib/names'
 
@@ -41,12 +41,86 @@ export function SettingSwitch<const L extends string, const H extends string = n
 }
 
 // What sits under a setting (its notes, a choice), set in like the setting's label: in a box with
-// a switch's own inset.
+// a switch row's own inset. A control with its own label (a slider) sits in one too.
 export function SettingNotes({ gap = 'sm', children }: { gap?: Space; children: ReactNode }) {
+  return <Keyline gap={gap}>{children}</Keyline>
+}
+
+// Whether a box is already set in to the line the titles of a page start on.
+const OnKeyline = createContext(false)
+
+// Sets its children in like a switch row's text, once: inside another such box it adds no room,
+// so a setting placed in the notes of another lines up with them.
+function Keyline({ gap, children }: { gap: Space; children: ReactNode }) {
+  const on = useContext(OnKeyline)
   return (
-    <Surface pad="sm" inset="bar" tone="plain" gap={gap}>
-      {children}
-    </Surface>
+    <OnKeyline value>
+      {on ? (
+        <Stack gap={gap}>{children}</Stack>
+      ) : (
+        <Inset {...ROW_INSET} gap={gap}>
+          {children}
+        </Inset>
+      )}
+    </OnKeyline>
+  )
+}
+
+// One setting as a row, inset like a switch row so that the titles of a page start on one line:
+// its title and the line under it (`end` beside them, a button), then its `control` (chips, a
+// field) and its `notes`, one step of the scale apart. `rows` are controls that are rows
+// themselves (radios, checks), under the title at their own inset, with the notes under them.
+// `htmlFor` makes the title the label of the field it names.
+export function SettingRow({
+  title,
+  line,
+  htmlFor,
+  end,
+  control,
+  rows,
+  notes,
+}: {
+  title: ReactNode
+  line?: ReactNode
+  htmlFor?: string
+  end?: ReactNode
+  control?: ReactNode
+  rows?: ReactNode
+  notes?: ReactNode
+}) {
+  const words = (
+    <>
+      <span className="text-sm text-on-surface">{title}</span>
+      {line && <span className="text-xs text-on-surface-variant">{line}</span>}
+    </>
+  )
+  const text = end ? (
+    <Stack as="span" gap="none" place="min-w-40 flex-1">
+      {words}
+    </Stack>
+  ) : (
+    <Stack as="span" gap="none">
+      {words}
+    </Stack>
+  )
+  const named = htmlFor === undefined ? text : <label htmlFor={htmlFor}>{text}</label>
+  return (
+    <Stack gap="none">
+      <Keyline gap="sm">
+        {end ? (
+          <Row gap="sm" wrap>
+            {named}
+            {end}
+          </Row>
+        ) : (
+          named
+        )}
+        {control}
+        {rows === undefined && notes}
+      </Keyline>
+      {rows}
+      {rows !== undefined && notes && <Keyline gap="sm">{notes}</Keyline>}
+    </Stack>
   )
 }
 

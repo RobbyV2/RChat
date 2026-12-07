@@ -812,9 +812,9 @@ function StatusSection() {
   const setAppearOffline = useStore(s => s.setAppearOffline)
   if (appearOffline === undefined) return null
   return (
-    <PageRow id="user_status">
-      <section>
-        <p className={sectionCls}>Status</p>
+    <section>
+      <p className={sectionCls}>Status</p>
+      <PageRow id="user_status">
         <SettingSwitch
           label="Appear offline"
           value={appearOffline}
@@ -826,8 +826,8 @@ function StatusSection() {
           </p>
           <ServerStatuses />
         </SettingNotes>
-      </section>
-    </PageRow>
+      </PageRow>
+    </section>
   )
 }
 

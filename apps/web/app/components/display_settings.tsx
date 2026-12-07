@@ -20,6 +20,7 @@ import { COMPACT_TIME, compactTimeCls, groupPadCls } from './grouped_row'
 import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
 import { PageGroups, PageRow } from './settings_page'
+import { SettingNotes } from './settings_fields'
 import { Choice } from './friends'
 import { useMotionAllowed } from '../lib/motion/use_motion'
 
@@ -149,15 +150,15 @@ export function DisplaySection() {
   return (
     <Stack as="section" gap="lg">
       <PageRow id="user_display_preview">
-        <Stack gap="sm">
+        <SettingNotes>
           <DisplayPreview />
           <p className="text-xs text-on-surface-variant">
             These settings are kept on this device for every account on it.
           </p>
-        </Stack>
+        </SettingNotes>
       </PageRow>
       <PageRow id="user_display_zoom">
-        <Stack gap="sm">
+        <SettingNotes>
           <Slider
             label="Zoom"
             shown={percent(d.zoom)}
@@ -178,29 +179,33 @@ export function DisplaySection() {
               Reset zoom
             </Button>
           </Row>
-        </Stack>
+        </SettingNotes>
       </PageRow>
       <PageRow id="user_display_text">
-        <Slider
-          label="Message text"
-          shown={`${d.text} px`}
-          min={TEXT.min}
-          max={TEXT.max}
-          step={TEXT.step}
-          value={d.text}
-          onChange={text => change({ text })}
-        />
+        <SettingNotes>
+          <Slider
+            label="Message text"
+            shown={`${d.text} px`}
+            min={TEXT.min}
+            max={TEXT.max}
+            step={TEXT.step}
+            value={d.text}
+            onChange={text => change({ text })}
+          />
+        </SettingNotes>
       </PageRow>
       <PageRow id="user_display_spacing">
-        <Slider
-          label="Space between message groups"
-          shown={`${GAP_PX[d.gap]} px`}
-          min={0}
-          max={GAPS.length - 1}
-          step={1}
-          value={gap}
-          onChange={i => change({ gap: GAPS[i] })}
-        />
+        <SettingNotes>
+          <Slider
+            label="Space between message groups"
+            shown={`${GAP_PX[d.gap]} px`}
+            min={0}
+            max={GAPS.length - 1}
+            step={1}
+            value={gap}
+            onChange={i => change({ gap: GAPS[i] })}
+          />
+        </SettingNotes>
       </PageRow>
       <PageRow id="user_display_compact">
         <Stack gap="none">
@@ -310,16 +315,18 @@ export function DisplaySection() {
         />
       </PageRow>
       <PageRow id="user_display_saturation">
-        <Slider
-          label="Saturation"
-          shown={percent(d.saturation)}
-          hint="Lower makes the app's colors grayer. Error colors stay."
-          min={SATURATION.min}
-          max={SATURATION.max}
-          step={SATURATION.step}
-          value={d.saturation}
-          onChange={saturation => change({ saturation })}
-        />
+        <SettingNotes>
+          <Slider
+            label="Saturation"
+            shown={percent(d.saturation)}
+            hint="Lower makes the app's colors grayer. Error colors stay."
+            min={SATURATION.min}
+            max={SATURATION.max}
+            step={SATURATION.step}
+            value={d.saturation}
+            onChange={saturation => change({ saturation })}
+          />
+        </SettingNotes>
       </PageRow>
       <PageRow id="user_display_gifs">
         <GifChoice />

@@ -31,8 +31,8 @@ import {
 import { useStore } from '../../lib/store'
 import type { SiteSettings, SiteSettingsPatch } from '../../lib/types'
 import { PageGroups, PageRow } from '../settings_page'
-import { SettingSwitch } from '../settings_fields'
-import { Button, IconButton, RadioRow } from '../controls'
+import { SettingNotes, SettingRow, SettingSwitch } from '../settings_fields'
+import { Button, CheckRow, IconButton, RadioRow } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
 import { ConfigTrouble, useConfigStore, useControl, usePinned } from './config_state'
@@ -48,19 +48,14 @@ const patchOf = (key: string, value: unknown) => ({ [key]: value }) as SiteSetti
 // A line under a switch, inset like the switch's own text.
 function Note({ children }: { children: ReactNode }) {
   return (
-    <Surface tone="plain" pad="sm" inset="bar">
+    <SettingNotes>
       <p className="text-xs text-on-surface-variant">{children}</p>
-    </Surface>
+    </SettingNotes>
   )
 }
 
-function RowText({ row, id }: { row: AdminRow; id?: string }) {
-  return (
-    <Stack as="span" id={id} gap="none">
-      <span className="text-sm">{row.label}</span>
-      <span className="text-xs text-on-surface-variant">{row.line}</span>
-    </Stack>
-  )
+function Line({ children }: { children: ReactNode }) {
+  return <p className="text-xs break-words text-on-surface-variant">{children}</p>
 }
 
 const optionsOf = (row: ChoiceRow, settings: SiteSettings): RowOption[] =>
@@ -74,39 +69,44 @@ function ChoiceControl({ row }: { row: ChoiceRow }) {
   const value = String(settingOf(settings, row.key) ?? '')
   const options = optionsOf(row, settings)
   const set = (v: string) => void updateSettings(patchOf(row.key, v))
+  const note = row.note ? <Line>{row.note}</Line> : undefined
+  if (row.list)
+    return (
+      <SettingRow
+        title={row.label}
+        line={row.line}
+        rows={
+          <Stack role="radiogroup" aria-label={row.label} gap="none">
+            {options.map(o => (
+              <RadioRow
+                key={o.value}
+                name={name}
+                checked={value === o.value}
+                disabled={pinned}
+                onChange={() => set(o.value)}
+                label={o.label}
+                line={o.line}
+              />
+            ))}
+          </Stack>
+        }
+        notes={note}
+      />
+    )
   return (
-    <Surface tone="plain" pad="sm" gap="xs">
-      <RowText row={row} />
-      {row.list ? (
-        <Stack role="radiogroup" aria-label={row.label} gap="none">
-          {options.map(o => (
-            <RadioRow
-              key={o.value}
-              name={name}
-              checked={value === o.value}
-              disabled={pinned}
-              onChange={() => set(o.value)}
-              label={o.label}
-              line={o.line}
-            />
-          ))}
-        </Stack>
-      ) : (
+    <SettingRow
+      title={row.label}
+      line={row.line}
+      control={
+        <Chips label={row.label} value={value} options={options} onChange={set} disabled={pinned} />
+      }
+      notes={
         <>
-          <Chips
-            label={row.label}
-            value={value}
-            options={options}
-            onChange={set}
-            disabled={pinned}
-          />
-          <p className="text-xs text-on-surface-variant">
-            {options.find(o => o.value === value)?.line}
-          </p>
+          <Line>{options.find(o => o.value === value)?.line}</Line>
+          {note}
         </>
-      )}
-      {row.note && <p className="text-xs text-on-surface-variant">{row.note}</p>}
-    </Surface>
+      }
+    />
   )
 }
 
@@ -128,11 +128,7 @@ function NumberControl({ row }: { row: NumberRow }) {
   const valid =
     text.trim() !== '' && Number.isInteger(value) && value >= row.min && value <= row.max
   return (
-    <Surface
-      as="form"
-      tone="plain"
-      pad="sm"
-      gap="xs"
+    <form
       onSubmit={e => {
         e.preventDefault()
         if (!valid) return setError(`Enter ${row.min} to ${row.max} ${row.unit}.`)
@@ -143,33 +139,37 @@ function NumberControl({ row }: { row: NumberRow }) {
         askConfirm({ title: 'Lower the Limit', body: warning, confirm: 'Save', action: save })
       }}
     >
-      <label htmlFor={id}>
-        <RowText row={row} />
-      </label>
-      <Row as="span" gap="sm">
-        <input
-          id={id}
-          type="number"
-          inputMode="numeric"
-          min={row.min}
-          max={row.max}
-          value={text}
-          disabled={pinned}
-          onChange={e => setText(e.target.value)}
-          className={`${fieldCls} max-w-24 flex-none disabled:opacity-50`}
-        />
-        <span className="text-sm text-on-surface-variant">{row.unit}</span>
-        <Button
-          type="submit"
-          variant="filled"
-          size="md"
-          disabled={pinned || !valid || value === stored}
-        >
-          Save
-        </Button>
-      </Row>
-      <FieldError message={error} />
-    </Surface>
+      <SettingRow
+        title={row.label}
+        line={row.line}
+        htmlFor={id}
+        control={
+          <Row as="span" gap="sm">
+            <input
+              id={id}
+              type="number"
+              inputMode="numeric"
+              min={row.min}
+              max={row.max}
+              value={text}
+              disabled={pinned}
+              onChange={e => setText(e.target.value)}
+              className={`${fieldCls} max-w-24 flex-none disabled:opacity-50`}
+            />
+            <span className="text-sm text-on-surface-variant">{row.unit}</span>
+            <Button
+              type="submit"
+              variant="filled"
+              size="md"
+              disabled={pinned || !valid || value === stored}
+            >
+              Save
+            </Button>
+          </Row>
+        }
+        notes={<FieldError message={error} />}
+      />
+    </form>
   )
 }
 
@@ -178,42 +178,27 @@ function TargetChecks({ row }: { row: AdminRow }) {
   const updateSettings = useStore(s => s.updateSettings)
   const pinned = usePinned(row.key)
   return (
-    <Surface tone="plain" pad="sm" inset="bar">
+    <SettingNotes>
       <fieldset
         aria-label={row.label}
         className={settings.profanity_filter ? undefined : 'opacity-60'}
       >
-        <Surface tone="base" radius="lg" pad="md">
-          <Grid cols={2} gap="sm">
-            {PROFANITY_TARGETS.map(({ key, label }) => {
-              const locked = pinned || profanityTargetLocked(settings, key)
-              return (
-                <Row
-                  key={key}
-                  title={label}
-                  as="label"
-                  gap="sm"
-                  text="sm"
-                  look={`leading-5 pointer-coarse:min-h-11 ${locked ? 'cursor-not-allowed text-on-surface-variant' : 'text-on-surface'}`}
-                  place="min-w-0"
-                >
-                  <input
-                    type="checkbox"
-                    checked={profanityTargetOn(settings, key)}
-                    disabled={locked}
-                    onChange={e =>
-                      void updateSettings({ profanity_targets: { [key]: e.target.checked } })
-                    }
-                    className="h-4 w-4 shrink-0 accent-primary"
-                  />
-                  <span className="min-w-0 break-words">{label}</span>
-                </Row>
-              )
-            })}
+        <Surface tone="base" radius="lg" pad="2xs">
+          <Grid cols={2} gap="none">
+            {PROFANITY_TARGETS.map(({ key, label }) => (
+              <CheckRow
+                key={key}
+                title={label}
+                checked={profanityTargetOn(settings, key)}
+                disabled={pinned || profanityTargetLocked(settings, key)}
+                onChange={on => void updateSettings({ profanity_targets: { [key]: on } })}
+                label={label}
+              />
+            ))}
           </Grid>
         </Surface>
       </fieldset>
-    </Surface>
+    </SettingNotes>
   )
 }
 
@@ -256,78 +241,79 @@ function NamesControl({ row }: { row: AdminRow }) {
     void updateSettings(patchOf(row.key, next))
   }
   return (
-    <Surface tone="plain" pad="sm" gap="xs">
-      <RowText row={row} />
-      {control === null ? (
-        <p className="text-xs text-on-surface-variant">Loading</p>
-      ) : (
-        <>
-          {list.length === 0 ? (
-            <p className="text-xs text-on-surface-variant">
-              {codes ? 'No codes are blocked.' : 'Nobody is on the list.'}
-            </p>
-          ) : (
-            <Row as="ul" gap="xs" wrap>
-              {list.map((entry, i) => (
-                <Surface
-                  key={entry}
-                  as="li"
-                  row
-                  pad="md"
-                  inset="sides"
-                  gap="2xs"
-                  tone="plain"
-                  radius="full"
-                  border
-                  text="sm"
-                  place="max-w-full min-w-0"
-                >
-                  <Covered what="value" look="min-w-0 break-all">
-                    {entry}
-                  </Covered>
-                  <IconButton
-                    icon={X}
-                    label="Remove from the list"
-                    size="sm"
-                    data-icon-only
-                    disabled={pinned}
-                    onClick={() => save(removeEntry(list, i))}
-                  />
-                </Surface>
-              ))}
-            </Row>
-          )}
-          <Row
-            as="form"
-            gap="sm"
-            onSubmit={e => {
-              e.preventDefault()
-              const edit = codes ? addCodePattern(list, text) : addCreator(list, text)
-              setError(edit.error)
-              if (edit.error !== null) return
-              setText('')
-              save(edit.list)
-            }}
-          >
-            <NameInput
-              value={text}
-              disabled={pinned}
-              onChange={e => {
-                setError(null)
-                setText(e.target.value)
+    <SettingRow
+      title={row.label}
+      line={row.line}
+      control={
+        control === null ? (
+          <Line>Loading</Line>
+        ) : (
+          <Stack gap="sm">
+            {list.length === 0 ? (
+              <Line>{codes ? 'No codes are blocked.' : 'Nobody is on the list.'}</Line>
+            ) : (
+              <Row as="ul" gap="xs" wrap>
+                {list.map((entry, i) => (
+                  <Surface
+                    key={entry}
+                    as="li"
+                    row
+                    pad="md"
+                    inset="sides"
+                    gap="2xs"
+                    tone="plain"
+                    radius="full"
+                    border
+                    text="sm"
+                    place="max-w-full min-w-0"
+                  >
+                    <Covered what="value" look="min-w-0 break-all">
+                      {entry}
+                    </Covered>
+                    <IconButton
+                      icon={X}
+                      label="Remove from the list"
+                      size="sm"
+                      data-icon-only
+                      disabled={pinned}
+                      onClick={() => save(removeEntry(list, i))}
+                    />
+                  </Surface>
+                ))}
+              </Row>
+            )}
+            <Row
+              as="form"
+              gap="sm"
+              onSubmit={e => {
+                e.preventDefault()
+                const edit = codes ? addCodePattern(list, text) : addCreator(list, text)
+                setError(edit.error)
+                if (edit.error !== null) return
+                setText('')
+                save(edit.list)
               }}
-              placeholder={codes ? 'Code or prefix*' : 'Username or server:role'}
-              aria-label={codes ? 'Add a blocked invite code' : 'Add a person or role'}
-              className={`${fieldCls} disabled:opacity-50`}
-            />
-            <Button type="submit" disabled={pinned} place="shrink-0">
-              Add
-            </Button>
-          </Row>
-          <FieldError message={error} />
-        </>
-      )}
-    </Surface>
+            >
+              <NameInput
+                value={text}
+                disabled={pinned}
+                onChange={e => {
+                  setError(null)
+                  setText(e.target.value)
+                }}
+                placeholder={codes ? 'Code or prefix*' : 'Username or server:role'}
+                aria-label={codes ? 'Add a blocked invite code' : 'Add a person or role'}
+                className={`${fieldCls} disabled:opacity-50`}
+              />
+              <Button type="submit" disabled={pinned} place="shrink-0">
+                Add
+              </Button>
+            </Row>
+          </Stack>
+        )
+      }
+      notes={<FieldError message={error} />}
+    />
   )
 }
 
@@ -336,33 +322,29 @@ type LinkRow = Extract<AdminRow, { kind: 'link' }>
 function LinkControl({ row }: { row: LinkRow }) {
   const openAdmin = useStore(s => s.openAdmin)
   return (
-    <Surface tone="plain" pad="sm">
-      <Row gap="sm" wrap>
-        <span className="min-w-40 flex-1">
-          <RowText row={row} />
-        </span>
+    <SettingRow
+      title={row.label}
+      line={row.line}
+      end={
         <Button
           onClick={() => openAdmin(row.to === 'servers' ? 'servers' : 'features', null, row.key)}
           place="shrink-0"
         >
           {row.action}
         </Button>
-      </Row>
-    </Surface>
+      }
+    />
   )
 }
 
 function InfoControl({ row }: { row: AdminRow }) {
   const control = useControl(row.key)
   return (
-    <Surface tone="plain" pad="sm" gap="2xs">
-      <RowText row={row} />
-      {control && (
-        <p className="text-xs break-words text-on-surface-variant">
-          Now: {shownValue(control.value)}
-        </p>
-      )}
-    </Surface>
+    <SettingRow
+      title={row.label}
+      line={row.line}
+      notes={control && <Line>Now: {shownValue(control.value)}</Line>}
+    />
   )
 }
 
@@ -375,16 +357,10 @@ function P2pAll() {
   const { label, patch } = p2pAll(settings)
   return (
     <PageRow id="p2p_all">
-      <Surface tone="plain" pad="sm">
-        <Row gap="sm" wrap>
-          <span className="min-w-40 flex-1">
-            <Stack as="span" gap="none">
-              <span className="text-sm">All of P2P</span>
-              <span className="text-xs text-on-surface-variant">
-                Peer-to-peer, P2P attachments and P2P backups in one change.
-              </span>
-            </Stack>
-          </span>
+      <SettingRow
+        title="All of P2P"
+        line="Peer-to-peer, P2P attachments and P2P backups in one change."
+        end={
           <Button
             disabled={pinned}
             onClick={() =>
@@ -401,8 +377,8 @@ function P2pAll() {
           >
             {label}
           </Button>
-        </Row>
-      </Surface>
+        }
+      />
     </PageRow>
   )
 }
@@ -414,33 +390,35 @@ function SiteTextControl({ row }: { row: Extract<AdminRow, { kind: 'text' }> }) 
   const id = useId()
   const off = !control || control.pinned
   return (
-    <Surface
-      as="form"
-      tone="plain"
-      pad="sm"
-      gap="xs"
+    <form
       onSubmit={e => {
         e.preventDefault()
         if (draft !== null) void save(patchOf(row.key, draft)).then(() => setDraft(null))
       }}
     >
-      <label htmlFor={id}>
-        <RowText row={row} />
-      </label>
-      <input
-        id={id}
-        className={fieldCls}
-        value={draft ?? control?.value ?? ''}
-        placeholder={row.placeholder}
-        minLength={row.min}
-        maxLength={row.max}
-        onChange={e => setDraft(e.target.value)}
-        disabled={off}
+      <SettingRow
+        title={row.label}
+        line={row.line}
+        htmlFor={id}
+        control={
+          <Row gap="sm">
+            <input
+              id={id}
+              className={fieldCls}
+              value={draft ?? control?.value ?? ''}
+              placeholder={row.placeholder}
+              minLength={row.min}
+              maxLength={row.max}
+              onChange={e => setDraft(e.target.value)}
+              disabled={off}
+            />
+            <Button type="submit" disabled={off || draft === null} place="shrink-0">
+              Save
+            </Button>
+          </Row>
+        }
       />
-      <Button type="submit" disabled={off || draft === null}>
-        Save
-      </Button>
-    </Surface>
+    </form>
   )
 }
 

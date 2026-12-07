@@ -61,7 +61,17 @@ import { longPress } from './context_menu'
 import { ProfileButton } from './profile_card'
 import { PingBadge } from './ping_badge'
 import { Button, IconButton, ListRow, Chip, Tab, LinkButton, SideRow } from './controls'
-import { Dialog, fieldCls, FieldError, PanelHeader, Sentinel, useEscape, smallFieldCls } from './ui'
+import {
+  Chips,
+  Dialog,
+  fieldCls,
+  FieldError,
+  PanelHeader,
+  Sentinel,
+  useEscape,
+  smallFieldCls,
+} from './ui'
+import { SettingNotes, SettingRow } from './settings_fields'
 import { RowsSkeleton } from './skeletons'
 import { Row, Stack, Surface, Inset, Lift } from './layout'
 import { time } from '../lib/platform/time'
@@ -951,22 +961,18 @@ export function Choice<T extends string>({
   onChange: (v: T) => void
 }) {
   return (
-    <Stack gap="sm">
-      <p className="text-sm text-on-surface">{label}</p>
-      <Row role="radiogroup" aria-label={label} gap="sm" align="stretch" wrap>
-        {options.map(o => (
-          <Chip
-            key={o.value}
-            radio
-            on={value === o.value}
-            disabled={value === undefined}
-            onClick={() => onChange(o.value)}
-          >
-            {o.label}
-          </Chip>
-        ))}
-      </Row>
-    </Stack>
+    <SettingRow
+      title={label}
+      control={
+        <Chips
+          label={label}
+          value={value}
+          options={options}
+          onChange={onChange}
+          disabled={value === undefined}
+        />
+      }
+    />
   )
 }
 
@@ -1022,10 +1028,12 @@ export function PrivacyChoices() {
         options={REQUEST_POLICIES}
         onChange={friend_requests => void setPrivacy({ friend_requests })}
       />
-      <p className="text-sm text-on-surface-variant">
-        With Friends only, only friends can DM you or write in a DM you already have, and you can
-        only DM your friends.
-      </p>
+      <SettingNotes>
+        <p className="text-xs text-on-surface-variant">
+          With Friends only, only friends can DM you or write in a DM you already have, and you can
+          only DM your friends.
+        </p>
+      </SettingNotes>
       <ProfileChoiceRow />
     </Stack>
   )

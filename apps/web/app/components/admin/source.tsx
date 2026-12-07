@@ -7,7 +7,8 @@ import { patchFor, shownValue, sourceOf } from '../../lib/admin_config'
 import type { AdminRow } from '../../lib/admin_rows'
 import { useApplyConfig, useControl } from './config_state'
 import { Button, Pill } from '../controls'
-import { Row, Surface } from '../layout'
+import { ROW_INSET } from '../../lib/layout'
+import { Inset, Row } from '../layout'
 
 // One line of the note: inset like the row above it, or `flush` with the box it sits in.
 function Line({
@@ -27,11 +28,7 @@ function Line({
     </p>
   )
   if (flush) return line
-  return (
-    <Surface tone="plain" pad="sm" inset="bar">
-      {line}
-    </Surface>
-  )
+  return <Inset {...ROW_INSET}>{line}</Inset>
 }
 
 // Where a row's value comes from, under the row: pinned by the server config, the same as it,

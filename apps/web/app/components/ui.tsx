@@ -39,6 +39,7 @@ import { useLive } from '../lib/place/react'
 import { REVEAL_EVENT } from '../lib/masked_reveal'
 import { ThemeToggle } from './status_clock'
 import { Chip, IconButton } from './controls'
+import { Row } from './layout'
 import { createPortal } from 'react-dom'
 import { placePopover, type Align, type Side } from '../lib/autocomplete'
 import { placeCard, SHEET_QUERY, type Point } from '../lib/profile'
@@ -74,13 +75,13 @@ export function Chips<T extends string | number>({
   disabled,
 }: {
   label: string
-  value: T
+  value: T | undefined
   options: readonly { value: T; label: string }[]
   onChange: (v: T) => void
   disabled?: boolean
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+    <Row role="radiogroup" aria-label={label} gap="sm" wrap>
       {options.map(o => (
         <Chip
           key={String(o.value)}
@@ -92,7 +93,7 @@ export function Chips<T extends string | number>({
           {o.label}
         </Chip>
       ))}
-    </div>
+    </Row>
   )
 }
 
