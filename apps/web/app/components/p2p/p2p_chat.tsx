@@ -46,6 +46,7 @@ import { playsOn } from '../../lib/motion/play'
 import { Selectable, SelectionBar, useSelectionKeys } from '../selection'
 import { useMedia } from '../context_menu'
 import { useEscape } from '../ui'
+import { escapeMarksRead } from '../../lib/follow'
 import { threadScope } from '../../lib/p2p/app/store'
 import { RoomOnlyYou } from './only_you'
 import { RuleHiddenRow, RuleHideOffer, useRuleHidden, useSettled, useShown } from './rule_hide'
@@ -155,8 +156,12 @@ function IdentityChatBody(props: ChatBodyProps) {
   useSelectionKeys(scope, [scope, openThread], openThread)
   const selecting = useStore(s => s.selection?.scope === scope)
   const wide = useMedia('(min-width: 768px)')
-  useEscape(() => {
-    if (acct.store.getState().selection?.scope === scope) acct.store.getState().exitSelection()
+  useEscape(e => {
+    const st = acct.store.getState()
+    if (st.selection?.scope === scope) return st.exitSelection()
+    if (!escapeMarksRead(e)) return
+    if (e.shiftKey) st.askMarkAllRead(identity.p2pMarkAll())
+    else list.dismissUnread()
   }, 'stage')
   const ruleHidden = useRuleHidden(identity, chat.room, chat.ch ?? null, messages, me)
   const ruleShown = useShown()
