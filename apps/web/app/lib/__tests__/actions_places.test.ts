@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, expect, test } from 'bun:test'
-import { Bell, BellOff, CheckCheck, ExternalLink, LogOut, Trash2 } from 'lucide-react'
+import { Bell, BellOff, CheckCheck, ExternalLink, LogOut, Palette, Trash2 } from 'lucide-react'
 import { ctxFor, paletteCtx } from '../actions/ctx'
 import { registerAppActions } from '../actions/index'
 import { menuItems } from '../actions/menu'
@@ -172,7 +172,7 @@ const recorder = () => {
     'markServersRead',
     'markScopesRead',
     'muteScope',
-    'muteServers',
+    'muteScopes',
     'setNotifyLevel',
     'setNotifySuppress',
     'setPresenceChoice',
@@ -409,39 +409,44 @@ test('the notify submenu: level radios, suppress checks and mute durations', () 
 })
 
 test('a folder', async () => {
-  railState({ unread: true })
+  const inRail = { ...emptyLayout, servers: [folder, 'rchat'] }
+  railState({ unread: true, layout: inRail })
   expect(items(folderAt).map(i => [i.label, i.icon, !!i.disabled])).toEqual([
     ['Mark as read', CheckCheck, false],
     ['Mute folder', BellOff, false],
+    ['Folder color', Palette, false],
     ['Edit folder', undefined, false],
     ['Ungroup', undefined, false],
   ])
+  const scopes = [{ kind: 'server', name: 's' } as const, { kind: 'server', name: 'b' } as const]
   const out = await effects(items(folderAt))
   expect(out[0]).toEqual(['Mark as read', [['markServersRead', ['s', 'b']]]])
-  expect(out[6]).toEqual(['Until I turn it back on', [['muteServers', ['s', 'b'], 'forever']]])
-  expect(out.slice(7)).toEqual([
+  expect(out.find(([label]) => label === 'Until I turn it back on')).toEqual([
+    'Until I turn it back on',
+    [['muteScopes', scopes, 'forever']],
+  ])
+  expect(out.slice(-2)).toEqual([
     ['Edit folder', [['openDialog', { kind: 'rename_folder', id: 'f1' }]]],
     ['Ungroup', [['ungroupFolder', 'f1']]],
   ])
-  const muted = [{ kind: 'server', name: 's' } as const, { kind: 'server', name: 'b' } as const]
-  railState({ notify: muted.reduce((p, sc) => setMute(p, sc, 'forever'), EMPTY_NOTIFY) })
+  railState({
+    layout: inRail,
+    notify: scopes.reduce((p, sc) => setMute(p, sc, 'forever'), EMPTY_NOTIFY),
+  })
   const unmute = row(folderAt, 'Unmute folder')
   expect([unmute?.icon, unmute?.subtitle]).toEqual([Bell, 'Muted until you turn it back on'])
-  expect(await effects([unmute!])).toEqual([['Unmute folder', [['muteServers', ['s', 'b'], null]]]])
-  railState({ guest: true })
-  expect(labels(folderAt)).toEqual(['Mute folder', 'Edit folder', 'Ungroup'])
-  expect(labels({ kind: 'folder', folder: { ...folder, servers: [] } })).toEqual([
-    'Edit folder',
-    'Ungroup',
-  ])
-  railState({ unread: true, layout: { ...emptyLayout, servers: [folder, 'rchat'] } })
-  expect(labels(folderAt)).toEqual([
-    'Mark as read',
-    'Mute folder',
+  expect(await effects([unmute!])).toEqual([['Unmute folder', [['muteScopes', scopes, null]]]])
+  railState({ guest: true, layout: inRail })
+  expect(labels(folderAt)).toEqual(['Mute folder', 'Folder color', 'Edit folder', 'Ungroup'])
+  const empty = { ...folder, servers: [] }
+  railState({ layout: { ...emptyLayout, servers: [empty] } })
+  expect(labels({ kind: 'folder', folder: empty })).toEqual([
     'Folder color',
     'Edit folder',
     'Ungroup',
   ])
+  railState({ unread: true })
+  expect(labels(folderAt)).toEqual([])
 })
 
 test('the home button offers only mark all, dimmed when nothing is unread', async () => {

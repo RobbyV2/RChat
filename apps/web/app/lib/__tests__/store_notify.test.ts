@@ -241,10 +241,12 @@ describe('muting', () => {
     expect(scopeUnread(st(), 'c1')).toBe(true)
   })
 
+  const srv = (name: string) => ({ kind: 'server', name }) as const
+
   test('folder mute mutes every server in it', () => {
-    st().muteServers(['s', 't'], 'forever')
+    st().muteScopes([srv('s'), srv('t')], 'forever')
     expect(Object.keys(st().notifyPrefs.servers)).toEqual(['s', 't'])
-    st().muteServers(['s', 't'], null)
+    st().muteScopes([srv('s'), srv('t')], null)
     expect(st().notifyPrefs).toEqual(EMPTY_NOTIFY)
   })
 
@@ -252,7 +254,7 @@ describe('muting', () => {
     const now = Date.now()
     st().muteScope({ kind: 'server', name: 't' }, 'forever')
     st().muteScope({ kind: 'server', name: 'u' }, now + 3_600_000)
-    st().muteServers(['s', 't', 'u'], now + 900_000)
+    st().muteScopes([srv('s'), srv('t'), srv('u')], now + 900_000)
     const end = (name: string) => muteEnd(st().notifyPrefs, { kind: 'server', name }, now)
     expect([end('s'), end('t'), end('u')]).toEqual([now + 900_000, 'forever', now + 3_600_000])
   })

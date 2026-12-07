@@ -519,7 +519,7 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
     | 'setNotifyKind'
     | 'setQuietHours'
     | 'muteScope'
-    | 'muteServers'
+    | 'muteScopes'
     | 'resetNotify'
     | 'resetAllNotify'
     | 'setDesktopNotify'
@@ -660,14 +660,13 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
     setNotifySuppress: (server, which, on) =>
       saveNotify(setSuppress(get().notifyPrefs, server, which, on)),
     muteScope: (scope, until) => saveNotify(setMute(get().notifyPrefs, scope, until)),
-    muteServers: (names, until) =>
+    muteScopes: (scopes, until) =>
       saveNotify(
-        names.reduce((p, name) => {
-          const scope = { kind: 'server', name } as const
-          return until === null
-            ? setMute(p, scope, null)
-            : extendMute(p, scope, until, acct.time.now())
-        }, get().notifyPrefs)
+        scopes.reduce(
+          (p, scope) =>
+            until === null ? setMute(p, scope, null) : extendMute(p, scope, until, acct.time.now()),
+          get().notifyPrefs
+        )
       ),
     resetNotify: scope => saveNotify(resetScope(get().notifyPrefs, scope)),
     resetAllNotify: () => saveNotify(resetAllNotify(get().notifyPrefs)),

@@ -199,3 +199,37 @@ describe('the folder color action', () => {
     expect(row(target(p2pFolder(), false))).toBeNull()
   })
 })
+
+describe('a P2P folder menu', () => {
+  const labels = (t: Target) => menuItems(ctxFor(st(), t, 'menu')).map(i => i.label)
+  const item = (t: Target, label: string) =>
+    menuItems(ctxFor(st(), t, 'menu')).find(i => i.label === label)
+
+  test('has the rows of an instance folder', () => {
+    const p2p = labels(target(p2pFolder(), true))
+    expect(p2p).toEqual(['Mark as read', 'Mute folder', 'Folder color', 'Edit folder', 'Ungroup'])
+    expect(labels(target(folder()))).toEqual(p2p)
+    expect(item(target(p2pFolder(), true), 'Mark as read')?.disabled).toBe(true)
+  })
+
+  test('mutes its rooms, and edits and ungroups in the P2P rail', async () => {
+    const real = st().muteScopes
+    const muted: unknown[][] = []
+    useStore.setState({ muteScopes: (...a) => void muted.push(a) })
+    try {
+      const mute = item(target(p2pFolder(), true), 'Mute folder')
+      mute?.submenu?.find(c => c.label === 'Until I turn it back on')?.action?.()
+      await settle()
+      expect(muted).toEqual([[ROOMS.map(room => ({ kind: 'p2ps', room })), 'forever']])
+    } finally {
+      useStore.setState({ muteScopes: real })
+    }
+    item(target(p2pFolder(), true), 'Edit folder')?.action?.()
+    await settle()
+    expect(shownPeer().useP2p.getState().dialog).toEqual({ kind: 'p2p_folder', id: 'p1' })
+    item(target(p2pFolder(), true), 'Ungroup')?.action?.()
+    await settle()
+    expect(p2pFolder()).toBeUndefined()
+    expect(folder()).toEqual(F('f1'))
+  })
+})

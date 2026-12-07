@@ -753,7 +753,8 @@ export interface RChatState extends E2eeActions {
   // "Suppress @everyone and @here" / "Suppress role mentions" for a server
   setNotifySuppress: (server: NotifyServer, which: Suppress, on: boolean) => void
   muteScope: (scope: NotifyScope, until: MuteUntil | null) => void
-  muteServers: (names: string[], until: MuteUntil | null) => void
+  // Mutes each scope, never shortening a longer mute (folder mutes); null unmutes them.
+  muteScopes: (scopes: NotifyScope[], until: MuteUntil | null) => void
   resetNotify: (scope: NotifyScope) => void
   resetAllNotify: () => void
   setDesktopNotify: (on: boolean) => void

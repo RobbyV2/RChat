@@ -1,14 +1,12 @@
-// The menus of a server icon on the rail, of the previewed server's icon and of a rail folder.
+// The menus of a server icon on the rail and of the previewed server's icon.
 // Marking read, muting and leaving a server are the server's palette commands (place.ts).
 
 import { ask, sendTo } from '../asks'
-import { Bell, BellOff, CheckCheck, Flag, Inbox, UserPlus } from 'lucide-react'
+import { Flag, Inbox, UserPlus } from 'lucide-react'
 import { inviteUrl, shareLink } from '../invite'
 import { isBuiltin } from '../admin_servers'
-import { muteEnd, mutedText } from '../notify'
 import { copyText } from '../clipboard'
-import { myPerms, previewServer, serverNames, serversMarkTargets } from '../store'
-import type { RChatState } from '../store_types'
+import { myPerms, previewServer, serverNames } from '../store'
 import { Perm, hasPerm } from '../types'
 import { signedIn } from './global'
 import { mayCreateInvite } from '../perms'
@@ -16,10 +14,9 @@ import { invitePerms } from '../place/invites'
 import { openReport, openReports } from '../place/moderation'
 import { HostedServer } from '../place/place'
 import { pauseActions } from './invite_pause'
-import { muteStep, muteUntil, notifySettings } from './notify'
+import { notifySettings } from './notify'
 import { statusAction } from './status'
 import type { Action, ActionCtx } from './types'
-import { time } from '../platform/time'
 
 const COPIED = 'Invite link copied'
 
@@ -31,23 +28,7 @@ export const railServer = ({ s, target }: ActionCtx): string | null =>
 const previewed = ({ s, target }: ActionCtx): string | null =>
   target.kind === 'server' && previewServer(s) === target.server ? target.server : null
 
-// A folder of the instance servers' rail.
-const folderOf = ({ target }: ActionCtx) =>
-  target.kind === 'folder' && !target.p2p ? target.folder : null
-
-// The folder's servers, each with its own mute end (null: not muted).
-const folderMutes = (s: RChatState, servers: string[]) => {
-  const now = time().now()
-  return servers.map(name => muteEnd(s.notifyPrefs, { kind: 'server', name }, now))
-}
-
-const allMuted = (ctx: ActionCtx) => {
-  const servers = folderOf(ctx)?.servers ?? []
-  return servers.length > 0 && folderMutes(ctx.s, servers).every(e => e !== null)
-}
-
 const onServer = { scope: 'server', targets: ['server'] } as const
-const onFolder = { scope: 'server', targets: ['folder'] } as const
 
 export const serverActions: Action[] = [
   ...pauseActions('server', 'server', ['server'], ctx => {
@@ -228,73 +209,6 @@ export const serverActions: Action[] = [
     run: ctx => {
       const server = previewed(ctx)
       if (server) void copyText(server)
-    },
-  },
-  {
-    id: 'folder_mark_read',
-    title: 'Mark as read',
-    icon: CheckCheck,
-    ...onFolder,
-    order: 110,
-    available: ctx => !!ctx.s.me && !!folderOf(ctx)?.servers.length,
-    disabled: ctx => !serversMarkTargets(ctx.s, folderOf(ctx)?.servers ?? []).length,
-    run: ctx => {
-      const folder = folderOf(ctx)
-      if (folder) void ctx.acct.store.getState().markServersRead(folder.servers)
-    },
-  },
-  {
-    id: 'folder_mute',
-    title: 'Mute folder',
-    icon: BellOff,
-    ...onFolder,
-    order: 120,
-    args: [muteStep],
-    available: ctx => !!folderOf(ctx)?.servers.length && !allMuted(ctx),
-    run: (ctx, { value }) => {
-      const folder = folderOf(ctx)
-      if (folder) ctx.acct.store.getState().muteServers(folder.servers, muteUntil(value))
-    },
-  },
-  {
-    id: 'folder_unmute',
-    title: 'Unmute folder',
-    icon: Bell,
-    ...onFolder,
-    order: 120,
-    subtitle: ctx => {
-      const ends = folderMutes(ctx.s, folderOf(ctx)?.servers ?? [])
-      const [first] = ends
-      return first != null && ends.every(e => e === first)
-        ? mutedText(first, time().now())
-        : undefined
-    },
-    available: allMuted,
-    run: ctx => {
-      const folder = folderOf(ctx)
-      if (folder) ctx.acct.store.getState().muteServers(folder.servers, null)
-    },
-  },
-  {
-    id: 'folder_rename',
-    title: 'Edit folder',
-    ...onFolder,
-    order: 300,
-    available: ctx => folderOf(ctx) !== null,
-    run: ctx => {
-      const folder = folderOf(ctx)
-      if (folder) ctx.acct.store.getState().openDialog({ kind: 'rename_folder', id: folder.id })
-    },
-  },
-  {
-    id: 'folder_ungroup',
-    title: 'Ungroup',
-    ...onFolder,
-    order: 310,
-    available: ctx => folderOf(ctx) !== null,
-    run: ctx => {
-      const folder = folderOf(ctx)
-      if (folder) ctx.acct.store.getState().ungroupFolder(folder.id)
     },
   },
 ]

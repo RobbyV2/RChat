@@ -222,16 +222,6 @@ export const peerServer = identityActions(identity => {
     })
   }
 
-  const p2pFolder = ({ target }: ActionCtx) => {
-    if (target.kind !== 'folder' || target.p2p !== true) return null
-    const id = target.folder.id
-    return identity()
-      .useP2p.getState()
-      .layout.servers.some(e => typeof e !== 'string' && e.id === id)
-      ? id
-      : null
-  }
-
   // The server whose profile of ours a tile, a header or our own member row opens: one we are
   // in, that still takes writes and shows profiles.
   const profileRoom = ({ target }: ActionCtx) => {
@@ -245,7 +235,6 @@ export const peerServer = identityActions(identity => {
   }
 
   const onServer = { scope: 'p2p', targets: ['p2p_server'] } as const
-  const onFolder = { scope: 'p2p', targets: ['folder'] } as const
   const onChannel = { scope: 'p2p', targets: ['p2p_channel'] } as const
   const onMember = { scope: 'p2p', targets: ['p2p_member'] } as const
 
@@ -507,31 +496,6 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = serverOf(ctx)
         if (t) confirmForget(t.v, ctx.acct)
-      },
-    },
-  ]
-
-  const folderActions: Action[] = [
-    {
-      id: 'p2p_folder_rename',
-      title: 'Edit folder',
-      ...onFolder,
-      order: 300,
-      available: ctx => p2pFolder(ctx) !== null,
-      run: ctx => {
-        const id = p2pFolder(ctx)
-        if (id !== null) identity().p2p.openDialog({ kind: 'p2p_folder', id })
-      },
-    },
-    {
-      id: 'p2p_folder_ungroup',
-      title: 'Ungroup',
-      ...onFolder,
-      order: 310,
-      available: ctx => p2pFolder(ctx) !== null,
-      run: ctx => {
-        const id = p2pFolder(ctx)
-        if (id !== null) identity().p2pRail.ungroup(id)
       },
     },
   ]
@@ -1658,7 +1622,6 @@ export const peerServer = identityActions(identity => {
       const t = serverOf(ctx)
       return t ? P2pRoom.open(identity(), t.v.id) : null
     }),
-    ...folderActions,
     ...channelActions,
     ...memberActions,
     ...categoryActions,
