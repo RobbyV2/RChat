@@ -32,6 +32,7 @@ export const APP_VARIABLES = [
   '--space-',
   '--text-',
   '--radius-',
+  '--edge-',
   '--z-',
   '--emoji-',
   '--gear-',
