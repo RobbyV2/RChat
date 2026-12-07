@@ -17,8 +17,8 @@ export interface DmQuery {
   friends: boolean
 }
 
-export interface DmLike {
-  id: number
+export interface DmLike<K extends number | string = number> {
+  id: K
   is_self?: boolean
   friend?: boolean
   last_message_id?: number | null
@@ -85,12 +85,16 @@ export interface DmEdge {
 export const NO_DM_EDGE: DmEdge = { query: DEFAULT_DM_QUERY, last: null }
 
 // An older server sends no activity: its rows keep the order it paged them in.
-const byActivity = (a: DmLike, b: DmLike) =>
+type ConversationLike = DmLike<number | string>
+
+const byActivity = (a: ConversationLike, b: ConversationLike) =>
   a.last_message_id === undefined || b.last_message_id === undefined
     ? 0
-    : (a.last_message_id ?? 0) - (b.last_message_id ?? 0) || a.id - b.id
+    : (a.last_message_id ?? 0) - (b.last_message_id ?? 0) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
-const nameOf = (d: DmLike) => d.other.display_name.replace(/[A-Z]+/g, c => c.toLowerCase())
+const nameOf = (d: ConversationLike) =>
+  d.other.display_name.replace(/[A-Z]+/g, c => c.toLowerCase())
 
 const surrogate = (unit: number) => unit >= 0xd800 && unit <= 0xdfff
 
@@ -108,7 +112,7 @@ const byText = (a: string, b: string) => {
 // The server's orders, the self DM first.
 export const compareDms =
   (sort: DmServerSort) =>
-  (a: DmLike, b: DmLike): number => {
+  (a: ConversationLike, b: ConversationLike): number => {
     if (!!a.is_self !== !!b.is_self) return a.is_self ? -1 : 1
     switch (sort) {
       case 'recent':
@@ -120,7 +124,7 @@ export const compareDms =
     }
   }
 
-const pagedUpTo = (prefs: DmListPrefs, edge: DmEdge | null): ((d: DmLike) => boolean) => {
+const pagedUpTo = (prefs: DmListPrefs, edge: DmEdge | null): ((d: ConversationLike) => boolean) => {
   if (!edge || prefs.sort === 'custom') return () => true
   const { query, last } = edge
   if (last && last.last_message_id === undefined) return () => true
@@ -131,7 +135,7 @@ const pagedUpTo = (prefs: DmListPrefs, edge: DmEdge | null): ((d: DmLike) => boo
 }
 
 // Past `edge` and not known from the unread list: waits for its page.
-export const waitsForPage = <T extends DmLike>(
+export const waitsForPage = <T extends ConversationLike>(
   prefs: DmListPrefs,
   unread: (d: T) => boolean,
   edge: DmEdge | null
@@ -142,12 +146,13 @@ export const waitsForPage = <T extends DmLike>(
 
 // `order`: the unpinned DMs in the custom order. The open DM (`keep`) is never filtered out.
 // `edge`: where the server's pages stop while more remain; unread DMs are known without them.
-export const arrangeDms = <T extends DmLike>(
+export const arrangeDms = <T extends ConversationLike>(
   order: T[],
   prefs: DmListPrefs,
   unread: (d: T) => boolean,
-  keep: number | null = null,
-  edge: DmEdge | null = null
+  keep: T['id'] | null = null,
+  edge: DmEdge | null = null,
+  compare = compareDms
 ): T[] => {
   const waits = waitsForPage(prefs, unread, edge)
   const shown = order.filter(
@@ -158,7 +163,7 @@ export const arrangeDms = <T extends DmLike>(
         !waits(d))
   )
   const sort = prefs.sort
-  const sorted = sort === 'custom' ? shown : [...shown].sort(compareDms(sort))
+  const sorted = sort === 'custom' ? shown : [...shown].sort(compare(sort))
   if (!prefs.unreadTop) return sorted
   const first = sort === 'custom' ? [] : sorted.filter(d => d.is_self)
   const rest = sorted.filter(d => !first.includes(d))

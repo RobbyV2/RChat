@@ -92,7 +92,7 @@ export type Target =
   // A published P2P server this profile reads from outside.
   | { kind: 'visited_room'; id: string; name: string }
   // The DM list's sort and filter button.
-  | { kind: 'dm_list' }
+  | { kind: 'dm_list'; peer?: true }
   // A link preview under a message; `banner`: it shows an image.
   | { kind: 'embed'; message: Message; ord: number; banner: boolean; download?: () => void }
   // A file card, hosted or P2P: `now` reads the card as it is, null once it is gone.

@@ -4,6 +4,8 @@ import {
   addsContacts,
   conversations,
   pinnedContacts,
+  conversationPage,
+  peerConversationRows,
   p2pDmSection,
   serversLoading,
 } from '../p2p/conversations'
@@ -63,6 +65,45 @@ test('saved pins belong to the identity and disappear when contact access change
   expect(
     pinnedContacts([contact(a, { state: 'blocked' }), contact(b, { ignored: true })], me, pins)
   ).toEqual([])
+})
+
+test('conversation pages keep the active contact while sorting and filtering all pages', () => {
+  const me = keyId(newKeyPair().pk)
+  const all = Array.from({ length: 52 }, (_, i) =>
+    contact(keyId(newKeyPair().pk), { name: `Peer ${String(i).padStart(2, '0')}` })
+  )
+  const last = all[51]
+  const rooms = { [dmRoomId(me, last.ik)]: { lastTs: 10, unread: 1, pings: 0 } }
+  const prefs = { sort: 'name' as const, unread: false, unreadTop: false, friends: false }
+  const ordered = peerConversationRows(all, me, rooms, { ...emptyLayout, dmList: prefs }, last.ik)
+  expect(ordered.map(r => r.contact)).toEqual(all)
+  const page = conversationPage(ordered, 50, ordered[51])
+  expect(page.rows.length).toBe(51)
+  expect(page.tail[0].contact).toBe(last)
+  expect(page.more).toBe(true)
+  expect(conversationPage(ordered, 100, ordered[51]).rows).toEqual(ordered)
+  expect(
+    peerConversationRows(
+      all,
+      me,
+      rooms,
+      { ...emptyLayout, dmList: { ...prefs, unread: true } },
+      null
+    ).map(r => r.contact)
+  ).toEqual([last])
+  expect(
+    peerConversationRows(
+      all,
+      me,
+      rooms,
+      {
+        ...emptyLayout,
+        peerOrder: [dmRoomId(me, all[2].ik)],
+        dmList: { ...prefs, sort: 'custom' },
+      },
+      null
+    )[0].contact
+  ).toBe(all[2])
 })
 
 describe('the P2P part of the DM list', () => {

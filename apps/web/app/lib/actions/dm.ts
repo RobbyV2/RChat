@@ -31,7 +31,14 @@ const notifyScope = (ctx: ActionCtx): NotifyScope | null => {
 
 const onDm = { scope: 'dm', targets: ['dm'] } as const
 
-const listPrefs = ({ s }: ActionCtx) => dmListPrefs(s.layout)
+const peerList = (ctx: ActionCtx) =>
+  ctx.target.kind === 'dm_list' && ctx.target.peer ? ctx.identity : null
+const listPrefs = (ctx: ActionCtx) =>
+  dmListPrefs(peerList(ctx)?.useP2p.getState().layout ?? ctx.s.layout)
+const changeList = (ctx: ActionCtx, patch: Partial<DmListPrefs>) => {
+  if (ctx.target.kind === 'dm_list' && ctx.target.peer) peerList(ctx)?.p2pRail.setDmList(patch)
+  else ctx.acct.store.getState().setDmList(patch)
+}
 
 // The DM list's sort and filter button shows these as its menu, with the list's own short labels;
 // the palette lists them by their titles.
@@ -59,7 +66,7 @@ const sortActions: Action[] = DM_SORTS.map(({ sort, label }) => ({
   radio: true,
   checked: ctx => listPrefs(ctx).sort === sort,
   available: ctx => signedIn(ctx.s) && (onList(ctx) || listPrefs(ctx).sort !== sort),
-  run: ({ acct }) => acct.store.getState().setDmList({ sort }),
+  run: ctx => changeList(ctx, { sort }),
 }))
 
 const toggle = (
@@ -76,7 +83,7 @@ const toggle = (
   keywords: LIST_KEYWORDS,
   checked: ctx => listPrefs(ctx)[key],
   available: ctx => signedIn(ctx.s),
-  run: ctx => ctx.acct.store.getState().setDmList({ [key]: !listPrefs(ctx)[key] }),
+  run: ctx => changeList(ctx, { [key]: !listPrefs(ctx)[key] }),
 })
 
 export const dmListActions: Action[] = [
@@ -93,7 +100,7 @@ export const dmListActions: Action[] = [
     iconFor: ctx => (onList(ctx) ? X : ListFilter),
     keywords: LIST_KEYWORDS,
     available: ctx => signedIn(ctx.s) && filtersOn(listPrefs(ctx)) > 0,
-    run: ctx => ctx.acct.store.getState().setDmList(clearDmFilters(listPrefs(ctx))),
+    run: ctx => changeList(ctx, clearDmFilters(listPrefs(ctx))),
   },
 ]
 

@@ -5,6 +5,7 @@ import {
   mergeServers,
   moveFolder,
   moveAmong,
+  mergeOrder,
   moveIntoFolder,
   moveServer,
   newFolderId,
@@ -16,6 +17,7 @@ import {
   type Layout,
   type RailEntry,
 } from '../../nav_layout'
+import { dmListPrefs, type DmListPrefs } from '../../dm_list'
 import { dmRoomId } from '../dm'
 import { pinnedContacts } from '../conversations'
 import type { IdentityScope, P2pParts } from './scope'
@@ -61,6 +63,23 @@ export function createRailPart(parts: Pick<P2pParts, 'store'>, scope: IdentitySc
         ? moveAmong(pins, shown, room, index ?? shown.length)
         : pins.filter(id => id !== room)
       saveLayout({ ...layout, peerPinned })
+    },
+    setDmList(patch: Partial<DmListPrefs>) {
+      const { layout } = useP2p.getState()
+      saveLayout({ ...layout, dmList: { ...dmListPrefs(layout), ...patch } })
+    },
+    placeRecent(ik: string, shown: string[], index: number) {
+      const { me, enabled, contacts, layout } = useP2p.getState()
+      if (!me || !enabled || !contacts.some(c => c.ik === ik && c.state === 'mutual' && !c.ignored))
+        return
+      const id = dmRoomId(me, ik)
+      const prefs = dmListPrefs(layout)
+      const peerPinned = layout.peerPinned?.filter(room => room !== id)
+      const peerOrder =
+        prefs.sort === 'custom'
+          ? moveAmong(mergeOrder(layout.peerOrder ?? [], shown), shown, id, index)
+          : layout.peerOrder
+      saveLayout({ ...layout, peerPinned, peerOrder })
     },
     move: (room: string, index: number) =>
       saveLayout(moveServer(useP2p.getState().layout, railRooms(), room, index)),

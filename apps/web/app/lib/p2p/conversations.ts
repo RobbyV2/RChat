@@ -1,3 +1,5 @@
+import { arrangeDms, dmListPrefs, compareDms, type DmLike, type DmServerSort } from '../dm_list'
+import { type Layout } from '../nav_layout'
 import { dmRoomId } from './dm'
 import { displayName, requests, visibleContacts, type Contact } from './contacts'
 
@@ -15,6 +17,68 @@ export const pinnedContacts = (contacts: Contact[], me: string | null, pins: rea
     contacts.filter(c => c.state === 'mutual' && !c.ignored).map(c => [dmRoomId(me, c.ik), c])
   )
   return pins.flatMap(room => mutual.get(room) ?? [])
+}
+
+const comparePeers =
+  (sort: DmServerSort) => (a: DmLike<string | number>, b: DmLike<string | number>) => {
+    if (sort === 'name') return compareDms(sort)(a, b)
+    const byTime = (a.last_message_id ?? 0) - (b.last_message_id ?? 0)
+    return (
+      (sort === 'recent' ? -byTime : byTime) ||
+      a.other.display_name.localeCompare(b.other.display_name) ||
+      a.other.username.localeCompare(b.other.username)
+    )
+  }
+
+// The unpinned contacts of an identity, with this device's order and read state.
+export function peerConversationRows(
+  contacts: Contact[],
+  me: string | null,
+  rooms: Record<string, { lastTs: number; unread: number; pings: number }>,
+  layout: Layout,
+  open: string | null,
+  marked = (_room: string, summary: { unread: number; pings: number }) =>
+    !!(summary.unread || summary.pings)
+) {
+  if (!me) return []
+  const pins = new Set(layout.peerPinned)
+  const rank = new Map(layout.peerOrder?.map((room, index) => [room, index]))
+  const rows = contacts.flatMap(contact => {
+    if (contact.state !== 'mutual' || contact.ignored) return []
+    const id = dmRoomId(me, contact.ik)
+    if (pins.has(id)) return []
+    const summary = rooms[id]
+    return [
+      {
+        id,
+        contact,
+        other: { username: contact.ik, display_name: displayName(contact) },
+        friend: true,
+        last_message_id: summary?.lastTs ?? 0,
+        unread: !!summary && marked(id, summary),
+      },
+    ]
+  })
+  const prefs = dmListPrefs(layout)
+  if (prefs.sort === 'custom')
+    rows.sort(
+      (a, b) =>
+        (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || comparePeers('recent')(a, b)
+    )
+  return arrangeDms(
+    rows,
+    prefs,
+    row => row.unread,
+    open ? dmRoomId(me, open) : null,
+    null,
+    comparePeers
+  )
+}
+
+export function conversationPage<T>(rows: readonly T[], size: number, open: T | undefined) {
+  const page = rows.slice(0, size)
+  const tail = open !== undefined && !page.includes(open) ? [open] : []
+  return { rows: [...page, ...tail], tail, more: rows.length > size }
 }
 
 // The P2P part of the instance's DM list: hidden until P2P runs for the account, then its

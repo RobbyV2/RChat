@@ -1,14 +1,14 @@
 'use client'
 import { useChannelKeys, useServerKeys } from './channel_keys'
 import { Covered } from './covered'
-import { accountLabel, labelWith } from '../lib/names'
+import { accountLabel } from '../lib/names'
 import { Name, NameSelect } from './name'
 import { useP2pApp, useP2p, P2pProvider } from '../lib/client/p2p_react'
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ChevronDown, ListFilter, Pin, Plus, UserPlus } from 'lucide-react'
+import { ChevronDown, Pin, Plus, UserPlus } from 'lucide-react'
 import { badgePings, myPerms, railOrder, scopeUnread, useStore } from '../lib/store'
-import { openActionMenu } from '../lib/actions/menu'
+import { DmListControl, useHeldOrder } from './dm_list_control'
 import { isGuestName } from '../lib/guest_voice'
 import { dmSections, type DmSections } from '../lib/nav_layout'
 import {
@@ -16,11 +16,8 @@ import {
   dmListPrefs,
   dmRows,
   filtersOn,
-  holdOrder,
   unreadDmIds,
   unreadListed,
-  type DmListPrefs,
-  type DmRows,
 } from '../lib/dm_list'
 import { enterKey } from '../lib/keys'
 import { dmBlocks } from '../lib/client/dm_blocks'
@@ -102,69 +99,6 @@ export function DmRow({
       }}
     />
   )
-}
-
-const DM_LIST_MENU = 'dm-list'
-
-function DmListControl({ prefs }: { prefs: DmListPrefs }) {
-  const acct = useAccount()
-
-  const open = useStore(s => s.contextMenu?.owner === DM_LIST_MENU)
-  const on = filtersOn(prefs)
-  const label =
-    on === 0
-      ? 'Sort and filter'
-      : on === 1
-        ? 'Sort and filter, 1 filter on'
-        : labelWith`Sort and filter, ${on} filters on`
-  return (
-    <IconButton
-      icon={ListFilter}
-      label={label}
-      tone={on ? 'primary' : 'plain'}
-      size="sm"
-      aria-haspopup="menu"
-      aria-expanded={open}
-      onClick={e => {
-        const r = e.currentTarget.getBoundingClientRect()
-        openActionMenu(
-          r.left,
-          r.bottom + 4,
-          { kind: 'dm_list' },
-          {
-            owner: DM_LIST_MENU,
-            header: (
-              <span className="text-xs font-medium text-on-surface-variant">Sort and filter</span>
-            ),
-          },
-          acct
-        )
-      }}
-    >
-      {on > 0 && (
-        <span
-          aria-hidden
-          data-filter-mark
-          className="absolute top-0 right-0 size-2 rounded-full bg-primary ring-2 ring-surface-container-low"
-        />
-      )}
-    </IconButton>
-  )
-}
-
-// Rows keep their places while the pointer or the keyboard focus is in the list; a layout change
-// (a drop, a pin, another sort) shows the new order at once. `tail` is never held.
-function useHeldOrder(
-  next: DmRows<number>,
-  hold: boolean,
-  reset: unknown,
-  alive: ReadonlySet<number>
-): number[] {
-  const last = useRef<{ rows: DmRows<number>; reset: unknown } | null>(null)
-  const prev = last.current
-  const rows = hold && prev && prev.reset === reset ? holdOrder(prev.rows, next, alive) : next
-  last.current = { rows, reset }
-  return rows.ids
 }
 
 // The P2P conversations under the instance's DMs, behind a dashed divider and outside their
