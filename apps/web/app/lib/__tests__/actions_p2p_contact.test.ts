@@ -71,9 +71,9 @@ describe("a P2P contact's menu", () => {
     const items = menu(contact(DANA))
     expect(labels(items)).toEqual([
       'Message',
-      'Pin DM',
       'Mute DM',
       'Notification settings',
+      'Pin DM',
       'Rename',
       'Verify',
       'Disappearing messages',
@@ -93,7 +93,7 @@ describe("a P2P contact's menu", () => {
       true,
       true,
     ])
-    const [, , mute, settings] = items
+    const [, mute, settings] = items
     expect(labels(mute.submenu ?? [])).toEqual(MUTE_CHOICES.map(c => c.label))
     expect(labels(settings.submenu ?? [])).toEqual(LEVELS.map(l => l.label))
     const calls = recorder()
@@ -111,13 +111,13 @@ describe("a P2P contact's menu", () => {
     const items = menu(contact(DANA))
     expect(labels(items).slice(0, 4)).toEqual([
       'Message',
-      'Pin DM',
       'Unmute DM',
       'Notification settings',
+      'Pin DM',
     ])
-    expect(!!items[2].subtitle).toBe(true)
+    expect(!!items[1].subtitle).toBe(true)
     const calls = recorder()
-    items[2].action!()
+    items[1].action!()
     await settle()
     expect(calls).toEqual([['muteScope', room, null]])
   })

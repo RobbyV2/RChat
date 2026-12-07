@@ -3,13 +3,25 @@
 
 import { ask, sendTo } from '../asks'
 import { ArrowDownUp, AtSign, ExternalLink, ListFilter, Lock, PinOff, Timer, X } from 'lucide-react'
-import { TIMER_CHOICES, hostedTimerKey, timerFor, timerLabel } from '../disappearing'
+import { TIMER_CHOICES, hostedTimerKey, p2pTimerKey, timerFor, timerLabel } from '../disappearing'
 import type { ArgStep } from './types'
 import { DM_SORTS, clearDmFilters, dmListPrefs, filtersOn, type DmListPrefs } from '../dm_list'
 import type { NotifyScope } from '../notify'
 import { copyText } from '../clipboard'
 import type { DmSummary } from '../types'
-import { EARLIER_ACTION, SEAL_LABEL, dmPlace, hostedDmSeal, sealReasonText } from '../sealing'
+import {
+  EARLIER_ACTION,
+  EARLIER_CONFIRM,
+  SEAL_LABEL,
+  dmPlace,
+  hostedDmSeal,
+  p2pSeal,
+  sealReasonText,
+  storeRegister,
+  type SealPlace,
+  type SealState,
+} from '../sealing'
+import { dmRoomId } from '../p2p/dm'
 import { client } from '../client/client'
 import { signedIn } from './global'
 import { notifySettings } from './notify'
@@ -20,9 +32,6 @@ const dmAt = ({ s, target }: ActionCtx, where: 'sidebar' | 'home' | null): DmSum
   signedIn(s) && target.kind === 'dm' && (where === null || target.where === where)
     ? target.dm
     : null
-
-const pinned = ({ s }: ActionCtx, dm: DmSummary | null) =>
-  dm !== null && s.layout.dmPinned.includes(dm.id)
 
 const notifyScope = (ctx: ActionCtx): NotifyScope | null => {
   const dm = dmAt(ctx, 'sidebar')
@@ -104,56 +113,6 @@ export const dmListActions: Action[] = [
   },
 ]
 
-// A DM's "Encrypt stored messages", in the sidebar and header menus: either participant
-// switches it, as the site allows.
-const sealOf = (ctx: ActionCtx) => {
-  const dm = dmAt(ctx, null)
-  if (!dm || (ctx.target.kind === 'dm' && ctx.target.where === 'home')) return null
-  return hostedDmSeal(dm.seal, ctx.s.settings)
-}
-
-const sealActions: Action[] = [
-  {
-    id: 'dm_seal',
-    title: SEAL_LABEL,
-    icon: Lock,
-    ...onDm,
-    order: 600,
-    keywords: ['encrypt', 'storage'],
-    available: ctx => sealOf(ctx) !== null,
-    checked: ctx => sealOf(ctx)?.on ?? false,
-    disabled: ctx => !(sealOf(ctx)?.available ?? false),
-    subtitle: ctx => {
-      const st = sealOf(ctx)
-      return (st && sealReasonText(st, 'hosted')) ?? undefined
-    },
-    run: ctx => {
-      const st = sealOf(ctx)
-      const dm = dmAt(ctx, null)
-      if (!st?.available || !dm) return
-      void sendTo(ctx.acct, ask.setDmSeal(dm.id, !st.on)).catch(
-        ctx.acct.lifetime.inSession((e: Error) => ctx.acct.store.getState().setError(e.message))
-      )
-    },
-  },
-  {
-    id: 'dm_seal_earlier',
-    title: EARLIER_ACTION,
-    icon: Lock,
-    ...onDm,
-    order: 610,
-    keywords: ['encrypt', 'storage'],
-    available: ctx => {
-      const st = sealOf(ctx)
-      return st !== null && st.on && st.reason !== 'permission'
-    },
-    run: ctx => {
-      const dm = dmAt(ctx, null)
-      if (dm) ctx.acct.store.getState().openDialog({ kind: 'seal_earlier', place: dmPlace(dm.id) })
-    },
-  },
-]
-
 // How long new messages in a DM stay: a choice over the timers, the current one checked.
 export const timerStep = (current: (ctx: ActionCtx) => number): ArgStep => ({
   kind: 'choice',
@@ -168,33 +127,165 @@ export const timerStep = (current: (ctx: ActionCtx) => number): ArgStep => ({
     })),
 })
 
-// The hosted DM of the menu or the open view.
-const timedDm = (ctx: ActionCtx) => {
-  if (!signedIn(ctx.s) || (ctx.target.kind === 'dm' && ctx.target.where === 'home')) return null
-  return ctx.dm ?? (ctx.target.kind === 'dm' ? ctx.target.dm : null)
+// A conversation's own rows, hosted DM or P2P contact: pinning it, its timer and "Encrypt
+// stored messages". Either participant switches the encryption, as the site allows.
+interface ConversationAt {
+  pinned: boolean
+  // Null where the row can't pin it (a hosted DM off the sidebar).
+  pin: ((on: boolean) => void) | null
+  timerKey: string | null
+  seal: {
+    state: SealState
+    place: SealPlace
+    set(on: boolean): void
+    earlier(): void
+  } | null
 }
 
-const timerOfDm = (ctx: ActionCtx) => {
-  const dm = timedDm(ctx)
-  return dm ? timerFor(ctx.s.dmTimers, hostedTimerKey(dm.id)) : 0
+const hostedConversation = (ctx: ActionCtx): ConversationAt | null => {
+  const { s, acct, target } = ctx
+  if (target.kind === 'p2p_contact') return null
+  const home = target.kind === 'dm' && target.where === 'home'
+  const dm = signedIn(s) ? (target.kind === 'dm' ? target.dm : ctx.dm) : null
+  if (!dm) return null
+  const store = () => acct.store.getState()
+  const seal = target.kind === 'dm' && !home ? hostedDmSeal(dm.seal, s.settings) : null
+  return {
+    pinned: s.layout.dmPinned.includes(dm.id),
+    pin: target.kind === 'dm' ? on => (on ? store().pinDm(dm.id) : store().unpinDm(dm.id)) : null,
+    timerKey: home ? null : hostedTimerKey(dm.id),
+    seal: seal && {
+      state: seal,
+      place: 'hosted',
+      set: on =>
+        void sendTo(acct, ask.setDmSeal(dm.id, on)).catch(
+          acct.lifetime.inSession((e: Error) => store().setError(e.message))
+        ),
+      earlier: () => store().openDialog({ kind: 'seal_earlier', place: dmPlace(dm.id) }),
+    },
+  }
 }
 
-export const dmActions: Action[] = [
+const peerConversation = (ctx: ActionCtx): ConversationAt | null => {
+  const { target, identity: app } = ctx
+  if (target.kind !== 'p2p_contact' || !app || !target.me) return null
+  const st = app.useP2p.getState()
+  const c = st.contacts.find(x => x.ik === target.c.ik)
+  if (c?.state !== 'mutual') return null
+  const room = dmRoomId(target.me, c.ik)
+  const store = st.rooms[room]?.store
+  const state = p2pSeal({
+    store,
+    siteForced: st.seal.everything,
+    deviceKey: st.seal.available,
+    allowed: true,
+  })
+  const shared = storeRegister(store).on
+  return {
+    pinned: !!st.layout.peerPinned?.includes(room),
+    pin: on => app.p2pRail.pinConversation(c.ik, on),
+    timerKey: p2pTimerKey(room),
+    seal: {
+      state,
+      place: 'p2p',
+      set: on => void app.p2pDm.setStore(room, on),
+      earlier: () =>
+        ctx.acct.store.getState().askConfirm({
+          title: EARLIER_ACTION,
+          body: EARLIER_CONFIRM,
+          confirm: 'Encrypt',
+          action: app.inIdentity(() =>
+            shared ? void app.p2pDm.setStore(room, true, true) : app.p2pDm.sealEarlierHere(room)
+          ),
+        }),
+    },
+  }
+}
+
+const conversationOf = (ctx: ActionCtx) => hostedConversation(ctx) ?? peerConversation(ctx)
+
+const timerOf = (ctx: ActionCtx) => {
+  const key = conversationOf(ctx)?.timerKey
+  return key ? timerFor(ctx.s.dmTimers, key) : 0
+}
+
+const onConversation = { scope: 'dm', targets: ['dm', 'p2p_contact'] } as const
+
+const conversationActions: Action[] = [
+  {
+    id: 'dm_pin',
+    title: 'Pin DM',
+    ...onConversation,
+    order: 300,
+    available: ctx => {
+      const at = conversationOf(ctx)
+      const sidebar = ctx.target.kind !== 'dm' || ctx.target.where === 'sidebar'
+      return !!at?.pin && sidebar && !at.pinned
+    },
+    run: ctx => conversationOf(ctx)?.pin?.(true),
+  },
+  {
+    id: 'dm_unpin',
+    title: 'Unpin DM',
+    icon: PinOff,
+    ...onConversation,
+    order: 300,
+    available: ctx => {
+      const at = conversationOf(ctx)
+      return !!at?.pin && at.pinned
+    },
+    run: ctx => conversationOf(ctx)?.pin?.(false),
+  },
   {
     id: 'disappearing_timer',
     title: 'Disappearing messages',
     icon: Timer,
-    ...onDm,
+    ...onConversation,
     order: 470,
     keywords: ['disappear', 'timer', 'expire', 'ephemeral'],
-    args: [timerStep(timerOfDm)],
-    available: ctx => timedDm(ctx) !== null,
-    subtitle: ctx => timerLabel(timerOfDm(ctx)),
+    args: [timerStep(timerOf)],
+    available: ctx => !!conversationOf(ctx)?.timerKey,
+    subtitle: ctx => timerLabel(timerOf(ctx)),
     run: (ctx, { value }) => {
-      const dm = timedDm(ctx)
-      if (dm) ctx.acct.store.getState().setDmTimer(hostedTimerKey(dm.id), Number(value))
+      const key = conversationOf(ctx)?.timerKey
+      if (key) ctx.acct.store.getState().setDmTimer(key, Number(value))
     },
   },
+  {
+    id: 'dm_seal',
+    title: SEAL_LABEL,
+    icon: Lock,
+    ...onConversation,
+    order: 600,
+    keywords: ['encrypt', 'storage'],
+    available: ctx => !!conversationOf(ctx)?.seal,
+    checked: ctx => conversationOf(ctx)?.seal?.state.on ?? false,
+    disabled: ctx => !(conversationOf(ctx)?.seal?.state.available ?? false),
+    subtitle: ctx => {
+      const seal = conversationOf(ctx)?.seal
+      return (seal && sealReasonText(seal.state, seal.place)) ?? undefined
+    },
+    run: ctx => {
+      const seal = conversationOf(ctx)?.seal
+      if (seal?.state.available) seal.set(!seal.state.on)
+    },
+  },
+  {
+    id: 'dm_seal_earlier',
+    title: EARLIER_ACTION,
+    icon: Lock,
+    ...onConversation,
+    order: 610,
+    keywords: ['encrypt', 'storage'],
+    available: ctx => {
+      const seal = conversationOf(ctx)?.seal
+      return !!seal?.state.on && seal.state.reason !== 'permission'
+    },
+    run: ctx => conversationOf(ctx)?.seal?.earlier(),
+  },
+]
+
+export const dmActions: Action[] = [
   {
     id: 'dm_open',
     title: 'Open',
@@ -208,31 +299,7 @@ export const dmActions: Action[] = [
     },
   },
   notifySettings('dm_notify', 'dm', ['dm'], notifyScope),
-  {
-    id: 'dm_pin',
-    title: 'Pin DM',
-    ...onDm,
-    order: 300,
-    available: ctx => {
-      const dm = dmAt(ctx, 'sidebar')
-      return dm !== null && !pinned(ctx, dm)
-    },
-    run: ({ acct, dm }) => {
-      if (dm) acct.store.getState().pinDm(dm.id)
-    },
-  },
-  {
-    id: 'dm_unpin',
-    title: 'Unpin DM',
-    icon: PinOff,
-    ...onDm,
-    order: 300,
-    available: ctx => pinned(ctx, dmAt(ctx, null)),
-    run: ({ acct, dm }) => {
-      if (dm) acct.store.getState().unpinDm(dm.id)
-    },
-  },
-  ...sealActions,
+  ...conversationActions,
   {
     id: 'dm_copy_id',
     title: 'Copy DM ID',
