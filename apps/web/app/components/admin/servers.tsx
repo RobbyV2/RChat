@@ -1,5 +1,5 @@
 'use client'
-import { PublishedServers } from './publications'
+import { PUBLISHED_SERVERS } from './publications'
 import { ask, sendTo } from '../../lib/asks'
 import { Name, NameInput } from '../name'
 import { serverCalled, serverName } from '../../lib/names'
@@ -22,7 +22,7 @@ import {
 } from '../../lib/admin_servers'
 import { missing } from '../../lib/api_errors'
 import { errorText, useStore } from '../../lib/store'
-import { PageGroup, PageRow } from '../settings_page'
+import { PageGroups, PageRow } from '../settings_page'
 import { Button, IconButton, ListRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { FieldError, Sentinel, fieldCls } from '../ui'
@@ -351,56 +351,72 @@ export function ServersSection() {
   }, [q, loadAdminServers])
   const more = useCallback(() => void loadAdminServers(q), [q, loadAdminServers])
   return (
-    <div>
-      <PageGroup label="Default servers">
-        <DefaultServers />
-        {builtin && <Builtin />}
-      </PageGroup>
-      <PageGroup label="Create a server">
-        <CreateServer
-          onCreated={() => {
-            void loadAdminServers(q, true)
-            void loadAdminOverview()
-          }}
-        />
-      </PageGroup>
-      <PageGroup
-        label={overview ? `All servers (${overview.server_count.toLocaleString()})` : 'All servers'}
-      >
-        <Stack gap="sm">
-          <Row gap="none">
-            <NameInput
-              value={q}
-              onChange={e => setQ(e.target.value)}
-              placeholder="Search servers"
-              aria-label="Search servers"
+    <PageGroups
+      groups={[
+        {
+          label: 'Default servers',
+          body: (
+            <>
+              <DefaultServers />
+              {builtin && <Builtin />}
+            </>
+          ),
+        },
+        {
+          label: 'Create a server',
+          body: (
+            <CreateServer
+              onCreated={() => {
+                void loadAdminServers(q, true)
+                void loadAdminOverview()
+              }}
             />
-          </Row>
-          <Stack gap="2xs">
-            {adminServers.list.map(sv => (
-              <ListRow
-                key={sv.name}
-                variant="card"
-                chevron
-                onClick={() => openAdmin('servers', sv.name)}
-                label={
-                  <>
-                    <Name of={serverName(sv)} />{' '}
-                    <Name
-                      of={serverCalled(sv.name)}
-                      before="("
-                      after=")"
-                      look="text-on-surface-variant"
-                    />
-                  </>
-                }
-              />
-            ))}
-            {adminServers.hasMore && <Sentinel key={adminServers.list.length} onVisible={more} />}
-          </Stack>
-        </Stack>
-      </PageGroup>
-      {bridgeOn && <PublishedServers />}
-    </div>
+          ),
+        },
+        {
+          key: 'all',
+          label: overview
+            ? `All servers (${overview.server_count.toLocaleString()})`
+            : 'All servers',
+          body: (
+            <Stack gap="sm">
+              <Row gap="none">
+                <NameInput
+                  value={q}
+                  onChange={e => setQ(e.target.value)}
+                  placeholder="Search servers"
+                  aria-label="Search servers"
+                />
+              </Row>
+              <Stack gap="2xs">
+                {adminServers.list.map(sv => (
+                  <ListRow
+                    key={sv.name}
+                    variant="card"
+                    chevron
+                    onClick={() => openAdmin('servers', sv.name)}
+                    label={
+                      <>
+                        <Name of={serverName(sv)} />{' '}
+                        <Name
+                          of={serverCalled(sv.name)}
+                          before="("
+                          after=")"
+                          look="text-on-surface-variant"
+                        />
+                      </>
+                    }
+                  />
+                ))}
+                {adminServers.hasMore && (
+                  <Sentinel key={adminServers.list.length} onVisible={more} />
+                )}
+              </Stack>
+            </Stack>
+          ),
+        },
+        bridgeOn && PUBLISHED_SERVERS,
+      ]}
+    />
   )
 }

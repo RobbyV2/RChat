@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { unnamed } from '../names'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Settings, Users } from 'lucide-react'
-import { PageRow, SettingsPage, type PageSection } from '../../components/settings_page'
+import { PageGroups, PageRow, SettingsPage, type PageSection } from '../../components/settings_page'
 import { layerCovered } from '../escape_layers'
 import {
   currentEntry,
@@ -348,4 +348,24 @@ test('the only section opens on phones too, with no way back to a one-entry list
 test('a lead shows above the shown section', () => {
   const html = groupedPage('one', { lead: <p data-lead>Notice</p> })
   expect(html.indexOf('data-lead')).toBeLessThan(html.indexOf('data-section-body="one"'))
+})
+
+test('groups stack on the space between groups, each heading over its rows, and falsy ones drop', () => {
+  const html = renderToStaticMarkup(
+    <PageGroups
+      groups={[
+        { label: 'First', body: <p>one</p> },
+        false,
+        null,
+        { key: 'count', label: 'All (5)', body: <p>two</p> },
+        undefined,
+      ]}
+    />
+  )
+  const outer = html.match(/^<div class="([^"]*)"/)?.[1] ?? ''
+  expect(outer.split(' ')).toContain('gap-(--space-xl)')
+  expect(html.match(/<section /g)?.length).toBe(2)
+  expect(html.indexOf('aria-label="First"')).toBeLessThan(html.indexOf('aria-label="All (5)"'))
+  expect(html).toContain('<h2 class="')
+  expect(renderToStaticMarkup(<PageGroups groups={[false, null]} />)).toBe('')
 })

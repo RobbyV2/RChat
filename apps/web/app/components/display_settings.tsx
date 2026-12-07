@@ -19,7 +19,7 @@ import { Button, Slider, SwitchRow } from './controls'
 import { COMPACT_TIME, compactTimeCls, groupPadCls } from './grouped_row'
 import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
-import { PageGroup, PageRow } from './settings_page'
+import { PageGroups, PageRow } from './settings_page'
 import { Choice } from './friends'
 import { useMotionAllowed } from '../lib/motion/use_motion'
 
@@ -227,26 +227,35 @@ export function DisplaySection() {
         />
       </PageRow>
       <PageRow id="user_display_toolbar">
-        <PageGroup label="Message toolbar">
-          <SwitchRow
-            label="Show quick reactions"
-            checked={d.toolbarReactions}
-            disabled={d.toolbarMoreOnly}
-            onClick={() => change({ toolbarReactions: !d.toolbarReactions })}
-          />
-          <SwitchRow
-            label="Show only the More button"
-            hint="Hold Shift over a message to show every action."
-            checked={d.toolbarMoreOnly}
-            onClick={() => change({ toolbarMoreOnly: !d.toolbarMoreOnly })}
-          />
-          <SwitchRow
-            label="Double-click a message to reply"
-            hint="Your own messages open for editing instead."
-            checked={d.doubleClick}
-            onClick={() => change({ doubleClick: !d.doubleClick })}
-          />
-        </PageGroup>
+        <PageGroups
+          groups={[
+            {
+              label: 'Message toolbar',
+              body: (
+                <>
+                  <SwitchRow
+                    label="Show quick reactions"
+                    checked={d.toolbarReactions}
+                    disabled={d.toolbarMoreOnly}
+                    onClick={() => change({ toolbarReactions: !d.toolbarReactions })}
+                  />
+                  <SwitchRow
+                    label="Show only the More button"
+                    hint="Hold Shift over a message to show every action."
+                    checked={d.toolbarMoreOnly}
+                    onClick={() => change({ toolbarMoreOnly: !d.toolbarMoreOnly })}
+                  />
+                  <SwitchRow
+                    label="Double-click a message to reply"
+                    hint="Your own messages open for editing instead."
+                    checked={d.doubleClick}
+                    onClick={() => change({ doubleClick: !d.doubleClick })}
+                  />
+                </>
+              ),
+            },
+          ]}
+        />
       </PageRow>
       <PageRow id="user_display_announce">
         <SwitchRow
@@ -257,24 +266,33 @@ export function DisplaySection() {
         />
       </PageRow>
       <PageRow id="user_display_composer">
-        <PageGroup label="Message box buttons">
-          <SwitchRow
-            label="Show GIF button"
-            checked={d.gifButton}
-            onClick={() => change({ gifButton: !d.gifButton })}
-          />
-          <SwitchRow
-            label="Show emoji button"
-            checked={d.emojiButton}
-            onClick={() => change({ emojiButton: !d.emojiButton })}
-          />
-          <SwitchRow
-            label="Show Send button"
-            hint="Press Enter to send when the button is hidden."
-            checked={d.sendButton}
-            onClick={() => change({ sendButton: !d.sendButton })}
-          />
-        </PageGroup>
+        <PageGroups
+          groups={[
+            {
+              label: 'Message box buttons',
+              body: (
+                <>
+                  <SwitchRow
+                    label="Show GIF button"
+                    checked={d.gifButton}
+                    onClick={() => change({ gifButton: !d.gifButton })}
+                  />
+                  <SwitchRow
+                    label="Show emoji button"
+                    checked={d.emojiButton}
+                    onClick={() => change({ emojiButton: !d.emojiButton })}
+                  />
+                  <SwitchRow
+                    label="Show Send button"
+                    hint="Press Enter to send when the button is hidden."
+                    checked={d.sendButton}
+                    onClick={() => change({ sendButton: !d.sendButton })}
+                  />
+                </>
+              ),
+            },
+          ]}
+        />
       </PageRow>
       <PageRow id="user_display_channel_typing">
         <Choice

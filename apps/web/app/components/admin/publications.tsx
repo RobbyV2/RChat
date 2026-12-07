@@ -9,7 +9,7 @@ import { Button } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Loaded, useAccountSource } from '../loaded'
 import { Name } from '../name'
-import { PageGroup, PageRow } from '../settings_page'
+import { PageRow, type PageGroupOf } from '../settings_page'
 
 const open = (p: AdminPublication) =>
   [p.read && 'Visitors read', p.chat && 'Guest chat', p.voice && 'Guest voice'].filter(Boolean)
@@ -97,23 +97,26 @@ function Publications() {
   )
 }
 
-export function PublishedServers() {
+function PublishedServers() {
   const [shown, setShown] = useState(false)
   return (
-    <PageGroup label="Published P2P servers">
-      <PageRow id="published_p2p">
-        {shown ? (
-          <Publications />
-        ) : (
-          <Stack gap="sm" align="start">
-            <p className="text-sm text-on-surface-variant">
-              P2P servers that members published here through the bridge. Looking at the list is
-              written to the audit log.
-            </p>
-            <Button onClick={() => setShown(true)}>Show the list</Button>
-          </Stack>
-        )}
-      </PageRow>
-    </PageGroup>
+    <PageRow id="published_p2p">
+      {shown ? (
+        <Publications />
+      ) : (
+        <Stack gap="sm" align="start">
+          <p className="text-sm text-on-surface-variant">
+            P2P servers that members published here through the bridge. Looking at the list is
+            written to the audit log.
+          </p>
+          <Button onClick={() => setShown(true)}>Show the list</Button>
+        </Stack>
+      )}
+    </PageRow>
   )
+}
+
+export const PUBLISHED_SERVERS: PageGroupOf = {
+  label: 'Published P2P servers',
+  body: <PublishedServers />,
 }

@@ -30,7 +30,7 @@ import {
 } from '../../lib/rules'
 import { useStore } from '../../lib/store'
 import type { SiteSettings, SiteSettingsPatch } from '../../lib/types'
-import { PageGroup, PageRow } from '../settings_page'
+import { PageGroups, PageRow } from '../settings_page'
 import { SettingSwitch } from '../settings_fields'
 import { Button, IconButton } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
@@ -485,25 +485,31 @@ function RowControl({ row }: { row: AdminRow }) {
 // Every switch and choice of the instance, in groups.
 export function FeaturesSection() {
   return (
-    <div>
+    <Stack gap="xl">
       <ConfigTrouble />
-      {ADMIN_GROUPS.map(group => {
-        const rows = groupRows(group)
-        if (rows.length === 0) return null
-        return (
-          <PageGroup key={group} label={group}>
-            {group === 'P2P' && <P2pAll />}
-            {rows.flatMap(row =>
-              [row, ...rowsUnder(row.key)].map(r => (
-                <PageRow key={r.key} id={r.key}>
-                  <RowControl row={r} />
-                  <SourceNote row={r} />
-                </PageRow>
-              ))
-            )}
-          </PageGroup>
-        )
-      })}
-    </div>
+      <PageGroups
+        groups={ADMIN_GROUPS.map(group => {
+          const rows = groupRows(group)
+          return (
+            rows.length > 0 && {
+              label: group,
+              body: (
+                <>
+                  {group === 'P2P' && <P2pAll />}
+                  {rows.flatMap(row =>
+                    [row, ...rowsUnder(row.key)].map(r => (
+                      <PageRow key={r.key} id={r.key}>
+                        <RowControl row={r} />
+                        <SourceNote row={r} />
+                      </PageRow>
+                    ))
+                  )}
+                </>
+              ),
+            }
+          )
+        })}
+      />
+    </Stack>
   )
 }

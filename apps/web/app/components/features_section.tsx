@@ -17,7 +17,7 @@ import { useLive } from '../lib/place/react'
 import { notAName } from '../lib/names'
 import { Stack, Surface } from './layout'
 import { ChannelPostingPanel } from './channel_intake'
-import { PageGroup, PageRow } from './settings_page'
+import { PageGroups, PageRow } from './settings_page'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Dialog, FieldError, PanelHeader, Sheet, useEscape } from './ui'
 import { featureRowId } from '../lib/server_settings_sections'
@@ -67,13 +67,15 @@ function Page({ here }: { here: PlaceFeatures & { page: NonNullable<PlaceFeature
   return (
     <Stack gap="xl" data-features-section>
       {!page.editable && <p className="text-sm text-on-surface-variant">{page.locked}</p>}
-      {page.groups.map(g => (
-        <PageGroup key={g.key} label={g.label}>
-          {g.rows.map(row => (
+      <PageGroups
+        groups={page.groups.map(g => ({
+          key: g.key,
+          label: g.label,
+          body: g.rows.map(row => (
             <Switch key={row.key} here={here} row={row} editable={page.editable} />
-          ))}
-        </PageGroup>
-      ))}
+          )),
+        }))}
+      />
     </Stack>
   )
 }

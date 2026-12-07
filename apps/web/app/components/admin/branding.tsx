@@ -3,7 +3,7 @@ import { ask, sendTo, apiOriginOf } from '../../lib/asks'
 import { NameArea, NameInput } from '../name'
 import { useAccount } from '../../lib/client/react'
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { AnnouncementEditor } from './announcements'
+import { ANNOUNCEMENTS } from './announcements'
 import { Lock, X } from 'lucide-react'
 import {
   BRAND_LINKS_MAX,
@@ -30,7 +30,7 @@ import {
 
 import { errorText, useStore } from '../../lib/store'
 import type { BrandAsset, BrandLink, InstanceSuggestion, SiteSettingsPatch } from '../../lib/types'
-import { PageGroup, PageRow } from '../settings_page'
+import { PageGroups, PageRow } from '../settings_page'
 import { Button, IconButton, Pill } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
@@ -540,53 +540,70 @@ const text = (key: string): TextRow => {
 // The names, pictures and texts of the instance and of the app it serves.
 export function BrandingSection() {
   return (
-    <div>
-      <PageGroup label="Names">
-        {['instance_name', 'app_name', 'app_short_name'].map(key => (
-          <PageRow key={key} id={key}>
-            <TextControl row={text(key)} />
-          </PageRow>
-        ))}
-      </PageGroup>
-      <PageGroup label="Pictures">
-        <ImageControl
-          id="brand_logo"
-          label="Logo"
-          line="A picture up to 2048 by 1024 pixels. Larger ones are scaled down."
-          preview="logo"
-          round={false}
-          make={makeLogo}
-          kinds={['logo']}
-        />
-        <ImageControl
-          id="brand_mark"
-          label="Mark"
-          line="A square picture of 512 pixels or more. It becomes the icon in the tab and on home screens."
-          preview="mark-192"
-          round
-          make={makeMark}
-          kinds={MARK_SIZES.map(m => m.kind)}
-        />
-        <p className="text-xs text-on-surface-variant">
-          The page title and the installed app follow the brand when the server serves the app too.
-        </p>
-      </PageGroup>
-      <PageGroup label="Texts">
-        {['brand_about', 'login_note'].map(key => (
-          <PageRow key={key} id={key}>
-            <TextControl row={text(key)} />
-          </PageRow>
-        ))}
-        <PageRow id="brand_links">
-          <LinksControl />
-        </PageRow>
-      </PageGroup>
-      <AnnouncementEditor />
-      <PageGroup label="Other instances">
-        <PageRow id="instance_suggestions">
-          <SuggestionsControl />
-        </PageRow>
-      </PageGroup>
-    </div>
+    <PageGroups
+      groups={[
+        {
+          label: 'Names',
+          body: ['instance_name', 'app_name', 'app_short_name'].map(key => (
+            <PageRow key={key} id={key}>
+              <TextControl row={text(key)} />
+            </PageRow>
+          )),
+        },
+        {
+          label: 'Pictures',
+          body: (
+            <>
+              <ImageControl
+                id="brand_logo"
+                label="Logo"
+                line="A picture up to 2048 by 1024 pixels. Larger ones are scaled down."
+                preview="logo"
+                round={false}
+                make={makeLogo}
+                kinds={['logo']}
+              />
+              <ImageControl
+                id="brand_mark"
+                label="Mark"
+                line="A square picture of 512 pixels or more. It becomes the icon in the tab and on home screens."
+                preview="mark-192"
+                round
+                make={makeMark}
+                kinds={MARK_SIZES.map(m => m.kind)}
+              />
+              <p className="text-xs text-on-surface-variant">
+                The page title and the installed app follow the brand when the server serves the app
+                too.
+              </p>
+            </>
+          ),
+        },
+        {
+          label: 'Texts',
+          body: (
+            <>
+              {['brand_about', 'login_note'].map(key => (
+                <PageRow key={key} id={key}>
+                  <TextControl row={text(key)} />
+                </PageRow>
+              ))}
+              <PageRow id="brand_links">
+                <LinksControl />
+              </PageRow>
+            </>
+          ),
+        },
+        ANNOUNCEMENTS,
+        {
+          label: 'Other instances',
+          body: (
+            <PageRow id="instance_suggestions">
+              <SuggestionsControl />
+            </PageRow>
+          ),
+        },
+      ]}
+    />
   )
 }

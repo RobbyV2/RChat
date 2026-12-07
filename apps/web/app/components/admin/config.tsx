@@ -18,7 +18,7 @@ import { databaseRows } from '../../lib/database_rows'
 import { adminRow } from '../../lib/admin_rows'
 import { useStore } from '../../lib/store'
 import type { AdminConfig, ConfigControl } from '../../lib/types'
-import { PageGroup, PageRow } from '../settings_page'
+import { PageGroups, PageRow } from '../settings_page'
 import { Chips } from '../ui'
 import { useApplyConfig, useConfigLoad } from './config_state'
 import { Loaded } from '../loaded'
@@ -136,96 +136,114 @@ function ConfigBody({ config }: { config: AdminConfig }) {
           </Button>
         </Row>
       </Stack>
-      <div>
-        {push && filter === 'all' && (
-          <PageGroup label="Browser push services">
-            {config.push_services_used?.length ? (
-              <ul className="text-sm">
-                {config.push_services_used.map(origin => (
-                  <li key={origin} className="break-all">
-                    {origin}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-on-surface-variant">
-                No devices registered a browser push service.
-              </p>
-            )}
-          </PageGroup>
-        )}
-        {push && filter === 'all' && config.mobile_push_applications && (
-          <PageGroup label="Mobile push services">
-            {config.mobile_push_applications.apns && (
-              <p className="text-sm break-all">
-                Apple bundle: {config.mobile_push_applications.apns}
-              </p>
-            )}
-            {config.mobile_push_applications.fcm && (
-              <p className="text-sm break-all">
-                Firebase project: {config.mobile_push_applications.fcm}
-              </p>
-            )}
-            {!config.mobile_push_applications.apns && !config.mobile_push_applications.fcm && (
-              <p className="text-sm text-on-surface-variant">
-                No signed mobile app is configured on this site.
-              </p>
-            )}
-          </PageGroup>
-        )}
-        <PageGroup label="Settings">
-          {shown.length === 0 && <p className="text-sm text-on-surface-variant">None.</p>}
-          {shown.map(c => (
-            <Control key={c.key} control={c} />
-          ))}
-        </PageGroup>
-        {filter === 'all' && (
-          <PageGroup label="Limits">
-            <Stack gap="md">
-              <p className="text-sm text-on-surface-variant">
-                Limits are set in the server config. Restart to change.
-              </p>
-              <Stack gap="2xs">
-                {config.limits.map(l => (
-                  <PageRow key={l.env} id={`limit-${l.env}`} className="bg-surface-container">
-                    <Surface tone="plain" pad="md" gap="3xs">
-                      <Row gap="md" align="baseline">
-                        <code className="min-w-0 flex-1 font-mono text-xs break-all">{l.env}</code>
-                        <span className="text-sm">{limitValue(l)}</span>
-                      </Row>
-                      <span className="text-xs text-on-surface-variant">
-                        {[
-                          limitChanged(l) && l.default !== null ? `Default ${l.default}` : null,
-                          l.range === '' ? null : `Range ${l.range}`,
-                        ]
-                          .filter(Boolean)
-                          .join(', ') || 'Default'}
-                      </span>
-                    </Surface>
-                  </PageRow>
-                ))}
-              </Stack>
-            </Stack>
-          </PageGroup>
-        )}
-        {filter === 'all' && config.database && (
-          <PageGroup label="Database">
-            <Stack gap="2xs">
-              <p className="text-sm text-on-surface-variant">On this copy</p>
-              <Surface tone="plain" pad="md" inset="bar">
-                <Grid as="dl" cols="thirds" gap="md" lineGap="sm" text="sm">
-                  {databaseRows(config.database).map(([label, value]) => (
-                    <div key={label} className="contents">
-                      <dt className="break-words text-on-surface-variant">{label}</dt>
-                      <dd className="break-words">{value}</dd>
-                    </div>
+      <PageGroups
+        groups={[
+          push &&
+            filter === 'all' && {
+              label: 'Browser push services',
+              body: config.push_services_used?.length ? (
+                <ul className="text-sm">
+                  {config.push_services_used.map(origin => (
+                    <li key={origin} className="break-all">
+                      {origin}
+                    </li>
                   ))}
-                </Grid>
-              </Surface>
-            </Stack>
-          </PageGroup>
-        )}
-      </div>
+                </ul>
+              ) : (
+                <p className="text-sm text-on-surface-variant">
+                  No devices registered a browser push service.
+                </p>
+              ),
+            },
+          push &&
+            filter === 'all' &&
+            config.mobile_push_applications && {
+              label: 'Mobile push services',
+              body: (
+                <>
+                  {config.mobile_push_applications.apns && (
+                    <p className="text-sm break-all">
+                      Apple bundle: {config.mobile_push_applications.apns}
+                    </p>
+                  )}
+                  {config.mobile_push_applications.fcm && (
+                    <p className="text-sm break-all">
+                      Firebase project: {config.mobile_push_applications.fcm}
+                    </p>
+                  )}
+                  {!config.mobile_push_applications.apns &&
+                    !config.mobile_push_applications.fcm && (
+                      <p className="text-sm text-on-surface-variant">
+                        No signed mobile app is configured on this site.
+                      </p>
+                    )}
+                </>
+              ),
+            },
+          {
+            label: 'Settings',
+            body: (
+              <>
+                {shown.length === 0 && <p className="text-sm text-on-surface-variant">None.</p>}
+                {shown.map(c => (
+                  <Control key={c.key} control={c} />
+                ))}
+              </>
+            ),
+          },
+          filter === 'all' && {
+            label: 'Limits',
+            body: (
+              <Stack gap="md">
+                <p className="text-sm text-on-surface-variant">
+                  Limits are set in the server config. Restart to change.
+                </p>
+                <Stack gap="2xs">
+                  {config.limits.map(l => (
+                    <PageRow key={l.env} id={`limit-${l.env}`} className="bg-surface-container">
+                      <Surface tone="plain" pad="md" gap="3xs">
+                        <Row gap="md" align="baseline">
+                          <code className="min-w-0 flex-1 font-mono text-xs break-all">
+                            {l.env}
+                          </code>
+                          <span className="text-sm">{limitValue(l)}</span>
+                        </Row>
+                        <span className="text-xs text-on-surface-variant">
+                          {[
+                            limitChanged(l) && l.default !== null ? `Default ${l.default}` : null,
+                            l.range === '' ? null : `Range ${l.range}`,
+                          ]
+                            .filter(Boolean)
+                            .join(', ') || 'Default'}
+                        </span>
+                      </Surface>
+                    </PageRow>
+                  ))}
+                </Stack>
+              </Stack>
+            ),
+          },
+          filter === 'all' &&
+            config.database && {
+              label: 'Database',
+              body: (
+                <Stack gap="2xs">
+                  <p className="text-sm text-on-surface-variant">On this copy</p>
+                  <Surface tone="plain" pad="md" inset="bar">
+                    <Grid as="dl" cols="thirds" gap="md" lineGap="sm" text="sm">
+                      {databaseRows(config.database).map(([label, value]) => (
+                        <div key={label} className="contents">
+                          <dt className="break-words text-on-surface-variant">{label}</dt>
+                          <dd className="break-words">{value}</dd>
+                        </div>
+                      ))}
+                    </Grid>
+                  </Surface>
+                </Stack>
+              ),
+            },
+        ]}
+      />
     </Stack>
   )
 }

@@ -101,17 +101,42 @@ export function PageRow({
   )
 }
 
-// A titled group of rows in a section.
-export function PageGroup({ label, children }: { label: string; children: ReactNode }) {
+// A titled group of rows in a section: its heading and the rows of `body`. `key` tells groups
+// apart when the label changes (a count in it).
+export interface PageGroupOf {
+  label: string
+  body: ReactNode
+  key?: string
+}
+
+function PageGroup({ label, body }: Omit<PageGroupOf, 'key'>) {
   return (
     <section aria-label={label}>
       <Stack gap="sm">
         <h2 className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
           {label}
         </h2>
-        <Stack gap="2xs">{children}</Stack>
+        <Stack gap="2xs">{body}</Stack>
       </Stack>
     </section>
+  )
+}
+
+// The titled groups of a section, one under the other with the space between groups. A falsy
+// entry is a group that is not shown.
+export function PageGroups({
+  groups,
+}: {
+  groups: readonly (PageGroupOf | false | null | undefined)[]
+}) {
+  const shown = groups.filter(g => !!g)
+  if (shown.length === 0) return null
+  return (
+    <Stack gap="xl">
+      {shown.map(g => (
+        <PageGroup key={g.key ?? g.label} label={g.label} body={g.body} />
+      ))}
+    </Stack>
   )
 }
 

@@ -5,7 +5,7 @@ import { useAccount, useConn } from '../../lib/client/react'
 import { useEffect, useRef, useState } from 'react'
 import { orMissing } from '../../lib/api_errors'
 import { errorText, useStore } from '../../lib/store'
-import { PageGroup, PageRow } from '../settings_page'
+import { PageRow, type PageGroupOf } from '../settings_page'
 import { Button } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { fieldCls } from '../ui'
@@ -13,11 +13,13 @@ import { Loaded, useAccountSource, useRefreshOn } from '../loaded'
 
 const REFRESH = ['rchat-announcements', 'online']
 
-export function AnnouncementEditor() {
+function AnnouncementEditor() {
   const conn = useConn()
   const scope = useStore(s => JSON.stringify([conn.origin, s.me?.username]))
   return <Editor key={scope} />
 }
+
+export const ANNOUNCEMENTS: PageGroupOf = { label: 'Announcements', body: <AnnouncementEditor /> }
 
 function Editor() {
   const ownerSession = useAccount()
@@ -127,40 +129,36 @@ function Editor() {
     </>
   )
   return (
-    <PageGroup label="Announcements">
-      <PageRow id="announcements">
-        <Loaded load={load} what="the announcements">
-          {rows =>
-            rows === null ? (
-              <p>Announcements are unavailable on this server version.</p>
-            ) : (
-              <Stack gap="lg">
-                {form}
-                <h3 className="text-sm font-medium">Active and upcoming</h3>
-                {!rows.length && (
-                  <p className="text-sm text-on-surface-variant">No announcements.</p>
-                )}
-                {rows.map(a => (
-                  <Surface key={a.id} tone="plain" radius="none" border="top" pad="sm">
-                    <Row gap="sm" wrap>
-                      <div className="min-w-0 grow basis-48">
-                        <p className="break-words text-sm">{a.message}</p>
-                        <p className="text-xs text-on-surface-variant">
-                          {new Date(a.starts_at * 1000).toLocaleString()} to{' '}
-                          {new Date(a.ends_at * 1000).toLocaleString()}
-                        </p>
-                      </div>
-                      <Button variant="danger" disabled={busy} onClick={() => void save(a.id)}>
-                        Remove
-                      </Button>
-                    </Row>
-                  </Surface>
-                ))}
-              </Stack>
-            )
-          }
-        </Loaded>
-      </PageRow>
-    </PageGroup>
+    <PageRow id="announcements">
+      <Loaded load={load} what="the announcements">
+        {rows =>
+          rows === null ? (
+            <p>Announcements are unavailable on this server version.</p>
+          ) : (
+            <Stack gap="lg">
+              {form}
+              <h3 className="text-sm font-medium">Active and upcoming</h3>
+              {!rows.length && <p className="text-sm text-on-surface-variant">No announcements.</p>}
+              {rows.map(a => (
+                <Surface key={a.id} tone="plain" radius="none" border="top" pad="sm">
+                  <Row gap="sm" wrap>
+                    <div className="min-w-0 grow basis-48">
+                      <p className="break-words text-sm">{a.message}</p>
+                      <p className="text-xs text-on-surface-variant">
+                        {new Date(a.starts_at * 1000).toLocaleString()} to{' '}
+                        {new Date(a.ends_at * 1000).toLocaleString()}
+                      </p>
+                    </div>
+                    <Button variant="danger" disabled={busy} onClick={() => void save(a.id)}>
+                      Remove
+                    </Button>
+                  </Row>
+                </Surface>
+              ))}
+            </Stack>
+          )
+        }
+      </Loaded>
+    </PageRow>
   )
 }

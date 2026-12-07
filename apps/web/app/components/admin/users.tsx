@@ -12,7 +12,7 @@ import type { AccountFilter, AdminAccount, ServerSummaryLite, UserRef } from '..
 import { openActionMenu } from '../../lib/actions/menu'
 import { longPress } from '../context_menu'
 import { UserAvatar } from '../user_avatar'
-import { PageGroup } from '../settings_page'
+import { PageGroups } from '../settings_page'
 import { Button, ListRow } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Chips } from '../ui'
@@ -130,37 +130,40 @@ export function AccountBody({
           Add to server
         </Button>
       </Row>
-      <div>
-        <PageGroup label="Servers they created">
-          <UserServers username={user.username} />
-        </PageGroup>
-        {!mine && (
-          <PageGroup label="Danger">
-            <Row gap="sm" wrap>
-              <Button
-                variant="danger"
-                onClick={() =>
-                  openDialog({ kind: 'remove_phrase_confirm', username: user.username })
-                }
-              >
-                Remove backup phrase
-              </Button>
-              <Button
-                variant="danger"
-                onClick={() => openDialog({ kind: 'ban_confirm', username: user.username })}
-              >
-                Ban site-wide
-              </Button>
-              <Button
-                variant="danger"
-                onClick={() => openDialog({ kind: 'delete_user_confirm', username: user.username })}
-              >
-                Delete account
-              </Button>
-            </Row>
-          </PageGroup>
-        )}
-      </div>
+      <PageGroups
+        groups={[
+          { label: 'Servers they created', body: <UserServers username={user.username} /> },
+          !mine && {
+            label: 'Danger',
+            body: (
+              <Row gap="sm" wrap>
+                <Button
+                  variant="danger"
+                  onClick={() =>
+                    openDialog({ kind: 'remove_phrase_confirm', username: user.username })
+                  }
+                >
+                  Remove backup phrase
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => openDialog({ kind: 'ban_confirm', username: user.username })}
+                >
+                  Ban site-wide
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() =>
+                    openDialog({ kind: 'delete_user_confirm', username: user.username })
+                  }
+                >
+                  Delete account
+                </Button>
+              </Row>
+            ),
+          },
+        ]}
+      />
     </>
   )
 }
