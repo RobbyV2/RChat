@@ -352,14 +352,8 @@ async fn change(
             to: slow,
         }),
     };
-    let manage = match put {
-        None => Managing::automated(channel.server(), &allowed),
-        Some(put) => {
-            let undo = run.undo(i, put, i64::from(seconds));
-            Managing::timed(channel.server(), &allowed, undo)
-        }
-    };
-    let Some(manage) = manage else {
+    let undo = put.map(|put| run.undo(i, put, i64::from(seconds)));
+    let Some(managed) = channel.manage_for(&allowed, undo) else {
         return Ok(Acted::Skipped(Skip::Unseen));
     };
     let (patch, claim) = match change {
@@ -374,7 +368,7 @@ async fn change(
             (ChannelPatch::renamed(to), Some((key, at)))
         }
     };
-    match Box::pin(patch_channel(run.state, &manage, &channel, patch)).await {
+    match Box::pin(patch_channel(run.state, &managed, patch)).await {
         Ok(_) => Ok(Acted::Done),
         Err(e) => {
             if let Some((key, at)) = claim {

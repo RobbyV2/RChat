@@ -5,8 +5,8 @@ use rchat_perms::invites::{Kind, may_create, may_revoke};
 use rchat_perms::rules::HOSTED;
 use sqlx::Row;
 
-use super::ServerAccess;
 use super::perms::Perm;
+use super::{ResolvedChannel, ServerAccess};
 use crate::api::ApiError;
 use crate::api::audit::Actor;
 use crate::automations::marks::{self, Undo};
@@ -132,6 +132,49 @@ pub struct Managing<'a, B: Bit> {
     /// The undo of an automation's timed change, whose marker the change places.
     undo: Option<Undo>,
     _bit: PhantomData<fn() -> B>,
+}
+
+/// A channel together with the decision to manage it in its own server.
+pub(crate) struct ManagedChannel<'a> {
+    channel: &'a ResolvedChannel,
+    manage: Managing<'a, ManageChannels>,
+}
+
+impl ResolvedChannel {
+    pub(crate) async fn manage(&self, db: &Db) -> Result<ManagedChannel<'_>, ApiError> {
+        let grant = self.server().grant::<ManageChannels>(db).await?;
+        Ok(ManagedChannel {
+            channel: self,
+            manage: grant.managing(),
+        })
+    }
+
+    pub(crate) fn manage_for(
+        &self,
+        placed: &crate::automations::exec::Placed<ManageChannels>,
+        undo: Option<Undo>,
+    ) -> Option<ManagedChannel<'_>> {
+        let manage = match undo {
+            Some(undo) => Managing::timed(self.server(), placed, undo),
+            None => Managing::automated(self.server(), placed),
+        }?;
+        Some(ManagedChannel {
+            channel: self,
+            manage,
+        })
+    }
+}
+
+impl<'a> ManagedChannel<'a> {
+    pub(crate) fn channel(&self) -> &'a ResolvedChannel {
+        self.channel
+    }
+    pub(crate) fn actor(&self) -> &Actor {
+        self.manage.actor()
+    }
+    pub(crate) async fn mark(&self, conn: &mut sqlx::AnyConnection, key: &str) -> sqlx::Result<()> {
+        self.manage.mark(conn, key).await
+    }
 }
 
 /// The bits that pause and resume a server's joins: Manage invites by hand, Kick for an

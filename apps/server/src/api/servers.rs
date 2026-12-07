@@ -4963,11 +4963,8 @@ pub(crate) async fn update_channel(
     Json(req): Json<ChannelPatch>,
 ) -> Result<Json<Channel>, ApiError> {
     let channel = resolve_channel(&state.db, id, Some(&user), &Proof::none()).await?;
-    let manage = channel
-        .server()
-        .grant::<grants::ManageChannels>(&state.db)
-        .await?;
-    Box::pin(patch_channel(&state, &manage.managing(), &channel, req))
+    let managed = channel.manage(&state.db).await?;
+    Box::pin(patch_channel(&state, &managed, req))
         .await
         .map(Json)
 }
@@ -4976,13 +4973,10 @@ pub(crate) async fn update_channel(
 /// server: the checks, the writes, the audit entry and the events.
 pub(crate) async fn patch_channel(
     state: &AppState,
-    manage: &grants::Managing<'_, grants::ManageChannels>,
-    channel: &ResolvedChannel,
+    managed: &grants::ManagedChannel<'_>,
     req: ChannelPatch,
 ) -> Result<Channel, ApiError> {
-    if manage.server() != channel.server().name() {
-        return Err(crate::api::access::not_found());
-    }
+    let channel = managed.channel();
     let id = channel.id();
     let ChannelPatch {
         name,
@@ -5092,7 +5086,7 @@ pub(crate) async fn patch_channel(
         }
         None => None,
     };
-    let actor = manage.actor().clone();
+    let actor = managed.actor().clone();
     let mut tx = state.db.begin().await?;
     let old = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only, c.user_limit, c.member_posts, c.follows_max, c.announce, c.auto_publish FROM channels c WHERE c.id = $1",
@@ -5122,7 +5116,7 @@ pub(crate) async fn patch_channel(
         ));
     }
     if (was_announcement, was_auto) != (announces, auto) {
-        channels::set_announcement(&mut tx, manage, channel, announces, auto).await?;
+        channels::set_announcement(&mut tx, managed, announces, auto).await?;
     }
     let ended = if was_announcement && !announces {
         super::follows::end_source(&mut tx, Some(id), state.clock.unix()).await?
@@ -5144,19 +5138,19 @@ pub(crate) async fn patch_channel(
                 "Channel name is taken",
             ));
         }
-        channels::set_name(&mut tx, manage, channel, channel_name).await?;
+        channels::set_name(&mut tx, managed, channel_name).await?;
     }
     if let Some(text) = &topic {
-        channels::set_topic(&mut tx, manage, channel, text.as_deref()).await?;
+        channels::set_topic(&mut tx, managed, text.as_deref()).await?;
     }
     if let Some(secs) = slowmode_seconds {
-        channels::set_slowmode(&mut tx, manage, channel, secs).await?;
+        channels::set_slowmode(&mut tx, managed, secs).await?;
     }
     if let Some(limit) = user_limit {
-        channels::set_user_limit(&mut tx, manage, channel, limit).await?;
+        channels::set_user_limit(&mut tx, managed, limit).await?;
     }
     if let Some(limit) = follows_max {
-        channels::set_follows_max(&mut tx, manage, channel, limit).await?;
+        channels::set_follows_max(&mut tx, managed, limit).await?;
     }
     for (flag, value) in [
         (channels::Flag::MemberPosts, member_posts),
@@ -5166,7 +5160,7 @@ pub(crate) async fn patch_channel(
         (channels::Flag::RestrictSend, restrict_send),
     ] {
         if let Some(on) = value {
-            channels::set_flag(&mut tx, manage, channel, flag, on).await?;
+            channels::set_flag(&mut tx, managed, flag, on).await?;
         }
     }
     let changes = Details::new()
@@ -5475,11 +5469,8 @@ pub(crate) async fn delete_channel(
         }
     }
     let rules = channel.view_rules(&state.db).await?;
-    let manage = channel
-        .server()
-        .grant::<grants::ManageChannels>(&state.db)
-        .await?;
-    let actor = manage.actor().clone();
+    let managed = channel.manage(&state.db).await?;
+    let actor = managed.actor().clone();
     let gone = audit::channel_ref(&state.db, id)
         .await?
         .ok_or_else(crate::api::access::not_found)?;
@@ -5491,7 +5482,7 @@ pub(crate) async fn delete_channel(
             .details(Details::new().channel(&gone).set("kind", kind.as_str())),
     )
     .await?;
-    channels::delete(&mut tx, &manage.managing(), &channel).await?;
+    channels::delete(&mut tx, &managed).await?;
     let layout = load_layout(&mut tx, &server).await?;
     if let Some(layout) = &layout {
         write_layout(&mut tx, &server, layout).await?;
@@ -16271,6 +16262,32 @@ mod tests {
                 .expect("channel manager")
                 .text_only
         );
+        join(&state, "pat", "rchat")
+            .await
+            .expect("second membership");
+        let other: i64 = sqlx::query_scalar(
+            "SELECT id FROM channels WHERE server = 'rchat' AND kind = 'text' ORDER BY id LIMIT 1",
+        )
+        .fetch_one(&state.db)
+        .await
+        .expect("other channel");
+        let denied = update_channel(
+            State(state.clone()),
+            Authed(mem_user("pat", false)),
+            Path(other),
+            Json(ChannelPatch {
+                text_only: Some(true),
+                ..Default::default()
+            }),
+        )
+        .await;
+        assert!(matches!(denied, Err(ApiError(StatusCode::FORBIDDEN, _, _))));
+        let unchanged: i64 = sqlx::query_scalar("SELECT text_only FROM channels WHERE id = $1")
+            .bind(other)
+            .fetch_one(&state.db)
+            .await
+            .expect("setting");
+        assert_eq!(unchanged, 0);
         let create = |kind| {
             create_channel(
                 State(state.clone()),
