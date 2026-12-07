@@ -238,7 +238,7 @@ function ChannelCard({
   const voice = row.kind === 'voice'
   const label = voice ? row.name : `#${row.name}`
   return (
-    <Surface data-channel-row={row.name} pad="md" gap="sm" tone="base" radius="lg">
+    <Surface data-channel-row={row.name} pad="md" gap="md" tone="base" radius="lg">
       <Row gap="sm" wrap>
         {voice ? (
           <Volume2 size={16} className="shrink-0 text-on-surface-variant" />

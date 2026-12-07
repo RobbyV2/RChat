@@ -34,7 +34,7 @@ import { PeerActorTag, ViewActorTag } from './view_actor'
 import { time } from '../lib/platform/time'
 
 const ROW = 40
-const HEAD = 32
+const HEAD = 40
 const EDGE = 1
 const OVERSCAN = 400
 // What a line under the name adds to a row.
@@ -262,11 +262,12 @@ function Head({ item, masked }: { item: Extract<MemberItem, { kind: 'head' }>; m
       as="p"
       row
       pad="sm"
-      inset="sides"
+      inset="bar"
+      align="end"
       gap="xs"
       text="xs"
       ink="muted"
-      look="h-8 font-medium tracking-wide uppercase"
+      look="h-10 font-medium tracking-wide uppercase"
     >
       {item.dot && (
         <span

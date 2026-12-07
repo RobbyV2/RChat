@@ -27,7 +27,7 @@ export function AnnouncementSettings({
     }
   }
   return (
-    <Stack gap="xs">
+    <Stack gap="2xs">
       <h3 className="text-sm font-medium">Following</h3>
       <SettingSwitch
         label="Announcement channel"

@@ -127,34 +127,36 @@ function JoinSteps({
     })
   return (
     <Dialog title={mine.state === 'pending' ? 'Finish joining' : 'The rules'} onClose={onClose}>
-      <Stack gap="lg" data-join-steps>
+      <Stack gap="xl" data-join-steps>
         {(rules.items?.length ?? 0) > 0 && (
-          <Stack gap="sm">
+          <Stack gap="none">
             <p className={sectionCls}>Rules</p>
-            {rules.intro && <p className="text-sm text-on-surface-variant">{rules.intro}</p>}
-            <ol className="list-inside list-decimal text-sm text-on-surface">
-              {(rules.items ?? []).map(r => (
-                <li key={r.id}>{r.text}</li>
-              ))}
-            </ol>
-            {behind && (
-              <Row gap="sm" wrap>
-                <CheckRow
-                  checked={agreed}
-                  onChange={setAgreed}
-                  label="I've read the rules and agree"
-                  place="w-fit"
-                />
-                <Button
-                  variant="filled"
-                  disabled={!agreed}
-                  busy={busy}
-                  onClick={() => step(() => at.steps.agree(version))}
-                >
-                  Agree
-                </Button>
-              </Row>
-            )}
+            <Stack gap="sm">
+              {rules.intro && <p className="text-sm text-on-surface-variant">{rules.intro}</p>}
+              <ol className="list-inside list-decimal text-sm text-on-surface">
+                {(rules.items ?? []).map(r => (
+                  <li key={r.id}>{r.text}</li>
+                ))}
+              </ol>
+              {behind && (
+                <Row gap="sm" wrap>
+                  <CheckRow
+                    checked={agreed}
+                    onChange={setAgreed}
+                    label="I've read the rules and agree"
+                    place="w-fit"
+                  />
+                  <Button
+                    variant="filled"
+                    disabled={!agreed}
+                    busy={busy}
+                    onClick={() => step(() => at.steps.agree(version))}
+                  >
+                    Agree
+                  </Button>
+                </Row>
+              )}
+            </Stack>
           </Stack>
         )}
         {mine.state === 'pending' && questions.length > 0 && (

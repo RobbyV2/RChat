@@ -135,26 +135,30 @@ function Editor() {
           rows === null ? (
             <p>Announcements are unavailable on this server version.</p>
           ) : (
-            <Stack gap="lg">
+            <Stack gap="xl">
               {form}
-              <h3 className="text-sm font-medium">Active and upcoming</h3>
-              {!rows.length && <p className="text-sm text-on-surface-variant">No announcements.</p>}
-              {rows.map(a => (
-                <Surface key={a.id} tone="plain" radius="none" border="top" pad="sm">
-                  <Row gap="sm" wrap>
-                    <div className="min-w-0 grow basis-48">
-                      <p className="break-words text-sm">{a.message}</p>
-                      <p className="text-xs text-on-surface-variant">
-                        {new Date(a.starts_at * 1000).toLocaleString()} to{' '}
-                        {new Date(a.ends_at * 1000).toLocaleString()}
-                      </p>
-                    </div>
-                    <Button variant="danger" disabled={busy} onClick={() => void save(a.id)}>
-                      Remove
-                    </Button>
-                  </Row>
-                </Surface>
-              ))}
+              <Stack gap="sm">
+                <h3 className="text-sm font-medium">Active and upcoming</h3>
+                {!rows.length && (
+                  <p className="text-sm text-on-surface-variant">No announcements.</p>
+                )}
+                {rows.map(a => (
+                  <Surface key={a.id} tone="plain" radius="none" border="top" pad="sm">
+                    <Row gap="sm" wrap>
+                      <div className="min-w-0 grow basis-48">
+                        <p className="break-words text-sm">{a.message}</p>
+                        <p className="text-xs text-on-surface-variant">
+                          {new Date(a.starts_at * 1000).toLocaleString()} to{' '}
+                          {new Date(a.ends_at * 1000).toLocaleString()}
+                        </p>
+                      </div>
+                      <Button variant="danger" disabled={busy} onClick={() => void save(a.id)}>
+                        Remove
+                      </Button>
+                    </Row>
+                  </Surface>
+                ))}
+              </Stack>
             </Stack>
           )
         }
