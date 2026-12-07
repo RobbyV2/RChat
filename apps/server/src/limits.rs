@@ -275,6 +275,15 @@ pub struct Limits {
     pub onboarding_sweep_secs: i64,
     pub notices_keep_days: i64,
     pub reminders_per_account: i64,
+    pub device_move_pair_seconds: i64,
+    pub device_move_session_minutes: i64,
+    pub device_move_slots_per_network_per_hour: i64,
+    pub device_move_slots_total: i64,
+    pub device_move_relays_per_network: i64,
+    pub device_move_relays_total: i64,
+    pub device_move_relay_mib: i64,
+    pub device_move_relay_anon_mib: i64,
+    pub device_move_account_mib_per_day: i64,
     pub follow_workers: usize,
     pub follow_attempts: i64,
     pub webhook_attempts: i64,
@@ -606,6 +615,16 @@ impl Limits {
             onboarding_sweep_secs: e.get(&st::ONBOARDING_SWEEP_SECS)?,
             notices_keep_days: e.get(&st::NOTICES_KEEP_DAYS)?,
             reminders_per_account: e.get(&st::REMINDERS_PER_ACCOUNT)?,
+            device_move_pair_seconds: e.get(&st::DEVICE_MOVE_PAIR_SECONDS)?,
+            device_move_session_minutes: e.get(&st::DEVICE_MOVE_SESSION_MINUTES)?,
+            device_move_slots_per_network_per_hour: e
+                .get(&st::DEVICE_MOVE_SLOTS_PER_NETWORK_PER_HOUR)?,
+            device_move_slots_total: e.get(&st::DEVICE_MOVE_SLOTS_TOTAL)?,
+            device_move_relays_per_network: e.get(&st::DEVICE_MOVE_RELAYS_PER_NETWORK)?,
+            device_move_relays_total: e.get(&st::DEVICE_MOVE_RELAYS_TOTAL)?,
+            device_move_relay_mib: e.get(&st::DEVICE_MOVE_RELAY_MIB)?,
+            device_move_relay_anon_mib: e.get(&st::DEVICE_MOVE_RELAY_ANON_MIB)?,
+            device_move_account_mib_per_day: e.get(&st::DEVICE_MOVE_ACCOUNT_MIB_PER_DAY)?,
             follow_workers: e.get(&st::FOLLOW_WORKERS)?,
             follow_attempts: e.get(&st::FOLLOW_ATTEMPTS)?,
             webhook_attempts: e.get(&st::WEBHOOK_ATTEMPTS)?,
@@ -814,6 +833,15 @@ impl Limits {
             onboarding_sweep_secs,
             notices_keep_days,
             reminders_per_account,
+            device_move_pair_seconds,
+            device_move_session_minutes,
+            device_move_slots_per_network_per_hour,
+            device_move_slots_total,
+            device_move_relays_per_network,
+            device_move_relays_total,
+            device_move_relay_mib,
+            device_move_relay_anon_mib,
+            device_move_account_mib_per_day,
             follow_workers,
             follow_attempts,
             webhook_attempts,
@@ -1325,6 +1353,42 @@ impl Limits {
                 &st::REMINDERS_PER_ACCOUNT.setting,
                 set(reminders_per_account),
             ),
+            (
+                &st::DEVICE_MOVE_PAIR_SECONDS.setting,
+                set(device_move_pair_seconds),
+            ),
+            (
+                &st::DEVICE_MOVE_SESSION_MINUTES.setting,
+                set(device_move_session_minutes),
+            ),
+            (
+                &st::DEVICE_MOVE_SLOTS_PER_NETWORK_PER_HOUR.setting,
+                set(device_move_slots_per_network_per_hour),
+            ),
+            (
+                &st::DEVICE_MOVE_SLOTS_TOTAL.setting,
+                set(device_move_slots_total),
+            ),
+            (
+                &st::DEVICE_MOVE_RELAYS_PER_NETWORK.setting,
+                set(device_move_relays_per_network),
+            ),
+            (
+                &st::DEVICE_MOVE_RELAYS_TOTAL.setting,
+                set(device_move_relays_total),
+            ),
+            (
+                &st::DEVICE_MOVE_RELAY_MIB.setting,
+                set(device_move_relay_mib),
+            ),
+            (
+                &st::DEVICE_MOVE_RELAY_ANON_MIB.setting,
+                set(device_move_relay_anon_mib),
+            ),
+            (
+                &st::DEVICE_MOVE_ACCOUNT_MIB_PER_DAY.setting,
+                set(device_move_account_mib_per_day),
+            ),
             (&st::FOLLOW_WORKERS.setting, set(follow_workers)),
             (&st::FOLLOW_ATTEMPTS.setting, set(follow_attempts)),
             (&st::WEBHOOK_ATTEMPTS.setting, set(webhook_attempts)),
@@ -1696,6 +1760,8 @@ mod tests {
             ("TICKETS_OPEN_PER_SERVER", "451"),
             ("ONBOARDING_SWEEP_SECS", "9"),
             ("REMINDERS_PER_ACCOUNT", "10001"),
+            ("DEVICE_MOVE_PAIR_SECONDS", "59"),
+            ("DEVICE_MOVE_RELAY_MIB", "0"),
             ("NOTICES_KEEP_DAYS", "0"),
         ] {
             let e = load(&[(name, value.to_string())]).expect_err(name);
@@ -1793,7 +1859,7 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 195);
+        assert_eq!(ranges().len(), 204);
         for (name, lo, hi) in ranges() {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];

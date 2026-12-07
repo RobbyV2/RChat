@@ -199,6 +199,7 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("server_onboarding", "FEATURE_SERVER_ONBOARDING", true),
             ("automations", "FEATURE_AUTOMATIONS", true),
             ("reminders", "FEATURE_REMINDERS", true),
+            ("device_move", "FEATURE_DEVICE_MOVE", true),
         ]
     );
 }

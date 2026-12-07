@@ -43,6 +43,7 @@ pub enum Feature {
     ServerOnboarding,
     Automations,
     Reminders,
+    DeviceMove,
     Reactions,
     Pins,
     Polls,
@@ -56,7 +57,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 47] = [
+    pub const ALL: [Feature; 48] = [
         Feature::ServerReports,
         Feature::InstanceReports,
         Feature::Widgets,
@@ -94,6 +95,7 @@ impl Feature {
         Feature::ServerOnboarding,
         Feature::Automations,
         Feature::Reminders,
+        Feature::DeviceMove,
         Feature::Reactions,
         Feature::Pins,
         Feature::Polls,
@@ -146,6 +148,7 @@ impl Feature {
             Feature::ServerOnboarding => &fs::SERVER_ONBOARDING,
             Feature::Automations => &fs::AUTOMATIONS,
             Feature::Reminders => &fs::REMINDERS,
+            Feature::DeviceMove => &fs::DEVICE_MOVE,
             Feature::Reactions => &fs::REACTIONS,
             Feature::Pins => &fs::PINS,
             Feature::Polls => &fs::POLLS,

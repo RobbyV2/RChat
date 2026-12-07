@@ -1317,6 +1317,25 @@
       "text_only": false
     },
     {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Accounts",
+      "key": "device_move",
+      "keywords": ["transfer", "new phone", "qr"],
+      "label": "Move to another device",
+      "line": "Lets people move their accounts, settings and P2P identities to a new device through this site.",
+      "off": "New moves can't start here. Moving with a file still works.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_DEVICE_MOVE",
+      "subject": {
+        "many": "Moves to another device"
+      },
+      "text_only": false
+    },
+    {
       "before": true,
       "channel": "no",
       "dms": false,
@@ -4369,6 +4388,96 @@
         "name": "REMINDERS_PER_ACCOUNT",
         "set": false,
         "value": "100"
+      },
+      {
+        "note": "# Admin page: moving accounts, settings and P2P identities to another device through this site, on or off. Off refuses new move codes and sign-ins from a move."
+      },
+      {
+        "env": "FEATURE_DEVICE_MOVE",
+        "name": "FEATURE_DEVICE_MOVE",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Hosting limit: seconds a move code waits for the old device, from 60 to 3600."
+      },
+      {
+        "env": "DEVICE_MOVE_PAIR_SECONDS",
+        "name": "DEVICE_MOVE_PAIR_SECONDS",
+        "set": false,
+        "value": "600"
+      },
+      {
+        "note": "# Hosting limit: minutes one move may take, pauses included, from 5 to 1440."
+      },
+      {
+        "env": "DEVICE_MOVE_SESSION_MINUTES",
+        "name": "DEVICE_MOVE_SESSION_MINUTES",
+        "set": false,
+        "value": "120"
+      },
+      {
+        "note": "# Hosting limit: move codes made or entered per network each hour, from 1 to 10000. An IPv6 /64 counts as one network."
+      },
+      {
+        "env": "DEVICE_MOVE_SLOTS_PER_NETWORK_PER_HOUR",
+        "name": "DEVICE_MOVE_SLOTS_PER_NETWORK_PER_HOUR",
+        "set": false,
+        "value": "20"
+      },
+      {
+        "note": "# Hosting limit: move codes waiting for an old device at once, from 1 to 100000."
+      },
+      {
+        "env": "DEVICE_MOVE_SLOTS_TOTAL",
+        "name": "DEVICE_MOVE_SLOTS_TOTAL",
+        "set": false,
+        "value": "1000"
+      },
+      {
+        "note": "# Hosting limit: moves through this site at once from one network, from 1 to 1000."
+      },
+      {
+        "env": "DEVICE_MOVE_RELAYS_PER_NETWORK",
+        "name": "DEVICE_MOVE_RELAYS_PER_NETWORK",
+        "set": false,
+        "value": "4"
+      },
+      {
+        "note": "# Hosting limit: moves through this site at once, from 1 to 100000."
+      },
+      {
+        "env": "DEVICE_MOVE_RELAYS_TOTAL",
+        "name": "DEVICE_MOVE_RELAYS_TOTAL",
+        "set": false,
+        "value": "200"
+      },
+      {
+        "note": "# Hosting limit: miB one move may send through this site when the old device is signed in here, from 1 to 1048576."
+      },
+      {
+        "env": "DEVICE_MOVE_RELAY_MIB",
+        "name": "DEVICE_MOVE_RELAY_MIB",
+        "set": false,
+        "value": "1024"
+      },
+      {
+        "note": "# Hosting limit: miB one move may send through this site when the old device has no account here, from 1 to 1048576."
+      },
+      {
+        "env": "DEVICE_MOVE_RELAY_ANON_MIB",
+        "name": "DEVICE_MOVE_RELAY_ANON_MIB",
+        "set": false,
+        "value": "64"
+      },
+      {
+        "note": "# Hosting limit: miB one account's moves may send through this site each UTC day, from 1 to 1048576."
+      },
+      {
+        "env": "DEVICE_MOVE_ACCOUNT_MIB_PER_DAY",
+        "name": "DEVICE_MOVE_ACCOUNT_MIB_PER_DAY",
+        "set": false,
+        "value": "2048"
       }
     ],
     [
@@ -7461,6 +7570,86 @@
       "kind": "number",
       "max": 10000,
       "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_DEVICE_MOVE",
+      "key": "device_move",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": 600,
+      "env": "DEVICE_MOVE_PAIR_SECONDS",
+      "kind": "number",
+      "max": 3600,
+      "min": 60,
+      "scope": "start"
+    },
+    {
+      "default": 120,
+      "env": "DEVICE_MOVE_SESSION_MINUTES",
+      "kind": "number",
+      "max": 1440,
+      "min": 5,
+      "scope": "start"
+    },
+    {
+      "default": 20,
+      "env": "DEVICE_MOVE_SLOTS_PER_NETWORK_PER_HOUR",
+      "kind": "number",
+      "max": 10000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 1000,
+      "env": "DEVICE_MOVE_SLOTS_TOTAL",
+      "kind": "number",
+      "max": 100000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 4,
+      "env": "DEVICE_MOVE_RELAYS_PER_NETWORK",
+      "kind": "number",
+      "max": 1000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 200,
+      "env": "DEVICE_MOVE_RELAYS_TOTAL",
+      "kind": "number",
+      "max": 100000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 1024,
+      "env": "DEVICE_MOVE_RELAY_MIB",
+      "kind": "number",
+      "max": 1048576,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 64,
+      "env": "DEVICE_MOVE_RELAY_ANON_MIB",
+      "kind": "number",
+      "max": 1048576,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 2048,
+      "env": "DEVICE_MOVE_ACCOUNT_MIB_PER_DAY",
+      "kind": "number",
+      "max": 1048576,
+      "min": 1,
       "scope": "start"
     },
     {

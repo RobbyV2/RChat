@@ -95,6 +95,7 @@ export interface SiteSettings {
   automations?: boolean
   // Reminders the site holds for people.
   reminders?: boolean
+  device_move?: boolean
   calls?: boolean
   incoming_webhooks?: boolean
   // The default servers anyone can read, where guests start.

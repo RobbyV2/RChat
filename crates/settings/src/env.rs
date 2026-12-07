@@ -1145,6 +1145,36 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Hosting limit: open reminders one account can have, from 0 to 10000. Zero allows none.",
         ),
         shown(&REMINDERS_PER_ACCOUNT.setting, "100"),
+        n(
+            "# Admin page: moving accounts, settings and P2P identities to another device through this site, on or off. Off refuses new move codes and sign-ins from a move.",
+        ),
+        shown(&FEATURE_DEVICE_MOVE.setting, "on"),
+        n("# Hosting limit: seconds a move code waits for the old device, from 60 to 3600."),
+        shown(&DEVICE_MOVE_PAIR_SECONDS.setting, "600"),
+        n("# Hosting limit: minutes one move may take, pauses included, from 5 to 1440."),
+        shown(&DEVICE_MOVE_SESSION_MINUTES.setting, "120"),
+        n(
+            "# Hosting limit: move codes made or entered per network each hour, from 1 to 10000. An IPv6 /64 counts as one network.",
+        ),
+        shown(&DEVICE_MOVE_SLOTS_PER_NETWORK_PER_HOUR.setting, "20"),
+        n("# Hosting limit: move codes waiting for an old device at once, from 1 to 100000."),
+        shown(&DEVICE_MOVE_SLOTS_TOTAL.setting, "1000"),
+        n("# Hosting limit: moves through this site at once from one network, from 1 to 1000."),
+        shown(&DEVICE_MOVE_RELAYS_PER_NETWORK.setting, "4"),
+        n("# Hosting limit: moves through this site at once, from 1 to 100000."),
+        shown(&DEVICE_MOVE_RELAYS_TOTAL.setting, "200"),
+        n(
+            "# Hosting limit: miB one move may send through this site when the old device is signed in here, from 1 to 1048576.",
+        ),
+        shown(&DEVICE_MOVE_RELAY_MIB.setting, "1024"),
+        n(
+            "# Hosting limit: miB one move may send through this site when the old device has no account here, from 1 to 1048576.",
+        ),
+        shown(&DEVICE_MOVE_RELAY_ANON_MIB.setting, "64"),
+        n(
+            "# Hosting limit: miB one account's moves may send through this site each UTC day, from 1 to 1048576.",
+        ),
+        shown(&DEVICE_MOVE_ACCOUNT_MIB_PER_DAY.setting, "2048"),
     ],
     &[
         n("# Voice"),

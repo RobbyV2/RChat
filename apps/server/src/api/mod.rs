@@ -20,6 +20,7 @@ pub mod categories;
 pub mod commands;
 pub mod config_shares;
 pub mod controls;
+pub mod device_move;
 pub(crate) mod disappearing;
 pub mod dms;
 pub mod e2ee;
@@ -1956,6 +1957,10 @@ pub struct Settings {
     /// Whether people can set reminders this site holds for them.
     #[serde(default = "yes")]
     pub reminders: bool,
+    /// Whether people can move to another device through this site. Off: `POST
+    /// /api/v1/move/slots` and the move relay answer 404.
+    #[serde(default = "yes")]
+    pub device_move: bool,
     /// Add emoji reactions to messages.
     #[serde(default = "yes")]
     pub reactions: bool,
@@ -2252,6 +2257,7 @@ impl Settings {
         server_onboarding: false,
         automations: false,
         reminders: false,
+        device_move: false,
         reactions: false,
         pins: false,
         polls: false,
@@ -2365,6 +2371,7 @@ impl Settings {
             server_onboarding: feature(Feature::ServerOnboarding),
             automations: feature(Feature::Automations),
             reminders: feature(Feature::Reminders),
+            device_move: feature(Feature::DeviceMove),
             reactions: feature(Feature::Reactions),
             pins: feature(Feature::Pins),
             polls: feature(Feature::Polls),
@@ -2517,6 +2524,7 @@ impl Settings {
             server_onboarding,
             automations,
             reminders,
+            device_move,
             reactions,
             pins,
             polls,
@@ -2595,6 +2603,7 @@ impl Settings {
             "server_onboarding" => server_onboarding,
             "automations" => automations,
             "reminders" => reminders,
+            "device_move" => device_move,
             "reactions" => reactions,
             "pins" => pins,
             "polls" => polls,
@@ -3193,6 +3202,14 @@ pub fn routes(
                 "/config_shares/{id}",
                 get(config_shares::get_share).delete(config_shares::delete_share),
             )
+            .route(
+                "/move/slots",
+                post(device_move::create_slot).layer(axum::Extension(key.clone())),
+            )
+            .route(
+                "/move/claims",
+                post(device_move::claim_slot).layer(axum::Extension(key.clone())),
+            )
             .route("/servers/{name}/webhooks", post(webhooks::create_webhook))
             .route(
                 "/servers/{name}/webhooks/{id}/token",
@@ -3250,6 +3267,7 @@ pub fn routes(
             "/p2p/pipe",
             get(bridge::pipe).layer(axum::Extension(key.clone())),
         );
+        router = router.route("/move/relay", get(device_move::relay_socket));
     }
     if roles.gateway {
         router = router.route(

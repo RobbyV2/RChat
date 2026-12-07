@@ -398,6 +398,8 @@ pub struct SettingsPatch {
     automations: Option<bool>,
     /// Reminders this site holds for people.
     reminders: Option<bool>,
+    /// Moving to another device through this site.
+    device_move: Option<bool>,
     /// Add emoji reactions to messages.
     reactions: Option<bool>,
     /// Pin messages to a channel or direct message.
@@ -644,6 +646,7 @@ pub(crate) async fn patch_settings(
         server_onboarding,
         automations,
         reminders,
+        device_move,
         reactions,
         pins,
         polls,
@@ -877,6 +880,7 @@ pub(crate) async fn patch_settings(
         Feature::ServerOnboarding => server_onboarding,
         Feature::Automations => automations,
         Feature::Reminders => reminders,
+        Feature::DeviceMove => device_move,
         Feature::Reactions => reactions,
         Feature::Pins => pins,
         Feature::Polls => polls,

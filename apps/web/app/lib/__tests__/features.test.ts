@@ -65,6 +65,7 @@ const SWITCHES = [
   'server_onboarding',
   'automations',
   'reminders',
+  'device_move',
   'reactions',
   'pins',
   'polls',

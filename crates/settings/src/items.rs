@@ -297,6 +297,16 @@ settings! {
     ONBOARDING_SWEEP_SECS: Number<i64> = number(60, 10, 3600);
     NOTICES_KEEP_DAYS: Number<i64> = number(7, 1, 90);
     REMINDERS_PER_ACCOUNT: Number<i64> = number(100, 0, 10_000);
+    FEATURE_DEVICE_MOVE: Switch = switch(true).live("device_move");
+    DEVICE_MOVE_PAIR_SECONDS: Number<i64> = number(600, 60, 3600);
+    DEVICE_MOVE_SESSION_MINUTES: Number<i64> = number(120, 5, 1440);
+    DEVICE_MOVE_SLOTS_PER_NETWORK_PER_HOUR: Number<i64> = number(20, 1, 10_000);
+    DEVICE_MOVE_SLOTS_TOTAL: Number<i64> = number(1000, 1, 100_000);
+    DEVICE_MOVE_RELAYS_PER_NETWORK: Number<i64> = number(4, 1, 1000);
+    DEVICE_MOVE_RELAYS_TOTAL: Number<i64> = number(200, 1, 100_000);
+    DEVICE_MOVE_RELAY_MIB: Number<i64> = number(1024, 1, 1_048_576);
+    DEVICE_MOVE_RELAY_ANON_MIB: Number<i64> = number(64, 1, 1_048_576);
+    DEVICE_MOVE_ACCOUNT_MIB_PER_DAY: Number<i64> = number(2048, 1, 1_048_576);
     FEATURE_FOLLOWING: Switch = switch(true).live("following");
     FOLLOW_PUBLISHES_PER_MINUTE: Number<i64> = number(30, 0, 10_000).live("follow_publishes_per_minute");
     FOLLOWS_PER_SERVER: Number<i64> = number(500, 0, 100_000).live("follows_per_server");

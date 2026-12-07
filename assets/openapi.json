@@ -25837,6 +25837,229 @@
         ]
       }
     },
+    "/api/v1/move/claims": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Claim a move code",
+        "description": "The old device claims the new device's code. Signed in with an account of this site, the\nmove may relay `DEVICE_MOVE_RELAY_MIB`, counted against the account\n(`DEVICE_MOVE_ACCOUNT_MIB_PER_DAY` each UTC day); without one, `DEVICE_MOVE_RELAY_ANON_MIB`.\nA code is claimed once. Entering codes counts toward the network's hourly codes. At most\n`DEVICE_MOVE_RELAYS_PER_NETWORK` moves from one network and `DEVICE_MOVE_RELAYS_TOTAL` in all\nrun at once. A move ends `DEVICE_MOVE_SESSION_MINUTES` after its claim.",
+        "operationId": "claim_move_slot",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveClaimReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The claimed slot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveClaim"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Moves are off on this site (reason `off_site`), or no waiting code or slot matches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many codes from this network (reason `rate`, `Retry-After`), or too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many moves running (reason `capacity`). Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/move/relay": {
+      "get": {
+        "tags": [
+          "Realtime"
+        ],
+        "summary": "Open the move relay",
+        "description": "A WebSocket that carries the frames of one move between its two devices. Each device opens it\nwith its seat; the relay passes binary frames from one to the other as they are once both are\nconnected, and drops frames sent while the other is away. Text frames from the relay:\n`{\"type\":\"joined\",\"slot\":...}` each time both devices are connected, `{\"type\":\"left\"}` when\nthe other device's socket closed. A seat opened again takes over: the older socket closes\nwith code 4004. The seat stays good until the move ends, so a device that lost its connection\nopens it again.\n\nFrames are at most 64 KiB. A socket may send 1000 frames at once and then 200 a second; one\nthat passes that, whose other side reads too slowly (256 frames queued), or that carries\nnothing for 2 minutes is closed. Past the move's byte limit or the account's for the day,\nboth sockets close with code 4008 and reason `{\"type\":\"closed\",\"reason\":\"limit\"}`. When the\nmove's time is up they close with code 4004 and reason `expired`. Answers 404 for an unknown\nslot or seat and while moves are off.",
+        "operationId": "relay_socket",
+        "parameters": [
+          {
+            "name": "slot",
+            "in": "query",
+            "description": "The slot's id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "seat",
+            "in": "query",
+            "description": "The seat from `POST /api/v1/move/slots` or `POST /api/v1/move/claims`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "WebSocket upgrade"
+          },
+          "404": {
+            "description": "`Not found`: moves are off, or no such slot or seat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/move/slots": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Make a move code",
+        "description": "The new device asks for a code to show. No authentication. Each network (an IPv6 /64 counts\nas one) makes or enters at most `DEVICE_MOVE_SLOTS_PER_NETWORK_PER_HOUR` codes each hour, and\nat most `DEVICE_MOVE_SLOTS_TOTAL` codes wait at once. A code waits\n`DEVICE_MOVE_PAIR_SECONDS` for the old device. Codes live in the process that made them.",
+        "operationId": "create_move_slot",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveSlot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Moves are off on this site (reason `off_site`, control `device_move`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many codes from this network (reason `rate`, `Retry-After`), or too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many codes waiting (reason `capacity`). Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
     "/api/v1/p2p/hooks": {
       "get": {
         "tags": [
@@ -58651,6 +58874,86 @@
           "voice"
         ]
       },
+      "MoveClaim": {
+        "type": "object",
+        "description": "A claimed slot: the old device opens the relay with it.",
+        "required": [
+          "slot",
+          "seat",
+          "expires_at",
+          "limit_bytes"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when the move ends."
+          },
+          "limit_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes this site relays for the move.",
+            "minimum": 0
+          },
+          "seat": {
+            "type": "string",
+            "description": "The old device's seat."
+          },
+          "slot": {
+            "type": "string",
+            "description": "The slot's id."
+          }
+        }
+      },
+      "MoveClaimReq": {
+        "type": "object",
+        "description": "The slot the old device claims: by the typed code or by the slot id from a scanned code.",
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The typed code. Case and dashes don't matter; O reads as 0 and I or L as 1."
+          },
+          "slot": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The slot id from a scanned code."
+          }
+        }
+      },
+      "MoveSlot": {
+        "type": "object",
+        "description": "A move code the new device shows.",
+        "required": [
+          "slot",
+          "code",
+          "seat",
+          "expires_at"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code to type on the old device: 8 characters of Crockford base32, shown as two\ngroups of four."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when the code stops working unless the old device claimed it."
+          },
+          "seat": {
+            "type": "string",
+            "description": "The new device's seat: it opens the relay with this."
+          },
+          "slot": {
+            "type": "string",
+            "description": "The slot's id, 22 base64url characters. The new device's scanned code carries it."
+          }
+        }
+      },
       "MutedReporter": {
         "type": "object",
         "description": "An account whose reports are muted.",
@@ -67390,6 +67693,10 @@
             "type": "boolean",
             "description": "Whether members and webhooks may post custom embed cards. Existing cards stay readable."
           },
+          "device_move": {
+            "type": "boolean",
+            "description": "Whether people can move to another device through this site. Off: `POST\n/api/v1/move/slots` and the move relay answer 404."
+          },
           "display_names": {
             "type": "boolean",
             "description": "Changing display names."
@@ -67776,6 +68083,13 @@
               "type": "string"
             },
             "description": "Keys of the servers new accounts join, in order."
+          },
+          "device_move": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Moving to another device through this site."
           },
           "display_names": {
             "type": [

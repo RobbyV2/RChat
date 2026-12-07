@@ -834,6 +834,15 @@ features! {
         p2p: P2p::OwnApp,
         ..site(&st::FEATURE_REMINDERS, "Messages and files")
     };
+    DeviceMove DEVICE_MOVE = FeatureSwitch {
+        label: "Move to another device",
+        subject: Subject::Many("Moves to another device"),
+        line: "Lets people move their accounts, settings and P2P identities to a new device through this site.",
+        off_line: Some("New moves can't start here. Moving with a file still works."),
+        keywords: &["transfer", "new phone", "qr"],
+        p2p: P2p::OwnApp,
+        ..site(&st::FEATURE_DEVICE_MOVE, "Accounts")
+    };
     FollowOut FOLLOW_OUT = FeatureSwitch {
         key: "follow_out",
         label: "Others can follow our channels",
