@@ -60,6 +60,19 @@ const sealed = async (
 
 const size = (env: string) => decodeEnvelope(unb64u(env)!)!.ciphertext.length - 16
 
+test('a recipient verifies both new commitments and retained messages signed by a hybrid device', async () => {
+  const f = place()
+  const inner = message()
+  const { env, frank } = await sealed(f, inner)
+  const read = (commitment: string) => open({ root, env, f, frank: commitment, signer })
+  expect(frank).toHaveLength(128)
+  expect(await read(frank)).toMatchObject({ ok: true, inner })
+  expect(
+    await read('d05e88fb3cbc6a36687d858748e6c562a1bd06c8bb4b3d77ddea46fa0d24752b')
+  ).toMatchObject({ ok: true, inner })
+  expect(await read(frank.slice(0, 64))).toEqual({ ok: false, reason: 'frank' })
+})
+
 test('padding takes the smallest bucket of the setting that fits', async () => {
   expect([0, 256, 257, 1_024, 4_097, 16_385].map(n => bucket('standard', n))).toEqual([
     256, 256, 1_024, 1_024, 16_384, 65_536,

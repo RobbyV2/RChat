@@ -18,7 +18,7 @@ use crate::e2ee::content::PLACEHOLDER;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
-pub(super) const FRANK: &str = "abababababababababababababababababababababababababababababababab";
+pub(super) const FRANK: &str = "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab";
 
 pub(super) fn bearer(token: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();

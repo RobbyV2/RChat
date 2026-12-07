@@ -43664,7 +43664,7 @@
           },
           "frank": {
             "type": "string",
-            "description": "The franking commitment: HMAC-SHA256, 64 lowercase hex digits."
+            "description": "The franking commitment in lowercase hexadecimal. Senders use HMAC-SHA512."
           },
           "group": {
             "type": "string",
@@ -43715,7 +43715,7 @@
           },
           "frank": {
             "type": "string",
-            "description": "The franking commitment: HMAC-SHA256, 64 lowercase hex digits."
+            "description": "The franking commitment in lowercase hexadecimal. Senders use HMAC-SHA512."
           },
           "kind": {
             "type": "string",
@@ -46954,7 +46954,7 @@
           },
           "frank": {
             "type": "string",
-            "description": "The franking commitment: HMAC-SHA256, 64 lowercase hex digits."
+            "description": "The franking commitment in lowercase hexadecimal. Senders use HMAC-SHA512."
           }
         }
       },
@@ -51731,7 +51731,7 @@
           },
           "frank": {
             "type": "string",
-            "description": "The franking commitment: HMAC-SHA256, 64 lowercase hex digits."
+            "description": "The franking commitment in lowercase hexadecimal. Senders use HMAC-SHA512."
           },
           "group": {
             "type": "string",
@@ -58281,7 +58281,7 @@
           },
           "frank": {
             "type": "string",
-            "description": "The franking commitment: HMAC-SHA256, 64 lowercase hex digits."
+            "description": "The franking commitment in lowercase hexadecimal. Senders use HMAC-SHA512."
           }
         }
       },

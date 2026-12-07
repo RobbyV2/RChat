@@ -5,7 +5,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rchat_e2ee::codec::verify_stored;
-use rchat_e2ee::envelope::{Aad, Envelope, Row, frank, sig_input, sig_len};
+use rchat_e2ee::envelope::{Aad, Envelope, Row, matches_frank, sig_input, sig_len};
 use serde_json::Value;
 use sqlx::Row as _;
 
@@ -239,7 +239,6 @@ pub(crate) async fn sealed_row(
     }))
 }
 
-/// Splits a revealed plaintext `u32(len) || inner || sig[64]`.
 /// The content and the signature of a reveal, the signature `sig_len` bytes long.
 fn split(revealed: &[u8], sig_len: usize) -> Option<(&[u8], &[u8])> {
     let (len, rest) = revealed.split_first_chunk::<4>()?;
@@ -295,7 +294,7 @@ pub async fn frank_ok(
     // A report may reveal content a device sent before the profile's keys became hybrid; its
     // signature is checked under the key the directory keeps for it.
     let signed = verify_stored(&signature_pub, &sig_input(&aad, inner), sig);
-    let committed = frank(&key, &aad, inner) == stored.frank;
+    let committed = matches_frank(&stored.frank, &key, &aad, inner);
     let field = |name: &str| parsed.as_ref().and_then(|v| v.get(name));
     let fk_named = field("fk").and_then(Value::as_str) == Some(fk)
         && field("exp").and_then(Value::as_i64) == Some(stored.timer);

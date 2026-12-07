@@ -120,7 +120,13 @@ export const encodedFits = (inner: Inner, pad: Pad) =>
 
 // The commitment sent in the clear with content: lowercase hex.
 export const frankOf = (fk: Uint8Array, aad: Uint8Array, inner: Uint8Array) =>
-  hex(hmac('sha256', fk, cat(lp('rchat frank v1'), aad, inner)))
+  hex(hmac('sha512', fk, cat(lp('rchat frank v2'), aad, inner)))
+
+function matchesFrank(stored: string, fk: Uint8Array, aad: Uint8Array, inner: Uint8Array) {
+  if (stored.length === 64)
+    return stored === hex(hmac('sha256', fk, cat(lp('rchat frank v1'), aad, inner)))
+  return stored.length === 128 && stored === frankOf(fk, aad, inner)
+}
 
 export interface Header {
   group: string
@@ -279,7 +285,7 @@ export const open = async (o: {
   if (!inner) return fail
   if (!verifyLeaf(o.signer.pub, sigInput(aad, raw), sig)) return { ok: false, reason: 'signature' }
   const fk = unb64u(inner.fk)
-  if (!fk || fk.length !== 32 || frankOf(fk, aad, raw) !== o.frank)
+  if (!fk || fk.length !== 32 || !matchesFrank(o.frank, fk, aad, raw))
     return { ok: false, reason: 'frank' }
   if (inner.exp !== header.timer) return { ok: false, reason: 'timer' }
   const signedAs = { inner, raw: raw.slice(), sig, aad }

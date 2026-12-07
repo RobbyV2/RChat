@@ -221,6 +221,37 @@ async fn frank_ok_accepts_true_and_rejects_forged() {
             .await
             .is_none()
     );
+    // A stored message keeps its original commitment, even when its device already signed hybrid.
+    let aad = aad(&gid, dm, 0, Row::Message, 0);
+    let legacy = rchat_e2ee::codec::hex(&rchat_crypto::hash::hmac(
+        rchat_crypto::hash::Hash::Sha256,
+        &said.fk,
+        &[b"\x00\x0erchat frank v1", &aad, &said.inner],
+    ));
+    let attempted = post(
+        &state,
+        "alice",
+        "ta",
+        dm,
+        json!({
+            "content": "", "e2ee": {"env": envelope(&gid, 1, 0, 0, 0), "frank": legacy}
+        }),
+    )
+    .await;
+    assert_eq!(
+        refused(attempted).map(|e| e.0),
+        Some(StatusCode::BAD_REQUEST)
+    );
+    sqlx::query("UPDATE e2ee_bodies SET frank = $1 WHERE message_id = $2")
+        .bind(legacy)
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .expect("retained commitment");
+    assert_eq!(
+        flags(check(&state, FrankTarget::Message(id), &said).await),
+        Some((true, false, false))
+    );
     done(state, path).await;
 }
 

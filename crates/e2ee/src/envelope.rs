@@ -8,7 +8,7 @@ use crate::profile::KEY_SUITE;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac};
+use rchat_crypto::hash::{Hash, hmac};
 use sha2::Sha256;
 use tls_codec::{Deserialize as _, VLBytes};
 
@@ -261,11 +261,27 @@ pub fn open(
 
 /// The commitment sent in the clear with content: lowercase hex.
 pub fn frank(fk: &[u8; 32], aad: &[u8], inner: &[u8]) -> String {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(fk).expect("HMAC takes a key of any size");
-    mac.update(&label("rchat frank v1"));
-    mac.update(aad);
-    mac.update(inner);
-    hex(&mac.finalize().into_bytes())
+    hex(&hmac(
+        Hash::Sha512,
+        fk,
+        &[&label("rchat frank v2"), aad, inner],
+    ))
+}
+
+/// Verifies the stored commitment using its full digest, including messages retained with SHA-256.
+pub fn matches_frank(stored: &str, fk: &[u8; 32], aad: &[u8], inner: &[u8]) -> bool {
+    match stored.len() {
+        64 => {
+            stored
+                == hex(&hmac(
+                    Hash::Sha256,
+                    fk,
+                    &[&label("rchat frank v1"), aad, inner],
+                ))
+        }
+        128 => stored == frank(fk, aad, inner),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -369,10 +385,30 @@ mod tests {
     #[test]
     fn frank_changes_with_the_key_the_place_and_the_content() {
         let base = frank(&[5; 32], &aad(), b"inner");
-        assert_eq!(base.len(), 64);
+        assert_eq!(base.len(), 128);
         assert_ne!(base, frank(&[6; 32], &aad(), b"inner"));
         assert_ne!(base, frank(&[5; 32], &aad(), b"other"));
         assert_ne!(base, frank(&[5; 32], &aad()[1..], b"inner"));
+    }
+
+    #[test]
+    fn a_stored_commitment_matches_with_its_own_digest() {
+        let retained = hex(&hmac(
+            Hash::Sha256,
+            &[5; 32],
+            &[&label("rchat frank v1"), &aad(), b"inner"],
+        ));
+        assert!(matches_frank(&retained, &[5; 32], &aad(), b"inner"));
+        assert!(!matches_frank(&retained, &[5; 32], &aad(), b"other"));
+        let current = frank(&[5; 32], &aad(), b"inner");
+        assert!(matches_frank(&current, &[5; 32], &aad(), b"inner"));
+        assert!(!matches_frank(&current[..64], &[5; 32], &aad(), b"inner"));
+        assert!(!matches_frank(
+            &current.to_uppercase(),
+            &[5; 32],
+            &aad(),
+            b"inner"
+        ));
     }
 
     fn message(code_points: usize) -> Vec<u8> {
