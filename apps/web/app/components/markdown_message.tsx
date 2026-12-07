@@ -88,7 +88,7 @@ import { remarkMask } from '../lib/profanity'
 import { markSpoilers, spoilerParts } from '../lib/spoilers'
 import { hideSpoilers, type MdNode as SpoilerNode } from '../lib/spoiler_tree'
 import { openActionMenu } from '../lib/actions/menu'
-import { warnsBefore } from '../lib/link_open'
+import { asksBeforeOpening } from '../lib/link_open'
 import { Ended, errorText, useMask, userRefFor, useStore } from '../lib/store'
 import { useChat } from '../lib/place/use_chat'
 import { useWatch } from '../lib/place/react'
@@ -419,9 +419,10 @@ export function MessageLink({ href, children, className, ...props }: React.Compo
   const own = useContext(OwnLinks)
   const self = useRef<HTMLAnchorElement>(null)
   const open = !widget && href ? messageLinkAction(acct, href) : null
-  // An outside link from someone else asks first, also for a middle or modified click.
+  // An outside link from someone else asks first, also for a middle or modified click and in
+  // a frame.
   const warn = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (widget || !href || open || !warnsBefore(acct, href, own)) return false
+    if (!href || !asksBeforeOpening(acct, href, own, widget)) return false
     e.preventDefault()
     acct.store.getState().openDialog({
       kind: 'external_link',
@@ -453,9 +454,9 @@ export function MessageLink({ href, children, className, ...props }: React.Compo
         if (e.button === 1) warn(e)
       }}
       onClick={e => {
-        if (widget || !href || e.button !== 0) return
+        if (!href || e.button !== 0) return
         if (warn(e)) return
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        if (widget || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
         const action = open ?? messageLinkAction(acct, href)
         if (action) {
           e.preventDefault()

@@ -42,6 +42,7 @@ import { restoreStreamer } from '../lib/start'
 import { errorText } from '../lib/store'
 import { WidgetConnection } from '../lib/widget_connection'
 import { ViewingPrompt } from '../components/viewing_prompt'
+import ExternalLinkDialog from '../components/external_link_dialog'
 import { TalkButton, VoiceKeys } from '../components/voice_input'
 import { VoicePlayers } from '../components/voice_playback'
 import { GuestMic, RoomVoiceAudio, RoomVoicePanel } from '../components/visit/room_voice_panel'
@@ -680,6 +681,7 @@ export default function WidgetPage() {
       <MediaLightbox />
       <ContextMenu />
       <ViewingPrompt />
+      <ExternalLinkDialog />
     </main>
   )
 }

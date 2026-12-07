@@ -13,6 +13,17 @@ export function warnsBefore(acct: AccountSession, href: string, own: boolean) {
   return needsWarning(s.linkPrefs, href, localOrigins(acct.conn, publicUrl), own, pageBase())
 }
 
+// Whether clicking the message link `href` shows the external link warning first. A link to
+// a view of this app opens it instead, except in a frame, where every link leaves for a new tab.
+export function asksBeforeOpening(
+  acct: AccountSession,
+  href: string,
+  own: boolean,
+  frame: boolean
+) {
+  return (frame || !messageInstanceTarget(acct, href)) && warnsBefore(acct, href, own)
+}
+
 // Opens a message's link: a link to this app goes to its view, an outside one asks first when
 // it should, and opens in a new tab.
 export function openMessageLink(

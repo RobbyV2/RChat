@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ExternalLinkDialog from '../../components/external_link_dialog'
 import { LinkSafetySection } from '../../components/link_safety_settings'
 import { AccountProvider } from '../client/react'
-import { openMessageLink, warnsBefore } from '../link_open'
+import { asksBeforeOpening, openMessageLink, warnsBefore } from '../link_open'
 import { DEFAULT_LINK_PREFS, linkPrefsKey, parseLinkPrefs, siteOf } from '../link_safety'
 import { readLocal } from '../instances'
 import { testAccount } from './test_account'
@@ -107,6 +107,15 @@ test('opening asks first until the site is trusted, and the choice is kept for t
   })
   a.store.getState().setLinkPrefs({ ...a.store.getState().linkPrefs, warn: false })
   expect(warnsBefore(a, 'https://other.io/', false)).toBe(false)
+})
+
+test('a link in a frame asks first like anywhere else, and no link opens a view there', () => {
+  const a = account('cora')
+  for (const frame of [false, true]) {
+    expect([frame, asksBeforeOpening(a, 'https://evil.io/x', false, frame)]).toEqual([frame, true])
+    expect(asksBeforeOpening(a, 'https://evil.io/x', true, frame)).toBe(false)
+    expect(asksBeforeOpening(a, 'https://instance.test/s/den', false, frame)).toBe(false)
+  }
 })
 
 test('Settings lists the trusted domains with a remove button each', () => {
