@@ -403,6 +403,22 @@ fn a_notice_reaches_only_its_member() {
 }
 
 #[test]
+fn a_ban_reaches_only_the_banned_account() {
+    let all = set(&["open"]);
+    let ev = WsEvent::Banned {
+        username: s("alice"),
+    };
+    assert_eq!(
+        crate::fanout::route(&ev),
+        crate::fanout::Route::To(vec![crate::fanout::Target::User("alice")])
+    );
+    assert!(wants(&ev, Some("alice"), false, &all, &all));
+    for (me, staff) in [(Some("bob"), false), (Some("root"), true), (None, false)] {
+        assert!(!wants(&ev, me, staff, &all, &all), "{me:?}");
+    }
+}
+
+#[test]
 fn scheduled_events_reach_only_the_author() {
     let all = set(&["open"]);
     for ev in [

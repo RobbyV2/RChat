@@ -926,9 +926,8 @@ pub(super) fn wants(
         } => is_site_admin || in_server(old_name),
         WsEvent::ServerUpdated { server } => is_site_admin || in_server(&server.name),
         WsEvent::ServerDeleted { name } => is_site_admin || in_server(name),
-        WsEvent::Banned { username: _ }
-        | WsEvent::SettingsChanged { settings: _ }
-        | WsEvent::BrandChanged { brand: _ } => true,
+        WsEvent::Banned { username } => Some(username.as_str()) == me,
+        WsEvent::SettingsChanged { settings: _ } | WsEvent::BrandChanged { brand: _ } => true,
         WsEvent::DmCreated { dm_id: _, dm_users }
         | WsEvent::DmUpdated {
             dm_id: _,

@@ -664,9 +664,10 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             targets.extend(users(partners));
             to(targets)
         }
-        WsEvent::Banned { username: _ }
-        | WsEvent::SettingsChanged { settings: _ }
-        | WsEvent::BrandChanged { brand: _ } => Route::Everyone,
+        WsEvent::Banned { username } => to(vec![Target::User(username)]),
+        WsEvent::SettingsChanged { settings: _ } | WsEvent::BrandChanged { brand: _ } => {
+            Route::Everyone
+        }
         WsEvent::Error {
             request: _,
             message: _,
@@ -1161,9 +1162,11 @@ mod tests {
             username: s("carol"),
             banned: false,
         });
-        router.deliver(WsEvent::Banned { username: s("x") });
-        assert_eq!(drain(&mut club), vec![1, 2, 3]);
-        assert_eq!(drain(&mut other), vec![3]);
+        router.deliver(WsEvent::Banned {
+            username: s("carol"),
+        });
+        assert_eq!(drain(&mut club), vec![1, 2]);
+        assert_eq!(drain(&mut other), Vec::<u64>::new());
         assert_eq!(drain(&mut both), vec![1, 2, 3]);
         router.close(1);
         router.deliver(roles("club"));

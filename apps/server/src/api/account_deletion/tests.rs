@@ -392,14 +392,32 @@ async fn the_last_site_admin_and_provider_made_accounts_get_one_refusal() {
             "UPDATE users SET suspended_at = 1 WHERE username = 'sage'",
         )
         .await;
-        assert_eq!(ask(&state, "root", T).await, refused_here());
+        assert_eq!(ask(&state, "root", T + 3).await, refused_here());
         exec(
             db,
             "UPDATE users SET suspended_at = NULL WHERE username = 'sage'",
         )
         .await;
-        assert_eq!(ask(&state, "root", T).await, Ok(T + GRACE_SECS));
-        assert_eq!(ask(&state, "sage", T).await, refused_here());
+        assert_eq!(ask(&state, "root", T + 6).await, Ok(T + 6 + GRACE_SECS));
+        assert_eq!(ask(&state, "sage", T + 3).await, refused_here());
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_password_gets_one_answer_whatever_the_account() {
+    for (state, temp) in each_db("deletion_order").await {
+        people(&state.db).await;
+        for name in ["root", "alice"] {
+            let wrong =
+                request_at(&state, session(&state.db, name).await, confirm("nope"), T).await;
+            assert!(
+                matches!(wrong, Err(ApiError(StatusCode::UNAUTHORIZED, _, _))),
+                "{name}: the confirmation is checked first"
+            );
+        }
+        assert_eq!(ask(&state, "root", T + 3).await, refused_here());
+        assert_eq!(count(&state.db, PENDING).await, 0);
         temp.done(state).await;
     }
 }

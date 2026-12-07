@@ -121,12 +121,6 @@ pub(crate) async fn request_at(
 ) -> Result<Json<DeletionPending>, ApiError> {
     let DeleteAccount { reauth } = req;
     let reauth = ReAuth::try_from(reauth)?;
-    let mut tx = state.db.begin().await?;
-    let barred = refused(&mut tx, &state.sso, &session.user).await?;
-    tx.rollback().await?;
-    if barred {
-        return Err(refusal());
-    }
     check_at(state, &session, reauth, Purpose::DeleteAccount, t).await?;
     let Session {
         user,
