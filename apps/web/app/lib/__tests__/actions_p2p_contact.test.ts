@@ -66,11 +66,12 @@ const recorder = () => {
 const settle = () => flush()
 
 describe("a P2P contact's menu", () => {
-  test('a mutual contact: message, mute, notifications, rename, verify, encryption, block and remove', async () => {
+  test('a mutual contact: message, pin, mute, notifications, rename, verify, encryption, block and remove', async () => {
     useStore.setState({ notifyPrefs: EMPTY_NOTIFY })
     const items = menu(contact(DANA))
     expect(labels(items)).toEqual([
       'Message',
+      'Pin DM',
       'Mute DM',
       'Notification settings',
       'Rename',
@@ -88,10 +89,11 @@ describe("a P2P contact's menu", () => {
       false,
       false,
       false,
+      false,
       true,
       true,
     ])
-    const [, mute, settings] = items
+    const [, , mute, settings] = items
     expect(labels(mute.submenu ?? [])).toEqual(MUTE_CHOICES.map(c => c.label))
     expect(labels(settings.submenu ?? [])).toEqual(LEVELS.map(l => l.label))
     const calls = recorder()
@@ -107,10 +109,15 @@ describe("a P2P contact's menu", () => {
   test('a muted DM offers Unmute DM with when the mute ends', async () => {
     useStore.setState({ notifyPrefs: setMute(EMPTY_NOTIFY, room, 'forever') })
     const items = menu(contact(DANA))
-    expect(labels(items).slice(0, 3)).toEqual(['Message', 'Unmute DM', 'Notification settings'])
-    expect(!!items[1].subtitle).toBe(true)
+    expect(labels(items).slice(0, 4)).toEqual([
+      'Message',
+      'Pin DM',
+      'Unmute DM',
+      'Notification settings',
+    ])
+    expect(!!items[2].subtitle).toBe(true)
     const calls = recorder()
-    items[1].action!()
+    items[2].action!()
     await settle()
     expect(calls).toEqual([['muteScope', room, null]])
   })
