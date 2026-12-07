@@ -227,7 +227,10 @@ async fn member_facts(
                 false => None,
             };
             let profile_locked_until = match access.can_view(db, Perm::ManageProfiles).await {
-                true => crate::api::profiles::locked_until(db, &lite.name, username).await?,
+                true => {
+                    crate::api::profiles::locked_until(db, &lite.name, username, state.clock.unix())
+                        .await?
+                }
                 false => None,
             };
             Ok(Some(MemberFacts {

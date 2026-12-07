@@ -1380,6 +1380,7 @@ async fn server_detail(
     db: &Db,
     hub: &Hub,
     access: &ServerAccess,
+    at: i64,
 ) -> Result<ServerDetail, ApiError> {
     let ServerSummaryLite {
         name,
@@ -1432,8 +1433,11 @@ async fn server_detail(
     let read_only = read_only_channels(access, &rights, &channels);
     let manage = access.manages_channels(db).await?;
     let all = server_categories(db, &name).await?;
-    let at: HashMap<i64, usize> = all.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
-    channels.sort_by_key(|c| c.category_id.and_then(|id| at.get(&id).map(|i| i + 1)));
+    let positions: HashMap<i64, usize> = all.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
+    channels.sort_by_key(|c| {
+        c.category_id
+            .and_then(|id| positions.get(&id).map(|i| i + 1))
+    });
     for (i, c) in channels.iter_mut().enumerate() {
         c.position = i as i64;
     }
@@ -1496,12 +1500,12 @@ async fn server_detail(
         member_count,
         online_count,
         profiles_mode,
-        my_profile: crate::api::profiles::mine(db, access).await?,
+        my_profile: crate::api::profiles::mine(db, access, at).await?,
         upload_expiry: choice,
         upload_ttl: choice.lifetime(settings.upload_expiry_max_days),
         gate: match access.viewer() {
             Some(user) if access.is_member() => {
-                crate::api::onboarding::members::gate_of(db, access, &user.username, now()).await?
+                crate::api::onboarding::members::gate_of(db, access, &user.username, at).await?
             }
             Some(_) | None => None,
         },
@@ -2326,7 +2330,7 @@ pub(crate) async fn create_server(
     let (key, invite) = rare::counted(held, founded.await)?;
     let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
     Ok(Json(CreatedServer {
-        server: server_detail(&state.db, &state.hub, &access).await?,
+        server: server_detail(&state.db, &state.hub, &access, state.clock.unix()).await?,
         invite,
     }))
 }
@@ -2638,7 +2642,7 @@ pub(crate) async fn found_for(
     });
     let access = resolve_server(&state.db, &key, Some(admin), &Proof::none()).await?;
     Ok(Json(CreatedServer {
-        server: server_detail(&state.db, &state.hub, &access).await?,
+        server: server_detail(&state.db, &state.hub, &access, state.clock.unix()).await?,
         invite,
     }))
 }
@@ -2684,7 +2688,9 @@ pub(crate) async fn get_server(
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
-    Ok(Json(server_detail(db, &state.hub, &access).await?))
+    Ok(Json(
+        server_detail(db, &state.hub, &access, state.clock.unix()).await?,
+    ))
 }
 
 /// Check that a server name is free
@@ -3639,7 +3645,7 @@ pub(crate) async fn join_server(
         return Err(Box::pin(crate::automations::guard::refused(&state, *banned, jobs)).await);
     }
     let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
-    let detail = server_detail(&state.db, &state.hub, &access).await?;
+    let detail = server_detail(&state.db, &state.hub, &access, state.clock.unix()).await?;
     match (inserted, &detail.gate) {
         (
             Some(NewMember {
@@ -3744,7 +3750,7 @@ pub(crate) async fn end_membership(
         .bind(username)
         .execute(&mut *conn)
         .await?;
-    crate::api::profiles::forget(conn, server, username).await?;
+    crate::db::members::profiles::forget_departed(conn, server, username).await?;
     forget_server_pings(conn, server, username).await?;
     if removed == 0 {
         return Ok(None);
@@ -9163,7 +9169,7 @@ mod tests {
         viewer: Option<&User>,
     ) -> Result<ServerDetail, ApiError> {
         let access = resolve_server(&state.db, name, viewer, &Proof::none()).await?;
-        server_detail(&state.db, &state.hub, &access).await
+        server_detail(&state.db, &state.hub, &access, state.clock.unix()).await
     }
 
     #[tokio::test]

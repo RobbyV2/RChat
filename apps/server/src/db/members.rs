@@ -1,5 +1,7 @@
 //! Moderation writes on one member, each made only with the decision to moderate them.
 
+pub(crate) mod profiles;
+
 use rchat_automation::undo;
 
 use crate::api::access::grants::{Acting, BanMembers, Lifted, TimeoutMembers};

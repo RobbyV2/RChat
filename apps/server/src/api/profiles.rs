@@ -7,21 +7,22 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;
 
-use crate::api::access::switches::{On, Switches};
+use crate::api::access::switches::Switches;
 use crate::api::access::{
     ProfileRight, Proof, ServerAccess, USER_SCOPE_SMALL, acting_on, grants, not_found,
     resolve_server,
 };
-use crate::api::audit::{self, Details, Entry, Target};
 use crate::api::auth::{check_avatar, check_banner, clean_bio, clean_name_for, present};
-use crate::api::seal;
 use crate::api::timeouts::REASON_MAX;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, OkResp, ProfanityTarget, Settings, UserRef, check_len,
     check_profanity, ok, placeholders,
 };
-use crate::crypt::copies::{self, SERVER_BIOS, server_bio_binding};
-use crate::db::{AvatarKind, Db, User, now};
+use crate::crypt::copies;
+use crate::db::members::profiles::{self as store, COLUMNS, Stored, look_row, stored, unlocked};
+#[cfg(test)]
+use crate::db::now;
+use crate::db::{AvatarKind, Db, User};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_settings::features::ServerProfiles;
@@ -215,146 +216,14 @@ pub struct ProfileReset {
     pub reason: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Stored {
-    look: MemberLook,
-    bio: Option<String>,
-    banner_color: Option<String>,
-    locked_until: Option<i64>,
-}
-
-impl Stored {
-    fn locked(&self, at: i64) -> Option<i64> {
-        self.locked_until.filter(|until| *until > at)
-    }
-
-    fn without(mut self, field: ProfileField) -> Stored {
-        match field {
-            ProfileField::Name => self.look.name = None,
-            ProfileField::Bio => self.bio = None,
-            ProfileField::Avatar => {
-                self.look.avatar_kind = None;
-                self.look.avatar_color = None;
-                self.look.avatar_image = None;
-            }
-            ProfileField::Banner => self.banner_color = None,
-        }
-        self
-    }
-
-    fn is_empty(&self) -> bool {
-        let Stored {
-            look:
-                MemberLook {
-                    name,
-                    avatar_kind,
-                    avatar_color: _,
-                    avatar_image,
-                },
-            bio,
-            banner_color,
-            locked_until,
-        } = self;
-        name.is_none()
-            && avatar_kind.is_none()
-            && avatar_image.is_none()
-            && bio.is_none()
-            && banner_color.is_none()
-            && locked_until.is_none()
-    }
-}
-
-const COLUMNS: &str =
-    "name, bio, avatar_kind, avatar_color, banner_color, locked_until, avatar_image, bio_sealed";
-
-/// The look in a row of `COLUMNS` that starts at `at`.
-fn look_row(r: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<MemberLook> {
-    let avatar_kind = r
-        .try_get::<Option<String>, _>(at + 2)?
-        .map(|k| AvatarKind::parse(&k))
-        .transpose()?;
-    Ok(MemberLook {
-        name: r.try_get(at)?,
-        avatar_kind,
-        avatar_color: match avatar_kind {
-            Some(_) => r.try_get(at + 3)?,
-            None => None,
-        },
-        avatar_image: r.try_get(at + 6)?,
-    })
-}
-
-/// The stored profile in a row of `COLUMNS`: its description is the sealed record opened,
-/// else the plain column. A record that does not open reads as no description.
-fn stored_row(
-    r: &sqlx::any::AnyRow,
-    server: &str,
-    username: &str,
-    opener: &copies::Opener,
-) -> sqlx::Result<Stored> {
-    let record: Option<Vec<u8>> = r.try_get(7)?;
-    Ok(Stored {
-        look: look_row(r, 0)?,
-        bio: copies::text_or(
-            opener,
-            SERVER_BIOS,
-            &server_bio_binding(server, username),
-            record.as_deref(),
-            r.try_get(1)?,
-        ),
-        banner_color: r.try_get(4)?,
-        locked_until: r.try_get(5)?,
-    })
-}
-
-fn stored_sql() -> String {
-    format!("SELECT {COLUMNS} FROM member_profiles WHERE server = $1 AND username = $2")
-}
-
-async fn stored(db: &Db, server: &str, username: &str) -> Result<Stored, ApiError> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(stored_sql()))
-        .bind(server)
-        .bind(username)
-        .fetch_optional(db)
-        .await?;
-    Ok(match row {
-        Some(r) => {
-            let opener = copies::Opener::of_rows(db, std::slice::from_ref(&r), 7).await?;
-            stored_row(&r, server, username, &opener)?
-        }
-        None => Stored::default(),
-    })
-}
-
-/// `stored` on the connection of a transaction.
-async fn stored_on(
-    db: &Db,
-    conn: &mut sqlx::AnyConnection,
-    server: &str,
-    username: &str,
-) -> Result<Stored, ApiError> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(stored_sql()))
-        .bind(server)
-        .bind(username)
-        .fetch_optional(&mut *conn)
-        .await?;
-    Ok(match row {
-        Some(r) => {
-            let record: Option<Vec<u8>> = r.try_get(7)?;
-            let opener = copies::Opener::on(crate::db::ring(db), conn, record.as_deref()).await?;
-            stored_row(&r, server, username, &opener)?
-        }
-        None => Stored::default(),
-    })
-}
-
 /// Until when the server profile of `username` in `server` is locked, when it is.
 pub(crate) async fn locked_until(
     db: &Db,
     server: &str,
     username: &str,
+    at: i64,
 ) -> Result<Option<i64>, ApiError> {
-    Ok(stored(db, server, username).await?.locked(now()))
+    Ok(stored(db, server, username).await?.locked(at))
 }
 
 /// What `server` lets its members set.
@@ -526,82 +395,6 @@ pub(crate) async fn named_like(
     Ok(out)
 }
 
-/// Drops the server profile of `username` in `server`, when their membership ends.
-pub(crate) async fn forget(
-    conn: &mut sqlx::AnyConnection,
-    server: &str,
-    username: &str,
-) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM member_profiles WHERE server = $1 AND username = $2")
-        .bind(server)
-        .bind(username)
-        .execute(&mut *conn)
-        .await?;
-    Ok(())
-}
-
-/// Writes the profile of `username` in `server`. Its description follows what seals the server
-/// at this write: a record in `bio_sealed` with the plain column empty, or the plain column.
-async fn store(
-    _profiles: &On<'_, ServerProfiles>,
-    db: &Db,
-    conn: &mut sqlx::AnyConnection,
-    server: &str,
-    username: &str,
-    profile: &Stored,
-) -> Result<(), ApiError> {
-    if profile.is_empty() {
-        forget(conn, server, username).await?;
-        return Ok(());
-    }
-    let Stored {
-        look:
-            MemberLook {
-                name,
-                avatar_kind,
-                avatar_color,
-                avatar_image,
-            },
-        bio,
-        banner_color,
-        locked_until,
-    } = profile;
-    let sealer = match bio {
-        Some(_) => {
-            seal::copy_sealer_of(&crate::db::ring(db), conn, seal::Source::Server(server)).await?
-        }
-        None => None,
-    };
-    let (plain, record) = match (bio, &sealer) {
-        (Some(text), Some(sealer)) => (
-            None,
-            Some(sealer.seal(
-                SERVER_BIOS,
-                &server_bio_binding(server, username),
-                text.as_bytes(),
-            )),
-        ),
-        (text, _) => (text.as_deref(), None),
-    };
-    sqlx::query(
-        "INSERT INTO member_profiles(server, username, name, bio, avatar_kind, avatar_color, banner_color, locked_until, updated_at, avatar_image, bio_sealed) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT(server, username) DO UPDATE SET name = excluded.name, bio = excluded.bio, avatar_kind = excluded.avatar_kind, avatar_color = excluded.avatar_color, banner_color = excluded.banner_color, locked_until = excluded.locked_until, updated_at = excluded.updated_at, avatar_image = excluded.avatar_image, bio_sealed = excluded.bio_sealed",
-    )
-    .bind(server)
-    .bind(username)
-    .bind(name.as_deref())
-    .bind(plain)
-    .bind(avatar_kind.map(AvatarKind::as_str))
-    .bind(avatar_color.as_deref())
-    .bind(banner_color.as_deref())
-    .bind(*locked_until)
-    .bind(now())
-    .bind(avatar_image.as_deref())
-    .bind(record)
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
-}
-
 /// `user` with their account description opened, for an answer that falls back to it.
 async fn opened(db: &Db, user: &User) -> Result<User, ApiError> {
     let mut opened = user.clone();
@@ -610,7 +403,13 @@ async fn opened(db: &Db, user: &User) -> Result<User, ApiError> {
     Ok(opened)
 }
 
-fn answer(user: &User, profile: Stored, mode: ProfilesMode, shown: Shown) -> ServerProfile {
+fn answer(
+    user: &User,
+    profile: Stored,
+    mode: ProfilesMode,
+    shown: Shown,
+    at: i64,
+) -> ServerProfile {
     let Stored {
         look,
         bio,
@@ -634,27 +433,7 @@ fn answer(user: &User, profile: Stored, mode: ProfilesMode, shown: Shown) -> Ser
         effective_banner: shown_banner.or_else(|| user.banner_color.clone()),
         effective_bio: shown_bio.or_else(|| user.bio.clone()),
         mode,
-        locked_until: locked_until.filter(|until| *until > now()),
-    }
-}
-
-fn locked_error(until: i64) -> ApiError {
-    ApiError::locked_by(
-        "A moderator locked your server profile",
-        "profile",
-        Some(until),
-    )
-}
-
-/// `before` as its member may change it now: refused while a lock runs, and without a lock
-/// that ended.
-fn unlocked(before: &Stored) -> Result<Stored, ApiError> {
-    match before.locked(now()) {
-        Some(until) => Err(locked_error(until)),
-        None => Ok(Stored {
-            locked_until: None,
-            ..before.clone()
-        }),
+        locked_until: locked_until.filter(|until| *until > at),
     }
 }
 
@@ -663,6 +442,7 @@ fn unlocked(before: &Stored) -> Result<Stored, ApiError> {
 pub(crate) async fn mine(
     db: &Db,
     access: &ServerAccess,
+    at: i64,
 ) -> Result<Option<ServerProfile>, ApiError> {
     let user = match (access.viewer(), access.is_member()) {
         (Some(user), true) if Settings::cached(db).await.server_profiles => user,
@@ -675,6 +455,7 @@ pub(crate) async fn mine(
         stored(db, key, &user.username).await?,
         access.lite().profiles_mode,
         shown_in(db, key).await?,
+        at,
     )))
 }
 
@@ -724,32 +505,12 @@ async fn save(
     let (key, username) = (right.server(), right.username());
     let switches = Switches::site(&Settings::cached(&state.db).await);
     let profiles = switches.part::<ServerProfiles>().ok_or_else(not_found)?;
-    let Some((mut tx, before)) = open_member(&state.db, key, username).await? else {
-        return Err(ApiError::perm("Not a member", "member"));
-    };
-    let next = change(unlocked(&before)?);
-    if before == next {
-        return Ok(next);
+    let (next, notify) = store::edit(&state.db, right, &profiles, &state.clock, change).await?;
+    if let Some(bio) = notify {
+        state
+            .hub
+            .broadcast(profile_event(&state.db, key, username, bio).await?);
     }
-    store(&profiles, &state.db, &mut tx, key, username, &next).await?;
-    if before.look.name != next.look.name {
-        audit::record(
-            &mut tx,
-            Entry::new(key, &right.actor(), audit::Action::MemberProfileName)
-                .target(Target::user(username))
-                .details(
-                    Details::new()
-                        .set("old", before.look.name.clone())
-                        .set("new", next.look.name.clone()),
-                ),
-        )
-        .await?;
-    }
-    tx.commit().await?;
-    let bio = before.bio != next.bio || before.banner_color != next.banner_color;
-    state
-        .hub
-        .broadcast(profile_event(&state.db, key, username, bio).await?);
     Ok(next)
 }
 
@@ -785,6 +546,7 @@ pub(crate) async fn get_profile(
         stored(db, key, &user.username).await?,
         access.lite().profiles_mode,
         shown_in(db, key).await?,
+        state.clock.unix(),
     )))
 }
 
@@ -844,7 +606,7 @@ pub(crate) async fn patch_profile(
         (ProfilesMode::All | ProfilesMode::NoNames, _) => {}
     }
     let seen = stored(&state.db, &key, &user.username).await?;
-    unlocked(&seen)?;
+    unlocked(&seen, state.clock.unix())?;
     let new_name = match new_name {
         Some(Some(raw)) if raw.trim() != user.display_name => {
             let current = seen.look.name.as_deref().unwrap_or(&user.display_name);
@@ -892,6 +654,7 @@ pub(crate) async fn patch_profile(
         saved,
         mode,
         shown_in(&state.db, &key).await?,
+        state.clock.unix(),
     )))
 }
 
@@ -929,6 +692,7 @@ pub(crate) async fn delete_profile(
         saved,
         access.lite().profiles_mode,
         shown_in(&state.db, &key).await?,
+        state.clock.unix(),
     )))
 }
 
@@ -999,7 +763,10 @@ pub(crate) async fn put_profile_avatar(
         ProfilesMode::Off => return Err(mode_off("Server profiles")),
         ProfilesMode::All | ProfilesMode::NoNames => {}
     }
-    unlocked(&stored(&state.db, &key, &user.username).await?)?;
+    unlocked(
+        &stored(&state.db, &key, &user.username).await?,
+        state.clock.unix(),
+    )?;
     let picture = crate::api::avatars::uploaded(&state, &user, &headers, crop, body).await?;
     let mut tx = state.db.begin().await?;
     let id = crate::api::avatars::store(&state.db, &mut tx, &user.username, Some(&key), &picture)
@@ -1011,6 +778,7 @@ pub(crate) async fn put_profile_avatar(
         saved,
         mode,
         shown_in(&state.db, &key).await?,
+        state.clock.unix(),
     )))
 }
 
@@ -1048,6 +816,7 @@ pub(crate) async fn delete_profile_avatar(
         saved,
         access.lite().profiles_mode,
         shown_in(&state.db, &key).await?,
+        state.clock.unix(),
     )))
 }
 
@@ -1066,32 +835,6 @@ async fn moderated(
     let access = resolve_server(&state.db, name, Some(&user), &Proof::none()).await?;
     let _may_manage_profiles = access.grant::<grants::ManageProfiles>(&state.db).await?;
     Ok((access, target))
-}
-
-/// Opens a write of the server profile of `username` in `server`: the transaction, with their
-/// membership row locked on Postgres so changes to one member's server profile run one after
-/// another (SQLite has a single writer already), and their stored profile. `None` when they are
-/// not a member.
-async fn open_member<'a>(
-    db: &'a Db,
-    server: &str,
-    username: &str,
-) -> Result<Option<(sqlx::Transaction<'a, sqlx::Any>, Stored)>, ApiError> {
-    let mut tx = db.begin().await?;
-    let sql = match tx.backend_name() {
-        "PostgreSQL" => "SELECT 1 FROM members WHERE server = $1 AND username = $2 FOR UPDATE",
-        _ => "SELECT 1 FROM members WHERE server = $1 AND username = $2",
-    };
-    let member = sqlx::query(sql)
-        .bind(server)
-        .bind(username)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if member.is_none() {
-        return Ok(None);
-    }
-    let profile = stored_on(db, &mut tx, server, username).await?;
-    Ok(Some((tx, profile)))
 }
 
 /// Reset a member's server profile
@@ -1160,47 +903,15 @@ pub(crate) async fn reset_member_profile(
         return Err(not_found());
     }
     let moderated = granted.moderate(&state.db, &target).await?;
-    let (key, target, actor) = (moderated.server(), moderated.target(), moderated.actor());
+    let (key, target) = (moderated.server(), moderated.target());
     let t = state.clock.unix();
     let switches = Switches::site(&Settings::cached(&state.db).await);
     let profiles = switches.part::<ServerProfiles>().ok_or_else(not_found)?;
-    let Some((mut tx, before)) = open_member(&state.db, key, target).await? else {
-        return Err(not_found());
-    };
-    let mut next = fields.iter().fold(before.clone(), |p, f| p.without(*f));
-    next.locked_until = match lock_secs {
-        Some(-1) => Some(LOCKED_FOR_GOOD),
-        Some(secs) => Some(t + secs),
-        None => before.locked(t),
-    };
-    let reset: Vec<&str> = ProfileField::ALL
-        .into_iter()
-        .filter(|f| fields.contains(f))
-        .map(ProfileField::as_str)
-        .collect();
-    store(&profiles, &state.db, &mut tx, key, target, &next).await?;
-    let details = Details::new().set("fields", reset).set(
-        "old_name",
-        before
-            .look
-            .name
-            .clone()
-            .filter(|_| fields.contains(&ProfileField::Name)),
-    );
-    let details = match lock_secs {
-        Some(_) => details.set("lock_until", next.locked_until),
-        None => details,
-    };
-    audit::record(
-        &mut tx,
-        Entry::new(key, actor, audit::Action::MemberProfileReset)
-            .target(Target::user(target))
-            .details(details.set("reason", reason)),
+    if let Some(bio) = store::reset(
+        &state.db, &moderated, &profiles, &fields, lock_secs, reason, t,
     )
-    .await?;
-    tx.commit().await?;
-    if before != next {
-        let bio = before.bio != next.bio || before.banner_color != next.banner_color;
+    .await?
+    {
         state
             .hub
             .broadcast(profile_event(&state.db, key, target, bio).await?);
@@ -1246,32 +957,11 @@ pub(crate) async fn unlock_member_profile(
         return Err(not_found());
     }
     let moderated = granted.moderate(&state.db, &target).await?;
-    let (key, target, actor) = (moderated.server(), moderated.target(), moderated.actor());
+    let (key, target) = (moderated.server(), moderated.target());
     let t = state.clock.unix();
     let switches = Switches::site(&Settings::cached(&state.db).await);
     let profiles = switches.part::<ServerProfiles>().ok_or_else(not_found)?;
-    let Some((mut tx, before)) = open_member(&state.db, key, target).await? else {
-        return Err(not_found());
-    };
-    let next = Stored {
-        locked_until: None,
-        ..before.clone()
-    };
-    if before != next {
-        store(&profiles, &state.db, &mut tx, key, target, &next).await?;
-    }
-    let lifted = before.locked(t);
-    if let Some(until) = lifted {
-        audit::record(
-            &mut tx,
-            Entry::new(key, actor, audit::Action::MemberProfileUnlock)
-                .target(Target::user(target))
-                .details(Details::new().change("lock_until", until, None::<i64>)),
-        )
-        .await?;
-    }
-    tx.commit().await?;
-    if lifted.is_some() {
+    if store::unlock(&state.db, &moderated, &profiles, t).await? {
         state
             .hub
             .broadcast(profile_event(&state.db, key, target, false).await?);
@@ -2196,12 +1886,13 @@ mod tests {
     #[tokio::test]
     async fn a_locked_profile_refuses_edits_until_it_expires_or_is_unlocked() {
         let (state, path) = club("profile_lock").await;
+        let state = state.with_clock(crate::clock::Clock::fixed(1_700_000_000));
         let db = &state.db;
         moderators(db).await;
         patch(&state, "bob", all_of_it())
             .await
             .unwrap_or_else(|e| panic!("set: {}", e.1));
-        let before = now();
+        let before = state.clock.unix();
         reset_in(
             &state,
             "carol",
@@ -2214,7 +1905,15 @@ mod tests {
             .await
             .unwrap_or_else(|e| panic!("read: {}", e.1));
         let until = seen.locked_until.expect("locked");
-        assert!((before + 604800..=now() + 604800).contains(&until));
+        assert_eq!(until, before + 604800);
+        assert_eq!(
+            count(
+                db,
+                "SELECT updated_at FROM member_profiles WHERE username = 'bob'"
+            )
+            .await,
+            before
+        );
         assert_eq!((seen.look.name, seen.bio.as_deref()), (None, Some("words")));
         let refused = |res: Result<Json<ServerProfile>, ApiError>| match res {
             Ok(_) => panic!("a locked profile was changed"),
@@ -2253,7 +1952,9 @@ mod tests {
             .await
             .unwrap_or_else(|e| panic!("a reset without a lock: {}", e.1));
         assert_eq!(
-            locked_until(db, "club", "bob").await.expect("lock"),
+            locked_until(db, "club", "bob", state.clock.unix())
+                .await
+                .expect("lock"),
             Some(until)
         );
         reset_in(
@@ -2304,15 +2005,21 @@ mod tests {
         )
         .await
         .unwrap_or_else(|e| panic!("lock: {}", e.1));
-        exec(
-            db,
-            &format!(
-                "UPDATE member_profiles SET locked_until = {} WHERE username = 'bob'",
-                now() - 1
-            ),
-        )
-        .await;
-        assert_eq!(locked_until(db, "club", "bob").await.expect("lock"), None);
+        state.clock.advance(86399);
+        assert_eq!(
+            read(&state, "club", "bob")
+                .await
+                .expect("read")
+                .locked_until,
+            Some(state.clock.unix() + 1)
+        );
+        state.clock.advance(1);
+        assert_eq!(
+            locked_until(db, "club", "bob", state.clock.unix())
+                .await
+                .expect("lock"),
+            None
+        );
         assert_eq!(
             read(&state, "club", "bob")
                 .await
@@ -2364,6 +2071,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sealed_profile_resets_share_one_connection() {
+        for (state, temp) in crate::api::test_util::each_db_one_connection("single_profile").await {
+            let db = &state.db;
+            assert_eq!(db.options().get_max_connections(), 1);
+            seed_club(db).await;
+            moderators(db).await;
+            let _ = crate::api::servers::update_server(
+                State(state.clone()),
+                who("alice"),
+                Path("club".into()),
+                Json(serde_json::from_value(json!({"seal":true})).unwrap()),
+            )
+            .await
+            .expect("seal");
+            patch(&state, "bob", all_of_it()).await.expect("profile");
+            assert_eq!(count(db, "SELECT COUNT(*) FROM member_profiles WHERE username = 'bob' AND bio IS NULL AND bio_sealed IS NOT NULL").await, 1);
+            sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, 'carol', $2)")
+                .bind(crate::db::secret_key("carol-session"))
+                .bind(state.clock.unix())
+                .execute(db)
+                .await
+                .expect("session");
+            state.crypt.forget_data_keys();
+            let (base, server) = crate::api::access::subjects_walk::serve(&state).await;
+            let client = reqwest::Client::new();
+            let reset = async |field: &str| {
+                let response = client
+                    .post(format!(
+                        "{base}/api/v1/servers/club/members/bob/profile/reset"
+                    ))
+                    .bearer_auth("carol-session")
+                    .header("content-type", "application/json")
+                    .body(json!({"fields":[field]}).to_string())
+                    .send()
+                    .await
+                    .expect("request");
+                let status = response.status();
+                assert_eq!(
+                    status,
+                    StatusCode::OK,
+                    "{}",
+                    response.text().await.expect("answer")
+                );
+            };
+            tokio::join!(reset("name"), reset("banner"));
+            let profile = read(&state, "club", "bob").await.expect("read");
+            assert_eq!(
+                (
+                    profile.look.name,
+                    profile.banner_color,
+                    profile.bio.as_deref()
+                ),
+                (None, None, Some("words"))
+            );
+            assert_eq!(count(db, "SELECT COUNT(*) FROM audit_log WHERE action = 'member.profile_reset' AND target_name = 'bob'").await, 2);
+            server.abort();
+            let _ = server.await;
+            temp.done(state).await;
+        }
+    }
+
+    #[tokio::test]
     async fn an_edit_applies_to_the_profile_as_it_is_when_saved() {
         for (state, temp) in each_db("profile_edit_race").await {
             seed_club(&state.db).await;
@@ -2380,7 +2149,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("set: {}", e.1));
         let bob = mem_user("bob", false);
         let seen = stored(db, "club", "bob").await.expect("read");
-        unlocked(&seen).expect("not locked yet");
+        unlocked(&seen, state.clock.unix()).expect("not locked yet");
         reset_in(state, "carol", "bob", json!({"fields": ["bio"]}))
             .await
             .unwrap_or_else(|e| panic!("reset: {}", e.1));
@@ -2396,7 +2165,7 @@ mod tests {
         );
 
         let seen = stored(db, "club", "bob").await.expect("read");
-        unlocked(&seen).expect("not locked yet");
+        unlocked(&seen, state.clock.unix()).expect("not locked yet");
         reset_in(
             state,
             "carol",
@@ -2446,19 +2215,13 @@ mod tests {
         patch(state, "bob", all_of_it())
             .await
             .unwrap_or_else(|e| panic!("set: {}", e.1));
-        assert!(
-            open_member(db, "club", "bob")
-                .await
-                .expect("open")
-                .is_some()
-        );
         let held = right(state, "club", &mem_user("bob", false)).await;
-        assert!(
-            open_member(db, "club", "dave")
-                .await
-                .expect("open")
-                .is_none()
-        );
+        let mut tx = db.begin().await.expect("transaction");
+        store::forget_departed(&mut tx, "club", "bob")
+            .await
+            .expect("still a member");
+        tx.commit().await.expect("commit");
+        assert_eq!(count(db, "SELECT COUNT(*) FROM member_profiles").await, 1);
         exec(
             db,
             "DELETE FROM members WHERE server = 'club' AND username = 'bob'",
@@ -2469,12 +2232,6 @@ mod tests {
             "DELETE FROM member_profiles WHERE server = 'club' AND username = 'bob'",
         )
         .await;
-        assert!(
-            open_member(db, "club", "bob")
-                .await
-                .expect("open")
-                .is_none()
-        );
         let res = save(state, &held, |mut next| {
             next.bio = Some("still here".to_string());
             next
