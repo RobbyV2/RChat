@@ -175,17 +175,10 @@ fn plain_at(row: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<Draft> {
     })
 }
 
-async fn write_tx(db: &Db) -> sqlx::Result<sqlx::Transaction<'_, sqlx::Any>> {
-    match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await,
-        false => db.begin().await,
-    }
-}
-
 /// Seals the row `id` when it waits or failed with plain text in a place that stores its
 /// messages encrypted. The row is written only while it holds the text that was read.
 async fn seal_row(db: &Db, id: i64) -> Result<bool, ApiError> {
-    let mut tx = write_tx(db).await?;
+    let mut tx = crate::db::begin_write(db).await?;
     // The row is held from this read to its write, so an edit in between is not lost.
     let lock = match is_sqlite(db) {
         true => "",

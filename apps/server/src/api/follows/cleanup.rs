@@ -1,23 +1,14 @@
 use std::collections::BTreeSet;
 
-use sqlx::{AnyConnection, Row, Transaction};
+use sqlx::{AnyConnection, Row};
 
 use crate::api::ApiError;
 use crate::api::audit::{self, Action, Actor, Details, Entry, Target, TargetKind};
-use crate::db::{Db, is_sqlite};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
 /// Minted when an automatic transition actually ends a subscription in the same transaction.
 pub(in crate::api) struct EndedFollow(());
-
-async fn begin(db: &Db) -> sqlx::Result<Transaction<'_, sqlx::Any>> {
-    if is_sqlite(db) {
-        db.begin_with("BEGIN IMMEDIATE").await
-    } else {
-        db.begin().await
-    }
-}
 
 /// End only rows whose source disappeared or stopped publishing. Return the receiving
 /// channels to notify after commit. Repeating the sweep or disabling twice adds no audit rows.
@@ -96,7 +87,7 @@ pub(crate) async fn sweep(state: &AppState) -> Result<usize, ApiError> {
     if pending == 0 {
         return Ok(0);
     }
-    let mut tx = begin(&state.db).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     let gone=sqlx::query("SELECT f.id,f.message_id,f.server,m.channel_id FROM follow_copies f LEFT JOIN messages m ON m.id=f.message_id WHERE f.source_id IS NULL ORDER BY f.id LIMIT 50")
         .fetch_all(&mut *tx).await?;
     let mut events = Vec::new();

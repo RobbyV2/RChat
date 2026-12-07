@@ -11,11 +11,7 @@ pub(crate) async fn lock<'a>(
     db: &'a Db,
     right: &PublishRight<'_>,
 ) -> Result<sqlx::Transaction<'a, sqlx::Any>, ApiError> {
-    let mut tx = if is_sqlite(db) {
-        db.begin_with("BEGIN IMMEDIATE").await?
-    } else {
-        db.begin().await?
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let channel_sql = if is_sqlite(db) {
         "SELECT announce FROM channels WHERE id=$1"
     } else {

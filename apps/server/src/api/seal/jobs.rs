@@ -804,10 +804,7 @@ pub(crate) async fn unseal_row(db: &Db, id: i64) -> Result<bool, ApiError> {
         dropped,
         alt,
     } = opened.parts;
-    let mut tx = match sqlite {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let grams = match sqlite {
         true => "",
         false => ", grams = NULL",

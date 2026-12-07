@@ -3,7 +3,6 @@ use crate::{
     api::{
         ApiError,
         access::{self, Proof},
-        auth::begin_account_write,
         instance_audit, servers,
         system_messages::announce_system,
     },
@@ -204,7 +203,7 @@ async fn reconcile_after_lookup(
         if let Some(after_lookup) = after_lookup.take() {
             after_lookup.await;
         }
-        let mut tx = begin_account_write(db).await?;
+        let mut tx = crate::db::begin_write(db).await?;
         servers::lock_account(&mut tx, username).await?;
         if db::get_user(&mut *tx, username)
             .await?

@@ -196,6 +196,14 @@ pub fn is_sqlite(db: &Db) -> bool {
         .starts_with("sqlite")
 }
 
+/// A transaction that writes: on SQLite it takes the writer before its first read.
+pub(crate) async fn begin_write(db: &Db) -> sqlx::Result<sqlx::Transaction<'static, sqlx::Any>> {
+    match is_sqlite(db) {
+        true => db.begin_with("BEGIN IMMEDIATE").await,
+        false => db.begin().await,
+    }
+}
+
 /// A temp database path no other test in any process uses at the same time: the process id,
 /// the test's name and a counter. It starts empty, and the calling thread (the test's own) owns
 /// it: when the thread ends, passed or panicked, the file and every file named after it (`-wal`,

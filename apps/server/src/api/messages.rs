@@ -1576,11 +1576,7 @@ pub(crate) async fn begin_message_write(
     source: rchat_content::follows::Writer,
     rich: bool,
 ) -> Result<(sqlx::Transaction<'static, sqlx::Any>, bool, Option<Writer>), ApiError> {
-    let sqlite = is_sqlite(db);
-    let mut tx = match sqlite {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let Some(scope) = SealScope::of(channel_id, dm_id) else {
         return Ok((tx, false, None));
     };

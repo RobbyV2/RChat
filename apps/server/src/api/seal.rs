@@ -733,10 +733,7 @@ pub(crate) async fn put_dm_seal(
     }
     let db = &state.db;
     let sqlite = is_sqlite(db);
-    let mut tx = match sqlite {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let floors = dm_place(&mut tx, sqlite, id).await?;
     if !on && floors.view().forced {
         return Err(ApiError::forced(FORCED));
@@ -990,10 +987,7 @@ pub(crate) async fn force_server(
     }
     let db = &state.db;
     let sqlite = is_sqlite(db);
-    let mut tx = match sqlite {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let lock = match sqlite {
         true => "",
         false => " FOR UPDATE",

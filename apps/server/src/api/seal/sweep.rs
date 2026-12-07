@@ -22,10 +22,7 @@ const WINDOWS_PER_RUN: usize = 20;
 /// it was sealed.
 pub(crate) async fn seal_row(db: &Db, id: i64, earlier: bool) -> Result<bool, ApiError> {
     let sqlite = is_sqlite(db);
-    let mut tx = match sqlite {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let row = sqlx::query("SELECT channel_id, dm_id, author, content, webhook_embeds, media_filename, fwd_dropped, CASE WHEN media_kind = 'server' THEN media_id END, media_alt FROM messages WHERE id = $1 AND body IS NULL AND kind IN ('user', 'poll')")
         .bind(id)
         .fetch_optional(&mut *tx)

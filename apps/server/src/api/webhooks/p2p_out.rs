@@ -20,9 +20,9 @@ use crate::api::rare::{self, Rare};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Settings, ok, seal};
 use crate::crypt::copies::{self, OUT_DELIVERIES};
 use crate::crypt::secrets::{OUT_HOOK_COLUMN, OUT_HOOK_TABLE, Sealer};
+use crate::db::Db;
 use crate::db::job_queue::PEER_OUTGOING;
 use crate::db::p2p_hooks as store;
-use crate::db::{Db, is_sqlite};
 use crate::identity::p2p_key;
 use crate::net_guard::Policy;
 use crate::state::AppState;
@@ -299,10 +299,7 @@ pub(crate) async fn create_out_hook(
         false => secret.as_str(),
     };
     let t = state.clock.unix();
-    let mut tx = match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let known = store::out_known(&mut tx, &user.username, &room, &hook).await?;
     let target = store::OutTarget {
         ik: &ik,
@@ -463,10 +460,7 @@ async fn queue(
         return Ok(false);
     }
     let t = state.clock.unix();
-    let mut tx = match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let kept = Kept::of(db, &mut tx, seal::Source::Site, &text).await?;
     let queued = store::out_queue(
         &mut tx,

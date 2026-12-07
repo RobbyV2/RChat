@@ -18,7 +18,7 @@ use crate::api::rare::{self, Rare};
 use crate::api::{
     ApiError, ApiErrorBody, Authed, OkResp, Settings, allowed, ok, user_refs, webhooks,
 };
-use crate::db::{ChannelKind, Db, User, is_sqlite, lock_server};
+use crate::db::{ChannelKind, Db, User, lock_server};
 use crate::state::AppState;
 
 /// The destination text channel for a new subscription.
@@ -141,11 +141,7 @@ async fn locked<'a>(
     destination: &str,
     source: &str,
 ) -> Result<sqlx::Transaction<'a, sqlx::Any>, ApiError> {
-    let mut tx = if is_sqlite(db) {
-        db.begin_with("BEGIN IMMEDIATE").await?
-    } else {
-        db.begin().await?
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let mut keys = [destination, source];
     keys.sort_unstable();
     lock_server(&mut tx, keys[0]).await?;

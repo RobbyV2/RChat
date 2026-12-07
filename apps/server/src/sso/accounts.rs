@@ -176,7 +176,7 @@ async fn sign_in_once(
     };
     let defaults = &Policy::cached(&state.db).await.default_servers;
     let sealer = crate::crypt::secrets::Sealer::of(&state.db).await?;
-    let mut tx = auth::begin_account_write(&state.db).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     let mut linked = linked_username(&mut tx, id).await?;
     if let Some((username, _)) = confirmation
         && linked.as_deref() != Some(username)
@@ -405,7 +405,7 @@ pub async fn link(
     session_key: &str,
     id: &Identity,
 ) -> Result<(), ApiError> {
-    let mut tx = auth::begin_account_write(&state.db).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     let locked = sqlx::query("UPDATE users SET suspended_at=suspended_at WHERE username=$1 AND suspended_at IS NULL AND password_hash <> '!purging'")
         .bind(username).execute(&mut *tx).await?;
     let t = state.clock.unix();
@@ -519,7 +519,7 @@ pub async fn may_unlink(state: &AppState, user: &User, provider: &str) -> Result
 }
 
 pub async fn unlink(state: &AppState, user: &User, provider: &str) -> Result<(), ApiError> {
-    let mut tx = auth::begin_account_write(&state.db).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     let row = sqlx::query("UPDATE users SET suspended_at=suspended_at WHERE username=$1 AND created_at=$2 AND suspended_at IS NULL AND password_hash <> '!purging' RETURNING *")
         .bind(&user.username).bind(user.created_at).fetch_optional(&mut *tx).await?.ok_or_else(suspended)?;
     let links = account_links(&mut *tx, state, &User::from_row(&row)?).await?;

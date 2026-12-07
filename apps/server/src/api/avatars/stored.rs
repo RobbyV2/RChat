@@ -9,8 +9,8 @@ use sqlx::{AnyConnection, Row};
 use crate::api::ApiError;
 use crate::api::seal::{self, Source};
 use crate::crypt::copies::{self, PICTURES};
+use crate::db::Db;
 use crate::db::pictures;
-use crate::db::{Db, is_sqlite};
 
 pub(crate) use crate::db::pictures::Files;
 
@@ -157,10 +157,7 @@ pub(crate) async fn seal_plain(db: &Db, id: &str, server: Option<&str>) -> Resul
     let Some(row) = kept(db, id).await?.filter(|row| row.key.is_none()) else {
         return Ok(());
     };
-    let mut tx = match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let Some(sealer) = seal::copy_sealer_of(&crate::db::ring(db), &mut tx, source(server)).await?
     else {
         return Ok(());

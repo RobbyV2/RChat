@@ -23,7 +23,7 @@ use crate::api::rich_embeds::{Cards, RichEmbed};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Settings, media, ok, seal};
 use crate::crypt::copies::{self, HOOK_POSTS};
 use crate::db::p2p_hooks as store;
-use crate::db::{Db, is_sqlite, pepper};
+use crate::db::{Db, pepper};
 use crate::identity::p2p_key;
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -240,10 +240,7 @@ pub(crate) async fn create_hook(
     let token = new_token();
     let hash = token_hash(&pepper(db).await?, &token);
     let t = state.clock.unix();
-    let mut tx = match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let known = store::known(&mut tx, &user.username, &room, &hook).await?;
     let id = match known {
         Some(id) => {
@@ -426,10 +423,7 @@ pub(crate) async fn execute_hook(
     let body = read_post(&state, req).await?;
     let text = serde_json::to_string(&body).map_err(ApiError::internal)?;
     let t = state.clock.unix();
-    let mut tx = match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let sealer = seal::copy_sealer_of(&crate::db::ring(db), &mut tx, seal::Source::Site).await?;
     let plain = match &sealer {
         Some(_) => None,

@@ -558,13 +558,6 @@ fn under(record: &[u8], keys: &[u32]) -> bool {
     header(record).is_ok_and(|h| keys.contains(&h.key_id))
 }
 
-async fn write_tx(db: &Db) -> sqlx::Result<sqlx::Transaction<'static, sqlx::Any>> {
-    match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await,
-        false => db.begin().await,
-    }
-}
-
 /// What one batch of a step did: where the step goes on (`None` once it ended), the records it
 /// sealed again or found changed meanwhile, those it could not seal again for now, and those
 /// that do not open with their key.
@@ -710,7 +703,7 @@ async fn messages(db: &Db, retiring: &[u32], at: &str) -> Result<Tally, ApiError
             tally.add(Outcome::Lost);
             continue;
         }
-        let mut tx = write_tx(db).await?;
+        let mut tx = crate::db::begin_write(db).await?;
         let writer = Writer::of(&ring, &mut tx, scope)
             .await
             .map_err(ApiError::internal)?;
@@ -769,7 +762,7 @@ async fn texts(
             tally.add(Outcome::Lost);
             continue;
         };
-        let mut tx = write_tx(db).await?;
+        let mut tx = crate::db::begin_write(db).await?;
         let writer = Writer::of(&ring, &mut tx, scope)
             .await
             .map_err(ApiError::internal)?;
@@ -799,7 +792,7 @@ async fn reseal_copy(
     keys: Vec<(&str, Bind)>,
 ) -> Result<Outcome, ApiError> {
     let ring = crate::db::ring(db);
-    let mut tx = write_tx(db).await?;
+    let mut tx = crate::db::begin_write(db).await?;
     let sealer = copies::Sealer::of(&ring, &mut tx)
         .await
         .map_err(ApiError::internal)?;
@@ -1003,7 +996,7 @@ async fn pictures(db: &Db, retiring: &[u32], at: &str) -> Result<Tally, ApiError
             tally.add(Outcome::Lost);
             continue;
         };
-        let mut tx = write_tx(db).await?;
+        let mut tx = crate::db::begin_write(db).await?;
         let sealer = copies::Sealer::of(&ring, &mut tx)
             .await
             .map_err(ApiError::internal)?;

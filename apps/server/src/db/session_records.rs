@@ -210,11 +210,7 @@ pub(crate) async fn record_use(
     else {
         return Ok(());
     };
-    let mut tx = if crate::db::is_sqlite(&state.db) {
-        state.db.begin_with("BEGIN IMMEDIATE").await?
-    } else {
-        state.db.begin().await?
-    };
+    let mut tx = crate::db::begin_write(&state.db).await?;
     let (exact, network) = address.store(AddressPolicy::for_write(&mut tx).await?);
     if network.is_some() {
         sqlx::query("UPDATE tokens SET last_address=$1, last_network=$2, address_at=$3, last_used_at=CASE WHEN last_used_at < $3 THEN $3 ELSE last_used_at END WHERE token=$4 AND (address_at IS NULL OR address_at <= $5)")

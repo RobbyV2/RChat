@@ -702,7 +702,7 @@ pub(crate) async fn register(
         .default_servers
         .clone();
     crate::api::network_caps::take(&state, crate::api::network_caps::Kind::SignUp).await?;
-    let mut tx = begin_account_write(&state.db).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     let t = state.clock.unix();
     let joined = add_account(
         &mut tx,
@@ -785,15 +785,6 @@ pub(crate) struct NewAccount<'a> {
 
 /// The default servers a new account joined, each with its join message when one was posted.
 pub(crate) type Joined = Vec<(String, Option<i64>)>;
-
-/// SQLite must reserve its writer before reading names or counting accounts.
-pub(crate) async fn begin_account_write(db: &Db) -> sqlx::Result<sqlx::Transaction<'_, sqlx::Any>> {
-    if crate::db::is_sqlite(db) {
-        db.begin_with("BEGIN IMMEDIATE").await
-    } else {
-        db.begin().await
-    }
-}
 
 /// Serialize creation across password, managed and SSO accounts in the same lock order.
 pub(crate) async fn lock_account_creation(

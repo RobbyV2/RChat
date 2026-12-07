@@ -320,7 +320,7 @@ async fn concurrent_unban_keeps_the_desired_grants() {
         // The handler must wait for an existing server writer, and the subsequent
         // reconciliation must retry the earlier denial after the unban commits.
         let unban = async {
-            let mut writer = begin_account_write(&state.db).await.unwrap();
+            let mut writer = crate::db::begin_write(&state.db).await.unwrap();
             db::lock_server(&mut writer, "eng").await.unwrap();
             let mut handler = Box::pin(servers::unban_member(
                 axum::extract::State(state.clone()),

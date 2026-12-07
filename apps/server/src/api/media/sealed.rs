@@ -313,10 +313,7 @@ pub(crate) async fn sweep(state: &AppState) -> Result<usize, ApiError> {
 /// Seals the plain file `id` now: its rows in a transaction of their own, or its S3 object.
 pub(crate) async fn seal_now(state: &AppState, id: &str) -> Result<bool, ApiError> {
     let db = &state.db;
-    let mut tx = match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let key = key_on(db, &mut tx).await?;
     let done = seal_rows(&mut tx, id, &key).await?;
     tx.commit().await?;
@@ -416,10 +413,7 @@ pub(crate) async fn reseal_now(
             sealed
         }
     };
-    let mut tx = match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let marked = files::rekey(&mut tx, id, &fresh, &facts, key_id).await?;
     if marked == 1 {
         for (seq, chunk) in resealed.iter().enumerate() {
@@ -500,10 +494,7 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
             .await
             .map_err(ApiError::internal)?;
     }
-    let mut tx = match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let marked = files::mark_plain(&mut tx, id, &facts, key_id).await?;
     if marked == 1 && !in_s3 {
         files::clear_chunks(&mut tx, id).await?;

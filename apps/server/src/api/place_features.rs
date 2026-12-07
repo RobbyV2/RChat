@@ -82,10 +82,7 @@ pub(crate) async fn update_server_features(
     let grant = access.grant::<grants::ManageServer>(db).await?;
     let plan = planned(req, |f| f.server)?;
     let server = access.name().to_string();
-    let mut tx = match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     // Serialize writers of this server's choices, including the linked settings endpoints,
     // before reading the values that the audit entry will describe.
     let read = match is_sqlite(db) {
@@ -231,11 +228,7 @@ pub(crate) async fn update_channel_features(
     let grant = channel.server().grant::<grants::ManageChannels>(db).await?;
     let server = channel.server().name();
     let plan = planned(req, |f| f.channel)?;
-    let mut tx = if is_sqlite(db) {
-        db.begin_with("BEGIN IMMEDIATE").await?
-    } else {
-        db.begin().await?
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let lock = if is_sqlite(db) {
         "SELECT 1 FROM channels WHERE id = $1"
     } else {

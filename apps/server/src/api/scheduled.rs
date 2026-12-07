@@ -22,7 +22,7 @@ use crate::api::{
     yes,
 };
 use crate::crypt::body::Scope;
-use crate::db::{Db, User, get_user, is_sqlite};
+use crate::db::{Db, User, get_user};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -761,13 +761,6 @@ async fn room_for(
     }
 }
 
-async fn write_tx(db: &Db) -> sqlx::Result<sqlx::Transaction<'_, sqlx::Any>> {
-    match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await,
-        false => db.begin().await,
-    }
-}
-
 /// Names of each place of `rows` that `user` can open now, resolved through the gate once per
 /// place.
 async fn places(
@@ -1097,7 +1090,7 @@ async fn insert(
         thread_root_id,
         ..
     } = spot;
-    let mut tx = write_tx(&state.db).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     room_for(&mut tx, state, &user.username).await?;
     let media_name = match &file {
         Some((media, _)) => Some(file_name(&state.db, &mut tx, media, &user.username).await?),
@@ -1210,7 +1203,7 @@ pub(crate) async fn patch_at(
         n + 2,
         n + 3
     ));
-    let mut tx = write_tx(db).await?;
+    let mut tx = crate::db::begin_write(db).await?;
     let revived = match row.status {
         Stored::Failed | Stored::Paused => at.is_some() || resumes,
         Stored::Waiting | Stored::Sending | Stored::Sent => false,

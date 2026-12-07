@@ -51,9 +51,7 @@ use crate::crypt::copies::{self, DELIVERIES};
 use crate::crypt::secrets::{HOOK_COLUMN, HOOK_TABLE, Sealer, open_or};
 use crate::db::job_queue::{OUTGOING, PEER_OUTGOING, Pool};
 use crate::db::webhooks as stored;
-use crate::db::{
-    AvatarKind, ChannelKind, Db, User, get_user, is_sqlite, live_users, lock_server, pepper,
-};
+use crate::db::{AvatarKind, ChannelKind, Db, User, get_user, live_users, lock_server, pepper};
 use crate::limits::bucket::{self, Keyed};
 use crate::net_guard::{self, AllowedHost, Http, Policy};
 use crate::outbound::Value;
@@ -3151,10 +3149,7 @@ async fn queue(state: &AppState, hook: i64, fact: &Fact) -> Result<(), ApiError>
         true => ("failed", None, Some("Payload too large"), Some(t)),
         false => ("pending", Some(text), None, None),
     };
-    let mut tx = match is_sqlite(db) {
-        true => db.begin_with("BEGIN IMMEDIATE").await?,
-        false => db.begin().await?,
-    };
+    let mut tx = crate::db::begin_write(db).await?;
     let kept = match &payload {
         Some(text) => {
             let source = seal::Source::Server(fact.server());

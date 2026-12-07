@@ -352,7 +352,7 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
     };
     let settings = Settings::cached(&state.db).await;
     let defaults = &Policy::cached(&state.db).await.default_servers;
-    let mut tx = auth::begin_account_write(&state.db).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     if create {
         auth::lock_account_creation(&mut tx, defaults).await?
     } else {
@@ -515,7 +515,7 @@ async fn write(state: AppState, target: WriteTarget, p: UserPatch) -> Result<Res
 /// Applies the configured deprovisioning policy.
 #[utoipa::path(delete,path="/scim/v2/Users/{id}",params(("id" = String, Path, description="Provisioning identifier")),tag="scim",security(("scim"=[])),responses((status=401,description="A provisioning token is required"),(status=204,description="Deprovision a user.")))]
 async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Result<Response> {
-    let mut tx = auth::begin_account_write(&state.db).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     db::lock_new_usernames(&mut tx).await?;
     let user = lock_user(&mut tx, &id).await?;
     get_in(&mut tx, &id).await?;
@@ -765,7 +765,7 @@ pub(crate) async fn initialize_group_ownership(state: &AppState) -> anyhow::Resu
         .as_ref()
         .and_then(|s| s.provider.as_deref());
     if let Some(provider) = provider {
-        let mut tx = auth::begin_account_write(&state.db).await?;
+        let mut tx = crate::db::begin_write(&state.db).await?;
         db::lock_new_usernames(&mut tx).await?;
         loop {
             let groups: Vec<String> = sqlx::query_scalar(
@@ -822,7 +822,7 @@ async fn group_write(
     mode: GroupWrite,
     changes: Vec<GroupChange>,
 ) -> Result<Response> {
-    let mut tx = auth::begin_account_write(&state.db).await?;
+    let mut tx = crate::db::begin_write(&state.db).await?;
     db::lock_new_usernames(&mut tx).await?;
     let t = state.clock.unix();
     if matches!(mode, GroupWrite::Create) {
