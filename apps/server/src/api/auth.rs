@@ -849,16 +849,63 @@ pub(crate) async fn announce_account(state: &AppState, user: &User, joined: Join
     });
 }
 
+/// Attempts a day one network may make under one row before it is locked out of it.
+pub(crate) const ATTEMPTS_PER_NETWORK: i64 = 1000;
+/// Attempts a day under one row from all networks together before it is locked for everyone.
+pub(crate) const ATTEMPTS_PER_ACCOUNT: i64 = 10 * ATTEMPTS_PER_NETWORK;
+
 /// Paces and counts one login or recovery attempt under each of `rows`, in that order, in one
 /// transaction: admitted only when every row had no attempt in the last 3 seconds, so a refused
 /// attempt counts nowhere. Over 1000 attempts today in any row answers 423.
+#[cfg(test)]
 pub(crate) async fn throttle_attempt(
     db: &Db,
     rows: &[impl AsRef<str>],
     t: i64,
 ) -> Result<(), ApiError> {
+    let none: &[&str] = &[];
+    attempt_counted(db, (rows, ATTEMPTS_PER_NETWORK), (none, 0), t).await
+}
+
+/// The key of the client's network (`network_caps::network`) in the attempt rows: a keyed
+/// digest, so the rows hold no address. `-` for a request without a client address.
+pub(crate) async fn network_key(db: &Db) -> Result<String, ApiError> {
+    use hmac::{Hmac, KeyInit, Mac};
+    let Some(ip) = crate::api::budget::client() else {
+        return Ok("-".to_owned());
+    };
+    let pepper = crate::db::pepper(db).await?;
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&pepper).map_err(ApiError::internal)?;
+    mac.update(format!("sign-in-network\n{}", crate::api::network_caps::network(ip)).as_bytes());
+    Ok(hex::encode(&mac.finalize().into_bytes()[..16]))
+}
+
+/// Paces and counts one sign-in or recovery attempt under each of `rows` (`names::pace_keys`)
+/// for the client's network, and counts it under each of `rows` for every network. A network
+/// waits 3 seconds between its attempts and is locked out of a row after
+/// `ATTEMPTS_PER_NETWORK` attempts a day; the row locks for every network only past
+/// `ATTEMPTS_PER_ACCOUNT`. So attempts from elsewhere don't lock the owner out on their own
+/// network. 429 while too soon, 423 while locked.
+pub(crate) async fn throttle_sign_in(db: &Db, rows: &[String], t: i64) -> Result<(), ApiError> {
+    let network = network_key(db).await?;
+    let paced: Vec<String> = rows.iter().map(|row| format!("{row}\n{network}")).collect();
+    attempt_counted(
+        db,
+        (&paced, ATTEMPTS_PER_NETWORK),
+        (rows, ATTEMPTS_PER_ACCOUNT),
+        t,
+    )
+    .await
+}
+
+async fn attempt_counted(
+    db: &Db,
+    paced: (&[impl AsRef<str>], i64),
+    counted: (&[impl AsRef<str>], i64),
+    t: i64,
+) -> Result<(), ApiError> {
     let day = (t / 86400).to_string();
-    let (admitted, locked) = crate::db::touch::count_attempts(db, rows, &day, t).await?;
+    let (admitted, locked) = crate::db::touch::count_attempts(db, paced, counted, &day, t).await?;
     match (locked, admitted) {
         (true, _) => Err(ApiError::locked_at(
             StatusCode::LOCKED,
@@ -968,7 +1015,7 @@ pub(crate) async fn login_at(
     }
     let db = &state.db;
     let account = names::sign_in_account(db, &username).await?;
-    throttle_attempt(db, &names::pace_keys(account.as_ref(), &username), t).await?;
+    throttle_sign_in(db, &names::pace_keys(account.as_ref(), &username), t).await?;
     let (secret, _) = secret_from(&username, password, words, false)?;
     let account = account.filter(|user| {
         user.suspended_at.is_none() && user.password_hash != crate::db::NO_PASSWORD_HASH
@@ -2308,7 +2355,9 @@ mod tests {
             wrong,
             Err(ApiError(StatusCode::UNAUTHORIZED, _, _))
         ));
-        sqlx::query("UPDATE login_attempts SET count = 1000 WHERE username = 'tom'")
+        sqlx::query("UPDATE login_attempts SET count = $1 WHERE username = $2")
+            .bind(ATTEMPTS_PER_NETWORK)
+            .bind("tom\n-")
             .execute(&state.db)
             .await
             .expect("prime attempts");
@@ -2891,7 +2940,7 @@ mod tests {
             .token;
         add_token(&state, "ann", "thief").await;
         for n in 0..1001 {
-            let _ = throttle_attempt(&state.db, &["ann"], CLOCK + 3 * n).await;
+            let _ = throttle_sign_in(&state.db, &["ann".to_string()], CLOCK + 3 * n).await;
         }
         let locked = login_at(
             &state,
@@ -2908,6 +2957,67 @@ mod tests {
             .await
             .expect("change despite login lockout");
         assert_eq!(tokens_of(&state, "ann").await, vec![secret_key(&mine)]);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn attempts_from_one_network_do_not_lock_the_owner_out() {
+        use crate::api::budget::as_client;
+        let (state, path) = temp_state("lockout_network").await;
+        let _ = register_text(&state, "ann").await.expect("register");
+        let stranger: std::net::IpAddr = "203.0.113.9".parse().expect("ip");
+        let neighbour: std::net::IpAddr = "2001:db8:5:1::9".parse().expect("ip");
+        let owner: std::net::IpAddr = "2001:db8:6::7".parse().expect("ip");
+        let rows = names::pace_keys(
+            get_user(&state.db, "ann").await.expect("load").as_ref(),
+            "Ann",
+        );
+        for n in 0..ATTEMPTS_PER_NETWORK {
+            as_client(stranger, throttle_sign_in(&state.db, &rows, CLOCK + 3 * n))
+                .await
+                .expect("admitted");
+        }
+        let at = CLOCK + 3 * ATTEMPTS_PER_NETWORK;
+        let login = |ip, password: &str, at| {
+            as_client(
+                ip,
+                login_at(
+                    &state,
+                    LoginReq {
+                        username: "ann".to_string(),
+                        password: Some(password.to_string()),
+                        words: None,
+                    },
+                    at,
+                ),
+            )
+        };
+        let code = |r: Result<Json<AuthResp>, ApiError>| r.map(|_| ()).map_err(|e| e.status());
+        assert_eq!(
+            code(login(stranger, "a", at).await),
+            Err(StatusCode::LOCKED),
+            "the network that made the attempts is locked out"
+        );
+        assert_eq!(code(login(owner, "a", at).await), Ok(()));
+        assert_eq!(
+            code(login(neighbour, "b", at + 3).await),
+            Err(StatusCode::UNAUTHORIZED),
+            "another network is paced and counted on its own"
+        );
+        assert_eq!(
+            code(login(neighbour, "a", at + 4).await),
+            Err(StatusCode::TOO_MANY_REQUESTS)
+        );
+        sqlx::query("UPDATE login_attempts SET count = $1 WHERE username = 'ann'")
+            .bind(ATTEMPTS_PER_ACCOUNT)
+            .execute(&state.db)
+            .await
+            .expect("the day of ann");
+        assert_eq!(
+            code(login(owner, "a", at + 6).await),
+            Err(StatusCode::LOCKED),
+            "past the attempts of every network together, the row locks for everyone"
+        );
         done(state, path).await;
     }
 
@@ -4406,7 +4516,15 @@ mod tests {
             .execute(&state.db)
             .await
             .expect("an account being deleted");
-        let attempts = || counts(state, "SELECT username, count FROM login_attempts");
+        let all = || counts(state, "SELECT username, count FROM login_attempts");
+        // The rows every network counts under; each has a row of its own for the network.
+        let attempts = || async {
+            all()
+                .await
+                .into_iter()
+                .filter(|(name, _)| !name.contains('\n'))
+                .collect::<Vec<_>>()
+        };
         let sessions = || {
             counts(
                 state,
@@ -4433,12 +4551,19 @@ mod tests {
             ok("mom")
         );
         assert_eq!(
-            attempts().await,
-            vec![one("@rnorn", 3), one("mom", 3)],
-            "every spelling counts against the account and its look-alike key"
+            all().await,
+            vec![
+                one("@rnorn", 3),
+                one("@rnorn\n-", 3),
+                one("mom", 3),
+                one("mom\n-", 3)
+            ],
+            "every spelling counts against the account and its look-alike key, from every network and from its own"
         );
         assert_eq!(sessions().await, vec![one("mom", 2)]);
-        sqlx::query("UPDATE login_attempts SET count = 1000 WHERE username = 'mom'")
+        sqlx::query("UPDATE login_attempts SET count = $1 WHERE username = $2")
+            .bind(ATTEMPTS_PER_NETWORK)
+            .bind("mom\n-")
             .execute(&state.db)
             .await
             .expect("the day's budget");
@@ -4451,9 +4576,10 @@ mod tests {
         }
         assert_eq!(
             attempts().await,
-            vec![one("@rnorn", 7), one("mom", 1004)],
+            vec![one("@rnorn", 7), one("mom", 7)],
             "one lockout"
         );
+        assert!(all().await.contains(&one("mom\n-", 1004)));
 
         let t = t + 100;
         for (n, name) in (0i64..).zip(["B0B", "b\u{3bf}b", "Bo\u{301}b"]) {
@@ -4479,7 +4605,7 @@ mod tests {
                 one("@rnorn", 7),
                 one("bob", 2),
                 one("b\u{43e}b", 1),
-                one("mom", 1004),
+                one("mom", 7),
             ],
             "a name that passes for several accounts counts under its look-alike key only"
         );
@@ -4534,7 +4660,7 @@ mod tests {
             "SELECT username, count FROM login_attempts WHERE username LIKE 'z%'",
         )
         .await;
-        assert_eq!(zed, vec![one("zed\u{200b}", 4)]);
+        assert_eq!(zed, vec![one("zed\u{200b}", 4), one("zed\u{200b}\n-", 4)]);
         for (n, name) in (0i64..).zip(["kay", "KAY"]) {
             assert_eq!(
                 sign_in(state, name, "old", t + 3 * n).await,
@@ -4820,10 +4946,15 @@ mod tests {
             rows,
             [
                 ("@rnern", 1),
+                ("@rnern\n-", 1),
                 ("@rnorn", 3),
+                ("@rnorn\n-", 3),
                 ("@sue", 1),
+                ("@sue\n-", 1),
                 ("@xyz", 1),
-                ("mom", 3)
+                ("@xyz\n-", 1),
+                ("mom", 3),
+                ("mom\n-", 3)
             ]
             .map(|(name, count)| (name.to_string(), count)),
             "a name counts under its keys, and under the account it reaches"
@@ -4886,7 +5017,9 @@ mod tests {
             (1, 7),
             "one of every spelling at once: {answers:?}"
         );
-        sqlx::query("UPDATE login_attempts SET count = 1000 WHERE username = 'dan'")
+        sqlx::query("UPDATE login_attempts SET count = $1 WHERE username = $2")
+            .bind(ATTEMPTS_PER_NETWORK)
+            .bind("dan\n-")
             .execute(&state.db)
             .await
             .expect("the day of dan");

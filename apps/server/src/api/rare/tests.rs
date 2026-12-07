@@ -986,18 +986,24 @@ async fn refusals_by_other_limits_and_for_capacity_give_the_count_back() {
     let db = &state.db;
     quiet(db).await;
     let day = now() / 86400;
+    let from = "198.51.100.9";
+    let network = as_client(ip(from), crate::api::auth::network_key(db))
+        .await
+        .expect("network");
     for (name, count, last_at) in [("paced", 1, now() + 1000), ("locked", 1001, 0)] {
         for row in crate::api::names::pace_keys(None, name) {
-            exec(
-                db,
-                &format!(
-                    "INSERT INTO login_attempts(username, day, count, last_at) VALUES('{row}', '{day}', {count}, {last_at})"
-                ),
+            sqlx::query(
+                "INSERT INTO login_attempts(username, day, count, last_at) VALUES($1, $2, $3, $4)",
             )
-            .await;
+            .bind(format!("{row}\n{network}"))
+            .bind(day.to_string())
+            .bind(count)
+            .bind(last_at)
+            .execute(db)
+            .await
+            .expect("attempts");
         }
     }
-    let from = "198.51.100.9";
     let recovered = |name: &'static str| {
         as_client(
             ip(from),

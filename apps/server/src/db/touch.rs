@@ -33,39 +33,48 @@ fn recently_touched(db: &Db, server: &str, username: &str) -> bool {
 
 /// Forgets what this process noted about `db`, when its server stops: its recent interactions
 /// and the grant uses still queued. Another database may open at the same address.
-/// Counts one login or recovery attempt under each of `rows` on `day` at `t`, in one light
-/// transaction committed only when every row had no attempt in the last 3 seconds. Whether it
-/// was admitted, and whether a row passed 1000 attempts today.
+/// Counts one login or recovery attempt on `day` at `t`, in one light transaction committed
+/// only when every row of `paced` had no attempt in the last 3 seconds: under each of `paced`,
+/// which lock past `paced_max` attempts a day, and under each of `counted`, which have no pace
+/// and lock past `counted_max`. Whether it was admitted, and whether a row is locked.
 pub(crate) async fn count_attempts(
     db: &Db,
-    rows: &[impl AsRef<str>],
+    paced: (&[impl AsRef<str>], i64),
+    counted: (&[impl AsRef<str>], i64),
     day: &str,
     t: i64,
 ) -> sqlx::Result<(bool, bool)> {
+    let (paced, paced_max) = paced;
+    let (counted, counted_max) = counted;
     let mut tx = db.begin().await?;
     light(db, &mut tx).await?;
     let (mut admitted, mut locked) = (true, false);
-    for row in rows {
+    let rows = paced
+        .iter()
+        .map(|row| (row.as_ref(), true, paced_max))
+        .chain(counted.iter().map(|row| (row.as_ref(), false, counted_max)));
+    for (row, paces, max) in rows {
         let counted = sqlx::query(
-            "INSERT INTO login_attempts(username, day, count, last_at) VALUES($1, $2, 1, $3) ON CONFLICT(username) DO UPDATE SET count = CASE WHEN login_attempts.day = excluded.day THEN login_attempts.count + 1 ELSE 1 END, day = excluded.day, last_at = excluded.last_at WHERE login_attempts.day <> excluded.day OR excluded.last_at - login_attempts.last_at >= 3 RETURNING count",
+            "INSERT INTO login_attempts(username, day, count, last_at) VALUES($1, $2, 1, $3) ON CONFLICT(username) DO UPDATE SET count = CASE WHEN login_attempts.day = excluded.day THEN login_attempts.count + 1 ELSE 1 END, day = excluded.day, last_at = excluded.last_at WHERE $4 = 0 OR login_attempts.day <> excluded.day OR excluded.last_at - login_attempts.last_at >= 3 RETURNING count",
         )
-        .bind(row.as_ref())
+        .bind(row)
         .bind(day)
         .bind(t)
+        .bind(i64::from(paces))
         .fetch_optional(&mut *tx)
         .await?;
         let count: i64 = match &counted {
             Some(r) => sqlx::Row::try_get(r, 0)?,
             None => sqlx::Row::try_get(
                 &sqlx::query("SELECT count FROM login_attempts WHERE username = $1")
-                    .bind(row.as_ref())
+                    .bind(row)
                     .fetch_one(&mut *tx)
                     .await?,
                 0,
             )?,
         };
         admitted &= counted.is_some();
-        locked |= count > 1000;
+        locked |= count > max;
     }
     match admitted {
         true => tx.commit().await?,

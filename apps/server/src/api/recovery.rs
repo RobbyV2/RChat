@@ -8,7 +8,7 @@ use crate::api::access::not_found;
 use crate::api::access::switches::{On, Switches};
 use crate::api::auth::{
     AuthResp, PICK_WORDS, Secret, hash_password, in_word_set, me_payload, new_token, secret_from,
-    throttle_attempt,
+    throttle_sign_in,
 };
 use crate::api::names::{pace_keys, sign_in_account};
 use crate::api::rare::{self, Rare};
@@ -148,7 +148,7 @@ pub(crate) async fn recover_at(
     let key = username.to_lowercase();
     let db = &state.db;
     let account = sign_in_account(db, &username).await?;
-    throttle_attempt(db, &pace_keys(account.as_ref(), &username), t).await?;
+    throttle_sign_in(db, &pace_keys(account.as_ref(), &username), t).await?;
     if password.as_deref() == Some("") {
         return Err(ApiError::invalid("Password required", "password"));
     }
@@ -931,7 +931,7 @@ mod tests {
         }
     }
 
-    async fn paced(state: &AppState) -> Vec<(String, i64)> {
+    async fn every_row(state: &AppState) -> Vec<(String, i64)> {
         let mut rows = sqlx::query("SELECT username, count FROM login_attempts")
             .fetch_all(&state.db)
             .await
@@ -940,6 +940,13 @@ mod tests {
             .map(|r| (r.try_get(0).expect("name"), r.try_get(1).expect("count")))
             .collect::<Vec<_>>();
         rows.sort();
+        rows
+    }
+
+    /// The rows every network counts under; each also has a row for the network it came from.
+    async fn paced(state: &AppState) -> Vec<(String, i64)> {
+        let mut rows = every_row(state).await;
+        rows.retain(|(name, _)| !name.contains('\n'));
         rows
     }
 
@@ -980,6 +987,7 @@ mod tests {
                 .expect("the new password");
         assert_eq!(user.username, "mom");
         assert_eq!(paced(state).await, vec![one("@rnorn", 2), one("mom", 2)]);
+        assert!(every_row(state).await.contains(&one("mom\n-", 2)));
 
         let nonce = nonce_for(state, "rnom", T + 6).await;
         let sig = sign(RECOVER, "mom", &nonce);
@@ -1100,7 +1108,9 @@ mod tests {
         let _ = recover_at(&state, recovery("alice", &nonce, &sig, text("c")), T + 7)
             .await
             .expect("the nonce was not used");
-        sqlx::query("UPDATE login_attempts SET count = 1000 WHERE username = 'alice'")
+        sqlx::query("UPDATE login_attempts SET count = $1 WHERE username = $2")
+            .bind(crate::api::auth::ATTEMPTS_PER_NETWORK)
+            .bind("alice\n-")
             .execute(&state.db)
             .await
             .expect("prime the day");
@@ -1111,7 +1121,8 @@ mod tests {
             refusal(locked),
             (StatusCode::LOCKED, "Account locked for the day".to_string())
         );
-        let count: i64 = sqlx::query("SELECT count FROM login_attempts WHERE username = 'alice'")
+        let count: i64 = sqlx::query("SELECT count FROM login_attempts WHERE username = $1")
+            .bind("alice\n-")
             .fetch_one(&state.db)
             .await
             .expect("count")
