@@ -400,6 +400,15 @@ const peerMember = (ctx: ActionCtx): MemberAt | null => {
 
 const memberAt = (ctx: ActionCtx) => hostedMember(ctx) ?? peerMember(ctx)
 
+// A P2P contact request waiting for our answer.
+const peerRequest = ({ target, identity }: ActionCtx) => {
+  if (target.kind !== 'p2p_contact' || !identity) return null
+  const now = identity.useP2p.getState().contacts.find(c => c.ik === target.c.ik)
+  return now?.state === 'incoming' ? { app: identity, ik: now.ik } : null
+}
+
+const onRequest = { scope: 'member', targets: ['member', 'p2p_contact'] } as const
+
 const onModerated = { scope: 'member', targets: ['member', 'message', 'p2p_member'] } as const
 
 export const memberActions: Action[] = [
@@ -655,28 +664,36 @@ export const memberActions: Action[] = [
     id: 'request_accept',
     title: 'Accept',
     icon: Check,
-    ...onMember,
+    ...onRequest,
     order: 470,
+    orderFor: ctx => (ctx.target.kind === 'p2p_contact' ? 90 : 470),
     available: ctx => {
+      if (ctx.target.kind === 'p2p_contact') return peerRequest(ctx) !== null
       const u = someoneElse(ctx.s, person(ctx, 'request'))
       return !!u && asking(ctx.s, u.username, true)
     },
-    run: ({ acct, member }) => {
-      if (member) void acct.store.getState().acceptFriend(member)
+    run: ctx => {
+      const peer = peerRequest(ctx)
+      if (peer) return void peer.app.p2p.accept(peer.ik)
+      if (ctx.member) void ctx.acct.store.getState().acceptFriend(ctx.member)
     },
   },
   {
     id: 'request_deny',
     title: 'Deny',
     icon: X,
-    ...onMember,
+    ...onRequest,
     order: 471,
+    orderFor: ctx => (ctx.target.kind === 'p2p_contact' ? 91 : 471),
     available: ctx => {
+      if (ctx.target.kind === 'p2p_contact') return peerRequest(ctx) !== null
       const u = someoneElse(ctx.s, person(ctx, 'request'))
       return !!u && asking(ctx.s, u.username, true)
     },
-    run: ({ acct, member }) => {
-      if (member) void acct.store.getState().denyFriend(member.username)
+    run: ctx => {
+      const peer = peerRequest(ctx)
+      if (peer) return void peer.app.p2p.ignore(peer.ik)
+      if (ctx.member) void ctx.acct.store.getState().denyFriend(ctx.member.username)
     },
   },
   {

@@ -133,7 +133,14 @@ describe("a P2P contact's menu", () => {
   })
 
   test('a request not yet accepted can be renamed, verified, blocked or removed', () => {
-    expect(labels(menu(contact(DANA, 'incoming')))).toEqual(['Rename', 'Verify', 'Block', 'Remove'])
+    expect(labels(menu(contact(DANA, 'incoming')))).toEqual([
+      'Accept',
+      'Deny',
+      'Rename',
+      'Verify',
+      'Block',
+      'Remove',
+    ])
   })
 
   test('a blocked contact only lifts the block, without a warning', () => {
@@ -180,5 +187,32 @@ describe("a P2P contact's menu", () => {
     shownPeer().useP2p.setState({ contacts: [] })
     peerContact.forIdentity(shownPeer()).openContactMenu(12, 34, contact(DANA), ME)
     expect(useStore.getState().contextMenu).toBe(null)
+  })
+})
+
+describe("a P2P contact request's menu", () => {
+  test('offers accept, deny and block, as a friend request does', async () => {
+    const asked: unknown[][] = []
+    const { p2p } = shownPeer()
+    const real = { accept: p2p.accept, ignore: p2p.ignore }
+    Object.assign(p2p, {
+      accept: async (ik: string) => void asked.push(['accept', ik]),
+      ignore: async (ik: string) => void asked.push(['ignore', ik]),
+    })
+    try {
+      const items = menu(contact(DANA, 'incoming'))
+      expect(labels(items).slice(0, 2)).toEqual(['Accept', 'Deny'])
+      expect(labels(items)).toContain('Block')
+      items[0].action?.()
+      items[1].action?.()
+      await settle()
+      expect(asked).toEqual([
+        ['accept', DANA],
+        ['ignore', DANA],
+      ])
+      expect(labels(menu(contact(DANA, 'outgoing')))).not.toContain('Accept')
+    } finally {
+      Object.assign(p2p, real)
+    }
   })
 })

@@ -4,8 +4,16 @@ import { AutomationConsentDialog, AutomationDeviceDialog } from './automation_de
 import { PersonalNote } from '../personal_note'
 import { PictureMenu } from '../picture_menu'
 import { Covered } from '../covered'
-import { Name, NameInput } from '../name'
-import { p2pKey, p2pName, notAName, labelList, unnamed, type Label } from '../../lib/names'
+import { Name, NameInput, useNameLabel } from '../name'
+import {
+  p2pKey,
+  p2pName,
+  notAName,
+  labelList,
+  labelWith,
+  unnamed,
+  type Label,
+} from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { ActorLabel, PeerActorTag, usePeerActor } from '../view_actor'
 import { IdentityEnrollment } from './identity_enrollment'
@@ -76,7 +84,7 @@ import {
 } from './p2p_badge'
 import { badgeState } from '../../lib/p2p/badge'
 import { ctxFor } from '../../lib/actions/ctx'
-import { menuItems, openActionMenu } from '../../lib/actions/menu'
+import { actionPress, menuItems, openActionMenu } from '../../lib/actions/menu'
 import { LabelText, useInstanceLabel } from '../instance_badge'
 import { ConversationRow } from '../conversation_row'
 import { P2pDm } from '../../lib/place/place'
@@ -380,11 +388,22 @@ function ContactRowBody({
 function RequestRow({ c }: { c: Contact }) {
   const identity = useP2pApp()!
   const { p2p } = identity
-
+  const acct = useAccount()
+  const me = useP2p(s => s.me)
+  const called = useNameLabel(p2pName(displayName(c)), 'this person')
+  const target = { kind: 'p2p_contact', c, me } as const
   const shield = shieldOf(c)
   const chip = useHasChip(c.ik)
   return (
-    <Surface as="li" data-request={c.ik} pad="md" gap="2xs" tone="base" radius="lg">
+    <Surface
+      as="li"
+      data-request={c.ik}
+      pad="md"
+      gap="2xs"
+      tone="base"
+      radius="lg"
+      {...longPress((x, y) => openActionMenu(x, y, target, undefined, acct, identity))}
+    >
       <Row gap="md">
         <KeyAvatar person={identityPerson(c.ik, 'request')} />
         <div className="min-w-0 flex-1">
@@ -403,9 +422,31 @@ function RequestRow({ c }: { c: Contact }) {
             look="truncate font-mono text-2xs text-on-surface-variant"
           />
         </div>
-        <IconButton icon={Check} label="Accept" size="lg" onClick={() => void p2p.accept(c.ik)} />
-        <IconButton icon={X} label="Ignore" size="lg" onClick={() => void p2p.ignore(c.ik)} />
-        <IconButton icon={Ban} label="Block" tone="danger" onClick={() => void p2p.block(c.ik)} />
+        <IconButton
+          icon={Check}
+          label={labelWith`Accept ${called}`}
+          tooltip="Accept"
+          tone="primary"
+          size="lg"
+          onClick={() => void p2p.accept(c.ik)}
+        />
+        <IconButton
+          icon={X}
+          label={labelWith`Deny ${called}`}
+          tooltip="Deny"
+          tone="error"
+          size="lg"
+          onClick={() => void p2p.ignore(c.ik)}
+        />
+        <IconButton
+          icon={Ban}
+          label={labelWith`Block ${called}`}
+          tooltip="Block"
+          tone="danger"
+          onClick={e =>
+            actionPress('p2p_contact_block', target, acct, identity)?.(e.clientX, e.clientY)
+          }
+        />
       </Row>
       {shield === 'warning' && (
         <p className="text-xs text-error">Uses the same name or account as one of your contacts.</p>
