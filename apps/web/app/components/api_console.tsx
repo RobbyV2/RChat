@@ -109,7 +109,7 @@ function FieldInput({
 }) {
   const id = useId()
   const error = errors[path]
-  const border = error ? 'border-error' : 'border-outline'
+  const border = error ? 'edge-error' : 'edge-outline'
   const isNull = value === null
   const label = (
     <Row gap="sm" align="baseline" wrap>

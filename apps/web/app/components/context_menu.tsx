@@ -370,7 +370,7 @@ function MenuRow({
             aria-hidden
             data-swatch={it.swatch}
             style={{ background: it.swatch, width: size, height: size }}
-            className="shrink-0 rounded-full border border-outline-variant"
+            className="shrink-0 rounded-full edge-outline-variant"
           />
         ) : (
           swatches && <span aria-hidden className="shrink-0" style={{ width: size }} />

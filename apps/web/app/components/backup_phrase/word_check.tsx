@@ -47,7 +47,7 @@ export function WordCheck({
               tone="plain"
               radius="lg"
               align="stretch"
-              look="focus-within:border-primary border border-outline"
+              look="focus-within:border-primary edge-outline"
             >
               <input
                 aria-label={`Word ${p + 1}`}

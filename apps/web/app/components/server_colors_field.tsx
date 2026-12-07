@@ -82,7 +82,7 @@ export function ServerColorsField({
         <div
           aria-label="Header preview"
           role="img"
-          className="w-full max-w-60 overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-low"
+          className="w-full max-w-60 overflow-hidden rounded-2xl edge-outline-variant bg-surface-container-low"
         >
           <ServerHeader preview head={{ ...head, banner, nameColor: nameEditable ? name : null }} />
           <Surface pad="sm" gap="3xs" tone="plain" radius="none" aria-hidden>

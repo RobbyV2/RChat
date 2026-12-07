@@ -7,7 +7,8 @@ import { useStore } from '../lib/store'
 import { charCount } from '../lib/rules'
 import { TOPIC_MAX, cleanTopic, topicAnnouncement, topicLine, topicParts } from '../lib/topic'
 import { MessageLink } from './markdown_message'
-import { Anchored, CloseButton, fieldCls, FieldError, Masked, useOwnServer } from './ui'
+import { Anchored, CloseButton, FieldError, Masked, useOwnServer } from './ui'
+import { fieldEdge, fieldShapeLook } from '../lib/controls'
 import { Row, Surface, Stack, Inset } from './layout'
 import { Covered } from './covered'
 
@@ -23,8 +24,6 @@ export function AnnouncementIcon({ size, className }: { size: number; className:
     </span>
   )
 }
-
-const topicFieldCls = fieldCls.replace(' border-outline', '').replace(' focus:border-primary', '')
 
 export function TopicText({ topic }: { topic: string }) {
   return (
@@ -278,9 +277,7 @@ export function TopicEditor({
         placeholder="What is this channel about?"
         aria-invalid={over || error !== null}
         aria-describedby={error ? `${id}-count ${id}-error` : `${id}-count`}
-        className={`${topicFieldCls} resize-y ${
-          over || error !== null ? 'border-error' : 'border-outline focus:border-primary'
-        }`}
+        className={`${fieldShapeLook} resize-y ${fieldEdge(over || error !== null)}`}
       />
       <Row gap="md" align="start" justify="between">
         <div className="min-w-0">

@@ -51,7 +51,7 @@ function TriControl({
     <div
       role="group"
       aria-label={item.label}
-      className="flex shrink-0 overflow-hidden rounded-full border border-outline-variant"
+      className="flex shrink-0 overflow-hidden rounded-full edge-outline-variant"
     >
       {TRIS.map(tri => {
         const Icon = TRI_ICON[tri]

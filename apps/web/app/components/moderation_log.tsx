@@ -66,7 +66,7 @@ function Swatch({ color }: { color: string | null }) {
   return (
     <>
       <span
-        className="inline-block size-3 rounded-full border border-outline-variant align-middle"
+        className="inline-block size-3 rounded-full edge-outline-variant align-middle"
         style={{ backgroundColor: color }}
       />{' '}
     </>

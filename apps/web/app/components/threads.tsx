@@ -116,7 +116,7 @@ function ThreadEntry({
         data-thread-row={row.key}
         onOpen={onOpen}
         title="Open thread"
-        className="rounded-xl border border-outline-variant bg-surface-container hover:bg-surface-container-highest"
+        className="rounded-xl edge-outline-variant bg-surface-container hover:bg-surface-container-highest"
       >
         <Surface pad="md" gap="2xs" tone="plain" radius="none">
           <Row as="span" gap="sm">
@@ -219,7 +219,7 @@ export function ThreadsPanel({
           row
           tone="plain"
           radius="full"
-          look="focus-within:border-primary border border-outline"
+          look="focus-within:border-primary edge-outline"
         >
           <Search size={16} className="shrink-0 text-on-surface-variant" />
           <input

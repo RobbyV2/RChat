@@ -177,7 +177,7 @@ export function CodePreview({
   return (
     <div
       data-code-preview=""
-      className="msg-part w-2xl max-w-full overflow-hidden rounded-xl border border-outline-variant bg-surface-container"
+      className="msg-part w-2xl max-w-full overflow-hidden rounded-xl edge-outline-variant bg-surface-container"
     >
       <Inset row pad="md" inset="chip" gap="sm">
         <FileCode size={18} className="shrink-0 text-primary" />

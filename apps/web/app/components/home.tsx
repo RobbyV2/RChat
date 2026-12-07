@@ -423,7 +423,7 @@ function QuickActions({
                 as="kbd"
                 pad="xs"
                 inset="sides"
-                look="rounded-md border border-outline-variant font-sans text-xs text-on-surface-variant"
+                look="rounded-md edge-outline-variant font-sans text-xs text-on-surface-variant"
                 place="ml-auto shrink-0 max-sm:hidden"
               >
                 {paletteKey}

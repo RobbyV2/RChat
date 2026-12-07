@@ -292,7 +292,7 @@ function WidgetForm({
           </Row>
           {preview && (
             <iframe
-              className="h-72 w-full rounded-lg border border-outline"
+              className="h-72 w-full rounded-lg edge-outline"
               title="Widget preview"
               data-preview-streamer={streamer ? 'on' : 'off'}
               src={url}

@@ -159,7 +159,7 @@ function SearchField({
       row
       tone="plain"
       radius="lg"
-      look="focus-within:border-primary border border-outline"
+      look="edge-outline focus-within:edge-primary"
     >
       <Search size={16} className="shrink-0 text-on-surface-variant" />
       <input

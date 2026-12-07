@@ -243,7 +243,7 @@ export type Elevation = 0 | 1 | 2 | 3
 export type SurfaceBorder = boolean | 'top' | 'bottom' | 'dashed'
 
 const BORDER: Record<'true' | 'false' | 'top' | 'bottom' | 'dashed', string> = {
-  true: 'border border-outline-variant',
+  true: 'edge-outline-variant',
   false: '',
   top: 'border-t border-outline-variant',
   bottom: 'border-b border-outline-variant',

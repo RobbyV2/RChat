@@ -327,10 +327,10 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
               {choices.map((c: OptionChoice) => (
                 <div
                   key={c.value}
-                  className={`overflow-hidden rounded-xl border ${
+                  className={`overflow-hidden rounded-xl ${
                     c.value === choice
-                      ? 'border-primary bg-surface-container-highest'
-                      : 'border-outline-variant hover:bg-surface-container-highest'
+                      ? 'edge-primary bg-surface-container-highest'
+                      : 'edge-outline-variant hover:bg-surface-container-highest'
                   }`}
                 >
                   <RadioRow

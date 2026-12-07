@@ -12,6 +12,8 @@ import {
   choiceBoxLook,
   choiceRowLook,
   coverLook,
+  fieldEdge,
+  fieldLook,
   iconButtonLook,
   linkLook,
   pillLook,
@@ -182,7 +184,7 @@ describe('rows, chips, badges', () => {
   test('a chip is 44 px on a coarse pointer and shows the chosen one filled', () => {
     expect(classes(chipLook(false))).toContain('pointer-coarse:min-h-11')
     expect(classes(chipLook(true))).toContain('bg-secondary-container')
-    expect(classes(chipLook(false))).toContain('border-outline')
+    expect(classes(chipLook(false))).toContain('edge-outline')
   })
 
   test('badges and pills take their size from the type scale', () => {
@@ -357,6 +359,29 @@ test('the padding, margins and gaps the controls set are steps of the spacing sc
       !SCALE_STEPS.includes(w.replace(/^.*-/, ''))
   )
   expect(off).toEqual([])
+})
+
+describe('edges', () => {
+  const css = readFileSync(fileURLToPath(new URL('../../globals.css', import.meta.url)), 'utf8')
+
+  test('an edge is a 1px border with a smooth fraction of a pixel of its color outside it', () => {
+    const rule = /@utility edge-\* \{([^}]*)\}/.exec(css)?.[1] ?? ''
+    expect(rule).toContain('border-width: 1px;')
+    expect(rule).toContain('border-color: --value(--color-*);')
+    expect(rule).toContain('--tw-ring-shadow: 0 0 0 var(--edge-soft) --value(--color-*);')
+    expect(rule).toContain('var(--tw-shadow, 0 0 #0000)')
+    expect(/:root \{\s*--edge-soft: 0\.5px;\s*\}/.test(css)).toBe(true)
+    expect(
+      /@media \(min-resolution: 2dppx\) \{\s*:root \{\s*--edge-soft: 0\.25px;\s*\}\s*\}/.test(css)
+    ).toBe(true)
+  })
+
+  test('outlined chips and fields draw their outline as an edge', () => {
+    has(chipLook(false), 'edge-outline')
+    has(fieldLook, 'edge-outline', 'focus:edge-primary')
+    has(fieldEdge(true), 'edge-error')
+    expect(classes(fieldLook)).not.toContain('border')
+  })
 })
 
 describe('radio and check rows', () => {

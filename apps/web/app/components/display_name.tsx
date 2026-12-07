@@ -7,9 +7,8 @@ import { useStoreApi } from '../lib/client/react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { displayNameError } from '../lib/display_name'
 import { useStore } from '../lib/store'
-import { FieldError, fieldCls } from './ui'
-
-const nameFieldCls = fieldCls.replace(' border-outline', '').replace(' focus:border-primary', '')
+import { FieldError } from './ui'
+import { fieldEdge, fieldShapeLook } from '../lib/controls'
 
 export const nameRevealKey = (username: string) => `name:${username}`
 
@@ -78,9 +77,7 @@ export function DisplayNameField({ focus }: { focus: boolean }) {
           autoComplete="nickname"
           aria-invalid={error !== null}
           aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
-          className={`${nameFieldCls} min-w-0 flex-1 ${
-            error !== null ? 'border-error' : 'border-outline focus:border-primary'
-          }`}
+          className={`${fieldShapeLook} min-w-0 flex-1 ${fieldEdge(error !== null)}`}
         />
         <Button
           type="submit"

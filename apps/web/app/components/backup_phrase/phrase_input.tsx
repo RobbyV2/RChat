@@ -153,7 +153,7 @@ export function PhraseInput({
               row
               tone="plain"
               radius="lg"
-              look={`focus-within:border-primary border ${bad ? 'border-error' : 'border-outline'}`}
+              look={bad ? 'edge-error' : 'edge-outline focus-within:edge-primary'}
               place="min-w-0"
             >
               <span className="w-5 shrink-0 text-right text-xs text-on-surface-variant tabular-nums">

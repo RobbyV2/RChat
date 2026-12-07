@@ -47,10 +47,10 @@ import { useNow } from './timeout_dialog'
 import { Button, Chip, CheckRow } from './controls'
 import { Grid, Row, Stack, Surface, Inset, Lift } from './layout'
 import { Dialog, FieldError, Masked, fieldCls } from './ui'
+import { fieldEdge, fieldShapeLook } from '../lib/controls'
 import { UserAvatar } from './user_avatar'
 
 const labelCls = 'text-sm text-on-surface-variant'
-const boxCls = fieldCls.replace(' border-outline', '').replace(' focus:border-primary', '')
 
 const when = (until: number) =>
   new Date(until * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -266,7 +266,7 @@ function Editor({ source, onClose }: { source: Shown; onClose: () => void }) {
                 onChange={e => change({ name: e.target.value })}
                 placeholder={account.display_name}
                 autoComplete="off"
-                className={`${boxCls} min-w-0 flex-1 border-outline focus:border-primary`}
+                className={`${fieldShapeLook} min-w-0 flex-1 ${fieldEdge(false)}`}
               />
               {draft.name !== '' && (
                 <Button onClick={() => change({ name: '' })}>Use {origin} name</Button>
@@ -359,9 +359,7 @@ function Editor({ source, onClose }: { source: Shown; onClose: () => void }) {
             placeholder={source.accountBio ?? 'Tell this server a little about yourself'}
             aria-invalid={left < 0}
             aria-describedby={`${bioId}-count`}
-            className={`${boxCls} resize-none ${
-              left < 0 ? 'border-error' : 'border-outline focus:border-primary'
-            }`}
+            className={`${fieldShapeLook} resize-none ${fieldEdge(left < 0)}`}
           />
           <Row gap="md" justify="between">
             {draft.bio !== '' ? (

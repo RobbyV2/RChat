@@ -180,7 +180,7 @@ function ChoiceList({
             )}
           </>
         )
-        const cls = `${pollOptionLook} ${sel && live ? 'border-primary' : 'border-outline-variant'}`
+        const cls = `${pollOptionLook} ${sel && live ? 'edge-primary' : 'edge-outline-variant'}`
         return (
           <Row as="li" key={o.id} gap="2xs">
             {onPick ? (

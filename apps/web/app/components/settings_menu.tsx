@@ -102,8 +102,7 @@ import { LinkSafetySection } from './link_safety_settings'
 import { AccountWords, PassSwitch } from './word_grid'
 import { PageRow, SettingsPage, type PageSection } from './settings_page'
 import { Dialog, FieldError, fieldCls, sectionCls } from './ui'
-
-const bioFieldCls = fieldCls.replace(' border-outline', '').replace(' focus:border-primary', '')
+import { fieldEdge, fieldShapeLook } from '../lib/controls'
 
 export default function SettingsMenu() {
   const open = useStore(s => s.activeDialog?.kind === 'settings')
@@ -269,9 +268,7 @@ function AboutMe({ focus }: { focus: boolean }) {
         placeholder="Tell people a little about yourself"
         aria-invalid={over || error !== null}
         aria-describedby={error ? `${id}-count ${id}-error` : `${id}-count`}
-        className={`${bioFieldCls} resize-none ${
-          over || error !== null ? 'border-error' : 'border-outline focus:border-primary'
-        }`}
+        className={`${fieldShapeLook} resize-none ${fieldEdge(over || error !== null)}`}
       />
       <Row gap="md" align="start" justify="between" place="relative">
         <div className="min-w-0">
@@ -1251,7 +1248,7 @@ function ShortcutList() {
               tone="base"
               radius="none"
               text="xs"
-              look="rounded-md border border-outline-variant font-mono"
+              look="rounded-md edge-outline-variant font-mono"
             >
               {shortcutLabel(sc.keys)}
             </Surface>

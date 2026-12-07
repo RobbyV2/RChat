@@ -242,9 +242,13 @@ const BUTTON_SIZE: Record<ButtonSize, string> = {
   md: 'px-4 py-2',
 }
 
-// A text field, a select or a text area: outlined, 44 px high on a coarse pointer.
-export const fieldLook =
-  'min-w-0 flex-1 rounded-xl border border-outline bg-transparent px-3 py-2 text-base outline-none placeholder:text-on-surface-variant focus:border-primary md:text-sm pointer-coarse:min-h-11'
+// A text field, a select or a text area: its shape, 44 px high on a coarse pointer, and its edge,
+// in the error color while what it holds is wrong.
+export const fieldShapeLook =
+  'min-w-0 flex-1 rounded-xl bg-transparent px-3 py-2 text-base outline-none placeholder:text-on-surface-variant md:text-sm pointer-coarse:min-h-11'
+export const fieldEdge = (wrong: boolean) =>
+  wrong ? 'edge-error' : 'edge-outline focus:edge-primary'
+export const fieldLook = `${fieldShapeLook} ${fieldEdge(false)}`
 
 // A labelled button: pill shape, medium label, 32 px (`sm`) or 36 px (`md`) high.
 export const buttonLook = (variant: ButtonVariant, size: ButtonSize) =>
@@ -359,13 +363,13 @@ export const chipLook = (on: boolean, variant: ChipVariant = 'pill') =>
   variant === 'reaction'
     ? `h-7 max-w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-sm font-medium tabular-nums select-none ${FOCUS} ${OFF} pointer-coarse:h-11 pointer-coarse:min-w-11 ${
         on
-          ? 'border-primary bg-primary/15 text-primary'
-          : 'border-transparent bg-surface-container-high text-on-surface-variant hover-idle:border-outline-variant hover-idle:text-on-surface'
+          ? 'edge-primary bg-primary/15 text-primary'
+          : 'border-transparent bg-surface-container-high text-on-surface-variant hover-idle:edge-outline-variant hover-idle:text-on-surface'
       }`
     : `max-w-full min-w-0 items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-sm ${FOCUS} disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
         on
           ? 'border-transparent bg-secondary-container text-on-secondary-container'
-          : `border-outline text-on-surface-variant ${HOVER}`
+          : `edge-outline text-on-surface-variant ${HOVER}`
       }`
 
 // A chip that shows a value with a button that removes it: the button sits at its end, and the
@@ -387,7 +391,7 @@ const BADGE_TONE: Record<BadgeTone, string> = {
   primary: 'bg-primary text-on-primary',
   tertiary: 'bg-tertiary-container text-on-tertiary-container',
   neutral: 'bg-surface-container-highest text-on-surface-variant',
-  outline: 'border border-outline-variant text-on-surface-variant',
+  outline: 'edge-outline-variant text-on-surface-variant',
   error: 'bg-error-container text-on-error-container',
 }
 
@@ -404,7 +408,7 @@ export const pillLook = (tone: BadgeTone) =>
 
 // A field of the API console: its border color says whether its value is valid.
 export const consoleFieldLook =
-  'w-full min-w-0 rounded-lg border bg-transparent px-3 py-1.5 text-base outline-none placeholder:text-on-surface-variant/70 focus:border-primary md:text-sm'
+  'w-full min-w-0 rounded-lg bg-transparent px-3 py-1.5 text-base outline-none placeholder:text-on-surface-variant/70 focus:edge-primary md:text-sm'
 
 // The pill under a forwarded message that says where it came from.
 export const sourcePillLook =
@@ -423,10 +427,10 @@ export const embedNoteLook =
 
 // The quick actions floating over the top edge of a message row.
 export const messageToolbarLook =
-  'group/bar pointer-events-none absolute -top-5 right-3 z-raised flex items-center gap-0.5 rounded-lg border border-outline-variant bg-surface-container p-0.5 opacity-0 shadow-elevation-1 group-hover:pointer-events-auto group-hover:opacity-100 data-open:pointer-events-auto data-open:opacity-100 pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:opacity-100'
+  'group/bar pointer-events-none absolute -top-5 right-3 z-raised flex items-center gap-0.5 rounded-lg edge-outline-variant bg-surface-container p-0.5 opacity-0 shadow-elevation-1 group-hover:pointer-events-auto group-hover:opacity-100 data-open:pointer-events-auto data-open:opacity-100 pointer-fine:group-focus-within:pointer-events-auto pointer-fine:group-focus-within:opacity-100'
 
 // A field of the sign-in form: its border color says whether its value is valid.
-export const signInFieldLook = 'rounded-lg border bg-transparent px-3 py-2 outline-none'
+export const signInFieldLook = 'rounded-lg bg-transparent px-3 py-2 outline-none'
 
 // Someone in a voice channel, under its row in the sidebar.
 export const sideSeatLook =
@@ -437,7 +441,7 @@ export const muteBadgeLook = 'rounded-full bg-mute p-0.5 text-on-mute'
 
 // An option of a poll: a full-width row with its bar behind the text.
 export const pollOptionLook =
-  'relative flex min-h-10 w-full items-center gap-2 overflow-hidden rounded-xl border px-3 py-2 text-left text-sm'
+  'relative flex min-h-10 w-full items-center gap-2 overflow-hidden rounded-xl px-3 py-2 text-left text-sm'
 
 // The box that stands in for a hidden secret of any size (a QR code).
 export const coverBoxLook =
@@ -516,7 +520,7 @@ const CARD_TONE: Record<CardTone, string> = {
   plain: HOVER,
   low: 'bg-surface-container-low hover-idle:bg-surface-container-high',
   base: 'bg-surface-container hover-idle:bg-surface-container-highest',
-  outlined: `border border-outline-variant ${HOVER} pressed:border-primary`,
+  outlined: `edge-outline-variant ${HOVER} pressed:edge-primary`,
   p2p: 'border-2 border-dashed border-tertiary/70 bg-surface-container-low hover-idle:bg-tertiary-container hover-idle:text-on-tertiary-container',
 }
 
@@ -564,7 +568,7 @@ export const hotspotLook = (tint: boolean) =>
 
 // A color one can pick: a 32 px circle of that color, ringed when it is the chosen one.
 export const swatchLook =
-  'size-8 items-center justify-center rounded-full border border-outline-variant outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-high pressed:ring-2 pressed:ring-primary pressed:ring-offset-2 pressed:ring-offset-surface-container-high pointer-coarse:size-11'
+  'size-8 items-center justify-center rounded-full edge-outline-variant outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-high pressed:ring-2 pressed:ring-primary pressed:ring-offset-2 pressed:ring-offset-surface-container-high pointer-coarse:size-11'
 
 // A switch with its label (and a hint under it) as one row to press.
 export const switchRowLook = `w-full min-w-0 items-center justify-between gap-3 rounded-lg ${rowInsetLook} text-left text-sm ${HOVER} ${FOCUS} disabled:opacity-50 pointer-coarse:min-h-11`
@@ -584,7 +588,7 @@ export const radioDotLook = 'size-2.5 rounded-full bg-current'
 // A check's mark: a box, filled with a tick when it is on.
 export const checkMarkLook = `${MARK} rounded-md peer-checked:border-primary peer-checked:bg-primary peer-checked:text-on-primary`
 export const switchTrackLook =
-  'h-6 w-10 shrink-0 items-center rounded-full border border-outline bg-surface-container-highest p-0.5 transition-colors group-checked/switch:justify-end group-checked/switch:border-transparent group-checked/switch:bg-primary'
+  'h-6 w-10 shrink-0 items-center rounded-full edge-outline bg-surface-container-highest p-0.5 transition-colors group-checked/switch:justify-end group-checked/switch:border-transparent group-checked/switch:bg-primary group-checked/switch:ring-0'
 export const switchThumbLook =
   'size-4.5 items-center justify-center rounded-full bg-outline text-primary group-checked/switch:bg-on-primary'
 
@@ -621,7 +625,7 @@ export const emojiCellLook = (touch: boolean) =>
   `aspect-square scroll-mt-9 scroll-mb-1 items-center justify-center rounded-xl font-emoji leading-none select-none ${touch ? 'text-3xl active:bg-surface-container-highest' : 'text-2xl'} selected:bg-secondary-container selected:ring-2 selected:ring-primary selected:ring-inset hover-idle:bg-surface-container-highest`
 
 const APP_STYLE: Record<AppButtonStyle, string> = {
-  plain: 'border border-outline text-on-surface hover-idle:bg-surface-container-highest',
+  plain: 'edge-outline text-on-surface hover-idle:bg-surface-container-highest',
   primary: 'bg-primary text-on-primary hover-idle:opacity-90',
   danger: 'bg-error text-on-error hover-idle:opacity-90',
 }
@@ -643,4 +647,4 @@ export const triLook = (tone: TriTone) =>
 
 // An option of a poll one can vote for: `pollOptionLook`, its border darker under the mouse and
 // primary when it is the vote.
-export const pollChoiceLook = `${pollOptionLook} border-outline-variant hover-idle:border-outline pressed:border-primary ${FOCUS}`
+export const pollChoiceLook = `${pollOptionLook} edge-outline-variant hover-idle:edge-outline pressed:edge-primary ${FOCUS}`

@@ -23,7 +23,7 @@ describe('Anchored', () => {
       'fixed',
       'w-104',
       'rounded-2xl',
-      'border-outline-variant',
+      'edge-outline-variant',
       'bg-surface-container-high',
       'shadow-elevation-3',
       'overflow-hidden',

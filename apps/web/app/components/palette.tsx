@@ -241,7 +241,7 @@ function ResultRow({
           as="kbd"
           pad="xs"
           inset="chip"
-          look="rounded-md border border-outline-variant font-mono text-2xs text-on-surface-variant"
+          look="rounded-md edge-outline-variant font-mono text-2xs text-on-surface-variant"
           place="shrink-0"
         >
           {/^Mod|^Shift|^Escape/.test(item.hint) ? shortcutLabel(item.hint) : item.hint}

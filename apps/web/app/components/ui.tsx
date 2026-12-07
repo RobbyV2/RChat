@@ -50,10 +50,10 @@ import { type Said } from '../lib/names'
 export const fieldCls = fieldLook
 // A small field or select beside others on a toolbar line (a search filter).
 export const smallFieldCls =
-  'rounded-lg border border-outline bg-transparent px-2 py-1 text-base outline-none placeholder:text-on-surface-variant focus:border-primary md:text-xs'
+  'rounded-lg edge-outline bg-transparent px-2 py-1 text-base outline-none placeholder:text-on-surface-variant focus:edge-primary md:text-xs'
 // The square a color is picked from.
 export const colorSwatchCls =
-  'h-9 w-9 shrink-0 cursor-pointer rounded-lg border border-outline bg-transparent p-0.5 disabled:cursor-not-allowed disabled:opacity-60'
+  'h-9 w-9 shrink-0 cursor-pointer rounded-lg edge-outline bg-transparent p-0.5 disabled:cursor-not-allowed disabled:opacity-60'
 // The field a name is edited in where it stands (a channel in the sidebar).
 export const renameFieldCls =
   'rounded-lg border border-primary bg-transparent px-2 py-1.5 text-base outline-none md:text-sm'
@@ -291,7 +291,7 @@ export function Overlay({
 }
 
 // The shape of every panel that floats over the app.
-const FLOAT_SHAPE = 'rounded-2xl border border-outline-variant'
+const FLOAT_SHAPE = 'rounded-2xl edge-outline-variant'
 
 // Where a floating panel sits in the app's area: `center` (a card in the middle), `center-wide`
 // (a wide one), `palette` (top middle, as high as what it holds; `palette-full` always its full

@@ -21,7 +21,7 @@ import { FieldError } from './ui'
 import { signInFieldLook } from '../lib/controls'
 type Mode = 'login' | 'register'
 const inputBase = signInFieldLook
-const inputCls = `${inputBase} border-outline focus:border-primary`
+const inputCls = `${inputBase} edge-outline focus:edge-primary`
 export function SignInStep({
   owner = null,
   missing = false,
@@ -183,7 +183,7 @@ export function SignInStep({
                 autoComplete="username"
                 aria-invalid={nameError !== null}
                 aria-describedby={nameError ? nameId : undefined}
-                className={nameError ? `${inputBase} border-error` : inputCls}
+                className={nameError ? `${inputBase} edge-error` : inputCls}
               />
             </Stack>
             <FieldError id={nameId} message={nameError} />

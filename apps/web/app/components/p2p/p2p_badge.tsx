@@ -119,7 +119,7 @@ const CHIP = {
   },
   expired: {
     Icon: BadgeX,
-    cls: 'border border-outline-variant text-on-surface-variant',
+    cls: 'edge-outline-variant text-on-surface-variant',
     text: 'Confirmation expired',
     short: 'Expired',
   },
