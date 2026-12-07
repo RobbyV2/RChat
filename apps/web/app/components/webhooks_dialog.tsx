@@ -954,14 +954,9 @@ function OutgoingList({ hooks }: { hooks: PlaceOutgoing }) {
                   key={h.key}
                   data-out-webhook={h.key}
                   className="rounded-xl hover:bg-surface-container"
-                  onContextMenu={
-                    hooks.menu && facts.editable
-                      ? e => {
-                          e.preventDefault()
-                          hooks.menu?.(h, e.clientX, e.clientY)
-                        }
-                      : undefined
-                  }
+                  {...(hooks.menu && facts.editable
+                    ? longPress((x, y) => hooks.menu?.(h, x, y))
+                    : {})}
                 >
                   <Surface pad="sm" gap="sm" tone="plain">
                     <Row gap="sm" wrap>
