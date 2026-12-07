@@ -7,6 +7,7 @@ use crate::api::access::keys::{ChannelKey, DmKey, MessageKey};
 use crate::api::access::{
     DeleteRight, EditRight, HistoryFloor, PinRight, ReactRight, UnpinRight, VoteRight,
 };
+use crate::api::polls::BallotKey;
 use crate::db::{Db, LIVE_AUTHOR};
 
 pub(crate) const COLS: &str = "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body, m.embeds_hidden, m.e2ee, m.expires_at, (SELECT ap.components FROM automation_posts ap WHERE ap.message_id = m.id)";
@@ -354,17 +355,26 @@ pub(crate) async fn change_previews(db: &Db, change: PreviewChange<'_>) -> sqlx:
         .map(|r| r.rows_affected() != 0)
 }
 
+pub(crate) async fn option_ids(
+    conn: &mut sqlx::AnyConnection,
+    right: &VoteRight<'_>,
+) -> sqlx::Result<Vec<i64>> {
+    sqlx::query_scalar("SELECT id FROM poll_options WHERE message_id = $1 ORDER BY position, id")
+        .bind(right.message().key())
+        .fetch_all(conn)
+        .await
+}
+
 /// The options and values `voter` chose in the poll, by value then option.
 pub(crate) async fn ballot(
     conn: &mut sqlx::AnyConnection,
-    right: &VoteRight<'_>,
-    voter: &str,
+    voter: &BallotKey<'_>,
 ) -> sqlx::Result<Vec<(i64, i64)>> {
     sqlx::query_as(
         "SELECT option_id, value FROM poll_votes WHERE message_id = $1 AND voter = $2 ORDER BY value, option_id",
     )
-    .bind(right.message().key())
-    .bind(voter)
+    .bind(voter.message())
+    .bind(voter.key())
     .fetch_all(&mut *conn)
     .await
 }
@@ -372,21 +382,20 @@ pub(crate) async fn ballot(
 /// Replaces `voter`'s votes in the poll with `choices` (option and value), stamped `at`.
 pub(crate) async fn cast(
     conn: &mut sqlx::AnyConnection,
-    right: &VoteRight<'_>,
-    voter: &str,
+    voter: &BallotKey<'_>,
     choices: &[(i64, i64)],
     at: i64,
 ) -> sqlx::Result<()> {
-    let message = right.message().key();
+    let message = voter.message();
     sqlx::query("DELETE FROM poll_votes WHERE message_id = $1 AND voter = $2")
         .bind(message)
-        .bind(voter)
+        .bind(voter.key())
         .execute(&mut *conn)
         .await?;
     for (option, value) in choices {
         sqlx::query("INSERT INTO poll_votes(message_id, voter, option_id, value, created_at) VALUES($1, $2, $3, $4, $5)")
             .bind(message)
-            .bind(voter)
+            .bind(voter.key())
             .bind(*option)
             .bind(*value)
             .bind(at)
@@ -399,13 +408,12 @@ pub(crate) async fn cast(
 /// Takes back `voter`'s votes in the poll. `false` when there were none.
 pub(crate) async fn retract(
     conn: &mut sqlx::AnyConnection,
-    right: &VoteRight<'_>,
-    voter: &str,
+    voter: &BallotKey<'_>,
 ) -> sqlx::Result<bool> {
     Ok(
         sqlx::query("DELETE FROM poll_votes WHERE message_id = $1 AND voter = $2")
-            .bind(right.message().key())
-            .bind(voter)
+            .bind(voter.message())
+            .bind(voter.key())
             .execute(&mut *conn)
             .await?
             .rows_affected()

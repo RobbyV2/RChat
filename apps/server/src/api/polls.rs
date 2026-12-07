@@ -12,8 +12,9 @@ use sha2::Sha256;
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
+use crate::api::access::keys::MessageKey;
 use crate::api::access::switches::On;
-use crate::api::access::{Proof, ResolvedMessage, not_found, resolve_message};
+use crate::api::access::{Proof, ResolvedMessage, VoteRight, not_found, resolve_message};
 use crate::api::audit;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, Paged, ProfanityTarget, Settings,
@@ -22,7 +23,7 @@ use crate::api::{
 };
 use crate::crypt::body::{OPTIONS, Opener, POLLS, SNAPSHOTS, Scope, Writer};
 use crate::db::messages as store;
-use crate::db::{Db, User, is_sqlite, now, pool_key};
+use crate::db::{Db, User, now, pool_key};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_settings::features::Polls;
@@ -1007,18 +1008,21 @@ async fn poll_target(state: &AppState, id: i64, user: &User) -> Result<ResolvedM
 }
 
 /// Serializes writes to one poll (Postgres row lock; SQLite has a single writer) and reads it.
-async fn lock_poll(db: &Db, conn: &mut sqlx::AnyConnection, id: i64) -> Result<Def, ApiError> {
-    let sql = match is_sqlite(db) {
+async fn lock_poll(
+    ring: &Arc<crate::crypt::ring::Ring>,
+    conn: &mut sqlx::AnyConnection,
+    message: MessageKey<'_>,
+) -> Result<Def, ApiError> {
+    let sql = match conn.backend_name() != "PostgreSQL" {
         true => def_sql("message_id = $1"),
         false => def_sql("message_id = $1 FOR UPDATE"),
     };
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
+        .bind(message)
         .fetch_optional(&mut *conn)
         .await?
         .ok_or_else(not_found)?;
-    let ring = crate::db::ring(db);
-    let opener = Opener::on_rows(ring, conn, std::slice::from_ref(&row), DEF_BODY).await?;
+    let opener = Opener::on_rows(ring.clone(), conn, std::slice::from_ref(&row), DEF_BODY).await?;
     Ok(row_def(&row, &opener)?.1)
 }
 
@@ -1037,16 +1041,6 @@ fn invalid_vote() -> ApiError {
 
 fn closed_error() -> ApiError {
     ApiError::conflict(StatusCode::BAD_REQUEST, "This poll is closed")
-}
-
-async fn option_ids(conn: &mut sqlx::AnyConnection, id: i64) -> sqlx::Result<Vec<i64>> {
-    sqlx::query("SELECT id FROM poll_options WHERE message_id = $1 ORDER BY position, id")
-        .bind(id)
-        .fetch_all(&mut *conn)
-        .await?
-        .iter()
-        .map(|r| r.try_get(0))
-        .collect()
 }
 
 /// Get a poll
@@ -1096,52 +1090,123 @@ pub(crate) async fn vote(
     Authed(user): Authed,
     Json(req): Json<VoteReq>,
 ) -> Result<Json<Poll>, ApiError> {
-    let resolved = poll_target(&state, id, &user).await?;
-    let settings = Settings::cached(&state.db).await;
-    let switches = resolved.switches(&settings);
-    let right = resolved.vote_right(&state.db, &switches).await?;
+    record_vote(&state, id, &user, Vote::Cast(req)).await
+}
+
+enum Vote {
+    Cast(VoteReq),
+    Retract,
+}
+
+/// A storage key for the voter and poll the gate admitted, using the anonymity of the locked poll.
+pub(crate) struct BallotKey<'a> {
+    message: MessageKey<'a>,
+    key: String,
+}
+
+impl<'a> BallotKey<'a> {
+    pub(crate) fn message(&self) -> MessageKey<'a> {
+        self.message
+    }
+    pub(crate) fn key(&self) -> &str {
+        &self.key
+    }
+}
+
+async fn record_vote(
+    state: &AppState,
+    id: i64,
+    user: &User,
+    vote: Vote,
+) -> Result<Json<Poll>, ApiError> {
     let db = &state.db;
+    let resolved = poll_target(state, id, user).await?;
+    let settings = Settings::cached(db).await;
+    let switches = resolved.switches(&settings);
+    let right = resolved.vote_right(db, &switches).await?;
     let pepper = crate::db::pepper(db).await?;
     let mut tx = db.begin().await?;
-    let def = lock_poll(db, &mut tx, id).await?;
-    if def.closed(state.clock.unix()) {
+    let updated = write_ballot(&mut tx, &state.crypt, &state.clock, &right, &pepper, vote).await?;
+    tx.commit().await?;
+    if let Some(anonymous) = updated {
+        schedule_vote(state, id, anonymous);
+        voted(state, user, id);
+    }
+    Ok(Json(view_for(db, id, Some(user)).await?))
+}
+
+/// The changed poll's anonymity, or None when the ballot already had the requested value.
+async fn write_ballot(
+    conn: &mut sqlx::AnyConnection,
+    ring: &Arc<crate::crypt::ring::Ring>,
+    clock: &crate::clock::Clock,
+    right: &VoteRight<'_>,
+    pepper: &[u8],
+    vote: Vote,
+) -> Result<Option<bool>, ApiError> {
+    let message = right.message().key();
+    let def = lock_poll(ring, conn, message).await?;
+    let at = clock.unix();
+    if def.closed(at) {
         return Err(closed_error());
     }
-    let ids = option_ids(&mut tx, id).await?;
-    let rows = polls::check_ballot(
-        def.kind,
-        def.min_choices,
-        def.max_choices,
-        def.scale,
-        &ids,
-        &req.options,
-        req.value,
-    )
-    .ok_or_else(invalid_vote)?;
-    let key = voter_key(&pepper, def.anonymous, id, &user.username, user.created_at);
-    let before: Ballot = store::ballot(&mut tx, &right, &key).await?;
-    let mut sorted = rows.clone();
-    sorted.sort_by_key(|(o, v)| (*v, *o));
-    if before == sorted {
-        tx.commit().await?;
-        return Ok(Json(view_for(db, id, Some(&user)).await?));
-    }
-    if !before.is_empty() && !def.allow_change {
-        return Err(ApiError::conflict(
-            StatusCode::BAD_REQUEST,
-            "You already voted",
-        ));
-    }
-    let t = match def.anonymous {
-        true => state.clock.unix().div_euclid(86400) * 86400,
-        false => state.clock.unix(),
+    let user = right.voter();
+    let voter = BallotKey {
+        message,
+        key: voter_key(
+            pepper,
+            def.anonymous,
+            message.id(),
+            &user.username,
+            user.created_at,
+        ),
     };
-    store::cast(&mut tx, &right, &key, &rows, t).await?;
-    bump(&mut tx, id).await?;
-    tx.commit().await?;
-    schedule_vote(&state, id, def.anonymous);
-    voted(&state, &user, id);
-    Ok(Json(view_for(db, id, Some(&user)).await?))
+    match vote {
+        Vote::Cast(req) => {
+            let ids = store::option_ids(conn, right).await?;
+            let rows = polls::check_ballot(
+                def.kind,
+                def.min_choices,
+                def.max_choices,
+                def.scale,
+                &ids,
+                &req.options,
+                req.value,
+            )
+            .ok_or_else(invalid_vote)?;
+            let before: Ballot = store::ballot(conn, &voter).await?;
+            let mut sorted = rows.clone();
+            sorted.sort_by_key(|(o, v)| (*v, *o));
+            if before == sorted {
+                return Ok(None);
+            }
+            if !before.is_empty() && !def.allow_change {
+                return Err(ApiError::conflict(
+                    StatusCode::BAD_REQUEST,
+                    "You already voted",
+                ));
+            }
+            let stamp = if def.anonymous {
+                at.div_euclid(86400) * 86400
+            } else {
+                at
+            };
+            store::cast(conn, &voter, &rows, stamp).await?;
+        }
+        Vote::Retract => {
+            if !def.allow_change {
+                return Err(ApiError::conflict(
+                    StatusCode::BAD_REQUEST,
+                    "Votes in this poll cannot be changed",
+                ));
+            }
+            if !store::retract(conn, &voter).await? {
+                return Ok(None);
+            }
+        }
+    }
+    bump(conn, message.id()).await?;
+    Ok(Some(def.anonymous))
 }
 
 fn voted(state: &AppState, user: &User, id: i64) {
@@ -1162,34 +1227,7 @@ pub(crate) async fn retract_vote(
     Path(id): Path<i64>,
     Authed(user): Authed,
 ) -> Result<Json<Poll>, ApiError> {
-    let resolved = poll_target(&state, id, &user).await?;
-    let settings = Settings::cached(&state.db).await;
-    let switches = resolved.switches(&settings);
-    let right = resolved.vote_right(&state.db, &switches).await?;
-    let db = &state.db;
-    let pepper = crate::db::pepper(db).await?;
-    let mut tx = db.begin().await?;
-    let def = lock_poll(db, &mut tx, id).await?;
-    if def.closed(state.clock.unix()) {
-        return Err(closed_error());
-    }
-    if !def.allow_change {
-        return Err(ApiError::conflict(
-            StatusCode::BAD_REQUEST,
-            "Votes in this poll cannot be changed",
-        ));
-    }
-    let key = voter_key(&pepper, def.anonymous, id, &user.username, user.created_at);
-    let removed = store::retract(&mut tx, &right, &key).await?;
-    if removed {
-        bump(&mut tx, id).await?;
-    }
-    tx.commit().await?;
-    if removed {
-        schedule_vote(&state, id, def.anonymous);
-        voted(&state, &user, id);
-    }
-    Ok(Json(view_for(db, id, Some(&user)).await?))
+    record_vote(&state, id, &user, Vote::Retract).await
 }
 
 /// Add a poll option
@@ -1235,9 +1273,8 @@ pub(crate) async fn add_option(
     };
     let own = resolved.scope().author() == user.username;
     let db = &state.db;
-    crate::db::pepper(db).await?;
     let mut tx = db.begin().await?;
-    let def = lock_poll(db, &mut tx, id).await?;
+    let def = lock_poll(&state.crypt, &mut tx, resolved.key()).await?;
     if def.closed(state.clock.unix()) {
         return Err(closed_error());
     }
@@ -1252,7 +1289,7 @@ pub(crate) async fn add_option(
         .bind(id)
         .fetch_all(&mut *tx)
         .await?;
-    let opener = Opener::on_rows(crate::db::ring(db), &mut tx, &rows, 2).await?;
+    let opener = Opener::on_rows(state.crypt.clone(), &mut tx, &rows, 2).await?;
     let mut existing: Vec<String> = Vec::with_capacity(rows.len());
     for r in &rows {
         existing.push(opener.text(
@@ -1277,7 +1314,7 @@ pub(crate) async fn add_option(
         return Err(ApiError::invalid("Options must be different", "options"));
     }
     let writer = match scope {
-        Some(scope) => crate::api::seal::writer_of(&crate::db::ring(db), &mut tx, scope).await?,
+        Some(scope) => crate::api::seal::writer_of(&state.crypt, &mut tx, scope).await?,
         None => None,
     };
     insert_option(
@@ -1319,7 +1356,7 @@ async fn set_closed(
         false => None,
     };
     let mut tx = db.begin().await?;
-    lock_poll(db, &mut tx, id).await?;
+    lock_poll(&state.crypt, &mut tx, resolved.key()).await?;
     let t = state.clock.unix();
     let changed = match close {
         true => sqlx::query("UPDATE polls SET closed_at = CASE WHEN closes_at IS NOT NULL AND closes_at < $2 THEN closes_at ELSE $2 END, closed_by = $3, version = version + 1 WHERE message_id = $1 AND closed_at IS NULL")
@@ -3417,6 +3454,88 @@ mod tests {
             .await
             .expect("votes again");
         done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn anonymous_votes_and_retractions_share_one_connection() {
+        for (state, temp) in crate::api::test_util::each_db_one_connection("single_vote").await {
+            let db = &state.db;
+            assert_eq!(db.options().get_max_connections(), 1);
+            for name in ["alice", "bob"] {
+                add_user(db, name).await;
+                add_member(db, "rchat", name, i64::from(name == "alice"), 0, 1).await;
+                sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, $2, $3)")
+                    .bind(crate::db::secret_key(name))
+                    .bind(name)
+                    .bind(state.clock.unix())
+                    .execute(db)
+                    .await
+                    .expect("session");
+            }
+            let _ = crate::api::servers::update_server(
+                State(state.clone()),
+                Authed(account("alice", false)),
+                Path("rchat".into()),
+                Json(serde_json::from_value(json!({"seal": true})).expect("patch")),
+            )
+            .await
+            .expect("seal");
+            let cid = int(
+                db,
+                "SELECT id FROM channels WHERE server = 'rchat' ORDER BY id LIMIT 1",
+            )
+            .await;
+            let mut spec = lunch();
+            spec["anonymous"] = true.into();
+            spec["allow_change"] = true.into();
+            let message = post_poll(&state, "alice", cid, spec).await.expect("poll");
+            let id = message.id;
+            let choice = ids(message.poll.as_ref().expect("poll"))[0];
+            let (base, server) = crate::api::access::subjects_walk::serve(&state).await;
+            let url = format!("{base}/api/v1/polls/{id}/vote");
+            let client = reqwest::Client::new();
+            for retract in [false, true] {
+                state.crypt.forget_data_keys();
+                crate::db::forget_pepper(db);
+                let request = async |name: &str| {
+                    let req = if retract {
+                        client.delete(&url)
+                    } else {
+                        client
+                            .put(&url)
+                            .header("content-type", "application/json")
+                            .body(json!({"options": [choice]}).to_string())
+                    };
+                    let res = req.bearer_auth(name).send().await.expect("request");
+                    let status = res.status();
+                    let body = res.text().await.expect("body");
+                    assert_eq!(status, StatusCode::OK, "{body}");
+                    let poll: Poll = serde_json::from_str(&body).expect("poll");
+                    assert_eq!(poll.question, "Lunch?");
+                    assert_eq!(poll.mine, (!retract).then_some(vec![choice]));
+                };
+                tokio::join!(request("alice"), request("bob"));
+                let voters: Vec<String> = sqlx::query_scalar(
+                    "SELECT voter FROM poll_votes WHERE message_id = $1 ORDER BY voter",
+                )
+                .bind(id)
+                .fetch_all(db)
+                .await
+                .expect("votes");
+                let mut expected = Vec::new();
+                if !retract {
+                    let pepper = crate::db::pepper(db).await.expect("pepper");
+                    for name in ["alice", "bob"] {
+                        expected.push(anonymous_key(&pepper, id, name, 1));
+                    }
+                    expected.sort();
+                }
+                assert_eq!(voters, expected);
+            }
+            server.abort();
+            let _ = server.await;
+            temp.done(state).await;
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

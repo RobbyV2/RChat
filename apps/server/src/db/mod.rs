@@ -66,6 +66,8 @@ pub(crate) use pool::{
 pub use schema::has_fts;
 #[cfg(test)]
 pub(crate) use schema::set_fts;
+#[cfg(test)]
+pub(crate) use secrets::forget_pepper;
 pub use secrets::{pepper, secret_key};
 pub(crate) use sweep::delete_batched;
 #[cfg(test)]

@@ -3030,11 +3030,16 @@ impl CommandRight<'_> {
 
 /// The viewer may vote in a poll whose place accepts votes.
 pub struct VoteRight<'a> {
+    voter: &'a User,
     _on: switches::On<'a, rchat_settings::features::Polls>,
     message: &'a ResolvedMessage,
 }
 
 impl<'a> VoteRight<'a> {
+    pub(crate) fn voter(&self) -> &'a User {
+        self.voter
+    }
+
     pub fn message(&self) -> &'a ResolvedMessage {
         self.message
     }
@@ -3595,6 +3600,7 @@ impl ResolvedMessage {
     ) -> Result<VoteRight<'a>, ApiError> {
         self.plain()?.vote_gate(db).await?;
         Ok(VoteRight {
+            voter: self.user.as_ref().ok_or_else(not_found)?,
             _on: switches.on()?,
             message: self,
         })

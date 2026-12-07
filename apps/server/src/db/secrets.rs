@@ -18,6 +18,11 @@ pub async fn pepper(db: &Db) -> sqlx::Result<Vec<u8>> {
     pepper_with(db, None).await
 }
 
+#[cfg(test)]
+pub(crate) fn forget_pepper(db: &Db) {
+    PEPPERS.lock().expect("pepper cache").remove(&pool_key(db));
+}
+
 /// `pepper`, taking `configured` (`PASSWORD_PEPPER`) over the stored value when it is not
 /// cached yet.
 pub(super) async fn pepper_with(db: &Db, configured: Option<&str>) -> sqlx::Result<Vec<u8>> {
