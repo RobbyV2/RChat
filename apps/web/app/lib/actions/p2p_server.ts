@@ -1,49 +1,39 @@
 // The menus of a P2P server: its rail tile and header, a P2P rail folder, its channels, its
 // members and its roles.
 
-import { askKick, openBan, openReport, openTimeout } from '../place/moderation'
 import { P2pRoom } from '../place/place'
 import { featureAt, isUnsupported } from '../place/feature'
 import { webhooks as webhooksFeature, type HookRow } from '../place/webhooks'
 import { outgoingWebhooks as outgoingFeature, type OutRow } from '../place/outgoing_webhooks'
-import { invites as invitesFeature } from '../place/invites'
-import { onboarding as onboardingFeature } from '../place/onboarding'
 
 import {
   Bot,
   Copy,
   Crown,
-  Eraser,
-  Flag,
   Globe,
   GlobeLock,
   KeyRound,
   Link2,
-  LockOpen,
   Mic,
   MicOff,
   PhoneOff,
   Send,
   ShieldCheck,
-  ShieldMinus,
-  ShieldPlus,
   Trash2,
   UserCheck,
   Webhook,
 } from 'lucide-react'
 
 import { TRANSFER_CO_OWNERS_TEXT, transferText, WITHDRAW_TEXT } from '../p2p/flows'
-import { mayTakeRole } from '../p2p/roles'
-import { ownsP2pServer, type MemberView, type RoleView, type ServerView } from '../p2p/server/types'
+import { ownsP2pServer, type MemberView, type ServerView } from '../p2p/server/types'
 import { P } from '../p2p/state'
 import { guestIdOf } from '../p2p/voice_guests'
-import { peerTimeout } from '../timeouts'
 import { copyText } from '../clipboard'
 import { NOT_PUBLISHED_TEXT, PUBLISH_WARNING } from '../p2p/bridge_label'
 import { maskOf } from '../store'
 import type { ConfirmRequest } from '../store_types'
-import type { Action, ActionCtx, ArgChoice } from './types'
-import { labelsOf, markedLabelsOf } from './ctx'
+import type { Action, ActionCtx } from './types'
+import { labelsOf } from './ctx'
 import { identityActions } from './identity'
 import { instanceAddress, unnamed, labelWith, p2pName, type Label, type Said } from '../names'
 export const peerServer = identityActions(identity => {
@@ -89,38 +79,6 @@ export const peerServer = identityActions(identity => {
   // Role names in our own server are our own text, never masked.
   const roleMask = (v: ServerView, acct = identity().owner) =>
     maskOf(acct.store.getState(), ownsP2pServer(v, me()))
-
-  // Whether we may give `r` to `m` (assign): Manage roles, ranked above the role and the
-  // member.
-  const mayGive = (v: ServerView, m: MemberView, r: RoleView) =>
-    can(v, P.ManageRoles) && r.below && m.m === 'join' && m.ik !== me() && m.below && !m.owner
-
-  // Taking a role; one's own asks first (nobody can give themselves a role back).
-  const takeRole = (v: ServerView, m: MemberView, r: RoleView, acct = identity().owner) => {
-    if (m.ik !== me()) return void identity().p2pServer.revokeRole(v.id, m.ik, r.id)
-    acct.store.getState().askConfirm({
-      title: 'Remove Role',
-      body: `Remove ${roleMask(v, acct)(r.name)} from yourself? You can't give it back to yourself.`,
-      confirm: 'Remove',
-      action: identity().inIdentity(() => void identity().p2pServer.revokeRole(v.id, m.ik, r.id)),
-    })
-  }
-
-  // A member's roles we may give or take, checked where they hold them.
-  const roleChoices = (ctx: ActionCtx): ArgChoice[] => {
-    const t = memberOf(ctx)
-    if (!t || t.m.m !== 'join') return []
-    const { v, m } = t
-    const say = markedLabelsOf(ctx)
-    const own = ownsP2pServer(v, me())
-    return v.roles.flatMap(r => {
-      const holds = m.roles.includes(r.id)
-      if (holds ? !mayTakeRole(v, m, r, me()) : !mayGive(v, m, r)) return []
-      return [
-        { value: r.id, label: say.covered(r.name, 'this role', own), name: true, checked: holds },
-      ]
-    })
-  }
 
   const onServer = { scope: 'p2p', targets: ['p2p_server'] } as const
   const onMember = { scope: 'p2p', targets: ['p2p_member'] } as const
@@ -257,29 +215,6 @@ export const peerServer = identityActions(identity => {
       : undefined
   }
 
-  // Kick and ban need the right bit and a member ranked below us who isn't us.
-  const actsOn = (ctx: ActionCtx, bit: number) => {
-    const t = memberOf(ctx)
-    return t && can(t.v, bit) && t.m.below && t.m.ik !== me() ? t : null
-  }
-
-  // A member whose profile here we may reset, while the server shows profiles.
-  const resetsProfile = (ctx: ActionCtx) => {
-    const t = memberOf(ctx)
-    return t && t.m.resetProfile && t.v.profiles !== 'off' && !t.v.upgraded ? t : null
-  }
-
-  // A joined member below us we may time out, in a room whose rules read timeouts.
-  const timesOut = (ctx: ActionCtx) => {
-    const t = actsOn(ctx, P.TimeoutMembers)
-    return t && t.v.timeouts === true && t.m.m === 'join' && !t.m.owner ? t : null
-  }
-  const timedOut = (ctx: ActionCtx) => peerTimeout(memberOf(ctx)?.m) !== null
-  const timeOut = (ctx: ActionCtx) => {
-    const t = memberOf(ctx)
-    if (t) openTimeout(P2pRoom.open(identity(), t.v.id), t.m.ik)
-  }
-
   const named = <const V extends string, const A extends string>(
     ctx: ActionCtx,
     verb: Said<V>,
@@ -294,19 +229,6 @@ export const peerServer = identityActions(identity => {
 
   const memberActions: Action[] = [
     {
-      id: 'p2p_member_message',
-      title: 'Message',
-      ...onMember,
-      order: 100,
-      available: ctx => contactOf(ctx)?.state === 'mutual',
-      run: ctx => {
-        const t = memberOf(ctx)
-        if (!t) return
-        identity().p2p.openHome()
-        void identity().p2pDm.openDm(t.m.ik)
-      },
-    },
-    {
       id: 'p2p_member_contact',
       title: 'Contact details',
       ...onMember,
@@ -315,80 +237,6 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = memberOf(ctx)
         if (t) identity().p2p.openDialog({ kind: 'contact', ik: t.m.ik })
-      },
-    },
-    {
-      id: 'p2p_member_roles',
-      title: 'Roles',
-      ...onMember,
-      order: 200,
-      args: [{ kind: 'choice', name: 'role', prompt: 'Roles', choices: roleChoices }],
-      available: ctx => roleChoices(ctx).length > 0,
-      run: (ctx, { role }) => {
-        const t = memberOf(ctx)
-        const r = t?.v.roles.find(x => x.id === role)
-        if (!t || !r) return
-        if (t.m.roles.includes(r.id)) takeRole(t.v, t.m, r, ctx.acct)
-        else void identity().p2pServer.assignRole(t.v.id, t.m.ik, r.id)
-      },
-    },
-    {
-      id: 'p2p_member_send_to_waiting_room',
-      title: 'Send to the Waiting Room',
-      danger: true,
-      ...onMember,
-      order: 401,
-      available: ctx => actsOn(ctx, P.ManageRoles)?.m.m === 'join',
-      run: ctx => {
-        const t = memberOf(ctx)
-        if (!t) return
-        const here = featureAt(onboardingFeature, P2pRoom.open(identity(), t.v.id))
-        if (isUnsupported(here)) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'Send to the Waiting Room',
-          body: 'This takes the Member role from them. Only a Let in gives it back.',
-          confirm: 'Send',
-          action: () => void here.waiting.hold(t.m.ik),
-        })
-      },
-    },
-    {
-      id: 'p2p_member_kick',
-      title: 'Kick Member',
-      label: ctx => named(ctx, 'Kick', 'Kick Member'),
-      name: true,
-      danger: true,
-      ...onMember,
-      order: 400,
-      available: ctx => actsOn(ctx, P.Kick)?.m.m === 'join',
-      run: ctx => {
-        const t = memberOf(ctx)
-        if (t) askKick(P2pRoom.open(identity(), t.v.id), t.m.ik)
-      },
-    },
-    {
-      id: 'p2p_member_profile_reset',
-      title: 'Reset Server Profile',
-      icon: Eraser,
-      danger: true,
-      ...onMember,
-      order: 402,
-      available: ctx => resetsProfile(ctx) !== null,
-      run: ctx => {
-        const t = resetsProfile(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'profile_reset', room: t.v.id, ik: t.m.ik })
-      },
-    },
-    {
-      id: 'p2p_member_profile_unlock',
-      title: 'Unlock Server Profile',
-      icon: LockOpen,
-      ...onMember,
-      order: 404,
-      available: ctx => resetsProfile(ctx)?.m.profileLocked === true,
-      run: ctx => {
-        const t = resetsProfile(ctx)
-        if (t) void identity().p2pServer.unlockProfile(t.v.id, t.m.ik)
       },
     },
     {
@@ -434,18 +282,6 @@ export const peerServer = identityActions(identity => {
       },
     },
     {
-      id: 'p2p_member_make_admin',
-      title: 'Make Admin',
-      icon: ShieldPlus,
-      ...onMember,
-      order: 421,
-      available: ctx => memberOf(ctx)?.m.adminActs?.appoint === true,
-      run: ctx => {
-        const t = memberOf(ctx)
-        if (t) identity().p2p.openDialog({ kind: 'admin', room: t.v.id, ik: t.m.ik })
-      },
-    },
-    {
       id: 'p2p_member_admin_perms',
       title: 'Admin Permissions',
       icon: ShieldCheck,
@@ -455,113 +291,6 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = memberOf(ctx)
         if (t) identity().p2p.openDialog({ kind: 'admin', room: t.v.id, ik: t.m.ik })
-      },
-    },
-    {
-      id: 'p2p_member_revoke_admin',
-      title: 'Revoke Admin',
-      icon: ShieldMinus,
-      danger: true,
-      ...onMember,
-      order: 423,
-      available: ctx => memberOf(ctx)?.m.adminActs?.revoke === true,
-      run: ctx => {
-        const t = memberOf(ctx)
-        if (!t) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'Revoke Admin',
-          body: `Take admin away from ${who(t.m.name, ctx.acct)}? They keep their roles.`,
-          confirm: 'Revoke',
-          action: identity().inIdentity(() => {
-            void identity().p2pServer.setAdmin(t.v.id, t.m.ik, null)
-          }),
-        })
-      },
-    },
-    {
-      id: 'p2p_member_revoke_invites',
-      title: 'Revoke Their Invites',
-      danger: true,
-      ...onMember,
-      order: 427,
-      available: ctx => !!actsOn(ctx, P.ManageServer),
-      run: ctx => {
-        const t = actsOn(ctx, P.ManageServer)
-        if (!t) return
-        const here = featureAt(invitesFeature, P2pRoom.open(identity(), t.v.id))
-        if (isUnsupported(here)) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'Revoke Their Invites',
-          body: 'Revoke every invite code of theirs here? Nobody can join with them after that.',
-          confirm: 'Revoke all',
-          action: () => void here.revokeAll(t.m.ik),
-        })
-      },
-    },
-    {
-      id: 'p2p_member_report',
-      title: 'Report Member',
-      icon: Flag,
-      ...onMember,
-      order: 425,
-      available: ctx => {
-        const t = memberOf(ctx)
-        return !!t && t.v.me === 'join' && t.m.ik !== me()
-      },
-      run: ctx => {
-        const t = memberOf(ctx)
-        if (t) openReport(P2pRoom.open(identity(), t.v.id), { kind: 'member', who: t.m.ik })
-      },
-    },
-    {
-      id: 'p2p_member_ban',
-      title: 'Ban Member',
-      label: ctx => named(ctx, 'Ban', 'Ban Member'),
-      name: true,
-      danger: true,
-      ...onMember,
-      order: 430,
-      available: ctx => {
-        const t = actsOn(ctx, P.Ban)
-        return !!t && t.m.m !== 'ban'
-      },
-      run: ctx => {
-        const t = memberOf(ctx)
-        if (t) openBan(P2pRoom.open(identity(), t.v.id), t.m.ik)
-      },
-    },
-    {
-      id: 'p2p_member_timeout',
-      title: 'Time Out',
-      label: ctx => unnamed(timedOut(ctx) ? 'Change Timeout' : 'Time Out'),
-      danger: true,
-      dangerFor: ctx => !timedOut(ctx),
-      ...onMember,
-      order: 440,
-      available: ctx => timesOut(ctx) !== null,
-      menuRun: timeOut,
-      run: timeOut,
-    },
-    {
-      id: 'p2p_member_untimeout',
-      title: 'Remove Timeout',
-      ...onMember,
-      order: 450,
-      available: ctx => timesOut(ctx) !== null && timedOut(ctx),
-      run: ctx => {
-        const t = memberOf(ctx)
-        if (t) void identity().p2pServer.untimeout(t.v.id, t.m.ik)
-      },
-    },
-    {
-      id: 'p2p_member_copy_key',
-      title: 'Copy Identity Key',
-      ...onMember,
-      order: 800,
-      available: ctx => memberOf(ctx) !== null,
-      run: ctx => {
-        const t = memberOf(ctx)
-        if (t) void copyText(t.m.ik)
       },
     },
   ]
@@ -865,7 +594,6 @@ export const peerServer = identityActions(identity => {
     transferRequest,
     confirmForget,
     roleMask,
-    takeRole,
   }
 })
 export const p2pServerActions = peerServer.actions

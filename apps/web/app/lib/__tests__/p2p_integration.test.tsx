@@ -978,7 +978,7 @@ describe('personal filter on P2P names', () => {
     expect(left.match(/.{0,80}shit.{0,40}/gi)).toBe(null)
   })
 
-  test('kick and ban labels and the channel delete tooltip are masked, but not in your server', async () => {
+  test('kick and ban rows leave the name out, and the channel delete tooltip is masked but not in your server', async () => {
     const v = server({
       perms: 0xffff_ffff,
       owner: BOB,
@@ -1030,8 +1030,9 @@ describe('personal filter on P2P names', () => {
     Object.assign(initial, { profanityReady: true, streamer: false })
     accountStore.setState({ profanityReady: true, streamer: false })
     const labels = memberMenu(v, member, peerOwner, peerApp).map(i => i.label)
-    expect(labels).toContain('Kick ****lord')
-    expect(labels).toContain('Ban ****lord')
+    expect(labels).toContain('Kick')
+    expect(labels).toContain('Ban from server')
+    expect(labels.some(l => String(l).includes('Shitlord'))).toBe(false)
     expect(render(<ServerSettingsDialog room={SRV} tab="channels" />)).toContain(
       'data-tooltip="Delete #shit-talk"'
     )

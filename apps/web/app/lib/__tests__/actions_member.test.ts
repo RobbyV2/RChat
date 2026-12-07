@@ -883,8 +883,8 @@ const profilesOn = (mode: 'all' | 'no_names' | 'off' = 'all') =>
   }))
 
 const EDIT = 'Edit Server Profile'
-const RESET = 'Reset server profile'
-const UNLOCK = 'Unlock server profile'
+const RESET = 'Reset Server Profile'
+const UNLOCK = 'Unlock Server Profile'
 
 test('your own row and your own name open your server profile while the server shows profiles', async () => {
   state()

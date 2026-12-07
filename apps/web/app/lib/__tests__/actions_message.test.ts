@@ -1603,7 +1603,7 @@ test('message actions are message scope; each joins its own target kind', () => 
   expect(kinds(/^timestamp_/)).toEqual(['message', 'timestamp'])
   expect(kinds(/^inbox_/)).toEqual(['inbox', 'message'])
   for (const id of ['member_dm', 'member_kick', 'member_roles', 'member_copy_id'])
-    expect(byId[id].targets).toEqual(['member', 'message'])
+    expect(byId[id].targets).toEqual(['member', 'message', 'p2p_member'])
   for (const id of ['member_friend_add', 'member_block', 'member_unblock'])
     expect(byId[id].targets).toEqual(['member', 'dm', 'message'])
   for (const id of ['friend_message', 'friend_remove', 'request_accept', 'request_cancel'])

@@ -11,7 +11,7 @@ import {
   type DisplayMove,
   type Move,
 } from '../p2p/roles'
-import { ownsP2pServer, type RoleView, type ServerView } from '../p2p/server/types'
+import { ownsP2pServer, type MemberView, type RoleView, type ServerView } from '../p2p/server/types'
 import { P } from '../p2p/state'
 import { maskOf } from '../store'
 import type { Role } from '../types'
@@ -95,6 +95,24 @@ export const movePeerRoles = (app: P2pApp, v: ServerView, moves: Move[], acct = 
       .getState()
       .askConfirm({ title: 'Move Role Down', body: ROLE_DOWN_TEXT, confirm: 'Move', action: go })
   else go()
+}
+
+// Taking a role from a P2P member; one's own asks first (nobody can give themselves a role back).
+export const takePeerRole = (
+  app: P2pApp,
+  v: ServerView,
+  m: MemberView,
+  r: RoleView,
+  acct = app.owner
+) => {
+  const take = () => void app.p2pServer.revokeRole(v.id, m.ik, r.id)
+  if (m.ik !== app.useP2p.getState().me) return take()
+  acct.store.getState().askConfirm({
+    title: 'Remove Role',
+    body: `Remove ${peerMask(app, v, acct)(r.name)} from yourself? You can't give it back to yourself.`,
+    confirm: 'Remove',
+    action: app.inIdentity(take),
+  })
 }
 
 export const deletePeerRole = (app: P2pApp, v: ServerView, r: RoleView, acct = app.owner) =>

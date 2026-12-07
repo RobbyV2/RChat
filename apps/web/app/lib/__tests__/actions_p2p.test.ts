@@ -36,6 +36,7 @@ import {
   UserPlus,
   Volume2,
   X,
+  AtSign,
 } from 'lucide-react'
 import { ctxFor, paletteCtx } from '../actions/ctx'
 import { registerAppActions } from '../actions/index'
@@ -622,8 +623,8 @@ describe("a P2P member's menu", () => {
     const v = server()
     expect(labels(onMember(v, MEMBERS.me))).toEqual(['Edit Server Profile', 'Copy Identity Key'])
     expect(labels(onMember(v, MEMBERS.bob))).toEqual([
-      'Message',
       'Contact details',
+      'Direct Message',
       'Report Member',
       'Copy Identity Key',
     ])
@@ -632,7 +633,7 @@ describe("a P2P member's menu", () => {
       'Report Member',
       'Copy Identity Key',
     ])
-    expect(await run(row(onMember(v, MEMBERS.bob), 'Message'))).toEqual([
+    expect(await run(row(onMember(v, MEMBERS.bob), 'Direct Message'))).toEqual([
       ['p2p.openHome'],
       ['dm.openDm', BOB],
     ])
@@ -666,10 +667,10 @@ describe("a P2P member's menu", () => {
     const plain = onMember(v, { ...MEMBERS.carol, resetProfile: true })
     expect(items(plain).map(i => [i.label, !!i.danger, i.icon ?? null])).toEqual([
       ['Contact details', false, null],
-      ['Kick Carol', true, null],
-      ['Reset Server Profile', true, Eraser],
+      ['Kick', true, null],
       ['Report Member', false, Flag],
-      ['Copy Identity Key', false, null],
+      ['Reset Server Profile', true, Eraser],
+      ['Copy Identity Key', false, AtSign],
     ])
     expect(await run(row(plain, 'Reset Server Profile'))).toEqual([
       ['p2p.openDialog', { kind: 'profile_reset', room: SRV, ik: CAROL }],
@@ -677,10 +678,10 @@ describe("a P2P member's menu", () => {
     const locked = onMember(v, { ...MEMBERS.carol, resetProfile: true, profileLocked: true })
     expect(labels(locked)).toEqual([
       'Contact details',
-      'Kick Carol',
+      'Kick',
+      'Report Member',
       'Reset Server Profile',
       'Unlock Server Profile',
-      'Report Member',
       'Copy Identity Key',
     ])
     expect(row(locked, 'Unlock Server Profile')?.icon).toBe(LockOpen)
@@ -691,7 +692,7 @@ describe("a P2P member's menu", () => {
     const theirs = onMember(v, { ...MEMBERS.carol, profileLocked: true })
     expect(labels(theirs)).toEqual([
       'Contact details',
-      'Kick Carol',
+      'Kick',
       'Report Member',
       'Copy Identity Key',
     ])
@@ -700,12 +701,7 @@ describe("a P2P member's menu", () => {
       resetProfile: true,
       profileLocked: true,
     })
-    expect(labels(off)).toEqual([
-      'Contact details',
-      'Kick Carol',
-      'Report Member',
-      'Copy Identity Key',
-    ])
+    expect(labels(off)).toEqual(['Contact details', 'Kick', 'Report Member', 'Copy Identity Key'])
   })
 
   test('as a moderator owner: roles, kick, transfer and ban; transfer is danger', () => {
@@ -714,24 +710,24 @@ describe("a P2P member's menu", () => {
     const list = items(onMember(v, MEMBERS.carol))
     expect(list.map(i => [i.label, !!i.danger])).toEqual([
       ['Contact details', false],
-      ['Roles', false],
-      ['Kick Carol', true],
+      ['Kick', true],
       ['Send to the Waiting Room', true],
-      ['Transfer Ownership', true],
       ['Report Member', false],
-      ['Ban Carol', true],
+      ['Ban from server', true],
+      ['Transfer Ownership', true],
+      ['Assign Role', false],
       ['Copy Identity Key', false],
     ])
-    expect(list[4].icon).toBe(Crown)
-    expect(list[1].submenu?.map(i => [i.label, i.checked])).toEqual([
-      ['Mods', true],
-      ['Helpers', false],
-      ['Fans', false],
+    expect(list[5].icon).toBe(Crown)
+    expect(list[6].submenu?.map(i => [i.label, !!i.danger])).toEqual([
+      ['Remove Mods', true],
+      ['Assign Helpers', false],
+      ['Assign Fans', false],
     ])
     expect(labels(onMember(v, MEMBERS.dave))).toEqual([
-      'Withdraw invite of Dave',
       'Report Member',
-      'Ban Dave',
+      'Ban from server',
+      'Withdraw invite of Dave',
       'Copy Identity Key',
     ])
     expect(labels(onMember({ ...v, upgraded: true }, MEMBERS.carol))).not.toContain(
@@ -743,12 +739,12 @@ describe("a P2P member's menu", () => {
     state({ streamer: true })
     const v = server({ perms: MOD, owner: ME, owners: [ME, BOB] })
     const carol = onMember(v, MEMBERS.carol)
-    expect(labels(carol)).toContain('Kick Member')
-    expect(await run(row(carol, 'Kick Member'))).toEqual([
+    expect(labels(carol)).toContain('Kick')
+    expect(await run(row(carol, 'Kick'))).toEqual([
       ['confirm', 'Kick Member', 'Kick this member? They can come back with a new invite.', 'Kick'],
       ['server.kick', SRV, CAROL],
     ])
-    expect(await run(row(carol, 'Ban Member'))).toEqual([
+    expect(await run(row(carol, 'Ban from server'))).toEqual([
       ['server.ban', SRV, CAROL, { wipe: true, reason: 'spam' }],
       ['ban dialog', 'Ban Member', 'this member', { timed: false, purge: 'all' }, true],
     ])
@@ -789,7 +785,7 @@ describe("a P2P member's menu", () => {
       },
     })
     try {
-      row(onMember(v, MEMBERS.carol), 'Ban Member')?.action?.()
+      row(onMember(v, MEMBERS.carol), 'Ban from server')?.action?.()
       await settle()
       expect(closes).toBe(true)
       expect(asked).toEqual([[SRV, CAROL, { wipe: false }]])
@@ -867,11 +863,11 @@ describe("a P2P member's menu", () => {
   test('a role choice gives or takes the role; taking your own asks first', async () => {
     state()
     const v = server({ perms: P.ManageRoles })
-    const roles = row(onMember(v, MEMBERS.carol), 'Roles')!.submenu!
+    const roles = row(onMember(v, MEMBERS.carol), 'Assign Role')!.submenu!
     expect(await run(roles[0])).toEqual([['server.revokeRole', SRV, CAROL, 'r1']])
     expect(await run(roles[1])).toEqual([['server.assignRole', SRV, CAROL, 'r2']])
-    const mine = row(onMember(v, { ...MEMBERS.me, roles: ['r1'] }), 'Roles')!.submenu!
-    expect(mine.map(i => i.label)).toEqual(['Mods'])
+    const mine = row(onMember(v, { ...MEMBERS.me, roles: ['r1'] }), 'Assign Role')!.submenu!
+    expect(mine.map(i => i.label)).toEqual(['Remove Mods'])
     expect(await run(mine[0])).toEqual([
       [
         'confirm',
@@ -889,23 +885,27 @@ describe("a P2P member's menu", () => {
     expect(memberMenu(v, MEMBERS.carol).map(i => i.label)).toEqual(
       labels(onMember(v, MEMBERS.carol))
     )
-    expect(roleMenuItems(v, MEMBERS.carol).map(i => i.label)).toEqual(['Mods', 'Helpers', 'Fans'])
+    expect(roleMenuItems(v, MEMBERS.carol).map(i => i.label)).toEqual([
+      'Remove Mods',
+      'Assign Helpers',
+      'Assign Fans',
+    ])
     expect(roleMenuItems(server(), MEMBERS.carol)).toEqual([])
   })
 
   test("the settings member row's Roles button opens the role choices as the menu", () => {
     state()
     const v = server({ perms: P.ManageRoles })
-    openChoiceMenu(5, 6, 'p2p_member_roles', onMember(v, MEMBERS.carol), { header: 'card' })
+    openChoiceMenu(5, 6, 'member_roles', onMember(v, MEMBERS.carol), { header: 'card' })
     const open = useStore.getState().contextMenu
     expect([open?.x, open?.y, open?.header]).toEqual([5, 6, 'card'])
-    expect(open?.items.map(i => [i.label, i.checked])).toEqual([
-      ['Mods', true],
-      ['Helpers', false],
-      ['Fans', false],
+    expect(open?.items.map(i => [i.label, !!i.danger])).toEqual([
+      ['Remove Mods', true],
+      ['Assign Helpers', false],
+      ['Assign Fans', false],
     ])
     useStore.getState().closeContextMenu()
-    openChoiceMenu(5, 6, 'p2p_member_roles', onMember(server(), MEMBERS.carol))
+    openChoiceMenu(5, 6, 'member_roles', onMember(server(), MEMBERS.carol))
     expect(useStore.getState().contextMenu).toBe(null)
   })
 })
@@ -1008,7 +1008,7 @@ test('P2P server, channel, member and role rows stay out of the palette', () => 
   const added = allActions()
     .map(a => a.id)
     .filter(id => /^p2p_(server|channel|member|role|folder)_/.test(id))
-  expect(added.length).toBeGreaterThan(15)
+  expect(added.length).toBeGreaterThan(5)
   expect(added.filter(id => ids.has(id))).toEqual([])
   for (const a of allActions().filter(x => added.includes(x.id))) expect(a.scope).toBe('p2p')
 })

@@ -20,7 +20,7 @@ import { ownsP2pServer } from '../../lib/p2p/server/types'
 import { registerAppActions } from '../../lib/actions'
 import { ctxFor } from '../../lib/actions/ctx'
 import { itemFor, menuItems } from '../../lib/actions/menu'
-import { peerServer } from '../../lib/actions/p2p_server'
+import { takePeerRole } from '../../lib/actions/role'
 import type { Target } from '../../lib/actions/types'
 import {
   ROLE_LOCKED,
@@ -92,7 +92,7 @@ export const roleItems = (
 
 // ----- A member's roles -----
 
-// The roles we may give or take, as the member menu's Roles submenu lists them.
+// The roles we may give or take, as the member menu's Assign Role submenu lists them.
 export const roleMenuItems = (
   v: ServerView,
   m: MemberView,
@@ -101,7 +101,7 @@ export const roleMenuItems = (
 ) => {
   registerAppActions()
   const ctx = ctxFor(acct.store.getState(), { kind: 'p2p_member', v, m }, 'menu', acct, identity)
-  return itemFor('p2p_member_roles', ctx)?.submenu ?? []
+  return itemFor('member_roles', ctx)?.submenu ?? []
 }
 
 // The card on top of a member's menu: who they are and their roles, each removable where we may.
@@ -209,7 +209,7 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
                   size="xs"
                   onClick={e => {
                     e.stopPropagation()
-                    peerServer.forIdentity(identity).takeRole(v, m, r, acct)
+                    takePeerRole(identity, v, m, r, acct)
                   }}
                 />
               ) : (

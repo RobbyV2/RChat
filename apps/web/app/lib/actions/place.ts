@@ -132,14 +132,9 @@ const notifyServer = (ctx: ActionCtx): NotifyScope | null => {
   return ctx.server === null ? null : { kind: 'server', name: ctx.server }
 }
 
-// A P2P server's tile or header, or our own row in its member list.
-const peerTile = ({ target, identity }: ActionCtx) => {
-  if (!identity) return null
-  if (target.kind === 'p2p_server') return { app: identity, v: target.v }
-  if (target.kind === 'p2p_member' && target.m.ik === identity.useP2p.getState().me)
-    return { app: identity, v: target.v }
-  return null
-}
+// A P2P server's tile or header.
+const peerTile = ({ target, identity }: ActionCtx) =>
+  identity && target.kind === 'p2p_server' ? { app: identity, v: target.v } : null
 
 // The server a tile or header names, else the open one.
 const hostedTile = (ctx: ActionCtx) =>
@@ -602,12 +597,12 @@ export const placeActions: Action[] = [
     scope: 'server',
     group: 'settings',
     icon: IdCard,
-    targets: ['server', 'p2p_server', 'p2p_member'],
+    targets: ['server', 'p2p_server'],
     order: 205,
     available: ctx => {
       const t = peerTile(ctx)
       if (t) return editsRoomProfile(t.v)
-      if (ctx.target.kind === 'p2p_member' || ctx.target.kind === 'p2p_server') return false
+      if (ctx.target.kind === 'p2p_server') return false
       const server = ctx.target.kind === 'server' ? railServer(ctx) : ctx.server
       return server !== null && signedIn(ctx.s) && mayEditProfile(ctx.s, server)
     },
