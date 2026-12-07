@@ -8,7 +8,7 @@ import { useFeature } from '../lib/place/react'
 import { missingLine } from '../lib/onboarding_text'
 import { errorText } from '../lib/store'
 import { useClock } from '../lib/client/react'
-import { Button, CheckRow } from './controls'
+import { Button, CheckRow, RadioRow } from './controls'
 import { GateNote } from './gate_note'
 import { Row, Stack } from './layout'
 import { Dialog, FieldError, sectionCls } from './ui'
@@ -170,18 +170,20 @@ function JoinSteps({
                     {q.required ? '' : ' (optional)'}
                   </legend>
                   {q.help && <p className="text-xs text-on-surface-variant">{q.help}</p>}
-                  <Stack gap="2xs">
-                    {(q.options ?? []).map(o => (
-                      <Row as="label" key={o.id} gap="xs" text="sm">
-                        <input
-                          type={one ? 'radio' : 'checkbox'}
-                          name={`q-${q.id}`}
-                          checked={(picks[q.id ?? ''] ?? []).includes(o.id ?? '')}
-                          onChange={() => toggle(q.id ?? '', o.id ?? '', one)}
-                        />
-                        {o.label}
-                      </Row>
-                    ))}
+                  <Stack gap="none">
+                    {(q.options ?? []).map(o => {
+                      const pick = {
+                        name: `q-${q.id}`,
+                        checked: (picks[q.id ?? ''] ?? []).includes(o.id ?? ''),
+                        onChange: () => toggle(q.id ?? '', o.id ?? '', one),
+                        label: o.label,
+                      }
+                      return one ? (
+                        <RadioRow key={o.id} {...pick} />
+                      ) : (
+                        <CheckRow key={o.id} {...pick} />
+                      )
+                    })}
                   </Stack>
                 </fieldset>
               )
