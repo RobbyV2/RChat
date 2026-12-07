@@ -7,6 +7,8 @@ import {
   Lock,
   MessageCircle,
   Pencil,
+  Pin,
+  PinOff,
   ShieldCheck,
   Timer,
   Trash2,
@@ -141,7 +143,27 @@ export const peerContact = identityActions(identity => {
     return room ? timerFor(ctx.s.dmTimers, p2pTimerKey(room)) : 0
   }
 
+  const pinAction = (pin: boolean): Action => ({
+    id: pin ? 'p2p_dm_pin' : 'p2p_dm_unpin',
+    title: pin ? 'Pin DM' : 'Unpin DM',
+    icon: pin ? Pin : PinOff,
+    ...onContact,
+    order: 115,
+    available: ctx => {
+      const room = timedRoom(ctx)
+      return (
+        room !== null && !!identity().useP2p.getState().layout.peerPinned?.includes(room) !== pin
+      )
+    },
+    run: ctx => {
+      const c = mutual(ctx)
+      if (c) identity().p2pRail.pinConversation(c.ik, pin)
+    },
+  })
+
   const p2pContactActions: Action[] = [
+    pinAction(true),
+    pinAction(false),
     {
       id: 'p2p_dm_timer',
       title: 'Disappearing messages',

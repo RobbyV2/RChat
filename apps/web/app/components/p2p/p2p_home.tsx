@@ -42,7 +42,7 @@ import {
 import { fingerprint } from '../../lib/p2p/keys'
 import { ADDRESS_HIDDEN, UNREACHABLE_TEXT, UNSUPPORTED_TEXT } from '../../lib/p2p/node'
 import { NOT_STARTED, startFailure, statusText } from '../../lib/p2p/home_card'
-import { addsContacts, conversations } from '../../lib/p2p/conversations'
+import { addsContacts } from '../../lib/p2p/conversations'
 import { enterKey } from '../../lib/keys'
 import { longPress } from '../context_menu'
 import { RailPingBadge } from '../ping_badge'
@@ -50,7 +50,7 @@ import { P2pDmPane } from './p2p_dm_pane'
 import { VoiceDock } from '../voice_grid'
 import { Dialog, fieldCls, Masked, TopDialog } from '../ui'
 import { AddContactDialog } from './add_contact'
-import { UnreadEdges } from '../unread_edges'
+import { PeerConversationList } from './conversation_list'
 import { VerifyDialog } from './verify_dialog'
 import { P2pFolderDialog, ServerInviteDialog, ServerNewDialog } from './p2p_invite_dialog'
 import { ProfileResetDialog, ServerProfileDialog } from './p2p_server_profile'
@@ -445,13 +445,7 @@ function DmList() {
   const identity = useP2pApp()!
   const { p2pDm } = identity
 
-  const contacts = useP2p(s => s.contacts)
-  const presence = useP2p(s => s.presence)
-  const rooms = useP2p(s => s.rooms)
-  const me = useP2p(s => s.me)
-  const open = useP2p(s => s.chat?.peer)
-  const loading = useP2p(s => s.loading)
-  const list = conversations(contacts, lastTsOf(rooms, me))
+  const open = useP2p(s => s.chat?.peer ?? null)
   return (
     <aside className="hidden w-72 shrink-0 flex-col border-r border-outline-variant bg-surface-container-low md:flex">
       <Surface
@@ -471,30 +465,7 @@ function DmList() {
         </LinkButton>
         <P2pBadge />
       </Surface>
-      {loading && !list.length ? (
-        <Surface pad="sm" tone="plain" radius="none" place="min-h-0 flex-1 overflow-hidden">
-          <DmListSkeleton seed={identity.localId} label="Loading contacts" className="flex-1" />
-        </Surface>
-      ) : (
-        <UnreadEdges fill>
-          <Surface
-            as="ul"
-            pad="sm"
-            tone="plain"
-            radius="none"
-            place="min-h-0 flex-1 overflow-y-auto"
-          >
-            {list.map(c => (
-              <ContactRow
-                key={c.ik}
-                c={c}
-                presence={presence[c.ik] ?? 'offline'}
-                active={c.ik === open}
-              />
-            ))}
-          </Surface>
-        </UnreadEdges>
-      )}
+      <PeerConversationList where="home" open={open} />
       <VoiceDock />
     </aside>
   )

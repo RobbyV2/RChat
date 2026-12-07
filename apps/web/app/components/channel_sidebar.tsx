@@ -60,15 +60,16 @@ import { Sentinel, useOwnServer, renameFieldCls } from './ui'
 import { scopePings } from '../lib/pings'
 import { useHostedServer, useLive } from '../lib/place/react'
 
-import { addsContacts, p2pDmSection } from '../lib/p2p/conversations'
-import { ContactRow, lastTsOf } from './p2p/p2p_home'
+import { addsContacts } from '../lib/p2p/conversations'
+import { PeerConversationList } from './p2p/conversation_list'
+import { requests } from '../lib/p2p/contacts'
 import { ConversationRow } from './conversation_row'
 import { UnreadEdges } from './unread_edges'
 import { unreadTarget } from '../lib/unread_edges'
 import { railActivity } from '../lib/client/rail_activity'
 import { HostedDm } from '../lib/place/place'
 import { P2pBadge } from './p2p/p2p_badge'
-import { ChannelListSkeleton, DmListSkeleton, Held } from './skeletons'
+import { ChannelListSkeleton, DmListSkeleton } from './skeletons'
 import { visibleVoiceUsers } from '../lib/place/voice'
 import { look } from '../lib/motion/play'
 
@@ -177,14 +178,11 @@ function P2pDms({ peer, label }: { peer?: SwitcherRow; label?: string } = {}) {
   const account = useP2p(s => s.account)
   const enabled = useP2p(s => s.enabled)
   const contacts = useP2p(s => s.contacts)
-  const rooms = useP2p(s => s.rooms)
-  const me = useP2p(s => s.me)
-  const presence = useP2p(s => s.presence)
   const open = useP2p(s => (s.home && s.dmList ? (s.chat?.peer ?? null) : null))
   const adds = useP2p(addsContacts)
-  const loading = useP2p(s => s.loading)
-  const section = p2pDmSection({ account, enabled, contacts, lastTs: lastTsOf(rooms, me) })
-  if (!section && !peer) return null
+  const running = account !== null && enabled
+  const pending = requests(contacts).length
+  if (!running && !peer) return null
   const selectIdentity = () => {
     if (!identity) return
     if (client.shown() !== owner) client.show(owner)
@@ -229,37 +227,19 @@ function P2pDms({ peer, label }: { peer?: SwitcherRow; label?: string } = {}) {
           )}
         </Row>
       </Surface>
-      {loading && section && !section.rows.length && (
-        <Held>
-          <Surface pad="sm" tone="plain" radius="none">
-            <DmListSkeleton seed={identity?.localId ?? 'p2p'} rows={3} label="Loading contacts" />
-          </Surface>
-        </Held>
+      {running && identity && (
+        <PeerConversationList
+          open={
+            !label || (client.shown() === owner && owner.identities.viewed() === identity)
+              ? open
+              : null
+          }
+          where="dms"
+          select={selectIdentity}
+          edges={!peer}
+        />
       )}
-      <UnreadEdges enabled={!peer}>
-        <Surface
-          as="ul"
-          onClickCapture={selectIdentity}
-          pad="sm"
-          tone="plain"
-          radius="none"
-          place="min-h-0 overflow-y-auto"
-        >
-          {section?.rows.map(c => (
-            <ContactRow
-              key={c.ik}
-              c={c}
-              presence={presence[c.ik] ?? 'offline'}
-              active={
-                c.ik === open &&
-                (!label || (client.shown() === owner && owner.identities.viewed() === identity))
-              }
-              where="dms"
-            />
-          ))}
-        </Surface>
-      </UnreadEdges>
-      {section && section.requests > 0 && (
+      {running && pending > 0 && (
         <SideRow
           data-p2p-requests
           onClick={() => {
@@ -268,7 +248,7 @@ function P2pDms({ peer, label }: { peer?: SwitcherRow; label?: string } = {}) {
           }}
           tone="primary"
         >
-          Message requests ({section.requests})
+          Message requests ({pending})
         </SideRow>
       )}
     </Stack>

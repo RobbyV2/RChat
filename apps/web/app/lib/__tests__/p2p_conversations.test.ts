@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 import type { Contact } from '../p2p/contacts'
-import { addsContacts, conversations, p2pDmSection, serversLoading } from '../p2p/conversations'
+import {
+  addsContacts,
+  conversations,
+  pinnedContacts,
+  p2pDmSection,
+  serversLoading,
+} from '../p2p/conversations'
+
+import { dmRoomId } from '../p2p/dm'
+import { keyId, newKeyPair } from '../p2p/keys'
+import { emptyLayout, parseLayout } from '../nav_layout'
 
 const contact = (ik: string, over: Partial<Contact> = {}) =>
   ({
@@ -40,6 +50,19 @@ describe('conversations', () => {
     ]
     expect(conversations(list, last({ b: 9, c: 9, d: 9, e: 9 })).map(c => c.ik)).toEqual(['a'])
   })
+})
+
+test('saved pins belong to the identity and disappear when contact access changes', () => {
+  const [me, other, a, b] = Array.from({ length: 4 }, () => keyId(newKeyPair().pk))
+  const contacts = [contact(a), contact(b)]
+  const pins = [dmRoomId(me, b), dmRoomId(me, a)]
+  const layout = parseLayout(JSON.stringify({ ...emptyLayout, peerPinned: [...pins, 4, pins[0]] }))
+  expect(layout.peerPinned).toEqual(pins)
+  expect(pinnedContacts(contacts, me, pins)).toEqual([contacts[1], contacts[0]])
+  expect(pinnedContacts(contacts, other, pins)).toEqual([])
+  expect(
+    pinnedContacts([contact(a, { state: 'blocked' }), contact(b, { ignored: true })], me, pins)
+  ).toEqual([])
 })
 
 describe('the P2P part of the DM list', () => {

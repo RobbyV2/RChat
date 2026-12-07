@@ -1,3 +1,4 @@
+import { dmRoomId } from './dm'
 import { displayName, requests, visibleContacts, type Contact } from './contacts'
 
 // The P2P conversations a list shows: mutual contacts, newest conversation first, then by the
@@ -6,6 +7,15 @@ export const conversations = (contacts: Contact[], lastTs: (ik: string) => numbe
   visibleContacts(contacts)
     .filter(c => c.state === 'mutual')
     .sort((a, b) => lastTs(b.ik) - lastTs(a.ik) || displayName(a).localeCompare(displayName(b)))
+
+// Only mutual, visible contacts of this identity may contribute a pinned conversation.
+export const pinnedContacts = (contacts: Contact[], me: string | null, pins: readonly string[]) => {
+  if (!me || !pins.length) return []
+  const mutual = new Map(
+    contacts.filter(c => c.state === 'mutual' && !c.ignored).map(c => [dmRoomId(me, c.ik), c])
+  )
+  return pins.flatMap(room => mutual.get(room) ?? [])
+}
 
 // The P2P part of the instance's DM list: hidden until P2P runs for the account, then its
 // conversations and the number of message requests (a row for them only when there are some).

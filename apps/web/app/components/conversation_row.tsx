@@ -103,7 +103,17 @@ function Line({
 }
 
 // A conversation as a card with a second line: who they are to you, and how they are reached.
-function Card({ c, active, where }: { c: Conversation; active: boolean; where: 'dms' | 'home' }) {
+function Card({
+  c,
+  active,
+  where,
+  drag,
+}: {
+  c: Conversation
+  active: boolean
+  where: 'dms' | 'home'
+  drag?: DragSpec
+}) {
   const s = useLive(c.state)
   const contact = s.contact
   const chip = useHasChip(contact?.ik ?? '')
@@ -128,7 +138,7 @@ function Card({ c, active, where }: { c: Conversation; active: boolean; where: '
           closeDrawer()
           c.open(where)
         }}
-        {...longPress((x, y) => c.menu(x, y))}
+        {...longPress((x, y) => c.menu(x, y), drag)}
         pad={where === 'dms' ? 'sm' : 'md'}
         current={active}
         place="w-full"
@@ -199,6 +209,6 @@ export function ConversationRow({
   return look === 'line' ? (
     <Line c={here} active={active} drag={drag} where={where} data={data} />
   ) : (
-    <Card c={here} active={active} where={where} />
+    <Card c={here} active={active} where={where} drag={drag} />
   )
 }

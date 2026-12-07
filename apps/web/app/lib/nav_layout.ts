@@ -25,6 +25,7 @@ export interface Layout {
   collapsed: Collapsed
   // The sort and filters below the pinned DMs; absent until chosen (see `dmListPrefs`).
   dmList?: DmListPrefs
+  peerPinned?: string[]
 }
 
 // Collapsed category ids per server name.
@@ -174,6 +175,7 @@ export const parseLayout = (raw: string | null): Layout => {
   >
   if (v !== 1 && v !== 2) return emptyLayout
   const list = parseDmList(dmList)
+  const peerPinned = listOf((data as Record<string, unknown>).peerPinned, isName)
   return {
     v: 2,
     servers:
@@ -186,6 +188,7 @@ export const parseLayout = (raw: string | null): Layout => {
     selfPin: selfPin === 'unpinned' ? 'unpinned' : 'auto',
     collapsed: collapsedOf(collapsed),
     ...(list ? { dmList: list } : {}),
+    ...(peerPinned.length ? { peerPinned } : {}),
   }
 }
 

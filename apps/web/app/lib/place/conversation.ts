@@ -48,7 +48,7 @@ export interface Conversation {
   // Opens the conversation (or, for a contact who isn't mutual, their card). `where`: beside the
   // instance's DM list, or in the P2P home.
   open: (where: 'dms' | 'home') => void
-  menu: (x: number, y: number) => void
+  menu: (x: number, y: number, where?: 'home' | 'sidebar') => void
 }
 
 const NONE: readonly string[] = []
@@ -100,7 +100,7 @@ const hosted = ({ account, dmId }: HostedDm): Conversation => {
         return {
           ready: true,
           face: { kind: 'account', user },
-          name: personName(user),
+          name: personName(user, dm.is_self),
           withUsername: true,
           scope,
           muted: scopeMuted(s, scope),
@@ -125,9 +125,9 @@ const hosted = ({ account, dmId }: HostedDm): Conversation => {
       account.identities.viewed()?.p2p.closeHome()
       void store.getState().openDm(dmId, switching ? 'replace' : 'push')
     },
-    menu: (x, y) => {
+    menu: (x, y, where = 'sidebar') => {
       const dm = store.getState().dms.find(d => d.id === dmId)
-      if (dm) openActionMenu(x, y, { kind: 'dm', dm, where: 'sidebar' }, undefined, account)
+      if (dm) openActionMenu(x, y, { kind: 'dm', dm, where }, undefined, account)
     },
   }
 }

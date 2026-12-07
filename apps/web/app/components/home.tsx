@@ -12,7 +12,7 @@ import {
   type NameValue,
   type Label,
 } from '../lib/names'
-import { asAccount, identityPerson } from '../lib/people'
+import { identityPerson } from '../lib/people'
 import { openPeerLink } from '../lib/client/peer_links'
 import { ViewActorTag } from './view_actor'
 import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
@@ -43,7 +43,7 @@ import {
   Waypoints,
   X,
 } from 'lucide-react'
-import { allPings, scopePingCount, scopeUnread, useStore } from '../lib/store'
+import { allPings, useStore } from '../lib/store'
 import {
   INBOX_SHOWN,
   PINNED_SHOWN,
@@ -60,18 +60,18 @@ import { usePalette } from '../lib/palette'
 import { usePaletteKey } from './palette'
 import { openActionMenu } from '../lib/actions/menu'
 import type { Target } from '../lib/actions/types'
-import { dmSections } from '../lib/nav_layout'
+import { pinnedConversations, type PinnedConversation } from '../lib/place/pinned_conversations'
+import { conversation, type Conversation } from '../lib/place/conversation'
 import { passwordSignup } from '../lib/features'
 import { accountBenefits, guestHomeLine } from '../lib/guest_chat'
 import { enterKey } from '../lib/keys'
-import type { DmSummary } from '../lib/types'
 import { longPress } from './context_menu'
 import { dragScope, useDrag } from './drag'
 import { InboxButton, InboxPreview, useInboxCount } from './inbox'
 import { PaletteButton } from './palette'
 import { FriendsSection } from './friends'
 import { PingBadge, pingLabel } from './ping_badge'
-import { RowTyping, useHostedTypers } from './typing_indicator'
+import { RowTyping } from './typing_indicator'
 import { ServerGlyph } from './server_rail'
 import StatusClock from './status_clock'
 import { UserAvatar } from './user_avatar'
@@ -178,12 +178,21 @@ function Empty({ children }: { children: ReactNode }) {
 }
 
 // A pinned DM's end: typing dots before its ping count, else its unread mark.
-function DmEnd({ id, unread, pings }: { id: number; unread: boolean; pings: number }) {
-  const typers = useHostedTypers([`d${id}`], null)
+function DmEnd({
+  peer,
+  typers,
+  unread,
+  pings,
+}: {
+  peer: boolean
+  typers: readonly string[]
+  unread: boolean
+  pings: number
+}) {
   if (!typers.length) return <UnreadMark unread={unread} pings={pings} />
   return (
     <Row as="span" gap="xs" place="ml-auto shrink-0">
-      <RowTyping names={typers} />
+      <RowTyping names={typers} p2p={peer} />
       <PingBadge count={pings} />
     </Row>
   )
@@ -963,67 +972,97 @@ function UnreadSummary() {
   )
 }
 
-function PinnedDmRow({ dm }: { dm: DmSummary }) {
-  const acct = useAccount()
-
-  const key = `d${dm.id}`
-  const unread = useStore(s => scopeUnread(s, key))
-  const pings = useStore(s => scopePingCount(s, key))
-  const openDm = useStore(s => s.openDm)
-  const placeDm = useStore(s => s.placeDm)
-  const called = personCalled(dm.other.display_name, null, dm.is_self)
-  const title = useNameLabel(called, 'Direct message')
+function PinnedDmRow({ row, chat }: { row: PinnedConversation; chat: Conversation }) {
+  const state = useLive(chat.state)
+  const { place, key } = row
+  const title = useNameLabel(state.name, 'Direct message')
+  const group = pinGroup(place)
+  if (!state.ready) return null
   return (
     <ListRow
-      data-pinned-dm={dm.id}
+      data-pinned-dm={key}
       title={title}
       onClick={() => {
-        showOwner(acct)
-        void openDm(dm.id)
+        showOwner(place.account, place.kind === 'p2pDm' ? place.app : undefined)
+        chat.open('dms')
       }}
-      {...longPress(
-        (x, y) => openActionMenu(x, y, { kind: 'dm', dm, where: 'home' }, undefined, acct),
-        {
-          group: 'home_dm',
-          key: String(dm.id),
-          zones: zone => zone === 'home_pinned',
-          onDrop: ({ index }) => placeDm(dm.id, 'pinned', index),
-        }
-      )}
-      leading={<UserAvatar person={asAccount(dm.other, 'dm')} size={32} />}
+      {...longPress((x, y) => chat.menu(x, y, 'home'), {
+        group,
+        key,
+        zones: zone => zone === group,
+        onDrop: ({ index }) => row.move(index),
+      })}
+      leading={
+        state.face.kind === 'account' ? (
+          <UserAvatar person={state.face.user} size={32} />
+        ) : (
+          <KeyAvatar person={identityPerson(state.face.ik, 'contact')} size={32} />
+        )
+      }
       label={
-        <span className={unread || pings ? 'font-semibold' : undefined}>
-          <Name of={called} />
-        </span>
+        <Name of={state.name} look={state.unread || state.pings ? 'font-semibold' : undefined} />
       }
       description={
-        dm.is_self ? 'Notes to yourself' : <Name of={handleName(dm.other.username)} before="@" />
+        state.self ? (
+          'Notes to yourself'
+        ) : state.face.kind === 'account' ? (
+          <Name of={handleName(state.face.user.username)} before="@" />
+        ) : (
+          <P2pBadge />
+        )
       }
-      trailing={<DmEnd id={dm.id} unread={unread} pings={pings} />}
+      trailing={
+        <DmEnd
+          peer={place.kind === 'p2pDm'}
+          typers={state.typers}
+          unread={state.unread}
+          pings={state.pings}
+        />
+      }
     />
   )
 }
 
-function PinnedDms({ action }: { action?: ReactNode } = {}) {
-  const dms = useStore(s => s.dms)
-  const layout = useStore(s => s.layout)
-  const dragging = useDrag(s => s.group === 'home_dm')
-  const pinned = useMemo(() => dmSections(dms, layout).pinned.slice(0, PINNED_SHOWN), [dms, layout])
+const pinGroup = (place: HostedDm | P2pDm) =>
+  `home_dm:${place.account.renderKey}:${place.kind === 'p2pDm' ? place.app.localId : 'hosted'}:${place.kind}`
+
+const NO_PINS = constant<PinnedConversation[]>([])
+function usePins(holder: Holder | null) {
+  const pins = holder && featureOf(pinnedConversations, holder)
+  return useLive(pins && !isUnsupported(pins) ? pins : NO_PINS)
+}
+
+function PinnedDms({ action, actor }: { action?: ReactNode; actor?: HomeActor } = {}) {
+  const account = useAccount()
+  const peer = useP2pApp()
+  const hosted = usePins(actor?.peer ? null : HostedAccount.of(account))
+  const remote = usePins(peer && (!actor || actor.peer) ? P2pIdentity.of(peer) : null)
+  const dragging = useDrag(s => s.group)
   return (
     <Card title="Pinned DMs" action={action} icon={<Pin size={18} />}>
-      {pinned.length === 0 ? (
+      {!hosted.length && !remote.length ? (
         <Empty>Pin a DM from its menu to keep it here.</Empty>
       ) : (
-        <div ref={dragScope}>
-          <div
-            data-drop-zone="home_pinned"
-            className={`flex flex-col rounded-xl ${dragging ? 'bg-primary-container/30' : ''}`}
-          >
-            {pinned.map(dm => (
-              <PinnedDmRow key={dm.id} dm={dm} />
-            ))}
-          </div>
-        </div>
+        [hosted, remote]
+          .filter(rows => rows.length)
+          .map(rows => {
+            const group = pinGroup(rows[0].place)
+            return (
+              <div ref={dragScope} key={group}>
+                <div
+                  data-drop-zone={group}
+                  className={`flex flex-col rounded-xl ${dragging === group ? 'bg-primary-container/30' : ''}`}
+                >
+                  {rows.slice(0, PINNED_SHOWN).map(row => {
+                    const chat = featureAt(conversation, row.place)
+                    return isUnsupported(chat) ? null : (
+                      <PinnedDmRow key={row.key} row={row} chat={chat} />
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })
       )}
     </Card>
   )
@@ -1373,7 +1412,7 @@ function AccountCard({
       {kind === 'recent' ? (
         <AccountHistory action={choices} />
       ) : kind === 'pinned' ? (
-        <PinnedDms action={choices} />
+        <PinnedDms action={choices} actor={actor} />
       ) : (
         <Card title="Inbox" icon={<Bell size={18} />} action={choices}>
           <InboxPreview max={INBOX_SHOWN} beforeOpen={() => showOwner(actor.account)} />
@@ -1514,7 +1553,7 @@ function MultiHome({ actors }: { actors: HomeActor[] }) {
         </Stack>
         <AccountCard accounts={accounts} kind="recent" />
         <AccountCard accounts={accounts} kind="inbox" />
-        <AccountCard accounts={accounts} kind="pinned" />
+        <AccountCard accounts={[...accounts, ...identities]} kind="pinned" />
         <Card title="Friends" icon={<Users size={18} />} className="lg:col-span-2">
           <FriendsSection max={5} />
         </Card>
@@ -1547,6 +1586,7 @@ function MemberHome() {
   const theirs = useUnreadPlaces(identity ? P2pIdentity.of(identity) : null).state
   const unread = anyUnread(mine) || anyUnread(theirs)
   const p2pOn = useStore(s => s.settings.p2p)
+  const peerPins = usePins(identity ? P2pIdentity.of(identity) : null)
   const fresh = isNewAccount(recents.length, otherDms, servers)
   const showUnread = !fresh || unread
   const inbox = (
@@ -1575,7 +1615,7 @@ function MemberHome() {
             <div className="split-column">
               {!fresh && <JumpBackIn recents={recents} />}
               {inbox}
-              {!fresh && <PinnedDms />}
+              {(!fresh || peerPins.length > 0) && <PinnedDms />}
               {friends}
             </div>
           </Grid>
@@ -1585,7 +1625,7 @@ function MemberHome() {
           {fresh ? <GetStarted className="lg:col-span-2" /> : <JumpBackIn recents={recents} />}
           {showUnread && <UnreadSummary />}
           {inbox}
-          {!fresh && <PinnedDms />}
+          {(!fresh || peerPins.length > 0) && <PinnedDms />}
           {friends}
         </Grid>
       )}

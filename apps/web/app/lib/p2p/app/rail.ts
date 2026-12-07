@@ -4,6 +4,7 @@ import {
   emptyLayout,
   mergeServers,
   moveFolder,
+  moveAmong,
   moveIntoFolder,
   moveServer,
   newFolderId,
@@ -15,6 +16,8 @@ import {
   type Layout,
   type RailEntry,
 } from '../../nav_layout'
+import { dmRoomId } from '../dm'
+import { pinnedContacts } from '../conversations'
 import type { IdentityScope, P2pParts } from './scope'
 
 // ----- Rail layout -----
@@ -47,6 +50,18 @@ export function createRailPart(parts: Pick<P2pParts, 'store'>, scope: IdentitySc
   const railRooms = () => Object.keys(useP2p.getState().servers).sort()
 
   const p2pRail = {
+    pinConversation(ik: string, pin: boolean, index?: number) {
+      const { layout, contacts, me, enabled } = useP2p.getState()
+      if (!me || !enabled || !contacts.some(c => c.ik === ik && c.state === 'mutual' && !c.ignored))
+        return
+      const room = dmRoomId(me, ik)
+      const pins = layout.peerPinned ?? []
+      const shown = pinnedContacts(contacts, me, pins).map(c => dmRoomId(me, c.ik))
+      const peerPinned = pin
+        ? moveAmong(pins, shown, room, index ?? shown.length)
+        : pins.filter(id => id !== room)
+      saveLayout({ ...layout, peerPinned })
+    },
     move: (room: string, index: number) =>
       saveLayout(moveServer(useP2p.getState().layout, railRooms(), room, index)),
     moveFolder: (id: string, index: number) =>
