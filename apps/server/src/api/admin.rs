@@ -1923,76 +1923,7 @@ pub(crate) async fn hide_user_in(
     }
     let servers = member_servers(tx, key).await?;
     let p2p = crate::db::p2p_counts(tx, key).await?;
-    drop_sso_rows(tx, key).await?;
-    // The account's live links end before their maker is forgotten.
-    sqlx::query("DELETE FROM guest_grants WHERE password_id IN (SELECT id FROM server_passwords WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL)")
-        .bind(key)
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query("UPDATE server_passwords SET revoked_at = $2 WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL")
-        .bind(key)
-        .bind(now())
-        .execute(&mut **tx)
-        .await?;
-    for sql in [
-        "DELETE FROM tokens WHERE username = $1",
-        "DELETE FROM p2p_backups WHERE username = $1",
-        "DELETE FROM p2p_backup_seq WHERE username = $1",
-        "DELETE FROM p2p_listings WHERE username = $1",
-        "DELETE FROM p2p_hook_posts WHERE hook_id IN (SELECT id FROM p2p_hooks WHERE username = $1)",
-        "DELETE FROM p2p_hooks WHERE username = $1",
-        "DELETE FROM p2p_out_deliveries WHERE hook_id IN (SELECT id FROM p2p_out_hooks WHERE username = $1)",
-        "DELETE FROM p2p_out_hooks WHERE username = $1",
-        "DELETE FROM p2p_identities WHERE username = $1",
-        "DELETE FROM config_shares WHERE owner = $1",
-        "DELETE FROM members WHERE username = $1",
-        "DELETE FROM user_roles WHERE username = $1",
-        "DELETE FROM presence_choices WHERE username = $1",
-        "DELETE FROM interactions WHERE username = $1",
-        "DELETE FROM server_bans WHERE username = $1",
-        "DELETE FROM member_timeouts WHERE username = $1",
-        "DELETE FROM member_profiles WHERE username = $1",
-        "DELETE FROM member_onboarding WHERE username = $1",
-        "DELETE FROM member_channels WHERE username = $1",
-        "UPDATE member_onboarding SET held_by = NULL WHERE held_by = $1",
-        "UPDATE member_onboarding SET approved_by = NULL WHERE approved_by = $1",
-        "UPDATE server_onboarding SET owner = NULL WHERE owner = $1",
-        "UPDATE server_onboarding SET updated_by = NULL WHERE updated_by = $1",
-        "UPDATE servers SET automations_version = automations_version + 1 WHERE name IN (SELECT server FROM automations WHERE owner = $1)",
-        "UPDATE automations SET owner = NULL, status = 'paused_owner', status_detail = 'Its owner is gone' WHERE owner = $1",
-        "UPDATE automations SET created_by = NULL WHERE created_by = $1",
-        "UPDATE automations SET updated_by = NULL WHERE updated_by = $1",
-        "DELETE FROM automation_jobs WHERE username = $1",
-        "UPDATE automation_posts SET answers = NULL WHERE answers = $1",
-        "DELETE FROM here_pings WHERE username = $1",
-        "DELETE FROM bulk_delete_jobs WHERE username = $1",
-        "DELETE FROM scheduled_messages WHERE username = $1",
-        "DELETE FROM notices WHERE username = $1",
-        "DELETE FROM reminders WHERE username = $1",
-        "DELETE FROM move_grants WHERE username = $1",
-        "DELETE FROM role_memory WHERE username = $1",
-        "UPDATE servers SET role_memory_by = NULL WHERE role_memory_by = $1",
-        "UPDATE tickets SET opener = NULL WHERE opener = $1",
-        "UPDATE tickets SET claimed_by = NULL WHERE claimed_by = $1",
-        "UPDATE tickets SET closed_by = NULL WHERE closed_by = $1",
-        "UPDATE server_passwords SET created_by = NULL WHERE created_by = $1",
-        "UPDATE members SET invited_by = NULL WHERE invited_by = $1",
-        "UPDATE webhooks SET creator = NULL, creator_mentions = 0 WHERE creator = $1",
-        "UPDATE outgoing_webhooks SET creator = NULL WHERE creator = $1",
-        "UPDATE servers SET creator = NULL WHERE creator = $1",
-        "UPDATE servers SET upload_expiry_by = NULL WHERE upload_expiry_by = $1",
-    ] {
-        sqlx::query(sql).bind(key).execute(&mut **tx).await?;
-    }
-    for sql in [
-        "DELETE FROM channel_perms WHERE subject = $1",
-        "DELETE FROM category_perms WHERE subject = $1",
-    ] {
-        sqlx::query(sql)
-            .bind(format!("u:{key}"))
-            .execute(&mut **tx)
-            .await?;
-    }
+    forget_links(tx, key, now()).await?;
     if kind == PurgeKind::Ban {
         crate::db::ban_name(tx, key).await?;
     }
@@ -2320,13 +2251,14 @@ async fn drop_sso_rows(tx: &mut sqlx::Transaction<'_, sqlx::Any>, key: &str) -> 
     Ok(())
 }
 
-async fn drop_user_rows(
-    db: &Db,
+/// Ends the links, memberships and choices of the account `key` that hiding it and purging it
+/// both remove: its sessions, P2P data, server memberships and the rows naming it as a maker.
+async fn forget_links(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     key: &str,
+    at: i64,
 ) -> sqlx::Result<()> {
     drop_sso_rows(tx, key).await?;
-    crate::e2ee::sessions::purge(tx, key, now()).await?;
     // The account's live links end before their maker is forgotten.
     sqlx::query("DELETE FROM guest_grants WHERE password_id IN (SELECT id FROM server_passwords WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL)")
         .bind(key)
@@ -2334,14 +2266,20 @@ async fn drop_user_rows(
         .await?;
     sqlx::query("UPDATE server_passwords SET revoked_at = $2 WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL")
         .bind(key)
-        .bind(now())
+        .bind(at)
         .execute(&mut **tx)
         .await?;
     for sql in [
-        "DELETE FROM messages WHERE author = $1",
-        "UPDATE messages SET fwd_author = NULL WHERE fwd_author = $1",
-        "DELETE FROM dms WHERE user_a = $1",
-        "DELETE FROM dms WHERE user_b = $1",
+        "DELETE FROM tokens WHERE username = $1",
+        "DELETE FROM p2p_backups WHERE username = $1",
+        "DELETE FROM p2p_backup_seq WHERE username = $1",
+        "DELETE FROM p2p_listings WHERE username = $1",
+        "DELETE FROM p2p_hook_posts WHERE hook_id IN (SELECT id FROM p2p_hooks WHERE username = $1)",
+        "DELETE FROM p2p_hooks WHERE username = $1",
+        "DELETE FROM p2p_out_deliveries WHERE hook_id IN (SELECT id FROM p2p_out_hooks WHERE username = $1)",
+        "DELETE FROM p2p_out_hooks WHERE username = $1",
+        "DELETE FROM p2p_identities WHERE username = $1",
+        "DELETE FROM config_shares WHERE owner = $1",
         "DELETE FROM members WHERE username = $1",
         "DELETE FROM user_roles WHERE username = $1",
         "DELETE FROM presence_choices WHERE username = $1",
@@ -2361,13 +2299,8 @@ async fn drop_user_rows(
         "UPDATE automations SET updated_by = NULL WHERE updated_by = $1",
         "DELETE FROM automation_jobs WHERE username = $1",
         "UPDATE automation_posts SET answers = NULL WHERE answers = $1",
-        "DELETE FROM tokens WHERE username = $1",
-        "DELETE FROM config_shares WHERE owner = $1",
-        "DELETE FROM pings WHERE username = $1",
-        "DELETE FROM pings WHERE actor = $1",
-        "DELETE FROM group_pings_read WHERE username = $1",
         "DELETE FROM here_pings WHERE username = $1",
-        "DELETE FROM reactions WHERE username = $1",
+        "DELETE FROM bulk_delete_jobs WHERE username = $1",
         "DELETE FROM scheduled_messages WHERE username = $1",
         "DELETE FROM notices WHERE username = $1",
         "DELETE FROM reminders WHERE username = $1",
@@ -2377,13 +2310,46 @@ async fn drop_user_rows(
         "UPDATE tickets SET opener = NULL WHERE opener = $1",
         "UPDATE tickets SET claimed_by = NULL WHERE claimed_by = $1",
         "UPDATE tickets SET closed_by = NULL WHERE closed_by = $1",
-        "UPDATE poll_options SET added_by = NULL WHERE added_by = $1",
-        "UPDATE polls SET closed_by = NULL WHERE closed_by = $1",
         "UPDATE server_passwords SET created_by = NULL WHERE created_by = $1",
         "UPDATE members SET invited_by = NULL WHERE invited_by = $1",
-        "UPDATE messages SET pinned_by = NULL WHERE pinned_by = $1",
+        "UPDATE webhooks SET creator = NULL, creator_mentions = 0 WHERE creator = $1",
+        "UPDATE outgoing_webhooks SET creator = NULL WHERE creator = $1",
         "UPDATE servers SET creator = NULL WHERE creator = $1",
         "UPDATE servers SET upload_expiry_by = NULL WHERE upload_expiry_by = $1",
+    ] {
+        sqlx::query(sql).bind(key).execute(&mut **tx).await?;
+    }
+    for sql in [
+        "DELETE FROM channel_perms WHERE subject = $1",
+        "DELETE FROM category_perms WHERE subject = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(format!("u:{key}"))
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn drop_user_rows(
+    db: &Db,
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    key: &str,
+) -> sqlx::Result<()> {
+    crate::e2ee::sessions::purge(tx, key, now()).await?;
+    forget_links(tx, key, now()).await?;
+    for sql in [
+        "DELETE FROM messages WHERE author = $1",
+        "UPDATE messages SET fwd_author = NULL WHERE fwd_author = $1",
+        "DELETE FROM dms WHERE user_a = $1",
+        "DELETE FROM dms WHERE user_b = $1",
+        "DELETE FROM pings WHERE username = $1",
+        "DELETE FROM pings WHERE actor = $1",
+        "DELETE FROM group_pings_read WHERE username = $1",
+        "DELETE FROM reactions WHERE username = $1",
+        "UPDATE poll_options SET added_by = NULL WHERE added_by = $1",
+        "UPDATE polls SET closed_by = NULL WHERE closed_by = $1",
+        "UPDATE messages SET pinned_by = NULL WHERE pinned_by = $1",
         "UPDATE server_bans SET banned_by = NULL WHERE banned_by = $1",
         "UPDATE member_timeouts SET set_by = NULL WHERE set_by = $1",
         "UPDATE media SET uploader = NULL WHERE uploader = $1",
@@ -2398,28 +2364,11 @@ async fn drop_user_rows(
         "DELETE FROM friend_pings WHERE username = $1",
         "DELETE FROM friend_pings WHERE actor = $1",
         "DELETE FROM privacy WHERE username = $1",
-        "DELETE FROM p2p_backups WHERE username = $1",
-        "DELETE FROM p2p_backup_seq WHERE username = $1",
-        "DELETE FROM p2p_listings WHERE username = $1",
-        "DELETE FROM p2p_hook_posts WHERE hook_id IN (SELECT id FROM p2p_hooks WHERE username = $1)",
-        "DELETE FROM p2p_hooks WHERE username = $1",
-        "DELETE FROM p2p_out_deliveries WHERE hook_id IN (SELECT id FROM p2p_out_hooks WHERE username = $1)",
-        "DELETE FROM p2p_out_hooks WHERE username = $1",
-        "DELETE FROM p2p_identities WHERE username = $1",
         "DELETE FROM temp_passwords WHERE username = $1",
         "UPDATE temp_passwords SET issued_by = NULL WHERE issued_by = $1",
         "DELETE FROM users WHERE username = $1",
     ] {
         sqlx::query(sql).bind(key).execute(&mut **tx).await?;
-    }
-    for sql in [
-        "DELETE FROM channel_perms WHERE subject = $1",
-        "DELETE FROM category_perms WHERE subject = $1",
-    ] {
-        sqlx::query(sql)
-            .bind(format!("u:{key}"))
-            .execute(&mut **tx)
-            .await?;
     }
     crate::api::bulk_delete::forget_author(tx, key).await?;
     crate::api::audit::forget_user(tx, key).await?;
@@ -2724,9 +2673,24 @@ mod tests {
                 .execute(&state.db)
                 .await
                 .unwrap();
+            for stmt in [
+                "INSERT INTO webhooks(server, channel_id, name, token_hash, creator, creator_mentions, created_at) SELECT 'rchat', id, 'Hook', 'x', 'dora', 1, 1 FROM channels WHERE server = 'rchat' ORDER BY id LIMIT 1",
+                "INSERT INTO outgoing_webhooks(server, name, url, events, secret, creator, created_at) VALUES('rchat', 'Out', 'https://example.invalid/', '[]', '', 'dora', 1)",
+                "INSERT INTO bulk_delete_jobs(username, scope, created_at) VALUES('dora', 'all', 1)",
+            ] {
+                sqlx::query(stmt).execute(&state.db).await.unwrap();
+            }
             sqlx::query("INSERT INTO pending_purges(kind,key,created_at,claimed_at) VALUES('user','dora',1,0)").execute(&state.db).await.unwrap();
             assert_eq!(resume_purges(&state).await.unwrap(), 1);
             settle(&state.db).await;
+            for sql in [
+                "SELECT COUNT(*) FROM webhooks WHERE creator IS NOT NULL OR creator_mentions <> 0",
+                "SELECT COUNT(*) FROM outgoing_webhooks WHERE creator IS NOT NULL",
+                "SELECT COUNT(*) FROM bulk_delete_jobs WHERE username = 'dora'",
+            ] {
+                assert_eq!(count(&state.db, sql).await, 0, "{sql}");
+            }
+            assert_eq!(count(&state.db, "SELECT COUNT(*) FROM webhooks").await, 1);
             for table in [
                 "sso_links",
                 "scim_users",
