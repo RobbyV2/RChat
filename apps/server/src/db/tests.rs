@@ -39,6 +39,41 @@ async fn open(database_url: Option<&str>) -> anyhow::Result<Db> {
     open_started(database_url).await
 }
 
+/// Twice opens the database at `url` with this build, runs `check` on it and checks that it is at
+/// the newest schema version.
+async fn reopen_twice(url: Option<&str>, mut check: impl AsyncFnMut(Db)) {
+    for _ in 0..2 {
+        let db = open(url).await.expect("upgrade");
+        check(db.clone()).await;
+        assert_eq!(
+            count(
+                &db,
+                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
+            )
+            .await,
+            SCHEMA_VERSION
+        );
+        close(&db).await;
+    }
+}
+
+/// A fresh SQLite database put into an older shape with data by `old`, then reopened twice as
+/// `reopen_twice` does. The database stays at the returned path.
+async fn upgrade_twice(
+    tag: &str,
+    old: &[&'static str],
+    check: impl AsyncFnMut(Db),
+) -> std::path::PathBuf {
+    let path = crate::db::temp_db_path(tag);
+    let db = open(path.to_str()).await.expect("open");
+    for stmt in old {
+        sqlx::query(*stmt).execute(&db).await.expect(stmt);
+    }
+    close(&db).await;
+    reopen_twice(path.to_str(), check).await;
+    path
+}
+
 async fn general_id(db: &Db) -> i64 {
     sqlx::query("SELECT id FROM channels WHERE server = 'rchat'")
         .fetch_one(db)
@@ -410,8 +445,7 @@ async fn existing_users_get_a_presence_seq_column() {
             .is_err()
     );
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM users WHERE username = 'alice' AND appear_offline = 1 AND created_at = 5 AND presence_seq = 0").await,
             1
@@ -420,8 +454,8 @@ async fn existing_users_get_a_presence_seq_column() {
             count(&db, &format!("SELECT COUNT(*) FROM settings WHERE key = 'schema_version' AND value = '{SCHEMA_VERSION}'")).await,
             1
         );
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -444,8 +478,7 @@ async fn existing_channels_get_an_empty_topic_column() {
             .is_err()
     );
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+    reopen_twice(path.to_str(), async |db: Db| {
         let rows = sqlx::query("SELECT name, kind, slowmode_seconds, restrict_send, topic FROM channels WHERE server = 'old' ORDER BY id")
             .fetch_all(&db)
             .await
@@ -473,8 +506,8 @@ async fn existing_channels_get_an_empty_topic_column() {
             count(&db, "SELECT COUNT(*) FROM settings WHERE key = 'profanity_channel_topics' AND value = '1'").await,
             1
         );
-        close(&db).await;
-    }
+    })
+    .await;
     let db = open(path.to_str()).await.expect("reopen");
     sqlx::query("UPDATE channels SET topic = 'hi' WHERE name = 'talk'")
         .execute(&db)
@@ -489,9 +522,9 @@ async fn existing_channels_get_an_empty_topic_column() {
 
 #[tokio::test]
 async fn existing_channels_keep_their_order_after_categories() {
-    let path = crate::db::temp_db_path("layout_col");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    let path = upgrade_twice(
+        "layout_col",
+        &[
         "DROP INDEX idx_channel_categories_server",
         "DROP TABLE channel_categories",
         "ALTER TABLE channels DROP COLUMN category_id",
@@ -504,12 +537,8 @@ async fn existing_channels_keep_their_order_after_categories() {
         "INSERT INTO channels(server, name, kind, created_at, topic) VALUES('old', 'chat', 'text', 3, 'hi')",
         "INSERT INTO channels(server, name, kind, created_at) VALUES('old', 'music', 'voice', 3)",
         "INSERT INTO channels(server, name, kind, created_at, restrict_view) VALUES('old', 'staff', 'text', 3, 1)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         let rows = sqlx::query("SELECT name, kind, topic, restrict_view, category_id, position FROM channels WHERE server = 'old' ORDER BY position, id")
             .fetch_all(&db)
             .await
@@ -549,16 +578,9 @@ async fn existing_channels_keep_their_order_after_categories() {
             count(&db, "SELECT COUNT(*) FROM settings WHERE key = 'profanity_category_names' AND value = '1'").await,
             1
         );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
-        close(&db).await;
-    }
+        },
+    )
+    .await;
     let db = open(path.to_str()).await.expect("reopen");
     let id = count(&db, "INSERT INTO channel_categories(server, name, position, created_at) VALUES('old', 'Games', 0, 4) RETURNING id").await;
     sqlx::query("UPDATE channels SET category_id = $1 WHERE name = 'talk'")
@@ -579,51 +601,40 @@ async fn existing_channels_keep_their_order_after_categories() {
 
 #[tokio::test]
 async fn existing_dms_start_open() {
-    let path = crate::db::temp_db_path("dm_closed");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
-        "ALTER TABLE dms DROP COLUMN closed_a",
-        "ALTER TABLE dms DROP COLUMN closed_b",
-        "UPDATE settings SET value = '7' WHERE key = 'schema_version'",
-        "INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob')",
-        "INSERT INTO dms(user_a, user_b) VALUES('alice', 'alice')",
-        "INSERT INTO messages(dm_id, author, content, created_at) VALUES(1, 'bob', 'hi', 3)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
-        assert_eq!(
-            count(
-                &db,
-                "SELECT COUNT(*) FROM dms WHERE closed_a = 0 AND closed_b = 0"
-            )
-            .await,
-            2
-        );
-        assert_eq!(
-            count(&db, "SELECT last_message_id FROM dms WHERE id = 1").await,
-            1
-        );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT COUNT(*) FROM messages WHERE dm_id = 1 AND content = 'hi'"
-            )
-            .await,
-            1
-        );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
-        close(&db).await;
-    }
+    let path = upgrade_twice(
+        "dm_closed",
+        &[
+            "ALTER TABLE dms DROP COLUMN closed_a",
+            "ALTER TABLE dms DROP COLUMN closed_b",
+            "UPDATE settings SET value = '7' WHERE key = 'schema_version'",
+            "INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob')",
+            "INSERT INTO dms(user_a, user_b) VALUES('alice', 'alice')",
+            "INSERT INTO messages(dm_id, author, content, created_at) VALUES(1, 'bob', 'hi', 3)",
+        ],
+        async |db: Db| {
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT COUNT(*) FROM dms WHERE closed_a = 0 AND closed_b = 0"
+                )
+                .await,
+                2
+            );
+            assert_eq!(
+                count(&db, "SELECT last_message_id FROM dms WHERE id = 1").await,
+                1
+            );
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT COUNT(*) FROM messages WHERE dm_id = 1 AND content = 'hi'"
+                )
+                .await,
+                1
+            );
+        },
+    )
+    .await;
     let db = open(path.to_str()).await.expect("reopen");
     sqlx::query("UPDATE dms SET closed_a = 1 WHERE id = 1")
         .execute(&db)
@@ -638,19 +649,15 @@ async fn existing_dms_start_open() {
 
 #[tokio::test]
 async fn existing_databases_get_the_preview_image_cache() {
-    let path = crate::db::temp_db_path("preview_images");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    upgrade_twice(
+        "preview_images",
+        &[
         "DROP INDEX idx_preview_images_fetched",
         "DROP TABLE preview_images",
         "UPDATE settings SET value = '14' WHERE key = 'schema_version'",
         "INSERT INTO embeds(url, title, image_url, fetched_at) VALUES('https://a.example/', 'A', 'https://a.example/i.png', 1)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         assert_eq!(count(&db, "SELECT COUNT(*) FROM preview_images").await, 0);
         assert_eq!(
             count(
@@ -668,23 +675,16 @@ async fn existing_databases_get_the_preview_image_cache() {
             .await,
             1
         );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
-        close(&db).await;
-    }
+        },
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn existing_databases_get_blocks() {
-    let path = crate::db::temp_db_path("blocks");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    let path = upgrade_twice(
+        "blocks",
+        &[
         "DROP INDEX idx_blocks_recent",
         "DROP INDEX idx_blocks_blocked",
         "DROP TABLE blocks",
@@ -692,12 +692,8 @@ async fn existing_databases_get_blocks() {
         "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'Alice', '', 'text', 'identicon', 1)",
         "INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob')",
         "INSERT INTO messages(dm_id, author, content, created_at) VALUES(1, 'bob', 'hi', 3)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         assert_eq!(count(&db, "SELECT COUNT(*) FROM blocks").await, 0);
         assert_eq!(
             count(
@@ -719,16 +715,9 @@ async fn existing_databases_get_blocks() {
             count(&db, "SELECT COUNT(*) FROM users WHERE username = 'alice'").await,
             1
         );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
-        close(&db).await;
-    }
+        },
+    )
+    .await;
     let db = open(path.to_str()).await.expect("reopen");
     sqlx::query("INSERT INTO blocks(blocker, blocked, created_at) VALUES('alice', 'bob', 5)")
         .execute(&db)
@@ -746,9 +735,9 @@ async fn existing_databases_get_blocks() {
 
 #[tokio::test]
 async fn existing_databases_get_friends() {
-    let path = crate::db::temp_db_path("friends");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    let path = upgrade_twice(
+        "friends",
+        &[
         "DROP INDEX idx_friends_friend",
         "DROP INDEX idx_friend_requests_in",
         "DROP INDEX idx_friend_requests_out",
@@ -762,12 +751,8 @@ async fn existing_databases_get_friends() {
         "INSERT INTO blocks(blocker, blocked, created_at) VALUES('alice', 'bob', 2)",
         "INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob')",
         "INSERT INTO messages(dm_id, author, content, created_at) VALUES(1, 'bob', 'hi', 3)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         for table in ["friends", "friend_requests", "friend_pings", "privacy"] {
             assert_eq!(
                 count(&db, &format!("SELECT COUNT(*) FROM {table}")).await,
@@ -795,16 +780,9 @@ async fn existing_databases_get_friends() {
             count(&db, "SELECT COUNT(*) FROM blocks WHERE blocker = 'alice'").await,
             1
         );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
-        close(&db).await;
-    }
+        },
+    )
+    .await;
     let db = open(path.to_str()).await.expect("reopen");
     sqlx::query("INSERT INTO privacy(username) VALUES('alice')")
         .execute(&db)
@@ -846,9 +824,9 @@ async fn existing_databases_get_friends() {
 
 #[tokio::test]
 async fn existing_databases_get_polls() {
-    let path = crate::db::temp_db_path("polls");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    let path = upgrade_twice(
+        "polls",
+        &[
         "DROP INDEX idx_polls_due",
         "DROP INDEX idx_poll_options_message",
         "DROP INDEX idx_poll_votes_option",
@@ -861,12 +839,8 @@ async fn existing_databases_get_polls() {
         "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'Alice', '', 'text', 'identicon', 1)",
         "INSERT INTO messages(channel_id, author, content, created_at) SELECT id, 'alice', 'old message', 3 FROM channels WHERE server = 'rchat'",
         "INSERT INTO reactions(message_id, username, emoji, created_at) SELECT id, 'alice', 'x', 4 FROM messages",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         for table in ["polls", "poll_options", "poll_votes", "poll_snapshots"] {
             assert_eq!(
                 count(&db, &format!("SELECT COUNT(*) FROM {table}")).await,
@@ -887,16 +861,9 @@ async fn existing_databases_get_polls() {
             1
         );
         assert_eq!(count(&db, "SELECT COUNT(*) FROM reactions").await, 1);
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
-        close(&db).await;
-    }
+        },
+    )
+    .await;
     let db = open(path.to_str()).await.expect("reopen");
     let id = count(&db, "SELECT id FROM messages").await;
     sqlx::query(
@@ -944,22 +911,21 @@ async fn existing_databases_get_polls() {
         sqlx::query(stmt).execute(&db).await.expect(stmt);
     }
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("add version");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM polls WHERE version = 0").await,
             1,
             "version"
         );
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 #[tokio::test]
 async fn existing_databases_get_bulk_delete_jobs() {
-    let path = crate::db::temp_db_path("bulk_jobs_migration");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    let path = upgrade_twice(
+        "bulk_jobs_migration",
+        &[
         "DROP INDEX idx_bulk_delete_jobs_running",
         "DROP INDEX idx_bulk_delete_jobs_user",
         "DROP INDEX idx_bulk_delete_jobs_claim",
@@ -968,12 +934,8 @@ async fn existing_databases_get_bulk_delete_jobs() {
         "UPDATE settings SET value = '12' WHERE key = 'schema_version'",
         "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'Alice', '', 'text', 'identicon', 1)",
         "INSERT INTO messages(channel_id, author, content, created_at) SELECT id, 'alice', 'old message', 3 FROM channels WHERE server = 'rchat'",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         assert_eq!(count(&db, "SELECT COUNT(*) FROM bulk_delete_jobs").await, 0);
         assert_eq!(
             count(
@@ -991,16 +953,9 @@ async fn existing_databases_get_bulk_delete_jobs() {
             .await,
             1
         );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
-        close(&db).await;
-    }
+        },
+    )
+    .await;
     let db = open(path.to_str()).await.expect("reopen");
     sqlx::query(
         "INSERT INTO bulk_delete_jobs(username, scope, created_at) VALUES('alice', 'c1', 5)",
@@ -1040,15 +995,14 @@ async fn existing_databases_get_bulk_delete_jobs() {
         sqlx::query(stmt).execute(&db).await.expect(stmt);
     }
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("heal columns");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM bulk_delete_jobs WHERE status = 'running' AND deleted = 0 AND claimed_at = 0 AND author_filter IS NULL AND audit_id IS NULL").await,
             1,
             "healed"
         );
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -1199,13 +1153,12 @@ async fn scim_alias_upgrade_preserves_v45_directory_and_claims() {
         sqlx::query("INSERT INTO scim_groups(id,display_name,external_id,created_at,updated_at) VALUES('group','staff',$1,1,1)").bind(&external).execute(&db).await.unwrap();
         sqlx::query("INSERT INTO scim_group_members(group_id,username) VALUES('group','alice')").execute(&db).await.unwrap();
         close(&db).await;
-        for _ in 0..2 {
-            let db = open(Some(&url)).await.unwrap();
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db,STORED_SCHEMA).await,SCHEMA_VERSION);
             assert_eq!(count(&db,"SELECT COUNT(*) FROM sso_user_groups WHERE alias_key IS NULL AND grp='staff'").await,1);
             assert_eq!(crate::sso::groups::effective_groups(&db,"alice").await.unwrap(), std::collections::BTreeSet::from(["staff".to_owned(),external.clone()]));
-            close(&db).await;
-        }
+        })
+        .await;
     }).await;
 }
 
@@ -1660,8 +1613,7 @@ async fn sso_tables_migrate_onto_an_old_database() {
         sqlx::query(stmt).execute(&db).await.unwrap();
     }
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.unwrap();
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(count(&db,"SELECT COUNT(*) FROM users WHERE username='alice' AND display_name='Alice' AND password_hash='fixture' AND created_at=12 AND suspended_at IS NULL").await,1);
         assert_eq!(count(&db,"SELECT COUNT(*) FROM tokens WHERE username='alice' AND token='h:fixture' AND created_at=17 AND sso_provider IS NULL AND sso_sid IS NULL").await,1);
         for t in tables {
@@ -1683,8 +1635,8 @@ async fn sso_tables_migrate_onto_an_old_database() {
             .await,
             SCHEMA_VERSION
         );
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -1700,8 +1652,7 @@ async fn sso_grant_groups_migrate_onto_an_old_database() {
             sqlx::query(sql).execute(&db).await.expect(sql);
         }
         close(&db).await;
-        for _ in 0..2 {
-            let db = open(Some(&url)).await.unwrap();
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             assert_eq!(
                 count(
@@ -1711,27 +1662,23 @@ async fn sso_grant_groups_migrate_onto_an_old_database() {
                 .await,
                 1
             );
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
 
 #[tokio::test]
 async fn guest_grant_networks_migrate_onto_an_old_database() {
-    let path = crate::db::temp_db_path("grant_network_upgrade");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    upgrade_twice(
+        "grant_network_upgrade",
+        &[
         "DROP INDEX idx_guest_grants_network",
         "ALTER TABLE guest_grants DROP COLUMN network",
         "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 1)",
         "INSERT INTO guest_grants(\"grant\", server, created_at, last_used_at, password_id) VALUES('h:old', 'club', 1, 7, 3)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM guest_grants WHERE \"grant\" = 'h:old' AND server = 'club' AND created_at = 1 AND last_used_at = 7 AND password_id = 3 AND network IS NULL").await,
             1
@@ -1740,25 +1687,22 @@ async fn guest_grant_networks_migrate_onto_an_old_database() {
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_guest_grants_network'").await,
             1
         );
-        close(&db).await;
-    }
+        },
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn call_log_kinds_migrate_onto_an_old_database() {
-    let path = crate::db::temp_db_path("call_kind_upgrade");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    let path = upgrade_twice(
+        "call_kind_upgrade",
+        &[
         "ALTER TABLE messages DROP COLUMN call_kind",
         "ALTER TABLE messages DROP COLUMN call_video",
         "INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob')",
         "INSERT INTO messages(dm_id, author, content, kind, call_answered_at, call_ended_at, call_outcome, created_at) VALUES(1, 'alice', '', 'call', 5, 9, 'completed', 4)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM messages WHERE kind = 'call' AND call_answered_at = 5 AND call_ended_at = 9 AND call_outcome = 'completed' AND call_kind IS NULL AND call_video IS NULL").await,
             1
@@ -1767,8 +1711,9 @@ async fn call_log_kinds_migrate_onto_an_old_database() {
             .execute(&db)
             .await
             .expect("new log");
-        close(&db).await;
-    }
+        },
+    )
+    .await;
     let db = open(path.to_str()).await.expect("reopen");
     assert_eq!(
         count(
@@ -1802,8 +1747,7 @@ async fn server_passwords_migrate_onto_an_old_database() {
     close(&db).await;
     let mut peppers = Vec::new();
     let mut relays = Vec::new();
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM members WHERE server = 'club' AND username = 'alice' AND joined_via IS NULL AND joined_at = 5 AND is_admin = 1").await,
             1
@@ -1851,8 +1795,8 @@ async fn server_passwords_migrate_onto_an_old_database() {
         assert_eq!(p2p.len(), 64);
         assert_ne!(p2p, relay);
         relays.push(format!("{relay}{p2p}"));
-        close(&db).await;
-    }
+    })
+    .await;
     assert_eq!(peppers[0], peppers[1], "the pepper is inserted once");
     assert_eq!(
         relays[0], relays[1],
@@ -1883,8 +1827,7 @@ async fn config_shares_table_is_added_to_an_old_database() {
         0
     );
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM users WHERE username = 'alice' AND appear_offline = 1 AND created_at = 5").await,
             1
@@ -1923,15 +1866,15 @@ async fn config_shares_table_is_added_to_an_old_database() {
             .execute(&db)
             .await
             .expect("clear");
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 #[tokio::test]
 async fn group_mentions_are_added_to_an_old_database() {
-    let path = crate::db::temp_db_path("group_upgrade");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    upgrade_twice(
+        "group_upgrade",
+        &[
         "DROP INDEX idx_group_pings_channel",
         "DROP INDEX idx_group_pings_message",
         "DROP INDEX idx_group_pings_created",
@@ -1948,12 +1891,8 @@ async fn group_mentions_are_added_to_an_old_database() {
         "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('rchat', 'plain', 0, 31, 1)",
         "INSERT INTO roles(server, name, color, perms) VALUES('rchat', 'old', '#ffffff', 31)",
         "INSERT INTO messages(channel_id, author, content, created_at) VALUES((SELECT id FROM channels WHERE server = 'rchat'), 'all', 'old @everyone', 7)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM messages WHERE author = 'all' AND content = 'old @everyone' AND created_at = 7 AND group_mentions IS NULL").await,
             1
@@ -1982,14 +1921,6 @@ async fn group_mentions_are_added_to_an_old_database() {
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND (name LIKE 'idx_group_pings_%' OR name = 'idx_here_pings_ping')").await,
             8
         );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
         sqlx::query("INSERT INTO group_pings(message_id, channel_id, server, kind, actor, created_at) SELECT id, channel_id, 'rchat', 'everyone', 'all', 7 FROM messages WHERE author = 'all'")
             .execute(&db)
             .await
@@ -2010,8 +1941,9 @@ async fn group_mentions_are_added_to_an_old_database() {
             .await
             .expect("clear");
         assert_eq!(count(&db, "SELECT COUNT(*) FROM here_pings").await, 0);
-        close(&db).await;
-    }
+        },
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -2085,9 +2017,9 @@ async fn group_pings_read_replaces_the_inbox_markers() {
 
 #[tokio::test]
 async fn audit_log_is_added_to_an_old_database() {
-    let path = crate::db::temp_db_path("audit_upgrade");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    upgrade_twice(
+        "audit_upgrade",
+        &[
         "DROP INDEX idx_audit_log_server",
         "DROP INDEX idx_audit_log_action",
         "DROP INDEX idx_audit_log_actor",
@@ -2101,12 +2033,8 @@ async fn audit_log_is_added_to_an_old_database() {
         "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('rchat', 'plain', 0, 63, 1)",
         "INSERT INTO roles(server, name, color, perms) VALUES('rchat', 'old', '#ffffff', 63)",
         "INSERT INTO messages(channel_id, author, content, created_at) VALUES((SELECT id FROM channels WHERE server = 'rchat'), 'all', 'old', 7)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM messages WHERE author = 'all' AND content = 'old' AND created_at = 7").await,
             1
@@ -2139,14 +2067,6 @@ async fn audit_log_is_added_to_an_old_database() {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_audit_log_%'").await,
             5
-        );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
         );
         sqlx::query(
             "INSERT INTO audit_log(server, action, created_at) VALUES('rchat', 'member.kick', 1)",
@@ -2186,15 +2106,16 @@ async fn audit_log_is_added_to_an_old_database() {
             0,
             "channel refs go with their entry"
         );
-        close(&db).await;
-    }
+        },
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn timeouts_are_added_to_an_old_database() {
-    let path = crate::db::temp_db_path("timeout_upgrade");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    upgrade_twice(
+        "timeout_upgrade",
+        &[
         "DROP INDEX idx_member_timeouts_until",
         "DROP TABLE member_timeouts",
         "UPDATE settings SET value = '6' WHERE key = 'schema_version'",
@@ -2204,12 +2125,8 @@ async fn timeouts_are_added_to_an_old_database() {
         "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('rchat', 'plain', 0, 127, 1)",
         "INSERT INTO roles(server, name, color, perms) VALUES('rchat', 'old', '#ffffff', 127)",
         "INSERT INTO messages(channel_id, author, content, created_at) VALUES((SELECT id FROM channels WHERE server = 'rchat'), 'all', 'old', 7)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM messages WHERE author = 'all' AND content = 'old' AND created_at = 7").await,
             1
@@ -2243,14 +2160,6 @@ async fn timeouts_are_added_to_an_old_database() {
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_member_timeouts_until'").await,
             1
         );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
         sqlx::query("INSERT INTO member_timeouts(server, username, until, created_at) VALUES('rchat', 'plain', 9, 1)")
             .execute(&db)
             .await
@@ -2270,15 +2179,16 @@ async fn timeouts_are_added_to_an_old_database() {
             .execute(&db)
             .await
             .expect("clear");
-        close(&db).await;
-    }
+        },
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn webhooks_are_added_to_an_old_database() {
-    let path = crate::db::temp_db_path("webhook_upgrade");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    upgrade_twice(
+        "webhook_upgrade",
+        &[
         "DROP INDEX idx_webhooks_server",
         "DROP INDEX idx_webhooks_channel",
         "DROP INDEX idx_outgoing_webhooks_server",
@@ -2300,12 +2210,8 @@ async fn webhooks_are_added_to_an_old_database() {
         "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('rchat', 'plain', 0, 255, 1)",
         "INSERT INTO roles(server, name, color, perms) VALUES('rchat', 'old', '#ffffff', 255)",
         "INSERT INTO messages(channel_id, author, content, created_at) VALUES((SELECT id FROM channels WHERE server = 'rchat'), 'all', 'old', 7)",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM messages WHERE author = 'all' AND content = 'old' AND created_at = 7 AND webhook_id IS NULL AND webhook_name IS NULL AND webhook_avatar IS NULL AND webhook_embeds IS NULL").await,
             1
@@ -2347,14 +2253,6 @@ async fn webhooks_are_added_to_an_old_database() {
             .await,
             1,
             "outgoing webhooks start off"
-        );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
         );
         let cid = count(&db, "SELECT id FROM channels WHERE server = 'rchat'").await;
         sqlx::query("INSERT INTO webhooks(server, channel_id, name, token_hash, created_at) VALUES('rchat', $1, 'Hook', 'h', 1)")
@@ -2406,8 +2304,9 @@ async fn webhooks_are_added_to_an_old_database() {
             .execute(&db)
             .await
             .expect("clear");
-        close(&db).await;
-    }
+        },
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -2435,8 +2334,7 @@ async fn pings_table_is_added_to_an_old_database() {
         0
     );
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM messages WHERE author = 'alice' AND content = 'hi @bob' AND created_at = 7").await,
             1
@@ -2472,8 +2370,8 @@ async fn pings_table_is_added_to_an_old_database() {
             .execute(&db)
             .await
             .expect("clear");
-        close(&db).await;
-    }
+    })
+    .await;
     let db = open(path.to_str()).await.expect("reopen");
     for stmt in [
         "DROP TABLE pings",
@@ -2483,15 +2381,14 @@ async fn pings_table_is_added_to_an_old_database() {
         sqlx::query(stmt).execute(&db).await.expect(stmt);
     }
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("add thread_root_id");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM pings WHERE created_at = 9 AND thread_root_id IS NULL AND seen = 0").await,
             1,
             "a pings table without thread_root_id gains the column"
         );
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -2895,8 +2792,7 @@ async fn p2p_hashes_and_the_p2p_switch_are_added_to_an_old_database() {
     let present = "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'media_sha256'";
     assert_eq!(count(&db, present).await, 0);
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(count(&db, present).await, 1);
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM messages WHERE content = 'old file' AND media_id = 'ab' AND media_kind = 'p2p' AND media_size = 3 AND media_sha256 IS NULL AND created_at = 7").await,
@@ -2914,8 +2810,8 @@ async fn p2p_hashes_and_the_p2p_switch_are_added_to_an_old_database() {
         );
         let settings = crate::api::Settings::load(&db).await;
         assert!(settings.p2p_attachments && !settings.asset_uploads && !settings.text_only());
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -2956,12 +2852,11 @@ async fn restrict_backfill_survives_an_interrupted_upgrade() {
         .await
         .expect("admin opens it");
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("later boot");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(count(&db, private).await, 0, "the admin's opening survives");
         assert_eq!(count(&db, marker).await, 1);
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -3048,8 +2943,7 @@ async fn rules_from_an_older_binary_restrict_their_channel_on_the_next_start() {
         sqlx::query(stmt).execute(&db).await.expect(stmt);
     }
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("later boot");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(
             count(&db, &view("legacy")).await,
             0,
@@ -3057,26 +2951,22 @@ async fn rules_from_an_older_binary_restrict_their_channel_on_the_next_start() {
         );
         assert_eq!(count(&db, &view("later")).await, 1, "voice channels too");
         assert_eq!(count(&db, &view("opened")).await, 0);
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 #[tokio::test]
 async fn restrict_marks_are_added_to_a_database_that_was_already_upgraded() {
-    let path = crate::db::temp_db_path("restrict_mark");
-    let db = open(path.to_str()).await.expect("open");
-    for stmt in [
+    upgrade_twice(
+        "restrict_mark",
+        &[
         "ALTER TABLE channel_perms DROP COLUMN restrict_set",
         "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 3)",
         "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'opened', 'text', 3)",
         "INSERT INTO channel_perms(channel_id, subject, can_view, can_send, can_read_history) VALUES((SELECT id FROM channels WHERE name = 'opened'), 'u:bob', 0, 1, 1)",
         "UPDATE settings SET value = '1' WHERE key = 'schema_version'",
-    ] {
-        sqlx::query(stmt).execute(&db).await.expect(stmt);
-    }
-    close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+        ],
+        async |db: Db| {
         assert_eq!(
             count(
                 &db,
@@ -3094,16 +2984,9 @@ async fn restrict_marks_are_added_to_a_database_that_was_already_upgraded() {
             .await,
             1
         );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
-        close(&db).await;
-    }
+        },
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -3122,8 +3005,7 @@ async fn reply_columns_are_added_to_an_old_database() {
         0
     );
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+    reopen_twice(path.to_str(), async |db: Db| {
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM messages WHERE author = 'alice' AND content = 'old message' AND created_at = 7 AND reply_to IS NULL AND reply_mention = 0").await,
             1
@@ -3171,8 +3053,8 @@ async fn reply_columns_are_added_to_an_old_database() {
             .execute(&db)
             .await
             .expect("clear");
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -3696,8 +3578,7 @@ async fn secrets_are_hashed_in_place_and_newer_databases_are_refused() {
         sqlx::query(stmt).execute(&db).await.expect(stmt);
     }
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+    reopen_twice(path.to_str(), async |db: Db| {
         let user = sqlx::query("SELECT u.username FROM tokens t JOIN users u ON u.username = t.username WHERE t.token = $1")
             .bind(secret_key("raw-token"))
             .fetch_optional(&db)
@@ -3720,16 +3601,8 @@ async fn secrets_are_hashed_in_place_and_newer_databases_are_refused() {
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN ('idx_server_passwords_revoked', 'idx_server_passwords_expires', 'idx_server_passwords_used_up', 'idx_users_display_lower', 'idx_reactions_agg', 'idx_pings_kept', 'idx_messages_pin_notice', 'idx_messages_system_channel')").await,
             8
         );
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
-        close(&db).await;
-    }
+    })
+    .await;
     let db = open(path.to_str()).await.expect("open");
     sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
         .bind((SCHEMA_VERSION + 1).to_string())
@@ -3767,8 +3640,7 @@ async fn file_names_stored_before_the_upload_limits_are_cleaned_once() {
         .await
         .expect("old version");
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(path.to_str()).await.expect("upgrade");
+    reopen_twice(path.to_str(), async |db: Db| {
         let names: Vec<String> =
             sqlx::query_scalar("SELECT media_filename FROM messages ORDER BY id")
                 .fetch_all(&db)
@@ -3779,16 +3651,8 @@ async fn file_names_stored_before_the_upload_limits_are_cleaned_once() {
         assert_eq!(names[1], "evilgnp.exe");
         assert_eq!(names[2], "fine.txt");
         assert_eq!(names[3], long, "P2P names stay as sent");
-        assert_eq!(
-            count(
-                &db,
-                "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'schema_version'"
-            )
-            .await,
-            SCHEMA_VERSION
-        );
-        close(&db).await;
-    }
+    })
+    .await;
 }
 
 async fn old_report_perms(db: &Db) {
@@ -3866,11 +3730,10 @@ async fn report_perms_upgrade(url: &str) {
     let db = open(Some(url)).await.expect("open");
     old_report_perms(&db).await;
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(Some(url)).await.expect("upgrade");
+    reopen_twice(Some(url), async |db: Db| {
         upgraded_report_perms(&db, 516 | RESET_PROFILES | BAN_RIGHTS).await;
-        close(&db).await;
-    }
+    })
+    .await;
     let db = open(Some(url)).await.expect("open");
     sqlx::query("UPDATE roles SET perms = 4 WHERE name = 'mod'")
         .execute(&db)
@@ -3963,11 +3826,10 @@ async fn recovery_upgrade(url: &str) {
     let db = open(Some(url)).await.expect("open");
     old_recovery_db(&db).await;
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(Some(url)).await.expect("upgrade");
+    reopen_twice(Some(url), async |db: Db| {
         upgraded_recovery_db(&db, None).await;
-        close(&db).await;
-    }
+    })
+    .await;
     let db = open(Some(url)).await.expect("open");
     sqlx::query(
         "UPDATE users SET recovery_pub = 'key', recovery_set_at = 9 WHERE username = 'alice'",
@@ -4256,11 +4118,10 @@ async fn username_keys_upgrade(url: &str) {
     let db = open(Some(url)).await.expect("open");
     old_username_keys_db(&db).await;
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(Some(url)).await.expect("upgrade");
+    reopen_twice(Some(url), async |db: Db| {
         upgraded_username_keys_db(&db).await;
-        close(&db).await;
-    }
+    })
+    .await;
     let db = open(Some(url)).await.expect("open");
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "{OLD_USER}('dave', 'Dave', 'd-hash', 'text', 'identicon', 11)"
@@ -4625,11 +4486,10 @@ async fn banned_keys_upgrade(url: &str) {
     let db = open(Some(url)).await.expect("open");
     old_banned_keys_db(&db).await;
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(Some(url)).await.expect("upgrade");
+    reopen_twice(Some(url), async |db: Db| {
         upgraded_banned_keys_db(&db, &[]).await;
-        close(&db).await;
-    }
+    })
+    .await;
     let db = open(Some(url)).await.expect("open");
     sqlx::query("INSERT INTO banned_usernames(username) VALUES('trent')")
         .execute(&db)
@@ -5299,11 +5159,10 @@ async fn upload_expiry_upgrade(url: &str) {
         "the old database is at 20, the instance audit log"
     );
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(Some(url)).await.expect("upgrade");
+    reopen_twice(Some(url), async |db: Db| {
         upgraded_upload_expiry_db(&db, None).await;
-        close(&db).await;
-    }
+    })
+    .await;
     let db = open(Some(url)).await.expect("open");
     crate::api::media::sweep(&db, None).await.expect("sweep");
     assert_eq!(
@@ -6636,11 +6495,10 @@ async fn kept_upgrade(url: &str) {
         "the old database is at 21, per-server upload expiry"
     );
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(Some(url)).await.expect("upgrade");
+    reopen_twice(Some(url), async |db: Db| {
         upgraded_kept_db(&db).await;
-        close(&db).await;
-    }
+    })
+    .await;
     let db = open(Some(url)).await.expect("open");
     crate::api::media::sweep(&db, None).await.expect("sweep");
     assert_eq!(count(&db, "SELECT COUNT(*) FROM media").await, 5);
@@ -7400,11 +7258,10 @@ async fn privacy_upgrade(url: &str) {
         "the old database is at 28, P2P backups"
     );
     close(&db).await;
-    for _ in 0..2 {
-        let db = open(Some(url)).await.expect("upgrade");
+    reopen_twice(Some(url), async |db: Db| {
         upgraded_privacy_db(&db, None).await;
-        close(&db).await;
-    }
+    })
+    .await;
     let db = open(Some(url)).await.expect("open");
     sqlx::query("UPDATE privacy SET profile = 'friends' WHERE username = 'bob'")
         .execute(&db)
@@ -7601,8 +7458,7 @@ async fn the_dm_author_index_is_added_to_an_old_database() {
             .await
             .expect("channel message");
         close(&db).await;
-        for _ in 0..2 {
-            let db = open(Some(&url)).await.expect("upgrade");
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             assert_eq!(index_count(&db, "idx_messages_dm_author").await, 1);
             assert_eq!(index_count(&db, "idx_users_display_lower").await, 1);
@@ -7618,8 +7474,8 @@ async fn the_dm_author_index_is_added_to_an_old_database() {
                 count(&db, "SELECT COUNT(*) FROM messages WHERE content = 'old'").await,
                 1
             );
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
@@ -7649,8 +7505,7 @@ async fn the_thread_indexes_are_added_to_an_old_database() {
             .await
             .expect("channel reply");
         close(&db).await;
-        for _ in 0..2 {
-            let db = open(Some(&url)).await.expect("upgrade");
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             for index in ["idx_messages_channel_threads", "idx_messages_dm_threads"] {
                 assert_eq!(index_count(&db, index).await, 1, "{index}");
@@ -7668,8 +7523,8 @@ async fn the_thread_indexes_are_added_to_an_old_database() {
             ] {
                 assert_eq!(count(&db, sql).await, want, "{sql}");
             }
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
@@ -9442,8 +9297,7 @@ async fn sealed_messages_upgrade_preserves_v61_rows() {
             sqlx::query(sql).execute(&db).await.unwrap();
         }
         close(&db).await;
-        for _ in 0..2 {
-            let db = open_started(Some(&url)).await.unwrap();
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             assert_eq!(count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'den' AND seal = 0 AND seal_since IS NULL AND seal_forced = 0").await, 1);
             assert_eq!(count(&db, "SELECT COUNT(*) FROM dms WHERE user_a = 'alice' AND seal = 0 AND seal_since IS NULL").await, 1);
@@ -9461,8 +9315,8 @@ async fn sealed_messages_upgrade_preserves_v61_rows() {
             sqlx::query("UPDATE servers SET seal = 0, seal_since = NULL, seal_forced = 0 WHERE name = 'den'").execute(&db).await.unwrap();
             sqlx::query("UPDATE dms SET seal = 0, seal_since = NULL").execute(&db).await.unwrap();
             sqlx::query("UPDATE messages SET body = NULL WHERE content = 'kept text'").execute(&db).await.unwrap();
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
@@ -9521,8 +9375,7 @@ async fn keyed_search_upgrade_preserves_v62_rows() {
             .await
             .unwrap();
         close(&db).await;
-        for _ in 0..2 {
-            let db = open_started(Some(&url)).await.unwrap();
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             assert_eq!(count(&db, "SELECT COUNT(*) FROM messages WHERE grams IS NULL AND body IS NULL AND content = 'kept text'").await, 1);
             assert_eq!(count(&db, "SELECT COUNT(*) FROM messages WHERE grams IS NULL AND body IS NOT NULL AND content = ''").await, 1);
@@ -9542,8 +9395,8 @@ async fn keyed_search_upgrade_preserves_v62_rows() {
                     }
                 }
             }
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
@@ -9584,8 +9437,7 @@ async fn sealed_copies_upgrade_preserves_v63_rows() {
             .await
             .unwrap();
         close(&db).await;
-        for _ in 0..2 {
-            let db = open_started(Some(&url)).await.unwrap();
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             for sql in [
                 "SELECT COUNT(*) FROM users WHERE username = 'alice' AND bio = 'kept bio' AND bio_sealed IS NULL",
@@ -9606,8 +9458,8 @@ async fn sealed_copies_upgrade_preserves_v63_rows() {
                 crate::crypt::copies::bio_of(&db, &alice).await.unwrap().as_deref(),
                 Some("kept bio")
             );
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
@@ -9640,8 +9492,7 @@ async fn sealed_uploads_upgrade_preserves_v64_rows() {
             .await
             .unwrap();
         close(&db).await;
-        for _ in 0..2 {
-            let db = open_started(Some(&url)).await.unwrap();
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             for sql in [
                 "SELECT COUNT(*) FROM media WHERE id = 'old' AND filename = 'kept.png' AND size = 4 AND seal_key IS NULL AND name_sealed IS NULL AND plain_object IS NULL",
@@ -9659,8 +9510,8 @@ async fn sealed_uploads_upgrade_preserves_v64_rows() {
                 count(&db, "SELECT COUNT(*) FROM media WHERE plain_object IS NOT NULL").await,
                 0
             );
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
@@ -9813,14 +9664,13 @@ async fn cached_preview_placeholders_are_added_to_an_old_database() {
             .bind(vec![1u8, 2, 3]).execute(&db).await.expect("old picture");
         sqlx::query("UPDATE settings SET value = '88' WHERE key = 'schema_version'").execute(&db).await.expect("version");
         close(&db).await;
-        for _ in 0..2 {
-            let db = open_started(Some(&url)).await.expect("upgrade");
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             let bytes: Vec<u8> = sqlx::query_scalar("SELECT data FROM preview_images WHERE key='old' AND mime='image/png' AND size=3 AND fetched_at=17 AND placeholder IS NULL")
                 .fetch_one(&db).await.expect("the existing image");
             assert_eq!(bytes, [1,2,3]);
-            close(&db).await;
-        }
+        })
+        .await;
     }).await;
 }
 
@@ -9842,8 +9692,7 @@ async fn the_plain_account_picture_index_is_added_to_an_old_database() {
             .await
             .expect("version");
         close(&db).await;
-        for _ in 0..2 {
-            let db = open_started(Some(&url)).await.expect("upgrade");
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             assert_eq!(index_count(&db, "idx_avatar_images_plain_accounts").await, 1);
             let bytes: Vec<u8> = sqlx::query_scalar("SELECT s64 FROM avatar_images WHERE id = 'aa' AND server IS NULL AND seal_key IS NULL")
@@ -9851,8 +9700,8 @@ async fn the_plain_account_picture_index_is_added_to_an_old_database() {
                 .await
                 .expect("same account picture");
             assert_eq!(bytes, [1, 2, 3]);
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
@@ -11090,8 +10939,7 @@ async fn follow_copy_files_arrive_and_old_copies_carry_none() {
                 .expect("old schema");
         }
         close(&db).await;
-        for _ in 0..2 {
-            let db = open_started(Some(&url)).await.expect("upgrade");
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             let kept: (String, String, i64, i64) = sqlx::query_as(
                 "SELECT source_server_name,source_channel_name,published_at,synced_edit FROM follow_copies WHERE id=$1",
@@ -11114,8 +10962,8 @@ async fn follow_copy_files_arrive_and_old_copies_carry_none() {
                 false => "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_follow_copies_media'",
             };
             assert_eq!(count(&db, sql).await, 1);
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
@@ -11151,8 +10999,7 @@ async fn channel_follow_tables_arrive_and_old_webhooks_stay_incoming() {
                 .expect("old schema");
         }
         close(&db).await;
-        for _ in 0..2 {
-            let db = open_started(Some(&url)).await.expect("upgrade");
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             let row: (String, String) =
                 sqlx::query_as("SELECT kind,name FROM webhooks WHERE id=$1")
@@ -11175,8 +11022,8 @@ async fn channel_follow_tables_arrive_and_old_webhooks_stay_incoming() {
                 };
                 assert_eq!(count(&db, &sql).await, 1, "{index}");
             }
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
@@ -11207,8 +11054,7 @@ async fn peer_wake_tables_arrive_and_old_push_devices_stay_web() {
                 .expect("old schema");
         }
         close(&db).await;
-        for _ in 0..2 {
-            let db = open_started(Some(&url)).await.expect("upgrade");
+        reopen_twice(Some(&url), async |db: Db| {
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             let row: (String, String, String) = sqlx::query_as(
                 "SELECT transport,label,session_key FROM push_subscriptions WHERE username='alice'",
@@ -11220,8 +11066,8 @@ async fn peer_wake_tables_arrive_and_old_push_devices_stay_web() {
             for table in ["push_wake_routes", "push_wake_accept", "push_wake_nonces", "push_wake_pace"] {
                 assert_eq!(count(&db, &format!("SELECT COUNT(*) FROM {table}")).await, 0);
             }
-            close(&db).await;
-        }
+        })
+        .await;
     })
     .await;
 }
