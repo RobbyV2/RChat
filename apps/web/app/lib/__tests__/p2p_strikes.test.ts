@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { b64u } from '../p2p/canonical'
+import { CAPS_MAX, readCaps } from '../p2p/frames'
 import { keyId, newKeyPair } from '../p2p/keys'
 import type { Session } from '../p2p/session'
 import { readCallFrame, readRtcFrame } from '../p2p/signal'
@@ -51,6 +52,23 @@ describe('what earns a strike', () => {
     expect(kind(readVoiceRtc({ ...vrtc, ...more, target: { ...vrtc.target, dm: 3 } }))).toBe(
       'frame'
     )
+  })
+
+  test('a media source, capability or repeated relay a newer peer sends costs nothing', () => {
+    const captures = { camera: null, screen: 'ab'.repeat(8) }
+    const newer = { ...captures, window: 'cd'.repeat(8) }
+    const read = readRtcFrame({ ...rtc, payload: { sources: newer, watch: newer } })
+    expect('v' in read && read.v.payload.sources).toEqual(captures)
+    expect('v' in read && read.v.payload.watch).toEqual(captures)
+    const many = Array.from({ length: CAPS_MAX + 4 }, (_, n) => `c${n}`)
+    expect(readCaps(many)).toEqual(many.slice(0, CAPS_MAX))
+    expect(readCaps(undefined)).toEqual([])
+    expect(readCaps(['hd', 5])).toBeNull()
+    expect(readCaps('hd')).toBeNull()
+    const twice = ['turn.example.com', 'TURN.example.com']
+    expect(kind(readCallFrame({ ...call, op: 'ring', video: false, relays: twice }))).toBe('frame')
+    expect(kind(readVoiceFrame({ ...voice, relays: twice }))).toBe('frame')
+    expect(kind(readVoiceRefuse({ ...refuse, relays: twice }))).toBe('frame')
   })
 
   test('an op this version does not know is unknown, not a strike', () => {

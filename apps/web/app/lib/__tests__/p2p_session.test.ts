@@ -12,7 +12,7 @@ import {
   withSuffix,
   type KeyPair,
 } from '../p2p/keys'
-import { b64u } from '../p2p/canonical'
+import { b64u, canonicalBytes, parseCanonicalBytes } from '../p2p/canonical'
 import { HandshakeError, Initiator, Responder, type Me } from '../p2p/handshake'
 import {
   chunk,
@@ -209,6 +209,19 @@ describe('handshake', () => {
     // And messages out of order are refused.
     expect(await fails(new Responder(r, i.peer).h3(a.h3))).toBe(true)
     expect(await fails(init.h2(new Uint8Array([123, 125])))).toBe(true)
+  })
+
+  test('a handshake field a newer version adds is left unread, not refused', async () => {
+    const i = device()
+    const r = device()
+    for (const purpose of ['peer', 'rekey'] as const) {
+      const h1 = parseCanonicalBytes(new Initiator(i, r.peer, purpose).h1()) as Record<
+        string,
+        unknown
+      >
+      const newer = canonicalBytes({ ...h1, later: { x: 1 } })
+      expect(await fails(new Responder(r, i.peer, purpose).h1(newer))).toBe(false)
+    }
   })
 
   test('purpose must match', async () => {
@@ -427,6 +440,15 @@ describe('session', () => {
     await settle()
     expect(sb.state).toBe('ready')
     expect(sb.strikes).toBe(0)
+  })
+
+  test('a message type from a newer version costs nothing even before hello', async () => {
+    const early = pair({ hello: () => ({ t: 'nonsense' }) })
+    await settle()
+    expect(early.sb.strikes).toBe(0)
+    const known = pair({ hello: () => ({ t: 'text', body: 'early' }) })
+    await settle()
+    expect(known.sb.strikes).toBe(1)
   })
 
   test('frame types from a newer version are skipped without a strike; known ones out of place strike', async () => {

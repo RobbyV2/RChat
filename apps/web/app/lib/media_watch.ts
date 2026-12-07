@@ -6,15 +6,17 @@ const sources = ['camera', 'screen'] as const
 export const emptySources = (): MediaSources => ({ camera: null, screen: null })
 export const captureId = () => randomHex(8)
 
-export function validSources(value: unknown): value is MediaSources {
-  return (
-    isRecord(value) &&
-    Object.keys(value).length === sources.length &&
-    sources.every(source => {
-      const id = value[source]
-      return id === null || (typeof id === 'string' && /^[0-9a-f]{16}$/.test(id))
-    })
-  )
+// The known media sources of a message, copied; sources a newer version adds are left out. Null
+// when a known one is missing or malformed.
+export function readSources(value: unknown): MediaSources | null {
+  if (!isRecord(value)) return null
+  const out = emptySources()
+  for (const source of sources) {
+    const id = value[source]
+    if (id !== null && !(typeof id === 'string' && /^[0-9a-f]{16}$/.test(id))) return null
+    out[source] = id
+  }
+  return out
 }
 
 export interface WatchControl {

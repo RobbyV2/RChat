@@ -239,3 +239,13 @@ export const decodeMessage = (b: Uint8Array): Message => {
     !read.unknown && read.issue.expected === 'JSON' ? 'message is not JSON' : 'message has no type'
   )
 }
+
+// The capabilities a peer lists in a link or heads frame. This version reads the first CAPS_MAX;
+// a newer peer's longer list is cut off there, not refused. Null: not a list of names.
+export const CAPS_MAX = 16
+export const readCaps = (x: unknown): string[] | null => {
+  if (x === undefined) return []
+  if (!Array.isArray(x)) return null
+  const caps = x.slice(0, CAPS_MAX)
+  return caps.every(c => typeof c === 'string') ? (caps as string[]) : null
+}

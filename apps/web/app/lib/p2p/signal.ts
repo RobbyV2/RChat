@@ -1,5 +1,5 @@
 import { isRecord } from '../bytes'
-import { validSources } from '../media_watch'
+import { readSources } from '../media_watch'
 import { declaredHosts } from '../relays'
 import type { RtcTarget, Signaler } from '../rtc'
 import { previewAsked } from '../share_preview'
@@ -90,13 +90,15 @@ const PAYLOAD_KEYS = [
 
 // A negotiation payload: the fields rtc.ts knows, checked and copied; any others are dropped.
 export const readPayload = (x: unknown): RtcPayload | null => {
+  if (!isRecord(x)) return null
+  const sources = x.sources === undefined ? undefined : readSources(x.sources)
+  const watch = x.watch === undefined ? undefined : readSources(x.watch)
   if (
-    !isRecord(x) ||
     (x.description !== undefined && !isDescription(x.description)) ||
     (x.candidate !== undefined && !isCandidate(x.candidate)) ||
     !FLAGS.every(k => x[k] === undefined || typeof x[k] === 'boolean') ||
-    (x.sources !== undefined && !validSources(x.sources)) ||
-    (x.watch !== undefined && !validSources(x.watch)) ||
+    sources === null ||
+    watch === null ||
     (x.preview !== undefined && previewAsked(x.preview) === null) ||
     (x.sid !== undefined && !isSid(x.sid)) ||
     (x.rsid !== undefined && !isSid(x.rsid)) ||
@@ -104,6 +106,8 @@ export const readPayload = (x: unknown): RtcPayload | null => {
   )
     return null
   const p = pickKeys<RtcPayload>(x, PAYLOAD_KEYS)
+  if (sources) p.sources = sources
+  if (watch) p.watch = watch
   if (isRecord(x.fk)) p.fk = pickKeys(x.fk, ['id', 'k'])
   if (isRecord(x.description)) p.description = pickKeys(x.description, ['type', 'sdp'])
   if (isRecord(x.candidate))
@@ -141,8 +145,7 @@ export const readCallFrame = (x: unknown): Read<CallFrame> => {
   // Relays are read only where this version uses them.
   const withRelays = (op === 'ring' || op === 'accept') && relays !== undefined
   const hosts = withRelays ? declaredHosts(relays) : []
-  if (hosts === null || (withRelays && hosts.length !== (relays as unknown[]).length))
-    return struck('relays')
+  if (hosts === null) return struck('relays')
   return readAs({
     t,
     op: op as CallOp,

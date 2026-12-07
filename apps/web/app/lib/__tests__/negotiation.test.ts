@@ -1,4 +1,4 @@
-import { captureId, MediaWatch, validSources } from '../media_watch'
+import { captureId, MediaWatch, readSources } from '../media_watch'
 import { describe, expect, test } from 'bun:test'
 import {
   CandidateQueue,
@@ -307,8 +307,10 @@ describe('camera and screen subscriptions', () => {
     expect(first.sends('camera', captures.camera)).toBe(false)
     expect(other.sends('screen', captures.screen)).toBe(false)
     expect(first.sends('screen', captureId())).toBe(false)
-    expect(validSources({ camera: null, screen: 'bad' })).toBe(false)
-    expect(validSources({ ...captures, extra: 'unknown' })).toBe(false)
+    expect(readSources({ camera: null, screen: 'bad' })).toBeNull()
+    expect(readSources({ camera: null })).toBeNull()
+    // A source a newer version adds is left out, not refused.
+    expect(readSources({ ...captures, window: captureId() })).toEqual(captures)
   })
 
   test('a stale Watch button cannot open a replacement capture', () => {

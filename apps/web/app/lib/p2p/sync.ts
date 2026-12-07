@@ -22,7 +22,7 @@ import {
   type Wire,
 } from './event_v1'
 import { isEventId } from './content'
-import type { Message } from './frames'
+import { readCaps, type Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import { RateWindow } from './rate'
 import { answer, ASK_MAX, IdSet, parseRanges, Reconciler } from './reconcile'
@@ -530,7 +530,7 @@ export class Sync {
     const link = this.linkFor(s, m.room)
     if (!link) return
     const max = this.limits.headsMax
-    const caps = m.caps === undefined ? [] : strArray(m.caps, 16, x => typeof x === 'string')
+    const caps = readCaps(m.caps)
     if (!caps || (m.hd !== undefined && !isDigest(m.hd))) return s.strike(malformed('heads'))
     if (caps.includes('hf')) link.peerHf = true
     if (caps.includes('hd')) link.peerHd = true

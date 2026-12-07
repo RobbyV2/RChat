@@ -1,5 +1,5 @@
 import { isKeyId } from './keys'
-import type { Message } from './frames'
+import { readCaps, type Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import type { Clock, Session } from './session'
 import type { Link } from './sync'
@@ -596,8 +596,7 @@ export class Gossip {
   // Sessions whose peer takes presence by gossip ('pd' in the caps of its link frames).
   private pd = new WeakSet<Session>()
   private noteCaps(m: Message, s: Session) {
-    if (m.caps === undefined) return true
-    const caps = strings(m.caps, 16, (x: unknown) => typeof x === 'string')
+    const caps = readCaps(m.caps)
     if (!caps) return false
     if (caps.includes('pd')) this.pd.add(s)
     return true

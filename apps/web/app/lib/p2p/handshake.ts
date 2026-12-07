@@ -148,8 +148,8 @@ const parse = (bytes: Uint8Array, keys: string[]) => {
   } catch {
     return fail('malformed handshake')
   }
-  if (!isRecord(v) || Object.keys(v).length !== keys.length || !keys.every(k => k in v))
-    fail('malformed handshake')
+  // Fields a newer version adds are left unread: the transcript already covers the raw bytes.
+  if (!isRecord(v) || !keys.every(k => k in v)) fail('malformed handshake')
   return v as Record<string, unknown>
 }
 

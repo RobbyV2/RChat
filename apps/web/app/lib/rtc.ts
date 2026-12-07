@@ -39,7 +39,7 @@ import {
   type Slot,
 } from './negotiation'
 import type { RtcPayload, VoiceMsg } from './types'
-import { captureId, MediaWatch, validSources, type WatchSource } from './media_watch'
+import { captureId, MediaWatch, readSources, type WatchSource } from './media_watch'
 import {
   PreviewPicture,
   PreviewTurn,
@@ -1429,11 +1429,12 @@ export class RtcManager {
       this.hear(from, peer)
       this.onChange()
     }
+    const watch = readSources(payload.watch)
     if (
       sid !== undefined &&
       rsid === this.sid &&
-      validSources(payload.watch) &&
-      peer.watch.accept(payload.watch, this.mediaStatus().sources)
+      watch &&
+      peer.watch.accept(watch, this.mediaStatus().sources)
     ) {
       const p = peer
       p.turn.reset()

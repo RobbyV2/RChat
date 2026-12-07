@@ -456,15 +456,15 @@ export class Session {
       for (const fn of this.readyFns) fn(this)
       return
     }
+    const fn = this.handlers.get(msg.t)
+    // A message type from a newer version (forward compatibility): ignored, at no cost, also
+    // before hello. The session's rate limit still bounds how many arrive.
+    if (!fn) return
     if (this.state !== 'ready') return this.strike(unentitled('message'))
     if (this.held) {
       await this.held
       if (this.state !== 'ready') return
     }
-    const fn = this.handlers.get(msg.t)
-    // A message type from a newer version (forward compatibility): ignored, at no cost. The
-    // session's rate limit still bounds how many arrive.
-    if (!fn) return
     try {
       await fn(msg, this)
     } catch {

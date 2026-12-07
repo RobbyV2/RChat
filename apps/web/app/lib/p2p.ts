@@ -32,7 +32,7 @@ import {
 import {
   captureId,
   MediaWatch,
-  validSources,
+  readSources,
   type MediaSources,
   type WatchSource,
 } from './media_watch'
@@ -2048,7 +2048,8 @@ export class P2pManager {
       const msg = d as WireMsg
       if (this.control !== conn) return
       if (msg?.type === 'watch') {
-        if (validSources(msg.watch) && this.mediaWatch.accept(msg.watch, this.sources)) {
+        const watch = readSources(msg.watch)
+        if (watch && this.mediaWatch.accept(watch, this.sources)) {
           this.turn.reset()
           this.place('cam', 'screen', 'screenAudio')
         }
@@ -2066,7 +2067,7 @@ export class P2pManager {
         msg.on === true && this.choices.receives('cam', this.remoteLegacy !== false)
       this.remoteScreenOn = screen
       this.remoteMuted = msg.muted === true
-      this.updateRemoteOffers(validSources(msg.sources) ? msg.sources : undefined)
+      this.updateRemoteOffers(readSources(msg.sources) ?? undefined)
       if (this.media) this.hear()
       this.onChange()
     })

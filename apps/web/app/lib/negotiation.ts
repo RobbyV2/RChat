@@ -2,7 +2,7 @@
 
 import { randomHex } from './bytes'
 import { CameraPreview } from './camera_preview'
-import { validSources, type MediaSources } from './media_watch'
+import { readSources, type MediaSources } from './media_watch'
 
 export interface SignalScope {
   channelId?: number | null
@@ -365,7 +365,8 @@ export function statusOf(payload: MediaStatus): MediaStatus | null {
   if (payload.muted !== undefined) out.muted = payload.muted
   if (payload.cam !== undefined) out.cam = payload.cam
   if (payload.screen !== undefined) out.screen = payload.screen
-  if (validSources(payload.sources)) out.sources = payload.sources
+  const sources = readSources(payload.sources)
+  if (sources) out.sources = sources
   return Object.keys(out).length ? out : null
 }
 

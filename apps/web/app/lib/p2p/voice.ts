@@ -269,8 +269,7 @@ export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
   if (video !== undefined && typeof video !== 'boolean') return struck('video')
   if (ik !== undefined && !isKeyId(ik)) return struck('ik')
   const hosts = declaredHosts(relays)
-  if (hosts === null || (Array.isArray(relays) && hosts.length !== relays.length))
-    return struck('relays')
+  if (hosts === null) return struck('relays')
   const audio = aud === undefined ? null : readVoiceAudio(aud)
   const shown = vid === undefined || !on ? null : readVoiceVideo(vid)
   const advert = sfu === undefined || !on ? null : readVoiceSfu(sfu)
@@ -319,7 +318,7 @@ export const readVoiceRefuse = (x: unknown): Read<VoiceRefuse> => {
   if (!isShortId(ch)) return struck('ch')
   if (!Array.isArray(relays)) return struck('relays')
   const hosts = declaredHosts(relays)
-  if (hosts === null || hosts.length !== relays.length) return struck('relays')
+  if (hosts === null) return struck('relays')
   return readAs({ t, room, ch, relays: hosts })
 }
 
