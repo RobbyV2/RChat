@@ -26,10 +26,7 @@ async fn poll_updates_respect_the_read_history_floor() {
         .try_get(0)
         .unwrap();
     let ev = |created_at: i64| WsEvent::PollUpdated {
-        server: Some("rchat".to_string()),
-        channel_id: Some(cid),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(cid), dm_id: None, dm_users: None },
         message_id: 1,
         thread_root_id: None,
         created_at,
@@ -75,10 +72,7 @@ async fn poll_updates_respect_the_read_history_floor() {
         Some(true)
     );
     let dm = WsEvent::PollUpdated {
-        server: None,
-        channel_id: None,
-        dm_id: Some(1),
-        dm_users: Some(vec!["bob".to_string(), "erin".to_string()]),
+        at: crate::ws::At { server: None, channel_id: None, dm_id: Some(1), dm_users: Some(vec!["bob".to_string(), "erin".to_string()]) },
         message_id: 2,
         thread_root_id: None,
         created_at: 1,
@@ -110,10 +104,7 @@ async fn replayed_messages_respect_the_read_history_floor() {
         .await
         .unwrap();
     let ev = |created_at: i64| WsEvent::Message {
-        server: Some("rchat".to_string()),
-        channel_id: Some(cid),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(cid), dm_id: None, dm_users: None },
         message: Box::new(Message {
             channel_id: Some(cid),
             dm_id: None,
@@ -709,10 +700,7 @@ fn every_event() -> Vec<WsEvent> {
             None => dm(),
         };
         evs.push(WsEvent::Message {
-            server: server.clone(),
-            channel_id: Some(1),
-            dm_id: None,
-            dm_users: dm_users.clone(),
+            at: crate::ws::At { server: server.clone(), channel_id: Some(1), dm_id: None, dm_users: dm_users.clone() },
             message: Box::new(message()),
         });
         evs.push(WsEvent::MessageUpdated {
@@ -722,29 +710,20 @@ fn every_event() -> Vec<WsEvent> {
             dm_users: dm_users.clone().unwrap_or_default(),
         });
         evs.push(WsEvent::PollUpdated {
-            server: server.clone(),
-            channel_id: server.as_ref().map(|_| 1),
-            dm_id: None,
-            dm_users: dm_users.clone(),
+            at: crate::ws::At { server: server.clone(), channel_id: server.as_ref().map(|_| 1), dm_id: None, dm_users: dm_users.clone() },
             message_id: 1,
             thread_root_id: None,
             created_at: 1,
             poll: Box::new(crate::api::polls::sample_poll()),
         });
         evs.push(WsEvent::MessageDeleted {
-            server: server.clone(),
-            channel_id: Some(1),
-            dm_id: None,
-            dm_users: dm_users.clone(),
+            at: crate::ws::At { server: server.clone(), channel_id: Some(1), dm_id: None, dm_users: dm_users.clone() },
             id: 1,
             thread_root_id: None,
             notice: Some(false),
         });
         evs.push(WsEvent::MessagesDeleted {
-            server: server.clone(),
-            channel_id: server.as_ref().map(|_| 1),
-            dm_id: None,
-            dm_users: dm_users.clone(),
+            at: crate::ws::At { server: server.clone(), channel_id: server.as_ref().map(|_| 1), dm_id: None, dm_users: dm_users.clone() },
             thread_root_id: None,
             ids: vec![1, 2],
             created: vec![1, 2],
@@ -767,10 +746,7 @@ fn every_event() -> Vec<WsEvent> {
             banner: false,
         });
         evs.push(WsEvent::VoiceEnded {
-            server,
-            channel_id: Some(1),
-            dm_id: None,
-            dm_users,
+            at: crate::ws::At { server, channel_id: Some(1), dm_id: None, dm_users },
             reason: s("r"),
         });
     }
@@ -1491,10 +1467,7 @@ fn reaction_in(server: Option<&str>, cid: Option<i64>, dm: Option<i64>, added: b
     let (message_id, thread_root_id, emoji, username) = (4, None, s("👍"), s("bob"));
     match added {
         true => WsEvent::ReactionAdded {
-            server,
-            channel_id: cid,
-            dm_id: dm,
-            dm_users,
+            at: crate::ws::At { server, channel_id: cid, dm_id: dm, dm_users },
             message_id,
             thread_root_id,
             line: Some(crate::api::access::ReactionLine::posted(now())),
@@ -1503,10 +1476,7 @@ fn reaction_in(server: Option<&str>, cid: Option<i64>, dm: Option<i64>, added: b
             count: 1,
         },
         false => WsEvent::ReactionRemoved {
-            server,
-            channel_id: cid,
-            dm_id: dm,
-            dm_users,
+            at: crate::ws::At { server, channel_id: cid, dm_id: dm, dm_users },
             message_id,
             thread_root_id,
             line: Some(crate::api::access::ReactionLine::posted(now())),
@@ -1773,10 +1743,7 @@ fn reply_events(cid: i64, root: i64, reply: i64) -> Vec<WsEvent> {
             (reply, Some(root), s("x"), s("alice"), 1);
         match added {
             true => WsEvent::ReactionAdded {
-                server,
-                channel_id,
-                dm_id: None,
-                dm_users: None,
+                at: crate::ws::At { server, channel_id, dm_id: None, dm_users: None },
                 message_id,
                 thread_root_id,
                 line: Some(crate::api::access::ReactionLine::posted(at)),
@@ -1785,10 +1752,7 @@ fn reply_events(cid: i64, root: i64, reply: i64) -> Vec<WsEvent> {
                 count,
             },
             false => WsEvent::ReactionRemoved {
-                server,
-                channel_id,
-                dm_id: None,
-                dm_users: None,
+                at: crate::ws::At { server, channel_id, dm_id: None, dm_users: None },
                 message_id,
                 thread_root_id,
                 line: Some(crate::api::access::ReactionLine::posted(at)),
@@ -1800,10 +1764,7 @@ fn reply_events(cid: i64, root: i64, reply: i64) -> Vec<WsEvent> {
     };
     vec![
         WsEvent::Message {
-            server: server.clone(),
-            channel_id,
-            dm_id: None,
-            dm_users: None,
+            at: crate::ws::At { server: server.clone(), channel_id, dm_id: None, dm_users: None },
             message: Box::new(Message {
                 id: reply,
                 channel_id,
@@ -1821,19 +1782,13 @@ fn reply_events(cid: i64, root: i64, reply: i64) -> Vec<WsEvent> {
             dm_users: Vec::new(),
         },
         WsEvent::MessageDeleted {
-            server: server.clone(),
-            channel_id,
-            dm_id: None,
-            dm_users: None,
+            at: crate::ws::At { server: server.clone(), channel_id, dm_id: None, dm_users: None },
             id: reply,
             thread_root_id: Some(root),
             notice: Some(false),
         },
         WsEvent::MessagesDeleted {
-            server: server.clone(),
-            channel_id,
-            dm_id: None,
-            dm_users: None,
+            at: crate::ws::At { server: server.clone(), channel_id, dm_id: None, dm_users: None },
             thread_root_id: Some(root),
             ids: vec![reply],
             created: vec![at],
@@ -1842,10 +1797,7 @@ fn reply_events(cid: i64, root: i64, reply: i64) -> Vec<WsEvent> {
         reaction(true),
         reaction(false),
         WsEvent::PollUpdated {
-            server: server.clone(),
-            channel_id,
-            dm_id: None,
-            dm_users: None,
+            at: crate::ws::At { server: server.clone(), channel_id, dm_id: None, dm_users: None },
             message_id: reply,
             thread_root_id: Some(root),
             created_at: at,
@@ -1868,10 +1820,7 @@ fn reply_events(cid: i64, root: i64, reply: i64) -> Vec<WsEvent> {
             banner: false,
         },
         WsEvent::Typing {
-            server,
-            channel_id,
-            dm_id: None,
-            dm_users: None,
+            at: crate::ws::At { server, channel_id, dm_id: None, dm_users: None },
             scope: format!("t{root}"),
             username: s("erin"),
             display_name: s("erin"),
@@ -2072,9 +2021,7 @@ async fn dm_thread_events_reach_only_the_two_participants() {
         .find(|ev| matches!(ev, WsEvent::Message { .. }))
         .expect("message event");
     let WsEvent::Message {
-        server,
-        channel_id,
-        dm_id,
+        at: crate::ws::At { server, channel_id, dm_id, .. },
         message,
         ..
     } = &ev

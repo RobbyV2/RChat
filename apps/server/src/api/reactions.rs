@@ -138,10 +138,7 @@ async fn reaction_event(
     );
     Ok(match added {
         true => WsEvent::ReactionAdded {
-            server,
-            channel_id,
-            dm_id,
-            dm_users,
+            at: crate::ws::At { server, channel_id, dm_id, dm_users },
             message_id,
             line: Some(line),
             thread_root_id,
@@ -150,10 +147,7 @@ async fn reaction_event(
             count,
         },
         false => WsEvent::ReactionRemoved {
-            server,
-            channel_id,
-            dm_id,
-            dm_users,
+            at: crate::ws::At { server, channel_id, dm_id, dm_users },
             message_id,
             line: Some(line),
             thread_root_id,
@@ -1164,9 +1158,7 @@ mod tests {
         let routed: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
             .filter_map(|ev| match ev {
                 WsEvent::ReactionAdded {
-                    server,
-                    dm_id,
-                    dm_users,
+                    at: crate::ws::At { server, dm_id, dm_users, .. },
                     ..
                 } => Some((server, dm_id, dm_users)),
                 _ => None,

@@ -111,26 +111,17 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
         }
         | WsEvent::RoomUpdated { publication } => to(vec![Target::Room(publication)]),
         WsEvent::Message {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message: _,
         }
         | WsEvent::MessageDeleted {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             id: _,
             thread_root_id: _,
             notice: _,
         }
         | WsEvent::MessagesDeleted {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             thread_root_id: _,
             ids: _,
             created: _,
@@ -153,10 +144,7 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             banner: _,
         }
         | WsEvent::ReactionAdded {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message_id: _,
             thread_root_id: _,
             line: _,
@@ -165,10 +153,7 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             count: _,
         }
         | WsEvent::ReactionRemoved {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message_id: _,
             thread_root_id: _,
             line: _,
@@ -177,10 +162,7 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             count: _,
         }
         | WsEvent::PollUpdated {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message_id: _,
             thread_root_id: _,
             created_at: _,
@@ -197,17 +179,11 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             message_id: _,
         }
         | WsEvent::VoiceEnded {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             reason: _,
         }
         | WsEvent::Typing {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             scope: _,
             username: _,
             display_name: _,

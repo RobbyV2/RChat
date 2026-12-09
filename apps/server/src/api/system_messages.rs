@@ -124,10 +124,7 @@ pub(crate) async fn post_storage_dm(
 pub(crate) async fn announce_storage_dm(state: &AppState, dm_id: i64, users: Vec<String>, id: i64) {
     match load_broadcast(&state.db, id).await {
         Ok(Some(row)) => state.hub.broadcast(WsEvent::Message {
-            server: None,
-            channel_id: None,
-            dm_id: Some(dm_id),
-            dm_users: Some(users),
+            at: crate::ws::At { server: None, channel_id: None, dm_id: Some(dm_id), dm_users: Some(users) },
             message: Box::new(row),
         }),
         Ok(None) => {}
@@ -143,10 +140,7 @@ pub(crate) async fn announce_system(state: &AppState, server: &str, id: Option<i
     };
     match load_broadcast(&state.db, id).await {
         Ok(Some(row)) => state.hub.broadcast(WsEvent::Message {
-            server: Some(server.to_string()),
-            channel_id: row.channel_id,
-            dm_id: None,
-            dm_users: None,
+            at: crate::ws::At { server: Some(server.to_string()), channel_id: row.channel_id, dm_id: None, dm_users: None },
             message: Box::new(row),
         }),
         Ok(None) => {}
@@ -513,8 +507,7 @@ mod tests {
         std::iter::from_fn(|| rx.try_recv().ok())
             .filter_map(|ev| match ev {
                 WsEvent::Message {
-                    server,
-                    channel_id,
+                    at: crate::ws::At { server, channel_id, .. },
                     message,
                     ..
                 } => Some(format!(

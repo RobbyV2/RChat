@@ -53,10 +53,7 @@ async fn broadcast_call_log(state: &AppState, dm_id: i64, dm_users: Vec<String>,
     if let Ok(Some(message)) = load_broadcast(&state.read(), log_id).await {
         crate::api::dms::reopen_for(state, dm_id, &message.author.username, &dm_users).await;
         state.hub.broadcast(WsEvent::Message {
-            server: None,
-            channel_id: None,
-            dm_id: Some(dm_id),
-            dm_users: Some(dm_users),
+            at: crate::ws::At { server: None, channel_id: None, dm_id: Some(dm_id), dm_users: Some(dm_users) },
             message: Box::new(message),
         });
     }

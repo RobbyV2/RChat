@@ -486,7 +486,7 @@ mod tests {
                     Some(format!("unpinned {message_id}"))
                 }
                 WsEvent::Message {
-                    dm_id: Some(id), ..
+                    at: crate::ws::At { dm_id: Some(id), .. }, ..
                 } => Some(format!("message d{id}")),
                 _ => None,
             })

@@ -2855,10 +2855,7 @@ async fn deliver(
         dms::reopen_for(state, id, &user.username, users).await;
     }
     state.hub.broadcast(WsEvent::Message {
-        server,
-        channel_id,
-        dm_id,
-        dm_users,
+        at: crate::ws::At { server, channel_id, dm_id, dm_users },
         message: Box::new(partial_quote(message.clone())),
     });
     if message.forward.is_none() {
@@ -3839,10 +3836,7 @@ pub(crate) async fn delete_message(
         msg.dm_users().map(<[String]>::to_vec),
     );
     state.hub.broadcast(WsEvent::MessageDeleted {
-        server,
-        channel_id,
-        dm_id,
-        dm_users,
+        at: crate::ws::At { server, channel_id, dm_id, dm_users },
         id,
         thread_root_id,
         notice: Some(crate::api::access::is_membership_notice(&kind)),
@@ -3905,10 +3899,7 @@ pub(crate) async fn delete_moderated(
     tx.commit().await?;
     announce_counts(state, pinged).await;
     state.hub.broadcast(WsEvent::MessageDeleted {
-        server: Some(delete.server().to_string()),
-        channel_id: Some(channel),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some(delete.server().to_string()), channel_id: Some(channel), dm_id: None, dm_users: None },
         id,
         thread_root_id,
         notice: Some(crate::api::access::is_membership_notice(&kind)),

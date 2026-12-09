@@ -815,10 +815,7 @@ async fn guests_use_a_servers_voice_only_while_it_lets_them() {
     let mut told = false;
     while let Ok(ev) = rx.try_recv() {
         if let WsEvent::VoiceEnded {
-            server: None,
-            channel_id: Some(_),
-            dm_id: None,
-            dm_users: Some(users),
+            at: crate::ws::At { server: None, channel_id: Some(_), dm_id: None, dm_users: Some(users) },
             reason,
         } = ev
         {
@@ -909,10 +906,7 @@ fn guests_get_only_their_own_voice_events() {
         payload: serde_json::json!({}),
     };
     let ended = |user: &str| WsEvent::VoiceEnded {
-        server: None,
-        channel_id: Some(1),
-        dm_id: None,
-        dm_users: Some(vec![s(user)]),
+        at: crate::ws::At { server: None, channel_id: Some(1), dm_id: None, dm_users: Some(vec![s(user)]) },
         reason: s("You no longer have access to this voice channel"),
     };
     assert!(guest.wants(&signal(GUEST)));
@@ -2461,10 +2455,7 @@ async fn turning_calls_off_ends_running_calls() {
     while let Ok(ev) = rx.try_recv() {
         match ev {
             WsEvent::VoiceEnded {
-                server: _,
-                channel_id,
-                dm_id: _,
-                dm_users,
+                at: crate::ws::At { server: _, channel_id, dm_id: _, dm_users },
                 reason,
             } => seen.push(format!("voice {channel_id:?} {dm_users:?} {reason}")),
             WsEvent::CallState {

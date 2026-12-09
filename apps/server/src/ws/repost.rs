@@ -80,18 +80,12 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
     let db = &state.read();
     match ev {
         WsEvent::Message {
-            server,
-            channel_id,
-            dm_id,
-            dm_users,
+            at: crate::ws::At { server, channel_id, dm_id, dm_users },
             message,
         } => {
             let message = load_broadcast(db, message.id).await.ok().flatten()?;
             Some(WsEvent::Message {
-                server,
-                channel_id,
-                dm_id,
-                dm_users,
+                at: crate::ws::At { server, channel_id, dm_id, dm_users },
                 message: Box::new(message),
             })
         }
@@ -128,10 +122,7 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             })
         }
         WsEvent::ReactionAdded {
-            server,
-            channel_id,
-            dm_id,
-            dm_users,
+            at: crate::ws::At { server, channel_id, dm_id, dm_users },
             message_id,
             thread_root_id,
             line,
@@ -144,10 +135,7 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
                     .await
                     .ok()?;
             stored.then_some(WsEvent::ReactionAdded {
-                server,
-                channel_id,
-                dm_id,
-                dm_users,
+                at: crate::ws::At { server, channel_id, dm_id, dm_users },
                 message_id,
                 thread_root_id,
                 line,
@@ -157,10 +145,7 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             })
         }
         WsEvent::ReactionRemoved {
-            server,
-            channel_id,
-            dm_id,
-            dm_users,
+            at: crate::ws::At { server, channel_id, dm_id, dm_users },
             message_id,
             thread_root_id,
             line,
@@ -173,10 +158,7 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
                     .await
                     .ok()?;
             (!stored).then_some(WsEvent::ReactionRemoved {
-                server,
-                channel_id,
-                dm_id,
-                dm_users,
+                at: crate::ws::At { server, channel_id, dm_id, dm_users },
                 message_id,
                 thread_root_id,
                 line,
@@ -186,10 +168,7 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             })
         }
         WsEvent::PollUpdated {
-            server: _,
-            channel_id: _,
-            dm_id: _,
-            dm_users: _,
+            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
             message_id,
             thread_root_id: _,
             created_at: _,
@@ -493,10 +472,7 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
                 payload,
             }),
         WsEvent::Typing {
-            server: _,
-            channel_id: _,
-            dm_id: _,
-            dm_users: _,
+            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
             scope: _,
             username: _,
             display_name: _,
@@ -512,10 +488,7 @@ async fn repost_event(state: &AppState, event: WsEvent) {
             return;
         };
         let WsEvent::Message {
-            server,
-            channel_id,
-            dm_id,
-            dm_users,
+            at: crate::ws::At { server, channel_id, dm_id, dm_users },
             message,
         } = &ev
         else {
@@ -524,10 +497,7 @@ async fn repost_event(state: &AppState, event: WsEvent) {
         };
         let id = message.id;
         let deleted = WsEvent::MessageDeleted {
-            server: server.clone(),
-            channel_id: *channel_id,
-            dm_id: *dm_id,
-            dm_users: dm_users.clone(),
+            at: crate::ws::At { server: server.clone(), channel_id: *channel_id, dm_id: *dm_id, dm_users: dm_users.clone() },
             id,
             thread_root_id: message.thread_root_id,
             notice: Some(crate::api::access::is_membership_notice(&message.kind)),

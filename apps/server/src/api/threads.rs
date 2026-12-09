@@ -910,9 +910,7 @@ mod tests {
             );
             let gone = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|ev| match ev {
                 crate::ws::WsEvent::MessagesDeleted {
-                    server,
-                    dm_id,
-                    dm_users,
+                    at: crate::ws::At { server, dm_id, dm_users, .. },
                     thread_root_id,
                     ids,
                     ..

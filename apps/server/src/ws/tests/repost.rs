@@ -7,10 +7,7 @@ use crate::ws::repost::repost;
 
 fn in_channel(channel_id: i64, message: Message) -> WsEvent {
     WsEvent::Message {
-        server: Some("rchat".to_string()),
-        channel_id: Some(channel_id),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(channel_id), dm_id: None, dm_users: None },
         message: Box::new(message),
     }
 }
@@ -145,7 +142,7 @@ async fn reposts_are_checked_against_the_database() {
             WsEvent::VoiceState {
                 channel_id, users, ..
             } => format!("voice {channel_id} {users:?}"),
-            WsEvent::VoiceEnded { dm_users, .. } => format!("voice ended {dm_users:?}"),
+            WsEvent::VoiceEnded { at: crate::ws::At { dm_users, .. }, .. } => format!("voice ended {dm_users:?}"),
             WsEvent::UserUpdated { user, scope: _ } => format!("user {}", user.display_name),
             WsEvent::Banned { username } => format!("banned {username}"),
             WsEvent::PresenceChanged {

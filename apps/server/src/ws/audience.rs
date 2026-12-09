@@ -35,10 +35,7 @@ fn in_channel(server: &str, channel: i64) -> Audience<'_> {
 pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
     match ev {
         WsEvent::Message {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
+            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
             message: _,
         } => scoped(server, channel_id),
         WsEvent::MessageUpdated {
@@ -48,19 +45,13 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             dm_users: _,
         } => scoped(server, channel_id),
         WsEvent::MessageDeleted {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
+            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
             id: _,
             thread_root_id: _,
             notice: _,
         } => scoped(server, channel_id),
         WsEvent::MessagesDeleted {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
+            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
             thread_root_id: _,
             ids: _,
             created: _,
@@ -83,10 +74,7 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             banner: _,
         } => scoped(server, channel_id),
         WsEvent::ReactionAdded {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
+            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
             message_id: _,
             thread_root_id: _,
             line: _,
@@ -95,10 +83,7 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             count: _,
         }
         | WsEvent::ReactionRemoved {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
+            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
             message_id: _,
             thread_root_id: _,
             line: _,
@@ -107,10 +92,7 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             count: _,
         }
         | WsEvent::PollUpdated {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
+            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
             message_id: _,
             thread_root_id: _,
             created_at: _,
@@ -175,17 +157,11 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             screen: _,
         } => in_channel(server, *channel_id),
         WsEvent::VoiceEnded {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
+            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
             reason: _,
         } => scoped(server, channel_id),
         WsEvent::Typing {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
+            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
             scope: _,
             username: _,
             display_name: _,

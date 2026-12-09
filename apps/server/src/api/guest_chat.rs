@@ -167,10 +167,7 @@ pub(crate) async fn post(
         .await?
         .ok_or_else(not_found)?;
     state.hub.broadcast(WsEvent::Message {
-        server: Some(server.into()),
-        channel_id: Some(id),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some(server.into()), channel_id: Some(id), dm_id: None, dm_users: None },
         message: Box::new(partial_quote(message.clone())),
     });
     super::push::message(&state, &message).await;

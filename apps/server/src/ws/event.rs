@@ -136,10 +136,8 @@ pub struct At {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsEvent {
     Message {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message: Box<Message>,
     },
     MessageUpdated {
@@ -154,10 +152,8 @@ pub enum WsEvent {
         dm_users: Vec<String>,
     },
     MessageDeleted {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         id: i64,
         thread_root_id: Option<i64>,
         /// A `join` or `leave` message, which outsiders of a server that keeps its members to
@@ -170,10 +166,8 @@ pub enum WsEvent {
     /// delete; ids only. A viewer without read history of some of them gets only the ids it
     /// could read (`created` is routing only).
     MessagesDeleted {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         thread_root_id: Option<i64>,
         ids: Vec<i64>,
         #[serde(default, skip_serializing_if = "routing_only")]
@@ -219,10 +213,8 @@ pub enum WsEvent {
         id: i64,
     },
     ReactionAdded {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message_id: i64,
         #[serde(default, skip_serializing_if = "absent_or_client")]
         #[schema(ignore)]
@@ -233,10 +225,8 @@ pub enum WsEvent {
         count: i64,
     },
     ReactionRemoved {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message_id: i64,
         #[serde(default, skip_serializing_if = "absent_or_client")]
         #[schema(ignore)]
@@ -247,10 +237,8 @@ pub enum WsEvent {
         count: i64,
     },
     PollUpdated {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message_id: i64,
         thread_root_id: Option<i64>,
         created_at: i64,
@@ -611,10 +599,8 @@ pub enum WsEvent {
         payload: serde_json::Value,
     },
     VoiceEnded {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         reason: String,
     },
     Error {
@@ -969,10 +955,8 @@ pub enum WsEvent {
     /// Someone is typing in `scope` (`c{channel}`, `t{root}` or `d{dm}`) until `until` (unix
     /// seconds), or stopped when `until` is 0. Never sent to the typer's own connections.
     Typing {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         scope: String,
         username: String,
         display_name: String,
@@ -981,6 +965,29 @@ pub enum WsEvent {
 }
 
 impl WsEvent {
+    /// The place of the message, voice session or typing an event is about, for the events that
+    /// carry one.
+    pub fn at(&self) -> Option<&At> {
+        match self {
+            WsEvent::Message { at, .. }
+            | WsEvent::MessageDeleted { at, .. }
+            | WsEvent::MessagesDeleted { at, .. }
+            | WsEvent::MediaRemoved { at, .. }
+            | WsEvent::EmbedsResolved { at, .. }
+            | WsEvent::EmbedsRemoved { at, .. }
+            | WsEvent::E2eeAnnotation { at, .. }
+            | WsEvent::E2eeAnnotationRemoved { at, .. }
+            | WsEvent::ReactionAdded { at, .. }
+            | WsEvent::ReactionRemoved { at, .. }
+            | WsEvent::PollUpdated { at, .. }
+            | WsEvent::MessagePinned { at, .. }
+            | WsEvent::MessageUnpinned { at, .. }
+            | WsEvent::VoiceEnded { at, .. }
+            | WsEvent::Typing { at, .. } => Some(at),
+            _ => None,
+        }
+    }
+
     /// Only connections that announced `e2ee1` get it.
     pub fn needs_e2ee(&self) -> bool {
         matches!(

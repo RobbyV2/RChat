@@ -20,10 +20,7 @@ fn typing_event(place: &TypingPlace, scope: &str, username: &str, until: i64) ->
         display_name,
     } = place.clone();
     WsEvent::Typing {
-        server,
-        channel_id,
-        dm_id,
-        dm_users,
+        at: crate::ws::At { server, channel_id, dm_id, dm_users },
         scope: scope.to_string(),
         username: username.to_string(),
         display_name,

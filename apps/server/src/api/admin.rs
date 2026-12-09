@@ -2595,10 +2595,7 @@ pub(crate) async fn delete_message(
         msg.dm_users().map(<[String]>::to_vec),
     );
     state.hub.broadcast(WsEvent::MessageDeleted {
-        server,
-        channel_id,
-        dm_id,
-        dm_users,
+        at: crate::ws::At { server, channel_id, dm_id, dm_users },
         id,
         thread_root_id,
         notice: Some(crate::api::access::is_membership_notice(&kind)),

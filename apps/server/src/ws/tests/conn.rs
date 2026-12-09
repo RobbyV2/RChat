@@ -36,10 +36,7 @@ async fn an_overflowed_inbox_drops_stale_events_and_resyncs() {
         username: s("alice"),
     });
     let filler = |id| WsEvent::MessageDeleted {
-        server: Some(s("club")),
-        channel_id: Some(1),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some(s("club")), channel_id: Some(1), dm_id: None, dm_users: None },
         id,
         thread_root_id: None,
         notice: Some(false),

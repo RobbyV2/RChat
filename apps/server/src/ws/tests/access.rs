@@ -80,10 +80,7 @@ async fn failed_reauthorization_holds_back_scoped_events() {
         server: lite("elsewhere"),
     };
     let dm = WsEvent::Message {
-        server: None,
-        channel_id: None,
-        dm_id: Some(2),
-        dm_users: Some(vec![s("alice"), s("bob")]),
+        at: crate::ws::At { server: None, channel_id: None, dm_id: Some(2), dm_users: Some(vec![s("alice"), s("bob")]) },
         message: Box::new(message()),
     };
     let kicked = WsEvent::MemberKicked {
@@ -196,10 +193,7 @@ async fn reused_name_is_rechecked() {
         Some(true)
     );
     let secret = WsEvent::Message {
-        server: Some(s("a")),
-        channel_id: Some(fresh),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some(s("a")), channel_id: Some(fresh), dm_id: None, dm_users: None },
         message: Box::new(message()),
     };
     assert_eq!(
@@ -422,10 +416,7 @@ async fn a_ban_drops_live_subscriptions() {
     let (state, path) = crate::api::test_util::temp_state("ws_ban_drops_subs").await;
     let conn = state.hub.next_conn();
     let post = |server: &str| WsEvent::Message {
-        server: Some(s(server)),
-        channel_id: Some(7),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some(s(server)), channel_id: Some(7), dm_id: None, dm_users: None },
         message: Box::new(Message {
             created_at: now(),
             ..message()
@@ -646,10 +637,7 @@ async fn token_recheck_fails_closed() {
             .await
     );
     let dm = WsEvent::Message {
-        server: None,
-        channel_id: None,
-        dm_id: Some(2),
-        dm_users: Some(vec![s("tia"), s("bob")]),
+        at: crate::ws::At { server: None, channel_id: None, dm_id: Some(2), dm_users: Some(vec![s("tia"), s("bob")]) },
         message: Box::new(message()),
     };
     let scoped = [
@@ -879,10 +867,7 @@ async fn a_joining_change_drops_subscriptions_to_servers_it_closed() {
 /// A message of `kind` by `username` in a channel of `server`, as it is broadcast.
 fn posted(server: &str, kind: &str, username: &str) -> WsEvent {
     WsEvent::Message {
-        server: Some(s(server)),
-        channel_id: Some(1),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some(s(server)), channel_id: Some(1), dm_id: None, dm_users: None },
         message: Box::new(Message {
             channel_id: Some(1),
             dm_id: None,

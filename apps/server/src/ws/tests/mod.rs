@@ -267,10 +267,7 @@ async fn peek_world(name: &str) -> (AppState, std::path::PathBuf, i64, i64) {
 
 fn post_in(server: &str, cid: i64) -> WsEvent {
     WsEvent::Message {
-        server: Some(s(server)),
-        channel_id: Some(cid),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some(s(server)), channel_id: Some(cid), dm_id: None, dm_users: None },
         message: Box::new(message()),
     }
 }

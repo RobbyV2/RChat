@@ -82,10 +82,7 @@ async fn typing_follows_the_send_gate() {
     let shown = |evs: Vec<WsEvent>| match evs.as_slice() {
         [
             WsEvent::Typing {
-                server,
-                channel_id,
-                dm_id,
-                dm_users,
+                at: crate::ws::At { server, channel_id, dm_id, dm_users },
                 scope: _,
                 username,
                 display_name,
@@ -249,10 +246,7 @@ async fn typing_follows_the_send_gate() {
 #[test]
 fn typing_skips_the_typer_and_strangers() {
     let typing = |server: Option<&str>, dm_users: Option<Vec<String>>| WsEvent::Typing {
-        server: server.map(s),
-        channel_id: server.map(|_| 3),
-        dm_id: dm_users.as_ref().map(|_| 4),
-        dm_users,
+        at: crate::ws::At { server: server.map(s), channel_id: server.map(|_| 3), dm_id: dm_users.as_ref().map(|_| 4), dm_users },
         scope: s("c3"),
         username: s("bob"),
         display_name: s("Bob"),
@@ -277,7 +271,7 @@ fn typing_skips_the_typer_and_strangers() {
     let wire = to_bus_json(&dm).expect("bus json");
     assert!(matches!(
         serde_json::from_str::<WsEvent>(&wire),
-        Ok(WsEvent::Typing { dm_users: Some(users), until: 9, .. }) if users.len() == 2
+        Ok(WsEvent::Typing { at: crate::ws::At { dm_users: Some(users), .. }, until: 9, .. }) if users.len() == 2
     ));
     assert_eq!(
         crate::fanout::route(&dm),

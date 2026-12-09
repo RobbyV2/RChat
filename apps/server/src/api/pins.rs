@@ -182,10 +182,7 @@ pub(crate) async fn pin_as(
             crate::api::dms::reopen_for(state, id, by, users).await;
         }
         state.hub.broadcast(WsEvent::Message {
-            server: server.clone(),
-            channel_id,
-            dm_id,
-            dm_users: dm_users.clone(),
+            at: crate::ws::At { server: server.clone(), channel_id, dm_id, dm_users: dm_users.clone() },
             message: Box::new(row),
         });
     }

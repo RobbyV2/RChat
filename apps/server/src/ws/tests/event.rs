@@ -269,6 +269,8 @@ fn a_place_keeps_its_fields_beside_the_event_fields() {
         wire,
         r#"{"type":"message_unpinned","server":"rchat","channel_id":4,"dm_id":null,"dm_users":null,"message_id":9}"#
     );
+    assert_eq!(unpinned.at(), Some(&at));
+    assert!(WsEvent::TokensRevoked { username: "bob".to_string() }.at().is_none());
     let back: WsEvent = serde_json::from_str(&wire).expect("reads its own bytes");
     assert!(matches!(
         back,

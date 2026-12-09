@@ -108,10 +108,7 @@ async fn bulk_deletes_reach_viewers_with_only_the_ids_they_could_read() {
         .await
         .unwrap();
     let ev = |ids: Vec<i64>, created: Vec<i64>| WsEvent::MessagesDeleted {
-        server: Some("rchat".to_string()),
-        channel_id: Some(cid),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(cid), dm_id: None, dm_users: None },
         thread_root_id: None,
         ids,
         created,
@@ -148,10 +145,7 @@ async fn bulk_deletes_reach_viewers_with_only_the_ids_they_could_read() {
             .contains(r#""created":[700,600,100]"#)
     );
     let dm = WsEvent::MessagesDeleted {
-        server: None,
-        channel_id: None,
-        dm_id: Some(1),
-        dm_users: Some(vec!["bob".to_string(), "erin".to_string()]),
+        at: crate::ws::At { server: None, channel_id: None, dm_id: Some(1), dm_users: Some(vec!["bob".to_string(), "erin".to_string()]) },
         thread_root_id: None,
         ids: vec![5],
         created: vec![1],

@@ -269,7 +269,7 @@ impl Seat<'_> {
             .is_some_and(|(s, c)| s == self.server && c == self.channel);
         let ended = matches!(
             ev,
-            WsEvent::VoiceEnded { channel_id: Some(id), dm_users, .. }
+            WsEvent::VoiceEnded { at: crate::ws::At { channel_id: Some(id), dm_users, .. }, .. }
                 if *id == self.channel
                     && dm_users.as_ref().is_none_or(|users| users.iter().any(|u| u == self.name))
         );

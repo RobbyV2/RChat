@@ -276,10 +276,7 @@ async fn delete_older(
     crate::api::pings::announce_counts(run.state, pinged).await;
     let (ids, created) = gone.into_iter().unzip();
     run.state.hub.broadcast(WsEvent::MessagesDeleted {
-        server: Some(run.server.to_string()),
-        channel_id: Some(id),
-        dm_id: None,
-        dm_users: None,
+        at: crate::ws::At { server: Some(run.server.to_string()), channel_id: Some(id), dm_id: None, dm_users: None },
         thread_root_id: None,
         ids,
         created,
