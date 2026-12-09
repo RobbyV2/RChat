@@ -222,8 +222,7 @@ export class Sender {
     this.error = error
     for (const w of [...this.waits.values()]) w.settle(RESTART)
     this.open()
-    for (const g of this.grants.values()) void this.deps.revoke(g.origin, g.username, g.id).catch(() => {})
-    this.grants.clear()
+    void this.revokeLeft()
     this.changed()
   }
 
@@ -263,6 +262,13 @@ export class Sender {
       await this.account(a, p, done)
     }
     await this.say({ kind: 'done' })
+    await this.revokeLeft()
+  }
+
+  private async revokeLeft() {
+    const left = [...this.grants.values()]
+    this.grants.clear()
+    await Promise.all(left.map(g => this.deps.revoke(g.origin, g.username, g.id).catch(() => {})))
   }
 
   private settle(id: string, state: ResultState, reason?: string | null) {
@@ -316,7 +322,10 @@ export class Sender {
       const answered = this.wait(part)
       await this.say({ kind: 'account', part, id: granted.id, grant: granted.grant })
       const r = (await answered) as Extract<Frame, { kind: 'result' }>
-      if (r.state === 'done' || r.state === 'already') this.grants.delete(part)
+      // A grant the new device did not sign in with is of no use: it is revoked now.
+      this.grants.delete(part)
+      if (r.state !== 'done')
+        await this.deps.revoke(a.origin, a.username, granted.id).catch(() => {})
       this.settle(part, r.state, r.state === 'refused' ? SIGN_IN_YOURSELF : r.reason)
       if (r.state === 'refused' || r.state === 'skipped') return skipRest(NEEDS_ACCOUNT)
     }

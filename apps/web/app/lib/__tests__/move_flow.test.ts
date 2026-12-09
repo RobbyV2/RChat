@@ -217,6 +217,7 @@ describe('a move between two devices', () => {
     expect(await running).toBe('done')
     const item = w.sender.items.find(i => i.id === accountPart(A, 'ana'))
     expect([item?.state, item?.reason]).toEqual(['refused', 'Sign in yourself'])
+    expect(w.revoked).toEqual(['g1'])
     expect(states(w, 'sender')[`config ${B} ana`]).toBe('done')
   })
 

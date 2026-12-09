@@ -2330,9 +2330,16 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         throw new Error('Sign in with the saved username for this link.')
       const limit = accountAdmission(client.book.getState(), home.origin, username)
       if (limit) throw new Error(limit)
+      const revoke = issuedTokenCleanup()
       const response = await api.moveIn(grant, sig)
-      if (mark !== sessionMark()) throw new Ended('The session ended')
-      if (response.user.username !== username) throw new Error('That grant is for another account')
+      if (mark !== sessionMark()) {
+        revoke(Secret.of(response.token))
+        throw new Ended('The session ended')
+      }
+      if (response.user.username.toLowerCase() !== username.toLowerCase()) {
+        revoke(Secret.of(response.token))
+        throw new Error('That grant is for another account')
+      }
       await enter(response)
     },
 
