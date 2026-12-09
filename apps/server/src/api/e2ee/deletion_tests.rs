@@ -55,7 +55,7 @@ async fn account_deletion_keeps_tombstones() {
         .await
         .expect("challenge");
     let mut tx = db.begin().await.expect("begin");
-    let hidden = hide_user_in(&mut tx, "alice", PurgeKind::User)
+    let hidden = hide_user_in(&mut tx, "alice", PurgeKind::User, state.clock.unix())
         .await
         .expect("hide");
     tx.commit().await.expect("commit");
@@ -84,7 +84,7 @@ async fn driver_account_deletion_removes_every_leaf() {
     let (state, path, alice, bob, gid, _dm) = pair("e2ee_deletion_leaves").await;
     let db = &state.db;
     let mut tx = db.begin().await.expect("begin");
-    let hidden = hide_user_in(&mut tx, "bob", PurgeKind::User)
+    let hidden = hide_user_in(&mut tx, "bob", PurgeKind::User, state.clock.unix())
         .await
         .expect("hide");
     tx.commit().await.expect("commit");

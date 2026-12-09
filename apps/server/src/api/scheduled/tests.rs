@@ -1257,7 +1257,7 @@ async fn account_deletion_and_bans_drop_scheduled_rows() {
     .await
     .expect("bob");
     let mut tx = db.begin().await.expect("tx");
-    crate::api::admin::ban_in(&mut tx, "alice")
+    crate::api::admin::ban_in(&mut tx, "alice", state.clock.unix())
         .await
         .expect("ban");
     tx.commit().await.expect("commit");

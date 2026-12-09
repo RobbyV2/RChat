@@ -456,7 +456,7 @@ async fn an_account_purge_and_a_server_deletion_take_the_onboarding_rows() {
         exec(db, &sql).await;
     }
     let mut tx = db.begin().await.expect("begin");
-    crate::api::admin::hide_user_in(&mut tx, "bob", crate::api::admin::PurgeKind::User)
+    crate::api::admin::hide_user_in(&mut tx, "bob", crate::api::admin::PurgeKind::User, w.state.clock.unix())
         .await
         .expect("hide");
     tx.commit().await.expect("commit");

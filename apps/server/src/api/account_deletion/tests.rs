@@ -296,7 +296,7 @@ async fn hiding_an_account_removes_its_p2p_rows_and_takes_over_its_own_deletion(
         }
         assert_eq!(ask(&state, "alice", T).await, Ok(T + GRACE_SECS));
         let mut tx = db.begin().await.expect("begin");
-        let hidden = hide_user_in(&mut tx, "alice", PurgeKind::Ban)
+        let hidden = hide_user_in(&mut tx, "alice", PurgeKind::Ban, state.clock.unix())
             .await
             .expect("hide");
         tx.commit().await.expect("commit");

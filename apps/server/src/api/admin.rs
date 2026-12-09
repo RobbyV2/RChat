@@ -24,7 +24,9 @@ use crate::api::{
     STRICT_FILE_NAMES, ServerSummaryLite, UserRef, brand, check_profanity, decode_cursor,
     encode_cursor, ok, reports, upload_expiry,
 };
-use crate::db::{AvatarKind, Db, User, get_user, now, purge_messages, recount_members, user_row};
+#[cfg(test)]
+use crate::db::now;
+use crate::db::{AvatarKind, Db, User, get_user, purge_messages, recount_members, user_row};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -1693,6 +1695,7 @@ async fn note_purge(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     kind: PurgeKind,
     key: &str,
+    created_at: i64,
     claimed_at: i64,
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -1700,7 +1703,7 @@ async fn note_purge(
     )
     .bind(kind.tag())
     .bind(key)
-    .bind(now())
+    .bind(created_at)
     .bind(claimed_at)
     .execute(&mut **tx)
     .await
@@ -1731,7 +1734,7 @@ impl RemovedServer {
 
 pub(crate) async fn remove_server(state: &AppState, name: &str) -> Result<bool, ApiError> {
     let mut tx = state.db.begin().await?;
-    let Some(removed) = remove_server_in(&mut tx, name).await? else {
+    let Some(removed) = remove_server_in(&mut tx, name, state.clock.unix()).await? else {
         return Ok(false);
     };
     tx.commit().await?;
@@ -1744,6 +1747,7 @@ pub(crate) async fn remove_server(state: &AppState, name: &str) -> Result<bool, 
 pub(crate) async fn remove_server_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     name: &str,
+    at: i64,
 ) -> Result<Option<RemovedServer>, ApiError> {
     let hidden = sqlx::query("UPDATE servers SET password_hash = $1 WHERE name = $2 AND COALESCE(password_hash, '') <> $1")
         .bind(PURGING_HASH)
@@ -1779,7 +1783,7 @@ pub(crate) async fn remove_server_in(
             .await?
             .rows_affected()
             > 0;
-    note_purge(tx, PurgeKind::Server, name, now()).await?;
+    note_purge(tx, PurgeKind::Server, name, at, at).await?;
     Ok(Some(RemovedServer {
         name: name.to_string(),
         builtin_gone,
@@ -1872,7 +1876,7 @@ pub(crate) async fn hide_user_rows(
     kind: PurgeKind,
 ) -> Result<Option<Vec<String>>, ApiError> {
     let mut tx = state.db.begin().await?;
-    let hidden = hide_user_in(&mut tx, key, kind).await?;
+    let hidden = hide_user_in(&mut tx, key, kind, state.clock.unix()).await?;
     tx.commit().await?;
     hidden.recount(state).await;
     Ok(hidden.servers)
@@ -1883,6 +1887,7 @@ pub(crate) async fn hide_user_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     key: &str,
     kind: PurgeKind,
+    at: i64,
 ) -> Result<HiddenUser, ApiError> {
     let hidden = sqlx::query(
         "UPDATE users SET password_hash = $1 WHERE username = $2 AND password_hash <> $1",
@@ -1923,13 +1928,13 @@ pub(crate) async fn hide_user_in(
     }
     let servers = member_servers(tx, key).await?;
     let p2p = crate::db::p2p_counts(tx, key).await?;
-    forget_links(tx, key, now()).await?;
+    forget_links(tx, key, at).await?;
     if kind == PurgeKind::Ban {
         crate::db::ban_name(tx, key).await?;
     }
-    let e2ee = crate::e2ee::sessions::revoke_all(tx, key, "deleted", now()).await?;
+    let e2ee = crate::e2ee::sessions::revoke_all(tx, key, "deleted", at).await?;
     account_deletion::cancel_in(tx, key).await?;
-    note_purge(tx, kind, key, now()).await?;
+    note_purge(tx, kind, key, at, at).await?;
     Ok(HiddenUser {
         key: key.to_string(),
         kind,
@@ -1944,8 +1949,9 @@ pub(crate) async fn hide_user_in(
 pub(crate) async fn ban_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     key: &str,
+    at: i64,
 ) -> Result<HiddenUser, ApiError> {
-    hide_user_in(tx, key, PurgeKind::Ban).await
+    hide_user_in(tx, key, PurgeKind::Ban, at).await
 }
 
 /// Hides the account `key` for the site admin `admin`, noting in the same transaction what its
@@ -1957,7 +1963,7 @@ async fn hide_user(
     kind: PurgeKind,
 ) -> Result<(), ApiError> {
     let mut tx = state.db.begin().await?;
-    let hidden = hide_user_in(&mut tx, key, kind).await?;
+    let hidden = hide_user_in(&mut tx, key, kind, state.clock.unix()).await?;
     if hidden.starts_purge() {
         staff_audit::p2p_purge_in(&mut tx, admin, key, hidden.p2p_held(), state.clock.unix())
             .await?;
@@ -2096,7 +2102,7 @@ async fn run_purge(state: &AppState, kind: PurgeKind, key: &str) -> sqlx::Result
                         row.as_ref().map(|u| u.created_at),
                     )
                     .await?;
-                    drop_user_rows(&state.db, &mut tx, key).await?;
+                    drop_user_rows(&state.db, &mut tx, key, state.clock.unix()).await?;
                     Some((gone, polls))
                 }
                 false => None,
@@ -2231,7 +2237,7 @@ async fn begin_own(state: &AppState, key: &str) -> Result<bool, ApiError> {
         tx.commit().await?;
         return Ok(false);
     }
-    let hidden = hide_user_in(&mut tx, key, PurgeKind::User).await?;
+    let hidden = hide_user_in(&mut tx, key, PurgeKind::User, state.clock.unix()).await?;
     tx.commit().await?;
     hidden.recount(state).await;
     hidden.devices_gone(state).await;
@@ -2335,9 +2341,10 @@ async fn drop_user_rows(
     db: &Db,
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     key: &str,
+    at: i64,
 ) -> sqlx::Result<()> {
-    crate::e2ee::sessions::purge(tx, key, now()).await?;
-    forget_links(tx, key, now()).await?;
+    crate::e2ee::sessions::purge(tx, key, at).await?;
+    forget_links(tx, key, at).await?;
     for sql in [
         "DELETE FROM messages WHERE author = $1",
         "UPDATE messages SET fwd_author = NULL WHERE fwd_author = $1",
@@ -3302,7 +3309,7 @@ mod tests {
             .execute(&mut *tx)
             .await
             .expect("members");
-        note_purge(&mut tx, PurgeKind::Server, "club", 0)
+        note_purge(&mut tx, PurgeKind::Server, "club", state.clock.unix(), 0)
             .await
             .expect("note");
         tx.commit().await.expect("commit");

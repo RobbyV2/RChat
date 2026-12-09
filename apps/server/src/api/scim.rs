@@ -528,8 +528,13 @@ async fn delete(State(state): State<AppState>, Path(id): Path<String>) -> Result
         .delete
     {
         ScimDelete::Delete => {
-            let hidden =
-                admin::hide_user_in(&mut tx, &user.username, admin::PurgeKind::User).await?;
+            let hidden = admin::hide_user_in(
+                &mut tx,
+                &user.username,
+                admin::PurgeKind::User,
+                state.clock.unix(),
+            )
+            .await?;
             tx.commit().await?;
             hidden.finish(&state).await;
         }

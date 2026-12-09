@@ -1492,7 +1492,7 @@ impl Deed {
         use crate::api::{admin, instance_audit};
         match self {
             Deed::DeleteServer { server } => {
-                let removed = admin::remove_server_in(tx, &server)
+                let removed = admin::remove_server_in(tx, &server, t)
                     .await?
                     .ok_or_else(server_gone)?;
                 let about = json!({ "report": report });
@@ -1501,7 +1501,7 @@ impl Deed {
                 Ok(Done::Server(removed))
             }
             Deed::BanOwner { server, who } => {
-                let hidden = admin::ban_in(tx, &who).await?;
+                let hidden = admin::ban_in(tx, &who, t).await?;
                 if hidden.changed {
                     let about = json!({ "report": report, "server": server });
                     instance_audit::record_in(tx, actor, "user.ban", Some(&who), about, t).await?;

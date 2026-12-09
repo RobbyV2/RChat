@@ -352,7 +352,7 @@ async fn new_accounts_follow_the_rules_of_sign_up() {
         );
         NewUser::plain("mallory").at(2).add(&state.db).await;
         let mut tx = state.db.begin().await.expect("begin");
-        ban_in(&mut tx, "mallory").await.expect("ban");
+        ban_in(&mut tx, "mallory", state.clock.unix()).await.expect("ban");
         tx.commit().await.expect("commit");
         finish_purge(&state, PurgeKind::Ban, "mallory")
             .await
