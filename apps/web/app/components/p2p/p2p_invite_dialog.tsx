@@ -1,4 +1,6 @@
 'use client'
+
+import { codeAreaCls } from '../code_box'
 import { Name, NameArea, NameInput } from '../name'
 import { p2pName, roomName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
@@ -31,7 +33,6 @@ const IP_NOTE =
 // members who can let people in; it expires and can be revoked. Joining with one needs one of
 // those members online.
 
-const areaCls = `${fieldCls} w-full resize-none font-mono text-xs break-all md:text-xs`
 
 function ServerInviteDialogBody({ room, ch = null }: { room: string; ch?: string | null }) {
   const identity = useP2pApp()!
@@ -263,7 +264,7 @@ function ServerNewDialogBody({
                   rows={4}
                   placeholder="Paste an invite code (rci1.…) or a server link (rcl1.…)"
                   aria-label="Invite code or server link"
-                  className={areaCls}
+                  className={codeAreaCls}
                 />
               )}
               <Button onClick={() => setScan(s => !s)} place="self-start">

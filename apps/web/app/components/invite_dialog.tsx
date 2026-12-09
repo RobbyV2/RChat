@@ -1,7 +1,6 @@
 'use client'
 
 import { useContext, useEffect, useState, type ReactNode } from 'react'
-import { Eye } from 'lucide-react'
 import { nameText, serverCalled } from '../lib/names'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import {
@@ -23,11 +22,11 @@ import { useStore } from '../lib/store'
 import { Button, CheckRow } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Name, NameInput, NameSelect } from './name'
-import { CopyButton, QrCode } from './share_code'
+import { CopyButton } from './share_code'
+import { CodeBox } from './code_box'
 import { SettingsSectionVisible } from './settings_section_visible'
 import { Dialog, FieldError, fieldCls } from './ui'
 
-const areaCls = `${fieldCls} w-full resize-none font-mono text-xs break-all md:text-xs`
 
 const expiryText = (ends: number | null, now: number) => {
   if (ends === null) return 'Never expires'
@@ -38,42 +37,8 @@ const expiryText = (ends: number | null, now: number) => {
   return `Expires in ${Math.round(h / 24)} days`
 }
 
-// A P2P code as a QR and a string; in streamer mode both stay hidden until asked for.
-export function CodeBox({ text }: { text: string }) {
-  const streamer = useStore(s => s.streamer)
-  const [shown, setShown] = useState(false)
-  if (streamer && !shown)
-    return (
-      <Button onClick={() => setShown(true)}>
-        <Eye size={16} />
-        Show code
-      </Button>
-    )
-  return (
-    <Stack gap="md" align="start">
-      <div className="w-64 max-w-full">
-        <QrCode text={text} label="P2P server invite code" size="lg" />
-      </div>
-      <Row gap="2xs" align="start" place="w-full">
-        <textarea
-          readOnly
-          value={text}
-          rows={4}
-          aria-label="Invite code"
-          data-p2p-code
-          onFocus={e => e.currentTarget.select()}
-          className={areaCls}
-        />
-        <CopyButton text={text} label="Copy invite code" />
-      </Row>
-      <p className="text-xs text-on-surface-variant">
-        Anyone with this code can join while it is valid. Share it privately, not in an instance
-        channel or DM: the instance would see it. A revoked code may still work until every member
-        who can let people in has synced.
-      </p>
-    </Stack>
-  )
-}
+const INVITE_CODE_NOTE =
+  'Anyone with this code can join while it is valid. Share it privately, not in an instance channel or DM: the instance would see it. A revoked code may still work until every member who can let people in has synced.'
 
 // A new link of a hosted server, with a button that copies it.
 function LinkBox({ url }: { url: string }) {
@@ -95,7 +60,11 @@ function LinkBox({ url }: { url: string }) {
 }
 
 const MadeBox = ({ made }: { made: Made }) =>
-  made.kind === 'code' ? <CodeBox text={made.text} /> : <LinkBox url={made.url} />
+  made.kind === 'code' ? (
+    <CodeBox text={made.text} what="invite">
+      {INVITE_CODE_NOTE}
+    </CodeBox>
+  ) : <LinkBox url={made.url} />
 
 function InviteLine({ row, now, onRevoke }: { row: InviteRow; now: number; onRevoke: () => void }) {
   const [open, setOpen] = useState(false)

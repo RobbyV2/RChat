@@ -1,4 +1,6 @@
 'use client'
+
+import { codeAreaCls } from './code_box'
 import { ask, asked, sendTo } from '../lib/asks'
 import { instanceName, accountLabel } from '../lib/names'
 import { Name } from './name'
@@ -77,7 +79,6 @@ import { useInstanceLabel } from './instance_badge'
 import { time } from '../lib/platform/time'
 import { exportPersonalNotes, noteBook } from '../lib/personal_notes'
 
-const areaCls = `${fieldCls} w-full resize-none font-mono text-xs break-all md:text-xs`
 
 // A secret stays covered until pressed, so it never shows by accident: in streamer mode always,
 // and outside it too when `always`. Copy and share buttons next to it still work.
@@ -490,7 +491,7 @@ function ExportBlock({
                 value={text}
                 aria-label="Config string"
                 onFocus={e => e.currentTarget.select()}
-                className={areaCls}
+                className={codeAreaCls}
               />
             </StreamerCover>
             <CopyButton text={text} label="Copy config string" />
@@ -835,7 +836,7 @@ function ImportBlock() {
           setResult(null)
           setError(null)
         }}
-        className={areaCls}
+        className={codeAreaCls}
       />
       <Row gap="sm" wrap>
         <Button

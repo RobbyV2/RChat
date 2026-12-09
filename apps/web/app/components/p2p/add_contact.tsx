@@ -9,51 +9,24 @@ import { withP2pIdentity } from '../../lib/client/p2p_react'
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
 import { useEffect, useState } from 'react'
-import { Eye } from 'lucide-react'
-import { useStore } from '../../lib/store'
 
 import { looksLikeCard, type Card } from '../../lib/p2p/card'
 import { fingerprint } from '../../lib/p2p/keys'
-import { CopyButton, QrCode } from '../share_code'
+import { CodeBox, codeAreaCls } from '../code_box'
 import { Dialog, FieldError, fieldCls } from '../ui'
 import { KeyAvatar } from './p2p_badge'
 import { QrScan } from './qr_scan'
 
-const areaCls = `${fieldCls} w-full resize-none font-mono text-xs break-all md:text-xs`
 
 // Our contact code as a QR and a string. In streamer mode both stay hidden until asked for.
 function MyCodeBody() {
   const card = useP2p(s => s.card)
-  const streamer = useStore(s => s.streamer)
-  const [shown, setShown] = useState(false)
   if (!card) return <p className="text-sm text-on-surface-variant">Preparing your code…</p>
-  if (streamer && !shown)
-    return (
-      <Button onClick={() => setShown(true)}>
-        <Eye size={16} />
-        Show code
-      </Button>
-    )
   return (
-    <Stack gap="md" align="start">
-      <QrCode text={card} label="Your P2P contact code" size="lg" />
-      <Row gap="2xs" align="start" place="w-full">
-        <textarea
-          readOnly
-          value={card}
-          rows={4}
-          aria-label="Your P2P contact code"
-          data-p2p-card
-          onFocus={e => e.currentTarget.select()}
-          className={areaCls}
-        />
-        <CopyButton text={card} label="Copy contact code" />
-      </Row>
-      <p className="text-xs text-on-surface-variant">
-        Anyone with this code can send you a contact request. Share it only with people you want to
-        hear from.
-      </p>
-    </Stack>
+    <CodeBox text={card} what="contact">
+      Anyone with this code can send you a contact request. Share it only with people you want to
+      hear from.
+    </CodeBox>
   )
 }
 
@@ -178,7 +151,7 @@ function AddContactDialogBody({
                   rows={4}
                   placeholder="Paste a contact code (rcp1.…)"
                   aria-label="Contact code"
-                  className={areaCls}
+                  className={codeAreaCls}
                 />
               )}
               <FieldError message={error} />
