@@ -10,6 +10,7 @@ import { time } from '../../lib/platform/time'
 import { useStore } from '../../lib/store'
 import type { AdminConfig, ConfigControl } from '../../lib/types'
 import { Loaded, useLoad } from '../loaded'
+import { ops } from '../../lib/api/gen'
 
 // The server's config view, while the admin page is open.
 export const useConfigStore = accountBoundStore<AccountConfig>(account => account.adminConfig)
@@ -31,7 +32,7 @@ const loadConfig = (account: AccountSession) => {
   asked.set(account, turn)
   const mark = account.lifetime.sessionMark()
   const current = () => asked.get(account) === turn && mark === account.lifetime.sessionMark()
-  void sendTo(account, ask.adminConfig()).then(
+  void sendTo(account, ask.call(ops.admin_config, {})).then(
     config => {
       if (current()) account.adminConfig.setState({ config, trouble: null })
     },

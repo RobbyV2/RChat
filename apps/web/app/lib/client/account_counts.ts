@@ -16,6 +16,7 @@ import { time } from '../platform/time'
 import { loaded, onRulesReady } from '../perms'
 import { loadPermissionRules } from '../perms_load'
 import { anything, int, jsonOr, obj, opt, record, union, type Schema } from '../schema'
+import { ops } from '../api/gen'
 
 interface Counts {
   incoming: number
@@ -222,7 +223,7 @@ export function createAccountCounts(account: AccountSession) {
     const summary = record('friend_summary')
     try {
       const [{ items, more }, friends] = await Promise.all([
-        api.getUnreads(),
+        api.call(ops.unreads, {}),
         api.friendSummary().then(
           found => {
             summary.came()

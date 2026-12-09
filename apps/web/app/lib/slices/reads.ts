@@ -48,6 +48,7 @@ import type { Cancel } from '../clock'
 import { ownWork, persistently } from '../own_loads'
 import { markUnreadFrom, unreadHolds } from '../mark_unread'
 import { isNotice } from '../system_messages'
+import { ops } from '../api/gen'
 
 export interface ReadsDeps {
   acct: AccountSession
@@ -161,7 +162,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
     const at = sessionMark()
     unreadsLoading += 1
     unreadsReady = api
-      .getUnreads(at)
+      .call(ops.unreads, { signal: at })
       .then(({ items, more }) => {
         if (at !== sessionMark()) return
         unreadsMore = more
@@ -380,7 +381,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
         }
       })
       const at = sessionMark()
-      void persistently(acct.time, () => api.markUnread(m.id), {
+      void persistently(acct.time, () => api.call(ops.mark_unread, { body: { from: m.id } }), {
         live: () => at === sessionMark() && !!get().token,
       }).then(marks.came, error => {
         if (at === sessionMark()) marks.refused(error)

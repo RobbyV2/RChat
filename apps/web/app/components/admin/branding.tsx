@@ -36,6 +36,7 @@ import { Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
 import { useApplyConfig, useControl } from './config_state'
 import { type Said } from '../../lib/names'
+import { ops } from '../../lib/api/gen'
 
 type TextRow = Extract<BrandRow, { kind: 'text' }>
 
@@ -444,14 +445,14 @@ function ImageControl({
       let last: unknown = null
       for (const { kind, image } of made)
         last = await ownerSession.lifetime.live(
-          sendTo(ownerSession, ask.adminPutBrandAsset(kind, image))
+          sendTo(ownerSession, ask.call(ops.admin_put_brand_asset, { path: { kind }, body: image }))
         )
       setBrand(last)
     })
   const remove = () =>
     run(async () => {
       for (const kind of kinds)
-        await ownerSession.lifetime.live(sendTo(ownerSession, ask.adminDeleteBrandAsset(kind)))
+        await ownerSession.lifetime.live(sendTo(ownerSession, ask.call(ops.admin_delete_brand_asset, { path: { kind } })))
       setBrand(await ownerSession.lifetime.live(sendTo(ownerSession, ask.brand())))
     })
   return (

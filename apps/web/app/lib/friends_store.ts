@@ -25,6 +25,7 @@ import type { Friend, FriendRequest, Ping, UserRef, WsEvent } from './types'
 import type { Page } from './lists'
 import { mapWhere } from './window'
 import { setDmFriend } from './dm_list'
+import { ops } from './api/gen'
 
 type SetState = (partial: Partial<RChatState> | ((s: RChatState) => Partial<RChatState>)) => void
 
@@ -180,7 +181,7 @@ export const friendsSlice = (d: FriendsDeps) => {
     if (!until || !get().token) return
     const at = sessionMark()
     const seen = ownWork(set, 'friends_seen')
-    void persistently(acct.time, () => api.friendsSeen(until), {
+    void persistently(acct.time, () => api.call(ops.mark_seen, { body: { pings_until: until } }), {
       live: () => at === sessionMark() && !!get().token,
     }).then(
       () => {
@@ -426,7 +427,7 @@ export const friendsSlice = (d: FriendsDeps) => {
       if (!get().me || get().guest) return
       const at = sessionMark()
       try {
-        const raw = await api.privacy()
+        const raw = await api.call(ops.get_privacy, {})
         if (at === sessionMark()) set({ privacy: parsePrivacy(raw) })
       } catch (e) {
         if (at === sessionMark()) d.fail(e)
@@ -439,7 +440,7 @@ export const friendsSlice = (d: FriendsDeps) => {
         const prev = get().privacy
         if (prev) set({ privacy: { ...prev, ...patch } })
         try {
-          const raw = await live(api.setPrivacy(patch))
+          const raw = await live(api.call(ops.patch_privacy, { body: patch }))
           set({ privacy: parsePrivacy(raw) })
         } catch (e) {
           if (!(e instanceof Ended)) set({ privacy: prev })

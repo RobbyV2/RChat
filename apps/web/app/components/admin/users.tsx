@@ -27,6 +27,7 @@ import {
   useRefreshWhen,
 } from '../loaded'
 import { time } from '../../lib/platform/time'
+import { ops } from '../../lib/api/gen'
 
 function UserServers({ username }: { username: string }) {
   const openServer = useStore(s => s.openServer)
@@ -174,7 +175,7 @@ export function UserPage({ username }: { username: string }) {
   const mine = useStore(s => s.me?.username === username)
   const rev = useAccountChanges(s => s.rev)
   const [load, source] = useAccountSource(
-    () => asked(ask.adminAccount(username), found => found as AdminAccount | null, orMissing(null)),
+    () => asked(ask.call(ops.admin_get_account, { path: { username } }), found => found as AdminAccount | null, orMissing(null)),
     [username]
   )
   useRefreshWhen(source, rev)

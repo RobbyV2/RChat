@@ -5,6 +5,7 @@ import { readEmbeds } from '../rich_embeds'
 import type { P2pApp } from './app/runtime'
 import type { RoomHook } from './hooks'
 import { SlowModeError } from './server/types'
+import { ops } from '../api/gen'
 
 // Signs the posts that wait on the account's instance for the webhooks this identity keeps.
 // A post is acknowledged once a message carrying it is in the room, so a device that goes away
@@ -58,7 +59,7 @@ export const startP2pHooks = (account: AccountSession, app: P2pApp) => {
     )
   }
   const drain = async (kept: KeptHook) => {
-    const posts = await sendTo(account, ask.p2pHookPosts(kept.id))
+    const posts = await sendTo(account, ask.call(ops.list_posts, { path: { id: kept.id } }))
     const done: number[] = []
     try {
       for (const post of posts) {
@@ -82,18 +83,18 @@ export const startP2pHooks = (account: AccountSession, app: P2pApp) => {
         }
       }
     } finally {
-      if (done.length) await sendTo(account, ask.ackP2pHookPosts(kept.id, done)).catch(() => {})
+      if (done.length) await sendTo(account, ask.call(ops.ack_posts, { path: { id: kept.id }, body: { ids: done } })).catch(() => {})
     }
   }
   const pass = async () => {
     const st = app.useP2p.getState()
     if (!on() || !st.me || st.elsewhere) return
     const me = st.me
-    const hooks = await sendTo(account, ask.listP2pHooks())
+    const hooks = await sendTo(account, ask.call(ops.list_hooks, {}))
     for (const kept of hooks) {
       if (!on()) return
       const state = keeping(kept, me, app.useP2p.getState().servers[kept.room])
-      if (state === 'drop') await sendTo(account, ask.deleteP2pHook(kept.id)).catch(() => {})
+      if (state === 'drop') await sendTo(account, ask.call(ops.delete_hook, { path: { id: kept.id } })).catch(() => {})
       else if (state === 'keep' && kept.pending > 0) await drain(kept).catch(() => {})
     }
   }

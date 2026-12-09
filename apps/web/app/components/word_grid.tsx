@@ -7,6 +7,7 @@ import { Grid, Row, Stack } from './layout'
 import { Loaded, useAccountRequest } from './loaded'
 import { Button, Chip, CardButton } from './controls'
 import { notAName } from '../lib/names'
+import { ops } from '../lib/api/gen'
 
 interface Props {
   words: string[]
@@ -102,7 +103,7 @@ export function AccountWords({
   delayMs?: number
 }) {
   const load = useAccountRequest(
-    () => asked(ask.words(username), found => found.words),
+    () => asked(ask.call(ops.words, { path: { username } }), found => found.words),
     [username],
     {
       delayMs,

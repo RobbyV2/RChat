@@ -34,6 +34,7 @@ import { ServerGlyph } from './server_rail'
 import { AboutLine } from './server_about'
 import { aboutText } from '../lib/server_about'
 import { time } from '../lib/platform/time'
+import { ops } from '../lib/api/gen'
 
 function AddServerDialog({
   join,
@@ -100,7 +101,7 @@ function AddServerDialog({
           const [matches, found] = await Promise.all([
             sendTo(acting, ask.searchServers(id, controller.signal)),
             listings
-              ? sendTo(acting, ask.searchP2pListings(id, controller.signal)).catch(() => [])
+              ? sendTo(acting, ask.call(ops.search_listings, { query: { q: id }, signal: controller.signal })).catch(() => [])
               : [],
           ])
           if (valid()) {
@@ -108,7 +109,7 @@ function AddServerDialog({
             setRooms(found)
           }
         } else {
-          const result = await sendTo(acting, ask.serverAvailable(id, controller.signal))
+          const result = await sendTo(acting, ask.call(ops.server_available, { path: { name: id }, signal: controller.signal }))
           if (valid()) setTaken({ id, taken: !result.available })
         }
       } catch (error) {

@@ -18,6 +18,7 @@ import type { InstanceAuditEntry } from '../../lib/types'
 import { Chips, Sentinel } from '../ui'
 import { Button } from '../controls'
 import { Row, Stack, Surface } from '../layout'
+import { ops } from '../../lib/api/gen'
 
 // What the site admin and the server config changed, newest first. With a filter on, the list
 // stops loading by itself after a few pages without a match.
@@ -33,7 +34,7 @@ export function AuditSection() {
     (cursor: string | null) => {
       if (busy.current) return
       busy.current = true
-      sendTo(ownerSession, ask.adminAudit(cursor))
+      sendTo(ownerSession, ask.call(ops.admin_audit, { query: { cursor } }))
         .then(page => {
           setPages(cur => {
             const base = cursor === null ? [] : (cur ?? [])

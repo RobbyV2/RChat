@@ -4,6 +4,7 @@ import type { AccountSession } from './client/session'
 import { canUnlink, linkable } from './sso'
 import type { RChatState } from './store_types'
 import { unnamed, notAName } from './names'
+import { ops } from './api/gen'
 
 export const mayManageSignIns = (s: RChatState) =>
   !!s.me && !s.guest && s.me.password_temporary?.change !== 'required'
@@ -15,7 +16,7 @@ export function loadSignInChoices(acct: AccountSession) {
     username = state.me!.username
   let live = true
   acct.store.setState({ signInChoices: undefined })
-  sendTo(acct, ask.ssoLinks())
+  sendTo(acct, ask.call(ops.sso_list, {}))
     .then(links => {
       if (
         live &&

@@ -9,6 +9,7 @@ import { time } from '../platform/time'
 import { widgetUrl, type Widget, type WidgetMode } from '../widgets'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
+import { ops } from '../api/gen'
 
 // The frames (widgets) of a server, as one settings section manages them: a channel a page
 // outside the app may embed. A hosted server keeps them on its instance. A P2P server names them
@@ -127,7 +128,7 @@ const hosted = (account: AccountSession, server: string): PlaceFrames => {
       subscribe: changed => store.subscribe(changed),
     },
     page: async (cursor, signal) => {
-      const got = await sendTo(account, ask.widgets(server, cursor, signal))
+      const got = await sendTo(account, ask.call(ops.widget_list, { path: { name: server }, query: { cursor }, signal }))
       return { items: got.items.map(w => hostedRow(conn.origin, w)), next: got.next }
     },
     save: async (key, c) =>

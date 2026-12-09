@@ -11,6 +11,7 @@ import type { AvatarKind } from '../types'
 import { OWNER_NOTE, takesOver, webhookUrl, type Webhook } from '../webhooks'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
+import { ops } from '../api/gen'
 
 // The incoming webhooks of a server or a room, as one settings section manages them. A hosted
 // server keeps them on its instance. A room names them in its own records, and the instance of
@@ -188,7 +189,7 @@ const hosted = (account: AccountSession, server: string): PlaceWebhooks => {
     url: box.live,
     dismissUrl: box.dismiss,
     list: async () => {
-      const list = await sendTo(account, ask.listWebhooks(server))
+      const list = await sendTo(account, ask.call(ops.list_webhooks, { path: { name: server } }))
       known.clear()
       for (const h of list) known.set(String(h.id), h)
       return list.map(row)
@@ -198,7 +199,7 @@ const hosted = (account: AccountSession, server: string): PlaceWebhooks => {
       reveal(
         await sendTo(
           account,
-          ask.createWebhook(server, { channel_id: Number(f.channel), ...patch(f) })
+          ask.call(ops.create_webhook, { path: { name: server }, body: { channel_id: Number(f.channel), ...patch(f) } })
         )
       )
       bump()
@@ -206,20 +207,20 @@ const hosted = (account: AccountSession, server: string): PlaceWebhooks => {
     update: async (r, f) => {
       await sendTo(
         account,
-        ask.updateWebhook(server, Number(r.key), {
+        ask.call(ops.update_webhook, { path: { name: server, id: Number(r.key) }, body: {
           ...patch(f),
           channel_id: Number(f.channel ?? r.channel),
-        })
+        } })
       )
       bump()
     },
     ownerNote: r => (takesOver(known.get(r.key)?.creator ?? null, me()) ? OWNER_NOTE : null),
     newUrl: async r => {
-      reveal(await sendTo(account, ask.resetWebhookToken(server, Number(r.key))))
+      reveal(await sendTo(account, ask.call(ops.reset_token, { path: { name: server, id: Number(r.key) } })))
       bump()
     },
     remove: async r => {
-      await sendTo(account, ask.deleteWebhook(server, Number(r.key)))
+      await sendTo(account, ask.call(ops.delete_webhook, { path: { name: server, id: Number(r.key) } }))
       box.forget(r.key)
       bump()
     },
@@ -279,7 +280,7 @@ const peer = (app: P2pApp, room: string): PlaceWebhooks => {
   const me = () => useP2p.getState().me
   const kept = async () => {
     const mine = me()
-    const list = await sendTo(account, ask.listP2pHooks())
+    const list = await sendTo(account, ask.call(ops.list_hooks, {}))
     return list.filter(k => k.room === room && k.ik === mine)
   }
   const refused = (text: string | null) => {
@@ -289,7 +290,7 @@ const peer = (app: P2pApp, room: string): PlaceWebhooks => {
   const makeUrl = async (hook: string, name: string) => {
     const ik = me()
     if (!ik) throw new Error('P2P is not ready')
-    const made = await sendTo(account, ask.createP2pHook({ ik, room, hook }))
+    const made = await sendTo(account, ask.call(ops.create_hook, { body: { ik, room, hook } }))
     box.show(hook, { name, url: webhookUrl(account.shareOrigin, made.path) })
   }
   const av = (f: HookForm) => (f.kind === 'color' ? f.color : null)
@@ -356,7 +357,7 @@ const peer = (app: P2pApp, room: string): PlaceWebhooks => {
       const own = (await kept()).find(k => k.hook === r.key)
       if (!own) await makeUrl(r.key, r.name)
       else {
-        const made = await sendTo(account, ask.resetP2pHookToken(own.id))
+        const made = await sendTo(account, ask.call(ops.reset_hook_token, { path: { id: own.id } }))
         box.show(r.key, { name: r.name, url: webhookUrl(account.shareOrigin, made.path) })
       }
       bump()
@@ -364,7 +365,7 @@ const peer = (app: P2pApp, room: string): PlaceWebhooks => {
     remove: async r => {
       const own = r.mine ? (await kept().catch(() => [])).find(k => k.hook === r.key) : undefined
       refused(await p2pServer.changeHook(room, r.key, { remove: true }))
-      if (own) await sendTo(account, ask.deleteP2pHook(own.id)).catch(() => {})
+      if (own) await sendTo(account, ask.call(ops.delete_hook, { path: { id: own.id } })).catch(() => {})
       box.forget(r.key)
       bump()
     },

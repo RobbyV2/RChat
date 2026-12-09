@@ -18,13 +18,14 @@ import {
   signedInTo,
   together,
 } from '../asks'
+import { ops } from '../api/gen'
 
 const session = (api: Record<string, unknown>) => ({ api: api as unknown as Api })
 
 describe('a named request', () => {
   test('is sent to the session it is handed to, with its arguments', async () => {
     const seen: unknown[][] = []
-    const request = ask.listPasswords('club')
+    const request = ask.call(ops.list_passwords, { path: { name: 'club' } })
     const here = session({
       listPasswords: (...args: unknown[]) => {
         seen.push(args)
@@ -55,7 +56,7 @@ describe('a named request', () => {
     })
     const status = (name: string) =>
       asked(
-        ask.friendship(name),
+        ask.call(ops.friendship, { path: { username: name } }),
         r => r.status as string,
         () => 'none'
       )

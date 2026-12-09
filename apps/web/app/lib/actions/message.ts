@@ -67,6 +67,7 @@ import { signedIn } from './global'
 import type { Action, ActionCtx } from './types'
 import type { MessageAt } from './message_row'
 import { peerChat } from './p2p_chat'
+import { ops } from '../api/gen'
 import { notAName, unnamed } from '../names'
 
 // The author, or in a channel someone with Manage messages, may close and reopen. Nobody while
@@ -190,7 +191,7 @@ const hostedAt = (ctx: ActionCtx): MessageAt | null => {
             channel: String(m.channel_id ?? m.dm_id),
           })
       : null,
-    pauseGuest: guest ? () => void sendTo(acct, ask.pauseGuestPosting(m.id)).catch(failed) : null,
+    pauseGuest: guest ? () => void sendTo(acct, ask.call(ops.pause,{path:{id:m.id}})).catch(failed) : null,
     poll: {
       voters:
         (sealedNow ? votersShown(sealedNow) : m.kind === 'poll' && votersShown(m.poll)) &&

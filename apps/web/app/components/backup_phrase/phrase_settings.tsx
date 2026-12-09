@@ -14,6 +14,7 @@ import { Dialog } from '../ui'
 import { PhraseWords } from './phrase_words'
 import { ReAuthPrompt } from './reauth_prompt'
 import { WordCheck } from './word_check'
+import { ops } from '../../lib/api/gen'
 
 export function PhraseSettings({ links }: { links: LinkedProvider[] }) {
   const [words, setWords] = useState<string[] | null>(null)
@@ -105,7 +106,7 @@ function PhraseDialog({
           context={key}
           links={links}
           onBody={async reauth => {
-            await sendTo(acct, ask.setRecovery(key, reauth))
+            await sendTo(acct, ask.call(ops.set_phrase, { body: { key, reauth } }))
             const again = await phraseChanged(words).catch(e => {
               setError(errorText(e))
               return false

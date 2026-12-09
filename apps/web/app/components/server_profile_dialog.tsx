@@ -50,6 +50,7 @@ import { Grid, Row, Stack, Surface, Inset, Lift } from './layout'
 import { Chips, Dialog, FieldError, Masked, fieldCls } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
 import { UserAvatar } from './user_avatar'
+import { ops } from '../lib/api/gen'
 
 const labelCls = 'text-sm text-on-surface-variant'
 
@@ -427,7 +428,7 @@ function HostedProfileDialog({ server }: { server: string }) {
   const removePicture = useStore(s => s.removeMyProfilePicture)
   // Read when the dialog opens: a lock or a reset may be newer than what the page holds, and a
   // server that isn't open here holds nothing. What the page learns meanwhile replaces it.
-  const [load, source] = useAccountSource(() => ask.serverProfile(server), [server])
+  const [load, source] = useAccountSource(() => ask.call(ops.get_profile, { path: { name: server } }), [server])
   useEffect(() => {
     if (stored) source.change(() => stored)
   }, [source, stored])
@@ -647,7 +648,7 @@ function HostedResetDialog({ server, user }: { server: string; user: UserRef }) 
   // The card's facts say what is there to reset, and whether a lock runs.
   const load = useAccountRequest(
     () =>
-      asked(ask.userProfile(user.username, server), p => {
+      asked(ask.call(ops.profile, { path: { username: user.username }, query: { server } }), p => {
         note(server, user.username, p.member?.profile_locked_until)
         return p.member?.profile ?? null
       }),

@@ -7,6 +7,7 @@ import { deniedAccess, needsPassword } from './join_flow'
 import { time } from './platform/time'
 import type { InviteAccess } from './remote_invite'
 import type { Invite, Message } from './types'
+import { ops } from './api/gen'
 
 // What asking for an invite answered: the invite, a server that wants its password first (with
 // the line for a password it turned down), an invite that is gone, or one only a signed-in
@@ -71,7 +72,7 @@ export const fetchInvite = (
   const hit = cache.get(key)
   if (hit && time().now() - hit.at < maxAge) return hit.promise
   const promise = code
-    ? sendTo(owner, ask.inviteByCode(code))
+    ? sendTo(owner, ask.call(ops.get_invite_code, { path: { code } }))
     : sendTo(owner, ask.getInvite(server, password, 'metadata'))
   cache.delete(key)
   cache.set(key, { at: time().now(), promise })

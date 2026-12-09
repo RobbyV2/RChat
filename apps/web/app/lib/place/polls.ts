@@ -13,6 +13,7 @@ import type { P2pDm, P2pRoom } from './place'
 import { shownOf } from './shown'
 import { sealedPollOf, sealedViewOf } from '../slices/e2ee'
 import { userRefFor } from '../selectors'
+import { ops } from '../api/gen'
 
 export interface PollOps {
   me: string | null
@@ -51,7 +52,7 @@ export const hostedPoll = (account: AccountSession, m: Message): PollOps => {
     add: (text, emoji) => store.getState().addPollOption(m.id, text, emoji),
     setOpen: open =>
       ok(open ? store.getState().reopenPoll(m.id) : store.getState().closePoll(m.id)),
-    voters: (option, cursor) => sendTo(account, ask.pollVoters(m.id, option, cursor)),
+    voters: (option, cursor) => sendTo(account, ask.call(ops.list_voters, { path: { id: m.id }, query: { limit: 50, option, cursor } })),
   }
 }
 

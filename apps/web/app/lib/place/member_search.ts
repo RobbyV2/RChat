@@ -27,6 +27,7 @@ import { maskOf } from '../store'
 import { Perm, hasPerm, type MemberHit } from '../types'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
+import { ops } from '../api/gen'
 
 // Someone the members section of a server's settings lists.
 export interface SearchRow {
@@ -211,7 +212,7 @@ const hosted = (account: AccountSession, server: string): MemberSearch => {
     watch: () => {
       let live = true
       if (invites())
-        void sendTo(account, ask.listPasswords(server)).then(
+        void sendTo(account, ask.call(ops.list_passwords, { path: { name: server } })).then(
           found => {
             if (!live) return
             via = found.passwords.map(p => ({ id: String(p.id), label: p.label ?? UNTITLED }))

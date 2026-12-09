@@ -20,6 +20,7 @@ import { PhraseInput } from './phrase_input'
 import { Stack } from '../layout'
 import { FieldError, fieldCls } from '../ui'
 import { useConfirmation } from '../sso/use_confirmation'
+import { ops } from '../../lib/api/gen'
 
 const confirmationError = (e: unknown) =>
   typeof e === 'string' ? (popupText(e as SsoErrorCode) ?? e) : errorText(e)
@@ -64,7 +65,7 @@ export function ReAuthPrompt({
   const [busy, setBusy] = useState(false),
     pending = useRef(false)
   const phrase = useAccountRequest(
-    () => (checkPhrase ? asked(ask.recoveryStatus(), status => status.set) : known(false)),
+    () => (checkPhrase ? asked(ask.call(ops.recovery_status, {}), status => status.set) : known(false)),
     [checkPhrase]
   )
   const confirm = async (get: () => Promise<ReAuthBody>, freshProvider?: string) => {
@@ -158,7 +159,7 @@ export function ReAuthPrompt({
                 void confirm(async () => {
                   const { ticket } = await sendTo(
                     acct,
-                    ask.ssoTicket({ provider, purpose: 'reauth' })
+                    ask.call(ops.ticket, { body: { provider, purpose: 'reauth' } })
                   )
                   if (!current()) throw new Error('Sign-in expired')
                   const { code } = await beginPopup(acct, provider, 'reauth', ticket, current)
@@ -184,7 +185,7 @@ export function ReAuthPrompt({
                   void confirm(async () => {
                     const { nonce, username } = await sendTo(
                       acct,
-                      ask.recoveryChallenge(me.username)
+                      ask.call(ops.challenge, { body: { username: me.username } })
                     )
                     const key = derive(await seed(words!), 'account')
                     const sig = b64u(sign(key, phraseMessage(purpose, username, nonce, context)))

@@ -21,6 +21,7 @@ import { Stack } from './layout'
 import { SignInLinks } from './sso/sign_in_methods'
 import { StorageSettings } from './storage_settings'
 import { Dialog } from './ui'
+import { ops } from '../lib/api/gen'
 
 // The newest job of `place` in `direction`: asked when shown, taken from its progress as it
 // arrives (to whoever started it), and asked again every 2 seconds while it runs. A job that
@@ -36,7 +37,7 @@ export function useSealJob(place: string | null, direction: JobView['direction']
   useEffect(() => {
     if (!place) return
     let live = true
-    sendTo(acct, ask.sealJobs(place)).then(
+    sendTo(acct, ask.call(ops.list_seal_jobs, { query: { place } })).then(
       (list: unknown) => {
         if (live) setFetched({ place, list })
       },
@@ -90,7 +91,7 @@ export function SealJobConfirm({
             links={links ?? []}
             onBody={async (body: ReAuthBody) => {
               if (alsoOn) await turnOn()
-              await sendTo(acct, ask.startSealJob(place, 'seal', body))
+              await sendTo(acct, ask.call(ops.start_job, { body: { place, direction: 'seal', reauth: body } }))
               onStarted()
             }}
           />
@@ -109,7 +110,7 @@ export function ServerStorage({ server }: { server: string }) {
   const place = serverPlace(server)
   const { job, refresh } = useSealJob(place)
   const state = hostedServerSeal(seal, canManage, settings)
-  const turn = (on: boolean) => sendTo(acct, ask.updateServer(server, { seal: on }))
+  const turn = (on: boolean) => sendTo(acct, ask.call(ops.update_server, { path: { name: server }, body: { seal: on } }))
   return (
     <StorageSettings
       state={state}

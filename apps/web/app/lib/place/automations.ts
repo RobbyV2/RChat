@@ -70,23 +70,23 @@ const hosted = (place: HostedServer): AutomationsAt => {
   const { account, server } = place
   const { store } = account
   const api = {
-    automations: (name: string) => sendTo(account, ask.automations(name)),
+    automations: (name: string) => sendTo(account, ask.call(ops.list_automations, { path: { name } })),
     createAutomation: (name: string, body: Record<string, unknown>) =>
-      sendTo(account, ask.createAutomation(name, body)),
+      sendTo(account, ask.call(ops.create_automation, { path: { name }, body: { body } })),
     updateAutomation: (
       name: string,
       id: number,
       change: { enabled?: boolean; body?: Record<string, unknown> }
-    ) => sendTo(account, ask.updateAutomation(name, id, change)),
-    deleteAutomation: (name: string, id: number) => sendTo(account, ask.deleteAutomation(name, id)),
+    ) => sendTo(account, ask.call(ops.update_automation, { path: { name, id }, body: change })),
+    deleteAutomation: (name: string, id: number) => sendTo(account, ask.call(ops.delete_automation, { path: { name, id } })),
     takeOverAutomation: (name: string, id: number) =>
-      sendTo(account, ask.takeOverAutomation(name, id)),
+      sendTo(account, ask.call(ops.take_over_automation, { path: { name, id } })),
     pauseAutomations: (name: string, paused: boolean) =>
-      sendTo(account, ask.pauseAutomations(name, paused)),
-    automationRuns: (name: string, id: number) => sendTo(account, ask.automationRuns(name, id)),
+      sendTo(account, ask.call(ops.pause_automations, { path: { name }, body: { paused } })),
+    automationRuns: (name: string, id: number) => sendTo(account, ask.call(ops.list_runs, { path: { name, id }, query: undefined === undefined ? {} : {} })),
     tryAutomation: (name: string, body: Record<string, unknown>, event: Record<string, unknown>) =>
-      sendTo(account, ask.tryAutomation(name, body, event)),
-    setRoleMemory: (name: string, on: boolean) => sendTo(account, ask.setRoleMemory(name, on)),
+      sendTo(account, ask.call(ops.try_automation, { path: { name }, body: { body, event } })),
+    setRoleMemory: (name: string, on: boolean) => sendTo(account, ask.call(ops.set_role_memory, { path: { name }, body: { on } })),
     postRolePanel: (name: string, id: number) =>
       sendTo(account, operation(ops.post_role_panel, { path: { name, id } })),
   }

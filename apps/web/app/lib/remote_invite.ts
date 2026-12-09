@@ -15,6 +15,7 @@ import {
 import { hostOf } from './qualified'
 import type { Invite } from './types'
 import { sameSecret } from './secret'
+import { ops } from './api/gen'
 
 const INFO_TTL = 5 * 60 * 1000
 const INVITE_TTL = 30 * 1000
@@ -131,7 +132,7 @@ export function createInviteCache(account: AccountSession) {
         throw new Ended()
       const load = () =>
         code && part === 'metadata'
-          ? sendTo(conn, ask.inviteByCode(code))
+          ? sendTo(conn, ask.call(ops.get_invite_code, { path: { code } }))
           : sendTo(conn, ask.getInvite(server, password, part))
       const result =
         !target && part === 'metadata'

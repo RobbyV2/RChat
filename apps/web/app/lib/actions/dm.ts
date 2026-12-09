@@ -28,6 +28,7 @@ import { notifySettings } from './notify'
 import { peerDmScope } from './place'
 import type { Action, ActionCtx } from './types'
 import { unnamed, notAName } from '../names'
+import { ops } from '../api/gen'
 
 const dmAt = ({ s, target }: ActionCtx, where: 'sidebar' | 'home' | null): DmSummary | null =>
   signedIn(s) && target.kind === 'dm' && (where === null || target.where === where)
@@ -159,7 +160,7 @@ const hostedConversation = (ctx: ActionCtx): ConversationAt | null => {
       state: seal,
       place: 'hosted',
       set: on =>
-        void sendTo(acct, ask.setDmSeal(dm.id, on)).catch(
+        void sendTo(acct, ask.call(ops.put_dm_seal,{path:{id:dm.id},body:{on}})).catch(
           acct.lifetime.inSession((e: Error) => store().setError(e.message))
         ),
       earlier: () => store().openDialog({ kind: 'seal_earlier', place: dmPlace(dm.id) }),

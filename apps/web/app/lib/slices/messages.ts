@@ -164,6 +164,7 @@ import {
 } from './ctx'
 import { sleep, type Cancel } from '../clock'
 import { refusalOf, statusOf } from '../api_errors'
+import { ops } from '../api/gen'
 
 export interface MessagesDeps {
   acct: AccountSession
@@ -602,14 +603,14 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     const view = get().view
     const current = () => gen === pinsGen && get().pins?.key === key
     const read = async () => {
-      if (key[0] === 'd') return api.dmPins(id)
+      if (key[0] === 'd') return api.call(ops.dm_pins, { path: { id } })
       if (view?.kind === 'channel') {
         if (labelsOffline()) await get().discoverChannels(view.server, true)
         const target = instanceTarget(get(), view.server, id)
         if (!current() || (target ? !canView(target) : get().channelLabelEpoch > 0))
           throw new Ended()
       }
-      return api.channelPins(id)
+      return api.call(ops.channel_pins, { path: { id } })
     }
     void read().then(
       list => {
@@ -1169,7 +1170,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     const closed = closedDms.get(id)
     if (!closed || !get().me) return
     const at = sessionMark()
-    const dm = await api.openDm(closed.other.username)
+    const dm = await api.call(ops.open_dm, { body: { username: closed.other.username } })
     if (at !== sessionMark()) return
     closedDms.delete(id)
     set(s => ({ dms: bumpFront(s.dms, dm, dmKey, isSelfDm) }))
@@ -1477,10 +1478,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           ready.flatMap(([id, place]) => (place ? [[id, viewKey(place)]] : []))
         )
         return ready.length
-          ? api.messageLocations(
-              ready.map(([id]) => id),
-              Object.keys(expected).length ? expected : undefined
-            )
+          ? api.call(ops.message_locations, { body: { ids: ready.map(([id]) => id), expected: Object.keys(expected).length ? expected : undefined } })
           : []
       }
       void read()
@@ -2114,7 +2112,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     startDm: (username, nav = 'push') =>
       act(async () => {
-        const dm = await live(api.openDm(username))
+        const dm = await live(api.call(ops.open_dm, { body: { username } }))
         set(s => ({ dms: bumpFront(s.dms, dm, dmKey, isSelfDm) }))
         pinSelf()
         await get().openDm(dm.id, nav)
@@ -2125,7 +2123,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         const { me, settings } = get()
         if (!me) throw new Error(`${accountPrompt(settings)} to send messages`)
         const at = sessionMark()
-        const dm = await api.openDm(username)
+        const dm = await api.call(ops.open_dm, { body: { username } })
         if (at !== sessionMark()) return
         set(s => ({ dms: bumpFront(s.dms, dm, dmKey, isSelfDm) }))
         pinSelf()
@@ -2175,7 +2173,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         const at = sessionMark()
         hideDm(id)
         try {
-          await api.closeDm(id)
+          await api.call(ops.close_dm, { path: { id } })
         } catch (e) {
           if (at !== sessionMark()) return
           closedDms.delete(id)
@@ -2377,7 +2375,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         const m = findMessage(id)
         if (m && draftSwitches(get(), messageKey(m.channel_id, m.dm_id)).part('pins') === null)
           return
-        await live(api.pinMessage(id))
+        await live(api.call(ops.pin_message, { path: { id } }))
         patchReactions(id, m =>
           m.pinned_at ? m : withPinnedAt(m, Math.floor(acct.time.now() / 1000))
         )
@@ -2397,7 +2395,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     unpinMessage: id =>
       act(async () => {
-        await live(api.unpinMessage(id))
+        await live(api.call(ops.unpin_message, { path: { id } }))
         setPinned(id, null)
       }),
 
@@ -2714,7 +2712,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     setPreviewsHidden: (id, hidden) =>
       act(async () => {
-        applyUpdated(await live(api.setPreviewsHidden(id, hidden)))
+        applyUpdated(await live(api.call(ops.edit_message, { path: { id }, body: { embeds_hidden: hidden } })))
       }),
 
     removeEmbed: (m, index) =>
@@ -2723,7 +2721,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         if (index < 0 || index >= list.length) return
         const left = list.filter((_, i) => i !== index)
         if (!left.length && !m.content.trim() && !attached(m)) throw new Error(EMPTY_LEFT)
-        await live(api.deleteRichEmbed(m.id, index, list))
+        await live(api.call(ops.delete_rich_embed, { path: { id: m.id, index }, body: list }))
         patchReactions(m.id, x => (cardsOf(x) === list ? withoutCard(x, index) : x))
       }),
 
@@ -2848,7 +2846,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     confirmStaffView: async (reauth, reason) => {
       const channel = get().staffAsk
       if (channel === null) return
-      const { remaining } = await live(api.staffView(channel, reauth, staffReasonHeader(reason)))
+      const { remaining } = await live(api.call(ops.admin_staff_view, { path: { id: channel }, body: { reauth }, headers: staffReasonHeader(reason) ?? {} }))
       endStaffView(channel, remaining)
       set(s => staffOpened(s, channel))
       const { view, panel } = get()
@@ -3055,7 +3053,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     deleteMessage: id =>
       act(async () => {
-        await live(api.deleteMessage(id))
+        await live(api.call(ops.delete_message, { path: { id } }))
         unhost(id)
         setPinned(id, null)
         const drop = (list: Message[]) => {
@@ -3071,7 +3069,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     deleteMedia: messageId =>
       act(async () => {
-        await live(api.deleteMedia(messageId))
+        await live(api.call(ops.delete_media, { path: { id: messageId } }))
         unhost(messageId)
         patchMessage(messageId, m =>
           m.media ? { ...m, media: { ...m.media, removed: true, removed_by_author: true } } : m
@@ -3080,7 +3078,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     deleteEmbed: (messageId, ord, banner) =>
       act(async () => {
-        await live(api.deleteEmbed(messageId, ord, banner))
+        await live(api.call(ops.delete_embed, { path: { id: messageId, ord }, query: { banner: banner ? 1 : undefined } }))
         patchMessage(messageId, m => ({ ...m, embeds: withoutEmbed(m.embeds, ord, banner) }))
       }),
 
@@ -3121,8 +3119,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const next = prev.then(async () => {
         if (queue !== reactionQueue) return
         try {
-          if (adding) await api.addReaction(m.id, emoji)
-          else await api.removeReaction(m.id, emoji)
+          if (adding) await api.call(ops.add_reaction, { path: { id: m.id, emoji } })
+          else await api.call(ops.remove_reaction, { path: { id: m.id, emoji } })
         } catch (e) {
           if (queue !== reactionQueue) return
           apply(!adding)

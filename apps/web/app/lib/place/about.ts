@@ -18,6 +18,7 @@ import {
 } from '../server_about'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
+import { ops } from '../api/gen'
 
 // The picture a server's icon shows while its about is edited.
 export type AboutGlyph =
@@ -147,9 +148,9 @@ const hosted = (account: AccountSession, server: string): PlaceAbout => {
           },
           (e: unknown) => errorText(e)
         ),
-    save: change => sendTo(account, ask.updateServer(server, hostedAboutPatch(change))),
+    save: change => sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: hostedAboutPatch(change) })),
     upload: (file, crop) => failed(sendTo(account, ask.putServerIcon(server, file as File, crop))),
-    removePicture: () => failed(sendTo(account, ask.deleteServerIcon(server))),
+    removePicture: () => failed(sendTo(account, ask.call(ops.delete_server_icon, { path: { name: server } }))),
   }
 }
 

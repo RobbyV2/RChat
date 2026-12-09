@@ -542,7 +542,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     if (want.has('appearOffline') && me && doc.appearOffline !== undefined) {
       try {
         if (doc.appearOffline !== me.appear_offline) {
-          await api.setAppearOffline(doc.appearOffline)
+          await api.call(ops.patch_me, { body: { appear_offline: doc.appearOffline } })
           set(s =>
             s.me?.username === me.username
               ? { me: { ...s.me, appear_offline: doc.appearOffline as boolean } }
@@ -688,7 +688,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     const at = sessionMark()
     let names: unknown
     try {
-      names = await api.blockedUsernames()
+      names = await api.call(ops.blocked_usernames, {})
     } catch (e) {
       if (at === sessionMark()) return recorded('blocked names')(refused(e))
     }
@@ -700,7 +700,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     if (!get().me || get().guest) return
     const at = sessionMark()
     try {
-      const { choices } = await api.presenceChoices()
+      const { choices } = await api.call(ops.my_presence, {})
       if (at !== sessionMark()) return
       set({
         presenceChoices: choices.reduce<StoredChoices>(
@@ -1936,7 +1936,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     patchMe: (avatar_kind, avatar_color, banner_color) =>
       act(async () => {
         const mark = sessionMark()
-        const user = await api.patchMe(avatar_kind, avatar_color, banner_color)
+        const user = await api.call(ops.patch_me, { body: { avatar_kind, avatar_color, banner_color } })
         if (mark !== sessionMark()) return
         set(s => (s.me ? { me: { ...s.me, ...user } } : {}))
       }),
@@ -1955,7 +1955,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     removeAvatar: async () => {
       try {
         const mark = sessionMark()
-        const user = await api.deleteAvatar()
+        const user = await api.call(ops.delete_my_avatar, {})
         if (mark === sessionMark()) set(s => (s.me ? { me: { ...s.me, ...user } } : {}))
         return null
       } catch (e) {
@@ -1996,7 +1996,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     setAppearOffline: appearOffline =>
       act(async () => {
         const mark = sessionMark()
-        await api.setAppearOffline(appearOffline)
+        await api.call(ops.patch_me, { body: { appear_offline: appearOffline } })
         if (mark !== sessionMark()) return
         set(s => (s.me ? { me: { ...s.me, appear_offline: appearOffline } } : {}))
       }),
@@ -2004,7 +2004,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     setReplyPreference: asked =>
       act(async () => {
         const mark = sessionMark()
-        await api.setReplyPreference(asked)
+        await api.call(ops.patch_me, { body: { reply_preference: asked } })
         if (mark !== sessionMark()) return
         set(s => (s.me ? { me: { ...s.me, reply_preference: asked ?? undefined } } : {}))
       }),
@@ -2012,7 +2012,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     setPresenceChoice: async (server, choice) => {
       const mark = sessionMark()
       try {
-        const saved = await api.setPresenceChoice(server, choice)
+        const saved = await api.call(ops.put_presence, { path: { name: server }, body: { choice } })
         if (mark !== sessionMark()) return null
         set(s => ({
           presenceChoices: withStoredChoice(s.presenceChoices, saved.server, saved.choice),
@@ -2033,7 +2033,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         await runDeletion(
           {
             prepare: () => readyIdentities(acct),
-            request: body => api.deleteAccount(body),
+            request: body => api.call(ops.request, { body: { reauth: body } }),
             signOut: () => {
               deleting = false
               if (at === sessionMark()) expireSession()
@@ -2050,7 +2050,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     keepAccount: () =>
       act(async () => {
         const at = sessionMark()
-        await api.keepAccount()
+        await api.call(ops.cancel, {})
         const me = get().me
         if (at !== sessionMark() || !me) return
         set({ me: { ...me, delete_at: null } })
@@ -2568,7 +2568,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         }
       }
       if (!(await viaGrant())) {
-        const { grant } = await live(api.guestAccess(id, password))
+        const { grant } = await live(api.call(ops.server_guest_access, { path: { name: id }, body: { password } }))
         if (grant) persistGrants({ ...get().guestGrants, [id]: Secret.of(grant) })
         await fetchServer(id)
       }
@@ -2754,7 +2754,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
           'blocks',
           () => get().blockList,
           blockList => set({ blockList }),
-          cursor => api.blocks(cursor, q),
+          cursor => api.call(ops.list_blocks, { query: { limit: 50, q, cursor } }),
           b => b.user.username,
           q,
           reset
@@ -2783,7 +2783,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         if (!get().me) return
         await friendsHub.mutate(
           username,
-          () => api.unblock(username),
+          () => api.call(ops.unblock_user, { path: { username } }),
           (_, claim) => {
             if (claim('block')) noteUnblocked(username)
             if (name) toast('Unblocked', name)

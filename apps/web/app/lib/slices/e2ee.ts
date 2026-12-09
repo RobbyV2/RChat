@@ -118,6 +118,7 @@ import type { Local } from '../p2p/limits'
 import { limitsOf } from '../instance_limits'
 import type { RChatState } from '../store_types'
 import { errorText, type GetState, type Handlers, type SetState } from './ctx'
+import { ops } from '../api/gen'
 
 export interface E2eeState {
   groups: Record<string, GroupStatus>
@@ -699,7 +700,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     put: body => ask(e2eeApi.putBackup(body)),
     items: cursor => ask(e2eeApi.backupItems(cursor ? { cursor } : {})),
     putItems: items => ask(e2eeApi.putBackupItems({ items })),
-    challenge: username => ask(asks.recoveryChallenge(username)),
+    challenge: username => ask(asks.call(ops.challenge, { body: { username } })),
     approve: (id, body) => ask(e2eeApi.approve(id, body)),
   }
 
@@ -718,7 +719,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       return
     }
     const [status, me, live, held] = await Promise.all([
-      ask(asks.recoveryStatus()).catch(() => null),
+      ask(asks.call(ops.recovery_status, {})).catch(() => null),
       backupApi.me(),
       backupApi.get(),
       engine.backup(),

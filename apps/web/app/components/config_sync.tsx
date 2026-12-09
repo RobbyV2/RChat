@@ -78,6 +78,7 @@ import { SlowNote } from './passphrase_fields'
 import { useInstanceLabel } from './instance_badge'
 import { time } from '../lib/platform/time'
 import { exportPersonalNotes, noteBook } from '../lib/personal_notes'
+import { ops } from '../lib/api/gen'
 
 // A secret stays covered until pressed, so it never shows by accident: in streamer mode always,
 // and outside it too when `always`. Copy and share buttons next to it still work.
@@ -518,7 +519,7 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
   const account = useAccount()
   const { shareOrigin } = account
   const { label } = useInstanceLabel()
-  const [links, source] = useAccountSource(() => ask.configShares(), [], {
+  const [links, source] = useAccountSource(() => ask.call(ops.list_shares, {}), [], {
     empty: (list: ConfigShare[]) => list.length === 0,
   })
   const [expiry, setExpiry] = useState(EXPIRY_CHOICES[2].seconds)
@@ -536,7 +537,7 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
         setError('Too large for a link. Leave out some sections or use the text below')
         return
       }
-      const made = await sendTo(account, ask.createConfigShare(blob, expiry))
+      const made = await sendTo(account, ask.call(ops.create_share, { body: { blob, expires_in: expiry } }))
       setShown(made.id)
       source.refresh()
     } catch (e) {
@@ -549,7 +550,7 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
   const revoke = async (id: string) => {
     setError(null)
     try {
-      await sendTo(account, ask.deleteConfigShare(id))
+      await sendTo(account, ask.call(ops.delete_share, { path: { id } }))
       if (shown === id) setShown(null)
     } catch (e) {
       setError(errorText(e))
@@ -739,7 +740,7 @@ function ImportBlock() {
     let input = raw
     if (id) {
       try {
-        input = (await sendTo(account, ask.configShare(id))).blob
+        input = (await sendTo(account, ask.call(ops.get_share, { path: { id } }))).blob
       } catch {
         if (valid()) setError('This link has expired or was revoked')
         return
@@ -1043,7 +1044,7 @@ function LinkCard({ id }: { id: string }) {
   const load = useAccountRequest<SharedConfig | null>(
     () =>
       asked(
-        ask.configShare(id),
+        ask.call(ops.get_share, { path: { id } }),
         async (res): Promise<SharedConfig | null> => {
           const decoded = await decodeLink(res.blob)
           if (!decoded.ok) throw new Error(decoded.error)

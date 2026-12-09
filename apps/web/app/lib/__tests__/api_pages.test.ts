@@ -4,6 +4,7 @@ import { useStore } from '../store'
 import { ALL_PERMS, Perm } from '../types'
 import { member, paged } from './fixtures'
 import { writeJson } from '../api/masks'
+import { ops } from '../api/gen'
 
 const realFetch = globalThis.fetch
 let requests: URL[] = []
@@ -49,7 +50,7 @@ describe('cursor pages', () => {
       requests.push(new URL(String(input), 'http://localhost'))
       return new Response(writeJson({ items: [], more: true }), { status: 200 })
     }) as typeof fetch
-    expect(await api.getUnreads()).toEqual({ items: [], more: true })
+    expect(await api.call(ops.unreads, {})).toEqual({ items: [], more: true })
     expect(requests.map(r => r.search)).toEqual([''])
   })
 })
@@ -76,7 +77,7 @@ describe('resetting a member server profile', () => {
     }) as typeof fetch
     await api.resetMemberProfile('club', 'bob b', ['avatar', 'name'], 604800, ' spam ')
     await api.resetMemberProfile('club', 'bob', ['bio'], null, '')
-    await api.unlockMemberProfile('club', 'bob')
+    await api.call(ops.unlock_member_profile, { path: { name: 'club', username: 'bob' } })
     expect(sent).toEqual([
       [
         'POST',

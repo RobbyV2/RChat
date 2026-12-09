@@ -655,7 +655,7 @@ export function createAccountPart(
       checkable: () =>
         peersCanCheck(shareOrigin(null, undefined, connection()), parts.badge.badgeLocal),
       label: homeLabel,
-      request: (ik, ts, proof) => sendTo(account, ask.p2pBinding(ik, ts, proof)),
+      request: (ik, ts, proof) => sendTo(account, ask.call(ops.p2p_binding, { body: { ik, ts, proof } })),
       sub: parts.badge.accountSub,
       onIssued: () =>
         void persistently(time(), () => sv.refreshBadge()).catch(() =>

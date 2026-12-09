@@ -7,6 +7,7 @@ import { persistently } from './own_loads'
 import type { Live } from './place/live'
 import { device } from './platform'
 import { jsonObject, jsonOr } from './schema'
+import { ops } from './api/gen'
 
 export interface Announcement {
   id: string
@@ -163,7 +164,7 @@ export const announcementSource = (
           JSON.stringify({ ...hidden, [announcement.id]: announcement.ends_at })
         )
         if (!saved) throw new Error('Could not save the dismissal.')
-      } else await sendTo(account, ask.dismissAnnouncement(announcement.id))
+      } else await sendTo(account, ask.call(ops.dismiss, { path: { id: announcement.id } }))
       if (!current()) return
       source.change(shown => ({
         ...shown,

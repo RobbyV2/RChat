@@ -11,6 +11,7 @@ import { myPerms } from '../selectors'
 import { Perm, hasPerm } from '../types'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
+import { ops } from '../api/gen'
 
 // How people join a server or a room: its join mode, who may change it, the link people join
 // with, whether server search lists it, and on P2P whether this account's devices let in people
@@ -107,7 +108,7 @@ const hosted = (account: AccountSession, server: string): Joining => {
       try {
         await sendTo(
           account,
-          ask.updateServer(server, { join: mode, ...(password ? { password } : {}) })
+          ask.call(ops.update_server, { path: { name: server }, body: { join: mode, ...(password ? { password } : {}) } })
         )
         return null
       } catch (e) {
@@ -117,7 +118,7 @@ const hosted = (account: AccountSession, server: string): Joining => {
     setLetIn: () => {},
     setListed: async on => {
       try {
-        await sendTo(account, ask.updateServer(server, { listed: on }))
+        await sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: { listed: on } }))
         return null
       } catch (e) {
         return errorOf(e)
@@ -127,7 +128,7 @@ const hosted = (account: AccountSession, server: string): Joining => {
       try {
         await sendTo(
           account,
-          ask.setEveryonePerms(server, on ? Perm.CreateInvites : 0n, Perm.CreateInvites)
+          ask.call(ops.set_everyone_perms, { path: { name: server }, body: { perms: on ? Perm.CreateInvites : 0n, mask: Perm.CreateInvites } })
         )
         return null
       } catch (e) {

@@ -67,6 +67,7 @@ import { Choice } from './settings_fields'
 import { RowsSkeleton } from './skeletons'
 import { Row, Stack, Surface, Inset, Lift } from './layout'
 import { time } from '../lib/platform/time'
+import { ops } from '../lib/api/gen'
 
 // The unseen friend pings (requests and accepted requests), for badges.
 export const useFriendPings = () => useStore(s => scopePings(badgePings(s), FRIENDS_SCOPE))
@@ -697,12 +698,12 @@ const previewOf = (name: string): Ask<readonly [string, FriendPreviewState]> =>
   asked(
     together<PreviewPart>([
       asked(
-        ask.userProfile(name, null),
+        ask.call(ops.profile, { path: { username: name }, query: { server: null } }),
         (profile): PreviewPart => ({ profile, hidden: false }),
         orMissing<PreviewPart>({ profile: null, hidden: true })
       ),
       asked(
-        ask.friendship(name),
+        ask.call(ops.friendship, { path: { username: name } }),
         (r): PreviewPart => ({ relation: r.status }),
         orMissing<PreviewPart>({ relation: 'none' })
       ),
@@ -896,7 +897,7 @@ export function ProfileFriendButton({ user, onDone }: { user: UserRef; onDone: (
       s.friendCounts.outgoing
   )
   const load = useAccountRequest(
-    () => asked(ask.friendship(user.username), r => r.status),
+    () => asked(ask.call(ops.friendship, { path: { username: user.username } }), r => r.status),
     [user.username, rev]
   )
   return (

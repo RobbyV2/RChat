@@ -87,6 +87,7 @@ import { WebhookProfile } from './webhooks'
 import { isKeyedAuthor } from '../lib/webhooks'
 import { time } from '../lib/platform/time'
 import { copyText } from '../lib/clipboard'
+import { ops } from '../lib/api/gen'
 
 export function Badge({ tone, children }: { tone: 'primary' | 'tertiary'; children: string }) {
   const cls =
@@ -250,7 +251,7 @@ function Card({ target }: { target: ProfileTarget }) {
     const key = profileKey(username, server)
     const at = sessionMark()
     return asked(
-      ask.userProfile(username, server),
+      ask.call(ops.profile, { path: { username }, query: { server } }),
       (p): Seen => {
         // What the card found is kept for the rest of the app.
         const mark = sessionMark()

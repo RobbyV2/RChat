@@ -70,6 +70,7 @@ import { Chips, Dialog, FieldError, fieldCls, sectionCls } from './ui'
 import { time } from '../lib/platform/time'
 import { copyText } from '../lib/clipboard'
 import { useCopied } from '../lib/use_copied'
+import { ops } from '../lib/api/gen'
 
 const UNTITLED = 'Untitled password'
 
@@ -243,12 +244,12 @@ function PermanentPassword({
               const keepGuests = choice === `keep${WITH_OPTION}`
               sendTo(
                 account,
-                ask.updateServer(server, {
+                ask.call(ops.update_server, { path: { name: server }, body: {
                   password: next,
                   protected: true,
                   members,
                   keep_guests: keepGuests,
-                })
+                } })
               ).then(
                 res => {
                   setPassword('')
@@ -355,7 +356,7 @@ function NewPasswordDialog({
       body.max_uses = n
     } else if (uses !== 'unlimited') body.max_uses = Number(uses)
     setBusy(true)
-    sendTo(account, ask.createPassword(server, body)).then(
+    sendTo(account, ask.call(ops.create_password, { path: { name: server }, body })).then(
       res => {
         setBusy(false)
         setCreated(res)
@@ -542,7 +543,7 @@ function PublicReading({
   const label = 'Anyone can read this server'
   const pick = (choice: ReadingChoice) => {
     if (choice === choiceOf(option)) return
-    void sendTo(account, ask.updateServer(server, { public_read: optionOf(choice) })).then(
+    void sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: { public_read: optionOf(choice) } })).then(
       () => setError(null),
       (err: unknown) => setError(errorText(err))
     )
@@ -573,7 +574,7 @@ export function GuestParticipation({ server }: { server: string }) {
   const [busy, setBusy] = useState(false)
   const pick = (patch: { guest_voice_opt_in?: boolean; guest_chat_opt_in?: boolean }) => {
     setBusy(true)
-    void sendTo(account, ask.updateServer(server, patch))
+    void sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: patch }))
       .then(
         () => setError(null),
         (err: unknown) => setError(errorText(err))
@@ -609,7 +610,7 @@ function MemberPrivacy({ server, visible }: { server: string; visible: boolean }
       visible={visible}
       hint={membersVisibleLine(visible)}
       set={next =>
-        sendTo(account, ask.updateServer(server, { members_visible: next })).then(
+        sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: { members_visible: next } })).then(
           () => null,
           (err: unknown) => errorText(err)
         )
@@ -630,7 +631,7 @@ export function MemberListSwitch({ server, hide }: { server: string; hide: boole
           hide={hide}
           disabled={busy}
           onChange={allow =>
-            run(() => sendTo(account, ask.updateServer(server, { hide_members: !allow })))
+            run(() => sendTo(account, ask.call(ops.update_server,{path:{name:server},body:{hide_members:!allow}})))
           }
         />
       </div>
@@ -653,7 +654,7 @@ interface AccessProps {
 export function ServerAccessSection(props: AccessProps) {
   const { server, hasPassword, canSettings, canInvites } = props
   const [load, source] = useAccountSource(
-    () => ask.listPasswords(server),
+    () => ask.call(ops.list_passwords, { path: { name: server } }),
     [server, hasPassword, canSettings, canInvites]
   )
   return (
@@ -705,7 +706,7 @@ function AccessBody({
       body: `Revoke "${passwordName(p.label)}"? Nobody new can join with it and guests who used it lose access. Members stay.`,
       confirm: 'Revoke',
       action: () =>
-        void sendTo(account, ask.revokePassword(server, p.id)).then(refresh, (err: unknown) =>
+        void sendTo(account, ask.call(ops.revoke_password, { path: { name: server, id: p.id } })).then(refresh, (err: unknown) =>
           setError(errorText(err))
         ),
     })
@@ -829,10 +830,10 @@ export function CustomCodeField({
     setError(null)
     try {
       const result = remove
-        ? await sendTo(owner, ask.removeInviteCode(server))
+        ? await sendTo(owner, ask.call(ops.remove_invite_code, { path: { name: server } }))
         : await sendTo(
             owner,
-            admin ? ask.adminSetInviteCode(server, text) : ask.setInviteCode(server, text)
+            admin ? ask.call(ops.admin_set_invite_code, { path: { name: server }, body: { code: text } }) : ask.call(ops.set_invite_code, { path: { name: server }, body: { code: text } })
           )
       setText(result.custom ? result.code : '')
       onChange?.(result)
@@ -890,7 +891,7 @@ function StandingInvite({
   custom: boolean
 }) {
   const mode = useStore(s => s.servers[server]?.join_mode)
-  const [load, source] = useAccountSource(() => ask.standingInvite(server), [server, mode])
+  const [load, source] = useAccountSource(() => ask.call(ops.get_standing_invite,{path:{name:server}}), [server, mode])
   return (
     <>
       <p className={sectionCls}>Server link</p>
@@ -935,10 +936,10 @@ function StandingLink({
     setCopied(false)
     try {
       if (remove) {
-        await sendTo(account, ask.revokeInvite(server))
+        await sendTo(account, ask.call(ops.delete_standing_invite, { path: { name: server } }))
         onChange(null)
       } else {
-        const invite = await sendTo(account, ask.renewInvite(server))
+        const invite = await sendTo(account, ask.call(ops.make_standing_invite, { path: { name: server } }))
         onChange(invite)
       }
     } catch (err) {

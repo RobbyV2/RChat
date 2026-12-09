@@ -2,6 +2,7 @@ import { ask, sendTo } from '../../asks'
 import { time } from '../../platform/time'
 import { VerifiedBridge } from '../bridge_label'
 import type { IdentityScope, P2pParts } from './scope'
+import { ops } from '../../api/gen'
 
 // The bridge of this device's instance: what the instance says about it, checked against the
 // instance's own keys, and publishing a P2P server through it. A member shows as the bridge, and
@@ -89,7 +90,7 @@ export function createBridgePart(
       try {
         await sv.setVisitors(room, { publish: bridge.ik })
         const code = await sv.issueCode(room, CODE_MS, 'Widget bridge', { max: 1 })
-        await sendTo(scope.owner, ask.bridgeJoin(code))
+        await sendTo(scope.owner, ask.call(ops.bridge_join, { body: { code }, timeoutMs: 90_000 }))
         void refresh()
         return null
       } catch (e) {
@@ -115,7 +116,7 @@ export function createBridgePart(
     // The public address of `room` on this instance, or null while it is not published here.
     async publicLink(room: string): Promise<string | null> {
       try {
-        const publication = await sendTo(scope.owner, ask.bridgePublication(room))
+        const publication = await sendTo(scope.owner, ask.call(ops.bridge_publication, { path: { room } }))
         return `${scope.owner.conn.origin}/room/${publication.id}`
       } catch {
         return null

@@ -8,6 +8,7 @@ import { Perm, hasPerm, type SystemMessages as HostedSettings } from '../types'
 import { defineFeature, featureAt, isUnsupported, notInDms } from './feature'
 import { derived, fromStore, type Live } from './live'
 import type { HostedServer, P2pRoom } from './place'
+import { ops } from '../api/gen'
 
 // Where join and leave lines go and which of them show. `channel` is a choice's value; '' is
 // the default channel (the first text channel).
@@ -92,7 +93,7 @@ const hosted = ({ account, server }: HostedServer): SystemMessagesAt => {
   const load = () => {
     const mine = ++turn
     if (typeof saved === 'string') set('loading')
-    sendTo(account, ask.systemMessages(server)).then(
+    sendTo(account, ask.call(ops.get_system_messages, { path: { name: server } })).then(
       account.lifetime.inSession((s: HostedSettings) => {
         if (mine === turn) set(s)
       }),
@@ -111,7 +112,7 @@ const hosted = ({ account, server }: HostedServer): SystemMessagesAt => {
     const mine = ++turn
     if (typeof before !== 'string') set({ ...before, ...body })
     try {
-      const next = await sendTo(account, ask.updateSystemMessages(server, body))
+      const next = await sendTo(account, ask.call(ops.update_system_messages, { path: { name: server }, body }))
       if (mine === turn) set(next)
     } catch (err) {
       if (mine === turn) set(before)

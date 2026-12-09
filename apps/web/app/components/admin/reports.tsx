@@ -11,6 +11,7 @@ import { Row, Stack, Surface } from '../layout'
 import { Loaded, More, useAccountPages, useAccountSource, useRefreshWhen } from '../loaded'
 import { Name } from '../name'
 import { ReportStatuses, ReportSummary } from '../reports_panel'
+import { ops } from '../../lib/api/gen'
 
 const when = (at: number) => new Date(at * 1000).toLocaleString()
 
@@ -18,7 +19,7 @@ const when = (at: number) => new Date(at * 1000).toLocaleString()
 export function ReportsSection() {
   const rev = useStore(s => s.reportsRev[''] ?? 0)
   const [load, source] = useAccountPages(
-    cursor => ask.adminReports(cursor),
+    cursor => ask.call(ops.admin_list_reports, { query: { cursor, limit: 50 } }),
     (r: ReportRow) => r.id,
     []
   )
@@ -61,7 +62,7 @@ function ReportItem({ row }: { row: ReportRow }) {
 // an encrypted message's reveal, and its status.
 export function ReportPage({ id }: { id: string }) {
   const rev = useStore(s => s.reportsRev[''] ?? 0)
-  const [load, source] = useAccountSource(() => ask.reportDetail(Number(id)), [id])
+  const [load, source] = useAccountSource(() => ask.call(ops.get_report, { path: { id: Number(id) } }), [id])
   useRefreshWhen(source, rev)
   return (
     <Loaded load={load} what="the report">

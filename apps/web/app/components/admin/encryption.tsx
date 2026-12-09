@@ -53,6 +53,7 @@ import { PageRow } from '../settings_page'
 import { time } from '../../lib/platform/time'
 import { SignInLinks } from '../sso/sign_in_methods'
 import { Dialog } from '../ui'
+import { ops } from '../../lib/api/gen'
 
 const cardTitleCls = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
 
@@ -274,7 +275,7 @@ function StorageSwitches({
             body: REQUIRE_SITE_HINT,
             purpose: 'seal-setting',
             context: `required:${onOff(next)}`,
-            run: body => sendTo(owner, ask.adminRequireEncryption(next, body)),
+            run: body => sendTo(owner, ask.call(ops.admin_require_encryption,{body:{on: next,reauth: body}})),
           })
         }
       />
@@ -289,7 +290,7 @@ function StorageSwitches({
               body: COPIES_HINT,
               purpose: 'seal-setting',
               context: `copies:${onOff(next)}`,
-              run: body => sendTo(owner, ask.adminConfirmCopies(next, body)),
+              run: body => sendTo(owner, ask.call(ops.admin_confirm_copies,{body:{confirmed:next,reauth:body}})),
             })
           }
         />
@@ -308,7 +309,7 @@ function EncryptionControls({ view, reload }: { view: AdminEncryption; reload():
     return time().every(2000, reload)
   }, [busy, reload])
   const job = (place: string, direction: 'seal' | 'unseal') => (body: ReAuthBody) =>
-    sendTo(owner, ask.startSealJob(place, direction, body))
+    sendTo(owner, ask.call(ops.start_job, { body: { place, direction, reauth: body } }))
   const keyAction = view.source === 'file' && (
     <Row gap="sm" wrap>
       <Button
@@ -318,7 +319,7 @@ function EncryptionControls({ view, reload }: { view: AdminEncryption; reload():
             body: KEY_SAVED_CONFIRM,
             purpose: 'keys-saved',
             context: '',
-            run: body => sendTo(owner, ask.adminKeysSaved(body)),
+            run: body => sendTo(owner, ask.call(ops.admin_keys_backed_up, { body: { reauth: body } })),
           })
         }
       >
@@ -366,7 +367,7 @@ function EncryptionControls({ view, reload }: { view: AdminEncryption; reload():
             body: ROTATE_CONFIRM,
             purpose: 'rotate-keys',
             context: '',
-            run: body => sendTo(owner, ask.adminRotateKeys(body)),
+            run: body => sendTo(owner, ask.call(ops.admin_rotate_keys, { body: { reauth: body } })),
           })
         }
       >
@@ -400,7 +401,7 @@ function EncryptionControls({ view, reload }: { view: AdminEncryption; reload():
 export function EncryptionSection() {
   const owner = useAccount()
   const [load, source] = useSource(async () => {
-    const view = parseAdminEncryption(await sendTo(owner, ask.adminEncryption()))
+    const view = parseAdminEncryption(await sendTo(owner, ask.call(ops.admin_encryption, {})))
     if (!view) throw new Error('The key status came back in a form this page cannot read')
     return view
   }, [owner])
@@ -437,7 +438,7 @@ export function ServerEncryption({
       body: REQUIRE_SERVER_HINT,
       purpose: 'seal-setting',
       context: `server:${server}:${onOff(on)}`,
-      run: body => sendTo(owner, ask.adminRequireServerEncryption(server, on, body)),
+      run: body => sendTo(owner, ask.call(ops.admin_require_server_encryption, { path:{ name:server }, body:{on,reauth: body}})),
     })
   return (
     <>
@@ -462,7 +463,7 @@ export function ServerEncryption({
               body: UNSEAL_SERVER_CONFIRM,
               purpose: 'seal-data',
               context: `unseal:${place}`,
-              run: body => sendTo(owner, ask.startSealJob(place, 'unseal', body)),
+              run: body => sendTo(owner, ask.call(ops.start_job,{body:{ place, direction:'unseal', reauth:body }})),
             })
           }
         >

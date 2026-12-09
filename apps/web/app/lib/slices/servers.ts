@@ -83,6 +83,7 @@ import type { presenceSlice } from './presence'
 import { withoutVoiceRooms } from './rtc'
 import type { Secret } from '../secret'
 import { came, recorded, refused } from '../tried'
+import { ops } from '../api/gen'
 
 export interface ServersDeps {
   refreshTypingFeatures: () => void
@@ -364,7 +365,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       try {
         if (round !== slot.round || !live()) return
         const version = get().servers[server]?.layout_version ?? 0
-        const layout = await api.reorderLayout(server, { ...order, version })
+        const layout = await api.call(ops.reorder_layout, { path: { name: server }, body: { ...order, version } })
         if (live()) patchServer(server, d => applyLayout(d, layout))
       } catch (e) {
         if (!live()) return
@@ -1234,13 +1235,13 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
 
     createServer: async (name, password) => {
-      const { name: id } = await live(api.createServer(name, password))
+      const { name: id } = await live(api.call(ops.create_server, { body: { name, password } }))
       await live(addServer(id).catch(fail))
       await get().openServer(id)
     },
 
     joinServer: async (name, password, nav = 'push', land) => {
-      const { name: id } = await live(api.joinServer(name.trim().toLowerCase(), password))
+      const { name: id } = await live(api.call(ops.join_server, { path: { name: name.trim().toLowerCase() }, body: { password } }))
       await live(addServer(id).catch(fail))
       const { view, servers } = get()
       const landed = servers[id]?.channels.some(c => c.id === land) ? land : undefined
@@ -1265,14 +1266,14 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
         if (get().guest) {
           persistGuestServers(get().guestServers.filter(n => n !== name))
         } else {
-          await live(api.leaveServer(name))
+          await live(api.call(ops.leave_server, { path: { name } }))
         }
         dropServer(name)
       }),
 
     renameServer: async (name, newName) =>
-      void (await live(api.updateServer(name, { name: newName }))),
-    deleteServer: name => act(async () => void (await api.deleteServer(name))),
+      void (await live(api.call(ops.update_server, { path: { name }, body: { name: newName } }))),
+    deleteServer: name => act(async () => void (await api.call(ops.delete_server, { path: { name } }))),
     createChannel: (
       server,
       name,
@@ -1286,14 +1287,14 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
         checked
       ),
     createCategory: (server, name) =>
-      act(async () => void (await api.createCategory(server, name))),
+      act(async () => void (await api.call(ops.create_category, { path: { name: server }, body: { name } }))),
     renameCategory: (id, name, style) =>
       act(async () => void (await api.renameCategory(id, name, style))),
-    deleteCategory: id => act(async () => void (await api.deleteCategory(id))),
+    deleteCategory: id => act(async () => void (await api.call(ops.delete_category, { path: { id } }))),
     createSeparator: (server, label, style, category) =>
-      act(async () => void (await api.createSeparator(server, label, style, category))),
-    editSeparator: (id, patch) => act(async () => void (await api.editSeparator(id, patch))),
-    deleteSeparator: id => act(async () => void (await api.deleteSeparator(id))),
+      act(async () => void (await api.call(ops.create_separator, { path: { name: server }, body: { label, style, category_id: category } }))),
+    editSeparator: (id, patch) => act(async () => void (await api.call(ops.update_separator, { path: { id }, body: patch }))),
+    deleteSeparator: id => act(async () => void (await api.call(ops.delete_separator, { path: { id } }))),
     moveChannel: (server, id, category, index) => {
       const detail = get().servers[server]
       if (detail) sendLayout(server, moveChannelIn(layoutOrder(detail), id, category, index))
@@ -1308,16 +1309,16 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     setCategoriesCollapsed: (server, ids, collapsed) =>
       saveLayout(setCollapsed(get().layout, server, ids, collapsed)),
-    renameChannel: (id, name) => act(async () => void (await api.updateChannel(id, { name }))),
+    renameChannel: (id, name) => act(async () => void (await api.call(ops.update_channel, { path: { id }, body: { name } }))),
     setSlowmode: (id, seconds, checked = false) =>
       act(
-        async () => void (await live(api.updateChannel(id, { slowmode_seconds: seconds }))),
+        async () => void (await live(api.call(ops.update_channel, { path: { id }, body: { slowmode_seconds: seconds } }))),
         checked
       ),
-    setChannelRestrict: (id, patch) => act(async () => void (await api.updateChannel(id, patch))),
+    setChannelRestrict: (id, patch) => act(async () => void (await api.call(ops.update_channel, { path: { id }, body: patch }))),
     setChannelIntake: async (server, id, change) => {
       try {
-        const channel = await live(api.updateChannel(id, change))
+        const channel = await live(api.call(ops.update_channel, { path: { id }, body: change }))
         onChannelChange({ type: 'channel_updated', server, channel })
         if (change.member_posts !== undefined && channel.member_posts !== change.member_posts)
           return 'This server could not save the posting setting.'
@@ -1335,17 +1336,17 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     setChannelTextOnly: (server, id, text_only) =>
       act(async () => {
-        const channel = await live(api.updateChannel(id, { text_only }))
+        const channel = await live(api.call(ops.update_channel, { path: { id }, body: { text_only } }))
         onChannelChange({ type: 'channel_updated', server, channel })
       }),
     setChannelSensitive: (server, id, sensitive) =>
       act(async () => {
-        const channel = await live(api.updateChannel(id, { sensitive }))
+        const channel = await live(api.call(ops.update_channel, { path: { id }, body: { sensitive } }))
         onChannelChange({ type: 'channel_updated', server, channel })
       }),
     setChannelTopic: async (server, id, topic) => {
       try {
-        const channel = await live(api.updateChannel(id, { topic: cleanTopic(topic) || null }))
+        const channel = await live(api.call(ops.update_channel, { path: { id }, body: { topic: cleanTopic(topic) || null } }))
         patchServer(server, d => ({
           ...d,
           channels: withChannel(d.channels, channel),
@@ -1376,19 +1377,19 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     setVoiceUserLimit: async (server, id, limit) => {
       try {
-        const channel = await live(api.updateChannel(id, { user_limit: limit }))
+        const channel = await live(api.call(ops.update_channel, { path: { id }, body: { user_limit: limit } }))
         onChannelChange({ type: 'channel_updated', server, channel })
         return (channel.user_limit ?? 0) === limit ? null : 'This server could not save the limit.'
       } catch (e) {
         return errorText(e)
       }
     },
-    deleteChannel: id => act(async () => void (await api.deleteChannel(id))),
+    deleteChannel: id => act(async () => void (await api.call(ops.delete_channel, { path: { id } }))),
     kickMember: (server, username, reason) =>
       act(async () => void (await api.kickMember(server, username, reason))),
     timeoutMember: async (server, username, seconds, reason) => {
       try {
-        const t = await live(api.timeoutMember(server, username, seconds, reason.trim() || null))
+        const t = await live(api.call(ops.set_timeout, { path: { name: server, username }, body: { seconds, reason: reason.trim() || null } }))
         noteTimeout(server, username, t)
         return true
       } catch (e) {
@@ -1398,12 +1399,12 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     removeTimeout: (server, username) =>
       act(async () => {
-        await live(api.removeTimeout(server, username))
+        await live(api.call(ops.remove_timeout, { path: { name: server, username } }))
         noteTimeout(server, username, undefined)
       }),
     loadMyProfile: async server => {
       try {
-        const mine = await live(api.serverProfile(server))
+        const mine = await live(api.call(ops.get_profile, { path: { name: server } }))
         keepMyProfile(server, mine)
         return came(mine)
       } catch (e) {
@@ -1412,7 +1413,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     saveMyProfile: async (server, patch) => {
       try {
-        keepMyProfile(server, await live(api.setServerProfile(server, patch)))
+        keepMyProfile(server, await live(api.call(ops.patch_profile, { path: { name: server }, body: patch })))
         return null
       } catch (e) {
         if (profileLocked(e)) void get().loadMyProfile(server).then(recorded('own server profile'))
@@ -1421,7 +1422,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     clearMyProfile: async server => {
       try {
-        keepMyProfile(server, await live(api.resetServerProfile(server)))
+        keepMyProfile(server, await live(api.call(ops.delete_profile, { path: { name: server } })))
         return null
       } catch (e) {
         if (profileLocked(e)) void get().loadMyProfile(server).then(recorded('own server profile'))
@@ -1439,7 +1440,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     removeMyProfilePicture: async server => {
       try {
-        keepMyProfile(server, await live(api.deleteProfileAvatar(server)))
+        keepMyProfile(server, await live(api.call(ops.delete_profile_avatar, { path: { name: server } })))
         return null
       } catch (e) {
         if (profileLocked(e)) void get().loadMyProfile(server).then(recorded('own server profile'))
@@ -1473,12 +1474,12 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     unlockMemberProfile: (server, username) =>
       act(async () => {
-        await live(api.unlockMemberProfile(server, username))
+        await live(api.call(ops.unlock_member_profile, { path: { name: server, username } }))
         forgetProfile(profileKey(username, server), sessionMark())
         get().noteProfileLock(server, username, null)
       }),
     disconnectGuest: (server, name) =>
-      act(async () => void (await api.disconnectGuest(server, name))),
+      act(async () => void (await api.call(ops.disconnect_guest, { path: { name: server, guest: name } }))),
     muteGuest: (server, name, muted) =>
       act(async () => void (await api.muteGuest(server, name, muted))),
     banMember: async (server, username, choice) => {
@@ -1496,7 +1497,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     },
     unbanMember: (server, username) =>
       act(async () => {
-        await live(api.unbanMember(server, username))
+        await live(api.call(ops.unban_member, { path: { name: server, username } }))
         const id = `b:${server}`
         epochs[id] = (epochs[id] ?? 0) + 1
         set(s => {
@@ -1512,45 +1513,45 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
           `b:${server}`,
           () => get().bans[server] ?? emptyPage<ServerBan>(),
           page => set(s => ({ bans: { ...s.bans, [server]: page } })),
-          cursor => api.listBans(server, cursor),
+          cursor => api.call(ops.list_bans, { path: { name: server }, query: { limit: 50, cursor } }),
           b => b.username,
           '',
           reset
         )
       ),
     grantAdmin: (server, username) =>
-      act(async () => void (await api.grantAdmin(server, username))),
+      act(async () => void (await api.call(ops.grant_admin, { path: { name: server }, body: { username } }))),
     revokeAdmin: (server, username) =>
-      act(async () => void (await api.revokeAdmin(server, username))),
+      act(async () => void (await api.call(ops.revoke_admin, { path: { name: server, username } }))),
     transferAdmin: (server, username) =>
-      act(async () => void (await api.transferAdmin(server, username))),
+      act(async () => void (await api.call(ops.transfer_admin, { path: { name: server }, body: { username } }))),
     setAdminPerms: (server, username, perms) =>
       act(async () => void (await api.setAdminPerms(server, username, perms))),
-    createRole: (server, body) => act(async () => void (await api.createRole(server, body))),
+    createRole: (server, body) => act(async () => void (await api.call(ops.create_role, { path: { name: server }, body }))),
     updateRole: (server, id, patch) =>
       act(async () => void (await api.updateRole(server, id, patch))),
-    deleteRole: (server, id) => act(async () => void (await api.deleteRole(server, id))),
+    deleteRole: (server, id) => act(async () => void (await api.call(ops.delete_role, { path: { name: server, id } }))),
     setRoleOrder: (server, order, version) =>
-      act(async () => void (await api.setRoleOrder(server, order, version))),
+      act(async () => void (await api.call(ops.reorder_roles, { path: { name: server }, body: { order, version } }))),
     setRoleDisplay: (server, order, version) =>
       act(async () => {
-        if (order === null) await api.followRoleOrder(server, version)
-        else await api.setRoleDisplay(server, order, version)
+        if (order === null) await api.call(ops.follow_role_order, { path: { name: server }, body: { version } })
+        else await api.call(ops.set_role_display, { path: { name: server }, body: { order, version } })
       }),
     setEveryonePerms: (server, perms, mask) =>
-      act(async () => void (await api.setEveryonePerms(server, perms, mask))),
+      act(async () => void (await api.call(ops.set_everyone_perms, { path: { name: server }, body: { perms, mask } }))),
     confirmRoleOrder: (server, version) =>
-      act(async () => void (await api.confirmRoleOrder(server, version))),
+      act(async () => void (await api.call(ops.confirm_role_order, { path: { name: server }, body: { version } }))),
     assignRole: (server, id, username) =>
-      act(async () => void (await api.assignRole(server, id, username))),
+      act(async () => void (await api.call(ops.assign_role, { path: { name: server, id }, body: { username } }))),
     unassignRole: (server, id, username) =>
-      act(async () => void (await api.unassignRole(server, id, username))),
-    setChannelPerm: (id, perm) => act(async () => void (await api.setChannelPerm(id, perm))),
+      act(async () => void (await api.call(ops.unassign_role, { path: { name: server, id, username } }))),
+    setChannelPerm: (id, perm) => act(async () => void (await api.call(ops.set_channel_perm, { path: { id }, body: perm }))),
     clearChannelPerm: (id, subject) =>
-      act(async () => void (await api.clearChannelPerm(id, subject))),
-    setCategoryPerm: (id, rule) => act(async () => void (await api.setCategoryPerm(id, rule))),
+      act(async () => void (await api.call(ops.clear_channel_perm, { path: { id, subject } }))),
+    setCategoryPerm: (id, rule) => act(async () => void (await api.call(ops.set_category_perm, { path: { id }, body: rule }))),
     clearCategoryPerm: (id, subject) =>
-      act(async () => void (await api.clearCategoryPerm(id, subject))),
+      act(async () => void (await api.call(ops.clear_category_perm, { path: { id, subject } }))),
     syncChannelPerms: (server, id) =>
       act(async () => {
         const detail = get().servers[server]
@@ -1602,7 +1603,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
           },
           HOSTED
         )
-        const confirmed = () => void act(async () => void (await api.syncChannelPerms(id, true)))
+        const confirmed = () => void act(async () => void (await api.call(ops.sync_channel_perms, { path: { id }, body: { confirm: true } })))
         const ask = (names: string[] | null) =>
           get().askConfirm({
             title: 'Sync Permissions',
@@ -1614,7 +1615,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
           })
         if (!subjects.length) {
           try {
-            return void (await live(api.syncChannelPerms(id, false)))
+            return void (await live(api.call(ops.sync_channel_perms, { path: { id }, body: { confirm: false } })))
           } catch (e) {
             if (statusOf(e) !== 409) throw e
             return ask(null)
@@ -1634,7 +1635,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
         const say = stateLabels(s)
         ask(subjectNames(subjects, subject => subjectLabel(subject, say, of)))
       }),
-    adminDeleteUser: username => act(async () => void (await api.adminDeleteUser(username))),
+    adminDeleteUser: username => act(async () => void (await api.call(ops.admin_delete_user, { path: { username } }))),
     adminRemovePhrase: username =>
       act(async () => {
         const { removed } = await live(api.adminRemovePhrase(username))
@@ -1645,7 +1646,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
         await live(api.adminSignOut(username))
         get().showToast('Signed out everywhere')
       }),
-    adminDeleteMessage: id => act(async () => void (await api.adminDeleteMessage(id))),
+    adminDeleteMessage: id => act(async () => void (await api.call(ops.admin_delete_message, { path: { id } }))),
 
     loadMembers: (server, reset = false) => act(() => membersPage(server, reset)),
 
@@ -1791,7 +1792,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
 
     loadAdminOverview: () =>
       act(async () => {
-        set({ adminOverview: await live(api.adminOverview()) })
+        set({ adminOverview: await live(api.call(ops.admin_overview, {})) })
       }),
 
     loadAdminServers: (q, reset = false) =>
@@ -1800,22 +1801,22 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
           'admin_servers',
           () => get().adminServers,
           adminServers => set({ adminServers }),
-          cursor => api.adminServers(cursor, q),
+          cursor => api.call(ops.admin_list_servers, { query: { limit: 50, q, cursor } }),
           sv => sv.name,
           q,
           reset
         )
       ),
 
-    adminDeleteServer: name => act(async () => void (await api.adminDeleteServer(name))),
+    adminDeleteServer: name => act(async () => void (await api.call(ops.admin_delete_server, { path: { name } }))),
 
-    banUser: username => act(async () => void (await api.banUser(username))),
+    banUser: username => act(async () => void (await api.call(ops.admin_ban_user, { body: { username } }))),
 
     updateSettings: patch =>
       act(async () => {
         const mark = sessionMark()
         const origin = home.origin
-        const settings = siteSettings(await api.patchSettings(patch))
+        const settings = siteSettings(await api.call(ops.admin_patch_settings, { body: patch }))
         if (mark !== sessionMark() || origin !== home.origin) return
         set({ settings })
         acceptHostedPolicy(home.origin, settings.client_other_instances)

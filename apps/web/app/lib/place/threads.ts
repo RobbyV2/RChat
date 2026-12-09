@@ -14,6 +14,7 @@ import { defineFeature } from './feature'
 import { built, type Live } from './live'
 import type { P2pDm, P2pRoom } from './place'
 import { shownOf } from './shown'
+import { ops } from '../api/gen'
 
 export interface ThreadPage {
   items: ThreadRow[]
@@ -47,8 +48,8 @@ export interface Threads {
 const hosted = (account: AccountSession): Threads => {
   const { store } = account
   const lists: ThreadLists = {
-    channelThreads: (id, q, cursor) => sendTo(account, ask.channelThreads(id, q, cursor)),
-    dmThreads: (id, q, cursor) => sendTo(account, ask.dmThreads(id, q, cursor)),
+    channelThreads: (id, q, cursor) => sendTo(account, ask.call(ops.channel_threads, { path: { id }, query: { q: q.trim() || undefined, cursor } })),
+    dmThreads: (id, q, cursor) => sendTo(account, ask.call(ops.dm_threads, { path: { id }, query: { q: q.trim() || undefined, cursor } })),
   }
   const state = (initial: boolean) =>
     built(

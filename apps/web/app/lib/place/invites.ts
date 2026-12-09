@@ -19,6 +19,7 @@ import { shownUser } from '../people'
 import { Perm, hasPerm } from '../types'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
+import { ops } from '../api/gen'
 
 // Invites of a place as its invite dialog shows them: making one that ends after a while, the
 // ones the reader may see (their own, or every one for who manages invites), and revoking.
@@ -237,7 +238,7 @@ const hosted = (account: AccountSession, server: string): Invites => {
   const { store } = account
   const list = watchedList<{ rows: ServerPassword[]; me: string | null }>(
     async () => {
-      const res = await sendTo(account, ask.listPasswords(server))
+      const res = await sendTo(account, ask.call(ops.list_passwords, { path: { name: server } }))
       return { rows: res.passwords, me: store.getState().me?.username ?? null }
     },
     { rows: [], me: null }
@@ -355,14 +356,14 @@ const hosted = (account: AccountSession, server: string): Invites => {
       try {
         const res = await sendTo(
           account,
-          ask.createPassword(server, {
+          ask.call(ops.create_password, { path: { name: server }, body: {
             kind: 'link',
             ...(guestsOnly ? { guests_only: true } : {}),
             ...(ms === null ? {} : { expires_in: Math.round(ms / 1000) }),
             ...(uses === null ? {} : { max_uses: uses }),
             ...(channel === null ? {} : { channel_id: Number(channel) }),
             ...(label.trim() ? { label: label.trim() } : {}),
-          })
+          } })
         )
         if (!res.link) return { error: "Couldn't make the invite." }
         const link: Made = { kind: 'link', url: codeUrl(res.link.code, account.shareOrigin) }
@@ -375,7 +376,7 @@ const hosted = (account: AccountSession, server: string): Invites => {
     },
     revoke: async id => {
       try {
-        await sendTo(account, ask.revokePassword(server, Number(id)))
+        await sendTo(account, ask.call(ops.revoke_password, { path: { name: server, id: Number(id) } }))
         list.refresh()
         return null
       } catch (e) {
@@ -397,17 +398,17 @@ const hosted = (account: AccountSession, server: string): Invites => {
     },
     revokeAll: async maker => {
       try {
-        await sendTo(account, ask.revokeLinksOf(server, maker))
+        await sendTo(account, ask.call(ops.revoke_links_of, { path: { name: server }, body: { created_by: maker } }))
         list.refresh()
         return null
       } catch (e) {
         return errorOf(e)
       }
     },
-    pause: hours => changePause(() => sendTo(account, ask.pauseInvites(server, hours))),
+    pause: hours => changePause(() => sendTo(account, ask.call(ops.pause_invites, { path: { name: server }, body: { hours } }))),
     resume: () =>
       changePause(async () => {
-        await sendTo(account, ask.resumeInvites(server))
+        await sendTo(account, ask.call(ops.resume_invites, { path: { name: server } }))
         return undefined
       }),
     send: async (key, m) => {
@@ -415,7 +416,7 @@ const hosted = (account: AccountSession, server: string): Invites => {
       try {
         const dm = key.startsWith('dm:')
           ? Number(key.slice(3))
-          : (await sendTo(account, ask.openDm(key.slice(2)))).id
+          : (await sendTo(account, ask.call(ops.open_dm, { body: { username: key.slice(2) } }))).id
         await sendTo(account, ask.sendDmMessage(dm, m.url))
         return null
       } catch (e) {

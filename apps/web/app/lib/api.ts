@@ -828,7 +828,6 @@ export const endpoints = (c: ApiClient) => ({
       keepalive: true,
       timeoutMs: 3000,
     }),
-  words: (username: string) => c.call(ops.words, { path: { username } }),
   me: (background = false) =>
     c.call(ops.me, { headers: background ? BACKGROUND : {} }).then(localMe),
   myServers: (cursor: string | null, limit: number) =>
@@ -837,43 +836,15 @@ export const endpoints = (c: ApiClient) => ({
       .then(p => ({ ...p, items: p.items.map(localSummary) })),
   myServersByName: (names: string[]) =>
     c.call(ops.list_my_servers, { query: { names } }).then(p => p.items.map(localSummary)),
-  patchMe: (avatar_kind: AvatarKind, avatar_color?: string, banner_color?: string | null) =>
-    c.call(ops.patch_me, { body: { avatar_kind, avatar_color, banner_color } }),
   putAvatar: (file: Blob, crop: AvatarCrop | null) =>
     c.call(ops.put_my_avatar, { query: cropQuery(crop), body: file }),
-  deleteAvatar: () => c.call(ops.delete_my_avatar, {}),
   putServerIcon: (server: string, file: Blob, crop: AvatarCrop | null) =>
     c.call(ops.put_server_icon, { path: { name: server }, query: cropQuery(crop), body: file }),
-  deleteServerIcon: (server: string) => c.call(ops.delete_server_icon, { path: { name: server } }),
   putProfileAvatar: (server: string, file: Blob, crop: AvatarCrop | null) =>
     c.call(ops.put_profile_avatar, { path: { name: server }, query: cropQuery(crop), body: file }),
-  deleteProfileAvatar: (server: string) =>
-    c.call(ops.delete_profile_avatar, { path: { name: server } }),
   setBio: (bio: string | null) => c.call(ops.patch_me, { body: { bio } }),
   setDisplayName: (display_name: string) => c.call(ops.patch_me, { body: { display_name } }),
-  setAppearOffline: (appear_offline: boolean) => c.call(ops.patch_me, { body: { appear_offline } }),
-  setReplyPreference: (reply_preference: ReplyPreference | null) =>
-    c.call(ops.patch_me, { body: { reply_preference } }),
-  presenceChoices: () => c.call(ops.my_presence, {}),
-  setPresenceChoice: (server: string, choice: StatusChoice) =>
-    c.call(ops.put_presence, { path: { name: server }, body: { choice } }),
-  createConfigShare: (blob: string, expires_in: number) =>
-    c.call(ops.create_share, { body: { blob, expires_in } }),
-  configShares: () => c.call(ops.list_shares, {}),
-  configShare: (id: string) => c.call(ops.get_share, { path: { id } }),
-  deleteConfigShare: (id: string) => c.call(ops.delete_share, { path: { id } }),
-  ssoLinks: () => c.call(ops.sso_list, {}),
   mediaCookie: () => c.call(ops.media_cookie, {}),
-  ssoUnlink: (provider: string, reauth: ReAuthBody) =>
-    c.call(ops.unlink, { path: { provider }, body: { reauth } }),
-  ssoTicket: (body: { provider: string; purpose: 'reauth' | 'link'; reauth?: ReAuthBody }) =>
-    c.call(ops.ticket, { body }),
-  recoveryStatus: () => c.call(ops.recovery_status, {}),
-  recoveryChallenge: (username: string) => c.call(ops.challenge, { body: { username } }),
-  setRecovery: (key: string, reauth: ReAuthBody) =>
-    c.call(ops.set_phrase, { body: { key, reauth } }),
-  deleteAccount: (reauth: ReAuthBody) => c.call(ops.request, { body: { reauth } }),
-  keepAccount: () => c.call(ops.cancel, {}),
   changePassword: (
     current: Secret | undefined,
     next: Secret,
@@ -883,12 +854,6 @@ export const endpoints = (c: ApiClient) => ({
     c.call(ops.change_password, {
       body: { current, new: next, reauth, ...(removeE2ee ? { remove_e2ee: true } : {}) },
     }),
-  userProfile: (username: string, server?: string | null) =>
-    c.call(ops.profile, { path: { username }, query: { server } }),
-  serverProfile: (server: string) => c.call(ops.get_profile, { path: { name: server } }),
-  setServerProfile: (server: string, patch: ServerProfilePatch) =>
-    c.call(ops.patch_profile, { path: { name: server }, body: patch }),
-  resetServerProfile: (server: string) => c.call(ops.delete_profile, { path: { name: server } }),
   resetMemberProfile: (
     server: string,
     username: string,
@@ -900,13 +865,7 @@ export const endpoints = (c: ApiClient) => ({
       path: { name: server, username },
       body: resetBody(fields, secs, reason),
     }),
-  unlockMemberProfile: (server: string, username: string) =>
-    c.call(ops.unlock_member_profile, { path: { name: server, username } }),
-  createServer: (name: string, password?: string) =>
-    c.call(ops.create_server, { body: { name, password } }),
   getServer: (name: string) => c.call(ops.get_server, { path: { name } }),
-  serverAvailable: (name: string, signal?: AbortSignal) =>
-    c.call(ops.server_available, { path: { name }, signal }),
   getInvite: (
     name: string,
     password?: string | null,
@@ -919,74 +878,17 @@ export const endpoints = (c: ApiClient) => ({
           query: { preview_revision: preview?.revision },
           headers: inviteHeaders(password),
         }),
-  inviteByCode: (code: string) => c.call(ops.get_invite_code, { path: { code } }),
-  setInviteCode: (name: string, code: string) =>
-    c.call(ops.set_invite_code, { path: { name }, body: { code } }),
-  removeInviteCode: (name: string) => c.call(ops.remove_invite_code, { path: { name } }),
-  adminSetInviteCode: (name: string, code: string) =>
-    c.call(ops.admin_set_invite_code, { path: { name }, body: { code } }),
   standingInvite: (name: string) => c.call(ops.get_standing_invite, { path: { name } }),
-  renewInvite: (name: string) => c.call(ops.make_standing_invite, { path: { name } }),
-  revokeInvite: (name: string) => c.call(ops.delete_standing_invite, { path: { name } }),
   searchServers: (q: string, signal?: AbortSignal) =>
     c.call(ops.search_servers, { query: { q }, signal }),
-  reportForms: () => c.call(ops.get_forms, {}),
-  sendReport: (body: CreateReport) => c.call(ops.create_report, { body }),
   serverReports: (name: string, status?: ReportStatus) =>
     c.call(ops.list_reports, {
       path: { name },
       query: { ...(status ? { status } : {}), limit: 50 },
     }),
-  serverOpenReports: (name: string) => c.call(ops.server_open, { path: { name } }),
   setReportStatus: (id: number, status: ReportStatus, action?: ModAction) =>
     c.call(ops.patch_report, { path: { id }, body: { status, ...(action ? { action } : {}) } }),
-  reportDetail: (id: number) => c.call(ops.get_report, { path: { id } }),
-  addReportNote: (id: number, text: string) =>
-    c.call(ops.add_note, { path: { id }, body: { text } }),
-  escalateReport: (id: number, note?: string) =>
-    c.call(ops.escalate, { path: { id }, body: note ? { note } : {} }),
-  muteReporter: (name: string, username: string) =>
-    c.call(ops.mute_reporter, { path: { name, username } }),
-  searchP2pListings: (q: string, signal?: AbortSignal) =>
-    c.call(ops.search_listings, { query: { q }, signal }),
-  putP2pListing: (room: string, body: PutListing) =>
-    c.call(ops.put_listing, { path: { room }, body }),
-  deleteP2pListing: (room: string) => c.call(ops.delete_listing, { path: { room } }),
-  listP2pHooks: () => c.call(ops.list_hooks, {}),
-  createP2pHook: (body: { ik: string; room: string; hook: string }) =>
-    c.call(ops.create_hook, { body }),
-  resetP2pHookToken: (id: number) => c.call(ops.reset_hook_token, { path: { id } }),
-  deleteP2pHook: (id: number) => c.call(ops.delete_hook, { path: { id } }),
-  p2pHookPosts: (id: number) => c.call(ops.list_posts, { path: { id } }),
-  ackP2pHookPosts: (id: number, ids: number[]) =>
-    c.call(ops.ack_posts, { path: { id }, body: { ids } }),
   bridgeCard: () => c.call(ops.bridge_card, { headers: BACKGROUND }),
-  bridgeJoin: (code: string) => c.call(ops.bridge_join, { body: { code }, timeoutMs: 90_000 }),
-  bridgePublication: (room: string) => c.call(ops.bridge_publication, { path: { room } }),
-  adminPublications: (cursor: string | null) =>
-    c.call(ops.admin_list_publications, { query: { cursor } }),
-  removePublication: (id: string) => c.call(ops.admin_remove_publication, { path: { id } }),
-  listP2pOutHooks: () => c.call(ops.list_out_hooks, {}),
-  createP2pOutHook: (body: {
-    ik: string
-    room: string
-    hook: string
-    url: string
-    events: string[]
-  }) => c.call(ops.create_out_hook, { body }),
-  updateP2pOutHook: (id: number, body: { url?: string; events?: string[]; enabled?: boolean }) =>
-    c.call(ops.update_out_hook, { path: { id }, body }),
-  resetP2pOutSecret: (id: number) => c.call(ops.reset_out_secret, { path: { id } }),
-  deleteP2pOutHook: (id: number) => c.call(ops.delete_out_hook, { path: { id } }),
-  p2pOutDeliveries: (id: number) => c.call(ops.list_out_deliveries, { path: { id } }),
-  testP2pOutHook: (id: number) => c.call(ops.test_out_hook, { path: { id } }),
-  pushP2pOutEvents: (id: number, events: import('./p2p/out_hooks').OutEvent[]) =>
-    c.call(ops.push_out_events, { path: { id }, body: { events } }),
-  roomView: (publication: string) => c.call(ops.room_view, { path: { publication } }),
-  roomMessages: (publication: string, channel: string, before: string | null) =>
-    c.call(ops.room_messages, { path: { publication, channel }, query: { before } }),
-  guestAccess: (name: string, password?: string) =>
-    c.call(ops.server_guest_access, { path: { name }, body: { password } }),
   listMembers: (
     name: string,
     cursor: string | null,
@@ -1038,85 +940,6 @@ export const endpoints = (c: ApiClient) => ({
       path: { name },
       query: { limit: 50, channel_id: channel, cursor },
     }),
-  joinServer: (name: string, password?: string) =>
-    c.call(ops.join_server, { path: { name }, body: { password } }),
-  leaveServer: (name: string) => c.call(ops.leave_server, { path: { name } }),
-  updateServer: (
-    name: string,
-    patch: {
-      name?: string
-      password?: string
-      protected?: boolean
-      join?: JoinMode
-      listed?: boolean
-      members?: PasswordMembers
-      keep_guests?: boolean
-      banner_color?: string | null
-      name_color?: string | null
-      public_read?: boolean | null
-      guest_voice_opt_in?: boolean
-      guest_chat_opt_in?: boolean
-      members_visible?: boolean
-      hide_members?: boolean
-      profiles_mode?: ProfilesMode
-      description?: string | null
-      icon_kind?: ServerIconKind
-      seal?: boolean
-    }
-  ) => c.call(ops.update_server, { path: { name }, body: patch }),
-  deleteServer: (name: string) => c.call(ops.delete_server, { path: { name } }),
-  listPasswords: (name: string) => c.call(ops.list_passwords, { path: { name } }),
-  createPassword: (name: string, body: NewPassword) =>
-    c.call(ops.create_password, { path: { name }, body }),
-  revokePassword: (name: string, id: number) => c.call(ops.revoke_password, { path: { name, id } }),
-  pauseInvites: (name: string, hours: number | null) =>
-    c.call(ops.pause_invites, { path: { name }, body: { hours } }),
-  resumeInvites: (name: string) => c.call(ops.resume_invites, { path: { name } }),
-  serverOnboarding: (name: string) => c.call(ops.get_onboarding, { path: { name } }),
-  saveServerOnboarding: (name: string, config: OnboardingConfig) =>
-    c.call(ops.put_onboarding, { path: { name }, body: config }),
-  askToAgreeAgain: (name: string, hold: boolean) =>
-    c.call(ops.reprompt, { path: { name }, body: { hold } }),
-  agreeServerRules: (name: string, version: number) =>
-    c.call(ops.agree_rules, { path: { name }, body: { version } }),
-  answerServerOnboarding: (name: string, answers: Record<string, string[]>) =>
-    c.call(ops.put_answers, { path: { name }, body: { answers } }),
-  checkServerOnboarding: (name: string) => c.call(ops.check_onboarding, { path: { name } }),
-  automations: (name: string) => c.call(ops.list_automations, { path: { name } }),
-  automation: (name: string, id: number) => c.call(ops.get_automation, { path: { name, id } }),
-  createAutomation: (name: string, body: Record<string, unknown>) =>
-    c.call(ops.create_automation, { path: { name }, body: { body } }),
-  updateAutomation: (
-    name: string,
-    id: number,
-    change: { enabled?: boolean; body?: Record<string, unknown> }
-  ) => c.call(ops.update_automation, { path: { name, id }, body: change }),
-  deleteAutomation: (name: string, id: number) =>
-    c.call(ops.delete_automation, { path: { name, id } }),
-  takeOverAutomation: (name: string, id: number) =>
-    c.call(ops.take_over_automation, { path: { name, id } }),
-  pauseAutomations: (name: string, paused: boolean) =>
-    c.call(ops.pause_automations, { path: { name }, body: { paused } }),
-  automationRuns: (name: string, id: number, before?: number) =>
-    c.call(ops.list_runs, { path: { name, id }, query: before === undefined ? {} : { before } }),
-  setRoleMemory: (name: string, on: boolean) =>
-    c.call(ops.set_role_memory, { path: { name }, body: { on } }),
-  tryAutomation: (name: string, body: Record<string, unknown>, event: Record<string, unknown>) =>
-    c.call(ops.try_automation, { path: { name }, body: { body, event } }),
-  waitingMembers: (name: string, cursor?: string) =>
-    c.call(ops.list_waiting, { path: { name }, query: { cursor } }),
-  letIn: (name: string, username: string, anyway: boolean) =>
-    c.call(ops.admit, { path: { name, username }, body: { anyway } }),
-  sendToWaitingRoom: (name: string, username: string, reason?: string) =>
-    c.call(ops.hold, { path: { name, username }, body: reason ? { reason } : {} }),
-  revokeLinksOf: (name: string, createdBy: string) =>
-    c.call(ops.revoke_links_of, { path: { name }, body: { created_by: createdBy } }),
-  systemMessages: (name: string) => c.call(ops.get_system_messages, { path: { name } }),
-  updateSystemMessages: (name: string, patch: Partial<SystemMessages>) =>
-    c.call(ops.update_system_messages, { path: { name }, body: patch }),
-  uploadExpiry: (name: string) => c.call(ops.get_upload_expiry, { path: { name } }),
-  setUploadExpiry: (name: string, choice: UploadExpiry) =>
-    c.call(ops.set_upload_expiry, { path: { name }, body: choice }),
   createChannel: (
     server: string,
     name: string,
@@ -1133,47 +956,8 @@ export const endpoints = (c: ApiClient) => ({
         ...(textOnly ? { text_only: true } : {}),
       },
     }),
-  createCategory: (server: string, name: string) =>
-    c.call(ops.create_category, { path: { name: server }, body: { name } }),
   renameCategory: (id: number, name: string, style?: CategoryStyle) =>
     c.call(ops.rename_category, { path: { id }, body: { name, ...(style ? { style } : {}) } }),
-  deleteCategory: (id: number) => c.call(ops.delete_category, { path: { id } }),
-  createSeparator: (
-    server: string,
-    label: string,
-    style: SeparatorStyle,
-    category: number | null
-  ) =>
-    c.call(ops.create_separator, {
-      path: { name: server },
-      body: {
-        label,
-        style,
-        category_id: category,
-      },
-    }),
-  editSeparator: (id: number, patch: { label?: string; style?: SeparatorStyle }) =>
-    c.call(ops.update_separator, { path: { id }, body: patch }),
-  deleteSeparator: (id: number) => c.call(ops.delete_separator, { path: { id } }),
-  reorderLayout: (server: string, order: LayoutOrder & { version: number }) =>
-    c.call(ops.reorder_layout, { path: { name: server }, body: order }),
-  updateChannel: (
-    id: number,
-    patch: {
-      name?: string
-      sensitive?: boolean
-      text_only?: boolean
-      slowmode_seconds?: number
-      disappear_seconds?: import('./message_timer').TimerSetting
-      user_limit?: number
-      member_posts?: boolean
-      follows_max?: number | null
-      restrict_view?: boolean
-      restrict_send?: boolean
-      topic?: string | null
-    }
-  ) => c.call(ops.update_channel, { path: { id }, body: patch }),
-  deleteChannel: (id: number) => c.call(ops.delete_channel, { path: { id } }),
   kickMember: (server: string, username: string, reason?: string) =>
     c.call(ops.kick_member, {
       path: { name: server },
@@ -1185,70 +969,10 @@ export const endpoints = (c: ApiClient) => ({
     username: string,
     options: { duration_secs?: number; reason?: string; purge_hours?: number } = {}
   ) => c.call(ops.ban_member, { path: { name: server }, body: { username, ...options } }),
-  timeoutMember: (server: string, username: string, seconds: number, reason: string | null) =>
-    c.call(ops.set_timeout, {
-      path: { name: server, username },
-      body: {
-        seconds,
-        reason,
-      },
-    }),
-  removeTimeout: (server: string, username: string) =>
-    c.call(ops.remove_timeout, { path: { name: server, username } }),
-  disconnectGuest: (server: string, name: string) =>
-    c.call(ops.disconnect_guest, { path: { name: server, guest: name } }),
   muteGuest: (server: string, name: string, muted: boolean) =>
     c.call(muted ? ops.mute_guest : ops.unmute_guest, { path: { name: server, guest: name } }),
-  unbanMember: (server: string, username: string) =>
-    c.call(ops.unban_member, { path: { name: server, username } }),
-  listBans: (server: string, cursor: string | null) =>
-    c.call(ops.list_bans, { path: { name: server }, query: { limit: 50, cursor } }),
-  listWebhooks: (server: string) => c.call(ops.list_webhooks, { path: { name: server } }),
-  createWebhook: (
-    server: string,
-    body: { channel_id: number; name: string; avatar_kind: AvatarKind; avatar_color: string | null }
-  ) => c.call(ops.create_webhook, { path: { name: server }, body }),
-  updateWebhook: (
-    server: string,
-    id: number,
-    patch: {
-      channel_id?: number
-      name?: string
-      avatar_kind?: AvatarKind
-      avatar_color?: string | null
-    }
-  ) => c.call(ops.update_webhook, { path: { name: server, id }, body: patch }),
-  resetWebhookToken: (server: string, id: number) =>
-    c.call(ops.reset_token, { path: { name: server, id } }),
-  deleteWebhook: (server: string, id: number) =>
-    c.call(ops.delete_webhook, { path: { name: server, id } }),
-  listOutgoing: (server: string) => c.call(ops.list_outgoing, { path: { name: server } }),
-  createOutgoing: (server: string, body: { name: string; url: string; events: string[] }) =>
-    c.call(ops.create_outgoing, { path: { name: server }, body }),
-  updateOutgoing: (
-    server: string,
-    id: number,
-    patch: { name?: string; url?: string; events?: string[]; enabled?: boolean }
-  ) => c.call(ops.update_outgoing, { path: { name: server, id }, body: patch }),
-  resetOutgoingSecret: (server: string, id: number, url?: string) =>
-    c.call(ops.reset_secret, {
-      path: { name: server, id },
-      body: url === undefined ? undefined : { url },
-    }),
-  deleteOutgoing: (server: string, id: number) =>
-    c.call(ops.delete_outgoing, { path: { name: server, id } }),
-  testOutgoing: (server: string, id: number) =>
-    c.call(ops.test_outgoing, { path: { name: server, id } }),
-  listDeliveries: (server: string, id: number) =>
-    c.call(ops.list_deliveries, { path: { name: server, id } }),
   listAudit: (server: string, cursor: string | null, query: Record<string, string>) =>
     c.call(ops.list_audit, { path: { name: server }, query: { ...query, cursor } }),
-  grantAdmin: (server: string, username: string) =>
-    c.call(ops.grant_admin, { path: { name: server }, body: { username } }),
-  revokeAdmin: (server: string, username: string) =>
-    c.call(ops.revoke_admin, { path: { name: server, username } }),
-  transferAdmin: (server: string, username: string) =>
-    c.call(ops.transfer_admin, { path: { name: server }, body: { username } }),
   setAdminPerms: (server: string, username: string, perms: bigint) =>
     c.call(ops.set_admin_perms, {
       path: { name: server, username },
@@ -1257,66 +981,16 @@ export const endpoints = (c: ApiClient) => ({
         mask: ALL_PERMS,
       },
     }),
-  createRole: (server: string, body: { name: string; color: string; perms: bigint }) =>
-    c.call(ops.create_role, { path: { name: server }, body }),
   updateRole: (server: string, id: number, patch: RolePatch) =>
     c.call(ops.update_role, { path: { name: server, id }, body: { ...patch, mask: ROLE_BITS } }),
-  deleteRole: (server: string, id: number) =>
-    c.call(ops.delete_role, { path: { name: server, id } }),
-  assignRole: (server: string, id: number, username: string) =>
-    c.call(ops.assign_role, { path: { name: server, id }, body: { username } }),
-  unassignRole: (server: string, id: number, username: string) =>
-    c.call(ops.unassign_role, { path: { name: server, id, username } }),
-  widgets: (server: string, cursor: string | null, signal?: AbortSignal) =>
-    c.call(ops.widget_list, { path: { name: server }, query: { cursor }, signal }),
   saveWidget: (server: string, id: string | null, body: WidgetConfig) =>
     id === null
       ? c.call(ops.widget_create, { path: { name: server }, body })
       : c.call(ops.update, { path: { name: server, id }, body }),
   channelPerms: (id: number, cursor: string | null = null) =>
     c.call(ops.list_channel_perms, { path: { id }, query: { cursor } }),
-  setChannelPerm: (id: number, perm: ChannelPermInput) =>
-    c.call(ops.set_channel_perm, { path: { id }, body: perm }),
-  setEveryonePerms: (server: string, perms: bigint, mask?: bigint) =>
-    c.call(ops.set_everyone_perms, {
-      path: { name: server },
-      body: {
-        perms,
-        mask,
-      },
-    }),
-  // `order` lists every role id, the highest first; `version` is the detail's `roles_version`.
-  setRoleOrder: (server: string, order: number[], version: number) =>
-    c.call(ops.reorder_roles, {
-      path: { name: server },
-      body: {
-        order,
-        version,
-      },
-    }),
-  // `order` lists every role id, the one shown highest first.
-  setRoleDisplay: (server: string, order: number[], version: number) =>
-    c.call(ops.set_role_display, { path: { name: server }, body: { order, version } }),
-  followRoleOrder: (server: string, version: number) =>
-    c.call(ops.follow_role_order, { path: { name: server }, body: { version } }),
-  confirmRoleOrder: (server: string, version: number) =>
-    c.call(ops.confirm_role_order, {
-      path: { name: server },
-      body: {
-        version,
-      },
-    }),
-  clearChannelPerm: (id: number, subject: string) =>
-    c.call(ops.clear_channel_perm, { path: { id, subject } }),
   categoryPerms: (id: number, cursor: string | null = null) =>
     c.call(ops.list_category_perms, { path: { id }, query: { cursor } }),
-  setCategoryPerm: (id: number, rule: { subject: string; allow: bigint; deny: bigint }) =>
-    c.call(ops.set_category_perm, { path: { id }, body: rule }),
-  clearCategoryPerm: (id: number, subject: string) =>
-    c.call(ops.clear_category_perm, { path: { id, subject } }),
-  // `confirm`: even when the category's rules let someone in who could not see or send there.
-  syncChannelPerms: (id: number, confirm: boolean) =>
-    c.call(ops.sync_channel_perms, { path: { id }, body: { confirm } }),
   channelMessages: (id: number, page: PageOpts = {}) =>
     c.call(ops.channel_messages, { path: { id }, query: page }),
   sendChannelMessage: (id: number, content: string, opts: SendOpts = {}) =>
@@ -1338,29 +1012,16 @@ export const endpoints = (c: ApiClient) => ({
     }),
   dmsById: (ids: number[], signal?: AbortSignal) =>
     c.call(ops.list_dms, { query: { ids: ids.join(',') }, signal }).then(p => p.items),
-  openDm: (username: string) => c.call(ops.open_dm, { body: { username } }),
-  closeDm: (id: number) => c.call(ops.close_dm, { path: { id } }),
-  setDmSeal: (id: number, on: boolean) => c.call(ops.put_dm_seal, { path: { id }, body: { on } }),
-  startSealJob: (place: string, direction: SealJob['direction'], reauth: ReAuthBody) =>
-    c.call(ops.start_job, { body: { place, direction, reauth } }),
-  sealJob: (id: number) => c.call(ops.get_job, { path: { id } }),
-  sealJobs: (place: string) => c.call(ops.list_seal_jobs, { query: { place } }),
-  blocks: (cursor: string | null, q: string) =>
-    c.call(ops.list_blocks, { query: { limit: 50, q, cursor } }),
-  blockedUsernames: () => c.call(ops.blocked_usernames, {}),
   block: (username: string) => c.call(ops.block_user, { body: { username } }),
-  unblock: (username: string) => c.call(ops.unblock_user, { path: { username } }),
   friends: (cursor: string | null, q: string, online = false) =>
     c.call(ops.list_friends, { query: { limit: 50, q, online: online || undefined, cursor } }),
   friendRequests: (incoming: boolean, cursor: string | null) =>
     c.call(ops.list_requests, { query: { limit: 50, incoming, cursor } }),
   friendSummary: () => c.call(ops.summary, {}),
-  friendsSeen: (until: number) => c.call(ops.mark_seen, { body: { pings_until: until } }),
   inbox: (query: InboxQuery, cursor: string | null) =>
     c.call(ops.list_inbox, {
       query: { ...Object.fromEntries(new URLSearchParams(inboxParams(query))), cursor },
     }),
-  inboxRead: (source: InboxSource, id: number) => c.call(ops.read_item, { body: { source, id } }),
   inboxReadAll: (until: InboxUntil, query: InboxQuery) =>
     c.call(ops.read_all, {
       body: {
@@ -1374,36 +1035,18 @@ export const endpoints = (c: ApiClient) => ({
   cancelFriendRequest: (username: string) => c.call(ops.cancel_request, { path: { username } }),
   acceptFriend: (username: string) => c.call(ops.accept_request, { path: { username } }),
   denyFriend: (username: string) => c.call(ops.deny_request, { path: { username } }),
-  friendship: (username: string) => c.call(ops.friendship, { path: { username } }),
   removeFriend: (username: string) => c.call(ops.remove_friend, { path: { username } }),
-  privacy: () => c.call(ops.get_privacy, {}),
-  setPrivacy: (patch: Partial<Privacy>) => c.call(ops.patch_privacy, { body: patch }),
   dmMessages: (id: number, page: PageOpts = {}) =>
     c.call(ops.dm_messages, { path: { id }, query: page }),
   sendDmMessage: (id: number, content: string, opts: SendOpts = {}) =>
     c.call(ops.send_dm_message, { path: { id }, body: { content, ...opts } }),
-  deleteMessage: (id: number) => c.call(ops.delete_message, { path: { id } }),
-  setPreviewsHidden: (id: number, hidden: boolean) =>
-    c.call(ops.edit_message, { path: { id }, body: { embeds_hidden: hidden } }),
-  deleteRichEmbed: (id: number, index: number, expected: RichEmbed[]) =>
-    c.call(ops.delete_rich_embed, { path: { id, index }, body: expected }),
-  bulkDelete: (req: BulkDeleteReq) => c.call(ops.bulk_delete, { body: req }),
-  bulkJobs: () => c.call(ops.list_jobs, {}),
   cancelBulkJob: (id: number) => c.call(ops.cancel_job, { path: { id } }),
-  listNotices: (before?: number) =>
-    c.call(ops.list_notices, { query: before === undefined ? {} : { before } }),
-  markNoticesSeen: (ids: number[]) => c.call(ops.mark_notices_seen, { body: { ids } }),
   pressComponent: (id: number, cid: string, values: string[] = []) =>
     c.call(ops.press_component, { path: { id, cid }, body: { values } }),
   listScheduled: (q: ScheduledQuery = {}) =>
     c.call(ops.list_scheduled, {
       query: Object.fromEntries(new URLSearchParams(scheduledParams(q))),
     }),
-  createScheduled: (req: ScheduleReq) => c.call(ops.create_scheduled, { body: req }),
-  patchScheduled: (id: number, patch: ScheduledPatch) =>
-    c.call(ops.update_scheduled, { path: { id }, body: patch }),
-  sendScheduled: (id: number) => c.call(ops.send_scheduled_now, { path: { id } }),
-  deleteScheduled: (id: number) => c.call(ops.delete_scheduled, { path: { id } }),
   // `alt`: a new description of the message's image (null removes it); left out keeps it.
   editMessage: (id: number, content: string, alt?: string | null, embeds?: RichEmbed[]) =>
     c.call(ops.edit_message, {
@@ -1414,37 +1057,10 @@ export const endpoints = (c: ApiClient) => ({
         ...(embeds === undefined ? {} : { embeds }),
       },
     }),
-  deleteMedia: (id: number) => c.call(ops.delete_media, { path: { id } }),
-  messageLocation: (id: number) => c.call(ops.message_lookup, { path: { id } }),
   messagePlace: (id: number) =>
     c.call(ops.message_lookup, { path: { id }, query: { preview: false } }),
-  messageLocations: (ids: number[], expected?: Record<number, string>) =>
-    c.call(ops.message_locations, { body: { ids, expected } }),
-  pinMessage: (id: number) => c.call(ops.pin_message, { path: { id } }),
-  unpinMessage: (id: number) => c.call(ops.unpin_message, { path: { id } }),
-  channelPins: (id: number) => c.call(ops.channel_pins, { path: { id } }),
-  dmPins: (id: number) => c.call(ops.dm_pins, { path: { id } }),
-  deleteEmbed: (id: number, ord: number, banner: boolean) =>
-    c.call(ops.delete_embed, { path: { id, ord }, query: { banner: banner ? 1 : undefined } }),
-  addReaction: (id: number, emoji: string) => c.call(ops.add_reaction, { path: { id, emoji } }),
-  removeReaction: (id: number, emoji: string) =>
-    c.call(ops.remove_reaction, { path: { id, emoji } }),
   reactors: (id: number, emoji: string) =>
     c.call(ops.list_reactors, { path: { id, emoji }, query: { limit: 100 } }),
-  poll: (id: number) => c.call(ops.get_poll, { path: { id } }),
-  vote: (id: number, body: { options?: number[]; value?: number }) =>
-    c.call(ops.vote, { path: { id }, body }),
-  retractVote: (id: number) => c.call(ops.retract_vote, { path: { id } }),
-  addPollOption: (id: number, text: string, emoji: string | null) =>
-    c.call(ops.add_option, { path: { id }, body: { text, emoji } }),
-  closePoll: (id: number) => c.call(ops.close_poll, { path: { id } }),
-  reopenPoll: (id: number) => c.call(ops.reopen_poll, { path: { id } }),
-  pollVoters: (id: number, option: number | null, cursor: string | null) =>
-    c.call(ops.list_voters, { path: { id }, query: { limit: 50, option, cursor } }),
-  channelThreads: (id: number, q: string, cursor: string | null) =>
-    c.call(ops.channel_threads, { path: { id }, query: { q: q.trim() || undefined, cursor } }),
-  dmThreads: (id: number, q: string, cursor: string | null) =>
-    c.call(ops.dm_threads, { path: { id }, query: { q: q.trim() || undefined, cursor } }),
   threadMessages: (id: number, page: PageOpts = {}) =>
     c.call(ops.thread_messages, { path: { id }, query: page }),
   sendThreadMessage: (id: number, content: string, opts: SendOpts = {}) =>
@@ -1452,7 +1068,6 @@ export const endpoints = (c: ApiClient) => ({
   search: (params: SearchParams, signal?: AbortSignal) => {
     return c.call(ops.search_messages, { query: params, signal })
   },
-  getUnreads: (signal?: AbortSignal) => c.call(ops.unreads, { signal }),
   getUnreadCount: (scope: string, after: number) =>
     c.call(ops.unread_count, { path: { scope }, query: { after } }),
   postRead: (scope: string, last_read: number, keepalive = false, pings_until?: number) =>
@@ -1461,7 +1076,6 @@ export const endpoints = (c: ApiClient) => ({
       headers: BACKGROUND,
       keepalive,
     }),
-  markUnread: (from: number) => c.call(ops.mark_unread, { body: { from } }),
   postReadBatch: (scopes: string[]) =>
     c.call(ops.mark_read_batch, { body: { scopes }, headers: BACKGROUND }),
   // The instance takes the photo details out of the file unless `keep` says the account keeps
@@ -1492,72 +1106,23 @@ export const endpoints = (c: ApiClient) => ({
   },
   getSettings: (background = false) =>
     c.call(ops.get_settings, { headers: background ? BACKGROUND : {} }),
-  patchSettings: (body: SiteSettingsPatch) => c.call(ops.admin_patch_settings, { body }),
   brand: () => c.call(ops.get_brand, {}),
-  adminPutBrandAsset: (kind: BrandAsset, image: Blob) =>
-    c.call(ops.admin_put_brand_asset, { path: { kind }, body: image }),
-  adminDeleteBrandAsset: (kind: BrandAsset) =>
-    c.call(ops.admin_delete_brand_asset, { path: { kind } }),
   announcements: () => c.call(ops.active, { headers: BACKGROUND, timeoutMs: 10000 }),
-  dismissAnnouncement: (id: string) => c.call(ops.dismiss, { path: { id } }),
   adminAnnouncements: () =>
     c.call(ops.admin_list_announcements, { headers: BACKGROUND, timeoutMs: 10000 }),
-  scheduleAnnouncement: (body: Omit<Announcement, 'id'>) =>
-    c.call(ops.admin_schedule_announcement, { body }),
-  removeAnnouncement: (id: string) => c.call(ops.admin_remove_announcement, { path: { id } }),
-  adminOverview: () => c.call(ops.admin_overview, {}),
-  adminConfig: () => c.call(ops.admin_config, {}),
-  pauseGuestPosting: (messageId: number) => c.call(ops.pause, { path: { id: messageId } }),
-  adminEncryption: () => c.call(ops.admin_encryption, {}),
-  adminRequireEncryption: (on: boolean, reauth: ReAuthBody) =>
-    c.call(ops.admin_require_encryption, { body: { on, reauth } }),
-  adminConfirmCopies: (confirmed: boolean, reauth: ReAuthBody) =>
-    c.call(ops.admin_confirm_copies, { body: { confirmed, reauth } }),
-  adminKeysSaved: (reauth: ReAuthBody) => c.call(ops.admin_keys_backed_up, { body: { reauth } }),
-  adminRotateKeys: (reauth: ReAuthBody, purposes?: string[]) =>
-    c.call(ops.admin_rotate_keys, { body: { reauth, purposes } }),
-  adminRequireServerEncryption: (name: string, on: boolean, reauth: ReAuthBody) =>
-    c.call(ops.admin_require_server_encryption, { path: { name }, body: { on, reauth } }),
   adminUsers: (cursor: string | null, q: string, filter: AccountFilter = 'all') =>
     c.call(ops.admin_list_users, {
       query: { limit: 50, q, filter: filter === 'all' ? undefined : filter, cursor },
     }),
-  adminAccount: (username: string) => c.call(ops.admin_get_account, { path: { username } }),
-  adminCreateUser: (body: { username: string; display_name?: string; servers: AccountServer[] }) =>
-    c.call(ops.admin_create_account, { body }),
-  adminResetPassword: (username: string) => c.call(ops.admin_temp_password, { path: { username } }),
   adminSignOut: (username: string) => c.call(ops.admin_sign_out, { path: { username } }),
-  adminAddToServer: (username: string, body: AccountServer) =>
-    c.call(ops.admin_add_to_server, { path: { username }, body }),
   searchGifs: (q: string, next: string | null = null) =>
     c.call(ops.search_gifs, { query: { q, next } }),
   trendingGifs: (next: string | null = null) => c.call(ops.trending_gifs, { query: { next } }),
-  adminServers: (cursor: string | null, q: string) =>
-    c.call(ops.admin_list_servers, { query: { limit: 50, q, cursor } }),
-  adminDeleteServer: (name: string) => c.call(ops.admin_delete_server, { path: { name } }),
-  adminCreateServer: (body: { name: string; owner: string; password?: string }) =>
-    c.call(ops.admin_create_server, { body }),
-  adminDeleteUser: (username: string) => c.call(ops.admin_delete_user, { path: { username } }),
   adminRemovePhrase: (username: string) => c.call(ops.admin_remove_phrase, { path: { username } }),
-  adminAudit: (cursor: string | null) => c.call(ops.admin_audit, { query: { cursor } }),
-  adminReports: (cursor: string | null) =>
-    c.call(ops.admin_list_reports, { query: { cursor, limit: 50 } }),
   adminUserServers: (username: string, cursor: string | null = null) =>
     c.call(ops.admin_user_servers, { path: { username }, query: { cursor } }),
-  adminDeleteMessage: (id: number) => c.call(ops.admin_delete_message, { path: { id } }),
-  staffView: (channel: number, reauth: ReAuthBody, reason: Record<string, string> | null) =>
-    c.call(ops.admin_staff_view, {
-      path: { id: channel },
-      body: { reauth },
-      headers: reason ?? {},
-    }),
-  banUser: (username: string) => c.call(ops.admin_ban_user, { body: { username } }),
   instance: (cache?: RequestCache) => c.discovery(undefined, cache),
-  identityAssertion: (aud: string, nonce?: string) =>
-    c.call(ops.assertion, { body: { aud, nonce } }),
   p2pIce: () => c.call(ops.ice, {}),
-  p2pBinding: (ik: string, ts: number, proof: string) =>
-    c.call(ops.p2p_binding, { body: { ik, ts, proof } }),
 })
 
 export type Api = ApiClient & ReturnType<typeof endpoints>

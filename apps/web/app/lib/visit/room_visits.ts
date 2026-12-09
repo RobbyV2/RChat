@@ -10,6 +10,7 @@ import { readLocal, writeLocal } from '../settings'
 import { ChannelPermBit, type Message } from '../types'
 import { parseAccountPath } from '../view'
 import { channelTarget, type ViewPass, type ViewingTarget } from '../viewing'
+import { ops } from '../api/gen'
 
 // Published P2P servers read from outside: the ones this profile follows, the one that is open,
 // and what the instance's bridge shows of them. A guest or an account that is no member reads
@@ -181,7 +182,7 @@ export function createRoomVisits(deps: RoomVisitDeps) {
     // What the instance shows of the published room `id`.
     room(id: string): LoadSource<RoomView> {
       let source = rooms.get(id)
-      if (!source) rooms.set(id, (source = fromRequest(time(), () => deps.send(ask.roomView(id)))))
+      if (!source) rooms.set(id, (source = fromRequest(time(), () => deps.send(ask.call(ops.room_view, { path: { publication: id } })))))
       return source
     },
 
@@ -193,7 +194,7 @@ export function createRoomVisits(deps: RoomVisitDeps) {
         const timer = deadlineList(time(), () => pages.get(key)?.change(page => live(key, page)))
         timers.set(key, timer)
         source = fromRequest(time(), async () => {
-          const page = await deps.send(ask.roomMessages(id, ch, null))
+          const page = await deps.send(ask.call(ops.room_messages,{path:{publication:id,channel:ch},query:{before:null}}))
           if (timers.get(key) !== timer) return { ...page, messages: [] }
           return live(key, page)
         })
@@ -251,7 +252,7 @@ export function createRoomVisits(deps: RoomVisitDeps) {
     async older(id: string, ch: string, before: string) {
       const source = pages.get(pageKey(id, ch))
       if (!source) return
-      const got = await deps.send(ask.roomMessages(id, ch, before))
+      const got = await deps.send(ask.call(ops.room_messages,{path:{publication:id,channel:ch},query:{before}}))
       source.change(page =>
         live(pageKey(id, ch), {
           messages: withOlder(page.messages, got.messages),
@@ -279,7 +280,7 @@ export function createRoomVisits(deps: RoomVisitDeps) {
       const room = rooms.get(id)
       if (!room) return
       try {
-        const view = await deps.send(ask.roomView(id))
+        const view = await deps.send(ask.call(ops.room_view, { path: { publication: id } }))
         room.change(() => view)
         for (const [key, source] of pages) if (key.startsWith(`${id}/`)) source.refresh()
       } catch {

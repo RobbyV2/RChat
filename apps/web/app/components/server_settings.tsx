@@ -55,6 +55,7 @@ import { ServerSettingsPage } from './server_settings_page'
 import { HostedServer } from '../lib/place/place'
 import { type ServerSettingsSection } from '../lib/server_settings_sections'
 import { Button, CheckRow, RadioRow } from './controls'
+import { ops } from '../lib/api/gen'
 
 function LockedNote() {
   return (
@@ -140,7 +141,7 @@ export function ServerPasswordField({
                 const keepGuests = choice === `keep${WITH_OPTION}`
                 sendTo(
                   account,
-                  ask.updateServer(server, { password: next, members, keep_guests: keepGuests })
+                  ask.call(ops.update_server, { path: { name: server }, body: { password: next, members, keep_guests: keepGuests } })
                 ).then(
                   inSession(res => {
                     setPassword('')
@@ -232,10 +233,10 @@ export function ServerAppearance({
       save={change =>
         sendTo(
           account,
-          ask.updateServer(server, {
+          ask.call(ops.update_server, { path: { name: server }, body: {
             ...('banner' in change ? { banner_color: change.banner } : {}),
             ...('name' in change ? { name_color: change.name } : {}),
-          })
+          } })
         ).then(
           inSession(() => refresh?.()),
           (err: unknown) => {
@@ -412,7 +413,7 @@ function ServerProfilesSetting({ server }: { server: string }) {
   return (
     <ProfilesModeField
       mode={mode}
-      onChange={next => sendTo(account, ask.updateServer(server, { profiles_mode: next }))}
+      onChange={next => sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: { profiles_mode: next } }))}
     />
   )
 }

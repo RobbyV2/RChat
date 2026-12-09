@@ -3,6 +3,7 @@ import type { AccountSession } from './client/session'
 import { markSeen, type OnlyYou, onlyYouEmpty, takeNotices } from './only_you'
 import type { RChatState } from './store_types'
 import type { WsEvent } from './types'
+import { ops } from './api/gen'
 
 // The store's replies only this account sees: the newest page the instance keeps, the `notice`
 // event, and dismissing them. Kept apart from store.ts.
@@ -26,7 +27,7 @@ export const onlyYouSlice = (d: OnlyYouDeps) => {
   const load = async () => {
     const at = sessionMark()
     try {
-      const page = await live(api.listNotices())
+      const page = await live(api.call(ops.list_notices, { query: undefined === undefined ? {} : {} }))
       if (at !== sessionMark()) return
       patch(o => takeNotices(o, page.notices))
     } catch (e) {
@@ -40,7 +41,7 @@ export const onlyYouSlice = (d: OnlyYouDeps) => {
       if (!ids.length) return
       patch(o => markSeen(o, ids))
       try {
-        await live(api.markNoticesSeen(ids))
+        await live(api.call(ops.mark_notices_seen, { body: { ids } }))
       } catch (e) {
         background('dismissing notices failed')(e)
       }

@@ -31,6 +31,7 @@ import { AdminServerGlyph, ServerMatches } from './server_matches'
 import { ServerManage } from './server_manage'
 import { SourceNote } from './source'
 import { time } from '../../lib/platform/time'
+import { ops } from '../../lib/api/gen'
 
 // Whether a server has the key `key`.
 const serverExists = (session: ReturnType<typeof useAccount>, key: string) =>
@@ -263,11 +264,11 @@ function CreateServer({ onCreated }: { onCreated: () => void }) {
           setBusy(true)
           sendTo(
             ownerSession,
-            ask.adminCreateServer({
+            ask.call(ops.admin_create_server, { body: {
               name: form.name.trim(),
               owner: form.owner.trim().replace(/^@+/, ''),
               ...(form.password === '' ? {} : { password: form.password }),
-            })
+            } })
           )
             .then(detail => {
               setForm(EMPTY_FORM)

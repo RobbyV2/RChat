@@ -6,6 +6,7 @@ import type { ServerSummaryLite } from '../../lib/types'
 import { ServerGlyph } from '../server_rail'
 import { Stack } from '../layout'
 import { Loaded, useAccountRequest } from '../loaded'
+import { ops } from '../../lib/api/gen'
 
 function Matches({
   text,
@@ -17,7 +18,7 @@ function Matches({
   row: (server: ServerSummaryLite) => ReactNode
 }) {
   const load = useAccountRequest(
-    () => asked(ask.adminServers(null, text), found => found.items.slice(0, limit)),
+    () => asked(ask.call(ops.admin_list_servers, { query: { limit: 50, q: text, cursor: null } }), found => found.items.slice(0, limit)),
     [text, limit],
     { delayMs: 300, empty: found => found.length === 0 }
   )

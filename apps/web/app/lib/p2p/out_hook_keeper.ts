@@ -3,6 +3,7 @@ import type { AccountSession } from '../client/session'
 import { time } from '../platform/time'
 import type { P2pApp } from './app/runtime'
 import type { OutEvent, RoomOutHook } from './out_hooks'
+import { ops } from '../api/gen'
 
 // Hands what happens in a room to the account's instance for the outgoing webhooks this identity
 // keeps there. An event stays queued here until the instance took it for every such webhook; the
@@ -95,11 +96,11 @@ export const startP2pOutHooks = (account: AccountSession, app: P2pApp) => {
     return view && { ...view, outHooks: app.p2pServer.outHooksOf(room) ?? view.outHooks }
   }
   const refresh = async (me: string) => {
-    const listed = await sendTo(account, ask.listP2pOutHooks())
+    const listed = await sendTo(account, ask.call(ops.list_out_hooks, {}))
     const list: KeptOutHook[] = []
     for (const hook of listed.webhooks) {
       const state = keepingOut(hook, me, roomOf(hook.room))
-      if (state === 'drop') await sendTo(account, ask.deleteP2pOutHook(hook.id)).catch(() => {})
+      if (state === 'drop') await sendTo(account, ask.call(ops.delete_out_hook, { path: { id: hook.id } })).catch(() => {})
       else list.push(hook)
     }
     kept = list
@@ -118,7 +119,7 @@ export const startP2pOutHooks = (account: AccountSession, app: P2pApp) => {
       for (const batch of batches(queue, events)) {
         if (!on()) return false
         try {
-          await sendTo(account, ask.pushP2pOutEvents(hook.id, batch))
+          await sendTo(account, ask.call(ops.push_out_events, { path: { id: hook.id }, body: { events: batch } }))
         } catch {
           sent = false
           break

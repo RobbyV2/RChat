@@ -33,6 +33,7 @@ import { useControl } from './config_state'
 import { AdminServerGlyph, ServerMatches } from './server_matches'
 import { Loaded, useAccountRequest } from '../loaded'
 import { time } from '../../lib/platform/time'
+import { ops } from '../../lib/api/gen'
 
 const now = () => Math.floor(time().now() / 1000)
 
@@ -295,7 +296,7 @@ export function CreateAccountDialog() {
           if (wrong || busy) return
           setBusy(true)
           setRefused(null)
-          sendTo(account, ask.adminCreateUser(accountRequest(form)))
+          sendTo(account, ask.call(ops.admin_create_account, { body: accountRequest(form) }))
             .then(created => {
               setMade({
                 username: created.user.username,
@@ -411,7 +412,7 @@ export function TempPasswordDialog({ username }: { username: string }) {
             onClick={() => {
               setBusy(true)
               setRefused(null)
-              sendTo(account, ask.adminResetPassword(username))
+              sendTo(account, ask.call(ops.admin_temp_password, { path: { username } }))
                 .then(made => {
                   setIssued(made)
                   changed()
@@ -452,7 +453,7 @@ export function AddToServerDialog({ username }: { username: string }) {
           if (!entry || busy) return
           setBusy(true)
           setRefused(null)
-          sendTo(account, ask.adminAddToServer(username, entry))
+          sendTo(account, ask.call(ops.admin_add_to_server, { path: { username }, body: entry }))
             .then(() => {
               changed()
               showToast('Added to the server')

@@ -10,6 +10,7 @@ import { Row, Stack, Surface } from '../layout'
 import { Loaded, useAccountSource } from '../loaded'
 import { Name } from '../name'
 import { PageRow, type PageGroupOf } from '../settings_page'
+import { ops } from '../../lib/api/gen'
 
 const open = (p: AdminPublication) =>
   [p.read && 'Visitors read', p.chat && 'Guest chat', p.voice && 'Guest voice'].filter(Boolean)
@@ -23,7 +24,7 @@ function Publications() {
   const [gone, setGone] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [load, source] = useAccountSource(() => ask.adminPublications(null), [])
+  const [load, source] = useAccountSource(() => ask.call(ops.admin_list_publications, { query: { cursor: null } }), [])
   const run = (work: () => Promise<void>) => {
     if (busy) return
     setBusy(true)
@@ -57,7 +58,7 @@ function Publications() {
                     disabled={busy}
                     onClick={() =>
                       run(async () => {
-                        await sendTo(account, ask.removePublication(p.id))
+                        await sendTo(account, ask.call(ops.admin_remove_publication, { path: { id: p.id } }))
                         setGone(ids => [...ids, p.id])
                       })
                     }
@@ -73,7 +74,7 @@ function Publications() {
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
-                    const page = await sendTo(account, ask.adminPublications(cursor))
+                    const page = await sendTo(account, ask.call(ops.admin_list_publications, { query: { cursor } }))
                     setMore(had => [...had, ...page.items])
                     setNext(page.next)
                   })

@@ -14,6 +14,7 @@ import { Button } from '../controls'
 import { Refreshed, useAccountSource } from '../loaded'
 import { Row, Stack, Surface } from '../layout'
 import { CloseButton, FieldError, TopDialog } from '../ui'
+import { ops } from '../../lib/api/gen'
 
 type Provider = { id: string; name: string }
 export interface SignInList {
@@ -36,7 +37,7 @@ export function SignInLinks({
       (s.me?.has_password !== undefined || !!s.instance?.auth?.providers.length)
   )
   const [load, source] = useAccountSource<LinkedProvider[] | null>(
-    () => (supported ? ask.ssoLinks() : known(null)),
+    () => (supported ? ask.call(ops.sso_list, {}) : known(null)),
     [supported, hasPassword]
   )
   return (
@@ -142,7 +143,7 @@ export function SignInMethods({
                   context={op.p.id}
                   links={links}
                   onBody={async reauth => {
-                    await sendTo(acct, ask.ssoUnlink(op.p.id, reauth))
+                    await sendTo(acct, ask.call(ops.unlink,{path:{provider: op.p.id},body:{reauth}}))
                     if (current()) {
                       cancel()
                       list.refresh()
@@ -220,7 +221,7 @@ function LinkPrompt({
       context={provider}
       links={links}
       onBody={async reauth => {
-        const { ticket } = await sendTo(acct, ask.ssoTicket({ provider, purpose: 'link', reauth }))
+        const { ticket } = await sendTo(acct, ask.call(ops.ticket, { body: { provider, purpose: 'link', reauth } }))
         if (!current()) return
         const result = await beginPopup(acct, provider, 'link', ticket, current)
         if (!current()) return

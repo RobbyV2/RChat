@@ -10,6 +10,7 @@ import { Button } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { fieldCls } from '../ui'
 import { Loaded, useAccountSource, useRefreshOn } from '../loaded'
+import { ops } from '../../lib/api/gen'
 
 const REFRESH = ['rchat-announcements', 'online']
 
@@ -49,13 +50,13 @@ function Editor() {
     setBusy(true)
     setError('')
     try {
-      if (id) await sendTo(ownerSession, ask.removeAnnouncement(id))
+      if (id) await sendTo(ownerSession, ask.call(ops.admin_remove_announcement, { path: { id } }))
       else {
         const starts_at = start ? new Date(start).getTime() / 1000 : 0
         const ends_at = new Date(end).getTime() / 1000
         if (!Number.isFinite(ends_at) || ends_at <= starts_at)
           throw new Error('Choose an end time after the start.')
-        await sendTo(ownerSession, ask.scheduleAnnouncement({ message, starts_at, ends_at }))
+        await sendTo(ownerSession, ask.call(ops.admin_schedule_announcement, { body: { message, starts_at, ends_at } }))
         if (current()) {
           setMessage('')
           setStart('')

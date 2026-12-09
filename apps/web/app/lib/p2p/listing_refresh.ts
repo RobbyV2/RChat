@@ -8,6 +8,7 @@ import { int, jsonOr, lit, obj, record, str } from '../schema'
 import type { P2pApp } from './app/runtime'
 import { b64u, utf8 } from './canonical'
 import type { SignedListing } from './listing'
+import { ops } from '../api/gen'
 
 // Keeps this identity's listings on the account's instance: the rooms it may list are put again
 // when what they list changes and once a day, and the ones it no longer lists are taken off.
@@ -76,7 +77,7 @@ export const startP2pListings = (account: AccountSession, app: P2pApp) => {
       const h = hashOf(signed)
       if (!due(puts[room], h, now)) continue
       try {
-        await sendTo(account, ask.putP2pListing(room, signed))
+        await sendTo(account, ask.call(ops.put_listing, { path: { room }, body: signed }))
         if (!on()) return
         puts[room] = { at: now, h }
         save(puts)
@@ -88,7 +89,7 @@ export const startP2pListings = (account: AccountSession, app: P2pApp) => {
     for (const room of Object.keys(puts)) {
       if (keep.has(room)) continue
       try {
-        await sendTo(account, ask.deleteP2pListing(room))
+        await sendTo(account, ask.call(ops.delete_listing, { path: { room } }))
         if (!on()) return
         delete puts[room]
         save(puts)

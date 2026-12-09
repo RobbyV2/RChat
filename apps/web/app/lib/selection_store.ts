@@ -44,6 +44,7 @@ import type { RChatState } from './store_types'
 import type { BulkJob, Message, WsEvent } from './types'
 import { time } from './platform/time'
 import { sleep } from './clock'
+import { ops } from './api/gen'
 
 type SetState = (partial: Partial<RChatState> | ((s: RChatState) => Partial<RChatState>)) => void
 
@@ -191,14 +192,14 @@ const hostedPicking = (acct: AccountSession, scope: string): Picking => {
     exceptMax: EXCEPT_MAX,
     can: { pin: true, links: true, forward: true, pages: true },
     count: async rule => {
-      const r = await live(api.bulkDelete({ ...asked(rule), dry_run: true }))
+      const r = await live(api.call(ops.bulk_delete, { body: { ...asked(rule), dry_run: true } }))
       return { total: r.total, deletable: r.deletable, atLeast: false, upto: r.upto }
     },
     remove: async keys => {
       const threadRootId = scope.startsWith('t') ? Number(scope.slice(1)) : null
       let deleted = 0
       for (const part of chunked(keys as number[], IDS_MAX)) {
-        const r = await live(api.bulkDelete({ scope, ids: part }))
+        const r = await live(api.call(ops.bulk_delete, { body: { scope, ids: part } }))
         hooks.get(acct)?.dropDeleted(r.ids, threadRootId, scopePlace(state(), scope).server)
         deleted += r.deleted
       }
@@ -208,7 +209,7 @@ const hostedPicking = (acct: AccountSession, scope: string): Picking => {
     removeAll: async (rule, counted) => {
       const req = asked(rule)
       if (counted.upto !== null && counted.upto !== undefined) req.before = counted.upto + 1
-      const r = await live(api.bulkDelete(req))
+      const r = await live(api.call(ops.bulk_delete, { body: req }))
       if (r.job) hooks.get(acct)?.noteJob(r.job)
       return null
     },
@@ -595,7 +596,7 @@ export const selectionSlice = (d: SelectionDeps) => {
     const at = sessionMark()
     const load = ownLoad(set, 'bulk_jobs')
     try {
-      const jobs = await live(api.bulkJobs())
+      const jobs = await live(api.call(ops.list_jobs, {}))
       const running = jobs.filter(j => j.status === 'running')
       set({ bulkJobs: Object.fromEntries(running.map(j => [j.scope, j])) })
       load.came()

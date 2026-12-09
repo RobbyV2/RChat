@@ -13,6 +13,7 @@ import type { RChatState } from './store_types'
 import type { Message, Poll, WsEvent } from './types'
 import type { Cancel } from './clock'
 import { preparePoll } from './p2p/polls'
+import {ops} from './api/gen'
 import { dmDelivery, dmLockOf } from './slices/e2ee'
 
 // Where a new poll goes.
@@ -82,7 +83,7 @@ export const pollsSlice = (d: PollsDeps) => {
       acct.time.after(POLL_FETCH_MS, () => {
         waiting.delete(id)
         const at = sessionMark()
-        api.poll(id).then(
+        api.call(ops.get_poll, { path: { id } }).then(
           poll => {
             if (at === sessionMark()) setPoll(id, poll)
           },
@@ -158,18 +159,18 @@ export const pollsSlice = (d: PollsDeps) => {
       }
     },
     votePoll: (id: number, body: { options?: number[]; value?: number }) =>
-      run(id, () => api.vote(id, body)),
-    retractVote: (id: number) => run(id, () => api.retractVote(id)),
+      run(id, () => api.call(ops.vote, { path: { id }, body })),
+    retractVote: (id: number) => run(id, () => api.call(ops.retract_vote, { path: { id } })),
     addPollOption: async (id: number, text: string, emoji: string | null) => {
       try {
-        setPoll(id, await live(api.addPollOption(id, text, emoji)))
+        setPoll(id, await live(api.call(ops.add_option, { path: { id }, body: { text, emoji } })))
         return null
       } catch (e) {
         return d.errorText(e)
       }
     },
-    closePoll: (id: number) => run(id, () => api.closePoll(id)),
-    reopenPoll: (id: number) => run(id, () => api.reopenPoll(id)),
+    closePoll: (id: number) => run(id, () => api.call(ops.close_poll, { path: { id } })),
+    reopenPoll: (id: number) => run(id, () => api.call(ops.reopen_poll, { path: { id } })),
   }
 
   const onEvent = (ev: WsEvent): boolean => {

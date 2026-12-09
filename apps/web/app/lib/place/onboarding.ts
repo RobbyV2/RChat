@@ -19,6 +19,7 @@ import { Perm, hasPerm } from '../types'
 import { defineFeature, featureAt, isUnsupported, notInDms } from './feature'
 import { fromStore, type Live } from './live'
 import type { HostedServer, P2pRoom } from './place'
+import { ops } from '../api/gen'
 
 // A server's onboarding as its screens use it, the same on both sides: the config (read, saved,
 // asked again), the viewer's own way in, and the waiting list its moderators act on. Ids are
@@ -53,22 +54,22 @@ const hosted = (place: HostedServer): OnboardingAt => {
   const { account, server } = place
   const { store } = account
   const api = {
-    serverOnboarding: (name: string) => sendTo(account, ask.serverOnboarding(name)),
+    serverOnboarding: (name: string) => sendTo(account, ask.call(ops.get_onboarding, { path: { name } })),
     saveServerOnboarding: (name: string, config: Parameters<typeof ask.saveServerOnboarding>[1]) =>
-      sendTo(account, ask.saveServerOnboarding(name, config)),
+      sendTo(account, ask.call(ops.put_onboarding, { path: { name }, body: config })),
     askToAgreeAgain: (name: string, hold: boolean) =>
-      sendTo(account, ask.askToAgreeAgain(name, hold)),
+      sendTo(account, ask.call(ops.reprompt, { path: { name }, body: { hold } })),
     agreeServerRules: (name: string, version: number) =>
-      sendTo(account, ask.agreeServerRules(name, version)),
+      sendTo(account, ask.call(ops.agree_rules, { path: { name }, body: { version } })),
     answerServerOnboarding: (name: string, answers: Record<string, string[]>) =>
-      sendTo(account, ask.answerServerOnboarding(name, answers)),
-    checkServerOnboarding: (name: string) => sendTo(account, ask.checkServerOnboarding(name)),
+      sendTo(account, ask.call(ops.put_answers, { path: { name }, body: { answers } })),
+    checkServerOnboarding: (name: string) => sendTo(account, ask.call(ops.check_onboarding, { path: { name } })),
     waitingMembers: (name: string, cursor?: string) =>
-      sendTo(account, ask.waitingMembers(name, cursor)),
+      sendTo(account, ask.call(ops.list_waiting, { path: { name }, query: { cursor } })),
     letIn: (name: string, username: string, anyway: boolean) =>
-      sendTo(account, ask.letIn(name, username, anyway)),
+      sendTo(account, ask.call(ops.admit, { path: { name, username }, body: { anyway } })),
     sendToWaitingRoom: (name: string, username: string, reason?: string) =>
-      sendTo(account, ask.sendToWaitingRoom(name, username, reason)),
+      sendTo(account, ask.call(ops.hold, { path: { name, username }, body: reason ? { reason } : {} })),
   }
   const detail = () => store.getState().servers[server]
   return {
