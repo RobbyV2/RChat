@@ -14,6 +14,7 @@ use utoipa::ToSchema;
 
 use super::access::resolve_dm;
 use super::admin::SiteAdmin;
+use super::reauth::{AuthedSession, Purpose as ReAuthPurpose, ReAuth, ReAuthBody, check};
 use super::system_messages::{post_storage, post_storage_dm};
 use super::{ApiError, Authed, OkResp, ok};
 use crate::crypt::body::{Opened, Parts, Scope, Writer, open_body_on};
@@ -779,6 +780,21 @@ pub(crate) async fn put_dm_seal(
 pub struct RequireReq {
     /// Whether encryption is required.
     pub on: bool,
+    /// The admin's confirmation: a password, a fresh provider code or a backup phrase proof
+    /// (purpose `seal-setting`, context `required:<on|off>`, or `server:<server>:<on|off>` for
+    /// one server).
+    pub reauth: ReAuthBody,
+}
+
+/// What a site encryption switch is, for its confirmation.
+fn setting(what: &str, on: bool) -> ReAuthPurpose {
+    let word = match on {
+        true => "on",
+        false => "off",
+    };
+    ReAuthPurpose::SealSetting {
+        setting: format!("{what}:{word}"),
+    }
 }
 
 /// Whether the site requires encryption, and where that is set.
@@ -868,17 +884,37 @@ pub(crate) async fn required_view(state: &AppState) -> sqlx::Result<RequiredView
 #[utoipa::path(put, path = "/api/v1/admin/encryption/required", tag = "Admin", operation_id = "admin_require_encryption", request_body = RequireReq, responses((status = 200, description = "Whether the site requires encryption", body = RequiredView), (status = 400, description = "Malformed JSON (plain-text framework error)", body = crate::api::ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = crate::api::ApiErrorBody), (status = 403, description = "`Set by the server configuration` (reason `forced`)", body = crate::api::ApiErrorBody), (status = 404, description = "`Not found`: the caller is not a site administrator", body = crate::api::ApiErrorBody), (status = 409, description = "No encryption key that every copy of this site holds (reason `keys`)", body = crate::api::ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn put_required(
     State(state): State<AppState>,
-    Authed(user): Authed,
-    Json(RequireReq { on }): Json<RequireReq>,
+    AuthedSession(session): AuthedSession,
+    Json(RequireReq { on, reauth }): Json<RequireReq>,
 ) -> Result<Json<RequiredView>, ApiError> {
-    let user = SiteAdmin::of(user)?.into_user();
+    let admin = SiteAdmin::of(session.user.clone())?;
+    if crate::db::ring(&state.db).required() {
+        return Err(ApiError::forced("Set by the server configuration"));
+    }
+    check(
+        &state,
+        &session,
+        ReAuth::try_from(reauth)?,
+        setting("required", on),
+    )
+    .await?;
+    require_site(&state, admin, on).await.map(Json)
+}
+
+/// Turns the site's "Require encryption" on or off for `admin`, once confirmed.
+pub(crate) async fn require_site(
+    state: &AppState,
+    admin: SiteAdmin,
+    on: bool,
+) -> Result<RequiredView, ApiError> {
+    let user = admin.into_user();
     let db = &state.db;
     let pinned = crate::db::ring(db).required();
     if pinned {
         return Err(ApiError::forced("Set by the server configuration"));
     }
     if on {
-        make_ready(&state).await?;
+        make_ready(state).await?;
     }
     let mut tx = db.begin().await?;
     let was = stored(&mut tx, REQUIRED).await?.as_deref() == Some("on");
@@ -905,7 +941,7 @@ pub(crate) async fn put_required(
         let settings = super::PublicSettings::load(db).await;
         state.hub.broadcast(WsEvent::SettingsChanged { settings });
     }
-    Ok(Json(RequiredView { on, pinned }))
+    Ok(RequiredView { on, pinned })
 }
 
 /// Require encryption for one server
@@ -914,17 +950,43 @@ pub(crate) async fn put_required(
 #[utoipa::path(put, path = "/api/v1/admin/servers/{name}/seal_forced", tag = "Admin", operation_id = "admin_require_server_encryption", params(("name" = String, Path, description = "Server name, case-insensitive")), request_body = RequireReq, responses((status = 200, description = "How the server stores new messages", body = SealView), (status = 400, description = "Malformed JSON (plain-text framework error)", body = crate::api::ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = crate::api::ApiErrorBody), (status = 404, description = "`Not found`: the caller is not a site administrator, or no such server", body = crate::api::ApiErrorBody), (status = 409, description = "No encryption key that every copy of this site holds (reason `keys`)", body = crate::api::ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn put_server_forced(
     State(state): State<AppState>,
-    Authed(user): Authed,
+    AuthedSession(session): AuthedSession,
     Path(name): Path<String>,
-    Json(RequireReq { on }): Json<RequireReq>,
+    Json(RequireReq { on, reauth }): Json<RequireReq>,
 ) -> Result<Json<SealView>, ApiError> {
-    let user = SiteAdmin::of(user)?.into_user();
+    let admin = SiteAdmin::of(session.user.clone())?;
+    let access = super::access::resolve_server(
+        &state.db,
+        &name,
+        Some(admin.user()),
+        &super::access::Proof::none(),
+    )
+    .await?;
+    let key = access.name().to_string();
+    check(
+        &state,
+        &session,
+        ReAuth::try_from(reauth)?,
+        setting(&format!("server:{key}"), on),
+    )
+    .await?;
+    force_server(&state, admin, &key, on).await.map(Json)
+}
+
+/// Turns "Require encryption" on or off for the server `name` for `admin`, once confirmed.
+pub(crate) async fn force_server(
+    state: &AppState,
+    admin: SiteAdmin,
+    name: &str,
+    on: bool,
+) -> Result<SealView, ApiError> {
+    let user = admin.into_user();
     let access =
-        super::access::resolve_server(&state.db, &name, Some(&user), &super::access::Proof::none())
+        super::access::resolve_server(&state.db, name, Some(&user), &super::access::Proof::none())
             .await?;
     let key = access.name().to_string();
     if on {
-        make_ready(&state).await?;
+        make_ready(state).await?;
     }
     let db = &state.db;
     let sqlite = is_sqlite(db);
@@ -979,9 +1041,9 @@ pub(crate) async fn put_server_forced(
     let seal = server.seal;
     if on != (was > 0) {
         state.hub.broadcast(WsEvent::ServerUpdated { server });
-        super::system_messages::announce_system(&state, &key, notice).await;
+        super::system_messages::announce_system(state, &key, notice).await;
     }
-    Ok(Json(seal))
+    Ok(seal)
 }
 
 /// What the admin route that confirms the copies takes.
@@ -989,6 +1051,8 @@ pub(crate) async fn put_server_forced(
 pub struct CopiesReq {
     /// Whether every copy of this site runs this build.
     pub confirmed: bool,
+    /// The admin's confirmation, as `RequireReq.reauth` with context `copies:<on|off>`.
+    pub reauth: ReAuthBody,
 }
 
 /// Confirm every copy runs this build
@@ -998,10 +1062,29 @@ pub struct CopiesReq {
 #[utoipa::path(put, path = "/api/v1/admin/encryption/copies", tag = "Admin", operation_id = "admin_confirm_copies", request_body = CopiesReq, responses((status = 200, description = "The confirmation is stored", body = OkResp), (status = 400, description = "Malformed JSON (plain-text framework error)", body = crate::api::ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = crate::api::ApiErrorBody), (status = 404, description = "`Not found`: the caller is not a site administrator", body = crate::api::ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn put_copies(
     State(state): State<AppState>,
-    Authed(user): Authed,
-    Json(CopiesReq { confirmed }): Json<CopiesReq>,
+    AuthedSession(session): AuthedSession,
+    Json(CopiesReq { confirmed, reauth }): Json<CopiesReq>,
 ) -> Result<Json<OkResp>, ApiError> {
-    SiteAdmin::of(user)?;
+    let admin = SiteAdmin::of(session.user.clone())?;
+    check(
+        &state,
+        &session,
+        ReAuth::try_from(reauth)?,
+        setting("copies", confirmed),
+    )
+    .await?;
+    confirm_copies(&state, admin, confirmed).await?;
+    Ok(ok())
+}
+
+/// Stores or clears the confirmation that every copy runs this build, for `admin`, once
+/// confirmed.
+pub(crate) async fn confirm_copies(
+    state: &AppState,
+    admin: SiteAdmin,
+    confirmed: bool,
+) -> Result<(), ApiError> {
+    let user = admin.into_user();
     let was = copies_confirmed(&state.db).await?;
     let mut conn = state.db.acquire().await?;
     match confirmed {
@@ -1015,10 +1098,21 @@ pub(crate) async fn put_copies(
     }
     drop(conn);
     if was != confirmed {
+        let mut conn = state.db.acquire().await?;
+        super::instance_audit::record_in(
+            &mut conn,
+            &user.username,
+            "encryption.copies",
+            None,
+            serde_json::json!({ "on": confirmed }),
+            state.clock.unix(),
+        )
+        .await?;
+        drop(conn);
         let settings = super::PublicSettings::load(&state.db).await;
         state.hub.broadcast(WsEvent::SettingsChanged { settings });
     }
-    Ok(ok())
+    Ok(())
 }
 
 pub(crate) mod jobs;

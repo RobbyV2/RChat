@@ -501,6 +501,23 @@ pub(crate) async fn account_links<'e>(
 }
 
 /// Serialize removals on the account so concurrent requests preserve a sign-in method.
+/// Refuses the removal of `provider` from `user` as `unlink` would, before it is confirmed:
+/// 404 for no such link, 400 while it is the account's last way to sign in.
+pub async fn may_unlink(state: &AppState, user: &User, provider: &str) -> Result<(), ApiError> {
+    let links = account_links(&state.db, state, user).await?;
+    let link = links
+        .iter()
+        .find(|link| link.provider == provider)
+        .ok_or_else(crate::api::access::not_found)?;
+    match link.can_unlink {
+        true => Ok(()),
+        false => Err(ApiError::conflict(
+            axum::http::StatusCode::BAD_REQUEST,
+            "Add a password or another sign-in first",
+        )),
+    }
+}
+
 pub async fn unlink(state: &AppState, user: &User, provider: &str) -> Result<(), ApiError> {
     let mut tx = auth::begin_account_write(&state.db).await?;
     let row = sqlx::query("UPDATE users SET suspended_at=suspended_at WHERE username=$1 AND created_at=$2 AND suspended_at IS NULL AND password_hash <> '!purging' RETURNING *")

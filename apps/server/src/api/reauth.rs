@@ -145,6 +145,10 @@ pub enum Purpose {
     LinkIdp {
         provider: String,
     },
+    /// Removing a linked provider.
+    UnlinkIdp {
+        provider: String,
+    },
     SetPassword,
     P2pData {
         ik: String,
@@ -160,6 +164,11 @@ pub enum Purpose {
     /// `*`).
     SealData {
         place: String,
+    },
+    /// Turning a site encryption switch on or off: `required:<on|off>`, `copies:<on|off>` or
+    /// `server:<server>:<on|off>`.
+    SealSetting {
+        setting: String,
     },
     /// Saying a copy of the key file is kept somewhere safe.
     KeysSaved,
@@ -191,12 +200,14 @@ impl Purpose {
             Purpose::SetPhrase { .. } => "set",
             Purpose::RemovePhrase => "remove",
             Purpose::LinkIdp { .. } => "link_idp",
+            Purpose::UnlinkIdp { .. } => "unlink_idp",
             Purpose::SetPassword => "set_password",
             Purpose::P2pData { .. } => "p2p-data",
             Purpose::StaffView { .. } => "staff_view",
             Purpose::DeleteAccount => "delete_account",
             Purpose::SignOutSessions { .. } => "sign_out_sessions",
             Purpose::SealData { .. } => "seal-data",
+            Purpose::SealSetting { .. } => "seal-setting",
             Purpose::KeysSaved => "keys-saved",
             Purpose::RotateKeys => "rotate-keys",
             Purpose::ApproveDevice { .. } => "approve_device",
@@ -217,10 +228,11 @@ impl Purpose {
             | Purpose::RotateKeys
             | Purpose::DeleteE2eeBackup => "",
             Purpose::SignOutSessions { target } => target,
-            Purpose::LinkIdp { provider } => provider,
+            Purpose::LinkIdp { provider } | Purpose::UnlinkIdp { provider } => provider,
             Purpose::P2pData { ik } => ik,
             Purpose::StaffView { channel } => channel,
             Purpose::SealData { place } => place,
+            Purpose::SealSetting { setting } => setting,
             Purpose::ApproveDevice { device } | Purpose::RevokeDevice { device } => device,
             Purpose::RotateE2eeIdentity { key } | Purpose::SetE2eeBackup { key } => key,
         }
@@ -232,9 +244,11 @@ impl Purpose {
             | Purpose::RemovePhrase
             | Purpose::P2pData { .. }
             | Purpose::SealData { .. }
+            | Purpose::SealSetting { .. }
             | Purpose::KeysSaved
             | Purpose::RotateKeys
             | Purpose::LinkIdp { .. }
+            | Purpose::UnlinkIdp { .. }
             | Purpose::StaffView { .. }
             | Purpose::DeleteAccount
             | Purpose::SignOutSessions { .. }
@@ -254,12 +268,14 @@ impl Purpose {
             Purpose::SetPhrase { .. }
             | Purpose::RemovePhrase
             | Purpose::LinkIdp { .. }
+            | Purpose::UnlinkIdp { .. }
             | Purpose::SetPassword
             | Purpose::P2pData { .. }
             | Purpose::StaffView { .. }
             | Purpose::DeleteAccount
             | Purpose::SignOutSessions { .. }
             | Purpose::SealData { .. }
+            | Purpose::SealSetting { .. }
             | Purpose::KeysSaved
             | Purpose::RotateKeys
             | Purpose::RevokeDevice { .. }

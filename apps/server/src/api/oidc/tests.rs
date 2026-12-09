@@ -861,13 +861,21 @@ impl Fixture {
         .await
     }
 
-    async fn remove(&self, token: &str, provider: &str) -> Response {
+    async fn remove(&self, token: &str, provider: &str, reauth: Value) -> Response {
         self.client
             .delete(format!("{}/api/me/sso/{provider}", self.origin))
             .bearer_auth(token)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(json!({ "reauth": reauth }).to_string())
             .send()
             .await
             .unwrap()
+    }
+
+    /// A confirmation of the signed-in account `token` by a fresh sign-in with the provider.
+    async fn fresh_proof(&self, token: &str) -> Value {
+        let code = param(&self.fresh_return(token).await, "code");
+        json!({ "idp": { "provider": "fake", "code": code } })
     }
 }
 
@@ -912,8 +920,20 @@ async fn linking_needs_reauth_and_a_free_subject() {
     let login = body(f.exchange(&code, &f.verifier, None).await).await;
     assert_eq!(login["user"]["username"], "alice");
     assert_eq!(login["user"]["has_password"], true);
-    assert_eq!(f.remove(&token, "fake").await.status(), 200);
-    assert_eq!(f.remove(&token, "fake").await.status(), 404);
+    let none = json!({});
+    assert_eq!(
+        f.remove(&token, "fake", none.clone()).await.status(),
+        400,
+        "removing a sign-in needs a confirmation"
+    );
+    assert_eq!(f.links(&token).await[0]["provider"], "fake");
+    assert_eq!(
+        f.remove(&token, "fake", json!({"password":"test"}))
+            .await
+            .status(),
+        200
+    );
+    assert_eq!(f.remove(&token, "fake", none).await.status(), 404);
     let actions: Vec<String> = sqlx::query_scalar("SELECT action FROM instance_audit WHERE actor='alice' AND action IN ('sso.link','sso.unlink') ORDER BY action")
         .fetch_all(&f.state.db).await.unwrap();
     assert_eq!(actions, ["sso.link", "sso.unlink"]);
@@ -948,7 +968,7 @@ async fn passwordless_accounts_set_a_first_password() {
     };
     assert_eq!(body(me(token).await.unwrap()).await["has_password"], false);
     assert_eq!(
-        body(f.remove(token, "fake").await).await["error"],
+        body(f.remove(token, "fake", json!({})).await).await["error"],
         "Add a password or another sign-in first"
     );
     let change = |proof: Value| {
@@ -995,9 +1015,12 @@ async fn concurrent_unlinks_keep_one_method_and_sessions() {
     let list = f.links(&session.token).await;
     assert_eq!(list[0]["can_unlink"], true);
     assert_eq!(list[1]["can_unlink"], true);
+    let other = f.session().await;
+    let first = f.fresh_proof(&session.token).await;
+    let second = f.fresh_proof(&other.token).await;
     let (a, b) = tokio::join!(
-        f.remove(&session.token, "fake"),
-        f.remove(&session.token, "second")
+        f.remove(&session.token, "fake", first),
+        f.remove(&other.token, "second", second)
     );
     let mut statuses = [a.status().as_u16(), b.status().as_u16()];
     statuses.sort();
@@ -1215,8 +1238,16 @@ async fn obsolete_links_cannot_replace_a_configured_sign_in() {
         if provider == "ticket" {
             assert_eq!(list[1]["name"], "ticket");
         }
-        assert_eq!(f.remove(&session.token, "fake").await.status(), 400);
-        assert_eq!(f.remove(&session.token, provider).await.status(), 200);
+        assert_eq!(
+            f.remove(&session.token, "fake", json!({})).await.status(),
+            400
+        );
+        let session = f.session().await;
+        let proof = f.fresh_proof(&session.token).await;
+        assert_eq!(
+            f.remove(&session.token, provider, proof).await.status(),
+            200
+        );
     }
 }
 

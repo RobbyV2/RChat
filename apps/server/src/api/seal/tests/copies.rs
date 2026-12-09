@@ -3,7 +3,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use serde_json::json;
 
-use super::super::{RequireReq, Source, copy_place, put_required};
+use super::super::{Source, copy_place, require_site};
 use super::{dm_of, dm_switch, staffed, switch, users};
 use crate::api::test_util::{each_db_keyed, mem_user};
 use crate::api::{Authed, MaybeAuthed};
@@ -11,10 +11,10 @@ use crate::db::{Db, is_sqlite};
 use crate::state::AppState;
 
 async fn require(state: &AppState, on: bool) {
-    put_required(
-        State(state.clone()),
-        Authed(mem_user("root", true)),
-        Json(RequireReq { on }),
+    require_site(
+        state,
+        crate::api::admin::SiteAdmin::of(mem_user("root", true)).expect("site admin"),
+        on,
     )
     .await
     .map(|_| ())

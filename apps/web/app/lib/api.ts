@@ -835,7 +835,8 @@ export const endpoints = (c: ApiClient) => ({
   deleteConfigShare: (id: string) => c.call(ops.delete_share, { path: { id } }),
   ssoLinks: () => c.call(ops.sso_list, {}),
   mediaCookie: () => c.call(ops.media_cookie, {}),
-  ssoUnlink: (provider: string) => c.call(ops.unlink, { path: { provider } }),
+  ssoUnlink: (provider: string, reauth: ReAuthBody) =>
+    c.call(ops.unlink, { path: { provider }, body: { reauth } }),
   ssoTicket: (body: { provider: string; purpose: 'reauth' | 'link'; reauth?: ReAuthBody }) =>
     c.call(ops.ticket, { body }),
   recoveryStatus: () => c.call(ops.recovery_status, {}),
@@ -1479,14 +1480,15 @@ export const endpoints = (c: ApiClient) => ({
   adminConfig: () => c.call(ops.admin_config, {}),
   pauseGuestPosting: (messageId: number) => c.call(ops.pause, { path: { id: messageId } }),
   adminEncryption: () => c.call(ops.admin_encryption, {}),
-  adminRequireEncryption: (on: boolean) => c.call(ops.admin_require_encryption, { body: { on } }),
-  adminConfirmCopies: (confirmed: boolean) =>
-    c.call(ops.admin_confirm_copies, { body: { confirmed } }),
+  adminRequireEncryption: (on: boolean, reauth: ReAuthBody) =>
+    c.call(ops.admin_require_encryption, { body: { on, reauth } }),
+  adminConfirmCopies: (confirmed: boolean, reauth: ReAuthBody) =>
+    c.call(ops.admin_confirm_copies, { body: { confirmed, reauth } }),
   adminKeysSaved: (reauth: ReAuthBody) => c.call(ops.admin_keys_backed_up, { body: { reauth } }),
   adminRotateKeys: (reauth: ReAuthBody, purposes?: string[]) =>
     c.call(ops.admin_rotate_keys, { body: { reauth, purposes } }),
-  adminRequireServerEncryption: (name: string, on: boolean) =>
-    c.call(ops.admin_require_server_encryption, { path: { name }, body: { on } }),
+  adminRequireServerEncryption: (name: string, on: boolean, reauth: ReAuthBody) =>
+    c.call(ops.admin_require_server_encryption, { path: { name }, body: { on, reauth } }),
   adminUsers: (cursor: string | null, q: string, filter: AccountFilter = 'all') =>
     c.call(ops.admin_list_users, {
       query: { limit: 50, q, filter: filter === 'all' ? undefined : filter, cursor },

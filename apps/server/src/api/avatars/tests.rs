@@ -87,7 +87,6 @@ async fn stored(state: &AppState) -> i64 {
 
 #[tokio::test]
 async fn the_site_sweep_seals_earlier_account_pictures_in_batches() {
-    use crate::api::seal::{RequireReq, put_required};
     use crate::api::test_util::each_db_keyed;
 
     for (state, temp) in each_db_keyed("account_picture_sweep").await {
@@ -123,10 +122,10 @@ async fn the_site_sweep_seals_earlier_account_pictures_in_batches() {
             .expect("old server picture");
 
         let require = |on| {
-            put_required(
-                State(state.clone()),
-                Authed(mem_user("root", true)),
-                Json(RequireReq { on }),
+            crate::api::seal::require_site(
+                &state,
+                crate::api::admin::SiteAdmin::of(mem_user("root", true)).expect("site admin"),
+                on,
             )
         };
         stored::seal_accounts(db).await.expect("site is off");

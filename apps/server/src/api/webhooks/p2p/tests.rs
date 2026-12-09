@@ -435,10 +435,10 @@ async fn waiting_posts_are_sealed_while_the_site_requires_it() {
         let require = |on: bool| {
             let state = state.clone();
             async move {
-                crate::api::seal::put_required(
-                    State(state),
-                    Authed(mem_user("root", true)),
-                    Json(crate::api::seal::RequireReq { on }),
+                crate::api::seal::require_site(
+                    &state,
+                    crate::api::admin::SiteAdmin::of(mem_user("root", true)).expect("site admin"),
+                    on,
                 )
                 .await
                 .map(|_| ())

@@ -4,7 +4,7 @@ use axum::http::HeaderMap;
 use serde_json::json;
 use sqlx::Row;
 
-use super::{COPIES, CopiesReq, FORCED, NEEDS_KEY, RequireReq, SITE_FROM, SealReq, UPDATING};
+use super::{COPIES, FORCED, NEEDS_KEY, SITE_FROM, SealReq, UPDATING};
 use crate::api::dms::open_dm;
 use crate::api::messages::{
     EditReq, PageQuery, channel_messages, dm_messages, edit_message, send_channel_message,
@@ -425,24 +425,12 @@ async fn a_requirement_locks_the_switch_and_never_changes_it() {
         let cid = staffed(db).await;
         users(db, &["alice", "bob"]).await;
         let dm = dm_of(&state, "alice", "bob").await;
-        let root = || Authed(mem_user("root", true));
-        let hidden = super::put_server_forced(
-            State(state.clone()),
-            Authed(mem_user("alice", false)),
-            Path("rchat".to_owned()),
-            Json(RequireReq { on: true }),
-        )
-        .await;
+        let root = || crate::api::admin::SiteAdmin::of(mem_user("root", true)).expect("site admin");
+        let hidden = crate::api::admin::SiteAdmin::of(mem_user("alice", false));
         assert_eq!(reason(hidden).0, 404);
-        let view = super::put_server_forced(
-            State(state.clone()),
-            root(),
-            Path("rchat".to_owned()),
-            Json(RequireReq { on: true }),
-        )
-        .await
-        .expect("force")
-        .0;
+        let view = super::force_server(&state, root(), "rchat", true)
+            .await
+            .expect("force");
         assert!(view.on && view.forced && view.server_forced && !view.own);
         assert_eq!(
             reason(switch(&state, "alice", false).await),
@@ -459,11 +447,11 @@ async fn a_requirement_locks_the_switch_and_never_changes_it() {
             .await
             .expect("seal");
         assert_eq!(switch_value, 0, "the stored switch is untouched");
-        let _ = super::put_server_forced(
-            State(state.clone()),
-            root(),
-            Path("rchat".to_owned()),
-            Json(RequireReq { on: false }),
+        let _ = super::force_server(
+            &state,
+            crate::api::admin::SiteAdmin::of(mem_user("root", true)).expect("site admin"),
+            "rchat",
+            false,
         )
         .await
         .expect("lift");
@@ -477,11 +465,9 @@ async fn a_requirement_locks_the_switch_and_never_changes_it() {
             ]
         );
 
-        let required =
-            super::put_required(State(state.clone()), root(), Json(RequireReq { on: true }))
-                .await
-                .expect("site")
-                .0;
+        let required = super::require_site(&state, root(), true)
+            .await
+            .expect("site");
         assert!(required.on && !required.pinned);
         assert!(
             crate::api::PublicSettings::load(db)
@@ -508,7 +494,7 @@ async fn a_requirement_locks_the_switch_and_never_changes_it() {
             !lite.seal.own && !lite.seal.server_forced,
             "the site's part is in the settings"
         );
-        let _ = super::put_required(State(state.clone()), root(), Json(RequireReq { on: false }))
+        let _ = super::require_site(&state, root(), false)
             .await
             .expect("site off");
         let site: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = $1")
@@ -551,10 +537,10 @@ async fn a_switch_needs_a_key_every_copy_holds() {
         );
         assert_eq!(reason(switch(&state, "alice", true).await), needs);
         assert_eq!(reason(dm_switch(&state, dm, "bob", true).await), needs);
-        let required = super::put_required(
-            State(state.clone()),
-            Authed(mem_user("root", true)),
-            Json(RequireReq { on: true }),
+        let required = super::require_site(
+            &state,
+            crate::api::admin::SiteAdmin::of(mem_user("root", true)).expect("site admin"),
+            true,
         )
         .await;
         assert_eq!(reason(required), needs);
@@ -575,34 +561,21 @@ async fn a_switch_needs_a_key_every_copy_holds() {
             continue;
         }
         staffed(db).await;
-        let root = || Authed(mem_user("root", true));
-        let _ = super::put_copies(
-            State(state.clone()),
-            root(),
-            Json(CopiesReq { confirmed: false }),
-        )
-        .await
-        .expect("unconfirm");
+        let root = || crate::api::admin::SiteAdmin::of(mem_user("root", true)).expect("site admin");
+        super::confirm_copies(&state, root(), false)
+            .await
+            .expect("unconfirm");
         let ready = || async { crate::api::PublicSettings::load(db).await.encryption_ready };
         assert_eq!(ready().await, "updating");
         assert_eq!(
             reason(switch(&state, "alice", true).await),
             (409, UPDATING.to_owned(), Some(ReasonKind::Keys))
         );
-        let hidden = super::put_copies(
-            State(state.clone()),
-            Authed(mem_user("alice", false)),
-            Json(CopiesReq { confirmed: true }),
-        )
-        .await;
+        let hidden = crate::api::admin::SiteAdmin::of(mem_user("alice", false));
         assert_eq!(reason(hidden).0, 404);
-        let _ = super::put_copies(
-            State(state.clone()),
-            root(),
-            Json(CopiesReq { confirmed: true }),
-        )
-        .await
-        .expect("confirm");
+        super::confirm_copies(&state, root(), true)
+            .await
+            .expect("confirm");
         assert_eq!(ready().await, "ready");
         let build: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = $1")
             .bind(COPIES)

@@ -185,28 +185,49 @@ pub(crate) async fn list(
     ))
 }
 
+/// Confirmation for removing a linked provider.
+#[derive(Deserialize, ToSchema)]
+pub struct UnlinkReq {
+    /// The account password, a fresh code from a linked provider, or a backup phrase proof
+    /// (purpose `unlink_idp`, the provider ID as context).
+    pub reauth: ReAuthBody,
+}
+
 /// Remove a linked sign-in method.
 ///
-/// Removing a configured sign-in requires a local password or another link matching a configured provider ID and issuer. Existing sessions stay signed in.
-#[utoipa::path(delete,path="/api/v1/me/sso/{provider}",tag="Account",params(("provider"=String,Path,description="Linked provider ID")),responses((status=200,description="Provider removed",body=OkResp),(status=400,description="Another sign-in method is required"),(status=404,description="Provider link missing")),security(("bearer"=[])))]
+/// Removing a configured sign-in requires a local password or another link matching a configured provider ID and issuer, and a confirmation like linking one. Existing sessions stay signed in.
+#[utoipa::path(delete,path="/api/v1/me/sso/{provider}",tag="Account",params(("provider"=String,Path,description="Linked provider ID")),request_body=UnlinkReq,responses((status=200,description="Provider removed",body=OkResp),(status=400,description="Another sign-in method is required, or not exactly one way to confirm"),(status=401,description="Missing or unknown bearer token, or a confirmation that does not hold"),(status=404,description="Provider link missing")),security(("bearer"=[])))]
 pub(crate) async fn unlink(
     State(state): State<AppState>,
-    Authed(user): Authed,
+    AuthedSession(session): AuthedSession,
     Path(provider): Path<String>,
+    Json(req): Json<UnlinkReq>,
 ) -> Result<Json<OkResp>, ApiError> {
-    crate::sso::accounts::unlink(&state, &user, &provider).await?;
+    crate::sso::accounts::may_unlink(&state, &session.user, &provider).await?;
+    let proof = req.reauth.try_into()?;
+    super::reauth::check(
+        &state,
+        &session,
+        proof,
+        super::reauth::Purpose::UnlinkIdp {
+            provider: provider.clone(),
+        },
+    )
+    .await?;
+    crate::sso::accounts::unlink(&state, &session.user, &provider).await?;
     Ok(super::ok())
 }
 
 /// Remove the provider with ID `ticket`.
 ///
 /// This is the literal `ticket` case of the provider removal endpoint.
-#[utoipa::path(delete,path="/api/v1/me/sso/ticket",tag="Account",responses((status=200,description="Provider removed",body=OkResp),(status=400,description="Another sign-in method is required"),(status=404,description="Provider link missing")),security(("bearer"=[])))]
+#[utoipa::path(delete,path="/api/v1/me/sso/ticket",tag="Account",request_body=UnlinkReq,responses((status=200,description="Provider removed",body=OkResp),(status=400,description="Another sign-in method is required, or not exactly one way to confirm"),(status=401,description="Missing or unknown bearer token, or a confirmation that does not hold"),(status=404,description="Provider link missing")),security(("bearer"=[])))]
 pub(crate) async fn unlink_ticket_provider(
     state: State<AppState>,
-    user: Authed,
+    session: AuthedSession,
+    req: Json<UnlinkReq>,
 ) -> Result<Json<OkResp>, ApiError> {
-    unlink(state, user, Path("ticket".into())).await
+    unlink(state, session, Path("ticket".into()), req).await
 }
 
 /// Begin sign-in with a client-generated S256 challenge.

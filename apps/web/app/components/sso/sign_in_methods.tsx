@@ -4,7 +4,6 @@ import { useId, useState, type ReactNode } from 'react'
 import { useAccount, useStore } from '../../lib/client/react'
 import { beginPopup, canUnlink, DEFAULT_AUTH, linkable } from '../../lib/sso'
 import { mayManageSignIns } from '../../lib/sso_actions'
-import { errorText } from '../../lib/store'
 import type { LinkedProvider } from '../../lib/types'
 import { openActionMenu } from '../../lib/actions/menu'
 import { layerAbove } from '../../lib/layer_focus'
@@ -60,19 +59,12 @@ export function SignInMethods({
     me = useStore(s => s.me)
   const mode = useStore(s => (s.activeDialog?.kind === 'settings' ? s.activeDialog.sso : undefined))
   const [op, setOp] = useState<{ type: 'link' | 'unlink'; p: Provider } | null>(mode ?? null)
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState<string | null>(null)
   if (!list.supported || !me || (!auth.providers.length && links?.length === 0)) return null
-  const cancel = () => {
-    setOp(null)
-    setError(null)
-    setBusy(false)
-  }
+  const cancel = () => setOp(null)
   const pick = (type: 'link' | 'unlink', p: Provider, opener?: HTMLElement) => {
     if (current()) {
       opener?.focus({ preventScroll: true })
       setOp({ type, p })
-      setError(null)
     }
   }
   const available = links ? linkable(auth, links) : []
@@ -130,9 +122,7 @@ export function SignInMethods({
       {op && links && (op.type !== 'link' || available.some(p => p.id === op.p.id)) && (
         <ProviderDialog
           title={op.type === 'link' ? 'Link ' + op.p.name : 'Unlink ' + op.p.name + '?'}
-          onClose={() => {
-            if (!busy) cancel()
-          }}
+          onClose={cancel}
         >
           {op.type === 'link' ? (
             <LinkPrompt
@@ -146,31 +136,22 @@ export function SignInMethods({
           ) : (
             <Stack gap="md">
               <p>You will no longer be able to sign in with {op.p.name}.</p>
-              <FieldError message={error} />
-              <Button
-                variant="filled"
-                size="md"
-                place="self-start"
-                disabled={busy || !canUnlink(me, links, op.p.id)}
-                onClick={async () => {
-                  if (!current()) return
-                  setBusy(true)
-                  try {
-                    await sendTo(acct, ask.ssoUnlink(op.p.id))
+              {canUnlink(me, links, op.p.id) ? (
+                <ReAuthPrompt
+                  purpose="unlink_idp"
+                  context={op.p.id}
+                  links={links}
+                  onBody={async reauth => {
+                    await sendTo(acct, ask.ssoUnlink(op.p.id, reauth))
                     if (current()) {
                       cancel()
                       list.refresh()
                     }
-                  } catch (e) {
-                    if (current()) {
-                      setError(errorText(e))
-                      setBusy(false)
-                    }
-                  }
-                }}
-              >
-                Unlink
-              </Button>
+                  }}
+                />
+              ) : (
+                <FieldError message="Add a password or another sign-in first" />
+              )}
             </Stack>
           )}
         </ProviderDialog>

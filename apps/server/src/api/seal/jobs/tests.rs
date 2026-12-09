@@ -570,10 +570,10 @@ async fn a_job_over_every_place_covers_bios_and_its_way_back_the_copies() {
             json!({"content": "before the site required it"}),
         )
         .await;
-        crate::api::seal::put_required(
-            State(state.clone()),
-            Authed(user(db, "carol").await),
-            Json(crate::api::seal::RequireReq { on: true }),
+        crate::api::seal::require_site(
+            &state,
+            crate::api::admin::SiteAdmin::of(user(db, "carol").await).expect("site admin"),
+            true,
         )
         .await
         .map(|_| ())
@@ -975,10 +975,10 @@ async fn decrypting_every_place_goes_past_copies_that_do_not_open() {
     for (state, temp) in each_db_keyed("seal_jobs_copies").await {
         let db = &state.db;
         people(db).await;
-        crate::api::seal::put_required(
-            State(state.clone()),
-            Authed(user(db, "carol").await),
-            Json(crate::api::seal::RequireReq { on: true }),
+        crate::api::seal::require_site(
+            &state,
+            crate::api::admin::SiteAdmin::of(user(db, "carol").await).expect("site admin"),
+            true,
         )
         .await
         .map(|_| ())

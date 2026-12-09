@@ -43,7 +43,6 @@ import {
 } from '../../lib/admin_encryption'
 import { useAccount } from '../../lib/client/react'
 import { jobText, serverPlace } from '../../lib/sealing'
-import { errorText } from '../../lib/store'
 import { Button, Pill, SectionHeading } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import type { ReAuthBody, StoredSeal } from '../../lib/types'
@@ -53,7 +52,7 @@ import { SettingSwitch } from '../settings_fields'
 import { PageRow } from '../settings_page'
 import { time } from '../../lib/platform/time'
 import { SignInLinks } from '../sso/sign_in_methods'
-import { Dialog, FieldError } from '../ui'
+import { Dialog } from '../ui'
 
 const cardTitleCls = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
 
@@ -208,7 +207,7 @@ export function EncryptionStatus({
 interface Confirming {
   title: string
   body: string
-  purpose: 'seal-data' | 'keys-saved' | 'rotate-keys'
+  purpose: 'seal-data' | 'seal-setting' | 'keys-saved' | 'rotate-keys'
   context: string
   run(body: ReAuthBody): Promise<unknown>
 }
@@ -248,21 +247,19 @@ function ReAuthDialog({
   )
 }
 
-// The site-wide switches: requiring encryption, and saying every copy runs this build.
-function StorageSwitches({ view, reload }: { view: AdminEncryption; reload(): void }) {
+// A switch's word in the context its confirmation signs.
+const onOff = (on: boolean) => (on ? 'on' : 'off')
+
+// The site-wide switches: requiring encryption, and saying every copy runs this build. Each
+// change asks for a confirmation first.
+function StorageSwitches({
+  view,
+  confirm,
+}: {
+  view: AdminEncryption
+  confirm(step: Confirming): void
+}) {
   const owner = useAccount()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const act = (change: () => Promise<unknown>) => {
-    setBusy(true)
-    setError(null)
-    change()
-      .then(
-        reload,
-        owner.lifetime.inSession((e: unknown) => setError(errorText(e)))
-      )
-      .finally(() => setBusy(false))
-  }
   const { on, pinned } = view.required
   return (
     <Stack gap="none">
@@ -270,19 +267,33 @@ function StorageSwitches({ view, reload }: { view: AdminEncryption; reload(): vo
         label={REQUIRE_SITE}
         hint={pinned ? PINNED_NOTE : REQUIRE_SITE_HINT}
         value={on}
-        disabled={pinned || busy}
-        onChange={next => act(() => sendTo(owner, ask.adminRequireEncryption(next)))}
+        disabled={pinned}
+        onChange={next =>
+          confirm({
+            title: REQUIRE_SITE,
+            body: REQUIRE_SITE_HINT,
+            purpose: 'seal-setting',
+            context: `required:${onOff(next)}`,
+            run: body => sendTo(owner, ask.adminRequireEncryption(next, body)),
+          })
+        }
       />
       {view.copies_confirmed !== null && (
         <SettingSwitch
           label={COPIES_LABEL}
           hint={COPIES_HINT}
           value={view.copies_confirmed}
-          disabled={busy}
-          onChange={next => act(() => sendTo(owner, ask.adminConfirmCopies(next)))}
+          onChange={next =>
+            confirm({
+              title: COPIES_LABEL,
+              body: COPIES_HINT,
+              purpose: 'seal-setting',
+              context: `copies:${onOff(next)}`,
+              run: body => sendTo(owner, ask.adminConfirmCopies(next, body)),
+            })
+          }
         />
       )}
-      <FieldError message={error} />
     </Stack>
   )
 }
@@ -368,7 +379,7 @@ function EncryptionControls({ view, reload }: { view: AdminEncryption; reload():
       <EncryptionStatus
         view={view}
         keyAction={keyAction}
-        storage={<StorageSwitches view={view} reload={reload} />}
+        storage={<StorageSwitches view={view} confirm={setStep} />}
         jobActions={jobActions}
         rotateAction={rotateAction}
       />
@@ -418,20 +429,16 @@ export function ServerEncryption({
   const owner = useAccount()
   const place = serverPlace(server)
   const { job, refresh: again } = useSealJob(place, 'unseal')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [step, setStep] = useState<Confirming | null>(null)
   const forced = seal?.server_forced === true
-  const turn = (on: boolean) => {
-    setBusy(true)
-    setError(null)
-    sendTo(owner, ask.adminRequireServerEncryption(server, on))
-      .then(
-        refresh,
-        owner.lifetime.inSession((e: unknown) => setError(errorText(e)))
-      )
-      .finally(() => setBusy(false))
-  }
+  const turn = (on: boolean) =>
+    setStep({
+      title: REQUIRE_SERVER,
+      body: REQUIRE_SERVER_HINT,
+      purpose: 'seal-setting',
+      context: `server:${server}:${onOff(on)}`,
+      run: body => sendTo(owner, ask.adminRequireServerEncryption(server, on, body)),
+    })
   return (
     <>
       <SectionHeading as="p">Encrypted storage</SectionHeading>
@@ -439,7 +446,7 @@ export function ServerEncryption({
         label={REQUIRE_SERVER}
         hint={REQUIRE_SERVER_HINT}
         value={forced}
-        disabled={busy || seal === undefined}
+        disabled={seal === undefined}
         onChange={turn}
       />
       {job && (
@@ -462,7 +469,6 @@ export function ServerEncryption({
           {UNSEAL}
         </Button>
       </Row>
-      <FieldError message={error} />
       {step && (
         <ReAuthDialog
           step={step}
@@ -470,6 +476,7 @@ export function ServerEncryption({
           onDone={() => {
             setStep(null)
             again()
+            refresh()
           }}
         />
       )}

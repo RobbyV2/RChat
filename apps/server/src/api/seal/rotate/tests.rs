@@ -156,10 +156,10 @@ async fn a_rotation_seals_every_record_again_and_the_old_keys_retire_then_go() {
         crate::api::media::sealed::seal_now(&state, &kept)
             .await
             .expect("seal the file");
-        crate::api::seal::put_required(
-            State(state.clone()),
-            Authed(mem_user("carol", true)),
-            Json(crate::api::seal::RequireReq { on: true }),
+        crate::api::seal::require_site(
+            &state,
+            crate::api::admin::SiteAdmin::of(mem_user("carol", true)).expect("site admin"),
+            true,
         )
         .await
         .map(|_| ())

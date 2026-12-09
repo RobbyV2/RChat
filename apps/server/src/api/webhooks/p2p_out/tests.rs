@@ -391,10 +391,10 @@ async fn waiting_deliveries_and_secrets_are_sealed_and_sent() {
                 .expect("secret");
         assert_eq!(plain, "", "no plain copy of the secret");
         assert!(!String::from_utf8_lossy(&sealed.expect("record")).contains(&made.secret));
-        crate::api::seal::put_required(
-            State(state.clone()),
-            Authed(mem_user("root", true)),
-            Json(crate::api::seal::RequireReq { on: true }),
+        crate::api::seal::require_site(
+            &state,
+            crate::api::admin::SiteAdmin::of(mem_user("root", true)).expect("site admin"),
+            true,
         )
         .await
         .map(|_| ())
