@@ -393,6 +393,7 @@ async fn ban(run: &Run<'_>, i: usize, purge_hours: i64, soft: bool) -> Result<Ac
             run.server,
             &target,
             t - purge_hours * 3600,
+            t,
         )
         .await?;
         crate::api::bans::spawn_purge(run.state, purge.jobs);

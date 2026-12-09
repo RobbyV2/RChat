@@ -5727,7 +5727,7 @@ pub(crate) async fn ban_member(
     }
     let purge = match options.purge_hours {
         0 => bans::Purge::default(),
-        hours => bans::enqueue_purge(&state.db, &user, &key, target, t - hours * 3600).await?,
+        hours => bans::enqueue_purge(&state.db, &user, &key, target, t - hours * 3600, t).await?,
     };
     let bans::Purge {
         jobs,

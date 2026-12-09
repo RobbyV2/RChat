@@ -141,10 +141,10 @@ pub(crate) async fn enqueue_purge(
     server: &str,
     author: &str,
     since: i64,
+    t: i64,
 ) -> Result<Purge, ApiError> {
     let channels = crate::db::purge::text_channels(db, server).await?;
     let mut purge = Purge::default();
-    let t = now();
     for channel_id in channels {
         let places = crate::db::purge::places_written(db, channel_id, author, since).await?;
         if places.is_empty() {
@@ -518,7 +518,7 @@ mod tests {
                 may_delete_in(db, &user, general, "mo").await.expect("own"),
                 Some(true)
             );
-            let skipped = enqueue_purge(db, &user, "club", "bob", t - 3600)
+            let skipped = enqueue_purge(db, &user, "club", "bob", t - 3600, t)
                 .await
                 .expect("purge");
             assert_eq!(
@@ -546,7 +546,7 @@ mod tests {
                     .expect("gate"),
                 None
             );
-            let purge = enqueue_purge(db, &alice, "club", "bob", t - 3600)
+            let purge = enqueue_purge(db, &alice, "club", "bob", t - 3600, t)
                 .await
                 .expect("purge");
             assert_eq!((purge.jobs.len(), purge.skipped, purge.busy), (2, 0, 0));
@@ -558,7 +558,7 @@ mod tests {
                 .map(|r| r.try_get(0).expect("scope"))
                 .collect();
             assert_eq!(scopes, vec![format!("c{general}"), format!("t{root}")]);
-            let again = enqueue_purge(db, &alice, "club", "bob", t - 3600)
+            let again = enqueue_purge(db, &alice, "club", "bob", t - 3600, t)
                 .await
                 .expect("purge");
             assert_eq!(
@@ -619,7 +619,7 @@ mod tests {
                     may_delete_in(db, &user, secret, "bob").await.expect("gate"),
                     None
                 );
-                let purge = enqueue_purge(db, &user, "club", "bob", t - 3600)
+                let purge = enqueue_purge(db, &user, "club", "bob", t - 3600, t)
                     .await
                     .expect("purge");
                 assert_eq!(
