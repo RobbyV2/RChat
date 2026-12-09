@@ -37,6 +37,7 @@ import { Chips, FieldError, fieldCls } from '../ui'
 import { useApplyConfig, useControl } from './config_state'
 import { type Said } from '../../lib/names'
 import { ops } from '../../lib/api/gen'
+import { useAction } from '../loaded'
 
 type TextRow = Extract<BrandRow, { kind: 'text' }>
 
@@ -417,15 +418,10 @@ function ImageControl({
   const ownerSession = useAccount()
   const path = useStore(s => s.brand?.assets[preview] ?? null)
   const setBrand = useStore(s => s.setBrand)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const input = useRef<HTMLInputElement>(null)
   const run = (work: () => Promise<void>) => {
-    setBusy(true)
-    setError(null)
-    void work()
-      .catch(ownerSession.lifetime.inSession((e: unknown) => setError(errorText(e))))
-      .finally(() => setBusy(false))
+    void runAction(() => work(), { guard: ownerSession.lifetime.inSession })
   }
   const upload = (file: File) =>
     run(async () => {

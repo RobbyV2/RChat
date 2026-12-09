@@ -30,23 +30,14 @@ export function ComplianceExport() {
   const today = utcDay(time().now())
   const [from, setFrom] = useState(today)
   const [to, setTo] = useState(today)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const problem = rangeProblem(from, to)
   const download = () => {
-    setBusy(true)
-    setError(null)
-    blobOf(owner, `${apiBaseOf(owner)}${exportPath(from, to)}`)
+    void runAction(() => blobOf(owner, `${apiBaseOf(owner)}${exportPath(from, to)}`)
       .then(blob => blob.text())
       .then(
         text => void sharing(owner).saveFile(exportName(from, to), text, 'application/x-ndjson')
-      )
-      .catch(
-        owner.lifetime.inSession((e: unknown) =>
-          setError(missing(e) ? COMPLIANCE_ELSEWHERE : errorText(e))
-        )
-      )
-      .finally(() => setBusy(false))
+      ), { guard: owner.lifetime.inSession, text: (e: unknown) => missing(e) ? COMPLIANCE_ELSEWHERE : errorText(e) })
   }
   return (
     <PageRow id="compliance">

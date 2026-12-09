@@ -17,7 +17,7 @@ import { whenText } from '../lib/scheduled'
 import { errorText, useStore } from '../lib/store'
 import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
-import { Loaded, More, usePages } from './loaded'
+import { Loaded, More, useAction, usePages } from './loaded'
 
 // A system notification for a reminder while the app is in the background, as the account's
 // notification choices allow; streamer mode leaves out the note.
@@ -48,13 +48,11 @@ export function HeldReminderRunner() {
 
 function ReminderRow({ line, onChanged }: { line: ReminderLine; onChanged: () => void }) {
   const acct = useAccount()
-  const [busy, setBusy] = useState(false)
-  const act = (go: () => Promise<unknown>) => {
-    setBusy(true)
-    go()
-      .then(onChanged, (e: unknown) => acct.store.getState().showToast(errorText(e)))
-      .finally(() => setBusy(false))
-  }
+  const { busy, run: runAction } = useAction()
+  const act = (go: () => Promise<unknown>) =>
+    void runAction(() =>
+      go().then(onChanged, (e: unknown) => acct.store.getState().showToast(errorText(e)))
+    )
   return (
     <Surface as="li" tone="plain" radius="md" pad="sm" data-reminder-row>
       <Row gap="sm" wrap>

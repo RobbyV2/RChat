@@ -65,19 +65,14 @@ function AutomationLine({
   onEdit: () => void
   onChanged: () => void
 }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const act = (go: () => Promise<unknown>) => {
-    setBusy(true)
-    setError(null)
-    go()
+    void runAction(() => go()
       .then(r => {
         if (r && typeof r === 'object' && 'problems' in r)
           setError('Fix this automation in the builder first.')
         onChanged()
-      })
-      .catch((e: unknown) => setError(errorText(e)))
-      .finally(() => setBusy(false))
+      }))
   }
   const trigger = specOf(TRIGGERS, triggerOf(row.body)).label
   const paused = row.status !== 'ok'

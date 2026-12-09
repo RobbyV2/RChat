@@ -41,6 +41,7 @@ import { SettingSwitch } from '../settings_fields'
 import { FieldError, fieldCls, sectionCls } from '../ui'
 import { ItemFields, type Picks } from './fields'
 import { notAName } from '../../lib/label'
+import { useAction } from '../loaded'
 
 const OUTCOMES: Record<string, string> = {
   ok: 'Ran',
@@ -129,8 +130,7 @@ function TryPanel({
   }))
   const [result, setResult] = useState<TryResult | null>(null)
   const [problems, setProblems] = useState<Problem[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, run: runAction } = useAction()
   const trigger = triggerOf(draft)
   const kind = typeof trigger.type === 'string' ? trigger.type : ''
   const set = (patch: Partial<Sample>) => setSample(s => ({ ...s, ...patch }))
@@ -138,8 +138,6 @@ function TryPanel({
   const where = picks.channels.filter(c => c.kind === (voice ? 'voice' : 'text'))
   const channel = where.some(c => c.id === sample.channel) ? sample.channel : (where[0]?.id ?? null)
   const go = () => {
-    setBusy(true)
-    setError(null)
     const who = sample.member.trim() ? at.memberKey(sample.member) : at.myKey()
     const event = sampleEvent(
       trigger,
@@ -147,9 +145,8 @@ function TryPanel({
       Math.floor(time().now() / 1000),
       picks.wireId
     )
-    at.source
-      .tryIt(draft, event)
-      .then(t => {
+    void runAction(() =>
+      at.source.tryIt(draft, event).then(t => {
         if ('problems' in t) {
           setProblems(t.problems)
           setResult(null)
@@ -158,8 +155,7 @@ function TryPanel({
           setResult(t.ok)
         }
       })
-      .catch((e: unknown) => setError(errorText(e)))
-      .finally(() => setBusy(false))
+    )
   }
   return (
     <Surface pad="md" gap="sm" tone="lowest" border data-automation-try>
@@ -336,9 +332,8 @@ export function AutomationBuilder({
   const locks = useLive(at.locks)
   const [draft, setDraft] = useState<Rec>(start)
   const [loaded, setLoaded] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const [problems, setProblems] = useState<Problem[]>([])
-  const [error, setError] = useState<string | null>(null)
   const [trying, setTrying] = useState(false)
   const [removing, setRemoving] = useState(false)
   useEffect(() => {
@@ -388,45 +383,32 @@ export function AutomationBuilder({
     return a ? specOf(ACTIONS, a).label : aid
   }
   const partProblems = (part: string) => problems.filter(p => problemAt(p.path) === part)
-  const save = () => {
-    setBusy(true)
-    setError(null)
-    const go = row ? at.source.update(row.id, draft) : at.source.create(draft)
-    go.then(
-      saved => {
-        if ('problems' in saved) {
-          setProblems(saved.problems)
-          return
-        }
-        setProblems([])
-        onSaved(saved.ok)
-      },
-      (e: unknown) => {
-        const r = refusalOf(e)
-        setError(r.detail ? `${errorText(e)}: ${r.detail}` : errorText(e))
+  const save = () =>
+    void runAction(
+      () =>
+        (row ? at.source.update(row.id, draft) : at.source.create(draft)).then(saved => {
+          if ('problems' in saved) {
+            setProblems(saved.problems)
+            return
+          }
+          setProblems([])
+          onSaved(saved.ok)
+        }),
+      {
+        text: e => {
+          const r = refusalOf(e)
+          return r.detail ? `${errorText(e)}: ${r.detail}` : errorText(e)
+        },
       }
-    ).finally(() => setBusy(false))
-  }
+    )
   const [posted, setPosted] = useState(false)
   const postPanel = () => {
     if (!row) return
-    setBusy(true)
-    setError(null)
-    at.source
-      .postPanel(row.id)
-      .then(
-        () => setPosted(true),
-        (e: unknown) => setError(errorText(e))
-      )
-      .finally(() => setBusy(false))
+    void runAction(() => at.source.postPanel(row.id).then(() => setPosted(true)))
   }
   const remove = () => {
     if (!row) return
-    setBusy(true)
-    at.source
-      .remove(row.id)
-      .then(onBack, (e: unknown) => setError(errorText(e)))
-      .finally(() => setBusy(false))
+    void runAction(() => at.source.remove(row.id).then(onBack))
   }
   const owner = row?.owner ?? null
   const runsAs = owner ? at.ownerName(owner) : at.me()

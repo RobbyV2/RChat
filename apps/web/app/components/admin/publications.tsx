@@ -22,16 +22,11 @@ function Publications() {
   const [more, setMore] = useState<AdminPublication[]>([])
   const [next, setNext] = useState<string | null | undefined>(undefined)
   const [gone, setGone] = useState<string[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const [load, source] = useAccountSource(() => ask.call(ops.admin_list_publications, { query: { cursor: null } }), [])
   const run = (work: () => Promise<void>) => {
     if (busy) return
-    setBusy(true)
-    setError('')
-    void work()
-      .catch((e: unknown) => setError(errorText(e)))
-      .finally(() => setBusy(false))
+    void runAction(() => work())
   }
   return (
     <Loaded load={load} what="the published servers">

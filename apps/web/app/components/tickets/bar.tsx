@@ -11,7 +11,7 @@ import { whenText } from '../../lib/scheduled'
 import { errorText } from '../../lib/store'
 import { Button, IconButton, ListRow, TextField } from '../controls'
 import { Inset, Row, Stack, Surface } from '../layout'
-import { Loaded, useRefreshWhen, useSource } from '../loaded'
+import { Loaded, useRefreshWhen, useSource, useAction } from '../loaded'
 import { Name } from '../name'
 import { Dialog, FieldError, Sheet, fieldCls, DialogActions } from '../ui'
 import { notAName } from '../../lib/label'
@@ -100,16 +100,11 @@ export function TicketControls({
 }) {
   const [asking, setAsking] = useState<Asking | null>(null)
   const [menu, setMenu] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const t = here.ticket
   const run: Run = go => {
-    setBusy(true)
-    setError(null)
-    go()
-      .then(refresh)
-      .catch((e: unknown) => setError(errorText(e)))
-      .finally(() => setBusy(false))
+    void runAction(() => go()
+      .then(refresh))
   }
   const acts = actsOf(at, here, setAsking, run)
   const answer = (text: string) => {

@@ -3,7 +3,7 @@ import { actionRunner, type ActionState } from '../action'
 
 const recorded = (live: () => boolean = () => true) => {
   const states: ActionState[] = []
-  return { states, run: actionRunner(s => void states.push(s), live) }
+  return { states, ...actionRunner(s => void states.push(s), live) }
 }
 
 describe('actionRunner', () => {
@@ -73,5 +73,33 @@ describe('actionRunner', () => {
     held.resolve()
     await going
     expect(states).toEqual([{ busy: true, error: null }])
+  })
+
+  test('says an error only through the guard it was given', async () => {
+    const { states, run } = recorded()
+    await run(() => Promise.reject(new Error('late')), { guard: () => () => {} })
+    expect(states.at(-1)).toEqual({ busy: false, error: null })
+    await run(() => Promise.reject(new Error('heard')), { guard: say => say })
+    expect(states.at(-1)).toEqual({ busy: false, error: 'heard' })
+  })
+
+  test('keeps a line said while the work runs', async () => {
+    const { states, run, fail } = recorded()
+    await run(async () => fail('Fix this first.'))
+    expect(states).toEqual([
+      { busy: true, error: null },
+      { busy: true, error: 'Fix this first.' },
+      { busy: false, error: 'Fix this first.' },
+    ])
+  })
+
+  test('shows a line of the caller when nothing runs', () => {
+    const { states, fail } = recorded()
+    fail('Choose a file')
+    fail(null)
+    expect(states).toEqual([
+      { busy: false, error: 'Choose a file' },
+      { busy: false, error: null },
+    ])
   })
 })

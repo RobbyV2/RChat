@@ -18,14 +18,10 @@ export function ServerVisibilityField({
   set: (next: boolean) => Promise<string | null>
   disabled?: boolean
 }) {
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const flip = (next: boolean) => {
     if (busy || next === visible) return
-    setBusy(true)
-    void set(next)
-      .then(setError, (err: unknown) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setBusy(false))
+    void runAction(() => set(next).then(setError), { text: (err: unknown) => err instanceof Error ? err.message : String(err) })
   }
   return (
     <div data-members-visible>

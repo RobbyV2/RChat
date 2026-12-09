@@ -15,6 +15,7 @@ import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Row, Stack, Surface } from './layout'
 import { FieldError, fieldCls, sectionCls } from './ui'
 import { notAName } from '../lib/label'
+import { useAction } from './loaded'
 
 type Question = NonNullable<OnboardingConfig['questions']>[number]
 type Choice = NonNullable<Question['options']>[number]
@@ -72,9 +73,8 @@ function Editor({
   onSaved: (s: OnboardingState) => void
 }) {
   const [draft, setDraft] = useState<OnboardingConfig>(state.config)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const [problems, setProblems] = useState<Problem[]>([])
-  const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [hold, setHold] = useState(false)
   const [gate, setGate] = useState<string | null>(null)
@@ -89,12 +89,8 @@ function Editor({
   const questions: Question[] = draft.questions ?? []
   const waitingRoom = (draft.waiting_room ?? []).map(String)
   const run = (what: () => Promise<void>) => {
-    setBusy(true)
-    setError(null)
     setDone(null)
-    what()
-      .catch((e: unknown) => setError(errorText(e)))
-      .finally(() => setBusy(false))
+    void runAction(() => what())
   }
   const save = () =>
     run(async () => {

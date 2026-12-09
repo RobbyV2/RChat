@@ -245,8 +245,7 @@ function CreateServer({ onCreated }: { onCreated: () => void }) {
   const ownerSession = useAccount()
   const showToast = useStore(s => s.showToast)
   const [form, setForm] = useState(EMPTY_FORM)
-  const [wrong, setWrong] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, error: wrong, fail: setWrong, run: runAction } = useAction()
   const field = (key: keyof CreateServerForm) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm(f => ({ ...f, [key]: e.target.value }))
   return (
@@ -261,8 +260,7 @@ function CreateServer({ onCreated }: { onCreated: () => void }) {
           const error = createServerError(form)
           setWrong(error)
           if (error !== null || busy) return
-          setBusy(true)
-          sendTo(
+          void runAction(() => sendTo(
             ownerSession,
             ask.call(ops.admin_create_server, { body: {
               name: form.name.trim(),
@@ -274,9 +272,7 @@ function CreateServer({ onCreated }: { onCreated: () => void }) {
               setForm(EMPTY_FORM)
               showToast('Server created:', detail.display_name)
               onCreated()
-            })
-            .catch(ownerSession.lifetime.inSession((e: unknown) => setWrong(errorText(e))))
-            .finally(() => setBusy(false))
+            }), { guard: ownerSession.lifetime.inSession })
         }}
       >
         <p className="text-sm text-on-surface-variant">

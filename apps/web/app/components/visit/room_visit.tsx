@@ -11,7 +11,7 @@ import { RoomVoiceAudio, RoomVoicePanel } from './room_voice_panel'
 import type { ViewPass } from '../../lib/viewing'
 import { Button, TextArea } from '../controls'
 import { Inset, Row, Stack, Surface } from '../layout'
-import { Loaded, useLoad } from '../loaded'
+import { Loaded, useLoad, useAction } from '../loaded'
 import { MarkdownMessage } from '../markdown_message'
 import { Name } from '../name'
 import { KeyAvatar } from '../p2p/key_avatar'
@@ -63,7 +63,7 @@ function VisitMessages({
 }) {
   const acct = useAccount()
   const load = useLoad(acct.rooms.page(pass, id, channel.id))
-  const [busy, setBusy] = useState(false)
+  const { busy, run: runAction } = useAction()
   const history = readsHistory(channel)
   return (
     <Loaded load={load} what="the messages" empty={history ? 'No messages yet.' : LIVE_ONLY_NOTE}>
@@ -77,11 +77,8 @@ function VisitMessages({
               onClick={() => {
                 const before = page.next
                 if (!before || busy) return
-                setBusy(true)
-                void acct.rooms
-                  .older(id, channel.id, before)
-                  .catch(() => {})
-                  .finally(() => setBusy(false))
+                void runAction(() => acct.rooms
+                  .older(id, channel.id, before), { ignore: () => true })
               }}
             >
               Show earlier messages
@@ -103,20 +100,12 @@ function VisitMessages({
 function GuestComposer({ id, channel }: { id: string; channel: RoomChannel }) {
   const acct = useAccount()
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const send = () => {
     const content = text.trim()
     if (!content || busy) return
-    setBusy(true)
-    setError(null)
-    void acct.rooms
-      .post(id, channel.id, content)
-      .then(
-        () => setText(''),
-        (e: unknown) => setError(errorText(e))
-      )
-      .finally(() => setBusy(false))
+    void runAction(() => acct.rooms
+      .post(id, channel.id, content).then(() => setText('')))
   }
   return (
     <Stack gap="xs" data-visit-composer>

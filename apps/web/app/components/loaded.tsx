@@ -42,9 +42,8 @@ export function useAction() {
       shown.current = false
     }
   }, [])
-  const run = useMemo(() => actionRunner(setState, () => shown.current), [])
-  const fail = (error: string | null) => setState({ busy: false, error })
-  return { ...state, run, fail }
+  const action = useMemo(() => actionRunner(setState, () => shown.current), [])
+  return { ...state, ...action }
 }
 
 export const useLoad = <T,>(live: Live<Load<T>>): Load<T> => useLive(live)

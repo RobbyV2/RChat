@@ -105,14 +105,9 @@ function JoinSteps({
   const questions = (config.questions ?? []).filter(q => (q.when ?? 'before') === 'before')
   const [picks, setPicks] = useState<Record<string, string[]>>(mine.answers)
   const [agreed, setAgreed] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const step = (run: () => Promise<MyJoining>) => {
-    setBusy(true)
-    setError(null)
-    run()
-      .then(onDone, (e: unknown) => setError(errorText(e)))
-      .finally(() => setBusy(false))
+    void runAction(() => run().then(onDone))
   }
   const left = mine.missing.map(m => missingLine(m)).filter((line): line is string => line !== null)
   const toggle = (q: string, choice: string, one: boolean) =>

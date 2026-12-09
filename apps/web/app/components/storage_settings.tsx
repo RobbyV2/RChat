@@ -18,6 +18,7 @@ import { Row, Stack } from './layout'
 import { SettingSwitch } from './settings_fields'
 import { Dialog, FieldError, sectionCls, DialogActions } from './ui'
 import { notAName } from '../lib/names'
+import { useAction } from './loaded'
 
 // The small lock beside a place whose new messages are stored encrypted.
 export function StoredLock({ size = 14 }: { size?: number }) {
@@ -53,15 +54,10 @@ export function StorageSettings({
   progress?: string | null
 }) {
   const [asking, setAsking] = useState<'on' | 'earlier' | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const reason = sealReasonText(state, place)
   const turn = (on: boolean) => {
-    setBusy(true)
-    setError(null)
-    return onSwitch(on)
-      .catch((e: unknown) => setError(errorText(e)))
-      .finally(() => setBusy(false))
+    return runAction(() => onSwitch(on))
   }
   return (
     <>
@@ -120,7 +116,7 @@ function EarlierDialog({
   earlierStep(close: () => void, alsoOn: boolean): ReactNode
 }) {
   const [earlier, setEarlier] = useState(!turnOn)
-  const [busy, setBusy] = useState(false)
+  const { busy, run: runAction } = useAction()
   const boxId = useId()
   return (
     <Dialog full layer="confirm" title={turnOn ? SEAL_LABEL : EARLIER_ACTION} onClose={onClose}>
@@ -140,8 +136,7 @@ function EarlierDialog({
               variant="filled"
               disabled={busy}
               onClick={() => {
-                setBusy(true)
-                void onTurnOn().finally(() => setBusy(false))
+                void runAction(() => onTurnOn(), { ignore: () => true })
               }}
             >
               Turn on

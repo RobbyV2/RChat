@@ -32,8 +32,7 @@ function VisitorsBody({ v }: { v: ServerView }) {
   const app = useP2pApp()!
   const account = useAccount()
   const bridge = useP2p(s => s.bridge)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const siteReads = useStore(s => s.settings.public_reading !== false)
   const siteChat = useStore(s => s.settings.guests_enabled && s.settings.guest_chat_enabled)
   const siteVoice = useStore(s => s.settings.guests_enabled && s.settings.guest_voice_enabled)
@@ -41,10 +40,7 @@ function VisitorsBody({ v }: { v: ServerView }) {
   const published = bridge !== null && v.bridgesIn.includes(bridge.ik)
   const act = (run: () => Promise<string | null>) => {
     if (busy) return
-    setBusy(true)
-    void run()
-      .then(setError, () => setError(NO_BRIDGE_TEXT))
-      .finally(() => setBusy(false))
+    void runAction(() => run().then(setError), { text: () => NO_BRIDGE_TEXT })
   }
   const copy = () =>
     act(async () => {

@@ -262,8 +262,7 @@ export function CreateAccountDialog() {
   const changed = useAccountChanges(s => s.changed)
   const [form, setForm] = useState<AccountForm>(emptyAccountForm)
   const [tried, setTried] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [refused, setRefused] = useState<string | null>(null)
+  const { busy, error: refused, fail: setRefused, run: runAction } = useAction()
   const [made, setMade] = useState<{
     username: string
     issued: IssuedPassword
@@ -294,9 +293,7 @@ export function CreateAccountDialog() {
           e.preventDefault()
           setTried(true)
           if (wrong || busy) return
-          setBusy(true)
-          setRefused(null)
-          sendTo(account, ask.call(ops.admin_create_account, { body: accountRequest(form) }))
+          void runAction(() => sendTo(account, ask.call(ops.admin_create_account, { body: accountRequest(form) }))
             .then(created => {
               setMade({
                 username: created.user.username,
@@ -305,9 +302,7 @@ export function CreateAccountDialog() {
               })
               changed()
               void loadAdminOverview()
-            })
-            .catch(inSession((e: unknown) => setRefused(errorText(e))))
-            .finally(() => setBusy(false))
+            }), { guard: inSession })
         }}
       >
         {!passwords && (
@@ -382,8 +377,7 @@ export function TempPasswordDialog({ username }: { username: string }) {
   const closeDialog = useStore(s => s.closeDialog)
   const loadAdminOverview = useStore(s => s.loadAdminOverview)
   const changed = useAccountChanges(s => s.changed)
-  const [busy, setBusy] = useState(false)
-  const [refused, setRefused] = useState<string | null>(null)
+  const { busy, error: refused, fail: setRefused, run: runAction } = useAction()
   const [issued, setIssued] = useState<IssuedPassword | null>(null)
   if (issued)
     return (
@@ -410,16 +404,12 @@ export function TempPasswordDialog({ username }: { username: string }) {
             size="md"
             disabled={busy}
             onClick={() => {
-              setBusy(true)
-              setRefused(null)
-              sendTo(account, ask.call(ops.admin_temp_password, { path: { username } }))
+              void runAction(() => sendTo(account, ask.call(ops.admin_temp_password, { path: { username } }))
                 .then(made => {
                   setIssued(made)
                   changed()
                   void loadAdminOverview()
-                })
-                .catch(inSession((e: unknown) => setRefused(errorText(e))))
-                .finally(() => setBusy(false))
+                }), { guard: inSession })
             }}
           >
             New password
@@ -440,8 +430,7 @@ export function AddToServerDialog({ username }: { username: string }) {
   const showToast = useStore(s => s.showToast)
   const changed = useAccountChanges(s => s.changed)
   const [servers, setServers] = useState<AccountServer[]>([])
-  const [busy, setBusy] = useState(false)
-  const [refused, setRefused] = useState<string | null>(null)
+  const { busy, error: refused, fail: setRefused, run: runAction } = useAction()
   const entry = servers[0]
   return (
     <Dialog title="Add to Server" onClose={closeDialog} full>
@@ -451,16 +440,12 @@ export function AddToServerDialog({ username }: { username: string }) {
         onSubmit={e => {
           e.preventDefault()
           if (!entry || busy) return
-          setBusy(true)
-          setRefused(null)
-          sendTo(account, ask.call(ops.admin_add_to_server, { path: { username }, body: entry }))
+          void runAction(() => sendTo(account, ask.call(ops.admin_add_to_server, { path: { username }, body: entry }))
             .then(() => {
               changed()
               showToast('Added to the server')
               closeDialog()
-            })
-            .catch(inSession((e: unknown) => setRefused(errorText(e))))
-            .finally(() => setBusy(false))
+            }), { guard: inSession })
         }}
       >
         <p className="text-sm text-on-surface-variant">

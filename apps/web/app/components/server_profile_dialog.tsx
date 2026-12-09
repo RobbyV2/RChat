@@ -2,7 +2,7 @@
 import { ProfileBanner } from './profile_banner'
 import { Covered } from './covered'
 import { ask, asked } from '../lib/asks'
-import { Loaded, Refreshed, useAccountRequest, useAccountSource } from './loaded'
+import { Loaded, Refreshed, useAccountRequest, useAccountSource, useAction } from './loaded'
 import type { Load } from '../lib/load'
 
 import { asAccount, pictured, type Person } from '../lib/people'
@@ -703,17 +703,10 @@ export function ProfilesModeField({
   disabled?: boolean
   onChange: (mode: ProfilesMode) => Promise<unknown>
 }) {
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const pick = (next: ProfilesMode) => {
     if (busy || next === mode) return
-    setBusy(true)
-    void onChange(next)
-      .then(
-        () => setError(null),
-        (err: unknown) => setError(errorText(err))
-      )
-      .finally(() => setBusy(false))
+    void runAction(() => onChange(next).then(() => setError(null)))
   }
   return (
     <Stack data-profiles-mode gap="sm">

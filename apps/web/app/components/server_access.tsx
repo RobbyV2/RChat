@@ -564,16 +564,9 @@ export function GuestParticipation({ server }: { server: string }) {
   const account = useAccount()
   const detail = useStore(s => s.servers[server])
   const site = useStore(s => s.settings)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, fail: setError, run: runAction } = useAction()
   const pick = (patch: { guest_voice_opt_in?: boolean; guest_chat_opt_in?: boolean }) => {
-    setBusy(true)
-    void sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: patch }))
-      .then(
-        () => setError(null),
-        (err: unknown) => setError(errorText(err))
-      )
-      .finally(() => setBusy(false))
+    void runAction(() => sendTo(account, ask.call(ops.update_server, { path: { name: server }, body: patch })).then(() => setError(null)))
   }
   return (
     <div>
