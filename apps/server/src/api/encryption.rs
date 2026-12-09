@@ -163,16 +163,8 @@ pub(crate) async fn post_rotate(
         Purpose::RotateKeys,
     )
     .await?;
-    let rotation = crate::api::seal::rotate::start(&state, &purposes).await?;
-    super::instance_audit::record_in(
-        &mut *state.db.acquire().await?,
-        &session.user.username,
-        "encryption.rotate",
-        None,
-        serde_json::json!({"purposes": rotation.purposes}),
-        state.clock.unix(),
-    )
-    .await?;
+    let rotation =
+        crate::api::seal::rotate::start_by(&state, &purposes, &session.user.username).await?;
     Ok(Json(rotation))
 }
 

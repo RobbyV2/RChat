@@ -218,6 +218,26 @@ pub async fn start(state: &AppState, purposes: &[Purpose]) -> Result<Rotation, A
 /// Rotates the data keys of `purposes` and starts the job's pass, or, for purposes a rotation
 /// already replaces, starts it again. A purpose with no data key yet is left out.
 pub async fn begin(state: &AppState, purposes: &[Purpose]) -> Result<Rotation, ApiError> {
+    begin_by(state, purposes, None).await
+}
+
+/// `start` for the site administrator `actor`: the audit entry is stored with the rotation's
+/// pass, both or neither.
+pub async fn start_by(
+    state: &AppState,
+    purposes: &[Purpose],
+    actor: &str,
+) -> Result<Rotation, ApiError> {
+    let rotation = begin_by(state, purposes, Some((actor, state.clock.unix()))).await?;
+    spawn(state);
+    Ok(rotation)
+}
+
+async fn begin_by(
+    state: &AppState,
+    purposes: &[Purpose],
+    by: Option<(&str, i64)>,
+) -> Result<Rotation, ApiError> {
     let db = &state.db;
     let ring = crate::db::ring(db);
     ring.note_keys(db).await?;
@@ -244,11 +264,15 @@ pub async fn begin(state: &AppState, purposes: &[Purpose]) -> Result<Rotation, A
             wanted.push(*purpose);
         }
     }
-    plan(db, &wanted).await
+    plan(db, &wanted, by).await
 }
 
 /// Starts a pass over `purposes` and those of the rotation kept, from the beginning.
-async fn plan(db: &Db, purposes: &[Purpose]) -> Result<Rotation, ApiError> {
+async fn plan(
+    db: &Db,
+    purposes: &[Purpose],
+    by: Option<(&str, i64)>,
+) -> Result<Rotation, ApiError> {
     let mut names: Vec<String> = load(db).await?.map(|(r, _)| r.purposes).unwrap_or_default();
     for purpose in purposes {
         if !names.iter().any(|n| n == purpose.name()) {
@@ -263,11 +287,24 @@ async fn plan(db: &Db, purposes: &[Purpose]) -> Result<Rotation, ApiError> {
         ..Rotation::default()
     };
     let value = serde_json::to_string(&next).map_err(ApiError::internal)?;
+    let mut tx = db.begin().await?;
     sqlx::query("INSERT INTO settings(key, value) VALUES($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .bind(STATE)
         .bind(&value)
-        .execute(db)
+        .execute(&mut *tx)
         .await?;
+    if let Some((actor, t)) = by {
+        crate::api::instance_audit::record_in(
+            &mut tx,
+            actor,
+            "encryption.rotate",
+            None,
+            serde_json::json!({"purposes": next.purposes}),
+            t,
+        )
+        .await?;
+    }
+    tx.commit().await?;
     Ok(next)
 }
 
@@ -416,7 +453,7 @@ pub async fn keep_up(state: &AppState) -> Result<(), ApiError> {
     let kept = load(db).await?;
     if kept.is_none() && !retiring.is_empty() {
         let purposes: Vec<Purpose> = retiring.iter().filter_map(|p| Purpose::parse(p)).collect();
-        plan(db, &purposes).await?;
+        plan(db, &purposes, None).await?;
     }
     if let Some((rotation, _)) = load(db).await?
         && !rotation.ended
@@ -439,7 +476,7 @@ pub(crate) async fn destroy_due(state: &AppState, before: i64) -> Result<(), Api
         }
         tracing::warn!("{named} records still name the retired data key {id}; it is sealed again");
         ring.unretire(db, id, purpose).await?;
-        plan(db, &[purpose]).await?;
+        plan(db, &[purpose], None).await?;
     }
     Ok(())
 }
