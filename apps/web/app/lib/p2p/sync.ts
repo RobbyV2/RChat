@@ -248,9 +248,6 @@ export class Link {
   ) {}
 }
 
-const strArray = (x: unknown, max: number, ok: (v: unknown) => boolean): string[] | null =>
-  Array.isArray(x) && x.length <= max && x.every(ok) ? (x as string[]) : null
-
 const isRid = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
 
 const eventIds = (max: number) => arr(guarded(isEventId, 'an event id'), { max })
@@ -276,6 +273,15 @@ const listFrames = (limits: SyncLimits) => ({
     later: eventIds(limits.acksMax).optional(),
   }),
   lateAck: obj({ ids: eventIds(limits.acksMax).optional() }),
+  heads: obj({
+    hd: guarded(isDigest, 'a digest').optional(),
+    heads: eventIds(limits.headsMax).optional(),
+    state: eventIds(limits.headsMax).optional(),
+    ha: eventIds(limits.headsMax).optional(),
+    hr: eventIds(limits.headsMax).optional(),
+    sa: eventIds(limits.headsMax).optional(),
+    sr: eventIds(limits.headsMax).optional(),
+  }),
   checkpoint: obj({ n: int({ min: 0 }), data: str({ max: limits.responseBytes }) }),
 })
 
@@ -561,24 +567,24 @@ export class Sync {
     if (!link) return
     const max = this.limits.headsMax
     const caps = readCaps(m.caps)
-    if (!caps || (m.hd !== undefined && !isDigest(m.hd))) return s.strike(malformed('heads'))
+    const read = readWith(this.frames.heads, m, 'heads')
+    if ('unknown' in read) return
+    if (!caps || 'strike' in read) return s.strike(malformed('heads'))
+    const f = read.v
     if (caps.includes('hf')) link.peerHf = true
     if (caps.includes('hd')) link.peerHd = true
     if (caps.includes('rs')) link.peerRs = true
     link.peerCp = caps.includes('cp')
-    const list = (x: unknown) => (x === undefined ? [] : strArray(x, max, isEventId))
     let heads: string[] | null
     let state: string[] | null
-    if (m.heads !== undefined || m.hd === undefined) {
-      heads = strArray(m.heads, max, isEventId)
-      state = list(m.state)
+    if (f.heads !== undefined || f.hd === undefined) {
+      heads = f.heads ?? null
+      state = f.state ?? []
     } else {
       // Changes against the last frame we took on this link, checked against its digest.
-      const [ha, hr, sa, sr] = [list(m.ha), list(m.hr), list(m.sa), list(m.sr)]
-      if (!ha || !hr || !sa || !sr) return s.strike(malformed('heads'))
-      heads = applied(link.peerHeads, ha, hr)
-      state = applied(link.peerState, sa, sr)
-      if (heads.length > max || state.length > max || headsDigest(heads, state) !== m.hd) {
+      heads = applied(link.peerHeads, f.ha ?? [], f.hr ?? [])
+      state = applied(link.peerState, f.sa ?? [], f.sr ?? [])
+      if (heads.length > max || state.length > max || headsDigest(heads, state) !== f.hd) {
         // Out of step (a frame we missed, or a peer that lost track): its full lists, once.
         void this.sendHeads(link, true)
         return
