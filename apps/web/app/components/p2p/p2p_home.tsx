@@ -444,7 +444,7 @@ function RequestRow({ c }: { c: Contact }) {
           tooltip="Block"
           tone="danger"
           onClick={e =>
-            actionPress('p2p_contact_block', target, acct, identity)?.(e.clientX, e.clientY)
+            actionPress('member_block', target, acct, identity)?.(e.clientX, e.clientY)
           }
         />
       </Row>

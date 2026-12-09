@@ -1,6 +1,6 @@
 // A P2P contact's menu: on the P2P page, in the contact's dialog and on Home's P2P card.
 
-import { Ban, MessageCircle, Pencil, ShieldCheck, Trash2 } from 'lucide-react'
+import { Pencil, ShieldCheck, Trash2 } from 'lucide-react'
 
 import { displayName, type Contact } from '../p2p/contacts'
 import { openActionMenu } from './menu'
@@ -16,11 +16,6 @@ export const peerContact = identityActions(identity => {
           .contacts.find(c => c.ik === target.c.ik) ?? null)
       : null
 
-  const mutual = (ctx: ActionCtx) => {
-    const c = contactOf(ctx)
-    return c?.state === 'mutual' ? c : null
-  }
-
   const unblocked = (ctx: ActionCtx) => {
     const c = contactOf(ctx)
     return c && c.state !== 'blocked' ? c : null
@@ -32,18 +27,6 @@ export const peerContact = identityActions(identity => {
   const onContact = { scope: 'p2p', targets: ['p2p_contact'] } as const
 
   const p2pContactActions: Action[] = [
-    {
-      id: 'p2p_contact_message',
-      title: 'Message',
-      icon: MessageCircle,
-      ...onContact,
-      order: 100,
-      available: ctx => mutual(ctx) !== null,
-      run: ctx => {
-        const c = mutual(ctx)
-        if (c) void identity().p2pDm.openDm(c.ik)
-      },
-    },
     {
       id: 'p2p_contact_rename',
       title: 'Rename',
@@ -66,25 +49,6 @@ export const peerContact = identityActions(identity => {
       run: ctx => {
         const c = unblocked(ctx)
         if (c) identity().p2p.openDialog({ kind: 'verify', ik: c.ik })
-      },
-    },
-    {
-      id: 'p2p_contact_block',
-      title: 'Block',
-      icon: Ban,
-      danger: true,
-      ...onContact,
-      order: 800,
-      available: ctx => unblocked(ctx) !== null,
-      run: ctx => {
-        const c = unblocked(ctx)
-        if (!c) return
-        ctx.acct.store.getState().askConfirm({
-          title: asked('Block', c, ctx.acct),
-          body: 'They can no longer reach you over P2P. You can remove the block later.',
-          confirm: 'Block',
-          action: identity().inIdentity(() => void identity().p2p.block(c.ik)),
-        })
       },
     },
     {

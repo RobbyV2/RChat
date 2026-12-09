@@ -1,3 +1,4 @@
+import { displayName } from '../p2p/contacts'
 import { client } from '../client/client'
 // A person's menu: a member row, someone who interacted, a friend or request row, a sidebar DM's
 // other person, and a message's author.
@@ -30,7 +31,14 @@ import {
   X,
 } from 'lucide-react'
 import { copyText } from '../clipboard'
-import { canModerate, canPromote, canRevoke, canTransferTo, memberPerms, rolePerms } from '../rules'
+import {
+  canModerate,
+  canPromote,
+  canRevoke,
+  canTransferTo,
+  memberPerms,
+  rolePerms,
+} from '../rules'
 import {
   changeableRoles,
   memberOf,
@@ -400,6 +408,13 @@ const peerMember = (ctx: ActionCtx): MemberAt | null => {
 
 const memberAt = (ctx: ActionCtx) => hostedMember(ctx) ?? peerMember(ctx)
 
+// A P2P contact as it is now; none once it is gone.
+const peerContact = ({ target, identity }: ActionCtx) => {
+  if (target.kind !== 'p2p_contact' || !identity) return null
+  const c = identity.useP2p.getState().contacts.find(x => x.ik === target.c.ik)
+  return c ? { app: identity, c } : null
+}
+
 // A P2P contact request waiting for our answer.
 const peerRequest = ({ target, identity }: ActionCtx) => {
   if (target.kind !== 'p2p_contact' || !identity) return null
@@ -441,14 +456,19 @@ export const memberActions: Action[] = [
     id: 'friend_message',
     title: 'Message',
     icon: MessageCircle,
-    ...onMember,
+    scope: 'member',
+    targets: ['member', 'p2p_contact'],
     order: 200,
+    orderFor: ctx => (ctx.target.kind === 'p2p_contact' ? 100 : 200),
     available: ctx => {
+      if (ctx.target.kind === 'p2p_contact') return peerContact(ctx)?.c.state === 'mutual'
       const u = someoneElse(ctx.s, person(ctx, 'friend'))
       return !!u && isFriend(ctx.s, u.username)
     },
-    run: ({ acct, member }) => {
-      if (member) messageFriend(member, acct)
+    run: ctx => {
+      const peer = peerContact(ctx)
+      if (peer) return void peer.app.p2pDm.openDm(peer.c.ik)
+      if (ctx.member) messageFriend(ctx.member, ctx.acct)
     },
   },
   {
@@ -716,12 +736,29 @@ export const memberActions: Action[] = [
     icon: UserX,
     danger: true,
     ...onMember,
-    targets: ['member', 'dm', 'message'],
+    targets: ['member', 'dm', 'message', 'p2p_contact'],
     order: 480,
-    orderFor: ctx => (inThread(ctx) ? 530 : 480),
-    available: ctx => blockable(ctx) === false,
-    run: ({ acct, member }) => {
-      if (member) acct.store.getState().askBlock(member)
+    orderFor: ctx => (ctx.target.kind === 'p2p_contact' ? 800 : inThread(ctx) ? 530 : 480),
+    available: ctx => {
+      if (ctx.target.kind === 'p2p_contact') {
+        const peer = peerContact(ctx)
+        return !!peer && peer.c.state !== 'blocked'
+      }
+      return blockable(ctx) === false
+    },
+    run: ctx => {
+      const peer = peerContact(ctx)
+      if (!peer) {
+        if (ctx.member) ctx.acct.store.getState().askBlock(ctx.member)
+        return
+      }
+      const { app, c } = peer
+      ctx.acct.store.getState().askConfirm({
+        title: `Block ${ctx.s.streamer ? 'this contact' : displayName(c)}?`,
+        body: 'They can no longer reach you over P2P. You can remove the block later.',
+        confirm: 'Block',
+        action: app.inIdentity(() => void app.p2p.block(c.ik)),
+      })
     },
   },
   {
