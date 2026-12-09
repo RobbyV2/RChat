@@ -16,10 +16,7 @@ use crate::api::access::switches::{On, Switches};
 use crate::api::access::{Proof, resolve_message};
 use crate::api::budget::slow_down;
 use crate::api::embeds::preview_policy;
-use crate::api::{
-    ApiError, ApiErrorBody, Embed, FilePlaceholder, Settings, request_token, require_guest_ok,
-    user_for_token,
-};
+use crate::api::{ApiError, ApiErrorBody, Embed, FilePlaceholder, Settings, require_guest_ok};
 use crate::db::pictures;
 use crate::db::{Db, now};
 use crate::limits::Limits;
@@ -574,10 +571,7 @@ pub(crate) async fn serve(
             return Err(slow_down());
         }
     }
-    let user = match request_token(headers) {
-        Some(token) => user_for_token(state, &token).await?,
-        None => None,
-    };
+    let user = crate::api::media_cookie::reader(state, headers).await?;
     require_guest_ok(db, user.as_ref()).await?;
     let switches = Switches::site(&Settings::cached(db).await);
     let previews = switches.part::<AssetPreviews>().ok_or_else(not_found)?;
@@ -697,7 +691,7 @@ const SERVE_CHUNK: usize = 64 * 1024;
 /// sandboxing content security policy. The `v` query versions the path.
 ///
 /// Visible to anyone who can read the message (same checks as listing messages: the bearer
-/// token or the `rchat_token` cookie, or `X-Guest-Grant` for guests), while link previews are
+/// token or the `rchat_media` cookie, or `X-Guest-Grant` for guests), while link previews are
 /// on and the preview and its image are not removed. A preview whose link is only inside a
 /// spoiler has no image. General rate-limit bucket, and at most 120 image requests per minute
 /// per client address (an IPv6 /64 as one). The instance fetches only a few images at once; an

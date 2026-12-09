@@ -114,15 +114,15 @@ test('authentication cannot commit between a completed response and a queued dis
 test('a secondary connection never writes the home media cookie', () => {
   const account = testAccount('bob')
   const oldDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
-  const doc = { cookie: 'rchat_token=home' }
+  const doc = { cookie: 'rchat_media=m1.aa.9.bb' }
   try {
     Object.defineProperty(globalThis, 'document', { configurable: true, value: doc })
     for (const ownOrigin of [false, true]) {
       account.conn.isDefault = ownOrigin
-      setMediaCookie(account.conn, Secret.of('secondary'))
+      setMediaCookie(account.conn, { credential: 'm1.cc.9.dd', expires_at: 9 })
       setMediaCookie(account.conn, null)
     }
-    expect(doc.cookie).toBe('rchat_token=home')
+    expect(doc.cookie).toBe('rchat_media=m1.aa.9.bb')
   } finally {
     if (oldDocument) Object.defineProperty(globalThis, 'document', oldDocument)
     else Reflect.deleteProperty(globalThis, 'document')

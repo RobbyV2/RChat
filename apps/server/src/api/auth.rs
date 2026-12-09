@@ -25,8 +25,8 @@ use crate::api::system_messages::{SystemKind, announce_system, post_system};
 use crate::api::temp_passwords::TempView;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, DmSummary, LIST_PAGE, Member, NAME_MAX, OkResp,
-    ProfanityTarget, ServerSummary, Settings, UserRef, check_len, check_profanity, names, ok,
-    request_token, valid_color,
+    ProfanityTarget, ServerSummary, Settings, UserRef, bearer_token, check_len, check_profanity,
+    names, ok, valid_color,
 };
 use crate::db::accounts;
 pub(crate) use crate::db::accounts::update_display_name;
@@ -1104,7 +1104,7 @@ async fn change_password_at(
         return Err(ApiError::invalid("Password required", "password"));
     }
     let (new_secret, new_kind) = secret_from(&user.username, new_password, new_words, true)?;
-    let token = request_token(headers).unwrap_or_default();
+    let token = bearer_token(headers).unwrap_or_default().to_string();
     rare::check(state, Rare::Password, Some(&user))?;
     if crate::sso::accounts::has_password(&user) {
         let Secret { password, words } =
@@ -1217,7 +1217,7 @@ pub(crate) async fn logout(
     Authed(user): Authed,
     headers: HeaderMap,
 ) -> Result<impl axum::response::IntoResponse, ApiError> {
-    let token = request_token(&headers).unwrap_or_default();
+    let token = bearer_token(&headers).unwrap_or_default().to_string();
     let revoked = accounts::end_session(&state.db, &secret_key(&token), &user.username).await?;
     if revoked.is_some() {
         state.hub.broadcast(WsEvent::TokensRevoked {

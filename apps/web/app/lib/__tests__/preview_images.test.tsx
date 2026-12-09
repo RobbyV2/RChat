@@ -9,6 +9,13 @@ import { MarkdownMessage } from '../../components/markdown_message'
 import type { MessageMedia } from '../types'
 import { me, msg, user } from './fixtures'
 import { Secret } from '../secret'
+import { setMediaCookie } from '../instances'
+
+// A media credential of the session with handle `handle`, good far into the future.
+const mediaCredential = (handle: string) => ({
+  credential: `m1.${handle}.99999999999.${'ab'.repeat(16)}`,
+  expires_at: 99999999999,
+})
 
 describe('link preview images', () => {
   test('only this preview path on the instance is accepted', () => {
@@ -213,8 +220,9 @@ describe('link preview images', () => {
     api.setToken(Secret.of('tok'))
     Object.defineProperty(globalThis, 'document', {
       configurable: true,
-      value: { cookie: 'rchat_token=tok' },
+      value: { cookie: '' },
     })
+    setMediaCookie(home, mediaCredential('aa'))
     expect(render('/api/messages/5/embeds/0/image?v=0123456789abcdef')).toContain(
       '<img src="/api/messages/5/embeds/0/image?v=0123456789abcdef"'
     )
@@ -226,7 +234,7 @@ describe('link preview images', () => {
 
   test('home attachments, previews and absolute Markdown uploads use the active bearer after an alias swap', async () => {
     const media = client.shown().media
-    const document = { cookie: 'rchat_token=alice-token' }
+    const document = { cookie: '' }
     const page = Object.assign(new EventTarget(), {
       location: new URL(home.origin),
       setInterval,
@@ -236,6 +244,8 @@ describe('link preview images', () => {
     Object.defineProperty(globalThis, 'document', { configurable: true, value: document })
     api.setBase('/api')
     api.setToken(Secret.of('alice-token'))
+    setMediaCookie(home, mediaCredential('a1'))
+    expect(document.cookie.startsWith('rchat_media=m1.a1.')).toBe(true)
     const md = (url: string) =>
       renderToStaticMarkup(<MarkdownMessage message={msg(5, { content: `![pic](${url})` })} />)
     const absolute = home.origin + '/api/v1/media/f1'
@@ -246,7 +256,7 @@ describe('link preview images', () => {
     })
     const originalFetch = globalThis.fetch
     try {
-      document.cookie = 'rchat_token=bob-token'
+      document.cookie = mediaCredential('b2').credential.replace(/^/, 'rchat_media=')
       page.dispatchEvent(new Event('storage'))
       expect(mode).toBe('blob')
       expect(md(absolute)).not.toContain('<img')

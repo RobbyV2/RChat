@@ -15,8 +15,7 @@ use crate::api::access::{Proof, resolve_message};
 use crate::api::audit;
 use crate::api::form_heads::Heads;
 use crate::api::{
-    ApiError, ApiErrorBody, Authed, MediaRef, OkResp, Settings, allowed, ok, request_token,
-    require_guest_ok, user_for_token,
+    ApiError, ApiErrorBody, Authed, MediaRef, OkResp, Settings, allowed, ok, require_guest_ok,
 };
 use crate::crypt::media::{Facts, MediaKey, chunk_len, chunks};
 use crate::db::media as files;
@@ -1809,9 +1808,9 @@ pub(super) fn if_range_ok(headers: &axum::http::HeaderMap, etag: &str) -> bool {
 ///
 /// Streams an uploaded file with its stored `Content-Type`, as an attachment
 /// (`Content-Disposition: attachment`), with `X-Content-Type-Options: nosniff` and a sandboxing
-/// `Content-Security-Policy`. The token may come from the `Authorization` header or the
-/// `rchat_token` cookie, so browsers can load it directly; guests may download when guest
-/// access is on.
+/// `Content-Security-Policy`. The token may come from the `Authorization` header, or a media
+/// credential (`POST /api/v1/me/media_cookie`) from the `rchat_media` cookie, so browsers can
+/// load it directly; guests may download when guest access is on.
 ///
 /// Every answer carries `Accept-Ranges: bytes`. One `Range` (`bytes=a-b`, `bytes=a-` or
 /// `bytes=-n`) answers 206 with those bytes, `Content-Range` and their `Content-Length`; a range
@@ -1838,10 +1837,7 @@ pub(crate) async fn download_media(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let db = state.read();
-    let user = match request_token(&headers) {
-        Some(token) => user_for_token(&state, &token).await?,
-        None => None,
-    };
+    let user = crate::api::media_cookie::reader(&state, &headers).await?;
     require_guest_ok(&db, user.as_ref()).await?;
     let proof = Proof::headers(&headers, &state.limits);
     let grant = media_view_ok(&db, &proof, &id, user.as_ref()).await?;

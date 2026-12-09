@@ -322,6 +322,7 @@ impl Modify for Bearer {
         super::push::peer_wake::forget,
         super::push::peer_wake::request,
         super::sessions::account_sessions,
+        super::media_cookie::media_cookie,
         super::sessions::revoke_session,
         super::sessions::sign_out_others,
         super::sessions::session_notice,

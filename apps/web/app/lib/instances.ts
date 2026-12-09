@@ -8,7 +8,7 @@ export { privateHost }
 import { WsClient, wsUrlFrom, type WsEndpoints } from './ws'
 import { shellInfo } from './platform/desktop'
 import type { InstanceInfo } from './types'
-import { Secret, TO_REQUEST } from './secret'
+import { TO_REQUEST } from './secret'
 
 import { DEFAULT_INSTANCE_NAME } from './instance_label'
 import { limitsOf } from './instance_limits'
@@ -492,32 +492,65 @@ export function rememberHome(connection: InstanceConnection, info: InstanceInfo)
 
 export const MEDIA_COOKIE_CHANGE = 'rchat-media-cookie-change'
 
+// The page cookie a home session's files load with: a credential for that session only
+// (`POST /me/media_cookie`), never its token.
+const MEDIA_COOKIE = 'rchat_media'
+
+// The session handle of a media credential `m1.<handle>.<until>.<mac>`.
+const handleOf = (credential: string) => /^m1\.([0-9a-f]{1,64})\.\d+\.[0-9a-f]+$/.exec(credential)?.[1] ?? null
+
+const mediaHandles = new WeakMap<InstanceConnection, string>()
+
 export function ownsMediaCookie(connection: InstanceConnection): boolean {
   if (!connection.isHome || !connection.isDefault || typeof document === 'undefined') return false
+  const mine = mediaHandles.get(connection)
+  if (!mine) return false
   try {
     // The media endpoint reads the first cookie with this name.
     const pair = document.cookie
       .split(';')
       .map(part => part.trim())
-      .find(part => part.startsWith('rchat_token='))
-    return !!pair && connection.api.hasToken(Secret.from(pair.slice('rchat_token='.length)))
+      .find(part => part.startsWith(`${MEDIA_COOKIE}=`))
+    return !!pair && handleOf(pair.slice(MEDIA_COOKIE.length + 1)) === mine
   } catch {
     return false
   }
 }
 
-// Same-origin private media loads with the home connection's cookie.
-export function setMediaCookie(connection: InstanceConnection, token: Secret | null) {
+// Same-origin private media loads with the home connection's media credential, or with none
+// once signed out.
+export function setMediaCookie(
+  connection: InstanceConnection,
+  credential: { credential: string; expires_at: number } | null
+) {
   if (!connection.isHome || !connection.isDefault) return
-  const attrs = `path=/; SameSite=Strict${window.location.protocol === 'https:' ? '; Secure' : ''}`
+  const page = typeof window === 'undefined' ? null : window
+  const attrs = `path=/; SameSite=Strict${page?.location?.protocol === 'https:' ? '; Secure' : ''}`
+  const handle = credential ? handleOf(credential.credential) : null
+  if (handle) mediaHandles.set(connection, handle)
+  else mediaHandles.delete(connection)
   try {
-    document.cookie = token
-      ? `rchat_token=${token.reveal(TO_REQUEST)}; ${attrs}; max-age=31536000`
-      : `rchat_token=; ${attrs}; max-age=0`
+    // A session token an earlier version kept in a cookie goes.
+    if (document.cookie.includes('rchat_token=')) document.cookie = `rchat_token=; ${attrs}; max-age=0`
+    const age = credential ? Math.max(0, Math.floor(credential.expires_at - time().now() / 1000)) : 0
+    document.cookie =
+      credential && handle
+        ? `${MEDIA_COOKIE}=${credential.credential}; ${attrs}; max-age=${age}`
+        : `${MEDIA_COOKIE}=; ${attrs}; max-age=0`
   } catch {
     // Header-authenticated media remains available when the browser blocks cookies.
   }
-  window.dispatchEvent?.(new Event(MEDIA_COOKIE_CHANGE))
+  page?.dispatchEvent?.(new Event(MEDIA_COOKIE_CHANGE))
+}
+
+// Asks the home instance for this session's media credential and keeps it in the page cookie.
+export async function issueMediaCookie(connection: InstanceConnection) {
+  if (!connection.isHome || !connection.isDefault) return
+  try {
+    setMediaCookie(connection, await connection.api.mediaCookie())
+  } catch {
+    // Files still load through the token in a header.
+  }
 }
 
 export const fitsHome = (info: InstanceInfo, conn: InstanceConnection) =>

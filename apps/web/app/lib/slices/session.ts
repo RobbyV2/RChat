@@ -67,6 +67,7 @@ import { NO_TIMERS, dmTimersSetting, withTimer } from '../disappearing'
 import { limitsOf } from '../instance_limits'
 import {
   fitsHome,
+  issueMediaCookie,
   setMediaCookie,
   noteHomeInfo,
   pageHref,
@@ -1549,13 +1550,13 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       throw error
     }
     confirmCredential(home, res.user, token, false, endSessionEnabled)
-    if (token.same(readToken(accountStorage(home).key('rchat_token')))) setMediaCookie(home, token)
     if (get().guest) {
       writeLocal(LS.guest, null)
       recordGuest(false)
     }
     clearConfirmationHint(acct)
     api.setToken(token)
+    if (token.same(readToken(accountStorage(home).key('rchat_token')))) void issueMediaCookie(home)
     applyMe(res.user, false)
     // A fresh login gets fresh history even when the expired session ended
     // before bootstrap could recover its username.
@@ -2116,7 +2117,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
             return
           }
           if (token.same(readToken(accountStorage(home).key('rchat_token'))))
-            setMediaCookie(home, token)
+            void issueMediaCookie(home)
           set({ token, guest: false })
           startWs()
           meAttempt = 0
@@ -2125,7 +2126,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         }
         if (!(await authenticated(me, token, true)) || mark !== sessionMark()) return
         if (token.same(readToken(accountStorage(home).key('rchat_token'))))
-          setMediaCookie(home, token)
+          void issueMediaCookie(home)
         applyMe(me, false)
         set({ token, guest: false, bootError: null })
         startWs()

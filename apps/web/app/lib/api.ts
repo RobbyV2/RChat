@@ -834,6 +834,7 @@ export const endpoints = (c: ApiClient) => ({
   configShare: (id: string) => c.call(ops.get_share, { path: { id } }),
   deleteConfigShare: (id: string) => c.call(ops.delete_share, { path: { id } }),
   ssoLinks: () => c.call(ops.sso_list, {}),
+  mediaCookie: () => c.call(ops.media_cookie, {}),
   ssoUnlink: (provider: string) => c.call(ops.unlink, { path: { provider } }),
   ssoTicket: (body: { provider: string; purpose: 'reauth' | 'link'; reauth?: ReAuthBody }) =>
     c.call(ops.ticket, { body }),

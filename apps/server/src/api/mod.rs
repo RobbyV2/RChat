@@ -43,6 +43,7 @@ pub mod join_modes;
 pub mod link_previews;
 pub mod lookup;
 pub mod media;
+pub mod media_cookie;
 pub mod member_search;
 pub mod messages;
 pub mod names;
@@ -2791,15 +2792,54 @@ async fn token_row(
     now: i64,
     token: &str,
 ) -> sqlx::Result<Option<AnyRow>> {
+    session_row(db, limits, now, "t.token", &crate::db::secret_key(token)).await
+}
+
+/// `token_row` of the session whose `key` (`t.token`, its stored token, or `t.session_id`, its
+/// handle) is `value`.
+async fn session_row(
+    db: &Db,
+    limits: &crate::limits::Limits,
+    now: i64,
+    key: &'static str,
+    value: &str,
+) -> sqlx::Result<Option<AnyRow>> {
     let (born_after, used_after) = limits.session_cutoffs(now);
-    sqlx::query(
-        "SELECT u.*, t.created_at AS session_created_at, t.last_used_at AS session_used_at, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE t.token = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
-    )
-    .bind(crate::db::secret_key(token))
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT u.*, t.created_at AS session_created_at, t.last_used_at AS session_used_at, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE {key} = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
+    )))
+    .bind(value)
     .bind(born_after)
     .bind(used_after)
     .fetch_optional(db)
     .await
+}
+
+/// The account of the live session whose handle is `handle`, refused like `session_for_token`.
+pub(crate) async fn user_for_handle(
+    state: &AppState,
+    handle: &str,
+) -> Result<Option<User>, ApiError> {
+    let row = session_row(
+        &state.read(),
+        &state.limits,
+        state.clock.unix(),
+        "t.session_id",
+        handle,
+    )
+    .await
+    .map_err(auth_unavailable)?;
+    let Some(user) = row
+        .map(|row| User::from_row(&row))
+        .transpose()
+        .map_err(auth_unavailable)?
+    else {
+        return Ok(None);
+    };
+    match restricted(&state.read(), &user).await {
+        true => Err(change_first()),
+        false => Ok(Some(user)),
+    }
 }
 
 /// The answer to every request, outside `RESTRICTED_MAY`, of a session that must change its
@@ -2924,27 +2964,8 @@ async fn bearer_user(parts: &Parts, state: &AppState) -> Result<Option<User>, Ap
     Ok(user)
 }
 
-pub(crate) fn request_token(headers: &HeaderMap) -> Option<String> {
-    let bearer = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "));
-    match bearer {
-        Some(token) => Some(token.to_string()),
-        None => headers
-            .get(header::COOKIE)?
-            .to_str()
-            .ok()?
-            .split(';')
-            .find_map(|part| part.trim().strip_prefix("rchat_token=").map(str::to_string)),
-    }
-}
-
 async fn require_token(State(state): State<AppState>, req: Request, next: Next) -> Response {
-    let user = match request_token(req.headers()) {
-        Some(token) => user_for_token(&state, &token).await,
-        None => Ok(None),
-    };
+    let user = media_cookie::reader(&state, req.headers()).await;
     match user {
         Ok(Some(_)) => next.run(req).await,
         Ok(None) => unauthorized().into_response(),
@@ -3297,6 +3318,7 @@ fn api_routes(
         )
         .route("/push/peer_wake", post(push::peer_wake::request))
         .route("/me/sessions", get(sessions::account_sessions))
+        .route("/me/media_cookie", post(media_cookie::media_cookie))
         .route("/me/sessions/{id}", delete(sessions::revoke_session))
         .route(
             "/me/sessions/sign_out_others",
