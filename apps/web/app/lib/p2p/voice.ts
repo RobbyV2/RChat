@@ -224,15 +224,18 @@ export const readVoiceSfu = (x: unknown): VoiceSfu | null => {
   }
 }
 
-export const readVoiceKey = (x: unknown): Read<VoiceKey> => {
-  if (!isRecord(x) || !hasKeys(x, ['t', 'room', 'ch', 'id', 'k'])) return struck('gvkey')
-  const { t, room, ch, id, k } = x
-  if (t !== 'gvkey' || !isRoomId(room)) return struck('room')
-  if (!isShortId(ch)) return struck('ch')
-  if (!isP2pKeyId(id)) return struck('id')
-  if (typeof k !== 'string' || bytesOf(k, P2P_SECRET_BYTES) === null) return struck('k')
-  return readAs({ t, room, ch, id, k })
-}
+const isSecret = (x: unknown): x is string =>
+  typeof x === 'string' && bytesOf(x, P2P_SECRET_BYTES) !== null
+
+const voiceKey = obj({
+  t: lit('gvkey'),
+  room: guarded(isRoomId, 'a room id'),
+  ch: guarded(isShortId, 'a channel id'),
+  id: guarded(isP2pKeyId, 'a key number'),
+  k: guarded(isSecret, 'a frame secret'),
+})
+
+export const readVoiceKey = (x: unknown): Read<VoiceKey> => readWith(voiceKey, x, 'gvkey')
 
 const optionalFlag = (x: unknown) => x === undefined || typeof x === 'boolean'
 
@@ -327,17 +330,22 @@ const voiceRefuse = obj({
 export const readVoiceRefuse = (x: unknown): Read<VoiceRefuse> =>
   readWith(voiceRefuse, x, 'gvrefuse')
 
-export const readVoiceRtc = (x: unknown): Read<VoiceRtcFrame> => {
-  if (!isRecord(x) || !hasKeys(x, ['t', 'to', 'target', 'payload'])) return struck('gvrtc')
-  const { t, to, target, payload } = x
-  if (t !== 'gvrtc' || !isKeyId(to)) return struck('to')
-  if (!isRecord(target) || !isRoomId(target.p2pRoom) || !isShortId(target.ch))
-    return struck('target')
-  const p = readPayload(payload)
-  return p
-    ? readAs({ t, to, target: { p2pRoom: target.p2pRoom, ch: target.ch }, payload: p })
-    : struck('payload')
-}
+const rtcPayload = guarded(
+  (x: unknown): x is unknown => readPayload(x) !== null,
+  'a negotiation payload'
+).map(x => readPayload(x) ?? {})
+
+const voiceRtc = obj({
+  t: lit('gvrtc'),
+  to: guarded(isKeyId, 'a key id'),
+  target: obj({
+    p2pRoom: guarded(isRoomId, 'a room id'),
+    ch: guarded(isShortId, 'a channel id'),
+  }),
+  payload: rtcPayload,
+})
+
+export const readVoiceRtc = (x: unknown): Read<VoiceRtcFrame> => readWith(voiceRtc, x, 'gvrtc')
 
 export interface VoiceState {
   ch: string
