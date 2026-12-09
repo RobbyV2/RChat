@@ -44,7 +44,8 @@ import { p2pAbout } from '../../server_about'
 import { listingBy, listingProblem, type ListingFields, type SignedListing } from '../listing'
 import { parseRoomPause, roomPaused } from '../../invite_rules'
 import { clip } from '../rate'
-import { badSignature, malformed, unentitled, volume } from '../strike'
+import { badSignature, malformed, readWith, unentitled, volume } from '../strike'
+import { guarded, obj, str } from '../../schema'
 import { syncPart } from './rt'
 
 export async function issueCode(
@@ -361,14 +362,21 @@ const expiresAt = async (cx: ServerCtx, id: string, exp: number | undefined) => 
   return rec ? Math.min(exp, serverWire(rec).ev.ts + cx.local.display.codeTtl) : exp
 }
 
+const sized = (bytes: number) => (x: unknown): x is string => bytesOf(x, bytes) !== null
+
+const redeemFrame = obj({ room: str(), secret: guarded(sized(16), 'a code secret') })
+const joinFrame = obj({ room: str(), pw: guarded(sized(32), 'a password key').optional() })
+const inviteFrame = obj({ room: str(), name: str() })
+
 // Someone redeems a code with us: we check it by our own clock and, if it holds, post an
 // invite for them that names the code, send it to them and let them sync the ACL for
 // a while. The invite is withdrawn if they don't join by then (lapseRedeems).
 export async function onRedeem(cx: ServerCtx, m: Message, s: Session) {
   const r = s.remote
-  const room = m.room
-  if (!r || typeof room !== 'string' || bytesOf(m.secret, 16) === null)
-    return s.strike(malformed('redeem'))
+  const read = readWith(redeemFrame, m, 'redeem')
+  if ('unknown' in read) return
+  if (!r || 'strike' in read) return s.strike(malformed('redeem'))
+  const { room, secret } = read.v
   const n = (cx.redeems.get(s) ?? 0) + 1
   cx.redeems.set(s, n)
   if (n > cx.local.server.redeems) return s.strike(volume('redeem'))
@@ -380,7 +388,7 @@ export async function onRedeem(cx: ServerCtx, m: Message, s: Session) {
   if (cx.myMembership(room) !== 'join' || !can(st, cx.me, P.Invite) || cx.frozen(room))
     return answer(false, 'unknown')
   if (closed(cx, room)) return answer(false, 'closed')
-  const hash = codeHash(m.secret as string)
+  const hash = codeHash(secret)
   if (cx.holding.has(`${room}\n${hash}`)) return answer(false, 'revoked')
   // The code the link names (its id), else the live code with this secret's hash.
   const named = typeof m.code === 'string' ? st.codes[m.code] : undefined
@@ -556,9 +564,10 @@ const noteWrong = (room: string, ik: string, now: number) => {
 // field that is malformed strikes; unknown fields are ignored.
 export async function onJoin(cx: ServerCtx, m: Message, s: Session) {
   const r = s.remote
-  const room = m.room
-  if (!r || typeof room !== 'string' || (m.pw !== undefined && bytesOf(m.pw, 32) === null))
-    return s.strike(malformed('join'))
+  const read = readWith(joinFrame, m, 'join')
+  if ('unknown' in read) return
+  if (!r || 'strike' in read) return s.strike(malformed('join'))
+  const { room, pw } = read.v
   const answer = (ok: boolean, why?: string, extra: Record<string, unknown> = {}) =>
     void s.send({ t: 'gjoined', room, ok, ...(why ? { why } : {}), ...extra }).catch(() => {})
   const st = cx.sumOf(room)
@@ -566,7 +575,7 @@ export async function onJoin(cx: ServerCtx, m: Message, s: Session) {
     return answer(false, 'unknown')
   if (!letsIn(cx, room)) return answer(false, 'unknown')
   const join = parseRoomJoin(st.joinMode)
-  const key = typeof m.pw === 'string' ? fromB64u(m.pw) : null
+  const key = pw !== undefined ? fromB64u(pw) : null
   // The settings that make a password room's key are told without counting as a try.
   if (join.mode === 'password' && join.pw && !key) {
     const { salt, m: mem, t, p } = join.pw
@@ -663,9 +672,10 @@ export function offerInvites(cx: ServerCtx, s: Session) {
 
 export async function onInvite(cx: ServerCtx, m: Message, s: Session) {
   const from = s.remote?.ik
-  const room = m.room
-  if (!from || typeof room !== 'string' || typeof m.name !== 'string')
-    return s.strike(malformed('invite'))
+  const read = readWith(inviteFrame, m, 'invite')
+  if ('unknown' in read) return
+  if (!from || 'strike' in read) return s.strike(malformed('invite'))
+  const { room, name } = read.v
   // Only from mutual contacts: nobody else can put rows in our list.
   if (cx.deps.node.contact(from)?.state !== 'mutual') return
   const v = validate2(m.ev, room)
@@ -682,7 +692,7 @@ export async function onInvite(cx: ServerCtx, m: Message, s: Session) {
   const now = cx.clock.now()
   await cx.putRoom({
     ...(cur ?? { ...blankRoom(room, '', now), kind: 'server', chans: {}, server: null }),
-    name: clip(m.name, cx.local.server.nameMax),
+    name: clip(name, cx.local.server.nameMax),
     invite: { from, at: now, wire: v.wire, pic: cleanPic(m.pic) },
   })
   cx.ensureRt(room)
