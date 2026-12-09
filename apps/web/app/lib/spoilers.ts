@@ -1,5 +1,5 @@
-import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { defineSetting, fieldCodec } from './settings'
+import { choice } from './schema'
 // `||spoilers||` in message markdown. One reader for everything: the message view, every
 // preview (replies, forwards, link cards, search, toasts) and, ported to Rust with the same
 // fixture (`__tests__/fixtures/spoilers.json`), the server's link preview fetcher
@@ -206,22 +206,12 @@ export const spoilersKey = (username: string | null) => `rchat_spoilers:${userna
 
 export const isShowSpoilers = (x: unknown): x is ShowSpoilers => x === 'click' || x === 'always'
 
-export const parseSpoilers = (raw: string | null): ShowSpoilers => {
-  try {
-    const data = jsonOr(raw, jsonObject, null)
-    if (typeof data !== 'object' || data === null) return 'click'
-    const { v, show } = data as { v?: unknown; show?: unknown }
-    return v === 1 && isShowSpoilers(show) ? show : 'click'
-  } catch {
-    return 'click'
-  }
-}
-
-export const spoilersValue = (show: ShowSpoilers) => JSON.stringify({ v: 1, show })
+const spoilersCodec = fieldCodec<ShowSpoilers>('show', choice('click', 'always'), 'click')
+export const parseSpoilers = spoilersCodec.decode
+export const spoilersValue = spoilersCodec.encode
 
 export const spoilersSetting = defineSetting<ShowSpoilers, [string | null]>({
   scope: 'account',
   key: spoilersKey,
-  decode: parseSpoilers,
-  encode: spoilersValue,
+  ...spoilersCodec,
 })

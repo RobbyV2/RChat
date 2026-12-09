@@ -2,7 +2,7 @@ import type { StorageLike } from './instances'
 import { replaceSpoilers, spoilerParts } from './spoilers'
 import type { Invite, InviteLinkInfo, InviteStatus, JoinMode } from './types'
 import { time } from './platform/time'
-import { jsonObject, jsonOr } from './schema'
+import { jsonOr, nullable, num, obj, opt, orElse, str } from './schema'
 
 // An invite by name (`server`, with `password` when the link has one), or by an invite code
 // (`code`, with `server` empty until the code is looked up).
@@ -273,6 +273,13 @@ export const entryState = (entry: InviteEntry, owner?: string) => ({
   ...(owner === undefined ? {} : { rchatInviteOwner: owner }),
 })
 
+const handoff = obj({
+  at: num(),
+  server: str(),
+  code: opt(nullable(str())),
+  password: orElse(nullable(str()), null),
+})
+
 export const handoffFor = (
   raw: string | null,
   server: string,
@@ -280,15 +287,12 @@ export const handoffFor = (
   code: string | null = null
 ): InviteTarget | null => {
   if (!raw) return null
-  try {
-    const saved = jsonOr(raw, jsonObject, {}) as Partial<InviteTarget & { at: number }>
-    const fresh = typeof saved.at === 'number' && saved.at <= now && now - saved.at < HANDOFF_MS
-    if (!fresh || saved.server !== server || (saved.code ?? null) !== code) return null
-    const password = typeof saved.password === 'string' ? saved.password : null
-    return code ? { server, password, code } : { server, password }
-  } catch {
-    return null
-  }
+  const saved = jsonOr(raw, handoff, null)
+  if (!saved) return null
+  const fresh = saved.at <= now && now - saved.at < HANDOFF_MS
+  if (!fresh || saved.server !== server || (saved.code ?? null) !== code) return null
+  const { password } = saved
+  return code ? { server, password, code } : { server, password }
 }
 
 export const stashInvite = (target: InviteTarget, store: StorageLike) =>

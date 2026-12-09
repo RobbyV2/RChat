@@ -159,7 +159,7 @@ import { ANIM_DEFAULT } from '../motion/setting'
 import { cause, logError } from '../log'
 import { sleep, type Cancel } from '../clock'
 import { came, recorded, refused } from '../tried'
-import { anything, jsonOr, record, str } from '../schema'
+import { anything, arr, jsonOr, record, str } from '../schema'
 import { background as backgroundFailure, refusalOf, reworded, statusOf } from '../api_errors'
 
 // Waits before opening the URL again after a boot left nothing open because of 429s. Exported
@@ -168,24 +168,10 @@ export const BOOT_RETRY_MS = [1000, 3000, 10_000]
 
 const SWITCHED = 'You switched accounts'
 
-const readJson = <T>(key: string, fallback: T): T => {
-  try {
-    const raw = readLocal(key)
-    return jsonOr(raw, anything, fallback) as T
-  } catch {
-    return fallback
-  }
-}
-
-// The display names of the servers a guest opened, stored under `key`: text by server name, or
-// none.
-const readGuestNames = (key: string): Record<string, string> => {
-  try {
-    return jsonOr(readLocal(key), record(str()), {})
-  } catch {
-    return {}
-  }
-}
+const guestServerNames = arr(anything).map(names =>
+  names.filter((n): n is string => typeof n === 'string')
+)
+const guestNameBook = record(str())
 
 const POLL_EVERY = 60_000
 
@@ -2132,10 +2118,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       restoring = storedCredential(home, client.book.getState(), acct.credentialTarget)
       const token = restoring?.token
       const guest = typeof acct.credentialTarget !== 'string' && readLocal(LS.guest) === '1'
-      const stored = readJson<unknown>(LS.guestServers, null)
-      const guestServers = Array.isArray(stored)
-        ? stored.filter((n): n is string => typeof n === 'string')
-        : ['rchat']
+      const guestServers = jsonOr(readLocal(LS.guestServers), guestServerNames, ['rchat'])
       if (!guestServers.includes('rchat')) guestServers.unshift('rchat')
       if (token) {
         api.setToken(token)
@@ -2172,7 +2155,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
           guest: true,
           slowPosts: restoreSlowPosts(acct, null),
           guestServers,
-          guestNames: readGuestNames(LS.guestNames),
+          guestNames: jsonOr(readLocal(LS.guestNames), guestNameBook, {}),
         })
         loadGuestLayout()
         armIce(null, false)

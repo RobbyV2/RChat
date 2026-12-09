@@ -8,7 +8,8 @@ import { apiRoot } from './api_version'
 import { safeNext } from './invite'
 import type { AuthInfo, LinkedProvider, Me } from './types'
 import { time } from './platform/time'
-import { choice, jsonObject, jsonOr, lit, nullable, num, obj, opt, str } from './schema'
+import { bool, choice, jsonOr, lit, nullable, num, obj, opt, str } from './schema'
+import { fieldCodec } from './settings'
 
 export const canUnlink = (
   me: Pick<Me, 'has_password'>,
@@ -26,14 +27,7 @@ export const linkable = (auth: AuthInfo, links: LinkedProvider[]) =>
 
 export const SSO_KEY = 'rchat_sso'
 export { SSO_LOGOUT_KEY } from './client/keys'
-export function parseLogoutFlag(raw: string | null): boolean {
-  try {
-    const flag = jsonOr(raw, jsonObject, null)
-    return flag?.v === 1 && flag.on === true
-  } catch {
-    return false
-  }
-}
+export const parseLogoutFlag = fieldCodec('on', bool, false).decode
 export const INTENT_TTL_MS = 600_000
 export const DEFAULT_AUTH: AuthInfo = {
   password_login: true,

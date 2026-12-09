@@ -6,6 +6,7 @@ import {
   bool,
   bytes,
   choice,
+  orElse,
   type Infer,
   int,
   issueText,
@@ -267,5 +268,25 @@ describe('parseJson', () => {
     const s = obj({ v: lit(1), items: arr(str(), { max: 2 }) })
     expect(value(parseJson('{"v":1,"items":["a"],"x":true}', s))).toEqual({ v: 1, items: ['a'] })
     expect(issue(parseJson('{"v":2,"items":[]}', s))).toBe('v: expected 1')
+  })
+})
+
+describe('orElse', () => {
+  const prefs = obj({ on: orElse(bool, true), mode: orElse(choice('a', 'b'), 'a') })
+
+  test('keeps a field that fits', () => {
+    expect(prefs.parse({ on: false, mode: 'b' })).toEqual({
+      ok: true,
+      value: { on: false, mode: 'b' },
+    })
+  })
+
+  test('reads an absent or misshapen field as the fallback', () => {
+    expect(prefs.parse({ on: 'no' })).toEqual({ ok: true, value: { on: true, mode: 'a' } })
+    expect(prefs.parse({ mode: 'later' })).toEqual({ ok: true, value: { on: true, mode: 'a' } })
+  })
+
+  test('does not make a value of another shape an object', () => {
+    expect(prefs.parse(null).ok).toBe(false)
   })
 })

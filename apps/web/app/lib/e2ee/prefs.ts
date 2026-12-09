@@ -1,6 +1,6 @@
 // This device's encryption choices for an account, kept locally.
-import { bool, jsonObject, jsonOr } from '../schema'
-import { defineSetting } from '../settings'
+import { bool, obj, orElse } from '../schema'
+import { defineSetting, versioned } from '../settings'
 
 export interface E2eePrefs {
   // Sends wait while a group holds an unverified account or an unapproved or blocked device.
@@ -25,35 +25,23 @@ export const E2EE_PREFS: E2eePrefs = {
 
 export const e2eePrefsKey = (username: string) => `rchat_e2ee_prefs:${username}`
 
-export function parseE2eePrefs(raw: string | null): E2eePrefs {
-  let data: Record<string, unknown> | null
-  try {
-    data = jsonOr(raw, jsonObject, null)
-  } catch {
-    return E2EE_PREFS
-  }
-  if (!data || data.v !== 1) return E2EE_PREFS
-  const verifiedOnly = bool.parse(data.verifiedOnly)
-  const backupAsked = bool.parse(data.backupAsked)
-  const requireEncryptedCalls = bool.parse(data.requireEncryptedCalls)
-  const search = bool.parse(data.search)
-  const notifyText = bool.parse(data.notifyText)
-  return {
-    verifiedOnly: verifiedOnly.ok ? verifiedOnly.value : E2EE_PREFS.verifiedOnly,
-    backupAsked: backupAsked.ok ? backupAsked.value : E2EE_PREFS.backupAsked,
-    requireEncryptedCalls: requireEncryptedCalls.ok
-      ? requireEncryptedCalls.value
-      : E2EE_PREFS.requireEncryptedCalls,
-    search: search.ok ? search.value : E2EE_PREFS.search,
-    notifyText: notifyText.ok ? notifyText.value : E2EE_PREFS.notifyText,
-  }
-}
-
-export const e2eePrefsValue = (p: E2eePrefs) => JSON.stringify({ v: 1, ...p })
+const e2eePrefsCodec = versioned<E2eePrefs>(
+  1,
+  obj({
+    verifiedOnly: orElse(bool, E2EE_PREFS.verifiedOnly),
+    backupAsked: orElse(bool, E2EE_PREFS.backupAsked),
+    requireEncryptedCalls: orElse(bool, E2EE_PREFS.requireEncryptedCalls),
+    search: orElse(bool, E2EE_PREFS.search),
+    notifyText: orElse(bool, E2EE_PREFS.notifyText),
+  }),
+  p => ({ ...p }),
+  E2EE_PREFS
+)
+export const parseE2eePrefs = e2eePrefsCodec.decode
+export const e2eePrefsValue = e2eePrefsCodec.encode
 
 export const e2eePrefsSetting = defineSetting<E2eePrefs, [string]>({
   scope: 'account',
   key: e2eePrefsKey,
-  decode: parseE2eePrefs,
-  encode: e2eePrefsValue,
+  ...e2eePrefsCodec,
 })

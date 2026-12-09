@@ -203,6 +203,14 @@ export const opt = <T>(inner: Schema<T>): Optional<T> =>
 export const nullable = <T>(inner: Schema<T>): Schema<T | null> =>
   new Schema(made, x => (x === null ? good(null) : inner[run](x)))
 
+// What `inner` reads, or `fallback` for a value absent or of another shape: one stray field of
+// a stored record does not cost the rest of it.
+export const orElse = <T>(inner: Schema<T>, fallback: T): Schema<T> =>
+  new Schema(made, x => {
+    const r = inner[run](x)
+    return r.ok ? r : good(fallback)
+  })
+
 export const lazy = <T>(get: () => Schema<T>): Schema<T> => new Schema(made, x => get()[run](x))
 
 // A field a server may leave out where it means null: a missing one reads as null.
