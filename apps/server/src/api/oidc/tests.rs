@@ -608,7 +608,9 @@ async fn exchange_rejects_codes_for_other_purposes_and_actors() {
         (FlowKind::Login, Some(f.name.clone())),
     ] {
         let code = param(&f.returned("web").await, "code");
-        let mut app = flow::take_code(&f.state.db, &code).await.unwrap();
+        let mut app = flow::take_code(&f.state.db, &code, f.state.clock.unix())
+            .await
+            .unwrap();
         app.kind = kind;
         app.user = actor;
         flow::put_back(&f.state.db, &code, &app, app.expires_at)

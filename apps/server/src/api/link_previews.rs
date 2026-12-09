@@ -20,7 +20,9 @@ use utoipa::{IntoParams, ToSchema};
 use crate::api::access::switches::Switches;
 use crate::api::lookup::{self, LookupClass};
 use crate::api::{ApiError, ApiErrorBody, Authed, Settings};
-use crate::db::{Db, now, pool_key};
+#[cfg(test)]
+use crate::db::now;
+use crate::db::{Db, pool_key};
 use crate::limits::bucket::{self, Keyed};
 use crate::net_guard::Policy;
 use crate::state::AppState;
@@ -177,7 +179,7 @@ async fn previews_with(
         let image = match card.image_url.filter(|_| card.video.is_none()) {
             Some(source) => Some(format!(
                 "/api/v1/link_previews/image?k={}",
-                image_key(db, username, now() + KEY_SECS, &source).await?
+                image_key(db, username, state.clock.unix() + KEY_SECS, &source).await?
             )),
             None => None,
         };
@@ -225,7 +227,7 @@ async fn image_with(
     }
     let switches = Switches::site(&Settings::cached(db).await);
     switches.part::<AssetPreviews>().ok_or_else(not_found)?;
-    let source = keyed_source(db, username, key, now())
+    let source = keyed_source(db, username, key, state.clock.unix())
         .await?
         .ok_or_else(not_found)?;
     let cache = super::embeds::link_key(&format!("{}\n{source}", pool_key(db)));

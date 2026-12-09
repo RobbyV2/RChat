@@ -7,7 +7,7 @@ use super::{
 use crate::{
     api::{ApiError, auth::new_token, reauth::Session},
     crypt::secrets::{Sealer, open_or, open_or_on},
-    db::{Db, now, secret_key},
+    db::{Db, secret_key},
     state::AppState,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -296,10 +296,15 @@ pub(crate) async fn issue_ticket(
     Ok(value)
 }
 
-pub async fn take_ticket(db: &Db, value: &str, provider: &str) -> Result<Option<Ticket>, ApiError> {
+pub async fn take_ticket(
+    db: &Db,
+    value: &str,
+    provider: &str,
+    at: i64,
+) -> Result<Option<Ticket>, ApiError> {
     let id = secret_key(value);
     let row: Option<(String, Option<Vec<u8>>)> = sqlx::query_as("DELETE FROM sso_pending WHERE id=$1 AND kind='ticket' AND provider=$2 AND expires_at>$3 RETURNING data, data_sealed")
-        .bind(&id).bind(provider).bind(now()).fetch_optional(db).await?;
+        .bind(&id).bind(provider).bind(at).fetch_optional(db).await?;
     let Some((data, sealed)) = row else {
         return Ok(None);
     };
@@ -309,8 +314,8 @@ pub async fn take_ticket(db: &Db, value: &str, provider: &str) -> Result<Option<
         .map_err(ApiError::internal)
 }
 
-fn fresh(auth_time: Option<i64>) -> bool {
-    auth_time.is_some_and(|t| t >= now().saturating_sub(FRESH_SECS))
+fn fresh(auth_time: Option<i64>, at: i64) -> bool {
+    auth_time.is_some_and(|t| t >= at.saturating_sub(FRESH_SECS))
 }
 
 async fn linked(db: &Db, id: &Identity, user: Option<&str>) -> sqlx::Result<bool> {
@@ -326,7 +331,7 @@ pub async fn verify_fresh(
     code: &str,
 ) -> Result<(), ApiError> {
     let denied = || ApiError::sign_in("Sign in again to continue");
-    let app = take_code(&state.db, code).await.map_err(|e| {
+    let app = take_code(&state.db, code, state.clock.unix()).await.map_err(|e| {
         if e.status() == axum::http::StatusCode::BAD_REQUEST {
             denied()
         } else {
@@ -337,7 +342,7 @@ pub async fn verify_fresh(
         || app.identity.provider != provider
         || app.user.as_deref() != Some(&session.user.username)
         || app.session_key.as_deref() != Some(&secret_key(&session.token))
-        || !fresh(app.auth_time)
+        || !fresh(app.auth_time, state.clock.unix())
         || !state
             .sso
             .provider(provider)
@@ -552,11 +557,11 @@ async fn complete(
             .collect(),
         sid: claims.sid.as_deref().map(accounts::oidc_key),
     };
-    if p.flow.confirm && !fresh(claims.auth_time) {
+    if p.flow.confirm && !fresh(claims.auth_time, state.clock.unix()) {
         return Err(CallbackError::Failed);
     }
     if p.flow.kind == FlowKind::Reauth
-        && (!fresh(claims.auth_time)
+        && (!fresh(claims.auth_time, state.clock.unix())
             || !linked(&state.db, &identity, p.flow.user.as_deref())
                 .await
                 .map_err(|_| CallbackError::Failed)?)
@@ -614,13 +619,14 @@ pub(super) async fn issue_confirmation(
     username: &str,
     token: &str,
     session_deadline: i64,
+    at: i64,
 ) -> Result<Confirmation, ApiError> {
     let auth_time = app.auth_time.ok_or_else(expired)?;
     let expires_at = app
         .expires_at
         .min(auth_time.saturating_add(FRESH_SECS))
         .min(session_deadline);
-    if expires_at <= now() {
+    if expires_at <= at {
         return Err(expired());
     }
     let proof = AppCode {
@@ -646,13 +652,13 @@ pub(super) async fn issue_confirmation(
     })
 }
 
-pub async fn take_code(db: &Db, code: &str) -> Result<AppCode, ApiError> {
+pub async fn take_code(db: &Db, code: &str, at: i64) -> Result<AppCode, ApiError> {
     let id = secret_key(code);
     let (data, expires_at, sealed): (String, i64, Option<Vec<u8>>) = sqlx::query_as(
         "DELETE FROM sso_pending WHERE id=$1 AND kind='code' AND expires_at>$2 RETURNING data, expires_at, data_sealed",
     )
     .bind(&id)
-    .bind(now())
+    .bind(at)
     .fetch_optional(db)
     .await?
     .ok_or_else(expired)?;
@@ -701,6 +707,7 @@ pub async fn client_consent(
     db: &Db,
     receipt: &str,
     action: ConsentAction,
+    at: i64,
 ) -> Result<ConsentResult, ApiError> {
     if receipt.len() != 64 || !receipt.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(expired());
@@ -718,7 +725,7 @@ pub async fn client_consent(
     };
     let (raw, expires, sealed): (String, i64, Option<Vec<u8>>) = sqlx::query_as(sql)
         .bind(&id)
-        .bind(now())
+        .bind(at)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(expired)?;

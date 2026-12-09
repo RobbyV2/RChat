@@ -265,7 +265,7 @@ pub(crate) async fn start(
         _ => return Err(ApiError::invalid("Invalid confirmation mode", "confirm")),
     };
     let (kind, user, session_key) = if let Some(value) = q.ticket {
-        let Some(ticket) = flow::take_ticket(&state.db, &value, &id).await? else {
+        let Some(ticket) = flow::take_ticket(&state.db, &value, &id, state.clock.unix()).await? else {
             return callback_error(&state, &id, ret, CallbackError::Expired);
         };
         (ticket.kind, Some(ticket.user), Some(ticket.session_key))
@@ -408,7 +408,7 @@ async fn exchange_code(
     if q.code.len() > 64 || !(43..=128).contains(&q.verifier.len()) {
         return Err(flow::expired());
     }
-    let app = flow::take_code(&state.db, &q.code).await?;
+    let app = flow::take_code(&state.db, &q.code, state.clock.unix()).await?;
     if !flow::verifier_ok(&q.verifier, &app.challenge) {
         return Err(flow::expired());
     }
@@ -617,7 +617,9 @@ pub(crate) async fn client_consent(
     }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(flow::client_consent(&state.db, &q.receipt, q.action).await?),
+        Json(
+            flow::client_consent(&state.db, &q.receipt, q.action, state.clock.unix()).await?,
+        ),
     )
         .into_response())
 }

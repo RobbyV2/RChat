@@ -357,7 +357,15 @@ async fn sign_in_once(
         .min()
         .unwrap_or(i64::MAX);
         Some(
-            flow::issue_confirmation(&mut tx, &sealer, app, &username, &token, session_deadline)
+            flow::issue_confirmation(
+                &mut tx,
+                &sealer,
+                app,
+                &username,
+                &token,
+                session_deadline,
+                t,
+            )
                 .await?,
         )
     } else {
