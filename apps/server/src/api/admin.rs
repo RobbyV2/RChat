@@ -15,7 +15,7 @@ use crate::api::features::{Feature, Registration};
 use crate::api::policy::{
     Builtin, CALLS, DEFAULT_SERVERS, DmCreation, FRIEND_REQUESTS, INCOMING_WEBHOOKS,
     PUBLIC_READING, Policy, SERVER_CREATORS, SERVER_SEARCH, ServerCreation, ServerJoining,
-    TEMP_PASSWORD_HOURS, TEMP_PASSWORD_HOURS_MAX, TempChange,
+    TEMP_PASSWORD_HOURS, TempChange,
 };
 use crate::api::reports::forms::{self, Form, ReportForms};
 use crate::api::staff_audit;
@@ -722,62 +722,42 @@ pub(crate) async fn patch_settings(
         })?;
         branded.push((brand::SUGGESTIONS, stored));
     }
-    if temp_password_hours.is_some_and(|h| !(0..=TEMP_PASSWORD_HOURS_MAX).contains(&h)) {
-        return Err(ApiError::invalid(
-            "Temporary passwords last 0 to 720 hours",
-            TEMP_PASSWORD_HOURS,
-        ));
-    }
-    for (value, maximum, field) in [
-        (
-            follows_per_server,
-            rchat_settings::items::FOLLOWS_PER_SERVER.max(),
-            "follows_per_server",
-        ),
-        (
-            followers_per_channel,
-            rchat_settings::items::FOLLOWERS_PER_CHANNEL.max(),
-            "followers_per_channel",
-        ),
-        (
-            follow_deliveries_per_minute,
-            rchat_settings::items::FOLLOW_DELIVERIES_PER_MINUTE.max(),
-            "follow_deliveries_per_minute",
-        ),
-        (
-            follow_queue_max,
-            rchat_settings::items::FOLLOW_QUEUE_MAX.max(),
-            "follow_queue_max",
-        ),
-    ] {
-        if value.is_some_and(|n| !(0..=maximum).contains(&n)) {
-            return Err(ApiError::invalid(
-                format!("Choose a value from 0 to {maximum}"),
-                field,
-            ));
-        }
-    }
-    if follow_publishes_per_minute.is_some_and(|n| {
-        !(0..=rchat_settings::items::FOLLOW_PUBLISHES_PER_MINUTE.max()).contains(&n)
-    }) {
-        return Err(ApiError::invalid(
-            "Publishes per minute must be between 0 and 10000",
-            "follow_publishes_per_minute",
-        ));
-    }
-    if follows_per_channel
-        .is_some_and(|n| !(0..=rchat_settings::items::FOLLOWS_PER_CHANNEL.max()).contains(&n))
     {
-        return Err(ApiError::invalid(
-            "The channel follow limit must be between 0 and 10000",
-            "follows_per_channel",
-        ));
-    }
-    if upload_expiry_max_days.is_some_and(|d| !(0..=upload_expiry::CAP_DAYS_MAX).contains(&d)) {
-        return Err(ApiError::invalid(
-            "The longest file expiry must be 0 to 365 days",
-            "upload_expiry_max_days",
-        ));
+        use rchat_settings::items as st;
+        for (value, item, field) in [
+            (temp_password_hours, &st::TEMP_PASSWORD_HOURS, TEMP_PASSWORD_HOURS),
+            (follows_per_server, &st::FOLLOWS_PER_SERVER, "follows_per_server"),
+            (
+                followers_per_channel,
+                &st::FOLLOWERS_PER_CHANNEL,
+                "followers_per_channel",
+            ),
+            (
+                follow_deliveries_per_minute,
+                &st::FOLLOW_DELIVERIES_PER_MINUTE,
+                "follow_deliveries_per_minute",
+            ),
+            (follow_queue_max, &st::FOLLOW_QUEUE_MAX, "follow_queue_max"),
+            (
+                follow_publishes_per_minute,
+                &st::FOLLOW_PUBLISHES_PER_MINUTE,
+                "follow_publishes_per_minute",
+            ),
+            (follows_per_channel, &st::FOLLOWS_PER_CHANNEL, "follows_per_channel"),
+            (
+                upload_expiry_max_days,
+                &st::UPLOAD_EXPIRY_MAX_DAYS,
+                "upload_expiry_max_days",
+            ),
+        ] {
+            let (least, most) = (item.min(), item.max());
+            if value.is_some_and(|n| !(least..=most).contains(&n)) {
+                return Err(ApiError::invalid(
+                    format!("Choose a value from {least} to {most}"),
+                    field,
+                ));
+            }
+        }
     }
     let creators = match server_creators {
         Some(entries) => {
