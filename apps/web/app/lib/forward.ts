@@ -4,7 +4,7 @@ import { readableNow } from './public_reading'
 import type { RChatState } from './store_types'
 import type { Message, Poll, SiteSettings, UserRef } from './types'
 import { defineSetting, sessionStore, type SettingPlace } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { anything, int, jsonOr, obj } from './schema'
 import { parsePlaceLink, placeShareUrl } from './message_links'
 
 // A copied message and the place whose viewing and forwarding rules apply to it.
@@ -194,8 +194,10 @@ function readForward(clip: unknown): ForwardClip | null {
   }
 }
 
+const storedClip = obj({ v: int(), clip: anything })
+
 export function parseComposerClip(raw: string | null): ComposerClip | null {
-  const data = jsonOr(raw, jsonObject, null)
+  const data = jsonOr(raw, storedClip, null)
   if (data?.v === 1) return readForward(data.clip)
   if (data?.v !== 2 && data?.v !== 3) return null
   const value = data.clip

@@ -3,7 +3,7 @@
 // secrets. Only `/api/` paths of this instance are ever called, under the base this client uses.
 
 import { apiTail } from './api_version'
-import { anything, jsonObject, jsonOr, parseJson } from './schema'
+import { anything, arr, int, jsonOr, obj, parseJson } from './schema'
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -578,13 +578,14 @@ const valuesOf = (x: unknown): Values | null => {
   return { params: x.params as Record<string, FormValue>, body: x.body }
 }
 
+const storedHistory = obj({ v: int(), items: arr(anything) })
+
 // Version 1 kept the filled-in path, secrets included: those paths are dropped (the row is built
 // from the operation's template again).
 export const parseHistory = (raw: string | null): ApiHistory => {
   try {
-    const data = jsonOr(raw, jsonObject, null)
-    if (!isObj(data) || (data.v !== 1 && data.v !== 2) || !Array.isArray(data.items))
-      return EMPTY_HISTORY
+    const data = jsonOr(raw, storedHistory, null)
+    if (!data || (data.v !== 1 && data.v !== 2)) return EMPTY_HISTORY
     const legacy = data.v === 1
     const items = data.items.flatMap((x): HistoryEntry[] => {
       if (!isObj(x)) return []
