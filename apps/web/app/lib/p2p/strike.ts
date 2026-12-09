@@ -1,4 +1,4 @@
-import type { Schema } from '../schema'
+import { obj, str, type Schema } from '../schema'
 
 // Why a peer is struck. A session counts strikes and drops a peer that collects too many, so a
 // strike needs a reason, and there are four: a known field that is malformed, a signature that
@@ -43,3 +43,8 @@ export const readWith = <T>(schema: Schema<T>, x: unknown, frame: string): Read<
   if (r.unknown) return UNKNOWN
   return struck(/^[^.[]+/.exec(r.issue.path)?.[0] ?? frame)
 }
+
+const roomFrame = obj({ room: str() })
+
+// The room a frame names, for the frames that say nothing else this version reads.
+export const readRoom = (x: unknown): Read<{ room: string }> => readWith(roomFrame, x, 'room')

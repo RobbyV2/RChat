@@ -44,7 +44,7 @@ import { p2pAbout } from '../../server_about'
 import { listingBy, listingProblem, type ListingFields, type SignedListing } from '../listing'
 import { parseRoomPause, roomPaused } from '../../invite_rules'
 import { clip } from '../rate'
-import { badSignature, malformed, readWith, unentitled, volume } from '../strike'
+import { badSignature, malformed, readRoom, readWith, unentitled, volume } from '../strike'
 import { guarded, obj, str } from '../../schema'
 import { syncPart } from './rt'
 
@@ -333,8 +333,10 @@ export function request(
 }
 
 export function onRedeemed(cx: ServerCtx, m: Message, s: Session) {
-  if (typeof m.room !== 'string') return s.strike(malformed('room'))
-  cx.waiters.get(`${s.peer}\n${m.room}`)?.(m)
+  const read = readRoom(m)
+  if ('unknown' in read) return
+  if ('strike' in read) return s.strike(read.strike)
+  cx.waiters.get(`${s.peer}\n${read.v.room}`)?.(m)
 }
 
 // The invite an admitting member posted for us: through the pending store, so it is decided

@@ -46,7 +46,7 @@ import { clip } from '../rate'
 import { roleMetaContent } from './roles'
 import { roomDocs } from './docs'
 import { mapAutomationRoles, ONB_PARTS } from '../../automation'
-import { malformed } from '../strike'
+import { malformed, readRoom } from '../strike'
 
 // The `role_create` a new copy makes from a role of the old one: its position, bits, name, color
 // and looks (the fields of its last change this version doesn't know stay behind).
@@ -430,8 +430,10 @@ export function successorOk(
 
 export function onTransfer(cx: ServerCtx, m: Message, s: Session, kind: 'take' | 'cosign') {
   const from = s.remote?.ik
-  const room = m.room
-  if (!from || typeof room !== 'string') return s.strike(malformed('room'))
+  const read = readRoom(m)
+  if ('unknown' in read) return
+  if (!from || 'strike' in read) return s.strike(malformed('room'))
+  const { room } = read.v
   const answer = (ok: boolean, extra: Record<string, unknown> = {}) =>
     void s
       .send({ t: kind === 'take' ? 'gxfered' : 'gcosigned', room, ok, ...extra })

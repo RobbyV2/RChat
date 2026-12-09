@@ -16,7 +16,7 @@ import {
 import { liveCerts, peerId } from '../keys'
 import type { Session } from '../session'
 import { can, membershipOf, P } from '../state'
-import { malformed, unentitled, volume } from '../strike'
+import { malformed, readRoom, unentitled, volume } from '../strike'
 import { parseVisitors } from '../visitors'
 import type { ServerCtx } from './context'
 import { ServerError } from './types'
@@ -102,8 +102,10 @@ const asks = new WeakMap<Session, number>()
 // holds Manage server gets them.
 export function onFrameKeys(cx: ServerCtx, m: Message, s: Session) {
   const r = s.remote
-  const room = m.room
-  if (!r || typeof room !== 'string') return s.strike(malformed('room'))
+  const read = readRoom(m)
+  if ('unknown' in read) return
+  if (!r || 'strike' in read) return s.strike(malformed('room'))
+  const { room } = read.v
   const n = (asks.get(s) ?? 0) + 1
   asks.set(s, n)
   if (n > ASKS_PER_SESSION) return s.strike(volume('wbkey'))
