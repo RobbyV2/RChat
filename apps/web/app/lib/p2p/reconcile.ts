@@ -1,6 +1,7 @@
 import { sha256 } from '../crypto/hash'
 import { b64u, fromB64u, utf8 } from './canonical'
 import { isEventId } from './content'
+import { arr, guarded, obj } from '../schema'
 
 // Range-based set reconciliation of event ids (in the manner of Negentropy). Both sides order
 // their ids the same way (as strings), and compare ranges [lo, hi) by a fingerprint: the count and
@@ -188,30 +189,30 @@ const isFp = (x: unknown) => {
   }
 }
 
+const rangeFrame = obj({
+  lo: guarded((x: unknown): x is string => x === '' || isBound(x), 'a lower bound'),
+  hi: guarded((x: unknown): x is string => isBound(x), 'an upper bound').nullable(),
+  fp: guarded((x: unknown): x is string => isFp(x), 'a fingerprint').optional(),
+  ids: arr(guarded(isEventId, 'an event id')).optional(),
+})
+
 // Ranges as a frame carries them: null when a known field is malformed (a strike); unknown
 // fields are left out.
 export function parseRanges(x: unknown, max = RANGES_MAX): Range[] | null {
-  if (!Array.isArray(x) || x.length > max) return null
+  const read = arr(rangeFrame, { max }).parse(x)
+  if (!read.ok) return null
   let ids = 0
   const out: Range[] = []
-  for (const r of x) {
-    if (typeof r !== 'object' || r === null) return null
-    const { lo, hi, fp, ids: list } = r as Record<string, unknown>
-    if (lo !== '' && !isBound(lo)) return null
-    if (hi !== null && !isBound(hi)) return null
-    if (hi !== null && (lo as string) >= (hi as string)) return null
-    const range: Range = { lo: lo as string, hi: hi as string | null }
-    if (fp !== undefined) {
-      if (!isFp(fp)) return null
-      range.fp = fp as string
-    }
-    if (list !== undefined) {
-      if (!Array.isArray(list) || !list.every(isEventId)) return null
-      ids += list.length
-      if (ids > IDS_MAX) return null
-      range.ids = list as string[]
-    }
-    out.push(range)
+  for (const { lo, hi, fp, ids: list } of read.value) {
+    if (hi !== null && lo >= hi) return null
+    ids += list?.length ?? 0
+    if (ids > IDS_MAX) return null
+    out.push({
+      lo,
+      hi,
+      ...(fp !== undefined ? { fp } : {}),
+      ...(list !== undefined ? { ids: list } : {}),
+    })
   }
   return out
 }
