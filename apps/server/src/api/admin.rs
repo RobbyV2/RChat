@@ -824,56 +824,28 @@ pub(crate) async fn patch_settings(
     let choices = profile_choices
         .map(|choices| stored_choice(ProfileChoices::KEY, choices.as_str()))
         .transpose()?;
-    let feature = |f: Feature| match f {
-        Feature::ServerReports => server_reports,
-        Feature::InstanceReports => instance_reports,
-        Feature::Widgets => widgets,
-        Feature::WidgetChat => widget_chat,
-        Feature::VanityLinks => vanity_links,
-        Feature::GuestChat => guest_chat_enabled,
-        Feature::GuestVoice => guest_voice_enabled,
-        Feature::WidgetReadLinks => widget_read_links,
-        Feature::WidgetBridge => widget_bridge,
-        Feature::E2ee => e2ee,
-        Feature::E2eeCompliance => e2ee_compliance,
-        Feature::BackupPhrase => backup_phrase,
-        Feature::P2pBackup => p2p_backup,
-        Feature::P2pListings => p2p_listings,
-        Feature::DisplayNames => display_names,
-        Feature::Onboarding => onboarding,
-        Feature::PasswordLogin => password_login,
-        Feature::Sfu => sfu,
-        Feature::P2p => p2p,
-        Feature::ClientOtherInstances => client_other_instances,
-        Feature::ServerProfiles => server_profiles,
-        Feature::Docs => docs,
-        Feature::ScheduledMessages => scheduled_messages,
-        Feature::InteractiveDocs => interactive_docs,
-        Feature::MemberLists => member_lists,
-        Feature::ProfilePictures => profile_pictures,
-        Feature::AnimatedProfilePictures => animated_profile_pictures,
-        Feature::Gifs => gifs,
-        Feature::CustomEmbeds => custom_embeds,
-        Feature::Threads => threads,
-        Feature::DmThreads => dm_threads,
-        Feature::Replies => replies,
-        Feature::Forwarding => forwarding,
-        Feature::Following => following,
-        Feature::ServerOnboarding => server_onboarding,
-        Feature::Automations => automations,
-        Feature::Reminders => reminders,
-        Feature::DeviceMove => device_move,
-        Feature::Reactions => reactions,
-        Feature::Pins => pins,
-        Feature::Polls => polls,
-        Feature::MentionEveryone => mention_everyone,
-        Feature::Edits => edits,
-        Feature::Typing => typing,
-        Feature::Video => video,
-        Feature::ScreenShare => screen_share,
-        Feature::MessageSearch => message_search,
-        Feature::Push => push,
-    };
+    macro_rules! named {
+        ($($field:ident),+ $(,)?) => {
+            [$((stringify!($field), $field)),+]
+        };
+    }
+    let features = named![
+        server_reports, instance_reports, widgets, widget_chat, vanity_links,
+        guest_chat_enabled, guest_voice_enabled, widget_read_links, widget_bridge, e2ee,
+        e2ee_compliance, backup_phrase, p2p_backup, p2p_listings, display_names, onboarding,
+        password_login, sfu, p2p, client_other_instances, server_profiles, docs,
+        scheduled_messages, interactive_docs, member_lists, profile_pictures,
+        animated_profile_pictures, gifs, custom_embeds, threads, dm_threads, replies,
+        forwarding, following, server_onboarding, automations, reminders, device_move, reactions, pins,
+        polls, mention_everyone, edits, typing, video, screen_share, message_search, push,
+    ];
+    debug_assert!(
+        features.len() == Feature::ALL.len()
+            && Feature::ALL
+                .iter()
+                .zip(&features)
+                .all(|(f, (key, _))| f.key() == *key)
+    );
     let switches = [
         ("profanity_filter", profanity_filter),
         (STRICT_FILE_NAMES, profanity_strict_file_names),
@@ -894,7 +866,7 @@ pub(crate) async fn patch_settings(
             .into_iter()
             .map(|t| (t.key(), profanity_targets.get(t))),
     )
-    .chain(Feature::ALL.into_iter().map(|f| (f.key(), feature(f))))
+    .chain(features)
     .filter_map(|(key, on)| on.map(|on| (key, u8::from(on).to_string())));
     let mut push_controls = Vec::new();
     for (key, value) in [
