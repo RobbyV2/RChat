@@ -99,8 +99,8 @@ const placeOf = (s: RChatState, t: Target): Place => {
     case 'p2p_role':
     case 'p2p_category':
     case 'p2p_separator':
-    case 'p2p_webhook':
-    case 'p2p_out_webhook':
+    case 'webhook':
+    case 'out_webhook':
     case 'e2ee_device':
     case 'e2ee_peer_device':
     case 'widget_message':
@@ -160,8 +160,8 @@ const memberOf = (s: RChatState, t: Target) => {
     case 'p2p_role':
     case 'p2p_category':
     case 'p2p_separator':
-    case 'p2p_webhook':
-    case 'p2p_out_webhook':
+    case 'webhook':
+    case 'out_webhook':
     case 'e2ee_device':
     case 'e2ee_peer_device':
     case 'widget_message':
@@ -220,8 +220,8 @@ const listOf = (s: RChatState, t: Target) => {
     case 'p2p_role':
     case 'p2p_category':
     case 'p2p_separator':
-    case 'p2p_webhook':
-    case 'p2p_out_webhook':
+    case 'webhook':
+    case 'out_webhook':
     case 'e2ee_device':
     case 'e2ee_peer_device':
     case 'widget_message':
@@ -353,8 +353,8 @@ const freshTarget = (s: RChatState, t: Target): Target | null => {
     case 'p2p_role':
     case 'p2p_category':
     case 'p2p_separator':
-    case 'p2p_webhook':
-    case 'p2p_out_webhook':
+    case 'webhook':
+    case 'out_webhook':
     case 'e2ee_device':
     case 'e2ee_peer_device':
     case 'widget_message':

@@ -1,3 +1,4 @@
+import { HostedServer, P2pRoom } from './place'
 import { openActionMenu } from '../actions/menu'
 import { ask, sendTo } from '../asks'
 import type { AccountSession } from '../client/session'
@@ -156,7 +157,14 @@ const hosted = (account: AccountSession, server: string): PlaceOutgoing => {
       await sendTo(account, ask.testOutgoing(server, id(row)))
     },
     deliveries: key => sendTo(account, ask.listDeliveries(server, Number(key))),
-    menu: null,
+    menu: (row, x, y) =>
+      openActionMenu(
+        x,
+        y,
+        { kind: 'out_webhook', place: HostedServer.open(account, server), row },
+        undefined,
+        account
+      ),
   }
 }
 
@@ -318,12 +326,15 @@ const peer = (app: P2pApp, room: string): PlaceOutgoing => {
       const found = (await kept()).hooks.find(k => k.hook === key)
       return found ? sendTo(account, ask.p2pOutDeliveries(found.id)) : []
     },
-    menu: (row, x, y) => {
-      const v = view()
-      const hook = v?.outHooks.find(h => h.id === row.key)
-      if (v && hook)
-        openActionMenu(x, y, { kind: 'p2p_out_webhook', v, hook }, undefined, account, app)
-    },
+    menu: (row, x, y) =>
+      openActionMenu(
+        x,
+        y,
+        { kind: 'out_webhook', place: P2pRoom.open(app, room), row },
+        undefined,
+        account,
+        app
+      ),
   }
 }
 

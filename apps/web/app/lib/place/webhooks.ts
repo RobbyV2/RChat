@@ -1,3 +1,4 @@
+import { HostedServer, P2pRoom } from './place'
 import { openActionMenu } from '../actions/menu'
 import { ask, sendTo } from '../asks'
 import type { AccountSession } from '../client/session'
@@ -225,7 +226,14 @@ const hosted = (account: AccountSession, server: string): PlaceWebhooks => {
     heldUrl: r => box.of(r.key),
     takeOver: null,
     test: null,
-    menu: null,
+    menu: (row, x, y) =>
+      openActionMenu(
+        x,
+        y,
+        { kind: 'webhook', place: HostedServer.open(account, server), row },
+        undefined,
+        account
+      ),
   }
 }
 
@@ -374,11 +382,15 @@ const peer = (app: P2pApp, room: string): PlaceWebhooks => {
       })
       if (outcome !== 'signed') throw new Error("Couldn't post the test message")
     },
-    menu: (r, x, y) => {
-      const v = view()
-      const hook = v?.hooks.find(h => h.id === r.key)
-      if (v && hook) openActionMenu(x, y, { kind: 'p2p_webhook', v, hook }, undefined, account, app)
-    },
+    menu: (row, x, y) =>
+      openActionMenu(
+        x,
+        y,
+        { kind: 'webhook', place: P2pRoom.open(app, room), row },
+        undefined,
+        account,
+        app
+      ),
   }
 }
 

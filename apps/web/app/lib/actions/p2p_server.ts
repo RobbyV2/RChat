@@ -1,10 +1,6 @@
 // The menus of a P2P server: its rail tile and header, a P2P rail folder, its channels, its
 // members and its roles.
 
-import { P2pRoom } from '../place/place'
-import { featureAt, isUnsupported } from '../place/feature'
-import { webhooks as webhooksFeature, type HookRow } from '../place/webhooks'
-import { outgoingWebhooks as outgoingFeature, type OutRow } from '../place/outgoing_webhooks'
 
 import {
   Bot,
@@ -12,15 +8,11 @@ import {
   Crown,
   Globe,
   GlobeLock,
-  KeyRound,
   Link2,
   Mic,
   MicOff,
   PhoneOff,
-  Send,
   ShieldCheck,
-  Trash2,
-  UserCheck,
   Webhook,
 } from 'lucide-react'
 
@@ -303,30 +295,6 @@ export const peerServer = identityActions(identity => {
     if (!v || !v.hooksManaged || v.readOnly) return null
     return t.kind === 'p2p_channel' && t.ch.kind === 'voice' ? null : v
   }
-  const hookOf = (ctx: ActionCtx) => {
-    const t = ctx.target
-    if (t.kind !== 'p2p_webhook' || !t.v.hooksManaged || t.v.readOnly) return null
-    const hooks = featureAt(webhooksFeature, P2pRoom.open(identity(), t.v.id))
-    if (isUnsupported(hooks)) return null
-    const row: HookRow = {
-      key: t.hook.id,
-      name: t.hook.name,
-      owner: null,
-      channel: t.hook.ch,
-      avatar: { kind: t.hook.av ? 'color' : 'identicon', color: t.hook.av ?? null },
-      seed: `@webhook:${t.hook.id}`,
-      lastUsed: undefined,
-      by: null,
-      follow: null,
-      mine: t.hook.keeper === me(),
-      pending: 0,
-    }
-    return { hooks, row }
-  }
-  const hookFailed = (ctx: ActionCtx) => (e: unknown) =>
-    ctx.acct.store.getState().setError(e instanceof Error ? e.message : String(e))
-  const onHook = { scope: 'p2p', targets: ['p2p_webhook'] } as const
-
   const webhookActions: Action[] = [
     {
       id: 'p2p_channel_webhooks',
@@ -340,184 +308,6 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const v = hooksAt(ctx)
         if (v) identity().p2p.openDialog({ kind: 'server_settings', room: v.id, tab: 'webhooks' })
-      },
-    },
-    {
-      id: 'p2p_webhook_copy_url',
-      title: 'Copy URL',
-      icon: Copy,
-      ...onHook,
-      order: 100,
-      available: ctx => {
-        const t = hookOf(ctx)
-        return !!t && t.hooks.heldUrl(t.row) !== null
-      },
-      run: ctx => {
-        const t = hookOf(ctx)
-        const url = t?.hooks.heldUrl(t.row)
-        if (url) void copyText(url, 'Copied', ctx.acct)
-      },
-    },
-    {
-      id: 'p2p_webhook_rotate',
-      title: 'New URL',
-      icon: KeyRound,
-      ...onHook,
-      order: 110,
-      available: ctx => hookOf(ctx)?.row.mine === true,
-      run: ctx => {
-        const t = hookOf(ctx)
-        if (!t) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'New webhook URL',
-          body: `Make a new URL for ${t.row.name}? The current URL stops working right away.`,
-          confirm: 'Make new URL',
-          action: identity().inIdentity(() => void t.hooks.newUrl(t.row).catch(hookFailed(ctx))),
-        })
-      },
-    },
-    {
-      id: 'p2p_webhook_test',
-      title: 'Send Test Message',
-      icon: Send,
-      ...onHook,
-      order: 120,
-      available: ctx => {
-        const t = hookOf(ctx)
-        return !!t && t.row.mine && t.hooks.test !== null
-      },
-      run: ctx => {
-        const t = hookOf(ctx)
-        if (t) void t.hooks.test?.(t.row).catch(hookFailed(ctx))
-      },
-    },
-    {
-      id: 'p2p_webhook_take_over',
-      title: 'Take Over',
-      icon: UserCheck,
-      ...onHook,
-      order: 130,
-      available: ctx => {
-        const t = hookOf(ctx)
-        return !!t && !t.row.mine && t.hooks.takeOver !== null
-      },
-      run: ctx => {
-        const t = hookOf(ctx)
-        if (!t) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'Take over webhook',
-          body: `Take over ${t.row.name}? Your devices sign its posts from now on. It gets a new URL on your instance, and its current URL stops working.`,
-          confirm: 'Take over',
-          action: identity().inIdentity(
-            () => void t.hooks.takeOver?.(t.row).catch(hookFailed(ctx))
-          ),
-        })
-      },
-    },
-    {
-      id: 'p2p_webhook_delete',
-      title: 'Delete Webhook',
-      icon: Trash2,
-      danger: true,
-      ...onHook,
-      order: 200,
-      available: ctx => hookOf(ctx) !== null,
-      run: ctx => {
-        const t = hookOf(ctx)
-        if (!t) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'Delete webhook',
-          body: `Delete ${t.row.name}? Its URL stops working. Messages it posted stay.`,
-          confirm: 'Delete',
-          action: identity().inIdentity(() => void t.hooks.remove(t.row).catch(hookFailed(ctx))),
-        })
-      },
-    },
-  ]
-
-  // The rows of a room's outgoing webhook list: what needs no form is in their menu.
-  const outHookOf = (ctx: ActionCtx) => {
-    const t = ctx.target
-    if (t.kind !== 'p2p_out_webhook' || !t.v.hooksManaged || t.v.readOnly) return null
-    const hooks = featureAt(outgoingFeature, P2pRoom.open(identity(), t.v.id))
-    if (isUnsupported(hooks)) return null
-    const mine = t.hook.keeper === me()
-    const row: OutRow = {
-      key: t.hook.id,
-      name: t.hook.name,
-      url: '',
-      urlHidden: true,
-      events: t.hook.events,
-      creator: null,
-      by: null,
-      enabled: mine,
-      disabledAt: null,
-      disabledReason: null,
-      mine,
-      takesOver: !mine,
-    }
-    return { hooks, row }
-  }
-  const onOutHook = { scope: 'p2p', targets: ['p2p_out_webhook'] } as const
-
-  const outWebhookActions: Action[] = [
-    {
-      id: 'p2p_out_webhook_test',
-      title: 'Send Test Event',
-      icon: Send,
-      ...onOutHook,
-      order: 100,
-      available: ctx => outHookOf(ctx)?.row.mine === true,
-      run: ctx => {
-        const t = outHookOf(ctx)
-        if (!t) return
-        const queued = ctx.acct.lifetime.inSession(ctx.acct.store.getState().showToast)
-        void t.hooks.test(t.row).then(() => queued('Test event queued'), hookFailed(ctx))
-      },
-    },
-    {
-      id: 'p2p_out_webhook_new_secret',
-      title: 'New Secret',
-      icon: KeyRound,
-      ...onOutHook,
-      order: 110,
-      available: ctx => outHookOf(ctx)?.row.mine === true,
-      run: ctx => {
-        const t = outHookOf(ctx)
-        if (!t) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'New signing secret',
-          body: `Make a new secret for ${t.row.name}? Requests are signed with it from now on.`,
-          confirm: 'Make new secret',
-          action: identity().inIdentity(
-            () =>
-              void t.hooks
-                .newSecret(t.row)
-                .then(
-                  made => void copyText(made.value, 'Copied the new secret', ctx.acct),
-                  hookFailed(ctx)
-                )
-          ),
-        })
-      },
-    },
-    {
-      id: 'p2p_out_webhook_delete',
-      title: 'Delete Outgoing Webhook',
-      icon: Trash2,
-      danger: true,
-      ...onOutHook,
-      order: 200,
-      available: ctx => outHookOf(ctx) !== null,
-      run: ctx => {
-        const t = outHookOf(ctx)
-        if (!t) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'Delete outgoing webhook',
-          body: `Delete ${t.row.name}? Pending deliveries are dropped.`,
-          confirm: 'Delete',
-          action: identity().inIdentity(() => void t.hooks.remove(t.row).catch(hookFailed(ctx))),
-        })
       },
     },
   ]
@@ -584,7 +374,6 @@ export const peerServer = identityActions(identity => {
     ...serverActions,
     ...memberActions,
     ...webhookActions,
-    ...outWebhookActions,
     ...voiceGuestActions,
   ]
 

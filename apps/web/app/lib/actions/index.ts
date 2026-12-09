@@ -32,6 +32,7 @@ import { selectionActions } from './selection'
 import { serverActions } from './server'
 import { settingsActions } from './settings'
 import { voiceActions } from './voice'
+import { webhookActions } from './webhook'
 
 let registered = false
 
@@ -63,6 +64,7 @@ export const registerAppActions = () => {
     placeLinkActions,
     cardActions,
     voiceActions,
+    webhookActions,
     guestVoiceMenuActions,
     headerActions,
     hereActions,

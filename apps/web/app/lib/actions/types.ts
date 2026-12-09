@@ -1,4 +1,6 @@
-import type { RoomHook } from '../p2p/hooks'
+import type { HostedServer, P2pRoom } from '../place/place'
+import type { HookRow } from '../place/webhooks'
+import type { OutRow } from '../place/outgoing_webhooks'
 import type { Label } from '../names'
 import type { P2pApp } from '../p2p/app/runtime'
 import type { AccountSession } from '../client/session'
@@ -162,10 +164,10 @@ export type Target =
   | { kind: 'p2p_role'; v: ServerView; r: RoleView }
   | { kind: 'p2p_category'; v: ServerView; cat: CategoryView }
   | { kind: 'p2p_separator'; v: ServerView; sep: SeparatorView }
-  // A row of a room's webhook list.
-  | { kind: 'p2p_webhook'; v: ServerView; hook: RoomHook }
-  // A row of a room's outgoing webhook list.
-  | { kind: 'p2p_out_webhook'; v: ServerView; hook: import('../p2p/out_hooks').RoomOutHook }
+  // A row of a server's or a P2P server's webhook list.
+  | { kind: 'webhook'; place: HostedServer | P2pRoom; row: HookRow }
+  // A row of its outgoing webhook list.
+  | { kind: 'out_webhook'; place: HostedServer | P2pRoom; row: OutRow }
   // A device of this account, from an encryption alarm or the device list.
   | { kind: 'e2ee_device'; id: string; label: string | null; pending: boolean; revoked?: boolean }
   // Another account's encryption device, as its verify dialog lists it.
