@@ -214,7 +214,8 @@ pub struct CreatedAccount {
     /// The account.
     pub user: UserRef,
     /// The temporary password.
-    pub temp_password: String,
+    #[schema(value_type = String)]
+    pub temp_password: crate::secret::Handed,
     /// When it stops signing in (unix seconds); null for never.
     pub expires_at: Option<i64>,
     /// What became of each server of the request.
@@ -335,7 +336,7 @@ pub(crate) async fn create_account(
     let servers = add_to_servers(&state, admin.staff(), &key, servers).await;
     Ok(Json(CreatedAccount {
         user: UserRef::from_user(&created),
-        temp_password,
+        temp_password: crate::secret::Handed::new(temp_password),
         expires_at,
         servers,
     }))

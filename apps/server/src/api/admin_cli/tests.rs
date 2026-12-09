@@ -128,7 +128,7 @@ async fn the_first_account_administers_the_site_and_later_ones_do_not() {
                 ),
             ]
         );
-        let token = sign_in(&state, "olive", &issued.temp_password)
+        let token = sign_in(&state, "olive", issued.temp_password.expose())
             .await
             .expect("signs in");
         let Err(ApiError(status, error, _)) = crate::api::user_for_token(&state, &token).await
@@ -238,7 +238,7 @@ async fn a_reset_at_the_command_line_ends_sessions_and_reaches_a_running_server(
             matches!(rx.try_recv(), Ok(WsEvent::TokensRevoked { username }) if username == "olive")
         );
         assert!(rx.try_recv().is_err());
-        sign_in(&state, "olive", &issued.temp_password)
+        sign_in(&state, "olive", issued.temp_password.expose())
             .await
             .expect("the new password");
         assert_eq!(
@@ -310,7 +310,7 @@ async fn the_commands_print_the_password_once_with_its_lifetime() {
         "{out}"
     );
     let issued = Issued {
-        temp_password: "abcd-efgh".to_string(),
+        temp_password: crate::secret::Handed::new("abcd-efgh".to_string()),
         expires_at: None,
     };
     assert_eq!(

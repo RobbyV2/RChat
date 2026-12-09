@@ -139,7 +139,7 @@ pub async fn create_user(
         username: key,
         first,
         issued: Issued {
-            temp_password,
+            temp_password: crate::secret::Handed::new(temp_password),
             expires_at,
         },
     })
@@ -194,6 +194,7 @@ pub fn printed(issued: &Issued, hours: i64) -> String {
         ),
         None => "It does not expire.".to_string(),
     };
+    let temp_password = temp_password.expose();
     format!(
         "Temporary password: {temp_password}\n{lasts} It is shown only now. The account chooses its own password after signing in."
     )

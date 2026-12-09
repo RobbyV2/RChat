@@ -1,4 +1,4 @@
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A value that must not reach a response, a header, an outgoing request or a log: a key, a
 /// token, a password or a pepper. It has no serializer and no `Display`, and its `Debug` shows
@@ -32,9 +32,45 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Secret<T> {
     }
 }
 
+/// A secret handed to its owner once, in the response that makes it: a temporary password, a
+/// new token. It serializes as its text, so only a response body can carry it. It has no
+/// `Display`, and its `Debug` shows nothing.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Handed(String);
+
+impl Handed {
+    pub fn new(value: String) -> Handed {
+        Handed(value)
+    }
+
+    pub fn expose(&self) -> &String {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Handed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Handed(..)")
+    }
+}
+
+impl Serialize for Handed {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Secret;
+    use super::{Handed, Secret};
+
+    #[test]
+    fn a_handed_secret_reaches_only_a_serialized_answer() {
+        let h = Handed::new("abcd-efgh".to_string());
+        assert_eq!(format!("{h:?}"), "Handed(..)");
+        assert_eq!(serde_json::to_string(&h).expect("json"), "\"abcd-efgh\"");
+        assert_eq!(h.expose(), "abcd-efgh");
+    }
 
     #[test]
     fn a_secret_shows_nothing_of_itself() {

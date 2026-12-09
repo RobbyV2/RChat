@@ -74,27 +74,14 @@ impl Issuer<'_> {
 }
 
 /// A temporary password as it is returned once to whoever issued it.
-#[derive(Clone, Serialize, utoipa::ToSchema)]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = IssuedPassword)]
 pub struct Issued {
     /// The temporary password.
-    pub temp_password: String,
+    #[schema(value_type = String)]
+    pub temp_password: crate::secret::Handed,
     /// When it stops signing in (unix seconds); null for never.
     pub expires_at: Option<i64>,
-}
-
-/// Printing one for a log or a failed assertion never shows the password.
-impl std::fmt::Debug for Issued {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Issued {
-            temp_password: _,
-            expires_at,
-        } = self;
-        f.debug_struct("Issued")
-            .field("temp_password", &"<hidden>")
-            .field("expires_at", expires_at)
-            .finish()
-    }
 }
 
 /// Replaces the password of the account `username` with a new temporary one that lasts
@@ -128,7 +115,7 @@ pub(crate) async fn reset(
     .await?;
     tx.commit().await?;
     Ok(Issued {
-        temp_password,
+        temp_password: crate::secret::Handed::new(temp_password),
         expires_at,
     })
 }

@@ -54,12 +54,12 @@ fn temporary_passwords_are_twenty_unambiguous_characters_in_groups_of_four() {
 #[test]
 fn a_printed_temporary_password_is_hidden() {
     let issued = super::Issued {
-        temp_password: "k7mq-x3ta-9fzc-w2hd-pn4e".to_string(),
+        temp_password: crate::secret::Handed::new("k7mq-x3ta-9fzc-w2hd-pn4e".to_string()),
         expires_at: Some(5),
     };
     let printed = format!("{issued:?} {:?}", Some(&issued));
     assert!(!printed.contains("k7mq"), "{printed}");
-    assert!(printed.contains("<hidden>") && printed.contains("Some(5)"));
+    assert!(printed.contains("Handed(..)") && printed.contains("Some(5)"));
 }
 
 #[test]
@@ -351,14 +351,14 @@ async fn a_temporary_password_signs_in_until_it_expires() {
             .await
             .expect("reset");
         assert_eq!(issued.expires_at, Some(T + 7200));
-        let token = sign_in(&state, "dana", &issued.temp_password, T + 10)
+        let token = sign_in(&state, "dana", issued.temp_password.expose(), T + 10)
             .await
             .expect("signs in while it is valid");
         assert!(!token.is_empty());
         let wrong = sign_in(&state, "dana", "k7mq-x3ta-9fzc-w2hd-aaaa", T + 20)
             .await
             .map_err(says);
-        let late = sign_in(&state, "dana", &issued.temp_password, T + 7200)
+        let late = sign_in(&state, "dana", issued.temp_password.expose(), T + 7200)
             .await
             .map_err(says);
         assert_eq!(late, wrong, "an expired one fails like a wrong one");
@@ -371,13 +371,13 @@ async fn a_temporary_password_signs_in_until_it_expires() {
             .expect("reset");
         assert_eq!(forever.expires_at, None);
         assert_eq!(
-            sign_in(&state, "dana", &issued.temp_password, T + 7300)
+            sign_in(&state, "dana", issued.temp_password.expose(), T + 7300)
                 .await
                 .map_err(says),
             wrong,
             "a replaced temporary password is a wrong password"
         );
-        sign_in(&state, "dana", &forever.temp_password, T + 40_000_000)
+        sign_in(&state, "dana", forever.temp_password.expose(), T + 40_000_000)
             .await
             .expect("no expiry");
         let stored: String = sqlx::query("SELECT password_hash FROM users WHERE username = 'dana'")
@@ -392,7 +392,8 @@ async fn a_temporary_password_signs_in_until_it_expires() {
                 &state,
                 &format!(
                     "SELECT COUNT(*) FROM instance_audit WHERE detail LIKE '%{}%' OR detail LIKE '%{}%'",
-                    issued.temp_password, forever.temp_password
+                    issued.temp_password.expose(),
+                    forever.temp_password.expose()
                 )
             )
             .await,
@@ -429,7 +430,7 @@ async fn an_encouraged_session_works_until_the_setting_or_the_clock_stops_it() {
     let issued = reset(&state.db, "dana", Issuer::Cli, 72, now())
         .await
         .expect("reset");
-    let token = sign_in(&state, "dana", &issued.temp_password, now())
+    let token = sign_in(&state, "dana", issued.temp_password.expose(), now())
         .await
         .expect("sign in");
     let addr = serve(&state).await;
@@ -487,7 +488,7 @@ async fn choosing_a_password_ends_the_temporary_one() {
         let issued = reset(&state.db, "dana", Issuer::Account("root"), 72, now())
             .await
             .expect("reset");
-        let token = sign_in(&state, "dana", &issued.temp_password, now())
+        let token = sign_in(&state, "dana", issued.temp_password.expose(), now())
             .await
             .expect("sign in");
         let addr = serve(&state).await;
@@ -511,8 +512,8 @@ async fn choosing_a_password_ends_the_temporary_one() {
                 (status, serde_json::from_str::<Value>(&body).expect("json"))
             }
         };
-        let same: &'static str = Box::leak(issued.temp_password.clone().into_boxed_str());
-        let (status, body) = change(1, issued.temp_password.clone(), same).await;
+        let same: &'static str = Box::leak(issued.temp_password.expose().clone().into_boxed_str());
+        let (status, body) = change(1, issued.temp_password.expose().clone(), same).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(
             body,
@@ -528,7 +529,7 @@ async fn choosing_a_password_ends_the_temporary_one() {
             .execute(&state.db)
             .await
             .expect("rewind");
-        let (status, body) = change(2, issued.temp_password.clone(), "a password of my own").await;
+        let (status, body) = change(2, issued.temp_password.expose().clone(), "a password of my own").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(temp_password(&state.db, "dana").await.expect("mark"), None);
         assert_eq!(
@@ -537,7 +538,7 @@ async fn choosing_a_password_ends_the_temporary_one() {
             "the log shows the account is in use"
         );
         assert_eq!(
-            sign_in(&state, "dana", &issued.temp_password, T)
+            sign_in(&state, "dana", issued.temp_password.expose(), T)
                 .await
                 .map_err(says),
             Err((StatusCode::UNAUTHORIZED, "Invalid credentials".to_string())),
@@ -664,7 +665,7 @@ async fn a_reset_replaces_the_password_and_ends_every_session() {
             count(&state, &format!("SELECT COUNT(*) FROM instance_audit WHERE action = 'user.temp_password' AND actor = 'root' AND target = 'dana' AND detail = '{{\"expires_at\":{expires}}}'")).await,
             1
         );
-        sign_in(&state, "dana", &issued.temp_password, now())
+        sign_in(&state, "dana", issued.temp_password.expose(), now())
             .await
             .expect("the temporary password signs in");
         site_sets(&state, json!({"temp_password_hours": 0})).await;
@@ -803,7 +804,7 @@ async fn a_temporary_password_confirms_nothing() {
         created_at,
     };
     for confirm in [
-        ReAuth::Password(issued.temp_password.clone()),
+        ReAuth::Password(issued.temp_password.expose().clone()),
         ReAuth::FreshSession,
     ] {
         let refused = check_at(&state, &session, confirm, Purpose::RemovePhrase, now())

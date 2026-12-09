@@ -256,7 +256,7 @@ async fn an_account_is_made_with_a_temporary_password_and_its_servers() {
             json!({"display_name": "Dana R.", "servers": ["Club", "nowhere", "lobby", "lobby"]})
         );
         assert!(
-            !audit[0].3.contains(&made.temp_password),
+            !audit[0].3.contains(made.temp_password.expose()),
             "the log never holds the password"
         );
 
