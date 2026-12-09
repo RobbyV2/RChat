@@ -89,6 +89,7 @@ pub(crate) async fn publish(
         return Ok(None);
     }
     let mut tx = db.begin().await?;
+    let _held = crate::db::accounts::hold_count(&mut tx, "room publications", "").await?;
     let others: i64 = sqlx::query("SELECT COUNT(*) FROM room_publications WHERE room <> $1")
         .bind(room)
         .fetch_one(&mut *tx)
