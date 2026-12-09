@@ -100,7 +100,7 @@ pub struct RecoverReq {
 const NO_PHRASE: &str = "oXJCZk2tDDQf5yZ1GJ1xwFPccKmoe_Y-41erQ5o9Azw";
 
 fn wrong_phrase() -> ApiError {
-    crate::api::access::refused_login("Wrong username or backup phrase")
+    crate::api::access::refused_login(crate::api::access::Login::WrongNameOrPhrase)
 }
 
 /// Sign in with a backup phrase

@@ -712,6 +712,19 @@ mod tests {
     }
 
     #[test]
+    fn every_credentials_401_has_its_own_plain_text() {
+        use crate::api::access::{Login, refused_login};
+        let mut texts = std::collections::HashSet::new();
+        for why in Login::ALL {
+            let refused = refused_login(why);
+            assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+            assert_eq!(refused.error(), why.text());
+            assert!(refused.reason().is_none());
+            assert!(why.text().is_ascii() && texts.insert(why.text()), "{why:?}");
+        }
+    }
+
+    #[test]
     fn a_denial_keeps_its_text_and_a_refusal_takes_another() {
         use super::ApiError;
         let denial = crate::api::access::not_found().retext("Unknown thing");

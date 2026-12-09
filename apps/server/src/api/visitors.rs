@@ -134,7 +134,7 @@ pub(crate) async fn acquire(
     addr: &str,
     t: i64,
 ) -> Result<(String, String), ApiError> {
-    let expired = || crate::api::access::refused_login("Guest session expired");
+    let expired = || crate::api::access::refused_login(crate::api::access::Login::GuestSessionExpired);
     let (session, author) = match headers.get("x-guest-session") {
         Some(raw) => {
             let raw = raw.to_str().map_err(|_| expired())?;

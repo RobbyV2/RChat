@@ -987,7 +987,7 @@ pub(crate) async fn note_change_failure(db: &Db, key: &str) -> Result<(), ApiErr
 }
 
 fn invalid_credentials() -> ApiError {
-    crate::api::access::refused_login("Invalid credentials")
+    crate::api::access::refused_login(crate::api::access::Login::InvalidCredentials)
 }
 
 async fn issue_token(state: &AppState, user: &User, t: i64) -> Result<String, ApiError> {
@@ -1016,7 +1016,7 @@ async fn issue_token(state: &AppState, user: &User, t: i64) -> Result<String, Ap
 pub(crate) const SAME_AS_TEMPORARY: &str = "Choose a password different from the temporary one";
 
 fn wrong_password() -> ApiError {
-    crate::api::access::refused_login("Wrong password")
+    crate::api::access::refused_login(crate::api::access::Login::WrongPassword)
 }
 
 /// Log in
@@ -1180,7 +1180,9 @@ async fn change_password_at(
         }
         let proof = reauth
             .ok_or_else(|| {
-                crate::api::access::refused_login("Confirm with your provider or backup phrase")
+                crate::api::access::refused_login(
+                    crate::api::access::Login::ConfirmWithProviderOrPhrase,
+                )
             })?
             .try_into()?;
         let (actor, created_at) = super::session_for_token(state, &token)

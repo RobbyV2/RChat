@@ -7,6 +7,7 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 
 use crate::api::auth::{note_change_failure, session_key, throttle_change, verify_password};
+use crate::api::access::Login;
 use crate::api::{ApiError, bearer_token, session_for_token, unauthorized};
 use crate::db::{Db, User};
 use crate::state::AppState;
@@ -291,13 +292,13 @@ impl Purpose {
 /// person who issued it knows it too.
 pub(crate) const CHANGE_TEMPORARY: &str = "Change your temporary password first";
 
-fn refused(msg: &str) -> ApiError {
-    crate::api::access::refused_login(msg)
+fn refused(why: Login) -> ApiError {
+    crate::api::access::refused_login(why)
 }
 
-async fn counted(state: &AppState, pace: &str, msg: &str) -> Result<(), ApiError> {
+async fn counted(state: &AppState, pace: &str, why: Login) -> Result<(), ApiError> {
     note_change_failure(&state.db, pace).await?;
-    Err(refused(msg))
+    Err(refused(why))
 }
 
 pub async fn check(
@@ -324,7 +325,7 @@ pub(crate) async fn check_at(
     if purpose == Purpose::SetPassword
         && matches!(reauth, ReAuth::Password(_) | ReAuth::FreshSession)
     {
-        return Err(refused("Confirm with your provider or backup phrase"));
+        return Err(refused(Login::ConfirmWithProviderOrPhrase));
     }
     let known_to_others = match reauth {
         ReAuth::Password(_) | ReAuth::FreshSession => user.temp.is_some(),
@@ -335,12 +336,12 @@ pub(crate) async fn check_at(
         } => false,
     };
     if known_to_others {
-        return Err(refused(CHANGE_TEMPORARY));
+        return Err(refused(Login::ChangeTemporary));
     }
     if purpose.phrase_only() && !matches!(reauth, ReAuth::Phrase { nonce: _, sig: _ }) {
         let pace = session_key(token);
         throttle_change(&state.db, &pace, t).await?;
-        return counted(state, &pace, "Wrong backup phrase").await;
+        return counted(state, &pace, Login::WrongPhrase).await;
     }
     match reauth {
         ReAuth::Password(secret) => {
@@ -357,7 +358,7 @@ pub(crate) async fn check_at(
             };
             match verify_password(&secret, &user.password_hash).await {
                 true => Ok(()),
-                false => counted(state, &pace, "Wrong password").await,
+                false => counted(state, &pace, Login::WrongPassword).await,
             }
         }
         ReAuth::Phrase { nonce, sig } => {
@@ -376,12 +377,12 @@ pub(crate) async fn check_at(
             });
             match fresh && signed {
                 true => Ok(()),
-                false => counted(state, &pace, "Wrong backup phrase").await,
+                false => counted(state, &pace, Login::WrongPhrase).await,
             }
         }
         ReAuth::FreshSession => match purpose.fresh_session_ok(user) && fresh_at(*created_at, t) {
             true => Ok(()),
-            false => Err(refused("Confirm with your password")),
+            false => Err(refused(Login::ConfirmWithPassword)),
         },
         ReAuth::FreshIdp { provider, code } => {
             crate::sso::flow::verify_fresh(state, session, &provider, &code).await

@@ -204,8 +204,51 @@ pub fn unauthorized() -> ApiError {
 
 /// The 401 of wrong credentials (a password, a backup phrase, a guest session), which says
 /// nothing more about the account.
-pub fn refused_login(error: impl Into<String>) -> ApiError {
-    ApiError::denied(StatusCode::UNAUTHORIZED, error, &Denial(()))
+pub fn refused_login(why: Login) -> ApiError {
+    ApiError::denied(StatusCode::UNAUTHORIZED, why.text(), &Denial(()))
+}
+
+/// What a 401 about credentials may say. The texts live here, so none says more about an
+/// account than these do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Login {
+    InvalidCredentials,
+    WrongPassword,
+    WrongPhrase,
+    WrongNameOrPhrase,
+    ConfirmWithPassword,
+    ConfirmWithProviderOrPhrase,
+    ConfirmSignOut,
+    ChangeTemporary,
+    GuestSessionExpired,
+}
+
+impl Login {
+    pub const ALL: [Login; 9] = [
+        Login::InvalidCredentials,
+        Login::WrongPassword,
+        Login::WrongPhrase,
+        Login::WrongNameOrPhrase,
+        Login::ConfirmWithPassword,
+        Login::ConfirmWithProviderOrPhrase,
+        Login::ConfirmSignOut,
+        Login::ChangeTemporary,
+        Login::GuestSessionExpired,
+    ];
+
+    pub fn text(self) -> &'static str {
+        match self {
+            Login::InvalidCredentials => "Invalid credentials",
+            Login::WrongPassword => "Wrong password",
+            Login::WrongPhrase => "Wrong backup phrase",
+            Login::WrongNameOrPhrase => "Wrong username or backup phrase",
+            Login::ConfirmWithPassword => "Confirm with your password",
+            Login::ConfirmWithProviderOrPhrase => "Confirm with your provider or backup phrase",
+            Login::ConfirmSignOut => "Confirm this sign-out",
+            Login::ChangeTemporary => crate::api::reauth::CHANGE_TEMPORARY,
+            Login::GuestSessionExpired => "Guest session expired",
+        }
+    }
 }
 
 /// What a timed-out member keeps of their server permissions.

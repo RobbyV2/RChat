@@ -353,7 +353,7 @@ pub(crate) async fn revoke_session(
             drop(conn);
             let proof = body
                 .and_then(|Json(b)| b.reauth)
-                .ok_or_else(|| access::refused_login("Confirm this sign-out"))?;
+                .ok_or_else(|| access::refused_login(access::Login::ConfirmSignOut))?;
             reauth::check(
                 &state,
                 &session,
