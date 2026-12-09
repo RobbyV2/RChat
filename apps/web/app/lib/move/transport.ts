@@ -241,6 +241,7 @@ export class Channel {
   private waiters: (() => void)[] = []
   private drain: Cancel | null = null
   private closed = false
+  private held = false
   sentBytes = 0
   ackedBytes = 0
 
@@ -384,7 +385,15 @@ export class Channel {
     }
   }
 
+  // While held, nothing is acknowledged: the other side fills its window and waits.
+  hold(on: boolean) {
+    if (this.held === on) return
+    this.held = on
+    if (!on && this.link) this.ack()
+  }
+
   private ack() {
+    if (this.held) return
     this.sinceAck = 0
     const a = new Uint8Array(9)
     a[0] = ACK

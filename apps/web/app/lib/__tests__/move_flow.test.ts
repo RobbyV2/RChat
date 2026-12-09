@@ -369,6 +369,49 @@ describe('downloaded files', () => {
     expect(states(w, 'sender')[`config ${B} ana`]).toBe('done')
   })
 
+  test('files past what was announced end the move', async () => {
+    const w = world({ files: true })
+    const sent: Uint8Array[] = []
+    const receiver = new Receiver(
+      { send: async m => void sent.push(m) },
+      {
+        signIn: async () => ({ state: 'done' }),
+        applyConfig: async () => ({ state: 'done' }),
+        applyDump: async () => ({ state: 'done' }),
+        applyFiles: async (_o, _u, _l, _h, stream) => {
+          const reader = stream.getReader()
+          for (;;) if ((await reader.read()).done) break
+          return { state: 'done' }
+        },
+      },
+      {
+        load: () => ({
+          plan: { kind: 'plan', id: 'm1', accounts: takeAll(manifest(true)), done: [] },
+          done: [accountPart(A, 'ana'), dumpPart(A, 'ana', 'main')],
+        }),
+        save: () => {},
+      },
+      async () => null,
+      new ManualTime()
+    )
+    receiver.message(encodeFrame(manifest(true)))
+    receiver.message(
+      encodeFrame({
+        kind: 'part',
+        part: `files\n${A}\nana\nmain`,
+        what: 'files',
+        size: 10,
+        head: { id: 'x', salt: 's' },
+      })
+    )
+    const big = new Uint8Array(1 + 70 * 1024 * 1024)
+    big[0] = 1
+    receiver.message(big)
+    for (let i = 0; i < 20; i += 1) await new Promise(done => setTimeout(done, 0))
+    expect(receiver.phase).toBe('failed')
+    expect(w.calls).toEqual([])
+  })
+
   test('an identity left out takes no files, and without the option none are sent', async () => {
     const none = world()
     const running = none.sender.start()

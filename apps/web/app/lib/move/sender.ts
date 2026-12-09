@@ -23,6 +23,8 @@ import type { Redeem } from './protocol'
 
 export interface Port {
   send(message: Uint8Array): Promise<void>
+  // Stops acknowledging what arrives, so the other device waits, until released.
+  hold?(on: boolean): void
 }
 
 export interface Granted {

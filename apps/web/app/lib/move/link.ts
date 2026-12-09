@@ -399,6 +399,10 @@ export class MoveLink implements Port {
     return Promise.resolve()
   }
 
+  hold(on: boolean) {
+    this.channel?.hold(on)
+  }
+
   // Bytes sent and not yet acknowledged by the other device.
   get pending() {
     return this.channel?.pending ?? 0

@@ -70,6 +70,13 @@ export type ReceiverPhase =
 
 // The largest settings or identity part this device takes.
 export const PART_MAX = 512 * 1024 * 1024
+// What a files part may add to the bytes it announced: frame and file headers.
+export const filesMax = (size: number) => size + Math.ceil(size / 8) + 64 * 1024 * 1024
+// Bytes waiting to be handled before the old device is made to wait, and when it may go on.
+const HOLD_ABOVE = 8 * 1024 * 1024
+const HOLD_BELOW = 2 * 1024 * 1024
+// Chunks the files import may have waiting before more are fed to it.
+const FEED_AHEAD = 8
 
 interface Incoming {
   part: string
@@ -80,6 +87,8 @@ interface Incoming {
   // A files part goes straight into the import as it arrives.
   feed: ReadableStreamDefaultController<Uint8Array> | null
   applying: Promise<Applied> | null
+  // Resolves when the import asks for more.
+  pulled: (() => void) | null
 }
 
 export class Receiver {
@@ -93,6 +102,7 @@ export class Receiver {
   private incoming: Incoming | null = null
   private queue: Promise<void> = Promise.resolve()
   private stopped = false
+  private queued = 0
 
   constructor(
     private port: Port,
@@ -154,7 +164,15 @@ export class Receiver {
 
   // A message from the old device. Messages are handled one at a time, in order.
   message(bytes: Uint8Array) {
-    this.queue = this.queue.then(() => this.handle(bytes)).catch(e => this.fail(String(e)))
+    this.queued += bytes.length
+    if (this.queued > HOLD_ABOVE) this.port.hold?.(true)
+    this.queue = this.queue
+      .then(() => this.handle(bytes))
+      .catch(e => this.fail(String(e)))
+      .then(() => {
+        this.queued -= bytes.length
+        if (this.queued < HOLD_BELOW) this.port.hold?.(false)
+      })
   }
 
   // The old device started over. It offers again; nothing to do until then.
@@ -169,6 +187,7 @@ export class Receiver {
     } catch {
       // Closed already.
     }
+    this.incoming?.pulled?.()
     this.incoming = null
   }
 
@@ -195,6 +214,7 @@ export class Receiver {
           got: 0,
           feed: null,
           applying: null,
+          pulled: null,
         }
         this.set(f.part, { state: 'moving', done: 0, total: f.size })
         return
@@ -285,15 +305,28 @@ export class Receiver {
       got: 0,
       feed: null,
       applying: null,
+      pulled: null,
     }
     this.incoming = incoming
     if (!wanted || !f.head) return
     const head = f.head
-    const stream = new ReadableStream<Uint8Array>({
-      start: controller => {
-        incoming.feed = controller
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        start: controller => {
+          incoming.feed = controller
+        },
+        pull: () => {
+          incoming.pulled?.()
+          incoming.pulled = null
+        },
+        cancel: () => {
+          incoming.feed = null
+          incoming.pulled?.()
+          incoming.pulled = null
+        },
       },
-    })
+      new CountQueuingStrategy({ highWaterMark: FEED_AHEAD })
+    )
     this.set(f.part, { state: 'moving', done: 0, total: f.size })
     incoming.applying = this.deps
       .applyFiles(origin, username, local, head, stream, done =>
@@ -303,15 +336,29 @@ export class Receiver {
         state: 'refused' as const,
         reason: e instanceof Error ? e.message : 'The files could not be read',
       }))
+      .finally(() => {
+        // The import ended: what still arrives for it is dropped.
+        incoming.feed = null
+        incoming.pulled?.()
+        incoming.pulled = null
+      })
   }
 
-  private data(bytes: Uint8Array) {
+  private data(bytes: Uint8Array): void | Promise<void> {
     const cur = this.incoming
     if (!cur) return
     if (cur.what === 'files') {
+      cur.got += bytes.length
+      if (cur.got > filesMax(cur.size)) return this.fail('The other device sent more than it said')
       this.meter.add(bytes.length)
-      cur.feed?.enqueue(bytes.slice())
-      return
+      const feed = cur.feed
+      if (!feed) return
+      feed.enqueue(bytes.slice())
+      if ((feed.desiredSize ?? 1) > 0) return
+      // The import is behind: the next message waits until it asks for more.
+      return new Promise<void>(go => {
+        cur.pulled = go
+      })
     }
     cur.got += bytes.length
     if (cur.got > cur.size) return this.fail('The other device sent more than it said')
