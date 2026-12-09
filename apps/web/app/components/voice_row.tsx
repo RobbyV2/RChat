@@ -1,5 +1,7 @@
 'use client'
 
+import { longPress } from './context_menu'
+import { PrivateMark } from './channel_marks'
 import { guestCalled, labelWith, p2pName, type NameValue, notAName } from '../lib/names'
 import type { UserRef } from '../lib/types'
 import { personName } from '../lib/names'
@@ -8,7 +10,7 @@ import { channelHint } from './channel_hint'
 import { Tooltip } from './tooltip'
 import { Covered } from './covered'
 import type { ContextMenuOptions } from '../lib/store_types'
-import { Lock, Volume2 } from 'lucide-react'
+import { Volume2 } from 'lucide-react'
 import { useStore } from '../lib/client/react'
 import { isGuestName } from '../lib/guest_voice'
 import type { ChannelEntry } from '../lib/place/channels'
@@ -21,7 +23,6 @@ import { userRefFor } from '../lib/selectors'
 import { useMask } from '../lib/store'
 import { NO_CONNECT } from '../lib/timeouts'
 import { VOICE_CHANNEL_FULL, voiceLimitReached } from '../lib/voice_capacity'
-import { longPress } from './context_menu'
 import type { DragSpec } from './drag'
 import { useGuestMenu } from './guest_voice_menu'
 import { MemberAvatar } from './p2p/p2p_badge'
@@ -274,14 +275,7 @@ function Row({
             <Masked text={channel.name} own={own} />
           </Covered>
           {channel.private && (
-            <span
-              title="Private channel"
-              aria-label="Private channel"
-              role="img"
-              className="flex shrink-0"
-            >
-              <Lock size={12} />
-            </span>
+            <PrivateMark size={12} />
           )}
           <VoiceCount count={count} limit={userLimit} />
         </SideRow>

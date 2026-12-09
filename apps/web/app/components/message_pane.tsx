@@ -17,15 +17,14 @@ import { copyText } from '../lib/clipboard'
 import { BLOCKED } from '../lib/guard_text'
 
 import { Fragment, useEffect, useMemo, useRef } from 'react'
-import { Clock, Lock, MessagesSquare, NotebookPen, Search, Users } from 'lucide-react'
+import { Lock, MessagesSquare, NotebookPen, Search, Users } from 'lucide-react'
 import { newSince } from '../lib/lists'
 import { SELF_DM_TEXT, SELF_DM_TITLE } from '../lib/dm_list'
 import { dayStarts } from '../lib/date_dividers'
 import { escapeMarksRead } from '../lib/follow'
 import { useLive } from '../lib/place/react'
-import { slowTitle } from '../lib/slowmode'
 import { openActionMenu } from '../lib/actions/menu'
-import { PaneActions, PaneHeader } from './pane_header'
+import { ChannelTitle, PaneActions, PaneHeader } from './pane_header'
 import { hostedViewSwitches } from '../lib/place/features'
 import {
   useMask,
@@ -51,7 +50,6 @@ import { useCallShare, VoiceGrid } from './voice_grid'
 import { FollowNotice } from './channel_follows'
 import { TicketBar } from './tickets/bar'
 import { ServerCommands } from './server_commands'
-import { ChannelHeading } from './channel_topic'
 import { CallButtons } from './call_buttons'
 import { useChatScroll, useFocusMessage, useScrollAnchor } from './viewport_height'
 import { useEscape, useOwnServer } from './ui'
@@ -468,28 +466,12 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
     >
       <PaneHeader menuPings={menuPings} onMenu={onMenu}>
         {view?.kind === 'channel' && (
-          <ChannelHeading channel={channel} own={ownServer}>
-            {channel?.restrict_view && (
-              <span
-                title="Private channel"
-                aria-label="Private channel"
-                role="img"
-                className="flex shrink-0 text-on-surface-variant"
-              >
-                <Lock size={14} />
-              </span>
-            )}
-            {!isVoice && channel && channel.slowmode_seconds > 0 && (
-              <span
-                title={slowTitle(channel.slowmode_seconds)}
-                aria-label={slowTitle(channel.slowmode_seconds)}
-                role="img"
-                className="flex shrink-0 text-on-surface-variant"
-              >
-                <Clock size={16} />
-              </span>
-            )}
-          </ChannelHeading>
+          <ChannelTitle
+            channel={channel}
+            own={ownServer}
+            restricted={!!channel?.restrict_view}
+            slow={!isVoice && channel ? channel.slowmode_seconds : 0}
+          />
         )}
         {dm && (
           <Row

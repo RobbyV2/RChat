@@ -1,8 +1,11 @@
 'use client'
 
+import { longPress } from './context_menu'
+import { look as moves } from '../lib/motion/play'
+import { PrivateMark } from './channel_marks'
 import { AnnouncementIcon } from './channel_topic'
 import { VoiceRow } from './voice_row'
-import { ChevronDown, FolderPlus, Hash, Lock, Plus, Volume2 } from 'lucide-react'
+import { ChevronDown, FolderPlus, Hash, Plus, Volume2 } from 'lucide-react'
 import {
   showChannelUnread,
   unfolded,
@@ -16,8 +19,13 @@ import {
   type ListEntry,
 } from '../lib/place/channels'
 import { CategoryLine, ChannelSeparatorRow } from './channel_separator'
-import { categoryStyleOf, CATEGORIES_ZONE, NO_CATEGORY, fullIndex, zoneOf } from '../lib/categories'
-import { longPress } from './context_menu'
+import {
+  categoryStyleOf,
+  CATEGORIES_ZONE,
+  NO_CATEGORY,
+  fullIndex,
+  zoneOf,
+} from '../lib/categories'
 import { IconButton, SideRow, CheckRow } from './controls'
 import { OverflowTip, Tooltip } from './tooltip'
 import { channelHint } from './channel_hint'
@@ -36,18 +44,9 @@ import { unreadTarget } from '../lib/unread_edges'
 import { useLoaded, useServerLooks } from '../lib/place/use_looks'
 import { ChannelRowEnd } from './typing_indicator'
 import type { ChannelTyping } from '../lib/display'
-import { look as moves } from '../lib/motion/play'
 import { labelWith } from '../lib/names'
 import type { ShownPerson } from '../lib/people'
 import { VoiceAvatars } from './voice_avatars'
-
-function PrivateIcon() {
-  return (
-    <span title="Private channel" aria-label="Private channel" role="img" className="flex shrink-0">
-      <Lock size={12} />
-    </span>
-  )
-}
 
 // The people in the hidden voice channels, and the pings, typing or unread dot for hidden text channels.
 function FoldedEnd({
@@ -262,7 +261,7 @@ export function ChannelList({
           <Covered what="channel" data-tip-text="" look="truncate">
             <Masked text={c.name} own={state.ownPlace} />
           </Covered>
-          {c.private && <PrivateIcon />}
+          {c.private && <PrivateMark size={12} />}
           {end && (
             <>
               <MutedIcon scope={end.scope} />

@@ -1,7 +1,8 @@
 'use client'
 
+import { PrivateMark } from './channel_marks'
 import { useId, useState } from 'react'
-import { Clock, Hash, Lock, Trash2, Volume2 } from 'lucide-react'
+import { Clock, Hash, Trash2, Volume2 } from 'lucide-react'
 import { enterKey } from '../lib/keys'
 import { labelWith } from '../lib/names'
 import {
@@ -247,14 +248,7 @@ function ChannelCard({
           <Hash size={16} className="shrink-0 text-on-surface-variant" />
         )}
         {row.private && (
-          <span
-            title="Private channel"
-            aria-label="Private channel"
-            role="img"
-            className="flex shrink-0 text-on-surface-variant"
-          >
-            <Lock size={14} />
-          </span>
+          <PrivateMark muted />
         )}
         {row.slow > 0 && !voice && !state.slowmode && (
           <span

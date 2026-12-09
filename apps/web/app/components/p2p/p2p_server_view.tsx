@@ -3,7 +3,6 @@ import { useChannelKeys, useRailKeys, useServerKeys } from '../channel_keys'
 import { FollowNotice } from '../channel_follows'
 import { TicketBar } from '../tickets/bar'
 import { ServerCommands } from '../server_commands'
-import { ChannelHeading } from '../channel_topic'
 import { roomSwitches } from '../../lib/place/features'
 import { Name, useNameLabel, useNameLabels } from '../name'
 import { roomName, p2pName } from '../../lib/names'
@@ -26,7 +25,7 @@ import { Button, IconButton, LinkButton, Tile } from '../controls'
 import MemberSidebar from '../member_sidebar'
 
 import { useMemo, type CSSProperties } from 'react'
-import { Clock, Lock, Menu, Plus, Search, Users, Waypoints } from 'lucide-react'
+import { Menu, Plus, Search, Users, Waypoints } from 'lucide-react'
 import { useStore } from '../../lib/store'
 import { allPings } from '../../lib/selectors'
 import { P2P_SERVER_INTRO } from '../../lib/home'
@@ -57,7 +56,7 @@ import { P2pServerGlyph } from './p2p_server_glyph'
 import { longPress } from '../context_menu'
 import { useP2pVoice } from '../rail_voice_badge'
 import { RailFolder, RailMini, RailTile, dropOnRail, folderLabel } from '../rail_tile'
-import { PaneActions, PaneHeader } from '../pane_header'
+import { ChannelTitle, PaneActions, PaneHeader } from '../pane_header'
 import { identityScopeKey } from '../../lib/p2p/app/host'
 import { chatScope } from '../../lib/p2p/app'
 import { Masked } from '../ui'
@@ -70,7 +69,6 @@ import { P2pChatBody, P2pIntro } from './p2p_chat'
 import { VoiceDock, VoiceGrid } from '../voice_grid'
 import { MemberCard } from './p2p_server_roles'
 import { hex, roomBanner } from '../../lib/p2p/roles'
-import { slowTitle } from '../../lib/slowmode'
 import { serversLoading } from '../../lib/p2p/conversations'
 import { ChannelListSkeleton, Held, MessageListSkeleton, ServerRailSkeleton } from '../skeletons'
 
@@ -490,29 +488,14 @@ function P2pChannelPaneBody({
   const header = (
     <PaneHeader menuPings={menuPings} onMenu={onMenu}>
       <PeerActorTag header />
-      <ChannelHeading channel={channel} fallback={v.name} own={own}>
-        {channel?.restrict_view && (
-          <span
-            title="Private channel"
-            aria-label="Private channel"
-            role="img"
-            className="flex shrink-0 text-on-surface-variant"
-          >
-            <Lock size={14} />
-          </span>
-        )}
-        {!!channel?.slow && (
-          <span
-            data-p2p-slow
-            title={slowTitle(channel.slow)}
-            aria-label={slowTitle(channel.slow)}
-            role="img"
-            className="flex shrink-0 text-on-surface-variant"
-          >
-            <Clock size={16} />
-          </span>
-        )}
-      </ChannelHeading>
+      <ChannelTitle
+        peer
+        channel={channel}
+        fallback={v.name}
+        own={own}
+        restricted={!!channel?.restrict_view}
+        slow={channel?.slow ?? 0}
+      />
       <span className={voiceCh ? 'flex' : 'max-sm:hidden'}>
         <P2pBadge />
       </span>

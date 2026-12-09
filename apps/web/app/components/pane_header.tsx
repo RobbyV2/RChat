@@ -2,6 +2,8 @@
 
 import type { ReactNode } from 'react'
 import { Menu } from 'lucide-react'
+import { PrivateMark, SlowMark } from './channel_marks'
+import { ChannelHeading } from './channel_topic'
 import { IconButton } from './controls'
 import { HeaderMore } from './header_more'
 import { InboxButton } from './inbox'
@@ -81,5 +83,30 @@ export function PaneActions({
       <HeaderMore scope={scope} search={!!search} />
       {after}
     </Row>
+  )
+}
+
+// A channel's name in its pane's header with its private and slow mode marks, hosted or P2P.
+export function ChannelTitle({
+  channel,
+  fallback,
+  own,
+  restricted,
+  slow,
+  peer = false,
+}: {
+  channel: Parameters<typeof ChannelHeading>[0]['channel']
+  fallback?: string
+  own: boolean
+  restricted: boolean
+  // Seconds of slow mode; 0 without.
+  slow: number
+  peer?: boolean
+}) {
+  return (
+    <ChannelHeading channel={channel} fallback={fallback} own={own}>
+      {restricted && <PrivateMark muted />}
+      {slow > 0 && <SlowMark seconds={slow} peer={peer} />}
+    </ChannelHeading>
   )
 }
