@@ -74,7 +74,7 @@ impl Joined {
     }
 
     /// The stored gates that wait under `settings`, as an SQL list.
-    pub(in crate::api::access) fn waiting_sql(settings: &Settings) -> &'static str {
+    pub fn waiting_sql(settings: &Settings) -> &'static str {
         match settings.on(Feature::ServerOnboarding) {
             true => "(1, 2)",
             false => "(2)",

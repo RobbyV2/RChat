@@ -741,8 +741,17 @@ pub(crate) async fn send_request(
             "username",
         ));
     }
+    let too_many = || {
+        ApiError::limit(
+            StatusCode::BAD_REQUEST,
+            "You have too many pending friend requests",
+            crate::api::error::Cap::FriendRequestsOut,
+        )
+    };
+    let full = stored::sent_count(&state.db, &user.username).await? >= OUTGOING_MAX;
+    // Past the cap, a name nobody has gets the answer an account gets.
     let Some(other) = get_user(&state.db, &target).await? else {
-        return Err(refused());
+        return Err(if full { too_many() } else { refused() });
     };
     if is_blocked(&state.db, &user.username, &other.username).await? {
         return Err(ApiError::conflict(StatusCode::FORBIDDEN, YOU_BLOCKED));
@@ -772,8 +781,8 @@ pub(crate) async fn send_request(
     let added = stored::add_request(
         &on,
         &mut tx,
-        &user.username,
-        &other.username,
+        &Settings::cached(&state.db).await,
+        (&user.username, &other.username),
         t,
         state.limits.friend_requests_in_max,
     )
@@ -794,11 +803,7 @@ pub(crate) async fn send_request(
             return outcome(RequestStatus::Sent);
         }
         if stored::sent_count(&state.db, &user.username).await? >= OUTGOING_MAX {
-            return Err(ApiError::limit(
-                StatusCode::BAD_REQUEST,
-                "You have too many pending friend requests",
-                crate::api::error::Cap::FriendRequestsOut,
-            ));
+            return Err(too_many());
         }
         return Err(refused());
     }
@@ -1707,6 +1712,20 @@ mod tests {
         assert_eq!(code(send(&state, "alice", "carol").await), refused);
         add_member(&state.db, "rchat", "alice", 0, 0, 1).await;
         add_member(&state.db, "rchat", "carol", 0, 0, 1).await;
+        let gate = |n: i64| {
+            sqlx::query(
+                "UPDATE members SET gate = $1 WHERE server = 'rchat' AND username = 'alice'",
+            )
+            .bind(n)
+            .execute(&state.db)
+        };
+        gate(2).await.expect("held");
+        assert_eq!(
+            code(send(&state, "alice", "carol").await),
+            refused,
+            "a member still at the gate shares no server"
+        );
+        gate(0).await.expect("let in");
         assert_eq!(
             send(&state, "alice", "carol").await.ok(),
             Some(RequestStatus::Sent)
@@ -1730,12 +1749,15 @@ mod tests {
             .execute(&state.db)
             .await
             .expect("fill");
+        let too_many = Some((
+            StatusCode::BAD_REQUEST,
+            "You have too many pending friend requests".to_string(),
+        ));
+        assert_eq!(code(send(&state, "alice", "erin").await), too_many);
         assert_eq!(
-            code(send(&state, "alice", "erin").await),
-            Some((
-                StatusCode::BAD_REQUEST,
-                "You have too many pending friend requests".to_string()
-            ))
+            code(send(&state, "alice", "nobody").await),
+            too_many,
+            "past the cap a name nobody has answers like an account"
         );
         sqlx::query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) INSERT INTO friend_requests(sender, recipient, created_at) SELECT 'y' || i, 'fay', 0 FROM n")
             .execute(&state.db)

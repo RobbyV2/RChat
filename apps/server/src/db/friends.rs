@@ -4,6 +4,7 @@
 use sqlx::Row;
 use sqlx::any::AnyRow;
 
+use crate::api::access::joining::Joined;
 use crate::api::access::switches::On;
 use crate::api::friends::OUTGOING_MAX;
 use crate::db::Db;
@@ -411,18 +412,21 @@ pub(crate) async fn requests(
 }
 
 /// Adds `sender`'s friend request to `recipient` unless a cap, a block, the recipient's
-/// privacy or an earlier request or friendship stops it. `false` when it was not added.
+/// privacy or an earlier request or friendship stops it. A recipient who takes requests from
+/// people in their servers counts only servers both are in past the gate (`settings`).
+/// `false` when it was not added.
 pub(crate) async fn add_request(
     _on: &On<'_, FriendRequests>,
     conn: &mut sqlx::AnyConnection,
-    sender: &str,
-    recipient: &str,
+    settings: &crate::api::Settings,
+    (sender, recipient): (&str, &str),
     at: i64,
     incoming_max: i64,
 ) -> sqlx::Result<bool> {
-    Ok(sqlx::query(
-        "INSERT INTO friend_requests(sender, recipient, created_at) SELECT $1, $2, $3 WHERE (SELECT COUNT(*) FROM friend_requests WHERE sender = $1) < $4 AND (SELECT COUNT(*) FROM friend_requests WHERE recipient = $2) < $5 AND NOT EXISTS(SELECT 1 FROM friend_requests WHERE sender = $2 AND recipient = $1) AND NOT EXISTS(SELECT 1 FROM friends WHERE username = $1 AND friend = $2) AND NOT EXISTS(SELECT 1 FROM blocks WHERE (blocker = $1 AND blocked = $2) OR (blocker = $2 AND blocked = $1)) AND (COALESCE((SELECT friend_requests FROM privacy WHERE username = $2), 'everyone') = 'everyone' OR (COALESCE((SELECT friend_requests FROM privacy WHERE username = $2), 'everyone') = 'servers' AND EXISTS(SELECT 1 FROM members x JOIN members y ON y.server = x.server WHERE x.username = $1 AND y.username = $2))) ON CONFLICT(sender, recipient) DO NOTHING",
-    )
+    let waiting = Joined::waiting_sql(settings);
+    Ok(sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO friend_requests(sender, recipient, created_at) SELECT $1, $2, $3 WHERE (SELECT COUNT(*) FROM friend_requests WHERE sender = $1) < $4 AND (SELECT COUNT(*) FROM friend_requests WHERE recipient = $2) < $5 AND NOT EXISTS(SELECT 1 FROM friend_requests WHERE sender = $2 AND recipient = $1) AND NOT EXISTS(SELECT 1 FROM friends WHERE username = $1 AND friend = $2) AND NOT EXISTS(SELECT 1 FROM blocks WHERE (blocker = $1 AND blocked = $2) OR (blocker = $2 AND blocked = $1)) AND (COALESCE((SELECT friend_requests FROM privacy WHERE username = $2), 'everyone') = 'everyone' OR (COALESCE((SELECT friend_requests FROM privacy WHERE username = $2), 'everyone') = 'servers' AND EXISTS(SELECT 1 FROM members x JOIN members y ON y.server = x.server WHERE x.username = $1 AND y.username = $2 AND x.gate NOT IN {waiting} AND y.gate NOT IN {waiting}))) ON CONFLICT(sender, recipient) DO NOTHING",
+    )))
     .bind(sender)
     .bind(recipient)
     .bind(at)
