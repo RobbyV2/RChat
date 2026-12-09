@@ -1,3 +1,4 @@
+import { pingWords } from './ping_words'
 import type { P2pName } from './names'
 import type { InboxFilter, InboxItem, InboxKind, UserRef } from './types'
 import type { ViewingTarget } from './viewing'
@@ -249,23 +250,9 @@ export const OWN_MARK_MS = 3000
 export const refreshOnCount = (before: number, after: number, ownUntil: number, now: number) =>
   after !== before && (after > before || now >= ownUntil)
 
-const KIND_TEXT: Record<InboxKind, string> = {
-  mention: 'mentioned you',
-  reply: 'replied to you',
-  reaction: 'reacted to your message',
-  everyone: 'mentioned @everyone',
-  here: 'mentioned @here',
-  role: 'mentioned your role',
-  friend_request: 'sent you a friend request',
-  friend_accept: 'accepted your friend request',
-}
-
 // The words after the actor's name.
-export const inboxAction = (e: Pick<InboxEntry, 'kind' | 'emoji' | 'role'>) => {
-  if (e.kind === 'reaction' && e.emoji) return `reacted ${e.emoji} to your message`
-  if (e.kind === 'role' && e.role) return `mentioned @${e.role}`
-  return KIND_TEXT[e.kind]
-}
+export const inboxAction = (e: Pick<InboxEntry, 'kind' | 'emoji' | 'role'>) =>
+  pingWords(e.kind, e.emoji, e.role)
 
 // The preview is absent in Streamer mode. A file stands in for empty message text.
 export const inboxPreview = (

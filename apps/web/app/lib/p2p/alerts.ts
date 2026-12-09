@@ -1,3 +1,4 @@
+import { pingWords } from '../ping_words'
 import type { AlertInput } from '../notices'
 import {
   badgeOf,
@@ -10,7 +11,6 @@ import {
 } from '../notify'
 import type { UserRef } from '../types'
 import { requests, visibleContacts, type Contact } from './contacts'
-import type { PingKind } from './dag'
 import type { Arrival } from './dm'
 import type { MsgContent } from './content'
 import type { ServerView } from './server'
@@ -44,12 +44,6 @@ export const p2pOverride = (
 // (mentions, replies to you, reactions to your messages) toast unless muted or "Nothing"; other
 // messages only under "All messages" and unmuted.
 
-const PING_ACTION: Record<PingKind, string> = {
-  mention: 'mentioned you',
-  reply: 'replied to you',
-  reaction: 'reacted to your message',
-}
-
 export const p2pAlert = (
   a: Arrival,
   rule: Resolved,
@@ -73,7 +67,7 @@ export const p2pAlert = (
     const body = a.ping === 'reaction' ? '' : ((c as MsgContent | null)?.body ?? '')
     return {
       ...base,
-      action: key ? `reacted ${key} to your message` : PING_ACTION[a.ping],
+      action: pingWords(a.ping, key),
       body,
       message: a.ping !== 'reaction',
       generic: 'New notification',

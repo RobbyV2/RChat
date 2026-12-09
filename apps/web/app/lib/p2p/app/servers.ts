@@ -1,3 +1,4 @@
+import { pingWords } from '../../ping_words'
 import { watchedNow } from './watched'
 import { samePic, picFiles } from '../pictures'
 import type { Narrowing } from '../../search_query'
@@ -699,15 +700,6 @@ export function createServersPart(
     return st.contacts.find(c => c.ik === ik)?.name || 'Member'
   }
 
-  const SERVER_PING: Record<NonNullable<ServerArrival['ping']>, string> = {
-    mention: 'mentioned you',
-    reply: 'replied to you',
-    reaction: 'reacted to your message',
-    everyone: 'mentioned @everyone',
-    here: 'mentioned @here',
-    role: 'mentioned your role',
-  }
-
   // A new message in a server channel: toasts and desktop notifications follow the channel's
   // level (Only @mentions by default), like an instance server.
   const serverArrived = (a: ServerArrival) => {
@@ -750,11 +742,7 @@ export function createServersPart(
     p2pHost.alert({
       key: `p2p:${a.room}/${a.ch}`,
       actor: memberUser(a.room, a.rec.sender),
-      action: ping
-        ? ping === 'reaction' && c?.key
-          ? `reacted ${c.key} to your message`
-          : SERVER_PING[ping]
-        : '',
+      action: ping ? pingWords(ping, c?.key) : '',
       body: timed ? 'Disappearing message' : ping === 'reaction' ? '' : (c?.body ?? ''),
       server: v?.name ?? 'P2P server',
       channel: v?.channels.find(x => x.id === a.ch)?.name ?? null,

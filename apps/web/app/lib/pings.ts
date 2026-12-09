@@ -1,3 +1,4 @@
+import { pingWords } from './ping_words'
 import type { Ping, PingSummary, Unread } from './types'
 import { pingToast, type Resolved } from './notify'
 
@@ -189,18 +190,7 @@ export const pingAlert = (
   return { toast: pingToast(rule ?? { level: 'mentions', muted: false }, seen), badge: !seen }
 }
 
-const ACTION: Record<Ping['kind'], string> = {
-  mention: 'mentioned you',
-  reply: 'replied to you',
-  reaction: 'reacted to your message',
-  friend_request: 'sent you a friend request',
-  friend_accept: 'accepted your friend request',
-}
-
 export const pingAction = (ping: Ping, channel: string | null) => {
-  const what =
-    ping.kind === 'reaction' && ping.emoji
-      ? `reacted ${ping.emoji} to your message`
-      : ACTION[ping.kind]
+  const what = pingWords(ping.kind, ping.emoji)
   return channel ? `${what} in #${channel}` : what
 }
