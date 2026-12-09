@@ -1,10 +1,11 @@
 'use client'
 
-import { memo } from 'react'
+import { memo, type ComponentProps } from 'react'
 import { isSystem } from '../lib/system_messages'
 import { CallRow } from './call_row'
 import { MessageRow, RemovedRow, SlowHiddenRow, type RowProps } from './message_row'
 import { PinNotice } from './pins'
+import { Selectable } from './selection'
 import { AutomationNotice, SystemNotice } from './system_messages'
 import { UnreadDivider } from './unread_banner'
 
@@ -41,3 +42,20 @@ export const ListedRow = memo(function ListedRow(
   if (m.kind === 'call') return <CallRow {...line} />
   return <MessageRow {...props} />
 })
+
+// A row of a conversation's own list, hosted or P2P: selectable, and grouped with its
+// neighbours as `place` says (alone without one).
+export function ChatRow({
+  scope,
+  place,
+  ...row
+}: Omit<ComponentProps<typeof ListedRow>, 'first' | 'last'> & {
+  scope: ComponentProps<typeof Selectable>['scope']
+  place: { first: boolean; last: boolean } | undefined
+}) {
+  return (
+    <Selectable m={row.m} scope={scope}>
+      <ListedRow {...row} first={place?.first ?? true} last={place?.last ?? true} />
+    </Selectable>
+  )
+}

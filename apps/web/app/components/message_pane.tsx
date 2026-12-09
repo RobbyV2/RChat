@@ -64,7 +64,7 @@ import { useRows } from '../lib/place/use_rows'
 import { useLoadedPeople } from '../lib/place/use_looks'
 import { useMessages } from '../lib/place/use_messages'
 import { PinsWindow } from './pins'
-import { ListedRow } from './listed_row'
+import { ChatRow } from './listed_row'
 import { HostedDm, HostedServer } from '../lib/place/place'
 import { useRowHandlers } from './row_handlers'
 import { useFileDrop } from './file_drop'
@@ -74,7 +74,7 @@ import { hostedDmSeal } from '../lib/sealing'
 import { messagePlaces, type GroupPlace } from '../lib/message_groups'
 import { BlockedList } from './blocking'
 import { Row, Stack, Surface } from './layout'
-import { BulkJobBar, Selectable, SelectionBar, useChatEscape, useSelectionKeys } from './selection'
+import { BulkJobBar, SelectionBar, useChatEscape, useSelectionKeys } from './selection'
 import { ChatWorkNotices } from './own_load'
 import { Button, IconButton, LinkButton } from './controls'
 import { playsOn } from '../lib/motion/play'
@@ -605,18 +605,16 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
               dividerAt={dividerIndex}
               divider={unreadDivider}
               row={(m, i) => (
-                <Selectable m={m} scope={scope}>
-                  <ListedRow
-                    m={m}
-                    first={places[i]?.first ?? true}
-                    last={places[i]?.last ?? true}
-                    {...flags.of(m)}
-                    divider={i === dividerIndex}
-                    flash={flash === m.id}
-                    editing={editing(m)}
-                    on={rowHandlers}
-                  />
-                </Selectable>
+                <ChatRow
+                  scope={scope}
+                  place={places[i]}
+                  m={m}
+                  {...flags.of(m)}
+                  divider={i === dividerIndex}
+                  flash={flash === m.id}
+                  editing={editing(m)}
+                  on={rowHandlers}
+                />
               )}
               tail={lastShownAt => (
                 <>

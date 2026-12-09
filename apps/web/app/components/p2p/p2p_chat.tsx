@@ -28,7 +28,7 @@ import { PinsWindow } from '../pins'
 import { useGate } from '../composer_gate'
 import { GateNote } from '../gate_note'
 import { composeAt } from '../../lib/place/use_composer'
-import { ListedRow } from '../listed_row'
+import { ChatRow } from '../listed_row'
 import { ListReactPicker } from '../list_picker'
 import { useRowHandlers } from '../row_handlers'
 import { useFileDrop } from '../file_drop'
@@ -43,7 +43,7 @@ import { DateDivider } from '../date_divider'
 import { P2pBadge } from './p2p_badge'
 import { Row, Surface } from '../layout'
 import { playsOn } from '../../lib/motion/play'
-import { Selectable, SelectionBar, useChatEscape, useSelectionKeys } from '../selection'
+import { SelectionBar, useChatEscape, useSelectionKeys } from '../selection'
 import { useMedia } from '../context_menu'
 import { threadScope } from '../../lib/p2p/app/store'
 import { RoomOnlyYou } from './only_you'
@@ -281,18 +281,16 @@ function IdentityChatBody(props: ChatBodyProps) {
               {ruleHidden.has(p.id) && !ruleShown.has(p.id) ? (
                 <RuleHiddenRow onShow={() => ruleShown.show(p.id)} />
               ) : (
-                <Selectable m={m} scope={scope}>
-                  <ListedRow
-                    m={m}
-                    first={places[i]?.first ?? true}
-                    last={places[i]?.last ?? true}
-                    divider={i === divider}
-                    flash={flash === m.id}
-                    editing={editing(m, p.id)}
-                    {...flags.of(m)}
-                    on={on}
-                  />
-                </Selectable>
+                <ChatRow
+                  scope={scope}
+                  place={places[i]}
+                  m={m}
+                  divider={i === divider}
+                  flash={flash === m.id}
+                  editing={editing(m, p.id)}
+                  {...flags.of(m)}
+                  on={on}
+                />
               )}
             </Fragment>
           ))}
