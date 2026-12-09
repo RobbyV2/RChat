@@ -20,7 +20,7 @@ export function ServerVisibilityField({
   const { busy, error, fail: setError, run: runAction } = useAction()
   const flip = (next: boolean) => {
     if (busy || next === visible) return
-    void runAction(() => set(next).then(setError), { text: (err: unknown) => err instanceof Error ? err.message : String(err) })
+    void runAction(() => set(next).then(setError), { keep: true, text: (err: unknown) => err instanceof Error ? err.message : String(err) })
   }
   return (
     <div data-members-visible>

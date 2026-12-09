@@ -408,7 +408,7 @@ export function AutomationBuilder({
   }
   const remove = () => {
     if (!row) return
-    void runAction(() => at.source.remove(row.id).then(onBack))
+    void runAction(() => at.source.remove(row.id).then(onBack), { keep: true })
   }
   const owner = row?.owner ?? null
   const runsAs = owner ? at.ownerName(owner) : at.me()

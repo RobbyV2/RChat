@@ -13,6 +13,9 @@ export interface ActionOptions {
   ignore?: (e: unknown) => boolean
   // The line for an error, where its own message is not the one to show.
   text?: (e: unknown) => string
+  // The line of the run before stays until this one answers: it goes when the work ends well and
+  // gives way to the new line when it fails. Without it the line is cleared as the work starts.
+  keep?: boolean
   // Wraps what says the error, taken when the work starts: a session's guard keeps an error of
   // work the session no longer owns unsaid.
   guard?: (say: (line: string) => void) => (line: string) => void
@@ -27,7 +30,10 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export const actionRunner = (set: (state: ActionState) => void, live: () => boolean = () => true) => {
   let running = false
   let error: string | null = null
+  // Whether the run under way has said a line of its own.
+  let said = false
   const hear = (line: string | null) => {
+    said = true
     error = line
   }
   const run = async <T>(
@@ -36,11 +42,14 @@ export const actionRunner = (set: (state: ActionState) => void, live: () => bool
   ): Promise<T | undefined> => {
     if (running) return undefined
     running = true
-    error = null
-    set({ busy: true, error: null })
+    said = false
+    if (!opts.keep) error = null
+    set({ busy: true, error })
     const say = opts.guard ? opts.guard(hear) : hear
     try {
-      return await work()
+      const out = await work()
+      if (!said) error = null
+      return out
     } catch (e) {
       if (!opts.ignore?.(e)) say((opts.text ?? messageOf)(e))
       return undefined
@@ -50,7 +59,7 @@ export const actionRunner = (set: (state: ActionState) => void, live: () => bool
     }
   }
   const fail = (line: string | null) => {
-    error = line
+    hear(line)
     if (live()) set({ busy: running, error })
   }
   return { run, fail }

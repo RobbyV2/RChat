@@ -39,7 +39,7 @@ function VisitorsBody({ v }: { v: ServerView }) {
   const published = bridge !== null && v.bridgesIn.includes(bridge.ik)
   const act = (run: () => Promise<string | null>) => {
     if (busy) return
-    void runAction(() => run().then(setError), { text: () => NO_BRIDGE_TEXT })
+    void runAction(() => run().then(setError), { keep: true, text: () => NO_BRIDGE_TEXT })
   }
   const copy = () =>
     act(async () => {

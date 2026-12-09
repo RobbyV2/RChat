@@ -703,10 +703,10 @@ export function ProfilesModeField({
   disabled?: boolean
   onChange: (mode: ProfilesMode) => Promise<unknown>
 }) {
-  const { busy, error, fail: setError, run: runAction } = useAction()
+  const { busy, error, run: runAction } = useAction()
   const pick = (next: ProfilesMode) => {
     if (busy || next === mode) return
-    void runAction(() => onChange(next).then(() => setError(null)))
+    void runAction(() => onChange(next), { keep: true })
   }
   return (
     <Stack data-profiles-mode gap="sm">

@@ -102,4 +102,32 @@ describe('actionRunner', () => {
       { busy: false, error: null },
     ])
   })
+
+  test('keeps the earlier line until the answer comes, where asked', async () => {
+    const { states, run } = recorded()
+    await run(() => Promise.reject(new Error('first')))
+    const held = Promise.withResolvers<void>()
+    const going = run(() => held.promise, { keep: true })
+    expect(states.at(-1)).toEqual({ busy: true, error: 'first' })
+    held.resolve()
+    await going
+    expect(states.at(-1)).toEqual({ busy: false, error: null })
+  })
+
+  test('replaces a kept line with the new one when the work fails', async () => {
+    const { states, run } = recorded()
+    await run(() => Promise.reject(new Error('first')))
+    await run(() => Promise.reject(new Error('second')), { keep: true })
+    expect(states.slice(-2)).toEqual([
+      { busy: true, error: 'first' },
+      { busy: false, error: 'second' },
+    ])
+  })
+
+  test('a kept line gives way to what the work says itself', async () => {
+    const { states, run, fail } = recorded()
+    await run(() => Promise.reject(new Error('first')))
+    await run(async () => fail('Fix this first.'), { keep: true })
+    expect(states.at(-1)).toEqual({ busy: false, error: 'Fix this first.' })
+  })
 })
