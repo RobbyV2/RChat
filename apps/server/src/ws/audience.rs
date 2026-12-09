@@ -34,79 +34,24 @@ fn in_channel(server: &str, channel: i64) -> Audience<'_> {
 
 pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
     match ev {
-        WsEvent::Message {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            message: _,
-        } => scoped(server, channel_id),
+        WsEvent::Message { at, .. }
+        | WsEvent::MessageDeleted { at, .. }
+        | WsEvent::MessagesDeleted { at, .. }
+        | WsEvent::MediaRemoved { at, .. }
+        | WsEvent::EmbedsResolved { at, .. }
+        | WsEvent::EmbedsRemoved { at, .. }
+        | WsEvent::ReactionAdded { at, .. }
+        | WsEvent::ReactionRemoved { at, .. }
+        | WsEvent::PollUpdated { at, .. }
+        | WsEvent::MessagePinned { at, .. }
+        | WsEvent::MessageUnpinned { at, .. }
+        | WsEvent::VoiceEnded { at, .. }
+        | WsEvent::Typing { at, .. } => scoped(&at.server, &at.channel_id),
         WsEvent::MessageUpdated {
             server,
             channel_id,
             update: _,
             dm_users: _,
-        } => scoped(server, channel_id),
-        WsEvent::MessageDeleted {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            id: _,
-            thread_root_id: _,
-            notice: _,
-        } => scoped(server, channel_id),
-        WsEvent::MessagesDeleted {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            thread_root_id: _,
-            ids: _,
-            created: _,
-            notices: _,
-        } => scoped(server, channel_id),
-        WsEvent::MediaRemoved {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            message_id: _,
-            removed_by_author: _,
-        } => scoped(server, channel_id),
-        WsEvent::EmbedsResolved {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            message_id: _,
-            embeds: _,
-        } => scoped(server, channel_id),
-        WsEvent::EmbedsRemoved {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            message_id: _,
-            ord: _,
-            banner: _,
-        } => scoped(server, channel_id),
-        WsEvent::ReactionAdded {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            message_id: _,
-            thread_root_id: _,
-            line: _,
-            emoji: _,
-            username: _,
-            count: _,
-        }
-        | WsEvent::ReactionRemoved {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            message_id: _,
-            thread_root_id: _,
-            line: _,
-            emoji: _,
-            username: _,
-            count: _,
-        }
-        | WsEvent::PollUpdated {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            message_id: _,
-            thread_root_id: _,
-            created_at: _,
-            poll: _,
-        } => scoped(server, channel_id),
-        WsEvent::MessagePinned {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            message_id: _,
-            pinned_at: _,
-            pinned_by: _,
-        }
-        | WsEvent::MessageUnpinned {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            message_id: _,
         } => scoped(server, channel_id),
         WsEvent::FollowsChanged {
             server,
@@ -156,17 +101,6 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             camera: _,
             screen: _,
         } => in_channel(server, *channel_id),
-        WsEvent::VoiceEnded {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            reason: _,
-        } => scoped(server, channel_id),
-        WsEvent::Typing {
-            at: crate::ws::At { server, channel_id, dm_id: _, dm_users: _ },
-            scope: _,
-            username: _,
-            display_name: _,
-            until: _,
-        } => scoped(server, channel_id),
         WsEvent::ChannelDeleted { .. } => Audience::Routed,
         WsEvent::ServerCreated { .. } => Audience::Routed,
         WsEvent::ServerRenamed { .. } => Audience::Routed,

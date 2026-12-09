@@ -110,85 +110,21 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             message: _,
         }
         | WsEvent::RoomUpdated { publication } => to(vec![Target::Room(publication)]),
-        WsEvent::Message {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message: _,
-        }
-        | WsEvent::MessageDeleted {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            id: _,
-            thread_root_id: _,
-            notice: _,
-        }
-        | WsEvent::MessagesDeleted {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            thread_root_id: _,
-            ids: _,
-            created: _,
-            notices: _,
-        }
-        | WsEvent::MediaRemoved {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            removed_by_author: _,
-        }
-        | WsEvent::EmbedsResolved {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            embeds: _,
-        }
-        | WsEvent::EmbedsRemoved {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            ord: _,
-            banner: _,
-        }
-        | WsEvent::ReactionAdded {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            thread_root_id: _,
-            line: _,
-            emoji: _,
-            username: _,
-            count: _,
-        }
-        | WsEvent::ReactionRemoved {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            thread_root_id: _,
-            line: _,
-            emoji: _,
-            username: _,
-            count: _,
-        }
-        | WsEvent::PollUpdated {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            thread_root_id: _,
-            created_at: _,
-            poll: _,
-        }
-        | WsEvent::MessagePinned {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            pinned_at: _,
-            pinned_by: _,
-        }
-        | WsEvent::MessageUnpinned {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-        }
-        | WsEvent::VoiceEnded {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            reason: _,
-        }
-        | WsEvent::Typing {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            scope: _,
-            username: _,
-            display_name: _,
-            until: _,
-        } => to(scoped(server, dm_users)),
+        WsEvent::Message { at, .. }
+        | WsEvent::MessageDeleted { at, .. }
+        | WsEvent::MessagesDeleted { at, .. }
+        | WsEvent::MediaRemoved { at, .. }
+        | WsEvent::EmbedsResolved { at, .. }
+        | WsEvent::EmbedsRemoved { at, .. }
+        | WsEvent::ReactionAdded { at, .. }
+        | WsEvent::ReactionRemoved { at, .. }
+        | WsEvent::PollUpdated { at, .. }
+        | WsEvent::MessagePinned { at, .. }
+        | WsEvent::MessageUnpinned { at, .. }
+        | WsEvent::VoiceEnded { at, .. }
+        | WsEvent::Typing { at, .. }
+        | WsEvent::E2eeAnnotation { at, .. }
+        | WsEvent::E2eeAnnotationRemoved { at, .. } => to(scoped(&at.server, &at.dm_users)),
         WsEvent::MessageUpdated {
             server: Some(server),
             channel_id: _,
@@ -540,16 +476,6 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             targets.extend(users(peers));
             to(targets)
         }
-        WsEvent::E2eeAnnotation {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            annotation: _,
-        }
-        | WsEvent::E2eeAnnotationRemoved {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            id: _,
-        } => to(scoped(server, dm_users)),
         WsEvent::E2eeHandshake {
             group: _,
             id: _,
