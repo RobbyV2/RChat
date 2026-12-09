@@ -186,8 +186,8 @@ impl SendReq {
 /// this metadata, never the file.
 #[derive(Deserialize, ToSchema)]
 pub struct P2pAttachment {
-    /// File name shown to recipients. In server channels it is checked by the profanity filter
-    /// when that is enabled for file names.
+    /// File name shown to recipients, stored like an upload's: path parts, control and bidi
+    /// override characters dropped, at most 255 bytes. The profanity filter does not read it.
     #[schema(example = "notes.pdf")]
     filename: String,
     /// File size in bytes, from 0 to 2^53 - 1. There is no other size limit: the bytes never
@@ -1484,7 +1484,7 @@ async fn p2p_media(
     }
     Ok(MediaRef {
         id: p2p_id,
-        filename,
+        filename: crate::api::media::clean_filename(&filename),
         kind: MediaKind::P2p,
         hoster: Some(user.username.clone()),
         expires_at: expires_in_seconds.map(|s| now().saturating_add(s)),

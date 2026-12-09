@@ -17,6 +17,7 @@ use super::{
 use crate::api::access::{P2pKept, not_found, p2p_owned};
 use crate::api::budget::slow_down;
 use crate::api::features::Feature;
+use crate::api::rare::{self, Rare};
 use crate::api::rich_embeds::{Cards, RichEmbed};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Settings, media, ok, seal};
 use crate::crypt::copies::{self, HOOK_POSTS};
@@ -195,7 +196,7 @@ pub(crate) async fn list_hooks(
 /// dropped. The room's own records name the device identity that signs its posts; this instance
 /// only keeps the URL and the posts that wait. At most `P2P_HOOKS_PER_ACCOUNT` per account.
 /// Answers 404 while `p2p` or `incoming_webhooks` is off. Strict rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/p2p/hooks", tag = "Webhooks", request_body = NewP2pHook, responses((status = 200, description = "The webhook with its token", body = P2pHookSecret), (status = 400, description = "`Invalid identity key`, `Invalid room` or `Invalid webhook id`, or past the webhooks an account may keep (reason `limit`)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the `p2p` or `incoming_webhooks` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/p2p/hooks", tag = "Webhooks", request_body = NewP2pHook, responses((status = 200, description = "The webhook with its token", body = P2pHookSecret), (status = 400, description = "`Invalid identity key`, `Invalid room` or `Invalid webhook id`, or past the webhooks an account may keep (reason `limit`)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the `p2p` or `incoming_webhooks` switch is off", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn create_hook(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -213,6 +214,7 @@ pub(crate) async fn create_hook(
     if !id_like(&hook) {
         return Err(ApiError::invalid("Invalid webhook id", "hook"));
     }
+    rare::take(&state, Rare::Webhook, Some(&user))?;
     let token = new_token();
     let hash = token_hash(&pepper(db).await?, &token);
     let t = state.clock.unix();
@@ -262,7 +264,7 @@ pub(crate) async fn create_hook(
 /// Makes a new URL for your webhook `id`: the old one stops working right away. Posts that
 /// already wait stay. Someone else's webhook and one that does not exist get the same 404, as
 /// while `p2p` or `incoming_webhooks` is off. Strict rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/p2p/hooks/{id}/token", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), responses((status = 200, description = "The webhook with its new token", body = P2pHookSecret), (status = 400, description = "Non-numeric id (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` or `incoming_webhooks` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/p2p/hooks/{id}/token", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), responses((status = 200, description = "The webhook with its new token", body = P2pHookSecret), (status = 400, description = "Non-numeric id (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` or `incoming_webhooks` switch is off", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn reset_hook_token(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -271,6 +273,7 @@ pub(crate) async fn reset_hook_token(
     let db = &state.db;
     hooks_on(db).await?;
     let owned = p2p_owned(db, &user, P2pKept::Hook, id).await?;
+    rare::take(&state, Rare::Webhook, Some(&user))?;
     let token = new_token();
     let hash = token_hash(&pepper(db).await?, &token);
     store::set_token(db, &owned, &hash).await?;

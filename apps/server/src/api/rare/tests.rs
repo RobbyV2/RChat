@@ -29,6 +29,8 @@ use crate::api::reauth::{AuthedSession, Session};
 use crate::api::recovery::{challenge, recover, remove_phrase, set_phrase};
 use crate::api::servers::{create_server, delete_server, server_available, update_server};
 use crate::api::test_util::{PHRASE_KEY, done, mem_user, temp_state};
+use crate::api::webhooks::p2p::{create_hook, reset_hook_token};
+use crate::api::webhooks::p2p_out::{create_out_hook, reset_out_secret, test_out_hook};
 use crate::api::webhooks::{
     create_outgoing, create_webhook, reset_secret, reset_token, test_outgoing,
 };
@@ -210,6 +212,23 @@ async fn hooks_of(db: &Db, owner: &str, server: &str, channel: i64) -> (i64, i64
     (incoming, outgoing)
 }
 
+/// A P2P room webhook of `owner` each way, signed by the identity `ik`.
+async fn p2p_hooks_of(db: &Db, owner: &str, ik: &str) -> (i64, i64) {
+    let incoming = id(
+        db,
+        "INSERT INTO p2p_hooks(username, ik, room, hook, token_hash, created_at) VALUES($1, $2, 'room', 'in', 'x', 0) RETURNING id",
+        &[owner, ik],
+    )
+    .await;
+    let outgoing = id(
+        db,
+        "INSERT INTO p2p_out_hooks(username, ik, room, hook, url, events, secret, created_at) VALUES($1, $2, 'room', 'out', 'https://198.51.100.7/hook', 'message.created', 'whsec_test', 0) RETURNING id",
+        &[owner, ik],
+    )
+    .await;
+    (incoming, outgoing)
+}
+
 async fn quiet(db: &Db) {
     exec(
         db,
@@ -247,6 +266,11 @@ enum Route {
     NewOutgoing,
     OutgoingSecret,
     OutgoingTest,
+    P2pHook,
+    P2pHookToken,
+    P2pOut,
+    P2pOutSecret,
+    P2pOutTest,
     ConfigLink,
     P2pBackup,
     P2pIdentity,
@@ -254,7 +278,7 @@ enum Route {
 }
 
 impl Route {
-    const ALL: [Route; 24] = [
+    const ALL: [Route; 29] = [
         Route::DisplayName,
         Route::ServerName,
         Route::SignUp,
@@ -275,6 +299,11 @@ impl Route {
         Route::NewOutgoing,
         Route::OutgoingSecret,
         Route::OutgoingTest,
+        Route::P2pHook,
+        Route::P2pHookToken,
+        Route::P2pOut,
+        Route::P2pOutSecret,
+        Route::P2pOutTest,
         Route::ConfigLink,
         Route::P2pBackup,
         Route::P2pIdentity,
@@ -328,6 +357,11 @@ impl Route {
                 "post",
                 "/api/v1/servers/{name}/outgoing_webhooks/{id}/test",
             ),
+            Route::P2pHook => (Rare::Webhook, "post", "/api/v1/p2p/hooks"),
+            Route::P2pHookToken => (Rare::Webhook, "post", "/api/v1/p2p/hooks/{id}/token"),
+            Route::P2pOut => (Rare::Webhook, "post", "/api/v1/p2p/out_hooks"),
+            Route::P2pOutSecret => (Rare::Webhook, "post", "/api/v1/p2p/out_hooks/{id}/secret"),
+            Route::P2pOutTest => (Rare::Webhook, "post", "/api/v1/p2p/out_hooks/{id}/test"),
             Route::ConfigLink => (Rare::ConfigLink, "post", "/api/v1/config_shares"),
             Route::P2pBackup => (Rare::P2pBackup, "put", "/api/v1/me/p2p_backup/{ik}"),
             Route::P2pIdentity => (Rare::P2pIdentity, "put", "/api/v1/me/p2p_identity/{ik}"),
@@ -495,6 +529,35 @@ impl Route {
             Route::OutgoingTest => {
                 answer(test_outgoing(state(), me(), Path((server, place.outgoing))).await)
             }
+            Route::P2pHook => answer(
+                create_hook(
+                    state(),
+                    me(),
+                    body(json!({ "ik": ik(i as u8 + 1), "room": "room", "hook": format!("h{n}") })),
+                )
+                .await,
+            ),
+            Route::P2pHookToken => {
+                answer(reset_hook_token(state(), me(), Path(place.p2p_hook)).await)
+            }
+            Route::P2pOut => answer(
+                create_out_hook(
+                    state(),
+                    me(),
+                    body(json!({
+                        "ik": ik(i as u8 + 1),
+                        "room": "room",
+                        "hook": format!("o{n}"),
+                        "url": "https://198.51.100.7/hook",
+                        "events": ["message.created"],
+                    })),
+                )
+                .await,
+            ),
+            Route::P2pOutSecret => {
+                answer(reset_out_secret(state(), me(), Path(place.p2p_out)).await)
+            }
+            Route::P2pOutTest => answer(test_out_hook(state(), me(), Path(place.p2p_out)).await),
             Route::ConfigLink => answer(
                 create_share(
                     state(),
@@ -541,6 +604,8 @@ struct Place {
     channel: i64,
     incoming: i64,
     outgoing: i64,
+    p2p_hook: i64,
+    p2p_out: i64,
 }
 
 struct World {
@@ -596,10 +661,13 @@ async fn world(tag: &str, per_hour: u32, per_day: u32) -> World {
             own_server(db, &who, &format!("{server}x{n}")).await;
         }
         let (incoming, outgoing) = hooks_of(db, &who, &server, channel).await;
+        let (p2p_hook, p2p_out) = p2p_hooks_of(db, &who, &ik(i as u8 + 1)).await;
         places.push(Place {
             channel,
             incoming,
             outgoing,
+            p2p_hook,
+            p2p_out,
         });
     }
     exec(db, "UPDATE servers SET password_hash = 'set'").await;

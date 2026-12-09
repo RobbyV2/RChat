@@ -428,3 +428,37 @@ async fn waiting_deliveries_and_secrets_are_sealed_and_sent() {
         temp.done(state).await;
     }
 }
+
+#[tokio::test]
+async fn unknown_events_are_skipped_and_hand_overs_are_capped() {
+    let (state, path) = temp_state("p2p_out_cap").await;
+    let state = state.with_limits(std::sync::Arc::new(crate::limits::Limits {
+        p2p_out_events_per_minute: 3,
+        ..Default::default()
+    }));
+    people(&state).await;
+    switch_on(&state.db).await;
+    let id = create(&state, "alice", HOOK, &["message.created"])
+        .await
+        .expect("made")
+        .webhook
+        .id;
+    let newer = json!({"id": "n1", "type": "thread.created", "thread": {"id": "t"}});
+    assert_eq!(
+        push(&state, "alice", id, vec![newer, said("m1", "hi")]).await,
+        Ok(1),
+        "a type this instance does not know is skipped, the rest is queued"
+    );
+    assert_eq!(
+        push(&state, "alice", id, vec![said("m2", "x")]).await,
+        Ok(1)
+    );
+    assert_eq!(
+        push(&state, "alice", id, vec![said("m3", "x")])
+            .await
+            .map_err(|e| e.0),
+        Err(StatusCode::TOO_MANY_REQUESTS),
+        "past P2P_OUT_EVENTS_PER_MINUTE"
+    );
+    done(state, path).await;
+}

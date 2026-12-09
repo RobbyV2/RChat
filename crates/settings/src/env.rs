@@ -859,6 +859,10 @@ pub const BLOCKS: &[&[Line]] = &[
         n("# Outgoing webhooks of P2P servers one account can keep here, 1 to 10000."),
         shown(&P2P_OUT_HOOKS_PER_ACCOUNT.setting, "50"),
         n(
+            "# Events one account may hand over for its outgoing P2P webhooks per minute, 1 to 100000.",
+        ),
+        shown(&P2P_OUT_EVENTS_PER_MINUTE.setting, "120"),
+        n(
             r##"# P2P device limits as JSON in single quotes: "local." and a name from assets/p2p_limits.json, to a number in its range, for example '{"local.gossip.perRoom": 16}'. Devices read them when P2P starts."##,
         ),
         n(

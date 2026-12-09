@@ -312,6 +312,7 @@ pub struct Limits {
     pub p2p_hook_post_hours: i64,
     pub p2p_hook_post_bytes: i64,
     pub p2p_out_hooks_per_account: i64,
+    pub p2p_out_events_per_minute: u32,
     pub scheduled_per_account: i64,
     pub server_members_max: i64,
     pub signups_per_network_per_day: u32,
@@ -642,6 +643,7 @@ impl Limits {
             p2p_hook_post_hours: e.get(&st::P2P_HOOK_POST_HOURS)?,
             p2p_hook_post_bytes: e.get(&st::P2P_HOOK_POST_BYTES)?,
             p2p_out_hooks_per_account: e.get(&st::P2P_OUT_HOOKS_PER_ACCOUNT)?,
+            p2p_out_events_per_minute: e.get(&st::P2P_OUT_EVENTS_PER_MINUTE)?,
             scheduled_per_account: e.get(&st::SCHEDULED_PER_ACCOUNT)?,
             server_members_max: e.get(&st::SERVER_MEMBERS_MAX)?,
             signups_per_network_per_day: e.get(&st::SIGNUPS_PER_NETWORK_PER_DAY)?,
@@ -849,6 +851,7 @@ impl Limits {
             p2p_hook_post_hours,
             p2p_hook_post_bytes,
             p2p_out_hooks_per_account,
+            p2p_out_events_per_minute,
             scheduled_per_account,
             server_members_max,
             signups_per_network_per_day,
@@ -1375,6 +1378,10 @@ impl Limits {
                 set(p2p_out_hooks_per_account),
             ),
             (
+                &st::P2P_OUT_EVENTS_PER_MINUTE.setting,
+                set(p2p_out_events_per_minute),
+            ),
+            (
                 &st::SCHEDULED_PER_ACCOUNT.setting,
                 set(scheduled_per_account),
             ),
@@ -1786,7 +1793,7 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 194);
+        assert_eq!(ranges().len(), 195);
         for (name, lo, hi) in ranges() {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];

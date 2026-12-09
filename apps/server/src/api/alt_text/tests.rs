@@ -481,3 +481,40 @@ async fn a_description_in_an_encrypted_place_is_kept_in_its_record() {
         temp.done(state).await;
     }
 }
+
+#[tokio::test]
+async fn a_p2p_file_is_named_like_an_upload() {
+    for (state, temp) in each_db("p2p_file_name").await {
+        let db = &state.db;
+        let cid = general(db).await;
+        NewUser::plain("alice").add(db).await;
+        add_member(db, "rchat", "alice", 0, 0, 1).await;
+        let named = |name: &str, id: &str| {
+            let mut body = picture(id, None);
+            body["p2p"]["filename"] = json!(name);
+            body
+        };
+        let spoofed = send(
+            &state,
+            cid,
+            "alice",
+            named("../invoice\u{202e}fdp.exe\u{0007}", &"ab".repeat(16)),
+        )
+        .await
+        .expect("send");
+        let name = |m: &Message| m.media.as_ref().map(|media| media.filename.clone());
+        assert_eq!(name(&spoofed).as_deref(), Some("invoicefdp.exe"));
+        let long = send(
+            &state,
+            cid,
+            "alice",
+            named(&format!("{}.txt", "a".repeat(100_000)), &"cd".repeat(16)),
+        )
+        .await
+        .expect("send");
+        let kept = name(&long).expect("name");
+        assert_eq!(kept.len(), crate::api::media::FILENAME_MAX);
+        assert!(kept.ends_with(".txt"));
+        temp.done(state).await;
+    }
+}

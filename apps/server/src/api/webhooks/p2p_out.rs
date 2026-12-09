@@ -16,6 +16,7 @@ use super::{
 };
 use crate::api::access::{P2pKept, not_found, p2p_owned};
 use crate::api::features::Feature;
+use crate::api::rare::{self, Rare};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Settings, ok, seal};
 use crate::crypt::copies::{self, OUT_DELIVERIES};
 use crate::crypt::secrets::{OUT_HOOK_COLUMN, OUT_HOOK_TABLE, Sealer, open_or};
@@ -27,6 +28,11 @@ use crate::net_guard::Policy;
 use crate::state::AppState;
 use rchat_content::hooks::{Data, data, known_event};
 use rchat_settings::features::OutgoingWebhooks;
+
+/// Events each account handed over for its outgoing P2P webhooks lately
+/// (`P2P_OUT_EVENTS_PER_MINUTE`), across copies when the instance has Redis.
+static OUT_EVENTS: std::sync::LazyLock<crate::limits::shared::Rate> =
+    std::sync::LazyLock::new(|| crate::limits::shared::Rate::new("p2p_out_events", 100_000));
 
 /// Events one call hands over.
 pub const EVENTS_MAX: usize = 50;
@@ -295,7 +301,7 @@ pub(crate) async fn list_out_hooks(
 /// and a new secret, and its waiting deliveries are dropped. Only while the instance allows
 /// outgoing webhooks. At most `P2P_OUT_HOOKS_PER_ACCOUNT` per account. Returns the signing
 /// secret once. Answers 404 while `p2p` is off. Strict rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/p2p/out_hooks", tag = "Webhooks", request_body = NewP2pOut, responses((status = 200, description = "The webhook with its secret", body = P2pOutSecret), (status = 400, description = "`Invalid identity key`, `Invalid room` or `Invalid webhook id`, invalid events or URL (`URL must use https`, `Address not allowed`, `Port not allowed`), or past the webhooks an account may keep (reason `limit`)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`Outgoing webhooks are turned off on this instance`", body = ApiErrorBody), (status = 404, description = "`Not found`: the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/p2p/out_hooks", tag = "Webhooks", request_body = NewP2pOut, responses((status = 200, description = "The webhook with its secret", body = P2pOutSecret), (status = 400, description = "`Invalid identity key`, `Invalid room` or `Invalid webhook id`, invalid events or URL (`URL must use https`, `Address not allowed`, `Port not allowed`), or past the webhooks an account may keep (reason `limit`)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`Outgoing webhooks are turned off on this instance`", body = ApiErrorBody), (status = 404, description = "`Not found`: the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn create_out_hook(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -321,6 +327,7 @@ pub(crate) async fn create_out_hook(
     }
     let events = check_events(&events)?;
     let url = check_url(&url).await?;
+    rare::take(&state, Rare::Webhook, Some(&user))?;
     let secret = new_secret();
     let sealer = Sealer::of(db).await?;
     let stored = match sealer.seals() {
@@ -403,7 +410,7 @@ pub(crate) async fn update_out_hook(
 /// Makes a new signing secret for your webhook `id`, returned once; deliveries are signed with
 /// it from now on. Someone else's webhook and one that does not exist get the same 404. Strict
 /// rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/p2p/out_hooks/{id}/secret", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), responses((status = 200, description = "The webhook with its new secret", body = P2pOutSecret), (status = 400, description = "Non-numeric id (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/p2p/out_hooks/{id}/secret", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), responses((status = 200, description = "The webhook with its new secret", body = P2pOutSecret), (status = 400, description = "Non-numeric id (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn reset_out_secret(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -412,6 +419,7 @@ pub(crate) async fn reset_out_secret(
     let db = &state.db;
     p2p_on(&Settings::cached(db).await)?;
     let owned = p2p_owned(db, &user, P2pKept::OutHook, id).await?;
+    rare::take(&state, Rare::Webhook, Some(&user))?;
     let secret = new_secret();
     let sealer = Sealer::of(db).await?;
     let record = sealer.seal(
@@ -522,7 +530,7 @@ async fn queue(
 /// Queues a `ping` event to your webhook `id` right away, to check the URL and the signature.
 /// Only while the instance allows outgoing webhooks and the webhook is on. Someone else's
 /// webhook and one that does not exist get the same 404. Strict rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/p2p/out_hooks/{id}/test", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), responses((status = 200, description = "Queued", body = OkResp), (status = 400, description = "Non-numeric id (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`Outgoing webhooks are turned off on this instance`, or `This webhook is off`", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/p2p/out_hooks/{id}/test", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), responses((status = 200, description = "Queued", body = OkResp), (status = 400, description = "Non-numeric id (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`Outgoing webhooks are turned off on this instance`, or `This webhook is off`", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn test_out_hook(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -537,6 +545,7 @@ pub(crate) async fn test_out_hook(
             "This webhook is off",
         ));
     }
+    rare::take(&state, Rare::Webhook, Some(&user))?;
     let ping: Data<(), (), ()> = Data::Ping {
         webhook_id: owned.id(),
     };
@@ -567,8 +576,9 @@ fn room_id(id: Option<String>, field: &'static str) -> Result<String, ApiError> 
         .ok_or_else(|| ApiError::invalid("This event needs a valid id", field))
 }
 
-/// The event as its delivery tells it, read once from what the device sent.
-fn told(event: P2pOutEvent) -> Result<(&'static str, serde_json::Value), ApiError> {
+/// The event as its delivery tells it, read once from what the device sent: `None` for a type
+/// this instance does not know.
+fn told(event: P2pOutEvent) -> Result<Option<(&'static str, serde_json::Value)>, ApiError> {
     type Built = Data<P2pOutMessage, P2pOutUser, String>;
     let P2pOutEvent {
         id: _,
@@ -584,9 +594,12 @@ fn told(event: P2pOutEvent) -> Result<(&'static str, serde_json::Value), ApiErro
         kicked,
         banned,
     } = event;
-    let name = known_event(&kind)
-        .filter(|name| *name != "ping")
-        .ok_or_else(|| ApiError::invalid("Unknown event", "type"))?;
+    let Some(name) = known_event(&kind) else {
+        return Ok(None);
+    };
+    if name == "ping" {
+        return Err(ApiError::invalid("A device can't hand over a ping", "type"));
+    }
     let thread = match thread_root_id {
         Some(root) => Some(room_id(Some(root), "thread_root_id")?),
         None => None,
@@ -642,18 +655,19 @@ fn told(event: P2pOutEvent) -> Result<(&'static str, serde_json::Value), ApiErro
             }
         }
     };
-    Ok((name, data(&built)))
+    Ok(Some((name, data(&built))))
 }
 
 /// Hand over events of a P2P room
 ///
 /// A device of yours hands over what happened in the room of your webhook `id`, at most 50
-/// events a call. Each is queued once per event id when the webhook subscribes to its type, and
-/// delivered like a server's event with the room id as `server`. The text is not filtered: this
-/// instance can't moderate P2P rooms. Only while the instance allows outgoing webhooks; events
-/// for a webhook that is off are dropped. Someone else's webhook and one that does not exist get
-/// the same 404. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/p2p/out_hooks/{id}/events", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), request_body = P2pOutEvents, responses((status = 200, description = "How many were queued", body = P2pOutQueued), (status = 400, description = "More than 50 events (`At most 50 events at a time`), an unknown `type`, or an event without the fields its type needs", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`Outgoing webhooks are turned off on this instance`", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+/// events a call and `P2P_OUT_EVENTS_PER_MINUTE` a minute for all your webhooks. Each is queued
+/// once per event id when the webhook subscribes to its type, and delivered like a server's
+/// event with the room id as `server`; an event of a type this instance does not know is
+/// skipped. The text is not filtered: this instance can't moderate P2P rooms. Only while the
+/// instance allows outgoing webhooks; events for a webhook that is off are dropped. Someone
+/// else's webhook and one that does not exist get the same 404. General rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/p2p/out_hooks/{id}/events", tag = "Webhooks", params(("id" = i64, Path, description = "Webhook id")), request_body = P2pOutEvents, responses((status = 200, description = "How many were queued", body = P2pOutQueued), (status = 400, description = "More than 50 events (`At most 50 events at a time`), a `ping`, or an event without the fields its type needs", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`Outgoing webhooks are turned off on this instance`", body = ApiErrorBody), (status = 404, description = "`Not found`: no such webhook of yours, or the `p2p` switch is off", body = ApiErrorBody), (status = 429, description = "`Too many webhook events. Try again later.` (JSON, reason `rate`, with `Retry-After`): past `P2P_OUT_EVENTS_PER_MINUTE`. Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn push_out_events(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -666,14 +680,29 @@ pub(crate) async fn push_out_events(
     if pushed.events.len() > EVENTS_MAX {
         return Err(ApiError::invalid("At most 50 events at a time", "events"));
     }
+    let policy = crate::limits::bucket::Policy::Window {
+        limit: state.limits.p2p_out_events_per_minute,
+        window: std::time::Duration::from_secs(60),
+    };
+    if let Err(wait) = OUT_EVENTS
+        .take(&state, &user.username, policy, pushed.events.len() as f64)
+        .await
+    {
+        let secs = wait.as_secs_f64().ceil().max(1.0) as u64;
+        return Err(ApiError::rate(
+            "Too many webhook events. Try again later.",
+            Some(secs),
+        ));
+    }
     let mut ready = Vec::with_capacity(pushed.events.len());
     for event in pushed.events {
         if !id_like(&event.id) {
             return Err(ApiError::invalid("This event needs a valid id", "id"));
         }
         let key = event.id.clone();
-        let (name, payload) = told(event)?;
-        ready.push((key, name, payload));
+        if let Some((name, payload)) = told(event)? {
+            ready.push((key, name, payload));
+        }
     }
     let hook = load(db, owned.id()).await?;
     let mut queued = 0;
