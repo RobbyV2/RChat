@@ -12,8 +12,8 @@ use utoipa::ToSchema;
 use super::Switches;
 use super::p2p::{ID_MAX, P2pHookTarget, id_like, p2p_on};
 use super::{
-    Claimed, Delivery, PAYLOAD_MAX, PEER, Ready, attempt, check_events, check_url, delivery_log,
-    new_secret, sending_on,
+    Claimed, Delivery, Kept, PAYLOAD_MAX, PEER, Ready, attempt, check_events, check_url,
+    delivery_log, new_secret, sending_on,
 };
 use crate::api::access::{P2pKept, not_found, p2p_owned};
 use crate::api::rare::{self, Rare};
@@ -467,27 +467,18 @@ async fn queue(
         true => db.begin_with("BEGIN IMMEDIATE").await?,
         false => db.begin().await?,
     };
-    let sealer = seal::copy_sealer_of(&crate::db::ring(db), &mut tx, seal::Source::Site).await?;
-    let plain = match &sealer {
-        Some(_) => None,
-        None => Some(text.as_str()),
-    };
+    let kept = Kept::of(db, &mut tx, seal::Source::Site, &text).await?;
     let queued = store::out_queue(
         &mut tx,
         hook,
         (event, key),
-        plain,
+        kept.plain(),
         t,
         state.limits.webhook_queue_max,
     )
     .await?;
-    if let (Some(sealer), Some(id)) = (&sealer, queued) {
-        store::out_seal_payload(
-            &mut tx,
-            id,
-            sealer.seal(OUT_DELIVERIES, &id.to_string(), text.as_bytes()),
-        )
-        .await?;
+    if let Some(id) = queued {
+        kept.seal(&mut tx, PEER, OUT_DELIVERIES, id).await?;
     }
     tx.commit().await?;
     Ok(queued.is_some())

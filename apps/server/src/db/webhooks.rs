@@ -594,14 +594,22 @@ pub(crate) async fn queue(
 /// Stores the sealed record of the payload of the delivery `id`.
 pub(crate) async fn seal_payload(
     conn: &mut sqlx::AnyConnection,
+    tables: Tables,
     id: i64,
     record: Vec<u8>,
 ) -> sqlx::Result<()> {
-    sqlx::query("UPDATE webhook_deliveries SET payload_sealed = $1 WHERE id = $2")
-        .bind(record)
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
+    let Tables {
+        deliveries,
+        hooks: _,
+        secret: _,
+    } = tables;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE {deliveries} SET payload_sealed = $1 WHERE id = $2"
+    )))
+    .bind(record)
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 

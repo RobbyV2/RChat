@@ -3099,6 +3099,48 @@ async fn payload(
     Ok(data.map(|d| (event, d)))
 }
 
+/// What a queued delivery of either source keeps of its payload: the text in its row, or a
+/// sealed copy beside the row while the payload's source stores copies sealed.
+pub(super) struct Kept<'a> {
+    sealer: Option<copies::Sealer>,
+    text: &'a str,
+}
+
+impl<'a> Kept<'a> {
+    pub(super) async fn of(
+        db: &Db,
+        conn: &mut sqlx::AnyConnection,
+        source: seal::Source<'_>,
+        text: &'a str,
+    ) -> Result<Self, ApiError> {
+        let sealer = seal::copy_sealer_of(&crate::db::ring(db), conn, source).await?;
+        Ok(Self { sealer, text })
+    }
+
+    /// What the row itself holds: nothing while a sealed copy stands for it.
+    pub(super) fn plain(&self) -> Option<&'a str> {
+        match self.sealer {
+            Some(_) => None,
+            None => Some(self.text),
+        }
+    }
+
+    /// Stores the sealed copy of the queued delivery `id`, where there is one.
+    pub(super) async fn seal(
+        &self,
+        conn: &mut sqlx::AnyConnection,
+        tables: Tables,
+        at: copies::Column,
+        id: i64,
+    ) -> Result<(), ApiError> {
+        if let Some(sealer) = &self.sealer {
+            let record = sealer.seal(at, &id.to_string(), self.text.as_bytes());
+            stored::seal_payload(conn, tables, id, record).await?;
+        }
+        Ok(())
+    }
+}
+
 /// Queues `fact` for `hook`. Only the fact is stored (ids, never content), sealed while its
 /// server stores content sealed.
 async fn queue(state: &AppState, hook: i64, fact: &Fact) -> Result<(), ApiError> {
@@ -3113,27 +3155,19 @@ async fn queue(state: &AppState, hook: i64, fact: &Fact) -> Result<(), ApiError>
         true => db.begin_with("BEGIN IMMEDIATE").await?,
         false => db.begin().await?,
     };
-    let sealer = match &payload {
-        Some(_) => {
-            seal::copy_sealer_of(
-                &crate::db::ring(db),
-                &mut tx,
-                seal::Source::Server(fact.server()),
-            )
-            .await?
+    let kept = match &payload {
+        Some(text) => {
+            let source = seal::Source::Server(fact.server());
+            Some(Kept::of(db, &mut tx, source, text).await?)
         }
         None => None,
-    };
-    let plain = match &sealer {
-        Some(_) => None,
-        None => payload.as_deref(),
     };
     let queued = stored::queue(
         &mut tx,
         hook,
         &stored::NewDelivery {
             event: fact.event(),
-            payload: plain,
+            payload: kept.as_ref().and_then(|kept| kept.plain()),
             status,
             at: t,
             error,
@@ -3142,13 +3176,8 @@ async fn queue(state: &AppState, hook: i64, fact: &Fact) -> Result<(), ApiError>
         },
     )
     .await?;
-    if let (Some(sealer), Some(id), Some(text)) = (&sealer, queued, &payload) {
-        stored::seal_payload(
-            &mut tx,
-            id,
-            sealer.seal(DELIVERIES, &id.to_string(), text.as_bytes()),
-        )
-        .await?;
+    if let (Some(kept), Some(id)) = (&kept, queued) {
+        kept.seal(&mut tx, HOSTED, DELIVERIES, id).await?;
     }
     tx.commit().await?;
     Ok(())

@@ -418,19 +418,6 @@ pub(crate) async fn out_queue(
         .await
 }
 
-/// Stores the sealed record of the payload of the delivery `id`.
-pub(crate) async fn out_seal_payload(
-    conn: &mut sqlx::AnyConnection,
-    id: i64,
-    record: Vec<u8>,
-) -> sqlx::Result<()> {
-    sqlx::query("UPDATE p2p_out_deliveries SET payload_sealed = $1 WHERE id = $2")
-        .bind(record)
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
-    Ok(())
-}
 
 /// The pending delivery `id` with its outgoing webhook.
 pub(crate) async fn out_pending(db: &Db, id: i64) -> sqlx::Result<Option<AnyRow>> {
