@@ -135,22 +135,24 @@ export function Note({ children }: { children: ReactNode }) {
   return <p className="text-xs text-on-surface-variant">{children}</p>
 }
 
-// The buttons that end a dialog: Cancel, then what confirms it (`children`). Cancel waits while
-// the dialog's work runs.
+// The buttons that end a dialog: Cancel, then what confirms it (`children`). While the dialog's
+// work runs, Cancel stops it where it can be stopped (`onStop`) and waits otherwise.
 export function DialogActions({
   onCancel,
+  onStop,
   busy = false,
   size = 'sm',
   children,
 }: {
   onCancel: () => void
+  onStop?: () => void
   busy?: boolean
   size?: 'sm' | 'md'
   children: ReactNode
 }) {
   return (
     <Row gap="sm" justify="end">
-      <Button size={size} onClick={onCancel} disabled={busy}>
+      <Button size={size} onClick={busy && onStop ? onStop : onCancel} disabled={busy && !onStop}>
         Cancel
       </Button>
       {children}

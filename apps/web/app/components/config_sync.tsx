@@ -79,6 +79,7 @@ import { useInstanceLabel } from './instance_badge'
 import { time } from '../lib/platform/time'
 import { exportPersonalNotes, noteBook } from '../lib/personal_notes'
 import { ops } from '../lib/api/gen'
+import { useAction } from './loaded'
 
 // A secret stays covered until pressed, so it never shows by accident: in streamer mode always,
 // and outside it too when `always`. Copy and share buttons next to it still work.
@@ -524,36 +525,27 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
   })
   const [expiry, setExpiry] = useState(EXPIRY_CHOICES[2].seconds)
   const [shown, setShown] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, run: act, fail } = useAction()
   const streamer = useStore(s => s.streamer)
 
   const create = async () => {
-    setBusy(true)
-    setError(null)
-    try {
+    await act(async () => {
       const blob = await encodeConfig(linkDoc(doc))
-      if (blob.length > LINK_MAX) {
-        setError('Too large for a link. Leave out some sections or use the text below')
-        return
-      }
+      if (blob.length > LINK_MAX)
+        throw new Error('Too large for a link. Leave out some sections or use the text below')
       const made = await sendTo(account, ask.call(ops.create_share, { body: { blob, expires_in: expiry } }))
       setShown(made.id)
       source.refresh()
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   const revoke = async (id: string) => {
-    setError(null)
+    fail(null)
     try {
       await sendTo(account, ask.call(ops.delete_share, { path: { id } }))
       if (shown === id) setShown(null)
     } catch (e) {
-      setError(errorText(e))
+      fail(errorText(e))
     }
     source.refresh()
   }

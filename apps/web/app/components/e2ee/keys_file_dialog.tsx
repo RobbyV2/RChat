@@ -13,14 +13,17 @@ import { ready as cryptoReady } from '../../lib/crypto/load'
 import { Cancelled, whileSlow } from '../../lib/p2p/transfer'
 import { sharing } from '../../lib/platform'
 import { time } from '../../lib/platform/time'
-import { errorText } from '../../lib/slices/ctx'
-import { Button, CheckRow } from '../controls'
+import { Button, CheckRow, TextField } from '../controls'
+import { useAction } from '../loaded'
 import { Row, Stack } from '../layout'
 import { PassphrasePair, SlowNote, passPairProblem, type PassPair } from '../passphrase_fields'
-import { Chips, Dialog, FieldError, fieldCls } from '../ui'
+import { Chips, Dialog, DialogActions, DialogDone, FieldError } from '../ui'
 
 // Saving this device's encryption keys to a file under a passphrase, opening such a file again,
 // and forgetting old keys.
+
+// A derivation the person stopped is not an error to show.
+const STOPPED = { ignore: (e: unknown) => e instanceof Cancelled }
 
 // The key derivation runs while the dialog is open; `stop` cancels it.
 const useKdf = () => {
@@ -45,37 +48,24 @@ export function ExportKeys({ onClose }: { onClose: () => void }) {
   const limits = useStore(s => s.e2eeKeysLimits)()
   const [pass, setPass] = useState<PassPair>({ pass: '', again: '' })
   const [withKey, setWithKey] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, run } = useAction()
   const [saved, setSaved] = useState(false)
   const kdf = useKdf()
-  const save = async () => {
-    setBusy(true)
-    setError(null)
-    try {
+  const save = () =>
+    run(async () => {
       const blob = await kdf.run(w => exportKeys(pass.pass, withKey && holdsKey, w))
       if (!sharing().saveBlob(keysFileName(username, time().now()), blob))
         throw new Error('This device can’t save files')
       setSaved(true)
       setPass({ pass: '', again: '' })
-    } catch (e) {
-      if (!(e instanceof Cancelled)) setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
+    }, STOPPED)
   return (
     <Dialog title="Export encryption keys" onClose={onClose} layer="confirm">
       <Stack gap="lg" data-e2ee-export-keys>
         {saved ? (
-          <>
-            <p role="status" className="text-sm text-on-surface">
-              Keys file saved. Keep it and its passphrase somewhere safe.
-            </p>
-            <Row gap="sm" justify="end">
-              <Button onClick={onClose}>Done</Button>
-            </Row>
-          </>
+          <DialogDone onClose={onClose}>
+            Keys file saved. Keep it and its passphrase somewhere safe.
+          </DialogDone>
         ) : (
           <>
             <p className="text-sm text-on-surface">
@@ -88,8 +78,7 @@ export function ExportKeys({ onClose }: { onClose: () => void }) {
             )}
             {kdf.slow}
             <FieldError message={error} />
-            <Row gap="sm" justify="end">
-              <Button onClick={busy ? kdf.stop : onClose}>Cancel</Button>
+            <DialogActions onCancel={onClose} onStop={kdf.stop} busy={busy}>
               <Button
                 variant="filled"
                 onClick={() => void save()}
@@ -98,7 +87,7 @@ export function ExportKeys({ onClose }: { onClose: () => void }) {
               >
                 Export
               </Button>
-            </Row>
+            </DialogActions>
           </>
         )}
       </Stack>
@@ -110,43 +99,28 @@ export function ImportKeys({ onClose }: { onClose: () => void }) {
   const importKeys = useStore(s => s.e2eeImportKeys)
   const [file, setFile] = useState<string | null>(null)
   const [pass, setPass] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, run, fail } = useAction()
   const [done, setDone] = useState<string | null>(null)
   const kdf = useKdf()
   const pick = async () => {
-    setError(null)
+    fail(null)
     const text = await sharing().openFile(KEYS_ACCEPT, KEYS_FILE_MAX, () =>
-      setError('This file is too large')
+      fail('This file is too large')
     )
     if (text !== null) setFile(text)
   }
-  const run = async () => {
-    if (file === null) return
-    setBusy(true)
-    setError(null)
-    try {
+  const open = () =>
+    file !== null &&
+    run(async () => {
       const out = await kdf.run(w => importKeys(file, pass, w))
       setDone(importedText(out))
       setPass('')
-    } catch (e) {
-      if (!(e instanceof Cancelled)) setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
+    }, STOPPED)
   return (
     <Dialog title="Import encryption keys" onClose={onClose} layer="confirm">
       <Stack gap="lg" data-e2ee-import-keys>
         {done ? (
-          <>
-            <p role="status" className="text-sm text-on-surface">
-              {done}
-            </p>
-            <Row gap="sm" justify="end">
-              <Button onClick={onClose}>Done</Button>
-            </Row>
-          </>
+          <DialogDone onClose={onClose}>{done}</DialogDone>
         ) : (
           <>
             <p className="text-sm text-on-surface">
@@ -160,28 +134,27 @@ export function ImportKeys({ onClose }: { onClose: () => void }) {
                 <span className="text-sm text-on-surface-variant">File chosen</span>
               )}
             </Row>
-            <input
+            <TextField
+              label="Passphrase"
+              labelShown={false}
               type="password"
               autoComplete="current-password"
               value={pass}
               onChange={e => setPass(e.target.value)}
               placeholder="Passphrase"
-              aria-label="Passphrase"
-              className={fieldCls}
             />
             {kdf.slow}
             <FieldError message={error} />
-            <Row gap="sm" justify="end">
-              <Button onClick={busy ? kdf.stop : onClose}>Cancel</Button>
+            <DialogActions onCancel={onClose} onStop={kdf.stop} busy={busy}>
               <Button
                 variant="filled"
-                onClick={() => void run()}
+                onClick={() => void open()}
                 disabled={busy || file === null || !pass}
                 busy={busy}
               >
                 Import
               </Button>
-            </Row>
+            </DialogActions>
           </>
         )}
       </Stack>
@@ -192,32 +165,14 @@ export function ImportKeys({ onClose }: { onClose: () => void }) {
 export function ForgetKeys({ onClose }: { onClose: () => void }) {
   const forget = useStore(s => s.e2eeForgetKeys)
   const [age, setAge] = useState<number>(FORGET_AGES[3].secs)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, run } = useAction()
   const [done, setDone] = useState<string | null>(null)
-  const run = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      setDone(forgotText(await forget(age)))
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const forgetNow = () => run(async () => setDone(forgotText(await forget(age))))
   return (
     <Dialog title="Forget old keys" onClose={onClose} layer="confirm">
       <Stack gap="lg" data-e2ee-forget-keys>
         {done ? (
-          <>
-            <p role="status" className="text-sm text-on-surface">
-              {done}
-            </p>
-            <Row gap="sm" justify="end">
-              <Button onClick={onClose}>Done</Button>
-            </Row>
-          </>
+          <DialogDone onClose={onClose}>{done}</DialogDone>
         ) : (
           <>
             <p className="text-sm text-on-surface">
@@ -231,14 +186,11 @@ export function ForgetKeys({ onClose }: { onClose: () => void }) {
               onChange={setAge}
             />
             <FieldError message={error} />
-            <Row gap="sm" justify="end">
-              <Button onClick={onClose} disabled={busy}>
-                Cancel
-              </Button>
-              <Button variant="filled-danger" onClick={() => void run()} disabled={busy}>
+            <DialogActions onCancel={onClose} busy={busy}>
+              <Button variant="filled-danger" onClick={() => void forgetNow()} disabled={busy}>
                 Forget keys
               </Button>
-            </Row>
+            </DialogActions>
           </>
         )}
       </Stack>

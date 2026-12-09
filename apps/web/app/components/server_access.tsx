@@ -71,6 +71,7 @@ import { time } from '../lib/platform/time'
 import { copyText } from '../lib/clipboard'
 import { useCopied } from '../lib/use_copied'
 import { ops } from '../lib/api/gen'
+import { useAction } from './loaded'
 
 const UNTITLED = 'Untitled password'
 
@@ -821,14 +822,11 @@ export function CustomCodeField({
 }) {
   const owner = useAccount()
   const [text, setText] = useState(current ?? '')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { busy, error, run: act, fail } = useAction()
   const checked = text.trim() ? customCode(text) : null
   const update = async (remove: boolean) => {
     if (!remove && (!checked || !('code' in checked))) return
-    setBusy(true)
-    setError(null)
-    try {
+    await act(async () => {
       const result = remove
         ? await sendTo(owner, ask.call(ops.remove_invite_code, { path: { name: server } }))
         : await sendTo(
@@ -837,11 +835,7 @@ export function CustomCodeField({
           )
       setText(result.custom ? result.code : '')
       onChange?.(result)
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    })
   }
   return (
     <Stack gap="xs">
@@ -855,7 +849,7 @@ export function CustomCodeField({
             value={text}
             onChange={e => {
               setText(e.target.value)
-              setError(null)
+              fail(null)
             }}
           />
         </Row>

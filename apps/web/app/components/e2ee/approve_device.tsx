@@ -16,6 +16,7 @@ import { CallConsent } from './call_consent'
 import { BackupOn, PhraseApprove } from './backup'
 import { ExportKeys, ForgetKeys, ImportKeys } from './keys_file_dialog'
 import { PhraseInput } from '../backup_phrase/phrase_input'
+import { useAction } from '../loaded'
 
 const dateOf = (secs: number) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
@@ -186,19 +187,12 @@ function Revoke({ id, label, onClose }: { id: string; label: string | null; onCl
   const openE2ee = useStore(s => s.e2eeDialog)
   const [reason, setReason] = useState<'lost' | 'retired'>('lost')
   const [newKey, setNewKey] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, run: act } = useAction()
   const after = () => (reason === 'lost' && newKey ? openE2ee({ kind: 'new_key' }) : onClose())
   const signed = async () => {
-    setBusy(true)
-    setError(null)
-    try {
+    await act(async () => {
       if ((await revoke(id, reason)) === 'revoked') after()
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    })
   }
   const pick = (value: 'lost' | 'retired', text: string) => (
     <RadioRow
@@ -307,19 +301,12 @@ function NewKey({ onClose }: { onClose: () => void }) {
 function Rename({ id, label, onClose }: { id: string; label: string | null; onClose: () => void }) {
   const rename = useStore(s => s.e2eeRename)
   const [text, setText] = useState(label ?? '')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, run: act } = useAction()
   const save = async () => {
-    setBusy(true)
-    setError(null)
-    try {
+    await act(async () => {
       await rename(id, text)
       onClose()
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    })
   }
   return (
     <Dialog title="Rename device" onClose={onClose} layer="confirm">
