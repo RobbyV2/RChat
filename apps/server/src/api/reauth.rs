@@ -61,7 +61,7 @@ impl FromRequestParts<AppState> for AuthedSession {
 /// How a signed-in user confirms a sensitive change. `Password` holds a text password or the
 /// account's words joined by single spaces.
 pub enum ReAuth {
-    Password(String),
+    Password(crate::secret::Secret),
     Phrase { nonce: String, sig: String },
     FreshSession,
     FreshIdp { provider: String, code: String },
@@ -90,7 +90,8 @@ pub struct IdpCode {
 #[derive(Deserialize, ToSchema)]
 pub struct ReAuthBody {
     /// The account's text password.
-    password: Option<String>,
+    #[schema(value_type = Option<String>)]
+    password: Option<crate::secret::Secret>,
     /// The account's 7 words, in order (case-insensitive).
     words: Option<Vec<String>>,
     /// A backup phrase signature over a fresh challenge. The change says which purpose and
@@ -121,7 +122,8 @@ impl TryFrom<ReAuthBody> for ReAuth {
                     .iter()
                     .map(|w| w.to_lowercase())
                     .collect::<Vec<_>>()
-                    .join(" "),
+                    .join(" ")
+                    .into(),
             )),
             (None, None, Some(PhraseProof { nonce, sig }), false, None) => {
                 Ok(ReAuth::Phrase { nonce, sig })
@@ -344,6 +346,7 @@ pub(crate) async fn check_at(
         ReAuth::Password(secret) => {
             let pace = session_key(token);
             throttle_change(&state.db, &pace, t).await?;
+            let secret = secret.into_inner();
             let secret = match user.password_kind.as_str() {
                 "words" => secret
                     .split_whitespace()
@@ -872,11 +875,11 @@ mod tests {
             }
         }
         assert!(
-            matches!(body(json!({"words": ["A", "b"]})), Ok(ReAuth::Password(p)) if p == "a b")
+            matches!(body(json!({"words": ["A", "b"]})), Ok(ReAuth::Password(p)) if p.expose() == "a b")
         );
         assert!(matches!(
             body(json!({"password": "Pw", "fresh_session": false})),
-            Ok(ReAuth::Password(p)) if p == "Pw"
+            Ok(ReAuth::Password(p)) if p.expose() == "Pw"
         ));
         assert!(matches!(
             body(json!({"phrase": {"nonce": "n", "sig": "s"}})),

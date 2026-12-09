@@ -804,7 +804,7 @@ async fn a_temporary_password_confirms_nothing() {
         created_at,
     };
     for confirm in [
-        ReAuth::Password(issued.temp_password.expose().clone()),
+        ReAuth::Password(issued.temp_password.expose().clone().into()),
         ReAuth::FreshSession,
     ] {
         let refused = check_at(&state, &session, confirm, Purpose::RemovePhrase, now())
