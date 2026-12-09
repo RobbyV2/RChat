@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -65,7 +65,7 @@ static COUNTS: LazyLock<Keyed> = LazyLock::new(|| {
         100_000,
     )
 });
-static RUNNING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+static RUNNING: crate::running::Running = crate::running::Running::new();
 
 pub const TOO_MANY_JOBS: &str = "Too many deletions are running. Wait for one to finish";
 pub const GONE: &str = "These messages are no longer available";
@@ -1133,11 +1133,7 @@ fn running_key(db: &Db, id: i64) -> String {
 /// Forgets which jobs of `db` this process runs, when it closes: a runner that ended with the
 /// server would otherwise keep its job from being picked up again.
 pub(crate) fn forget(db: &Db) {
-    let prefix = format!("{}\n", pool_key(db));
-    RUNNING
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .retain(|key| !key.starts_with(&prefix));
+    RUNNING.forget(&format!("{}\n", pool_key(db)));
 }
 
 /// Batches running at once in this process, over every job.
@@ -1156,13 +1152,9 @@ pub fn spawn_job(state: &AppState, id: i64, reason: Option<String>) {
 
 /// Runs job `id` to its end (or until another runner took it over).
 pub(crate) async fn run_job(state: &AppState, id: i64) {
-    let key = running_key(&state.db, id);
-    {
-        let mut running = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
-        if !running.insert(key.clone()) {
-            return;
-        }
-    }
+    let Some(_entered) = RUNNING.enter(running_key(&state.db, id)) else {
+        return;
+    };
     let mut errors = 0;
     loop {
         let started = tokio::time::Instant::now();
@@ -1196,10 +1188,6 @@ pub(crate) async fn run_job(state: &AppState, id: i64) {
             }
         }
     }
-    RUNNING
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .remove(&key);
 }
 
 async fn fail(state: &AppState, id: i64) -> Result<(), ApiError> {

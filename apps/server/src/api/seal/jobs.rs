@@ -2,8 +2,7 @@
 //! encrypted kept plain from before ("Also encrypt earlier messages"), and the site's own way
 //! back, storing encrypted messages plain again before keys are removed.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use axum::Json;
@@ -412,7 +411,7 @@ pub(crate) async fn list_jobs(
     Ok(Json(out))
 }
 
-static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+static RUNNING: crate::running::Running = crate::running::Running::new();
 
 /// This process, as the runner of the jobs it holds.
 static RUNNER: std::sync::LazyLock<String> =
@@ -461,13 +460,9 @@ pub(crate) async fn resume_jobs(state: &AppState) -> sqlx::Result<()> {
 
 /// Runs job `id` to its end, unless another process runs it. Returns whether this one did.
 pub(crate) async fn run_job(state: &AppState, id: i64) -> bool {
-    let key = running_key(&state.db, id);
-    {
-        let mut running = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
-        if !running.get_or_insert_with(HashSet::new).insert(key.clone()) {
-            return false;
-        }
-    }
+    let Some(_entered) = RUNNING.enter(running_key(&state.db, id)) else {
+        return false;
+    };
     let mut errors = 0;
     let mut ran = false;
     loop {
@@ -498,9 +493,6 @@ pub(crate) async fn run_job(state: &AppState, id: i64) -> bool {
                 break;
             }
         }
-    }
-    if let Some(running) = RUNNING.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
-        running.remove(&key);
     }
     ran
 }

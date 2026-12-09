@@ -5,7 +5,6 @@
 //! again. A retired key is destroyed a day later, and only when no record names it; one that a
 //! record still names retires again and the rotation runs on.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
@@ -272,7 +271,7 @@ async fn plan(db: &Db, purposes: &[Purpose]) -> Result<Rotation, ApiError> {
     Ok(next)
 }
 
-static RUNNING: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+static RUNNING: crate::running::Running = crate::running::Running::new();
 
 /// Runs the rotation in the background unless this process already runs it.
 pub fn spawn(state: &AppState) {
@@ -287,21 +286,10 @@ pub fn spawn(state: &AppState) {
 /// Runs the rotation as far as it goes now: to its end, or until its last pass has to wait.
 /// Answers whether this process ran it.
 pub async fn run(state: &AppState) -> Result<bool, ApiError> {
-    let key = pool_key(&state.db);
-    {
-        let mut running = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
-        if !running
-            .get_or_insert_with(Default::default)
-            .insert(key.clone())
-        {
-            return Ok(false);
-        }
-    }
-    let out = steps(state).await;
-    if let Some(running) = RUNNING.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
-        running.remove(&key);
-    }
-    out.map(|()| true)
+    let Some(_entered) = RUNNING.enter(pool_key(&state.db)) else {
+        return Ok(false);
+    };
+    steps(state).await.map(|()| true)
 }
 
 async fn steps(state: &AppState) -> Result<(), ApiError> {
