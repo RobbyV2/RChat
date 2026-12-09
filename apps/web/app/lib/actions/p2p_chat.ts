@@ -6,15 +6,12 @@ import {
   Copy,
   Download,
   Forward,
-  MessagesSquare,
   Pin,
   RefreshCw,
-  SquareCheck,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { identityScopeKey } from '../p2p/app/host'
-import { chatKey } from '../p2p/app/store'
 import { selectable } from '../selection'
 import { pickingFor } from '../selection_store'
 import { placeShareUrl } from '../message_links'
@@ -564,43 +561,11 @@ export const peerChat = identityActions(identity => {
     },
   ]
 
-  // The palette's Threads list of the open P2P conversation or server channel.
-  const placeActions: Action[] = [
-    {
-      id: 'p2p_select',
-      title: 'Select messages',
-      icon: SquareCheck,
-      scope: 'p2p',
-      keywords: ['bulk', 'delete', 'export'],
-      available: ({ s }) => {
-        const st = identity().useP2p.getState()
-        return !!st.chat && !s.guest && s.selection === null
-      },
-      run: ({ acct }) => {
-        const chat = identity().useP2p.getState().chat
-        if (chat) acct.store.getState().startSelection(listScope(chatKey(chat)))
-      },
-    },
-    {
-      id: 'p2p_threads',
-      title: 'Show threads',
-      icon: MessagesSquare,
-      scope: 'p2p',
-      keywords: ['thread', 'replies'],
-      available: () => {
-        const st = identity().useP2p.getState()
-        return !!st.chat && (st.server !== null ? !!st.chat.ch : st.home)
-      },
-      run: () => identity().p2pDm.openThreads(),
-    },
-  ]
-
   const p2pChatActions: Action[] = [
     ...messageActions,
     ...pinLineActions,
     ...callActions,
     ...badgeActions,
-    ...placeActions,
   ]
 
   return {

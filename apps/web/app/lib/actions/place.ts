@@ -66,6 +66,8 @@ import { viewKey } from '../view'
 import { signedIn, username, usernameStep } from './global'
 import { muteStep, muteUntil } from './notify'
 import { railServer, tileOf } from './server'
+import { identityScopeKey } from '../p2p/app/host'
+import { chatKey } from '../p2p/app/store'
 import { serverPings, serverUnread } from '../p2p/alerts'
 import { viewCan } from '../p2p/roles'
 import { P } from '../p2p/state'
@@ -347,6 +349,13 @@ function followPlace(ctx: ActionCtx) {
     ? { place: HostedServer.open(ctx.acct, server), key: String(ch.id), name: ch.name }
     : null
 }
+// The conversation open in the identity shown, while its P2P view covers the hosted one.
+const peerOpen = ({ identity: app }: ActionCtx) => {
+  const st = app?.useP2p.getState()
+  if (!app || !st || !(st.home || st.server) || !app.isCurrent() || !st.chat) return null
+  return { app, st, chat: st.chat }
+}
+
 export const placeActions: Action[] = [
   {
     id: 'channel_follow',
@@ -436,9 +445,14 @@ export const placeActions: Action[] = [
     scope: 'channel',
     icon: SquareCheck,
     keywords: ['bulk', 'delete', 'export'],
-    available: ({ s, list }) => list !== null && s.selection === null,
-    run: ({ acct, list }) => {
-      if (list) acct.store.getState().startSelection(list)
+    available: ctx =>
+      ctx.s.selection === null && (peerOpen(ctx) ? !ctx.s.guest : ctx.list !== null),
+    run: ctx => {
+      const peer = peerOpen(ctx)
+      const list = peer
+        ? identityScopeKey(peer.app.localId, `p2p:${chatKey(peer.chat)}`)
+        : ctx.list
+      if (list) ctx.acct.store.getState().startSelection(list)
     },
   },
   {
@@ -446,8 +460,12 @@ export const placeActions: Action[] = [
     title: 'Show pinned messages',
     scope: 'channel',
     icon: Pin,
-    available: ({ list }) => list !== null,
-    run: ({ acct }) => acct.store.getState().openPins(),
+    available: ctx => peerOpen(ctx) !== null || ctx.list !== null,
+    run: ctx => {
+      const peer = peerOpen(ctx)
+      if (peer) void peer.app.p2pDm.openPins()
+      else ctx.acct.store.getState().openPins()
+    },
   },
   {
     id: 'open_threads',
@@ -455,8 +473,16 @@ export const placeActions: Action[] = [
     scope: 'channel',
     icon: MessagesSquare,
     keywords: ['thread', 'replies'],
-    available: ({ list, channel }) => list !== null && channel?.kind !== 'voice',
-    run: ({ acct }) => acct.store.getState().openThreads(),
+    available: ctx => {
+      const peer = peerOpen(ctx)
+      if (peer) return peer.st.server !== null ? !!peer.chat.ch : peer.st.home
+      return ctx.list !== null && ctx.channel?.kind !== 'voice'
+    },
+    run: ctx => {
+      const peer = peerOpen(ctx)
+      if (peer) peer.app.p2pDm.openThreads()
+      else ctx.acct.store.getState().openThreads()
+    },
   },
   {
     id: 'copy_link_here',

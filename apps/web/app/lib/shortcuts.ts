@@ -74,7 +74,7 @@ export const SHORTCUTS: Shortcut[] = [
     keys: 'Mod+Shift+S',
     action: 'Select messages (on again to stop)',
     where: 'anywhere',
-    acts: ['select', 'p2p_select'],
+    acts: ['select'],
   },
   { keys: 'Mod+Click', action: 'Select or unselect a message', where: 'messages' },
   {
