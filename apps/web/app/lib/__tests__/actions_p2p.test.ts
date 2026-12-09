@@ -1683,3 +1683,15 @@ describe('a guest in the voice of a P2P server', () => {
     expect(labels(onGuest({ ...both, me: null }))).toEqual([])
   })
 })
+
+describe('text only channels', () => {
+  test('a P2P server whose rules have them offers the switch a hosted channel has', () => {
+    state()
+    const plain = server({ perms: P.ManageChannels })
+    expect(labels(onChannel(plain))).not.toContain('Enable text only')
+    const v = server({ perms: P.ManageChannels, textOnlyChannels: true })
+    expect(labels(onChannel(v))).toContain('Enable text only')
+    expect(labels(onChannel(v, { ...TEXT, text_only: true }))).toContain('Disable text only')
+    expect(labels(onChannel(v, VOICE))).not.toContain('Enable text only')
+  })
+})

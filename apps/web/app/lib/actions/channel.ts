@@ -207,7 +207,13 @@ const peerChannel = (app: P2pApp, t: Extract<ActionCtx['target'], { kind: 'p2p_c
     permissions: () => app.p2p.openDialog({ kind: 'perms', room: v.id, ch: ch.id }),
     features: () => app.p2p.openDialog({ kind: 'channel_features', room: v.id, ch: ch.id }),
     label: sensitive => void app.p2pServer.editChannel(v.id, ch.id, { sensitive }),
-    textOnly: null,
+    textOnly:
+      ch.kind === 'text' && v.textOnlyChannels
+        ? {
+            on: ch.text_only === true,
+            set: on => void app.p2pServer.editChannel(v.id, ch.id, { text_only: on }),
+          }
+        : null,
     sync:
       ch.cat !== null && !ch.sync
         ? async ctx => {
