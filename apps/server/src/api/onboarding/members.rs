@@ -815,17 +815,21 @@ pub(crate) async fn put_answers(
     Json(req): Json<AnswersReq>,
 ) -> Result<Json<MyOnboarding>, ApiError> {
     let db = &state.db;
-    let (access, c) = member_in(&state, &user, &name).await?;
+    let (access, _) = member_in(&state, &user, &name).await?;
+    let server = access.name();
+    let now = state.clock.unix();
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let c = config_of(&mut tx, server)
+        .await?
+        .map(|(c, _)| c)
+        .unwrap_or_default();
     let answers = onb::check_answers(&c, &req.answers).map_err(bad_answers)?;
     let application = req
         .application
         .as_ref()
         .map(|a| onb::check_application(&c, a).map_err(bad_answers))
         .transpose()?;
-    let server = access.name();
-    let now = state.clock.unix();
-    let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, server).await?;
     let owner: Option<String> =
         sqlx::query("SELECT owner FROM server_onboarding WHERE server = $1")
             .bind(server)
