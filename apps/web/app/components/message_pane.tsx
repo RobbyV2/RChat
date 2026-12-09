@@ -21,7 +21,6 @@ import { Lock, MessagesSquare, NotebookPen, Search, Users } from 'lucide-react'
 import { newSince } from '../lib/lists'
 import { SELF_DM_TEXT, SELF_DM_TITLE } from '../lib/dm_list'
 import { dayStarts } from '../lib/date_dividers'
-import { escapeMarksRead } from '../lib/follow'
 import { useLive } from '../lib/place/react'
 import { openActionMenu } from '../lib/actions/menu'
 import { ChannelTitle, PaneActions, PaneHeader } from './pane_header'
@@ -52,7 +51,7 @@ import { TicketBar } from './tickets/bar'
 import { ServerCommands } from './server_commands'
 import { CallButtons } from './call_buttons'
 import { useChatScroll, useFocusMessage, useScrollAnchor } from './viewport_height'
-import { useEscape, useOwnServer } from './ui'
+import { useOwnServer } from './ui'
 import { showsUsername } from '../lib/display_name'
 import { groupPadCls } from './grouped_row'
 import { QuickReactions, rowAt } from './reactions'
@@ -75,7 +74,7 @@ import { hostedDmSeal } from '../lib/sealing'
 import { messagePlaces, type GroupPlace } from '../lib/message_groups'
 import { BlockedList } from './blocking'
 import { Row, Stack, Surface } from './layout'
-import { BulkJobBar, Selectable, SelectionBar, useSelectionKeys } from './selection'
+import { BulkJobBar, Selectable, SelectionBar, useChatEscape, useSelectionKeys } from './selection'
 import { ChatWorkNotices } from './own_load'
 import { Button, IconButton, LinkButton } from './controls'
 import { playsOn } from '../lib/motion/play'
@@ -368,7 +367,6 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   const focus = useStore(s => (s.view ? s.focus[viewKey(s.view)] : undefined))
   const menuPings = useStore(allPings)
   useLoadedPeople(messages, me ? [me.username] : NO_NAMES)
-  const askMarkAllRead = useStore(s => s.askMarkAllRead)
   const openSearch = useStore(s => s.openSearch)
   const searchOn = useStore(s => hostedViewSwitches(s).part('message_search') !== null)
   const dmSearch = useStore(s => s.view?.kind === 'dm' && sealedDm(s, s.view.dmId))
@@ -431,15 +429,11 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   useSelectionKeys(scope, [scope, threadScope], threadScope)
   const selecting = useStore(s => scope !== null && s.selection?.scope === scope)
   const wide = useMedia('(min-width: 768px)')
-  useEscape(e => {
-    if (acct.store.getState().selection) {
-      acct.store.getState().exitSelection()
-      return
-    }
-    if (guest || !escapeMarksRead(e)) return
-    if (e.shiftKey) askMarkAllRead(p2pMarkAll?.())
-    else list.dismissUnread()
-  }, 'stage')
+  useChatEscape({
+    canMark: !guest,
+    dismiss: () => list.dismissUnread(),
+    markAll: () => p2pMarkAll?.(),
+  })
 
   const otherBlocked = useStore(s => (dm ? s.blocked[dm.other.username] === true : false))
   const settings = useStore(s => s.settings)

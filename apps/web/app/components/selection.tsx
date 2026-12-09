@@ -1,4 +1,7 @@
 'use client'
+import { useEscape } from './ui'
+import { escapeMarksRead } from '../lib/follow'
+import type { MarkAllExtra } from '../lib/store_types'
 import { OwnLoadNotice } from './own_load'
 import { IconButton, Button, Chip, Tick } from './controls'
 import { useAccount } from '../lib/client/react'
@@ -449,4 +452,25 @@ export function BulkJobBar({ scope }: { scope: string | null }) {
       </Button>
     </Surface>
   )
+}
+
+// Escape in a conversation, hosted or P2P: it ends selecting; otherwise it marks the conversation
+// read, and with Shift everything (`markAll` gives what the other side adds to that).
+export function useChatEscape({
+  canMark,
+  dismiss,
+  markAll,
+}: {
+  canMark: boolean
+  dismiss: () => void
+  markAll: () => MarkAllExtra | undefined
+}) {
+  const acct = useAccount()
+  useEscape(e => {
+    const st = acct.store.getState()
+    if (st.selection) return st.exitSelection()
+    if (!canMark || !escapeMarksRead(e)) return
+    if (e.shiftKey) st.askMarkAllRead(markAll())
+    else dismiss()
+  }, 'stage')
 }

@@ -43,10 +43,8 @@ import { DateDivider } from '../date_divider'
 import { P2pBadge } from './p2p_badge'
 import { Row, Surface } from '../layout'
 import { playsOn } from '../../lib/motion/play'
-import { Selectable, SelectionBar, useSelectionKeys } from '../selection'
+import { Selectable, SelectionBar, useChatEscape, useSelectionKeys } from '../selection'
 import { useMedia } from '../context_menu'
-import { useEscape } from '../ui'
-import { escapeMarksRead } from '../../lib/follow'
 import { threadScope } from '../../lib/p2p/app/store'
 import { RoomOnlyYou } from './only_you'
 import { RuleHiddenRow, RuleHideOffer, useRuleHidden, useSettled, useShown } from './rule_hide'
@@ -157,13 +155,11 @@ function IdentityChatBody(props: ChatBodyProps) {
   useSelectionKeys(scope, [scope, openThread], openThread)
   const selecting = useStore(s => s.selection?.scope === scope)
   const wide = useMedia('(min-width: 768px)')
-  useEscape(e => {
-    const st = acct.store.getState()
-    if (st.selection?.scope === scope) return st.exitSelection()
-    if (!escapeMarksRead(e)) return
-    if (e.shiftKey) st.askMarkAllRead(identity.p2pMarkAll())
-    else list.dismissUnread()
-  }, 'stage')
+  useChatEscape({
+    canMark: true,
+    dismiss: () => list.dismissUnread(),
+    markAll: () => identity.p2pMarkAll(),
+  })
   const ruleHidden = useRuleHidden(identity, chat.room, chat.ch ?? null, messages, me)
   const ruleShown = useShown()
   const newestRow = useMemo((): NewestRow | null => {
