@@ -1,67 +1,13 @@
 // What the site administration page says about the site's encryption keys.
 
 import { jobOf, type PlacedJob } from './sealing'
+import type { AdminEncryption as AdminEncryptionAnswer } from './api/gen'
 import { formatStamp, type FormatOptions } from './timestamps'
 
-export interface AdminDataKey {
-  id: number
-  purpose: string
-  generation: number
-  kek: string
-  state: string
-  held: boolean
-  // A key with that id is set here, but it is not the one that encrypted this data key.
-  mismatch: boolean
-}
+export type { AdminDataKey, RotationView, SecretsReset } from './api/gen'
 
-// The relay or P2P secrets the server made again because the stored ones could not be opened.
-export interface SecretsReset {
-  // Unix seconds.
-  at: number
-  // `relay_secret`, `p2p_secret`.
-  secrets: string[]
-}
-
-export interface AdminEncryption {
-  // Where the root keys come from: `kms`, `operator`, `file` or `none`.
-  source: string
-  // The key service's address and key, when one is set.
-  kms: string | null
-  // `id:fingerprint` of every root key, the one in use first.
-  fingerprints: string[]
-  // `id:fingerprint` of the key file's keys kept to open older data keys while ENCRYPTION_KEYS
-  // replaces the file.
-  kept: string[]
-  key_file: string | null
-  // Whether secrets are sealed with a key kept in the database.
-  database_key: boolean
-  backed_up_at: number | null
-  secrets_reset: SecretsReset | null
-  data_keys: AdminDataKey[]
-  // `ready`, `first_need` (the first switch makes the key), `keys` (no key can be made) or
-  // `updating`.
-  readiness: string
-  needs_backup: boolean
-  required: { on: boolean; pinned: boolean }
-  // Stored records that did not open since this copy of the site started.
-  unreadable: number
-  // Whether "Every copy runs this build" is confirmed; null where nobody has to confirm it.
-  copies_confirmed: boolean | null
-  places: { servers: number; dms: number }
-  // The newest jobs over stored messages, newest first.
-  jobs: PlacedJob[]
-  rotation: RotationView | null
-}
-
-// A data key rotation that runs, or that left records under the old keys.
-export interface RotationView {
-  purposes: string[]
-  done: number
-  steps: number
-  left: number
-  ended: boolean
-  waiting: boolean
-}
+// The newest jobs over stored messages, newest first, each with the place it runs over.
+export type AdminEncryption = Omit<AdminEncryptionAnswer, 'jobs'> & { jobs: PlacedJob[] }
 
 export const BACKUP_WARNING =
   "Back up the key file. Without it, encrypted messages can't be opened."

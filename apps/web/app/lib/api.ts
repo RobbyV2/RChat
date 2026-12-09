@@ -15,6 +15,31 @@ import {
 import type { ArgsOf, CallOptions, Op, ResultOf } from './api/ops'
 import { sendWatched, watchable, type Sent } from './api/watched'
 import type { E2eeSend } from './api/gen'
+import type {
+  LoginReq as LoginRequest,
+  P2pAttachment,
+  PollReq,
+  RegisterReq as RegisterRequest,
+  RolePatch,
+  ScheduleReq,
+  ScheduledPatch,
+} from './api/gen'
+export type {
+  Assertion,
+  BulkDeleteReq,
+  BulkDeleteResp,
+  ConfigShare,
+  LoginReq as LoginRequest,
+  MeUpdated,
+  P2pAttachment,
+  PollOptionReq,
+  PollReq,
+  RegisterReq as RegisterRequest,
+  RolePatch,
+  ScheduleReq,
+  ScheduledPatch,
+  SharedConfig,
+} from './api/gen'
 import { Refused, unavailable } from './refusal'
 import type { Parsed } from './schema'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
@@ -167,9 +192,16 @@ export const isJson = (res: Response) =>
 
 const bodyOf = async <T>(response: Response) => readJson(await response.text()) as T
 
-async function handleResponse<T>(response: Response): Promise<T> {
+// The answer of an operation sent outside `call`, read against the operation's schema.
+async function answered<R>(
+  response: Response,
+  o: Op<never, never, unknown, R, false>
+): Promise<R> {
   if (!response.ok) return failed(response)
-  return bodyOf<T>(response)
+  if (!o.ok) throw new Refused(unavailable('answer', UNREADABLE))
+  const read = o.ok.parse(await bodyOf<unknown>(response))
+  if (!read.ok) throw new Refused(unavailable('answer', UNREADABLE))
+  return read.value
 }
 
 // The answer of `response` read against `schema`, the generated decoder of its type.
@@ -202,30 +234,6 @@ const seg = encodeURIComponent
 export const reasonHeader = (reason?: string): Record<string, string> => {
   const text = reasonOf(reason)
   return text ? { 'X-Audit-Reason': encodeURIComponent(text) } : {}
-}
-
-// Where a scheduled message goes: one of `channel_id`, `dm_id` and `thread_root_id`. `at` in
-// seconds.
-export interface ScheduleReq {
-  channel_id?: number
-  dm_id?: number
-  thread_root_id?: number
-  reply_to?: number
-  mention_reply?: boolean
-  content: string
-  media_id?: string
-  media_spoiler?: boolean
-  media_alt?: string
-  poll?: PollReq
-  embeds?: RichEmbed[]
-  at: number
-}
-
-export interface ScheduledPatch {
-  resume?: boolean
-  content?: string
-  at?: number
-  remove_reply?: boolean
 }
 
 export interface ScheduledQuery {
@@ -312,15 +320,7 @@ export class ApiClient {
         'Confirmation sign-in is unavailable. Go back to sign in with a normal login method.',
         response.status
       )
-    const read = await parsedAnswer(response, decode.ExchangeResp)
-    switch (read.kind) {
-      case 'session':
-        return { ...read, confirmation: read.confirmation ?? undefined }
-      case 'pick_username':
-        return { ...read, reason: read.reason === 'taken' ? 'taken' : 'invalid' }
-      case 'linked':
-        return read
-    }
+    return answered(response, confirmation ? ops.exchange_confirmation : ops.exchange)
   }
 
   // The instance's discovery document, on the unversioned path every version serves. Only a JSON
@@ -337,7 +337,7 @@ export class ApiClient {
       retry: false,
     })
     if (!isJson(res)) throw new ApiError('No instance document', res.status)
-    return handleResponse<InstanceInfo>(res)
+    return answered(res, ops.instance)
   }
 
   // The one place a socket to this instance is opened. Credentials go in its first message,
@@ -657,54 +657,11 @@ export const readStart = async (body: ReadableStream<Uint8Array>, max: number) =
   return { bytes: out.subarray(0, got), cut }
 }
 
-export interface RegisterRequest {
-  username: string
-  password?: string
-  words?: string[]
-  avatar_kind: AvatarKind
-  avatar_color?: string
-}
-
-export interface LoginRequest {
-  username: string
-  password?: string
-  words?: string[]
-}
-
 const cropQuery = (crop: AvatarCrop | null) =>
   crop ? { x: crop.x, y: crop.y, size: crop.size } : {}
 
 const inviteHeaders = (password?: string | null): Record<string, string> =>
   password ? { 'X-Invite-Password': seg(password) } : {}
-
-export interface MeUpdated extends UserRef {
-  banner_color: string | null
-  bio: string | null
-  appear_offline: boolean
-}
-
-export interface ConfigShare {
-  id: string
-  created_at: number
-  expires_at: number
-}
-
-export interface SharedConfig {
-  blob: string
-  expires_at: number
-}
-
-export interface RolePatch {
-  name?: string
-  color?: string
-  perms?: bigint
-  mentionable?: boolean
-  disappear_seconds?: import('./message_timer').TimerSetting
-  // null removes it
-  icon?: string | null
-  hoist?: boolean
-  color_names?: boolean
-}
 
 export interface MemberFilter {
   q?: string
@@ -714,15 +671,6 @@ export interface MemberFilter {
 // One group of the member list: the members of a role shown separately, or `rest` for those in
 // no group.
 export type MemberGroup = number | 'rest'
-
-export interface P2pAttachment {
-  filename: string
-  size: number
-  mime: string
-  sha256?: string
-  p2p_id: string
-  expires_in_seconds?: number
-}
 
 export interface SendOpts {
   media_id?: string
@@ -738,50 +686,6 @@ export interface SendOpts {
   embeds?: RichEmbed[]
   no_previews?: boolean
   e2ee?: E2eeSend
-}
-
-export interface PollOptionReq {
-  text: string
-  emoji?: string | null
-}
-
-export interface BulkDeleteReq {
-  // `c{channel}`, `t{thread root}` or `d{dm}`.
-  scope: string
-  ids?: number[]
-  all?: boolean
-  except?: number[]
-  before?: number
-  after?: number
-  // With `all`: only this author's messages.
-  author?: string
-  dry_run?: boolean
-}
-
-export interface BulkDeleteResp {
-  total: number
-  deletable: number
-  others: number
-  missing: number
-  deleted: number
-  ids: number[]
-  job: BulkJob | null
-  // For `all`: the newest message id counted; send `before: upto + 1` to delete just those.
-  upto?: number | null
-}
-
-export interface PollReq {
-  question: string
-  kind: PollKind
-  options?: PollOptionReq[]
-  anonymous?: boolean
-  show_results?: ShowResults
-  allow_change?: boolean
-  allow_add?: boolean
-  min_choices?: number
-  max_choices?: number
-  scale?: number
-  duration_seconds?: number | null
 }
 
 export interface PageOpts {
@@ -1132,13 +1036,6 @@ export const createApi = (base: string, cookieMode?: RequestCredentials, pace?: 
   return Object.assign(client, endpoints(client))
 }
 
-export interface Assertion {
-  token: string
-  iss: string
-  sub: string
-  expires_at: number
-}
-
 // Your own timeouts end on this device's clock, counted from the seconds left the server sent.
 export const localSummary = (s: ServerSummary, now = time().now()): ServerSummary =>
   s.timed_out_remaining == null
@@ -1148,11 +1045,3 @@ export const localSummary = (s: ServerSummary, now = time().now()): ServerSummar
 const localMe = (me: Me): Me => ({ ...me, servers: me.servers.map(s => localSummary(s)) })
 
 const localAuth = (res: AuthResponse): AuthResponse => ({ ...res, user: localMe(res.user) })
-
-export interface P2pBinding {
-  token: string
-  iss: string
-  sub: string
-  ik: string
-  expires_at: number
-}

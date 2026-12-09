@@ -1,12 +1,10 @@
 import { deviceHandle } from '../push_device_settings'
 import type { ReadMark } from '../lists'
+import type { MobileApplications } from '../api/gen'
 import { inShell, invoke, mobileOs, type Invoke } from './desktop'
 
 type Provider = 'apns' | 'fcm'
-export interface MobileApplications {
-  apns?: string | null
-  fcm?: string | null
-}
+export type { MobileApplications }
 interface Installed {
   provider: Provider
   application: string | null

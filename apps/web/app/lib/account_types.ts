@@ -1,5 +1,11 @@
 // Sign-in and account administration shapes the client keeps besides the API types.
-import type { ServerResult, AuthResp } from './api/gen'
+import type {
+  AuthResp,
+  Confirmation,
+  ExchangeReq,
+  ExchangeResp,
+  ServerResult,
+} from './api/gen'
 
 export type AuthResponse = AuthResp
 
@@ -14,20 +20,6 @@ export interface AccountServer {
   roles: number[]
 }
 
-export interface ProviderConfirmation {
-  provider: string
-  code: string
-  expires_at: number
-}
-
-export interface ExchangeRequest {
-  confirm_as?: string
-  code: string
-  verifier: string
-  username?: string
-}
-
-export type ExchangeResponse =
-  | ({ kind: 'session'; end_session: boolean; confirmation?: ProviderConfirmation } & AuthResponse)
-  | { kind: 'pick_username'; suggestion: string | null; reason: 'taken' | 'invalid' }
-  | { kind: 'linked'; provider: string }
+export type ProviderConfirmation = Confirmation
+export type ExchangeRequest = ExchangeReq
+export type ExchangeResponse = ExchangeResp
