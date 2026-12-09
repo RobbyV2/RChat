@@ -8,7 +8,8 @@ import { isKeyId, liveCerts, peerId } from '../keys'
 import type { Session } from '../session'
 import { chanFactsOf, managesReports, membershipOf } from '../state'
 import { canView } from '../acl/rules'
-import { malformed, unentitled, volume } from '../strike'
+import { malformed, readWith, unentitled, volume } from '../strike'
+import { guarded, obj, str } from '../../schema'
 import type { ServerCtx } from './context'
 import { reportEvent, runEvents } from './triggers'
 import { ServerError } from './types'
@@ -162,23 +163,32 @@ const parseAbout = (x: unknown): ReportAbout | 'unknown' | null => {
   }
 }
 
+const isReportId = (x: unknown): x is string => bytesOf(x, 16) !== null
+
+const reportFrame = obj({
+  room: str(),
+  id: guarded(isReportId, 'a report id'),
+  about: guarded(
+    (x: unknown): x is unknown => parseAbout(x) !== null,
+    'what the report is about'
+  ),
+  reason: str({ max: REASON_MAX }),
+  note: str()
+    .refine(note => Array.from(note).length <= REPORT_NOTE_MAX, 'a shorter note')
+    .optional(),
+})
+
 // A report a member sent us: kept when we handle reports here and it holds together.
 export async function onReport(cx: ServerCtx, m: Message, s: Session) {
   const r = s.remote
-  const room = m.room
-  if (!r || typeof room !== 'string') return s.strike(malformed('room'))
-  if (bytesOf(m.id, 16) === null) return s.strike(malformed('id'))
-  const id = m.id as string
+  const read = readWith(reportFrame, m, 'report')
+  if ('unknown' in read) return
+  if (!r) return s.strike(malformed('room'))
+  if ('strike' in read) return s.strike(read.strike)
+  const { room, id, reason, note } = read.v
   const answer = (ok: boolean) => void s.send({ t: 'greported', room, id, ok }).catch(() => {})
-  const about = parseAbout(m.about)
+  const about = parseAbout(read.v.about)
   if (about === null) return s.strike(malformed('about'))
-  if (typeof m.reason !== 'string' || m.reason.length > REASON_MAX)
-    return s.strike(malformed('reason'))
-  if (
-    m.note !== undefined &&
-    (typeof m.note !== 'string' || Array.from(m.note).length > REPORT_NOTE_MAX)
-  )
-    return s.strike(malformed('note'))
   const n = (sessionCounts.get(s) ?? 0) + 1
   sessionCounts.set(s, n)
   if (n > PER_SESSION) return s.strike(volume('report'))
@@ -205,8 +215,8 @@ export async function onReport(cx: ServerCtx, m: Message, s: Session) {
     from: r.ik,
     at: cx.clock.now(),
     form: formOf(about),
-    reason: m.reason,
-    note: typeof m.note === 'string' ? m.note : '',
+    reason,
+    note: note ?? '',
     about,
     ...(ev ? { ev } : {}),
     status: 'open',
@@ -216,7 +226,7 @@ export async function onReport(cx: ServerCtx, m: Message, s: Session) {
   answer(true)
   cx.reportsChanged(room)
   void runEvents(cx, room, look =>
-    Promise.resolve([reportEvent(look, id, r.ik, m.reason as string, rec.at)])
+    Promise.resolve([reportEvent(look, id, r.ik, reason, rec.at)])
   ).catch(() => {})
 }
 
