@@ -1,5 +1,5 @@
 'use client'
-import { Banner, BannerAction } from '../banner'
+import { VerifyRequest } from '../verify_request'
 import { useP2p, useP2pApp, withP2pIdentity } from '../../lib/client/p2p_react'
 import { displayName } from '../../lib/p2p/contacts'
 import { p2pName } from '../../lib/names'
@@ -14,23 +14,13 @@ function SasRequestBody() {
   const covered = useP2p(s => s.dialog !== null)
   if (!sas || !contact || covered) return null
   return (
-    <Banner
-      tone="neutral"
+    <VerifyRequest
       data={{ 'data-p2p-sas-request': '' }}
       actor={<PeerActorTag />}
-      actions={
-        <>
-          <BannerAction
-            onClick={() => p2p.openDialog({ kind: 'verify', ik: sas.ik, tab: 'emoji' })}
-          >
-            Compare emoji
-          </BannerAction>
-          <BannerAction onClick={p2p.sasCancel}>Not now</BannerAction>
-        </>
-      }
-    >
-      <Name of={p2pName(displayName(contact))} /> wants to verify with you
-    </Banner>
+      name={<Name of={p2pName(displayName(contact))} />}
+      onCompare={() => p2p.openDialog({ kind: 'verify', ik: sas.ik, tab: 'emoji' })}
+      onNotNow={p2p.sasCancel}
+    />
   )
 }
 

@@ -1,4 +1,5 @@
 'use client'
+import { VerifyRequest } from '../verify_request'
 import { useMemo } from 'react'
 import { useAccount, useStore } from '../../lib/client/react'
 import { alarmText } from '../../lib/e2ee/devices'
@@ -41,21 +42,13 @@ export function E2eeBanners() {
     <>
       <BackupBanners />
       {peer && (
-        <Banner
-          tone="neutral"
+        <VerifyRequest
           data={{ 'data-e2ee-verify-request': '' }}
           actor={<ViewActorTag />}
-          actions={
-            <>
-              <BannerAction onClick={() => openE2ee({ kind: 'verify', user: peer, tab: 'emoji' })}>
-                Compare emoji
-              </BannerAction>
-              <BannerAction onClick={notNow}>Not now</BannerAction>
-            </>
-          }
-        >
-          <Name of={personName(asAccount(peer, 'dm'))} /> wants to verify encryption keys with you
-        </Banner>
+          name={<Name of={personName(asAccount(peer, 'dm'))} />}
+          onCompare={() => openE2ee({ kind: 'verify', user: peer, tab: 'emoji' })}
+          onNotNow={notNow}
+        />
       )}
       {renewed && (
         <Banner
