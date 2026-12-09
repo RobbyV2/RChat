@@ -210,6 +210,9 @@ export function content(
   })
 }
 
+// The same, for a caller that holds content of its own under that name.
+const emitContent = content
+
 export async function send(
   cx: ServerCtx,
   room: string,
@@ -280,7 +283,8 @@ export async function send(
     if (mentions.length) content.mentions = mentions
   }
   requireHeld(cx, room, msg.ch, 'msg', content as unknown as Record<string, unknown>)
-  return messagesOps.content(cx, 
+  return emitContent(
+    cx,
     room,
     'msg',
     fitForward(content) as unknown as Record<string, unknown>,
