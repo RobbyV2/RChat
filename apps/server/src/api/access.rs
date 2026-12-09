@@ -367,6 +367,8 @@ pub async fn code_lookup(db: &Db, code: &str) -> Result<String, ApiError> {
 
 /// Public servers need no proof for ordinary guest reads. A guest-only link explicitly asks for
 /// a grant against that link, so its uses, limits and revocation also apply on public servers.
+/// Any other code gets no grant, and one that opens nothing counts as a wrong password of the
+/// caller's address and network, as `resolve_code` counts it.
 pub(crate) async fn public_guest_link(
     db: &Db,
     server: &str,
@@ -378,16 +380,18 @@ pub(crate) async fn public_guest_link(
     };
     let key = server.trim().to_lowercase();
     let found_by = code_lookup(db, &code).await?;
-    if !invites::guest_link_known(db, ServerKey::deciding(&key), &found_by).await? {
-        return Ok(None);
-    }
-    match resolve_code(db, &code, None, Vec::new(), limits).await? {
-        InviteView::Open(access)
+    let known = invites::guest_link_known(db, ServerKey::deciding(&key), &found_by).await?;
+    match (known, resolve_code(db, &code, None, Vec::new(), limits).await) {
+        (true, Ok(InviteView::Open(access)))
             if access.name() == key && access.ticket().is_some_and(|t| t.guests_only) =>
         {
             Ok(Some(*access))
         }
-        _ => Err(not_found()),
+        (true, Ok(_)) => Err(not_found()),
+        (false, Ok(_)) => Ok(None),
+        (true, Err(e)) => Err(e),
+        (false, Err(e)) if e.failed() || e.status() == StatusCode::TOO_MANY_REQUESTS => Err(e),
+        (false, Err(_)) => Ok(None),
     }
 }
 

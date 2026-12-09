@@ -17146,6 +17146,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn codes_that_open_nothing_on_a_public_server_use_the_attempt_budget() {
+        let (state, path) = temp_state("public_code_guesses").await;
+        let _ = make_server(&state, "club").await.expect("club");
+        let _ = update_server(
+            State(state.clone()),
+            Authed(mem_user("alice", false)),
+            Path("club".to_string()),
+            Json(ServerPatch {
+                seal: Default::default(),
+                name: None,
+                password: None,
+                protected: None,
+                members: PasswordMembers::Keep,
+                keep_guests: false,
+                banner_color: None,
+                name_color: None,
+                public_read: Some(Some(true)),
+                guest_voice: None,
+                guest_chat_opt_in: None,
+                guest_voice_opt_in: None,
+                members_visible: None,
+                hide_members: None,
+                join: None,
+                listed: None,
+                profiles_mode: None,
+                description: None,
+                icon_kind: None,
+            }),
+        )
+        .await
+        .expect("public reading");
+        let from: std::net::IpAddr = "203.0.113.7".parse().expect("address");
+        let guess = |password: Option<String>| {
+            let state = state.clone();
+            crate::api::budget::as_client(from, async move {
+                guest_access(
+                    State(state),
+                    MaybeAuthed(None),
+                    Path("club".to_string()),
+                    Json(GuestAccessReq { password }),
+                )
+                .await
+                .map(|Json(made)| made.grant.is_some())
+                .map_err(|ApiError(status, _, _)| status.as_u16())
+            })
+        };
+        assert_eq!(guess(None).await, Ok(false), "public reading needs no grant");
+        assert_eq!(
+            guess(Some("not a code!".to_string())).await,
+            Ok(false),
+            "text that can't be a code is no guess"
+        );
+        let mut answers = Vec::new();
+        for n in 0..12 {
+            answers.push(guess(Some(format!("guess{n:03}"))).await);
+        }
+        assert_eq!(answers[0], Ok(false), "a wrong code gets the answer of no code");
+        assert!(answers.contains(&Err(429)), "guesses run out: {answers:?}");
+        assert!(
+            answers.iter().all(|a| matches!(a, Ok(false) | Err(429))),
+            "{answers:?}"
+        );
+        assert_eq!(guess(None).await, Ok(false), "reading stays open");
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn one_network_can_not_use_up_the_guest_grants_of_a_password() {
         let (state, path) = temp_state("grant_network").await;
         let db = &state.db;
