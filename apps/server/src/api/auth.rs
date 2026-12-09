@@ -138,7 +138,8 @@ pub struct RegisterReq {
     #[schema(example = "Alice")]
     username: String,
     /// A non-empty text password. Omit when using `words`.
-    password: Option<String>,
+    #[schema(value_type = Option<String>)]
+    password: Option<crate::secret::Secret>,
     /// Exactly 7 words picked from `GET /api/v1/auth/words/{username}` (case-insensitive). Their
     /// order matters: logging in needs the same words in the same order. Omit when using
     /// `password`.
@@ -159,7 +160,8 @@ pub struct LoginReq {
     #[schema(example = "alice")]
     username: String,
     /// The text password. Omit when using `words`.
-    password: Option<String>,
+    #[schema(value_type = Option<String>)]
+    password: Option<crate::secret::Secret>,
     /// The account's 7 words in the order they were chosen (case-insensitive). Omit when using
     /// `password`.
     words: Option<Vec<String>>,
@@ -170,7 +172,8 @@ pub struct LoginReq {
 #[schema(as = AccountPassword)]
 pub struct Secret {
     /// A text password (a new one must not be empty). Omit when using `words`.
-    pub(crate) password: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub(crate) password: Option<crate::secret::Secret>,
     /// 7 words, case-insensitive and in order. For a new password they must come from
     /// `GET /api/v1/auth/words/{username}`. Omit when using `password`.
     pub(crate) words: Option<Vec<String>>,
@@ -537,12 +540,12 @@ fn each_once<W: AsRef<str>>(words: &[W]) -> bool {
 
 pub(crate) fn secret_from(
     username: &str,
-    password: Option<String>,
+    password: Option<crate::secret::Secret>,
     words: Option<Vec<String>>,
     validate_words: bool,
 ) -> Result<(String, &'static str), ApiError> {
     match (password, words) {
-        (Some(password), None) => Ok((password, "text")),
+        (Some(password), None) => Ok((password.into_inner(), "text")),
         (None, Some(words)) => {
             let words: Vec<String> = words.into_iter().map(|w| w.to_lowercase()).collect();
             if validate_words {
@@ -694,7 +697,7 @@ pub(crate) async fn register(
     }
     rare::take(&state, Rare::SignUp, None)?;
     let key = username_key(&username)?;
-    if password.as_deref() == Some("") {
+    if password.as_ref().is_some_and(|p| p.expose().is_empty()) {
         return Err(ApiError::invalid("Password required", "password"));
     }
     let (secret, password_kind) = secret_from(&username, password, words, true)?;
@@ -1142,7 +1145,7 @@ async fn change_password_at(
         password: new_password,
         words: new_words,
     } = new;
-    if new_password.as_deref() == Some("") {
+    if new_password.as_ref().is_some_and(|p| p.expose().is_empty()) {
         return Err(ApiError::invalid("Password required", "password"));
     }
     let (new_secret, new_kind) = secret_from(&user.username, new_password, new_words, true)?;
@@ -2046,7 +2049,7 @@ mod tests {
             State(state.clone()),
             Json(RegisterReq {
                 username: name.to_string(),
-                password: Some("a".to_string()),
+                password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
                 avatar_kind: AvatarKind::Identicon,
                 avatar_color: None,
@@ -2157,7 +2160,7 @@ mod tests {
             State(state.clone()),
             Json(LoginReq {
                 username: "alice".to_string(),
-                password: Some("a".to_string()),
+                password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
             }),
         )
@@ -2174,7 +2177,7 @@ mod tests {
             State(state.clone()),
             Json(RegisterReq {
                 username: "erin".to_string(),
-                password: Some(String::new()),
+                password: Some(crate::secret::Secret::new(String::new())),
                 words: None,
                 avatar_kind: AvatarKind::Identicon,
                 avatar_color: None,
@@ -2329,7 +2332,7 @@ mod tests {
                 &state,
                 LoginReq {
                     username: name.clone(),
-                    password: Some("pw".to_string()),
+                    password: Some(crate::secret::Secret::new("pw".to_string())),
                     words: None,
                 },
                 t,
@@ -2448,7 +2451,7 @@ mod tests {
                     &state,
                     LoginReq {
                         username: "tom".to_string(),
-                        password: Some(password),
+                        password: Some(crate::secret::Secret::new(password)),
                         words: None,
                     },
                     t,
@@ -2493,7 +2496,7 @@ mod tests {
             state,
             LoginReq {
                 username: "ali\0ce".to_string(),
-                password: Some("a".to_string()),
+                password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
             },
             CLOCK,
@@ -2552,7 +2555,7 @@ mod tests {
 
     fn text(password: &str) -> Secret {
         Secret {
-            password: Some(password.to_string()),
+            password: Some(crate::secret::Secret::new(password.to_string())),
             words: None,
         }
     }
@@ -2826,7 +2829,7 @@ mod tests {
             State(state.clone()),
             Json(LoginReq {
                 username: "tina".to_string(),
-                password: Some("new pass".to_string()),
+                password: Some(crate::secret::Secret::new("new pass".to_string())),
                 words: None,
             }),
         )
@@ -2883,7 +2886,7 @@ mod tests {
                 words: None,
             },
             Secret {
-                password: Some("b".to_string()),
+                password: Some(crate::secret::Secret::new("b".to_string())),
                 words: Some(words[..7].to_vec()),
             },
         ];
@@ -3059,7 +3062,7 @@ mod tests {
             &state,
             LoginReq {
                 username: "ann".to_string(),
-                password: Some("a".to_string()),
+                password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
             },
             CLOCK + 3 * 1001,
@@ -3449,7 +3452,7 @@ mod tests {
             State(state.clone()),
             Json(RegisterReq {
                 username: "June".to_string(),
-                password: Some("a".to_string()),
+                password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
                 avatar_kind: AvatarKind::Identicon,
                 avatar_color: Some("#00FF7f".to_string()),
@@ -3464,7 +3467,7 @@ mod tests {
             State(state.clone()),
             Json(RegisterReq {
                 username: "Kit".to_string(),
-                password: Some("a".to_string()),
+                password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
                 avatar_kind: AvatarKind::Identicon,
                 avatar_color: Some("blue".to_string()),
@@ -3790,7 +3793,7 @@ mod tests {
         assert_eq!(stored("alice").await, "Ally");
         let login = |username: &str| LoginReq {
             username: username.to_string(),
-            password: Some("a".to_string()),
+            password: Some(crate::secret::Secret::new("a".to_string())),
             words: None,
         };
         let t = now();
@@ -3969,7 +3972,7 @@ mod tests {
             state,
             LoginReq {
                 username: "carol".to_string(),
-                password: Some("a".to_string()),
+                password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
             },
             now(),
@@ -4581,7 +4584,7 @@ mod tests {
     ) -> Result<String, (StatusCode, String)> {
         let req = LoginReq {
             username: username.to_string(),
-            password: Some(password.to_string()),
+            password: Some(crate::secret::Secret::new(password.to_string())),
             words: None,
         };
         login_at(state, req, t)
@@ -4732,7 +4735,7 @@ mod tests {
             state,
             LoginReq {
                 username: "R00T".to_string(),
-                password: Some("a".to_string()),
+                password: Some(crate::secret::Secret::new("a".to_string())),
                 words: None,
             },
             t,

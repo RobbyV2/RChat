@@ -149,7 +149,7 @@ pub(crate) async fn recover_at(
     let db = &state.db;
     let account = sign_in_account(db, &username).await?;
     throttle_sign_in(db, &pace_keys(account.as_ref(), &username), t).await?;
-    if password.as_deref() == Some("") {
+    if password.as_ref().is_some_and(|p| p.expose().is_empty()) {
         return Err(ApiError::invalid("Password required", "password"));
     }
     let (secret, password_kind) = secret_from(&key, password, words, true)?;
