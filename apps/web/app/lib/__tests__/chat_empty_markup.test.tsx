@@ -8,3 +8,9 @@ test('an empty conversation shows its title over its line', () => {
   expect(html.indexOf('Say hi.')).toBeGreaterThan(html.indexOf('No messages here yet'))
   expect(html).toContain('text-2xl')
 })
+
+test('the ends of a list are its first and last keys', async () => {
+  const { listEnds } = await import('../../components/message_list')
+  expect(listEnds([])).toBeNull()
+  expect(listEnds([{ id: 'a' }, { id: 'b' }, { id: 'c' }])).toEqual({ first: 'a', last: 'c' })
+})

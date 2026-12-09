@@ -22,7 +22,7 @@ import { P2pDm, P2pRoom } from '../../lib/place/place'
 import { shownOf } from '../../lib/place/shown'
 import { PlaceProvider, useLive } from '../../lib/place/react'
 import { messagesAt } from '../../lib/place/use_messages'
-import { ChatEmpty, MessageList, type NewestRow } from '../message_list'
+import { ChatEmpty, MessageList, listEnds, type NewestRow } from '../message_list'
 import { PinsWindow } from '../pins'
 import { useGate } from '../composer_gate'
 import { GateNote } from '../gate_note'
@@ -255,11 +255,7 @@ function IdentityChatBody(props: ChatBodyProps) {
           onScroll={scroll.onScroll}
           loading={first}
           positioned={scroll.positioned}
-          ends={
-            messages.length
-              ? { first: messages[0].id, last: messages[messages.length - 1].id }
-              : null
-          }
+          ends={listEnds(messages)}
           banner={banner ? { unread: banner, onJump: list.toUnread } : null}
           fresh={fresh}
           toBottom={scroll.toBottom}

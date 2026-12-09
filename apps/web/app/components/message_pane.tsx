@@ -55,7 +55,13 @@ import { groupPadCls } from './grouped_row'
 import { QuickReactions, rowAt } from './reactions'
 import { ReplyPreview } from './replies'
 import { ForwardCard } from './forwards'
-import { ChatEmpty, MessageList, NewerOnSight, type NewestRow } from './message_list'
+import {
+  ChatEmpty,
+  MessageList,
+  NewerOnSight,
+  listEnds,
+  type NewestRow,
+} from './message_list'
 import { AuthorRow, GroupedRow } from './message_row'
 import { useFace } from '../lib/place/use_looks'
 import { useRows } from '../lib/place/use_rows'
@@ -560,11 +566,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
             onScroll={onScroll}
             loading={loading}
             positioned={positioned}
-            ends={
-              messages.length
-                ? { first: messages[0].id, last: messages[messages.length - 1].id }
-                : null
-            }
+            ends={listEnds(messages)}
             banner={
               unread
                 ? {

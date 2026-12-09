@@ -63,6 +63,10 @@ function Announce({ newest, live }: { newest: NewestRow | null; live: boolean })
 // The message list of a conversation, whichever place it is in: the scroller with its rows, the
 // unread banner, the way to older and newer pages and back to the present, and the placeholders
 // while the first page loads. The rows are the caller's.
+// The first and last row of a list, by their keys; null for an empty one.
+export const listEnds = <K,>(rows: readonly { id: K }[]): { first: K; last: K } | null =>
+  rows.length ? { first: rows[0].id, last: rows[rows.length - 1].id } : null
+
 // What a conversation with no messages says, hosted or P2P: a title and a line under it.
 export function ChatEmpty({ title, line }: { title: ReactNode; line: ReactNode }) {
   return (
