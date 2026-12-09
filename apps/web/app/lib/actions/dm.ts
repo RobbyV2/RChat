@@ -2,7 +2,16 @@
 // open place's commands (place.ts), and adding or blocking the other person are member actions.
 
 import { ask, sendTo } from '../asks'
-import { ArrowDownUp, AtSign, ExternalLink, ListFilter, Lock, PinOff, Timer, X } from 'lucide-react'
+import {
+  ArrowDownUp,
+  AtSign,
+  ExternalLink,
+  ListFilter,
+  Lock,
+  PinOff,
+  Timer,
+  X,
+} from 'lucide-react'
 import { TIMER_CHOICES, hostedTimerKey, p2pTimerKey, timerFor, timerLabel } from '../disappearing'
 import type { ArgStep } from './types'
 import { DM_SORTS, clearDmFilters, dmListPrefs, filtersOn, type DmListPrefs } from '../dm_list'
@@ -25,6 +34,7 @@ import { dmRoomId } from '../p2p/dm'
 import { client } from '../client/client'
 import { signedIn } from './global'
 import { notifySettings } from './notify'
+import { peerDmScope } from './place'
 import type { Action, ActionCtx } from './types'
 import { unnamed, notAName } from '../names'
 
@@ -298,7 +308,9 @@ export const dmActions: Action[] = [
       void acct.store.getState().openDm(dm.id)
     },
   },
-  notifySettings('dm_notify', 'dm', ['dm'], notifyScope),
+  notifySettings('dm_notify', 'dm', ['dm', 'p2p_contact'], ctx =>
+    ctx.target.kind === 'p2p_contact' ? peerDmScope(ctx) : notifyScope(ctx)
+  ),
   ...conversationActions,
   {
     id: 'dm_copy_id',

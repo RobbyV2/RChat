@@ -1,15 +1,11 @@
 // A P2P contact's menu: on the P2P page, in the contact's dialog and on Home's P2P card.
 
-import { Ban, Bell, BellOff, MessageCircle, Pencil, ShieldCheck, Trash2 } from 'lucide-react'
-import { muteEnd, mutedText, type NotifyScope } from '../notify'
+import { Ban, MessageCircle, Pencil, ShieldCheck, Trash2 } from 'lucide-react'
 
 import { displayName, type Contact } from '../p2p/contacts'
-import { dmRoomId } from '../p2p/dm'
 import { openActionMenu } from './menu'
-import { muteStep, muteUntil, notifySettings } from './notify'
 import type { Action, ActionCtx } from './types'
 import { identityActions } from './identity'
-import { time } from '../platform/time'
 import { unnamed } from '../names'
 export const peerContact = identityActions(identity => {
   // The contact as it is now; none once it is gone.
@@ -30,18 +26,6 @@ export const peerContact = identityActions(identity => {
     return c && c.state !== 'blocked' ? c : null
   }
 
-  // The DM's notifications, for a mutual contact of an account with a P2P key.
-  const dmScope = (ctx: ActionCtx): NotifyScope | null => {
-    const c = mutual(ctx)
-    const me = ctx.target.kind === 'p2p_contact' ? ctx.target.me : null
-    return c && me ? { kind: 'p2p', room: dmRoomId(me, c.ik) } : null
-  }
-
-  const mutedUntil = (ctx: ActionCtx) => {
-    const scope = dmScope(ctx)
-    return scope ? muteEnd(ctx.s.notifyPrefs, scope, time().now()) : null
-  }
-
   const asked = (verb: string, c: Contact, acct = identity().owner) =>
     `${verb} ${acct.store.getState().streamer ? 'this contact' : displayName(c)}?`
 
@@ -60,36 +44,6 @@ export const peerContact = identityActions(identity => {
         if (c) void identity().p2pDm.openDm(c.ik)
       },
     },
-    {
-      id: 'p2p_contact_mute',
-      title: 'Mute DM',
-      icon: BellOff,
-      ...onContact,
-      order: 120,
-      args: [muteStep],
-      available: ctx => dmScope(ctx) !== null && mutedUntil(ctx) === null,
-      run: (ctx, { value }) => {
-        const scope = dmScope(ctx)
-        if (scope) ctx.acct.store.getState().muteScope(scope, muteUntil(value))
-      },
-    },
-    {
-      id: 'p2p_contact_unmute',
-      title: 'Unmute DM',
-      icon: Bell,
-      ...onContact,
-      order: 120,
-      subtitle: ctx => {
-        const end = mutedUntil(ctx)
-        return end === null ? undefined : mutedText(end, time().now())
-      },
-      available: ctx => mutedUntil(ctx) !== null,
-      run: ctx => {
-        const scope = dmScope(ctx)
-        if (scope) ctx.acct.store.getState().muteScope(scope, null)
-      },
-    },
-    notifySettings('p2p_contact_notify', 'p2p', ['p2p_contact'], dmScope),
     {
       id: 'p2p_contact_rename',
       title: 'Rename',

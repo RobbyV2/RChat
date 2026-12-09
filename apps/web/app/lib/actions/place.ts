@@ -66,6 +66,7 @@ import { viewKey } from '../view'
 import { signedIn, username, usernameStep } from './global'
 import { muteStep, muteUntil } from './notify'
 import { railServer, tileOf } from './server'
+import { dmRoomId } from '../p2p/dm'
 import { identityScopeKey } from '../p2p/app/host'
 import { chatKey } from '../p2p/app/store'
 import { serverPings, serverUnread } from '../p2p/alerts'
@@ -108,6 +109,13 @@ const notifyHere = ({ s }: ActionCtx): NotifyScope | null => {
     : { kind: 'dm', id: v.dmId }
 }
 
+// The DM with a mutual P2P contact, for an identity with a key of its own.
+export const peerDmScope = ({ target, identity }: ActionCtx): NotifyScope | null => {
+  if (target.kind !== 'p2p_contact' || !identity || !target.me) return null
+  const c = identity.useP2p.getState().contacts.find(x => x.ik === target.c.ik)
+  return c?.state === 'mutual' ? { kind: 'p2p', room: dmRoomId(target.me, c.ik) } : null
+}
+
 // A sidebar DM's or a text channel's, else the open channel's or DM's.
 const notifyTarget = (ctx: ActionCtx): NotifyScope | null => {
   const t = ctx.target
@@ -122,6 +130,8 @@ const notifyTarget = (ctx: ActionCtx): NotifyScope | null => {
       return ctx.identity && t.ch.kind !== 'voice'
         ? ctx.identity.channelScope(t.v.id, t.ch.id)
         : null
+    case 'p2p_contact':
+      return peerDmScope(ctx)
     default:
       return notifyHere(ctx)
   }
@@ -528,8 +538,9 @@ export const placeActions: Action[] = [
     of: notifyTarget,
     name: what,
     menu: {
-      targets: ['dm', 'channel', 'p2p_channel'],
-      noun: ({ target }) => (target.kind === 'dm' ? 'DM' : 'Channel'),
+      targets: ['dm', 'channel', 'p2p_channel', 'p2p_contact'],
+      noun: ({ target }) =>
+        target.kind === 'dm' || target.kind === 'p2p_contact' ? 'DM' : 'Channel',
     },
   }),
   {
