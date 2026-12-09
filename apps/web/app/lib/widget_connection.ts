@@ -500,7 +500,7 @@ export class WidgetConnection {
       const info = await this.api.discovery()
       const iceServers: RTCIceServer[] = info.ice?.stun?.length ? [{ urls: info.ice.stun }] : []
       if (this.token && info.ice?.turn) {
-        const turn = await this.api.p2pIce()
+        const turn = await this.api.call(ops.ice, {})
         iceServers.push(...cleanServers(turn.ice_servers))
       }
       if (this.socket !== ws || !this.joining || !this.rtc.active()) return

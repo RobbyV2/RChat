@@ -5,6 +5,8 @@ import { Ended } from '../slices/ctx'
 import type { InboxPage, InboxUntil } from '../types'
 import { me, msg } from './fixtures'
 import { testAccount } from './test_account'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 
 test('home, palette preferences and search documents follow their own account', () => {
   const a = testAccount('sam', 'https://a.test')
@@ -55,10 +57,10 @@ test('inbox watermarks and delayed responses belong to their requesting session'
   const bound = (pings: number) => ({ pings, groups: 0, friends: 0 })
   const pending = Promise.withResolvers<InboxPage>()
   const marked: InboxUntil[] = []
-  b.api.inboxReadAll = async until => {
+  answerOp(b.api, ops.read_all, a => (async until => {
     marked.push(until)
     return { ok: true }
-  }
+  })(a.body.until))
   a.api.inbox = () => pending.promise
   b.api.inbox = async () => ({ items: [], next: null, until: bound(2) })
   const late = a.inbox.instanceInbox.load(view, null)

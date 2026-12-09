@@ -17,8 +17,10 @@ import type { ActiveDialog } from '../store_types'
 import type { AdminConfig, AdminOverview } from '../types'
 import { drain, me, user } from './fixtures'
 import { Secret } from '../secret'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 
-const realSignOut = api.adminSignOut
+const realSignOut = api.call
 const initial = useStore.getInitialState()
 const saved = { ...initial }
 const configInitial = useConfigStore.getInitialState()
@@ -26,7 +28,7 @@ const configInitial = useConfigStore.getInitialState()
 beforeAll(registerAppActions)
 
 afterEach(() => {
-  api.adminSignOut = realSignOut
+  api.call = realSignOut
   Object.assign(initial, saved)
   useStore.setState({ ...saved })
   configInitial.config = null
@@ -180,10 +182,10 @@ test('an account page offers the account tools, except a new password for your o
 
 test('signing an account out says so', async () => {
   const asked: string[] = []
-  api.adminSignOut = async (username: string) => {
+  answerOp(api, ops.admin_sign_out, a => (async (username: string) => {
     asked.push(username)
     return { ok: true }
-  }
+  })(a.path.username))
   useStore.setState({ token: Secret.of('tok'), me: me('root', { is_site_admin: true }) })
   await useStore.getState().adminSignOut('dana')
   expect(asked).toEqual(['dana'])

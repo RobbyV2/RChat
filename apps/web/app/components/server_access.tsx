@@ -882,7 +882,7 @@ function StandingInvite({
   custom: boolean
 }) {
   const mode = useStore(s => s.servers[server]?.join_mode)
-  const [load, source] = useAccountSource(() => ask.call(ops.get_standing_invite,{path:{name:server}}), [server, mode])
+  const [load, source] = useAccountSource(() => ask.call(ops.get_standing_invite, { path: { name: server } }), [server, mode])
   return (
     <>
       <p className={sectionCls}>Server link</p>

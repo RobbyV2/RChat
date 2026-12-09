@@ -21,6 +21,7 @@ import { pauseActions } from './invite_pause'
 import { notifySettings } from './notify'
 import { statusAction } from './status'
 import type { Action, ActionCtx } from './types'
+import { ops } from '../api/gen'
 
 const COPIED = 'Invite link copied'
 
@@ -133,7 +134,7 @@ export const serverActions: Action[] = [
       const mode = ctx.acct.store.getState().servers[server]?.join_mode
       const copied = (url: string) => void copyText(url, COPIED, ctx.acct)
       if (!ctx.s.me && mode === 'name') return copied(inviteUrl(server, null, ctx.acct.shareOrigin))
-      void sendTo(ctx.acct, ask.standingInvite(server)).then(
+      void sendTo(ctx.acct, ask.call(ops.get_standing_invite, { path: { name: server } })).then(
         ctx.acct.lifetime.inSession(link => {
           const url = shareLink(server, mode, link, ctx.acct.shareOrigin)
           if (url) copied(url)

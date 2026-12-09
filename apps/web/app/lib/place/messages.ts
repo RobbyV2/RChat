@@ -10,6 +10,7 @@ import { defineFeature } from './feature'
 import { built, type Live } from './live'
 import type { P2pDm, P2pRoom } from './place'
 import { shownOf } from './shown'
+import { ops } from '../api/gen'
 
 // One end of a message list: whether more is stored past it, and whether a page is on its way.
 export interface ListEnd {
@@ -181,7 +182,7 @@ const hosted = (account: AccountSession): Messages => {
       const scope = scopeOf(false)
       return scope === null
         ? Promise.resolve(null)
-        : sendTo(account, ask.getUnreadCount(scope, marked().after))
+        : sendTo(account, ask.call(ops.unread_count, { path: { scope }, query: { after: marked().after } }))
     }
   )
   const unread = built(

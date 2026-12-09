@@ -746,8 +746,6 @@ export const endpoints = (c: ApiClient) => ({
     c.call(ops.put_server_icon, { path: { name: server }, query: cropQuery(crop), body: file }),
   putProfileAvatar: (server: string, file: Blob, crop: AvatarCrop | null) =>
     c.call(ops.put_profile_avatar, { path: { name: server }, query: cropQuery(crop), body: file }),
-  setBio: (bio: string | null) => c.call(ops.patch_me, { body: { bio } }),
-  setDisplayName: (display_name: string) => c.call(ops.patch_me, { body: { display_name } }),
   mediaCookie: () => c.call(ops.media_cookie, {}),
   changePassword: (
     current: Secret | undefined,
@@ -769,7 +767,6 @@ export const endpoints = (c: ApiClient) => ({
       path: { name: server, username },
       body: resetBody(fields, secs, reason),
     }),
-  getServer: (name: string) => c.call(ops.get_server, { path: { name } }),
   getInvite: (
     name: string,
     password?: string | null,
@@ -782,9 +779,6 @@ export const endpoints = (c: ApiClient) => ({
           query: { preview_revision: preview?.revision },
           headers: inviteHeaders(password),
         }),
-  standingInvite: (name: string) => c.call(ops.get_standing_invite, { path: { name } }),
-  searchServers: (q: string, signal?: AbortSignal) =>
-    c.call(ops.search_servers, { query: { q }, signal }),
   serverReports: (name: string, status?: ReportStatus) =>
     c.call(ops.list_reports, {
       path: { name },
@@ -916,35 +910,16 @@ export const endpoints = (c: ApiClient) => ({
     }),
   dmsById: (ids: number[], signal?: AbortSignal) =>
     c.call(ops.list_dms, { query: { ids: ids.join(',') }, signal }).then(p => p.items),
-  block: (username: string) => c.call(ops.block_user, { body: { username } }),
   friends: (cursor: string | null, q: string, online = false) =>
     c.call(ops.list_friends, { query: { limit: 50, q, online: online || undefined, cursor } }),
-  friendRequests: (incoming: boolean, cursor: string | null) =>
-    c.call(ops.list_requests, { query: { limit: 50, incoming, cursor } }),
-  friendSummary: () => c.call(ops.summary, {}),
   inbox: (query: InboxQuery, cursor: string | null) =>
     c.call(ops.list_inbox, {
       query: { ...Object.fromEntries(new URLSearchParams(inboxParams(query))), cursor },
     }),
-  inboxReadAll: (until: InboxUntil, query: InboxQuery) =>
-    c.call(ops.read_all, {
-      body: {
-        until,
-        kind: query.kind,
-        server: query.server,
-        dms: query.dms || undefined,
-      },
-    }),
-  sendFriendRequest: (username: string) => c.call(ops.send_request, { body: { username } }),
-  cancelFriendRequest: (username: string) => c.call(ops.cancel_request, { path: { username } }),
-  acceptFriend: (username: string) => c.call(ops.accept_request, { path: { username } }),
-  denyFriend: (username: string) => c.call(ops.deny_request, { path: { username } }),
-  removeFriend: (username: string) => c.call(ops.remove_friend, { path: { username } }),
   dmMessages: (id: number, page: PageOpts = {}) =>
     c.call(ops.dm_messages, { path: { id }, query: page }),
   sendDmMessage: (id: number, content: string, opts: SendOpts = {}) =>
     c.call(ops.send_dm_message, { path: { id }, body: { content, ...opts } }),
-  cancelBulkJob: (id: number) => c.call(ops.cancel_job, { path: { id } }),
   pressComponent: (id: number, cid: string, values: string[] = []) =>
     c.call(ops.press_component, { path: { id, cid }, body: { values } }),
   listScheduled: (q: ScheduledQuery = {}) =>
@@ -961,10 +936,6 @@ export const endpoints = (c: ApiClient) => ({
         ...(embeds === undefined ? {} : { embeds }),
       },
     }),
-  messagePlace: (id: number) =>
-    c.call(ops.message_lookup, { path: { id }, query: { preview: false } }),
-  reactors: (id: number, emoji: string) =>
-    c.call(ops.list_reactors, { path: { id, emoji }, query: { limit: 100 } }),
   threadMessages: (id: number, page: PageOpts = {}) =>
     c.call(ops.thread_messages, { path: { id }, query: page }),
   sendThreadMessage: (id: number, content: string, opts: SendOpts = {}) =>
@@ -972,8 +943,6 @@ export const endpoints = (c: ApiClient) => ({
   search: (params: SearchParams, signal?: AbortSignal) => {
     return c.call(ops.search_messages, { query: params, signal })
   },
-  getUnreadCount: (scope: string, after: number) =>
-    c.call(ops.unread_count, { path: { scope }, query: { after } }),
   postRead: (scope: string, last_read: number, keepalive = false, pings_until?: number) =>
     c.call(ops.mark_read, {
       body: pings_until === undefined ? { scope, last_read } : { scope, last_read, pings_until },
@@ -1010,7 +979,6 @@ export const endpoints = (c: ApiClient) => ({
   },
   getSettings: (background = false) =>
     c.call(ops.get_settings, { headers: background ? BACKGROUND : {} }),
-  brand: () => c.call(ops.get_brand, {}),
   announcements: () => c.call(ops.active, { headers: BACKGROUND, timeoutMs: 10000 }),
   adminAnnouncements: () =>
     c.call(ops.admin_list_announcements, { headers: BACKGROUND, timeoutMs: 10000 }),
@@ -1018,15 +986,12 @@ export const endpoints = (c: ApiClient) => ({
     c.call(ops.admin_list_users, {
       query: { limit: 50, q, filter: filter === 'all' ? undefined : filter, cursor },
     }),
-  adminSignOut: (username: string) => c.call(ops.admin_sign_out, { path: { username } }),
   searchGifs: (q: string, next: string | null = null) =>
     c.call(ops.search_gifs, { query: { q, next } }),
   trendingGifs: (next: string | null = null) => c.call(ops.trending_gifs, { query: { next } }),
-  adminRemovePhrase: (username: string) => c.call(ops.admin_remove_phrase, { path: { username } }),
   adminUserServers: (username: string, cursor: string | null = null) =>
     c.call(ops.admin_user_servers, { path: { username }, query: { cursor } }),
   instance: (cache?: RequestCache) => c.discovery(undefined, cache),
-  p2pIce: () => c.call(ops.ice, {}),
 })
 
 export type Api = ApiClient & ReturnType<typeof endpoints>

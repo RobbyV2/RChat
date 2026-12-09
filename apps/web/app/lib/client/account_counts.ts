@@ -224,7 +224,7 @@ export function createAccountCounts(account: AccountSession) {
     try {
       const [{ items, more }, friends] = await Promise.all([
         api.call(ops.unreads, {}),
-        api.friendSummary().then(
+        api.call(ops.summary, {}).then(
           found => {
             summary.came()
             return found

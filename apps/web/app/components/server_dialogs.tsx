@@ -99,7 +99,7 @@ function AddServerDialog({
           const site = acting.store.getState().settings
           const listings = !guest && site.p2p && site.p2p_listings && site.server_search !== false
           const [matches, found] = await Promise.all([
-            sendTo(acting, ask.searchServers(id, controller.signal)),
+            sendTo(acting, ask.call(ops.search_servers, { query: { q: id }, signal: controller.signal })),
             listings
               ? sendTo(acting, ask.call(ops.search_listings, { query: { q: id }, signal: controller.signal })).catch(() => [])
               : [],

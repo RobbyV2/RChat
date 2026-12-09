@@ -265,7 +265,15 @@ export function createInboxSources(acct: AccountSession) {
       )
         throw new Ended()
       const until = untilFor(first.until, shown)
-      await live(sendTo(acct, ask.inboxReadAll(until, queryOf(view))))
+      const q = queryOf(view)
+      await live(
+        sendTo(
+          acct,
+          ask.call(ops.read_all, {
+            body: { until, kind: q.kind, server: q.server, dms: q.dms || undefined },
+          })
+        )
+      )
     },
     open: entry => {
       if (!canList(entry)) return

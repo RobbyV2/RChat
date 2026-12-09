@@ -17,6 +17,8 @@ import { Perm, type Channel, type DmSummary } from '../types'
 import { drain, me, member, memoryStorage, paged, role, serverDetail, user } from './fixtures'
 import { Secret } from '../secret'
 import { closePalette } from '../palette_store'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 
 const realSharing = sharing()
 const g = globalThis as { window?: unknown }
@@ -309,13 +311,13 @@ test('server icon while signed out, and the previewed server', () => {
 test('each server row item runs its store action', async () => {
   railState({ perms: Perm.ManageChannels })
   const api = getHomeSession().api
-  const standing = api.standingInvite
-  api.standingInvite = async name => {
+  const standing = api.call
+  answerOp(api, ops.get_standing_invite, a => (async name => {
     expect(name).toBe('s')
     return { code: 'garden', path: '/i/garden/', custom: true }
-  }
+  })(a.path.name))
   const out = await effects(items(serverAt('s', 'f1', 3))).finally(() => {
-    api.standingInvite = standing
+    api.call = standing
   })
   expect(out).toEqual([
     ['Mark as read', [['markServerRead', 's']]],

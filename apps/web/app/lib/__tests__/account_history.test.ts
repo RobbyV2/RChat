@@ -8,6 +8,9 @@ import { client } from '../client/client'
 import { stashInvite } from '../invite'
 import { testAccount } from './test_account'
 import { plain } from './helpers/secret'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
+import type { ResultOf } from '../api/ops'
 
 function historyFixture() {
   const a = testAccount('reader', 'https://first.test')
@@ -108,12 +111,12 @@ test('a pending message link and a background config import preserve the shown a
   try {
     a.store.setState({ view: { kind: 'dm', dmId: 1 } })
     location.pathname = '/dm/1/90/'
-    const pending = Promise.withResolvers<Awaited<ReturnType<typeof a.api.messagePlace>>>()
+    const pending = Promise.withResolvers<ResultOf<typeof ops.message_lookup>>()
     const requested = Promise.withResolvers<void>()
-    a.api.messagePlace = () => {
+    answerOp(a.api, ops.message_lookup, () => {
       requested.resolve()
       return pending.promise
-    }
+    })
     const sync = a.store.getState().syncFromUrl('none')
     await requested.promise
     client.shown = () => b
@@ -186,12 +189,12 @@ test('a later invite stays open when an older message lookup finishes on the sam
   try {
     a.store.setState({ view: { kind: 'dm', dmId: 1 } })
     location.pathname = '/dm/1/90/'
-    const result = Promise.withResolvers<Awaited<ReturnType<typeof a.api.messagePlace>>>()
+    const result = Promise.withResolvers<ResultOf<typeof ops.message_lookup>>()
     const pending = Promise.withResolvers<void>()
-    a.api.messagePlace = () => {
+    answerOp(a.api, ops.message_lookup, () => {
       pending.resolve()
       return result.promise
-    }
+    })
     const first = a.store.getState().syncFromUrl('none')
     await pending.promise
     a.store.getState().openInvite('club')

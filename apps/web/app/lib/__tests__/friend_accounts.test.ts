@@ -4,6 +4,9 @@ import { testAccount } from './test_account'
 import { client } from '../client/client'
 import { user } from './fixtures'
 import type { Ping } from '../types'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
+import type { ResultOf } from '../api/ops'
 
 test('qualified Friends names select an eligible sender and require another submission', () => {
   const targets = [
@@ -80,8 +83,8 @@ test('parked owner reconciles HTTP mutations without events or changes to the sh
     friendCounts: { incoming: 1, outgoing: 0 },
   })
   const accepted = Promise.withResolvers<typeof friend>()
-  owner.api.acceptFriend = () => accepted.promise
-  owner.api.friendSummary = async () => ({ incoming: 0, outgoing: 0, pings: 0, pings_until: 0 })
+  answerOp(owner.api, ops.accept_request, () => accepted.promise)
+  answerOp(owner.api, ops.summary, async () => ({ incoming: 0, outgoing: 0, pings: 0, pings_until: 0 }))
   const accepting = state().acceptFriend(peer)
   expect(state().incomingRequests.list).toEqual([request])
   accepted.resolve(friend)
@@ -91,7 +94,7 @@ test('parked owner reconciles HTTP mutations without events or changes to the sh
   expect(state().incomingRequests.list).toEqual([])
   expect(state().friendCounts.incoming).toBe(0)
   const removed = Promise.withResolvers<{ ok: boolean }>()
-  owner.api.removeFriend = () => removed.promise
+  answerOp(owner.api, ops.remove_friend, () => removed.promise)
   const removing = state().removeFriend(peer)
   removed.resolve({ ok: true })
   await removing
@@ -108,9 +111,11 @@ test('parked owner reconciles HTTP mutations without events or changes to the sh
       friendCounts: { incoming: +incoming, outgoing: +!incoming },
     })
     const held = Promise.withResolvers<{ user: typeof peer; blocked_at: number }>()
-    owner.api.block = () => held.promise
-    owner.api.denyFriend = owner.api.cancelFriendRequest = () =>
-      held.promise.then(() => ({ ok: true }))
+    answerOp(owner.api, ops.block_user, () => held.promise)
+    answerOp(owner.api, ops.deny_request, () =>
+      held.promise.then(() => ({ ok: true })))
+    answerOp(owner.api, ops.cancel_request, () =>
+      held.promise.then(() => ({ ok: true })))
     const pending =
       op === 'block'
         ? state().blockUser('bob')
@@ -133,8 +138,8 @@ test('parked owner reconciles HTTP mutations without events or changes to the sh
 test('held accept respects echoed events, later removal, and a replacement session', async () => {
   const owner = testAccount('alice')
   const state = owner.store.getState
-  owner.api.friendSummary = async () => ({ incoming: 0, outgoing: 0, pings: 0, pings_until: 0 })
-  owner.api.removeFriend = async () => ({ ok: true })
+  answerOp(owner.api, ops.summary, async () => ({ incoming: 0, outgoing: 0, pings: 0, pings_until: 0 }))
+  answerOp(owner.api, ops.remove_friend, async () => ({ ok: true }))
   for (const after of ['echo', 'remove', 'session'] as const) {
     owner.store.setState({
       friends: page([]),
@@ -143,7 +148,7 @@ test('held accept respects echoed events, later removal, and a replacement sessi
       friendCounts: { incoming: 1, outgoing: 0 },
     })
     const held = Promise.withResolvers<typeof friend>()
-    owner.api.acceptFriend = () => held.promise
+    answerOp(owner.api, ops.accept_request, () => held.promise)
     const pending = state().acceptFriend(peer)
     if (after === 'echo') {
       state().applyWsEvent({ type: 'friend_request_removed', username: 'alice', other: 'bob' })
@@ -176,11 +181,11 @@ test('a newer outgoing request survives an old cancel reply and an old count res
     outgoingRequests: page([outgoing]),
     friendCounts: { incoming: 0, outgoing: 1 },
   })
-  owner.api.cancelFriendRequest = () => held.promise
-  owner.api.friendSummary = () => stale.promise
+  answerOp(owner.api, ops.cancel_request, () => held.promise)
+  answerOp(owner.api, ops.summary, () => stale.promise)
   const cancel = state().cancelFriendRequest('bob')
   state().applyWsEvent({ type: 'friend_request_removed', username: 'alice', other: 'bob' })
-  owner.api.friendSummary = async () => summary
+  answerOp(owner.api, ops.summary, async () => summary)
   const replacement = { ...outgoing, created_at: 4 }
   state().applyWsEvent({ type: 'friend_request_added', username: 'alice', request: replacement })
   held.resolve({ ok: true })
@@ -207,9 +212,9 @@ test('parked accept preserves newer profile and presence before its first friend
         incomingRequests: page([request]),
         friendCounts: { incoming: 1, outgoing: 0 },
       })
-      b.api.friendSummary = async () => ({ incoming: 0, outgoing: 0, pings: 0, pings_until: 0 })
+      answerOp(b.api, ops.summary, async () => ({ incoming: 0, outgoing: 0, pings: 0, pings_until: 0 }))
       const held = Promise.withResolvers<typeof friend>()
-      b.api.acceptFriend = () => held.promise
+      answerOp(b.api, ops.accept_request, () => held.promise)
       const state = b.store.getState
       const accepting = state().acceptFriend(peer)
       const fresh = user('bob', { display_name: 'Beta Bob', avatar_color: '#aabbcc' })
@@ -242,10 +247,10 @@ for (const status of ['sent', 'accepted', 'friends'] as const) {
   test(`a delayed send reporting ${status} uses the latest profile from its own account`, async () => {
     const owner = testAccount('alice', 'https://send-b.example')
     const fresh = user('bob', { display_name: 'Updated Bob' })
-    const held = Promise.withResolvers<Awaited<ReturnType<typeof owner.api.sendFriendRequest>>>()
-    owner.api.sendFriendRequest = () => held.promise
-    owner.api.friendSummary = async () => ({ incoming: 0, outgoing: 1, pings: 0, pings_until: 0 })
-    owner.api.friendRequests = async () => ({ items: [], next: null })
+    const held = Promise.withResolvers<ResultOf<typeof ops.send_request>>()
+    answerOp(owner.api, ops.send_request, () => held.promise)
+    answerOp(owner.api, ops.summary, async () => ({ incoming: 0, outgoing: 1, pings: 0, pings_until: 0 }))
+    answerOp(owner.api, ops.list_requests, async () => ({ items: [], next: null }))
     owner.api.friends = async () => ({ items: [], next: null })
     const sending = owner.store.getState().sendFriendRequest('bob')
     owner.store.getState().applyWsEvent({ type: 'user_updated', user: fresh })

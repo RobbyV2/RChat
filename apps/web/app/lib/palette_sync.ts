@@ -34,6 +34,7 @@ import type { ServerDetail, Member, Message, UserRef, WsEvent } from './types'
 import { sleep, type Cancel } from './clock'
 import { statusOf } from './api_errors'
 import { sealedSearchText } from './e2ee/search'
+import { ops } from './api/gen'
 
 export interface IndexSource {
   id: string
@@ -539,7 +540,7 @@ export function createPaletteIndexer(acct: AccountSession) {
 
   const verifyServer = async (server: string, g: number) => {
     try {
-      const d = await sendTo(acct, ask.getServer(server))
+      const d = await sendTo(acct, ask.call(ops.get_server, { path: { name: server } }))
       if (g !== gen || !index) return
       const ids = new Set(d.channels.map(c => c.id))
       verified.set(server, { channels: d.channels, features: d.features ?? [] })
@@ -584,7 +585,7 @@ export function createPaletteIndexer(acct: AccountSession) {
       let channels = s.servers[server]?.channels
       if (!channels) {
         try {
-          const detail = await sendTo(acct, ask.getServer(server))
+          const detail = await sendTo(acct, ask.call(ops.get_server, { path: { name: server } }))
           channels = detail.channels
           if (!live()) return
           verified.set(server, { channels, features: detail.features ?? [] })

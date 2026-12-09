@@ -5,6 +5,7 @@ import type { IceServers, InstanceIce } from './types'
 import { time } from './platform/time'
 import { defineSetting } from './settings'
 import { jsonObject, jsonOr } from './schema'
+import { ops } from './api/gen'
 
 // The only source of ICE servers. Without it, PeerJS uses its own public STUN and TURN servers,
 // so every Peer and RTCPeerConnection gets its config from its owner. The instance supplies the
@@ -253,7 +254,7 @@ const forcedPolicy = (): RTCIceTransportPolicy | null => {
 export function createIceCache(conn: InstanceConnection) {
   const cache = new IceCache({
     info: () => conn.info?.ice,
-    fetch: () => sendTo(conn, ask.p2pIce()),
+    fetch: () => sendTo(conn, ask.call(ops.ice, {})),
     now: () => time().now(),
   })
   cache.policy = forcedPolicy()

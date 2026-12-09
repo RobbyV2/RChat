@@ -29,6 +29,8 @@ import type { Contact } from '../../p2p/contacts'
 import { keyId, newKeyPair } from '../../p2p/keys'
 import type { Me } from '../../types'
 import { Secret } from '../../secret'
+import { ops } from '../../api/gen'
+import { answerOp } from '../helpers/api_stub'
 
 const me: Me = {
   username: 'sam',
@@ -382,10 +384,10 @@ function peerCodeFixture() {
   let release: (() => void) | undefined
   let delay = false
   window.addEventListener('popstate', () => selectPageAccount(location.pathname, history.state))
-  account.api.searchServers = async () => {
+  answerOp(account.api, ops.search_servers, async () => {
     document.body.dataset.searched = 'yes'
     return []
-  }
+  })
   for (const app of [main, sibling]) {
     app.useP2p.setState({ account: 'sam', name: app.localId, status: 'online' })
     app.put.servers({

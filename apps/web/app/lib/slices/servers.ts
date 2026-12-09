@@ -433,7 +433,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     const lost = lostServers(names, joined, dropped)
     const exists = await Promise.all(
       lost.map(name =>
-        api.getServer(name).then(
+        api.call(ops.get_server, { path: { name } }).then(
           () => true,
           (e: unknown) => statusOf(e) !== 404
         )
@@ -477,7 +477,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     }
     reading.add(read)
     try {
-      const detail = await live(api.getServer(name))
+      const detail = await live(api.call(ops.get_server, { path: { name } }))
       bannedHere.delete(name)
       if (get().guest) rememberGuestName(detail.name, detail.display_name)
       const channels = read.updates.size
@@ -1018,7 +1018,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
         home.ws.subscribe([server.name])
       }
       if (server.has_password)
-        void api.getServer(server.name).catch((e: unknown) => {
+        void api.call(ops.get_server, { path: { name: server.name } }).catch((e: unknown) => {
           if (lockedOut(e)) guestLocked(server.name)
         })
     }
@@ -1638,12 +1638,12 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     adminDeleteUser: username => act(async () => void (await api.call(ops.admin_delete_user, { path: { username } }))),
     adminRemovePhrase: username =>
       act(async () => {
-        const { removed } = await live(api.adminRemovePhrase(username))
+        const { removed } = await live(api.call(ops.admin_remove_phrase, { path: { username } }))
         get().showToast(removed ? 'Backup phrase removed' : 'No backup phrase was set')
       }),
     adminSignOut: username =>
       act(async () => {
-        await live(api.adminSignOut(username))
+        await live(api.call(ops.admin_sign_out, { path: { username } }))
         get().showToast('Signed out everywhere')
       }),
     adminDeleteMessage: id => act(async () => void (await api.call(ops.admin_delete_message, { path: { id } }))),

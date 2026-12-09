@@ -9,6 +9,8 @@ import { useStore } from '../store'
 import { serverDetail, textChannel, user } from './fixtures'
 import { testAccount, testSession } from './test_account'
 import { answerPrompt } from './helpers/viewing'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 
 function Reader() {
   const account = useAccount()
@@ -89,8 +91,8 @@ test('message caches, pending requests and menu actions belong to their account'
   expect(alice.store.eventTables()[0]).not.toBe(bob.store.eventTables()[0])
   const first = user('alice')
   const second = user('bob')
-  alice.api.reactors = async () => [first]
-  bob.api.reactors = async () => [second]
+  answerOp(alice.api, ops.list_reactors, async () => [first])
+  answerOp(bob.api, ops.list_reactors, async () => [second])
   const aliceRows = () => alice.store.getState().loadReactors(1, 'wave')
   const bobRows = () => bob.store.getState().loadReactors(1, 'wave')
   const cached = bobRows()
@@ -98,11 +100,11 @@ test('message caches, pending requests and menu actions belong to their account'
   expect(await cached).toEqual([second])
   const aliceRequest = Promise.withResolvers<Brand>()
   const bobRequest = Promise.withResolvers<Brand>()
-  alice.api.brand = () => aliceRequest.promise
-  bob.api.brand = () => bobRequest.promise
+  answerOp(alice.api, ops.get_brand, () => aliceRequest.promise)
+  answerOp(bob.api, ops.get_brand, () => bobRequest.promise)
   const pending = [alice.store.getState().loadBrand(), bob.store.getState().loadBrand()]
   alice.store.resetSessionCaches()
-  alice.api.reactors = async () => []
+  answerOp(alice.api, ops.list_reactors, async () => [])
   expect(await aliceRows()).toEqual([])
   expect(bobRows()).toBe(cached)
   aliceRequest.resolve({ instance_name: 'Alice' } as Brand)

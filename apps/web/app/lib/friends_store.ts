@@ -125,7 +125,7 @@ export const friendsSlice = (d: FriendsDeps) => {
     const load = ownLoad(set, 'friend_summary')
     let sum: Awaited<ReturnType<typeof api.friendSummary>>
     try {
-      sum = await api.friendSummary()
+      sum = await api.call(ops.summary, {})
     } catch (e) {
       // The counts stay as they were, and the friends panel says so.
       if (asked !== summaryAsked || at !== sessionMark()) return
@@ -303,7 +303,7 @@ export const friendsSlice = (d: FriendsDeps) => {
           incoming ? 'friend_requests_in' : 'friend_requests_out',
           () => (incoming ? get().incomingRequests : get().outgoingRequests),
           page => set(incoming ? { incomingRequests: page } : { outgoingRequests: page }),
-          cursor => api.friendRequests(incoming, cursor),
+          cursor => api.call(ops.list_requests, { query: { limit: 50, incoming, cursor } }),
           byName,
           '',
           reset
@@ -315,7 +315,7 @@ export const friendsSlice = (d: FriendsDeps) => {
       try {
         const res = await mutate(
           username,
-          () => api.sendFriendRequest(username.trim()),
+          () => api.call(ops.send_request, { body: { username: username.trim() } }),
           (r, claim, latest) => {
             // Send returns a status and profile, without the canonical timestamp or presence.
             if (r.status === 'sent') {
@@ -365,7 +365,7 @@ export const friendsSlice = (d: FriendsDeps) => {
       act(async () => {
         await mutate(
           user.username,
-          () => api.acceptFriend(user.username),
+          () => api.call(ops.accept_request, { path: { username: user.username } }),
           (reply, claim, latest) => {
             const friend = { ...reply, ...latest }
             if (claim('incoming')) dropRequest(friend.user.username, true)
@@ -380,7 +380,7 @@ export const friendsSlice = (d: FriendsDeps) => {
       act(async () => {
         await mutate(
           username,
-          () => api.denyFriend(username),
+          () => api.call(ops.deny_request, { path: { username } }),
           (_, claim) => {
             if (claim('incoming')) dropRequest(username.trim().toLowerCase(), true)
             void loadSummary()
@@ -392,7 +392,7 @@ export const friendsSlice = (d: FriendsDeps) => {
       act(async () => {
         await mutate(
           username,
-          () => api.cancelFriendRequest(username),
+          () => api.call(ops.cancel_request, { path: { username } }),
           (_, claim) => {
             if (claim('outgoing')) dropRequest(username.trim().toLowerCase(), false)
             void loadSummary()
@@ -404,7 +404,7 @@ export const friendsSlice = (d: FriendsDeps) => {
       act(async () => {
         await mutate(
           user.username,
-          () => api.removeFriend(user.username),
+          () => api.call(ops.remove_friend, { path: { username: user.username } }),
           (_, claim) => {
             if (claim('friend')) noteFriend(user.username, null)
             void loadSummary()

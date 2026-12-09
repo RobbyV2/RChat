@@ -1512,7 +1512,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   // Where a message is, through the same gate as reading it; null for every refusal.
   const locateMessage = async (id: number) => {
     try {
-      return await live(api.messagePlace(id))
+      return await live(api.call(ops.message_lookup, { path: { id }, query: { preview: false } }))
     } catch (e) {
       if (!refused(e)) throw e
       keepLinkCard(id, null)
@@ -3144,7 +3144,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const key = reactorKey(messageId, emoji)
       const known = reactorCache.get(key)
       if (known) return known
-      const req = api.reactors(messageId, emoji).catch(e => {
+      const req = api.call(ops.list_reactors, { path: { id: messageId, emoji }, query: { limit: 100 } }).catch(e => {
         if (reactorCache.get(key) === req) reactorCache.delete(key)
         throw e
       })

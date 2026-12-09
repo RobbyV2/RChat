@@ -1866,7 +1866,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     loadBrand: async () => {
       const at = sessionMark()
       try {
-        const raw = await api.brand()
+        const raw = await api.call(ops.get_brand, {})
         if (at === sessionMark()) get().setBrand(raw)
         return came(undefined)
       } catch (e) {
@@ -1954,7 +1954,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       if (!me) return `${accountPrompt(settings)} to add a description`
       try {
         const mark = sessionMark()
-        const user = await api.setBio(cleanBio(bio) ? bio : null)
+        const user = await api.call(ops.patch_me, { body: { bio: cleanBio(bio) ? bio : null } })
         if (mark !== sessionMark()) return null
         set(s => (s.me?.username === me.username ? { me: { ...s.me, ...user } } : {}))
         return null
@@ -1970,7 +1970,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       if (invalid) return invalid
       try {
         const mark = sessionMark()
-        const user = await api.setDisplayName(name.trim())
+        const user = await api.call(ops.patch_me, { body: { display_name: name.trim() } })
         if (mark !== sessionMark()) return null
         set(s => (s.me?.username === me.username ? { me: { ...s.me, ...user } } : {}))
         return null
@@ -2749,7 +2749,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       try {
         await friendsHub.mutate(
           username,
-          () => api.block(username.trim()),
+          () => api.call(ops.block_user, { body: { username: username.trim() } }),
           (b, claim) => {
             if (claim('block')) noteBlocked(b)
             friendsHub.reconcileBlock(b.user.username, claim)

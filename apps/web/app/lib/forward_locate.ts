@@ -6,6 +6,7 @@ import type { RChatState } from './store_types'
 import type { WsEvent } from './types'
 import { time } from './platform/time'
 import { statusOf } from './api_errors'
+import { ops } from './api/gen'
 
 // What a forward of a message names when its sender shows where it's from, as the server
 // decides it: the server, and the channel when everyone there may see it.
@@ -21,10 +22,10 @@ export type Located =
 // Undefined after any other error.
 export const locateSource = async (
   id: number,
-  accountApi: Pick<Api, 'messagePlace'>
+  accountApi: Pick<Api, 'call'>
 ): Promise<Located | undefined> => {
   try {
-    const place = await accountApi.messagePlace(id)
+    const place = await accountApi.call(ops.message_lookup, { path: { id }, query: { preview: false } })
     if (place.server && place.channel_id != null)
       return {
         kind: 'channel',
@@ -121,7 +122,7 @@ export const locateOnce = (owner: AccountSession, id: number): Promise<void> => 
   all.set(key, fresh)
   const session = owner.lifetime.sessionMark()
   fresh.pending = locateSource(id, {
-    messagePlace: at => sendTo(owner, ask.messagePlace(at)),
+    messagePlace: at => sendTo(owner, ask.call(ops.message_lookup, { path: { id: at }, query: { preview: false } })),
   }).then(found => {
     fresh.pending = undefined
     if (session !== owner.lifetime.sessionMark()) return

@@ -13,6 +13,8 @@ import { AccountProvider } from '../../client/react'
 import { AccountSession } from '../../client/session'
 import { client } from '../../client/client'
 import { endpointsFrom, InstanceConnection } from '../../instances'
+import { ops } from '../../api/gen'
+import { answerOp } from '../helpers/api_stub'
 
 const shown = client.shown()
 const owner = new AccountSession(new InstanceConnection(endpointsFrom('https://owner.test', null)))
@@ -131,13 +133,13 @@ const copy: Message = {
 
 const saves: [string, string[] | undefined][] = []
 let finishLookup: (() => void) | undefined
-owner.api.getServer = async () => {
+answerOp(owner.api, ops.get_server, async () => {
   document.body.dataset.lookup = 'pending'
   await new Promise<void>(resolve => {
     finishLookup = resolve
   })
   return server
-}
+})
 
 for (const account of [shown, owner]) {
   account.conn.ws.resubscribe = () =>

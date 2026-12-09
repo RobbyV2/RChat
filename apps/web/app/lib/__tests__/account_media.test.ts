@@ -5,6 +5,8 @@ import { testAccount } from './test_account'
 import type { Decision } from '../relays'
 import type { IceServers, VoiceMsg } from '../types'
 import { Secret } from '../secret'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 
 const turn = (credential: string): IceServers => ({
   ice_servers: [{ urls: ['turn:relay.example:3478'], username: 'user', credential }],
@@ -20,8 +22,8 @@ test('ICE credentials, relay preferences and pending consent follow their owner 
     })
   }
   const late = Promise.withResolvers<IceServers>()
-  a.api.p2pIce = () => late.promise
-  b.api.p2pIce = async () => turn('for-b')
+  answerOp(a.api, ops.ice, () => late.promise)
+  answerOp(b.api, ops.ice, async () => turn('for-b'))
   const refreshing = a.ice.setSignedIn(true)
   await b.ice.setSignedIn(true)
   const asked = Promise.withResolvers<void>()

@@ -13,6 +13,8 @@ import { composer } from '../place/composer'
 import { user, me, media, msg } from './fixtures'
 import { contractWorld } from './helpers/place_contract'
 import { peerServerView } from './peer_fixture'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 
 const event = 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE'
 const file: Attachment = {
@@ -203,11 +205,11 @@ function hostedSource() {
   let currentMessage = msgAt
   const calls: string[] = []
   const place = { channel_id: null, dm_id: 8, thread_root_id: null, server: null, shown: null }
-  account.api.messagePlace = async id => {
+  answerOp(account.api, ops.message_lookup, a => (async id => {
     expect(id).toBe(msgAt.id)
     calls.push('locate')
     return place
-  }
+  })(a.path.id))
   account.api.dmMessages = async (id, page) => {
     expect(id).toBe(8)
     expect(page).toEqual({ around: 64, limit: 1 })
@@ -278,9 +280,9 @@ test('removed, expired, device-shared and mislocated hosted media are never fetc
     if (reason === 'wrong dm') replace({ ...msgAt, dm_id: 9 })
     if (reason === 'other row') replace({ ...msgAt, id: 63 })
     if (reason === 'hidden server')
-      account.api.messagePlace = async () => {
+      answerOp(account.api, ops.message_lookup, async () => {
         throw new Error('not found')
-      }
+      })
     if (reason === 'removed') replace({ ...msgAt, media: { ...uploaded, removed: true } })
     if (reason === 'expired') replace({ ...msgAt, media: { ...uploaded, expires_at: 0 } })
     if (reason === 'device') replace({ ...msgAt, media: { ...uploaded, kind: 'p2p' } })

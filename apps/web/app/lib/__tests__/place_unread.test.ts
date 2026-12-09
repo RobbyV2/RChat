@@ -8,6 +8,8 @@ import type { RChatState } from '../store_types'
 import { me, msg, user } from './fixtures'
 import { createPeerFixture } from './peer_fixture'
 import { testAccount } from './test_account'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 
 const at = (place: Place): Messages => {
   const here = featureAt(messages, place)
@@ -66,10 +68,10 @@ test('a hosted list opened below its unread part asks the instance once it is wa
     newer: { c1: { more: true, loading: false } },
   })
   const asked: [string, number][] = []
-  account.api.getUnreadCount = async (scope, after) => {
+  answerOp(account.api, ops.unread_count, a => (async (scope, after) => {
     asked.push([scope, after])
     return { count: 7, more: true, since: 5, latest: 9 }
-  }
+  })(a.path.scope, a.query.after))
   expect(list.unread.get()).toEqual({ divider: -1, banner: null })
   let changes = 0
   const off = list.unread.subscribe(() => void (changes += 1))

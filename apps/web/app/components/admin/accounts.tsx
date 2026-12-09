@@ -180,7 +180,7 @@ function RoleToggles({
   onChange: (roles: number[]) => void
 }) {
   const load = useAccountRequest(
-    () => asked(ask.getServer(server), found => found.roles),
+    () => asked(ask.call(ops.get_server, { path: { name: server } }), found => found.roles),
     [server],
     {
       empty: all => all.length === 0,

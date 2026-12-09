@@ -10,6 +10,8 @@ import type { MeUpdated } from '../api'
 import type { InstanceInfo, Me, SiteSettings } from '../types'
 import { Secret } from '../secret'
 import { plain } from './helpers/secret'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 
 test('authentication completing after disposal cannot start the socket or install credentials', async () => {
   for (const action of ['login', 'register'] as const) {
@@ -132,7 +134,8 @@ test('a secondary connection never writes the home media cookie', () => {
 test('late profile writes cannot cross an instance change for the same username', async () => {
   const account = testAccount('alice', 'https://first.test')
   const update = Promise.withResolvers<MeUpdated>()
-  account.api.setBio = account.api.setDisplayName = () => update.promise
+  answerOp(account.api, ops.patch_me, () => update.promise)
+  answerOp(account.api, ops.patch_me, () => update.promise)
   const first = account.store.getState()
   const pending = [first.setBio('old'), first.setDisplayName('Old')]
   account.store.resetSessionCaches()
@@ -149,10 +152,10 @@ test('stale settings cannot update a reset store or start a brand fetch', async 
   const response = Promise.withResolvers<SiteSettings>()
   account.api.getSettings = () => response.promise
   let brands = 0
-  account.api.brand = async () => {
+  answerOp(account.api, ops.get_brand, async () => {
     brands++
     return {} as Brand
-  }
+  })
   const pending = account.store.getState().loadSettings()
   account.store.resetSessionCaches()
   const before = account.store.getState().settings
@@ -165,7 +168,7 @@ test('stale settings cannot update a reset store or start a brand fetch', async 
 test('a completed profile response cannot commit across a queued account change', async () => {
   const account = testAccount('alice', 'https://first.test')
   const response = Promise.withResolvers<MeUpdated>()
-  account.api.setBio = () => response.promise
+  answerOp(account.api, ops.patch_me, () => response.promise)
   const pending = account.store.getState().setBio('old')
   const current = me('alice', { bio: 'current' })
   response.resolve({ ...current, bio: 'old' })

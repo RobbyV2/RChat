@@ -585,7 +585,7 @@ export const selectionSlice = (d: SelectionDeps) => {
       const job = get().bulkJobs[scope]
       if (!job || job.status !== 'running') return
       try {
-        noteJob(await live(api.cancelBulkJob(job.id)))
+        noteJob(await live(api.call(ops.cancel_job, { path: { id: job.id } })))
       } catch (e) {
         d.fail(e)
       }

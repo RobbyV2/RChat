@@ -453,7 +453,7 @@ function ImageControl({
     run(async () => {
       for (const kind of kinds)
         await ownerSession.lifetime.live(sendTo(ownerSession, ask.call(ops.admin_delete_brand_asset, { path: { kind } })))
-      setBrand(await ownerSession.lifetime.live(sendTo(ownerSession, ask.brand())))
+      setBrand(await ownerSession.lifetime.live(sendTo(ownerSession, ask.call(ops.get_brand, {}))))
     })
   return (
     <PageRow id={id} className="bg-surface-container">

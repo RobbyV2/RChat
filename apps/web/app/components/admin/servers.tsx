@@ -35,7 +35,7 @@ import { ops } from '../../lib/api/gen'
 
 // Whether a server has the key `key`.
 const serverExists = (session: ReturnType<typeof useAccount>, key: string) =>
-  sendTo(session, ask.getServer(key)).then(
+  sendTo(session, ask.call(ops.get_server, { path: { name: key } })).then(
     () => true,
     (e: unknown) => {
       if (missing(e)) return false

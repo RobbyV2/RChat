@@ -13,15 +13,17 @@ import { useStore } from '../store'
 import type { InstanceAuditEntry } from '../types'
 import { drain, me, msg, user } from './fixtures'
 import { Secret } from '../secret'
+import { ops } from '../api/gen'
+import { answerOp } from './helpers/api_stub'
 
-const realRemove = api.adminRemovePhrase
+const realRemove = api.call
 const initial = useStore.getInitialState()
 const saved = { ...initial }
 
 beforeAll(registerAppActions)
 
 afterEach(() => {
-  api.adminRemovePhrase = realRemove
+  api.call = realRemove
   Object.assign(initial, saved)
   useStore.setState({ ...saved })
 })
@@ -97,10 +99,10 @@ test('the confirm dialog says it only removes a way back in', () => {
 test('removing a phrase says whether one was set', async () => {
   const asked: string[] = []
   let removed = true
-  api.adminRemovePhrase = async (username: string) => {
+  answerOp(api, ops.admin_remove_phrase, a => (async (username: string) => {
     asked.push(username)
     return { removed }
-  }
+  })(a.path.username))
   useStore.setState({ token: Secret.of('tok'), me: me('root', { is_site_admin: true }) })
   await useStore.getState().adminRemovePhrase('bob')
   expect(useStore.getState().toast?.text).toBe('Backup phrase removed')

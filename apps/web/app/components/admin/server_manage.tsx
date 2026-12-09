@@ -24,6 +24,7 @@ import { Inset, Row, Surface } from '../layout'
 import { Sentinel } from '../ui'
 import { ServerEncryption } from './encryption'
 import { fieldCls } from '../ui'
+import { ops } from '../../lib/api/gen'
 
 function NameForm({
   initial,
@@ -88,7 +89,7 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
 
   const refresh = useCallback(
     () =>
-      sendTo(ownerSession, ask.getServer(name))
+      sendTo(ownerSession, ask.call(ops.get_server, { path: { name } }))
         .then(setDetail)
         .catch(ownerSession.lifetime.inSession((e: unknown) => setError(errorText(e)))),
     [ownerSession, name, setError]
