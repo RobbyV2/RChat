@@ -1471,7 +1471,8 @@ export class P2pNode {
   private async onVerified(m: Message, s: Session) {
     const r = s.remote
     const c = r && this.contacts.get(r.ik)
-    if (!c || typeof m.n !== 'string') return s.strike(malformed('verified'))
+    if (typeof m.n !== 'string') return s.strike(malformed('verified'))
+    if (!c) return s.strike(unentitled('verified'))
     if (!this.verifyNonces.get(c.ik)?.includes(m.n)) return
     this.verifyNonces.delete(c.ik)
     const now = this.clock.now()

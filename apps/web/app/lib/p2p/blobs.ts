@@ -42,7 +42,8 @@ import {
 import type { P2pNode } from './node'
 import { LOCAL, type Local } from './limits'
 import { realClock, type Clock, type Pipe, type Session } from './session'
-import { malformed, type Strike, unentitled, volume } from './strike'
+import { malformed, Strike, unentitled, volume } from './strike'
+import { cause, logError } from '../log'
 
 // P2P attachments. Files are split into 1 MiB blocks, named by a root hash over
 // the block hashes, and fetched block by block over a separate encrypted pipe per session
@@ -328,7 +329,11 @@ export class BulkLink {
       this.maxQueued = Math.max(this.maxQueued, this.queued)
       this.rxChain = this.rxChain
         .then(() => this.receive(data))
-        .catch(() => this.close('strikes'))
+        .catch(e => {
+          // A thrown strike counts against the peer; anything else is this side's own failure.
+          if (e instanceof Strike) this.strike(e)
+          else logError('P2P bulk frame failed', cause(e))
+        })
         .finally(() => {
           this.queued -= cost
         })

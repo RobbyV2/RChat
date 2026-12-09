@@ -30,12 +30,11 @@ import { answer, ASK_MAX, IdSet, parseRanges, Reconciler } from './reconcile'
 import { PURGE_PER_MIN } from './purge'
 import type { Clock, Session } from './session'
 import { malformed, unentitled, volume } from './strike'
+import { refusedFor, type Refused } from './refused'
 
-// The outcome of checking an event from a peer: stored next, refused (a strike), or not stored
-// for now (`later`: no strike, it may be fine once we know more).
-export type Check =
-  | { ok: true; id: string; wire: CheckedWire; revoked: boolean }
-  | { ok: false; later: boolean; id: string | null }
+// The outcome of checking an event from a peer: stored next, or refused (`Refused`: a strike,
+// none for an event of a newer version, or not stored for now).
+export type Check = { ok: true; id: string; wire: CheckedWire; revoked: boolean } | Refused
 
 export interface Walked {
   events: EventRecord[]
@@ -1000,7 +999,8 @@ export class Sync {
     const sender = (r as { ev?: { sender?: unknown } }).ev?.sender
     // A device of the contact we don't know yet (a move whose cert hasn't reached us): not their
     // fault, and it may be fine once we know it.
-    return { ok: false, later: v.why === 'device' && sender === link.ik, id }
+    if (v.why === 'device' && sender === link.ik) return { ok: false, later: true, id }
+    return refusedFor(v.why, id)
   }
 
   private insertDm(link: Link, id: string, wire: CheckedWire, now: number) {
@@ -1014,9 +1014,10 @@ export class Sync {
     )
   }
 
-  // Validates and stores events from a peer. Every invalid one is a strike. The ack says what
-  // was stored (`ids`), refused for good (`drop`), refused for lack of space (`full`), and not
-  // stored for now (`later`); all of them leave the sender's push window.
+  // Validates and stores events from a peer. Every invalid one of a version this one reads is a
+  // strike. The ack says what was stored (`ids`), refused for good (`drop`, also an event of a
+  // newer version), refused for lack of space (`full`), and not stored for now (`later`); all of
+  // them leave the sender's push window.
   private async ingest(link: Link, raw: unknown[]): Promise<number> {
     await this.deps.pace?.()
     const added: Inserted[] = []
@@ -1074,7 +1075,8 @@ export class Sync {
             if (v.id) link.later.add(v.id)
             continue
           }
-          link.session.strike(malformed('event'))
+          // An event of a newer version is dropped like a refused one, at no cost to the sender.
+          if (!v.newer) link.session.strike(v.unentitled ? unentitled('event') : malformed('event'))
           if (v.id) {
             refused.push(v.id)
             link.unavailable.add(v.id)

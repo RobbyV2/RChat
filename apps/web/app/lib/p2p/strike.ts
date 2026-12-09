@@ -1,3 +1,5 @@
+import type { Schema } from '../schema'
+
 // Why a peer is struck. A session counts strikes and drops a peer that collects too many, so a
 // strike needs a reason, and there are four: a known field that is malformed, a signature that
 // does not verify, more of something than any honest client sends, and a request or answer the
@@ -31,3 +33,13 @@ export type Read<T> = { v: T } | { unknown: true } | { strike: Strike }
 export const readAs = <T>(v: T): Read<T> => ({ v })
 export const UNKNOWN: { unknown: true } = { unknown: true }
 export const struck = (field: string): { strike: Strike } => ({ strike: malformed(field) })
+
+// A frame `frame` read against its schema: what a newer version sends costs nothing, and a
+// malformed known field strikes under that field's name (the frame's own when the whole is
+// wrong).
+export const readWith = <T>(schema: Schema<T>, x: unknown, frame: string): Read<T> => {
+  const r = schema.parse(x)
+  if (r.ok) return readAs(r.value)
+  if (r.unknown) return UNKNOWN
+  return struck(/^[^.[]+/.exec(r.issue.path)?.[0] ?? frame)
+}

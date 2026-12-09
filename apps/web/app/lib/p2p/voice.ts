@@ -12,7 +12,8 @@ import { isKeyId, signTagged, verifyTagged, type Cert } from './keys'
 import type { Clock, Session } from './session'
 import { isRoomId, readPayload } from './signal'
 import { isShortId } from './state'
-import { badSignature, readAs, struck, type Read, unentitled } from './strike'
+import { badSignature, readAs, readWith, struck, type Read, unentitled } from './strike'
+import { guarded, lit, obj } from '../schema'
 import { isP2pKeyId, P2pFrameKeys, P2P_SECRET_BYTES } from '../sfu/p2p_keys'
 import {
   GuestRoster,
@@ -311,16 +312,20 @@ export interface VoiceRefuse {
   relays: string[]
 }
 
-export const readVoiceRefuse = (x: unknown): Read<VoiceRefuse> => {
-  if (!isRecord(x) || !hasKeys(x, ['t', 'room', 'ch', 'relays'])) return struck('gvrefuse')
-  const { t, room, ch, relays } = x
-  if (t !== 'gvrefuse' || !isRoomId(room)) return struck('room')
-  if (!isShortId(ch)) return struck('ch')
-  if (!Array.isArray(relays)) return struck('relays')
-  const hosts = declaredHosts(relays)
-  if (hosts === null) return struck('relays')
-  return readAs({ t, room, ch, relays: hosts })
-}
+const relayHosts = guarded(
+  (x: unknown): x is unknown[] => Array.isArray(x) && declaredHosts(x) !== null,
+  'relay hosts'
+).map(relays => declaredHosts(relays) ?? [])
+
+const voiceRefuse = obj({
+  t: lit('gvrefuse'),
+  room: guarded(isRoomId, 'a room id'),
+  ch: guarded(isShortId, 'a channel id'),
+  relays: relayHosts,
+})
+
+export const readVoiceRefuse = (x: unknown): Read<VoiceRefuse> =>
+  readWith(voiceRefuse, x, 'gvrefuse')
 
 export const readVoiceRtc = (x: unknown): Read<VoiceRtcFrame> => {
   if (!isRecord(x) || !hasKeys(x, ['t', 'to', 'target', 'payload'])) return struck('gvrtc')

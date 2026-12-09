@@ -1,3 +1,4 @@
+import { newerEvent } from './refused'
 import { sha256 } from '../crypto/hash'
 import { POLL_EVENTS } from './content'
 import type { Proven } from './proven'
@@ -198,7 +199,7 @@ export const buildEvent2 = (
   return { id: b64u(idBytes), wire }
 }
 
-export type Invalid2 = 'shape' | 'size' | 'server' | 'signature' | 'content'
+export type Invalid2 = 'shape' | 'size' | 'server' | 'signature' | 'content' | 'newer'
 
 // A v2 event that passed `validate2`.
 export type CheckedWire2 = Proven<WireV2, 'checked'>
@@ -550,6 +551,7 @@ const wireChecks = (
 ): { ok: true; id: string; wire: WireV2 } | { ok: false; why: Invalid2 } => {
   if (!isRecord(raw) || !hasKeys(raw, ['ev', 'c', 'sig'])) return { ok: false, why: 'shape' }
   const { ev, c, sig } = raw
+  if (newerEvent(ev)) return { ok: false, why: 'newer' }
   if (!isCore2(ev) || (c !== null && !isRecord(c))) return { ok: false, why: 'shape' }
   // The rules the event is read under: a genesis's own, else the room's when the caller knows them.
   const known =

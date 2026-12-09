@@ -42,6 +42,7 @@ import { holdRefused, verifying } from './checkpoints'
 import { sizeOfWire, type ServerArrival } from './types'
 import { type Rt, syncPart } from './rt'
 import { malformed, unentitled } from '../strike'
+import { refusedFor, type Refused } from '../refused'
 
 // The wire checks: schema, sizes, id, `ch` and the device's signature. Everything else is
 // admission's (insert). Malformed: a strike.
@@ -49,9 +50,7 @@ export async function checkWire(
   cx: ServerCtx,
   room: string,
   raw: unknown
-): Promise<
-  { ok: true; id: string; wire: CheckedWire2 } | { ok: false; later: boolean; id: string | null }
-> {
+): Promise<{ ok: true; id: string; wire: CheckedWire2 } | Refused> {
   const id = claimedId2(raw)
   const r = cx.rooms.get(room)
   if (!r || r.legacy) return { ok: false, later: true, id }
@@ -60,7 +59,7 @@ export async function checkWire(
   if (!genesis && cx.sumOf(room).rules === null) return { ok: false, later: true, id }
   const rules = cx.sumOf(room).rules ?? RULES_VERSION
   const v = genesis ? validate2(raw, null) : validate2(raw, room, rules)
-  if (!v.ok) return { ok: false, later: false, id }
+  if (!v.ok) return refusedFor(v.why, id)
   if (genesis && v.id !== room) return { ok: false, later: false, id }
   return { ok: true, id: v.id, wire: v.wire }
 }
@@ -686,7 +685,7 @@ export async function onMember(cx: ServerCtx, m: Message, s: Session) {
   seen.add(room)
   const v = await cx.check(room, m.ev)
   if (!v.ok) {
-    if (!v.later) s.strike(malformed('event'))
+    if (!v.later && !v.newer) s.strike(v.unentitled ? unentitled('event') : malformed('event'))
     return
   }
   await cx.insert(room, v.id, v.wire, cx.clock.now()).catch(() => {})

@@ -75,6 +75,7 @@ import {
 } from './event_v2'
 import type { SigJob } from './keys'
 import type { Proven } from './proven'
+import { refusedFor, type Refused } from './refused'
 import { AGREED } from './limits'
 import { digestOf, parseStoredEval, type StoredEval } from './eval_store'
 import { parseTransfer, type CpRefusal } from './acl/checkpoint'
@@ -357,8 +358,7 @@ const setApply = (base: RSet<string>, d?: [string[], string[]]): RSet<string> =>
 
 // What a cold start found to drop: stored events that are not admitted (an import), with the ids
 // of content that failed its decision.
-export type WireCheck =
-  { ok: true; id: string; wire: CheckedWire2 } | { ok: false; later: boolean; id: string | null }
+export type WireCheck = { ok: true; id: string; wire: CheckedWire2 } | Refused
 
 export interface Restored {
   // Timers derived from signed parents for imported or older records.
@@ -876,8 +876,8 @@ export class AclRoom {
     const out = await validateMany(items, verify)
     return out.map((v, i): WireCheck => {
       const id = claimedId2(raws[i])
-      if (!v.ok || (items[i].srv === null && v.id !== this.srv))
-        return { ok: false, later: false, id }
+      if (!v.ok) return refusedFor(v.why, id)
+      if (items[i].srv === null && v.id !== this.srv) return { ok: false, later: false, id }
       return { ok: true, id: v.id, wire: v.wire }
     })
   }
@@ -904,7 +904,8 @@ export class AclRoom {
         typeof ev === 'object' && ev !== null && (ev as { t?: unknown }).t === 'genesis'
       if (!genesis && typeof rules !== 'number') return { ok: false, later: true, id }
       const v = genesis ? validate2(raw, null) : validate2(raw, this.srv, rules as number)
-      if (!v.ok || (genesis && v.id !== this.srv)) return { ok: false, later: false, id }
+      if (!v.ok) return refusedFor(v.why, id)
+      if (genesis && v.id !== this.srv) return { ok: false, later: false, id }
       if (genesis && typeof rules !== 'number')
         rules = (v.wire.c as { rules?: unknown } | null)?.rules
       return { ok: true, id: v.id, wire: v.wire }

@@ -209,6 +209,6 @@ export const signed = async (
 // Delivers an event to `m` as sync would: the wire checks, then admission and storage.
 export const deliver = async (m: Member, room: string, wire: Wire, now: number) => {
   const v = await m.servers.check(room, wire)
-  if (!v.ok) return v.later ? 'later' : 'malformed'
+  if (!v.ok) return v.later ? 'later' : v.newer ? 'newer' : 'malformed'
   return (await m.servers.insert(room, v.id, v.wire, now)).status
 }

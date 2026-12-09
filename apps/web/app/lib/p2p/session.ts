@@ -27,7 +27,8 @@ import {
 } from './handshake'
 import { LOCAL, type Local } from './limits'
 import { time } from '../platform/time'
-import { malformed, type Strike, unentitled } from './strike'
+import { malformed, Strike, unentitled } from './strike'
+import { cause, logError } from '../log'
 
 // One authenticated, encrypted session with a remote device over a reliable binary pipe:
 // handshake, then `hello` both ways, then typed messages. Later tasks register handlers for
@@ -467,8 +468,11 @@ export class Session {
     }
     try {
       await fn(msg, this)
-    } catch {
-      this.strike(malformed('message'))
+    } catch (e) {
+      // Only a handler's own verdict about the peer strikes. Anything else thrown is this side's
+      // (its storage, or content of a newer version it can't read), never the peer's fault.
+      if (e instanceof Strike) this.strike(e)
+      else logError('P2P message handler failed', cause(e))
     }
   }
 

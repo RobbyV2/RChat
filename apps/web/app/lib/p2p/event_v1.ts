@@ -1,6 +1,7 @@
 import { sha256 } from '../crypto/hash'
 import { isRecord } from '../bytes'
 import type { Proven } from './proven'
+import { newerEvent } from './refused'
 import { b64u, bytesOf, canonicalBytes, concat, hasKeys, utf8, isInt } from './canonical'
 import { isKeyId, keyBytes, keyId, sign, verify, type Cert, type Revocation } from './keys'
 import {
@@ -118,6 +119,7 @@ export type Invalid =
   | 'prev'
   | 'depth'
   | 'auth'
+  | 'newer'
 
 // `revoked`: signed by a device that has since been revoked, with a time before the revocation.
 // The signature alone can't tell that from a backdated event made with a stolen key, so the
@@ -159,6 +161,7 @@ const isCore = (x: unknown): x is Core => {
 export const validate = (raw: unknown, auth: RoomAuth): Checked => {
   if (!isRecord(raw) || !hasKeys(raw, ['ev', 'c', 'sig'])) return bad('shape')
   const { ev, c, sig } = raw
+  if (newerEvent(ev)) return bad('newer')
   if (!isCore(ev)) return bad('shape')
   if (sizeOf(ev) > LIMITS.core || (c !== null && sizeOf(c) > contentMax(c))) return bad('size')
   if (ev.room !== auth.room) return bad('room')

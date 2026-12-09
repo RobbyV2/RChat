@@ -1023,6 +1023,8 @@ describe('sync limits', () => {
     } as Core
     const msg = resign(core, content, author.dk)
     await sessA.send({ t: 'push', room, ev: vote.wire, hint: 1 })
+    // An event of a newer format: dropped, at no cost.
+    await sessA.send({ t: 'push', room, ev: { ...vote.wire, ev: { ...vote.wire.ev, v: 3 } } })
     await sessA.send({ t: 'push', room, ev: msg })
     await eventually(async () => (await bodies(b, a)).includes('after the vote'), 'message shown')
     expect(await bodies(b, a)).toEqual(['after the vote'])

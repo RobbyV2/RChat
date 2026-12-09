@@ -4,8 +4,19 @@ import { CAPS_MAX, readCaps } from '../p2p/frames'
 import { keyId, newKeyPair } from '../p2p/keys'
 import type { Session } from '../p2p/session'
 import { readCallFrame, readRtcFrame } from '../p2p/signal'
-import { badSignature, malformed, Strike, unentitled, volume, type Read } from '../p2p/strike'
+import {
+  badSignature,
+  malformed,
+  readWith,
+  Strike,
+  unentitled,
+  volume,
+  type Read,
+} from '../p2p/strike'
+import { int, obj, str, tagged } from '../schema'
 import { readVoiceFrame, readVoiceRefuse, readVoiceRtc } from '../p2p/voice'
+import { validate2 } from '../p2p/event_v2'
+import { newerEvent, refusedFor } from '../p2p/refused'
 
 const ik = keyId(newKeyPair().pk)
 const dk = keyId(newKeyPair().pk)
@@ -96,5 +107,48 @@ describe('what earns a strike', () => {
     expect(named(readVoiceFrame({ ...voice, sig: 'short' }))).toBe('malformed sig')
     expect(named(readVoiceRefuse({ ...refuse, relays: 'x' }))).toBe('malformed relays')
     expect(named(readVoiceRtc({ ...vrtc, target: { p2pRoom: room } }))).toBe('malformed target')
+  })
+})
+
+describe('events of a newer version', () => {
+  test('a newer format or layer is dropped at no cost; refusals of a sender are unentitled', () => {
+    expect(newerEvent({ v: 3, t: 'msg' })).toBe(true)
+    expect(newerEvent({ v: 2, L: 'z' })).toBe(true)
+    for (const known of [
+      { v: 2, L: 'a' },
+      { v: 2, L: 'c' },
+      { v: 1 },
+      { v: '3' },
+      { v: 2.5 },
+      null,
+    ])
+      expect([known, newerEvent(known)]).toEqual([known, false])
+    expect(validate2({ ev: { v: 3 }, c: null, sig }, room)).toEqual({ ok: false, why: 'newer' })
+    expect(validate2({ ev: { v: 2, L: 'q' }, c: null, sig }, room)).toEqual({
+      ok: false,
+      why: 'newer',
+    })
+    expect(validate2({ ev: { v: 2, L: 'a' }, c: null, sig }, room)).toEqual({
+      ok: false,
+      why: 'shape',
+    })
+    expect(refusedFor('newer', id)).toEqual({ ok: false, later: false, id, newer: true })
+    for (const why of ['room', 'sender', 'device', 'revoked', 'server'])
+      expect(refusedFor(why, id).unentitled).toBe(true)
+    for (const why of ['shape', 'signature', 'content'])
+      expect(refusedFor(why, id).unentitled).toBe(false)
+  })
+})
+
+describe('frames read through their schema', () => {
+  test('a newer kind costs nothing, and a malformed field strikes under its own name', () => {
+    const frame = tagged('op', { start: obj({ n: int(), room: str() }) })
+    const named = (r: Read<unknown>) =>
+      'strike' in r ? `${r.strike.kind} ${r.strike.what}` : 'unknown' in r ? 'unknown' : 'frame'
+    expect(named(readWith(frame, { op: 'start', n: 1, room: 'r', extra: true }, 'x'))).toBe('frame')
+    expect(named(readWith(frame, { op: 'later', anything: 1 }, 'x'))).toBe('unknown')
+    expect(named(readWith(frame, { op: 'start', n: 'one', room: 'r' }, 'x'))).toBe('malformed n')
+    expect(named(readWith(frame, 'not a frame', 'x'))).toBe('malformed x')
+    expect(named(readVoiceRefuse({ ...refuse, ch: 7 }))).toBe('malformed ch')
   })
 })

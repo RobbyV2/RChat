@@ -1027,6 +1027,15 @@ describe('checks before storage', () => {
     const moved = JSON.parse(JSON.stringify(other.wire))
     moved.ev.srv = 'A'.repeat(43)
     expect(await deliver(a, room, moved, now())).toBe('malformed')
+    // An event of a newer format or layer: dropped, no strike.
+    for (const [field, value] of [
+      ['v', 3],
+      ['L', 'z'],
+    ] as const) {
+      const newer = JSON.parse(JSON.stringify(other.wire))
+      newer.ev[field] = value
+      expect(await deliver(a, room, newer, now())).toBe('newer')
+    }
     expect(await deliver(a, room, (await signed(b, room, 'kick', { to: 7 })).wire, now())).toBe(
       'malformed'
     )

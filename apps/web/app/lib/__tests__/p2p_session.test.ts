@@ -30,6 +30,7 @@ import {
   WIRE_MAX,
 } from '../p2p/frames'
 import { realClock, Session, type SessionOpts } from '../p2p/session'
+import { malformed } from '../p2p/strike'
 import { LOCAL } from '../p2p/limits'
 import { ManualClock, pipePair, rivalProof, settle, waitFor } from './p2p_net'
 
@@ -440,6 +441,29 @@ describe('session', () => {
     await settle()
     expect(sb.state).toBe('ready')
     expect(sb.strikes).toBe(0)
+  })
+
+  test('a handler failing on its own side costs the peer nothing; a strike it throws counts', async () => {
+    const { sa, sb } = pair({ limits: { strikes: 3 } })
+    await settle()
+    sb.on('local', () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    })
+    sb.on('newer', m => void (m.c as { owners: { ik: string }[] }).owners.map(o => o.ik))
+    sb.on('bad', () => {
+      throw malformed('bad')
+    })
+    for (let n = 0; n < 5; n += 1) {
+      await sa.send({ t: 'local' })
+      await sa.send({ t: 'newer', c: {} })
+    }
+    await settle()
+    expect(sb.state).toBe('ready')
+    expect(sb.strikes).toBe(0)
+    await sa.send({ t: 'bad' })
+    await settle()
+    expect(sb.strikes).toBe(1)
+    expect(sb.struck).toEqual(malformed('bad'))
   })
 
   test('a message type from a newer version costs nothing even before hello', async () => {
