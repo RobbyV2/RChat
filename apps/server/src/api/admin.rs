@@ -1120,7 +1120,8 @@ pub struct LimitRow {
 #[derive(Serialize, utoipa::ToSchema)]
 #[schema(as = AdminConfig)]
 pub struct ConfigView {
-    /// Origins of public browser relay services used by this site's current devices.
+    /// Origins of public browser relay services used by this site's current devices, the first
+    /// 200 by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub push_services_used: Vec<String>,
     /// Public mobile application identifiers provisioned by the operator, whether or not mobile delivery is currently enabled.
@@ -1180,7 +1181,7 @@ pub(crate) async fn get_config(
         .collect();
     let now = state.clock.unix();
     let (born, used) = state.limits.session_cutoffs(now);
-    let push_services_used=sqlx::query_scalar("SELECT DISTINCT s.service FROM push_subscriptions s JOIN tokens t ON t.token=s.session_key WHERE s.transport='web' AND (s.expires_at IS NULL OR s.expires_at>$1) AND t.created_at>=$2 AND (t.created_at>=$3 OR t.last_used_at>=$3) ORDER BY s.service")
+    let push_services_used=sqlx::query_scalar("SELECT DISTINCT s.service FROM push_subscriptions s JOIN tokens t ON t.token=s.session_key WHERE s.transport='web' AND (s.expires_at IS NULL OR s.expires_at>$1) AND t.created_at>=$2 AND (t.created_at>=$3 OR t.last_used_at>=$3) ORDER BY s.service LIMIT 200")
         .bind(now).bind(born).bind(used).fetch_all(&state.db).await?;
     Ok(Json(ConfigView {
         push_services_used,

@@ -48910,7 +48910,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Origins of public browser relay services used by this site's current devices."
+            "description": "Origins of public browser relay services used by this site's current devices, the first 200 by name."
           }
         }
       },
