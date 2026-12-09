@@ -541,7 +541,7 @@ pub(crate) async fn search_members(
     if (search.via.is_some() || search.invited_by.is_some()) && !invites {
         return Err(ApiError::perm(
             "Missing permission",
-            bit_name(SEARCH_PERMS as rchat_perms::Mask),
+            bit_name(Perm::ManageInvites as rchat_perms::Mask),
         ));
     }
     let settings = crate::api::Settings::cached(db).await;
