@@ -11,6 +11,7 @@ import { addressedGroups, readGroups, type PeerGroups } from './group_mentions'
 import type { ChanCounts, RoomRecord } from './db'
 import type { Membership } from './state'
 import { LOCAL, RANGES, type Local } from './limits'
+import { anything, arr, lit, obj } from '../schema'
 
 // P2P keeps each ping beside its counter in a bounded list in the database's meta store.
 // A ping is read once it is marked here (`seen`) or once its conversation
@@ -121,13 +122,14 @@ const recOf = (x: unknown): PingRow | null => {
 
 // The stored list (`{v: 1, list}`), sealed rows as they are stored; anything unreadable is left
 // out.
+const logDoc = obj({ v: lit(1), list: arr(anything, { max: RANGES['inbox.pingsKept'][1] }) })
+
 export const parseLog = (x: unknown): PingRow[] => {
-  if (typeof x !== 'object' || x === null) return []
-  const { v, list } = x as Record<string, unknown>
-  if (v !== 1 || !Array.isArray(list) || list.length > RANGES['inbox.pingsKept'][1]) return []
+  const read = logDoc.parse(x)
+  if (!read.ok) return []
   const seen = new Set<string>()
   const out: PingRow[] = []
-  for (const item of list) {
+  for (const item of read.value.list) {
     const r = recOf(item)
     if (!r || seen.has(r.id)) continue
     seen.add(r.id)
