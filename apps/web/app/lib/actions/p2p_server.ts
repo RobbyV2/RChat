@@ -2,24 +2,11 @@
 // members and its roles.
 
 
-import {
-  Bot,
-  Copy,
-  Crown,
-  Globe,
-  GlobeLock,
-  Link2,
-  Mic,
-  MicOff,
-  PhoneOff,
-  ShieldCheck,
-  Webhook,
-} from 'lucide-react'
+import { Bot, Copy, Crown, Globe, GlobeLock, Link2, ShieldCheck, Webhook } from 'lucide-react'
 
 import { TRANSFER_CO_OWNERS_TEXT, transferText, WITHDRAW_TEXT } from '../p2p/flows'
 import { ownsP2pServer, type MemberView, type ServerView } from '../p2p/server/types'
 import { P } from '../p2p/state'
-import { guestIdOf } from '../p2p/voice_guests'
 import { copyText } from '../clipboard'
 import { NOT_PUBLISHED_TEXT, PUBLISH_WARNING } from '../p2p/bridge_label'
 import { maskOf } from '../store'
@@ -312,69 +299,10 @@ export const peerServer = identityActions(identity => {
     },
   ]
 
-  // A guest in the voice of a server we may moderate it in: Timeout members mutes it for
-  // everyone, Kick takes it out of voice.
-  const voiceGuestOf = (ctx: ActionCtx, bit: number) => {
-    const t = ctx.target.kind === 'p2p_voice_guest' ? ctx.target : null
-    const g = t ? guestIdOf(t.name) : null
-    if (!t || g === null || !can(t.v, bit)) return null
-    const users = Object.values(t.v.voice).flat()
-    const seat = users.find(u => u.ik === t.name)
-    return seat ? { room: t.v.id, g, hushed: seat.hushed === true } : null
-  }
-  const onVoiceGuest = { scope: 'p2p', targets: ['p2p_voice_guest'] } as const
-  const toastWhy = (why: string | null | undefined) => {
-    if (why) identity().p2pHost.toast(why)
-  }
-  const voiceGuestActions: Action[] = [
-    {
-      id: 'p2p_voice_guest_mute',
-      title: 'Mute for everyone',
-      subtitle: () => 'Stays muted for up to 24 hours',
-      wrap: true,
-      icon: MicOff,
-      ...onVoiceGuest,
-      order: 100,
-      available: ctx => voiceGuestOf(ctx, P.TimeoutMembers)?.hushed === false,
-      run: ctx => {
-        const t = voiceGuestOf(ctx, P.TimeoutMembers)
-        if (t) void identity().p2pServer.muteVoiceGuest(t.room, t.g, true).then(toastWhy)
-      },
-    },
-    {
-      id: 'p2p_voice_guest_unmute',
-      title: 'Unmute for everyone',
-      icon: Mic,
-      ...onVoiceGuest,
-      order: 100,
-      available: ctx => voiceGuestOf(ctx, P.TimeoutMembers)?.hushed === true,
-      run: ctx => {
-        const t = voiceGuestOf(ctx, P.TimeoutMembers)
-        if (t) void identity().p2pServer.muteVoiceGuest(t.room, t.g, false).then(toastWhy)
-      },
-    },
-    {
-      id: 'p2p_voice_guest_disconnect',
-      title: 'Disconnect',
-      subtitle: () => "Can't rejoin voice here for 10 minutes",
-      wrap: true,
-      danger: true,
-      icon: PhoneOff,
-      ...onVoiceGuest,
-      order: 110,
-      available: ctx => voiceGuestOf(ctx, P.Kick) !== null,
-      run: ctx => {
-        const t = voiceGuestOf(ctx, P.Kick)
-        if (t) void identity().p2pServer.disconnectVoiceGuest(t.room, t.g).then(toastWhy)
-      },
-    },
-  ]
-
   const p2pServerActions: Action[] = [
     ...serverActions,
     ...memberActions,
     ...webhookActions,
-    ...voiceGuestActions,
   ]
 
   return {

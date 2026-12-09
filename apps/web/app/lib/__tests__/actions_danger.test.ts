@@ -128,7 +128,6 @@ test('the actions marked as danger', () => {
     'p2p_server_remove',
     'p2p_member_withdraw',
     'p2p_member_transfer',
-    'p2p_voice_guest_disconnect',
     'scheduled_delete',
     'e2ee_revoke_device',
     'e2ee_resend_encrypted',
