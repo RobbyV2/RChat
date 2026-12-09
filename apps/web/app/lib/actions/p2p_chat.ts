@@ -15,7 +15,6 @@ import { identityScopeKey } from '../p2p/app/host'
 import { selectable } from '../selection'
 import { pickingFor } from '../selection_store'
 import { placeShareUrl } from '../message_links'
-import { roomSwitches } from '../place/features'
 import { openReport } from '../place/moderation'
 import { publishIn } from '../place/following'
 import { P2pDm, P2pRoom } from '../place/place'
@@ -23,7 +22,6 @@ import { pollAtTime, pollSnapshot, forwardedPoll } from '../p2p/polls'
 import { peerPollOps } from '../place/polls'
 import { pollClosed, votersShown } from '../polls'
 import { fmtSize } from '../bytes'
-import { P2P_IP_HINT, ROUTE_LABEL } from '../call_choice'
 import type { AccountSession } from '../client/session'
 import { sourceAccess, sourceForwards } from '../forward_viewing'
 import {
@@ -41,12 +39,10 @@ import { messageActs, type P2pMessage } from '../p2p/dm'
 import { viewCan } from '../p2p/roles'
 import { P } from '../p2p/state'
 import { copyText } from '../clipboard'
-import { displayHost, hostOf, manualRelays } from '../relays'
 import { plainLine } from '../replies'
 import { downloadName } from '../sniff'
 import { maskOf } from '../store'
 import type { Message } from '../types'
-import { hidesIp } from './voice'
 import type { Action, ActionCtx, ArgChoice } from './types'
 import type { MessageAt } from './message_row'
 import { markedLabelsOf } from './ctx'
@@ -482,51 +478,6 @@ export const peerChat = identityActions(identity => {
     },
   ]
 
-  const callOf = ({ target, s }: ActionCtx) =>
-    target.kind === 'p2p_call' && (!target.video || roomSwitches(null, s.settings).part('video'))
-      ? target
-      : null
-
-  const onCall = { scope: 'p2p', targets: ['p2p_call'] } as const
-
-  // A call with a contact is always direct; a relay of the user's own serves this call only.
-  const callActions: Action[] = [
-    {
-      id: 'p2p_call_direct',
-      title: 'Call direct (P2P)',
-      label: () => notAName(ROUTE_LABEL.p2p),
-      ...onCall,
-      order: 100,
-      radio: true,
-      wrap: true,
-      subtitle: ({ s }) => (hidesIp(s) ? undefined : P2P_IP_HINT),
-      checked: () => true,
-      available: ctx => callOf(ctx) !== null,
-      run: ctx => {
-        const t = callOf(ctx)
-        if (t) void identity().p2pCall.start(t.peer, t.video)
-      },
-    },
-    {
-      id: 'p2p_call_relay',
-      title: 'Call direct through a relay',
-      ...onCall,
-      order: 120,
-      available: ctx => callOf(ctx) !== null,
-      expand: ({ s }) =>
-        manualRelays(s.relayPrefs).map(r => ({
-          key: r.url,
-          label: notAName(`Direct through ${displayHost(hostOf(r.url) ?? r.url)}`),
-          wrap: true,
-          args: { relay: r.url },
-        })),
-      run: (ctx, { relay }) => {
-        const t = callOf(ctx)
-        if (t && relay) void identity().p2pCall.start(t.peer, t.video, relay)
-      },
-    },
-  ]
-
   const badgeOf = ({ target }: ActionCtx) => (target.kind === 'p2p_badge' ? target : null)
 
   const onBadge = { scope: 'p2p', targets: ['p2p_badge'] } as const
@@ -564,7 +515,6 @@ export const peerChat = identityActions(identity => {
   const p2pChatActions: Action[] = [
     ...messageActions,
     ...pinLineActions,
-    ...callActions,
     ...badgeActions,
   ]
 
