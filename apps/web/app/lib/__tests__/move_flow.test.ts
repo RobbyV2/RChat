@@ -67,6 +67,8 @@ const world = (
     saved?: Saved | null
     dumpSize?: number
     files?: boolean
+    asks?: string[]
+    approve?: 'approved' | 'mismatch' | 'not_pending' | 'skipped'
     filesCut?: number
   } = {}
 ): World => {
@@ -89,6 +91,10 @@ const world = (
       revoked.push(id)
     },
     config: async (origin, username) => `rc1.${origin}.${username}`,
+    approve: async (origin, username, ask) => {
+      calls.push(`approve ${origin} ${username} ${ask}`)
+      return opts.approve ?? 'approved'
+    },
     dump: async (_origin, _username, local, files) => {
       calls.push(`dump ${local}`)
       return {
@@ -121,6 +127,7 @@ const world = (
       calls.push(`apply ${local} ${how} ${bytes.length}`)
       return { state: 'done' }
     },
+    approval: async origin => (opts.asks?.includes(origin) ? `ask-${origin}` : null),
     applyFiles: async (_origin, _username, local, head, stream, progress) => {
       let got = 0
       const reader = stream.getReader()
@@ -378,6 +385,7 @@ describe('downloaded files', () => {
         signIn: async () => ({ state: 'done' }),
         applyConfig: async () => ({ state: 'done' }),
         applyDump: async () => ({ state: 'done' }),
+        approval: async () => null,
         applyFiles: async (_o, _u, _l, _h, stream) => {
           const reader = stream.getReader()
           for (;;) if ((await reader.read()).done) break
@@ -430,6 +438,51 @@ describe('downloaded files', () => {
     await skipped.pump()
     await rerun
     expect(skipped.calls.some(c => c.startsWith('files') || c.startsWith('dump'))).toBe(false)
+  })
+})
+
+describe('encryption on the new device', () => {
+  const note = (w: World, side: 'sender' | 'receiver', origin: string) =>
+    w[side].items.find(i => i.id === accountPart(origin, 'ana'))?.note
+
+  test('the old device approves the device of an account the move signed in', async () => {
+    const w = world({ asks: [A] })
+    const running = w.sender.start()
+    await w.pump()
+    await running
+    await w.pump()
+    expect(w.calls).toContain(`approve ${A} ana ask-${A}`)
+    expect(w.calls.some(c => c.startsWith(`approve ${B}`))).toBe(false)
+    expect(note(w, 'receiver', A)).toBe('Encrypted messages are ready here')
+    expect(note(w, 'receiver', B)).toBeNull()
+  })
+
+  test('a mismatch or an old device that cannot approve leaves the new one waiting', async () => {
+    for (const approve of ['mismatch', 'skipped'] as const) {
+      const w = world({ asks: [A], approve })
+      const running = w.sender.start()
+      await w.pump()
+      await running
+      await w.pump()
+      expect(note(w, 'receiver', A)).toBe(
+        'Approve this device from another one to read encrypted messages'
+      )
+      expect(note(w, 'sender', A)).toBeNull()
+    }
+  })
+
+  test('an account the move did not sign in is never approved', async () => {
+    const w = world({
+      decide: m => takeAll(m).map(a => (a.origin === A ? { ...a, signIn: false } : a)),
+    })
+    const running = w.sender.start()
+    await w.pump()
+    await running
+    w.sender.message(
+      encodeFrame({ kind: 'approve', part: accountPart(A, 'ana'), ask: 'forged' })
+    )
+    await w.pump()
+    expect(w.calls.some(c => c.startsWith('approve'))).toBe(false)
   })
 })
 

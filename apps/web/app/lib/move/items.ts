@@ -15,11 +15,15 @@ export interface Item {
   name: string | null
   state: ItemState
   reason: string | null
+  // Something to know about a part that went through.
+  note: string | null
   done: number
   total: number
 }
 
 export const SIGN_IN_YOURSELF = 'Sign in yourself'
+export const ENCRYPTION_READY = 'Encrypted messages are ready here'
+export const ENCRYPTION_WAITS = 'Approve this device from another one to read encrypted messages'
 export const NEEDS_ACCOUNT =
   'Sign in to this account to bring its P2P identity, or use a file'
 
@@ -30,7 +34,18 @@ export const item = (
   username: string,
   name: string | null = null,
   total = 0
-): Item => ({ id, kind, origin, username, name, state: 'waiting', reason: null, done: 0, total })
+): Item => ({
+  id,
+  kind,
+  origin,
+  username,
+  name,
+  state: 'waiting',
+  reason: null,
+  note: null,
+  done: 0,
+  total,
+})
 
 export const settled = (i: Item) => i.state !== 'waiting' && i.state !== 'moving'
 

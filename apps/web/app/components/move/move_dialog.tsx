@@ -423,6 +423,7 @@ function ItemRow({ item }: { item: Item }) {
           <span className="text-sm text-on-surface-variant">{item.reason}</span>
         ) : null}
         {bytes ? <span className="text-sm text-on-surface-variant">{bytes}</span> : null}
+        {item.note ? <span className="text-sm text-on-surface-variant">{item.note}</span> : null}
       </Stack>
       <Badge tone={item.state === 'refused' ? 'danger' : 'neutral'}>{STATE_TEXT[item.state]}</Badge>
     </Row>

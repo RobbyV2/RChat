@@ -17,7 +17,7 @@ import {
   dumpPart,
   filesPart,
 } from './frames'
-import { Meter, item, type Item } from './items'
+import { ENCRYPTION_READY, ENCRYPTION_WAITS, Meter, item, type Item } from './items'
 import type { Port } from './sender'
 
 export interface Applied {
@@ -38,6 +38,9 @@ export interface ReceiverDeps {
     how: Exclude<How, 'skip'>,
     bytes: Uint8Array
   ): Promise<Applied>
+  // The text this device's approval code would show for the account, once its encryption
+  // device waits for approval; null when encryption is off, ready already, or nothing came.
+  approval(origin: string, username: string): Promise<string | null>
   // Reads an identity's files as they arrive. `progress` gets the bytes stored so far.
   applyFiles(
     origin: string,
@@ -103,6 +106,7 @@ export class Receiver {
   private queue: Promise<void> = Promise.resolve()
   private stopped = false
   private queued = 0
+  private asked = new Set<string>()
 
   constructor(
     private port: Port,
@@ -239,6 +243,11 @@ export class Receiver {
         this.stopped = true
         this.changed()
         return
+      case 'approved':
+        if (this.asked.has(f.part))
+          this.set(f.part, { note: f.state === 'approved' ? ENCRYPTION_READY : ENCRYPTION_WAITS })
+        return
+      case 'approve':
       case 'plan':
         return
     }
@@ -284,7 +293,18 @@ export class Receiver {
       return this.finish(f.part, { state: 'skipped', reason: 'Not asked for' })
     if (this.done.has(f.part)) return this.finish(f.part, { state: 'done' })
     this.set(f.part, { state: 'moving' })
-    await this.finish(f.part, await this.deps.signIn(origin, username, f.id, f.grant))
+    const applied = await this.deps.signIn(origin, username, f.id, f.grant)
+    await this.finish(f.part, applied)
+    if (applied.state === 'done') void this.askApproval(f.part, origin, username)
+  }
+
+  // Asks the old device to approve this device's encryption device, so encrypted messages
+  // read here without a second step.
+  private async askApproval(part: string, origin: string, username: string) {
+    const ask = await this.deps.approval(origin, username).catch(() => null)
+    if (!ask || this.stopped) return
+    this.asked.add(part)
+    await this.say({ kind: 'approve', part, ask }).catch(() => {})
   }
 
   private filesStart(f: Extract<Frame, { kind: 'part' }>) {

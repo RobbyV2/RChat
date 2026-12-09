@@ -16,9 +16,17 @@ import {
   type Manifest,
   type Plan,
   type PlannedAccount,
+  type Approval,
   type ResultState,
 } from './frames'
-import { Meter, NEEDS_ACCOUNT, SIGN_IN_YOURSELF, item, type Item } from './items'
+import {
+  ENCRYPTION_READY,
+  Meter,
+  NEEDS_ACCOUNT,
+  SIGN_IN_YOURSELF,
+  item,
+  type Item,
+} from './items'
 import type { Redeem } from './protocol'
 
 export interface Port {
@@ -43,6 +51,9 @@ export interface SenderDeps {
   // The identity's data, and its files when asked for. P2P pauses on this device from here
   // on, as after a file export.
   dump(origin: string, username: string, local: string, files: boolean): Promise<Dumped>
+  // Approves the new device's encryption device for the account, from the text its approval
+  // code would show.
+  approve(origin: string, username: string, ask: string): Promise<Approval>
 }
 
 export interface Dumped {
@@ -77,6 +88,8 @@ export class Sender {
   private stopped = false
   private grants = new Map<string, { origin: string; username: string; id: string }>()
   private run = 0
+  // The accounts the new device signed in to with a grant of this move.
+  private signed = new Set<string>()
 
   constructor(
     private port: Port,
@@ -158,6 +171,11 @@ export class Sender {
       case 'result':
         this.waits.get(f.part)?.settle(f)
         return
+      case 'approve':
+        void this.approve(f.part, f.ask)
+        return
+      case 'approved':
+        return
       case 'pause':
         this.paused = true
         if (this.phase === 'moving') this.phase = 'paused'
@@ -176,6 +194,19 @@ export class Sender {
       case 'done':
         return
     }
+  }
+
+  // The new device signed in with this move's grant and asks for its encryption device to be
+  // approved. Only an account this move signed in is answered.
+  private async approve(part: string, ask: string) {
+    const a = this.manifest.accounts.find(x => accountPart(x.origin, x.username) === part)
+    const moved = this.find(part)?.state === 'done' && this.signed.has(part)
+    let state: Approval = 'skipped'
+    if (a && moved && !this.stopped)
+      state = await this.deps.approve(a.origin, a.username, ask).catch(() => 'skipped' as const)
+    if (this.stopped) return
+    if (state === 'approved') this.set(part, { note: ENCRYPTION_READY })
+    await this.say({ kind: 'approved', part, state }).catch(() => {})
   }
 
   // The other device started over: offer again, and send only what it has not applied.
@@ -326,6 +357,7 @@ export class Sender {
       const r = (await answered) as Extract<Frame, { kind: 'result' }>
       // A grant the new device did not sign in with is of no use: it is revoked now.
       this.grants.delete(part)
+      if (r.state === 'done') this.signed.add(part)
       if (r.state !== 'done')
         await this.deps.revoke(a.origin, a.username, granted.id).catch(() => {})
       this.settle(part, r.state, r.state === 'refused' ? SIGN_IN_YOURSELF : r.reason)

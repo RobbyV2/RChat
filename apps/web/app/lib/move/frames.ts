@@ -56,6 +56,9 @@ export type PartKind = (typeof PART_KINDS)[number]
 export const RESULTS = ['done', 'already', 'refused', 'skipped'] as const
 export type ResultState = (typeof RESULTS)[number]
 
+export const APPROVALS = ['approved', 'mismatch', 'not_pending', 'skipped'] as const
+export type Approval = (typeof APPROVALS)[number]
+
 const frame = tagged('kind', {
   manifest: obj({
     id: str({ max: 64 }),
@@ -85,6 +88,10 @@ const frame = tagged('kind', {
     state: choice(...RESULTS),
     reason: opt(str({ max: 256 })),
   }),
+  // The new device's encryption device asks the old one to approve it: the text its approval
+  // code would show.
+  approve: obj({ part: str(ID), ask: str({ max: 512 }) }),
+  approved: obj({ part: str(ID), state: choice(...APPROVALS) }),
   pause: obj({}),
   resume: obj({}),
   abort: obj({ reason: opt(str({ max: 256 })) }),

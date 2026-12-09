@@ -8,7 +8,9 @@ import { allowsAccountOrigin } from '../client/hosted_policy'
 import { createSavedSession } from '../client/saved_session'
 import type { AccountSession } from '../client/session'
 import { switcherSession } from '../client/switch_actor'
+import { sleep } from '../clock'
 import { SECTIONS, buildConfig, decodeConfig, encodeConfig } from '../config_transfer'
+import { parseApproveQr } from '../e2ee/devices'
 import { configSourceOf } from '../selectors'
 import type { How } from './frames'
 import type { Held } from './manifest'
@@ -59,6 +61,16 @@ export const senderDeps = (
     const include = new Set(SECTIONS.map(s => s.key))
     return encodeConfig(buildConfig(configSourceOf(account.store.getState()), include))
   },
+  async approve(origin, username, ask) {
+    const q = parseApproveQr(ask)
+    if (!q || q.username !== username) return 'mismatch'
+    const account = sessionOf(origin, username)
+    if (!signedIn(account, username)) return 'skipped'
+    const state = account.store.getState()
+    // Only a device that is approved itself can approve another.
+    if (state.e2ee.device?.state !== 'active') return 'skipped'
+    return state.e2eeApprove(q)
+  },
   async dump(origin, username, local, files) {
     const app = sessionOf(origin, username).identities.get(local)
     if (!app) throw new Error('That identity is not on this device')
@@ -80,6 +92,10 @@ export const senderDeps = (
     }
   },
 })
+
+// How long the new device waits for its encryption device to ask for approval.
+const APPROVAL_WAIT_MS = 10_000
+const APPROVAL_STEP_MS = 250
 
 export const held = (): Held => ({
   allows: origin => allowsAccountOrigin(origin),
@@ -105,6 +121,17 @@ const landedKey = (origin: string, username: string, local: string) =>
   `${origin}\n${username}\n${local}`
 
 export const receiverDeps = (paired: Paired, landed = new Map<string, string>()): ReceiverDeps => ({
+  async approval(origin, username) {
+    const account = sessionOf(origin, username)
+    for (let waited = 0; waited <= APPROVAL_WAIT_MS; waited += APPROVAL_STEP_MS) {
+      if (!signedIn(account, username)) return null
+      const e2ee = account.store.getState().e2ee
+      if (e2ee.device?.state === 'active') return null
+      if (e2ee.device?.state === 'pending' && e2ee.ask) return e2ee.ask
+      await sleep(account.time, APPROVAL_STEP_MS)
+    }
+    return null
+  },
   async applyFiles(origin, username, local, head, stream, progress) {
     const account = sessionOf(origin, username)
     const app = account.identities.get(landed.get(landedKey(origin, username, local)) ?? local)
