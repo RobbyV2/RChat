@@ -4,32 +4,24 @@ import { useState } from 'react'
 import { useStore } from '../../lib/client/react'
 import { FULL, MISMATCH, NO_BACKUP, NO_PHRASE, restoringText } from '../../lib/e2ee/backup'
 import { backupOffered } from '../../lib/slices/e2ee'
-import { errorText } from '../../lib/slices/ctx'
 import { PhraseInput } from '../backup_phrase/phrase_input'
 import { Button } from '../controls'
 import { Row, Stack } from '../layout'
 import { ViewActorTag } from '../view_actor'
-import { Dialog, FieldError } from '../ui'
+import { Dialog, DialogActions, DialogDone, FieldError } from '../ui'
+import { useAction } from '../loaded'
 
 // Turning the key backup on: the backup phrase seals the account's key and history keys.
 export function BackupOn({ onClose }: { onClose: () => void }) {
   const on = useStore(s => s.e2eeBackupOn)
   const [words, setWords] = useState<string[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const save = async () => {
-    if (!words) return
-    setBusy(true)
-    setError(null)
-    try {
+  const { busy, error, run } = useAction()
+  const save = () =>
+    words &&
+    run(async () => {
       await on(words)
       onClose()
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
+    })
   return (
     <Dialog title="Back up encryption keys" onClose={onClose} layer="confirm">
       <Stack gap="lg">
@@ -39,14 +31,11 @@ export function BackupOn({ onClose }: { onClose: () => void }) {
         </p>
         <PhraseInput label="Backup phrase" onWords={setWords} />
         <FieldError message={error} />
-        <Row gap="sm" justify="end">
-          <Button onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={onClose} busy={busy}>
           <Button variant="filled" onClick={() => void save()} disabled={busy || !words}>
             Back up
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )
@@ -57,35 +46,19 @@ export function PhraseApprove({ onClose }: { onClose: () => void }) {
   const approve = useStore(s => s.e2eePhraseApprove)
   const pending = useStore(s => s.e2ee.device?.state === 'pending')
   const [words, setWords] = useState<string[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, run, fail } = useAction()
   const [done, setDone] = useState(false)
-  const run = async () => {
+  const approveNow = async () => {
     if (!words) return
-    setBusy(true)
-    setError(null)
-    try {
-      const out = await approve(words)
-      if (out === 'approved') setDone(true)
-      else setError(out === 'no_backup' ? NO_BACKUP : MISMATCH)
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(false)
-    }
+    const out = await run(() => approve(words))
+    if (out === 'approved') setDone(true)
+    else if (out !== undefined) fail(out === 'no_backup' ? NO_BACKUP : MISMATCH)
   }
   return (
     <Dialog title="Approve with backup phrase" onClose={onClose} layer="confirm">
       <Stack gap="lg">
         {done || !pending ? (
-          <>
-            <p role="status" className="text-sm text-on-surface">
-              This device is approved.
-            </p>
-            <Row gap="sm" justify="end">
-              <Button onClick={onClose}>Done</Button>
-            </Row>
-          </>
+          <DialogDone onClose={onClose}>This device is approved.</DialogDone>
         ) : (
           <>
             <p className="text-sm text-on-surface">
@@ -93,14 +66,11 @@ export function PhraseApprove({ onClose }: { onClose: () => void }) {
             </p>
             <PhraseInput label="Backup phrase" onWords={setWords} />
             <FieldError message={error} />
-            <Row gap="sm" justify="end">
-              <Button onClick={onClose} disabled={busy}>
-                Cancel
-              </Button>
-              <Button variant="filled" onClick={() => void run()} disabled={busy || !words}>
+            <DialogActions onCancel={onClose} busy={busy}>
+              <Button variant="filled" onClick={() => void approveNow()} disabled={busy || !words}>
                 Approve
               </Button>
-            </Row>
+            </DialogActions>
           </>
         )}
       </Stack>

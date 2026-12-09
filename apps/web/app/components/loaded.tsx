@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { IDLE_ACTION, actionRunner, type ActionState } from '../lib/action'
 import {
   claimLoadReader,
   fromPages,
@@ -30,6 +31,22 @@ import { Sentinel } from './ui'
 const read = claimLoadReader()
 
 // A load as it is now.
+// The busy and error state of work a control starts (a dialog's confirm button): `run(work)`
+// runs it unless one already runs, and `fail(line)` shows a line of the form's own.
+export function useAction() {
+  const [state, setState] = useState<ActionState>(IDLE_ACTION)
+  const shown = useRef(true)
+  useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
+  const run = useMemo(() => actionRunner(setState, () => shown.current), [])
+  const fail = (error: string | null) => setState({ busy: false, error })
+  return { ...state, run, fail }
+}
+
 export const useLoad = <T,>(live: Live<Load<T>>): Load<T> => useLive(live)
 
 // What one request fetches, asked for while this component is on screen and again when `deps`

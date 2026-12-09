@@ -39,7 +39,7 @@ import { useChat } from '../lib/place/use_chat'
 import { useLive } from '../lib/place/react'
 import { REVEAL_EVENT } from '../lib/masked_reveal'
 import { ThemeToggle } from './status_clock'
-import { Chip, IconButton } from './controls'
+import { Button, Chip, IconButton } from './controls'
 import { Row, Stack } from './layout'
 import type { ChoiceProps } from '../lib/choice_keys'
 import { useRadioKeys } from './choice_keys'
@@ -133,6 +133,43 @@ export function Chips<T extends string | number | null>({
 // A small muted line under a setting or a list.
 export function Note({ children }: { children: ReactNode }) {
   return <p className="text-xs text-on-surface-variant">{children}</p>
+}
+
+// The buttons that end a dialog: Cancel, then what confirms it (`children`). Cancel waits while
+// the dialog's work runs.
+export function DialogActions({
+  onCancel,
+  busy = false,
+  size = 'sm',
+  children,
+}: {
+  onCancel: () => void
+  busy?: boolean
+  size?: 'sm' | 'md'
+  children: ReactNode
+}) {
+  return (
+    <Row gap="sm" justify="end">
+      <Button size={size} onClick={onCancel} disabled={busy}>
+        Cancel
+      </Button>
+      {children}
+    </Row>
+  )
+}
+
+// What a dialog shows once its work is done: the line that says so and the button that closes.
+export function DialogDone({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  return (
+    <>
+      <p role="status" className="text-sm text-on-surface">
+        {children}
+      </p>
+      <Row gap="sm" justify="end">
+        <Button onClick={onClose}>Done</Button>
+      </Row>
+    </>
+  )
 }
 
 export function FieldError({ message, id }: { message: string | null; id?: string }) {

@@ -18,9 +18,9 @@ import { moderationOf } from '../lib/place/moderation'
 import { useLive, useWatch } from '../lib/place/react'
 import type { ModerationTarget } from '../lib/store_types'
 import { UserAvatar } from './user_avatar'
-import { Button } from './controls'
+import { Button, TextField } from './controls'
 import { Row, Stack } from './layout'
-import { Chips, Dialog, fieldCls } from './ui'
+import { Chips, Dialog, DialogActions } from './ui'
 
 // Shows the ban dialog for the member of a hosted server or a P2P room.
 export default function BanDialogHost() {
@@ -114,27 +114,21 @@ export function BanDialog({
             )}
           </Stack>
         )}
-        <Stack as="label" gap="xs">
-          <span className={heading}>Reason</span>
-          <input
-            value={reason}
-            maxLength={BAN_REASON_MAX}
-            onChange={e => setReason(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') void submit()
-            }}
-            placeholder="Optional, shown to moderators"
-            className={`${fieldCls} w-full text-on-surface`}
-          />
-        </Stack>
-        <Row gap="sm" justify="end">
-          <Button size="md" onClick={onClose}>
-            Cancel
-          </Button>
+        <TextField
+          label="Reason"
+          value={reason}
+          maxLength={BAN_REASON_MAX}
+          onChange={e => setReason(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') void submit()
+          }}
+          placeholder="Optional, shown to moderators"
+        />
+        <DialogActions onCancel={onClose} size="md">
           <Button variant="filled-danger" size="md" disabled={busy} onClick={() => void submit()}>
             Ban
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

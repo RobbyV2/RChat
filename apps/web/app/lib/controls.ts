@@ -255,6 +255,8 @@ export const fieldShapeLook =
 export const fieldEdge = (wrong: boolean) =>
   wrong ? 'edge-error' : 'edge-outline focus:edge-primary'
 export const fieldLook = `${fieldShapeLook} ${fieldEdge(false)}`
+// The label above a field.
+export const fieldLabelLook = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
 
 // A labelled button: pill shape, medium label, 32 px (`sm`) or 36 px (`md`) high.
 export const buttonLook = (variant: ButtonVariant, size: ButtonSize) =>

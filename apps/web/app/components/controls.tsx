@@ -7,6 +7,7 @@ import type {
   CSSProperties,
   HTMLAttributes,
   InputHTMLAttributes,
+  SelectHTMLAttributes,
   MouseEventHandler,
   ReactNode,
   Ref,
@@ -28,6 +29,9 @@ import {
   choiceBoxLook,
   choiceInputLook,
   choiceRowLook,
+  fieldEdge,
+  fieldShapeLook,
+  fieldLabelLook,
   coverLook,
   inputChipLook,
   inputChipValueLook,
@@ -1209,6 +1213,97 @@ export function CheckRow<const S extends string = never>({
   ...rest
 }: ChoiceRowProps<S> & { onChange: (checked: boolean) => void }) {
   return <ChoiceRow {...rest} kind="checkbox" onPick={onChange} />
+}
+
+type NativeField = Omit<InputHTMLAttributes<HTMLInputElement>, 'className' | 'style' | 'size'>
+type NativeSelect = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'className' | 'style' | 'size'>
+
+interface FieldProps<L extends string> {
+  // Names the field; shown above it unless `labelShown` is false.
+  label: Said<L>
+  labelShown?: boolean
+  // What it holds is wrong: its edge takes the error color.
+  wrong?: boolean
+}
+
+function Labelled({
+  label,
+  shown,
+  children,
+}: {
+  label: string
+  shown: boolean
+  children: ReactNode
+}) {
+  if (!shown) return children
+  return (
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className={fieldLabelLook}>{label}</span>
+      {children}
+    </label>
+  )
+}
+
+// A one-line text field with its label.
+export function TextField<const L extends string = never>({
+  label,
+  labelShown = true,
+  wrong = false,
+  ref,
+  ...rest
+}: NativeField & FieldProps<L> & { ref?: Ref<HTMLInputElement> }) {
+  return (
+    <Labelled label={label} shown={labelShown}>
+      <input
+        {...rest}
+        ref={ref}
+        aria-label={labelShown ? undefined : label}
+        aria-invalid={wrong || undefined}
+        className={`${fieldShapeLook} ${fieldEdge(wrong)} w-full text-on-surface`}
+      />
+    </Labelled>
+  )
+}
+
+// A choice of one among `options`, with its label.
+export function Select<const V extends string, const L extends string = never>({
+  label,
+  labelShown = true,
+  wrong = false,
+  value,
+  options,
+  onChange,
+  ref,
+  ...rest
+}: Omit<NativeSelect, 'value' | 'onChange' | 'children'> &
+  FieldProps<L> & {
+    value: V
+    options: readonly { value: V; label: string; disabled?: boolean }[]
+    onChange: (value: V) => void
+    ref?: Ref<HTMLSelectElement>
+  }) {
+  return (
+    <Labelled label={label} shown={labelShown}>
+      <select
+        {...rest}
+        ref={ref}
+        value={value}
+        aria-label={labelShown ? undefined : label}
+        aria-invalid={wrong || undefined}
+        onChange={e => {
+          const picked = options.find(o => o.value === e.target.value)
+          if (picked) onChange(picked.value)
+        }}
+        className={`${fieldShapeLook} ${fieldEdge(wrong)} w-full cursor-pointer text-on-surface`}
+      >
+        {options.map(o => (
+          <option key={o.value} value={o.value} disabled={o.disabled}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </Labelled>
+  )
 }
 
 // A labelled range: the label, and `shown` (the value as read) at the other end, above the
