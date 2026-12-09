@@ -1,7 +1,7 @@
 import { replaceSpoilers, typedMarks } from './spoilers'
 import type { Message, ReplyRef } from './types'
-import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { defineSetting, fieldCodec } from './settings'
+import { bool } from './schema'
 import { replyPreference, startsMentioning } from './reply_preference'
 
 export interface Replying {
@@ -11,25 +11,14 @@ export interface Replying {
 
 export const replyMentionKey = (username: string) => `rchat_reply_mention:${username}`
 
-export function parseReplyMention(raw: string | null): boolean {
-  let data: unknown
-  try {
-    data = jsonOr(raw, jsonObject, null)
-  } catch {
-    return true
-  }
-  if (typeof data !== 'object' || data === null) return true
-  const { v, mention } = data as Record<string, unknown>
-  return v === 1 && typeof mention === 'boolean' ? mention : true
-}
-
-export const replyMentionValue = (mention: boolean) => JSON.stringify({ v: 1, mention })
+const replyMentionCodec = fieldCodec('mention', bool, true)
+export const parseReplyMention = replyMentionCodec.decode
+export const replyMentionValue = replyMentionCodec.encode
 
 export const replyMentionSetting = defineSetting<boolean, [string]>({
   scope: 'account',
   key: replyMentionKey,
-  decode: parseReplyMention,
-  encode: replyMentionValue,
+  ...replyMentionCodec,
 })
 
 // Whether a reply to `m` starts with its ping on: as its author asked, else as the replier last

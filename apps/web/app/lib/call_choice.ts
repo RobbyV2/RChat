@@ -1,8 +1,8 @@
 import type { CallLog } from './types'
 import { callTone } from './voice_layout'
 import { time } from './platform/time'
-import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { defineSetting, fieldCodec } from './settings'
+import { choice } from './schema'
 
 // How a DM call connects: through the server (WebRTC via the instance) or direct (PeerJS).
 export type CallRoute = 'server' | 'p2p'
@@ -13,24 +13,14 @@ export const callRouteKey = (username: string) => `rchat_call:${username}`
 
 export const isRoute = (x: unknown): x is CallRoute => x === 'server' || x === 'p2p'
 
-export const parseCallRoute = (raw: string | null): CallRoute => {
-  try {
-    const data = jsonOr(raw, jsonObject, null)
-    if (typeof data !== 'object' || data === null) return DEFAULT_ROUTE
-    const { v, route } = data as { v?: unknown; route?: unknown }
-    return v === 1 && isRoute(route) ? route : DEFAULT_ROUTE
-  } catch {
-    return DEFAULT_ROUTE
-  }
-}
-
-export const callRouteValue = (route: CallRoute) => JSON.stringify({ v: 1, route })
+const callRouteCodec = fieldCodec<CallRoute>('route', choice('server', 'p2p'), DEFAULT_ROUTE)
+export const parseCallRoute = callRouteCodec.decode
+export const callRouteValue = callRouteCodec.encode
 
 export const callRouteSetting = defineSetting<CallRoute, [string]>({
   scope: 'account',
   key: callRouteKey,
-  decode: parseCallRoute,
-  encode: callRouteValue,
+  ...callRouteCodec,
 })
 
 export interface P2pCallInputs {

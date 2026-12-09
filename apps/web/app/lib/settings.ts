@@ -122,6 +122,16 @@ export const versioned = <T>(
   }
 }
 
+// A record of one field, stored as `{ v: 1, [field]: value }`. Anything else stored reads as
+// `fallback`.
+export const fieldCodec = <T>(field: string, schema: Schema<T>, fallback: T): Codec<T> =>
+  versioned(
+    1,
+    obj({ [field]: schema }).map(r => (r as Record<string, unknown>)[field] as T),
+    value => ({ [field]: value }),
+    fallback
+  )
+
 interface Definition<T, Owner extends unknown[]> extends Codec<T> {
   // The key of one owner's value (an account name, or what else tells its values apart).
   key: (...owner: Owner) => string

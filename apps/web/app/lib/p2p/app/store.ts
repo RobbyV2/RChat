@@ -26,7 +26,8 @@ import type { LetIn, SearchHit, ServerView, Servers } from '../server'
 import type { IdentityScope } from './scope'
 import type { DeviceSchedule } from '../scheduled'
 import type { ScheduledItem } from '../../scheduled'
-import { jsonObject, jsonOr } from '../../schema'
+import { anything, arr, bool, choice, lit, obj, opt, jsonOr } from '../../schema'
+import { defineSetting, fieldCodec } from '../../settings'
 import { NO_RULE_HIDE, parseRuleHide, ruleHideKey, ruleHideText, type RuleHide } from '../rule_hide'
 import { NO_RUNS, parseRuns, runsText, type DeviceRuns } from '../../automation_device'
 import {
@@ -365,35 +366,32 @@ export const p2pKey = (username: string) => `rchat_p2p:${username}`
 // the instance's view.
 export const coversInstance = (s: Pick<P2pState, 'home' | 'server'>) => s.home || s.server !== null
 
-export const parseOn = (raw: string | null) => {
-  try {
-    const v = jsonOr(raw, jsonObject, null)
-    return typeof v === 'object' && v !== null && (v as { v?: unknown; on?: unknown }).v === 1
-      ? (v as { on?: unknown }).on === true
-      : false
-  } catch {
-    return false
-  }
-}
+const onCodec = fieldCodec('on', bool, false)
+export const parseOn = onCodec.decode
+
+// Kept only while on.
+const onSetting = defineSetting<boolean, [string]>({
+  scope: 'account',
+  key: p2pKey,
+  decode: parseOn,
+  encode: on => (on ? onCodec.encode(true) : null),
+})
 
 // Transfer files imported in this browser, kept even when its P2P data is removed: importing
 // one again as a new device would make a second device of the identity. { v: 1, ids }.
 export const importsKey = (username: string) => `rchat_p2p_imports:${username}`
+
+const importsRecord = obj({ v: lit(1), ids: arr(anything) })
 
 // At most `transfer.browserImportsKept`, the newest.
 export const parseImports = (
   raw: string | null,
   lim: Pick<Local['transfer'], 'browserImportsKept'> = LOCAL.transfer
 ): string[] => {
-  try {
-    const v = jsonOr(raw, jsonObject, null)
-    const ids = (v as { v?: unknown; ids?: unknown } | null)?.ids
-    return (v as { v?: unknown } | null)?.v === 1 && Array.isArray(ids)
-      ? ids.filter((x): x is string => typeof x === 'string').slice(-lim.browserImportsKept)
-      : []
-  } catch {
-    return []
-  }
+  const kept = jsonOr(raw, importsRecord, null)
+  return kept
+    ? kept.ids.filter((x): x is string => typeof x === 'string').slice(-lim.browserImportsKept)
+    : []
 }
 
 // Auto-download per account: files up to `dm` bytes in direct messages, images up to `server`
@@ -409,14 +407,39 @@ export const letInKey = (username: string) => `rchat_p2p_let_in:${username}`
 // automations, whose it agreed to run and which it leaves to other devices (automation_device.ts).
 export const runsKey = (username: string) => `rchat_p2p_automations:${username}`
 
-export const parseLetIn = (raw: string | null): LetIn => {
-  const v = raw ? (jsonOr(raw, jsonObject, null) as { v?: unknown; on?: unknown } | null) : null
-  return v?.v === 1 && (v.on === 'on' || v.on === 'off' || v.on === 'auto') ? v.on : 'auto'
-}
+const letInCodec = fieldCodec<LetIn>('on', choice('on', 'off', 'auto'), 'auto')
+export const parseLetIn = letInCodec.decode
+
+const letInSetting = defineSetting<LetIn, [string]>({
+  scope: 'account',
+  key: letInKey,
+  ...letInCodec,
+})
+
+const runsSetting = defineSetting<DeviceRuns, [string]>({
+  scope: 'account',
+  key: runsKey,
+  decode: parseRuns,
+  encode: runsText,
+})
+
+const ruleHideSetting = defineSetting<RuleHide, [string]>({
+  scope: 'account',
+  key: ruleHideKey,
+  decode: parseRuleHide,
+  encode: ruleHideText,
+})
 
 // How each P2P server shows this account's identity while it is connected, per account (see
 // `place_presence.ts`).
 export const statusKey = (username: string) => `rchat_p2p_status:${username}`
+
+const statusSetting = defineSetting<StoredChoices, [string]>({
+  scope: 'account',
+  key: statusKey,
+  decode: parseStoredChoices,
+  encode: storedChoicesDoc,
+})
 
 export const autoDefaults = (l: Readonly<Local> = LOCAL) => ({
   dm: l.files.autoDm,
@@ -431,28 +454,24 @@ export const autoChoices = (l: Readonly<Local> = LOCAL) => ({
   daily: withChoice(l.files.autoDailyOptions, l.dm.autoDaily),
 })
 
+const autoRecord = obj({
+  v: lit(1),
+  dm: opt(anything),
+  server: opt(anything),
+  daily: opt(anything),
+})
+
 export const parseAuto = (raw: string | null, l: Readonly<Local> = LOCAL) => {
   const d = autoDefaults(l)
-  try {
-    const v = raw
-      ? (jsonOr(raw, jsonObject, null) as {
-          v?: unknown
-          dm?: unknown
-          server?: unknown
-          daily?: unknown
-        })
-      : null
-    if (v?.v !== 1) return d
-    const c = autoChoices(l)
-    const pick = (x: unknown, list: number[], def: number) =>
-      list.includes(x as number) ? (x as number) : def
-    return {
-      dm: pick(v.dm, c.dm, d.dm),
-      server: pick(v.server, c.server, d.server),
-      daily: pick(v.daily, c.daily, d.daily),
-    }
-  } catch {
-    return d
+  const v = jsonOr(raw, autoRecord, null)
+  if (!v) return d
+  const c = autoChoices(l)
+  const pick = (x: unknown, list: number[], def: number) =>
+    typeof x === 'number' && list.includes(x) ? x : def
+  return {
+    dm: pick(v.dm, c.dm, d.dm),
+    server: pick(v.server, c.server, d.server),
+    daily: pick(v.daily, c.daily, d.daily),
   }
 }
 
@@ -540,17 +559,10 @@ export function createStorePart(scope: IdentityScope) {
   const initial = initialPeerState()
   const useP2p = create<P2pState>()(() => initial)
 
-  const readOn = (username: string) => {
-    try {
-      return parseOn(readLocal(scope.scoped(p2pKey(username))))
-    } catch {
-      return false
-    }
-  }
+  const readOn = (username: string) => onSetting.read(scope, username)
 
   const writeOn = (username: string, on: boolean) =>
-    scope.current(username) &&
-    writeLocal(scope.scoped(p2pKey(username)), on ? JSON.stringify({ v: 1, on: true }) : null)
+    scope.current(username) && onSetting.write(scope, on, username)
 
   const identityLimits = (username: string) =>
     accountLimits(scope.owner.conn.info, readLocal(scope.scoped(userLimitsKey(username))))
@@ -691,63 +703,33 @@ export function createStorePart(scope: IdentityScope) {
     }
   }
 
-  const readLetIn = (username: string | null): LetIn => {
-    if (!username) return 'auto'
-    try {
-      return parseLetIn(readLocal(scope.scoped(letInKey(username))))
-    } catch {
-      return 'auto'
-    }
-  }
+  const readLetIn = (username: string | null): LetIn =>
+    username ? letInSetting.read(scope, username) : 'auto'
 
   const writeLetIn = (username: string | null, on: LetIn) => {
-    if (!username || !scope.current(username)) return
-    writeLocal(scope.scoped(letInKey(username)), JSON.stringify({ v: 1, on }))
+    if (username && scope.current(username)) letInSetting.write(scope, on, username)
   }
 
-  const readRuns = (username: string | null): DeviceRuns => {
-    if (!username) return NO_RUNS
-    try {
-      return parseRuns(readLocal(scope.scoped(runsKey(username))))
-    } catch {
-      return NO_RUNS
-    }
-  }
+  const readRuns = (username: string | null): DeviceRuns =>
+    username ? runsSetting.read(scope, username) : NO_RUNS
 
   const writeRuns = (username: string | null, runs: DeviceRuns) => {
-    if (!username || !scope.current(username)) return
-    writeLocal(scope.scoped(runsKey(username)), runsText(runs))
+    if (username && scope.current(username)) runsSetting.write(scope, runs, username)
   }
 
-  const readRuleHide = (username: string | null): RuleHide => {
-    if (!username) return NO_RULE_HIDE
-    try {
-      return parseRuleHide(readLocal(scope.scoped(ruleHideKey(username))))
-    } catch {
-      return NO_RULE_HIDE
-    }
-  }
+  const readRuleHide = (username: string | null): RuleHide =>
+    username ? ruleHideSetting.read(scope, username) : NO_RULE_HIDE
 
   const writeRuleHide = (username: string | null, r: RuleHide) => {
-    if (!username || !scope.current(username)) return
-    writeLocal(scope.scoped(ruleHideKey(username)), ruleHideText(r))
+    if (username && scope.current(username)) ruleHideSetting.write(scope, r, username)
   }
 
-  const readStatus = (username: string | null): StoredChoices => {
-    if (!username) return {}
-    try {
-      return parseStoredChoices(readLocal(scope.scoped(statusKey(username))))
-    } catch {
-      return {}
-    }
-  }
+  const readStatus = (username: string | null): StoredChoices =>
+    username ? statusSetting.read(scope, username) : {}
 
-  const writeStatus = (username: string | null, room: string, choice: StatusChoice) => {
-    if (!username || !scope.current(username)) return
-    writeLocal(
-      scope.scoped(statusKey(username)),
-      storedChoicesDoc(withStoredChoice(readStatus(username), room, choice))
-    )
+  const writeStatus = (username: string | null, room: string, status: StatusChoice) => {
+    if (username && scope.current(username))
+      statusSetting.write(scope, withStoredChoice(readStatus(username), room, status), username)
   }
 
   // The open P2P home survives a reload of this tab.

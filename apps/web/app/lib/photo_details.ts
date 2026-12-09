@@ -4,8 +4,8 @@
 // rules and fetched the first time a file is sent.
 
 import { builtModule, rulesBase } from './perms_load'
-import { jsonObject, jsonOr } from './schema'
-import { defineSetting, type SettingPlace } from './settings'
+import { bool } from './schema'
+import { defineSetting, fieldCodec, type SettingPlace } from './settings'
 
 export interface PhotoModule {
   // The bytes of the start of a file `photo_kind` reads at most.
@@ -97,18 +97,14 @@ export const madeHere = <F extends Blob>(file: F) => file as Cleaned<F>
 export const photoDetailsKey = (username: string) => `rchat_photo_details:${username}`
 
 // Whether the account keeps the details of the photos it sends. Off unless it says so.
-export function parsePhotoDetails(raw: string | null): boolean {
-  const data = jsonOr(raw, jsonObject, null)
-  return data !== null && data.v === 1 && data.keep === true
-}
-
-export const photoDetailsValue = (keep: boolean) => JSON.stringify({ v: 1, keep })
+const photoDetailsCodec = fieldCodec('keep', bool, false)
+export const parsePhotoDetails = photoDetailsCodec.decode
+export const photoDetailsValue = photoDetailsCodec.encode
 
 export const photoDetailsSetting = defineSetting<boolean, [string]>({
   scope: 'account',
   key: photoDetailsKey,
-  decode: parsePhotoDetails,
-  encode: photoDetailsValue,
+  ...photoDetailsCodec,
 })
 
 // Whether the account `username` at `place` keeps the details of the photos it sends; nobody

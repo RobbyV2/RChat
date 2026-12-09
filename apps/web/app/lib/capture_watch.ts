@@ -2,8 +2,8 @@
 // while one runs and off again when it stops, unless the person changed it meanwhile.
 
 import type { Scheduler } from './clock'
-import { jsonObject, jsonOr } from './schema'
-import { defineSetting } from './settings'
+import { bool } from './schema'
+import { defineSetting, fieldCodec } from './settings'
 
 // How often the desktop app looks for capture software while the setting is on.
 export const CAPTURE_POLL_MS = 10_000
@@ -12,11 +12,7 @@ export const CAPTURE_POLL_MS = 10_000
 export const followCapture = defineSetting<boolean, []>({
   scope: 'device',
   key: () => 'rchat_streamer_capture',
-  decode: raw => {
-    const data = jsonOr(raw, jsonObject, null)
-    return data !== null && data.v === 1 && data.on === true
-  },
-  encode: on => JSON.stringify({ v: 1, on }),
+  ...fieldCodec('on', bool, false),
 })
 
 const listeners = new Set<() => void>()

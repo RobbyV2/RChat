@@ -7,31 +7,21 @@ import { sharedRules } from './perms'
 import { loadPermissionRules } from './perms_load'
 import { unavailable } from './capabilities'
 import { capabilities } from './platform'
-import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { defineSetting, fieldCodec } from './settings'
+import { bool } from './schema'
 
 export const profanityKey = (username: string | null) => `rchat_profanity:${username ?? 'guest'}`
 
 export const PROFANITY_DEFAULT = true
 
-export const parseProfanity = (raw: string | null): boolean => {
-  try {
-    const data = jsonOr(raw, jsonObject, null)
-    if (typeof data !== 'object' || data === null) return PROFANITY_DEFAULT
-    const { v, on } = data as { v?: unknown; on?: unknown }
-    return v === 1 && typeof on === 'boolean' ? on : PROFANITY_DEFAULT
-  } catch {
-    return PROFANITY_DEFAULT
-  }
-}
-
-export const profanityValue = (on: boolean) => JSON.stringify({ v: 1, on })
+const profanityCodec = fieldCodec('on', bool, PROFANITY_DEFAULT)
+export const parseProfanity = profanityCodec.decode
+export const profanityValue = profanityCodec.encode
 
 export const profanitySetting = defineSetting<boolean, [string | null]>({
   scope: 'account',
   key: profanityKey,
-  decode: parseProfanity,
-  encode: profanityValue,
+  ...profanityCodec,
 })
 
 export type Matcher = (text: string) => string

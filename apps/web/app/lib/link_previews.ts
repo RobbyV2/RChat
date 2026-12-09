@@ -2,8 +2,8 @@ import { ops } from './api/gen'
 import { blobOf, operation, previewUrlOf, sendTo } from './asks'
 import type { AccountSession } from './client/session'
 import { PREVIEW_CAPS, PREVIEWS_MAX, type SenderPreview } from './p2p/sender_previews'
-import { jsonObject, jsonOr } from './schema'
-import { defineSetting } from './settings'
+import { choice } from './schema'
+import { defineSetting, fieldCodec } from './settings'
 
 // Link previews for messages the instance never sees (P2P rooms and P2P DMs). The sender's app
 // asks the sender's own instance for them and puts them into the message; readers ask nobody.
@@ -21,27 +21,18 @@ export const PREVIEW_MODES: readonly { value: PreviewMode; label: string }[] = [
 
 export const previewModeKey = (username: string) => `rchat_link_previews:${username}`
 
-export function parsePreviewMode(raw: string | null): PreviewMode {
-  let data: unknown
-  try {
-    data = jsonOr(raw, jsonObject, null)
-  } catch {
-    return DEFAULT_PREVIEW_MODE
-  }
-  if (typeof data !== 'object' || data === null) return DEFAULT_PREVIEW_MODE
-  const { v, mode } = data as Record<string, unknown>
-  return v === 1 && (mode === 'off' || mode === 'ask' || mode === 'always')
-    ? mode
-    : DEFAULT_PREVIEW_MODE
-}
-
-export const previewModeValue = (mode: PreviewMode) => JSON.stringify({ v: 1, mode })
+const previewModeCodec = fieldCodec<PreviewMode>(
+  'mode',
+  choice('off', 'ask', 'always'),
+  DEFAULT_PREVIEW_MODE
+)
+export const parsePreviewMode = previewModeCodec.decode
+export const previewModeValue = previewModeCodec.encode
 
 export const previewModeSetting = defineSetting<PreviewMode, [string]>({
   scope: 'account',
   key: previewModeKey,
-  decode: parsePreviewMode,
-  encode: previewModeValue,
+  ...previewModeCodec,
 })
 
 // What the chip above a draft offers; null with no link to preview, or no previews here.

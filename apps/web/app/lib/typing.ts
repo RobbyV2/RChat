@@ -1,7 +1,7 @@
 import { client } from './client/client'
-import { defineSetting } from './settings'
+import { defineSetting, fieldCodec } from './settings'
 import type { Label } from './label'
-import { jsonObject, jsonOr } from './schema'
+import { bool } from './schema'
 // Typing indicators. Scopes are message keys: `c{channel}`, `t{thread root}`, `d{dm}`.
 // The setting is per account in this browser (`rchat_typing:{username|guest}`); off means
 // yours are never sent and others' are never shown.
@@ -11,24 +11,14 @@ export const TYPING_TTL_MS = 8000
 
 export const typingKey = (username: string | null) => `rchat_typing:${username ?? 'guest'}`
 
-export const parseTyping = (raw: string | null): boolean => {
-  try {
-    const data = jsonOr(raw, jsonObject, null)
-    if (typeof data !== 'object' || data === null) return true
-    const { v, on } = data as { v?: unknown; on?: unknown }
-    return v === 1 && typeof on === 'boolean' ? on : true
-  } catch {
-    return true
-  }
-}
-
-export const typingValue = (on: boolean) => JSON.stringify({ v: 1, on })
+const typingCodec = fieldCodec('on', bool, true)
+export const parseTyping = typingCodec.decode
+export const typingValue = typingCodec.encode
 
 export const typingSetting = defineSetting<boolean, [string | null]>({
   scope: 'account',
   key: typingKey,
-  decode: parseTyping,
-  encode: typingValue,
+  ...typingCodec,
 })
 
 export type TypingMsg = { type: 'typing' | 'typing_stop'; scope: string }

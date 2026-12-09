@@ -1,7 +1,7 @@
 import { recordedWarnings } from './helpers/logs'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { bool, choice, obj } from '../schema'
-import { defineSetting, readLocal, versioned, writeLocal } from '../settings'
+import { defineSetting, fieldCodec, readLocal, versioned, writeLocal } from '../settings'
 
 const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 const put = (value: unknown) =>
@@ -110,5 +110,26 @@ describe('a defined setting', () => {
     put(undefined)
     expect(look.read()).toBe('dark')
     expect(look.write('light')).toBe(true)
+  })
+})
+
+describe('a one-field codec', () => {
+  const route = fieldCodec<'server' | 'p2p'>('route', choice('server', 'p2p'), 'server')
+
+  test('writes the version and the field', () => {
+    expect(route.encode('p2p')).toBe('{"v":1,"route":"p2p"}')
+    expect(fieldCodec('on', bool, true).encode(false)).toBe('{"v":1,"on":false}')
+  })
+
+  test('reads what it wrote and ignores other fields', () => {
+    expect(route.decode('{"v":1,"route":"p2p"}')).toBe('p2p')
+    expect(route.decode('{"v":1,"route":"p2p","more":2}')).toBe('p2p')
+  })
+
+  test('reads anything else as the fallback', () => {
+    for (const raw of [null, '', 'x', '[]', '{"route":"p2p"}', '{"v":2,"route":"p2p"}', '{"v":1}'])
+      expect(route.decode(raw)).toBe('server')
+    expect(route.decode('{"v":1,"route":"relay"}')).toBe('server')
+    expect(fieldCodec('on', bool, true).decode('{"v":1,"on":"no"}')).toBe(true)
   })
 })
