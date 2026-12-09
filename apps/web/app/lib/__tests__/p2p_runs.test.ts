@@ -38,7 +38,7 @@ describe('runs and dry runs on the net', () => {
     const doc = saved.ok.id
     await pump(
       clock,
-      async () => (await c.servers.docsOf(room)).autos.length === 1,
+      async () => (await c.servers.docs.roomDocs(room)).autos.length === 1,
       'Cora has the doc',
       1_000
     )
@@ -60,14 +60,14 @@ describe('runs and dry runs on the net', () => {
     expect((await a.servers.tryDoc(room, greeter, event('bye'))).actions).toEqual([])
     await clock.advance(30_000)
     expect(await replies()).toEqual([])
-    expect(a.servers.automationRunsOf(room, doc)).toEqual([])
+    expect(a.servers.runLog.runsOf(room, doc)).toEqual([])
 
-    await c.servers.send(room, { ch, body: 'hello everyone' })
+    await c.servers.messages.send(room, { ch, body: 'hello everyone' })
     await pump(clock, async () => (await replies()).length > 0, 'Alice replies', 1_000)
-    const runs = a.servers.automationRunsOf(room, doc)
+    const runs = a.servers.runLog.runsOf(room, doc)
     expect(runs.length).toBe(1)
     expect(runs[0].verdict.fires).toBe(true)
     expect(runs[0].carried).toEqual([{ aid: 'r', kind: 'reply', carried: 'done' }])
-    expect(c.servers.automationRunsOf(room, doc)).toEqual([])
+    expect(c.servers.runLog.runsOf(room, doc)).toEqual([])
   }, 120_000)
 })

@@ -33,29 +33,29 @@ test('signed groups reach current members, with personal mentions and replies ta
   const ch = general(a, room)
   await joinWithCode(clock, a, room, b)
   await joinWithCode(clock, a, room, c)
-  const crew = await a.servers.createRole(room, { name: 'Crew', bits: 0, color: 0x42aaff })
-  const staff = await a.servers.createRole(room, { name: 'Staff', bits: 0, color: null })
-  await a.servers.editRole(room, crew, { ment: true })
-  await a.servers.assignRole(room, c.node.ik, crew)
+  const crew = await a.servers.roles.createRole(room, { name: 'Crew', bits: 0, color: 0x42aaff })
+  const staff = await a.servers.roles.createRole(room, { name: 'Staff', bits: 0, color: null })
+  await a.servers.roles.editRole(room, crew, { ment: true })
+  await a.servers.roles.assignRole(room, c.node.ik, crew)
   await pump(
     clock,
     () =>
-      b.servers.view(room)?.roles.some(r => r.id === crew && r.mentionable) === true &&
-      c.servers.view(room)?.myRoles?.includes(crew) === true,
+      b.servers.views.view(room)?.roles.some(r => r.id === crew && r.mentionable) === true &&
+      c.servers.views.view(room)?.myRoles?.includes(crew) === true,
     'both members see the role'
   )
   const arrived = new Map<string, ServerArrival>()
   c.servers.onArrive(x => arrived.set(x.rec.id, x))
-  const group = await b.servers.send(room, { ch, body: '@everyone @here @Crew @Staff' })
-  const direct = await b.servers.send(room, { ch, body: '@Carol @Crew' })
-  const root = await c.servers.send(room, { ch, body: 'Which channel?' })
+  const group = await b.servers.messages.send(room, { ch, body: '@everyone @here @Crew @Staff' })
+  const direct = await b.servers.messages.send(room, { ch, body: '@Carol @Crew' })
+  const root = await c.servers.messages.send(room, { ch, body: 'Which channel?' })
   await pump(
     clock,
     async () => !!(await b.store.event(root)) && !!(await a.store.event(root)),
     'the question arrives'
   )
-  const reply = await b.servers.send(room, { ch, body: '@Crew', reply: root })
-  const thread = await a.servers.send(room, { ch, body: '@here @Crew', thread: root })
+  const reply = await b.servers.messages.send(room, { ch, body: '@Crew', reply: root })
+  const thread = await a.servers.messages.send(room, { ch, body: '@here @Crew', thread: root })
   await pump(
     clock,
     () => [group, direct, reply, thread].every(id => arrived.has(id)),
@@ -76,27 +76,27 @@ test('signed groups reach current members, with personal mentions and replies ta
   const threadContent = (await c.store.event(thread))?.wire.c as Record<string, unknown>
   expect(threadContent.here).toBeUndefined()
   expect(threadContent.roles).toBeUndefined()
-  await a.servers.editRole(room, crew, { ment: false })
+  await a.servers.roles.editRole(room, crew, { ment: false })
   await pump(
     clock,
-    () => b.servers.view(room)?.roles.find(r => r.id === crew)?.mentionable === false,
+    () => b.servers.views.view(room)?.roles.find(r => r.id === crew)?.mentionable === false,
     'role is no longer mentionable'
   )
-  const off = await b.servers.send(room, { ch, body: '@Crew' })
+  const off = await b.servers.messages.send(room, { ch, body: '@Crew' })
   await pump(clock, () => arrived.has(off), 'the text still arrives')
   expect(arrived.get(off)?.ping).toBeNull()
 
   // A blocked author can still reach the room through another member.
   await c.node.block(b.node.ik)
-  const before = c.servers.view(room)!.chans[ch]
-  const blocked = await b.servers.send(room, { ch, body: '@Carol' })
+  const before = c.servers.views.view(room)!.chans[ch]
+  const blocked = await b.servers.messages.send(room, { ch, body: '@Carol' })
   await pump(
     clock,
-    () => c.servers.view(room)!.chans[ch].unread > before.unread,
+    () => c.servers.views.view(room)!.chans[ch].unread > before.unread,
     'the relayed room message'
   )
   expect(Boolean(await c.store.event(blocked))).toBe(true)
-  expect(c.servers.view(room)!.chans[ch].pings).toBe(before.pings)
+  expect(c.servers.views.view(room)!.chans[ch].pings).toBe(before.pings)
   expect(arrived.has(blocked)).toBe(false)
 }, 90_000)
 
@@ -166,7 +166,7 @@ test('encrypted mention records keep role IDs sealed, and reading a newly held r
   const room = await a.servers.create('Local encrypted storage')
   const ch = general(a, room)
   await joinWithCode(clock, a, room, b)
-  const crew = await a.servers.createRole(room, { name: 'Crew', bits: 0, color: null })
+  const crew = await a.servers.roles.createRole(room, { name: 'Crew', bits: 0, color: null })
   await a.servers.setStore(room, true)
   await pump(clock, () => b.store.sealing.room(room), 'the room stores new events encrypted')
   const log = new PingLog({ store: b.store, dms: b.dms, servers: b.servers })
@@ -176,8 +176,8 @@ test('encrypted mention records keep role IDs sealed, and reading a newly held r
       received.add(m.rec.id)
     }
   })
-  const personal = await a.servers.send(room, { ch, body: '@Bob' })
-  const role = await a.servers.send(room, { ch, body: '@Crew' })
+  const personal = await a.servers.messages.send(room, { ch, body: '@Bob' })
+  const role = await a.servers.messages.send(room, { ch, body: '@Crew' })
   await pump(
     clock,
     () => received.has(personal) && received.has(role),
@@ -195,39 +195,39 @@ test('encrypted mention records keep role IDs sealed, and reading a newly held r
     groups: { everyone: false, here: false, roles: [crew] },
     uncounted: true,
   })
-  await a.servers.assignRole(room, b.node.ik, crew)
+  await a.servers.roles.assignRole(room, b.node.ik, crew)
   await pump(
     clock,
-    () => b.servers.view(room)?.myRoles?.includes(crew) === true,
+    () => b.servers.views.view(room)?.myRoles?.includes(crew) === true,
     'Bob now holds Crew'
   )
-  const held = await a.servers.send(room, { ch, body: '@Crew still has a meeting' })
+  const held = await a.servers.messages.send(room, { ch, body: '@Crew still has a meeting' })
   await pump(clock, () => received.has(held), 'the member receives a role they hold')
   const kept = (await log.read()).list.find(p => p.id === held)
   expect(kept?.uncounted).toBe(true)
-  expect(b.servers.view(room)!.chans[ch].pings).toBe(1)
+  expect(b.servers.views.view(room)!.chans[ch].pings).toBe(1)
   expect(await log.mark([held])).toBe(1)
   expect(await log.mark([role])).toBe(1)
-  expect(b.servers.view(room)!.chans[ch].pings).toBe(1)
+  expect(b.servers.views.view(room)!.chans[ch].pings).toBe(1)
   expect(await log.mark([personal])).toBe(1)
-  expect(b.servers.view(room)!.chans[ch].pings).toBe(0)
+  expect(b.servers.views.view(room)!.chans[ch].pings).toBe(0)
   limits(b).inbox.pingsKept = 2
   const recent: string[] = []
   for (const body of ['First @Crew', 'Second @Crew', 'Third @Crew'])
-    recent.push(await a.servers.send(room, { ch, body }))
+    recent.push(await a.servers.messages.send(room, { ch, body }))
   await pump(
     clock,
     () => recent.every(id => received.has(id)),
     'three mentions arrive past the log limit'
   )
   expect((await log.read()).list.length).toBe(2)
-  await a.servers.revokeRole(room, b.node.ik, crew)
+  await a.servers.roles.revokeRole(room, b.node.ik, crew)
   await pump(
     clock,
-    () => b.servers.view(room)?.myRoles?.includes(crew) === false,
+    () => b.servers.views.view(room)?.myRoles?.includes(crew) === false,
     'Bob leaves Crew'
   )
-  expect(b.servers.view(room)!.chans[ch].pings).toBe(0)
+  expect(b.servers.views.view(room)!.chans[ch].pings).toBe(0)
   log.stop()
 }, 60_000)
 

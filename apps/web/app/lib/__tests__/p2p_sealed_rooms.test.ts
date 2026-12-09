@@ -93,7 +93,7 @@ describe('encrypted storage of a P2P server', () => {
     const room = await a.servers.create('Vault')
     const ch = general(a, room)
     await joinWithCode(clock, a, room, b)
-    await a.servers.send(room, { ch, body: 'before plainword' })
+    await a.servers.messages.send(room, { ch, body: 'before plainword' })
     await pump(clock, async () => (await bodies(b, room, ch)).length === 1, 'b has the first')
     expect(await failure(b.servers.setStore(room, true))).toBe(CANT_TEXT)
     expect(a.servers.sumOf(room).store).toBeNull()
@@ -105,9 +105,9 @@ describe('encrypted storage of a P2P server', () => {
       () => a.store.sealing.room(room) && b.store.sealing.room(room),
       'both devices follow it'
     )
-    await a.servers.send(room, { ch, body: 'sealed secretword' })
+    await a.servers.messages.send(room, { ch, body: 'sealed secretword' })
     await pump(clock, async () => (await bodies(b, room, ch)).length === 2, 'b has the second')
-    await b.servers.send(room, { ch, body: 'a sealed answer' })
+    await b.servers.messages.send(room, { ch, body: 'a sealed answer' })
     await pump(clock, async () => (await bodies(a, room, ch)).length === 3, 'a has the third')
     for (const m of [a, b]) {
       expect(await bodies(m, room, ch)).toEqual([
@@ -139,7 +139,7 @@ describe('encrypted storage of a P2P server', () => {
 
     await a.servers.setStore(room, false)
     await pump(clock, () => !b.store.sealing.room(room), 'b follows it off')
-    await b.servers.send(room, { ch, body: 'plain again' })
+    await b.servers.messages.send(room, { ch, body: 'plain again' })
     await pump(clock, async () => (await bodies(a, room, ch)).length === 4, 'a has the fourth')
     for (const m of [a, b]) {
       const stored = await forms(m, room)
@@ -192,7 +192,7 @@ describe('encrypted storage of a P2P server', () => {
       texts.push(Array.from({ length: n }, () => vocabulary[next(vocabulary.length)]).join(' '))
     }
     for (const body of texts)
-      for (const room of [plain, sealed]) await a.servers.send(room, { ch: general(a, room), body })
+      for (const room of [plain, sealed]) await a.servers.messages.send(room, { ch: general(a, room), body })
     await pump(
       clock,
       async () => (await bodies(a, sealed, general(a, sealed))).length === texts.length,
@@ -236,10 +236,10 @@ describe('encrypted storage of a P2P server', () => {
     const ch = general(a, room)
     await a.servers.setStore(room, true)
     await pump(clock, () => a.store.sealing.room(room), 'sealed')
-    await a.servers.send(room, { ch, body: 'kept over a restart' })
+    await a.servers.messages.send(room, { ch, body: 'kept over a restart' })
     stopMember(a)
     const again = await restart(hub, a, clock)
-    await pump(clock, () => again.servers.view(room) !== null, 'the room loads')
+    await pump(clock, () => again.servers.views.view(room) !== null, 'the room loads')
     expect(again.store.sealing.room(room)).toBe(true)
     expect(await bodies(again, room, ch)).toEqual(['kept over a restart'])
     expect(again.servers.sumOf(room).store as unknown).toEqual({ on: true })
@@ -254,7 +254,7 @@ describe('encrypted storage of a P2P server', () => {
     const room = await a.servers.create('Mixed')
     const ch = general(a, room)
     await joinWithCode(clock, a, room, b)
-    await a.servers.send(room, { ch, body: 'one room, two sites' })
+    await a.servers.messages.send(room, { ch, body: 'one room, two sites' })
     await pump(clock, async () => (await bodies(b, room, ch)).length === 1, 'b has it')
     expect(a.store.sealing.on(room) && !a.store.sealing.room(room)).toBe(true)
     expect((await forms(a, room)).every(f => f.endsWith(':sealed'))).toBe(true)
@@ -275,8 +275,8 @@ describe('a lost device key in a P2P server', () => {
     await joinWithCode(clock, a, room, b)
     await a.servers.setStore(room, true)
     await pump(clock, () => b.store.sealing.room(room), 'b follows')
-    await a.servers.send(room, { ch, body: 'sealed one' })
-    await b.servers.send(room, { ch, body: 'sealed two' })
+    await a.servers.messages.send(room, { ch, body: 'sealed one' })
+    await b.servers.messages.send(room, { ch, body: 'sealed two' })
     await pump(clock, async () => (await bodies(a, room, ch)).length === 2, 'a has both')
     await pump(clock, async () => (await bodies(b, room, ch)).length === 2, 'b has both')
     stopMember(b)
@@ -297,7 +297,7 @@ describe('a lost device key in a P2P server', () => {
     expect((await bodies(again, room, ch)).sort()).toEqual(['sealed one', 'sealed two'])
     expect(again.servers.myMembership(room)).toBe('join')
     await pump(clock, () => again.store.sealing.room(room), 'and seals it again')
-    await again.servers.send(room, { ch, body: 'after the loss' })
+    await again.servers.messages.send(room, { ch, body: 'after the loss' })
     await pump(clock, async () => (await bodies(a, room, ch)).length === 3, 'a has the new one')
   }, 40_000)
 })

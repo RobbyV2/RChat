@@ -1,5 +1,7 @@
 // Delivery runs in the tab that owns the device's room writer. A receiving room may have
 // several such devices; the signed projection collapses their independent deliveries.
+import * as devicesOps from './devices'
+import * as views from './views'
 import { followState, type DeliveryState, type FollowEnd } from '../../channel_follows'
 import { isOff } from '../../features/switches'
 import { waitFor } from '../automation_runner'
@@ -40,7 +42,7 @@ export function stateAt(
 ): DeliveryState {
   const dst = cx.sumOf(room),
     source = cx.sumOf(fol.src)
-  const seesSource = cx.myMembership(fol.src) === 'join' && cx.canViewCh(fol.src, fol.sch)
+  const seesSource = cx.myMembership(fol.src) === 'join' && views.canViewCh(cx, fol.src, fol.sch)
   const sourceKnown = cx.myMembership(fol.src) === 'join'
   const destSwitch = switchesIn(cx, room, fol.ch).on('follow_in')
   const sourceMark = source.followWrites['fwr:' + fol.id]
@@ -162,7 +164,7 @@ export class FollowDelivery {
     const gen = this.generation
     try {
       const current = new Set<string>()
-      for (const room of this.cx.joinedRooms()) {
+      for (const room of devicesOps.joinedRooms(this.cx)) {
         const dst = this.cx.sumOf(room)
         const follows = Object.values(dst.fol)
         if (!follows.length) continue
@@ -301,7 +303,7 @@ export class FollowDelivery {
         gen
       )
     }
-    if (!cx.canViewCh(f.src, f.sch) || !src.channels[f.sch]) return
+    if (!views.canViewCh(cx, f.src, f.sch) || !src.channels[f.sch]) return
     if (current !== 'live') this.lastLive.set(key, now)
     const copies = new Map<string, Sight[]>()
     const delivered = new Set<string>()

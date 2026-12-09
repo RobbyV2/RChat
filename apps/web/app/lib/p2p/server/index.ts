@@ -57,7 +57,7 @@ import { Sync, type Check, type InsertBatch, type Link, type Walked } from '../s
 import { rebuildStep } from '../search'
 import { Voice } from '../voice'
 import { dmRoomId, type P2pMessage } from '../dm'
-import type { ServerCtx } from './context'
+import { bindModule, type ServerCtx } from './context'
 import type { AboutChange } from '../../server_about'
 import type { P2pMemberListChange } from '../../member_list'
 import type { RoomColorsChange } from '../../server_colors'
@@ -215,6 +215,219 @@ export class Servers {
   // The account's limits (limits.ts).
   readonly local: Readonly<Local>
 
+  readonly storage = bindModule(storage, ctx(this), [
+    'refreshBadge',
+    'resetRoomProfile',
+    'setProfileMode',
+    'setRoomProfile',
+    'unlockRoomProfile',
+  ])
+  readonly receive = bindModule(receive, ctx(this), [
+    'batch',
+    'insert',
+  ])
+  readonly serve = bindModule(serve, ctx(this), [
+    'entitled',
+    'holdersOf',
+    'sweepFiles',
+  ])
+  readonly emitter = bindModule(emitter, ctx(this), [
+    'answerCoOwner',
+    'coOwnerAsks',
+    'editChannel',
+    'setAbout',
+    'setAnnouncement',
+    'setAutomationsPaused',
+    'setChannelFeatures',
+    'setChannelIntake',
+    'setColors',
+    'setFeatures',
+    'setFileKeep',
+    'setHistory',
+    'setJoinMode',
+    'setJoinsPause',
+    'setMemberList',
+    'setName',
+    'setRoleMemory',
+    'setSystem',
+    'setVisitors',
+  ])
+  readonly memory = bindModule(memory, ctx(this), [
+    'memorySetter',
+  ])
+  readonly commandRuns = bindModule(commandRuns, ctx(this), [
+    'roomCommands',
+  ])
+  readonly tickets = bindModule(tickets, ctx(this), [
+    'roomTickets',
+    'ticketDo',
+  ])
+  readonly hooks = bindModule(hooks, ctx(this), [
+    'changeHook',
+    'createHook',
+    'hooksOf',
+    'managesHooks',
+    'signPost',
+  ])
+  readonly outHooks = bindModule(outHooks, ctx(this), [
+    'changeOutHook',
+    'createOutHook',
+    'outHooksOf',
+  ])
+  readonly frames = bindModule(frames, ctx(this), [
+    'frameLinks',
+    'saveFrame',
+  ])
+  readonly guestMods = bindModule(guestMods, ctx(this), [
+    'disconnectVoiceGuest',
+    'muteVoiceGuest',
+    'pauseGuest',
+  ])
+  readonly searchOps = bindModule(search, ctx(this), [
+    'isChannel',
+    'isVoiceChannel',
+    'recordOf',
+    'voiceAllowed',
+    'voiceGuest',
+    'waiting',
+  ])
+  readonly subscriptions = bindModule(subscriptions, ctx(this), [
+    'changeFollow',
+    'followChannel',
+    'lists',
+    'removeFollower',
+  ])
+  readonly categories = bindModule(categories, ctx(this), [
+    'createCategory',
+    'createSeparator',
+    'deleteCategory',
+    'deleteSeparator',
+    'editCategory',
+    'editSeparator',
+    'moveInList',
+    'placeChannel',
+    'syncChannel',
+    'syncWidens',
+  ])
+  readonly modlog = bindModule(modlog, ctx(this), [
+    'moderationLog',
+  ])
+  readonly roles = bindModule(roles, ctx(this), [
+    'assignRole',
+    'createRole',
+    'deleteRole',
+    'editRole',
+    'grandfatherRole',
+    'kick',
+    'leave',
+    'moveRole',
+    'retire',
+    'revokeRole',
+    'setAdmin',
+    'setRoleBit',
+    'slowLeft',
+    'timeout',
+    'unban',
+  ])
+  readonly moderation = bindModule(moderation, ctx(this), [
+    'applyAnyway',
+    'cancelMod',
+    'dismissReached',
+    'inviteAgain',
+  ])
+  readonly devices = bindModule(devices, ctx(this), [
+    'disownDevice',
+    'joinedRooms',
+    'lostPreview',
+    'myDevices',
+    'newDevice',
+    'reapplyAll',
+    'recover',
+  ])
+  readonly transfer = bindModule(transfer, ctx(this), [
+    'answerTransfer',
+    'followTo',
+    'retryCarry',
+    'successors',
+    'transfer',
+    'transferAsks',
+  ])
+  readonly codes = bindModule(codes, ctx(this), [
+    'acceptInvite',
+    'codeText',
+    'codes',
+    'declineInvite',
+    'invite',
+    'invites',
+    'joinByLink',
+    'linkText',
+    'redeem',
+    'revokeCode',
+    'revokeCodeSynced',
+    'signedListing',
+  ])
+  readonly admission = bindModule(admission, ctx(this), [
+    'answer',
+    'holdMember',
+    'letIn',
+    'myAdmission',
+    'waitingList',
+  ])
+  readonly runner = bindModule(runner, ctx(this), [
+    'runnables',
+  ])
+  readonly reports = bindModule(reports, ctx(this), [
+    'queued',
+    'report',
+    'reportsOf',
+    'setReportStatus',
+  ])
+  readonly notices = bindModule(notices, ctx(this), [
+    'dismissNotice',
+    'noticesOf',
+  ])
+  readonly runLog = bindModule(runLog, ctx(this), [
+    'runsOf',
+  ])
+  readonly presses = bindModule(presses, ctx(this), [
+    'panelOf',
+    'postPanel',
+  ])
+  readonly docs = bindModule(docs, ctx(this), [
+    'roomDocs',
+  ])
+  readonly messages = bindModule(messages, ctx(this), [
+    'edit',
+    'loadOlder',
+    'markThread',
+    'markUnread',
+    'pin',
+    'pollAction',
+    'publish',
+    'react',
+    'redact',
+    'removeEmbed',
+    'retry',
+    'send',
+    'setPreviewsHidden',
+    'threadCounts',
+    'threadOf',
+    'typing',
+  ])
+  readonly purges = bindModule(purges, ctx(this), [
+    'purge',
+    'purgeCount',
+  ])
+  readonly views = bindModule(views, ctx(this), [
+    'listThreads',
+    'loadAround',
+    'loadPins',
+    'loadThreadAround',
+    'online',
+    'pulling',
+    'view',
+  ])
+
   constructor(private deps: ServerDeps) {
     this.clock = deps.clock ?? realClock
     this.followDelivery = new FollowDelivery(ctx(this))
@@ -252,13 +465,13 @@ export class Servers {
       allowed: link => this.may(link.room, link.ik) !== false,
       check: (link, raw) => this.check(link.room, raw),
       checkAll: (link, raws) => receive.checkAll(ctx(this), link.room, raws),
-      insert: (link, id, wire, now) => this.insert(link.room, id, wire, now),
-      batch: link => this.batch(link.room),
+      insert: (link, id, wire, now) => this.receive.insert(link.room, id, wire, now),
+      batch: link => this.receive.batch(link.room),
       serving: {
         walk: (link, from, have, limit, bytes, state) =>
-          this.walk(link, from, have, limit, bytes, state),
-        get: (link, ids) => this.getFor(link, ids),
-        push: (link, wire) => this.pushable(link, wire),
+          serve.walk(ctx(this), link, from, have, limit, bytes, state),
+        get: (link, ids) => serve.getFor(ctx(this), link, ids),
+        push: (link, wire) => serve.pushable(ctx(this), link, wire),
       },
       stateHeads: async room => this.sumOf(room).heads,
       stateIds: room =>
@@ -267,10 +480,10 @@ export class Servers {
           'room_aseq',
           IDBKeyRange.bound([room, -Infinity], [room, Infinity])
         ),
-      stateWanted: room => this.wanted(room),
+      stateWanted: room => receive.wanted(ctx(this), room),
       checkpoints: checkpoints.serving(ctx(this)),
-      onHeads: link => this.heard(link),
-      onStored: (room, _from, added) => this.stored(room, added),
+      onHeads: link => moderation.heard(ctx(this), link),
+      onStored: (room, _from, added) => void receive.stored(ctx(this), room, added).catch(() => {}),
       onDelivered: room => {
         this.changed(room)
         for (const fn of [...this.deliveredFns]) fn()
@@ -315,12 +528,12 @@ export class Servers {
       unlink: (s, room) => this.sync.unlink(s, room),
       links: room => this.sync.linksOf(room),
       linksOn: s => this.sync.linksOn(s),
-      refused: (s, room) => this.tellRemoved(s, room),
+      refused: (s, room) => receive.tellRemoved(ctx(this), s, room),
       dialing: ik => node.isDialing(ik),
       dialable: ik => node.canDial(ik),
       idle: s => this.idle(s),
       onTick: () => this.tick(),
-      channel: (room, ch) => this.isChannel(room, ch),
+      channel: (room, ch) => this.searchOps.isChannel(room, ch),
       typingAllowed: (room, ch) => messages.switchesIn(ctx(this), room, ch).part('typing') !== null,
       sees: (room, ch, ik) => (channelPermsOf(this.sumOf(room), ik, ch) & P.ViewChannel) !== 0,
       settled: (room, ik) =>
@@ -339,22 +552,22 @@ export class Servers {
     this.voice = new Voice({
       clock: this.clock,
       me: () => node.ik,
-      sessions: room => node.allReady().filter(s => this.voiceMember(room, s.remote?.ik)),
+      sessions: room => node.allReady().filter(s => search.voiceMember(ctx(this), room, s.remote?.ik)),
       links: room =>
         this.sync
           .linksOf(room)
-          .filter(l => this.voiceMember(room, l.ik))
+          .filter(l => search.voiceMember(ctx(this), room, l.ik))
           .map(l => l.session),
       sessionsOf: ik => node.readySessions(ik),
-      member: (room, ik) => this.voiceMember(room, ik),
-      isVoice: (room, ch) => this.isVoiceChannel(room, ch),
+      member: (room, ik) => search.voiceMember(ctx(this), room, ik),
+      isVoice: (room, ch) => this.searchOps.isVoiceChannel(room, ch),
       device: (room, ik, dk) => memberOf(this.sumOf(room), ik)?.devs.includes(dk) === true,
       signer: () => {
         const a = node.author()
         return a ? { dk: keyId(a.dk.pk), sk: a.dk.sk } : null
       },
       audio: () => deps.audio?.() ?? { muted: false, deafened: false },
-      allowed: (room, ch, ik) => this.voiceAllowed(room, ch, ik),
+      allowed: (room, ch, ik) => this.searchOps.voiceAllowed(room, ch, ik),
       userLimit: (room, ch) => search.voiceUserLimit(ctx(this), room, ch),
       bypassLimit: (room, ch, ik) => search.voiceBypassLimit(ctx(this), room, ch, ik),
       onFull: deps.voiceFull,
@@ -375,31 +588,31 @@ export class Servers {
         this.sync.attach(s)
         this.gossip.attach(s)
         this.voice.attach(s)
-        s.on('gredeem', m => this.onRedeem(m, s))
-        s.on('gredeemed', m => this.onRedeemed(m, s))
-        s.on('gjoin', m => this.onJoin(m, s))
-        s.on('gjoined', m => this.onRedeemed(m, s))
-        s.on('ginvite', m => this.onInvite(m, s))
-        s.on('gmember', m => this.onMember(m, s))
-        s.on('gbundle', m => this.onBundle(m, s))
-        s.on('gbundled', m => this.onRedeemed(m, s))
-        s.on('gxfer', m => this.onTransfer(m, s, 'take'))
-        s.on('gxfered', m => this.onRedeemed(m, s))
-        s.on('gcosign', m => this.onTransfer(m, s, 'cosign'))
-        s.on('gcosigned', m => this.onRedeemed(m, s))
+        s.on('gredeem', m => codes.onRedeem(ctx(this), m, s))
+        s.on('gredeemed', m => codes.onRedeemed(ctx(this), m, s))
+        s.on('gjoin', m => codes.onJoin(ctx(this), m, s))
+        s.on('gjoined', m => codes.onRedeemed(ctx(this), m, s))
+        s.on('ginvite', m => codes.onInvite(ctx(this), m, s))
+        s.on('gmember', m => receive.onMember(ctx(this), m, s))
+        s.on('gbundle', m => emitter.onBundle(ctx(this), m, s))
+        s.on('gbundled', m => codes.onRedeemed(ctx(this), m, s))
+        s.on('gxfer', m => transfer.onTransfer(ctx(this), m, s, 'take'))
+        s.on('gxfered', m => codes.onRedeemed(ctx(this), m, s))
+        s.on('gcosign', m => transfer.onTransfer(ctx(this), m, s, 'cosign'))
+        s.on('gcosigned', m => codes.onRedeemed(ctx(this), m, s))
         s.on('greport', m => void reports.onReport(ctx(this), m, s))
-        s.on('greported', m => this.onRedeemed(m, s))
+        s.on('greported', m => codes.onRedeemed(ctx(this), m, s))
         s.on('wbkey', m => frames.onFrameKeys(ctx(this), m, s))
-        s.on('wbkeyed', m => this.onRedeemed(m, s))
+        s.on('wbkeyed', m => codes.onRedeemed(ctx(this), m, s))
         s.on('onb_answer', m => void admission.onAnswer(ctx(this), m, s))
-        s.on('onb_answered', m => this.onRedeemed(m, s))
+        s.on('onb_answered', m => codes.onRedeemed(ctx(this), m, s))
       },
       rooms: () => this.activeRooms().length,
       ready: s => {
         this.gossip.ready(s)
         this.voice.ready(s)
-        this.offerInvites(s)
-        this.farewell(s)
+        codes.offerInvites(ctx(this), s)
+        receive.farewell(ctx(this), s)
         void reports.retryReports(ctx(this), s).catch(() => {})
         void admission.retryAnswers(ctx(this), s).catch(() => {})
       },
@@ -418,8 +631,8 @@ export class Servers {
         return null
       },
     })
-    deps.dms.moreEntitled = (ik, h) => this.entitled(ik, h)
-    deps.dms.moreHolders = h => this.holdersOf(h)
+    deps.dms.moreEntitled = (ik, h) => this.serve.entitled(ik, h)
+    deps.dms.moreHolders = h => this.serve.holdersOf(h)
     deps.dms.moreExpired = (ik, h) => serve.expiredFor(ctx(this), ik, h)
   }
 
@@ -461,13 +674,13 @@ export class Servers {
     this.gossip.start()
     this.voice.start()
     this.followDelivery.start()
-    for (const id of this.rooms.keys()) void this.refreshMe(id).catch(() => {})
+    for (const id of this.rooms.keys()) void storage.refreshMe(ctx(this), id).catch(() => {})
     this.indexing = this.indexPass(generation)
     // A new copy loaded before its old one is checked and carried again now.
     for (const r of this.rooms.values()) {
       if (r.prev) void this.checkMigrated(r.id, r.prev).catch(() => {})
       if (r.carry && r.carry.state !== 'done' && r.carry.state !== 'failed')
-        void this.carryOver(r.id).catch(() => {})
+        void transfer.carryOver(ctx(this), r.id).catch(() => {})
     }
   }
 
@@ -522,22 +735,22 @@ export class Servers {
     const now = this.clock.now()
     if (now - this.filesSweptAt >= SWEEP_MS) {
       this.filesSweptAt = now
-      void this.sweepFiles().catch(() => {})
+      void this.serve.sweepFiles().catch(() => {})
     }
     for (const r of this.rooms.values()) {
-      if (r.joining) this.maybeJoin(r.id)
+      if (r.joining) loader.maybeJoin(ctx(this), r.id)
       for (const ik of r.joining?.from ?? []) this.prefer(r.id, ik)
       const rt = this.rt(r.id)
       if (rt?.held.size) {
         const due = [...rt.held].filter(([, h]) => h.due <= now)
         for (const [id, h] of due) {
           rt.held.delete(id)
-          void this.insert(r.id, id, h.wire, h.receivedAt).catch(() => {})
+          void this.receive.insert(r.id, id, h.wire, h.receivedAt).catch(() => {})
         }
       }
       void this.lapseRedeems(r.id).catch(() => {})
-      if (rt?.vouch.size) this.vouch(r.id, rt, now)
-      if (rt?.mods.length) void this.runMods(r.id)
+      if (rt?.vouch.size) receive.vouch(ctx(this), r.id, rt, now)
+      if (rt?.mods.length) void moderation.runMods(ctx(this), r.id)
       if (!r.legacy) void undoDue(ctx(this), r.id).catch(() => {})
       if (!r.legacy) void runSlots(ctx(this), r.id).catch(() => {})
       if (!r.legacy) void presses.pressesDue(ctx(this), r.id).catch(() => {})
@@ -673,7 +886,7 @@ export class Servers {
         reapply: [],
         joinWait: null,
         // Kept in the room record until this device is set up anew (its key changes).
-        conflict: !!this.myDev() && this.rooms.get(room)?.conflict === this.myDev(),
+        conflict: !!storage.myDev(ctx(this)) && this.rooms.get(room)?.conflict === storage.myDev(ctx(this)),
         following: false,
         carrying: false,
         migrateDiff: null,
@@ -1057,7 +1270,7 @@ export class Servers {
   // of one of our rooms, or come to redeem an invite code of a room we are in.
   private wantedPeer(ik: string, hello: Message) {
     for (const room of this.rooms.keys())
-      if (this.may(room, ik) || this.removed(room, ik)) return true
+      if (this.may(room, ik) || receive.removed(ctx(this), room, ik)) return true
     const rci = hello.rci
     return (
       typeof rci === 'string' &&
@@ -1131,115 +1344,23 @@ export class Servers {
     return loader.load(ctx(this), r, records)
   }
 
-  private dropRows(room: string, ids: string[]) {
-    return loader.dropRows(ctx(this), room, ids)
-  }
-
-  private saveCache(room: string) {
-    return loader.saveCache(ctx(this), room)
-  }
-
-  private afterState(room: string, before: Summary, changed?: string[]) {
-    return loader.afterState(ctx(this), room, before, changed)
-  }
-
-  private maybeJoin(room: string) {
-    return loader.maybeJoin(ctx(this), room)
-  }
-
-  // ----- Storage -----
-
-  private storePass(room: string) {
-    return storage.storePass(ctx(this), room)
-  }
-
-  private myDev() {
-    return storage.myDev(ctx(this))
-  }
-
-  private dropPass(room: string) {
-    return storage.dropPass(ctx(this), room)
-  }
-
-  private refreshRoom(room: string) {
-    return storage.refreshRoom(ctx(this), room)
-  }
-
-  private purgePass(room: string, pressure: boolean, only?: string[]) {
-    return storage.purgePass(ctx(this), room, pressure, only)
-  }
-
   private purge(room: string, ids: string[], mode?: storage.StoragePurge) {
     return storage.purge(ctx(this), room, ids, mode)
-  }
-
-  private wantPass(room: string) {
-    return storage.wantPass(ctx(this), room)
-  }
-
-  private restoreBody(room: string, id: string, w: CheckedWire2): Promise<Inserted> {
-    return storage.restoreBody(ctx(this), room, id, w)
-  }
-
-  private proofPass(room: string) {
-    return storage.proofPass(ctx(this), room)
-  }
-
-  private postProofs(room: string, rt: Rt, now: number) {
-    return storage.postProofs(ctx(this), room, rt, now)
-  }
-
-  private postProof(room: string, dev: string) {
-    return storage.postProof(ctx(this), room, dev)
-  }
-
-  private noteRedaction(room: string) {
-    return storage.noteRedaction(ctx(this), room)
-  }
-
-  private ackRedactions(room: string, rt: Rt, now: number) {
-    return storage.ackRedactions(ctx(this), room, rt, now)
   }
 
   private evictForSpace(room: string, size: number, total: boolean, restore = false) {
     return storage.evictForSpace(ctx(this), room, size, total, restore)
   }
 
-  private postJoin(room: string) {
-    return storage.postJoin(ctx(this), room)
-  }
-
-  private joinContent(room: string, plan: Plan): Record<string, unknown> {
-    return storage.joinContent(ctx(this), room, plan)
-  }
-
-  private refreshMe(room: string) {
-    return storage.refreshMe(ctx(this), room)
-  }
-
-  private profileContent(room?: string) {
-    return storage.profileContent(ctx(this), room)
-  }
-
   // Writes our profile again wherever what it says of our identity changed.
   refreshProfiles() {
-    for (const id of this.rooms.keys()) void this.refreshMe(id).catch(() => {})
+    for (const id of this.rooms.keys()) void storage.refreshMe(ctx(this), id).catch(() => {})
   }
 
   // How a member asks to be answered, as their profile in the server says.
   replyPreferenceOf(room: string, ik: string): ReplyPreference | null {
     if (ik === this.me) return this.deps.node.replyPreference
     return identityReplies(memberOf(this.sumOf(room), ik)?.profile)
-  }
-
-  // What we show in one server, over our global profile.
-  setRoomProfile(room: string, intent: RoomExtras) {
-    return storage.setRoomProfile(ctx(this), room, intent)
-  }
-
-  // What members may set in their profile in a server.
-  setProfileMode(room: string, mode: ProfilesMode) {
-    return storage.setProfileMode(ctx(this), room, mode)
   }
 
   // A member's room profile as the room shows it now, under its mode and the resets that count.
@@ -1258,50 +1379,10 @@ export class Servers {
     return roomLock(memberOf(this.sumOf(room), ik)?.reset, Math.floor(this.clock.now() / 1000))
   }
 
-  // Clears parts of another member's room profile, with a lock when `secs` is given.
-  resetRoomProfile(room: string, ik: string, fields: readonly ResetField[], secs: LockSecs) {
-    return storage.resetRoomProfile(ctx(this), room, ik, fields, secs)
-  }
-
-  // Lifts the lock on another member's room profile.
-  unlockRoomProfile(room: string, ik: string) {
-    return storage.unlockRoomProfile(ctx(this), room, ik)
-  }
-
-  refreshBadge() {
-    return storage.refreshBadge(ctx(this))
-  }
-
   // ----- Receiving -----
 
   check(room: string, raw: unknown): Promise<Check> {
     return receive.check(ctx(this), room, raw)
-  }
-
-  private checkWire(room: string, raw: unknown) {
-    return receive.checkWire(ctx(this), room, raw)
-  }
-
-  insert(
-    room: string,
-    id: string,
-    wire: CheckedWire | CheckedWire2,
-    receivedAt: number
-  ): Promise<Inserted> {
-    return receive.insert(ctx(this), room, id, wire, receivedAt)
-  }
-
-  // Events of one answer from a peer, whose summary the page takes once.
-  batch(room: string): InsertBatch {
-    return receive.batch(ctx(this), room)
-  }
-
-  private wanted(room: string) {
-    return receive.wanted(ctx(this), room)
-  }
-
-  private admittedHere(room: string, id: string) {
-    return receive.admittedHere(ctx(this), room, id)
   }
 
   private take(
@@ -1315,22 +1396,6 @@ export class Servers {
     return receive.take(ctx(this), room, id, w, now, peer, b)
   }
 
-  private reject(room: string, id: string, why: string): Inserted {
-    return receive.reject(ctx(this), room, id, why)
-  }
-
-  private release(room: string, id: string, b?: Arrivals) {
-    return receive.release(ctx(this), room, id, b)
-  }
-
-  private evictBelow(room: string, rec: EventRecord) {
-    return receive.evictBelow(ctx(this), room, rec)
-  }
-
-  private purgeRedacted(room: string, rec: EventRecord) {
-    return receive.purgeRedacted(ctx(this), room, rec)
-  }
-
   // What the servers' events are stored within now: the account's limits, with the budgets set
   // apart (deps) first.
   storeLimits(): StoreLimits {
@@ -1338,107 +1403,11 @@ export class Servers {
     return { dag: capped(l.dag, this.deps), share: l.share, search: l.search }
   }
 
-  private applyDelta(room: string, delta: SumDelta) {
-    return receive.applyDelta(ctx(this), room, delta)
-  }
-
   private saving = new Set<string>()
-
-  private saveSoon(room: string) {
-    return receive.saveSoon(ctx(this), room)
-  }
-
-  private contentFull(room: string, w: CheckedWire2): Promise<'room' | 'total' | null> {
-    return receive.contentFull(ctx(this), room, w)
-  }
-
-  private vouch(room: string, rt: Rt, now: number) {
-    return receive.vouch(ctx(this), room, rt, now)
-  }
-
-  private removed(room: string, ik: string) {
-    return receive.removed(ctx(this), room, ik)
-  }
-
-  private farewell(s: Session) {
-    return receive.farewell(ctx(this), s)
-  }
-
-  private tellRemoved(s: Session, room: string) {
-    return receive.tellRemoved(ctx(this), s, room)
-  }
 
   // A removal sent to us directly (it bypasses sync's pace): one per room per session, and only
   // while we are still in.
   private memberFrames = new WeakMap<Session, Set<string>>()
-
-  private onMember(m: Message, s: Session) {
-    return receive.onMember(ctx(this), m, s)
-  }
-
-  private learnFrom(rec: EventRecord) {
-    return receive.learnFrom(ctx(this), rec)
-  }
-
-  private stored(room: string, added: Inserted[]) {
-    return receive.stored(ctx(this), room, added)
-  }
-
-  private autoFetch(rec: EventRecord, files: Attachment[]) {
-    return receive.autoFetch(ctx(this), rec, files)
-  }
-
-  // ----- Serving -----
-
-  private gate(room: string, ik: string): 'all' | 'joined' | 'acl' | 'none' {
-    return serve.gate(ctx(this), room, ik)
-  }
-
-  private walk(
-    link: Link,
-    from: string[],
-    have: string[],
-    limit: number,
-    bytes: number,
-    state: boolean
-  ): Promise<Walked> {
-    return serve.walk(ctx(this), link, from, have, limit, bytes, state)
-  }
-
-  private walkContent(
-    link: Link,
-    from: string[],
-    have: string[],
-    limit: number,
-    bytes: number,
-    joined: boolean
-  ): Promise<Walked> {
-    return serve.walkContent(ctx(this), link, from, have, limit, bytes, joined)
-  }
-
-  private getFor(link: Link, ids: string[]) {
-    return serve.getFor(ctx(this), link, ids)
-  }
-
-  private viewable(room: string, ik: string, recs: EventRecord[]) {
-    return serve.viewable(ctx(this), room, ik, recs)
-  }
-
-  private pushable(link: Link, wire: Wire) {
-    return serve.pushable(ctx(this), link, wire)
-  }
-
-  private fillViews(room: string, ch: string | null) {
-    return serve.fillViews(ctx(this), room, ch)
-  }
-
-  entitled(ik: string, h: string) {
-    return serve.entitled(ctx(this), ik, h)
-  }
-
-  holdersOf(h: string) {
-    return serve.holdersOf(ctx(this), h)
-  }
 
   // ----- Our own events -----
 
@@ -1464,91 +1433,8 @@ export class Servers {
     return emitter.emitNow(ctx(this), room, t, make, opts)
   }
 
-  private emitOne(
-    room: string,
-    t: string,
-    content: Record<string, unknown>,
-    L: 'a' | 'c',
-    chain: DevChain | null,
-    plan: Plan,
-    signedMs?: number
-  ): Promise<string> {
-    return emitter.emitOne(ctx(this), room, t, content, L, chain, plan, signedMs)
-  }
-
-  private reload(room: string) {
-    return emitter.reload(ctx(this), room)
-  }
-
   create(name: string, coOwners: string[] = []): Promise<string> {
     return emitter.create(ctx(this), name, coOwners)
-  }
-
-  private askBundle(s: Session, g: Record<string, unknown>) {
-    return emitter.askBundle(ctx(this), s, g)
-  }
-
-  private onBundle(m: Message, s: Session) {
-    return emitter.onBundle(ctx(this), m, s)
-  }
-
-  private answerBundle(s: Session, room: string, g: Record<string, unknown>, ok: boolean) {
-    return emitter.answerBundle(ctx(this), s, room, g, ok)
-  }
-
-  coOwnerAsks() {
-    return emitter.coOwnerAsks(ctx(this))
-  }
-
-  answerCoOwner(key: string, yes: boolean) {
-    return emitter.answerCoOwner(ctx(this), key, yes)
-  }
-
-  private settings(room: string, patch: Record<string, unknown>) {
-    return emitter.settings(ctx(this), room, patch)
-  }
-
-  setName(room: string, name: string, color?: number | null) {
-    return emitter.setName(ctx(this), room, name, color)
-  }
-
-  // What the server is about and how its icon looks.
-  setAbout(room: string, change: AboutChange) {
-    return emitter.setAbout(ctx(this), room, change)
-  }
-
-  // Who sees the member list.
-  setMemberList(room: string, change: P2pMemberListChange) {
-    return emitter.setMemberList(ctx(this), room, change)
-  }
-
-  // The header's banner and name colors.
-  setColors(room: string, change: RoomColorsChange) {
-    return emitter.setColors(ctx(this), room, change)
-  }
-
-  setJoinsPause(room: string, pause: RoomPause | null) {
-    return emitter.setJoinsPause(ctx(this), room, pause)
-  }
-
-  // Pauses or resumes the room's automations (the `auto_state` register).
-  setAutomationsPaused(room: string, paused: boolean) {
-    return emitter.setAutomationsPaused(ctx(this), room, paused)
-  }
-
-  // Whether members who rejoin get back the roles they had (`memory_runs.ts`).
-  setRoleMemory(room: string, on: boolean) {
-    return emitter.setRoleMemory(ctx(this), room, on)
-  }
-
-  // Who turned role memory on in `room`, null while it is off.
-  memorySetter(room: string) {
-    return memory.memorySetter(ctx(this), room)
-  }
-
-  // The commands of `room`'s docs (`command_runs.ts`).
-  commands(room: string) {
-    return commandRuns.roomCommands(ctx(this), room)
   }
 
   // Runs command `name` in channel `ch` as this device's member.
@@ -1559,150 +1445,12 @@ export class Servers {
     )
   }
 
-  // The tickets of `room` this member can view (`ticket_ops.ts`).
-  tickets(room: string) {
-    return tickets.roomTickets(ctx(this), room)
-  }
-
-  ticketDo(room: string, ch: string, op: tickets.TicketOp) {
-    return tickets.ticketDo(ctx(this), room, ch, op)
-  }
-
-  setFileKeep(room: string, keep: number) {
-    return emitter.setFileKeep(ctx(this), room, keep)
-  }
-
-  // The room's incoming webhooks, by name.
-  hooksOf(room: string) {
-    return hooks.hooksOf(ctx(this), room)
-  }
-
-  managesHooks(room: string) {
-    return hooks.managesHooks(ctx(this), room)
-  }
-
-  createHook(room: string, hook: { name: string; ch: string; av?: string | null }) {
-    return hooks.createHook(ctx(this), room, hook)
-  }
-
-  changeHook(room: string, id: string, change: Parameters<typeof hooks.changeHook>[3]) {
-    return hooks.changeHook(ctx(this), room, id, change)
-  }
-
-  // The room's outgoing webhooks, by name.
-  outHooksOf(room: string) {
-    return outHooks.outHooksOf(ctx(this), room)
-  }
-
-  createOutHook(room: string, hook: { name: string; events: string[] }) {
-    return outHooks.createOutHook(ctx(this), room, hook)
-  }
-
-  changeOutHook(room: string, id: string, change: Parameters<typeof outHooks.changeOutHook>[3]) {
-    return outHooks.changeOutHook(ctx(this), room, id, change)
-  }
-
-  // Signs a waiting post of a webhook we keep into its room.
-  signHookPost(room: string, id: string, post: Parameters<typeof hooks.signPost>[3]) {
-    return hooks.signPost(ctx(this), room, id, post)
-  }
-
-  setVisitors(room: string, change: VisitorsChange) {
-    return emitter.setVisitors(ctx(this), room, change)
-  }
-
-  // Makes a frame of the room (`id` null), or changes or removes one. Returns its id.
-  saveFrame(room: string, id: string | null, change: FrameChange) {
-    return frames.saveFrame(ctx(this), room, id, change)
-  }
-
-  // The public ids and read keys a bridge's instance keeps for the room's frames; null when no
-  // bridge answers.
-  frameLinks(room: string) {
-    return frames.frameLinks(ctx(this), room)
-  }
-
-  // Pauses the text of guest `g` in the room for ten minutes.
-  pauseGuest(room: string, g: string) {
-    return guestMods.pauseGuest(ctx(this), room, g)
-  }
-
-  // Whether guest `g` that bridge `via` seats in a voice channel is in it here, and whether its
-  // audio counts.
-  voiceGuest(room: string, ch: string, via: string, g: string) {
-    return search.voiceGuest(ctx(this), room, ch, via, g)
-  }
-
-  muteVoiceGuest(room: string, g: string, on: boolean) {
-    return guestMods.muteVoiceGuest(ctx(this), room, g, on)
-  }
-
-  disconnectVoiceGuest(room: string, g: string) {
-    return guestMods.disconnectVoiceGuest(ctx(this), room, g)
-  }
-
-  // Removes the files the rooms no longer keep, here and now.
-  sweepFiles() {
-    return serve.sweepFiles(ctx(this))
-  }
-
-  followingLists(room: string, ch: string) {
-    return subscriptions.lists(ctx(this), room, ch)
-  }
-  followChannel(src: string, sch: string, room: string, ch: string) {
-    return subscriptions.followChannel(ctx(this), src, sch, room, ch)
-  }
-  changeFollow(
-    room: string,
-    id: string,
-    change: { channel: string } | { takeOver: true } | { remove: true }
-  ) {
-    return subscriptions.changeFollow(ctx(this), room, id, change)
-  }
-  removeFollower(room: string, ch: string, id: string) {
-    return subscriptions.removeFollower(ctx(this), room, ch, id)
-  }
-
-  setAnnouncement(room: string, ch: string, change: import('../announcements').AnnouncementChange) {
-    return emitter.setAnnouncement(ctx(this), room, ch, change)
-  }
-
-  setChannelIntake(room: string, ch: string, change: import('../channel_follows').IntakeChange) {
-    return emitter.setChannelIntake(ctx(this), room, ch, change)
-  }
-
-  setChannelFeatures(room: string, ch: string, change: FeatureChoices) {
-    return emitter.setChannelFeatures(ctx(this), room, ch, change)
-  }
-
-  // The room's feature choices.
-  setFeatures(room: string, change: FeatureChoices) {
-    return emitter.setFeatures(ctx(this), room, change)
-  }
-
-  // How people join, with a new password for a password room.
-  setJoinMode(room: string, mode: JoinMode, password?: string, listed?: boolean) {
-    return emitter.setJoinMode(ctx(this), room, mode, password, listed)
-  }
-
-  setHistory(room: string, vis: HistoryVis) {
-    return emitter.setHistory(ctx(this), room, vis)
-  }
-
-  setSystem(room: string, sys: SystemContent) {
-    return emitter.setSystem(ctx(this), room, sys)
-  }
-
   addChannel(
     room: string,
     name: string,
     opts: { restrictView?: boolean; kind?: 'text' | 'voice' } = {}
   ) {
     return emitter.addChannel(ctx(this), room, name, opts)
-  }
-
-  editChannel(room: string, id: string, patch: ChannelPatch) {
-    return emitter.editChannel(ctx(this), room, id, patch)
   }
 
   setOverwrite(
@@ -1727,38 +1475,6 @@ export class Servers {
     return categories.addChannelIn(ctx(this), room, name, cat, opts)
   }
 
-  createCategory(room: string, name: string) {
-    return categories.createCategory(ctx(this), room, name)
-  }
-
-  editCategory(room: string, id: string, patch: categories.CategoryPatch) {
-    return categories.editCategory(ctx(this), room, id, patch)
-  }
-
-  deleteCategory(room: string, id: string) {
-    return categories.deleteCategory(ctx(this), room, id)
-  }
-
-  createSeparator(room: string, label: string, style: SeparatorStyle, cat: string | null) {
-    return categories.createSeparator(ctx(this), room, label, style, cat)
-  }
-
-  editSeparator(room: string, id: string, patch: categories.SeparatorPatch) {
-    return categories.editSeparator(ctx(this), room, id, patch)
-  }
-
-  deleteSeparator(room: string, id: string) {
-    return categories.deleteSeparator(ctx(this), room, id)
-  }
-
-  moveInList(room: string, move: import('../../categories').SidebarMove) {
-    return categories.moveInList(ctx(this), room, move)
-  }
-
-  placeChannel(room: string, ch: string, cat: string | null) {
-    return categories.placeChannel(ctx(this), room, ch, cat)
-  }
-
   setCategoryOverwrite(
     room: string,
     cat: string,
@@ -1770,68 +1486,10 @@ export class Servers {
     return categories.setCategoryOverwrite(ctx(this), room, cat, subj, { allow, deny }, reason)
   }
 
-  syncChannel(room: string, ch: string) {
-    return categories.syncChannel(ctx(this), room, ch)
-  }
-
-  syncWidens(room: string, ch: string) {
-    return categories.syncWidens(ctx(this), room, ch)
-  }
-
-  moderationLog(room: string, before: number | null, limit?: number) {
-    return modlog.moderationLog(ctx(this), room, before, limit)
-  }
-
-  // ----- Roles -----
-
-  createRole(
-    room: string,
-    role: { name: string; color: number | null; bits: number },
-    reason?: string
-  ) {
-    return roles.createRole(ctx(this), room, role, reason)
-  }
-
-  editRole(room: string, role: string, patch: roles.RoleMetaPatch) {
-    return roles.editRole(ctx(this), room, role, patch)
-  }
-
   // "Encrypt stored messages" of a room: every member's device stores the events it gets from
   // then on sealed, or plain again.
   setStore(room: string, on: boolean, earlier = false) {
     return sealing.setStore(ctx(this), room, on, earlier)
-  }
-
-  moveRole(room: string, role: string, pos: number, reason?: string) {
-    return roles.moveRole(ctx(this), room, role, pos, reason)
-  }
-
-  setRoleBit(room: string, role: string, bit: number, on: boolean, reason?: string) {
-    return roles.setRoleBit(ctx(this), room, role, bit, on, reason)
-  }
-
-  deleteRole(room: string, role: string, reason?: string) {
-    return roles.deleteRole(ctx(this), room, role, reason)
-  }
-
-  grandfatherRole(room: string, ik: string, role: string) {
-    return roles.grandfatherRole(ctx(this), room, ik, role)
-  }
-
-  assignRole(room: string, ik: string, role: string, reason?: string) {
-    return roles.assignRole(ctx(this), room, ik, role, reason)
-  }
-
-  revokeRole(room: string, ik: string, role: string, reason?: string) {
-    return roles.revokeRole(ctx(this), room, ik, role, reason)
-  }
-
-  slowLeft(room: string, ch: string) {
-    return roles.slowLeft(ctx(this), room, ch)
-  }
-
-  kick(room: string, ik: string, reason?: string) {
-    return roles.kick(ctx(this), room, ik, reason)
   }
 
   ban(
@@ -1844,30 +1502,9 @@ export class Servers {
     return roles.ban(ctx(this), room, ik, reason, wipe, terms)
   }
 
-  unban(room: string, ik: string) {
-    return roles.unban(ctx(this), room, ik)
-  }
-
-  // `seconds` 0 ends the member's timeout.
-  timeout(room: string, ik: string, seconds: number, reason?: string) {
-    return roles.timeout(ctx(this), room, ik, seconds, reason)
-  }
-
-  setAdmin(room: string, ik: string, admin: AdminFact | null, reason?: string) {
-    return roles.setAdmin(ctx(this), room, ik, admin, reason)
-  }
-
   // Whether we may make `ik` an admin with the canonical mask `mask`, or change theirs to it.
   mayGiveAdmin(room: string, ik: string, mask: bigint) {
     return mayGiveAdmin(this.sumOf(room), this.me, ik, mask)
-  }
-
-  leave(room: string) {
-    return roles.leave(ctx(this), room)
-  }
-
-  retire() {
-    return roles.retire(ctx(this))
   }
 
   // Waits until each of our `events` reached a member of its server (one acknowledged it), for at
@@ -1909,97 +1546,6 @@ export class Servers {
     return moderation.moderate<T>(ctx(this), room, what, run)
   }
 
-  applyAnyway(room: string, id: number) {
-    return moderation.applyAnyway(ctx(this), room, id)
-  }
-
-  cancelMod(room: string, id: number) {
-    return moderation.cancelMod(ctx(this), room, id)
-  }
-
-  private heard(link: Link) {
-    return moderation.heard(ctx(this), link)
-  }
-
-  private runMods(room: string) {
-    return moderation.runMods(ctx(this), room)
-  }
-
-  private syncedSince(room: string, since: number) {
-    return moderation.syncedSince(ctx(this), room, since)
-  }
-
-  // ----- Removals that reach invitees -----
-
-  private noteReached(rt: Rt, list: Reached[]) {
-    return moderation.noteReached(ctx(this), rt, list)
-  }
-
-  dismissReached(room: string, by: string) {
-    return moderation.dismissReached(ctx(this), room, by)
-  }
-
-  inviteAgain(room: string, by: string) {
-    return moderation.inviteAgain(ctx(this), room, by)
-  }
-
-  // ----- Cut denies -----
-
-  reapplyAll(room: string) {
-    return devices.reapplyAll(ctx(this), room)
-  }
-
-  private reapplyOf(room: string) {
-    return devices.reapplyOf(ctx(this), room)
-  }
-
-  // ----- Devices -----
-
-  myDevices() {
-    return devices.myDevices(ctx(this))
-  }
-
-  // Servers we are in and can still sign in: the ones a leave can be written for.
-  joinedRooms() {
-    return devices.joinedRooms(ctx(this))
-  }
-
-  private witnesses(room: string, dk: string, t: number) {
-    return devices.witnesses(ctx(this), room, dk, t)
-  }
-
-  private ownEvents(room: string, dev: string) {
-    return devices.ownEvents(ctx(this), room, dev)
-  }
-
-  private resignable(room: string, dev: string) {
-    return devices.resignable(ctx(this), room, dev)
-  }
-
-  lostPreview(dk: string, t: number): Promise<LostRoom[]> {
-    return devices.lostPreview(ctx(this), dk, t)
-  }
-
-  disownDevice(dk: string, t: number) {
-    return devices.disownDevice(ctx(this), dk, t)
-  }
-
-  private resign(room: string, recs: EventRecord[]) {
-    return devices.resign(ctx(this), room, recs)
-  }
-
-  recover(keep: string[]) {
-    return devices.recover(ctx(this), keep)
-  }
-
-  private conflicted(room: string) {
-    return devices.conflicted(ctx(this), room)
-  }
-
-  newDevice() {
-    return devices.newDevice(ctx(this))
-  }
-
   // ----- Transfer -----
 
   // Questions about a transfer from an owner: take ownership of a new copy, or (a co-owner)
@@ -2019,100 +1565,8 @@ export class Servers {
     }
   >()
 
-  transferAsks() {
-    return transfer.transferAsks(ctx(this))
-  }
-
-  transfer(room: string, to: string) {
-    return transfer.transfer(ctx(this), room, to)
-  }
-
-  private sessionTo(room: string, ik: string) {
-    return transfer.sessionTo(ctx(this), room, ik)
-  }
-
-  successors(room: string) {
-    return transfer.successors(ctx(this), room)
-  }
-
-  private successorOk(room: string, g: unknown, to?: string): WireV2 | null {
-    return transfer.successorOk(ctx(this), room, g, to)
-  }
-
-  private onTransfer(m: Message, s: Session, kind: 'take' | 'cosign') {
-    return transfer.onTransfer(ctx(this), m, s, kind)
-  }
-
-  answerTransfer(key: string, yes: boolean) {
-    return transfer.answerTransfer(ctx(this), key, yes)
-  }
-
-  private successorOf(room: string): Promise<WireV2> {
-    return transfer.successorOf(ctx(this), room)
-  }
-
-  private follow(room: string) {
-    return transfer.follow(ctx(this), room)
-  }
-
-  followTo(room: string, g: WireV2) {
-    return transfer.followTo(ctx(this), room, g)
-  }
-
-  private carryOver(to: string) {
-    return transfer.carryOver(ctx(this), to)
-  }
-
-  retryCarry(room: string) {
-    return transfer.retryCarry(ctx(this), room)
-  }
-
-  private upgradeOf(from: string, to: string) {
-    return transfer.upgradeOf(ctx(this), from, to)
-  }
-
-  private carriedOf(from: string, up: string) {
-    return transfer.carriedOf(ctx(this), from, up)
-  }
-
-  private migrateChunks(from: string, s: Carried) {
-    return transfer.migrateChunks(ctx(this), from, s)
-  }
-
-  private migratedOf(room: string): Promise<Migrated | null> {
-    return transfer.migratedOf(ctx(this), room)
-  }
-
-  private migrateArrived(rt: Rt) {
-    return transfer.migrateArrived(ctx(this), rt)
-  }
-
-  private readMigrated(room: string): Promise<Migrated | null> {
-    return transfer.readMigrated(ctx(this), room)
-  }
-
-  private ackCarry(room: string, rt: Rt) {
-    return transfer.ackCarry(ctx(this), room, rt)
-  }
-
   private checkMigrated(room: string, prev: string, tries = 0) {
     return transfer.checkMigrated(ctx(this), room, prev, tries)
-  }
-
-  private untilAllowed(
-    room: string,
-    step: () => Promise<unknown>,
-    waiting: (why: string) => Promise<void>
-  ): Promise<string | null> {
-    return transfer.untilAllowed(ctx(this), room, step, waiting)
-  }
-
-  private carryRoles(room: string) {
-    return transfer.carryRoles(ctx(this), room)
-  }
-
-  private giveRoles(room: string) {
-    return transfer.giveRoles(ctx(this), room)
   }
 
   // ----- Invite codes -----
@@ -2121,37 +1575,8 @@ export class Servers {
     return codes.issueCode(ctx(this), room, ttl, label, opts)
   }
 
-  codeText(room: string, secret: string) {
-    return codes.codeText(ctx(this), room, secret)
-  }
-
-  private codeByHash(room: string, hash: string) {
-    return codes.codeByHash(ctx(this), room, hash)
-  }
-
   // Codes whose revocation waits for sync: refused here from the moment it is asked.
   private holding = new Set<string>()
-
-  revokeCodeSynced(room: string, hash: string) {
-    return codes.revokeCodeSynced(ctx(this), room, hash)
-  }
-
-  revokeCode(room: string, hash: string) {
-    return codes.revokeCode(ctx(this), room, hash)
-  }
-
-  codes(room: string) {
-    return codes.codes(ctx(this), room)
-  }
-
-  redeem(text: string): Promise<string> {
-    return codes.redeem(ctx(this), text)
-  }
-
-  // The room's link, for name and password rooms.
-  linkText(room: string) {
-    return codes.linkText(ctx(this), room)
-  }
 
   // ----- Reports -----
 
@@ -2167,72 +1592,6 @@ export class Servers {
     this.changed(room)
   }
 
-  // Where this identity stands in `room` by the server's onboarding.
-  myAdmission(room: string) {
-    return admission.myAdmission(ctx(this), room)
-  }
-
-  // What this device may run of `room`'s automations, with who saved each.
-  runnables(room: string) {
-    return runner.runnables(ctx(this), room)
-  }
-
-  // The members of `room` who wait to be let in, with the answers this device got from them.
-  waitingList(room: string) {
-    return admission.waitingList(ctx(this), room)
-  }
-
-  // Lets `ik` in: this device gives them the server's Member role.
-  letIn(room: string, ik: string) {
-    return admission.letIn(ctx(this), room, ik)
-  }
-
-  // Sends `ik` to the waiting room: this device takes the Member role from them.
-  holdMember(room: string, ik: string, reason?: string) {
-    return admission.holdMember(ctx(this), room, ik, reason)
-  }
-
-  // Agrees to the rules at `v` and answers the questions in `room` (null keeps what was given);
-  // whether a member who lets people in took it now.
-  answerOnboarding(room: string, v: number | null, answers: Record<string, string[]> | null) {
-    return admission.answer(ctx(this), room, v, answers)
-  }
-
-  // Reports something in `room`; how many members who handle reports took it now (0: it is kept
-  // and tried again when one comes online).
-  report(room: string, about: reports.ReportAbout, reason: string, note: string) {
-    return reports.report(ctx(this), room, about, reason, note)
-  }
-
-  reports(room: string) {
-    return reports.reportsOf(ctx(this), room)
-  }
-
-  queuedReports(room: string) {
-    return reports.queued(ctx(this), room)
-  }
-
-  setReportStatus(id: string, status: ReportStatus) {
-    return reports.setReportStatus(ctx(this), id, status)
-  }
-
-  // What this device lists of the room in server search, signed at `ts` (Unix seconds).
-  signedListing(room: string, ts: number) {
-    return codes.signedListing(ctx(this), room, ts)
-  }
-
-  joinByLink(text: string, password?: string): Promise<string> {
-    return codes.joinByLink(ctx(this), text, password)
-  }
-
-  private onJoin(m: Message, s: Session) {
-    return codes.onJoin(ctx(this), m, s)
-  }
-
-  private forgetEmpty(room: string) {
-    return codes.forgetEmpty(ctx(this), room)
-  }
-
   private request(
     s: Session,
     msg: Message,
@@ -2241,90 +1600,14 @@ export class Servers {
     return codes.request(ctx(this), s, msg, ms)
   }
 
-  private onRedeemed(m: Message, s: Session) {
-    return codes.onRedeemed(ctx(this), m, s)
-  }
-
-  private takeInvite(room: string) {
-    return codes.takeInvite(ctx(this), room)
-  }
-
-  private onRedeem(m: Message, s: Session) {
-    return codes.onRedeem(ctx(this), m, s)
-  }
-
-  // ----- Direct invites -----
-
-  invite(room: string, ik: string) {
-    return codes.invite(ctx(this), room, ik)
-  }
-
-  private sendInvite(s: Session, room: string) {
-    return codes.sendInvite(ctx(this), s, room)
-  }
-
-  private offerInvites(s: Session) {
-    return codes.offerInvites(ctx(this), s)
-  }
-
-  private onInvite(m: Message, s: Session) {
-    return codes.onInvite(ctx(this), m, s)
-  }
-
-  invites() {
-    return codes.invites(ctx(this))
-  }
-
-  acceptInvite(room: string) {
-    return codes.acceptInvite(ctx(this), room)
-  }
-
-  declineInvite(room: string) {
-    return codes.declineInvite(ctx(this), room)
-  }
-  // ----- Messages -----
-
-  private mentionables(room: string) {
-    return messages.mentionables(ctx(this), room)
-  }
-
-  // Replies only this device's member sees in `room` (`notices.ts`), and dismissing one.
-  onlyYou(room: string) {
-    return notices.noticesOf(ctx(this), room)
-  }
-
-  dismissOnlyYou(room: string, id: string) {
-    notices.dismissNotice(ctx(this), room, id)
-  }
-
-  // The runs this device made of automation `automation` in `room`, newest first.
-  automationRunsOf(room: string, automation: string) {
-    return runLog.runsOf(ctx(this), room, automation)
-  }
-
   // What doc `body` would do on `event` in `room`, with nothing done (`triggers.tryDoc`).
   tryDoc(room: string, body: unknown, event: AutoEvent) {
     return tryDoc(ctx(this), room, body, event)
   }
 
-  // Posts the role panel of doc `doc` from this device (`press_runs.postPanel`).
-  postPanel(room: string, doc: string) {
-    return presses.postPanel(ctx(this), room, doc)
-  }
-
-  // The components of the runner post `target` and this member's roles (`press_runs.panelOf`).
-  panelOf(room: string, target: string) {
-    return presses.panelOf(ctx(this), room, target)
-  }
-
   // Presses component `cid` of the runner post `target` (`press_runs.press`).
   press(room: string, target: string, cid: string, values: string[] = []) {
     return presses.press(ctx(this), room, target, cid, values)
-  }
-
-  // The automation and onboarding docs that apply in a room.
-  docsOf(room: string) {
-    return docs.roomDocs(ctx(this), room)
   }
 
   // Signs and posts an automation or onboarding doc in channel `ch`.
@@ -2336,26 +1619,6 @@ export class Servers {
     return messages.content(ctx(this), room, t, c, poll)
   }
 
-  send(
-    room: string,
-    msg: {
-      ch: string
-      body: string
-      reply?: string
-      quiet?: boolean
-      fwd?: Fwd
-      att?: Attachment[]
-      emb?: RichEmbed[]
-      prev?: readonly SenderPreview[]
-      poll?: PollReq
-      thread?: string
-      post?: { hook: string; hp: string }
-      guest?: string
-    }
-  ) {
-    return messages.send(ctx(this), room, msg)
-  }
-
   private rootOf(
     rec: EventRecord,
     get: (id: string) => Promise<EventRecord | undefined> = id => this.db.get('events', id)
@@ -2363,101 +1626,21 @@ export class Servers {
     return messages.rootOf(ctx(this), rec, get)
   }
 
-  threadOf(id: string) {
-    return messages.threadOf(ctx(this), id)
-  }
-
-  private threadRoot(room: string, id: string, ch?: string) {
-    return messages.threadRoot(ctx(this), room, id, ch)
-  }
-
-  private message(room: string, target: string) {
-    return messages.message(ctx(this), room, target)
-  }
-
-  edit(
-    room: string,
-    target: string,
-    body: string,
-    alts?: Record<string, string>,
-    emb?: RichEmbed[]
-  ) {
-    return messages.edit(ctx(this), room, target, body, alts, emb)
-  }
-
-  setPreviewsHidden(room: string, target: string, hidden: boolean) {
-    return messages.setPreviewsHidden(ctx(this), room, target, hidden)
-  }
-
-  removeEmbed(room: string, target: string, key: string) {
-    return messages.removeEmbed(ctx(this), room, target, key)
-  }
-
-  redact(room: string, target: string) {
-    return messages.redact(ctx(this), room, target)
-  }
-
-  // Deletes many messages of a channel at once: the listed ones, or a range.
-  purgeMessages(room: string, ch: string, req: PurgeReq) {
-    return purges.purge(ctx(this), room, ch, req)
-  }
-
-  // How many messages held here a purge would delete.
-  purgeCount(room: string, ch: string, req: PurgeReq) {
-    return purges.purgeCount(ctx(this), room, ch, req)
-  }
-
-  pollAction(room: string, target: string, action: PollAction) {
-    return messages.pollAction(ctx(this), room, target, action)
-  }
-
-  react(room: string, target: string, key: string, on: boolean, expectedChannel?: string) {
-    return messages.react(ctx(this), room, target, key, on, undefined, expectedChannel)
-  }
-
-  publish(room: string, target: string, on: boolean) {
-    return messages.publish(ctx(this), room, target, on)
-  }
-
-  pin(room: string, target: string, on: boolean) {
-    return messages.pin(ctx(this), room, target, on)
-  }
-
-  retry(room: string, id: string) {
-    return messages.retry(ctx(this), room, id)
-  }
-
   markRead(room: string, ch: string, drop: Readonly<Record<string, number>> = {}) {
     return messages.markRead(ctx(this), room, ch, drop)
-  }
-
-  markUnread(room: string, ch: string, readSeq: number, unread: number) {
-    return messages.markUnread(ctx(this), room, ch, readSeq, unread)
   }
 
   readChannel(
     room: string,
     ch: string,
     pings: readonly { id: string; thread: string }[],
-    counts: Readonly<Record<string, number>> = this.threadCounts(room, ch)
+    counts: Readonly<Record<string, number>> = this.messages.threadCounts(room, ch)
   ) {
     return messages.readChannel(ctx(this), room, ch, pings, counts)
   }
 
-  threadCounts(room: string, ch: string): Record<string, number> {
-    return messages.threadCounts(ctx(this), room, ch)
-  }
-
   inboxDisplay(pings: readonly PingRec[]) {
     return views.inboxDisplay(ctx(this), pings)
-  }
-
-  private livePings(room: string, pings: readonly { id: string; thread: string }[]) {
-    return messages.livePings(ctx(this), room, pings)
-  }
-
-  markThread(room: string, ch: string, root: string) {
-    return messages.markThread(ctx(this), room, ch, root)
   }
 
   pingCountsChanged(room: RoomRecord) {
@@ -2471,34 +1654,8 @@ export class Servers {
     return messages.unping(ctx(this), room, ch, n, thread)
   }
 
-  typing(room: string, ch: string, on: boolean, root?: string) {
-    return messages.typing(ctx(this), room, ch, on, root)
-  }
-
   typingIn(room: string, ch: string, root: string | null = null) {
     return messages.typingIn(ctx(this), room, ch, root)
-  }
-
-  loadOlder(room: string) {
-    return messages.loadOlder(ctx(this), room)
-  }
-
-  // ----- Views -----
-
-  view(room: string): ServerView | null {
-    return views.view(ctx(this), room)
-  }
-
-  private canViewCh(room: string, ch: string) {
-    return views.canViewCh(ctx(this), room, ch)
-  }
-
-  online(room: string) {
-    return views.online(ctx(this), room)
-  }
-
-  pulling(room: string) {
-    return views.pulling(ctx(this), room)
   }
 
   loadChannel(
@@ -2509,20 +1666,8 @@ export class Servers {
     return views.loadChannel(ctx(this), room, ch, opts)
   }
 
-  private archiveKeep(old: string, next?: string) {
-    return views.archiveKeep(ctx(this), old, next)
-  }
-
-  private markArchive(room: string) {
-    return views.markArchive(ctx(this), room)
-  }
-
   private pinRows(room: string, pins: EventRecord[]) {
     return views.pinRows(ctx(this), room, pins)
-  }
-
-  private withReplies(room: string, ch: string, rows: P2pMessage[]) {
-    return views.withReplies(ctx(this), room, ch, rows)
   }
 
   loadThread(
@@ -2533,33 +1678,8 @@ export class Servers {
     return views.loadThread(ctx(this), room, root, opts)
   }
 
-  loadThreadAround(room: string, root: string, id: string) {
-    return views.loadThreadAround(ctx(this), room, root, id)
-  }
-
-  listThreads(room: string, ch: string) {
-    return views.listThreads(ctx(this), room, ch)
-  }
-
-  private systemRows(
-    room: string,
-    lo: string | undefined,
-    hi: string | undefined,
-    sys: SystemContent
-  ) {
-    return views.systemRows(ctx(this), room, lo, hi, sys)
-  }
-
   private rows(room: string, recs: EventRecord[]) {
     return views.rows(ctx(this), room, recs)
-  }
-
-  loadAround(room: string, ch: string, id: string) {
-    return views.loadAround(ctx(this), room, ch, id)
-  }
-
-  loadPins(room: string, ch: string) {
-    return views.loadPins(ctx(this), room, ch)
   }
 
   // ----- Search -----
@@ -2577,44 +1697,4 @@ export class Servers {
     pool: { room: string; id: string; sk: string }[]
     capped: boolean
   } | null = null
-  private searchPool(
-    q: SearchQuery,
-    query: readonly string[],
-    rooms: readonly string[],
-    cursor: string | null
-  ) {
-    return search.searchPool(ctx(this), q, query, rooms, cursor)
-  }
-
-  private recent(room: string, q: SearchQuery, before: string | null, max: number) {
-    return search.recent(ctx(this), room, q, before, max)
-  }
-
-  isChannel(room: string, ch: string) {
-    return search.isChannel(ctx(this), room, ch)
-  }
-
-  isVoiceChannel(room: string, ch: string) {
-    return search.isVoiceChannel(ctx(this), room, ch)
-  }
-
-  private voiceMember(room: string, ik: string | undefined) {
-    return search.voiceMember(ctx(this), room, ik)
-  }
-
-  voiceAllowed(room: string, ch: string, ik: string): boolean | Promise<boolean> {
-    return search.voiceAllowed(ctx(this), room, ch, ik)
-  }
-
-  private checkVoice(room: string) {
-    return search.checkVoice(ctx(this), room)
-  }
-
-  recordOf(id: string): Promise<PackedRec | null> {
-    return search.recordOf(ctx(this), id)
-  }
-
-  waiting(room: string) {
-    return search.waiting(ctx(this), room)
-  }
 }

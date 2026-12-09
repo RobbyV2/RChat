@@ -61,8 +61,8 @@ describe("replacing this device's key", () => {
       name: 'a.bin',
       mime: 'image/png',
     }
-    await a.servers.send(room, { ch, body: 'a needle with a file', att: [att] })
-    await a.servers.send(room, { ch, body: 'more hay' })
+    await a.servers.messages.send(room, { ch, body: 'a needle with a file', att: [att] })
+    await a.servers.messages.send(room, { ch, body: 'more hay' })
     const old = await a.store.sealing.inUse()
     expect(old).not.toBeNull()
     expect(await eventKeys(a, room)).toEqual([old!])
@@ -117,7 +117,7 @@ describe("replacing this device's key", () => {
 
   test('a replacement a restart stopped goes on from its marker', async () => {
     const { clock, a, room, ch } = await sealedRoom('Resumed')
-    for (const body of ['one', 'two', 'three']) await a.servers.send(room, { ch, body })
+    for (const body of ['one', 'two', 'three']) await a.servers.messages.send(room, { ch, body })
     const old = (await a.store.sealing.inUse())!
     const renewed = await rekeyStep(a.store, { from: old, phase: 'renew', at: null }, LOCAL.search)
     expect(renewed.phase).toBe('events')
@@ -134,7 +134,7 @@ describe("replacing this device's key", () => {
 
   test('a room of more than one step of events is sealed again whole', async () => {
     const { clock, a, room, ch } = await sealedRoom('Long')
-    for (let i = 0; i < 205; i += 1) await a.servers.send(room, { ch, body: `needle ${i}` })
+    for (let i = 0; i < 205; i += 1) await a.servers.messages.send(room, { ch, body: `needle ${i}` })
     const old = (await a.store.sealing.inUse())!
     expect(await replaceDeviceKey(a.store, LOCAL.search)).toBe(true)
     await pump(clock, async () => (await a.store.meta(REKEY_META)) === undefined, 'replaced')

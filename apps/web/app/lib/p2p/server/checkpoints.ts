@@ -1,3 +1,6 @@
+import * as loader from './load'
+import * as receive from './receive'
+import * as emitter from './emit'
 import { signCheckpoint, type CheckpointBody } from '../acl/checkpoint'
 import { IMPL } from '../acl_room'
 import type { Verify } from '../acl_room_checkpoint'
@@ -168,10 +171,10 @@ async function adoptNow(cx: ServerCtx, room: string, json: string) {
       out.ids.map((id, i) => ({ id, wire: events[i], aseq: i })),
       cx.clock.now()
     )
-    if (out.delta) await cx.applyDelta(room, out.delta)
+    if (out.delta) await receive.applyDelta(cx, room, out.delta)
     // Events parked for these parents go on.
     const rt = cx.ensureRt(room)
-    for (const id of out.ids) if (rt.waits.has(id)) await cx.release(room, id)
+    for (const id of out.ids) if (rt.waits.has(id)) await receive.release(cx, room, id)
     cx.changed(room)
     return true
   })
@@ -186,9 +189,9 @@ async function recover(cx: ServerCtx, room: string) {
   const held = st.held.get(room) ?? []
   st.held.delete(room)
   st.refusedAt.set(room, cx.clock.now())
-  await cx.locked(room, () => cx.reload(room)).catch(() => {})
+  await cx.locked(room, () => emitter.reload(cx, room)).catch(() => {})
   cx.changed(room)
-  for (const h of held) void cx.insert(room, h.id, h.w, h.receivedAt).catch(() => {})
+  for (const h of held) void receive.insert(cx, room, h.id, h.w, h.receivedAt).catch(() => {})
 }
 
 // Verification a step at a time, the page's requests to the evaluator going in between.
@@ -212,7 +215,7 @@ async function finish(
   cx: ServerCtx,
   room: string,
   done: NonNullable<Awaited<ReturnType<ServerCtx['host']['verifyStep']>>['done']>,
-  delta: Parameters<ServerCtx['applyDelta']>[1] | null
+  delta: Parameters<typeof receive.applyDelta>[2] | null
 ) {
   const st = stateOf(cx)
   st.verify.set(room, done.state)
@@ -225,19 +228,19 @@ async function finish(
     }
   }
   await tx.done
-  await cx.dropRows(room, done.refused)
-  if (delta) await cx.applyDelta(room, delta)
+  await loader.dropRows(cx, room, done.refused)
+  if (delta) await receive.applyDelta(cx, room, delta)
   cx.changed(room)
   const v = done.state
   if (typeof v === 'object') {
     st.report.set(room, v.mismatch)
     // Re-evaluate timers for provisional content against the verified ACL. Reload
     // can shorten an existing deadline, never move it later.
-    await cx.reload(room)
+    await emitter.reload(cx, room)
   }
   const held = st.held.get(room) ?? []
   st.held.delete(room)
-  for (const h of held) void cx.insert(room, h.id, h.w, h.receivedAt).catch(() => {})
+  for (const h of held) void receive.insert(cx, room, h.id, h.w, h.receivedAt).catch(() => {})
 }
 
 // Each tick: a refuted checkpoint reported once we are a member, and our own offered when due.

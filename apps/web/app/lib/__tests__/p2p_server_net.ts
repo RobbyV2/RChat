@@ -124,7 +124,7 @@ export const bodies = async (m: Member, room: string, ch: string) =>
     .filter(x => !x.system && !x.removed)
     .map(x => x.body)
 
-export const general = (m: Member, room: string) => m.servers.view(room)?.channels[0]?.id as string
+export const general = (m: Member, room: string) => m.servers.views.view(room)?.channels[0]?.id as string
 
 // `owner` creates a server with co-owners, each of whom agrees when asked.
 export const createWith = async (clock: ManualClock, owner: Member, name: string, co: Member[]) => {
@@ -135,11 +135,11 @@ export const createWith = async (clock: ManualClock, owner: Member, name: string
   for (const m of co) {
     await pump(
       clock,
-      () => m.servers.coOwnerAsks().some(x => x.from === owner.node.ik),
+      () => m.servers.emitter.coOwnerAsks().some(x => x.from === owner.node.ik),
       `${m.name} asked`,
       1_000
     )
-    m.servers.answerCoOwner(m.servers.coOwnerAsks().find(x => x.from === owner.node.ik)!.key, true)
+    m.servers.emitter.answerCoOwner(m.servers.emitter.coOwnerAsks().find(x => x.from === owner.node.ik)!.key, true)
   }
   return made
 }
@@ -152,12 +152,12 @@ export const joinWithCode = async (
   who: Member
 ) => {
   const code = await owner.servers.issueCode(room, 60 * 60_000)
-  await who.servers.redeem(code)
+  await who.servers.codes.redeem(code)
   await pump(clock, () => who.servers.myMembership(room) === 'join', `${who.name} joined`)
   await pump(
     clock,
     () =>
-      owner.servers.view(room)?.members.some(m => m.ik === who.node.ik && m.m === 'join') === true,
+      owner.servers.views.view(room)?.members.some(m => m.ik === who.node.ik && m.m === 'join') === true,
     `${owner.name} sees ${who.name} join`
   )
   return code
@@ -210,5 +210,5 @@ export const signed = async (
 export const deliver = async (m: Member, room: string, wire: Wire, now: number) => {
   const v = await m.servers.check(room, wire)
   if (!v.ok) return v.later ? 'later' : v.newer ? 'newer' : 'malformed'
-  return (await m.servers.insert(room, v.id, v.wire, now)).status
+  return (await m.servers.receive.insert(room, v.id, v.wire, now)).status
 }

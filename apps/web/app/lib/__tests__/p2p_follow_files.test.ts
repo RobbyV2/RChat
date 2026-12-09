@@ -46,34 +46,34 @@ test('a reader of the receiving room downloads a copied file that an outsider ca
   try {
     const src = await a.servers.create('Harbor notes')
     await joinWithCode(clock, a, src, b)
-    const sch = a.servers.view(src)!.channels[0].id
+    const sch = a.servers.views.view(src)!.channels[0].id
     const dst = await b.servers.create('Quay')
     await joinWithCode(clock, b, dst, reader)
-    const ch = b.servers.view(dst)!.channels[0].id
-    await a.servers.setAnnouncement(src, sch, { on: true })
+    const ch = b.servers.views.view(dst)!.channels[0].id
+    await a.servers.emitter.setAnnouncement(src, sch, { on: true })
     await pump(
       clock,
-      () => b.servers.view(src)!.channels[0].announcement === true,
+      () => b.servers.views.view(src)!.channels[0].announcement === true,
       'receiver knows the announcement channel',
       100
     )
-    const id = await b.servers.followChannel(src, sch, dst, ch)
+    const id = await b.servers.subscriptions.followChannel(src, sch, dst, ch)
     const f = await fileOf(7, 2 * 1024 * 1024 + 3, 'tides.bin', 'application/octet-stream')
     await a.dms.blobs.putOwn(madeHere(new Blob([f.data as BlobPart])), f.hashed)
-    const original = await a.servers.send(src, { ch: sch, body: 'Tide tables', att: [f.att] })
-    await a.servers.publish(src, original, true)
+    const original = await a.servers.messages.send(src, { ch: sch, body: 'Tide tables', att: [f.att] })
+    await a.servers.messages.publish(src, original, true)
     const copy = async () =>
       (await reader.servers.loadChannel(dst, ch)).messages.find(m => m.follow?.id === id)
     await pump(clock, async () => (await copy())?.att.length === 1, 'copy delivered', 100)
     expect((await copy())!.att[0].h).toBe(f.att.h)
-    expect(reader.servers.view(src)).toBe(null)
+    expect(reader.servers.views.view(src)).toBe(null)
     await pump(
       clock,
       async () => !!(await b.dms.blobs.record(f.att.h))?.done,
       'the deliverer holds the file',
       100
     )
-    expect(await b.servers.entitled(reader.node.ik, f.att.h)).toBe(true)
+    expect(await b.servers.serve.entitled(reader.node.ik, f.att.h)).toBe(true)
     await reader.dms.blobs.download(f.att)
     await pump(
       clock,
@@ -85,8 +85,8 @@ test('a reader of the receiving room downloads a copied file that an outsider ca
     await pump(clock, () => outsider.node.contact(b.node.ik)?.state === 'incoming', 'request')
     await outsider.node.accept(b.node.ik)
     await pump(clock, () => b.node.contact(outsider.node.ik)?.state === 'mutual', 'mutual')
-    expect(await b.servers.entitled(outsider.node.ik, f.att.h)).toBe(false)
-    expect(await reader.servers.entitled(outsider.node.ik, f.att.h)).toBe(false)
+    expect(await b.servers.serve.entitled(outsider.node.ik, f.att.h)).toBe(false)
+    expect(await reader.servers.serve.entitled(outsider.node.ik, f.att.h)).toBe(false)
     await outsider.dms.blobs.download(f.att)
     await pump(
       clock,

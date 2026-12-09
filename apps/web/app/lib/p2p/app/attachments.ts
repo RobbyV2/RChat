@@ -211,7 +211,7 @@ export function createAttachmentsPart(
   const pictureEdits = new Serial()
   const currentPicture = (key: PictureScope) => {
     if (key === 'identity') return state.node?.pic
-    const view = state.servers?.view(key.slice(key.indexOf(':') + 1))
+    const view = state.servers?.views.view(key.slice(key.indexOf(':') + 1))
     if (!view || view.awaitingAcl || view.me !== 'join') return undefined
     return key.startsWith('about:')
       ? (view.about.pic ?? null)

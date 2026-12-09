@@ -35,13 +35,13 @@ describe('channel cleanup on the net', () => {
       (await m.servers.loadChannel(room, ch, { limit: 10_000 })).messages
         .filter(x => !x.system)
         .map(x => x.body)
-    await c.servers.send(room, { ch, body: 'old cora' })
-    const pinned = await c.servers.send(room, { ch, body: 'old pinned' })
-    await a.servers.send(room, { ch, body: 'old alice' })
+    await c.servers.messages.send(room, { ch, body: 'old cora' })
+    const pinned = await c.servers.messages.send(room, { ch, body: 'old pinned' })
+    await a.servers.messages.send(room, { ch, body: 'old alice' })
     await pump(clock, async () => (await bodies(a)).length === 3, 'Alice has them', 1_000)
-    await a.servers.pin(room, pinned, true)
+    await a.servers.messages.pin(room, pinned, true)
     await clock.advance(2 * HOUR)
-    await c.servers.send(room, { ch, body: 'fresh cora' })
+    await c.servers.messages.send(room, { ch, body: 'fresh cora' })
     const saved = await p2pAutomations(a.servers, room).create({
       name: 'Cleanup',
       trigger: { type: 'message_sent' },
@@ -52,11 +52,11 @@ describe('channel cleanup on the net', () => {
     const doc = saved.ok.id
     await pump(
       clock,
-      async () => (await c.servers.docsOf(room)).autos.length === 1,
+      async () => (await c.servers.docs.roomDocs(room)).autos.length === 1,
       'Cora has the doc',
       1_000
     )
-    await c.servers.send(room, { ch, body: 'tidy please' })
+    await c.servers.messages.send(room, { ch, body: 'tidy please' })
     await pump(
       clock,
       async () => !(await bodies(a)).includes('old cora'),
@@ -67,14 +67,14 @@ describe('channel cleanup on the net', () => {
       ['fresh cora', 'old alice', 'old pinned', 'tidy please'].sort()
     )
     await pump(clock, async () => !(await bodies(c)).includes('old cora'), 'on Cora too', 1_000)
-    const runs = a.servers.automationRunsOf(room, doc)
+    const runs = a.servers.runLog.runsOf(room, doc)
     expect(runs[0].carried).toEqual([{ aid: 'd', kind: 'delete_older', carried: 'done' }])
-    const log = await a.servers.moderationLog(room, null)
+    const log = await a.servers.modlog.moderationLog(room, null)
     const purge = log.events.find(e => e.t === 'purge')
     expect(purge?.auto).toBe('Cleanup')
     expect(purge?.c.via).toEqual({ auto: doc })
 
-    await c.servers.send(room, { ch, body: 'tidy again' })
+    await c.servers.messages.send(room, { ch, body: 'tidy again' })
     await pump(
       clock,
       async () => (await bodies(a)).includes('tidy again'),
@@ -82,9 +82,9 @@ describe('channel cleanup on the net', () => {
       1_000
     )
     await clock.advance(30_000)
-    expect(a.servers.automationRunsOf(room, doc).length).toBe(1)
+    expect(a.servers.runLog.runsOf(room, doc).length).toBe(1)
     expect(
-      (await a.servers.moderationLog(room, null)).events.filter(e => e.t === 'purge').length
+      (await a.servers.modlog.moderationLog(room, null)).events.filter(e => e.t === 'purge').length
     ).toBe(1)
   }, 120_000)
 
@@ -97,12 +97,12 @@ describe('channel cleanup on the net', () => {
     const room = await a.servers.create('Guild')
     await joinWithCode(clock, a, room, b)
     const ch = general(a, room)
-    const mods = await a.servers.createRole(room, {
+    const mods = await a.servers.roles.createRole(room, {
       name: 'Mods',
       color: null,
       bits: CHANNELS | MESSAGES,
     })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     const run = () => ({ s: a.servers.sumOf(room), author: b.node.ik, me: a.node.ik, doc: 'x' })
     const clean = { aid: 'd', channel: ch, ageSeconds: 3600 }
     expect(mayCarryCleanup(run(), clean)).toBe(true)

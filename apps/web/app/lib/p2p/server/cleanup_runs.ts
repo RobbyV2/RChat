@@ -1,3 +1,4 @@
+import * as viewsOps from './views'
 import { isRecord } from '../../bytes'
 import { canView, mayDelete } from '../acl/rules'
 import type { Summary } from '../acl/summary'
@@ -86,7 +87,7 @@ export async function cleanupDue(
     }
     return ok
   }
-  const pinned = new Set((await cx.loadPins(room, ch)).map(m => m.id))
+  const pinned = new Set((await viewsOps.loadPins(cx, room, ch)).map(m => m.id))
   const range = IDBKeyRange.bound([room, ch, ''], [room, ch, '￿'])
   let cursor = await cx.db
     .transaction('events')

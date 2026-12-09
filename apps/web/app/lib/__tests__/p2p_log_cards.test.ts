@@ -43,11 +43,11 @@ describe('log cards on the net', () => {
     if (!('ok' in saved)) throw new Error(JSON.stringify(saved.problems))
     await pump(
       clock,
-      async () => (await c.servers.docsOf(room)).autos.length === 1,
+      async () => (await c.servers.docs.roomDocs(room)).autos.length === 1,
       'Cora has the doc',
       1_000
     )
-    await c.servers.send(room, { ch, body: 'help me' })
+    await c.servers.messages.send(room, { ch, body: 'help me' })
     const cards = async () =>
       (await a.servers.loadChannel(room, modlog, { limit: 10_000 })).messages
         .filter(x => !x.system)
@@ -69,12 +69,12 @@ describe('log cards on the net', () => {
     const b = await makeMember(hub, 'Bob', clock)
     const room = await a.servers.create('Guild')
     await joinWithCode(clock, a, room, b)
-    const managers = await a.servers.createRole(room, {
+    const managers = await a.servers.roles.createRole(room, {
       name: 'Managers',
       color: null,
       bits: ROLES | automationManagerBits(6) | P.ViewChannel | P.SendMessages,
     })
-    await a.servers.assignRole(room, b.node.ik, managers)
+    await a.servers.roles.assignRole(room, b.node.ik, managers)
     aliceRuns = consent(NO_RUNS, room, b.node.ik)
     const ch = general(a, room)
     const hideout = await a.servers.addChannel(room, 'hideout', { restrictView: true })
@@ -93,13 +93,13 @@ describe('log cards on the net', () => {
     if (!('ok' in saved)) throw new Error(JSON.stringify(saved.problems))
     await pump(
       clock,
-      async () => (await a.servers.docsOf(room)).autos.length === 1,
+      async () => (await a.servers.docs.roomDocs(room)).autos.length === 1,
       'Alice has the doc',
       1_000
     )
-    await a.servers.send(room, { ch: hideout, body: 'help in secret' })
+    await a.servers.messages.send(room, { ch: hideout, body: 'help in secret' })
     await clock.advance(30_000)
-    await a.servers.send(room, { ch, body: 'help out here' })
+    await a.servers.messages.send(room, { ch, body: 'help out here' })
     const cards = async () =>
       (await b.servers.loadChannel(room, ch, { limit: 10_000 })).messages
         .filter(x => !x.system && x.body.startsWith('Message sent'))

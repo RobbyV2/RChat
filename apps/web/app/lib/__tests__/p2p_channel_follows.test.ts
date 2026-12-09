@@ -103,24 +103,24 @@ test('both devices apply a signed intake change before signing their next messag
   try {
     const room = await a.servers.create('Announcements')
     await joinWithCode(clock, a, room, b)
-    const ch = a.servers.view(room)!.channels[0].id
-    const early = await b.servers.send(room, { ch, body: 'earlier' })
+    const ch = a.servers.views.view(room)!.channels[0].id
+    const early = await b.servers.messages.send(room, { ch, body: 'earlier' })
     const denied = await b.servers
-      .setChannelIntake(room, ch, { members: false })
+      .emitter.setChannelIntake(room, ch, { members: false })
       .catch((error: unknown) => error)
     expect(denied instanceof Error).toBe(true)
-    await a.servers.setChannelIntake(room, ch, { members: false, max: 3 })
+    await a.servers.emitter.setChannelIntake(room, ch, { members: false, max: 3 })
     const closed = () =>
-      b.servers.view(room)?.channels.find(c => c.id === ch)?.memberPosts === false
+      b.servers.views.view(room)?.channels.find(c => c.id === ch)?.memberPosts === false
     await pump(clock, closed, 'member sees the posting settings')
     for (const side of [a, b]) {
       const refusal = await side.servers
-        .send(room, { ch, body: 'refused' })
+        .messages.send(room, { ch, body: 'refused' })
         .catch((error: unknown) => error)
       expect(refusal instanceof Refused).toBe(true)
       expect((refusal as Refused).refusal.reason?.control).toBe('member_posts')
     }
-    await b.servers.edit(room, early, 'updated earlier')
+    await b.servers.messages.edit(room, early, 'updated earlier')
     await pump(
       clock,
       async () =>
@@ -130,14 +130,14 @@ test('both devices apply a signed intake change before signing their next messag
     stopMember(b)
     b = await restart(hub, b, clock)
     await pump(clock, closed, 'restored posting settings')
-    expect(b.servers.view(room)?.channels.find(c => c.id === ch)?.followsMax).toBe(3)
-    await a.servers.setChannelIntake(room, ch, { members: true, max: null })
+    expect(b.servers.views.view(room)?.channels.find(c => c.id === ch)?.followsMax).toBe(3)
+    await a.servers.emitter.setChannelIntake(room, ch, { members: true, max: null })
     await pump(
       clock,
-      () => b.servers.view(room)?.channels.find(c => c.id === ch)?.memberPosts === true,
+      () => b.servers.views.view(room)?.channels.find(c => c.id === ch)?.memberPosts === true,
       'channel open'
     )
-    await b.servers.send(room, { ch, body: 'welcome back' })
+    await b.servers.messages.send(room, { ch, body: 'welcome back' })
   } finally {
     stopMember(a)
     stopMember(b)
@@ -155,65 +155,65 @@ test('two devices publish and withdraw messages using the signed source settings
   try {
     const room = await a.servers.create('Town')
     await joinWithCode(clock, a, room, b)
-    const ch = a.servers.view(room)!.channels[0].id
+    const ch = a.servers.views.view(room)!.channels[0].id
     const pub = async (member: typeof a, id: string) =>
       (await member.servers.loadChannel(room, ch)).messages.find(m => m.id === id)
-    const setting = () => b.servers.view(room)?.channels.find(c => c.id === ch)
-    const original = await a.servers.send(room, { ch, body: 'The ferry arrives' })
-    await a.servers.setAnnouncement(room, ch, { on: true })
+    const setting = () => b.servers.views.view(room)?.channels.find(c => c.id === ch)
+    const original = await a.servers.messages.send(room, { ch, body: 'The ferry arrives' })
+    await a.servers.emitter.setAnnouncement(room, ch, { on: true })
     await pump(
       clock,
       () => setting()?.announcement === true,
       'announcement settings reached the other device'
     )
     await pump(clock, async () => !!(await pub(b, original)), 'original reached the other member')
-    const denied = await b.servers.publish(room, original, true).catch((e: unknown) => e)
+    const denied = await b.servers.messages.publish(room, original, true).catch((e: unknown) => e)
     expect(denied instanceof Error).toBe(true)
-    await a.servers.publish(room, original, true)
+    await a.servers.messages.publish(room, original, true)
     await pump(
       clock,
       async () => (await pub(b, original))?.publishedAt !== undefined,
       'publication reached the other device'
     )
-    const bPost = await b.servers.send(room, { ch, body: 'Tomorrow’s timetable' })
+    const bPost = await b.servers.messages.send(room, { ch, body: 'Tomorrow’s timetable' })
     ownSite = false
-    const disabled = await b.servers.publish(room, bPost, true).catch((e: unknown) => e)
+    const disabled = await b.servers.messages.publish(room, bPost, true).catch((e: unknown) => e)
     expect(disabled instanceof Error && disabled.message.includes('site')).toBe(true)
     expect((await pub(b, bPost))?.publishedAt).toBeUndefined()
     ownSite = true
-    await b.servers.publish(room, bPost, true)
+    await b.servers.messages.publish(room, bPost, true)
     await pump(
       clock,
       async () => (await pub(a, bPost))?.publishedAt !== undefined,
       'member publication reached the moderator'
     )
-    await a.servers.publish(room, bPost, false)
+    await a.servers.messages.publish(room, bPost, false)
     await pump(
       clock,
       async () => (await pub(b, bPost))?.publishedAt === undefined,
       'moderator withdrawal reached the author'
     )
-    await b.servers.publish(room, bPost, true)
+    await b.servers.messages.publish(room, bPost, true)
     await pump(
       clock,
       async () => (await pub(a, bPost))?.publishedAt !== undefined,
       'author published again'
     )
-    await a.servers.setAnnouncement(room, ch, { auto: true })
+    await a.servers.emitter.setAnnouncement(room, ch, { auto: true })
     await pump(clock, () => setting()?.autoPublish === true, 'auto publish enabled')
-    const auto = await b.servers.send(room, { ch, body: 'Sunday service' })
-    const reply = await b.servers.send(room, { ch, body: 'Thread reply', thread: auto })
+    const auto = await b.servers.messages.send(room, { ch, body: 'Sunday service' })
+    const reply = await b.servers.messages.send(room, { ch, body: 'Thread reply', thread: auto })
     await pump(
       clock,
       async () => (await pub(a, auto))?.publishedAt !== undefined,
       'automatic publication'
     )
-    const rejected = await b.servers.publish(room, reply, true).catch((e: unknown) => e)
+    const rejected = await b.servers.messages.publish(room, reply, true).catch((e: unknown) => e)
     expect(rejected instanceof Error).toBe(true)
     expect(
       (await b.servers.loadThread(room, auto))?.messages.find(m => m.id === reply)?.publishedAt
     ).toBeUndefined()
-    await a.servers.setAnnouncement(room, ch, { on: false })
+    await a.servers.emitter.setAnnouncement(room, ch, { on: false })
     await pump(clock, () => setting()?.announcement === false, 'channel went back to ordinary text')
     stopMember(b)
     b = await restart(hub, b, clock)

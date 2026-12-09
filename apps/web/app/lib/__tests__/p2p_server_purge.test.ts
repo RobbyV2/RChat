@@ -141,7 +141,7 @@ describe('orphan drops in storage', () => {
       expect(await deliver(o, room, r.wire, clock.now())).toBe('new')
       relays.push(r)
     }
-    await o.servers.kick(room, y.a)
+    await o.servers.roles.kick(room, y.a)
     expect(membershipAt(o, room, y.a)).toBe('leave')
     // Y2 writes at the old position, after the kick it never heard of, citing 10 relays each.
     const msgs: string[] = []
@@ -230,7 +230,7 @@ describe('orphan drops in storage', () => {
       clock.now() + 1000
     )
     expect(await deliver(o, room, cite.wire, clock.now())).toBe('quota')
-    expect(o.servers.waiting(room).pending).toBe(1)
+    expect(o.servers.searchOps.waiting(room).pending).toBe(1)
     expect(await deliver(o, room, relays[1].wire, clock.now())).toBe('new')
     await pump(clock, async () => !!(await stored(o, cite.id)), 'the citing event')
     expect(await droppedRec(o, relays[1].id)).toBeUndefined()
@@ -366,9 +366,9 @@ const modRoom = async (names: string[]) => {
     bits: P.Ban | P.Kick | P.ManageMessages,
   }))
   await emit(a)(room, 'assign', () => ({ to: m.node.ik, role }))
-  await pump(clock, () => ((m.servers.view(room)?.perms ?? 0) & P.ManageMessages) !== 0, 'mod')
+  await pump(clock, () => ((m.servers.views.view(room)?.perms ?? 0) & P.ManageMessages) !== 0, 'mod')
   for (const x of [a, ...others])
-    await pump(clock, () => x.servers.view(room)?.joined === names.length + 1, `${x.name} sees all`)
+    await pump(clock, () => x.servers.views.view(room)?.joined === names.length + 1, `${x.name} sees all`)
   return { clock, hub, a, others, room, ch, role }
 }
 
@@ -413,7 +413,7 @@ describe('eviction under pressure', () => {
       expect(await contentOf(a, room)).toBeLessThanOrEqual(40)
       const cm = await signed(c, room, 'msg', { body: 'carol', ch })
       expect(await deliver(a, room, cm.wire, clock.now())).toBe('new')
-      await a.servers.send(room, { ch, body: 'alice' })
+      await a.servers.messages.send(room, { ch, body: 'alice' })
       expect(await contentOf(a, room)).toBeLessThanOrEqual(40)
       // Bob's oldest went (they showed: evicted, not purged for a cause), Carol's and Alice's stay.
       const first = await stored(a, sent[0])
@@ -449,7 +449,7 @@ describe('eviction under pressure', () => {
       expect(await host.wanted(room)).toEqual([])
       // One that was viewed and then hidden (Alice deleted it) stays purged when its body comes.
       expect((await stored(a, sent[1]))?.evicted).toBe(true)
-      await a.servers.redact(room, sent[1])
+      await a.servers.messages.redact(room, sent[1])
       expect(await deliver(a, room, wires[1], clock.now())).toBe('dup')
       expect([(await stored(a, sent[1]))?.purged, (await stored(a, sent[1]))?.wire.c]).toEqual([
         true,
@@ -464,7 +464,7 @@ describe('eviction under pressure', () => {
       // What came back isn't evicted again at once: Bob still holds the most, and our next sends
       // take his other bodies.
       await b.node.setPaused(true)
-      for (let i = 0; i < 6; i++) await a.servers.send(room, { ch, body: `more ${i}` })
+      for (let i = 0; i < 6; i++) await a.servers.messages.send(room, { ch, body: `more ${i}` })
       expect((await stored(a, sent[0]))?.purged).toBeUndefined()
       expect((await a.store.room(room))!.count).toBe(await countedOf(a, room))
     })
@@ -511,7 +511,7 @@ describe('eviction details', () => {
           bare.push(m.id)
           out.push(await deliver(a, room, { ...m.wire, c: null } as Wire, clock.now()))
         }
-        for (let i = 0; i < 5; i++) await a.servers.send(room, { ch, body: `a ${i}` })
+        for (let i = 0; i < 5; i++) await a.servers.messages.send(room, { ch, body: `a ${i}` })
         expect(out.every(x => x === 'new')).toBe(true)
         expect(await contentOf(a, room)).toBeLessThanOrEqual(40)
         expect((await a.store.room(room))!.count).toBe(await countedOf(a, room))
@@ -545,7 +545,7 @@ describe('eviction details', () => {
         // Ours: an upload of ours in our own message.
         const own = await file('our upload')
         await a.dms.blobs.putOwn(madeHere(new Blob([own.bytes as BlobPart])), own.hashed)
-        const mine = await a.servers.send(room, { ch, body: 'ours', att: [own.att] })
+        const mine = await a.servers.messages.send(room, { ch, body: 'ours', att: [own.att] })
         // Bob's: a file held here, once in two messages, once in one.
         const two = await file('carried twice')
         const one = await file('carried once')
@@ -823,7 +823,7 @@ describe('eviction details', () => {
         const lim = limits(a).server
         const batch = lim.evictBytes
         lim.evictBytes = 1
-        for (let i = 0; i < 4; i++) await a.servers.send(room, { ch, body: `a ${i}` })
+        for (let i = 0; i < 4; i++) await a.servers.messages.send(room, { ch, body: `a ${i}` })
         lim.evictBytes = batch
         const gone = await evictedOf(a, room)
         expect(gone.length).toBeGreaterThanOrEqual(4)
@@ -857,13 +857,13 @@ describe('eviction details', () => {
           mime: 'text/plain',
         }
         // Our upload in our message, and in Bob's forward of it.
-        const mine = await a.servers.send(room, { ch, body: 'ours', att: [att] })
+        const mine = await a.servers.messages.send(room, { ch, body: 'ours', att: [att] })
         const fwd = await signed(b, room, 'msg', { body: 'forwarded', ch, att: [att] })
         for (const x of [b, o, a]) expect(await deliver(x, room, fwd.wire, clock.now())).toBe('new')
         await pump(clock, async () => !!(await stored(o, mine)), 'the owner has it')
         // The owner deletes both; with one other member to acknowledge each, neither is stable.
-        await o.servers.redact(room, mine)
-        await o.servers.redact(room, fwd.id)
+        await o.servers.messages.redact(room, mine)
+        await o.servers.messages.redact(room, fwd.id)
         await pump(
           clock,
           async () => (await bodies(a, room, ch)).every(x => x !== 'ours' && x !== 'forwarded'),
@@ -876,7 +876,7 @@ describe('eviction details', () => {
         const has = async () => !!(await a.store.db.get('blobs', hashed.h))
         expect(await has()).toBe(true)
         await capNow(a, room)
-        await a.servers.send(room, { ch, body: 'more' })
+        await a.servers.messages.send(room, { ch, body: 'more' })
         for (const id of [mine, fwd.id]) {
           const r = await stored(a, id)
           expect([r?.purged, r?.evicted, r?.wire.c]).toEqual([true, undefined, null])
@@ -892,15 +892,15 @@ describe('stability and purges', () => {
   test('a moderator’s redaction purges its target and its author’s edits only once S1 to S4 hold: holders acknowledge it with a mark naming it, and it stood a week', async () => {
     const { clock, a, others, room, ch } = await modRoom(['Mod', 'Zoe', 'Carol', 'Dan'])
     const [m, z, c, d] = others
-    const id = await z.servers.send(room, { ch, body: 'rude' })
-    const edit = await z.servers.edit(room, id, 'still rude')
+    const id = await z.servers.messages.send(room, { ch, body: 'rude' })
+    const edit = await z.servers.messages.edit(room, id, 'still rude')
     for (const x of [a, m, c, d])
       await pump(clock, async () => !!(await stored(x, edit)), `${x.name} has the edit`)
     expect(await bodies(a, room, ch)).toEqual(['still rude'])
     const marks = async (x: Member) =>
       (await x.store.db.getAll('events')).filter(r => r.room === room && r.type === 'mark')
     const before = (await marks(a)).length
-    const r = await m.servers.redact(room, id)
+    const r = await m.servers.messages.redact(room, id)
     await pump(clock, async () => !(await bodies(a, room, ch)).includes('still rude'), 'hidden')
     // Each holder other than the two authors names it in one mark within a minute.
     await pump(clock, async () => (await marks(a)).length >= before + 3, 'acknowledged', 10_000)
@@ -920,7 +920,7 @@ describe('stability and purges', () => {
       expect([(await stored(a, x))?.purged, (await stored(a, x))?.wire.c]).toEqual([true, null])
     expect(await bodies(a, room, ch)).toEqual([])
     // An edit that comes later is stored without its text.
-    const late = await z.servers.edit(room, id, 'rude again')
+    const late = await z.servers.messages.edit(room, id, 'rude again')
     await pump(clock, async () => !!(await stored(a, late)), 'a has the late edit')
     expect([(await stored(a, late))?.purged, (await stored(a, late))?.wire.c]).toEqual([true, null])
     // Acknowledged: no more marks, however long.
@@ -933,9 +933,9 @@ describe('stability and purges', () => {
   test('a self-redaction purges at once, edits included, even when a moderator’s redaction came first; if it stops counting the body can come back', async () => {
     const { clock, a, others, room, ch } = await modRoom(['Mod', 'Zoe'])
     const [m, z] = others
-    const id = await z.servers.send(room, { ch, body: 'oops' })
-    const edit = await z.servers.edit(room, id, 'oops twice')
-    const id2 = await z.servers.send(room, { ch, body: 'second' })
+    const id = await z.servers.messages.send(room, { ch, body: 'oops' })
+    const edit = await z.servers.messages.edit(room, id, 'oops twice')
+    const id2 = await z.servers.messages.send(room, { ch, body: 'second' })
     for (const x of [a, m])
       await pump(clock, async () => !!(await stored(x, id2)), `${x.name} has them`)
     const whole = (await stored(z, id2))!.wire
@@ -943,11 +943,11 @@ describe('stability and purges', () => {
     // Zoe's redactions, which come past the watermark.
     const before = await heads(a, room)
     const seen = (await planOf(a, room, 'kick', 'a', z.node.ik)).seen ?? {}
-    await m.servers.redact(room, id)
+    await m.servers.messages.redact(room, id)
     await pump(clock, async () => !(await bodies(a, room, ch)).includes('oops twice'), 'hidden')
     expect((await stored(a, id))?.purged).toBeUndefined()
-    await z.servers.redact(room, id)
-    await z.servers.redact(room, id2)
+    await z.servers.messages.redact(room, id)
+    await z.servers.messages.redact(room, id2)
     await pump(clock, async () => (await stored(a, id2))?.purged === true, 'purged at a')
     for (const x of [id, edit, id2])
       expect([(await stored(a, x))?.purged, (await stored(a, x))?.wire.c]).toEqual([true, null])
@@ -983,7 +983,7 @@ describe('stability and purges', () => {
     ])
     const [m, b, c, d, e] = others
     const before = await heads(a, room)
-    const id = await b.servers.send(room, { ch, body: 'X' })
+    const id = await b.servers.messages.send(room, { ch, body: 'X' })
     for (const x of [a, m, c, d, e])
       await pump(clock, async () => (await bodies(x, room, ch)).includes('X'), `${x.name} has X`)
     await e.node.setPaused(true)
@@ -1024,8 +1024,8 @@ describe('stability and purges', () => {
   test('a ban that also hides all their messages hides everything they wrote, and stays so after a reload', async () => {
     const { clock, hub, a, others, room, ch } = await modRoom(['Mod', 'Bob', 'Carol'])
     const [, b, c] = others
-    await b.servers.send(room, { ch, body: 'first' })
-    await c.servers.send(room, { ch, body: 'kept' })
+    await b.servers.messages.send(room, { ch, body: 'first' })
+    await c.servers.messages.send(room, { ch, body: 'kept' })
     for (const x of [a, c])
       await pump(clock, async () => (await bodies(x, room, ch)).length === 2, `${x.name} has both`)
     await a.servers.ban(room, b.node.ik, undefined, true)
@@ -1053,9 +1053,9 @@ describe('serving', () => {
     for (const x of [b, c]) await joinWithCode(clock, a, room, x)
     const role = await emit(a)(room, 'role_create', () => ({ pos: 1, bits: P.ManageChannels }))
     await emit(a)(room, 'assign', () => ({ to: c.node.ik, role }))
-    await pump(clock, () => ((c.servers.view(room)?.perms ?? 0) & P.ManageChannels) !== 0, 'c')
-    const secret = await a.servers.send(room, { ch: priv, body: 'secret' })
-    const hello = await a.servers.send(room, { ch, body: 'hello' })
+    await pump(clock, () => ((c.servers.views.view(room)?.perms ?? 0) & P.ManageChannels) !== 0, 'c')
+    const secret = await a.servers.messages.send(room, { ch: priv, body: 'secret' })
+    const hello = await a.servers.messages.send(room, { ch, body: 'hello' })
     await pump(clock, async () => !!(await stored(c, secret)) && !!(await stored(b, hello)), 'sync')
     await clock.advance(30_000)
     // Pushed and pulled: Bob has the public message, never the private one.
@@ -1068,12 +1068,12 @@ describe('serving', () => {
     }
     const fPriv = await att('private file')
     const fPub = await att('public file')
-    await a.servers.send(room, { ch: priv, body: 'file', att: [fPriv] })
-    await a.servers.send(room, { ch, body: 'file', att: [fPub] })
+    await a.servers.messages.send(room, { ch: priv, body: 'file', att: [fPriv] })
+    await a.servers.messages.send(room, { ch, body: 'file', att: [fPub] })
     expect([
-      await a.servers.entitled(b.node.ik, fPriv.h),
-      await a.servers.entitled(c.node.ik, fPriv.h),
-      await a.servers.entitled(b.node.ik, fPub.h),
+      await a.servers.serve.entitled(b.node.ik, fPriv.h),
+      await a.servers.serve.entitled(c.node.ik, fPriv.h),
+      await a.servers.serve.entitled(b.node.ik, fPub.h),
     ]).toEqual([false, true, true])
     // Alice holds a message of Bob's only without its body (it came so): its channel can't be read.
     await b.node.setPaused(true)
@@ -1085,13 +1085,13 @@ describe('serving', () => {
     const role2 = await emit(a)(room, 'role_create', () => ({ pos: 2, bits: P.ManageChannels }))
     await joinWithCode(clock, a, room, e)
     await emit(a)(room, 'assign', () => ({ to: e.node.ik, role: role2 }))
-    await pump(clock, () => ((e.servers.view(room)?.perms ?? 0) & P.ManageChannels) !== 0, 'e')
+    await pump(clock, () => ((e.servers.views.view(room)?.perms ?? 0) & P.ManageChannels) !== 0, 'e')
     e.servers.sync.loadOlder(room)
     d.servers.sync.loadOlder(room)
     await pump(clock, async () => !!(await stored(e, hello2)), 'e has the copy')
     expect((await stored(e, hello2))?.wire.c).toBeNull()
     expect(await stored(e, secret)).not.toBeUndefined()
-    const late = await a.servers.send(room, { ch, body: 'late' })
+    const late = await a.servers.messages.send(room, { ch, body: 'late' })
     await pump(clock, async () => !!(await stored(d, late)), 'd has what it may see')
     await clock.advance(30_000)
     expect(await stored(d, hello)).not.toBeUndefined()

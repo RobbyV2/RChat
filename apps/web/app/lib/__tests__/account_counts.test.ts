@@ -329,8 +329,8 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
       if (x.ping || x.groups) log.committed()
     })
     const mention = async () => {
-      await alice.servers.send(room, { ch, body: 'hey @Bob' })
-      await pump(clock, () => bob.servers.view(room)?.chans[ch]?.pings === 1, 'mention arrival')
+      await alice.servers.messages.send(room, { ch, body: 'hey @Bob' })
+      await pump(clock, () => bob.servers.views.view(room)?.chans[ch]?.pings === 1, 'mention arrival')
     }
     await mention()
     peer.writeOn('bob', true)
@@ -364,15 +364,15 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
     await eventually(() => a.counts.value() === 0, 'reader sees channel read', 3000)
     await mention()
     await eventually(() => a.counts.value() === 1, 'reader sees next mention', 3000)
-    const role = await alice.servers.createRole(room, { name: 'Readers', bits: 0, color: null })
-    const group = await alice.servers.send(room, { ch, body: '@Readers' })
+    const role = await alice.servers.roles.createRole(room, { name: 'Readers', bits: 0, color: null })
+    const group = await alice.servers.messages.send(room, { ch, body: '@Readers' })
     await pump(
       clock,
       async () => (await log.read()).list.some(p => p.id === group),
       'the role declaration arrives'
     )
     expect(a.counts.value()).toBe(1)
-    await alice.servers.assignRole(room, bob.node.ik, role)
+    await alice.servers.roles.assignRole(room, bob.node.ik, role)
     await pump(clock, () => a.counts.value() === 2, 'the reading tab counts the newly held role')
     expect(peer.useP2p.getState().servers[room].chans[ch].pings).toBe(2)
     const place = { kind: 'p2ps', room } as const
@@ -380,9 +380,9 @@ test('a registered P2P reader counts visible channel mentions across resume, rea
     await eventually(() => a.counts.value() === 1, 'suppression keeps the personal ping', 3000)
     a.store.setState(s => ({ notifyPrefs: setSuppress(s.notifyPrefs, place, 'roles', false) }))
     await eventually(() => a.counts.value() === 2, 'the unsuppressed role counts again', 3000)
-    await alice.servers.revokeRole(room, bob.node.ik, role)
+    await alice.servers.roles.revokeRole(room, bob.node.ik, role)
     await pump(clock, () => a.counts.value() === 1, 'the reading tab drops the role when revoked')
-    await bob.servers.leave(room)
+    await bob.servers.roles.leave(room)
     await eventually(() => a.counts.value() === 0, 'reader sees membership loss', 3000)
     expect(JSON.parse(memoryStorage.getItem(snapshot)!).peers.work).toBe(0)
   } finally {

@@ -185,12 +185,12 @@ describe('serving docs under history `joined`', () => {
     const b = await makeMember(hub, 'Bob', clock)
     const room = await a.servers.create('Fresh starts')
     const ch = general(a, room)
-    await a.servers.setHistory(room, 'joined')
+    await a.servers.emitter.setHistory(room, 'joined')
     const source = p2pOnboarding(a.servers, room)
     ok(await source.save({ enabled: true, rules: rules('Be kind'), welcome: { message: 'Hi' } }))
     const superseded = (await docs(a.store.db)).find(e => partOf(e) === 'rules')!.id
     ok(await source.save({ enabled: true, rules: rules('Be kinder'), welcome: { message: 'Hi' } }))
-    const live = (await a.servers.docsOf(room)).onboarding
+    const live = (await a.servers.docs.roomDocs(room)).onboarding
     const liveIds = Object.values(live).map(h => h.event)
     expect(liveIds).not.toContain(superseded)
     expect(liveIds.length).toBe(3)
@@ -200,18 +200,18 @@ describe('serving docs under history `joined`', () => {
       v: 1,
       body: { items: [{ id: 'q', title: 'Why?', options: [{ id: 'a', label: 'Art' }] }] },
     })
-    expect((await a.servers.docsOf(room)).onboarding.questions?.event).toBe(hidden)
-    await a.servers.send(room, { ch, body: 'old secret' })
+    expect((await a.servers.docs.roomDocs(room)).onboarding.questions?.event).toBe(hidden)
+    await a.servers.messages.send(room, { ch, body: 'old secret' })
     await joinWithCode(clock, a, room, b)
-    await a.servers.send(room, { ch, body: 'welcome' })
+    await a.servers.messages.send(room, { ch, body: 'welcome' })
     const held = async () => new Set((await b.store.db.getAll('events')).map(e => e.id))
     const holdsLive = async () => {
       const h = await held()
       return liveIds.every(id => h.has(id))
     }
     await pump(clock, holdsLive, 'Bob holds every live doc')
-    b.servers.loadOlder(room)
-    await pump(clock, () => !b.servers.pulling(room), 'Bob asked for older')
+    b.servers.messages.loadOlder(room)
+    await pump(clock, () => !b.servers.views.pulling(room), 'Bob asked for older')
     const link = a.servers.sync.linksOf(room).find(l => l.ik === b.node.ik)!
     const getFor = (
       a.servers as unknown as { getFor: (l: unknown, ids: string[]) => Promise<EventRecord[]> }
@@ -481,12 +481,12 @@ describe('automations on a P2P server', () => {
       'Bob reads the automation'
     )
     expect(await failure(theirs.create(greet))).toBe(NOT_MANAGER)
-    const managers = await a.servers.createRole(room, {
+    const managers = await a.servers.roles.createRole(room, {
       name: 'Managers',
       color: null,
       bits: automationManagerBits(RULES_VERSION),
     })
-    await a.servers.assignRole(room, b.node.ik, managers)
+    await a.servers.roles.assignRole(room, b.node.ik, managers)
     await pump(
       clock,
       () => managesAutomationsIn(sumOf(b.servers, room), b.node.ik),

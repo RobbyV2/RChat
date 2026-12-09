@@ -22,10 +22,10 @@ describe('role memory on the net', () => {
     const c = await makeMember(hub, 'Cora', clock)
     const room = await a.servers.create('Guild')
     await joinWithCode(clock, a, room, c)
-    const fans = await a.servers.createRole(room, { name: 'Fans', color: null, bits: 0 })
-    const helpers = await a.servers.createRole(room, { name: 'Helpers', color: null, bits: KICK })
-    await a.servers.assignRole(room, c.node.ik, fans)
-    await a.servers.assignRole(room, c.node.ik, helpers)
+    const fans = await a.servers.roles.createRole(room, { name: 'Fans', color: null, bits: 0 })
+    const helpers = await a.servers.roles.createRole(room, { name: 'Helpers', color: null, bits: KICK })
+    await a.servers.roles.assignRole(room, c.node.ik, fans)
+    await a.servers.roles.assignRole(room, c.node.ik, helpers)
     const rolesOf = () => a.servers.sumOf(room).members[c.node.ik]?.roles ?? []
     await pump(clock, async () => rolesOf().length === 2, 'Cora has both', 1_000)
 
@@ -35,7 +35,7 @@ describe('role memory on the net', () => {
     expect((await automations.list()).roleMemory).toBe(a.node.ik)
     expect(await memorySetter(ctxOf(a.servers), room)).toBe(a.node.ik)
 
-    await c.servers.leave(room)
+    await c.servers.roles.leave(room)
     await pump(
       clock,
       async () => a.servers.sumOf(room).members[c.node.ik]?.m === 'leave',
@@ -60,15 +60,15 @@ describe('role memory on the net', () => {
     const c = await makeMember(hub, 'Cora', clock)
     const room = await a.servers.create('Guild')
     await joinWithCode(clock, a, room, c)
-    const fans = await a.servers.createRole(room, { name: 'Fans', color: null, bits: 0 })
-    await a.servers.assignRole(room, c.node.ik, fans)
+    const fans = await a.servers.roles.createRole(room, { name: 'Fans', color: null, bits: 0 })
+    await a.servers.roles.assignRole(room, c.node.ik, fans)
     await pump(
       clock,
       async () => a.servers.sumOf(room).members[c.node.ik]?.roles.includes(fans) === true,
       'Cora has Fans',
       1_000
     )
-    await c.servers.leave(room)
+    await c.servers.roles.leave(room)
     await pump(
       clock,
       async () => a.servers.sumOf(room).members[c.node.ik]?.m === 'leave',
@@ -90,14 +90,14 @@ describe('role memory on the net', () => {
     const room = await a.servers.create('Guild')
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
-    const managers = await a.servers.createRole(room, {
+    const managers = await a.servers.roles.createRole(room, {
       name: 'Managers',
       color: null,
       bits: automationManagerBits(RULES_VERSION),
     })
-    await a.servers.assignRole(room, b.node.ik, managers)
-    const fans = await a.servers.createRole(room, { name: 'Fans', color: null, bits: 0 })
-    await a.servers.assignRole(room, c.node.ik, fans)
+    await a.servers.roles.assignRole(room, b.node.ik, managers)
+    const fans = await a.servers.roles.createRole(room, { name: 'Fans', color: null, bits: 0 })
+    await a.servers.roles.assignRole(room, c.node.ik, fans)
     await p2pAutomations(a.servers, room).setRoleMemory(true)
     await pump(
       clock,
@@ -107,7 +107,7 @@ describe('role memory on the net', () => {
       'Bob sees it on and manages automations',
       1_000
     )
-    await b.servers.setAutomationsPaused(room, true)
+    await b.servers.emitter.setAutomationsPaused(room, true)
     await pump(
       clock,
       async () => a.servers.sumOf(room).autoState?.paused === true,
@@ -115,8 +115,8 @@ describe('role memory on the net', () => {
       1_000
     )
     expect(await memorySetter(ctxOf(a.servers), room)).toBe(a.node.ik)
-    await b.servers.setRoleMemory(room, false).catch(() => {})
-    await b.servers.setAutomationsPaused(room, false)
+    await b.servers.emitter.setRoleMemory(room, false).catch(() => {})
+    await b.servers.emitter.setAutomationsPaused(room, false)
     await pump(
       clock,
       async () => a.servers.sumOf(room).autoState?.paused === false,
@@ -125,7 +125,7 @@ describe('role memory on the net', () => {
     )
     expect(await memorySetter(ctxOf(a.servers), room)).toBe(a.node.ik)
 
-    await a.servers.kick(room, c.node.ik)
+    await a.servers.roles.kick(room, c.node.ik)
     await pump(
       clock,
       async () => a.servers.sumOf(room).members[c.node.ik]?.m === 'leave',

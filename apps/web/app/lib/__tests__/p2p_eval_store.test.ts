@@ -133,7 +133,7 @@ describe('persisted evaluation on a device', () => {
     const b = await makeMember(hub, 'Bob', clock)
     const room = await a.servers.create('Stored')
     await joinWithCode(clock, a, room, b)
-    await a.servers.send(room, { ch: general(a, room), body: 'kept' })
+    await a.servers.messages.send(room, { ch: general(a, room), body: 'kept' })
     await pump(
       clock,
       async () => (await b.store.meta(evalKey(room))) !== undefined,
@@ -142,7 +142,7 @@ describe('persisted evaluation on a device', () => {
     )
     await pump(
       clock,
-      () => b.servers.view(room)?.members.length === 2,
+      () => b.servers.views.view(room)?.members.length === 2,
       'b sees both members',
       1_000
     )

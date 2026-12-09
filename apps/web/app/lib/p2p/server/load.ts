@@ -1,4 +1,10 @@
 import { restoreTimers, type Timing } from './disappear'
+import * as storageOps from './storage'
+import * as receive from './receive'
+import * as devices from './devices'
+import * as transfer from './transfer'
+import * as views from './views'
+import * as searchOps from './search'
 import { restoreSealGaps, sealGapKey } from './seals'
 import { quantumRules, RULES_VERSION, textOnlyRules } from '../acl/rules'
 import type { ContentEv } from '../acl/visibility'
@@ -261,7 +267,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
       }
       await tx.done
     }
-    await cx.dropRows(r.id, [...bad, ...out.refused])
+    await dropRows(cx, r.id, [...bad, ...out.refused])
     // Headers that can't be read any more: only their ids stay.
     if (out.lost.length) {
       const tx = cx.db.transaction('dropped', 'readwrite')
@@ -284,8 +290,8 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
     }
     await restoreTimers(cx, r.id, timing, out.timers, out.receipts)
     await restoreSealGaps(cx, r.id, gaps, unmarked)
-    await cx.saveCache(r.id)
-    await cx.afterState(r.id, before)
+    await saveCache(cx, r.id)
+    await afterState(cx, r.id, before)
   })()
   syncPart(rt).loading = run.catch(() => {})
   await run
@@ -368,7 +374,7 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
   const was = membershipOf(before, cx.me)
   const now = cx.myMembership(room)
   const r = cx.rooms.get(room)
-  cx.maybeJoin(room)
+  maybeJoin(cx, room)
   const rt = cx.ensureRt(room)
   storeDue(rt)
   rt.views.clear()
@@ -388,8 +394,8 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
       before.rules !== cx.sumOf(room).rules ||
       JSON.stringify(previous) !== JSON.stringify(visible)
     )
-      await cx.saveCache(room)
-    else cx.saveSoon(room)
+      await saveCache(cx, room)
+    else receive.saveSoon(cx, room)
   }
   const had = new Set(previous.map(c => c.id))
   const opened = visible.filter(c => !had.has(c.id))
@@ -427,7 +433,7 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
     was !== 'join' &&
     (cx.rooms.get(room)?.profile || cx.deps.node.replyPreference)
   )
-    void cx.refreshMe(room).catch(() => {})
+    void storageOps.refreshMe(cx, room).catch(() => {})
   // What a reset that counts cleared of our profile goes out of what we set for ourselves here,
   // so nothing we write later brings it back; it comes back once no reset clears it.
   const written = roomExtras(mine?.profile, cleanName)
@@ -453,7 +459,7 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
       }
     })
     if (!sameExtras(next.intent, roomExtras(kept?.profile, cleanName)))
-      void cx.refreshMe(room).catch(() => {})
+      void storageOps.refreshMe(cx, room).catch(() => {})
   }
   // We are in now: everything the gates held back may come.
   if (now === 'join' && was !== 'join') cx.sync.loadOlder(room)
@@ -487,29 +493,29 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
       joining: { at: cx.clock.now(), via: 'invite' },
     }))
     syncPart(cx.ensureRt(room)).joinPosted = false
-    cx.maybeJoin(room)
+    maybeJoin(cx, room)
   }
   if (now === 'join' && r?.cascade) await cx.updateRoom(room, cur => ({ ...cur, cascade: null }))
   // An upgrade is followed; roles go to members who joined the new copy. What we
   // hold of the old copy then is its archive.
-  if (cx.sumOf(room).upgraded && !cx.rooms.get(room)?.archive) await cx.markArchive(room)
-  if (cx.sumOf(room).upgrades?.length) void cx.follow(room).catch(() => {})
-  if (r?.carry) void cx.carryRoles(room).catch(() => {})
+  if (cx.sumOf(room).upgraded && !cx.rooms.get(room)?.archive) await views.markArchive(cx, room)
+  if (cx.sumOf(room).upgrades?.length) void transfer.follow(cx, room).catch(() => {})
+  if (r?.carry) void transfer.carryRoles(cx, room).catch(() => {})
   if (r?.carry && r.carry.state !== 'done' && r.carry.state !== 'failed')
-    void cx.carryOver(room).catch(() => {})
+    void transfer.carryOver(cx, room).catch(() => {})
   if (r?.prev) {
     await cx.checkMigrated(room, r.prev)
-    cx.ackCarry(room, rt)
+    transfer.ackCarry(cx, room, rt)
   }
   // Evidence against this device stops it signing here.
-  const dev = cx.myDev()
-  if (dev && cx.sumOf(room).forks?.includes(dev)) cx.conflicted(room)
+  const dev = storageOps.myDev(cx)
+  if (dev && cx.sumOf(room).forks?.includes(dev)) devices.conflicted(cx, room)
   // Our denies the state doesn't count that we may still make.
-  modPart(rt).reapply = now === 'join' && !cx.frozen(room) ? await cx.reapplyOf(room) : []
+  modPart(rt).reapply = now === 'join' && !cx.frozen(room) ? await devices.reapplyOf(cx, room) : []
   // A change in an old copy can be one of ours the new copy didn't get.
   const nx = cx.rooms.get(room)?.next
   if (nx && cx.rooms.has(nx) && cx.myMembership(nx) === 'join' && !cx.frozen(nx)) {
-    modPart(cx.ensureRt(nx)).reapply = await cx.reapplyOf(nx)
+    modPart(cx.ensureRt(nx)).reapply = await devices.reapplyOf(cx, nx)
     cx.changed(nx)
   }
   cx.sync.announce(room)
@@ -518,7 +524,7 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
     cx.voice.forget(room)
     syncPart(cx.ensureRt(room)).joinPosted = false
   }
-  cx.checkVoice(room)
+  searchOps.checkVoice(cx, room)
   // Those someone else removed hear it from us.
   const s = cx.sumOf(room)
   for (const ik of changed ?? Object.keys(s.members)) {
@@ -530,7 +536,7 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
       before.members[ik]?.m !== m.m &&
       ik !== cx.me
     )
-      for (const sess of cx.deps.node.readySessions(ik)) cx.tellRemoved(sess, room)
+      for (const sess of cx.deps.node.readySessions(ik)) receive.tellRemoved(cx, sess, room)
   }
   cx.gossip.tick()
   cx.changed(room)
@@ -542,5 +548,5 @@ export function maybeJoin(cx: ServerCtx, room: string) {
   if (cx.myMembership(room) !== 'invite' || !r?.joining) return
   // Not while ACL events we know of are still missing, for at most `server.joinWaitMs`.
   if (cx.rt(room)?.waits.size && cx.clock.now() - r.joining.at < cx.local.server.joinWaitMs) return
-  void cx.postJoin(room).catch(() => {})
+  void storageOps.postJoin(cx, room).catch(() => {})
 }

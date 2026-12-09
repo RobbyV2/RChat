@@ -48,7 +48,7 @@ export async function walk(
   state: boolean
 ): Promise<Walked> {
   const room = link.room
-  const g = cx.gate(room, link.ik)
+  const g = gate(cx, room, link.ik)
   if (g === 'none') return { events: [], more: false, denied: true }
   if (state) {
     const ids = await cx.host.diff(room, from, have, limit)
@@ -64,7 +64,7 @@ export async function walk(
     return { events: out, more: ids.length >= limit }
   }
   if (g === 'acl') return { events: [], more: false, denied: true }
-  return cx.walkContent(link, from, have, limit, bytes, g === 'joined')
+  return walkContent(cx, link, from, have, limit, bytes, g === 'joined')
 }
 
 // Content back over `prev` from `from`, stopping at what the peer has; under history `joined`
@@ -101,7 +101,7 @@ export async function walkContent(
     picked.push(r)
   }
   const ok = joined ? await inHistory(cx, room, link.ik, picked) : picked.map(() => true)
-  const see = await cx.viewable(room, link.ik, picked)
+  const see = await viewable(cx, room, link.ik, picked)
   const out: EventRecord[] = []
   let size = 0
   for (let i = 0; i < picked.length; i++) {
@@ -119,12 +119,12 @@ export async function walkContent(
 }
 
 export async function getFor(cx: ServerCtx, link: Link, ids: string[]) {
-  const g = cx.gate(link.room, link.ik)
+  const g = gate(cx, link.room, link.ik)
   if (g === 'none') return []
   const found = (await getEvents(cx.db, link.room, ids)).filter(r => !r.purged)
   const acl = found.filter(r => r.layer !== 'c')
   let content = g === 'all' || g === 'joined' ? found.filter(r => r.layer === 'c') : []
-  const see = await cx.viewable(link.room, link.ik, content)
+  const see = await viewable(cx, link.room, link.ik, content)
   content = content.filter((r, i) => see[i] && !expired(r, cx.clock.now()))
   if (g !== 'joined') return [...acl, ...content]
   const ok = await inHistory(cx, link.room, link.ik, content)
@@ -146,7 +146,7 @@ export function viewable(cx: ServerCtx, room: string, ik: string, recs: EventRec
 // may view: `views`, filled before the push); members under history `joined` pull content (the
 // gate checks each one); invitees get the ACL.
 export function pushable(cx: ServerCtx, link: Link, wire: Wire) {
-  const g = cx.gate(link.room, link.ik)
+  const g = gate(cx, link.room, link.ik)
   if (g === 'none') return false
   const w = wire as unknown as WireV2
   if (w.ev.L === 'a') return true
@@ -178,11 +178,11 @@ export async function entitled(cx: ServerCtx, ik: string, h: string) {
   const now = cx.clock.now()
   for (const r of await cx.db.getAllFromIndex('events', 'att', h)) {
     if (r.redacted || r.sender === ik || !cx.rooms.has(r.room) || pastKeep(cx, r, now)) continue
-    const g = cx.gate(r.room, ik)
+    const g = gate(cx, r.room, ik)
     if (g !== 'all' && g !== 'joined') continue
     const [sh] = await cx.host.display(r.room, [r.id])
     if (!sh || sh.hidden) continue
-    const [see] = await cx.viewable(r.room, ik, [r])
+    const [see] = await viewable(cx, r.room, ik, [r])
     if (!see) continue
     if (pastKeep(cx, r, cx.clock.now())) continue
     if (g === 'all') return true
@@ -204,9 +204,9 @@ export async function expiredFor(cx: ServerCtx, ik: string, h: string) {
   const now = cx.clock.now()
   for (const r of await cx.db.getAllFromIndex('events', 'att', h)) {
     if (r.redacted || !pastKeep(cx, r, now)) continue
-    const g = cx.gate(r.room, ik)
+    const g = gate(cx, r.room, ik)
     if (g !== 'all' && g !== 'joined') continue
-    const [see] = await cx.viewable(r.room, ik, [r])
+    const [see] = await viewable(cx, r.room, ik, [r])
     if (see) return true
   }
   return false

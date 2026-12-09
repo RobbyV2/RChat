@@ -1,3 +1,5 @@
+import * as receive from './receive'
+import * as views from './views'
 import { cleanPic } from '../pictures'
 import { isRecord } from '../../bytes'
 import { b64u, bytesOf, fromB64u, randomBytes } from '../canonical'
@@ -74,7 +76,7 @@ export async function issueCode(
   const hash = codeHash(secret)
   const exp = now + ttl
   const clean = label.trim().slice(0, cx.local.display.label)
-  const ch = opts.ch !== undefined && cx.canViewCh(room, opts.ch) ? opts.ch : undefined
+  const ch = opts.ch !== undefined && views.canViewCh(cx, room, opts.ch) ? opts.ch : undefined
   const max =
     opts.max !== undefined && Number.isInteger(opts.max) && opts.max >= 1 && opts.max <= 100
       ? opts.max
@@ -88,7 +90,7 @@ export async function issueCode(
   }))
   const rec: CodeRecord = { hash, room, secret, exp, label: clean, created: now }
   await cx.db.put('codes', rec)
-  return cx.codeText(room, secret)
+  return codeText(cx, room, secret)
 }
 
 // The code string: the room, its name, the secret, and the peer ids of up to 4 members who
@@ -103,7 +105,7 @@ export function codeText(cx: ServerCtx, room: string, secret: string) {
     const cert = d ? liveCerts(d.certs, d.revocations)[0] : undefined
     if (cert) peers.push(peerId(cert.dk))
   }
-  const c = cx.codeByHash(room, codeHash(secret))
+  const c = codeByHash(cx, room, codeHash(secret))
   const chn = c?.ch ? channelsOf(s, cx.local.display).find(x => x.id === c.ch)?.name : undefined
   return encodeCode({
     v: 1,
@@ -187,7 +189,7 @@ export async function revokeCodeSynced(cx: ServerCtx, room: string, hash: string
   cx.holding.add(key)
   try {
     return await cx.moderate(room, { act: 'Revoke an invite code' }, () =>
-      cx.revokeCode(room, hash)
+      revokeCode(cx, room, hash)
     )
   } finally {
     cx.holding.delete(key)
@@ -195,7 +197,7 @@ export async function revokeCodeSynced(cx: ServerCtx, room: string, hash: string
 }
 
 export async function revokeCode(cx: ServerCtx, room: string, hash: string) {
-  const cur = cx.codeByHash(room, hash)
+  const cur = codeByHash(cx, room, hash)
   if (!cur) throw new ServerError('Unknown invite')
   await cx.emit(room, 'code_revoke', () => ({ code: cur.id }))
 }
@@ -229,7 +231,7 @@ export async function codes(cx: ServerCtx, room: string) {
       revoked: false,
       label: c.label ?? rec?.label ?? '',
       by: c.a,
-      text: rec ? cx.codeText(room, rec.secret) : null,
+      text: rec ? codeText(cx, room, rec.secret) : null,
       ...(paused.has(c.h) ? { paused: true as const } : {}),
       uses: used.get(id) ?? 0,
       ...(c.max !== undefined ? { max: c.max } : {}),
@@ -289,7 +291,7 @@ export async function redeem(cx: ServerCtx, text: string): Promise<string> {
           ...cur,
           joining: { at: cur.joining?.at ?? now, via: 'code', ev },
         }))
-        void cx.locked(code.room, () => cx.takeInvite(code.room)).catch(() => {})
+        void cx.locked(code.room, () => takeInvite(cx, code.room)).catch(() => {})
       }
       cx.changed(code.room)
       return code.room
@@ -301,7 +303,7 @@ export async function redeem(cx: ServerCtx, text: string): Promise<string> {
       if (w !== 'unknown' && w !== 'busy') break
     }
   }
-  if (!had) await cx.forgetEmpty(code.room)
+  if (!had) await forgetEmpty(cx, code.room)
   else await cx.updateRoom(code.room, cur => ({ ...cur, joining: null }))
   throw new ServerError(why ? REDEEM_TEXT[why] : NOBODY_ONLINE)
 }
@@ -347,7 +349,7 @@ export async function takeInvite(cx: ServerCtx, room: string) {
   if (!wire) return
   const m = cx.myMembership(room)
   if (m !== 'invite' && m !== 'join') {
-    const v = await cx.checkWire(room, wire)
+    const v = await receive.checkWire(cx, room, wire)
     // Before the genesis is here it can't be judged: kept until a stored event retries it.
     if (!v.ok && v.later) return
     if (v.ok) await cx.take(room, v.id, v.wire, cx.clock.now())
@@ -402,7 +404,7 @@ export async function onRedeem(cx: ServerCtx, m: Message, s: Session) {
       ? named?.h === hash
         ? { id: m.code, ...named }
         : null
-      : cx.codeByHash(room, hash)
+      : codeByHash(cx, room, hash)
   if (named && named.h !== hash) return answer(false, 'unknown')
   if (!code) {
     const rec = await cx.db.get('codes', hash)
@@ -508,7 +510,7 @@ export async function joinByLink(cx: ServerCtx, text: string, password?: string)
           ...cur,
           joining: { at: cur.joining?.at ?? now, via: 'code', ev },
         }))
-        void cx.locked(link.room, () => cx.takeInvite(link.room)).catch(() => {})
+        void cx.locked(link.room, () => takeInvite(cx, link.room)).catch(() => {})
       }
       cx.changed(link.room)
       return link.room
@@ -519,7 +521,7 @@ export async function joinByLink(cx: ServerCtx, text: string, password?: string)
       if (w !== 'unknown' && w !== 'busy') break
     }
   }
-  if (!had) await cx.forgetEmpty(link.room)
+  if (!had) await forgetEmpty(cx, link.room)
   else await cx.updateRoom(link.room, cur => ({ ...cur, joining: null }))
   throw new ServerError(why ? REDEEM_TEXT[why] : NOBODY_ONLINE)
 }
@@ -644,7 +646,7 @@ export async function invite(cx: ServerCtx, room: string, ik: string) {
   if (cur === 'join') throw new ServerError('Already a member')
   if (cur === 'ban') throw new ServerError('This contact is banned from the server')
   if (cur !== 'invite') await cx.emit(room, 'add', () => ({ to: ik }))
-  for (const s of cx.deps.node.readySessions(ik)) cx.sendInvite(s, room)
+  for (const s of cx.deps.node.readySessions(ik)) sendInvite(cx, s, room)
 }
 
 export function sendInvite(cx: ServerCtx, s: Session, room: string) {
@@ -672,7 +674,7 @@ export function offerInvites(cx: ServerCtx, s: Session) {
   if (!ik || cx.deps.node.contact(ik)?.state !== 'mutual') return
   for (const room of cx.rooms.keys())
     if (cx.myMembership(room) === 'join' && membershipOf(cx.sumOf(room), ik) === 'invite')
-      cx.sendInvite(s, room)
+      sendInvite(cx, s, room)
 }
 
 export async function onInvite(cx: ServerCtx, m: Message, s: Session) {
@@ -721,7 +723,7 @@ export async function acceptInvite(cx: ServerCtx, room: string) {
   }))
   syncPart(cx.ensureRt(room)).joinPosted = false
   cx.prefer(room, from)
-  void cx.locked(room, () => cx.takeInvite(room)).catch(() => {})
+  void cx.locked(room, () => takeInvite(cx, room)).catch(() => {})
   cx.deps.node.schedule(true)
   cx.changed(room)
 }

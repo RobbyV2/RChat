@@ -93,14 +93,14 @@ describe('presses on the net', () => {
     const c = await makeMember(hub, 'Cora', clock)
     const room = await a.servers.create('Guild')
     for (const m of [b, c]) await joinWithCode(clock, a, room, m)
-    const mods = await a.servers.createRole(room, {
+    const mods = await a.servers.roles.createRole(room, {
       name: 'Mods',
       color: null,
       bits: ROLES | assignBit(6) | P.ViewChannel | P.SendMessages,
     })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     bobRuns = consent(NO_RUNS, room, a.node.ik)
-    const fans = await a.servers.createRole(room, { name: 'Fans', color: null, bits: 0 })
+    const fans = await a.servers.roles.createRole(room, { name: 'Fans', color: null, bits: 0 })
     const ch = general(a, room)
     const automations = p2pAutomations(a.servers, room)
     for (const doc of [panelDoc(ch, fans), onGo(ch)]) {
@@ -113,13 +113,13 @@ describe('presses on the net', () => {
       async () =>
         sees(a, b) &&
         sees(b, a) &&
-        (await b.servers.docsOf(room)).autos.length === 2 &&
-        (await c.servers.docsOf(room)).autos.length === 2 &&
+        (await b.servers.docs.roomDocs(room)).autos.length === 2 &&
+        (await c.servers.docs.roomDocs(room)).autos.length === 2 &&
         b.servers.sumOf(room).members[b.node.ik]?.roles.includes(mods) === true,
       'everyone has the docs',
       1_000
     )
-    await c.servers.send(room, { ch, body: 'panel please' })
+    await c.servers.messages.send(room, { ch, body: 'panel please' })
     const panelOf = async (m: Member) =>
       (await m.servers.loadChannel(room, ch, { limit: 10_000 })).messages.find(
         x => !x.system && x.body === 'Pick'
@@ -131,7 +131,7 @@ describe('presses on the net', () => {
     const has = (m: Member) =>
       m.servers.sumOf(room).members[c.node.ik]?.roles.includes(fans) === true
     const ops = async (m: Member, t: string) =>
-      ((await m.servers.moderationLog(room, null))?.events ?? []).filter(e => e.t === t)
+      ((await m.servers.modlog.moderationLog(room, null))?.events ?? []).filter(e => e.t === t)
     return { clock, a, b, c, room, ch, fans, target, has, ops }
   }
 

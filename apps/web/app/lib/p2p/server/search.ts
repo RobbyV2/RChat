@@ -1,3 +1,4 @@
+import * as views from './views'
 import { validVoiceLimit } from '../../voice_capacity'
 import { registeredSwitches } from '../../features/parts'
 import { bit, hasBit } from '../../perms'
@@ -66,8 +67,8 @@ export async function search(
       if (on === undefined) {
         on =
           !cx.readOnly(room) &&
-          cx.isChannel(room, ch) &&
-          cx.canViewCh(room, ch) &&
+          isChannel(cx, room, ch) &&
+          views.canViewCh(cx, room, ch) &&
           switchesIn(cx, room, ch).part('message_search') !== null
         known.set(key, on)
       }
@@ -79,10 +80,10 @@ export async function search(
   const keeps = new Map<string, (r: EventRecord) => boolean>()
   for (const room of rooms)
     if (cx.sumOf(room).upgraded) {
-      const keep = await cx.archiveKeep(room, cx.rooms.get(room)?.next)
+      const keep = await views.archiveKeep(cx, room, cx.rooms.get(room)?.next)
       if (keep) keeps.set(room, keep)
     }
-  const { pool, capped: more0 } = await cx.searchPool(q, query, rooms, cursor)
+  const { pool, capped: more0 } = await searchPool(cx, q, query, rooms, cursor)
   const scan = pool.slice(0, lim.scan)
   let capped = more0 || pool.length > scan.length
   const hits: SearchHit[] = []
@@ -158,7 +159,7 @@ export async function searchPool(
   for (const room of rooms) {
     const got = query.length
       ? await candidates(cx.db, room, query, cursor, max, lim.exact)
-      : await cx.recent(room, q, cursor, max)
+      : await recent(cx, room, q, cursor, max)
     pool.push(...got.list)
     capped ||= got.more
   }
@@ -252,7 +253,7 @@ export function voiceAllowed(
   ch: string,
   ik: string
 ): boolean | Promise<boolean> {
-  if (!cx.isVoiceChannel(room, ch) || cx.myMembership(room) !== 'join') return false
+  if (!isVoiceChannel(cx, room, ch) || cx.myMembership(room) !== 'join') return false
   if (ik !== cx.me && cx.may(room, ik) !== 'full') return false
   const s = cx.sumOf(room)
   if (!registeredSwitches(s.features).part('calls')) return false
@@ -265,7 +266,7 @@ export function voiceAllowed(
   // An answer for a state that changed meanwhile is stale: asked again.
   const sum = rt.sum
   return cx.host.viewable(room, ik, [ch]).then(([ok]) => {
-    if (rt.sum !== sum) return cx.voiceAllowed(room, ch, ik)
+    if (rt.sum !== sum) return voiceAllowed(cx, room, ch, ik)
     rt.views.set(key, ok === true)
     return ok === true
   })
@@ -276,7 +277,7 @@ export function voiceAllowed(
 // calls and a member without roles may join it, and no moderator keeps the guest out. Its audio
 // counts while a member without roles may speak there and no moderator muted it.
 export function voiceGuest(cx: ServerCtx, room: string, ch: string, via: string, g: string) {
-  if (!cx.isVoiceChannel(room, ch) || cx.myMembership(room) !== 'join') return null
+  if (!isVoiceChannel(cx, room, ch) || cx.myMembership(room) !== 'join') return null
   const s = cx.sumOf(room)
   if (!registeredSwitches(s.features).part('calls')) return null
   const v = parseVisitors(s.visitors)
@@ -296,7 +297,7 @@ export function checkVoice(cx: ServerCtx, room: string) {
   void cx.voice.recheck(room).catch(() => {})
   const cur = cx.voice.current()
   if (cur?.room !== room) return
-  void Promise.resolve(cx.voiceAllowed(room, cur.ch, cx.me)).then(ok => {
+  void Promise.resolve(voiceAllowed(cx, room, cur.ch, cx.me)).then(ok => {
     const now = cx.voice.current()
     if (!ok && now?.room === room && now.ch === cur.ch) cx.voice.leave()
   })

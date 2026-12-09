@@ -1,4 +1,5 @@
 import { expired } from '../disappear'
+import * as transferOps from './transfer'
 import { sealState } from './seals'
 import { roomOutHooks } from '../out_hooks'
 import { peerPoll } from '../polls'
@@ -499,10 +500,10 @@ export async function loadChannel(
 ): Promise<{ messages: P2pMessage[]; more: boolean }> {
   const limit = opts.limit ?? 100
   if (cx.readOnly(room)) return { messages: [], more: false }
-  if (!opts.keep && !cx.canViewCh(room, ch)) return { messages: [], more: false }
+  if (!opts.keep && !canViewCh(cx, room, ch)) return { messages: [], more: false }
   // A transferred copy shows only its archive, opened by itself too.
   if (!opts.keep && cx.sumOf(room).upgraded) {
-    const keep = await cx.archiveKeep(room, cx.rooms.get(room)?.next)
+    const keep = await archiveKeep(cx, room, cx.rooms.get(room)?.next)
     if (keep) opts = { ...opts, keep }
   }
   const up = opts.newer === true
@@ -538,7 +539,7 @@ export async function loadChannel(
   }
   const more = recs.length > limit
   const page = up ? recs.slice(0, limit) : recs.slice(0, limit).reverse()
-  const rows = await cx.withReplies(room, ch, await cx.rows(room, page))
+  const rows = await withReplies(cx, room, ch, await cx.rows(room, page))
   const lo = more && !up ? page[0]?.sortKey : (opts.after ?? opts.from)
   const hi = more && up ? recs[limit].sortKey : opts.before
   const pinRows = await cx.pinRows(
@@ -548,13 +549,13 @@ export async function loadChannel(
   rows.push(...pinRows)
   const sys = systemOf(cx.sumOf(room), cx.local.display)
   // An archive brings no system lines of the old copy.
-  if (sys.ch === ch && !opts.keep) rows.push(...(await cx.systemRows(room, lo, hi, sys)))
+  if (sys.ch === ch && !opts.keep) rows.push(...(await systemRows(cx, room, lo, hi, sys)))
   if (!opts.keep) rows.push(...(await autoRows(cx, room, ch, lo, hi).catch(() => [])))
   rows.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
   // A new copy shows the old copy's messages of the same channel above its own, as
   // they are there (read-only).
   const prev = cx.rooms.get(room)?.prev
-  const keep = prev && cx.rooms.has(prev) ? await cx.archiveKeep(prev, room) : null
+  const keep = prev && cx.rooms.has(prev) ? await archiveKeep(cx, prev, room) : null
   if (prev && keep && !up && !more && !opts.after && page.length < limit) {
     const before = page[0]?.sortKey ?? opts.before
     const old = await cx.loadChannel(prev, ch, { before, limit: limit - page.length, keep })
@@ -573,7 +574,7 @@ export async function loadChannel(
 // either is known.
 export async function archiveKeep(cx: ServerCtx, old: string, next?: string) {
   const local = cx.rooms.get(old)?.archive
-  const migrated = next ? await cx.migratedOf(next) : null
+  const migrated = next ? await transferOps.migratedOf(cx, next) : null
   if (!local && !migrated) return null
   const s = next ? cx.sumOf(next) : null
   const mark = (m: Record<string, number> | undefined, dev: string) =>
@@ -721,7 +722,7 @@ export async function loadThread(
   const limit = opts.limit ?? 100
   const r = await cx.db.get('events', root)
   if (cx.readOnly(room) || !r || r.room !== room || r.type !== 'msg' || !r.chan) return null
-  if (expired(r, cx.clock.now()) || !cx.canViewCh(room, r.chan) || (await cx.rootOf(r))) return null
+  if (expired(r, cx.clock.now()) || !canViewCh(cx, room, r.chan) || (await cx.rootOf(r))) return null
   const range = IDBKeyRange.bound(
     [room, root, opts.after ?? ''],
     [room, root, opts.before ?? '￿'],
@@ -729,7 +730,7 @@ export async function loadThread(
     !!opts.before
   )
   // A transferred copy: its archive only.
-  const keep = cx.sumOf(room).upgraded ? await cx.archiveKeep(room, cx.rooms.get(room)?.next) : null
+  const keep = cx.sumOf(room).upgraded ? await archiveKeep(cx, room, cx.rooms.get(room)?.next) : null
   if (keep && !keep(r)) return null
   const recs: EventRecord[] = []
   let cursor = await cx.db
@@ -744,15 +745,15 @@ export async function loadThread(
   }
   const more = recs.length > limit
   const page = recs.slice(0, limit).reverse()
-  const [head] = await cx.withReplies(room, r.chan, await cx.rows(room, [r]))
+  const [head] = await withReplies(cx, room, r.chan, await cx.rows(room, [r]))
   return { root: head ?? null, ch: r.chan, messages: await cx.rows(room, page), more }
 }
 
 // Every thread of channel `ch` that shows here: its root (with its replies) and the sort key of
 // its newest reply.
 export async function listThreads(cx: ServerCtx, room: string, ch: string) {
-  if (cx.readOnly(room) || !cx.canViewCh(room, ch)) return []
-  const keep = cx.sumOf(room).upgraded ? await cx.archiveKeep(room, cx.rooms.get(room)?.next) : null
+  if (cx.readOnly(room) || !canViewCh(cx, room, ch)) return []
+  const keep = cx.sumOf(room).upgraded ? await archiveKeep(cx, room, cx.rooms.get(room)?.next) : null
   const recs = await cx.db.getAllFromIndex(
     'events',
     'room_thread_sort',
@@ -791,7 +792,7 @@ export async function listThreads(cx: ServerCtx, room: string, ch: string) {
     )
       roots.push(r)
   }
-  const rows = await cx.withReplies(room, ch, await cx.rows(room, roots))
+  const rows = await withReplies(cx, room, ch, await cx.rows(room, roots))
   return rows.flatMap(m =>
     m.replies && !m.removed && !m.system ? [{ root: m, last: last.get(m.id) ?? '' }] : []
   )
@@ -1163,15 +1164,15 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
 export async function loadAround(cx: ServerCtx, room: string, ch: string, id: string) {
   const r = await cx.db.get('events', id)
   if (!r || r.room !== room || r.chan !== ch || (await cx.rootOf(r))) return null
-  if (!cx.canViewCh(room, ch)) return null
+  if (!canViewCh(cx, room, ch)) return null
   // A transferred copy shows only its archive, at a jump too.
   if (cx.sumOf(room).upgraded) {
-    const keep = await cx.archiveKeep(room, cx.rooms.get(room)?.next)
+    const keep = await archiveKeep(cx, room, cx.rooms.get(room)?.next)
     if (keep && !keep(r)) return null
   }
   return around(
     r.sortKey,
-    async () => cx.withReplies(room, ch, await cx.rows(room, [r])),
+    async () => withReplies(cx, room, ch, await cx.rows(room, [r])),
     o => cx.loadChannel(room, ch, o),
     cx.local.misc
   )
@@ -1180,7 +1181,7 @@ export async function loadAround(cx: ServerCtx, room: string, ch: string, id: st
 // Pinned messages of a channel, newest pin first (the latest visible pin by someone
 // with Manage messages in its admission state decides).
 export async function loadPins(cx: ServerCtx, room: string, ch: string) {
-  if (!cx.canViewCh(room, ch)) return []
+  if (!canViewCh(cx, room, ch)) return []
   const seen = new Set<string>()
   const targets: string[] = []
   let steps = 0
@@ -1201,7 +1202,7 @@ export async function loadPins(cx: ServerCtx, room: string, ch: string) {
   const shown = await cx.host.display(room, targets)
   const on = targets.filter((_t, i) => shown[i]?.pin?.on && !shown[i]?.hidden)
   // A transferred copy pins only what its archive shows.
-  const keep = cx.sumOf(room).upgraded ? await cx.archiveKeep(room, cx.rooms.get(room)?.next) : null
+  const keep = cx.sumOf(room).upgraded ? await archiveKeep(cx, room, cx.rooms.get(room)?.next) : null
   const recs: EventRecord[] = []
   for (const r of await getEvents(cx.db, room, on))
     if (r.type === 'msg' && r.chan === ch && !(await cx.rootOf(r)) && (!keep || keep(r)))

@@ -88,13 +88,13 @@ export function createBridgePart(
       const bridge = await refresh()
       if (!bridge) return NO_BRIDGE_TEXT
       try {
-        await sv.setVisitors(room, { publish: bridge.ik })
+        await sv.emitter.setVisitors(room, { publish: bridge.ik })
         const code = await sv.issueCode(room, CODE_MS, 'Widget bridge', { max: 1 })
         await sendTo(scope.owner, ask.call(ops.bridge_join, { body: { code }, timeoutMs: 90_000 }))
         void refresh()
         return null
       } catch (e) {
-        await sv.setVisitors(room, { unpublish: bridge.ik }).catch(() => {})
+        await sv.emitter.setVisitors(room, { unpublish: bridge.ik }).catch(() => {})
         return e instanceof Error && e.message ? e.message : PUBLISH_FAILED_TEXT
       }
     },
@@ -106,7 +106,7 @@ export function createBridgePart(
       if (!sv) return parts.calls.ELSEWHERE_TEXT
       if (!bridge) return NO_BRIDGE_TEXT
       try {
-        await sv.setVisitors(room, { unpublish: bridge.ik })
+        await sv.emitter.setVisitors(room, { unpublish: bridge.ik })
         return null
       } catch (e) {
         return e instanceof Error && e.message ? e.message : PUBLISH_FAILED_TEXT

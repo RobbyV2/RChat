@@ -197,37 +197,37 @@ describe('a rules-5 room upgraded to rules 6', () => {
     const main = await a.servers.addChannel(room, 'general')
     for (const m of [b, c, d]) await joinWithCode(clock, a, room, m)
     expect(sumOf(a, room).rules).toBe(RULES_NEXT)
-    expect(a.servers.view(room)?.rules).toBe(RULES_NEXT)
+    expect(a.servers.views.view(room)?.rules).toBe(RULES_NEXT)
 
-    const mods = await a.servers.createRole(room, {
+    const mods = await a.servers.roles.createRole(room, {
       name: 'Mods',
       color: null,
       bits: P.Kick | P.ManageMessages,
     })
-    const managers = await a.servers.createRole(room, {
+    const managers = await a.servers.roles.createRole(room, {
       name: 'Managers',
       color: null,
       bits: P.ManageServer,
     })
-    await a.servers.assignRole(room, b.node.ik, mods)
-    await a.servers.assignRole(room, c.node.ik, managers)
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
+    await a.servers.roles.assignRole(room, c.node.ik, managers)
     const quiet = await a.servers.addChannel(room, 'quiet')
     await a.servers.setOverwrite(room, quiet, 'r:everyone', 0, P.SendMessages)
     await a.servers.setOverwrite(room, quiet, `r:${mods}`, P.SendMessages, 0)
     const staff = await a.servers.addChannel(room, 'staff', { restrictView: true })
     await a.servers.setOverwrite(room, staff, `r:${managers}`, P.ViewChannel, 0)
     await a.servers.setOverwrite(room, staff, `u:${d.node.ik}`, 0, P.SendMessages)
-    await a.servers.setHistory(room, 'joined')
-    await a.servers.setAbout(room, { text: 'A club' })
-    await a.servers.setColors(room, { banner: '#336699', name: null })
-    await a.servers.setProfileMode(room, 'no_names')
-    await a.servers.setJoinMode(room, 'name')
-    await a.servers.setJoinsPause(room, { until: null })
-    await a.servers.setFileKeep(room, 86_400)
-    const cat = await a.servers.createCategory(room, 'Talk')
+    await a.servers.emitter.setHistory(room, 'joined')
+    await a.servers.emitter.setAbout(room, { text: 'A club' })
+    await a.servers.emitter.setColors(room, { banner: '#336699', name: null })
+    await a.servers.storage.setProfileMode(room, 'no_names')
+    await a.servers.emitter.setJoinMode(room, 'name')
+    await a.servers.emitter.setJoinsPause(room, { until: null })
+    await a.servers.emitter.setFileKeep(room, 86_400)
+    const cat = await a.servers.categories.createCategory(room, 'Talk')
     const lounge = await a.servers.addChannelIn(room, 'lounge', cat)
-    const hook = await a.servers.createHook(room, { name: 'Deploys', ch: main })
-    const poll = await c.servers.send(room, { ch: main, body: 'Lunch?', poll: POLL })
+    const hook = await a.servers.hooks.createHook(room, { name: 'Deploys', ch: main })
+    const poll = await c.servers.messages.send(room, { ch: main, body: 'Lunch?', poll: POLL })
     await pump(
       clock,
       async () =>
@@ -242,14 +242,14 @@ describe('a rules-5 room upgraded to rules 6', () => {
     const before = people.map(ik => chans.map(ch => abilities(old, ik, ch)))
     const ranks = people.map(x => people.map(y => outranks(old, x, y)))
 
-    await a.servers.transfer(room, a.node.ik)
-    await pump(clock, () => !!a.servers.view(room)?.next, 'new copy')
-    const next = a.servers.view(room)!.next!
+    await a.servers.transfer.transfer(room, a.node.ik)
+    await pump(clock, () => !!a.servers.views.view(room)?.next, 'new copy')
+    const next = a.servers.views.view(room)!.next!
     await pump(
       clock,
       () =>
         [b, c, d].every(m => m.servers.myMembership(next) === 'join') &&
-        a.servers.view(next)?.carry === null &&
+        a.servers.views.view(next)?.carry === null &&
         Object.keys(sumOf(d, next).hooks).length === 1,
       'everyone in the new copy',
       1_000,
@@ -288,7 +288,7 @@ describe('a rules-5 room upgraded to rules 6', () => {
 
     // A change after the upgrade is what changes what people may do.
     expect(abilities(seen, d.node.ik, main).poll).toBe(true)
-    await a.servers.setRoleBit(next, 'everyone', POLLS(), false)
+    await a.servers.roles.setRoleBit(next, 'everyone', POLLS(), false)
     await pump(clock, () => !abilities(sumOf(d, next), d.node.ik, main).poll, 'polls are off')
     expect(abilities(sumOf(d, next), d.node.ik, main).send).toBe(true)
   }, 600_000)
@@ -320,8 +320,8 @@ describe('onboarding at an upgrade', () => {
     const room = await rules5Room(a, clock)
     await a.servers.addChannel(room, 'general')
     await joinWithCode(clock, a, room, b)
-    const members = await a.servers.createRole(room, { name: 'Member', color: null, bits: 0 })
-    const artists = await a.servers.createRole(room, { name: 'Artists', color: null, bits: 0 })
+    const members = await a.servers.roles.createRole(room, { name: 'Member', color: null, bits: 0 })
+    const artists = await a.servers.roles.createRole(room, { name: 'Artists', color: null, bits: 0 })
     const saved = await p2pOnboarding(a.servers, room).save({
       enabled: true,
       member_role: members,
@@ -339,12 +339,12 @@ describe('onboarding at an upgrade', () => {
       welcome: { message: 'Hello' },
     })
     expect('ok' in saved).toBe(true)
-    await a.servers.transfer(room, a.node.ik)
-    await pump(clock, () => !!a.servers.view(room)?.next, 'new copy')
-    const next = a.servers.view(room)!.next!
+    await a.servers.transfer.transfer(room, a.node.ik)
+    await pump(clock, () => !!a.servers.views.view(room)?.next, 'new copy')
+    const next = a.servers.views.view(room)!.next!
     await pump(
       clock,
-      () => b.servers.myMembership(next) === 'join' && a.servers.view(next)?.carry === null,
+      () => b.servers.myMembership(next) === 'join' && a.servers.views.view(next)?.carry === null,
       'Bob in the new copy and the carry done',
       1_000,
       240_000
@@ -379,8 +379,8 @@ describe('automations at an upgrade', () => {
     const room = await rules5Room(a, clock)
     const main = await a.servers.addChannel(room, 'general')
     await joinWithCode(clock, a, room, b)
-    const artists = await a.servers.createRole(room, { name: 'Artists', color: null, bits: 0 })
-    const members = await a.servers.createRole(room, { name: 'Member', color: null, bits: 0 })
+    const artists = await a.servers.roles.createRole(room, { name: 'Artists', color: null, bits: 0 })
+    const members = await a.servers.roles.createRole(room, { name: 'Member', color: null, bits: 0 })
     const source = p2pAutomations(a.servers, room)
     const saved = await source.create({
       name: 'Artists',
@@ -393,12 +393,12 @@ describe('automations at an upgrade', () => {
     })
     if (!('ok' in saved)) throw new Error(JSON.stringify(saved.problems))
     await source.setPaused(true)
-    await a.servers.transfer(room, a.node.ik)
-    await pump(clock, () => !!a.servers.view(room)?.next, 'new copy')
-    const next = a.servers.view(room)!.next!
+    await a.servers.transfer.transfer(room, a.node.ik)
+    await pump(clock, () => !!a.servers.views.view(room)?.next, 'new copy')
+    const next = a.servers.views.view(room)!.next!
     await pump(
       clock,
-      () => b.servers.myMembership(next) === 'join' && a.servers.view(next)?.carry === null,
+      () => b.servers.myMembership(next) === 'join' && a.servers.views.view(next)?.carry === null,
       'Bob in the new copy and the carry done',
       1_000,
       240_000

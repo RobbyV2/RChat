@@ -245,7 +245,7 @@ export function createDmsPart(
     const chat = useP2p.getState().chat
     if (chat?.ch && chat.room === room) {
       const list = state.servers
-        ? await state.servers.loadPins(room, chat.ch).catch(() => null)
+        ? await state.servers.views.loadPins(room, chat.ch).catch(() => null)
         : null
       if (current() && useP2p.getState().pins?.room === room)
         useP2p.setState({ pins: { room, list } })
@@ -491,7 +491,7 @@ export function createDmsPart(
     return onTarget(
       key,
       (d, r) => d.edit(r, message.id, body, alts, emb),
-      (sv, r) => sv.edit(r, message.id, body, alts, emb),
+      (sv, r) => sv.messages.edit(r, message.id, body, alts, emb),
       checked
     )
   }
@@ -666,7 +666,7 @@ export function createDmsPart(
     loadOlderHistory() {
       const chat = useP2p.getState().chat
       if (!chat) return
-      if (chat.ch) state.servers?.loadOlder(chat.room)
+      if (chat.ch) state.servers?.messages.loadOlder(chat.room)
       else state.dms?.loadOlder(chat.room)
       useP2p.setState({ pulling: true })
     },
@@ -679,7 +679,7 @@ export function createDmsPart(
       const chat = st.chat
       if (!s || !me || !chat) return
       const root = chat.ch
-        ? await state.servers?.threadOf(id).catch(() => null)
+        ? await state.servers?.messages.threadOf(id).catch(() => null)
         : await s
             .event(id)
             .then(r => (r ? dmRootOf(r, x => s.event(x)) : null))
@@ -691,7 +691,7 @@ export function createDmsPart(
         const around = await (
           chat.ch
             ? sv
-              ? sv.loadAround(chat.room, chat.ch, id)
+              ? sv.views.loadAround(chat.room, chat.ch, id)
               : Promise.resolve(null)
             : loadAround(s.db, chat.room, me, chat.peer, id, state.limits)
         ).catch(() => null)
@@ -725,7 +725,7 @@ export function createDmsPart(
         key,
         (d, r, thread) => d.send(r, { body: poll.question, poll, ...(thread ? { thread } : {}) }),
         (sv, r, ch, thread) =>
-          sv.send(r, { ch, body: poll.question, poll, ...(thread ? { thread } : {}) }),
+          sv.messages.send(r, { ch, body: poll.question, poll, ...(thread ? { thread } : {}) }),
         true
       )
       if (!id) throw new DmError('The session ended')
@@ -737,7 +737,7 @@ export function createDmsPart(
       const sent = await onTarget(
         key,
         (d, r) => d.pollAction(r, id, action),
-        (sv, r) => sv.pollAction(r, id, action),
+        (sv, r) => sv.messages.pollAction(r, id, action),
         true
       )
       if (!sent) throw new DmError('The session ended')
@@ -776,7 +776,7 @@ export function createDmsPart(
           (await onTarget(
             room,
             (d, r) => d.edit(r, last.id, next, alts, emb),
-            (sv, r) => sv.edit(r, last.id, next, alts, emb)
+            (sv, r) => sv.messages.edit(r, last.id, next, alts, emb)
           )) !== null
         )
       }
@@ -795,7 +795,7 @@ export function createDmsPart(
       const id = await onTarget(
         room,
         (d, r) => d.send(r, exp ? { ...msg, exp } : msg),
-        (sv, r, ch) => sv.send(r, { ch, ...msg })
+        (sv, r, ch) => sv.messages.send(r, { ch, ...msg })
       )
       // A failed send keeps what it replied to.
       if (!current()) return false
@@ -837,7 +837,7 @@ export function createDmsPart(
       const sv = state.servers
       if (!sv || opts.signal?.aborted || opts.current?.() === false)
         throw new ServerError(parts.calls.ELSEWHERE_TEXT)
-      const id = await sv.send(t.room, { ch: t.ch, ...msg })
+      const id = await sv.messages.send(t.room, { ch: t.ch, ...msg })
       await parts.servers.readSlow(t.room, t.ch)
       return id
     },
@@ -850,7 +850,7 @@ export function createDmsPart(
         room,
         (d, r, thread) => d.send(r, { body: '', fwd: clipped, ...(thread ? { thread } : {}) }),
         (sv, r, ch, thread) =>
-          sv.send(r, { ch, body: '', fwd: clipped, ...(thread ? { thread } : {}) })
+          sv.messages.send(r, { ch, body: '', fwd: clipped, ...(thread ? { thread } : {}) })
       )
       const t = targetOf(room)
       if (current() && t.kind === 'server') await parts.servers.readSlow(t.room, t.ch)
@@ -864,7 +864,7 @@ export function createDmsPart(
         ? onTarget(
             key,
             (d, r) => d.retry(r, id),
-            (sv, r) => sv.retry(r, id)
+            (sv, r) => sv.messages.retry(r, id)
           )
         : Promise.resolve(null)
     },
@@ -972,7 +972,7 @@ export function createDmsPart(
         ? onTarget(
             key,
             (d, r) => d.setPreviewsHidden(r, id, hidden),
-            (sv, r) => sv.setPreviewsHidden(r, id, hidden)
+            (sv, r) => sv.messages.setPreviewsHidden(r, id, hidden)
           )
         : Promise.resolve(null)
     },
@@ -983,7 +983,7 @@ export function createDmsPart(
         ? onTarget(
             key,
             (d, r) => d.removeEmbed(r, id, card),
-            (sv, r) => sv.removeEmbed(r, id, card)
+            (sv, r) => sv.messages.removeEmbed(r, id, card)
           )
         : Promise.resolve(null)
     },
@@ -994,7 +994,7 @@ export function createDmsPart(
         ? onTarget(
             key,
             (d, r) => d.redact(r, id),
-            (sv, r) => sv.redact(r, id)
+            (sv, r) => sv.messages.redact(r, id)
           )
         : Promise.resolve(null)
     },
@@ -1004,7 +1004,7 @@ export function createDmsPart(
       return onTarget(
         key,
         (d, r, thread) => d.purge(r, { ...req, ...(thread ? { thread } : {}) }),
-        (sv, r, ch, thread) => sv.purgeMessages(r, ch, { ...req, ...(thread ? { thread } : {}) }),
+        (sv, r, ch, thread) => sv.purges.purge(r, ch, { ...req, ...(thread ? { thread } : {}) }),
         true
       )
     },
@@ -1014,7 +1014,7 @@ export function createDmsPart(
       return onTarget(
         key,
         (d, r, thread) => d.purgeCount(r, { ...req, ...(thread ? { thread } : {}) }),
-        (sv, r, ch, thread) => sv.purgeCount(r, ch, { ...req, ...(thread ? { thread } : {}) }),
+        (sv, r, ch, thread) => sv.purges.purgeCount(r, ch, { ...req, ...(thread ? { thread } : {}) }),
         true
       )
     },
@@ -1029,7 +1029,7 @@ export function createDmsPart(
       return onTarget(
         key,
         (d, r) => d.react(r, id, glyph, adding),
-        (sv, r, ch) => sv.react(r, id, glyph, adding, ch),
+        (sv, r, ch) => sv.messages.react(r, id, glyph, adding, undefined, ch),
         checked
       )
     },
@@ -1040,7 +1040,7 @@ export function createDmsPart(
         ? onTarget(
             key,
             (d, r) => d.pin(r, id, on),
-            (sv, r) => sv.pin(r, id, on),
+            (sv, r) => sv.messages.pin(r, id, on),
             checked
           )
         : Promise.resolve(null)
@@ -1098,7 +1098,7 @@ export function createDmsPart(
           ? { chat: { ...st.chat, readSeq, unread, unreadSeq: latest } }
           : {}
       )
-      if (chat.ch) await state.servers?.markUnread(chat.room, chat.ch, readSeq, unread)
+      if (chat.ch) await state.servers?.messages.markUnread(chat.room, chat.ch, readSeq, unread)
       else await withDms(d => d.markUnread(chat.room, readSeq, unread))
     },
 
@@ -1134,7 +1134,7 @@ export function createDmsPart(
     typing(room: string, on: boolean) {
       if (!p2pHost.typingOn()) return
       const t = targetOf(room)
-      if (t.kind === 'server') state.servers?.typing(t.room, t.ch, on, t.thread ?? undefined)
+      if (t.kind === 'server') state.servers?.messages.typing(t.room, t.ch, on, t.thread ?? undefined)
       else state.dms?.typing(t.room, on, t.thread)
     },
   }

@@ -201,10 +201,10 @@ describe('limits that reach their readers', () => {
     const room = await a.servers.create('Pins')
     const ch = general(a, room)
     const ids: string[] = []
-    for (let i = 0; i < 3; i++) ids.push(await a.servers.send(room, { ch, body: `m${i}` }))
-    await a.servers.pin(room, ids[0], true)
-    await a.servers.pin(room, ids[1], true)
-    expect(await failure(a.servers.pin(room, ids[2], true))).toBe('You can pin up to 2 messages')
+    for (let i = 0; i < 3; i++) ids.push(await a.servers.messages.send(room, { ch, body: `m${i}` }))
+    await a.servers.messages.pin(room, ids[0], true)
+    await a.servers.messages.pin(room, ids[1], true)
+    expect(await failure(a.servers.messages.pin(room, ids[2], true))).toBe('You can pin up to 2 messages')
   }, 60_000)
 
   test('an invite counts at most `display.codeTtl` past its own time where it is redeemed', async () => {
@@ -222,7 +222,7 @@ describe('limits that reach their readers', () => {
       const room = await a.servers.create('Codes')
       const code = await a.servers.issueCode(room, 24 * HOUR)
       clock.t += 2 * HOUR
-      expect(await failure(b.servers.redeem(code))).toBe(after)
+      expect(await failure(b.servers.codes.redeem(code))).toBe(after)
       stopAll()
     }
   }, 120_000)
@@ -233,7 +233,7 @@ describe('limits that reach their readers', () => {
     let m = await makeMember(hub, 'Alice', clock)
     const room = await m.servers.create('Words')
     const ch = general(m, room)
-    const id = await m.servers.send(room, { ch, body: 'supercalifragilistic tea' })
+    const id = await m.servers.messages.send(room, { ch, body: 'supercalifragilistic tea' })
     await m.servers.indexing
     const tokens = async () => (await m.store.db.getAllKeys('search')).map(k => k[1]).sort()
     expect(await tokens()).toEqual(['supercalifragilistic', 'tea'])
@@ -254,7 +254,7 @@ describe('limits that reach their readers', () => {
       expect(await hits('supercalifrag')).toEqual(['supercalifragilistic tea'])
     }
     // Rows go with their message, whatever cut they were made with.
-    await m.servers.redact(room, id)
+    await m.servers.messages.redact(room, id)
     await pump(clock, async () => (await tokens()).length === 0, 'rows gone', 1000)
   }, 60_000)
 

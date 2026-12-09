@@ -177,12 +177,12 @@ describe('runners on the net', () => {
     const d = await makeMember(hub, 'Dan', clock)
     const room = await a.servers.create('Guild')
     for (const m of [b, c, d]) await joinWithCode(clock, a, room, m)
-    const mods = await a.servers.createRole(room, {
+    const mods = await a.servers.roles.createRole(room, {
       name: 'Mods',
       color: 0x2e7d32,
       bits: ROLES | KICK,
     })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     bobRuns = consent(NO_RUNS, room, a.node.ik)
     const autos = p2pAutomations(a.servers, room)
     const saved = await autos.create(honeypot)
@@ -194,12 +194,12 @@ describe('runners on the net', () => {
       async () =>
         sees(a, b) &&
         sees(b, a) &&
-        (await b.servers.docsOf(room)).autos.length === 2 &&
+        (await b.servers.docs.roomDocs(room)).autos.length === 2 &&
         b.servers.sumOf(room).members[b.node.ik]?.roles.includes(mods) === true,
       'Alice and Bob see each other and the docs',
       1_000
     )
-    await c.servers.send(room, { ch: general(c, room), body: 'buy spam here' })
+    await c.servers.messages.send(room, { ch: general(c, room), body: 'buy spam here' })
     const kicked = (m: Member) => m.servers.sumOf(room).members[c.node.ik]?.m !== 'join'
     await pump(clock, () => kicked(a) && kicked(b), 'Cora is kicked', 100)
     await clock.advance(30_000)
@@ -210,7 +210,7 @@ describe('runners on the net', () => {
 
     await kick(b.servers as unknown as ServerCtx, room, d.node.ik, undefined, other.ok.id)
     await pump(clock, () => a.servers.sumOf(room).members[d.node.ik]?.m !== 'join', 'Dan', 100)
-    const log = await a.servers.moderationLog(room, null)
+    const log = await a.servers.modlog.moderationLog(room, null)
     const ofKick = (ik: string) => log?.events.find(e => e.t === 'kick' && e.c.to === ik)
     expect(ofKick(c.node.ik)?.c.via).toEqual({ auto: saved.ok.id })
     expect(ofKick(c.node.ik)?.auto).toBe('Honeypot')
@@ -229,12 +229,12 @@ describe('runners on the net', () => {
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
     const ch = general(a, room)
-    const mods = await a.servers.createRole(room, {
+    const mods = await a.servers.roles.createRole(room, {
       name: 'Mods',
       color: null,
       bits: CHANNELS | MESSAGES,
     })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     const run = (): ModRun => ({
       s: a.servers.sumOf(room),
       author: b.node.ik,

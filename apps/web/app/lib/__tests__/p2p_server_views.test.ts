@@ -22,16 +22,16 @@ const world = async () => {
   )
   const room = await a.servers.create('Views')
   for (const m of [b, c, d, e]) await joinWithCode(clock, a, room, m)
-  const mod = await a.servers.createRole(room, {
+  const mod = await a.servers.roles.createRole(room, {
     name: 'Moderator',
     color: 0x2e7d32,
     bits: P.Kick | PROFILES,
   })
-  await a.servers.assignRole(room, b.node.ik, mod)
-  await pump(clock, () => ((b.servers.view(room)?.perms ?? 0) & P.Kick) !== 0, 'bob may kick')
+  await a.servers.roles.assignRole(room, b.node.ik, mod)
+  await pump(clock, () => ((b.servers.views.view(room)?.perms ?? 0) & P.Kick) !== 0, 'bob may kick')
   await pump(
     clock,
-    () => b.servers.view(room)?.members.filter(m => m.m === 'join').length === 5,
+    () => b.servers.views.view(room)?.members.filter(m => m.m === 'join').length === 5,
     'bob sees everyone'
   )
   return { clock, members: [a, b, c, d, e], room, mod }
@@ -39,7 +39,7 @@ const world = async () => {
 
 const rows = (who: Member, all: Member[], room: string, roles: Record<string, string>) => {
   const name = (ik: string) => all.find(m => m.node.ik === ik)?.name ?? ik
-  return who.servers.view(room)!.members.map(({ joinedAt, via, ...m }) => ({
+  return who.servers.views.view(room)!.members.map(({ joinedAt, via, ...m }) => ({
     ...m,
     ik: name(m.ik),
     roles: m.roles.map(r => roles[r] ?? r),

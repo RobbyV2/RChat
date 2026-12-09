@@ -33,7 +33,7 @@ const rowOf = async (m: Member, room: string, body: string) =>
 const arrive = async (m: Member, room: string, wire: Wire, now: number) => {
   const v = await m.servers.check(room, wire)
   if (!v.ok) return 'malformed'
-  const ins = await m.servers.insert(room, v.id, v.wire, now)
+  const ins = await m.servers.receive.insert(room, v.id, v.wire, now)
   const servers = m.servers as unknown as {
     stored: (room: string, added: (typeof ins)[]) => Promise<void>
   }
@@ -79,8 +79,8 @@ describe('seals', () => {
     const room = await a.servers.create('Sealed')
     await joinWithCode(clock, a, room, b)
     const ch = general(a, room)
-    await a.servers.send(room, { ch, body: 'one' })
-    await a.servers.send(room, { ch, body: 'two' })
+    await a.servers.messages.send(room, { ch, body: 'one' })
+    await a.servers.messages.send(room, { ch, body: 'two' })
     await pump(clock, async () => (await rowOf(b, room, 'two')) !== undefined, 'Ben got them', 100)
     expect((await rowOf(b, room, 'one'))?.seal).toBe('pending')
     expect(await seals(a, room)).toEqual([])
@@ -108,19 +108,19 @@ describe('seals', () => {
     const room = await a.servers.create('Recovered')
     await joinWithCode(clock, a, room, b)
     const ch = general(a, room)
-    const other = await b.servers.send(room, { ch, body: 'neighbor' })
+    const other = await b.servers.messages.send(room, { ch, body: 'neighbor' })
     await pump(
       clock,
       async () => (await rowOf(a, room, 'neighbor'))?.seal === 'verified',
       'neighbor sealed'
     )
-    const keep = await a.servers.send(room, { ch, body: 'keep' })
-    const gone = await a.servers.send(room, { ch, body: 'remove' })
+    const keep = await a.servers.messages.send(room, { ch, body: 'keep' })
+    const gone = await a.servers.messages.send(room, { ch, body: 'remove' })
     const removal = await withFullStore(
       a,
       (store, row) => store === 'events' && row.type === SEAL,
       async () => {
-        const id = await a.servers.redact(room, gone)
+        const id = await a.servers.messages.redact(room, gone)
         await pump(
           clock,
           async () => !!(await b.store.db.get('events', id)),
@@ -159,7 +159,7 @@ describe('seals', () => {
       a,
       (store, row) => store === 'events' && row.type === SEAL,
       async () => {
-        await a.servers.send(room, { ch: general(a, room), body: 'waiting' })
+        await a.servers.messages.send(room, { ch: general(a, room), body: 'waiting' })
         await pump(clock, () => a.servers.storageFull, 'seal hits quota', 500)
         expect((await rowOf(a, room, 'waiting'))?.seal).toBe('pending')
       }
@@ -181,13 +181,13 @@ describe('seals', () => {
     const room = await a.servers.create('Interrupted')
     await joinWithCode(clock, a, room, b)
     const ch = general(a, room)
-    await a.servers.send(room, { ch, body: 'keep' })
-    const target = await a.servers.send(room, { ch, body: 'remove' })
+    await a.servers.messages.send(room, { ch, body: 'keep' })
+    const target = await a.servers.messages.send(room, { ch, body: 'remove' })
     await withFullStore(
       a,
       (store, row) => store === 'events' && row.vouched === true,
       async () => {
-        await a.servers.redact(room, target)
+        await a.servers.messages.redact(room, target)
         expect((await seals(a, room)).length).toBe(1)
         expect((await a.store.db.get('events', target))?.vouched).toBeUndefined()
       }
@@ -213,7 +213,7 @@ describe('seals', () => {
     const hub = new Hub()
     let a = await makeMember(hub, 'Ann', clock)
     const room = await a.servers.create('No receipt')
-    const id = await a.servers.send(room, { ch: general(a, room), body: 'unconfirmed' })
+    const id = await a.servers.messages.send(room, { ch: general(a, room), body: 'unconfirmed' })
     stopMember(a)
     await a.store.db.delete('outbox', id)
     a = await restart(hub, a, clock)
@@ -233,13 +233,13 @@ describe('seals', () => {
       a,
       store => store === 'outbox',
       async () => {
-        const result = await a.servers.send(room, { ch, body: 'uncommitted' }).catch(e => e.message)
+        const result = await a.servers.messages.send(room, { ch, body: 'uncommitted' }).catch(e => e.message)
         expect(result).toBe(STORAGE_FULL_TEXT)
       }
     )
     expect(await a.store.db.get('meta', chain)).toEqual(before)
     expect(await rowOf(a, room, 'uncommitted')).toBeUndefined()
-    await a.servers.send(room, { ch, body: 'saved' })
+    await a.servers.messages.send(room, { ch, body: 'saved' })
     await pump(
       clock,
       async () => (await rowOf(a, room, 'saved'))?.seal === 'verified',
@@ -256,10 +256,10 @@ describe('seals', () => {
     await joinWithCode(clock, a, room, b)
     limits(b).server.sealAfter = 3
     const ch = general(b, room)
-    for (const body of ['x1', 'x2', 'x3']) await b.servers.send(room, { ch, body })
+    for (const body of ['x1', 'x2', 'x3']) await b.servers.messages.send(room, { ch, body })
     await pump(clock, async () => (await seals(b, room)).length === 1, 'a seal after three', 10)
-    await b.servers.send(room, { ch, body: 'last' })
-    await b.servers.leave(room)
+    await b.servers.messages.send(room, { ch, body: 'last' })
+    await b.servers.roles.leave(room)
     expect((await seals(b, room)).length).toBe(2)
     await pump(
       clock,

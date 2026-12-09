@@ -79,7 +79,7 @@ const exchange = async (clock: ManualClock, a: Member, b: Member, room: string, 
     [b, a, 'two'],
     [a, b, 'three'],
   ] as const) {
-    await who.servers.send(room, { ch, body })
+    await who.servers.messages.send(room, { ch, body })
     await pump(clock, async () => (await bodies(other, room, ch)).includes(body), body, 300)
   }
 }

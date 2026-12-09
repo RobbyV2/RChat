@@ -152,7 +152,7 @@ const world = async () => {
   await joinWithCode(clock, a, room, c)
   const ch = general(a, room)
   const rows = async (m: Member) => (await m.servers.loadChannel(room, ch)).messages
-  const hooksOf = (m: Member) => m.servers.view(room)?.outHooks ?? []
+  const hooksOf = (m: Member) => m.servers.views.view(room)?.outHooks ?? []
   const told = (name: string) => heard.get(name) ?? []
   const hears = (name: string, type: string, what: string) =>
     pump(clock, () => told(name).some(e => e.type === type), what)
@@ -163,20 +163,20 @@ describe('outgoing webhooks between devices', () => {
   test('only who manages webhooks writes the record; the keeper hears what it sends', async () => {
     const { clock, a, b, c, room, ch, rows, hooksOf, told, hears } = await world()
     const events = ['message.created', 'message.updated', 'message.deleted', 'reaction.added']
-    expect(await refusal(b.servers.createOutHook(room, { name: 'Audit', events }))).toBe(
+    expect(await refusal(b.servers.outHooks.createOutHook(room, { name: 'Audit', events }))).toBe(
       HOOKS_CANT_TEXT
     )
     expect(
-      await refusal(a.servers.createOutHook(room, { name: 'Audit', events: [] }))
+      await refusal(a.servers.outHooks.createOutHook(room, { name: 'Audit', events: [] }))
     ).not.toBeNull()
-    const id = await a.servers.createOutHook(room, { name: 'Audit', events })
+    const id = await a.servers.outHooks.createOutHook(room, { name: 'Audit', events })
     await pump(clock, () => hooksOf(b).length === 1 && hooksOf(c).length === 1, 'all read it')
     expect(hooksOf(b)[0]).toEqual({ id, name: 'Audit', events, keeper: a.node.ik })
 
     await clock.advance(10)
-    const own = await a.servers.send(room, { ch, body: 'from the keeper' })
+    const own = await a.servers.messages.send(room, { ch, body: 'from the keeper' })
     await clock.advance(10)
-    const theirs = await b.servers.send(room, { ch, body: 'fuck from Bob' })
+    const theirs = await b.servers.messages.send(room, { ch, body: 'fuck from Bob' })
     await pump(
       clock,
       () => told('a').filter(e => e.type === 'message.created').length === 2,
@@ -191,23 +191,23 @@ describe('outgoing webhooks between devices', () => {
     expect(made[1].message?.author.display_name).toBe('Bob')
 
     await clock.advance(10)
-    await b.servers.edit(room, theirs, 'edited by Bob')
+    await b.servers.messages.edit(room, theirs, 'edited by Bob')
     await hears('a', 'message.updated', 'the edit')
     const edit = told('a').find(e => e.type === 'message.updated')!
     expect([edit.message?.id, edit.message?.content]).toEqual([theirs, 'edited by Bob'])
     expect(edit.message?.edited_at).not.toBeNull()
 
     await clock.advance(10)
-    await c.servers.react(room, theirs, '👍', true)
+    await c.servers.messages.react(room, theirs, '👍', true)
     await hears('a', 'reaction.added', 'the reaction')
     const reaction = told('a').find(e => e.type === 'reaction.added')!
     expect(reaction).toMatchObject({ message_id: theirs, channel_id: ch, emoji: '👍', count: 1 })
     expect(reaction.user?.username).toBe(c.node.ik)
     await clock.advance(10)
-    await c.servers.react(room, theirs, '👍', false)
+    await c.servers.messages.react(room, theirs, '👍', false)
 
     await clock.advance(10)
-    await b.servers.redact(room, theirs)
+    await b.servers.messages.redact(room, theirs)
     await hears('a', 'message.deleted', 'the removal')
     expect(told('a').find(e => e.type === 'message.deleted')).toMatchObject({
       channel_id: ch,
@@ -228,44 +228,44 @@ describe('outgoing webhooks between devices', () => {
     expect(hooksOf(a)[0].keeper).toBe(a.node.ik)
     for (const l of a.servers.sync.linksOf(room)) expect(l.session.strikes).toBe(0)
 
-    await a.servers.changeOutHook(room, id, { name: 'Log', events: ['member.left'] })
+    await a.servers.outHooks.changeOutHook(room, id, { name: 'Log', events: ['member.left'] })
     await pump(clock, () => hooksOf(b)[0]?.name === 'Log', 'renamed')
     const before = told('a').length
     await clock.advance(10)
-    await b.servers.send(room, { ch, body: 'not sent on' })
+    await b.servers.messages.send(room, { ch, body: 'not sent on' })
     await pump(clock, async () => (await rows(a)).some(x => x.body === 'not sent on'), 'arrived')
     expect(told('a').length).toBe(before)
-    await a.servers.changeOutHook(room, id, { remove: true })
+    await a.servers.outHooks.changeOutHook(room, id, { remove: true })
     await pump(clock, () => hooksOf(b).length === 0, 'removed')
   }, 180_000)
 
   test('a keeper who loses the right hands nothing over; a takeover moves the webhook', async () => {
     const { clock, a, b, c, room, ch, rows, hooksOf, told, hears } = await world()
-    const role = await a.servers.createRole(room, { name: 'Hooks', color: null, bits: WEBHOOKS })
-    await a.servers.assignRole(room, c.node.ik, role)
-    await pump(clock, () => c.servers.view(room)?.hooksManaged === true, 'Cora manages webhooks')
-    const id = await c.servers.createOutHook(room, { name: 'Audit', events: ['message.created'] })
+    const role = await a.servers.roles.createRole(room, { name: 'Hooks', color: null, bits: WEBHOOKS })
+    await a.servers.roles.assignRole(room, c.node.ik, role)
+    await pump(clock, () => c.servers.views.view(room)?.hooksManaged === true, 'Cora manages webhooks')
+    const id = await c.servers.outHooks.createOutHook(room, { name: 'Audit', events: ['message.created'] })
     await pump(clock, () => hooksOf(a).length === 1 && hooksOf(b).length === 1, 'all read it')
     await clock.advance(10)
-    await b.servers.send(room, { ch, body: 'first' })
+    await b.servers.messages.send(room, { ch, body: 'first' })
     await hears('c', 'message.created', 'Cora hears it')
 
-    await a.servers.revokeRole(room, c.node.ik, role)
-    await pump(clock, () => c.servers.view(room)?.hooksManaged === false, 'Cora lost the right')
+    await a.servers.roles.revokeRole(room, c.node.ik, role)
+    await pump(clock, () => c.servers.views.view(room)?.hooksManaged === false, 'Cora lost the right')
     const heardBefore = told('c').length
     await clock.advance(10)
-    await b.servers.send(room, { ch, body: 'second' })
+    await b.servers.messages.send(room, { ch, body: 'second' })
     await pump(clock, async () => (await rows(c)).some(x => x.body === 'second'), 'arrived')
     expect(told('c').length).toBe(heardBefore)
-    expect(await refusal(c.servers.changeOutHook(room, id, { remove: true }))).toBe(HOOKS_CANT_TEXT)
+    expect(await refusal(c.servers.outHooks.changeOutHook(room, id, { remove: true }))).toBe(HOOKS_CANT_TEXT)
 
-    await a.servers.changeOutHook(room, id, { takeOver: true })
+    await a.servers.outHooks.changeOutHook(room, id, { takeOver: true })
     await pump(clock, () => hooksOf(c)[0]?.keeper === a.node.ik, 'Alice keeps it now')
     const kept = { id: 1, ik: c.node.ik, room, hook: id, enabled: true }
-    expect(keepingOut(kept, c.node.ik, c.servers.view(room))).toBe('drop')
-    expect(keepingOut({ ...kept, ik: a.node.ik }, a.node.ik, a.servers.view(room))).toBe('keep')
+    expect(keepingOut(kept, c.node.ik, c.servers.views.view(room))).toBe('drop')
+    expect(keepingOut({ ...kept, ik: a.node.ik }, a.node.ik, a.servers.views.view(room))).toBe('keep')
     await clock.advance(10)
-    await b.servers.send(room, { ch, body: 'third' })
+    await b.servers.messages.send(room, { ch, body: 'third' })
     await hears('a', 'message.created', 'the new keeper hears it')
     expect(told('a').map(e => e.message?.content)).toEqual(['third'])
     expect(told('c').length).toBe(heardBefore)

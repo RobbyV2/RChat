@@ -86,9 +86,9 @@ describe('jumping to a message', () => {
     const ids: string[] = []
     for (let i = 0; i < COUNT; i += 1) {
       clock.t += 1
-      ids.push((await a.servers.send(room, { ch, body: `m${i}` })) as string)
+      ids.push((await a.servers.messages.send(room, { ch, body: `m${i}` })) as string)
     }
-    const got = await a.servers.loadAround(room, ch, ids[AT])
+    const got = await a.servers.views.loadAround(room, ch, ids[AT])
     expect(got).not.toBeNull()
     expect(bodiesOf(got!.messages)).toEqual(expected(0, AT + 1 + LOCAL.misc.jumpAfter))
     expect(got!.newer).toBe(true)
@@ -99,7 +99,7 @@ describe('jumping to a message', () => {
     })
     expect(bodiesOf(rest.messages)).toEqual(expected(AT + 1 + LOCAL.misc.jumpAfter, COUNT))
     expect(rest.more).toBe(false)
-    const end = await a.servers.loadAround(room, ch, ids[COUNT - 1])
+    const end = await a.servers.views.loadAround(room, ch, ids[COUNT - 1])
     expect(end!.newer).toBe(false)
   }, 180_000)
 })

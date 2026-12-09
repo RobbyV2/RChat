@@ -25,13 +25,13 @@ describe('the moderation log', () => {
   test('lists changes with their reasons, newest first, a page at a time, to every member', async () => {
     const { clock, a, b, room } = await two()
     const bob = b.node.ik
-    const mods = await a.servers.createRole(room, { name: 'Mods', color: null, bits: 0 }, 'helpers')
-    await a.servers.setRoleBit(room, mods, P.Kick, true, 'they kick')
-    await a.servers.setRoleBit(room, mods, P.Ban, true)
-    await a.servers.assignRole(room, bob, mods, '  trusted  ')
-    const general = a.servers.view(room)!.channels[0].id
+    const mods = await a.servers.roles.createRole(room, { name: 'Mods', color: null, bits: 0 }, 'helpers')
+    await a.servers.roles.setRoleBit(room, mods, P.Kick, true, 'they kick')
+    await a.servers.roles.setRoleBit(room, mods, P.Ban, true)
+    await a.servers.roles.assignRole(room, bob, mods, '  trusted  ')
+    const general = a.servers.views.view(room)!.channels[0].id
     await a.servers.setOverwrite(room, general, `u:${bob}`, 0, P.SendMessages, 'too loud')
-    const all = await a.servers.moderationLog(room, null)
+    const all = await a.servers.modlog.moderationLog(room, null)
     expect(all.next).toBeNull()
     expect(all.events.map(e => [e.t, e.c.reason ?? null])).toEqual([
       ['chperm', 'too loud'],
@@ -48,12 +48,12 @@ describe('the moderation log', () => {
     expect(all.events.map(e => e.aseq)).toEqual(
       [...all.events.map(e => e.aseq)].sort((x, y) => y - x)
     )
-    const first = await a.servers.moderationLog(room, null, 3)
+    const first = await a.servers.modlog.moderationLog(room, null, 3)
     expect(first.events.map(e => e.t)).toEqual(['chperm', 'assign', 'role_bits'])
     expect(first.next).toBe(first.events[2].aseq)
-    const second = await a.servers.moderationLog(room, first.next, 3)
+    const second = await a.servers.modlog.moderationLog(room, first.next, 3)
     expect(second.events.map(e => e.t)).toEqual(['role_bits', 'role_create', 'add'])
-    const third = await a.servers.moderationLog(room, second.next, 3)
+    const third = await a.servers.modlog.moderationLog(room, second.next, 3)
     expect(third.events.map(e => e.t)).toEqual(['code', 'settings', 'channel'])
     expect(third.next).toBeNull()
 
@@ -62,7 +62,7 @@ describe('the moderation log', () => {
       role: id => (id === mods ? 'Mods' : null),
       channel: id => (id === general ? '#general' : null),
       text: t => t,
-      items: permItems(a.servers.view(room)!.rules),
+      items: permItems(a.servers.views.view(room)!.rules),
     })
     expect(lines.map(l => [l.act, l.target, l.reason, l.facts])).toEqual([
       [
@@ -85,14 +85,14 @@ describe('the moderation log', () => {
 
     await pump(
       clock,
-      async () => (await b.servers.moderationLog(room, null)).events.length === all.events.length,
+      async () => (await b.servers.modlog.moderationLog(room, null)).events.length === all.events.length,
       'bob reads the same log'
     )
-    const seen = await b.servers.moderationLog(room, null)
+    const seen = await b.servers.modlog.moderationLog(room, null)
     expect(seen.events.map(e => e.id)).toEqual(all.events.map(e => e.id))
 
-    await a.servers.kick(room, bob, 'spam')
-    const after = await a.servers.moderationLog(room, null, 1)
+    await a.servers.roles.kick(room, bob, 'spam')
+    const after = await a.servers.modlog.moderationLog(room, null, 1)
     expect(after.events.map(e => [e.t, e.c.to, e.c.reason])).toEqual([['kick', bob, 'spam']])
   })
 })

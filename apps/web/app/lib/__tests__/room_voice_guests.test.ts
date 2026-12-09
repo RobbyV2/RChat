@@ -125,21 +125,21 @@ const world = async () => {
   const room = await owner.servers.create('Choir')
   await pump(clock, () => owner.servers.myMembership(room) === 'join', 'the room exists', 50)
   const me = bridge.parts.node.ik
-  await owner.servers.setVisitors(room, { publish: me })
+  await owner.servers.emitter.setVisitors(room, { publish: me })
   let reply: Record<string, unknown> | null = null
   void relay.join(await owner.servers.issueCode(room, 3_600_000)).then(r => {
     reply = r
   })
   await pump(clock, () => reply !== null, 'the bridge answered', 1_000, 60_000)
   await bridge.rooms.settled()
-  await owner.servers.setVisitors(room, { read: true, voice: true })
+  await owner.servers.emitter.setVisitors(room, { read: true, voice: true })
   await pump(clock, () => relay.rooms?.[0]?.voice === true, 'guest voice is reported')
   const ann = await member('Ann')
   await joinWithCode(clock, owner, room, ann)
   const ch = (await owner.servers.addChannel(room, 'Stage', { kind: 'voice' })) as string
   await pump(
     clock,
-    () => [ann, bridge.parts].every(m => m.servers.view(room)?.channels.some(c => c.id === ch)),
+    () => [ann, bridge.parts].every(m => m.servers.views.view(room)?.channels.some(c => c.id === ch)),
     'everyone holds the voice channel'
   )
   const media = new Map<Member, FakeMedia>()
@@ -162,7 +162,7 @@ const world = async () => {
     await pump(clock, () => got !== null, 'the bridge answered the seat', 50)
     return (got as unknown as { data: unknown }).data
   }
-  const listed = (m: Member) => (m.servers.view(room)?.voice[ch] ?? []).map(u => u.ik)
+  const listed = (m: Member) => (m.servers.views.view(room)?.voice[ch] ?? []).map(u => u.ik)
   const said = (op: string) => relay.said.filter(m => m.op === op)
   return { clock, relay, bridge, owner, ann, room, ch, me, media, seat, listed, said }
 }
@@ -233,7 +233,7 @@ describe('guests in the voice of a published room', () => {
     expect(await seat(H)).toBeNull()
     await owner.servers.setOverwrite(room, ch, 'r:everyone', 0, 0)
     await pump(clock, async () => (await seat(H)) !== null, 'the channel takes guests again')
-    await owner.servers.setVisitors(room, { voice: false })
+    await owner.servers.emitter.setVisitors(room, { voice: false })
     await pump(clock, () => !listed(ann).includes(guestVoiceName(H)), 'guest voice ended')
     expect(await seat(G)).toBeNull()
   }, 180_000)
@@ -242,16 +242,16 @@ describe('guests in the voice of a published room', () => {
     const { clock, relay, owner, ann, room, ch, seat, said } = await world()
     expect(await seat(G)).toEqual({})
     const name = guestVoiceName(G)
-    const shown = (m: Member) => m.servers.view(room)?.voice[ch]?.find(u => u.ik === name)
+    const shown = (m: Member) => m.servers.views.view(room)?.voice[ch]?.find(u => u.ik === name)
     await pump(clock, () => shown(ann) !== undefined, 'Ann hears of the guest')
     expect(shown(ann)?.silenced).toBeUndefined()
-    expect(await refusal(ann.servers.muteVoiceGuest(room, G, true))).toBe(
+    expect(await refusal(ann.servers.guestMods.muteVoiceGuest(room, G, true))).toBe(
       'Needs the Timeout members permission'
     )
-    expect(await refusal(ann.servers.disconnectVoiceGuest(room, G))).toBe(
+    expect(await refusal(ann.servers.guestMods.disconnectVoiceGuest(room, G))).toBe(
       'Needs the Kick permission'
     )
-    await owner.servers.muteVoiceGuest(room, G, true)
+    await owner.servers.guestMods.muteVoiceGuest(room, G, true)
     await pump(clock, () => shown(ann)?.silenced === true, 'nobody plays the guest')
     expect(shown(ann)?.hushed).toBe(true)
     await pump(
@@ -259,9 +259,9 @@ describe('guests in the voice of a published room', () => {
       () => said('voiced').some(m => (m.guests as { g: string; muted?: number }[])[0]?.muted),
       'the mute is reported'
     )
-    await owner.servers.muteVoiceGuest(room, G, false)
+    await owner.servers.guestMods.muteVoiceGuest(room, G, false)
     await pump(clock, () => shown(ann)?.silenced === undefined, 'the guest is heard again')
-    await owner.servers.disconnectVoiceGuest(room, G)
+    await owner.servers.guestMods.disconnectVoiceGuest(room, G)
     await pump(clock, () => shown(ann) === undefined, 'the guest is out')
     await pump(
       clock,

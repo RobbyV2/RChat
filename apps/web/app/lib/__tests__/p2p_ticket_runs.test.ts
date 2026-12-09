@@ -33,8 +33,8 @@ describe('tickets on the net', () => {
     const c = await makeMember(hub, 'Cora', clock)
     const room = await a.servers.create('Guild')
     for (const m of [b, c]) await joinWithCode(clock, a, room, m)
-    const helpers = await a.servers.createRole(room, { name: 'Helpers', color: null, bits: 0 })
-    const support = await a.servers.createCategory(room, 'Support')
+    const helpers = await a.servers.roles.createRole(room, { name: 'Helpers', color: null, bits: 0 })
+    const support = await a.servers.categories.createCategory(room, 'Support')
     const ch = general(a, room)
     const automations = p2pAutomations(a.servers, room)
     const ids: string[] = []
@@ -76,7 +76,7 @@ describe('tickets on the net', () => {
     const faq = await a.servers.addChannelIn(room, 'faq', support)
     await pump(
       clock,
-      async () => (await c.servers.docsOf(room)).autos.length === 2,
+      async () => (await c.servers.docs.roomDocs(room)).autos.length === 2,
       'Cora has the docs',
       1_000
     )
@@ -91,7 +91,7 @@ describe('tickets on the net', () => {
       body: 'not a ticket',
       auto: { via: desk, slot: `${desk}:ticket:${c.node.ik}:forged` },
     })
-    await c.servers.send(room, { ch, body: 'panel please' })
+    await c.servers.messages.send(room, { ch, body: 'panel please' })
     const posts = async (m: Member, at: string) =>
       (await m.servers.loadChannel(room, at, { limit: 10_000 })).messages.filter(x => !x.system)
     const panel = async () => (await posts(c, ch)).find(x => x.body === 'Need help?')
@@ -121,27 +121,27 @@ describe('tickets on the net', () => {
     expect(canView(facts, c.node.ik, ticket)).toBe(true)
     expect(canView(facts, b.node.ik, ticket)).toBe(false)
     const sees = (m: Member) => canView(chanFactsOf(a.servers.sumOf(room)), m.node.ik, ticket)
-    const listed = async () => (await a.servers.tickets(room)).map(t => [t.number, t.status])
+    const listed = async () => (await a.servers.tickets.roomTickets(room)).map(t => [t.number, t.status])
     expect(await listed()).toEqual([[1, 'open']])
 
-    await a.servers.ticketDo(room, ticket, { kind: 'add', who: b.node.ik })
+    await a.servers.tickets.ticketDo(room, ticket, { kind: 'add', who: b.node.ik })
     await pump(clock, async () => sees(b), 'Bob is added', 1_000)
-    await a.servers.ticketDo(room, ticket, { kind: 'remove', who: b.node.ik })
+    await a.servers.tickets.ticketDo(room, ticket, { kind: 'remove', who: b.node.ik })
     await pump(clock, async () => !sees(b), 'and removed', 1_000)
-    const refused = await a.servers.ticketDo(room, ticket, { kind: 'remove', who: c.node.ik }).then(
+    const refused = await a.servers.tickets.ticketDo(room, ticket, { kind: 'remove', who: c.node.ik }).then(
       () => '',
       (e: unknown) => String(e)
     )
     expect(refused).toContain("That is the ticket's opener")
-    await a.servers.ticketDo(room, ticket, { kind: 'close' })
+    await a.servers.tickets.ticketDo(room, ticket, { kind: 'close' })
     await pump(clock, async () => !sees(c), 'closing shuts the opener out', 1_000)
     expect(channelOf(a.servers.sumOf(room), ticket)?.name).toBe('closed-ticket-0001')
     expect(await listed()).toEqual([[1, 'closed']])
-    await a.servers.ticketDo(room, ticket, { kind: 'reopen' })
+    await a.servers.tickets.ticketDo(room, ticket, { kind: 'reopen' })
     await pump(clock, async () => sees(c), 'reopening lets them back', 1_000)
     expect(channelOf(a.servers.sumOf(room), ticket)?.name).toBe('ticket-0001')
 
-    await a.servers.assignRole(room, b.node.ik, helpers)
+    await a.servers.roles.assignRole(room, b.node.ik, helpers)
     await pump(
       clock,
       async () => canView(chanFactsOf(a.servers.sumOf(room)), b.node.ik, ticket),

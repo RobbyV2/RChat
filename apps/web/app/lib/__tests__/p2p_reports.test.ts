@@ -70,7 +70,7 @@ describe('reports in a room', () => {
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
     const ch = general(c, room)
-    await c.servers.send(room, { ch, body: 'buy cheap pills' })
+    await c.servers.messages.send(room, { ch, body: 'buy cheap pills' })
     let id = ''
     await pump(
       clock,
@@ -88,17 +88,17 @@ describe('reports in a room', () => {
       async () => (await a.servers.loadChannel(room, ch)).messages.some(x => x.id === id),
       'Alice has it too'
     )
-    expect(await b.servers.report(room, { kind: 'message', id, ch }, 'spam', 'again')).toBe(1)
-    const kept = await a.servers.reports(room)
+    expect(await b.servers.reports.report(room, { kind: 'message', id, ch }, 'spam', 'again')).toBe(1)
+    const kept = await a.servers.reports.reportsOf(room)
     expect(kept.map(r => [r.from, r.form, r.reason, r.note, r.status])).toEqual([
       [b.node.ik, 'message', 'spam', 'again', 'open'],
     ])
     expect(kept[0].ev?.ev.a).toBe(c.node.ik)
-    expect(await b.servers.reports(room)).toEqual([])
-    await a.servers.setReportStatus(kept[0].id, 'resolved')
-    expect((await a.servers.reports(room))[0].status).toBe('resolved')
+    expect(await b.servers.reports.reportsOf(room)).toEqual([])
+    await a.servers.reports.setReportStatus(kept[0].id, 'resolved')
+    expect((await a.servers.reports.reportsOf(room))[0].status).toBe('resolved')
     expect(
-      await refusal(b.servers.report(room, { kind: 'member', ik: b.node.ik }, 'spam', ''))
+      await refusal(b.servers.reports.report(room, { kind: 'member', ik: b.node.ik }, 'spam', ''))
     ).toBe("You can't report yourself")
   }, 120_000)
 
@@ -113,12 +113,12 @@ describe('reports in a room', () => {
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
     const about = { kind: 'member' as const, ik: c.node.ik }
-    for (let i = 0; i < 10; i++) expect(await b.servers.report(room, about, 'spam', '')).toBe(1)
-    expect(await b.servers.report(room, about, 'spam', '')).toBe(0)
-    const kept = await a.servers.reports(room)
+    for (let i = 0; i < 10; i++) expect(await b.servers.reports.report(room, about, 'spam', '')).toBe(1)
+    expect(await b.servers.reports.report(room, about, 'spam', '')).toBe(0)
+    const kept = await a.servers.reports.reportsOf(room)
     expect(kept.length).toBe(10)
-    await a.servers.setReportStatus(kept[0].id, 'dismissed')
-    expect(await b.servers.report(room, about, 'spam', '')).toBe(1)
+    await a.servers.reports.setReportStatus(kept[0].id, 'dismissed')
+    expect(await b.servers.reports.report(room, about, 'spam', '')).toBe(1)
   }, 120_000)
 
   test('a report nobody online takes waits, and goes to the owner once they are back', async () => {
@@ -130,14 +130,14 @@ describe('reports in a room', () => {
     const room = await a.servers.create('Club')
     await joinWithCode(clock, a, room, b)
     stopMember(a)
-    expect(await b.servers.report(room, { kind: 'member', ik: a.node.ik }, 'other', '')).toBe(0)
-    expect(await b.servers.queuedReports(room)).toBe(1)
+    expect(await b.servers.reports.report(room, { kind: 'member', ik: a.node.ik }, 'other', '')).toBe(0)
+    expect(await b.servers.reports.queued(room)).toBe(1)
     const back = await restart(hub, a, clock)
     await pump(
       clock,
-      async () => (await back.servers.reports(room)).length === 1,
+      async () => (await back.servers.reports.reportsOf(room)).length === 1,
       'Alice has the report'
     )
-    await pump(clock, async () => (await b.servers.queuedReports(room)) === 0, 'Bob sent it')
+    await pump(clock, async () => (await b.servers.reports.queued(room)) === 0, 'Bob sent it')
   }, 120_000)
 })

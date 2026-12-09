@@ -45,7 +45,7 @@ describe('summary cache by member', () => {
     expect(back && sameSummary(back, a.servers.sumOf(room))).toBe(true)
     // Bob changes his name in the server: one member's entry.
     const keys = await written(async () => {
-      await b.servers.setRoomProfile(room, { bio: 'hello' })
+      await b.servers.storage.setRoomProfile(room, { bio: 'hello' })
       await pump(
         clock,
         () => a.servers.sumOf(room).members[b.node.ik]?.profile?.bio === 'hello',

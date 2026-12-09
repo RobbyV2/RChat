@@ -354,14 +354,14 @@ export async function transfer(cx: ServerCtx, room: string, to: string) {
   )
     throw new ServerError(CANT_TEXT)
   if (upgrade) {
-    const g = await cx.successorOf(room)
+    const g = await successorOf(cx, room)
     await cx.emit(room, 'upgrade', () => ({ g, sigs: {} }))
     return
   }
-  const ses = await cx.sessionTo(room, to)
+  const ses = await sessionTo(cx, room, to)
   if (!ses) throw new ServerError('They must be online to take it')
   const reply = await cx.request(ses, { t: 'gxfer', room }, cx.local.server.coOwnerMs)
-  const g = cx.successorOk(room, reply?.g, to)
+  const g = successorOk(cx, room, reply?.g, to)
   if (!g) throw new ServerError("They didn't take the transfer")
   const sigs: Record<string, unknown> = {}
   // Co-owners who never joined or have left may not hold the server: its genesis goes along.
@@ -371,7 +371,7 @@ export async function transfer(cx: ServerCtx, room: string, to: string) {
     if (o === cx.me) continue
     // A co-owner who is a member is dialed for the room; one who left only as a contact.
     const os =
-      membershipOf(s, o) === 'join' ? await cx.sessionTo(room, o) : cx.deps.node.readySessions(o)[0]
+      membershipOf(s, o) === 'join' ? await sessionTo(cx, room, o) : cx.deps.node.readySessions(o)[0]
     const r = os
       ? await cx.request(os, { t: 'gcosign', room, g, genesis }, cx.local.server.coOwnerMs)
       : null
@@ -404,7 +404,7 @@ export async function successors(cx: ServerCtx, room: string) {
   const out: { id: string; owner: string; by: string; g: WireV2 }[] = []
   for (const id of cx.sumOf(room).upgrades ?? []) {
     const up = await cx.db.get('events', id)
-    const g = up ? cx.successorOk(room, (serverWire(up).c as { g?: unknown } | null)?.g) : null
+    const g = up ? successorOk(cx, room, (serverWire(up).c as { g?: unknown } | null)?.g) : null
     const v = g ? validate2(g, null) : null
     if (up && g && v?.ok) out.push({ id: v.id, owner: g.ev.a, by: up.sender, g })
   }
@@ -449,7 +449,7 @@ export function onTransfer(cx: ServerCtx, m: Message, s: Session, kind: 'take' |
           ) as string[])
         : []
   if (!owners.includes(from) || from === cx.me) return answer(false)
-  const g = kind === 'cosign' ? cx.successorOk(room, m.g) : null
+  const g = kind === 'cosign' ? successorOk(cx, room, m.g) : null
   if (kind === 'take' && cx.myMembership(room) !== 'join') return answer(false)
   if (kind === 'cosign' && (!g || !owners.includes(cx.me))) return answer(false)
   const key = `${kind}\n${from}\n${room}`
@@ -485,7 +485,7 @@ export async function answerTransfer(cx: ServerCtx, key: string, yes: boolean) {
   if (!yes || !author) return send(false)
   if (a.kind === 'cosign' && a.g)
     return send(true, { sig: signUpgrade(author.ik, a.room, a.g, a.rules) })
-  send(true, { g: await cx.successorOf(a.room) })
+  send(true, { g: await successorOf(cx, a.room) })
 }
 
 // The genesis of a new copy of `room` that we own, with the room's name and what @everyone may
@@ -535,8 +535,8 @@ export async function follow(cx: ServerCtx, room: string) {
     if (s.upgrades.length !== 1 || !r || r.next || cx.myMembership(room) !== 'join') return
     const up = await cx.db.get('events', s.upgrades[0])
     if (!up) return
-    const g = cx.successorOk(room, (serverWire(up).c as { g?: unknown } | null)?.g)
-    if (g) await cx.followTo(room, g)
+    const g = successorOk(cx, room, (serverWire(up).c as { g?: unknown } | null)?.g)
+    if (g) await followTo(cx, room, g)
   } finally {
     xferPart(rt).following = false
   }
@@ -545,7 +545,7 @@ export async function follow(cx: ServerCtx, room: string) {
 // Follows `room` to the new copy whose genesis is `g` (also the user's choice when disputed).
 export async function followTo(cx: ServerCtx, room: string, g: WireV2) {
   const v = validate2(g, null)
-  if (!v.ok || !cx.successorOk(room, g)) return
+  if (!v.ok || !successorOk(cx, room, g)) return
   const next = v.id
   await cx.updateRoom(room, cur => ({ ...cur, next }))
   const now = cx.clock.now()
@@ -571,7 +571,7 @@ export async function followTo(cx: ServerCtx, room: string, g: WireV2) {
       if (await cx.db.get('events', next)) return
       await cx.withDevice(keyId((await cx.author()).dk.pk), () => cx.take(next, next, v.wire, now))
     })
-    void cx.carryOver(next).catch(() => {})
+    void carryOver(cx, next).catch(() => {})
   } else {
     syncPart(cx.ensureRt(next)).joinPosted = false
     cx.prefer(next, g.ev.a)
@@ -635,21 +635,21 @@ export async function carryOver(cx: ServerCtx, to: string) {
   try {
     const from = carry.from
     await cx.ensureRt(from).loading
-    const up = carry.up ?? (await cx.upgradeOf(from, to))
-    const s = up ? await cx.carriedOf(from, up) : null
+    const up = carry.up ?? (await upgradeOf(cx, from, to))
+    const s = up ? await carriedOf(cx, from, up) : null
     if (up && s) xferPart(rt).carryTries = 0
     if (!up || !s) {
       if (cx.started && !cx.rooms.has(from))
         return await save({ state: 'failed', why: OLD_GONE_TEXT })
       // The old copy isn't loaded here yet: again in a moment (for an hour; then on a change).
       if ((xferPart(rt).carryTries = (rt.carryTries ?? 0) + 1) <= cx.local.server.carryTries)
-        cx.clock.set(() => void cx.carryOver(to).catch(() => {}), cx.local.server.carryRetryMs)
+        cx.clock.set(() => void carryOver(cx, to).catch(() => {}), cx.local.server.carryRetryMs)
       return carry.state === 'waiting' && carry.why === SYNC_TEXT
         ? undefined
         : await save({ state: 'waiting', why: SYNC_TEXT })
     }
     await save({ state: 'running', up })
-    if (!carry.chunks) await save({ chunks: await cx.migrateChunks(from, s) })
+    if (!carry.chunks) await save({ chunks: await migrateChunks(cx, from, s) })
     const cur = () => cx.sumOf(to)
     const steps: [string, () => Promise<unknown>][] = []
     for (const [n, chunk] of (carry.chunks ?? []).entries())
@@ -840,12 +840,12 @@ export async function carryOver(cx: ServerCtx, to: string) {
     ])
     for (const [key, step] of steps) {
       if (carry.done?.includes(key)) continue
-      const why = await cx.untilAllowed(to, step, w => save({ state: 'waiting', why: w }))
+      const why = await untilAllowed(cx, to, step, w => save({ state: 'waiting', why: w }))
       if (why !== null) return await save({ state: 'failed', why })
       await save({ state: 'running', done: [...(carry.done ?? []), key] })
     }
     await save({ state: 'done' })
-    await cx.carryRoles(to)
+    await carryRoles(cx, to)
   } finally {
     xferPart(rt).carrying = false
   }
@@ -854,14 +854,14 @@ export async function carryOver(cx: ServerCtx, to: string) {
 // Tries the carry-over again (after it stopped on an error).
 export function retryCarry(cx: ServerCtx, room: string) {
   const r = cx.rooms.get(room)
-  if (r?.carry && r.carry.state === 'failed') void cx.carryOver(room).catch(() => {})
+  if (r?.carry && r.carry.state === 'failed') void carryOver(cx, room).catch(() => {})
 }
 
 // The upgrade of `from` that names the new copy `to`.
 export async function upgradeOf(cx: ServerCtx, from: string, to: string) {
   for (const id of cx.sumOf(from).upgrades ?? []) {
     const up = await cx.db.get('events', id)
-    const g = up ? cx.successorOk(from, (serverWire(up).c as { g?: unknown } | null)?.g) : null
+    const g = up ? successorOk(cx, from, (serverWire(up).c as { g?: unknown } | null)?.g) : null
     const v = g ? validate2(g, null) : null
     if (v?.ok && v.id === to) return id
   }
@@ -909,7 +909,7 @@ export async function migrateChunks(cx: ServerCtx, from: string, s: Carried) {
 export async function migratedOf(cx: ServerCtx, room: string): Promise<Migrated | null> {
   const rt = cx.ensureRt(room)
   if (rt.migrated !== undefined) return rt.migrated
-  const out = await cx.readMigrated(room)
+  const out = await readMigrated(cx, room)
   xferPart(rt).migrated = out
   return out
 }
@@ -990,7 +990,7 @@ export function ackCarry(cx: ServerCtx, room: string, rt: Rt) {
   const later = (ms: number) =>
     (x.carryAckLater ??= cx.clock.set(() => {
       x.carryAckLater = undefined
-      cx.ackCarry(room, rt)
+      ackCarry(cx, room, rt)
     }, ms))
   // Too soon after the last one: later, as the owner may be waiting for it (nothing new comes).
   const gap = lim.carryAckGapMs
@@ -1021,13 +1021,13 @@ export async function checkMigrated(cx: ServerCtx, room: string, prev: string, t
   const rt = cx.ensureRt(room)
   // Done and compared: nothing here changes any more.
   if (rt.migrateChecked) return
-  const m = await cx.migratedOf(room)
+  const m = await migratedOf(cx, room)
   xferPart(rt).carryDone = m?.done ?? false
   if (!cx.rooms.has(prev)) return
   await cx.ensureRt(prev).loading
-  const up = rt.upgrade ?? (await cx.upgradeOf(prev, room))
+  const up = rt.upgrade ?? (await upgradeOf(cx, prev, room))
   if (up) xferPart(rt).upgrade = up
-  const at = up ? await cx.carriedOf(prev, up) : null
+  const at = up ? await carriedOf(cx, prev, up) : null
   if (!at) {
     // The old copy isn't loaded here yet: again in a moment (for a minute).
     if (!rt.checkLater && tries < cx.local.server.checkTries)
@@ -1113,7 +1113,7 @@ export async function carryRoles(cx: ServerCtx, room: string) {
   try {
     do {
       xferPart(rt).giveAgain = false
-      await cx.giveRoles(room)
+      await giveRoles(cx, room)
     } while (rt.giveAgain)
   } finally {
     xferPart(rt).givingRoles = false
@@ -1123,7 +1123,7 @@ export async function carryRoles(cx: ServerCtx, room: string) {
 export async function giveRoles(cx: ServerCtx, room: string) {
   const c = cx.rooms.get(room)?.carry
   if (!c?.up || cx.sumOf(room).owners[0] !== cx.me) return
-  const old = await cx.carriedOf(c.from, c.up)
+  const old = await carriedOf(cx, c.from, c.up)
   if (!old) return
   const given = new Set(c.given ?? [])
   // What the old copy says now: a role taken away concurrently with the transfer isn't given

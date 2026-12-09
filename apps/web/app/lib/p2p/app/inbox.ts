@@ -133,7 +133,7 @@ export function createInboxPart(
     }
     const chat = useP2p.getState().chat
     if (chat?.room !== room || (chat.ch ?? null) !== ch) return
-    const root = ch === null ? null : await state.servers?.threadOf(id).catch(() => null)
+    const root = ch === null ? null : await state.servers?.messages.threadOf(id).catch(() => null)
     if (root) {
       await parts.dms.p2pDm.jumpTo(root)
       await parts.servers.p2pThread.open(root, id)
@@ -204,8 +204,8 @@ export function createInboxPart(
         ? peer && (await viewOf(s.db, room, [rec], me, peer, state.limits.dag.walk))
         : (
             await (rec.thread
-              ? state.servers?.loadThreadAround(room, rec.thread, event)
-              : state.servers?.loadAround(room, ch, event))
+              ? state.servers?.views.loadThreadAround(room, rec.thread, event)
+              : state.servers?.views.loadAround(room, ch, event))
           )?.messages
     const row = rows && rows.find(m => m.id === event)
     return row && readable() && messageActs(row, false, row.sender === me).forward ? row : undefined
@@ -257,7 +257,7 @@ export function createInboxPart(
     // An empty title marks a verified root without retaining message text for ordinary links.
     const root = rec.thread ? {} : { threadTitle: '' }
     if (!rec.thread && titled && ch && state.servers) {
-      const page = await state.servers.loadAround(rec.room, ch, ev).catch(() => null)
+      const page = await state.servers.views.loadAround(rec.room, ch, ev).catch(() => null)
       const row = page?.messages.find(m => m.id === ev)
       if (
         !row ||

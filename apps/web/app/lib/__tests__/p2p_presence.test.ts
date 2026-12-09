@@ -152,7 +152,7 @@ describe('presence frames between members', () => {
     const [ik, age, hops, n, dk, sig] = (fromA[0].on as Signed[])[0]
     expect([ik, age, hops]).toEqual([a.node.ik, 0, 0])
     expect(verifyTagged(dk, PRESENCE_TAG, presenceBody(room, ik, n), sig)).toBe(true)
-    expect(b.servers.view(room)?.members.every(m => m.online)).toBe(true)
+    expect(b.servers.views.view(room)?.members.every(m => m.online)).toBe(true)
   }, 60_000)
 
   test('an older member gets the one-hop report, with no strike', async () => {

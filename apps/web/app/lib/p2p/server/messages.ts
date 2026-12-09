@@ -1,5 +1,8 @@
 import { lessChannelPings } from '../inbox'
 import { expired } from '../disappear'
+import * as serve from './serve'
+import * as rolesOps from './roles'
+import * as views from './views'
 import { prevField, shownPreviews, type SenderPreview } from '../sender_previews'
 import { peerPoll, preparePoll, checkPollAction, effectBody, type PollAction } from '../polls'
 import type { PollReq } from '../../api/gen'
@@ -152,7 +155,7 @@ export function content(
     if (t === 'edit' && previewHidden(c) === undefined) {
       const edit = switches.on('edits')
       if (isOff(edit)) {
-        const target = await cx.message(room, String(c.target))
+        const target = await message(cx, room, String(c.target))
         const [row] = await cx.rows(room, [target])
         if (!row || c.body !== row.body) throw new ServerError(`${offText(edit.key, edit.at)}.`)
       }
@@ -195,7 +198,7 @@ export function content(
       if (!fitted) throw new ServerError(TOO_BIG_TEXT)
       body = fitted
       // A bridge keeps the pace of each guest it posts for on its own.
-      const wait = c.g === undefined ? await cx.slowLeft(room, ch) : 0
+      const wait = c.g === undefined ? await rolesOps.slowLeft(cx, room, ch) : 0
       if (wait > 0) throw new SlowModeError(wait)
     }
     return cx.emitNow(
@@ -237,7 +240,7 @@ export async function send(
     ...(poll ? { poll: poll.def } : {}),
   }
   const F = chanFactsOf(cx.sumOf(room))
-  const root = msg.thread ? await cx.threadRoot(room, msg.thread, msg.ch) : undefined
+  const root = msg.thread ? await threadRoot(cx, room, msg.thread, msg.ch) : undefined
   if (msg.thread) {
     // From rules 5 the first reply of a thread needs Start threads.
     if (
@@ -270,8 +273,7 @@ export async function send(
     const mentions =
       msg.post || msg.guest || msg.auto
         ? []
-        : cx
-            .mentionables(room)
+        : mentionables(cx, room)
             .filter(m => mentionsIn(content.body, m.names))
             .map(m => m.ik)
             .slice(0, EV.mentions)
@@ -342,7 +344,7 @@ export async function edit(
   alts?: Record<string, string>,
   emb?: RichEmbed[]
 ) {
-  const r = await cx.message(room, target)
+  const r = await message(cx, room, target)
   const source = serverWire(r).c as MsgContent | null
   if (r.sender !== cx.me || source?.fwd || (source?.poll && peerPoll(r, [], cx.me, cx.clock.now())))
     throw new ServerError("You can't edit this message")
@@ -371,7 +373,7 @@ async function removable(cx: ServerCtx, room: string, target: string) {
 
 async function removablePreview(cx: ServerCtx, room: string, target: string) {
   const r = await removable(cx, room, target)
-  if (r.type !== 'msg' || !r.chan || !cx.canViewCh(room, r.chan))
+  if (r.type !== 'msg' || !r.chan || !views.canViewCh(cx, room, r.chan))
     throw new ServerError('Message not found')
   if (
     r.sender !== cx.me &&
@@ -462,11 +464,11 @@ export async function react(
 // Sets the publication of a visible top-level message at the current signed room position.
 export async function publish(cx: ServerCtx, room: string, target: string, on: boolean) {
   return cx.locked(room, async () => {
-    const raw = await cx.message(room, target)
+    const raw = await message(cx, room, target)
     if (raw.disappearAt !== undefined)
       throw new ServerError('Disappearing messages cannot be published.')
     const ch = raw.chan
-    if (!ch || !cx.canViewCh(room, ch) || raw.thread)
+    if (!ch || !views.canViewCh(cx, room, ch) || raw.thread)
       throw new ServerError('Choose a top-level channel message.')
     const [row] = await cx.rows(room, [raw])
     if (!row || row.unavailable || row.archived || row.removed || row.slowHidden)
@@ -516,12 +518,12 @@ export async function publish(cx: ServerCtx, room: string, target: string, on: b
 // Manage messages up to rules 4 and Pin messages in the channel from rules 5 (owners have
 // both), top-level messages only, at most `dm.pinsMax` per channel.
 export async function pin(cx: ServerCtx, room: string, target: string, on: boolean, via?: string) {
-  const r = await cx.message(room, target)
+  const r = await message(cx, room, target)
   if (!mayPin(chanFactsOf(cx.sumOf(room)), cx.me, r.chan ?? '')) throw new ServerError(PIN_TEXT)
   if (r.chan) requireHeld(cx, room, r.chan, 'pin', { target, on, ch: r.chan })
   if (await cx.rootOf(r)) throw new ServerError(PIN_THREAD_TEXT)
   if (on && r.chan) {
-    const pins = await cx.loadPins(room, r.chan)
+    const pins = await views.loadPins(cx, room, r.chan)
     const max = cx.local.dm.pinsMax
     if (pins.length >= max) throw new ServerError(`You can pin up to ${max} messages`)
   }
@@ -536,7 +538,7 @@ export async function retry(cx: ServerCtx, room: string, id: string) {
   if (!v.ok) throw new DmError("This message can't be sent. Delete it instead.")
   await cx.db.put('outbox', { ...o, failed: false })
   const w = serverWire(r)
-  if (w.ev.L === 'c') await cx.fillViews(room, typeof w.c?.ch === 'string' ? w.c.ch : '')
+  if (w.ev.L === 'c') await serve.fillViews(cx, room, typeof w.c?.ch === 'string' ? w.c.ch : '')
   cx.sync.resend(room, id, r.wire, r.disappearAt)
   cx.changed(room)
 }
@@ -591,9 +593,9 @@ export async function readChannel(
   room: string,
   ch: string,
   pings: readonly { id: string; thread: string }[],
-  counts: Readonly<Record<string, number>> = cx.threadCounts(room, ch)
+  counts: Readonly<Record<string, number>> = threadCounts(cx, room, ch)
 ) {
-  const live = await cx.livePings(room, pings)
+  const live = await livePings(cx, room, pings)
   await cx.markRead(room, ch, deadCounts(counts, pings, live))
   return pings.filter(p => !live.has(p.id)).map(p => p.id)
 }
@@ -657,11 +659,11 @@ export function loadOlder(cx: ServerCtx, room: string) {
 // Bind changes to the signed message under the same room lock as sends and role updates.
 export function pollAction(cx: ServerCtx, room: string, target: string, action: PollAction) {
   return cx.locked(room, async () => {
-    const r = await cx.message(room, target)
+    const r = await message(cx, room, target)
     const ch = r.chan
     const sum = cx.sumOf(room)
     const F = chanFactsOf(sum)
-    if (!ch || !canView(F, cx.me, ch) || !cx.canViewCh(room, ch))
+    if (!ch || !canView(F, cx.me, ch) || !views.canViewCh(cx, room, ch))
       throw new ServerError('Poll not found')
     const now = cx.clock.now()
     if ((sum.members[cx.me]?.timeoutUntil ?? 0) > now)

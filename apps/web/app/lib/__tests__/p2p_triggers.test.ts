@@ -255,8 +255,8 @@ describe('the runners of a P2P server', () => {
     const room = await a.servers.create('Guild')
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
-    const mods = await a.servers.createRole(room, { name: 'Mods', color: 0x2e7d32, bits: ROLES })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    const mods = await a.servers.roles.createRole(room, { name: 'Mods', color: 0x2e7d32, bits: ROLES })
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     bobRuns = consent(NO_RUNS, room, a.node.ik)
     const saved = await p2pAutomations(a.servers, room).create(
       doc({ type: 'message_sent' }, [{ type: 'keywords', list: ['spam'] }])
@@ -268,14 +268,14 @@ describe('the runners of a P2P server', () => {
       async () =>
         sees(a, b) &&
         sees(b, a) &&
-        (await b.servers.docsOf(room)).autos.length === 1 &&
+        (await b.servers.docs.roomDocs(room)).autos.length === 1 &&
         b.servers.sumOf(room).members[b.node.ik]?.roles.includes(mods) === true,
       'Alice and Bob see each other and the doc',
       1_000
     )
     const ch = general(c, room)
-    await c.servers.send(room, { ch, body: 'hello there' })
-    await c.servers.send(room, { ch, body: 'buy spam here' })
+    await c.servers.messages.send(room, { ch, body: 'hello there' })
+    await c.servers.messages.send(room, { ch, body: 'buy spam here' })
     await pump(clock, () => ran.length > 0, 'a device carries it out', 100)
     const id = 'ok' in saved ? saved.ok.id : ''
     const event = `${ran[0].ran.event}\n${id}`

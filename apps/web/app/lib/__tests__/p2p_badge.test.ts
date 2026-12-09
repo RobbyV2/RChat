@@ -634,12 +634,12 @@ describe('badges in P2P server member events', () => {
         .map(e => (e.wire.c as { binding?: string }).binding ?? null)
     expect(await posted()).toEqual([null])
     // Nothing to post while the badge is off.
-    await a.servers.refreshBadge()
+    await a.servers.storage.refreshBadge()
     expect(await posted()).toEqual([null])
     const first = await issue(key, a.node.ik, clock.now())
     await a.node.setBadge(own(first, a.node.ik, clock.now()))
     const updated = a.node.profile.updated
-    await a.servers.refreshBadge()
+    await a.servers.storage.refreshBadge()
     expect(await posted()).toEqual([null, first])
     // The profile is signed again with it.
     expect(a.node.profile.updated).toBeGreaterThan(updated)
@@ -647,14 +647,14 @@ describe('badges in P2P server member events', () => {
     await jump(clock, DAY)
     await a.node.setBadge(own(await issue(key, a.node.ik, clock.now()), a.node.ik, clock.now()))
     const kept = a.node.profile.updated
-    await a.servers.refreshBadge()
+    await a.servers.storage.refreshBadge()
     expect((await posted()).length).toBe(2)
     expect(a.node.profile.updated).toBe(kept)
     // Four days in: half its life is gone, the renewed one goes out.
     await jump(clock, 3 * DAY)
     const later = await issue(key, a.node.ik, clock.now())
     await a.node.setBadge(own(later, a.node.ik, clock.now()))
-    await a.servers.refreshBadge()
+    await a.servers.storage.refreshBadge()
     expect((await posted())[2]).toBe(later)
     // Turned off: nothing is posted (the last one stays until it expires).
     await a.node.setBadge({
@@ -663,7 +663,7 @@ describe('badges in P2P server member events', () => {
       token: null,
     })
     await jump(clock, 5 * DAY)
-    await a.servers.refreshBadge()
+    await a.servers.storage.refreshBadge()
     expect((await posted()).length).toBe(3)
   }, 60_000)
 })

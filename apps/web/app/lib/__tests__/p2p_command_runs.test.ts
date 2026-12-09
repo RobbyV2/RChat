@@ -29,7 +29,7 @@ describe('commands on the net', () => {
     const c = await makeMember(hub, 'Cora', clock)
     const room = await a.servers.create('Guild')
     for (const m of [b, c]) await joinWithCode(clock, a, room, m)
-    const fans = await a.servers.createRole(room, { name: 'Fans', color: null, bits: 0 })
+    const fans = await a.servers.roles.createRole(room, { name: 'Fans', color: null, bits: 0 })
     const ch = general(a, room)
     const automations = p2pAutomations(a.servers, room)
     for (const doc of [
@@ -68,11 +68,11 @@ describe('commands on the net', () => {
     }
     await pump(
       clock,
-      async () => (await c.servers.docsOf(room)).autos.length === 2,
+      async () => (await c.servers.docs.roomDocs(room)).autos.length === 2,
       'Cora has the docs',
       1_000
     )
-    expect((await c.servers.commands(room)).map(x => [x.name, x.args.map(d => d.kind)])).toEqual([
+    expect((await c.servers.commandRuns.roomCommands(room)).map(x => [x.name, x.args.map(d => d.kind)])).toEqual([
       ['team', ['choice']],
       ['thanks', ['member']],
     ])

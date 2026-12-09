@@ -214,18 +214,18 @@ describe('the P2P ping log against real conversations', () => {
     const ch = general(a, room)
     await joinWithCode(clock, a, room, b)
     const { log } = logOf(b)
-    await a.servers.send(room, { ch, body: 'hey @Bob' })
-    await a.servers.send(room, { ch, body: 'again @Bob' })
-    await pump(clock, () => b.servers.view(room)?.chans[ch]?.pings === 2, 'b pinged')
+    await a.servers.messages.send(room, { ch, body: 'hey @Bob' })
+    await a.servers.messages.send(room, { ch, body: 'again @Bob' })
+    await pump(clock, () => b.servers.views.view(room)?.chans[ch]?.pings === 2, 'b pinged')
     const { list } = await log.read()
     expect(list.map(p => [p.room, p.ch, p.kind])).toEqual([
       [room, ch, 'mention'],
       [room, ch, 'mention'],
     ])
-    const readSeq = b.servers.view(room)!.chans[ch].readSeq
+    const readSeq = b.servers.views.view(room)!.chans[ch].readSeq
     expect(await log.mark([list[0].id])).toBe(1)
-    const c = b.servers.view(room)!.chans[ch]
+    const c = b.servers.views.view(room)!.chans[ch]
     expect([c.pings, c.readSeq]).toEqual([1, readSeq])
-    expect(b.servers.view(room)!.seq).toBe((await b.store.room(room))!.lastSeq)
+    expect(b.servers.views.view(room)!.seq).toBe((await b.store.room(room))!.lastSeq)
   })
 })

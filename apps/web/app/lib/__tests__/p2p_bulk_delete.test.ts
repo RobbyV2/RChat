@@ -104,24 +104,24 @@ const room3 = async () => {
   await joinWithCode(clock, a, room, b)
   await joinWithCode(clock, a, room, c)
   const ch = general(a, room)
-  const mod = await a.servers.createRole(room, {
+  const mod = await a.servers.roles.createRole(room, {
     name: 'Mod',
     color: null,
     bits: P.ManageMessages,
   })
-  await a.servers.assignRole(room, b.node.ik, mod)
+  await a.servers.roles.assignRole(room, b.node.ik, mod)
   await pump(
     clock,
     () =>
       !!b.servers
-        .view(room)
+        .views.view(room)
         ?.members.find(m => m.ik === b.node.ik)
         ?.roles?.includes(mod),
     'Bob is a moderator'
   )
   const say = async (m: Member, body: string) => {
     await clock.advance(10)
-    return m.servers.send(room, { ch, body })
+    return m.servers.messages.send(room, { ch, body })
   }
   const all = [a, b, c]
   const shows = (m: Member) => bodies(m, room, ch)
@@ -147,16 +147,16 @@ test('a moderator deletes listed messages and a range by author, except the ones
   await say(a, 'a1')
   await say(b, 'b1')
   await settled(['c1', 'c2', 'c3', 'a1', 'b1'])
-  await b.servers.purgeMessages(room, ch, { ids: [c1] })
+  await b.servers.purges.purge(room, ch, { ids: [c1] })
   await settled(['c2', 'c3', 'a1', 'b1'])
   expect(
-    await b.servers.purgeCount(room, ch, {
+    await b.servers.purges.purgeCount(room, ch, {
       range: { to: clock.now(), by: c.node.ik },
       except: [c3],
     })
   ).toEqual({ held: 1, more: true })
   await clock.advance(10)
-  const range = await b.servers.purgeMessages(room, ch, {
+  const range = await b.servers.purges.purge(room, ch, {
     range: { to: clock.now(), by: c.node.ik },
     except: [c3],
   })
@@ -166,14 +166,14 @@ test('a moderator deletes listed messages and a range by author, except the ones
   await settled(['c3', 'a1', 'b1', 'c4'])
   // The owner outranks the moderator: a range over everyone leaves the owner's message.
   await clock.advance(10)
-  await b.servers.purgeMessages(room, ch, { range: { to: clock.now() } })
+  await b.servers.purges.purge(room, ch, { range: { to: clock.now() } })
   await settled(['a1'])
   // Bob's own message went at once on his device, body and all.
   const mine = (await b.store.db.getAll('events')).filter(
     r => r.room === room && r.type === 'msg' && r.sender === b.node.ik
   )
   expect(mine.every(r => r.purged === true)).toBe(true)
-  const log = await a.servers.moderationLog(room, null)
+  const log = await a.servers.modlog.moderationLog(room, null)
   const purges = log.events.filter(e => e.t === 'purge')
   expect(purges.map(e => e.c.count)).toEqual([3, 1, 1])
   expect(purges.find(e => e.id === range)?.c).toMatchObject({
@@ -218,10 +218,10 @@ test('a purge reaches a message its signer never held, and not one positioned af
     { ch, range: { to: clock.now() + 60_000 } },
     { ts: clock.now() + 3000 }
   )
-  await a.servers.createRole(room, { name: 'Later', color: null, bits: 0 })
+  await a.servers.roles.createRole(room, { name: 'Later', color: null, bits: 0 })
   await pump(
     clock,
-    () => Object.keys(c.servers.view(room)?.roles ?? {}).length === 2,
+    () => Object.keys(c.servers.views.view(room)?.roles ?? {}).length === 2,
     'Cora has the role',
     100
   )
@@ -250,21 +250,21 @@ test('a purge signed after its signer lost the permission deletes nothing; an ea
   const c1 = await say(c, 'c1')
   await say(c, 'c2')
   await settled(['c1', 'c2'])
-  await b.servers.purgeMessages(room, ch, { ids: [c1] })
+  await b.servers.purges.purge(room, ch, { ids: [c1] })
   await settled(['c2'])
-  await a.servers.revokeRole(room, b.node.ik, mod)
+  await a.servers.roles.revokeRole(room, b.node.ik, mod)
   await pump(
     clock,
     () =>
       !b.servers
-        .view(room)
+        .views.view(room)
         ?.members.find(m => m.ik === b.node.ik)
         ?.roles?.includes(mod),
     'Bob is demoted'
   )
-  expect(await failed(b.servers.purgeMessages(room, ch, { ids: [c1] }))).toContain('no messages')
+  expect(await failed(b.servers.purges.purge(room, ch, { ids: [c1] }))).toContain('no messages')
   await clock.advance(10)
-  await b.servers.purgeMessages(room, ch, { range: { to: clock.now() } })
+  await b.servers.purges.purge(room, ch, { range: { to: clock.now() } })
   await say(a, 'a1')
   await settled(['c2', 'a1'])
 }, 120_000)

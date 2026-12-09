@@ -1,3 +1,4 @@
+import * as views from './views'
 import { fromWire, outranks, widened } from '../../perms'
 import {
   SEPARATOR_LABEL_MAX,
@@ -202,7 +203,7 @@ export async function placeChannel(cx: ServerCtx, room: string, ch: string, cat:
 
 export function moveInList(cx: ServerCtx, room: string, move: SidebarMove) {
   return cx.locked(room, async () => {
-    const view = cx.view(room)
+    const view = views.view(cx, room)
     if (!view || !viewCan(view, P.ManageChannels))
       throw new ServerError('You cannot manage channels here.')
     const groups = roomGroups(

@@ -272,12 +272,12 @@ describe('guards on the net', () => {
     const c = await makeMember(hub, 'Cora', clock)
     const room = await a.servers.create('Guild')
     for (const m of [b, c]) await joinWithCode(clock, a, room, m)
-    const mods = await a.servers.createRole(room, {
+    const mods = await a.servers.roles.createRole(room, {
       name: 'Mods',
       color: 0x2e7d32,
       bits: ROLES | KICK | MESSAGES,
     })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     bobRuns = consent(NO_RUNS, room, a.node.ik)
     const saved = await p2pAutomations(a.servers, room).create(trap)
     if (!('ok' in saved)) throw new Error('not saved')
@@ -287,12 +287,12 @@ describe('guards on the net', () => {
       async () =>
         sees(a, b) &&
         sees(b, a) &&
-        (await b.servers.docsOf(room)).autos.length === 1 &&
+        (await b.servers.docs.roomDocs(room)).autos.length === 1 &&
         b.servers.sumOf(room).members[b.node.ik]?.roles.includes(mods) === true,
       'Alice and Bob see each other and the guard',
       1_000
     )
-    const id = await c.servers.send(room, { ch: general(c, room), body: 'free nitro inside' })
+    const id = await c.servers.messages.send(room, { ch: general(c, room), body: 'free nitro inside' })
     const gone = async (m: Member) => {
       const r = await m.servers.loadChannel(room, general(m, room))
       return !r.messages.some(x => x.id === id)

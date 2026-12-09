@@ -79,11 +79,11 @@ describe('what a device lists', () => {
     const room = await a.servers.create('Book club')
     await joinWithCode(clock, a, room, b)
     const ts = 1_800_000_000
-    expect(a.servers.signedListing(room, ts)).toBeNull()
-    await a.servers.setJoinMode(room, 'name')
-    expect(a.servers.signedListing(room, ts)).toBeNull()
-    await a.servers.setJoinMode(room, 'name', undefined, true)
-    const l = a.servers.signedListing(room, ts)
+    expect(a.servers.codes.signedListing(room, ts)).toBeNull()
+    await a.servers.emitter.setJoinMode(room, 'name')
+    expect(a.servers.codes.signedListing(room, ts)).toBeNull()
+    await a.servers.emitter.setJoinMode(room, 'name', undefined, true)
+    const l = a.servers.codes.signedListing(room, ts)
     expect(l).not.toBeNull()
     const { ik, sig, ...rest } = l!
     expect(rest).toEqual({
@@ -98,9 +98,9 @@ describe('what a device lists', () => {
     expect(
       verifyTagged(ik, LISTING_TAG, listingBody(room, ik, fieldsOf({ ...l!, room }), ts), sig)
     ).toBe(true)
-    expect(b.servers.signedListing(room, ts)).toBeNull()
-    await a.servers.setJoinMode(room, 'invite')
-    expect(a.servers.signedListing(room, ts)).toBeNull()
+    expect(b.servers.codes.signedListing(room, ts)).toBeNull()
+    await a.servers.emitter.setJoinMode(room, 'invite')
+    expect(a.servers.codes.signedListing(room, ts)).toBeNull()
   }, 120_000)
 
   test('a device that does not let people in lists nothing', async () => {
@@ -109,9 +109,9 @@ describe('what a device lists', () => {
     const clock = new ManualClock()
     const a = await makeMember(hub, 'Alice', clock, { servers: { letIn: () => 'off' } })
     const room = await a.servers.create('Quiet')
-    await a.servers.setJoinMode(room, 'password', 'open sesame', true)
-    expect(a.servers.view(room)?.join.listed).toBe(true)
-    expect(a.servers.signedListing(room, 1_800_000_000)).toBeNull()
+    await a.servers.emitter.setJoinMode(room, 'password', 'open sesame', true)
+    expect(a.servers.views.view(room)?.join.listed).toBe(true)
+    expect(a.servers.codes.signedListing(room, 1_800_000_000)).toBeNull()
   }, 120_000)
 })
 

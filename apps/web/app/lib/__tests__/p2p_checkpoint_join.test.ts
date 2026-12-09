@@ -51,7 +51,7 @@ const member = async (hub: Hub, name: string, clock: ManualClock) => {
 // them), and its owner's checkpoint of it.
 const server = async (clock: ManualClock, a: Member, n: number) => {
   const room = await a.servers.create('Big')
-  for (let i = 0; i < n; i++) await a.servers.setName(room, `Big ${i}`)
+  for (let i = 0; i < n; i++) await a.servers.emitter.setName(room, `Big ${i}`)
   checkpoints.offer(cx(a), room)
   await pump(clock, () => checkpoints.serving(cx(a)).has(room), 'checkpoint built')
   return room
@@ -88,21 +88,21 @@ describe('joining through a checkpoint', () => {
     const release = gate(b)
     await joinWithCode(clock, a, room, b)
     expect(checkpoints.verifyState(cx(b), room)).toBe('verifying')
-    expect(b.servers.view(room)?.name).toBe('Big 14')
+    expect(b.servers.views.view(room)?.name).toBe('Big 14')
     expect(
       b.servers
-        .view(room)
+        .views.view(room)
         ?.members.map(m => m.ik)
         .sort()
     ).toEqual([a.node.ik, b.node.ik].sort())
-    await b.servers.send(room, { ch: general(b, room), body: 'hello while verifying' })
-    expect(await refusal(() => b.servers.setName(room, 'Mine'))).toBe(
+    await b.servers.messages.send(room, { ch: general(b, room), body: 'hello while verifying' })
+    expect(await refusal(() => b.servers.emitter.setName(room, 'Mine'))).toBe(
       'Available when verification finishes.'
     )
     release()
     await pump(clock, () => checkpoints.verifyState(cx(b), room) === 'verified', 'verified', 60_000)
-    expect(b.servers.view(room)?.name).toBe('Big 14')
-    await b.servers.send(room, { ch: general(b, room), body: 'after' })
+    expect(b.servers.views.view(room)?.name).toBe('Big 14')
+    await b.servers.messages.send(room, { ch: general(b, room), body: 'after' })
     await pump(
       clock,
       async () =>
@@ -123,9 +123,9 @@ describe('joining through a checkpoint', () => {
     host.verifyStep = () => Promise.reject(new Error('the evaluator went away'))
     await joinWithCode(clock, a, room, b)
     await pump(clock, () => checkpoints.verifyState(cx(b), room) === null, 'recovered')
-    expect(b.servers.view(room)?.name).toBe('Big 9')
-    expect(b.servers.view(room)?.checkpoint).toBeNull()
-    await b.servers.send(room, { ch: general(b, room), body: 'after recovery' })
+    expect(b.servers.views.view(room)?.name).toBe('Big 9')
+    expect(b.servers.views.view(room)?.checkpoint).toBeNull()
+    await b.servers.messages.send(room, { ch: general(b, room), body: 'after recovery' })
     await pump(
       clock,
       async () =>
@@ -182,11 +182,11 @@ describe('joining through a checkpoint', () => {
     expect(checkpoints.verifyState(cx(b), room)).toEqual({
       mismatch: { signer: a.node.ik, dev: t.cp.dev, first: t.ids[k] },
     })
-    expect(b.servers.view(room)?.name).toBe('Big 11')
+    expect(b.servers.views.view(room)?.name).toBe('Big 11')
     await pump(
       clock,
       async () =>
-        (await a.servers.reports(room)).some(
+        (await a.servers.reports.reportsOf(room)).some(
           r => r.from === b.node.ik && r.about.kind === 'member' && r.reason === 'checkpoint'
         ),
       'the report arrived',
@@ -225,7 +225,7 @@ describe('joining through a checkpoint', () => {
     }
     await joinWithCode(clock, a, room, b)
     expect(checkpoints.verifyState(cx(b), room)).toBeNull()
-    expect(b.servers.view(room)?.name).toBe('Big 7')
+    expect(b.servers.views.view(room)?.name).toBe('Big 7')
     expect(asked).toBe(0)
   }, 120_000)
 })

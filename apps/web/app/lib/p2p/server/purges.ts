@@ -1,3 +1,4 @@
+import * as views from './views'
 import type { LogEvent } from '../../audit_format'
 import { isRecord } from '../../bytes'
 import { mayDelete } from '../acl/rules'
@@ -89,7 +90,7 @@ export async function purgeCount(
 export function purge(cx: ServerCtx, room: string, ch: string, req: PurgeReq, via?: Via) {
   return cx.locked(room, async () => {
     const sum = cx.sumOf(room)
-    if (!sum.channels[ch] || !cx.canViewCh(room, ch)) throw new ServerError('Channel not found')
+    if (!sum.channels[ch] || !views.canViewCh(cx, room, ch)) throw new ServerError('Channel not found')
     let ids = req.ids
     if (ids) {
       const recs = await getEvents(cx.db, room, ids)
@@ -128,7 +129,7 @@ export async function purgeLog(
   while (cursor && recs.length < limit) {
     const r = cursor.value
     if (r.effTs < lo) break
-    if (r.effTs < hi && r.chan && cx.canViewCh(room, r.chan)) recs.push(r)
+    if (r.effTs < hi && r.chan && views.canViewCh(cx, room, r.chan)) recs.push(r)
     cursor = await cursor.continue()
   }
   const out: LogEvent[] = []

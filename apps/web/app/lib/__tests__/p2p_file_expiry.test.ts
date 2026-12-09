@@ -163,13 +163,13 @@ describe('files past their time between devices', () => {
     const room = await a.servers.create('Club')
     const ch = general(a, room)
     await joinWithCode(clock, a, room, b)
-    expect(await refusal(b.servers.setFileKeep(room, HOUR))).not.toBeNull()
-    expect(await refusal(a.servers.setFileKeep(room, 60))).toBe(FILE_KEEP_TEXT)
-    expect(a.servers.view(room)?.fileKeep).toBe(0)
+    expect(await refusal(b.servers.emitter.setFileKeep(room, HOUR))).not.toBeNull()
+    expect(await refusal(a.servers.emitter.setFileKeep(room, 60))).toBe(FILE_KEEP_TEXT)
+    expect(a.servers.views.view(room)?.fileKeep).toBe(0)
 
     const f = await fileOf(3)
     await a.dms.blobs.putOwn(madeHere(new Blob([f.data as BlobPart])), f.hashed, room)
-    await a.servers.send(room, { ch, body: 'report', att: [f.att] })
+    await a.servers.messages.send(room, { ch, body: 'report', att: [f.att] })
     await pump(clock, async () => (await bodies(b, room, ch)).includes('report'), 'Bob has it')
     await b.dms.blobs.download(f.att)
     await pump(clock, async () => !!(await b.dms.blobs.record(f.att.h))?.done, 'Bob downloaded')
@@ -177,15 +177,15 @@ describe('files past their time between devices', () => {
       (await m.servers.loadChannel(room, ch)).messages.find(x => x.body === 'report')!
     expect((await row(a)).filesExpired).toBeUndefined()
 
-    await a.servers.setFileKeep(room, 2 * HOUR)
-    await pump(clock, () => b.servers.view(room)?.fileKeep === 2 * HOUR, 'Bob reads the time')
+    await a.servers.emitter.setFileKeep(room, 2 * HOUR)
+    await pump(clock, () => b.servers.views.view(room)?.fileKeep === 2 * HOUR, 'Bob reads the time')
     // Inside the time nothing goes.
-    expect(await a.servers.sweepFiles()).toBe(0)
-    expect(await a.servers.entitled(b.node.ik, f.att.h)).toBe(true)
+    expect(await a.servers.serve.sweepFiles()).toBe(0)
+    expect(await a.servers.serve.entitled(b.node.ik, f.att.h)).toBe(true)
 
     // Shortened: the file is past the time on the next look, an hour after the last one at most.
-    await a.servers.setFileKeep(room, HOUR)
-    await pump(clock, () => b.servers.view(room)?.fileKeep === HOUR, 'Bob reads the shorter time')
+    await a.servers.emitter.setFileKeep(room, HOUR)
+    await pump(clock, () => b.servers.views.view(room)?.fileKeep === HOUR, 'Bob reads the shorter time')
     await clock.advance(SWEEP_MS + 60_000)
     await pump(
       clock,
@@ -197,7 +197,7 @@ describe('files past their time between devices', () => {
     expect((await row(a)).att.map(x => x.h)).toEqual([f.att.h])
 
     // Asking for it is answered as missing, whoever still asks, at no cost.
-    expect(await a.servers.entitled(b.node.ik, f.att.h)).toBe(false)
+    expect(await a.servers.serve.entitled(b.node.ik, f.att.h)).toBe(false)
     const gate = (m: typeof a) =>
       (
         m.dms.blobs as unknown as {
@@ -221,18 +221,18 @@ describe('files past their time between devices', () => {
     }
 
     // Lengthened: the message is inside the time again, and the removed file stays removed.
-    await a.servers.setFileKeep(room, 30 * DAY)
+    await a.servers.emitter.setFileKeep(room, 30 * DAY)
     await pump(
       clock,
-      () => b.servers.view(room)?.fileKeep === 30 * DAY,
+      () => b.servers.views.view(room)?.fileKeep === 30 * DAY,
       'Bob reads the longer time'
     )
     expect((await row(b)).filesExpired).toBeUndefined()
     expect(await a.dms.blobs.record(f.att.h)).toBeUndefined()
 
     // Back to never.
-    await a.servers.setFileKeep(room, 0)
-    expect(a.servers.view(room)?.fileKeep).toBe(0)
+    await a.servers.emitter.setFileKeep(room, 0)
+    expect(a.servers.views.view(room)?.fileKeep).toBe(0)
   }, 180_000)
 
   test('a file that another conversation carries stays', async () => {
@@ -244,14 +244,14 @@ describe('files past their time between devices', () => {
     const timed = await a.servers.create('Timed')
     const f = await fileOf(5)
     await a.dms.blobs.putOwn(madeHere(new Blob([f.data as BlobPart])), f.hashed, kept)
-    await a.servers.send(kept, { ch: general(a, kept), body: 'here', att: [f.att] })
-    await a.servers.send(timed, { ch: general(a, timed), body: 'there', att: [f.att] })
+    await a.servers.messages.send(kept, { ch: general(a, kept), body: 'here', att: [f.att] })
+    await a.servers.messages.send(timed, { ch: general(a, timed), body: 'there', att: [f.att] })
     const only = await fileOf(6)
     await a.dms.blobs.putOwn(madeHere(new Blob([only.data as BlobPart])), only.hashed, timed)
-    await a.servers.send(timed, { ch: general(a, timed), body: 'alone', att: [only.att] })
-    await a.servers.setFileKeep(timed, HOUR)
+    await a.servers.messages.send(timed, { ch: general(a, timed), body: 'alone', att: [only.att] })
+    await a.servers.emitter.setFileKeep(timed, HOUR)
     clock.t += 2 * HOUR * 1000
-    expect(await a.servers.sweepFiles()).toBe(1)
+    expect(await a.servers.serve.sweepFiles()).toBe(1)
     expect((await a.dms.blobs.record(f.att.h))?.done).toBe(true)
     expect(await a.dms.blobs.record(only.att.h)).toBeUndefined()
   }, 60_000)

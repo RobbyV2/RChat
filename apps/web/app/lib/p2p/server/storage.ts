@@ -1,3 +1,5 @@
+import * as receive from './receive'
+import * as emitter from './emit'
 import { signDeviceCert2 } from '../acl/binding'
 import { knownRules } from '../acl/rules'
 import {
@@ -59,24 +61,24 @@ export function tick(cx: ServerCtx, r: RoomRecord, rt: Rt, now: number) {
   if ((rt.storeDirty && now - rt.storeAt >= lim.storeMs) || now - rt.storeAt >= every) {
     storePart(rt).storeDirty = false
     storePart(rt).storeAt = now
-    void cx.locked(r.id, () => cx.storePass(r.id)).catch(() => {})
+    void cx.locked(r.id, () => storePass(cx, r.id)).catch(() => {})
   }
   if ((rt.want.size || rt.viewed.size) && now - rt.wantAt >= lim.causesMs) {
     storePart(rt).wantAt = now
-    void cx.locked(r.id, () => cx.wantPass(r.id)).catch(() => {})
+    void cx.locked(r.id, () => wantPass(cx, r.id)).catch(() => {})
   }
-  if (rt.proofs.size) cx.postProofs(r.id, rt, now)
-  if (rt.ackDue !== null && rt.ackDue <= now) cx.ackRedactions(r.id, rt, now)
+  if (rt.proofs.size) postProofs(cx, r.id, rt, now)
+  if (rt.ackDue !== null && rt.ackDue <= now) ackRedactions(cx, r.id, rt, now)
 }
 
 // What the state and the held content let storage do now: drop what the ACL core names, purge
 // bodies whose cause is stable, ask for bodies that show again, and look for proofs to post.
 export async function storePass(cx: ServerCtx, room: string) {
   if (!cx.rooms.has(room) || !knownRules(cx.sumOf(room).rules)) return
-  await cx.dropPass(room)
-  await cx.purgePass(room, false)
-  await cx.wantPass(room)
-  await cx.proofPass(room)
+  await dropPass(cx, room)
+  await purgePass(cx, room, false)
+  await wantPass(cx, room)
+  await proofPass(cx, room)
 }
 
 export function myDev(cx: ServerCtx) {
@@ -85,14 +87,14 @@ export function myDev(cx: ServerCtx) {
 }
 
 export async function dropPass(cx: ServerCtx, room: string) {
-  const d = await cx.host.drops(room, cx.myDev())
+  const d = await cx.host.drops(room, myDev(cx))
   if (!d.acl.length && !d.content.length) return
   let freed: string[]
   try {
     freed = await dropServer(cx.db, room, d, cx.local.search)
   } catch (e) {
     // The evaluator let go of what is still stored: it starts again from storage.
-    await cx.reload(room)
+    await emitter.reload(cx, room)
     throw e
   }
   const rt = cx.ensureRt(room)
@@ -100,8 +102,8 @@ export async function dropPass(cx: ServerCtx, room: string) {
     rt.bodiless.delete(id)
     rt.want.delete(id)
   }
-  await cx.refreshRoom(room)
-  if (d.delta) await cx.applyDelta(room, d.delta)
+  await refreshRoom(cx, room)
+  if (d.delta) await receive.applyDelta(cx, room, d.delta)
   if (freed.length) void cx.deps.dms.blobs.release([...new Set(freed)]).catch(() => {})
   cx.changed(room)
 }
@@ -179,7 +181,7 @@ export async function purge(
     }
   }
   await cx.host.bodies(room, done, false, evict)
-  await cx.refreshRoom(room)
+  await refreshRoom(cx, room)
   if (!expire && freed.length)
     void blobs.release([...new Set(freed)], undefined, keepFiles).catch(() => {})
   if (!expire && mine.length && !keepFiles)
@@ -217,7 +219,7 @@ export async function restoreBody(
   w: CheckedWire2
 ): Promise<Inserted> {
   // Room for it first: just its size, from bodies not fetched back lately.
-  const full = await cx.contentFull(room, w)
+  const full = await receive.contentFull(cx, room, w)
   if (full) await cx.evictForSpace(room, sizeOfWire(w), full === 'total', true)
   const rec = await restoreIn(cx.db, room, id, w, cx.clock.now(), cx.local.search)
   const rt = cx.ensureRt(room)
@@ -229,7 +231,7 @@ export async function restoreBody(
   // What waited on it (its author's edits) may be wanted now.
   storePart(rt).storeDirty = true
   await cx.host.bodies(room, [id], true)
-  await cx.refreshRoom(room)
+  await refreshRoom(cx, room)
   cx.changed(room)
   return { status: 'dup', rec }
 }
@@ -258,7 +260,7 @@ export function postProofs(cx: ServerCtx, room: string, rt: Rt, now: number) {
     if (rt.proofTimes.count(now) >= rt.proofTimes.limit) return
     rt.proofs.delete(dev)
     rt.proofTimes.note(now)
-    void cx.postProof(room, dev).catch(() => {})
+    void postProof(cx, room, dev).catch(() => {})
   }
 }
 
@@ -324,7 +326,7 @@ export async function evictForSpace(
   total: boolean,
   restore = false
 ) {
-  const n = await cx.purgePass(room, true)
+  const n = await purgePass(cx, room, true)
   if (n) return n
   const now = cx.clock.now()
   const need = restore ? size : Math.max(size, cx.local.server.evictBytes)
@@ -358,7 +360,7 @@ export async function postJoin(cx: ServerCtx, room: string) {
   if (rt.joinPosted) return
   syncPart(rt).joinPosted = true
   try {
-    await cx.emit(room, 'join', plan => cx.joinContent(room, plan))
+    await cx.emit(room, 'join', plan => joinContent(cx, room, plan))
     storePart(rt).joinWait = null
     await cx.updateRoom(room, cur => ({
       ...cur,
@@ -425,7 +427,7 @@ export async function refreshMe(cx: ServerCtx, room: string) {
   // The whole content counts, not the name alone: a device that doesn't know the extras
   // writes them away, and this one puts them back. So does a new membership (a new copy, a
   // join again), where what we wrote before shows nothing.
-  const want = cx.profileContent(room)
+  const want = profileContent(cx, room)
   if (
     (m.profile && m.profile.name !== want.name) ||
     !samePic(identityPic(m.profile), identityPic(want)) ||
@@ -463,7 +465,7 @@ export async function writeProfile(cx: ServerCtx, room: string) {
     ...cur,
     profileAt: [...recentWrites(cur.profileAt, now), now],
   }))
-  return cx.emit(room, 'profile', () => cx.profileContent(room))
+  return cx.emit(room, 'profile', () => profileContent(cx, room))
 }
 
 // What we show in one server: a nickname, a description, an avatar and a banner color. An
@@ -527,5 +529,5 @@ export async function refreshBadge(cx: ServerCtx) {
   })
   if (!due.length || !cx.deps.node.author()) return
   await cx.deps.node.touchProfile()
-  for (const id of due) await cx.emit(id, 'profile', () => cx.profileContent(id)).catch(() => {})
+  for (const id of due) await cx.emit(id, 'profile', () => profileContent(cx, id)).catch(() => {})
 }

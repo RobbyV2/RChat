@@ -48,8 +48,8 @@ describe('schedule slots on the net', () => {
     const c = await makeMember(hub, 'Cora', clock)
     const room = await a.servers.create('Guild')
     for (const m of [b, c]) await joinWithCode(clock, a, room, m)
-    const mods = await a.servers.createRole(room, { name: 'Mods', color: null, bits: ROLES })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    const mods = await a.servers.roles.createRole(room, { name: 'Mods', color: null, bits: ROLES })
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     bobRuns = consent(NO_RUNS, room, a.node.ik)
     const ch = general(a, room)
     await afterASlot(clock)
@@ -61,8 +61,8 @@ describe('schedule slots on the net', () => {
     await pump(
       clock,
       async () =>
-        (await b.servers.docsOf(room)).autos.length === 1 &&
-        (await c.servers.docsOf(room)).autos.length === 1 &&
+        (await b.servers.docs.roomDocs(room)).autos.length === 1 &&
+        (await c.servers.docs.roomDocs(room)).autos.length === 1 &&
         b.servers.sumOf(room).members[b.node.ik]?.roles.includes(mods) === true,
       'everyone has the automation',
       1_000
@@ -113,7 +113,7 @@ describe('schedule slots on the net', () => {
       posting('Launch', ch, { kind: 'once', at: Math.floor(clock.now() / 1000) + 300 })
     )
     expect('ok' in every && 'ok' in once).toBe(true)
-    await pump(clock, async () => (await a.servers.docsOf(room)).autos.length === 2, 'saved', 1_000)
+    await pump(clock, async () => (await a.servers.docs.roomDocs(room)).autos.length === 2, 'saved', 1_000)
     stopMember(a)
     await clock.advance(3 * 3_600_000)
     const back = await restart(hub, a, clock)

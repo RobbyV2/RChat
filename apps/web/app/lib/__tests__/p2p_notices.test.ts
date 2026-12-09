@@ -35,27 +35,27 @@ describe('notices on the net', () => {
     if (!('ok' in saved)) throw new Error('not saved')
     await pump(
       clock,
-      async () => (await c.servers.docsOf(room)).autos.length === 1,
+      async () => (await c.servers.docs.roomDocs(room)).autos.length === 1,
       'Cora has the doc',
       1_000
     )
-    await c.servers.send(room, { ch, body: 'hello there' })
+    await c.servers.messages.send(room, { ch, body: 'hello there' })
     await pump(clock, () => true, 'a message no rule matches', 10)
-    expect(c.servers.onlyYou(room)).toEqual([])
-    await c.servers.send(room, { ch, body: 'help please' })
-    await pump(clock, () => c.servers.onlyYou(room).length > 0, 'Cora sees the notice', 1_000)
-    const [shown] = c.servers.onlyYou(room)
+    expect(c.servers.notices.noticesOf(room)).toEqual([])
+    await c.servers.messages.send(room, { ch, body: 'help please' })
+    await pump(clock, () => c.servers.notices.noticesOf(room).length > 0, 'Cora sees the notice', 1_000)
+    const [shown] = c.servers.notices.noticesOf(room)
     expect(shown).toMatchObject({
       channel: ch,
       text: 'A moderator will answer soon',
       from: 'Thanks',
     })
     await pump(clock, () => true, 'Alice takes the message', 50)
-    expect(a.servers.onlyYou(room)).toEqual([])
-    const kept = c.servers.onlyYou(room)
+    expect(a.servers.notices.noticesOf(room)).toEqual([])
+    const kept = c.servers.notices.noticesOf(room)
     await pump(clock, () => true, 'nothing new', 10)
-    expect(c.servers.onlyYou(room)).toBe(kept)
-    c.servers.dismissOnlyYou(room, shown.id)
-    expect(c.servers.onlyYou(room)).toEqual([])
+    expect(c.servers.notices.noticesOf(room)).toBe(kept)
+    c.servers.notices.dismissNotice(room, shown.id)
+    expect(c.servers.notices.noticesOf(room)).toEqual([])
   }, 120_000)
 })

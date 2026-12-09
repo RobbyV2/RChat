@@ -990,7 +990,7 @@ describe('a channel that becomes viewable', () => {
     await joinWithCode(clock, a, room, b)
     const mods = await a.servers.addChannel(room, 'mods', { restrictView: true })
     await pump(clock, () => b.servers.sumOf(room).channels[mods] !== undefined, 'bob has it')
-    await a.servers.send(room, { ch: mods, body: '@Bob before you could see this' })
+    await a.servers.messages.send(room, { ch: mods, body: '@Bob before you could see this' })
     const arrivals: string[] = []
     b.servers.onArrive(x =>
       arrivals.push(String(x.rec.wire.c && (x.rec.wire.c as { body?: string }).body))
@@ -999,12 +999,12 @@ describe('a channel that becomes viewable', () => {
     await pump(clock, async () => (await bodies(b, room, mods)).length === 1, 'bob gets history')
     await clock.advance(1_000)
     expect(arrivals).toEqual([])
-    const c = b.servers.view(room)!.chans[mods] ?? { unread: 0, pings: 0 }
+    const c = b.servers.views.view(room)!.chans[mods] ?? { unread: 0, pings: 0 }
     expect([c.unread, c.pings]).toEqual([0, 0])
     // What comes after counts.
-    await a.servers.send(room, { ch: mods, body: '@Bob now' })
+    await a.servers.messages.send(room, { ch: mods, body: '@Bob now' })
     await pump(clock, () => arrivals.length === 1, 'the new one alerts')
-    expect(b.servers.view(room)!.chans[mods]?.pings).toBe(1)
+    expect(b.servers.views.view(room)!.chans[mods]?.pings).toBe(1)
   }, 60_000)
 })
 
@@ -1069,19 +1069,19 @@ const three = async (name: string) => {
 }
 
 const chOf = (m: Member, room: string, name: string) =>
-  m.servers.view(room)?.channels.find(x => x.name === name)
+  m.servers.views.view(room)?.channels.find(x => x.name === name)
 
 describe('roles in the app (server.ts)', () => {
   test('the owner makes Bob a moderator; Bob kicks Carol, not the owner; the views say who may do what', async () => {
     const { clock, a, b, c, room } = await three('Mods')
-    const mod = await a.servers.createRole(room, {
+    const mod = await a.servers.roles.createRole(room, {
       name: 'Moderator',
       color: 0x2e7d32,
       bits: P.Kick,
     })
-    await a.servers.assignRole(room, b.node.ik, mod)
-    await pump(clock, () => ((b.servers.view(room)?.perms ?? 0) & P.Kick) !== 0, 'bob may kick')
-    const vb = b.servers.view(room)!
+    await a.servers.roles.assignRole(room, b.node.ik, mod)
+    await pump(clock, () => ((b.servers.views.view(room)?.perms ?? 0) & P.Kick) !== 0, 'bob may kick')
+    const vb = b.servers.views.view(room)!
     expect(vb.roles.map(r => [r.name, r.color, r.holders, r.below])).toEqual([
       ['Moderator', 0x2e7d32, 1, false],
     ])
@@ -1090,15 +1090,15 @@ describe('roles in the app (server.ts)', () => {
     expect(at(a.node.ik).below).toBe(false)
     expect(at(c.node.ik).below).toBe(true)
     // Bob can't edit his own top role, nor kick the owner.
-    expect(await failure(b.servers.setRoleBit(room, mod, P.Ban, true))).not.toBe('ok')
-    expect(await failure(b.servers.kick(room, a.node.ik))).not.toBe('ok')
-    await b.servers.kick(room, c.node.ik)
+    expect(await failure(b.servers.roles.setRoleBit(room, mod, P.Ban, true))).not.toBe('ok')
+    expect(await failure(b.servers.roles.kick(room, a.node.ik))).not.toBe('ok')
+    await b.servers.roles.kick(room, c.node.ik)
     await pump(clock, () => a.servers.sumOf(room).members[c.node.ik]?.m === 'leave', 'carol out')
     // A second role below it: Bob, now with Manage roles, may give it but not the first.
-    await a.servers.setRoleBit(room, mod, P.ManageRoles, true)
-    const vip = await a.servers.createRole(room, { name: 'VIP', color: null, bits: 0 })
-    await pump(clock, () => b.servers.view(room)?.roles.length === 2, 'bob sees both roles')
-    const roles = b.servers.view(room)!.roles
+    await a.servers.roles.setRoleBit(room, mod, P.ManageRoles, true)
+    const vip = await a.servers.roles.createRole(room, { name: 'VIP', color: null, bits: 0 })
+    await pump(clock, () => b.servers.views.view(room)?.roles.length === 2, 'bob sees both roles')
+    const roles = b.servers.views.view(room)!.roles
     expect(roles.map(r => [r.name, r.below])).toEqual([
       ['Moderator', false],
       ['VIP', true],
@@ -1106,57 +1106,57 @@ describe('roles in the app (server.ts)', () => {
     expect(roles[0].pos).toBeGreaterThan(roles[1].pos)
     expect(roles[1].id).toBe(vip)
     // The owner takes the role from Bob (a removal: it carries Bob's watermark).
-    await a.servers.revokeRole(room, b.node.ik, mod)
-    await pump(clock, () => ((b.servers.view(room)?.perms ?? 0) & P.Kick) === 0, 'bob demoted')
-    expect(b.servers.view(room)!.members.find(m => m.ik === b.node.ik)!.top).toBeNull()
+    await a.servers.roles.revokeRole(room, b.node.ik, mod)
+    await pump(clock, () => ((b.servers.views.view(room)?.perms ?? 0) & P.Kick) === 0, 'bob demoted')
+    expect(b.servers.views.view(room)!.members.find(m => m.ik === b.node.ik)!.top).toBeNull()
     // Bob, without the role now, may give none.
-    expect(b.servers.view(room)!.roles.find(r => r.id === vip)?.below).toBe(false)
+    expect(b.servers.views.view(room)!.roles.find(r => r.id === vip)?.below).toBe(false)
   }, 120_000)
 
   test('a role is renamed and recolored; someone who may not change it is told so', async () => {
     const { clock, a, b, room } = await three('Names')
-    const r = await a.servers.createRole(room, { name: 'Crew', color: 0x112233, bits: 0 })
-    await a.servers.assignRole(room, b.node.ik, r)
-    await a.servers.editRole(room, r, { name: 'Staff', color: 0x445566 })
-    await pump(clock, () => b.servers.view(room)?.roles[0]?.name === 'Staff', 'bob sees the name')
-    expect(b.servers.view(room)!.roles[0].color).toBe(0x445566)
-    expect(await failure(b.servers.editRole(room, r, { name: 'Mine', color: null }))).toBe(
+    const r = await a.servers.roles.createRole(room, { name: 'Crew', color: 0x112233, bits: 0 })
+    await a.servers.roles.assignRole(room, b.node.ik, r)
+    await a.servers.roles.editRole(room, r, { name: 'Staff', color: 0x445566 })
+    await pump(clock, () => b.servers.views.view(room)?.roles[0]?.name === 'Staff', 'bob sees the name')
+    expect(b.servers.views.view(room)!.roles[0].color).toBe(0x445566)
+    expect(await failure(b.servers.roles.editRole(room, r, { name: 'Mine', color: null }))).toBe(
       CANT_TEXT
     )
     // A rename keeps the color it is given; the role keeps its holders and position.
-    await a.servers.editRole(room, r, { name: 'Team', color: 0x445566 })
-    await pump(clock, () => b.servers.view(room)?.roles[0]?.name === 'Team', 'renamed again')
-    expect(b.servers.view(room)!.roles.map(x => [x.color, x.holders])).toEqual([[0x445566, 1]])
+    await a.servers.roles.editRole(room, r, { name: 'Team', color: 0x445566 })
+    await pump(clock, () => b.servers.views.view(room)?.roles[0]?.name === 'Team', 'renamed again')
+    expect(b.servers.views.view(room)!.roles.map(x => [x.color, x.holders])).toEqual([[0x445566, 1]])
   }, 120_000)
 
   test('a moved role changes the order; a deleted role is gone from its holders', async () => {
     const { clock, a, b, room } = await three('Order')
-    const low = await a.servers.createRole(room, { name: 'Low', color: null, bits: 0 })
-    const high = await a.servers.createRole(room, { name: 'High', color: null, bits: 0 })
+    const low = await a.servers.roles.createRole(room, { name: 'Low', color: null, bits: 0 })
+    const high = await a.servers.roles.createRole(room, { name: 'High', color: null, bits: 0 })
     // New roles go to the bottom.
-    expect(a.servers.view(room)!.roles.map(r => r.name)).toEqual(['Low', 'High'])
-    await a.servers.moveRole(room, high, a.servers.view(room)!.roles[0].pos + 10)
-    expect(a.servers.view(room)!.roles.map(r => r.name)).toEqual(['High', 'Low'])
-    await a.servers.assignRole(room, b.node.ik, low)
-    await a.servers.assignRole(room, b.node.ik, high)
+    expect(a.servers.views.view(room)!.roles.map(r => r.name)).toEqual(['Low', 'High'])
+    await a.servers.roles.moveRole(room, high, a.servers.views.view(room)!.roles[0].pos + 10)
+    expect(a.servers.views.view(room)!.roles.map(r => r.name)).toEqual(['High', 'Low'])
+    await a.servers.roles.assignRole(room, b.node.ik, low)
+    await a.servers.roles.assignRole(room, b.node.ik, high)
     await pump(
       clock,
-      () => b.servers.view(room)?.members.find(m => m.ik === b.node.ik)?.top === high,
+      () => b.servers.views.view(room)?.members.find(m => m.ik === b.node.ik)?.top === high,
       'top is high'
     )
-    await a.servers.deleteRole(room, high)
-    await pump(clock, () => b.servers.view(room)?.roles.length === 1, 'one role left')
-    expect(b.servers.view(room)!.members.find(m => m.ik === b.node.ik)!.roles).toEqual([low])
+    await a.servers.roles.deleteRole(room, high)
+    await pump(clock, () => b.servers.views.view(room)?.roles.length === 1, 'one role left')
+    expect(b.servers.views.view(room)!.members.find(m => m.ik === b.node.ik)!.roles).toEqual([low])
   }, 120_000)
 })
 
 describe('restricted channels', () => {
   test('a view-restricted channel is served only to members allowed to view it, and absent for others', async () => {
     const { clock, a, b, c, room } = await three('Staff')
-    const staff = await a.servers.createRole(room, { name: 'Staff', color: null, bits: 0 })
-    await a.servers.assignRole(room, b.node.ik, staff)
+    const staff = await a.servers.roles.createRole(room, { name: 'Staff', color: null, bits: 0 })
+    await a.servers.roles.assignRole(room, b.node.ik, staff)
     const ch = await a.servers.addChannel(room, 'staff')
-    await a.servers.editChannel(room, ch, { restrict_view: true })
+    await a.servers.emitter.editChannel(room, ch, { restrict_view: true })
     await a.servers.setOverwrite(room, ch, `r:${staff}`, P.ViewChannel | P.SendMessages, 0)
     await pump(clock, () => !!chOf(b, room, 'staff'), 'bob sees staff')
     await pump(
@@ -1168,8 +1168,8 @@ describe('restricted channels', () => {
     expect(chOf(a, room, 'staff')?.over).toEqual({
       [`r:${staff}`]: { allow: P.ViewChannel | P.SendMessages, deny: 0 },
     })
-    const secret = await a.servers.send(room, { ch, body: 'staff only' })
-    const open = await a.servers.send(room, { ch: general(a, room), body: 'for all' })
+    const secret = await a.servers.messages.send(room, { ch, body: 'staff only' })
+    const open = await a.servers.messages.send(room, { ch: general(a, room), body: 'for all' })
     await pump(clock, async () => !!(await b.store.event(secret)), 'bob holds it')
     await pump(clock, async () => !!(await c.store.event(open)), 'carol holds the open one')
     for (let i = 0; i < 5; i++) await clock.advance(5_000)
@@ -1193,31 +1193,31 @@ describe('restricted channels', () => {
   test('a read-only channel: the composer state follows the channel, and a send is refused', async () => {
     const { clock, a, c, room } = await three('News')
     const ch = general(a, room)
-    await a.servers.editChannel(room, ch, { restrict_send: true })
+    await a.servers.emitter.editChannel(room, ch, { restrict_send: true })
     await pump(clock, () => chOf(c, room, 'general')?.send === false, 'carol may not send')
     expect(chOf(a, room, 'general')?.send).toBe(true)
-    expect(await failure(c.servers.send(room, { ch, body: 'hi' }))).not.toBe('ok')
-    await a.servers.editChannel(room, ch, { restrict_send: false })
+    expect(await failure(c.servers.messages.send(room, { ch, body: 'hi' }))).not.toBe('ok')
+    await a.servers.emitter.editChannel(room, ch, { restrict_send: false })
     await pump(clock, () => chOf(c, room, 'general')?.send === true, 'carol may send again')
-    await c.servers.send(room, { ch, body: 'hi' })
+    await c.servers.messages.send(room, { ch, body: 'hi' })
   }, 120_000)
 })
 
 describe('transfer', () => {
   test('a restricted channel keeps its allow list in the new copy, mapped to the new roles', async () => {
     const { clock, a, b, c, room } = await three('Moved')
-    const staff = await a.servers.createRole(room, { name: 'Staff', color: null, bits: 0 })
-    await a.servers.assignRole(room, c.node.ik, staff)
+    const staff = await a.servers.roles.createRole(room, { name: 'Staff', color: null, bits: 0 })
+    await a.servers.roles.assignRole(room, c.node.ik, staff)
     const ch = await a.servers.addChannel(room, 'staff')
-    await a.servers.editChannel(room, ch, { restrict_view: true, slow: 60 })
+    await a.servers.emitter.editChannel(room, ch, { restrict_view: true, slow: 60 })
     await a.servers.setOverwrite(room, ch, `r:${staff}`, P.ViewChannel | P.SendMessages, 0)
     await pump(clock, () => !!chOf(c, room, 'staff'), 'carol sees staff')
-    const t = failure(a.servers.transfer(room, b.node.ik))
-    await pump(clock, () => b.servers.transferAsks().length === 1, 'bob asked', 1_000)
-    void b.servers.answerTransfer(b.servers.transferAsks()[0].key, true)
+    const t = failure(a.servers.transfer.transfer(room, b.node.ik))
+    await pump(clock, () => b.servers.transfer.transferAsks().length === 1, 'bob asked', 1_000)
+    void b.servers.transfer.answerTransfer(b.servers.transfer.transferAsks()[0].key, true)
     expect(await t).toBe('ok')
-    await pump(clock, () => !!c.servers.view(room)?.next, 'carol follows', 1_000)
-    const next = c.servers.view(room)!.next!
+    await pump(clock, () => !!c.servers.views.view(room)?.next, 'carol follows', 1_000)
+    const next = c.servers.views.view(room)!.next!
     for (const m of [a, c])
       await pump(
         clock,
@@ -1226,7 +1226,7 @@ describe('transfer', () => {
         5_000,
         90_000
       )
-    await pump(clock, () => b.servers.view(next)?.carry === null, 'carried over', 5_000, 90_000)
+    await pump(clock, () => b.servers.views.view(next)?.carry === null, 'carried over', 5_000, 90_000)
     await pump(
       clock,
       () => !!chOf(c, next, 'staff'),
@@ -1239,7 +1239,7 @@ describe('transfer', () => {
     expect(moved.slow).toBe(60)
     const [subj] = Object.keys(moved.over)
     expect(subj).not.toBe(`r:${staff}`)
-    expect(b.servers.view(next)!.roles.map(r => `r:${r.id}`)).toEqual([subj])
+    expect(b.servers.views.view(next)!.roles.map(r => `r:${r.id}`)).toEqual([subj])
     expect(chOf(a, next, 'staff')).toBeUndefined()
   }, 240_000)
 })
@@ -1248,22 +1248,22 @@ describe('slow mode', () => {
   test('our client refuses a message inside the interval; one signed anyway is hidden everywhere', async () => {
     const { clock, a, b, c, room } = await three('Slow')
     const ch = general(a, room)
-    await a.servers.editChannel(room, ch, { slow: 30 })
+    await a.servers.emitter.editChannel(room, ch, { slow: 30 })
     await pump(clock, () => chOf(b, room, 'general')?.slow === 30, 'bob has slow mode')
     expect(chOf(b, room, 'general')?.exempt).toBe(false)
     expect(chOf(a, room, 'general')?.exempt).toBe(true)
-    await b.servers.send(room, { ch, body: 'one' })
-    const left = await b.servers.slowLeft(room, ch)
+    await b.servers.messages.send(room, { ch, body: 'one' })
+    const left = await b.servers.roles.slowLeft(room, ch)
     expect(left).toBeGreaterThan(29_000)
-    const why = await failure(b.servers.send(room, { ch, body: 'two' }))
+    const why = await failure(b.servers.messages.send(room, { ch, body: 'two' }))
     expect(why).toBe(slowText(left))
     expect(slowWait(why)).toBe(30)
     // The owner is exempt.
-    await a.servers.send(room, { ch, body: 'a1' })
-    await a.servers.send(room, { ch, body: 'a2' })
-    expect(await a.servers.slowLeft(room, ch)).toBe(0)
+    await a.servers.messages.send(room, { ch, body: 'a1' })
+    await a.servers.messages.send(room, { ch, body: 'a2' })
+    expect(await a.servers.roles.slowLeft(room, ch)).toBe(0)
     // A message Carol's device signs inside her interval anyway shows nowhere.
-    const c1 = await c.servers.send(room, { ch, body: 'c1' })
+    const c1 = await c.servers.messages.send(room, { ch, body: 'c1' })
     const t1 = ((await c.store.event(c1))!.wire.ev as unknown as { ts: number }).ts
     // Her client seals c1 first, so the event signed by hand comes after it on her chain.
     await clock.advance(limits(c).server.sealMs)
@@ -1278,8 +1278,8 @@ describe('slow mode', () => {
     await pump(clock, async () => (await bodies(a, room, ch)).includes('c1'), 'alice has c1')
     expect(await deliver(a, room, forced.wire, clock.now())).toBe('new')
     await clock.advance(31_000)
-    expect(await b.servers.slowLeft(room, ch)).toBe(0)
-    await b.servers.send(room, { ch, body: 'three' })
+    expect(await b.servers.roles.slowLeft(room, ch)).toBe(0)
+    await b.servers.messages.send(room, { ch, body: 'three' })
     await pump(clock, async () => (await bodies(a, room, ch)).includes('three'), 'alice has three')
     expect((await bodies(a, room, ch)).sort()).toEqual(['a1', 'a2', 'c1', 'one', 'three'])
     // Carol, its author, sees a line saying why it's gone; nobody else does.

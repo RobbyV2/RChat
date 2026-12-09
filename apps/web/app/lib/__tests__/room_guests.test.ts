@@ -114,14 +114,14 @@ const world = async () => {
   const room = await owner.servers.create('Book club')
   await pump(clock, () => owner.servers.myMembership(room) === 'join', 'the room exists', 50)
   const me = bridge.parts.node.ik
-  await owner.servers.setVisitors(room, { publish: me })
+  await owner.servers.emitter.setVisitors(room, { publish: me })
   let reply: Record<string, unknown> | null = null
   void relay.join(await owner.servers.issueCode(room, 3_600_000)).then(r => {
     reply = r
   })
   await pump(clock, () => reply !== null, 'the bridge answered', 1_000, 60_000)
   await bridge.rooms.settled()
-  await owner.servers.setVisitors(room, { read: true, chat: true })
+  await owner.servers.emitter.setVisitors(room, { read: true, chat: true })
   await pump(clock, () => relay.rooms?.[0]?.chat === true, 'guest text is reported')
   const ann = await member('Ann')
   await joinWithCode(clock, owner, room, ann)
@@ -153,8 +153,8 @@ describe('guests posting through the bridge', () => {
     const seen = (await rows(ann)).find(m => m.guest === G)!
     expect([seen.sender, seen.body]).toEqual([me, 'hello from outside, damn'])
 
-    await owner.servers.editChannel(room, ch, { slow: 60 })
-    await pump(clock, () => owner.servers.view(room)?.channels[0]?.slow === 60, 'slow mode')
+    await owner.servers.emitter.editChannel(room, ch, { slow: 60 })
+    await pump(clock, () => owner.servers.views.view(room)?.channels[0]?.slow === 60, 'slow mode')
     await clock.advance(61_000)
     expect(await post('one', G)).toMatchObject({ message: { content: 'one' } })
     expect(await post('two', H)).toMatchObject({ message: { content: 'two' } })
@@ -169,11 +169,11 @@ describe('guests posting through the bridge', () => {
 
   test('a member pauses a guest; the bridge refuses them and tells the instance', async () => {
     const { clock, relay, owner, ann, room, post } = await world()
-    expect(await refusal(ann.servers.pauseGuest(room, G))).toBe(
+    expect(await refusal(ann.servers.guestMods.pauseGuest(room, G))).toBe(
       'Needs the Timeout members permission'
     )
     const pausedAt = clock.now()
-    await owner.servers.pauseGuest(room, G)
+    await owner.servers.guestMods.pauseGuest(room, G)
     await pump(
       clock,
       () => relay.said.some(m => m.op === 'paused' && JSON.stringify(m.guests).includes(G)),
@@ -206,7 +206,7 @@ describe('guests posting through the bridge', () => {
     )
     await owner.servers.setOverwrite(room, ch, 'r:everyone', 0, 0)
     await pump(clock, async () => (await post('back')) !== null, 'the channel takes text again')
-    await owner.servers.setVisitors(room, { chat: false })
+    await owner.servers.emitter.setVisitors(room, { chat: false })
     await pump(clock, async () => (await post('closed')) === null, 'guest text ended')
 
     // A bridge that posts for a guest anyway shows nowhere; a member naming a guest shows as
@@ -216,7 +216,7 @@ describe('guests posting through the bridge', () => {
       () => bridge.parts.servers.sumOf(room).visitors?.chat === false,
       'the bridge read that chat ended'
     )
-    const late = await bridge.parts.servers.send(room, { ch, body: 'too late', guest: G })
+    const late = await bridge.parts.servers.messages.send(room, { ch, body: 'too late', guest: G })
     await pump(
       clock,
       async () => (await owner.servers.loadChannel(room, ch)).messages.length > 0,

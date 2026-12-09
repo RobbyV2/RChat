@@ -199,7 +199,7 @@ describe('previews in a P2P room', () => {
     const b = await makeMember(hub, 'Bob', clock)
     const room = await a.servers.create('Links')
     await joinWithCode(clock, a, room, b)
-    const ch = a.servers.view(room)!.channels[0].id
+    const ch = a.servers.views.view(room)!.channels[0].id
     const read = async (p: typeof a, id: string) =>
       (await p.servers.loadChannel(room, ch)).messages.find(m => m.id === id)
     return { clock, a, b, room, ch, read }
@@ -211,11 +211,11 @@ describe('previews in a P2P room', () => {
       card('https://a.example/', { site: 'A', desc: 'About', thumb: thumb(), w: 4, h: 3 }),
       card('https://other.example/'),
     ]
-    const id = await b.servers.send(room, { ch, body: 'look https://a.example', prev })
+    const id = await b.servers.messages.send(room, { ch, body: 'look https://a.example', prev })
     await pump(clock, async () => !!(await read(a, id)), 'delivered')
     expect((await read(a, id))?.prev).toEqual([prev[0]])
     expect((await read(a, id))?.body).toBe('look https://a.example')
-    await b.servers.edit(room, id, 'now https://b.example/')
+    await b.servers.messages.edit(room, id, 'now https://b.example/')
     await pump(clock, async () => (await read(a, id))?.body === 'now https://b.example/', 'edited')
     expect((await read(a, id))?.prev).toBeUndefined()
   })
@@ -223,19 +223,19 @@ describe('previews in a P2P room', () => {
   test('cards show only while the author holds Embed links, and can be taken off', async () => {
     const { clock, a, b, room, ch, read } = await setup()
     const prev = [card('https://a.example/')]
-    const id = await b.servers.send(room, { ch, body: 'https://a.example/', prev })
+    const id = await b.servers.messages.send(room, { ch, body: 'https://a.example/', prev })
     await pump(clock, async () => (await read(a, id))?.prev?.length === 1, 'card shows')
-    await a.servers.setPreviewsHidden(room, id, true)
+    await a.servers.messages.setPreviewsHidden(room, id, true)
     await pump(clock, async () => (await read(b, id))?.embedsHidden === true, 'taken off')
     expect((await read(b, id))?.prev).toBeUndefined()
-    await b.servers.setPreviewsHidden(room, id, false)
+    await b.servers.messages.setPreviewsHidden(room, id, false)
     await pump(clock, async () => (await read(a, id))?.prev?.length === 1, 'shown again')
-    const embed = toWire(bit('EmbedLinks'), a.servers.view(room)!.rules)
+    const embed = toWire(bit('EmbedLinks'), a.servers.views.view(room)!.rules)
     await a.servers.setOverwrite(room, ch, `u:${b.node.ik}`, 0, embed)
     await pump(clock, async () => !(await read(b, id))?.prev, 'the author lost Embed links')
     expect((await read(a, id))?.prev).toBeUndefined()
     expect((await read(a, id))?.body).toBe('https://a.example/')
-    const plain = await b.servers.send(room, { ch, body: 'https://a.example/ again', prev })
+    const plain = await b.servers.messages.send(room, { ch, body: 'https://a.example/ again', prev })
     await pump(clock, async () => !!(await read(a, plain)), 'second message')
     expect((await read(a, plain))?.prev).toBeUndefined()
   })

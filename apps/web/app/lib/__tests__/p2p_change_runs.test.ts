@@ -273,12 +273,12 @@ describe('runners on the net', () => {
     })
     const room = await a.servers.create('Guild')
     await joinWithCode(clock, a, room, b)
-    const mods = await a.servers.createRole(room, {
+    const mods = await a.servers.roles.createRole(room, {
       name: 'Mods',
       color: 0x2e7d32,
       bits: ROLES | assignBit(6) | KICK | CHANNELS | SERVER | P.ViewChannel | P.SendMessages,
     })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     bobRuns = consent(NO_RUNS, room, a.node.ik)
     const sees = (m: Member, o: Member) => m.servers.gossip.online(room).has(o.node.ik)
     const ready = (docs: number) =>
@@ -287,7 +287,7 @@ describe('runners on the net', () => {
         async () =>
           sees(a, b) &&
           sees(b, a) &&
-          (await b.servers.docsOf(room)).autos.length === docs &&
+          (await b.servers.docs.roomDocs(room)).autos.length === docs &&
           b.servers.sumOf(room).members[b.node.ik]?.roles.includes(mods) === true,
         'Alice and Bob see each other and the docs',
         1_000
@@ -299,7 +299,7 @@ describe('runners on the net', () => {
     const { clock, hub, ran, a, b, room, ready } = await setup()
     const c = await makeMember(hub, 'Cora', clock)
     await joinWithCode(clock, a, room, c)
-    const fans = await a.servers.createRole(room, { name: 'Fans', color: 0x1565c0, bits: 0 })
+    const fans = await a.servers.roles.createRole(room, { name: 'Fans', color: 0x1565c0, bits: 0 })
     const autos = p2pAutomations(a.servers, room)
     const body = {
       ...lockdown,
@@ -310,7 +310,7 @@ describe('runners on the net', () => {
     if (!('ok' in saved) || !('ok' in other)) throw new Error('not saved')
     await ready(2)
     const ch = general(c, room)
-    await c.servers.send(room, { ch, body: 'raid incoming' })
+    await c.servers.messages.send(room, { ch, body: 'raid incoming' })
     const locked = (m: Member) =>
       ((m.servers.sumOf(room).overwrites[ch]?.['r:everyone']?.deny ?? 0) & SEND) !== 0
     const given = (m: Member) => m.servers.sumOf(room).members[c.node.ik]?.roles.includes(fans)
@@ -345,7 +345,7 @@ describe('runners on the net', () => {
       'Dan has Fans',
       100
     )
-    const log = await a.servers.moderationLog(room, null)
+    const log = await a.servers.modlog.moderationLog(room, null)
     const lock = log?.events.find(e => e.t === 'chperm' && e.c.ch === ch)
     expect(lock?.c.via).toEqual({ auto: saved.ok.id })
     expect(lock?.auto).toBe('Lockdown')
@@ -376,7 +376,7 @@ describe('runners on the net', () => {
     expect((a.servers.sumOf(room).joins as Record<string, unknown>).via).toEqual({
       auto: saved.ok.id,
     })
-    const log = await a.servers.moderationLog(room, null)
+    const log = await a.servers.modlog.moderationLog(room, null)
     expect(log?.events.find(e => e.t === 'joins')?.auto).toBe('Raid')
   }, 240_000)
 })

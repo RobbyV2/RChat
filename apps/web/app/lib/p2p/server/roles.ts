@@ -1,5 +1,7 @@
 import { validTimerSetting } from '../../message_timer'
 import { stopTimers } from './disappear'
+import * as storage from './storage'
+import * as devices from './devices'
 import { sealNow } from './seals'
 import {
   adminRules,
@@ -301,12 +303,12 @@ export async function leave(cx: ServerCtx, room: string): Promise<string | null>
 export async function retire(cx: ServerCtx): Promise<Retired> {
   const kept: string[] = []
   const leaves: Outgoing[] = []
-  for (const room of cx.joinedRooms()) {
+  for (const room of devices.joinedRooms(cx)) {
     const sum = cx.sumOf(room)
     const m = memberOf(sum, cx.me)
     const set = Object.keys(memberExtras(m, cleanName)).length > 0
     if (m?.profile && (m.profile.name !== cx.deps.node.name || set))
-      await cx.emit(room, 'profile', () => cx.profileContent()).catch(() => {})
+      await cx.emit(room, 'profile', () => storage.profileContent(cx)).catch(() => {})
     const others = membersOf(sum).some(o => o.ik !== cx.me && o.m === 'join')
     const id = await leave(cx, room).catch(() => null)
     if (cx.myMembership(room) === 'join') kept.push(room)

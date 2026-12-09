@@ -183,10 +183,10 @@ test('two signed room identities see the same yes/no counts and read only their 
   await a.servers.setOverwrite(room, ch, 'u:' + c.node.ik, 0, P.ViewChannel)
   await pump(
     clock,
-    () => !c.servers.view(room)?.channels.some(x => x.id === ch),
+    () => !c.servers.views.view(room)?.channels.some(x => x.id === ch),
     'Cora no longer sees the channel'
   )
-  const id = await a.servers.send(room, {
+  const id = await a.servers.messages.send(room, {
     ch,
     body: 'Coming?',
     poll: { question: 'Coming?', kind: 'yes_no', show_results: 'after_close' },
@@ -195,16 +195,16 @@ test('two signed room identities see the same yes/no counts and read only their 
     (await m.servers.loadChannel(room, ch)).messages.find(x => x.id === id)?.poll?.poll
   await pump(clock, async () => !!(await read(b)), 'Bob receives the poll')
   expect(await read(b)).toMatchObject({ kind: 'yes_no', voters: 0, results: null, mine: null })
-  const ballot = await b.servers.pollAction(room, id, {
+  const ballot = await b.servers.messages.pollAction(room, id, {
     type: 'ballot',
     choices: [{ option: '1', value: 1 }],
   })
   await pump(clock, async () => (await read(a))?.voters === 1, 'Alice receives the ballot')
   expect((await read(a))?.mine).toBeNull()
   expect(
-    await failed(b.servers.pollAction(room, id, { type: 'poll_state', open: false }))
+    await failed(b.servers.messages.pollAction(room, id, { type: 'poll_state', open: false }))
   ).toContain('author')
-  await a.servers.pollAction(room, id, { type: 'poll_state', open: false })
+  await a.servers.messages.pollAction(room, id, { type: 'poll_state', open: false })
   await pump(clock, async () => (await read(b))?.closed === true, 'Bob receives the closure')
   expect((await read(b))?.results).toEqual((await read(a))?.results)
   expect((await read(b))?.mine).toEqual([1])
@@ -215,9 +215,9 @@ test('two signed room identities see the same yes/no counts and read only their 
     a.servers as unknown as { getFor(l: typeof denied, ids: string[]): Promise<EventRecord[]> }
   ).getFor.bind(a.servers)
   expect(await get(denied, [id, ballot])).toEqual([])
-  await a.servers.pollAction(room, id, { type: 'poll_state', open: true })
+  await a.servers.messages.pollAction(room, id, { type: 'poll_state', open: true })
   await pump(clock, async () => (await read(b))?.closed === false, 'Bob receives the reopen')
-  await b.servers.pollAction(room, id, { type: 'ballot', choices: [] })
+  await b.servers.messages.pollAction(room, id, { type: 'ballot', choices: [] })
   await pump(clock, async () => (await read(a))?.voters === 0, 'Alice receives the retraction')
 }, 60_000)
 

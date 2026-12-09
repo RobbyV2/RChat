@@ -106,17 +106,17 @@ describe('about between devices', () => {
     const b = await makeMember(hub, 'Bob', clock)
     const room = await a.servers.create('Readers')
     await joinWithCode(clock, a, room, b)
-    await a.servers.setAbout(room, { text: '  Monthly books\n\n\n\nand tea ', icon: 'identicon' })
-    expect(a.servers.view(room)?.about).toEqual({
+    await a.servers.emitter.setAbout(room, { text: '  Monthly books\n\n\n\nand tea ', icon: 'identicon' })
+    expect(a.servers.views.view(room)?.about).toEqual({
       text: 'Monthly books\n\nand tea',
       icon: 'identicon',
     })
-    await pump(clock, () => b.servers.view(room)?.about.icon === 'identicon', 'b sees the icon')
-    expect(b.servers.view(room)?.about.text).toBe('Monthly books\n\nand tea')
-    await a.servers.setAbout(room, { text: null })
-    expect(a.servers.view(room)?.about).toEqual({ text: null, icon: 'identicon' })
+    await pump(clock, () => b.servers.views.view(room)?.about.icon === 'identicon', 'b sees the icon')
+    expect(b.servers.views.view(room)?.about.text).toBe('Monthly books\n\nand tea')
+    await a.servers.emitter.setAbout(room, { text: null })
+    expect(a.servers.views.view(room)?.about).toEqual({ text: null, icon: 'identicon' })
     expect(a.servers.sumOf(room).about as unknown).toEqual({ icon: 'identicon' })
-    const refused = await b.servers.setAbout(room, { text: 'mine' }).then(
+    const refused = await b.servers.emitter.setAbout(room, { text: 'mine' }).then(
       () => 'ok',
       (e: Error) => e.message
     )

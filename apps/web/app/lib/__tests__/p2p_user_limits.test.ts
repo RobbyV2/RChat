@@ -414,7 +414,7 @@ describe('the P2P runtime', () => {
       a.store.updateRoom(room, cur => (cur ? { ...cur, full: true, fullWhy: 'bytes' } : null))
     await fill()
     // Content that fits is stored, and the room isn't full any more.
-    await a.servers.send(room, { ch: general(a, room), body: 'hi' })
+    await a.servers.messages.send(room, { ch: general(a, room), body: 'hi' })
     expect((await a.store.room(room))?.full).toBe(false)
     const bytes = (await a.store.room(room))!.bytes!
     await fill()
@@ -426,7 +426,7 @@ describe('the P2P runtime', () => {
       stopMember(m)
       m.store.close()
       m = await makeMember(hub, 'Alice', clock, { db: m.db, servers: { roomBytes } })
-      expect(m.servers.view(room)?.full).toBe(full)
+      expect(m.servers.views.view(room)?.full).toBe(full)
       expect((await m.store.room(room))?.full).toBe(full)
     }
   }, 60_000)
@@ -471,13 +471,13 @@ describe('the P2P runtime', () => {
     stopMember(a)
     let m = await withLimits(unknown(3), () => restart(hub, a, clock))
     expect((await m.store.room(room))?.full).toBe(true)
-    expect(m.servers.view(room)?.full).toBe(true)
+    expect(m.servers.views.view(room)?.full).toBe(true)
     expect(await deliver(m, room, kick(3), clock.now())).toBe('full')
     // It is judged by what this build stores of such a server.
     stopMember(m)
     m = await withLimits(unknown(10), () => restart(hub, m, clock))
     expect((await m.store.room(room))?.full).toBe(false)
-    expect(m.servers.view(room)?.full).toBe(false)
+    expect(m.servers.views.view(room)?.full).toBe(false)
     expect(await deliver(m, room, kick(3), clock.now())).toBe('new')
   }, 60_000)
 })

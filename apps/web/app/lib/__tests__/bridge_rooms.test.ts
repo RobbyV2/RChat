@@ -47,7 +47,7 @@ describe('the widget bridge', () => {
     const { clock, relay, bridge, owner, room, me, asked } = await world()
     expect(relay.hello).toEqual({ ik: me, peer: bridge.parts.node.peerId })
     expect(relay.rooms).toEqual([])
-    await owner.servers.setVisitors(room, { publish: me })
+    await owner.servers.emitter.setVisitors(room, { publish: me })
     const reply = await asked(await owner.servers.issueCode(room, 3_600_000))
     expect(reply).toMatchObject({ ok: true, room, name: 'Book club' })
     await pump(clock, () => relay.rooms?.length === 1, 'the room is reported')
@@ -61,21 +61,21 @@ describe('the widget bridge', () => {
     await pump(
       clock,
       () =>
-        owner.servers.view(room)?.members.some(m => m.ik === me && m.m === 'join' && !m.owner) ===
+        owner.servers.views.view(room)?.members.some(m => m.ik === me && m.m === 'join' && !m.owner) ===
         true,
       'the owner sees the bridge'
     )
     expect(owner.servers.nameOf(me, room)).toBe(BRIDGE_NAME)
 
     const ch = general(owner, room)
-    await owner.servers.send(room, { ch, body: 'Chapter one tonight' })
+    await owner.servers.messages.send(room, { ch, body: 'Chapter one tonight' })
     await pump(
       clock,
       async () => (await bodies(bridge.parts as never, room, ch)).includes('Chapter one tonight'),
       'the bridge holds the message'
     )
 
-    await owner.servers.setVisitors(room, { read: true, voice: true })
+    await owner.servers.emitter.setVisitors(room, { read: true, voice: true })
     await pump(clock, () => relay.rooms?.[0]?.read === true, 'what visitors may do is reported')
     expect(relay.rooms).toEqual([{ room, name: 'Book club', read: true, chat: false, voice: true }])
     expect(await asked(await owner.servers.issueCode(room, 3_600_000))).toMatchObject({
@@ -95,12 +95,12 @@ describe('the widget bridge', () => {
       'Ann may invite',
       1_000
     ).catch(async () => {
-      const role = await owner.servers.createRole(room, {
+      const role = await owner.servers.roles.createRole(room, {
         name: 'Hosts',
         color: null,
         bits: P.Invite,
       })
-      await owner.servers.assignRole(room, ann.node.ik, role as string)
+      await owner.servers.roles.assignRole(room, ann.node.ik, role as string)
       await pump(clock, () => can(ann.servers.sumOf(room), ann.node.ik, P.Invite), 'Ann may invite')
     })
     expect(can(ann.servers.sumOf(room), ann.node.ik, P.ManageServer)).toBe(false)
@@ -111,7 +111,7 @@ describe('the widget bridge', () => {
     expect(bridge.rooms.facts()).toEqual([])
     await pump(
       clock,
-      () => owner.servers.view(room)?.members.some(m => m.ik === me && m.m === 'join') !== true,
+      () => owner.servers.views.view(room)?.members.some(m => m.ik === me && m.m === 'join') !== true,
       'the bridge is not a member'
     )
     expect(await asked('not a code')).toMatchObject({ ok: false, why: 'refused' })
@@ -119,7 +119,7 @@ describe('the widget bridge', () => {
 
   test('forgets a room it is banned from and stops reporting it', async () => {
     const { clock, relay, bridge, owner, room, me, asked, holds } = await world()
-    await owner.servers.setVisitors(room, { publish: me, read: true })
+    await owner.servers.emitter.setVisitors(room, { publish: me, read: true })
     expect(await asked(await owner.servers.issueCode(room, 3_600_000))).toMatchObject({ ok: true })
     await pump(clock, () => relay.rooms?.length === 1, 'the room is reported')
     await owner.servers.ban(room, me, 'No bridges')
@@ -139,11 +139,11 @@ describe('the widget bridge', () => {
     await pump(clock, () => !holds(), 'a room that never lists the bridge is left', 30_000, 60_000)
     expect(relay.rooms).toEqual([])
 
-    await owner.servers.setVisitors(room, { publish: me })
-    await owner.servers.unban(room, me).catch(() => {})
+    await owner.servers.emitter.setVisitors(room, { publish: me })
+    await owner.servers.roles.unban(room, me).catch(() => {})
     expect(await asked(await owner.servers.issueCode(room, 3_600_000))).toMatchObject({ ok: true })
     await pump(clock, () => relay.rooms?.length === 1, 'published again')
-    await owner.servers.setVisitors(room, { unpublish: me })
+    await owner.servers.emitter.setVisitors(room, { unpublish: me })
     await pump(clock, () => !holds(), 'unpublishing makes the bridge leave')
     expect(relay.rooms).toEqual([])
     expect(bridge.rooms.count()).toBe(0)
@@ -154,7 +154,7 @@ describe('the widget bridge', () => {
       on: true,
       servers_max: 0,
     })
-    await owner.servers.setVisitors(room, { publish: me })
+    await owner.servers.emitter.setVisitors(room, { publish: me })
     const code = await owner.servers.issueCode(room, 3_600_000)
     expect(await asked(code)).toMatchObject({ ok: false, why: 'full' })
     expect(holds()).toBe(false)

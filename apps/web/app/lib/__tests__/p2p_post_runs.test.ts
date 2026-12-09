@@ -75,8 +75,8 @@ describe('runner posts on the net', () => {
     const c = await makeMember(hub, 'Cora', clock)
     const room = await a.servers.create('Guild')
     for (const m of [b, c]) await joinWithCode(clock, a, room, m)
-    const mods = await a.servers.createRole(room, { name: 'Mods', color: null, bits: ROLES })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    const mods = await a.servers.roles.createRole(room, { name: 'Mods', color: null, bits: ROLES })
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     bobRuns = consent(NO_RUNS, room, a.node.ik)
     const saved = await p2pAutomations(a.servers, room).create(greeter)
     if (!('ok' in saved)) throw new Error('not saved')
@@ -84,13 +84,13 @@ describe('runner posts on the net', () => {
     await pump(
       clock,
       async () =>
-        (await b.servers.docsOf(room)).autos.length === 1 &&
-        (await c.servers.docsOf(room)).autos.length === 1 &&
+        (await b.servers.docs.roomDocs(room)).autos.length === 1 &&
+        (await c.servers.docs.roomDocs(room)).autos.length === 1 &&
         b.servers.sumOf(room).members[b.node.ik]?.roles.includes(mods) === true,
       'everyone has the doc',
       1_000
     )
-    await c.servers.send(room, { ch, body: 'hello there' })
+    await c.servers.messages.send(room, { ch, body: 'hello there' })
     await pump(clock, async () => (await replies(c, room, ch)).length > 0, 'a reply shows', 1_000)
     await clock.advance(30_000)
     await pump(clock, () => true, 'the second turn passes', 10)
@@ -156,12 +156,12 @@ describe('welcome messages every reader shows', () => {
     const d = await makeMember(hub, 'Dan', clock)
     const room = await a.servers.create('Guild')
     for (const m of [b, c]) await joinWithCode(clock, a, room, m)
-    const mods = await a.servers.createRole(room, {
+    const mods = await a.servers.roles.createRole(room, {
       name: 'Mods',
       color: null,
       bits: SERVER | automationManagerBits(a.servers.sumOf(room).rules),
     })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     const lobby = general(a, room)
     const gate = await runGate(
       a.servers,
@@ -182,14 +182,14 @@ describe('welcome messages every reader shows', () => {
     if (!('ok' in saved)) throw new Error(JSON.stringify(saved))
     await pump(
       clock,
-      async () => (await a.servers.docsOf(room)).autos.length === 1,
+      async () => (await a.servers.docs.roomDocs(room)).autos.length === 1,
       'Alice has the doc',
       1_000
     )
     const ch = lobby
     await joinWithCode(clock, a, room, d)
-    await a.servers.assignRole(room, d.node.ik, gate.role)
-    await a.servers.assignRole(room, d.node.ik, gate.role).catch(() => null)
+    await a.servers.roles.assignRole(room, d.node.ik, gate.role)
+    await a.servers.roles.assignRole(room, d.node.ik, gate.role).catch(() => null)
     const rows = async (m: Member) =>
       (await m.servers.loadChannel(room, ch, { limit: 10_000 })).messages.filter(
         x => x.system?.kind === 'automation'
@@ -200,7 +200,7 @@ describe('welcome messages every reader shows', () => {
     expect(shown[0].system).toMatchObject({ ik: b.node.ik, auto: 'Welcome' })
     const wj = '\u2060'
     expect(shown[0].body).toBe(`Welcome ${wj}Dan${wj}, member ${wj}4${wj}`)
-    await a.servers.revokeRole(room, b.node.ik, mods)
+    await a.servers.roles.revokeRole(room, b.node.ik, mods)
     await pump(clock, async () => (await rows(a)).length === 0, 'the welcome stops showing', 1_000)
   }, 120_000)
 })

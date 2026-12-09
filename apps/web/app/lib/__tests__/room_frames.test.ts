@@ -232,30 +232,30 @@ describe('frames between devices', () => {
     await joinWithCode(clock, a, room, b)
     const ch = general(a, room)
     const voice = (await a.servers.addChannel(room, 'lounge', { kind: 'voice' })) as string
-    const framesOf = (m: typeof a) => m.servers.view(room)?.frames ?? []
+    const framesOf = (m: typeof a) => m.servers.views.view(room)?.frames ?? []
     const change = { ch, mode: 'public_read' as const, on: true, composer: false, origins: [SITE] }
 
-    expect(await refusal(b.servers.saveFrame(room, null, change))).toBe(
+    expect(await refusal(b.servers.frames.saveFrame(room, null, change))).toBe(
       'Needs the Manage server permission'
     )
-    expect(await refusal(a.servers.saveFrame(room, null, { ...change, ch: voice }))).toBe(
+    expect(await refusal(a.servers.frames.saveFrame(room, null, { ...change, ch: voice }))).toBe(
       'Choose a channel of the right kind'
     )
-    expect(await refusal(a.servers.saveFrame(room, null, { ...change, mode: 'voice' }))).toBe(
+    expect(await refusal(a.servers.frames.saveFrame(room, null, { ...change, mode: 'voice' }))).toBe(
       'Choose a channel of the right kind'
     )
     expect(
-      await refusal(a.servers.saveFrame(room, null, { ...change, mode: 'read_link', origins: [] }))
+      await refusal(a.servers.frames.saveFrame(room, null, { ...change, mode: 'read_link', origins: [] }))
     ).toBe('Set at least one allowed origin for this widget')
     expect(
-      await refusal(a.servers.saveFrame(room, null, { ...change, origins: ['site.example'] }))
+      await refusal(a.servers.frames.saveFrame(room, null, { ...change, origins: ['site.example'] }))
     ).not.toBeNull()
 
-    const id = await a.servers.saveFrame(room, null, change)
+    const id = await a.servers.frames.saveFrame(room, null, change)
     await pump(clock, () => framesOf(b).length === 1, 'Bob reads the frame')
     expect(framesOf(b)[0]).toEqual({ id, ...change, rev: 0 })
 
-    await a.servers.saveFrame(room, id, { ...change, mode: 'read_link', renew: true })
+    await a.servers.frames.saveFrame(room, id, { ...change, mode: 'read_link', renew: true })
     await pump(clock, () => framesOf(b)[0]?.rev === 1, 'a new link raises rev')
     expect(framesOf(b)[0].mode).toBe('read_link')
 
@@ -264,9 +264,9 @@ describe('frames between devices', () => {
     expect(framesOf(a)[0].origins).toEqual([SITE])
     for (const l of a.servers.sync.linksOf(room)) expect(l.session.strikes).toBe(0)
 
-    await a.servers.saveFrame(room, id, { remove: true })
+    await a.servers.frames.saveFrame(room, id, { remove: true })
     await pump(clock, () => framesOf(b).length === 0, 'the frame is gone for Bob')
-    expect(await refusal(a.servers.saveFrame(room, id, change))).toBe('That frame is gone')
+    expect(await refusal(a.servers.frames.saveFrame(room, id, change))).toBe('That frame is gone')
   }, 120_000)
 })
 
@@ -292,7 +292,7 @@ describe('frames through the bridge', () => {
     const owner = await member('Owner')
     const room = await owner.servers.create('Book club')
     await pump(clock, () => owner.servers.myMembership(room) === 'join', 'the room exists', 50)
-    await owner.servers.setVisitors(room, { publish: bridge.parts.node.ik })
+    await owner.servers.emitter.setVisitors(room, { publish: bridge.parts.node.ik })
     let reply: Record<string, unknown> | null = null
     void relay.join(await owner.servers.issueCode(room, 3_600_000)).then(r => {
       reply = r
@@ -321,21 +321,21 @@ describe('frames through the bridge', () => {
     const shut = (await owner.servers.addChannel(room, 'shut', { restrictView: true })) as string
     // A read link shows a channel only the bridge itself views.
     await owner.servers.setOverwrite(room, staff, `u:${bridge.parts.node.ik}`, P.ViewChannel, 0)
-    const pub = await owner.servers.saveFrame(room, null, {
+    const pub = await owner.servers.frames.saveFrame(room, null, {
       ch,
       mode: 'public_read',
       on: true,
       composer: false,
       origins: [],
     })
-    const link = await owner.servers.saveFrame(room, null, {
+    const link = await owner.servers.frames.saveFrame(room, null, {
       ch: staff,
       mode: 'read_link',
       on: true,
       composer: false,
       origins: [SITE],
     })
-    const unseen = await owner.servers.saveFrame(room, null, {
+    const unseen = await owner.servers.frames.saveFrame(room, null, {
       ch: shut,
       mode: 'read_link',
       on: true,
@@ -361,7 +361,7 @@ describe('frames through the bridge', () => {
       composer: false,
       send: false,
     })
-    await owner.servers.send(room, { ch: staff, body: 'staff only, damn' })
+    await owner.servers.messages.send(room, { ch: staff, body: 'staff only, damn' })
     await pump(
       clock,
       async () =>
@@ -373,7 +373,7 @@ describe('frames through the bridge', () => {
       (await asked<{ messages: VisitMessage[] }>('frame_page', link))!.messages[0].content
     ).toBe('staff only, damn')
 
-    await owner.servers.setVisitors(room, { read: true })
+    await owner.servers.emitter.setVisitors(room, { read: true })
     await pump(clock, async () => (await asked('frame', pub)) !== null, 'reading opens the frame')
     expect(await asked('frame', staff)).toBeNull()
 
@@ -389,7 +389,7 @@ describe('frames through the bridge', () => {
     await pump(
       clock,
       async () => {
-        links = await owner.servers.frameLinks(room)
+        links = await owner.servers.frames.frameLinks(room)
         return Array.isArray(links) && links.length === 2
       },
       'the owner reads the links from the bridge'
@@ -401,9 +401,9 @@ describe('frames through the bridge', () => {
 
     const bob = await member('Bob')
     await joinWithCode(clock, owner, room, bob)
-    expect(await refusal(bob.servers.frameLinks(room))).toBe('Needs the Manage server permission')
+    expect(await refusal(bob.servers.frames.frameLinks(room))).toBe('Needs the Manage server permission')
 
-    await owner.servers.saveFrame(room, pub, {
+    await owner.servers.frames.saveFrame(room, pub, {
       ch,
       mode: 'public_read',
       on: false,

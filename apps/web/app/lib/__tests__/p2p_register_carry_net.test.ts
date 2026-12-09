@@ -114,23 +114,23 @@ describe('what a room upgrade carries of the registers', () => {
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
     await a.servers.setStore(room, true)
-    await a.servers.setAbout(room, { text: 'A club' })
-    await a.servers.setProfileMode(room, 'no_names')
-    await a.servers.setJoinsPause(room, { until: null })
-    const cat = await a.servers.createCategory(room, 'Talk')
+    await a.servers.emitter.setAbout(room, { text: 'A club' })
+    await a.servers.storage.setProfileMode(room, 'no_names')
+    await a.servers.emitter.setJoinsPause(room, { until: null })
+    const cat = await a.servers.categories.createCategory(room, 'Talk')
     await a.servers.addChannelIn(room, 'lounge', cat)
-    await c.servers.setRoomProfile(room, { bio: 'hello' })
+    await c.servers.storage.setRoomProfile(room, { bio: 'hello' })
     await pump(clock, () => !!sumOf(a, room).members[c.node.ik]?.profile?.bio, 'her bio')
-    await a.servers.resetRoomProfile(room, c.node.ik, ['bio'], -1)
+    await a.servers.storage.resetRoomProfile(room, c.node.ik, ['bio'], -1)
     const chan = Object.keys(sumOf(a, room).chcats)[0]
     await pump(clock, () => !!sumOf(b, room).members[c.node.ik]?.reset, 'bob has it all')
 
-    const handed = refusal(a.servers.transfer(room, b.node.ik))
-    await pump(clock, () => b.servers.transferAsks().length === 1, 'bob asked', 500)
-    void b.servers.answerTransfer(b.servers.transferAsks()[0].key, true)
+    const handed = refusal(a.servers.transfer.transfer(room, b.node.ik))
+    await pump(clock, () => b.servers.transfer.transferAsks().length === 1, 'bob asked', 500)
+    void b.servers.transfer.answerTransfer(b.servers.transfer.transferAsks()[0].key, true)
     expect(await handed).toBeNull()
-    await pump(clock, () => !!a.servers.view(room)?.next, 'new copy', 1_000)
-    const next = a.servers.view(room)!.next!
+    await pump(clock, () => !!a.servers.views.view(room)?.next, 'new copy', 1_000)
+    const next = a.servers.views.view(room)!.next!
     await pump(clock, () => c.servers.myMembership(next) === 'join', 'carol in', 1_000, 120_000)
     await pump(
       clock,
@@ -143,7 +143,7 @@ describe('what a room upgrade carries of the registers', () => {
     expect(s.store).toMatchObject({ on: true, earlier: true })
     expect(s.about).toMatchObject({ text: 'A club' })
     expect(s.profiles).toBe('no_names')
-    expect(a.servers.view(next)?.pause).toEqual({ until: null })
+    expect(a.servers.views.view(next)?.pause).toEqual({ until: null })
     expect(s.categories[cat]?.name).toBe('Talk')
     expect(s.chcats[chan]).toMatchObject({ cat, sync: true })
     expect(s.members[c.node.ik]?.reset?.lock?.fields).toContain('bio')
@@ -184,7 +184,7 @@ describe('what a room upgrade carries of the registers', () => {
     expect((await inner.take(room, room, wire as WireV2, clock.now())).status).toBe('new')
     expect(sumOf(a, room).rules).toBe(4)
     const ch = await a.servers.addChannel(room, 'general')
-    const mod = await a.servers.createRole(room, {
+    const mod = await a.servers.roles.createRole(room, {
       name: 'Mods',
       color: null,
       bits: P.ManageMessages | P.Kick,
@@ -192,9 +192,9 @@ describe('what a room upgrade carries of the registers', () => {
     await a.servers.setOverwrite(room, ch, 'r:everyone', 0, P.SendMessages)
     await a.servers.setOverwrite(room, ch, `r:${mod}`, P.SendMessages, 0)
 
-    await a.servers.transfer(room, a.node.ik)
-    await pump(clock, () => !!a.servers.view(room)?.next, 'new copy')
-    const next = a.servers.view(room)!.next!
+    await a.servers.transfer.transfer(room, a.node.ik)
+    await pump(clock, () => !!a.servers.views.view(room)?.next, 'new copy')
+    const next = a.servers.views.view(room)!.next!
     await pump(
       clock,
       () => Object.keys(sumOf(a, next).overwrites[ch] ?? {}).length === 2,
@@ -215,7 +215,7 @@ describe('what a room upgrade carries of the registers', () => {
     expect(s.overwrites[ch][`r:${made}`]).toEqual(
       carriedRule({ allow: P.SendMessages, deny: 0 }, 4)
     )
-    expect(a.servers.view(next)?.timeouts).toBe(true)
+    expect(a.servers.views.view(next)?.timeouts).toBe(true)
   }, 300_000)
 
   test('a timeout that runs and a ban that ends are kept, and the old copy lists them', async () => {
@@ -228,7 +228,7 @@ describe('what a room upgrade carries of the registers', () => {
     const room = await a.servers.create('Club')
     for (const m of [b, c, d]) await joinWithCode(clock, a, room, m)
     expect(sumOf(a, room).rules).toBe(RULES_VERSION)
-    await a.servers.timeout(room, c.node.ik, 86_400, 'spam')
+    await a.servers.roles.timeout(room, c.node.ik, 86_400, 'spam')
     await a.servers.ban(room, d.node.ik, 'ads', false, { seconds: 7 * 86_400 })
     const was = sumOf(a, room)
     const [until, banUntil] = [
@@ -236,17 +236,17 @@ describe('what a room upgrade carries of the registers', () => {
       was.members[d.node.ik]?.banUntil,
     ]
     expect([typeof until, typeof banUntil]).toEqual(['number', 'number'])
-    const log = await a.servers.moderationLog(room, null)
+    const log = await a.servers.modlog.moderationLog(room, null)
     const logged = log.events.map(e => e.t)
     expect([logged.includes('timeout'), logged.includes('ban')]).toEqual([true, true])
     await pump(clock, () => sumOf(b, room).members[d.node.ik]?.banUntil === banUntil, 'bob sees it')
 
-    const handed = refusal(a.servers.transfer(room, b.node.ik))
-    await pump(clock, () => b.servers.transferAsks().length === 1, 'bob asked', 500)
-    void b.servers.answerTransfer(b.servers.transferAsks()[0].key, true)
+    const handed = refusal(a.servers.transfer.transfer(room, b.node.ik))
+    await pump(clock, () => b.servers.transfer.transferAsks().length === 1, 'bob asked', 500)
+    void b.servers.transfer.answerTransfer(b.servers.transfer.transferAsks()[0].key, true)
     expect(await handed).toBeNull()
-    await pump(clock, () => !!a.servers.view(room)?.next, 'new copy', 1_000)
-    const next = a.servers.view(room)!.next!
+    await pump(clock, () => !!a.servers.views.view(room)?.next, 'new copy', 1_000)
+    const next = a.servers.views.view(room)!.next!
     await pump(clock, () => c.servers.myMembership(next) === 'join', 'carol in', 1_000, 120_000)
     await pump(
       clock,

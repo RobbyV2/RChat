@@ -1,3 +1,5 @@
+import * as storage from './storage'
+import * as transfer from './transfer'
 import type { Disowned, Reapply } from '../acl_room'
 import { banOver, endsTimeout, timeouts } from '../acl/rules'
 import { getEvents } from '../dag'
@@ -25,7 +27,7 @@ export async function reapplyAll(cx: ServerCtx, room: string) {
       })
       .catch((e: unknown) => failed.push(e instanceof Error ? e.message : String(e)))
   }
-  modPart(rt).reapply = await cx.reapplyOf(room)
+  modPart(rt).reapply = await reapplyOf(cx, room)
   cx.changed(room)
   if (failed.length)
     throw new ServerError(
@@ -48,7 +50,7 @@ const ended = (cx: ServerCtx, room: string, r: Reapply) => {
 export async function reapplyOf(cx: ServerCtx, room: string) {
   const prev = cx.rooms.get(room)?.prev
   const rt = cx.ensureRt(room)
-  const up = prev && cx.rooms.has(prev) ? (rt.upgrade ?? (await cx.upgradeOf(prev, room))) : null
+  const up = prev && cx.rooms.has(prev) ? (rt.upgrade ?? (await transfer.upgradeOf(cx, prev, room))) : null
   if (up) xferPart(rt).upgrade = up
   const list = await cx.host.reapply(
     room,
@@ -63,7 +65,7 @@ export async function reapplyOf(cx: ServerCtx, room: string) {
 export function myDevices(cx: ServerCtx) {
   const known = new Map(cx.deps.node.ownDevices().map(d => [d.dk, d]))
   const out = new Map<string, { dk: string; rooms: string[]; label: string; created: number }>()
-  for (const room of cx.joinedRooms()) {
+  for (const room of joinedRooms(cx)) {
     const m = memberOf(cx.sumOf(room), cx.me)
     if (m?.m !== 'join') continue
     for (const dk of m.devs) {
@@ -124,7 +126,7 @@ export async function ownEvents(cx: ServerCtx, room: string, dev: string) {
 // key signs it again: messages that show, and ACL changes whose effect holds (never
 // what a moderator redacted, removed or cut, or a change cut or superseded since).
 export async function resignable(cx: ServerCtx, room: string, dev: string) {
-  const own = await cx.ownEvents(room, dev)
+  const own = await ownEvents(cx, room, dev)
   const counts = await cx.host.counted(
     room,
     own.map(r => r.id)
@@ -144,10 +146,10 @@ export async function resignable(cx: ServerCtx, room: string, dev: string) {
 // messages, who joined through its invites from then on, and what of this browser's own work
 // the new key may sign again (when this browser's key came after the trusted point).
 export async function lostPreview(cx: ServerCtx, dk: string, t: number): Promise<LostRoom[]> {
-  const mine = cx.myDev() ?? ''
+  const mine = storage.myDev(cx) ?? ''
   const out: LostRoom[] = []
-  for (const room of cx.joinedRooms()) {
-    const w = await cx.witnesses(room, dk, t)
+  for (const room of joinedRooms(cx)) {
+    const w = await witnesses(cx, room, dk, t)
     const d = await cx.host.disown(room, cx.me, dk, w.ids, w.own)
     if (!d.live) continue
     const at: Record<string, number> = {}
@@ -157,7 +159,7 @@ export async function lostPreview(cx: ServerCtx, dk: string, t: number): Promise
       d.acts.map(x => x.id)
     ))
       at[r.id] = r.receivedAt
-    const own = d.ap && !d.devs.includes(mine) ? await cx.resignable(room, mine) : []
+    const own = d.ap && !d.devs.includes(mine) ? await resignable(cx, room, mine) : []
     const resign = own
       .filter(r => r.layer !== 'c')
       .map(r => {
@@ -197,12 +199,12 @@ export async function disownDevice(cx: ServerCtx, dk: string, t: number) {
   if (dk === old || dk === cur) throw new ServerError(CANT_TEXT)
   const plans = new Map<string, Disowned>()
   const carry = new Map<string, EventRecord[]>()
-  for (const room of cx.joinedRooms()) {
-    const w = await cx.witnesses(room, dk, t)
+  for (const room of joinedRooms(cx)) {
+    const w = await witnesses(cx, room, dk, t)
     const d = await cx.host.disown(room, cx.me, dk, w.ids, w.own)
     if (!d.live) continue
     plans.set(room, d)
-    if (d.ap && !d.devs.includes(old)) carry.set(room, await cx.resignable(room, old))
+    if (d.ap && !d.devs.includes(old)) carry.set(room, await resignable(cx, room, old))
   }
   // In no server any more: revoked for contacts only, this key stays.
   if (!again && !plans.size) {
@@ -218,7 +220,7 @@ export async function disownDevice(cx: ServerCtx, dk: string, t: number) {
   const late: string[] = []
   const failed: { room: string; why: string }[] = []
   let unsent = 0
-  for (const room of cx.joinedRooms()) {
+  for (const room of joinedRooms(cx)) {
     const d = plans.get(room)
     try {
       if (d?.ap) {
@@ -233,13 +235,13 @@ export async function disownDevice(cx: ServerCtx, dk: string, t: number) {
           { ap: d.ap }
         )
         // The old key (a move): revoked on the heads, so all it signed stands.
-        await cx.refreshMe(room)
+        await storage.refreshMe(cx, room)
         const own = carry.get(room)
-        if (own?.length) unsent += await cx.resign(room, own)
+        if (own?.length) unsent += await resign(cx, room, own)
         continue
       }
       // The new key introduces itself (and the old one is revoked); `dk` is revoked on the heads.
-      await cx.refreshMe(room)
+      await storage.refreshMe(cx, room)
       if (!d) continue
       late.push(room)
       await cx.emit(
@@ -308,7 +310,7 @@ export async function recover(cx: ServerCtx, keep: string[]) {
   const failed: { room: string; why: string }[] = []
   // Signed out: not ours any more, so what they did is never offered to re-apply.
   const out = new Set<string>()
-  for (const room of cx.joinedRooms()) {
+  for (const room of joinedRooms(cx)) {
     const live = memberOf(cx.sumOf(room), cx.me)?.devs ?? []
     const kept = keep.filter(v => v !== dev && live.includes(v))
     if (live.every(v => v === dev || kept.includes(v))) continue
@@ -333,7 +335,7 @@ export async function recover(cx: ServerCtx, keep: string[]) {
 // copy's voided moderation can be applied again.
 export function conflicted(cx: ServerCtx, room: string) {
   const rt = cx.ensureRt(room)
-  const dev = cx.myDev()
+  const dev = storage.myDev(cx)
   if (!dev || rt.conflict) return
   modPart(rt).conflict = true
   void cx.updateRoom(room, cur => ({ ...cur, conflict: dev })).catch(() => {})
@@ -345,7 +347,7 @@ export async function newDevice(cx: ServerCtx) {
   for (const room of cx.rooms.keys()) {
     const rt = cx.rt(room)
     if (rt) modPart(rt).conflict = false
-    await cx.refreshMe(room).catch(() => {})
+    await storage.refreshMe(cx, room).catch(() => {})
     cx.changed(room)
   }
 }

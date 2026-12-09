@@ -34,7 +34,7 @@ class FakeMedia implements VoiceMedia {
 const plan = { config: { iceServers: [] }, declared: [], hidesIp: false }
 
 const listed = (m: Member, room: string, ch: string) =>
-  (m.servers.view(room)?.voice[ch] ?? []).map(u => u.ik).sort()
+  (m.servers.views.view(room)?.voice[ch] ?? []).map(u => u.ik).sort()
 
 const failure = (p: Promise<unknown>) =>
   p.then(
@@ -52,25 +52,25 @@ describe('P2P server voice channels', () => {
     await joinWithCode(clock, alice, room, bob)
     const ch = await alice.servers.addChannel(room, 'Lounge', { kind: 'voice' })
     const limit = (m: Member) =>
-      m.servers.view(room)?.channels.find(c => c.id === ch)?.userLimit ?? 0
-    expect(() => alice.servers.editChannel(room, general(alice, room), { userLimit: 2 })).toThrow(
+      m.servers.views.view(room)?.channels.find(c => c.id === ch)?.userLimit ?? 0
+    expect(() => alice.servers.emitter.editChannel(room, general(alice, room), { userLimit: 2 })).toThrow(
       'Only voice channels'
     )
     for (const invalid of [4, -1, 1.5])
-      expect(() => alice.servers.editChannel(room, ch, { userLimit: invalid })).toThrow('0 to 3')
-    await alice.servers.editChannel(room, ch, { userLimit: 3 })
+      expect(() => alice.servers.emitter.editChannel(room, ch, { userLimit: invalid })).toThrow('0 to 3')
+    await alice.servers.emitter.editChannel(room, ch, { userLimit: 3 })
     await pump(
       clock,
       () => limit(bob) === 3,
       'the signed limit reaches a peer with a lower local maximum'
     )
-    expect(await failure(bob.servers.editChannel(room, ch, { userLimit: 0 }))).not.toBe('ok')
-    await alice.servers.editChannel(room, ch, { userLimit: 1 })
-    await alice.servers.editChannel(room, ch, { name: 'Quiet' })
+    expect(await failure(bob.servers.emitter.editChannel(room, ch, { userLimit: 0 }))).not.toBe('ok')
+    await alice.servers.emitter.editChannel(room, ch, { userLimit: 1 })
+    await alice.servers.emitter.editChannel(room, ch, { name: 'Quiet' })
     expect(limit(alice)).toBe(1)
     await pump(
       clock,
-      () => bob.servers.view(room)?.channels.some(c => c.name === 'Quiet') === true,
+      () => bob.servers.views.view(room)?.channels.some(c => c.name === 'Quiet') === true,
       'the rename arrives'
     )
     expect(limit(bob)).toBe(1)
@@ -91,7 +91,7 @@ describe('P2P server voice channels', () => {
       clock,
       () =>
         !!(
-          (bob.servers.view(room)?.channels.find(c => c.id === ch)?.perms ?? 0n) &
+          (bob.servers.views.view(room)?.channels.find(c => c.id === ch)?.perms ?? 0n) &
           bit('MoveMembers')
         ),
       'the channel mover grant arrives'
@@ -107,7 +107,7 @@ describe('P2P server voice channels', () => {
     stopMember(alice)
     const reopened = await restart(hub, alice, clock)
     expect(limit(reopened)).toBe(1)
-    await reopened.servers.editChannel(room, ch, { userLimit: 0 })
+    await reopened.servers.emitter.editChannel(room, ch, { userLimit: 0 })
     await pump(clock, () => limit(bob) === 0, 'a later explicit zero releases the limit')
     expect(canBypassVoiceLimit(4, 0n, false)).toBe(false)
     expect(canBypassVoiceLimit(4, 0n, true)).toBe(true)
@@ -143,14 +143,14 @@ describe('P2P server voice channels', () => {
       clock,
       () =>
         [b, c].every(m =>
-          m.servers.view(room)?.channels.some(x => x.id === ch && x.kind === 'voice')
+          m.servers.views.view(room)?.channels.some(x => x.id === ch && x.kind === 'voice')
         ),
       'the voice channel arrives'
     )
     // Text stays where it was: the system channel is still a text one.
-    expect(a.servers.view(room)?.system.ch).toBe(general(a, room))
-    expect(a.servers.isChannel(room, ch)).toBe(false)
-    expect(a.servers.isVoiceChannel(room, ch)).toBe(true)
+    expect(a.servers.views.view(room)?.system.ch).toBe(general(a, room))
+    expect(a.servers.searchOps.isChannel(room, ch)).toBe(false)
+    expect(a.servers.searchOps.isVoiceChannel(room, ch)).toBe(true)
 
     const media = new Map<Member, FakeMedia>()
     for (const m of [a, b, c]) {
@@ -172,14 +172,14 @@ describe('P2P server voice channels', () => {
       'everyone connects media to the other two',
       2_000
     )
-    await a.servers.setChannelFeatures(room, ch, { video: false })
+    await a.servers.emitter.setChannelFeatures(room, ch, { video: false })
     await pump(
       clock,
       () => [a, b, c].every(m => !media.get(m)!.choices.cameraAllowed),
       'camera switch arrives'
     )
     expect([a, b, c].every(m => media.get(m)!.choices.screenAllowed)).toBe(true)
-    await a.servers.setFeatures(room, { screen_share: false })
+    await a.servers.emitter.setFeatures(room, { screen_share: false })
     await pump(
       clock,
       () => [a, b, c].every(m => !media.get(m)!.choices.screenAllowed),
@@ -221,23 +221,23 @@ describe('P2P server voice channels', () => {
     const ch2 = await a.servers.addChannel(room, 'Stage', { kind: 'voice' })
     await pump(
       clock,
-      () => [ch, ch2].every(id => b.servers.view(room)?.channels.some(x => x.id === id)),
+      () => [ch, ch2].every(id => b.servers.views.view(room)?.channels.some(x => x.id === id)),
       'the channels arrive'
     )
     b.servers.voice.media = new FakeMedia()
     await b.servers.voice.join(room, ch, { plan, muted: false })
-    await a.servers.setFeatures(room, { calls: false })
+    await a.servers.emitter.setFeatures(room, { calls: false })
     await pump(clock, () => b.servers.voice.current() === null, 'the room turns off voice')
     expect(await failure(b.servers.voice.join(room, ch, { plan, muted: false }))).toBe(NO_VOICE)
-    expect(await a.servers.voiceAllowed(room, ch, b.node.ik)).toBe(false)
-    await a.servers.setFeatures(room, { calls: true })
-    await pump(clock, () => b.servers.view(room)?.features.calls === true, 'the room reopens voice')
+    expect(await a.servers.searchOps.voiceAllowed(room, ch, b.node.ik)).toBe(false)
+    await a.servers.emitter.setFeatures(room, { calls: true })
+    await pump(clock, () => b.servers.views.view(room)?.features.calls === true, 'the room reopens voice')
     await b.servers.voice.join(room, ch, { plan, muted: false })
-    await a.servers.editChannel(room, ch, { gone: true })
+    await a.servers.emitter.editChannel(room, ch, { gone: true })
     await pump(clock, () => b.servers.voice.current() === null, 'out of the deleted channel')
     await b.servers.voice.join(room, ch2, { plan, muted: false })
     // Only who may view it now: Bob may not.
-    await a.servers.editChannel(room, ch2, { restrict_view: true } as { name?: string })
+    await a.servers.emitter.editChannel(room, ch2, { restrict_view: true } as { name?: string })
     await pump(clock, () => b.servers.voice.current() === null, 'out of the channel Bob lost')
   }, 120_000)
 
@@ -262,7 +262,7 @@ describe('P2P server voice channels', () => {
       if (ok) rt.sum = { ...rt.sum }
       return [ok]
     }
-    expect(await a.servers.voiceAllowed(room, ch, b.node.ik)).toBe(false)
+    expect(await a.servers.searchOps.voiceAllowed(room, ch, b.node.ik)).toBe(false)
     expect(rt.views.get(`${b.node.ik}\n${ch}`)).toBe(false)
   }, 120_000)
 
@@ -276,7 +276,7 @@ describe('P2P server voice channels', () => {
     const ch = await a.servers.addChannel(room, 'Office', { kind: 'voice', restrictView: true })
     await pump(clock, () => !!b.servers.sumOf(room).channels[ch], 'the channel arrives')
     // A channel Bob may not view isn't listed for him at all (the view gate).
-    expect(b.servers.view(room)?.channels.some(x => x.id === ch)).toBe(false)
+    expect(b.servers.views.view(room)?.channels.some(x => x.id === ch)).toBe(false)
     a.servers.voice.media = new FakeMedia()
     b.servers.voice.media = new FakeMedia()
     await a.servers.voice.join(room, ch, { plan, muted: false })
@@ -288,7 +288,7 @@ describe('P2P server voice channels', () => {
     // Leaving the room leaves its voice.
     await a.servers.voice.join(room, ch, { plan, muted: false })
     expect(a.servers.voice.current()).toEqual({ room, ch })
-    await a.servers.leave(room)
+    await a.servers.roles.leave(room)
     await pump(clock, () => a.servers.voice.current() === null, 'out of voice')
   }, 120_000)
 })

@@ -505,6 +505,6 @@ describe('signing a timeout', () => {
     const clock = new ManualClock()
     const a = await makeMember(new Hub(), 'Alice', clock)
     const id = await a.servers.create('Club')
-    expect(a.servers.view(id)?.timeouts).toBe(true)
+    expect(a.servers.views.view(id)?.timeouts).toBe(true)
   })
 })

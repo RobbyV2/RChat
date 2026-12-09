@@ -148,20 +148,20 @@ const world = async () => {
   const rows = async (m: Member) => (await m.servers.loadChannel(room, ch)).messages
   const sees = (m: Member, body: string, what: string) =>
     pump(clock, async () => (await rows(m)).some(x => x.body === body), what)
-  const hooksOf = (m: Member) => m.servers.view(room)?.hooks ?? []
+  const hooksOf = (m: Member) => m.servers.views.view(room)?.hooks ?? []
   return { clock, a, b, c, room, ch, rows, sees, hooksOf }
 }
 
 describe('webhooks between devices', () => {
   test('only who manages webhooks writes the record; a post shows as the webhook once', async () => {
     const { clock, a, b, c, room, ch, rows, sees, hooksOf } = await world()
-    expect(await refusal(b.servers.createHook(room, { name: 'Deploys', ch }))).toBe(HOOKS_CANT_TEXT)
-    expect(await refusal(a.servers.createHook(room, { name: ' ', ch }))).not.toBeNull()
-    const id = await a.servers.createHook(room, { name: 'Deploys', ch, av: '#5c6bc0' })
+    expect(await refusal(b.servers.hooks.createHook(room, { name: 'Deploys', ch }))).toBe(HOOKS_CANT_TEXT)
+    expect(await refusal(a.servers.hooks.createHook(room, { name: ' ', ch }))).not.toBeNull()
+    const id = await a.servers.hooks.createHook(room, { name: 'Deploys', ch, av: '#5c6bc0' })
     await pump(clock, () => hooksOf(b).length === 1 && hooksOf(c).length === 1, 'all read it')
     expect(hooksOf(b)[0]).toEqual({ id, name: 'Deploys', av: '#5c6bc0', ch, keeper: a.node.ik })
-    expect(a.servers.view(room)?.hooksManaged).toBe(true)
-    expect(b.servers.view(room)?.hooksManaged).toBe(false)
+    expect(a.servers.views.view(room)?.hooksManaged).toBe(true)
+    expect(b.servers.views.view(room)?.hooksManaged).toBe(false)
 
     // A record from someone who may not write it is admitted, read by nobody, and costs nothing.
     const forged = await signed(c, room, 'hook', { id, ch, name: 'Mine', keeper: c.node.ik })
@@ -169,13 +169,13 @@ describe('webhooks between devices', () => {
     expect(hooksOf(a)[0].name).toBe('Deploys')
     for (const l of a.servers.sync.linksOf(room)) expect(l.session.strikes).toBe(0)
 
-    expect(await a.servers.signHookPost(room, id, { hp: '1', body: 'Build passed', emb: [] })).toBe(
+    expect(await a.servers.hooks.signPost(room, id, { hp: '1', body: 'Build passed', emb: [] })).toBe(
       'signed'
     )
-    expect(await a.servers.signHookPost(room, id, { hp: '1', body: 'Build passed', emb: [] })).toBe(
+    expect(await a.servers.hooks.signPost(room, id, { hp: '1', body: 'Build passed', emb: [] })).toBe(
       'held'
     )
-    expect(await b.servers.signHookPost(room, id, { hp: '2', body: 'x', emb: [] })).toBe(
+    expect(await b.servers.hooks.signPost(room, id, { hp: '2', body: 'x', emb: [] })).toBe(
       'not_keeper'
     )
     await sees(b, 'Build passed', 'Bob has the post')
@@ -202,15 +202,15 @@ describe('webhooks between devices', () => {
 
     // Another device of the keeper signed the same post: it shows once.
     await clock.advance(10)
-    await a.servers.send(room, { ch, body: 'Build passed', post: { hook: id, hp: '1' } })
+    await a.servers.messages.send(room, { ch, body: 'Build passed', post: { hook: id, hp: '1' } })
     await clock.advance(10)
-    await a.servers.send(room, { ch, body: 'after' })
+    await a.servers.messages.send(room, { ch, body: 'after' })
     await sees(b, 'after', 'Bob caught up')
     for (const m of [a, b])
       expect((await rows(m)).filter(x => x.body === 'Build passed').length).toBe(1)
 
     // Someone who is not the keeper names the webhook: their message is their own.
-    await b.servers.send(room, { ch, body: 'not a webhook', post: { hook: id, hp: '7' } })
+    await b.servers.messages.send(room, { ch, body: 'not a webhook', post: { hook: id, hp: '7' } })
     await sees(a, 'not a webhook', 'Alice has it')
     const own = (await rows(a)).find(x => x.body === 'not a webhook')!
     expect(own.hook).toBeUndefined()
@@ -218,17 +218,17 @@ describe('webhooks between devices', () => {
 
     // A post never pings by name or by group.
     await clock.advance(10)
-    await a.servers.signHookPost(room, id, { hp: '3', body: '@everyone @Bob look', emb: [] })
+    await a.servers.hooks.signPost(room, id, { hp: '3', body: '@everyone @Bob look', emb: [] })
     await sees(b, '@everyone @Bob look', 'Bob has the loud post')
     const loud = (await rows(b)).find(x => x.body === '@everyone @Bob look')!
     expect([loud.mentions, loud.everyone]).toEqual([[], false])
 
-    await a.servers.changeHook(room, id, { name: 'Builds', ch })
+    await a.servers.hooks.changeHook(room, id, { name: 'Builds', ch })
     await pump(clock, () => hooksOf(b)[0]?.name === 'Builds', 'renamed')
     expect(hooksOf(b)[0].av).toBeUndefined()
-    await a.servers.changeHook(room, id, { remove: true })
+    await a.servers.hooks.changeHook(room, id, { remove: true })
     await pump(clock, () => hooksOf(b).length === 0, 'removed')
-    expect(await a.servers.signHookPost(room, id, { hp: '4', body: 'x', emb: [] })).toBe(
+    expect(await a.servers.hooks.signPost(room, id, { hp: '4', body: 'x', emb: [] })).toBe(
       'not_keeper'
     )
     // What it posted before stays under its name.
@@ -237,35 +237,35 @@ describe('webhooks between devices', () => {
 
   test('a keeper who loses the right posts as themselves; a takeover moves the webhook', async () => {
     const { clock, a, b, c, room, ch, rows, sees, hooksOf } = await world()
-    const role = await a.servers.createRole(room, { name: 'Hooks', color: null, bits: WEBHOOKS })
-    await a.servers.assignRole(room, c.node.ik, role)
-    await pump(clock, () => c.servers.view(room)?.hooksManaged === true, 'Cora manages webhooks')
-    const id = await c.servers.createHook(room, { name: 'Alerts', ch })
+    const role = await a.servers.roles.createRole(room, { name: 'Hooks', color: null, bits: WEBHOOKS })
+    await a.servers.roles.assignRole(room, c.node.ik, role)
+    await pump(clock, () => c.servers.views.view(room)?.hooksManaged === true, 'Cora manages webhooks')
+    const id = await c.servers.hooks.createHook(room, { name: 'Alerts', ch })
     await pump(clock, () => hooksOf(a).length === 1 && hooksOf(b).length === 1, 'all read it')
     expect(hooksOf(a)[0].keeper).toBe(c.node.ik)
-    await c.servers.signHookPost(room, id, { hp: '1', body: 'disk full', emb: [] })
+    await c.servers.hooks.signPost(room, id, { hp: '1', body: 'disk full', emb: [] })
     await sees(b, 'disk full', 'Bob has the alert')
 
-    await a.servers.revokeRole(room, c.node.ik, role)
-    await pump(clock, () => c.servers.view(room)?.hooksManaged === false, 'Cora lost the right')
-    expect(await c.servers.signHookPost(room, id, { hp: '2', body: 'x', emb: [] })).toBe(
+    await a.servers.roles.revokeRole(room, c.node.ik, role)
+    await pump(clock, () => c.servers.views.view(room)?.hooksManaged === false, 'Cora lost the right')
+    expect(await c.servers.hooks.signPost(room, id, { hp: '2', body: 'x', emb: [] })).toBe(
       'not_keeper'
     )
     await clock.advance(10)
-    await c.servers.send(room, { ch, body: 'late alert', post: { hook: id, hp: '2' } })
+    await c.servers.messages.send(room, { ch, body: 'late alert', post: { hook: id, hp: '2' } })
     await sees(b, 'late alert', 'Bob has the late message')
     const seen = await rows(b)
     expect(seen.find(x => x.body === 'late alert')?.hook).toBeUndefined()
     expect(seen.find(x => x.body === 'disk full')?.hook?.name).toBe('Alerts')
-    expect(await refusal(c.servers.changeHook(room, id, { remove: true }))).toBe(HOOKS_CANT_TEXT)
+    expect(await refusal(c.servers.hooks.changeHook(room, id, { remove: true }))).toBe(HOOKS_CANT_TEXT)
 
-    await a.servers.changeHook(room, id, { takeOver: true })
+    await a.servers.hooks.changeHook(room, id, { takeOver: true })
     await pump(clock, () => hooksOf(c)[0]?.keeper === a.node.ik, 'Alice keeps it now')
     const kept = { id: 1, ik: c.node.ik, room, hook: id, pending: 0 }
-    expect(keeping(kept, c.node.ik, c.servers.view(room))).toBe('drop')
-    expect(keeping({ ...kept, ik: a.node.ik }, a.node.ik, a.servers.view(room))).toBe('keep')
+    expect(keeping(kept, c.node.ik, c.servers.views.view(room))).toBe('drop')
+    expect(keeping({ ...kept, ik: a.node.ik }, a.node.ik, a.servers.views.view(room))).toBe('keep')
     await clock.advance(10)
-    expect(await a.servers.signHookPost(room, id, { hp: '9', body: 'recovered', emb: [] })).toBe(
+    expect(await a.servers.hooks.signPost(room, id, { hp: '9', body: 'recovered', emb: [] })).toBe(
       'signed'
     )
     await sees(b, 'recovered', 'Bob has the new keeper post')

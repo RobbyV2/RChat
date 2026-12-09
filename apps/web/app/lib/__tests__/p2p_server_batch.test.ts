@@ -29,7 +29,7 @@ const roomEvents = async (m: Member, room: string) =>
     .sort((x, y) => x.seq - y.seq)
 
 const asBatch = async (m: Member, room: string, wires: Wire[], now: number) => {
-  const batch = m.servers.batch(room)
+  const batch = m.servers.receive.batch(room)
   const out: string[] = []
   try {
     const checks = await Promise.all(wires.map(w => m.servers.check(room, w)))
@@ -77,8 +77,8 @@ const world = async () => {
   await joinWithCode(clock, a, room, d)
   await joinWithCode(clock, a, room, e)
   for (let i = 0; i < 6; i++) {
-    await d.servers.send(room, { ch, body: `d${i}` })
-    await e.servers.send(room, { ch, body: `e${i}` })
+    await d.servers.messages.send(room, { ch, body: `d${i}` })
+    await e.servers.messages.send(room, { ch, body: `e${i}` })
   }
   await pump(
     clock,
@@ -86,7 +86,7 @@ const world = async () => {
     'alice has them'
   )
   await a.servers.ban(room, e.node.ik)
-  await a.servers.send(room, { ch, body: 'after the ban' })
+  await a.servers.messages.send(room, { ch, body: 'after the ban' })
   const held = await signed(d, room, 'mark', {}, { ts: clock.now() + HOUR })
   const kick = await signed(d, room, 'kick', { to: a.node.ik })
   const recs = (await roomEvents(a, room)).filter(r => !before.has(r.id))
@@ -109,8 +109,8 @@ describe('batched P2P summaries', () => {
     expect(single.filter(s => s === 'quota').length).toBeGreaterThanOrEqual(2)
     expect(single).toContain('rejected')
     expect(c.servers.sumOf(room)).toEqual(b.servers.sumOf(room))
-    expect(c.servers.view(room)?.members.map(m => [m.ik, m.m])).toEqual(
-      b.servers.view(room)?.members.map(m => [m.ik, m.m])
+    expect(c.servers.views.view(room)?.members.map(m => [m.ik, m.m])).toEqual(
+      b.servers.views.view(room)?.members.map(m => [m.ik, m.m])
     )
   }, 90_000)
 
@@ -186,7 +186,7 @@ async function backlog(n: number) {
   )
   await b.node.setPaused(true)
   const ids: string[] = []
-  for (let i = 0; i < n; i++) ids.push(await a.servers.send(room, { ch, body: 'History ' + i }))
+  for (let i = 0; i < n; i++) ids.push(await a.servers.messages.send(room, { ch, body: 'History ' + i }))
   const rows = await Promise.all(ids.map(id => a.store.db.get('events', id)))
   return { clock, hub, b, room, ch, ids, wires: rows.map(r => r!.wire) }
 }
@@ -238,8 +238,8 @@ describe('peer history writes', () => {
       'members agree'
     )
     await b.node.setPaused(true)
-    const first = await a.servers.setName(room, 'First')
-    const last = await a.servers.setName(room, 'Last')
+    const first = await a.servers.emitter.setName(room, 'First')
+    const last = await a.servers.emitter.setName(room, 'Last')
     const checks = await Promise.all(
       [first, last].map(async id =>
         b.servers.check(room, (await a.store.db.get('events', id))!.wire)
@@ -255,7 +255,7 @@ describe('peer history writes', () => {
       return original.call(this, value, key)
     }
     try {
-      const batch = b.servers.batch(room)
+      const batch = b.servers.receive.batch(room)
       expect((await batch.many(checks, clock.now())).stored).toEqual([])
       expect(read).not.toBeUndefined()
       expect(await read).toEqual([room])
@@ -286,7 +286,7 @@ describe('peer history writes', () => {
     }
     try {
       const checks = await Promise.all(wires.map(w => b.servers.check(room, w)))
-      const batch = b.servers.batch(room)
+      const batch = b.servers.receive.batch(room)
       const retry = await batch.many(checks, clock.now())
       expect(retry.stored).toHaveLength(0)
       expect((await b.store.room(room))!.lastSeq).toBe(prior.lastSeq)

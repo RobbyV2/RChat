@@ -77,17 +77,17 @@ describe('member_list between devices', () => {
     const room = await a.servers.create('Readers')
     await joinWithCode(clock, a, room, b)
     const ch = 'c1'
-    await a.servers.setMemberList(room, { hide: true })
-    await a.servers.setMemberList(room, { channel: ch, hide: true })
-    expect(a.servers.view(room)?.memberList).toEqual({ hide: true, roles: null, channels: [ch] })
-    await pump(clock, () => b.servers.view(room)?.memberList.hide === true, 'b sees it hidden')
-    expect(b.servers.view(room)?.memberList.channels).toEqual([ch])
-    const refused = await b.servers.setMemberList(room, { hide: false }).then(
+    await a.servers.emitter.setMemberList(room, { hide: true })
+    await a.servers.emitter.setMemberList(room, { channel: ch, hide: true })
+    expect(a.servers.views.view(room)?.memberList).toEqual({ hide: true, roles: null, channels: [ch] })
+    await pump(clock, () => b.servers.views.view(room)?.memberList.hide === true, 'b sees it hidden')
+    expect(b.servers.views.view(room)?.memberList.channels).toEqual([ch])
+    const refused = await b.servers.emitter.setMemberList(room, { hide: false }).then(
       () => 'ok',
       (e: Error) => e.message
     )
     expect(refused).toBe(CANT_TEXT)
-    await a.servers.setMemberList(room, { hide: false })
+    await a.servers.emitter.setMemberList(room, { hide: false })
     expect(a.servers.sumOf(room).memberList as unknown).toEqual({
       hide: false,
       ch_hide: { [ch]: true },

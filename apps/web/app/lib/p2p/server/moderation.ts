@@ -1,3 +1,4 @@
+import * as codes from './codes'
 import { getEvents } from '../dag'
 import { syncedSince as syncedIn, type HeadsReport, type Reached } from '../flows'
 import { membershipOf } from '../state'
@@ -28,7 +29,7 @@ export function moderate<T>(
     })
     cx.sync.exchange(room)
     cx.changed(room)
-    void cx.runMods(room)
+    void runMods(cx, room)
   })
 }
 
@@ -36,7 +37,7 @@ export function applyAnyway(cx: ServerCtx, room: string, id: number) {
   const m = cx.rt(room)?.mods.find(x => x.id === id)
   if (!m) return
   m.force = true
-  void cx.runMods(room)
+  void runMods(cx, room)
 }
 
 export function cancelMod(cx: ServerCtx, room: string, id: number) {
@@ -53,7 +54,7 @@ export function heard(cx: ServerCtx, link: Link) {
   if (!cx.rooms.has(link.room)) return
   const rt = cx.ensureRt(link.room)
   rt.reports.set(link.ik, { at: cx.clock.now(), state: link.peerState })
-  if (rt.mods.length) void cx.runMods(link.room)
+  if (rt.mods.length) void runMods(cx, link.room)
 }
 
 export async function runMods(cx: ServerCtx, room: string) {
@@ -65,7 +66,7 @@ export async function runMods(cx: ServerCtx, room: string) {
       // One applied anyway goes at once, wherever it waits; the others in order, once synced.
       let i = rt.mods.findIndex(x => x.force)
       if (i < 0) {
-        if (!(await cx.syncedSince(room, rt.mods[0].at))) break
+        if (!(await syncedSince(cx, room, rt.mods[0].at))) break
         i = 0
       }
       const [m] = rt.mods.splice(i, 1)
@@ -115,7 +116,7 @@ export async function inviteAgain(cx: ServerCtx, room: string, by: string) {
   const rt = cx.ensureRt(room)
   const r = rt.reached.find(x => x.by === by)
   if (!r) return
-  cx.dismissReached(room, by)
+  dismissReached(cx, room, by)
   // Each one apart: who couldn't be invited (a limit, say) stays in the note.
   const left: string[] = []
   let why: unknown = null
@@ -123,7 +124,7 @@ export async function inviteAgain(cx: ServerCtx, room: string, by: string) {
     const m = membershipOf(cx.sumOf(room), ik)
     if (m === 'join' || m === 'ban' || m === 'invite') continue
     try {
-      if (cx.deps.node.contact(ik)?.state === 'mutual') await cx.invite(room, ik)
+      if (cx.deps.node.contact(ik)?.state === 'mutual') await codes.invite(cx, room, ik)
       else await cx.emit(room, 'add', () => ({ to: ik }))
     } catch (e) {
       left.push(ik)
@@ -131,7 +132,7 @@ export async function inviteAgain(cx: ServerCtx, room: string, by: string) {
     }
   }
   if (!left.length) return
-  cx.noteReached(rt, [{ by, lost: left }])
+  noteReached(cx, rt, [{ by, lost: left }])
   cx.changed(room)
   throw why
 }

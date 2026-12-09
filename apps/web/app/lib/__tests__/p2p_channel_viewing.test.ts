@@ -23,18 +23,18 @@ test('a peer receives the shared channel label and chooses before its local mess
     const room = await author.servers.create('Garden'),
       id = general(author, room)
     await joinWithCode(clock, author, room, viewer)
-    await author.servers.send(room, { ch: id, body: 'Sandcastle record' })
-    await author.servers.editChannel(room, id, { sensitive: true })
+    await author.servers.messages.send(room, { ch: id, body: 'Sandcastle record' })
+    await author.servers.emitter.editChannel(room, id, { sensitive: true })
     await pump(
       clock,
-      () => viewer.servers.view(room)?.channels.find(c => c.id === id)?.sensitive === true,
+      () => viewer.servers.views.view(room)?.channels.find(c => c.id === id)?.sensitive === true,
       'shared label'
     )
     put.servers(viewer.servers)
     useP2p.setState({
       account: 'reader',
       server: { room, ch: null },
-      servers: { [room]: viewer.servers.view(room)! },
+      servers: { [room]: viewer.servers.views.view(room)! },
       chat: null,
     })
     const history = viewer.servers.loadChannel

@@ -53,12 +53,12 @@ describe('starboard and sticky on the net', () => {
     await pump(
       clock,
       async () =>
-        (await c.servers.docsOf(room)).autos.length === 1 &&
-        (await b.servers.docsOf(room)).autos.length === 1,
+        (await c.servers.docs.roomDocs(room)).autos.length === 1 &&
+        (await b.servers.docs.roomDocs(room)).autos.length === 1,
       'Bob and Cora have the doc',
       1_000
     )
-    const source = await c.servers.send(room, { ch, body: 'a great idea' })
+    const source = await c.servers.messages.send(room, { ch, body: 'a great idea' })
     await pump(
       clock,
       async () => (await bodies(a, room, ch)).includes('a great idea'),
@@ -66,16 +66,16 @@ describe('starboard and sticky on the net', () => {
       1_000
     )
     const reposts = async () => (await bodies(a, room, board)).filter(x => x.startsWith(STAR))
-    await c.servers.react(room, source, STAR, true)
-    await a.servers.react(room, source, STAR, true)
+    await c.servers.messages.react(room, source, STAR, true)
+    await a.servers.messages.react(room, source, STAR, true)
     await clock.advance(20_000)
     expect(await reposts()).toEqual([])
-    await b.servers.react(room, source, STAR, true)
+    await b.servers.messages.react(room, source, STAR, true)
     await pump(clock, async () => (await reposts()).length === 1, 'Bob makes it 2', 1_000)
     expect((await reposts())[0]).toBe(`${STAR} 2 /p/#/${room}/${encodeURIComponent(ch)}/${source}/`)
     await clock.advance(20_000)
-    await b.servers.react(room, source, STAR, false)
-    await a.servers.react(room, source, '👍', true)
+    await b.servers.messages.react(room, source, STAR, false)
+    await a.servers.messages.react(room, source, '👍', true)
     await clock.advance(20_000)
     expect(await reposts()).toHaveLength(1)
   }, 180_000)
@@ -91,18 +91,18 @@ describe('starboard and sticky on the net', () => {
     if (!('ok' in saved)) throw new Error(JSON.stringify(saved.problems))
     await pump(
       clock,
-      async () => (await c.servers.docsOf(room)).autos.length === 1,
+      async () => (await c.servers.docs.roomDocs(room)).autos.length === 1,
       'Cora has the doc',
       1_000
     )
     const stickies = async () =>
       (await bodies(a, room, ch)).filter(b => b === 'Read the rules').length
-    await c.servers.send(room, { ch, body: 'one' })
+    await c.servers.messages.send(room, { ch, body: 'one' })
     await pump(clock, async () => (await stickies()) === 1, 'the first message brings it', 1_000)
-    await c.servers.send(room, { ch, body: 'two' })
+    await c.servers.messages.send(room, { ch, body: 'two' })
     await clock.advance(60_000)
     expect(await stickies()).toBe(1)
-    await c.servers.send(room, { ch, body: 'three' })
+    await c.servers.messages.send(room, { ch, body: 'three' })
     await pump(
       clock,
       async () => {
@@ -138,8 +138,8 @@ describe('starboard and sticky on the net', () => {
     await pump(
       clock,
       async () =>
-        (await c.servers.docsOf(room)).autos.length === 2 &&
-        (await b.servers.docsOf(room)).autos.length === 2,
+        (await c.servers.docs.roomDocs(room)).autos.length === 2 &&
+        (await b.servers.docs.roomDocs(room)).autos.length === 2,
       'Bob and Cora have the docs',
       1_000
     )
@@ -149,7 +149,7 @@ describe('starboard and sticky on the net', () => {
       body: 'not the sticky',
       auto: { via: sticky.ok.id, slot: `${sticky.ok.id}:sticky:first` },
     })
-    const source = await c.servers.send(room, { ch, body: 'a great idea' })
+    const source = await c.servers.messages.send(room, { ch, body: 'a great idea' })
     await send(cora, room, {
       ch: board,
       body: 'not the repost',
@@ -167,7 +167,7 @@ describe('starboard and sticky on the net', () => {
       'the sticky posts',
       1_000
     )
-    await b.servers.react(room, source, STAR, true)
+    await b.servers.messages.react(room, source, STAR, true)
     await pump(
       clock,
       async () => (await bodies(a, room, board)).some(x => x.startsWith(STAR)),

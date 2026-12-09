@@ -1,3 +1,4 @@
+import * as views from './views'
 import { sharedRules } from '../../perms'
 // A room subscription has one signed register in each room. Their public id links them.
 import { stateAt } from './follow_delivery'
@@ -14,7 +15,7 @@ import { ServerError } from './types'
 
 function open(cx: ServerCtx, room: string, ch: string) {
   const s = cx.sumOf(room)
-  if (membershipOf(s, cx.me) !== 'join' || !cx.canViewCh(room, ch))
+  if (membershipOf(s, cx.me) !== 'join' || !views.canViewCh(cx, room, ch))
     throw new ServerError('Channel not found')
   if ((s.members[cx.me]?.timeoutUntil ?? -Infinity) > cx.clock.now())
     throw new ServerError("You're timed out in this server")
@@ -150,7 +151,7 @@ export async function changeFollow(
     }
     return { src: f.src, sch: f.sch, mine: f.keeper === cx.me }
   })
-  if ('remove' in change && former.mine && cx.canViewCh(former.src, former.sch)) {
+  if ('remove' in change && former.mine && views.canViewCh(cx, former.src, former.sch)) {
     await cx.emit(former.src, 'fwr', () => ({ id, ch: former.sch, gone: true })).catch(() => {})
   }
 }

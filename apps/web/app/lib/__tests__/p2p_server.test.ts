@@ -37,15 +37,15 @@ describe('P2P servers', () => {
       await joinWithCode(clock, a, room, b)
     }
     const own = await b.servers.create('Own')
-    expect((await b.servers.retire()).kept).toEqual([])
+    expect((await b.servers.roles.retire()).kept).toEqual([])
     for (const room of [...rooms, own]) expect(b.servers.myMembership(room)).toBe('leave')
     for (const room of rooms)
       await pump(
         clock,
-        () => a.servers.view(room)?.members.find(m => m.ik === b.node.ik)?.m === undefined,
+        () => a.servers.views.view(room)?.members.find(m => m.ik === b.node.ik)?.m === undefined,
         'a sees b leave'
       )
-    expect((await b.servers.retire()).kept).toEqual([])
+    expect((await b.servers.roles.retire()).kept).toEqual([])
   })
 
   test('the leaves of a removed identity wait on a slow link until a member has them', async () => {
@@ -58,7 +58,7 @@ describe('P2P servers', () => {
     await joinWithCode(clock, a, room, b)
     const alone = await b.servers.create('Alone')
     link.held = true
-    const { kept, leaves } = await b.servers.retire()
+    const { kept, leaves } = await b.servers.roles.retire()
     expect(kept).toEqual([])
     expect(leaves.map(l => l.room)).toEqual([room])
     expect(b.servers.myMembership(alone)).toBe('leave')
@@ -70,7 +70,7 @@ describe('P2P servers', () => {
     link.release()
     await pump(clock, () => sent.ok !== null, 'the leave reaches Alice', 100)
     expect(sent.ok).toBe(true)
-    expect(a.servers.view(room)?.members.find(m => m.ik === b.node.ik)?.m).toBeUndefined()
+    expect(a.servers.views.view(room)?.members.find(m => m.ik === b.node.ik)?.m).toBeUndefined()
     expect(await b.servers.delivered(leaves, 5_000)).toBe(true)
   })
 
@@ -83,7 +83,7 @@ describe('P2P servers', () => {
     const room = await a.servers.create('One')
     await joinWithCode(clock, a, room, b)
     link.held = true
-    const { leaves } = await b.servers.retire()
+    const { leaves } = await b.servers.roles.retire()
     const sent: { ok: boolean | null } = { ok: null }
     void b.servers.delivered(leaves, 5_000).then(ok => (sent.ok = ok))
     await clock.advance(4_999)
@@ -99,13 +99,13 @@ describe('P2P servers', () => {
     const b = await makeMember(hub, 'Bob', clock)
     const room = await a.servers.create('One')
     await joinWithCode(clock, a, room, b)
-    await b.servers.setRoomProfile(room, { nick: 'Robert', bio: 'here' })
+    await b.servers.storage.setRoomProfile(room, { nick: 'Robert', bio: 'here' })
     await pump(clock, () => a.servers.nameOf(b.node.ik, room) === 'Robert', 'nickname')
     const sumOf = (m: typeof b) =>
       (m.servers as unknown as { sumOf: (room: string) => Parameters<typeof memberOf>[0] }).sumOf(
         room
       )
-    expect((await b.servers.retire()).kept).toEqual([])
+    expect((await b.servers.roles.retire()).kept).toEqual([])
     expect(memberOf(sumOf(b), b.node.ik)?.profile as unknown).toEqual({ name: 'Bob' })
     await pump(
       clock,
@@ -124,10 +124,10 @@ describe('P2P servers', () => {
     await joinWithCode(clock, a, room, b)
     const node = b.node as unknown as { author: () => null }
     node.author = () => null
-    expect((await b.servers.retire()).kept).toEqual([room])
+    expect((await b.servers.roles.retire()).kept).toEqual([room])
     expect(b.servers.myMembership(room)).toBe('join')
     Reflect.deleteProperty(node, 'author')
-    expect((await b.servers.retire()).kept).toEqual([])
+    expect((await b.servers.roles.retire()).kept).toEqual([])
     expect(b.servers.myMembership(room)).toBe('leave')
   })
 
@@ -148,12 +148,12 @@ describe('P2P servers', () => {
       writes += 1
       throw new Error('storage')
     }
-    expect((await b.servers.retire()).kept).toEqual([])
+    expect((await b.servers.roles.retire()).kept).toEqual([])
     expect(writes).toBe(1)
     expect(b.servers.myMembership(room)).toBe('leave')
     await pump(
       clock,
-      () => a.servers.view(room)?.members.find(m => m.ik === b.node.ik)?.m === undefined,
+      () => a.servers.views.view(room)?.members.find(m => m.ik === b.node.ik)?.m === undefined,
       'a sees b leave'
     )
   })
@@ -231,11 +231,11 @@ describe('P2P servers', () => {
     const b = await makeMember(hub, 'Bob', clock)
     const room = await a.servers.create('Book club')
     const ch = general(a, room)
-    expect(a.servers.view(room)?.name).toBe('Book club')
+    expect(a.servers.views.view(room)?.name).toBe('Book club')
     await joinWithCode(clock, a, room, b)
-    expect(b.servers.view(room)?.name).toBe('Book club')
-    await a.servers.send(room, { ch, body: 'hello bob' })
-    await b.servers.send(room, { ch: general(b, room), body: 'hi alice' })
+    expect(b.servers.views.view(room)?.name).toBe('Book club')
+    await a.servers.messages.send(room, { ch, body: 'hello bob' })
+    await b.servers.messages.send(room, { ch: general(b, room), body: 'hi alice' })
     await pump(clock, async () => (await bodies(b, room, ch)).length === 2, 'b has both')
     await pump(clock, async () => (await bodies(a, room, ch)).length === 2, 'a has both')
     const lines = (await a.servers.loadChannel(room, ch)).messages.filter(m => m.system)
@@ -258,33 +258,33 @@ describe('co-owners', () => {
     await pump(clock, () => a.node.contact(b.node.ik)?.state === 'mutual', 'mutual')
     // Bob is asked and declines: no certificate, no server.
     const asked = async () => {
-      await pump(clock, () => b.servers.coOwnerAsks().length === 1, 'bob is asked', 1_000)
-      const [q] = b.servers.coOwnerAsks()
+      await pump(clock, () => b.servers.emitter.coOwnerAsks().length === 1, 'bob is asked', 1_000)
+      const [q] = b.servers.emitter.coOwnerAsks()
       expect(q.from).toBe(a.node.ik)
       expect(q.name).toBe('Shared')
       return q.key
     }
     const declined = failure(a.servers.create('Shared', [b.node.ik]))
-    b.servers.answerCoOwner(await asked(), false)
+    b.servers.emitter.answerCoOwner(await asked(), false)
     expect(await declined).toBe("Bob didn't agree to be a co-owner")
-    expect(b.servers.coOwnerAsks()).toEqual([])
+    expect(b.servers.emitter.coOwnerAsks()).toEqual([])
     // No answer in time: the same.
     const late = failure(a.servers.create('Shared', [b.node.ik]))
     await asked()
     await clock.advance(2 * 60_000)
     expect(await late).toBe("Bob didn't agree to be a co-owner")
-    expect(b.servers.coOwnerAsks()).toEqual([])
+    expect(b.servers.emitter.coOwnerAsks()).toEqual([])
     // He agrees.
     const made = a.servers.create('Shared', [b.node.ik])
-    b.servers.answerCoOwner(await asked(), true)
+    b.servers.emitter.answerCoOwner(await asked(), true)
     const room = await made
-    expect(a.servers.view(room)?.owners).toEqual([a.node.ik, b.node.ik])
+    expect(a.servers.views.view(room)?.owners).toEqual([a.node.ik, b.node.ik])
     const g = (await a.store.event(room))!.wire.c as { owners: { ik: string; dk: string }[] }
     expect(g.owners.map(o => o.ik)).toEqual([a.node.ik, b.node.ik])
     expect(g.owners[1].dk).toBe(b.node.cert.dk)
     // An owner joins without an invite.
     const ch = general(a, room)
-    await a.servers.send(room, { ch, body: 'ours' })
+    await a.servers.messages.send(room, { ch, body: 'ours' })
     expect(await bodies(a, room, ch)).toEqual(['ours'])
   }, 60_000)
 })
@@ -318,7 +318,7 @@ describe('devices', () => {
       () => a.servers.sumOf(room).members[b.node.ik]?.devs.includes(dk2) === true,
       'alice takes the new device'
     )
-    await b2.servers.send(room, { ch, body: 'from the new device' })
+    await b2.servers.messages.send(room, { ch, body: 'from the new device' })
     await pump(
       clock,
       async () => (await bodies(a, room, ch)).includes('from the new device'),
@@ -332,7 +332,7 @@ describe('devices', () => {
       'the old device is revoked'
     )
     expect(a.servers.sumOf(room).members[b.node.ik]?.devs).toEqual([dk2])
-    expect(b2.servers.myDevices().map(d => d.dk)).toEqual([dk2])
+    expect(b2.servers.devices.myDevices().map(d => d.dk)).toEqual([dk2])
   }, 90_000)
 })
 
@@ -352,17 +352,17 @@ describe('gossip', () => {
     // Bob can invite (@everyone may), so Carol joins through him while Alice is away; Dave's
     // client acknowledges Bob's invite (a third member, W3(e)).
     const code = await b.servers.issueCode(room, 60 * 60_000)
-    await c.servers.redeem(code)
+    await c.servers.codes.redeem(code)
     await pump(clock, () => c.servers.myMembership(room) === 'join', 'Carol joined')
     for (const body of ['one', 'two', 'three'])
-      await c.servers.send(room, { ch: general(c, room), body })
+      await c.servers.messages.send(room, { ch: general(c, room), body })
     await pump(clock, async () => (await bodies(b, room, ch)).length === 3, 'b has c messages')
     await c.node.setPaused(true)
     await d.node.setPaused(true)
     await a.node.setPaused(false)
     await pump(clock, async () => (await bodies(a, room, ch)).length === 3, 'a has c messages')
     expect(await bodies(a, room, ch)).toEqual(['one', 'two', 'three'])
-    expect(a.servers.view(room)?.members.find(m => m.ik === c.node.ik)?.m).toBe('join')
+    expect(a.servers.views.view(room)?.members.find(m => m.ik === c.node.ik)?.m).toBe('join')
     expect(hub.online(c.node.peerId)).toBe(false)
   }, 90_000)
 })
@@ -378,7 +378,7 @@ describe('moderation and soft-fail', () => {
     const ch = general(a, room)
     await joinWithCode(clock, a, room, b)
     await joinWithCode(clock, a, room, c)
-    await c.servers.send(room, { ch, body: 'before' })
+    await c.servers.messages.send(room, { ch, body: 'before' })
     await pump(clock, async () => (await bodies(a, room, ch)).includes('before'), 'a has before')
     await pump(clock, async () => (await bodies(b, room, ch)).includes('before'), 'b has before')
     // The ban happens while Bob and Carol are away; Carol then writes without knowing.
@@ -388,8 +388,8 @@ describe('moderation and soft-fail', () => {
     await a.node.setPaused(true)
     await b.node.setPaused(false)
     await c.node.setPaused(false)
-    await c.servers.send(room, { ch, body: 'concurrent' })
-    await c.servers.send(room, { ch, body: 'concurrent two' })
+    await c.servers.messages.send(room, { ch, body: 'concurrent' })
+    await c.servers.messages.send(room, { ch, body: 'concurrent two' })
     await pump(
       clock,
       async () => (await bodies(b, room, ch)).includes('concurrent two'),
@@ -399,7 +399,7 @@ describe('moderation and soft-fail', () => {
     await a.node.setPaused(false)
     await pump(
       clock,
-      () => b.servers.view(room)?.members.find(m => m.ik === c.node.ik)?.m === 'ban',
+      () => b.servers.views.view(room)?.members.find(m => m.ik === c.node.ik)?.m === 'ban',
       'b sees ban'
     )
     await pump(clock, async () => !(await bodies(b, room, ch)).includes('concurrent'), 'b hides it')
@@ -461,7 +461,7 @@ describe('moderation and soft-fail', () => {
     await c.node.setPaused(false)
     await pump(clock, () => c.servers.myMembership(room) === 'ban', 'c hears of its ban')
     const code = await a.servers.issueCode(room, 60 * 60_000)
-    expect(await failure(c.servers.redeem(code))).toBe("You can't join this server.")
+    expect(await failure(c.servers.codes.redeem(code))).toBe("You can't join this server.")
   }, 90_000)
 
   test('kick, unban, leave and a direct invite of a contact', async () => {
@@ -475,31 +475,31 @@ describe('moderation and soft-fail', () => {
     await pump(clock, () => a.node.contact(b.node.ik)?.state === 'mutual', 'mutual')
     const room = await a.servers.create('Friends')
     const ch = general(a, room)
-    await a.servers.invite(room, b.node.ik)
-    await pump(clock, () => b.servers.invites().length === 1, 'b sees the invite')
-    expect(b.servers.invites()[0].name).toBe('Friends')
-    await b.servers.acceptInvite(room)
+    await a.servers.codes.invite(room, b.node.ik)
+    await pump(clock, () => b.servers.codes.invites().length === 1, 'b sees the invite')
+    expect(b.servers.codes.invites()[0].name).toBe('Friends')
+    await b.servers.codes.acceptInvite(room)
     await pump(clock, () => b.servers.myMembership(room) === 'join', 'b joined')
-    await b.servers.send(room, { ch, body: 'thanks' })
+    await b.servers.messages.send(room, { ch, body: 'thanks' })
     await pump(clock, async () => (await bodies(a, room, ch)).includes('thanks'), 'a got it')
-    await a.servers.kick(room, b.node.ik)
+    await a.servers.roles.kick(room, b.node.ik)
     await pump(clock, () => b.servers.myMembership(room) === 'leave', 'b was kicked')
-    expect(await failure(b.servers.send(room, { ch, body: 'still here?' }))).toBe(
+    expect(await failure(b.servers.messages.send(room, { ch, body: 'still here?' }))).toBe(
       "You can't do that here"
     )
     // Kicked members' earlier messages stay.
     expect(await bodies(a, room, ch)).toEqual(['thanks'])
     await a.servers.ban(room, b.node.ik)
-    await a.servers.unban(room, b.node.ik)
-    expect(a.servers.view(room)?.members.find(m => m.ik === b.node.ik)).toBeUndefined()
-    await a.servers.invite(room, b.node.ik)
-    await pump(clock, () => b.servers.invites().length === 1, 'invited again')
-    await b.servers.acceptInvite(room)
+    await a.servers.roles.unban(room, b.node.ik)
+    expect(a.servers.views.view(room)?.members.find(m => m.ik === b.node.ik)).toBeUndefined()
+    await a.servers.codes.invite(room, b.node.ik)
+    await pump(clock, () => b.servers.codes.invites().length === 1, 'invited again')
+    await b.servers.codes.acceptInvite(room)
     await pump(clock, () => b.servers.myMembership(room) === 'join', 'b back')
-    await b.servers.leave(room)
+    await b.servers.roles.leave(room)
     await pump(
       clock,
-      () => a.servers.view(room)?.members.find(m => m.ik === b.node.ik)?.m === undefined,
+      () => a.servers.views.view(room)?.members.find(m => m.ik === b.node.ik)?.m === undefined,
       'a sees b leave'
     )
     const lines = (await a.servers.loadChannel(room, ch)).messages.filter(m => m.system)
@@ -517,7 +517,7 @@ describe('moderation and soft-fail', () => {
     // And can come back later: their chain goes on from where it was (starting over would be an
     // equivocation).
     await joinWithCode(clock, a, room, b)
-    await b.servers.send(room, { ch: general(b, room), body: 'back again' })
+    await b.servers.messages.send(room, { ch: general(b, room), body: 'back again' })
     await pump(clock, async () => (await bodies(a, room, ch)).includes('back again'), 'a has it')
   }, 90_000)
 })
@@ -531,26 +531,26 @@ describe('invite codes', () => {
     const room = await a.servers.create('Codes')
     const short = await a.servers.issueCode(room, 60 * 60_000)
     clock.t += 2 * 60 * 60_000
-    expect(await failure(b.servers.redeem(short))).toBe('This invite has expired.')
+    expect(await failure(b.servers.codes.redeem(short))).toBe('This invite has expired.')
     expect(b.servers.isServer(room)).toBe(false)
     const revoked = await a.servers.issueCode(room, 24 * 60 * 60_000, 'for Bob')
-    const list = await a.servers.codes(room)
+    const list = await a.servers.codes.codes(room)
     const entry = list.find(x => x.label === 'for Bob')!
     expect(entry.text).toBe(revoked)
-    await a.servers.revokeCode(room, entry.hash)
-    expect((await a.servers.codes(room)).find(x => x.hash === entry.hash)?.revoked).toBe(true)
-    expect(await failure(b.servers.redeem(revoked))).toBe('This invite was revoked.')
-    expect(await failure(b.servers.redeem('rci1.nonsense'))).toBe(
+    await a.servers.codes.revokeCode(room, entry.hash)
+    expect((await a.servers.codes.codes(room)).find(x => x.hash === entry.hash)?.revoked).toBe(true)
+    expect(await failure(b.servers.codes.redeem(revoked))).toBe('This invite was revoked.')
+    expect(await failure(b.servers.codes.redeem('rci1.nonsense'))).toBe(
       "This isn't a P2P server invite code."
     )
     // Nobody who can invite is online: the joiner is told so.
     const good = await a.servers.issueCode(room, 24 * 60 * 60_000)
     await a.node.setPaused(true)
     expect(
-      (await failure(b.servers.redeem(good))).startsWith('Nobody who can invite is online')
+      (await failure(b.servers.codes.redeem(good))).startsWith('Nobody who can invite is online')
     ).toBe(true)
     await a.node.setPaused(false)
-    await b.servers.redeem(good)
+    await b.servers.codes.redeem(good)
     await pump(clock, () => b.servers.myMembership(room) === 'join', 'b joined')
   }, 60_000)
 
@@ -589,15 +589,15 @@ describe('history and files', () => {
     const b = await makeMember(hub, 'Bob', clock)
     const room = await a.servers.create('Fresh starts')
     const ch = general(a, room)
-    await a.servers.setHistory(room, 'joined')
+    await a.servers.emitter.setHistory(room, 'joined')
     const oldFile = await fileOf(1)
     await a.dms.blobs.putOwn(madeHere(new Blob([oldFile.data as BlobPart])), oldFile.hashed)
-    await a.servers.send(room, { ch, body: 'old secret', att: [oldFile.att] })
+    await a.servers.messages.send(room, { ch, body: 'old secret', att: [oldFile.att] })
     const old = (await a.servers.loadChannel(room, ch)).messages.find(m => m.body === 'old secret')!
     await joinWithCode(clock, a, room, b)
     const newFile = await fileOf(2)
     await a.dms.blobs.putOwn(madeHere(new Blob([newFile.data as BlobPart])), newFile.hashed)
-    await a.servers.send(room, { ch, body: 'welcome', att: [newFile.att] })
+    await a.servers.messages.send(room, { ch, body: 'welcome', att: [newFile.att] })
     await pump(clock, async () => (await bodies(b, room, ch)).includes('welcome'), 'b gets new')
     // Nothing from before Bob's join is on his device, however it is asked for.
     const stored = await b.store.db.getAll('events')
@@ -605,8 +605,8 @@ describe('history and files', () => {
     expect(
       stored.filter(e => e.type === 'msg').map(e => (e.wire.c as { body: string }).body)
     ).toEqual(['welcome'])
-    b.servers.loadOlder(room)
-    await pump(clock, () => !b.servers.pulling(room), 'b asked for older')
+    b.servers.messages.loadOlder(room)
+    await pump(clock, () => !b.servers.views.pulling(room), 'b asked for older')
     expect((await b.store.db.getAll('events')).some(e => e.id === old.id)).toBe(false)
     const link = a.servers.sync.linksOf(room).find(l => l.ik === b.node.ik)!
     const getFor = (
@@ -614,8 +614,8 @@ describe('history and files', () => {
     ).getFor.bind(a.servers)
     expect(await getFor(link, [old.id])).toEqual([])
     // Files follow the same gate, asked again for every request.
-    expect(await a.servers.entitled(b.node.ik, oldFile.att.h)).toBe(false)
-    expect(await a.servers.entitled(b.node.ik, newFile.att.h)).toBe(true)
+    expect(await a.servers.serve.entitled(b.node.ik, oldFile.att.h)).toBe(false)
+    expect(await a.servers.serve.entitled(b.node.ik, newFile.att.h)).toBe(true)
     // The new picture (an image under 5 MiB) is fetched by itself; the old one never.
     await pump(
       clock,
@@ -646,7 +646,7 @@ describe('history and files', () => {
     const ch = general(a, room)
     const f = await fileOf(3, 2 * 1024 * 1024 + 5, 'notes.bin')
     await a.dms.blobs.putOwn(madeHere(new Blob([f.data as BlobPart])), f.hashed)
-    await a.servers.send(room, {
+    await a.servers.messages.send(room, {
       ch,
       body: 'earlier',
       att: [{ ...f.att, mime: 'application/octet-stream' }],
@@ -662,19 +662,19 @@ describe('history and files', () => {
     await pump(clock, () => c.node.contact(a.node.ik)?.state === 'incoming', 'request')
     await c.node.accept(a.node.ik)
     await pump(clock, () => a.node.contact(c.node.ik)?.state === 'mutual', 'mutual')
-    expect(await a.servers.entitled(c.node.ik, f.att.h)).toBe(false)
-    expect(await a.servers.entitled(b.node.ik, f.att.h)).toBe(true)
+    expect(await a.servers.serve.entitled(c.node.ik, f.att.h)).toBe(false)
+    expect(await a.servers.serve.entitled(b.node.ik, f.att.h)).toBe(true)
     // Bob's own message carrying a hash never entitles him to it.
-    await b.servers.send(room, { ch, body: 'mine', att: [{ ...(await fileOf(9)).att }] })
+    await b.servers.messages.send(room, { ch, body: 'mine', att: [{ ...(await fileOf(9)).att }] })
     const mine = (await fileOf(9)).att.h
     await pump(clock, async () => (await bodies(a, room, ch)).includes('mine'), 'a has mine')
-    expect(await a.servers.entitled(b.node.ik, mine)).toBe(false)
+    expect(await a.servers.serve.entitled(b.node.ik, mine)).toBe(false)
     // Removed from this device, the server takes its counters, its cache and the files Bob
     // downloaded from it along.
     const keys = async () =>
       ((await b.store.db.getAllKeys('meta')) as string[]).filter(k => k.includes(`\n${room}`))
     expect((await keys()).some(k => k.startsWith('held\n'))).toBe(true)
-    await b.servers.leave(room)
+    await b.servers.roles.leave(room)
     await b.servers.forget(room)
     expect((await keys()).filter(k => !k.startsWith('chain2\n'))).toEqual([])
     expect(await b.store.db.countFromIndex('dropped', 'room', room)).toBe(0)
@@ -703,18 +703,18 @@ describe('reply preference', () => {
     expect(b.servers.replyPreferenceOf(room, b.node.ik)).toBe('no_mention')
     const pings: string[] = []
     b.servers.onArrive(x => x.ping && pings.push(x.ping))
-    await b.servers.send(room, { ch, body: 'a question' })
+    await b.servers.messages.send(room, { ch, body: 'a question' })
     const asked = (await b.servers.loadChannel(room, ch)).messages.find(
       m => m.body === 'a question'
     )!
     await pump(clock, async () => (await bodies(a, room, ch)).includes('a question'), 'asked')
-    await a.servers.send(room, { ch, body: 'quietly', reply: asked.id, quiet: true })
+    await a.servers.messages.send(room, { ch, body: 'quietly', reply: asked.id, quiet: true })
     await pump(clock, async () => (await bodies(b, room, ch)).includes('quietly'), 'quiet answer')
     expect(pings).toEqual([])
-    expect(b.servers.view(room)!.chans[ch]).toMatchObject({ unread: 1, pings: 0 })
+    expect(b.servers.views.view(room)!.chans[ch]).toMatchObject({ unread: 1, pings: 0 })
     const quiet = (await b.servers.loadChannel(room, ch)).messages.find(m => m.body === 'quietly')!
     expect(quiet.reply).toMatchObject({ id: asked.id, quiet: true })
-    await a.servers.send(room, { ch, body: 'loudly', reply: asked.id })
+    await a.servers.messages.send(room, { ch, body: 'loudly', reply: asked.id })
     await pump(clock, async () => pings.length === 1, 'the override pings')
     expect(pings).toEqual(['reply'])
 
@@ -741,31 +741,31 @@ describe('pings, presence and typing', () => {
     b.servers.onArrive(x => x.ping && pings.push(x.ping))
     const aPings: string[] = []
     a.servers.onArrive(x => x.ping && aPings.push(x.ping))
-    await a.servers.send(room, { ch, body: 'hey @Bob' })
-    await a.servers.send(room, { ch, body: '@everyone meeting' })
-    await b.servers.send(room, { ch, body: 'ok' })
+    await a.servers.messages.send(room, { ch, body: 'hey @Bob' })
+    await a.servers.messages.send(room, { ch, body: '@everyone meeting' })
+    await b.servers.messages.send(room, { ch, body: 'ok' })
     const ok = (await b.servers.loadChannel(room, ch)).messages.find(m => m.body === 'ok')!
     await pump(clock, async () => pings.length >= 2, 'b pinged')
-    await a.servers.send(room, { ch, body: 'thanks', reply: ok.id })
-    await b.servers.send(room, { ch, body: '@everyone hi' })
+    await a.servers.messages.send(room, { ch, body: 'thanks', reply: ok.id })
+    await b.servers.messages.send(room, { ch, body: '@everyone hi' })
     await pump(clock, async () => pings.length >= 3, 'reply ping')
     await pump(clock, async () => (await bodies(a, room, ch)).includes('@everyone hi'), 'a has it')
     expect(pings).toEqual(['mention', 'everyone', 'reply'])
     expect(aPings).toEqual([])
-    const view = b.servers.view(room)!
+    const view = b.servers.views.view(room)!
     expect(view.chans[ch].pings).toBe(3)
     expect(view.chans[ch].unread).toBe(3)
     const before = view.chans[ch].readSeq
     await b.servers.unping(room, ch, 1)
-    expect(b.servers.view(room)!.chans[ch]).toMatchObject({ unread: 3, pings: 2, readSeq: before })
+    expect(b.servers.views.view(room)!.chans[ch]).toMatchObject({ unread: 3, pings: 2, readSeq: before })
     expect((await b.store.room(room))?.chans?.[ch]).toMatchObject({ pings: 2, readSeq: before })
     await b.servers.markRead(room, ch)
-    expect(b.servers.view(room)!.chans[ch]).toMatchObject({ unread: 0, pings: 0 })
-    const readTo = b.servers.view(room)!.chans[ch].readSeq
-    await b.servers.markUnread(room, ch, readTo - 2, 2)
-    expect(b.servers.view(room)!.chans[ch]).toMatchObject({ unread: 2, readSeq: readTo - 2 })
-    await b.servers.markUnread(room, ch, readTo, 0)
-    expect(b.servers.view(room)!.chans[ch].readSeq).toBe(readTo - 2)
+    expect(b.servers.views.view(room)!.chans[ch]).toMatchObject({ unread: 0, pings: 0 })
+    const readTo = b.servers.views.view(room)!.chans[ch].readSeq
+    await b.servers.messages.markUnread(room, ch, readTo - 2, 2)
+    expect(b.servers.views.view(room)!.chans[ch]).toMatchObject({ unread: 2, readSeq: readTo - 2 })
+    await b.servers.messages.markUnread(room, ch, readTo, 0)
+    expect(b.servers.views.view(room)!.chans[ch].readSeq).toBe(readTo - 2)
     expect((await b.store.room(room))?.chans?.[ch]).toMatchObject({ readSeq: readTo - 2 })
     await b.servers.markRead(room, ch)
     const rows = (await a.servers.loadChannel(room, ch)).messages
@@ -794,14 +794,14 @@ describe('pings, presence and typing', () => {
       s.on('gpresence', () => void seen.push('presence'))
       s.on('gtyping', () => void seen.push('typing'))
     }
-    a.servers.typing(room, ch, true)
+    a.servers.messages.typing(room, ch, true)
     await pump(clock, () => b.servers.typingIn(room, ch).includes(a.node.ik), 'b sees typing')
     await clock.advance(30_000)
-    expect(a.servers.view(room)!.online).toBe(3)
+    expect(a.servers.views.view(room)!.online).toBe(3)
     expect(seen).toEqual([])
     // Carol paused: Bob still counts her only while someone reports her (one hop, 60 s).
     await c.node.setPaused(true)
-    await pump(clock, () => b.servers.view(room)!.online === 2, 'b sees carol go', 20_000, 30_000)
+    await pump(clock, () => b.servers.views.view(room)!.online === 2, 'b sees carol go', 20_000, 30_000)
   }, 60_000)
 
   test('typing in a channel goes only to members who may view it', async () => {
@@ -815,7 +815,7 @@ describe('pings, presence and typing', () => {
     await joinWithCode(clock, a, room, c)
     const mods = await a.servers.addChannel(room, 'mods', { restrictView: true })
     await a.servers.setOverwrite(room, mods, `u:${c.node.ik}`, P.ViewChannel, 0)
-    await pump(clock, () => !!c.servers.view(room)?.channels.some(x => x.id === mods), 'carol')
+    await pump(clock, () => !!c.servers.views.view(room)?.channels.some(x => x.id === mods), 'carol')
     await pump(
       clock,
       () => b.servers.sumOf(room).overwrites?.[mods] !== undefined,
@@ -824,7 +824,7 @@ describe('pings, presence and typing', () => {
     const heard: string[] = []
     for (const s of b.node.readySessions(a.node.ik))
       s.on('gtyping', m => void heard.push(String(m.ch)))
-    a.servers.typing(room, mods, true)
+    a.servers.messages.typing(room, mods, true)
     await pump(clock, () => c.servers.typingIn(room, mods).includes(a.node.ik), 'carol sees it')
     await clock.advance(10_000)
     expect(heard).toEqual([])
@@ -856,7 +856,7 @@ describe('pings, presence and typing', () => {
     for (let i = 0; i < 12; i += 1) await clock.advance(5_000)
     for (const m of members) expect(m.servers.sync.linksOf(room).length).toBeLessThanOrEqual(8)
     const ch = general(owner, room)
-    await members[11].servers.send(room, { ch, body: 'to all' })
+    await members[11].servers.messages.send(room, { ch, body: 'to all' })
     for (const m of members)
       await pump(
         clock,
@@ -882,7 +882,7 @@ describe('forward compatibility', () => {
     ).emit.bind(a.servers)
     const poll = await emit(room, 'poll', () => ({ q: 'lunch?', ch }), { L: 'c' })
     const emoji = await emit(room, 'emoji', () => ({ name: 'party' }))
-    await a.servers.send(room, { ch, body: 'after' })
+    await a.servers.messages.send(room, { ch, body: 'after' })
     await pump(clock, async () => (await bodies(b, room, ch)).includes('after'), 'b synced')
     expect(await b.store.event(poll)).not.toBeUndefined()
     expect(await b.store.event(emoji)).not.toBeUndefined()
@@ -957,49 +957,49 @@ describe('checks before storage', () => {
     await joinWithCode(clock, a, room, c)
     const made = async (name: string) => {
       await a.servers.addChannel(room, name)
-      return a.servers.view(room)!.channels.find(x => x.name === name)!.id
+      return a.servers.views.view(room)!.channels.find(x => x.name === name)!.id
     }
     const news = await made('news')
     const hall = await made('hall')
-    const seenBy = (m: typeof a) => m.servers.view(room)?.system.ch
+    const seenBy = (m: typeof a) => m.servers.views.view(room)?.system.ch
     const agreed = (ch: string) =>
       pump(clock, () => [a, b, c].every(m => seenBy(m) === ch), `everyone sends lines to ${ch}`)
-    await pump(clock, () => c.servers.view(room)?.channels.length === 3, 'carol has the channels')
+    await pump(clock, () => c.servers.views.view(room)?.channels.length === 3, 'carol has the channels')
     expect(seenBy(a)).toBe(first)
 
     // The owner.
-    await a.servers.setSystem(room, { ch: news, join: true, leave: true })
+    await a.servers.emitter.setSystem(room, { ch: news, join: true, leave: true })
     await agreed(news)
-    expect(a.servers.view(room)?.systemPick).toBe(news)
+    expect(a.servers.views.view(room)?.systemPick).toBe(news)
 
     // A member whose role has Manage Server; every other permission together does not do.
-    const lead = await a.servers.createRole(room, {
+    const lead = await a.servers.roles.createRole(room, {
       name: 'Lead',
       color: null,
       bits: P.ManageServer,
     })
-    const crew = await a.servers.createRole(room, {
+    const crew = await a.servers.roles.createRole(room, {
       name: 'Crew',
       color: null,
       bits: P.ManageChannels | P.ManageRoles | P.ManageMessages | P.Kick | P.Ban | P.Invite,
     })
-    await a.servers.assignRole(room, b.node.ik, lead)
-    await a.servers.assignRole(room, c.node.ik, crew)
-    const holds = (m: typeof a, bit: number) => ((m.servers.view(room)?.perms ?? 0) & bit) !== 0
+    await a.servers.roles.assignRole(room, b.node.ik, lead)
+    await a.servers.roles.assignRole(room, c.node.ik, crew)
+    const holds = (m: typeof a, bit: number) => ((m.servers.views.view(room)?.perms ?? 0) & bit) !== 0
     await pump(
       clock,
       () => holds(b, P.ManageServer) && holds(c, P.ManageChannels),
       'the roles arrive'
     )
-    await b.servers.setSystem(room, { ch: hall, join: true, leave: false })
+    await b.servers.emitter.setSystem(room, { ch: hall, join: true, leave: false })
     await agreed(hall)
-    expect(a.servers.view(room)?.system).toEqual({ ch: hall, join: true, leave: false })
+    expect(a.servers.views.view(room)?.system).toEqual({ ch: hall, join: true, leave: false })
 
     // Carol's own app refuses, and a write she signs anyway is refused by the rules where it
     // arrives: not stored, no strike, the channel stays.
     expect(holds(c, P.ManageServer)).toBe(false)
     expect(
-      await failure(c.servers.setSystem(room, { ch: news, join: true, leave: true }))
+      await failure(c.servers.emitter.setSystem(room, { ch: news, join: true, leave: true }))
     ).not.toBe('ok')
     const forced = await signed(c, room, 'settings', {
       system: { ch: news, join: false, leave: false },
@@ -1008,15 +1008,15 @@ describe('checks before storage', () => {
       expect(await deliver(m, room, forced.wire, clock.now())).toBe('rejected')
     await clock.advance(5_000)
     for (const m of [a, b, c]) {
-      expect(m.servers.view(room)?.system).toEqual({ ch: hall, join: true, leave: false })
+      expect(m.servers.views.view(room)?.system).toEqual({ ch: hall, join: true, leave: false })
       for (const l of m.servers.sync.linksOf(room)) expect(l.session.strikes).toBe(0)
     }
 
     // The permission taken away again takes the write with it.
-    await a.servers.revokeRole(room, b.node.ik, lead)
+    await a.servers.roles.revokeRole(room, b.node.ik, lead)
     await pump(clock, () => !holds(b, P.ManageServer), 'bob loses the role')
     expect(
-      await failure(b.servers.setSystem(room, { ch: first, join: true, leave: true }))
+      await failure(b.servers.emitter.setSystem(room, { ch: first, join: true, leave: true }))
     ).not.toBe('ok')
     expect(seenBy(a)).toBe(hall)
   }, 60_000)
@@ -1062,7 +1062,7 @@ describe('checks before storage', () => {
     const missing = 'A'.repeat(43)
     const pend = await signed(b, room, 'msg', { body: 'later', ch }, { ap: [missing] })
     expect(await deliver(a, room, pend.wire, now())).toBe('quota')
-    expect(a.servers.waiting(room).pending).toBe(1)
+    expect(a.servers.searchOps.waiting(room).pending).toBe(1)
     // The real thing is stored.
     expect(await deliver(a, room, ok.wire, now())).toBe('new')
   }, 60_000)

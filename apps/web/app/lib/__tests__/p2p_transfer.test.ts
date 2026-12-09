@@ -197,9 +197,9 @@ const scene = async (opts: { server?: boolean } = {}) => {
   const [sa, sb] = [a.servers as Servers, b.servers as Servers]
   const server = opts.server ? await sa.create('Club') : null
   if (server) {
-    await sb.redeem(await sa.issueCode(server, 60 * 60_000))
+    await sb.codes.redeem(await sa.issueCode(server, 60 * 60_000))
     const end = Date.now() + 15_000
-    while (sa.view(server)?.members.find(m => m.ik === b.node.ik)?.m !== 'join') {
+    while (sa.views.view(server)?.members.find(m => m.ik === b.node.ik)?.m !== 'join') {
       if (Date.now() > end) throw new Error('timed out waiting for Bob to join')
       await clock.advance(5_000)
     }

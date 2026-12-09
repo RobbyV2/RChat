@@ -1,6 +1,14 @@
 import { pingOf } from '../ping_records'
 import { durableEvents, noteDeadline } from './disappear'
 import { expired } from '../disappear'
+import * as loader from './load'
+import * as storageOps from './storage'
+import * as emitter from './emit'
+import * as moderation from './moderation'
+import * as devices from './devices'
+import * as transfer from './transfer'
+import * as codes from './codes'
+import * as views from './views'
 import { noteStored } from './out_hooks'
 import { sealsStored } from './seals'
 import { notePresses } from './press_runs'
@@ -143,7 +151,7 @@ async function receiveRun(cx: ServerCtx, b: Arrivals, checks: Check[], now: numb
     const ev = w.ev
     if (
       ev.L !== (items[0]?.wire.ev.L ?? ev.L) ||
-      (ev.a === cx.me && ev.dev === cx.myDev()) ||
+      (ev.a === cx.me && ev.dev === storageOps.myDev(cx)) ||
       rt.waits.has(v.id) ||
       rt.pending.has(v.id) ||
       rt.held.has(v.id) ||
@@ -184,13 +192,13 @@ async function receiveRun(cx: ServerCtx, b: Arrivals, checks: Check[], now: numb
         const { rec } = added
         noteDeadline(cx, added)
         rt.need.delete(rec.id)
-        if (!acl) cx.evictBelow(room, rec)
+        if (!acl) evictBelow(cx, room, rec)
       }
       storeDue(rt)
       if (acl) b.owed ??= start
       return { stored: out, singles: 0 }
     },
-    () => cx.reload(room)
+    () => emitter.reload(cx, room)
   )
   return run ?? single(items.length)
 }
@@ -200,7 +208,7 @@ export async function settle(cx: ServerCtx, b: Arrivals) {
   if (b.owed !== null) {
     b.owed = null
     const delta = await cx.host.delta(b.room)
-    if (delta) await cx.applyDelta(b.room, delta)
+    if (delta) await applyDelta(cx, b.room, delta)
   }
   const rt = cx.ensureRt(b.room)
   for (const [id, by] of b.invites.splice(0)) if (!isOwner(rt.sum, by)) rt.vouch.set(id, by)
@@ -217,12 +225,12 @@ async function decidePeer(
   now: number,
   b?: Arrivals
 ) {
-  const mine = w.ev.a === cx.me && w.ev.dev === cx.myDev()
+  const mine = w.ev.a === cx.me && w.ev.dev === storageOps.myDev(cx)
   const chain = mine
     ? ((await cx.db.get('meta', chainKey(room, w.ev.dev))) as DevChain | undefined)
     : undefined
   const out = await decide(cx, room, id, w, now, false, b)
-  if (mine && out.status === 'new' && w.ev.seq > (chain?.seq ?? -1)) cx.conflicted(room)
+  if (mine && out.status === 'new' && w.ev.seq > (chain?.seq ?? -1)) devices.conflicted(cx, room)
   return out
 }
 
@@ -266,9 +274,9 @@ export async function take(
       const [ok] = await cx.host.restorable(room, [id], rt.viewed.has(id))
       if (ok) {
         if (!textOnlyRules(cx.sumOf(room).rules) || w.ev.t !== 'msg' || !richMessage(w.c))
-          return cx.restoreBody(room, id, w)
+          return storageOps.restoreBody(cx, room, id, w)
         const verdict = await cx.host.content(room, id, w, Infinity)
-        if (verdict.s === 'C') return cx.restoreBody(room, id, w)
+        if (verdict.s === 'C') return storageOps.restoreBody(cx, room, id, w)
       }
       rt.want.delete(id)
       rt.viewed.delete(id)
@@ -290,9 +298,9 @@ export async function take(
     rt.held.get(id)?.receivedAt ?? Infinity
   )
   const ap = w.ev.ap ?? []
-  if (ap.some(p => rt.rejected.has(p))) return cx.reject(room, id, 'parent')
+  if (ap.some(p => rt.rejected.has(p))) return reject(cx, room, id, 'parent')
   const missing: string[] = []
-  for (const p of ap) if (!(await cx.admittedHere(room, p))) missing.push(p)
+  for (const p of ap) if (!(await admittedHere(cx, room, p))) missing.push(p)
   if (missing.length) {
     park(cx, room, id, w, missing, now)
     return { status: 'quota' }
@@ -302,7 +310,7 @@ export async function take(
     : await decide(cx, room, id, w, now, false, b)
   if (res.status === 'new') {
     rt.need.delete(id)
-    await cx.release(room, id, b)
+    await release(cx, room, id, b)
   }
   return res
 }
@@ -389,7 +397,7 @@ export async function release(cx: ServerCtx, room: string, id: string, b?: Arriv
   }
   if (added.length) {
     if (b) await settle(cx, b)
-    void cx.stored(room, added).catch(() => {})
+    void stored(cx, room, added).catch(() => {})
     cx.sync.announce(room)
   }
 }
@@ -419,7 +427,7 @@ async function decide(
   )
     return { status: 'quota' }
   if (w.ev.L === 'c') {
-    const full = await cx.contentFull(room, w)
+    const full = await contentFull(cx, room, w)
     if (full) {
       const why = (await cx.deps.store.room(room))?.fullWhy ?? 'events'
       if ((await cx.evictForSpace(room, sizeOfWire(w), full === 'total')) > 0)
@@ -442,12 +450,12 @@ async function decide(
         holdRefused(cx, room, id, w, receivedAt)
         return { status: 'quota' }
       }
-      return cx.reject(room, id, out.why)
+      return reject(cx, room, id, out.why)
     case 'P': {
       // Parents stored here that the evaluator doesn't hold (it lost the room): load it again.
       const stored = await getEvents(cx.db, room, out.missing)
       if (!retried && stored.length === out.missing.length) {
-        await cx.reload(room)
+        await emitter.reload(cx, room)
         return decide(cx, room, id, w, receivedAt, true, b)
       }
       park(cx, room, id, w, out.missing, receivedAt)
@@ -461,7 +469,7 @@ async function decide(
   // makes both start again from what is stored; content is let go of. An unknown-rules event
   // only counted.
   const undo = async () => {
-    if (out.s === 'A') await cx.reload(room)
+    if (out.s === 'A') await emitter.reload(cx, room)
     else if (out.s === 'C') await cx.host.unhold(room, [id])
   }
   try {
@@ -478,7 +486,7 @@ async function decide(
   }
   if (res.status !== 'new' && res.status !== 'dup') await undo()
   if (res.status === 'stale') return { status: 'quota' }
-  if (res.status === 'rejected') return cx.reject(room, id, res.why)
+  if (res.status === 'rejected') return reject(cx, room, id, res.why)
   if (res.status !== 'new') return res
   noteDeadline(cx, res)
   const cached = cx.rooms.get(room)
@@ -491,18 +499,18 @@ async function decide(
     await cx.host.bodies(room, [id], false, !!res.rec.evicted)
   }
   if (w.ev.L === 'a') {
-    if (w.ev.t === 'migrate') cx.migrateArrived(rt)
+    if (w.ev.t === 'migrate') transfer.migrateArrived(cx, rt)
     await cx.db.delete('dropped', id)
-    await cx.learnFrom(res.rec)
+    await learnFrom(cx, res.rec)
     const to = w.c?.to
     if (w.ev.t === 'add' && w.ev.a !== cx.me && to !== cx.me) {
       if (b) b.invites.push([id, w.ev.a])
       else if (!isOwner(rt.sum, w.ev.a)) rt.vouch.set(id, w.ev.a)
     }
-    if (delta) await cx.applyDelta(room, delta)
+    if (delta) await applyDelta(cx, room, delta)
   } else {
-    cx.evictBelow(room, res.rec)
-    await cx.purgeRedacted(room, res.rec)
+    evictBelow(cx, room, res.rec)
+    await purgeRedacted(cx, room, res.rec)
   }
   return res
 }
@@ -532,16 +540,16 @@ export async function purgeRedacted(cx: ServerCtx, room: string, rec: EventRecor
   if (membershipOf(cx.sumOf(room), rec.sender) !== 'join') ids.push(rec.id)
   if (rec.type === 'purge') {
     // What a purge names is worked out from what is held: the whole room is looked at.
-    await cx.purgePass(room, false)
-    if (rec.sender !== cx.me) cx.noteRedaction(room)
+    await storageOps.purgePass(cx, room, false)
+    if (rec.sender !== cx.me) storageOps.noteRedaction(cx, room)
     return
   }
-  if (ids.length) await cx.purgePass(room, false, ids)
+  if (ids.length) await storageOps.purgePass(cx, room, false, ids)
   if (rec.type === 'redact' && rec.target && rec.sender !== cx.me) {
     const t = await cx.db.get('events', rec.target)
     const [sh] = await cx.host.display(room, [rec.target])
     if (t && t.sender !== rec.sender && sh?.hidden?.why === 'redacted' && sh.hidden.by === rec.id)
-      cx.noteRedaction(room)
+      storageOps.noteRedaction(cx, room)
   }
 }
 
@@ -563,8 +571,8 @@ export async function applyDelta(cx: ServerCtx, room: string, delta: SumDelta) {
   if (delta.top && 'store' in delta.top) await followStore(cx, room)
   // Only removals of the last day, and not from an empty copy (a start without a cache).
   const reached = before.count ? reachedBy(before, rt.sum, cx.me, cx.clock.now()) : []
-  if (reached.length) cx.noteReached(rt, reached)
-  await cx.afterState(room, before, [
+  if (reached.length) moderation.noteReached(cx, rt, reached)
+  await loader.afterState(cx, room, before, [
     ...Object.keys(delta.put?.members ?? {}),
     ...(delta.del?.members ?? []),
   ])
@@ -575,7 +583,7 @@ export function saveSoon(cx: ServerCtx, room: string) {
   cx.saving.add(room)
   cx.clock.set(() => {
     cx.saving.delete(room)
-    if (cx.rooms.has(room)) void cx.saveCache(room).catch(() => {})
+    if (cx.rooms.has(room)) void loader.saveCache(cx, room).catch(() => {})
   }, cx.local.server.saveMs)
 }
 
@@ -649,9 +657,9 @@ export function farewell(cx: ServerCtx, s: Session) {
   if (!ik || cx.deps.node.contact(ik)?.state === 'mutual') return
   const rooms = [...cx.rooms.keys()]
   if (rooms.some(room => cx.may(room, ik))) return
-  const gone = rooms.filter(room => cx.removed(room, ik))
+  const gone = rooms.filter(room => removed(cx, room, ik))
   if (!gone.length) return
-  for (const room of gone) cx.tellRemoved(s, room)
+  for (const room of gone) tellRemoved(cx, s, room)
   cx.clock.set(() => {
     if (![...cx.rooms.keys()].some(room => cx.may(room, ik))) s.close('refused')
   }, 5_000)
@@ -688,7 +696,7 @@ export async function onMember(cx: ServerCtx, m: Message, s: Session) {
     if (!v.later && !v.newer) s.strike(v.unentitled ? unentitled('event') : malformed('event'))
     return
   }
-  await cx.insert(room, v.id, v.wire, cx.clock.now()).catch(() => {})
+  await insert(cx, room, v.id, v.wire, cx.clock.now()).catch(() => {})
 }
 
 // Devices and profiles from introductions (genesis, join, device_add).
@@ -717,13 +725,13 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
   void notePresses(cx, room, lasting).catch(() => {})
   void runNotices(cx, room, durable).catch(() => {})
   void restoreOn(cx, room, lasting).catch(() => {})
-  if (cx.rt(room)?.mods.length) void cx.runMods(room)
+  if (cx.rt(room)?.mods.length) void moderation.runMods(cx, room)
   const r = cx.rooms.get(room)
   const s = cx.sumOf(room)
   const since = r?.since ?? Infinity
   if (r?.joining) {
-    if (r.joining.ev) void cx.locked(room, () => cx.takeInvite(room)).catch(() => {})
-    cx.maybeJoin(room)
+    if (r.joining.ev) void cx.locked(room, () => codes.takeInvite(cx, room)).catch(() => {})
+    loader.maybeJoin(cx, room)
   }
   // One current ballot per voter. Keep this identity's authored history for a peer that
   // later learns of an earlier close or a moderator losing their role.
@@ -740,7 +748,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
     await cx.locked(room, async () => {
       for (const id of touched) {
         const source = await cx.db.get('events', id)
-        if (!source || source.room !== room || !source.chan || !cx.canViewCh(room, source.chan))
+        if (!source || source.room !== room || !source.chan || !views.canViewCh(cx, room, source.chan))
           continue
         const [row] = await cx.rows(room, [source])
         if (row?.poll?.superseded.length) await cx.purge(room, row.poll.superseded, 'evict')
@@ -831,11 +839,11 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
       !blocked &&
       channelPermsOf(s, cx.me, rec.chan, (F ??= chanFactsOf(s))) & P.ViewChannel
     )
-      cx.autoFetch(rec, copyFiles(c))
+      autoFetch(cx, rec, copyFiles(c))
     if (!ch || !(channelPermsOf(s, cx.me, ch, (F ??= chanFactsOf(s))) & P.ViewChannel)) continue
     if (!blocked && rec.type === 'msg' && c) {
       const m = c as unknown as MsgContent
-      cx.autoFetch(rec, [...(m.att ?? []), ...(m.fwd?.att ?? [])])
+      autoFetch(cx, rec, [...(m.att ?? []), ...(m.fwd?.att ?? [])])
     }
     if (rec.effTs < since || membershipOf(s, cx.me) !== 'join') continue
     // A channel we may view lately: what was held back from us before isn't new (no unread,

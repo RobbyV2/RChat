@@ -1,6 +1,11 @@
 import { validTimerSetting, postTimer } from '../../message_timer'
 import { durableEvents, noteDeadline } from './disappear'
 import { expired } from '../disappear'
+import * as receive from './receive'
+import * as serve from './serve'
+import * as devices from './devices'
+import * as transfer from './transfer'
+import * as codesOps from './codes'
 import { noteStored } from './out_hooks'
 import { owe, sealsStored } from './seals'
 import { mayRemember, restoreOn } from './memory_runs'
@@ -143,7 +148,7 @@ export async function emitNow(
     if ((chain?.aprev ?? plan.aprev) !== plan.aprev) {
       // This device's key signed past what this device stored: another copy of it.
       if (plan.aclSeq > (chain?.seq ?? -1)) {
-        cx.conflicted(room)
+        devices.conflicted(cx, room)
         throw new ServerError(CONFLICT_TEXT)
       }
       if (chain?.aprev) rt.need.add(chain.aprev)
@@ -152,7 +157,7 @@ export async function emitNow(
     // W4: a mark at least every 500 content events of this device.
     if (L === 'c' && Math.max(chain?.seq ?? -1, plan.seq) + 1 - plan.aclSeq > AGREED.w4) {
       const mp = await cx.host.plan(room, { t: 'mark', L: 'a', a: cx.me, dev })
-      await cx.emitOne(room, 'mark', {}, 'a', chain, mp)
+      await emitOne(cx, room, 'mark', {}, 'a', chain, mp)
       chain = await chainNow()
       plan = await cx.host.plan(room, req)
     }
@@ -161,7 +166,7 @@ export async function emitNow(
       plan.ts,
       opts.afterMs === undefined ? 0 : Math.min(cx.clock.now() + EV.futureMs, opts.afterMs + 1)
     )
-    return cx.emitOne(room, t, make(plan, signedMs), L, chain, plan, signedMs)
+    return emitOne(cx, room, t, make(plan, signedMs), L, chain, plan, signedMs)
   })
   if (L === 'c') await owe(cx, room, t)
   return id
@@ -211,16 +216,16 @@ export async function emitOne(
   if (!v.ok) throw new ServerError(v.why === 'size' ? TOO_BIG_TEXT : CANT_TEXT)
   const sound = v.wire
   // Our own content needs room too: evicted for in the stated order.
-  for (let full = L === 'c' ? await cx.contentFull(room, sound) : null; full;) {
+  for (let full = L === 'c' ? await receive.contentFull(cx, room, sound) : null; full;) {
     if (!(await cx.evictForSpace(room, sizeOfWire(sound), full === 'total'))) break
-    full = await cx.contentFull(room, sound)
+    full = await receive.contentFull(cx, room, sound)
   }
   let out: Judged
   let delta = null
   if (L === 'a') ({ out, delta } = await cx.host.acl(room, id, sound, ts))
   else out = await cx.host.content(room, id, sound, ts)
   if (out.s === 'R') {
-    if (out.why === 'forked') cx.conflicted(room)
+    if (out.why === 'forked') devices.conflicted(cx, room)
     throw new ServerError(refusalText(out.why))
   }
   if (out.s !== 'A' && out.s !== 'C') throw new ServerError(CANT_TEXT)
@@ -234,27 +239,27 @@ export async function emitOne(
       lim: cx.storeLimits(),
     })
   } catch (e) {
-    await cx.reload(room)
+    await reload(cx, room)
     if (!isQuotaError(e)) throw e
     cx.storageFull = true
     throw new ServerStorageFull(STORAGE_FULL_TEXT)
   }
   if (res.status !== 'new') {
     // The evaluator took it but it isn't stored: start again from what is.
-    await cx.reload(room)
+    await reload(cx, room)
     if (res.status === 'full') throw new ServerStorageFull(cx.deps.dms.fullText(res.why))
     throw new ServerError("Couldn't save that")
   }
   cx.storageFull = false
   noteDeadline(cx, res)
-  if (t === 'migrate') cx.migrateArrived(cx.ensureRt(room))
+  if (t === 'migrate') transfer.migrateArrived(cx, cx.ensureRt(room))
   const cached = cx.rooms.get(room)
   if (cached && cached.lastSeq < res.rec.seq)
     cx.rooms.set(room, { ...cached, lastSeq: res.rec.seq })
-  if (delta) await cx.applyDelta(room, delta)
+  if (delta) await receive.applyDelta(cx, room, delta)
   if (L === 'c') {
-    await cx.purgeRedacted(room, res.rec)
-    await cx.fillViews(room, typeof sound.c?.ch === 'string' ? sound.c.ch : '')
+    await receive.purgeRedacted(cx, room, res.rec)
+    await serve.fillViews(cx, room, typeof sound.c?.ch === 'string' ? sound.c.ch : '')
   }
   if (!expired(res.rec, cx.clock.now()))
     cx.sync.push(room, id, sound as unknown as Wire, res.rec.disappearAt)
@@ -324,7 +329,7 @@ export async function create(
   // can't be sent.
   const est = { ...bare, owners: owners.map(o => ({ ...o, dcert: dcerts[0] })) }
   if (sizeOf(est) > LIMITS2.aclContent) throw new ServerError(TOO_BIG_TEXT)
-  for (const s of sessions) dcerts.push(await cx.askBundle(s, bare))
+  for (const s of sessions) dcerts.push(await askBundle(cx, s, bare))
   const content = { ...bare, owners: owners.map((o, i) => ({ ...o, dcert: dcerts[i] })) }
   const now = cx.clock.now()
   const { id: room, wire } = buildEvent2(
@@ -406,11 +411,11 @@ export function onBundle(cx: ServerCtx, m: Message, s: Session) {
     owners.some(o => isRecord(o) && o.ik === from) &&
     owners.filter(o => isRecord(o) && o.ik === cx.me).length === 1 &&
     owners.some(o => isRecord(o) && o.ik === cx.me && o.dk === dk)
-  if (!ok || !author) return cx.answerBundle(s, room, g, ok)
+  if (!ok || !author) return answerBundle(cx, s, room, g, ok)
   // Asked here (coOwnerAsks): agreed or declined from the UI, or no answer in time.
   const key = `${from}\n${room}`
   if (cx.coAsks.size >= cx.local.server.coOwnerAsks && !cx.coAsks.has(key))
-    return cx.answerBundle(s, room, g, false)
+    return answerBundle(cx, s, room, g, false)
   cx.coAsks.set(key, {
     from,
     name: typeof g.name === 'string' ? clip(g.name, cx.local.server.nameMax) : '',
@@ -455,7 +460,7 @@ export function answerCoOwner(cx: ServerCtx, key: string, yes: boolean) {
   const a = cx.coAsks.get(key)
   if (!a) return
   cx.coAsks.delete(key)
-  cx.answerBundle(a.s, a.room, a.g, yes)
+  answerBundle(cx, a.s, a.room, a.g, yes)
   cx.changed('')
 }
 
@@ -523,7 +528,7 @@ export async function setJoinMode(
   )
   if (!joinSwitch(cur.mode, mode).revokeCodes) return
   for (const c of Object.values(cx.sumOf(room).codes))
-    await cx.revokeCode(room, c.h).catch(() => {})
+    await codesOps.revokeCode(cx, room, c.h).catch(() => {})
   // A closed room also withdraws the invites nobody used yet, where we may.
   if (mode !== 'closed') return
   for (const [ik, m] of Object.entries(cx.sumOf(room).members))
@@ -657,15 +662,15 @@ export async function setFeatures(cx: ServerCtx, room: string, change: FeatureCh
 export function setName(cx: ServerCtx, room: string, name: string, color?: number | null) {
   const patch: Record<string, unknown> = { name: clip(name.trim(), cx.local.server.nameMax) }
   if (typeof color === 'number') patch.color = color
-  return cx.settings(room, patch)
+  return settings(cx, room, patch)
 }
 
 export function setHistory(cx: ServerCtx, room: string, vis: HistoryVis) {
-  return cx.settings(room, { history: vis })
+  return settings(cx, room, { history: vis })
 }
 
 export function setSystem(cx: ServerCtx, room: string, sys: SystemContent) {
-  return cx.settings(room, { system: sys })
+  return settings(cx, room, { system: sys })
 }
 
 // The place after every channel and separator of the room's channel list.

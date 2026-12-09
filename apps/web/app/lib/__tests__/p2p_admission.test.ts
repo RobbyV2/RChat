@@ -208,9 +208,9 @@ describe('admission through the runners of a P2P server', () => {
       10
     )
     const give = (ROLES | toWire(bit('AssignRoles'), rulesOf(a.servers.sumOf(room).rules))) >>> 0
-    const mods = await a.servers.createRole(room, { name: 'Mods', color: 0x2e7d32, bits: give })
-    await a.servers.assignRole(room, b.node.ik, mods)
-    await a.servers.moveRole(room, mods, a.servers.sumOf(room).roles[gate.role].pos + 10)
+    const mods = await a.servers.roles.createRole(room, { name: 'Mods', color: 0x2e7d32, bits: give })
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
+    await a.servers.roles.moveRole(room, mods, a.servers.sumOf(room).roles[gate.role].pos + 10)
     expect('ok' in (await p2pOnboarding(a.servers, room).save(config(gate.role, lobby)))).toBe(true)
     const sees = (m: Member, other: Member) => m.servers.gossip.online(room).has(other.node.ik)
     await pump(

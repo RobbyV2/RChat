@@ -67,7 +67,7 @@ describe('checked wires', () => {
       // @ts-expect-error the evaluator host takes checked wires only
       void host.acl('r', 'id', plain2, 0)
       // @ts-expect-error a peer's event enters through the check
-      void servers.insert('r', 'id', plain2, 0)
+      void servers.receive.insert('r', 'id', plain2, 0)
     }
     expect(typeof refused).toBe('function')
   })

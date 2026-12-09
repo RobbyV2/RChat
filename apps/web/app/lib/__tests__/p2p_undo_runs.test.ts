@@ -124,15 +124,15 @@ describe('runners undo timed changes on the net', () => {
     if (!aliceRuns) runs = setRunsHere(NO_RUNS, room, false)
     bobRuns = consent(NO_RUNS, room, a.node.ik)
     await joinWithCode(clock, a, room, b)
-    const mods = await a.servers.createRole(room, {
+    const mods = await a.servers.roles.createRole(room, {
       name: 'Mods',
       color: 0x2e7d32,
       bits: ROLES | assignBit(6) | KICK | CHANNELS | SERVER | P.ViewChannel | P.SendMessages,
     })
-    await a.servers.assignRole(room, b.node.ik, mods)
+    await a.servers.roles.assignRole(room, b.node.ik, mods)
     const c = await makeMember(hub, 'Cora', clock)
     await joinWithCode(clock, a, room, c)
-    const fans = await a.servers.createRole(room, { name: 'Fans', color: 0x1565c0, bits: 0 })
+    const fans = await a.servers.roles.createRole(room, { name: 'Fans', color: 0x1565c0, bits: 0 })
     const saved = await p2pAutomations(a.servers, room).create(lockdown(fans))
     if (!('ok' in saved)) throw new Error('not saved')
     const sees = (m: Member, o: Member) => m.servers.gossip.online(room).has(o.node.ik)
@@ -141,7 +141,7 @@ describe('runners undo timed changes on the net', () => {
       async () =>
         sees(a, b) &&
         sees(b, a) &&
-        (await b.servers.docsOf(room)).autos.length === 1 &&
+        (await b.servers.docs.roomDocs(room)).autos.length === 1 &&
         b.servers.sumOf(room).members[b.node.ik]?.roles.includes(mods) === true,
       'Alice and Bob see each other and the doc',
       1_000
@@ -152,11 +152,11 @@ describe('runners undo timed changes on the net', () => {
     const given = (m: Member) =>
       m.servers.sumOf(room).members[c.node.ik]?.roles.includes(fans) === true
     const raid = async () => {
-      await c.servers.send(room, { ch, body: 'raid incoming' })
+      await c.servers.messages.send(room, { ch, body: 'raid incoming' })
       await pump(clock, () => locked(a) && locked(b) && given(a), 'locked, Cora has Fans', 100)
     }
     const ops = async (m: Member, t: string) =>
-      ((await m.servers.moderationLog(room, null))?.events ?? []).filter(e => e.t === t)
+      ((await m.servers.modlog.moderationLog(room, null))?.events ?? []).filter(e => e.t === t)
     return { clock, hub, a, b, c, room, ch, fans, doc: saved.ok.id, locked, given, raid, ops }
   }
 
@@ -185,8 +185,8 @@ describe('runners undo timed changes on the net', () => {
     const { clock, a, b, c, room, ch, fans, raid, locked, given, ops } = await setup()
     await raid()
     await a.servers.setOverwrite(room, ch, 'r:everyone', 0, P.SendMessages)
-    await a.servers.revokeRole(room, c.node.ik, fans)
-    await a.servers.assignRole(room, c.node.ik, fans)
+    await a.servers.roles.revokeRole(room, c.node.ik, fans)
+    await a.servers.roles.assignRole(room, c.node.ik, fans)
     await pump(clock, () => locked(b) && given(b), 'Bob sees Alice’s changes', 100)
     await clock.advance(120_000)
     await pump(clock, () => true, 'the end passes', 10)

@@ -658,7 +658,7 @@ export function createAccountPart(
       request: (ik, ts, proof) => sendTo(account, ask.call(ops.p2p_binding, { body: { ik, ts, proof } })),
       sub: parts.badge.accountSub,
       onIssued: () =>
-        void persistently(time(), () => sv.refreshBadge()).catch(() =>
+        void persistently(time(), () => sv.storage.refreshBadge()).catch(() =>
           useP2p.setState({ badgeError: BADGE_NOT_SPREAD })
         ),
       limits: deps.badge,
@@ -996,7 +996,7 @@ export function createAccountPart(
       }
       const sv = state.servers!
       const n = state.node!
-      const unreached = () => sv.joinedRooms().some(room => !sv.online(room))
+      const unreached = () => sv.devices.joinedRooms().some(room => !sv.views.online(room))
       await new Promise<void>(resolve => {
         const done = () => {
           off()
@@ -1028,7 +1028,7 @@ export function createAccountPart(
       const until = time().now() + RETIRE_RETRY_MS
       const leaves: Outgoing[] = []
       const pass = async () => {
-        const done = await sv.retire().catch(() => null)
+        const done = await sv.roles.retire().catch(() => null)
         leaves.push(...(done?.leaves ?? []))
         return done?.kept ?? null
       }

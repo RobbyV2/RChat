@@ -116,7 +116,7 @@ export const channelReadSkips = (c: Counts, seq: number, checked: string | undef
 
 // Invites to servers, with the about this device holds for them (none before it syncs).
 const inviteRows = (sv: Servers) =>
-  sv.invites().map(r => ({
+  sv.codes.invites().map(r => ({
     room: r.id,
     name: r.name ?? 'P2P server',
     from: r.invite?.from ?? '',
@@ -209,13 +209,13 @@ export function createServersPart(
     const out: Record<string, ServerView> = {}
     for (const r of sv.serverRooms()) {
       if (r.invite) continue
-      const v = sv.view(r.id)
+      const v = sv.views.view(r.id)
       if (v) out[r.id] = countedView(useP2p, v)
     }
     useP2p.setState({
       servers: out,
-      coOwnerAsks: sv.coOwnerAsks(),
-      transferAsks: sv.transferAsks(),
+      coOwnerAsks: sv.emitter.coOwnerAsks(),
+      transferAsks: sv.transfer.transferAsks(),
       serverInvites: inviteRows(sv),
     })
   }
@@ -223,7 +223,7 @@ export function createServersPart(
   const refreshServer = async (room: string) => {
     const sv = state.servers
     if (!sv) return
-    const v = sv.view(room)
+    const v = sv.views.view(room)
     const st = useP2p.getState()
     const former = st.servers[room]?.about?.pic
     if (former && v && !samePic(former, v.about.pic)) {
@@ -253,8 +253,8 @@ export function createServersPart(
     useP2p.setState({
       servers: servs,
       serverTyping: typing,
-      coOwnerAsks: sv.coOwnerAsks(),
-      transferAsks: sv.transferAsks(),
+      coOwnerAsks: sv.emitter.coOwnerAsks(),
+      transferAsks: sv.transfer.transferAsks(),
       serverInvites: inviteRows(sv),
       storageFull: (state.dms?.storageFull ?? false) || sv.storageFull,
     })
@@ -269,7 +269,7 @@ export function createServersPart(
     if (now.chat?.ch && now.chat.room === room) {
       const ch = now.chat.ch
       await loadChannel(room, ch, true)
-      useP2p.setState({ pulling: sv.pulling(room) })
+      useP2p.setState({ pulling: sv.views.pulling(room) })
       // Slow mode changed, or leaves us out now: the countdown follows.
       const was = st.servers[room]?.channels.find(c => c.id === ch)
       const is = v?.channels.find(c => c.id === ch)
@@ -430,7 +430,7 @@ export function createServersPart(
         const peer = useP2p.getState().rooms[t.room]?.peer ?? useP2p.getState().chat?.peer
         const around = await (
           t.ch
-            ? state.servers?.loadThreadAround(t.room, t.root, id)
+            ? state.servers?.views.loadThreadAround(t.room, t.root, id)
             : s && me && peer
               ? loadDmThreadAround(s.db, t.room, t.root, me, peer, id, state.limits)
               : null
@@ -466,7 +466,7 @@ export function createServersPart(
         ? await state.pingLog.ofThread(t.room, t.ch, t.root).catch(() => [])
         : []
       if (ids.length) await state.pingLog?.mark(ids).catch(() => 0)
-      if (t.ch) await sv?.markThread(t.room, t.ch, t.root).catch(() => {})
+      if (t.ch) await sv?.messages.markThread(t.room, t.ch, t.root).catch(() => {})
       else await state.dms?.markThread(t.room, t.root).catch(() => {})
     },
 
@@ -491,7 +491,7 @@ export function createServersPart(
       )
         return []
       const all = chat.ch
-        ? ((await state.servers?.listThreads(chat.room, chat.ch)) ?? [])
+        ? ((await state.servers?.views.listThreads(chat.room, chat.ch)) ?? [])
         : chat.peer
           ? await loadDmThreads(s.db, chat.room, me, chat.peer, state.limits)
           : []
@@ -668,7 +668,7 @@ export function createServersPart(
     const key = chatKey({ room, ch })
     const read = Symbol()
     slowReads.set(key, read)
-    const left = await sv.slowLeft(room, ch).catch(() => null)
+    const left = await sv.roles.slowLeft(room, ch).catch(() => null)
     if (slowReads.get(key) !== read) return
     slowReads.delete(key)
     if (left === null || state.servers !== sv) return
@@ -797,7 +797,7 @@ export function createServersPart(
     const sv = state.servers
     if (!sv) return
     try {
-      const counts = sv.threadCounts(room, ch)
+      const counts = sv.messages.threadCounts(room, ch)
       const pings = state.pingLog ? await state.pingLog.threadPings(room, ch) : []
       const dead = await sv.readChannel(room, ch, pings, counts)
       if (dead.length) await state.pingLog?.seen(dead)
@@ -904,22 +904,22 @@ export function createServersPart(
     // Joins with an invite code, or with a room's link (and its password, for a password room).
     async join(code: string, password?: string) {
       const room = await withServers(s =>
-        parseLink(code) ? s.joinByLink(code, password) : s.redeem(code)
+        parseLink(code) ? s.codes.joinByLink(code, password) : s.codes.redeem(code)
       )
       if (room) refreshServers()
       return room
     },
 
     async acceptInvite(room: string) {
-      await withServers(s => s.acceptInvite(room))
+      await withServers(s => s.codes.acceptInvite(room))
       refreshServers()
       p2pServer.open(room)
     },
 
-    declineInvite: (room: string) => withServers(s => s.declineInvite(room)).then(refreshServers),
+    declineInvite: (room: string) => withServers(s => s.codes.declineInvite(room)).then(refreshServers),
 
     async leave(room: string) {
-      await withServers(s => s.leave(room))
+      await withServers(s => s.roles.leave(room))
       refreshServers()
     },
 
@@ -930,7 +930,7 @@ export function createServersPart(
       refreshServers()
     },
 
-    invite: (room: string, ik: string) => withServers(s => s.invite(room, ik)),
+    invite: (room: string, ik: string) => withServers(s => s.codes.invite(room, ik)),
     issueCode: (
       room: string,
       ttl: number,
@@ -938,137 +938,137 @@ export function createServersPart(
       opts: { ch?: string; max?: number } = {},
       checked = false
     ) => withServers(s => s.issueCode(room, ttl, label, opts), checked),
-    revokeCode: (room: string, hash: string) => withServers(s => s.revokeCodeSynced(room, hash)),
-    codes: (room: string) => withServers(s => s.codes(room)),
-    rename: (room: string, name: string) => withServers(s => s.setName(room, name)),
+    revokeCode: (room: string, hash: string) => withServers(s => s.codes.revokeCodeSynced(room, hash)),
+    codes: (room: string) => withServers(s => s.codes.codes(room)),
+    rename: (room: string, name: string) => withServers(s => s.emitter.setName(room, name)),
     setAbout: (room: string, change: AboutChange) =>
-      withServers(s => s.setAbout(room, change), true),
+      withServers(s => s.emitter.setAbout(room, change), true),
     setMemberList: (room: string, change: P2pMemberListChange) =>
-      withServers(s => s.setMemberList(room, change)),
+      withServers(s => s.emitter.setMemberList(room, change)),
     setColors: (room: string, change: RoomColorsChange) =>
-      withServers(s => s.setColors(room, change)),
+      withServers(s => s.emitter.setColors(room, change)),
     // Pauses invites for `hours` (1, 6 or 24; null until resumed), or resumes them.
     pauseInvites: (room: string, hours: number | null) => {
       const until = pauseUntil(hours, Math.floor(time().now() / 1000))
       if (until === undefined) return Promise.resolve('Choose a pause duration.')
-      return tryServers(s => s.setJoinsPause(room, { until: until === null ? null : until * 1000 }))
+      return tryServers(s => s.emitter.setJoinsPause(room, { until: until === null ? null : until * 1000 }))
     },
-    resumeInvites: (room: string) => tryServers(s => s.setJoinsPause(room, null)),
+    resumeInvites: (room: string) => tryServers(s => s.emitter.setJoinsPause(room, null)),
     // A new incoming webhook of the room that this identity keeps; null when it could not be made.
     createHook: (room: string, hook: { name: string; ch: string; av?: string | null }) =>
-      withServers(s => s.createHook(room, hook)),
+      withServers(s => s.hooks.createHook(room, hook)),
     changeHook: (
       room: string,
       id: string,
       change:
         { name: string; ch: string; av?: string | null } | { takeOver: true } | { remove: true }
-    ) => tryServers(s => s.changeHook(room, id, change)),
+    ) => tryServers(s => s.hooks.changeHook(room, id, change)),
     // A new outgoing webhook of the room that this identity keeps; null when it could not be made.
     createOutHook: (room: string, hook: { name: string; events: string[] }) =>
-      withServers(s => s.createOutHook(room, hook)),
+      withServers(s => s.outHooks.createOutHook(room, hook)),
     changeOutHook: (
       room: string,
       id: string,
       change: { name: string; events: string[] } | { takeOver: true } | { remove: true }
-    ) => tryServers(s => s.changeOutHook(room, id, change)),
+    ) => tryServers(s => s.outHooks.changeOutHook(room, id, change)),
     // The room's outgoing webhooks as its records name them now; null when the rooms run in
     // another tab.
-    outHooksOf: (room: string) => state.servers?.outHooksOf(room) ?? null,
+    outHooksOf: (room: string) => state.servers?.outHooks.outHooksOf(room) ?? null,
     // Signs a waiting post of a webhook this identity keeps; null when the rooms run in another
     // tab. A refusal of the room is thrown.
     signHookPost: (
       room: string,
       id: string,
       post: { hp: string; body: string; emb: import('../../types').RichEmbed[] }
-    ) => (state.servers ? state.servers.signHookPost(room, id, post) : Promise.resolve(null)),
+    ) => (state.servers ? state.servers.hooks.signPost(room, id, post) : Promise.resolve(null)),
     // Keeps the room's files `keep` seconds after they are posted, 0 until removed.
-    setFileKeep: (room: string, keep: number) => tryServers(s => s.setFileKeep(room, keep)),
+    setFileKeep: (room: string, keep: number) => tryServers(s => s.emitter.setFileKeep(room, keep)),
     // Changes the bridges the room is published through or what visitors may do there.
     setVisitors: (room: string, change: VisitorsChange) =>
-      tryServers(s => s.setVisitors(room, change)),
+      tryServers(s => s.emitter.setVisitors(room, change)),
     // Makes a frame of the room (`id` null), or changes or removes one; the frame's id, or null
     // when the rooms run in another tab. A refusal of the room is thrown.
     saveFrame: (room: string, id: string | null, change: FrameChange) =>
-      state.servers ? state.servers.saveFrame(room, id, change) : Promise.resolve(null),
+      state.servers ? state.servers.frames.saveFrame(room, id, change) : Promise.resolve(null),
     // Pauses the text of guest `g` in the room for ten minutes.
-    pauseGuest: (room: string, g: string) => tryServers(s => s.pauseGuest(room, g)),
+    pauseGuest: (room: string, g: string) => tryServers(s => s.guestMods.pauseGuest(room, g)),
     // Mutes guest `g` in the room's voice for everyone for a day, or ends that mute.
     muteVoiceGuest: (room: string, g: string, on: boolean) =>
-      tryServers(s => s.muteVoiceGuest(room, g, on)),
+      tryServers(s => s.guestMods.muteVoiceGuest(room, g, on)),
     // Takes guest `g` out of the room's voice for ten minutes.
     disconnectVoiceGuest: (room: string, g: string) =>
-      tryServers(s => s.disconnectVoiceGuest(room, g)),
+      tryServers(s => s.guestMods.disconnectVoiceGuest(room, g)),
     // The public ids and read keys the bridge's instance keeps for the room's frames; null when
     // no bridge answers.
     frameLinks: (room: string) =>
-      state.servers ? state.servers.frameLinks(room).catch(() => null) : Promise.resolve(null),
+      state.servers ? state.servers.frames.frameLinks(room).catch(() => null) : Promise.resolve(null),
     setAnnouncement: (
       room: string,
       ch: string,
       change: import('../announcements').AnnouncementChange
-    ) => tryServers(s => s.setAnnouncement(room, ch, change)),
+    ) => tryServers(s => s.emitter.setAnnouncement(room, ch, change)),
     publishMessage: (room: string, target: string, on: boolean) =>
-      tryServers(s => s.publish(room, target, on)),
+      tryServers(s => s.messages.publish(room, target, on)),
     followingLists: (room: string, ch: string) =>
-      state.servers?.followingLists(room, ch) ?? { follows: [], followers: [] },
+      state.servers?.subscriptions.lists(room, ch) ?? { follows: [], followers: [] },
     followChannel: (src: string, sch: string, room: string, ch: string) =>
-      withServers(s => s.followChannel(src, sch, room, ch), true),
+      withServers(s => s.subscriptions.followChannel(src, sch, room, ch), true),
     changeFollow: (
       room: string,
       id: string,
       change: { channel: string } | { takeOver: true } | { remove: true }
-    ) => withServers(s => s.changeFollow(room, id, change), true),
+    ) => withServers(s => s.subscriptions.changeFollow(room, id, change), true),
     removeFollower: (room: string, ch: string, id: string) =>
-      withServers(s => s.removeFollower(room, ch, id), true),
+      withServers(s => s.subscriptions.removeFollower(room, ch, id), true),
     setChannelIntake: (
       room: string,
       ch: string,
       change: import('../channel_follows').IntakeChange
-    ) => tryServers(s => s.setChannelIntake(room, ch, change)),
+    ) => tryServers(s => s.emitter.setChannelIntake(room, ch, change)),
     setChannelFeatures: (room: string, ch: string, change: FeatureChoices) =>
-      withServers(s => s.setChannelFeatures(room, ch, change)),
+      withServers(s => s.emitter.setChannelFeatures(room, ch, change)),
     setFeatures: (room: string, change: FeatureChoices) =>
-      withServers(s => s.setFeatures(room, change)),
+      withServers(s => s.emitter.setFeatures(room, change)),
     setJoinMode: (room: string, mode: JoinMode, password?: string, listed?: boolean) =>
-      withServers(s => s.setJoinMode(room, mode, password, listed)),
-    linkText: (room: string) => withServers(async s => s.linkText(room)),
+      withServers(s => s.emitter.setJoinMode(room, mode, password, listed)),
+    linkText: (room: string) => withServers(async s => s.codes.linkText(room)),
     // Reports: sent to the members who handle them (how many took it; 0 when it waits for one to
     // come online), and the ones this device keeps.
     report: (room: string, about: ReportAbout, reason: string, note: string) =>
-      withServers(s => s.report(room, about, reason, note)),
-    reports: (room: string) => state.servers?.reports(room) ?? Promise.resolve([]),
+      withServers(s => s.reports.report(room, about, reason, note)),
+    reports: (room: string) => state.servers?.reports.reportsOf(room) ?? Promise.resolve([]),
     // What a server's onboarding screens act through: the servers this tab runs, or null when
     // another tab runs them.
     onboardingHost: (): OnboardingHost | null => state.servers ?? null,
     // What a server's automation screens act through, the same way.
     automationsHost: (): P2pAutomationHost | null => state.servers ?? null,
-    commands: (room: string) => withServers(s => s.commands(room), true),
-    panelOf: (room: string, target: string) => withServers(s => s.panelOf(room, target), true),
+    commands: (room: string) => withServers(s => s.commandRuns.roomCommands(room), true),
+    panelOf: (room: string, target: string) => withServers(s => s.presses.panelOf(room, target), true),
     press: (room: string, target: string, cid: string, values: string[]) =>
       withServers(s => s.press(room, target, cid, values), true),
     runCommand: (room: string, ch: string, name: string, args: Record<string, string>) =>
       withServers(s => s.runCommand(room, ch, name, args), true),
-    tickets: (room: string) => withServers(s => s.tickets(room), true),
+    tickets: (room: string) => withServers(s => s.tickets.roomTickets(room), true),
     ticketDo: (room: string, ch: string, op: TicketOp) =>
-      withServers(s => s.ticketDo(room, ch, op)),
-    queuedReports: (room: string) => state.servers?.queuedReports(room) ?? Promise.resolve(0),
+      withServers(s => s.tickets.ticketDo(room, ch, op)),
+    queuedReports: (room: string) => state.servers?.reports.queued(room) ?? Promise.resolve(0),
     reportsRev: () => state.servers?.reportsRev ?? 0,
     setReportStatus: (id: string, status: ReportStatus) =>
-      withServers(s => s.setReportStatus(id, status)),
+      withServers(s => s.reports.setReportStatus(id, status)),
     // Deletes a message of the room, as a moderator may.
-    removeMessage: (room: string, id: string) => withServers(s => s.redact(room, id)),
+    removeMessage: (room: string, id: string) => withServers(s => s.messages.redact(room, id)),
     // Quiet: what this device lists of a room in server search, null for nothing, undefined
     // while this tab runs no servers.
     signedListing: (room: string, ts: number) =>
-      state.servers ? state.servers.signedListing(room, ts) : undefined,
+      state.servers ? state.servers.codes.signedListing(room, ts) : undefined,
     // "Run automations on this device", for this account's identity, and what this device may run
     // of a room's automations.
     automationRuns: () => state.readRuns(state.useP2p.getState().account),
     setAutomationRuns: (runs: DeviceRuns) => state.writeRuns(state.useP2p.getState().account, runs),
     runnables: (room: string): Promise<Runnable[]> =>
-      state.servers?.runnables(room) ?? Promise.resolve([]),
+      state.servers?.runner.runnables(room) ?? Promise.resolve([]),
     // Dismisses a reply only this account's member sees in `room`.
-    dismissOnlyYou: (room: string, id: string) => state.servers?.dismissOnlyYou(room, id),
+    dismissOnlyYou: (room: string, id: string) => state.servers?.notices.dismissNotice(room, id),
     // "Also hide what this server's rules flag", for this account's identity.
     setRuleHide: (r: RuleHide) => {
       const { account } = state.useP2p.getState()
@@ -1086,7 +1086,7 @@ export function createServersPart(
       state.writeStatus(state.useP2p.getState().account, room, choice)
       state.servers?.statusChanged(room)
     },
-    setHistory: (room: string, vis: HistoryVis) => withServers(s => s.setHistory(room, vis)),
+    setHistory: (room: string, vis: HistoryVis) => withServers(s => s.emitter.setHistory(room, vis)),
     setStore: (room: string, on: boolean, earlier = false) =>
       withServers(s => s.setStore(room, on, earlier)),
     // Encrypts the earlier messages this device stored of `room` without changing its switch:
@@ -1122,97 +1122,97 @@ export function createServersPart(
       if (state.store === s) useP2p.setState(st => ({ seal: { ...st.seal, available } }))
     },
     setSystem: (room: string, sys: { ch: string | null; join: boolean; leave: boolean }) =>
-      withServers(s => s.setSystem(room, sys)),
+      withServers(s => s.emitter.setSystem(room, sys)),
     addChannel: (room: string, name: string, kind: 'text' | 'voice' = 'text', checked = false) =>
       withServers(s => s.addChannel(room, name, { kind }), checked),
     editChannel: (room: string, id: string, patch: ChannelPatch, checked = false) =>
-      withServers(s => s.editChannel(room, id, patch), checked),
+      withServers(s => s.emitter.editChannel(room, id, patch), checked),
     setOverwrite: (room: string, ch: string, subj: string, o: { allow: number; deny: number }) =>
       withServers(s => s.setOverwrite(room, ch, subj, o.allow, o.deny)),
     // Categories: a category's overwrites reach the channels that copy them.
     addChannelIn: (room: string, name: string, cat: string, kind: 'text' | 'voice' = 'text') =>
       withServers(s => s.addChannelIn(room, name, cat, { kind })),
-    createCategory: (room: string, name: string) => withServers(s => s.createCategory(room, name)),
+    createCategory: (room: string, name: string) => withServers(s => s.categories.createCategory(room, name)),
     editCategory: (room: string, id: string, patch: CategoryPatch) =>
-      withServers(s => s.editCategory(room, id, patch)),
-    deleteCategory: (room: string, id: string) => withServers(s => s.deleteCategory(room, id)),
+      withServers(s => s.categories.editCategory(room, id, patch)),
+    deleteCategory: (room: string, id: string) => withServers(s => s.categories.deleteCategory(room, id)),
     // Separators of the channel list.
     createSeparator: (room: string, label: string, style: SeparatorStyle, cat: string | null) =>
-      withServers(s => s.createSeparator(room, label, style, cat)),
+      withServers(s => s.categories.createSeparator(room, label, style, cat)),
     editSeparator: (room: string, id: string, patch: SeparatorPatch) =>
-      withServers(s => s.editSeparator(room, id, patch)),
-    deleteSeparator: (room: string, id: string) => withServers(s => s.deleteSeparator(room, id)),
+      withServers(s => s.categories.editSeparator(room, id, patch)),
+    deleteSeparator: (room: string, id: string) => withServers(s => s.categories.deleteSeparator(room, id)),
     moveInList: (room: string, move: import('../../categories').SidebarMove) =>
-      withServers(s => s.moveInList(room, move)),
+      withServers(s => s.categories.moveInList(room, move)),
     placeChannel: (room: string, ch: string, cat: string | null) =>
-      withServers(s => s.placeChannel(room, ch, cat)),
+      withServers(s => s.categories.placeChannel(room, ch, cat)),
     setCategoryOverwrite: (
       room: string,
       cat: string,
       subj: string,
       o: { allow: number; deny: number }
     ) => withServers(s => s.setCategoryOverwrite(room, cat, subj, o.allow, o.deny)),
-    syncChannel: (room: string, ch: string) => withServers(s => s.syncChannel(room, ch)),
-    syncWidens: (room: string, ch: string) => withServers(async s => s.syncWidens(room, ch)),
+    syncChannel: (room: string, ch: string) => withServers(s => s.categories.syncChannel(room, ch)),
+    syncWidens: (room: string, ch: string) => withServers(async s => s.categories.syncWidens(room, ch)),
     moderationLog: (room: string, before: number | null = null) =>
-      withServers(s => s.moderationLog(room, before)),
+      withServers(s => s.modlog.moderationLog(room, before)),
     // Roles. Taking a role from someone is a removal: it waits for sync too.
     createRole: (room: string, role: { name: string; color: number | null; bits: number }) =>
-      withServers(s => s.createRole(room, role)),
+      withServers(s => s.roles.createRole(room, role)),
     async moveRoles(room: string, moves: { role: string; pos: number }[]) {
       for (const m of moves)
-        if ((await withServers(s => s.moveRole(room, m.role, m.pos))) === null) return
+        if ((await withServers(s => s.roles.moveRole(room, m.role, m.pos))) === null) return
     },
     editRole: (room: string, role: string, patch: RoleMetaPatch, checked = false) =>
-      withServers(s => s.editRole(room, role, patch), checked),
+      withServers(s => s.roles.editRole(room, role, patch), checked),
     // Display positions, one `role_meta` each (null follows the role's position).
     async showRoles(room: string, moves: { role: string; dpos: number | null }[]) {
       for (const m of moves)
-        if ((await withServers(s => s.editRole(room, m.role, { dpos: m.dpos }))) === null) return
+        if ((await withServers(s => s.roles.editRole(room, m.role, { dpos: m.dpos }))) === null) return
     },
     setRoleBit: (room: string, role: string, bit: number, on: boolean) =>
-      withServers(s => s.setRoleBit(room, role, bit, on)),
-    deleteRole: (room: string, role: string) => withServers(s => s.deleteRole(room, role)),
+      withServers(s => s.roles.setRoleBit(room, role, bit, on)),
+    deleteRole: (room: string, role: string) => withServers(s => s.roles.deleteRole(room, role)),
     assignRole: (room: string, ik: string, role: string) =>
-      withServers(s => s.assignRole(room, ik, role)),
+      withServers(s => s.roles.assignRole(room, ik, role)),
     revokeRole: (room: string, ik: string, role: string) =>
       withServers(s =>
         ik === useP2p.getState().me
-          ? s.revokeRole(room, ik, role)
+          ? s.roles.revokeRole(room, ik, role)
           : s.moderate(room, { act: 'Take a role from', who: ik }, () =>
-              s.revokeRole(room, ik, role)
+              s.roles.revokeRole(room, ik, role)
             )
       ),
     // Our own profile in a server, and what members may set in theirs.
     setRoomProfile: (room: string, intent: RoomExtras) =>
-      tryServers(s => s.setRoomProfile(room, intent)),
+      tryServers(s => s.storage.setRoomProfile(room, intent)),
     profileLock: (room: string, ik: string): LockState =>
       state.servers?.roomLockOf(room, ik) ?? { locked: false },
     // Both answer why they failed (null when they worked or were cancelled), for the dialog
     // that shows it.
     setProfileMode: (room: string, mode: ProfilesMode) =>
-      tryServers(s => s.setProfileMode(room, mode)),
+      tryServers(s => s.storage.setProfileMode(room, mode)),
     resetProfile: (room: string, ik: string, fields: readonly ResetField[], secs: LockSecs) =>
       tryServers(s =>
         s.moderate(room, { act: 'Reset the server profile of', who: ik }, () =>
-          s.resetRoomProfile(room, ik, fields, secs)
+          s.storage.resetRoomProfile(room, ik, fields, secs)
         )
       ),
     unlockProfile: (room: string, ik: string) =>
       withServers(s =>
         s.moderate(room, { act: 'Unlock the server profile of', who: ik }, () =>
-          s.unlockRoomProfile(room, ik)
+          s.storage.unlockRoomProfile(room, ik)
         )
       ),
     removeChannel: (room: string, id: string) =>
-      withServers(s => s.editChannel(room, id, { gone: true })),
+      withServers(s => s.emitter.editChannel(room, id, { gone: true })),
     // Moderation waits for sync: signed after a fresh heads exchange with a member, or
     // once Apply anyway is chosen.
     kick: (room: string, ik: string, reason?: string) =>
-      withServers(s => s.moderate(room, { act: 'Kick', who: ik }, () => s.kick(room, ik, reason))),
+      withServers(s => s.moderate(room, { act: 'Kick', who: ik }, () => s.roles.kick(room, ik, reason))),
     withdraw: (room: string, ik: string) =>
       withServers(s =>
-        s.moderate(room, { act: 'Withdraw the invite of', who: ik }, () => s.kick(room, ik))
+        s.moderate(room, { act: 'Withdraw the invite of', who: ik }, () => s.roles.kick(room, ik))
       ),
     ban: (
       room: string,
@@ -1226,15 +1226,15 @@ export function createServersPart(
       ),
     unban: (room: string, ik: string) =>
       withServers(s =>
-        s.moderate(room, { act: 'Lift the ban of', who: ik }, () => s.unban(room, ik))
+        s.moderate(room, { act: 'Lift the ban of', who: ik }, () => s.roles.unban(room, ik))
       ),
     timeout: (room: string, ik: string, seconds: number, reason?: string) =>
       withServers(s =>
-        s.moderate(room, { act: 'Time out', who: ik }, () => s.timeout(room, ik, seconds, reason))
+        s.moderate(room, { act: 'Time out', who: ik }, () => s.roles.timeout(room, ik, seconds, reason))
       ),
     untimeout: (room: string, ik: string) =>
       withServers(s =>
-        s.moderate(room, { act: 'Remove the timeout of', who: ik }, () => s.timeout(room, ik, 0))
+        s.moderate(room, { act: 'Remove the timeout of', who: ik }, () => s.roles.timeout(room, ik, 0))
       ),
     mayGiveAdmin: (room: string, ik: string, mask: bigint) =>
       state.servers?.mayGiveAdmin(room, ik, mask) ?? false,
@@ -1242,23 +1242,23 @@ export function createServersPart(
     setAdmin: (room: string, ik: string, admin: AdminFact | null) =>
       tryServers(s =>
         s.moderate(room, { act: 'Change the admin permissions of', who: ik }, () =>
-          s.setAdmin(room, ik, admin)
+          s.roles.setAdmin(room, ik, admin)
         )
       ),
-    applyAnyway: (room: string, id: number) => state.servers?.applyAnyway(room, id),
-    cancelMod: (room: string, id: number) => state.servers?.cancelMod(room, id),
-    inviteAgain: (room: string, by: string) => withServers(s => s.inviteAgain(room, by)),
-    dismissReached: (room: string, by: string) => state.servers?.dismissReached(room, by),
+    applyAnyway: (room: string, id: number) => state.servers?.moderation.applyAnyway(room, id),
+    cancelMod: (room: string, id: number) => state.servers?.moderation.cancelMod(room, id),
+    inviteAgain: (room: string, by: string) => withServers(s => s.moderation.inviteAgain(room, by)),
+    dismissReached: (room: string, by: string) => state.servers?.moderation.dismissReached(room, by),
     reapply: (room: string) =>
       withServers(s =>
-        s.moderate(room, { act: 'Re-apply moderation actions' }, () => s.reapplyAll(room))
+        s.moderate(room, { act: 'Re-apply moderation actions' }, () => s.devices.reapplyAll(room))
       ),
-    answerCoOwner: (key: string, yes: boolean) => state.servers?.answerCoOwner(key, yes),
-    retryCarry: (room: string) => state.servers?.retryCarry(room),
+    answerCoOwner: (key: string, yes: boolean) => state.servers?.emitter.answerCoOwner(key, yes),
+    retryCarry: (room: string) => state.servers?.transfer.retryCarry(room),
     // Transfer by upgrade.
     async transfer(room: string, ik: string) {
       if (ik === useP2p.getState().me) {
-        const ok = await withServers(s => s.transfer(room, ik).then(() => true))
+        const ok = await withServers(s => s.transfer.transfer(room, ik).then(() => true))
         if (ok) p2pHost.toast('Server upgraded. Open the new copy to use what it adds.')
         return
       }
@@ -1268,18 +1268,18 @@ export function createServersPart(
           ? 'Waiting for them to take it, and for every co-owner to approve…'
           : 'Waiting for them to take it…'
       )
-      const ok = await withServers(s => s.transfer(room, ik).then(() => true))
+      const ok = await withServers(s => s.transfer.transfer(room, ik).then(() => true))
       if (ok) p2pHost.toast('Transferred. Everyone moves to the new copy.')
     },
-    answerTransfer: (key: string, yes: boolean) => withServers(s => s.answerTransfer(key, yes)),
-    successors: (room: string) => withServers(s => s.successors(room)),
+    answerTransfer: (key: string, yes: boolean) => withServers(s => s.transfer.answerTransfer(key, yes)),
+    successors: (room: string) => withServers(s => s.transfer.successors(room)),
     async followTo(room: string, g: WireV2) {
-      await withServers(s => s.followTo(room, g))
-      const next = state.servers?.view(room)?.next
+      await withServers(s => s.transfer.followTo(room, g))
+      const next = state.servers?.views.view(room)?.next
       refreshServers()
       if (next) p2pServer.open(next)
     },
-    newDevice: () => withServers(s => s.newDevice()),
+    newDevice: () => withServers(s => s.devices.newDevice()),
 
     // Pings on thread replies stay until their thread is read, unless they no longer count.
     markRead(room: string, ch: string) {
@@ -1303,9 +1303,9 @@ export function createServersPart(
 
   // Our devices in P2P servers: the list, a lost or stolen one, and recovery.
   const p2pDevices = {
-    list: () => state.servers?.myDevices() ?? [],
+    list: () => state.servers?.devices.myDevices() ?? [],
     linked: () => {
-      const rooms = state.servers?.myDevices() ?? []
+      const rooms = state.servers?.devices.myDevices() ?? []
       const devices = new Map(rooms.map(device => [device.dk, device]))
       for (const device of state.node?.ownDevices() ?? []) {
         if (!devices.has(device.dk)) devices.set(device.dk, { ...device, rooms: [] })
@@ -1317,9 +1317,9 @@ export function createServersPart(
       const a = state.node?.author()
       return a ? keyId(a.dk.pk) : null
     },
-    preview: async (dk: string, t: number) => (await withServers(s => s.lostPreview(dk, t))) ?? [],
+    preview: async (dk: string, t: number) => (await withServers(s => s.devices.lostPreview(dk, t))) ?? [],
     async disown(dk: string, t: number) {
-      const out = await withServers(s => s.disownDevice(dk, t))
+      const out = await withServers(s => s.devices.disownDevice(dk, t))
       if (out?.failed.length) p2pHost.toast(failedText(out.failed))
       else if (out?.late.length)
         p2pHost.toast(
@@ -1329,7 +1329,7 @@ export function createServersPart(
       refreshServers()
     },
     async recover(keep: string[]) {
-      const failed = await withServers(s => s.recover(keep))
+      const failed = await withServers(s => s.devices.recover(keep))
       if (failed?.length) p2pHost.toast(failedText(failed))
       refreshServers()
     },
@@ -1429,7 +1429,7 @@ export function createServersPart(
     setTimer: (fn, ms) => time().after(ms, fn),
     clearTimer: t => (t as Cancel)(),
     view: room => useP2p.getState().servers[room] ?? null,
-    unban: (room, ik) => void state.servers?.unban(room, ik).catch(() => {}),
+    unban: (room, ik) => void state.servers?.roles.unban(room, ik).catch(() => {}),
   })
   scope.onDispose(
     useP2p.subscribe((s, prev) => {

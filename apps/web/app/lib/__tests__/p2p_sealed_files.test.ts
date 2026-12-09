@@ -80,7 +80,7 @@ describe('files of an encrypted P2P server', () => {
     expect(await head(mine[0])).toEqual([0x52, 0x02])
     expect(await opened(a, f.att.h)).toEqual(f.data)
 
-    await a.servers.send(room, { ch, body: 'a file', att: [f.att] })
+    await a.servers.messages.send(room, { ch, body: 'a file', att: [f.att] })
     await pump(clock, async () => (await bodies(b, room, ch)).includes('a file'), 'bob has it')
     await b.dms.blobs.download(f.att)
     await pump(clock, async () => !!(await b.dms.blobs.record(f.att.h))?.done, 'bob downloaded')

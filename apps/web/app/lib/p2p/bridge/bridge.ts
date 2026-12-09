@@ -113,7 +113,7 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
     published: room => rooms.has(room),
     clock,
     push: ev => link.pushed({ ...ev }),
-    sender: { send: (room, msg) => parts.servers.send(room, msg) },
+    sender: { send: (room, msg) => parts.servers.messages.send(room, msg) },
   })
   const voice = new BridgeVoice({
     servers: parts.servers,

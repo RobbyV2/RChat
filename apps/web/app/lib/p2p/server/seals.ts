@@ -1,3 +1,4 @@
+import * as storageOps from './storage'
 import { quantumRules } from '../acl/rules'
 import { chainKey, type DevChain } from '../dag'
 import { ServerStorageFull } from './types'
@@ -98,14 +99,14 @@ async function releaseRemovals(cx: ServerCtx, room: string, marked: EventRecord[
   if (marked.length) cx.changed(room)
   const removals = marked.filter(rec => isRemoval(rec.type))
   if (removals.length) {
-    if (removals.some(r => r.type === 'purge')) await cx.purgePass(room, false)
+    if (removals.some(r => r.type === 'purge')) await storageOps.purgePass(cx, room, false)
     else
-      await cx.purgePass(
+      await storageOps.purgePass(cx, 
         room,
         false,
         removals.flatMap(r => (r.target ? [r.target] : []))
       )
-    if (removals.some(r => r.sender !== cx.me)) cx.noteRedaction(room)
+    if (removals.some(r => r.sender !== cx.me)) storageOps.noteRedaction(cx, room)
   }
   return removals
 }
@@ -159,7 +160,7 @@ async function vouch(
 // Only a committed local post of this device can be the head of a seal we resume.
 // A received event can advance the stored chain too, but has no local outbox entry.
 async function localHead(cx: ServerCtx, room: string) {
-  const dev = cx.myDev()
+  const dev = storageOps.myDev(cx)
   if (
     !dev ||
     cx.stopped ||

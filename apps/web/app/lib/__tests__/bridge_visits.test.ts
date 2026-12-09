@@ -27,7 +27,7 @@ const world = async () => {
   const room = await owner.servers.create('Book club')
   await pump(clock, () => owner.servers.myMembership(room) === 'join', 'the room exists', 50)
   const me = bridge.parts.node.ik
-  await owner.servers.setVisitors(room, { publish: me })
+  await owner.servers.emitter.setVisitors(room, { publish: me })
   let reply: Record<string, unknown> | null = null
   void relay.join(await owner.servers.issueCode(room, 3_600_000)).then(r => {
     reply = r
@@ -56,13 +56,13 @@ describe('what the bridge shows visitors', () => {
     expect(await view()).toBeNull()
     expect(await page(ch)).toBeNull()
 
-    await owner.servers.setVisitors(room, { read: true })
+    await owner.servers.emitter.setVisitors(room, { read: true })
     await pump(clock, () => relay.rooms?.[0]?.read === true, 'reading is reported')
     const staff = await owner.servers.addChannel(room, 'staff', { restrictView: true })
     const voice = await owner.servers.addChannel(room, 'lounge', { kind: 'voice' })
     const hidden = await owner.servers.addChannel(room, 'hidden')
     await owner.servers.setOverwrite(room, hidden as string, 'r:everyone', 0, P.ViewChannel)
-    await owner.servers.editChannel(room, ch, { topic: 'Chapter talk', sensitive: true })
+    await owner.servers.emitter.editChannel(room, ch, { topic: 'Chapter talk', sensitive: true })
     await pump(
       clock,
       async () => (await view())?.channels[0]?.topic === 'Chapter talk',
@@ -84,10 +84,10 @@ describe('what the bridge shows visitors', () => {
     ])
     for (const id of [staff, voice, hidden]) expect(await page(id as string)).toBeNull()
 
-    await owner.servers.setVisitors(room, { members: false })
+    await owner.servers.emitter.setVisitors(room, { members: false })
     await pump(clock, async () => (await view())?.members === null, 'the count is kept back')
 
-    await owner.servers.setVisitors(room, { read: false })
+    await owner.servers.emitter.setVisitors(room, { read: false })
     await pump(clock, async () => (await view()) === null, 'reading ended')
     expect(await page(ch)).toBeNull()
     expect(relay.pushed.some(p => p.kind === 'updated' && p.room === room)).toBe(true)
@@ -96,11 +96,11 @@ describe('what the bridge shows visitors', () => {
   test('pages hold what members wrote, as written, and arrivals are pushed', async () => {
     const { clock, relay, member, owner, room, page } = await world()
     const ch = general(owner, room)
-    await owner.servers.setVisitors(room, { read: true })
+    await owner.servers.emitter.setVisitors(room, { read: true })
     await pump(clock, () => relay.rooms?.[0]?.read === true, 'reading is reported')
     const ann = await member('Ann')
     await joinWithCode(clock, owner, room, ann)
-    const first = await owner.servers.send(room, { ch, body: 'fuck, chapter one tonight' })
+    const first = await owner.servers.messages.send(room, { ch, body: 'fuck, chapter one tonight' })
     await pump(
       clock,
       async () => ((await page(ch))?.messages.length ?? 0) >= 1,
@@ -117,7 +117,7 @@ describe('what the bridge shows visitors', () => {
     )
 
     const before = relay.pushed.length
-    await ann.servers.send(room, { ch, body: 'I will be there', reply: first as string })
+    await ann.servers.messages.send(room, { ch, body: 'I will be there', reply: first as string })
     await pump(
       clock,
       () => relay.pushed.slice(before).some(p => p.kind === 'message'),
@@ -131,7 +131,7 @@ describe('what the bridge shows visitors', () => {
     })
 
     const edits = relay.pushed.length
-    await owner.servers.redact(room, first as string)
+    await owner.servers.messages.redact(room, first as string)
     await pump(
       clock,
       () => relay.pushed.slice(edits).some(p => p.kind === 'updated' || p.kind === 'changed'),
@@ -147,9 +147,9 @@ describe('what the bridge shows visitors', () => {
   test('a channel without history has no pages while the room turns the site off', async () => {
     const { clock, relay, owner, room, page, view } = await world()
     const ch = general(owner, room)
-    await owner.servers.setVisitors(room, { read: true })
-    await owner.servers.setHistory(room, 'joined')
-    await owner.servers.send(room, { ch, body: 'members only so far' })
+    await owner.servers.emitter.setVisitors(room, { read: true })
+    await owner.servers.emitter.setHistory(room, 'joined')
+    await owner.servers.messages.send(room, { ch, body: 'members only so far' })
     await pump(
       clock,
       async () => (await view())?.channels[0]?.history === false,

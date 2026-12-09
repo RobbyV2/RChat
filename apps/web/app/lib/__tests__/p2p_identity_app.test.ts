@@ -442,9 +442,9 @@ test('Bob invites two identities of Alice into one room and sends each a private
       )
       await app.p2p.accept(sender.node!.ik)
       await waitFor(() => sender.node!.presence(app.node!.ik) === 'online', 'mutual contact')
-      await sender.servers!.invite(room, app.node!.ik)
-      await waitFor(() => app.servers!.invites().length > 0, 'private invitation')
-      await app.servers!.acceptInvite(room)
+      await sender.servers!.codes.invite(room, app.node!.ik)
+      await waitFor(() => app.servers!.codes.invites().length > 0, 'private invitation')
+      await app.servers!.codes.acceptInvite(room)
       await waitFor(() => app.servers!.myMembership(room) === 'join', 'identity joined')
       await sender.p2pDm.openDm(app.node!.ik)
       const dm = sender.useP2p.getState().chat!.room
@@ -456,7 +456,7 @@ test('Bob invites two identities of Alice into one room and sends each a private
         'private signed message'
       )
     }
-    const members = sender.servers!.view(room)!.members.map(m => m.ik)
+    const members = sender.servers!.views.view(room)!.members.map(m => m.ik)
     expect(members).toContain(main.node!.ik)
     expect(members).toContain(work.node!.ik)
     expect(main.useP2p.getState().chat!.room).not.toBe(work.useP2p.getState().chat!.room)
@@ -526,22 +526,22 @@ async function shareRoom(owner: P2pApp, app: P2pApp) {
   await waitFor(() => app.node!.contact(owner.node!.ik)?.state === 'incoming', 'received request')
   await app.p2p.accept(owner.node!.ik)
   await waitFor(() => owner.node!.presence(app.node!.ik) === 'online', 'mutual contact')
-  await owner.servers!.invite(room, app.node!.ik)
-  await waitFor(() => app.servers!.invites().length > 0, 'private invitation')
-  await app.servers!.acceptInvite(room)
+  await owner.servers!.codes.invite(room, app.node!.ik)
+  await waitFor(() => app.servers!.codes.invites().length > 0, 'private invitation')
+  await app.servers!.codes.acceptInvite(room)
   const ik = app.node!.ik
   await waitFor(
     () =>
-      owner.servers!.view(room)?.members.some(m => m.ik === ik && m.m === 'join') === true &&
+      owner.servers!.views.view(room)?.members.some(m => m.ik === ik && m.m === 'join') === true &&
       app.servers!.myMembership(room) === 'join' &&
-      app.servers!.online(room),
+      app.servers!.views.online(room),
     'the identity joined on both sides'
   )
   return room
 }
 
 const gone = (owner: P2pApp, room: string, ik: string) =>
-  owner.servers!.view(room)?.members.find(m => m.ik === ik)?.m === undefined
+  owner.servers!.views.view(room)?.members.find(m => m.ik === ik)?.m === undefined
 
 test('a parked identity keeps its data until it runs here, then leaves its servers', async () => {
   const user = 'retire-parked'
@@ -573,7 +573,7 @@ test('a parked identity keeps its data until it runs here, then leaves its serve
     expect(gone(owner, room, ik)).toBe(false)
 
     expect(await app.p2p.runHere(user)).toBe(true)
-    expect(app.servers!.online(room)).toBe(true)
+    expect(app.servers!.views.online(room)).toBe(true)
     expect(await app.p2p.retire(user)).toBe(true)
     expect(app.p2p.hasData(user)).toBe(false)
     expect((await indexedDB.databases()).map(db => db.name)).not.toContain(dbs[0])
@@ -614,10 +614,10 @@ test('a parked identity that runs here waits for its server to link, however lat
     link.held = true
     const here = app.p2p.runHere(user)
     await waitFor(() => app.node?.status === 'online' && link.pending > 0, 'the identity dials out')
-    expect(app.servers!.online(room)).toBe(false)
+    expect(app.servers!.views.online(room)).toBe(false)
     link.release()
     expect(await here).toBe(true)
-    expect(app.servers!.online(room)).toBe(true)
+    expect(app.servers!.views.online(room)).toBe(true)
   } finally {
     await app.dispose()
     await owner.dispose()
