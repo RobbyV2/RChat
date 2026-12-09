@@ -6,7 +6,7 @@ import { ServerCommands } from '../server_commands'
 import { ChannelHeading } from '../channel_topic'
 import { roomSwitches } from '../../lib/place/features'
 import { Name, useNameLabel, useNameLabels } from '../name'
-import { labelList, labelWith, roomName, p2pName, unnamed, notAName } from '../../lib/names'
+import { roomName, p2pName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { PeerActorTag } from '../view_actor'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -26,17 +26,7 @@ import { Button, IconButton, LinkButton, Tile } from '../controls'
 import MemberSidebar from '../member_sidebar'
 
 import { useMemo, type CSSProperties } from 'react'
-import {
-  Clock,
-  Folder as FolderIcon,
-  FolderOpen,
-  Lock,
-  Menu,
-  Plus,
-  Search,
-  Users,
-  Waypoints,
-} from 'lucide-react'
+import { Clock, Lock, Menu, Plus, Search, Users, Waypoints } from 'lucide-react'
 import { useStore } from '../../lib/store'
 import { allPings } from '../../lib/selectors'
 import { P2P_SERVER_INTRO } from '../../lib/home'
@@ -44,7 +34,6 @@ import { serverScope } from '../../lib/p2p/app'
 import { displayName } from '../../lib/p2p/contacts'
 import { serverPings, serverUnread, serverMentioned } from '../../lib/p2p/alerts'
 import { listedMentions, listedStore } from '../../lib/p2p/inbox_source'
-import { unreadTarget } from '../../lib/unread_edges'
 import type { MemberView, ServerView } from '../../lib/p2p/server'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
 import { mutedOf } from '../../lib/notify'
@@ -66,15 +55,13 @@ import type { DropTarget } from '../../lib/drag'
 import { AboutLine, ServerIcon } from '../server_about'
 import { P2pServerGlyph } from './p2p_server_glyph'
 import { longPress } from '../context_menu'
-import { RailPingBadge, pingLabel } from '../ping_badge'
-import { RailVoiceBadge, useP2pVoice } from '../rail_voice_badge'
-import { voiceLabel } from '../../lib/voice_rail'
-import { MutedIcon } from '../notify_menu'
+import { useP2pVoice } from '../rail_voice_badge'
+import { RailFolder, RailMini, RailTile, dropOnRail, folderLabel } from '../rail_tile'
 import { PaneActions, PaneHeader } from '../pane_header'
 import { identityScopeKey } from '../../lib/p2p/app/host'
 import { chatScope } from '../../lib/p2p/app'
 import { Masked } from '../ui'
-import { Row, Stack, Surface, Inset, Grid } from '../layout'
+import { Row, Stack, Surface, Inset } from '../layout'
 import { KeyAvatar, P2pBadge } from './p2p_badge'
 import { ElsewhereNotice } from './p2p_home'
 import { ServerNotices } from './p2p_server_flows'
@@ -108,9 +95,6 @@ function useListedMentions(identity: P2pApp) {
 const P2P_SERVER = serverKey('')
 const P2P_FOLDER = folderKey('')
 
-const strip = (key: string | null, prefix: string) =>
-  key?.startsWith(prefix) ? key.slice(prefix.length) : null
-
 // Drops only land in P2P zones, so P2P servers never mix with instance ones.
 const P2P_ZONES = (zone: string) => zone === 'p2p' || zone.startsWith('p2p:')
 
@@ -118,16 +102,18 @@ const zoneOfFolder = (id: string) => `p2p:${id}`
 
 const dropServer =
   (identity: P2pApp) =>
-  (room: string, { zone, index, onto }: DropTarget) => {
+  (room: string, target: DropTarget) => {
     const { p2pRail } = identity
-
-    const folder = strip(onto, P2P_FOLDER)
-    const target = strip(onto, P2P_SERVER)
-    const into = zone.startsWith('p2p:') ? zone.slice(4) : null
-    if (folder !== null) p2pRail.addToFolder(room, folder)
-    else if (target !== null) p2pRail.merge(room, target)
-    else if (into !== null) p2pRail.moveIntoFolder(room, into, index)
-    else p2pRail.move(room, index)
+    dropOnRail(
+      target,
+      { folder: P2P_FOLDER, server: P2P_SERVER, zone: 'p2p:' },
+      {
+        addToFolder: folder => p2pRail.addToFolder(room, folder),
+        merge: other => p2pRail.merge(room, other),
+        moveIntoFolder: (folder, index) => p2pRail.moveIntoFolder(room, folder, index),
+        move: index => p2pRail.move(room, index),
+      }
+    )
   }
 
 // The tile's ring is dashed and a Waypoints badge sits on it: this server lives on its members'
@@ -149,13 +135,20 @@ function P2pServerTile({ v, folder, at }: { v: ServerView; folder: string | null
   const own = useP2p(s => ownsP2pServer(v, s.me))
   const called = useNameLabel(roomName(v.name, own))
   return (
-    <Tile
-      data-p2p-tile
-      data-p2p-server={v.id}
-      data-unread-target={unreadTarget(unread, mentioned, muted)}
-      aria-current={active ? 'page' : undefined}
+    <RailTile
+      peer
+      data={{ 'data-p2p-tile': '', 'data-p2p-server': v.id }}
+      active={active}
+      called={called}
+      muted={muted}
+      unread={unread}
+      mentioned={mentioned}
+      pings={pings}
+      voice={voice}
+      scope={serverScope(v.id)}
+      inFolder={folder !== null}
       onClick={() => p2pServer.open(v.id)}
-      {...longPress(
+      press={longPress(
         (x, y) =>
           openActionMenu(x, y, { kind: 'p2p_server', v, folder, at }, undefined, acct, identity),
         {
@@ -166,49 +159,18 @@ function P2pServerTile({ v, folder, at }: { v: ServerView; folder: string | null
           onDrop: target => dropServer(identity)(v.id, target),
         }
       )}
-      data-drop-onto={folder === null ? 'Create folder' : undefined}
-      tone={active ? 'p2p-server-active' : 'p2p-server'}
-      label={labelWith`${called}, peer-to-peer${voiceLabel(voice)}`}
-      tooltip={labelWith`${called}, peer-to-peer${unnamed(muted ? ', muted' : '')}${pings ? labelWith`, ${pingLabel(pings)}` : unnamed('')}${voiceLabel(voice)}`}
     >
-      <span
-        className={`flex h-full w-full items-center justify-center rounded-inherit ${muted && !active ? 'opacity-50' : ''}`}
-      >
-        <P2pServerGlyph pic={v.about.pic}>
-          <ServerIcon
-            seed={v.id}
-            name={v.name}
-            kind={v.about.icon}
-            color={roomBanner(v)}
-            own={own}
-            framed={active}
-          />
-        </P2pServerGlyph>
-      </span>
-      <span
-        aria-hidden
-        className="absolute -right-1 -bottom-1 flex size-4.5 items-center justify-center rounded-full border-2 border-rail-cut bg-tertiary text-on-tertiary"
-      >
-        <Waypoints size={9} strokeWidth={2.5} />
-      </span>
-      <MutedIcon
-        scope={serverScope(v.id)}
-        size={10}
-        className="absolute -bottom-1 -left-1 size-5 items-center justify-center rounded-full border-2 border-rail-cut bg-surface-container-highest text-on-surface-variant"
-      />
-      {pings > 0 ? (
-        <RailPingBadge count={pings} />
-      ) : (
-        unread && (
-          <span
-            title="Unread messages"
-            aria-hidden
-            className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2 border-rail-cut bg-error"
-          />
-        )
-      )}
-      <RailVoiceBadge count={voice} />
-    </Tile>
+      <P2pServerGlyph pic={v.about.pic}>
+        <ServerIcon
+          seed={v.id}
+          name={v.name}
+          kind={v.about.icon}
+          color={roomBanner(v)}
+          own={own}
+          framed={active}
+        />
+      </P2pServerGlyph>
+    </RailTile>
   )
 }
 
@@ -233,85 +195,47 @@ function P2pFolderEntryBody({
   const pings = folder.open ? 0 : list.reduce((n, v) => n + serverPings(v, prefs), 0)
   const voice = useP2pVoice(folder.open ? [] : list.map(v => v.id))
   const say = useNameLabels()
-  const label =
-    (folder.name ? notAName(folder.name) : null) ??
-    say.line(
-      'Folder',
-      () => labelWith`P2P folder: ${labelList(list.map(v => say(roomName(v.name))))}`
-    )
   const theme = useStore(s => s.theme)
-  const style = folderStyle(folder.color, theme) as CSSProperties | undefined
-  const header = {
-    'data-unread-target': unreadTarget(unread, mentioned),
-    label: labelWith`${label}${voiceLabel(voice)}`,
-    'aria-expanded': folder.open,
-    'data-drop-onto': 'Add to folder',
-    'data-p2p-tile': '',
-    onClick: () => p2pRail.toggleFolder(folder.id),
-    ...longPress(
-      (x, y) =>
-        openActionMenu(x, y, { kind: 'folder', folder, p2p: true }, undefined, acct, identity),
-      {
-        group: 'p2prail',
-        key: folderKey(folder.id),
-        zones: zone => zone === 'p2p',
-        onDrop: ({ index }) => p2pRail.moveFolder(folder.id, index),
-      }
-    ),
-  }
-  if (!folder.open)
-    return (
-      <Tile {...header} tone="p2p-folder" tint={style}>
-        <Grid as="span" cols={2} gap="2xs" look="size-8 grid-rows-2">
-          {list.slice(0, 4).map(v => (
-            <span
-              key={v.id}
-              className="folder-mini flex min-h-0 min-w-0 items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold"
-            >
-              <P2pServerGlyph pic={v.about.pic}>
-                <ServerIcon seed={v.id} name={v.name} kind={v.about.icon} color={roomBanner(v)} />
-              </P2pServerGlyph>
-            </span>
-          ))}
-        </Grid>
-        <span
-          aria-hidden
-          className="absolute -right-1 -bottom-1 flex size-4.5 items-center justify-center rounded-full border-2 border-rail-cut folder-badge-p2p"
-        >
-          <FolderIcon size={9} strokeWidth={2.5} />
-        </span>
-        {pings > 0 ? (
-          <RailPingBadge count={pings} />
-        ) : (
-          unread && (
-            <span
-              title="Unread messages"
-              aria-hidden
-              className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2 border-rail-cut bg-error"
-            />
-          )
-        )}
-        <RailVoiceBadge count={voice} />
-      </Tile>
-    )
   return (
-    <div data-drag-box style={style} className="folder-group w-14 shrink-0 rounded-group">
-      <Surface pad="2xs" gap="sm" tone="plain" radius="none" align="center">
-        <Tile {...header} tone="p2p-folder-open">
-          <FolderOpen size={22} />
-        </Tile>
-        <Stack
-          data-drop-zone={zoneOfFolder(folder.id)}
-          data-drop-label="Add to folder"
-          gap="sm"
-          align="center"
-        >
-          {list.map(v => (
-            <P2pServerTile key={v.id} v={v} folder={folder.id} at={at} />
-          ))}
-        </Stack>
-      </Surface>
-    </div>
+    <RailFolder
+      peer
+      data={{ 'data-p2p-tile': '' }}
+      folder={folder}
+      label={folderLabel(
+        folder,
+        list.map(v => roomName(v.name)),
+        say,
+        'P2P folder: '
+      )}
+      style={folderStyle(folder.color, theme) as CSSProperties | undefined}
+      unread={unread}
+      mentioned={mentioned}
+      pings={pings}
+      voice={voice}
+      zone={zoneOfFolder(folder.id)}
+      onToggle={() => p2pRail.toggleFolder(folder.id)}
+      press={longPress(
+        (x, y) =>
+          openActionMenu(x, y, { kind: 'folder', folder, p2p: true }, undefined, acct, identity),
+        {
+          group: 'p2prail',
+          key: folderKey(folder.id),
+          zones: zone => zone === 'p2p',
+          onDrop: ({ index }) => p2pRail.moveFolder(folder.id, index),
+        }
+      )}
+      minis={list.slice(0, 4).map(v => (
+        <RailMini key={v.id}>
+          <P2pServerGlyph pic={v.about.pic}>
+            <ServerIcon seed={v.id} name={v.name} kind={v.about.icon} color={roomBanner(v)} />
+          </P2pServerGlyph>
+        </RailMini>
+      ))}
+    >
+      {list.map(v => (
+        <P2pServerTile key={v.id} v={v} folder={folder.id} at={at} />
+      ))}
+    </RailFolder>
   )
 }
 

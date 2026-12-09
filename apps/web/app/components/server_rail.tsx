@@ -10,32 +10,17 @@ import {
   p2pName,
   serverCalled,
   serverName,
-  unnamed,
-  notAName,
-  labelList,
   type Label,
 } from '../lib/names'
 import { useAddingAllowed } from './add_instance'
 import { Globe } from 'lucide-react'
-import { voiceLabel } from '../lib/voice_rail'
-import { RailVoiceBadge, useHostedVoice, useVoiceLists } from './rail_voice_badge'
+import { useHostedVoice, useVoiceLists } from './rail_voice_badge'
 import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
 
 import type { CSSProperties } from 'react'
 import { logoutForLogin } from '../login/account_login'
 import { useRouter } from 'next/navigation'
-import {
-  Eye,
-  Folder as FolderIcon,
-  FolderOpen,
-  House,
-  LogOut,
-  MessageCircle,
-  Play,
-  Plus,
-  Settings,
-  Shield,
-} from 'lucide-react'
+import { Eye, House, LogOut, MessageCircle, Play, Plus, Settings, Shield } from 'lucide-react'
 import {
   previewServer,
   type RailServer,
@@ -72,7 +57,12 @@ import { unreadTarget } from '../lib/unread_edges'
 import { UnreadEdges } from './unread_edges'
 import { ServerIcon } from './server_about'
 import { PictureOver } from './avatar_picture'
-import { useAccountAnimation, useAccountPicture, useAvatarView, usePlays } from '../lib/avatar_view'
+import {
+  useAccountAnimation,
+  useAccountPicture,
+  useAvatarView,
+  usePlays,
+} from '../lib/avatar_view'
 import { longPress } from './context_menu'
 import { dragScope } from './drag'
 import { InstallButton } from './pwa_register'
@@ -80,11 +70,11 @@ import { AccountSwitcherTile } from './account_switcher'
 import { ThemeToggle } from './status_clock'
 import { PaletteButton } from './palette'
 import { IconButton, Tile, RailToggle } from './controls'
-import { Stack, Surface, Inset, Grid } from './layout'
+import { Stack, Surface, Inset } from './layout'
 import { Sentinel, useOwnServer } from './ui'
 import { ServerRailSkeleton } from './skeletons'
 import { RailPingBadge, pingLabel } from './ping_badge'
-import { MutedIcon } from './notify_menu'
+import { RailFolder, RailMini, RailTile, UnreadDot, dropOnRail, folderLabel } from './rail_tile'
 import { P2pRailTile } from './p2p/p2p_home'
 import { RoomVisitTiles } from './visit/room_tiles'
 import { P2pJoinTile, P2pServerRail } from './p2p/p2p_server_view'
@@ -93,18 +83,18 @@ const NO_DETAILS: Record<string, ServerDetail> = {}
 const SERVER = serverKey('')
 const FOLDER = folderKey('')
 
-const strip = (key: string | null, prefix: string) =>
-  key?.startsWith(prefix) ? key.slice(prefix.length) : null
 
-const dropServer = (s: RChatState, name: string, { zone, index, onto }: DropTarget) => {
-  const folder = strip(onto, FOLDER)
-  const target = strip(onto, SERVER)
-  const into = strip(zone, FOLDER)
-  if (folder !== null) s.addToFolder(name, folder)
-  else if (target !== null) s.mergeServers(name, target)
-  else if (into !== null) s.moveIntoFolder(name, into, index)
-  else s.moveServer(name, index)
-}
+const dropServer = (s: RChatState, name: string, target: DropTarget) =>
+  dropOnRail(
+    target,
+    { folder: FOLDER, server: SERVER, zone: FOLDER },
+    {
+      addToFolder: folder => s.addToFolder(name, folder),
+      merge: other => s.mergeServers(name, other),
+      moveIntoFolder: (folder, index) => s.moveIntoFolder(name, folder, index),
+      move: index => s.moveServer(name, index),
+    }
+  )
 
 // The CSS pixels a server picture is asked for: the 128 pixel file fills every tile.
 const SERVER_PICTURE_PX = 64
@@ -157,16 +147,6 @@ export function ServerGlyph({
   )
 }
 
-function UnreadDot() {
-  return (
-    <span
-      title="Unread messages"
-      aria-hidden
-      className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2 border-rail-cut bg-error"
-    />
-  )
-}
-
 function ServerTile({
   server: { name, display_name, creator },
   folder,
@@ -190,14 +170,23 @@ function ServerTile({
   const shown = useNameLabel(serverName({ name, display_name }, mine))
   const parent = folder === null ? null : folderKey(folder)
   return (
-    <Tile
-      data-unread-target={unreadTarget(unread, mentioned, muted)}
+    <RailTile
+      active={active}
+      called={shown}
+      creator={mine}
+      muted={muted}
+      unread={unread}
+      mentioned={mentioned}
+      pings={pings}
+      voice={voice}
+      scope={{ kind: 'server', name }}
+      inFolder={folder !== null}
       onClick={() => {
         if (client.shown() !== account) client.show(account)
         account.identities.viewed()?.p2p.closeHome()
         void openServer(name)
       }}
-      {...longPress(
+      press={longPress(
         (x, y) => openActionMenu(x, y, { kind: 'server', server: name, folder, at }, {}, account),
         {
           group: 'rail',
@@ -208,37 +197,9 @@ function ServerTile({
           onDrop: target => dropServer(account.store.getState(), name, target),
         }
       )}
-      data-drop-onto={folder === null ? 'Create folder' : undefined}
-      tone={active ? 'active' : 'idle'}
-      label={labelWith`${shown}${unnamed(mine ? ' (Creator)' : '')}${unnamed(muted ? ', muted' : '')}${pings ? labelWith`, ${pingLabel(pings)}` : unnamed('')}${voiceLabel(voice)}`}
     >
-      <span
-        className={`flex h-full w-full items-center justify-center rounded-inherit ${muted && !active ? 'opacity-50' : ''}`}
-      >
-        <ServerGlyph name={name} displayName={display_name} framed={active} />
-      </span>
-      <MutedIcon
-        scope={{ kind: 'server', name }}
-        size={10}
-        className="absolute -bottom-1 -left-1 size-5 items-center justify-center rounded-full border-2 border-rail-cut bg-surface-container-highest text-on-surface-variant"
-      />
-      {mine && (
-        <Surface
-          title="Creator"
-          as="span"
-          pad="xs"
-          inset="sides"
-          tone="plain"
-          radius="full"
-          look="bg-tertiary-container text-3xs leading-4 font-bold text-on-tertiary-container"
-          place="absolute -right-1 -bottom-0.5"
-        >
-          C
-        </Surface>
-      )}
-      {pings > 0 ? <RailPingBadge count={pings} /> : unread && <UnreadDot />}
-      <RailVoiceBadge count={voice} />
-    </Tile>
+      <ServerGlyph name={name} displayName={display_name} framed={active} />
+    </RailTile>
   )
 }
 
@@ -284,17 +245,13 @@ function MiniIcon({ server: { name, display_name } }: { server: RailServer }) {
   const p2pOpen = useP2p(s => s.home || s.server !== null)
   const active = useStore(s => s.view?.kind === 'channel' && s.view.server === name) && !p2pOpen
   return (
-    <span
-      className={`flex min-h-0 min-w-0 items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold ${
-        active ? 'bg-primary text-on-primary' : 'folder-mini'
-      }`}
-    >
+    <RailMini active={active}>
       {name === 'rchat' ? (
         <img src="/rchat_r.png" alt="" draggable={false} className="h-full w-full object-contain" />
       ) : (
         <ServerGlyph name={name} displayName={display_name} framed={active} />
       )}
-    </span>
+    </RailMini>
   )
 }
 
@@ -320,72 +277,49 @@ export function FolderEntry({
   const voice = useHostedVoice(folder.open ? [] : servers.map(x => x.name))
   const key = folderKey(folder.id)
   const say = useNameLabels()
-  const label = folder.name
-    ? notAName(folder.name)
-    : say.line('Folder', () => {
-        const some = labelList(servers.slice(0, 4).map(x => say(serverName(x))))
-        return servers.length > 4 ? labelWith`${some} and ${servers.length - 4} more` : some
-      })
   const theme = useStore(s => s.theme)
-  const style = folderStyle(folder.color, theme) as CSSProperties | undefined
-  const header = {
-    label: labelWith`${label}${voiceLabel(voice)}`,
-    'data-unread-target': unreadTarget(unread, mentioned),
-    'aria-expanded': folder.open,
-    'data-drop-onto': 'Add to folder',
-    onClick: () => toggleFolder(folder.id),
-    ...longPress(
-      (x, y) =>
-        openActionMenu(
-          x,
-          y,
-          {
-            kind: 'folder',
-            folder: { ...folder, servers: servers.map(x => x.name) },
-          },
-          {},
-          account
-        ),
-      {
-        group: 'rail',
-        key,
-        zones: zone => zone === 'servers',
-        onDrop: ({ index }) => moveFolder(folder.id, index),
-      }
-    ),
-  }
-  if (!folder.open) {
-    return (
-      <Tile {...header} tone="folder" tint={style}>
-        <Grid as="span" cols={2} gap="2xs" look="size-9 grid-rows-2">
-          {servers.slice(0, 4).map(s => (
-            <MiniIcon key={s.name} server={s} />
-          ))}
-        </Grid>
-        <span
-          aria-hidden
-          className="folder-badge absolute -right-1 -bottom-1 flex size-4.5 items-center justify-center rounded-full border-2 border-rail-cut"
-        >
-          <FolderIcon size={9} strokeWidth={2.5} />
-        </span>
-        {pings > 0 ? <RailPingBadge count={pings} /> : unread && <UnreadDot />}
-        <RailVoiceBadge count={voice} />
-      </Tile>
-    )
-  }
   return (
-    <div data-drag-box style={style} className="folder-group w-14 shrink-0 rounded-group">
-      <Inset pad="2xs" inset="bar" align="center">
-        <Tile {...header} tone="folder-open">
-          <FolderOpen size={22} />
-        </Tile>
-        <Stack data-drop-zone={key} data-drop-label="Add to folder" gap="sm" align="center">
-          {servers.map(s => (
-            <ServerTile key={s.name} server={s} folder={folder.id} at={at} />
-          ))}
-        </Stack>
-      </Inset>
-    </div>
+    <RailFolder
+      folder={folder}
+      label={folderLabel(
+        folder,
+        servers.map(x => serverName(x)),
+        say
+      )}
+      style={folderStyle(folder.color, theme) as CSSProperties | undefined}
+      unread={unread}
+      mentioned={mentioned}
+      pings={pings}
+      voice={voice}
+      zone={key}
+      onToggle={() => toggleFolder(folder.id)}
+      press={longPress(
+        (x, y) =>
+          openActionMenu(
+            x,
+            y,
+            {
+              kind: 'folder',
+              folder: { ...folder, servers: servers.map(x => x.name) },
+            },
+            {},
+            account
+          ),
+        {
+          group: 'rail',
+          key,
+          zones: zone => zone === 'servers',
+          onDrop: ({ index }) => moveFolder(folder.id, index),
+        }
+      )}
+      minis={servers.slice(0, 4).map(s => (
+        <MiniIcon key={s.name} server={s} />
+      ))}
+    >
+      {servers.map(s => (
+        <ServerTile key={s.name} server={s} folder={folder.id} at={at} />
+      ))}
+    </RailFolder>
   )
 }
 
