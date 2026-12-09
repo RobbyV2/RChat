@@ -621,6 +621,27 @@ async fn automations_changed_reaches_only_members_who_manage_automations() {
         .execute(db)
         .await
         .expect("held");
+    let timers = insert_id(db, "INSERT INTO roles(server, name, color, perms) VALUES('rchat', 'timers', '#ffffff', 128) RETURNING id").await;
+    for name in ["builder", "held"] {
+        sqlx::query("INSERT INTO user_roles(server, username, role_id) VALUES('rchat', $1, $2)")
+            .bind(name)
+            .bind(timers)
+            .execute(db)
+            .await
+            .expect("role");
+    }
+    for (name, sees) in [("builder", true), ("held", false), ("plain", false)] {
+        let seen = crate::api::access::ws_sees_timeouts(
+            crate::ws::Layer::for_tests(),
+            db,
+            "rchat",
+            name,
+            false,
+        )
+        .await
+        .expect("timeouts audience");
+        assert_eq!(seen, sees, "{name} and timeout events");
+    }
     let ev = WsEvent::AutomationsChanged {
         server: s("rchat"),
         version: 3,

@@ -4315,8 +4315,8 @@ pub(crate) async fn ws_voice_silenced(
 }
 
 /// `member_timeout` fan-out: whether `username` sees the timeouts of `server` (the Timeout
-/// members permission, or a site admin). A timeout keeps this read-only view (`view_perms`).
-/// Never sent to anyone else.
+/// members permission as a member who is let in, or a site admin). A timeout keeps this
+/// read-only view (`view_perms`). Never sent to anyone else.
 pub(crate) async fn ws_sees_timeouts(
     _: &crate::ws::Layer,
     db: &Db,
@@ -4327,7 +4327,9 @@ pub(crate) async fn ws_sees_timeouts(
     if site_admin {
         return Ok(true);
     }
-    Ok(member_perms(db, server, username).await? & Perm::TimeoutMembers as i64 != 0)
+    let settings = crate::api::Settings::cached(db).await;
+    Ok(!rules::joined(db, server, username, &settings).await?.waits()
+        && member_perms(db, server, username).await? & Perm::TimeoutMembers as i64 != 0)
 }
 
 /// What a caller wants with reports: to read them, to handle them, or to read them with the
