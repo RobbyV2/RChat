@@ -11755,7 +11755,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no backup, or backups are off on this instance (`E2EE_BACKUP_MAX_MIB` 0)",
+            "description": "`Not found`: no backup, or backups are off on this instance (`E2EE_BACKUP_MAX_MIB` 0). Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -11851,7 +11851,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: backups are off on this instance",
+            "description": "`Not found`: backups are off on this instance. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -11957,7 +11957,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: backups are off on this instance",
+            "description": "`Not found`: backups are off on this instance. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -12081,7 +12081,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: backups are off on this instance",
+            "description": "`Not found`: backups are off on this instance. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -12177,7 +12177,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no backup header, or backups are off on this instance",
+            "description": "`Not found`: no backup header, or backups are off on this instance. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -12276,6 +12276,16 @@
           },
           "401": {
             "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -12392,7 +12402,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no live device of your account with this id",
+            "description": "`Not found`: no live device of your account with this id. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -12470,7 +12480,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no bundle waits for this session's device",
+            "description": "`Not found`: no bundle waits for this session's device. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -12577,7 +12587,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no pending device of your account with this id",
+            "description": "`Not found`: no pending device of your account with this id. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -12655,7 +12665,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: not a live device of your account",
+            "description": "`Not found`: not a live device of your account. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -12760,7 +12770,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: not a live device of your account",
+            "description": "`Not found`: not a live device of your account. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -12867,7 +12877,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: not a live device of your account",
+            "description": "`Not found`: not a live device of your account. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -12974,7 +12984,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no live device of your account with this id",
+            "description": "`Not found`: no live device of your account with this id. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -13052,7 +13062,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: not a shared device bound to this session",
+            "description": "`Not found`: not a shared device bound to this session. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -13140,7 +13150,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -13245,7 +13255,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -13362,7 +13372,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -13489,7 +13499,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -13611,7 +13621,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -13725,7 +13735,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -13832,7 +13842,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group, or none this device holds a leaf in; identical responses",
+            "description": "`Not found`: no such group, or none this device holds a leaf in; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -13932,7 +13942,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group, or none this device holds a leaf in; identical responses",
+            "description": "`Not found`: no such group, or none this device holds a leaf in; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -14039,7 +14049,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -14136,7 +14146,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group",
+            "description": "`Not found`: no such group. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -14233,7 +14243,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such group, or none this device holds a leaf in; identical responses",
+            "description": "`Not found`: no such group, or none this device holds a leaf in; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -14346,7 +14356,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no Welcome for this device at that epoch",
+            "description": "`Not found`: no Welcome for this device at that epoch. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -14414,6 +14424,16 @@
           },
           "401": {
             "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -14511,7 +14531,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: the account has no identity key",
+            "description": "`Not found`: the account has no identity key. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -14600,6 +14620,16 @@
           },
           "401": {
             "description": "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -14719,7 +14749,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such account, or one you share no server or DM with; identical responses",
+            "description": "`Not found`: no such account, or one you share no server or DM with; identical responses. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -14802,6 +14832,16 @@
           },
           "401": {
             "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -14899,7 +14939,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such Welcome for this device",
+            "description": "`Not found`: no such Welcome for this device. Also while the site's `e2ee` switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -15965,7 +16005,7 @@
           "Media"
         ],
         "summary": "Get a GIF preview",
-        "description": "A file a GIF search named as `preview`, fetched from the provider by this server: only\naddresses a search answer signed, only images recognized from their bytes, at most 5 MiB.\nCached for a day. No authentication: the signature is the permission. 404 while the `gifs`\nswitch is off. General rate-limit bucket.",
+        "description": "A file a GIF search named as `preview`, fetched from the provider by this server: only\naddresses a search answer signed in the last day, only images recognized from their bytes,\nat most 5 MiB, at most 8 at once. Cached for a day. No authentication: the signature is the\npermission. 404 while the `gifs` switch is off. General rate-limit bucket.",
         "operationId": "gif_file",
         "parameters": [
           {
@@ -15975,6 +16015,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "e",
+            "in": "query",
+            "description": "Until when the address is good, in Unix seconds, as a search answer names it.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -16033,8 +16083,18 @@
               }
             }
           },
+          "400": {
+            "description": "A missing or non-numeric `e` (plain-text framework error)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "404": {
-            "description": "`Not found`: a signature that does not match, or the switch is off",
+            "description": "`Not found`: a signature that does not match or has expired, or the switch is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -16054,7 +16114,7 @@
             }
           },
           "503": {
-            "description": "The provider's file can't be fetched. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "description": "The provider's file can't be fetched, or 8 are being fetched already (with `Retry-After`). Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
             "content": {
               "application/json": {
                 "schema": {
@@ -18003,6 +18063,84 @@
           },
           "503": {
             "description": "The token could not be checked (the database is unavailable). The session is not ended; retry later. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/media_cookie": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Get a media credential",
+        "description": "A credential for this session that the web app keeps in a cookie named `rchat_media`, so the\nbrowser loads this account's files (`GET /api/v1/media/{id}`), preview pictures and the API\ndocs without the session token. It opens nothing else, ends with the session, and is good for\nup to 8 days; the tabs of one session asking on one day get the same one. Requires a bearer\ntoken. General rate-limit bucket.",
+        "operationId": "media_cookie",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The credential and when it ends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaCookie"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
             "content": {
               "application/json": {
                 "schema": {
@@ -22297,6 +22435,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlinkReq"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Provider removed",
@@ -22309,7 +22457,7 @@
             }
           },
           "400": {
-            "description": "Another sign-in method is required; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "Another sign-in method is required, or not exactly one way to confirm; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22317,6 +22465,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, or a confirmation that does not hold"
           },
           "404": {
             "description": "Provider link missing"
@@ -22345,7 +22496,7 @@
           "Account"
         ],
         "summary": "Remove a linked sign-in method.",
-        "description": "Removing a configured sign-in requires a local password or another link matching a configured provider ID and issuer. Existing sessions stay signed in.",
+        "description": "Removing a configured sign-in requires a local password or another link matching a configured provider ID and issuer, and a confirmation like linking one. Existing sessions stay signed in.",
         "operationId": "unlink",
         "parameters": [
           {
@@ -22367,6 +22518,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlinkReq"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Provider removed",
@@ -22379,7 +22540,7 @@
             }
           },
           "400": {
-            "description": "Another sign-in method is required; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "Another sign-in method is required, or not exactly one way to confirm; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22387,6 +22548,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, or a confirmation that does not hold"
           },
           "404": {
             "description": "Provider link missing"
@@ -22606,7 +22770,7 @@
           "Media"
         ],
         "summary": "Download a file",
-        "description": "Streams an uploaded file with its stored `Content-Type`, as an attachment\n(`Content-Disposition: attachment`), with `X-Content-Type-Options: nosniff` and a sandboxing\n`Content-Security-Policy`. The token may come from the `Authorization` header or the\n`rchat_token` cookie, so browsers can load it directly; guests may download when guest\naccess is on.\n\nEvery answer carries `Accept-Ranges: bytes`. One `Range` (`bytes=a-b`, `bytes=a-` or\n`bytes=-n`) answers 206 with those bytes, `Content-Range` and their `Content-Length`; a range\nthat starts at or past the end answers 416 with `Content-Range: bytes */size`. Several ranges,\na header this server doesn't read, or an `If-Range` other than the file's `ETag` get the whole\nfile. With S3 storage a 206 holds at most 8 MiB from the range's start, and `Content-Range`\nnames the bytes sent. `HEAD` answers the same without the body.\n\nOnce attached, the file is visible to anyone who can read one of the messages carrying it,\nwith the same checks as listing messages: in a server without a password anyone not banned\nfrom it, in a password-protected server its members or guests holding a grant for it (the\n`X-Guest-Grant` header); in a channel with permission overrides (thread replies use their\nchannel) also the view permission, and without read-history access only messages posted since you\njoined count; in a direct message its two participants. A signed-in member\nwho can read a copy delivered from a followed channel also sees the file it carries while its\noriginal carries it. Before it is attached only the\nuploader can fetch it. Access is checked before `If-None-Match`, so a 304 is only sent to\ncallers allowed to see the file. General rate-limit bucket.",
+        "description": "Streams an uploaded file with its stored `Content-Type`, as an attachment\n(`Content-Disposition: attachment`), with `X-Content-Type-Options: nosniff` and a sandboxing\n`Content-Security-Policy`. The token may come from the `Authorization` header, or a media\ncredential (`POST /api/v1/me/media_cookie`) from the `rchat_media` cookie, so browsers can\nload it directly; guests may download when guest access is on.\n\nEvery answer carries `Accept-Ranges: bytes`. One `Range` (`bytes=a-b`, `bytes=a-` or\n`bytes=-n`) answers 206 with those bytes, `Content-Range` and their `Content-Length`; a range\nthat starts at or past the end answers 416 with `Content-Range: bytes */size`. Several ranges,\na header this server doesn't read, or an `If-Range` other than the file's `ETag` get the whole\nfile. With S3 storage a 206 holds at most 8 MiB from the range's start, and `Content-Range`\nnames the bytes sent. `HEAD` answers the same without the body.\n\nOnce attached, the file is visible to anyone who can read one of the messages carrying it,\nwith the same checks as listing messages: in a server without a password anyone not banned\nfrom it, in a password-protected server its members or guests holding a grant for it (the\n`X-Guest-Grant` header); in a channel with permission overrides (thread replies use their\nchannel) also the view permission, and without read-history access only messages posted since you\njoined count; in a direct message its two participants. A signed-in member\nwho can read a copy delivered from a followed channel also sees the file it carries while its\noriginal carries it. Before it is attached only the\nuploader can fetch it. Access is checked before `If-None-Match`, so a 304 is only sent to\ncallers allowed to see the file. General rate-limit bucket.",
         "operationId": "download_media",
         "parameters": [
           {
@@ -23967,7 +24131,7 @@
           "Messages"
         ],
         "summary": "Get a link preview's image or video",
-        "description": "Serves the local path in `Embed.image_url` or `Embed.video.url`. The instance fetches\nup to 5 MiB from a public address. It recognizes PNG, JPEG, GIF, WebP, MP4, WebM and\nQuickTime from their bytes. Raster images also have the pixel and side limits. Videos\nsupport a single byte range. Each response has a sniffed content type, `nosniff` and a\nsandboxing content security policy. The `v` query versions the path.\n\nVisible to anyone who can read the message (same checks as listing messages: the bearer\ntoken or the `rchat_token` cookie, or `X-Guest-Grant` for guests), while link previews are\non and the preview and its image are not removed. A preview whose link is only inside a\nspoiler has no image. General rate-limit bucket, and at most 120 image requests per minute\nper client address (an IPv6 /64 as one). The instance fetches only a few images at once; an\nimage it could not fetch in time answers 404 and is tried again on a later view.",
+        "description": "Serves the local path in `Embed.image_url` or `Embed.video.url`. The instance fetches\nup to 5 MiB from a public address. It recognizes PNG, JPEG, GIF, WebP, MP4, WebM and\nQuickTime from their bytes. Raster images also have the pixel and side limits. Videos\nsupport a single byte range. Each response has a sniffed content type, `nosniff` and a\nsandboxing content security policy. The `v` query versions the path.\n\nVisible to anyone who can read the message (same checks as listing messages: the bearer\ntoken or the `rchat_media` cookie, or `X-Guest-Grant` for guests), while link previews are\non and the preview and its image are not removed. A preview whose link is only inside a\nspoiler has no image. General rate-limit bucket, and at most 120 image requests per minute\nper client address (an IPv6 /64 as one). The instance fetches only a few images at once; an\nimage it could not fetch in time answers 404 and is tried again on a later view.",
         "operationId": "preview_image",
         "parameters": [
           {
@@ -25812,7 +25976,7 @@
             }
           },
           "429": {
-            "description": "Too many requests in the strict bucket",
+            "description": "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -26218,7 +26382,7 @@
             }
           },
           "429": {
-            "description": "Too many requests in the strict bucket",
+            "description": "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -26915,7 +27079,7 @@
             }
           },
           "429": {
-            "description": "Too many requests in the strict bucket",
+            "description": "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -27249,7 +27413,7 @@
           "Webhooks"
         ],
         "summary": "Hand over events of a P2P room",
-        "description": "A device of yours hands over what happened in the room of your webhook `id`, at most 50\nevents a call. Each is queued once per event id when the webhook subscribes to its type, and\ndelivered like a server's event with the room id as `server`. The text is not filtered: this\ninstance can't moderate P2P rooms. Only while the instance allows outgoing webhooks; events\nfor a webhook that is off are dropped. Someone else's webhook and one that does not exist get\nthe same 404. General rate-limit bucket.",
+        "description": "A device of yours hands over what happened in the room of your webhook `id`, at most 50\nevents a call and `P2P_OUT_EVENTS_PER_MINUTE` a minute for all your webhooks. Each is queued\nonce per event id when the webhook subscribes to its type, and delivered like a server's\nevent with the room id as `server`; an event of a type this instance does not know is\nskipped. The text is not filtered: this instance can't moderate P2P rooms. Only while the\ninstance allows outgoing webhooks; events for a webhook that is off are dropped. Someone\nelse's webhook and one that does not exist get the same 404. General rate-limit bucket.",
         "operationId": "push_out_events",
         "parameters": [
           {
@@ -27294,7 +27458,7 @@
             }
           },
           "400": {
-            "description": "More than 50 events (`At most 50 events at a time`), an unknown `type`, or an event without the fields its type needs; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "More than 50 events (`At most 50 events at a time`), a `ping`, or an event without the fields its type needs; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27334,7 +27498,7 @@
             }
           },
           "429": {
-            "description": "Too many requests in the general bucket",
+            "description": "`Too many webhook events. Try again later.` (JSON, reason `rate`, with `Retry-After`): past `P2P_OUT_EVENTS_PER_MINUTE`. Too many requests in the general bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -27437,7 +27601,7 @@
             }
           },
           "429": {
-            "description": "Too many requests in the strict bucket",
+            "description": "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -27550,7 +27714,7 @@
             }
           },
           "429": {
-            "description": "Too many requests in the strict bucket",
+            "description": "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -47539,7 +47703,7 @@
           "Realtime"
         ],
         "summary": "Open the PeerJS signaling WebSocket",
-        "description": "The signaling protocol of the `peer` package (1.0.2), for PeerJS clients: peer-to-peer\nmessages, files and calls find each other through it and then talk directly. Only when the\ninstance serves PeerJS signaling itself (`PEERJS_BUILTIN`); `peerjs_url` of\n`GET /api/v1/instance` names the address. No authentication. While the `p2p` and\n`p2p_attachments` switches of `GET /api/v1/settings` are both off, it answers 404 and closes\nthe connections that are open.\n\nFrames are JSON text objects tagged by `type`. After the upgrade the server sends `OPEN`, or\nrefuses and closes: `ID-TAKEN` when a connected peer holds the id under another token (the\nsame token takes the connection over), or `ERROR` with `payload.msg` for a missing `id`,\n`token` or `key`, a wrong key, an id or token over 128 bytes, or more peers than\n`PEERJS_CONCURRENT_LIMIT`. A client sends `HEARTBEAT` (every 5 seconds; a connection silent\nfor 90 seconds is closed) and `OFFER`, `ANSWER`, `CANDIDATE` or `LEAVE` with `dst` and\n`payload`; the peer `dst` gets the same frame with `src` set to the sender. Only the\nconnection that holds an id relays under it.\n\nA frame for a peer that is not connected waits up to 5 seconds for it; after that the sender\ngets `EXPIRE` with `src` set to that peer. A frame is refused the same way, at once, when\nno room is left for it: 64 frames or 256 KiB wait for one absent peer, 512 KiB from one\nclient address, 8 MiB in all; 256 frames or 256 KiB are queued for one connection that reads\nslowly, 2 MiB for the connections of one client address, 64 MiB in all; or the sender passes\nits pace (1000 frames at once, then 100 per second). A frame of up to 16 KiB always fits\nwhile less than 16 KiB is queued for its connection, so one that reads promptly keeps\ngetting small frames. A client address is the one the rate limits use (an IPv6 /64 counts as\none; forwarded headers count only from trusted proxies). A connection that does not take a\nqueued frame within 15 seconds is closed, and its id stays with its token for a minute. A\nsender whose peer's connection just ended gets `LEAVE` from it. Frames are at most 64 KiB.\nPeers of one process see each other; run one process, or keep the separate PeerJS server.",
+        "description": "The signaling protocol of the `peer` package (1.0.2), for PeerJS clients: peer-to-peer\nmessages, files and calls find each other through it and then talk directly. Only when the\ninstance serves PeerJS signaling itself (`PEERJS_BUILTIN`); `peerjs_url` of\n`GET /api/v1/instance` names the address. No authentication. While the `p2p` and\n`p2p_attachments` switches of `GET /api/v1/settings` are both off, it answers 404 and closes\nthe connections that are open.\n\nFrames are JSON text objects tagged by `type`. After the upgrade the server sends `OPEN`, or\nrefuses and closes: `ID-TAKEN` when a connected peer holds the id under another token (the\nsame token takes the connection over), or `ERROR` with `payload.msg` for a missing `id`,\n`token` or `key`, a wrong key, an id over 128 bytes or a token over 256, more peers than\n`PEERJS_CONCURRENT_LIMIT`, or a device id without its proof (`This id needs proof of its\ndevice key`). A device id is `rcp-`, 26 base32 letters and an optional `-1` to `-9`, derived\nfrom the device's Ed25519 key; its token is `p1.<challenge>.<key>.<signature>`: a challenge\nfrom `GET /peerjs/{key}/challenge`, the key as base64url, and its signature of\n`rchat-peerjs-join1`, a NUL, the id, a NUL and the challenge. A challenge older than 10\nminutes only takes back an id the same token holds. A client sends `HEARTBEAT` (every 5 seconds; a connection silent\nfor 90 seconds is closed) and `OFFER`, `ANSWER`, `CANDIDATE` or `LEAVE` with `dst` and\n`payload`; the peer `dst` gets the same frame with `src` set to the sender. Only the\nconnection that holds an id relays under it.\n\nA frame for a peer that is not connected waits up to 5 seconds for it; after that the sender\ngets `EXPIRE` with `src` set to that peer. A frame is refused the same way, at once, when\nno room is left for it: 64 frames or 256 KiB wait for one absent peer, 512 KiB from one\nclient address, 8 MiB in all; 256 frames or 256 KiB are queued for one connection that reads\nslowly, 2 MiB for the connections of one client address, 64 MiB in all; or the sender passes\nits pace (1000 frames at once, then 100 per second). A frame of up to 16 KiB always fits\nwhile less than 16 KiB is queued for its connection, so one that reads promptly keeps\ngetting small frames. A client address is the one the rate limits use (an IPv6 /64 counts as\none; forwarded headers count only from trusted proxies). A connection that does not take a\nqueued frame within 15 seconds is closed, and its id stays with its token for a minute. A\nsender whose peer's connection just ended gets `LEAVE` from it. Frames are at most 64 KiB.\nPeers of one process see each other; run one process, or keep the separate PeerJS server.",
         "operationId": "socket",
         "parameters": [
           {
@@ -47563,7 +47727,7 @@
           {
             "name": "token",
             "in": "query",
-            "description": "A random value that lets the same client take its id back after a reconnect, at most 128 bytes",
+            "description": "A value that lets the same client take its id back after a reconnect, at most 256 bytes: random, or the join proof of a device id",
             "required": true,
             "schema": {
               "type": "string"
@@ -47595,6 +47759,72 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/peerjs/{key}/challenge": {
+      "get": {
+        "tags": [
+          "Realtime"
+        ],
+        "summary": "Get a join challenge",
+        "description": "A challenge for registering a device's peer id, as plain text: the time and a MAC,\n`<t>.<32 hex>`. The device signs it with its key to claim an id derived from that key (see\n`GET /peerjs/peerjs`); it is good for 10 minutes, in this process. Only when the instance\nserves PeerJS signaling itself (`PEERJS_BUILTIN`) and has P2P on. No authentication. The\ngeneral rate-limit bucket of the `/peerjs` routes.",
+        "operationId": "peerjs_challenge",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The PeerJS key, `peerjs`. Not checked here.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A join challenge",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The instance does not serve PeerJS signaling itself, or `P2P is turned off on this instance`: the `p2p` and `p2p_attachments` switches of `GET /api/v1/settings` are both off",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }
@@ -52037,12 +52267,17 @@
         "type": "object",
         "description": "What the admin route that confirms the copies takes.",
         "required": [
-          "confirmed"
+          "confirmed",
+          "reauth"
         ],
         "properties": {
           "confirmed": {
             "type": "boolean",
             "description": "Whether every copy of this site runs this build."
+          },
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "The admin's confirmation, as `RequireReq.reauth` with context `copies:<on|off>`."
           }
         }
       },
@@ -57428,6 +57663,25 @@
         ],
         "description": "The signed-in user's public profile after an update, plus their own settings."
       },
+      "MediaCookie": {
+        "type": "object",
+        "description": "A credential for one session.",
+        "required": [
+          "credential",
+          "expires_at"
+        ],
+        "properties": {
+          "credential": {
+            "type": "string",
+            "description": "The cookie's value: `m1.<session handle>.<until>.<MAC>`."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it stops working, in Unix seconds."
+          }
+        }
+      },
       "MediaKind": {
         "type": "string",
         "description": "`server`: uploaded through `POST /api/v1/media` and stored by the instance. `p2p`: kept in the\nsender's browser and shared peer to peer while they are online; the server stores only the\nmetadata.",
@@ -59759,7 +60013,7 @@
           },
           "filename": {
             "type": "string",
-            "description": "File name shown to recipients. In server channels it is checked by the profanity filter\nwhen that is enabled for file names.",
+            "description": "File name shown to recipients, stored like an upload's: path parts, control and bidi\noverride characters dropped, at most 255 bytes. The profanity filter does not read it.",
             "example": "notes.pdf"
           },
           "mime": {
@@ -63551,12 +63805,17 @@
         "type": "object",
         "description": "What the admin routes that require encryption take.",
         "required": [
-          "on"
+          "on",
+          "reauth"
         ],
         "properties": {
           "on": {
             "type": "boolean",
             "description": "Whether encryption is required."
+          },
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "The admin's confirmation: a password, a fresh provider code or a backup phrase proof\n(purpose `seal-setting`, context `required:<on|off>`, or `server:<server>:<on|off>` for\none server)."
           }
         }
       },
@@ -69144,6 +69403,19 @@
           "event": {
             "type": "object",
             "description": "The event: `kind` (a trigger's name), `at` (unix seconds) and what its trigger and\nconditions read, such as `channel`, `member` (`name`), `content` (`text`), `emoji` or\n`role`. A member of the server has their roles and dates read as they are now; anyone\nelse is a name only. `message` is passed over: the message is what `content` says."
+          }
+        }
+      },
+      "UnlinkReq": {
+        "type": "object",
+        "description": "Confirmation for removing a linked provider.",
+        "required": [
+          "reauth"
+        ],
+        "properties": {
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "The account password, a fresh code from a linked provider, or a backup phrase proof\n(purpose `unlink_idp`, the provider ID as context)."
           }
         }
       },

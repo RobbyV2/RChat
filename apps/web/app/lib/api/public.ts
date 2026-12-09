@@ -85,6 +85,19 @@ export class PublicRequest {
   }
 }
 
+// A join challenge from a PeerJS signaling server at `at` (the instance's own hands one out).
+export const peerChallenge = (
+  at: { host: string; port: number; path: string; secure: boolean },
+  timeoutMs: number
+) =>
+  new PublicRequest(made, {
+    url: `${at.secure ? 'https' : 'http'}://${at.host}:${at.port}${at.path.replace(/\/?$/, '/')}peerjs/challenge`,
+    method: 'GET',
+    redirect: 'error',
+    noStore: true,
+    timeoutMs,
+  })
+
 // An instance's description of itself, from one of the two places it may be served.
 export const instanceDocument = (origin: string, path: InstanceDocumentPath, timeoutMs: number) =>
   new PublicRequest(made, {

@@ -36,6 +36,7 @@ export const TAG = {
   bind: 'rchat-p2p-bind1\0',
   offer: 'rchat-p2p-offer1\0',
   hcert: 'rchat-p2p-hcert1\0',
+  join: 'rchat-peerjs-join1\0',
 } as const
 
 export interface KeyPair {
@@ -559,3 +560,8 @@ export const peerIds = (dk: string) => {
 
 // The id without a retry suffix.
 export const baseId = (id: string) => id.replace(/-[1-9]$/, '')
+
+// The token that claims the peer id `id` of the device `dk` on a signaling server that asks for
+// proof: the server's `challenge`, the device key, and its signature of both.
+export const joinToken = (dk: KeyPair, id: string, challenge: string) =>
+  `p1.${challenge}.${keyId(dk.pk)}.${b64u(sign(dk.sk, utf8(`${TAG.join}${id}\0${challenge}`)))}`

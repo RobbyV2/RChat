@@ -35,6 +35,7 @@ import {
   isKeyId,
   keyId,
   newKeyPair,
+  joinToken,
   peerId,
   peerIds,
   signCert,
@@ -97,8 +98,14 @@ export interface Listener {
 
 export interface Transport {
   // Registers our peer id and hands over every incoming connection. Rejects with
-  // TransportError('unavailable-id') when someone else holds the id.
-  listen: (id: string, onPipe: (pipe: Pipe) => void, onLost: () => void) => Promise<Listener>
+  // TransportError('unavailable-id') when someone else holds the id. `prove` makes the token
+  // that proves the id is ours, for a signaling server that hands out a challenge.
+  listen: (
+    id: string,
+    onPipe: (pipe: Pipe) => void,
+    onLost: () => void,
+    prove?: (challenge: string) => string
+  ) => Promise<Listener>
   dial: (from: string, to: string, kind?: 'bulk') => Promise<Pipe>
   // The node's proofs for offers that declare relays, and its check of others' (relays.ts asks
   // about a relay only for a signed device of someone we'd talk to).
@@ -699,7 +706,8 @@ export class P2pNode {
         const l = await this.deps.transport.listen(
           id,
           pipe => this.incoming(pipe),
-          () => this.lost()
+          () => this.lost(),
+          challenge => joinToken(this.self.dk, id, challenge)
         )
         if (this.stopped || this.isPaused()) {
           l.close()

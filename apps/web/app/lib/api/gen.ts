@@ -790,6 +790,7 @@ export interface ConsentResult {
 
 export interface CopiesReq {
   confirmed: boolean
+  reauth: ReAuthBody
 }
 
 export interface CreateChannelReq {
@@ -1877,6 +1878,11 @@ export type MeUpdated = UserRef & {
   appear_offline: boolean
   banner_color: string | null
   bio: string | null
+}
+
+export interface MediaCookie {
+  credential: string
+  expires_at: number
 }
 
 export type MediaKind = 'server' | 'p2p'
@@ -3087,6 +3093,7 @@ export type RequestStatus = 'sent' | 'accepted' | 'friends'
 
 export interface RequireReq {
   on: boolean
+  reauth: ReAuthBody
 }
 
 export interface RequiredView {
@@ -4173,6 +4180,10 @@ export interface TryReq {
   event: Record<string, unknown>
 }
 
+export interface UnlinkReq {
+  reauth: ReAuthBody
+}
+
 export interface Unread {
   group_pings?: GroupPing[]
   last_read: number
@@ -5210,6 +5221,7 @@ export interface Decoded {
   Me: Me
   MePatch: MePatch
   MeUpdated: MeUpdated
+  MediaCookie: MediaCookie
   MediaKind: MediaKind
   MediaRef: MediaRef
   Member: Member
@@ -5521,6 +5533,7 @@ export interface Decoded {
   TicketResp: TicketResp
   TimeoutReq: TimeoutReq
   TryReq: TryReq
+  UnlinkReq: UnlinkReq
   Unread: Unread
   UnreadCount: UnreadCount
   UnreadReq: UnreadReq
@@ -5675,7 +5688,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ConsentAction: ref((): Schema<ConsentAction> => choice('describe', 'allow', 'cancel') as Schema<ConsentAction>),
   ConsentRequest: ref((): Schema<ConsentRequest> => obj({ action: ref(() => decode.ConsentAction), receipt: str() }) as Schema<ConsentRequest>),
   ConsentResult: ref((): Schema<ConsentResult> => obj({ challenge: str(), code: orNull(str()), origin: str() }) as Schema<ConsentResult>),
-  CopiesReq: ref((): Schema<CopiesReq> => obj({ confirmed: bool }) as Schema<CopiesReq>),
+  CopiesReq: ref((): Schema<CopiesReq> => obj({ confirmed: bool, reauth: ref(() => decode.ReAuthBody) }) as Schema<CopiesReq>),
   CreateChannelReq: ref((): Schema<CreateChannelReq> => obj({ category_id: opt(nullable(int())), kind: opt(nullable(ref(() => decode.ChannelKind))), name: str(), restrict_view: opt(bool), text_only: opt(bool), user_limit: opt(int()) }) as Schema<CreateChannelReq>),
   CreateReport: ref((): Schema<CreateReport> => obj({ answers: opt(arr(ref(() => decode.Answer))), context: opt(int()), evidence: opt(nullable(ref(() => decode.Evidence))), form: opt(nullable(str())), note: opt(nullable(str())), reason: opt(nullable(str())), target: ref(() => decode.Target), to: ref(() => decode.ReportKind) }) as Schema<CreateReport>),
   CreateServerReq: ref((): Schema<CreateServerReq> => merged(ref(() => decode.ServerOptions), obj({ name: str(), password: opt(nullable(str())) })) as Schema<CreateServerReq>),
@@ -5842,6 +5855,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Me: ref((): Schema<Me> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), banner_color: orNull(str()), bio: orNull(str()), can_create_servers: bool, delete_at: orNull(int()), display_name: str(), dms: arr(ref(() => decode.DmSummary)), dms_cursor: orNull(str()), dms_more: bool, has_password: bool, is_site_admin: bool, password_kind: choice('text', 'words'), password_temporary: orNull(ref(() => decode.TempView)), reply_preference: opt(ref(() => decode.ReplyPreference)), servers: arr(ref(() => decode.ServerSummary)), servers_cursor: orNull(str()), servers_more: bool, username: str() }) as Schema<Me>),
   MePatch: ref((): Schema<MePatch> => obj({ appear_offline: opt(nullable(bool)), avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), banner_color: opt(nullable(str())), bio: opt(nullable(str())), display_name: opt(nullable(str())), reply_preference: opt(nullable(ref(() => decode.ReplyPreference))) }) as Schema<MePatch>),
   MeUpdated: ref((): Schema<MeUpdated> => merged(ref(() => decode.UserRef), obj({ appear_offline: bool, banner_color: orNull(str()), bio: orNull(str()) })) as Schema<MeUpdated>),
+  MediaCookie: ref((): Schema<MediaCookie> => obj({ credential: str(), expires_at: int() }) as Schema<MediaCookie>),
   MediaKind: ref((): Schema<MediaKind> => choice('server', 'p2p') as Schema<MediaKind>),
   MediaRef: ref((): Schema<MediaRef> => obj({ alt: orNull(str()), expires_at: orNull(int()), filename: str(), hoster: orNull(str()), id: str(), kind: ref(() => decode.MediaKind), mime: orNull(str()), placeholder: orNull(ref(() => decode.FilePlaceholder)), removed: bool, removed_by_author: bool, sha256: orNull(str()), size: orNull(int()), spoiler: bool }) as Schema<MediaRef>),
   Member: ref((): Schema<Member> => merged(ref(() => decode.UserRef), obj({ invited_by: orNull(str()), is_admin: bool, is_creator: bool, joined_via: orNull(ref(() => decode.JoinedVia)), online: bool, perms: mask, profile: orNull(ref(() => decode.MemberLook)), role_ids: arr(int()), timeout: orNull(ref(() => decode.MemberTimeout)) })) as Schema<Member>),
@@ -6028,7 +6042,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RequestOutcome: ref((): Schema<RequestOutcome> => obj({ status: ref(() => decode.RequestStatus), user: ref(() => decode.UserRef) }) as Schema<RequestOutcome>),
   RequestPolicy: ref((): Schema<RequestPolicy> => choice('everyone', 'servers', 'nobody') as Schema<RequestPolicy>),
   RequestStatus: ref((): Schema<RequestStatus> => choice('sent', 'accepted', 'friends') as Schema<RequestStatus>),
-  RequireReq: ref((): Schema<RequireReq> => obj({ on: bool }) as Schema<RequireReq>),
+  RequireReq: ref((): Schema<RequireReq> => obj({ on: bool, reauth: ref(() => decode.ReAuthBody) }) as Schema<RequireReq>),
   RequiredView: ref((): Schema<RequiredView> => obj({ on: bool, pinned: bool }) as Schema<RequiredView>),
   Resolved: ref((): Schema<Resolved> => obj({ count: int() }) as Schema<Resolved>),
   RevokeLinks: ref((): Schema<RevokeLinks> => obj({ created_by: str() }) as Schema<RevokeLinks>),
@@ -6157,6 +6171,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   TicketResp: ref((): Schema<TicketResp> => obj({ ticket: str() }) as Schema<TicketResp>),
   TimeoutReq: ref((): Schema<TimeoutReq> => obj({ reason: opt(nullable(str())), seconds: int() }) as Schema<TimeoutReq>),
   TryReq: ref((): Schema<TryReq> => obj({ body: jsonObject, event: jsonObject }) as Schema<TryReq>),
+  UnlinkReq: ref((): Schema<UnlinkReq> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<UnlinkReq>),
   Unread: ref((): Schema<Unread> => obj({ group_pings: opt(arr(ref(() => decode.GroupPing))), last_read: int(), latest: int(), mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), server: orNull(str()), thread_pings: arr(ref(() => decode.ThreadPings)) }) as Schema<Unread>),
   UnreadCount: ref((): Schema<UnreadCount> => obj({ count: int(), latest: orNull(int()), more: bool, since: orNull(int()) }) as Schema<UnreadCount>),
   UnreadReq: ref((): Schema<UnreadReq> => obj({ from: int() }) as Schema<UnreadReq>),
@@ -6512,7 +6527,7 @@ export const ops = {
   get_ticket: op<{ id: number }, never, never, TicketHere, false>({ method: 'GET', path: '/channels/{id}/ticket', ok: ref(() => decode.TicketHere), paged: false }),
   get_upload_expiry: op<{ name: string }, never, never, UploadExpiryState, false>({ method: 'GET', path: '/servers/{name}/upload_expiry', ok: ref(() => decode.UploadExpiryState), paged: false }),
   get_version: op<{ ik: string; version: number }, never, never, never, false>({ method: 'GET', path: '/me/p2p_backup/{ik}/versions/{version}', ok: null, paged: false }),
-  gif_file: op<never, { u: string; s: string }, never, never, false>({ method: 'GET', path: '/gifs/file', ok: null, paged: false }),
+  gif_file: op<never, { u: string; e: number; s: string }, never, never, false>({ method: 'GET', path: '/gifs/file', ok: null, paged: false }),
   grant_admin: op<{ name: string }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/admins', ok: ref(() => decode.OkResp), paged: false }),
   guest_chat_post: op<{ id: number }, never, GuestText, Posted, false>({ method: 'POST', path: '/channels/{id}/guest-messages', ok: ref(() => decode.Posted), paged: false }),
   guest_chat_status: op<{ id: number }, never, never, number | null, false>({ method: 'GET', path: '/channels/{id}/guest-messages', ok: nullable(int()), paged: false }),
@@ -6580,6 +6595,7 @@ export const ops = {
   mark_seen: op<never, never, SeenReq, OkResp, false>({ method: 'POST', path: '/friends/seen', ok: ref(() => decode.OkResp), paged: false }),
   mark_unread: op<never, never, UnreadReq, ReadState, false>({ method: 'POST', path: '/read/unread', ok: ref(() => decode.ReadState), paged: false }),
   me: op<never, never, never, Me, false>({ method: 'GET', path: '/me', ok: ref(() => decode.Me), paged: false }),
+  media_cookie: op<never, never, never, MediaCookie, false>({ method: 'POST', path: '/me/media_cookie', ok: ref(() => decode.MediaCookie), paged: false }),
   mentions: op<{ name: string }, { q?: string | null; channel_id?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/servers/{name}/mentions', ok: arr(ref(() => decode.UserRef)), paged: false }),
   message_locations: op<never, never, LocateBatchReq, MessageLocation[], false>({ method: 'POST', path: '/messages/locations', ok: arr(ref(() => decode.MessageLocation)), paged: false }),
   message_lookup: op<{ id: number }, { preview?: boolean | null }, never, LocationResult, false>({ method: 'GET', path: '/messages/{id}/location', ok: ref(() => decode.LocationResult), paged: false }),
@@ -6706,8 +6722,8 @@ export const ops = {
   unassign_role: op<{ name: string; id: number; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/roles/{id}/assign/{username}', ok: ref(() => decode.OkResp), paged: false }),
   unban_member: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/bans/{username}', ok: ref(() => decode.OkResp), paged: false }),
   unblock_user: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/blocks/{username}', ok: ref(() => decode.OkResp), paged: false }),
-  unlink: op<{ provider: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/sso/{provider}', ok: ref(() => decode.OkResp), paged: false }),
-  unlink_ticket_provider: op<never, never, never, OkResp, false>({ method: 'DELETE', path: '/me/sso/ticket', ok: ref(() => decode.OkResp), paged: false }),
+  unlink: op<{ provider: string }, never, UnlinkReq, OkResp, false>({ method: 'DELETE', path: '/me/sso/{provider}', ok: ref(() => decode.OkResp), paged: false }),
+  unlink_ticket_provider: op<never, never, UnlinkReq, OkResp, false>({ method: 'DELETE', path: '/me/sso/ticket', ok: ref(() => decode.OkResp), paged: false }),
   unlock_member_profile: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/members/{username}/profile/lock', ok: ref(() => decode.OkResp), paged: false }),
   unmute_guest: op<{ name: string; guest: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/voice/{guest}/mute', ok: ref(() => decode.OkResp), paged: false }),
   unmute_reporter: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),

@@ -615,6 +615,7 @@ impl Modify for Bearer {
         crate::sfu::signal::sfu_socket,
         crate::peerjs::about,
         crate::peerjs::new_id,
+        crate::peerjs::challenge,
         crate::peerjs::socket,
     ),
     components(schemas(

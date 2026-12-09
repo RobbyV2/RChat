@@ -1,5 +1,6 @@
 import Peer, { type DataConnection } from 'peerjs'
 import { openPeer } from '../api/peer'
+import { peerChallenge } from '../api/public'
 import { randomHex } from '../bytes'
 import type { InstanceConnection } from '../instances'
 import type { IceCache } from '../ice'
@@ -196,13 +197,40 @@ export class PeerTransport implements Transport {
     this.asks = fn
   }
 
-  listen(id: string, onPipe: (pipe: Pipe) => void, onLost: () => void): Promise<Listener> {
+  async listen(
+    id: string,
+    onPipe: (pipe: Pipe) => void,
+    onLost: () => void,
+    prove?: (challenge: string) => string
+  ): Promise<Listener> {
+    // A fresh token each time, so an old registration never blocks the new one: the proof that
+    // the id is ours when the signaling server hands out a challenge, else a random one.
+    const challenge = prove ? await this.challenge() : null
+    return this.register(id, challenge && prove ? prove(challenge) : randomHex(8), onPipe, onLost)
+  }
+
+  // A join challenge from the signaling server, or null from one that hands out none.
+  private async challenge(): Promise<string | null> {
+    try {
+      const res = await peerChallenge(this.owner.conn.peer(), this.listenMs).send()
+      const text = res.ok ? (await res.text()).trim() : ''
+      return /^\d{1,15}\.[0-9a-f]{32}$/.test(text) ? text : null
+    } catch {
+      return null
+    }
+  }
+
+  private register(
+    id: string,
+    token: string,
+    onPipe: (pipe: Pipe) => void,
+    onLost: () => void
+  ): Promise<Listener> {
     this.close()
     const Peer = this.peerClass
     return new Promise((resolve, reject) => {
-      // A fresh token each time, so an old registration never blocks the new one.
       const peer = openPeer(Peer, id, this.owner.conn.peer(), {
-        token: randomHex(8),
+        token,
         config: answerConfig(false, this.owner.relays),
       })
       this.peer = peer

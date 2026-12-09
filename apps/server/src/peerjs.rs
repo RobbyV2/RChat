@@ -37,8 +37,16 @@ const OUT_BYTES_TOTAL_MAX: usize = 64 * 1024 * 1024;
 /// address and all connections hold, so a connection that reads promptly always gets small
 /// frames.
 const OUT_BYTES_FLOOR: usize = 16 * 1024;
-/// Longest id or token, in bytes.
+/// Longest id, in bytes.
 const ID_MAX: usize = 128;
+/// Longest token, in bytes: a join proof takes about 180.
+const TOKEN_MAX: usize = 256;
+/// How long a join challenge stays good for a new claim of a device id.
+const CHALLENGE_FOR: Duration = Duration::from_secs(600);
+/// What a device signs to claim its peer id, before the id and the challenge.
+const JOIN_TAG: &str = "rchat-peerjs-join1\0";
+/// What a device's peer id is derived from, before its key (the client's `TAG.peer`).
+const PEER_TAG: &[u8] = b"rchat-p2p-peer\0";
 /// Most messages kept for one peer that is not connected.
 const WAITING_MAX: usize = 64;
 /// Most bytes of messages kept for peers that are not connected: from the connections of one
@@ -56,6 +64,7 @@ const ID_TAKEN: &str = r#"{"type":"ID-TAKEN","payload":{"msg":"ID is taken"}}"#;
 const INVALID_KEY: &str = "Invalid key provided";
 const NO_PARAMETERS: &str = "No id, token, or key supplied to websocket server";
 const TOO_LONG: &str = "The id or token is too long";
+const NEEDS_PROOF: &str = "This id needs proof of its device key";
 const LIMIT_REACHED: &str = "Server has reached its concurrent user limit";
 const TURNED_OFF: &str = "P2P is turned off on this instance";
 
@@ -279,6 +288,105 @@ struct Kept {
     frame: String,
 }
 
+/// The key of this process's join challenges, and the start their times count from.
+static CHALLENGE_KEY: std::sync::LazyLock<[u8; 32]> = std::sync::LazyLock::new(rand::random);
+static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+
+fn challenge_mac(t: u64) -> hmac::Hmac<sha2::Sha256> {
+    use hmac::{KeyInit, Mac};
+    let mut mac = <hmac::Hmac<sha2::Sha256> as KeyInit>::new_from_slice(&*CHALLENGE_KEY)
+        .unwrap_or_else(|_| unreachable!("HMAC takes a key of any length"));
+    mac.update(format!("peerjs-join\n{t}").as_bytes());
+    mac
+}
+
+/// A join challenge made at `now`: its time and a MAC over it, `<t>.<32 hex>`.
+fn challenge_at(now: Instant) -> String {
+    use hmac::Mac;
+    let t = now.saturating_duration_since(*EPOCH).as_secs();
+    let tag = challenge_mac(t).finalize().into_bytes();
+    format!("{t}.{}", hex::encode(&tag[..16]))
+}
+
+/// The peer id of the device key `dk`, as clients derive it: `rcp-` and 26 letters of the base32
+/// of a hash of the key.
+fn device_peer(dk: &[u8; 32]) -> String {
+    use sha2::Digest;
+    const B32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
+    let hash = sha2::Sha256::new()
+        .chain_update(PEER_TAG)
+        .chain_update(dk)
+        .finalize();
+    let mut out = String::from("rcp-");
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for byte in hash.iter() {
+        acc = (acc << 8) | u32::from(*byte);
+        bits += 8;
+        while bits >= 5 {
+            out.push(char::from(B32[((acc >> (bits - 5)) & 31) as usize]));
+            bits -= 5;
+        }
+        acc &= (1 << bits) - 1;
+    }
+    out.truncate(30);
+    out
+}
+
+/// How a connection may take its id. A device id (`rchat_place::listing::peer_ok`) needs the
+/// device key it is derived from: a token `p1.<challenge>.<key>.<signature>` signing
+/// `JOIN_TAG`, the id and a challenge of this process. A challenge older than `CHALLENGE_FOR`
+/// only takes back an id its token already holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Claim {
+    Open,
+    Fresh,
+    Stale,
+}
+
+fn claim_of(id: &str, token: &str, now: Instant) -> Option<Claim> {
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use hmac::Mac;
+    if !rchat_place::listing::peer_ok(id) {
+        return Some(Claim::Open);
+    }
+    let mut parts = token.split('.');
+    let (Some("p1"), Some(t), Some(mac), Some(dk), Some(sig), None) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return None;
+    };
+    let at: u64 = t.parse().ok()?;
+    challenge_mac(at)
+        .verify_truncated_left(&hex::decode(mac).ok().filter(|m| m.len() == 16)?)
+        .ok()?;
+    let dk: [u8; 32] = URL_SAFE_NO_PAD.decode(dk).ok()?.try_into().ok()?;
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&dk).ok()?;
+    let base = id
+        .rsplit_once('-')
+        .filter(|(_, n)| n.len() == 1)
+        .map_or(id, |(b, _)| b);
+    if key.is_weak() || device_peer(&dk) != base {
+        return None;
+    }
+    let sig = ed25519_dalek::Signature::from_slice(&URL_SAFE_NO_PAD.decode(sig).ok()?).ok()?;
+    let signed = format!("{JOIN_TAG}{id}\0{t}.{mac}");
+    key.verify_strict(signed.as_bytes(), &sig).ok()?;
+    let age = now
+        .saturating_duration_since(*EPOCH)
+        .as_secs()
+        .checked_sub(at)?;
+    Some(match age <= CHALLENGE_FOR.as_secs() {
+        true => Claim::Fresh,
+        false => Claim::Stale,
+    })
+}
+
 /// The messages kept for one peer that is not connected.
 struct Waiting {
     since: Instant,
@@ -303,13 +411,14 @@ struct Realm {
 }
 
 impl Realm {
-    /// Registers `id` for a connection of `client`, or gives the frame that refuses it. A
-    /// connection with the token of the one that holds `id` takes its place. Messages kept for
-    /// `id` follow `OPEN`.
+    /// Registers `id` for a connection of `client` that made `claim`, or gives the frame that
+    /// refuses it. A connection with the token of the one that holds `id` takes its place.
+    /// Messages kept for `id` follow `OPEN`.
     fn join(
         &mut self,
         id: &str,
         token: &str,
+        claim: Claim,
         limit: usize,
         client: &Client,
     ) -> Result<Joined, String> {
@@ -317,15 +426,18 @@ impl Realm {
             return Err(error(TURNED_OFF));
         }
         let now = Instant::now();
-        match self.peers.get(id) {
+        let held = match self.peers.get(id) {
             Some(peer) if peer.token != token => return Err(ID_TAKEN.to_string()),
-            Some(_) => {}
+            Some(_) => true,
             None if matches!(self.reserved.get(id), Some((held, until)) if held != token && now < *until) =>
             {
                 return Err(ID_TAKEN.to_string());
             }
             None if self.peers.len() >= limit => return Err(error(LIMIT_REACHED)),
-            None => {}
+            None => matches!(self.reserved.get(id), Some((_, until)) if now < *until),
+        };
+        if claim == Claim::Stale && !held {
+            return Err(error(NEEDS_PROOF));
         }
         self.reserved.remove(id);
         let (out, frames) = mpsc::channel(OUT_FRAMES);
@@ -682,6 +794,7 @@ impl Peers {
             .route("/peerjs", get(about))
             .route("/peerjs/peerjs", get(socket).layer(Extension(key)))
             .route("/peerjs/{key}/id", get(new_id))
+            .route("/peerjs/{key}/challenge", get(challenge))
             .with_state(self.clone())
     }
 }
@@ -707,6 +820,28 @@ pub(crate) async fn about(State(peers): State<Peers>) -> Response {
 /// The answer while the instance has P2P turned off.
 fn turned_off() -> Response {
     (StatusCode::NOT_FOUND, TURNED_OFF).into_response()
+}
+
+/// Get a join challenge
+///
+/// A challenge for registering a device's peer id, as plain text: the time and a MAC,
+/// `<t>.<32 hex>`. The device signs it with its key to claim an id derived from that key (see
+/// `GET /peerjs/peerjs`); it is good for 10 minutes, in this process. Only when the instance
+/// serves PeerJS signaling itself (`PEERJS_BUILTIN`) and has P2P on. No authentication. The
+/// general rate-limit bucket of the `/peerjs` routes.
+#[utoipa::path(get, path = "/peerjs/{key}/challenge", operation_id = "peerjs_challenge", tag = "Realtime", params(("key" = String, Path, description = "The PeerJS key, `peerjs`. Not checked here.")), responses((status = 200, description = "A join challenge", content_type = "text/plain", body = String), (status = 404, description = "The instance does not serve PeerJS signaling itself, or `P2P is turned off on this instance`: the `p2p` and `p2p_attachments` switches of `GET /api/v1/settings` are both off", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket", body = crate::api::ApiErrorBody)), security(()))]
+pub(crate) async fn challenge(State(peers): State<Peers>) -> Response {
+    if !peers.on() {
+        return turned_off();
+    }
+    (
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        challenge_at(Instant::now()),
+    )
+        .into_response()
 }
 
 /// Get a free peer id
@@ -753,8 +888,13 @@ pub(crate) struct Hello {
 /// Frames are JSON text objects tagged by `type`. After the upgrade the server sends `OPEN`, or
 /// refuses and closes: `ID-TAKEN` when a connected peer holds the id under another token (the
 /// same token takes the connection over), or `ERROR` with `payload.msg` for a missing `id`,
-/// `token` or `key`, a wrong key, an id or token over 128 bytes, or more peers than
-/// `PEERJS_CONCURRENT_LIMIT`. A client sends `HEARTBEAT` (every 5 seconds; a connection silent
+/// `token` or `key`, a wrong key, an id over 128 bytes or a token over 256, more peers than
+/// `PEERJS_CONCURRENT_LIMIT`, or a device id without its proof (`This id needs proof of its
+/// device key`). A device id is `rcp-`, 26 base32 letters and an optional `-1` to `-9`, derived
+/// from the device's Ed25519 key; its token is `p1.<challenge>.<key>.<signature>`: a challenge
+/// from `GET /peerjs/{key}/challenge`, the key as base64url, and its signature of
+/// `rchat-peerjs-join1`, a NUL, the id, a NUL and the challenge. A challenge older than 10
+/// minutes only takes back an id the same token holds. A client sends `HEARTBEAT` (every 5 seconds; a connection silent
 /// for 90 seconds is closed) and `OFFER`, `ANSWER`, `CANDIDATE` or `LEAVE` with `dst` and
 /// `payload`; the peer `dst` gets the same frame with `src` set to the sender. Only the
 /// connection that holds an id relays under it.
@@ -771,7 +911,7 @@ pub(crate) struct Hello {
 /// queued frame within 15 seconds is closed, and its id stays with its token for a minute. A
 /// sender whose peer's connection just ended gets `LEAVE` from it. Frames are at most 64 KiB.
 /// Peers of one process see each other; run one process, or keep the separate PeerJS server.
-#[utoipa::path(get, path = "/peerjs/peerjs", tag = "Realtime", params(("key" = String, Query, description = "The PeerJS key: `peerjs`"), ("id" = String, Query, description = "The peer id to register, at most 128 bytes"), ("token" = String, Query, description = "A random value that lets the same client take its id back after a reconnect, at most 128 bytes")), responses((status = 101, description = "WebSocket upgrade"), (status = 404, description = "The instance does not serve PeerJS signaling itself, or `P2P is turned off on this instance`: the `p2p` and `p2p_attachments` switches of `GET /api/v1/settings` are both off", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket, or `PEERJS_PEERS_PER_IP` connections open from this address", content((crate::api::ApiErrorBody = "application/json"), (String = "text/plain")))), security(()))]
+#[utoipa::path(get, path = "/peerjs/peerjs", tag = "Realtime", params(("key" = String, Query, description = "The PeerJS key: `peerjs`"), ("id" = String, Query, description = "The peer id to register, at most 128 bytes"), ("token" = String, Query, description = "A value that lets the same client take its id back after a reconnect, at most 256 bytes: random, or the join proof of a device id")), responses((status = 101, description = "WebSocket upgrade"), (status = 404, description = "The instance does not serve PeerJS signaling itself, or `P2P is turned off on this instance`: the `p2p` and `p2p_attachments` switches of `GET /api/v1/settings` are both off", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket, or `PEERJS_PEERS_PER_IP` connections open from this address", content((crate::api::ApiErrorBody = "application/json"), (String = "text/plain")))), security(()))]
 pub(crate) async fn socket(
     State(peers): State<Peers>,
     Extension(key): Extension<ClientIp>,
@@ -827,9 +967,12 @@ async fn serve(peers: Peers, mut socket: WebSocket, hello: Hello, slot: Slot) {
     if key != KEY {
         return refuse(socket, error(INVALID_KEY)).await;
     }
-    if id.len() > ID_MAX || token.len() > ID_MAX {
+    if id.len() > ID_MAX || token.len() > TOKEN_MAX {
         return refuse(socket, error(TOO_LONG)).await;
     }
+    let Some(claim) = claim_of(&id, &token, Instant::now()) else {
+        return refuse(socket, error(NEEDS_PROOF)).await;
+    };
     let Settings {
         peers_per_ip: _,
         concurrent_limit,
@@ -841,7 +984,7 @@ async fn serve(peers: Peers, mut socket: WebSocket, hello: Hello, slot: Slot) {
     } = peers.0.settings;
     let joined = peers
         .realm()
-        .join(&id, &token, concurrent_limit, &slot.client);
+        .join(&id, &token, claim, concurrent_limit, &slot.client);
     let Joined {
         conn,
         mut frames,
@@ -1079,7 +1222,9 @@ mod tests {
             conn,
             frames,
             backlog,
-        } = realm.join(id, "t", 100_000, client).expect("join");
+        } = realm
+            .join(id, "t", Claim::Open, 100_000, client)
+            .expect("join");
         Member {
             id: id.to_string(),
             conn,
@@ -1211,6 +1356,122 @@ mod tests {
             served.peers.open().is_empty()
         })
         .await;
+    }
+
+    /// The join proof of `key` for `id` over `challenge`.
+    fn proof(key: &ed25519_dalek::SigningKey, id: &str, challenge: &str) -> String {
+        use base64::Engine;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use ed25519_dalek::Signer;
+        let signed = format!("{JOIN_TAG}{id}\0{challenge}");
+        format!(
+            "p1.{challenge}.{}.{}",
+            URL_SAFE_NO_PAD.encode(key.verifying_key().to_bytes()),
+            URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+        )
+    }
+
+    #[test]
+    fn a_device_id_is_derived_from_its_key_as_clients_derive_it() {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
+        assert_eq!(
+            device_peer(&key.verifying_key().to_bytes()),
+            "rcp-hi7pl6xcwhf6yhse6pxoengzox"
+        );
+    }
+
+    #[test]
+    fn a_device_id_needs_a_fresh_proof_by_its_own_key() {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
+        let id = device_peer(&key.verifying_key().to_bytes());
+        let now = Instant::now();
+        let challenge = challenge_at(now);
+        assert_eq!(claim_of("alice", "anything", now), Some(Claim::Open));
+        assert_eq!(claim_of("rcp-bridge", "anything", now), Some(Claim::Open));
+        assert_eq!(claim_of(&id, "random-token", now), None);
+        assert_eq!(
+            claim_of(&id, &proof(&key, &id, &challenge), now),
+            Some(Claim::Fresh)
+        );
+        let retry = format!("{id}-2");
+        assert_eq!(
+            claim_of(&retry, &proof(&key, &retry, &challenge), now),
+            Some(Claim::Fresh)
+        );
+        assert_eq!(
+            claim_of(&retry, &proof(&key, &id, &challenge), now),
+            None,
+            "the signature names the id"
+        );
+        let other = ed25519_dalek::SigningKey::from_bytes(&[4; 32]);
+        assert_eq!(claim_of(&id, &proof(&other, &id, &challenge), now), None);
+        let forged = format!(
+            "{}.{}",
+            now.saturating_duration_since(*EPOCH).as_secs(),
+            "0".repeat(32)
+        );
+        assert_eq!(claim_of(&id, &proof(&key, &id, &forged), now), None);
+        assert_eq!(
+            claim_of(
+                &id,
+                &proof(&key, &id, &challenge),
+                now + CHALLENGE_FOR + Duration::from_secs(1)
+            ),
+            Some(Claim::Stale)
+        );
+        let mut realm = Realm::default();
+        let home = Client {
+            addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            queued: Arc::default(),
+        };
+        let token = proof(&key, &id, &challenge);
+        assert!(realm.join(&id, &token, Claim::Stale, 10, &home).is_err());
+        let held = realm
+            .join(&id, &token, Claim::Fresh, 10, &home)
+            .expect("join");
+        assert!(
+            realm.join(&id, &token, Claim::Stale, 10, &home).is_ok(),
+            "an old proof takes back the id its token holds"
+        );
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn squatting_a_device_id_takes_its_key() {
+        let served = serve(Settings::default()).await;
+        let key = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
+        let id = device_peer(&key.verifying_key().to_bytes());
+        let mut squatter = dial(
+            served.addr,
+            &format!("key=peerjs&id={id}&token=squat"),
+            "203.0.113.9",
+        )
+        .await
+        .expect("dial");
+        assert_eq!(
+            next(&mut squatter).await,
+            Some(serde_json::json!({"type": "ERROR", "payload": {"msg": NEEDS_PROOF}}))
+        );
+        let challenge = reqwest::Client::new()
+            .get(format!("http://{}/peerjs/peerjs/challenge", served.addr))
+            .header("x-forwarded-for", "203.0.113.10")
+            .send()
+            .await
+            .expect("challenge")
+            .text()
+            .await
+            .expect("text");
+        let mut owner = dial(
+            served.addr,
+            &format!("key=peerjs&id={id}&token={}", proof(&key, &id, &challenge)),
+            "203.0.113.10",
+        )
+        .await
+        .expect("dial");
+        assert_eq!(
+            next(&mut owner).await,
+            Some(serde_json::json!({"type": "OPEN"}))
+        );
     }
 
     #[tokio::test]
@@ -1988,45 +2249,65 @@ mod tests {
         let home = client("203.0.113.1");
         let other = client("203.0.113.2");
         let limit = 100;
-        let slow = realm.join("slow", "its-token", limit, &home).expect("join");
+        let slow = realm
+            .join("slow", "its-token", Claim::Open, limit, &home)
+            .expect("join");
         realm.stalled("slow", slow.conn + 1);
         assert!(realm.peers.contains_key("slow"), "not its connection");
         realm.stalled("slow", slow.conn);
         assert!(!realm.peers.contains_key("slow"));
         assert_eq!(
             realm
-                .join("slow", "another", limit, &other)
+                .join("slow", "another", Claim::Open, limit, &other)
                 .err()
                 .as_deref(),
             Some(ID_TAKEN),
             "nobody gets an id by making its holder slow"
         );
         tokio::time::advance(RESERVED - Duration::from_secs(1)).await;
-        assert!(realm.join("slow", "another", limit, &other).is_err());
-        let back = realm.join("slow", "its-token", limit, &home).expect("back");
+        assert!(
+            realm
+                .join("slow", "another", Claim::Open, limit, &other)
+                .is_err()
+        );
+        let back = realm
+            .join("slow", "its-token", Claim::Open, limit, &home)
+            .expect("back");
         assert!(realm.reserved.is_empty());
         realm.leave("slow", back.conn);
         assert!(
-            realm.join("slow", "another", limit, &other).is_ok(),
+            realm
+                .join("slow", "another", Claim::Open, limit, &other)
+                .is_ok(),
             "an id its holder left is free"
         );
         realm.leave("slow", realm.conns);
 
-        let again = realm.join("slow", "its-token", limit, &home).expect("join");
+        let again = realm
+            .join("slow", "its-token", Claim::Open, limit, &home)
+            .expect("join");
         realm.stalled("slow", again.conn);
         tokio::time::advance(RESERVED).await;
         realm.expire(Duration::from_secs(5), Instant::now());
         assert!(realm.reserved.is_empty(), "forgotten after a minute");
-        assert!(realm.join("slow", "another", limit, &other).is_ok());
+        assert!(
+            realm
+                .join("slow", "another", Claim::Open, limit, &other)
+                .is_ok()
+        );
 
         for n in 0..RESERVED_MAX + 50 {
             let id = format!("p{n}");
-            let joined = realm.join(&id, "t", usize::MAX, &home).expect("join");
+            let joined = realm
+                .join(&id, "t", Claim::Open, usize::MAX, &home)
+                .expect("join");
             realm.stalled(&id, joined.conn);
         }
         assert_eq!(realm.reserved.len(), RESERVED_MAX);
         tokio::time::advance(RESERVED).await;
-        let joined = realm.join("fresh", "t", usize::MAX, &home).expect("join");
+        let joined = realm
+            .join("fresh", "t", Claim::Open, usize::MAX, &home)
+            .expect("join");
         realm.stalled("fresh", joined.conn);
         assert_eq!(realm.reserved.len(), 1, "old entries make room");
     }
@@ -2037,7 +2318,10 @@ mod tests {
         let home = client("203.0.113.1");
         let mut pace = frame_pace(1000, 0, Instant::now());
         let offer = r#"{"type":"OFFER","dst":"bob","payload":1}"#;
-        let first = peers.realm().join("alice", "t", 10, &home).expect("join");
+        let first = peers
+            .realm()
+            .join("alice", "t", Claim::Open, 10, &home)
+            .expect("join");
         let mut bob = {
             let mut realm = peers.realm();
             member_of(&mut realm, "bob", &client("203.0.113.2"))
@@ -2049,7 +2333,10 @@ mod tests {
         ));
         assert!(bob.next().is_some());
         // The same token connects again: the first connection holds the id no more.
-        let second = peers.realm().join("alice", "t", 10, &home).expect("join");
+        let second = peers
+            .realm()
+            .join("alice", "t", Claim::Open, 10, &home)
+            .expect("join");
         for frame in [offer, r#"{"type":"HEARTBEAT"}"#, r#"{"type":"LEAVE"}"#] {
             assert!(matches!(
                 peers.heard("alice", first.conn, frame, &mut pace),
@@ -2073,7 +2360,7 @@ mod tests {
         ));
         let taken = peers
             .realm()
-            .join("alice", "another", 10, &home)
+            .join("alice", "another", Claim::Open, 10, &home)
             .expect("join");
         assert!(matches!(
             peers.heard("alice", second.conn, offer, &mut pace),
@@ -2424,7 +2711,7 @@ mod tests {
                 let one = client(&format!("2001:db8:{a:x}::1"));
                 for n in 0..per_address {
                     let id = format!("a{a}n{n}");
-                    let joined = peers.realm().join(&id, "t", usize::MAX, &one);
+                    let joined = peers.realm().join(&id, "t", Claim::Open, usize::MAX, &one);
                     held.push(joined.expect("join"));
                     ids.push(id);
                 }
@@ -2522,7 +2809,9 @@ mod tests {
             for n in 0..3 {
                 realm.relay(OFFER, "sender", "x", Some(&Value::from(n)));
             }
-            let _taken = realm.join("x", "t-x", usize::MAX, &one).expect("takeover");
+            let _taken = realm
+                .join("x", "t-x", Claim::Open, usize::MAX, &one)
+                .expect("takeover");
         }
         assert_eq!(next(&mut old).await, None);
     }
@@ -2655,7 +2944,7 @@ mod tests {
         let late = served
             .peers
             .realm()
-            .join("late", "t", 10, &client("203.0.113.9"));
+            .join("late", "t", Claim::Open, 10, &client("203.0.113.9"));
         assert_eq!(
             late.err().as_deref(),
             Some(r#"{"type":"ERROR","payload":{"msg":"P2P is turned off on this instance"}}"#)
@@ -2733,7 +3022,7 @@ mod tests {
                 "The id or token is too long",
             ),
             (
-                &format!("key=peerjs&id=a&token={long}"),
+                &format!("key=peerjs&id=a&token={}", "x".repeat(TOKEN_MAX + 1)),
                 "The id or token is too long",
             ),
         ] {

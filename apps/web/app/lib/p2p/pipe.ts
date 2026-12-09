@@ -148,13 +148,18 @@ export class PipedTransport implements Transport {
     private bridges: () => ReadonlySet<string>
   ) {}
 
-  listen(id: string, onPipe: (pipe: Pipe) => void, onLost: () => void): Promise<Listener> {
+  listen(
+    id: string,
+    onPipe: (pipe: Pipe) => void,
+    onLost: () => void,
+    prove?: (challenge: string) => string
+  ): Promise<Listener> {
     this.inner.onPipeAsk?.((src, payload) => {
       const ask = pipeAsk(payload)
       if (!ask || !this.bridges().has(src)) return
       void this.pipes.dial(id, src, ask.kind, ask.n).then(onPipe, () => {})
     })
-    return this.inner.listen(id, onPipe, onLost)
+    return this.inner.listen(id, onPipe, onLost, prove)
   }
 
   dial(from: string, to: string, kind?: 'bulk'): Promise<Pipe> {
