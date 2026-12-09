@@ -18,7 +18,8 @@ import type { Session } from '../session'
 import { can, memberOf, membershipOf, permsOf, rankOf, roleRank } from '../state'
 import { ROLES, rulesOf } from '../acl/rules'
 import type { Summary } from '../acl/summary'
-import { malformed, unentitled, volume } from '../strike'
+import { malformed, readWith, unentitled, volume } from '../strike'
+import { anything, int, obj, str } from '../../schema'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import { assignRole, revokeRole } from './roles'
@@ -359,14 +360,20 @@ const parseAnswers = (cx: ServerCtx, x: unknown): OnbAnswers | null => {
 
 // An answer a member who waits sent us: when we give roles here and nothing is left for them, we
 // give them the Member role.
+const answerFrame = obj({
+  room: str(),
+  v: int({ min: 0 }).optional(),
+  answers: anything.optional(),
+})
+
 export async function onAnswer(cx: ServerCtx, m: Message, s: Session) {
   const r = s.remote
-  const room = m.room
-  if (!r || typeof room !== 'string') return s.strike(malformed('room'))
-  const v = m.v
-  if (v !== undefined && !(typeof v === 'number' && Number.isSafeInteger(v) && v >= 0))
-    return s.strike(malformed('v'))
-  const answers = parseAnswers(cx, m.answers)
+  const frame = readWith(answerFrame, m, 'room')
+  if ('unknown' in frame) return
+  if (!r) return s.strike(malformed('room'))
+  if ('strike' in frame) return s.strike(frame.strike)
+  const { room, v } = frame.v
+  const answers = parseAnswers(cx, frame.v.answers)
   if (!answers) return s.strike(malformed('answers'))
   const reply = (ok: boolean, left: string[] = []) =>
     void s.send({ t: 'onb_answered', room, ok, ...(left.length ? { left } : {}) }).catch(() => {})
