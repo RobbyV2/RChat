@@ -12,6 +12,7 @@ import { bodyTooLong, DmError, TOO_LONG_TEXT } from './dm'
 import { ServerError, SlowModeError } from './server/types'
 import { ScheduledRows } from './scheduled_rows'
 import { realClock, type Clock } from './session'
+import { anything, arr, guarded, num, obj, str } from '../schema'
 
 export const SCHEDULED_ID_LEN = 16
 
@@ -36,41 +37,56 @@ export const parseDraftKey = (key: string): DraftTarget | null => {
   return { room, ch: ch ?? null, thread: thread ?? null }
 }
 
-const STATES: readonly ScheduledRecord['state'][] = ['waiting', 'sending', 'failed', 'missed']
-const time = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
-const text = (x: unknown): x is string => typeof x === 'string'
+const isScheduledId = (x: unknown): x is string =>
+  typeof x === 'string' && bytesOf(x, SCHEDULED_ID_LEN) !== null
+const isDraftKey = (x: unknown): x is string => typeof x === 'string' && !!parseDraftKey(x)
+const isBody = (x: unknown): x is string => typeof x === 'string' && !bodyTooLong(x)
+// Embeds that all read: a list where one doesn't is not a row to send.
+const isEmbeds = (x: unknown): x is unknown[] =>
+  Array.isArray(x) && readEmbeds(x).length === x.length
+
+const scheduledRow = obj({
+  id: guarded(isScheduledId, 'a scheduled id'),
+  key: guarded(isDraftKey, 'a draft key'),
+  body: guarded(isBody, 'a message body'),
+  att: arr(guarded(isAttachment, 'an attachment'), { max: EV.att }).optional(),
+  emb: guarded(isEmbeds, 'embeds').optional(),
+  reply: guarded(isEventId, 'an event id').optional(),
+  quiet: anything.optional(),
+  at: num(),
+  next: num(),
+  created: num(),
+  state: guarded(
+    (x: unknown): x is ScheduledRecord['state'] =>
+      x === 'waiting' || x === 'sending' || x === 'failed' || x === 'missed',
+    'a state'
+  ),
+  claim: str().optional(),
+  claimedAt: num().optional(),
+  error: str().optional(),
+})
 
 // A stored row, checked field by field; null for one that can't be trusted, which is never
 // sent. Unknown fields are left out.
 export const readScheduled = (x: unknown): ScheduledRecord | null => {
-  if (typeof x !== 'object' || x === null) return null
-  const r = x as Record<string, unknown>
-  if (!text(r.id) || bytesOf(r.id, SCHEDULED_ID_LEN) === null) return null
-  if (!text(r.key) || !parseDraftKey(r.key)) return null
-  if (!text(r.body) || bodyTooLong(r.body)) return null
-  if (r.att !== undefined && !(Array.isArray(r.att) && r.att.every(isAttachment))) return null
-  const att = (r.att ?? []) as Attachment[]
+  const read = scheduledRow.parse(x)
+  if (!read.ok) return null
+  const r = read.value
+  const att = r.att ?? []
   const emb = readEmbeds(r.emb)
-  if (r.emb !== undefined && (!Array.isArray(r.emb) || emb.length !== r.emb.length)) return null
-  if (att.length > EV.att || (!r.body.trim() && !att.length && !emb.length)) return null
-  if (r.reply !== undefined && !isEventId(r.reply)) return null
-  if (!time(r.at) || !time(r.next) || !time(r.created)) return null
-  if (!STATES.includes(r.state as ScheduledRecord['state'])) return null
-  if (r.claim !== undefined && !text(r.claim)) return null
-  if (r.claimedAt !== undefined && !time(r.claimedAt)) return null
-  if (r.error !== undefined && !text(r.error)) return null
+  if (!r.body.trim() && !att.length && !emb.length) return null
   return {
     id: r.id,
     key: r.key,
     body: r.body,
-    ...(r.reply !== undefined ? { reply: r.reply as string } : {}),
+    ...(r.reply !== undefined ? { reply: r.reply } : {}),
     ...(r.reply !== undefined && r.quiet === true ? { quiet: true as const } : {}),
     ...(att.length ? { att } : {}),
     ...(emb.length ? { emb } : {}),
     at: r.at,
     next: r.next,
     created: r.created,
-    state: r.state as ScheduledRecord['state'],
+    state: r.state,
     ...(r.claim !== undefined ? { claim: r.claim } : {}),
     ...(r.claimedAt !== undefined ? { claimedAt: r.claimedAt } : {}),
     ...(r.error !== undefined ? { error: r.error } : {}),
