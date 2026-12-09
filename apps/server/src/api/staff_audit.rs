@@ -426,10 +426,8 @@ pub(crate) async fn staff_view_at(
     reauth: ReAuthBody,
     t: i64,
 ) -> Result<Json<StaffView>, ApiError> {
-    if session.user.staff().is_none() {
-        return Err(access::not_found());
-    }
-    let (server, needed) = access::staff_channel_server(&state.db, &session.user, id).await?;
+    let admin = crate::api::admin::SiteAdmin::of(session.user.clone())?;
+    let (server, needed) = access::staff_channel_server(&state.db, &admin, id).await?;
     reason()?;
     let reauth = ReAuth::try_from(reauth)?;
     let purpose = Purpose::StaffView {

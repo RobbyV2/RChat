@@ -2364,9 +2364,10 @@ async fn admin_reach(
 /// can't open get `not_found`.
 pub(crate) async fn staff_channel_server(
     db: &Db,
-    admin: &User,
+    admin: &crate::api::admin::SiteAdmin,
     id: i64,
 ) -> Result<(String, bool), ApiError> {
+    let admin = admin.user();
     let server: String = sqlx::query("SELECT server FROM channels WHERE id = $1")
         .bind(id)
         .fetch_optional(db)
