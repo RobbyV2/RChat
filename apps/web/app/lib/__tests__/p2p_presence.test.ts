@@ -166,3 +166,48 @@ describe('presence frames between members', () => {
     await pump(clock, () => strikes() === before + 1, 'struck', 100)
   }, 60_000)
 })
+
+describe('signed presence claims', () => {
+  const proof = (n: number) => ({ n, dk: 'device', sig: `sig${n}` })
+
+  test('a claim is heard once per number, so passing it on again keeps nobody online', () => {
+    const p = new Presence('me', 1000, PRESENCE_MAX)
+    expect(p.takeSigned([['a', 0, 1, 5, 'device', 'sig5']], 100, () => true)).toBe(true)
+    expect(p.online(900).has('a')).toBe(true)
+    expect(p.newer('a', 5)).toBe(false)
+    expect(p.newer('a', 6)).toBe(true)
+    expect(p.takeSigned([['a', 0, 1, 5, 'device', 'sig5']], 900, () => true)).toBe(false)
+    expect(p.online(1200).has('a')).toBe(false)
+    expect(p.proven('a', 1200, 1, proof(6))).toBe(true)
+    expect(p.online(2100).has('a')).toBe(true)
+  })
+
+  test('a claim whose proof does not hold is not heard', () => {
+    const p = new Presence('me', 1000, PRESENCE_MAX)
+    expect(p.takeSigned([['a', 0, 1, 5, 'device', 'bad']], 100, () => false)).toBe(false)
+    expect(p.online(100).size).toBe(0)
+    expect(p.newer('me', 1)).toBe(false)
+  })
+
+  test('a signed frame carries our claim and only what we hold a proof of', () => {
+    const p = new Presence('me', 1000, PRESENCE_MAX)
+    p.seen('plain', 100, 0)
+    p.proven('a', 100, 1, proof(7))
+    const link = {}
+    expect(p.signedFrame(link, 150, proof(150))).toEqual([
+      ['me', 0, 0, 150, 'device', 'sig150'],
+      ['a', 50, 2, 7, 'device', 'sig7'],
+    ])
+    expect(p.signedFrame({}, 150, null)).toEqual([['a', 50, 2, 7, 'device', 'sig7']])
+    const names = (frame: Entry[]) => frame.map(e => e[0]).sort()
+    expect(names(p.frame({}, 150))).toEqual(['a', 'me', 'plain'])
+  })
+
+  test('seeing a member directly keeps the proof held for it', () => {
+    const p = new Presence('me', 1000, PRESENCE_MAX)
+    p.proven('a', 100, 2, proof(7))
+    p.seen('a', 200, 0)
+    expect(p.newer('a', 7)).toBe(false)
+    expect(p.signedFrame({}, 250, null)).toEqual([['a', 50, 1, 7, 'device', 'sig7']])
+  })
+})

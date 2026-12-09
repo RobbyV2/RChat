@@ -1,12 +1,22 @@
-import { isKeyId } from './keys'
+import { isKeyId, signTagged, verifyTagged } from './keys'
+import { bytesOf } from './canonical'
 import { readCaps, type Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import type { Clock, Session } from './session'
 import type { Link } from './sync'
 import { isShortId } from './state'
 import { isEventId } from './content'
-import { HOPS_MAX, Presence, PRESENCE_MAX, type Entry } from './presence'
-import { malformed, readWith } from './strike'
+import {
+  HOPS_MAX,
+  Presence,
+  PRESENCE_MAX,
+  PRESENCE_TAG,
+  presenceBody,
+  type Entry,
+  type Proof,
+  type Signed,
+} from './presence'
+import { badSignature, malformed, readWith } from './strike'
 import { arr, bool, guarded, obj, str } from '../schema'
 
 // Which members a P2P server room syncs with. Nobody
@@ -28,8 +38,9 @@ import { arr, bool, guarded, obj, str } from '../schema'
 // connected. Typing is relayed only when it changes, at most once per `typingRelayMs` per typer,
 // within a per-link budget.
 
-// What this version adds to link frames' `caps`: 'pd', presence by gossip (presence.ts).
-export const GOSSIP_CAPS = ['pd']
+// What this version adds to link frames' `caps`: 'pd', presence by gossip (presence.ts); 'ps',
+// presence claims signed by the member they are about (`gps` frames).
+export const GOSSIP_CAPS = ['pd', 'ps']
 // Newcomers heard by gossip are passed on after this long.
 const RELAY_MS = 1000
 
@@ -51,6 +62,19 @@ const isEntry = (e: unknown): e is Entry =>
   Number.isInteger(e[2]) &&
   e[2] >= 0 &&
   e[2] <= HOPS_MAX + 1
+
+const isSigned = (e: unknown): e is Signed => {
+  if (!Array.isArray(e) || !isEntry(e.slice(0, 3))) return false
+  const [, , , n, dk, sig] = e as unknown[]
+  return Number.isSafeInteger(n) && (n as number) >= 0 && isKeyId(dk) && bytesOf(sig, 64) !== null
+}
+
+const signedPresenceFrame = obj({
+  room: str(),
+  on: arr(guarded(isSigned, 'a signed presence entry'), { max: PRESENCE_MAX }).map(on =>
+    on.map((e): Signed => [e[0], e[1], e[2], e[3], e[4], e[5]])
+  ),
+})
 
 const presenceGossipFrame = obj({
   room: str(),
@@ -127,6 +151,11 @@ export interface GossipDeps {
   shared: (ik: string) => number
   moderator: (room: string, ik: string) => boolean
   sessions: (ik: string) => Session[]
+  // The device this node signs its presence claims with (none: it sends none), and whether the
+  // room lists `dk` as a device of `ik`. With `device` set, a claim about someone else counts
+  // only with that member's own signature.
+  signer?: () => { dk: string; sk: Uint8Array } | null
+  device?: (room: string, ik: string, dk: string) => boolean
   certs: (ik: string) => { ik: string; certs: import('./keys').Cert[] } | null
   link: (s: Session, room: string) => Link | null
   unlink: (s: Session, room: string) => void
@@ -246,6 +275,7 @@ export class Gossip {
     s.on('grlink_drop', m => this.onDrop(m, s))
     s.on('gpresence', m => this.onPresenceMsg(m, s))
     s.on('gpd', m => this.onPresenceGossip(m, s))
+    s.on('gps', m => this.onSignedPresence(m, s))
     s.on('ghide', m => this.onHideMsg(m, s))
     s.on('gtyping', m => this.onTypingMsg(m, s))
     s.on('ttyping', m => this.onTypingMsg(m, s))
@@ -643,10 +673,12 @@ export class Gossip {
 
   // Sessions whose peer takes presence by gossip ('pd' in the caps of its link frames).
   private pd = new WeakSet<Session>()
+  private ps = new WeakSet<Session>()
   private noteCaps(m: Message, s: Session) {
     const caps = readCaps(m.caps)
     if (!caps) return false
     if (caps.includes('pd')) this.pd.add(s)
+    if (caps.includes('ps')) this.ps.add(s)
     return true
   }
   private gossiped = new Map<string, Presence>()
@@ -679,8 +711,13 @@ export class Gossip {
     const members = new Set(this.deps.members(room))
     const shown = (ik: string) => members.has(ik) && !this.hidden(room, ik)
     let on: string[] | null = null
+    const signs = links.some(l => this.ps.has(l.session)) && !this.hiding(room)
+    const mine = signs ? this.claim(room, now) : null
     for (const l of links) {
-      if (this.pd.has(l.session)) {
+      if (this.ps.has(l.session) && this.deps.signer) {
+        const frame = this.presenceOf(room).signedFrame(l, now, mine, shown)
+        void l.session.send({ t: 'gps', room, on: frame }).catch(() => {})
+      } else if (this.pd.has(l.session)) {
         const frame = this.presenceOf(room).frame(l, now, !this.hiding(room), shown)
         void l.session.send({ t: 'gpd', room, on: frame }).catch(() => {})
       } else if (!onlyGossip) {
@@ -705,6 +742,37 @@ export class Gossip {
     )
   }
 
+  // Our own claim of being online in `room`, signed now.
+  private claim(room: string, now: number): Proof | null {
+    const key = this.deps.signer?.()
+    if (!key) return null
+    const sig = signTagged(key.sk, PRESENCE_TAG, presenceBody(room, this.deps.me(), now))
+    return { n: now, dk: key.dk, sig }
+  }
+
+  // Claims with their members' signatures: one that is news is checked against the devices the
+  // room lists for its member, and a signature that does not hold strikes whoever passed it on.
+  private onSignedPresence(m: Message, s: Session) {
+    const read = readWith(signedPresenceFrame, m, 'presence')
+    if ('unknown' in read) return
+    if ('strike' in read) return s.strike(malformed('presence'))
+    const { room, on: entries } = read.v
+    if (!this.fullLink(s, room)) return
+    const members = new Set(this.deps.members(room))
+    const held = this.presenceOf(room)
+    const seen = { forged: false }
+    const fresh = held.takeSigned(entries, this.deps.clock.now(), ([ik, , , n, dk, sig]) => {
+      if (!members.has(ik) || this.hidden(room, ik) || !held.newer(ik, n)) return false
+      if (this.deps.device && !this.deps.device(room, ik, dk)) return false
+      if (verifyTagged(dk, PRESENCE_TAG, presenceBody(room, ik, n), sig)) return true
+      seen.forged = true
+      return false
+    })
+    if (seen.forged) s.strike(badSignature('presence'))
+    if (fresh) this.relaySoon(room)
+    this.deps.onPresence(room)
+  }
+
   private onPresenceGossip(m: Message, s: Session) {
     const read = readWith(presenceGossipFrame, m, 'presence')
     if ('unknown' in read) return
@@ -712,10 +780,14 @@ export class Gossip {
     const { room, on: entries } = read.v
     if (!this.fullLink(s, room)) return
     const members = new Set(this.deps.members(room))
+    // Without signatures, a peer's word counts for itself only.
+    const from = s.remote?.ik
+    const own = this.deps.device !== undefined
     const fresh = this.presenceOf(room).take(
       entries,
       this.deps.clock.now(),
-      ik => members.has(ik) && !this.hidden(room, ik) && ik !== this.deps.me()
+      ik =>
+        members.has(ik) && !this.hidden(room, ik) && ik !== this.deps.me() && (!own || ik === from)
     )
     if (fresh) this.relaySoon(room)
     this.deps.onPresence(room)
@@ -757,6 +829,8 @@ export class Gossip {
     const from = s.remote?.ik
     const p = this.presenceOf(room)
     if (from && members.has(from) && !this.hidden(room, from)) p.seen(from, now, 0)
+    // Without signatures, a peer's word counts for itself only.
+    if (this.deps.device) return this.deps.onPresence(room)
     for (const ik of on) if (members.has(ik) && !this.hidden(room, ik)) p.seen(ik, now, 1)
     this.deps.onPresence(room)
   }

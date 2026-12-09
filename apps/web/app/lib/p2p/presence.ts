@@ -14,6 +14,22 @@ export const PRESENCE_MAX = 128
 
 export type Entry = [ik: string, age: number, hops: number]
 
+// A member's own word that it is online: `n`, a number of its own that only grows (its clock),
+// signed with its device `dk`. A claim is heard once per `n`, so passing an old one on again
+// keeps nobody online.
+export interface Proof {
+  n: number
+  dk: string
+  sig: string
+}
+
+// An entry with the proof it rests on.
+export type Signed = [ik: string, age: number, hops: number, n: number, dk: string, sig: string]
+
+// What a claim signs.
+export const PRESENCE_TAG = 'rchat-p2p-presence1\0'
+export const presenceBody = (room: string, ik: string, n: number) => ({ room, ik, n })
+
 // FNV-1a of a link's number and a member: an order of the members of its own.
 const spread = (salt: number, ik: string) => {
   let h = (0x811c9dc5 ^ salt) >>> 0
@@ -24,6 +40,7 @@ const spread = (salt: number, ik: string) => {
 interface Heard {
   at: number
   hops: number
+  proof?: Proof
 }
 
 export class Presence {
@@ -50,7 +67,26 @@ export class Presence {
   seen(ik: string, at: number, hops: number) {
     if (ik === this.me) return
     const h = this.heard.get(ik)
-    if (!h || at > h.at || (at === h.at && hops < h.hops)) this.heard.set(ik, { at, hops })
+    if (!h || at > h.at || (at === h.at && hops < h.hops))
+      this.heard.set(ik, { at, hops, ...(h?.proof ? { proof: h.proof } : {}) })
+  }
+
+  // Whether a claim of `ik` numbered `n` would be news: worth checking its proof.
+  newer(ik: string, n: number) {
+    const held = this.heard.get(ik)?.proof
+    return ik !== this.me && (!held || n > held.n)
+  }
+
+  // A claim with its proof, checked by the caller: heard when its `n` is newer than the one held.
+  // Whether it was.
+  proven(ik: string, at: number, hops: number, proof: Proof) {
+    if (ik === this.me) return false
+    const h = this.heard.get(ik)
+    if (h?.proof && proof.n <= h.proof.n) return false
+    if (h && (at < h.at || (at === h.at && hops >= h.hops)))
+      this.heard.set(ik, { at: h.at, hops: h.hops, proof })
+    else this.heard.set(ik, { at, hops, proof })
+    return true
   }
 
   // Members heard of within the ttl.
@@ -80,23 +116,53 @@ export class Presence {
   // entries we know fresher than the link last got them from us, the stalest there first
   // (members it never got first); `only`: whom the link may hear of.
   frame(link: object, now: number, self = true, only?: (ik: string) => boolean): Entry[] {
+    const out: Entry[] = self ? [[this.me, 0, 0]] : []
+    for (const [ik, h] of this.turn(link, now, this.max - out.length, false, only))
+      out.push([ik, now - h.at, h.hops + 1])
+    return out
+  }
+
+  // `frame` for a link that checks proofs: our own claim `self` (null: we appear offline), then
+  // only what we hold a proof of.
+  signedFrame(
+    link: object,
+    now: number,
+    self: Proof | null,
+    only?: (ik: string) => boolean
+  ): Signed[] {
+    const out: Signed[] = self ? [[this.me, 0, 0, self.n, self.dk, self.sig]] : []
+    for (const [ik, h] of this.turn(link, now, this.max - out.length, true, only))
+      if (h.proof) out.push([ik, now - h.at, h.hops + 1, h.proof.n, h.proof.dk, h.proof.sig])
+    return out
+  }
+
+  // The members whose entries go to `link` next, at most `room` of them.
+  private turn(
+    link: object,
+    now: number,
+    room: number,
+    proven: boolean,
+    only?: (ik: string) => boolean
+  ): [string, Heard][] {
     let sent = this.sent.get(link)
     if (!sent) this.sent.set(link, (sent = new Map()))
     let salt = this.order.get(link)
     if (salt === undefined) this.order.set(link, (salt = ++this.links))
-    const out: Entry[] = self ? [[this.me, 0, 0]] : []
     // What the link holds of each from us, oldest first (never sent, then the stalest).
     const gain: [string, Heard, number][] = []
     for (const [ik, h] of this.heard) {
       if (!this.alive(h, now) || h.hops >= HOPS_MAX || (only && !only(ik))) continue
+      if (proven && !h.proof) continue
       const last = sent.get(ik) ?? -Infinity
       if (h.at > last) gain.push([ik, h, last])
     }
-    const turn = (ik: string) => spread(salt, ik)
+    const order = salt
+    const turn = (ik: string) => spread(order, ik)
     gain.sort((a, b) => (a[2] === b[2] ? turn(a[0]) - turn(b[0]) : a[2] - b[2]))
+    const out: [string, Heard][] = []
     for (const [ik, h] of gain) {
-      if (out.length >= this.max) break
-      out.push([ik, now - h.at, h.hops + 1])
+      if (out.length >= room) break
+      out.push([ik, h])
       sent.set(ik, h.at)
     }
     for (const ik of sent.keys()) if (!this.heard.has(ik)) sent.delete(ik)
@@ -111,6 +177,18 @@ export class Presence {
       const before = this.heard.get(ik)
       this.seen(ik, now - age, hops)
       if (!before && this.heard.has(ik)) fresh = true
+    }
+    return fresh
+  }
+
+  // A frame of claims whose proofs the caller checked (`ok`): whether anything new was heard.
+  takeSigned(entries: readonly Signed[], now: number, ok: (entry: Signed) => boolean): boolean {
+    let fresh = false
+    for (const entry of entries) {
+      const [ik, age, hops, n, dk, sig] = entry
+      if (hops > HOPS_MAX || age > this.ttl + hops * this.step || !ok(entry)) continue
+      const before = this.heard.has(ik)
+      if (this.proven(ik, now - age, hops, { n, dk, sig }) && !before) fresh = true
     }
     return fresh
   }

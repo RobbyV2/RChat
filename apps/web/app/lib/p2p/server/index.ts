@@ -326,6 +326,11 @@ export class Servers {
       settled: (room, ik) =>
         this.myMembership(room) === 'join' && membershipOf(this.sumOf(room), ik) === 'join',
       onPresence: room => this.changed(room),
+      signer: () => {
+        const a = node.author()
+        return a ? { dk: keyId(a.dk.pk), sk: a.dk.sk } : null
+      },
+      device: (room, ik, dk) => memberOf(this.sumOf(room), ik)?.devs.includes(dk) === true,
       hides: room => !this.presence(room).shown,
       canHide: room => this.canHide(room),
       onTyping: room => this.typingChanged(room),
