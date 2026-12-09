@@ -24,7 +24,10 @@ export async function proxy(request: NextRequest) {
     response.headers.set('Referrer-Policy', 'no-referrer')
     response.headers.set('Cache-Control', 'private, no-store')
   }
-  response.headers.set('Content-Security-Policy', `frame-ancestors ${ancestors}`)
+  response.headers.set(
+    'Content-Security-Policy',
+    `frame-ancestors ${ancestors}; base-uri 'self'; object-src 'none'`
+  )
   return response
 }
 

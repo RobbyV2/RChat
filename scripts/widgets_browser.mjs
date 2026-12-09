@@ -165,7 +165,7 @@ try {
   )
   assert.equal(
     (await fetch(base + '/login/')).headers.get('content-security-policy'),
-    "frame-ancestors 'none'"
+    "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
   )
   assert.match(
     (await fetch(base + '/widget/?id=' + call.id)).headers.get('content-security-policy'),
