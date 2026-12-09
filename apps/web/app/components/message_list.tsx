@@ -6,7 +6,7 @@ import { keepTabStop } from '../lib/row_focus'
 import { History } from 'lucide-react'
 import type { Messages, MessagesState } from '../lib/place/messages'
 import type { UnreadSummary } from '../lib/unread_banner'
-import { Inset, Row, Surface } from './layout'
+import { Inset, Row, Stack, Surface } from './layout'
 import { LightboxList, type LightboxScope } from './media_lightbox'
 import { MessageListSkeleton } from './skeletons'
 import { UnreadBanner } from './unread_banner'
@@ -63,6 +63,20 @@ function Announce({ newest, live }: { newest: NewestRow | null; live: boolean })
 // The message list of a conversation, whichever place it is in: the scroller with its rows, the
 // unread banner, the way to older and newer pages and back to the present, and the placeholders
 // while the first page loads. The rows are the caller's.
+// What a conversation with no messages says, hosted or P2P: a title and a line under it.
+export function ChatEmpty({ title, line }: { title: ReactNode; line: ReactNode }) {
+  return (
+    <Surface tone="plain" radius="none" pad="xl" place="h-full">
+      <Stack gap="2xs" align="center" justify="center" place="flex-1">
+        <span className="text-center text-2xl font-semibold text-on-surface-variant opacity-70">
+          {title}
+        </span>
+        <span className="text-center text-sm text-on-surface-variant opacity-70">{line}</span>
+      </Stack>
+    </Surface>
+  )
+}
+
 export function MessageList({
   list,
   state,

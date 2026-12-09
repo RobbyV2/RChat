@@ -623,16 +623,14 @@ function P2pChannelPaneBody({
         gap={v.gap}
         online={others}
         gapOffline="Older messages unavailable until a member who has them is online"
-        empty={
-          <>
-            <span className="text-2xl font-semibold">
+        empty={{
+          title: (
+            <>
               Welcome to #<Masked text={channel.name} own={own} />
-            </span>
-            <span className="text-sm">
-              This is the start of the channel. Messages are stored on members&apos; devices.
-            </span>
-          </>
-        }
+            </>
+          ),
+          line: "This is the start of the channel. Messages are stored on members' devices.",
+        }}
         dataAttr={{ 'data-p2p-channel-pane': '' }}
       />
     </ChannelCanContext.Provider>

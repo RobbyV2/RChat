@@ -211,14 +211,10 @@ function P2pDmPaneBody({ onBack, onMenu }: { onBack?: () => void; onMenu: () => 
           Older messages unavailable until <Name of={peerCalled} /> is online
         </>
       }
-      empty={
-        <>
-          <span className="text-2xl font-semibold">No messages here yet</span>
-          <span className="text-sm">
-            Say hi. It arrives when {online ? 'sent' : 'they are online'}.
-          </span>
-        </>
-      }
+      empty={{
+        title: 'No messages here yet',
+        line: `Say hi. It arrives when ${online ? 'sent' : 'they are online'}.`,
+      }}
       dataAttr={{ 'data-p2p-dm': '' }}
     />
   )

@@ -58,7 +58,7 @@ import { groupPadCls } from './grouped_row'
 import { QuickReactions, rowAt } from './reactions'
 import { ReplyPreview } from './replies'
 import { ForwardCard } from './forwards'
-import { MessageList, NewerOnSight, type NewestRow } from './message_list'
+import { ChatEmpty, MessageList, NewerOnSight, type NewestRow } from './message_list'
 import { AuthorRow, GroupedRow } from './message_row'
 import { useFace } from '../lib/place/use_looks'
 import { useRows } from '../lib/place/use_rows'
@@ -597,16 +597,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
               ) : messages.length > 0 ? null : dm?.is_self ? (
                 <SelfDmEmpty />
               ) : (
-                <Surface tone="plain" radius="none" pad="xl" place="h-full">
-                  <Stack gap="2xs" align="center" justify="center" place="flex-1">
-                    <span className="text-center text-2xl font-semibold text-on-surface-variant opacity-70">
-                      No messages here yet
-                    </span>
-                    <span className="text-center text-sm text-on-surface-variant opacity-70">
-                      Be the first to say something.
-                    </span>
-                  </Stack>
-                </Surface>
+                <ChatEmpty title="No messages here yet" line="Be the first to say something." />
               )
             }
             lightbox={{

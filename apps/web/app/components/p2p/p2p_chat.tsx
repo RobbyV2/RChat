@@ -22,7 +22,7 @@ import { P2pDm, P2pRoom } from '../../lib/place/place'
 import { shownOf } from '../../lib/place/shown'
 import { PlaceProvider, useLive } from '../../lib/place/react'
 import { messagesAt } from '../../lib/place/use_messages'
-import { MessageList, type NewestRow } from '../message_list'
+import { ChatEmpty, MessageList, type NewestRow } from '../message_list'
 import { Composer } from '../composer'
 import { PinsWindow } from '../pins'
 import { useGate } from '../composer_gate'
@@ -41,7 +41,7 @@ import { groupPlaces, p2pCue } from '../../lib/message_groups'
 import { dayStarts } from '../../lib/date_dividers'
 import { DateDivider } from '../date_divider'
 import { P2pBadge } from './p2p_badge'
-import { Row, Stack, Surface } from '../layout'
+import { Row, Surface } from '../layout'
 import { playsOn } from '../../lib/motion/play'
 import { Selectable, SelectionBar, useSelectionKeys } from '../selection'
 import { useMedia } from '../context_menu'
@@ -121,7 +121,8 @@ export interface ChatBodyProps {
   online: boolean
   // What the gap note says while nobody who has older history is online.
   gapOffline: ReactNode
-  empty: ReactNode
+  // What it says with no messages: a title and a line under it.
+  empty: { title: ReactNode; line: ReactNode }
   dataAttr: Record<string, string>
 }
 
@@ -270,16 +271,7 @@ function IdentityChatBody(props: ChatBodyProps) {
           toBottom={scroll.toBottom}
           intro={props.intro}
           empty={
-            !chat.loading &&
-            messages.length === 0 && (
-              <div className="h-full text-center text-on-surface-variant opacity-70">
-                <Surface pad="xl" tone="plain" radius="none" place="h-full">
-                  <Stack gap="2xs" align="center" justify="center" place="flex-1">
-                    {props.empty}
-                  </Stack>
-                </Surface>
-              </div>
-            )
+            !chat.loading && messages.length === 0 && <ChatEmpty {...props.empty} />
           }
           lightbox={{
             rows: () => ({ ids: messages.map(p => p.id), places }),
