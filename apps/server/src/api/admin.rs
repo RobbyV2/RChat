@@ -2048,15 +2048,21 @@ struct Lease {
 }
 
 impl Lease {
-    fn start(db: &Db, kind: PurgeKind, key: &str, every: Duration) -> Lease {
+    fn start(
+        db: &Db,
+        clock: &crate::clock::Clock,
+        kind: PurgeKind,
+        key: &str,
+        every: Duration,
+    ) -> Lease {
         let job = (db.clone(), kind, key.to_string());
-        let (db, key) = (db.clone(), key.to_string());
+        let (db, clock, key) = (db.clone(), clock.clone(), key.to_string());
         let renew = tokio::spawn(async move {
             let mut ticks = tokio::time::interval(every);
             ticks.tick().await;
             loop {
                 ticks.tick().await;
-                if let Err(e) = stamp_purge(&db, kind, &key, now()).await {
+                if let Err(e) = stamp_purge(&db, kind, &key, clock.unix()).await {
                     tracing::warn!("renewing the {} {key} purge lease failed: {e}", kind.tag());
                 }
             }
@@ -2097,7 +2103,7 @@ impl Drop for Lease {
 }
 
 pub(crate) async fn finish_purge(state: &AppState, kind: PurgeKind, key: &str) -> sqlx::Result<()> {
-    let lease = Lease::start(&state.db, kind, key, LEASE_RENEW);
+    let lease = Lease::start(&state.db, &state.clock, kind, key, LEASE_RENEW);
     let out = run_purge(state, kind, key).await;
     lease.end(out.is_ok()).await;
     out
@@ -3869,9 +3875,10 @@ mod tests {
             .execute(db)
             .await
             .expect("reset");
-        let held = db.clone();
+        let (held, clock) = (db.clone(), state.clock.clone());
         let died = tokio::spawn(async move {
-            let _lease = Lease::start(&held, PurgeKind::User, "bob", Duration::from_millis(20));
+            let every = Duration::from_millis(20);
+            let _lease = Lease::start(&held, &clock, PurgeKind::User, "bob", every);
             tokio::time::sleep(Duration::from_millis(120)).await;
             panic!("purge blew up");
         })
@@ -3888,7 +3895,8 @@ mod tests {
         assert!(released, "the lease was released after the panic");
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(count(db, stamp).await, 0, "the renewer stopped");
-        let lease = Lease::start(db, PurgeKind::User, "bob", Duration::from_millis(20));
+        let every = Duration::from_millis(20);
+        let lease = Lease::start(db, &state.clock, PurgeKind::User, "bob", every);
         tokio::time::sleep(Duration::from_millis(60)).await;
         assert!(count(db, stamp).await > 1, "the renewer stamps the lease");
         lease.end(false).await;
