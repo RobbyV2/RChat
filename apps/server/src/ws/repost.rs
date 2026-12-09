@@ -168,7 +168,7 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             })
         }
         WsEvent::PollUpdated {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             message_id,
             thread_root_id: _,
             created_at: _,
@@ -472,7 +472,7 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
                 payload,
             }),
         WsEvent::Typing {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             scope: _,
             username: _,
             display_name: _,

@@ -264,7 +264,7 @@ fn hosting_via_who(access: &mut Access, ev: &WsEvent) -> bool {
             true
         }
         WsEvent::Message {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             message,
         } => {
             if let Some(media) = &message.media
@@ -456,7 +456,7 @@ pub(super) fn track(ev: &WsEvent, access: &mut Access) {
 pub(super) fn event_thread(ev: &WsEvent) -> Option<InThread> {
     match ev {
         WsEvent::Message {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             message,
         } => message.thread_root_id.map(InThread::Root),
         WsEvent::MessageUpdated {
@@ -474,20 +474,20 @@ pub(super) fn event_thread(ev: &WsEvent) -> Option<InThread> {
             Updated::Full { message } => message.thread_root_id.map(InThread::Root),
         },
         WsEvent::MessageDeleted {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             id: _,
             thread_root_id,
             notice: _,
         }
         | WsEvent::MessagesDeleted {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             thread_root_id,
             ids: _,
             created: _,
             notices: _,
         }
         | WsEvent::ReactionAdded {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             message_id: _,
             thread_root_id,
             line: _,
@@ -496,7 +496,7 @@ pub(super) fn event_thread(ev: &WsEvent) -> Option<InThread> {
             count: _,
         }
         | WsEvent::ReactionRemoved {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             message_id: _,
             thread_root_id,
             line: _,
@@ -505,30 +505,30 @@ pub(super) fn event_thread(ev: &WsEvent) -> Option<InThread> {
             count: _,
         }
         | WsEvent::PollUpdated {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             message_id: _,
             thread_root_id,
             created_at: _,
             poll: _,
         } => thread_root_id.map(InThread::Root),
         WsEvent::MediaRemoved {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             message_id,
             removed_by_author: _,
         }
         | WsEvent::EmbedsResolved {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             message_id,
             embeds: _,
         }
         | WsEvent::EmbedsRemoved {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             message_id,
             ord: _,
             banner: _,
         } => Some(InThread::Of(*message_id)),
         WsEvent::Typing {
-            at: crate::ws::At { server: _, channel_id: _, dm_id: _, dm_users: _ },
+            at: _,
             scope,
             username: _,
             display_name: _,
@@ -564,10 +564,20 @@ pub(super) fn wants(
             message: _,
         }
         | WsEvent::RoomUpdated { publication: _ } => false,
-        WsEvent::Message {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message: _,
-        } => scoped(server, dm_users),
+        WsEvent::Message { at, .. }
+        | WsEvent::MessageDeleted { at, .. }
+        | WsEvent::MessagesDeleted { at, .. }
+        | WsEvent::MediaRemoved { at, .. }
+        | WsEvent::EmbedsResolved { at, .. }
+        | WsEvent::EmbedsRemoved { at, .. }
+        | WsEvent::ReactionAdded { at, .. }
+        | WsEvent::ReactionRemoved { at, .. }
+        | WsEvent::PollUpdated { at, .. }
+        | WsEvent::MessagePinned { at, .. }
+        | WsEvent::MessageUnpinned { at, .. }
+        | WsEvent::E2eeAnnotation { at, .. }
+        | WsEvent::E2eeAnnotationRemoved { at, .. }
+        | WsEvent::VoiceEnded { at, .. } => scoped(&at.server, &at.dm_users),
         WsEvent::MessageUpdated {
             server: Some(server),
             channel_id: _,
@@ -580,70 +590,6 @@ pub(super) fn wants(
             update: _,
             dm_users,
         } => me.is_some_and(|user| dm_users.iter().any(|u| u == user)),
-        WsEvent::MessageDeleted {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            id: _,
-            thread_root_id: _,
-            notice: _,
-        } => scoped(server, dm_users),
-        WsEvent::MessagesDeleted {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            thread_root_id: _,
-            ids: _,
-            created: _,
-            notices: _,
-        } => scoped(server, dm_users),
-        WsEvent::MediaRemoved {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            removed_by_author: _,
-        } => scoped(server, dm_users),
-        WsEvent::EmbedsResolved {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            embeds: _,
-        } => scoped(server, dm_users),
-        WsEvent::EmbedsRemoved {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            ord: _,
-            banner: _,
-        } => scoped(server, dm_users),
-        WsEvent::ReactionAdded {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            thread_root_id: _,
-            line: _,
-            emoji: _,
-            username: _,
-            count: _,
-        }
-        | WsEvent::ReactionRemoved {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            thread_root_id: _,
-            line: _,
-            emoji: _,
-            username: _,
-            count: _,
-        }
-        | WsEvent::PollUpdated {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            thread_root_id: _,
-            created_at: _,
-            poll: _,
-        } => scoped(server, dm_users),
-        WsEvent::MessagePinned {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            pinned_at: _,
-            pinned_by: _,
-        }
-        | WsEvent::MessageUnpinned {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-        } => scoped(server, dm_users),
         WsEvent::FollowsChanged {
             server,
             channel_id: _,
@@ -1013,16 +959,6 @@ pub(super) fn wants(
             payload: _,
             to,
         } => me.is_some_and(|user| to.iter().any(|u| u == user)),
-        WsEvent::E2eeAnnotation {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            annotation: _,
-        }
-        | WsEvent::E2eeAnnotationRemoved {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            message_id: _,
-            id: _,
-        } => scoped(server, dm_users),
         WsEvent::E2eeHandshake {
             group: _,
             id: _,
@@ -1032,10 +968,6 @@ pub(super) fn wants(
             data: _,
             users,
         } => me.is_some_and(|user| users.iter().any(|u| u == user)),
-        WsEvent::VoiceEnded {
-            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
-            reason: _,
-        } => scoped(server, dm_users),
         WsEvent::Typing {
             at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             scope: _,
