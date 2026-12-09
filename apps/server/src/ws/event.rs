@@ -122,6 +122,16 @@ pub enum RefusedRequest {
     Other,
 }
 
+/// Where the message an event is about lives: a channel of a server, or a DM with its two
+/// people.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct At {
+    pub server: Option<String>,
+    pub channel_id: Option<i64>,
+    pub dm_id: Option<i64>,
+    pub dm_users: Option<Vec<String>>,
+}
+
 #[derive(Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsEvent {
@@ -175,26 +185,20 @@ pub enum WsEvent {
         notices: Option<Vec<i64>>,
     },
     MediaRemoved {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message_id: i64,
         removed_by_author: bool,
     },
     EmbedsResolved {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message_id: i64,
         embeds: Vec<Embed>,
     },
     EmbedsRemoved {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message_id: i64,
         ord: i64,
         banner: bool,
@@ -202,19 +206,15 @@ pub enum WsEvent {
     /// An encrypted annotation of message `message_id`: an edit, reaction, vote or poll close.
     /// To the connections that announced `e2ee1` among those `reaction_added` reaches.
     E2eeAnnotation {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message_id: i64,
         annotation: Box<crate::e2ee::content::Annotation>,
     },
     /// The encrypted annotation `id` of message `message_id` was taken back.
     E2eeAnnotationRemoved {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message_id: i64,
         id: i64,
     },
@@ -286,19 +286,15 @@ pub enum WsEvent {
         created_at: i64,
     },
     MessagePinned {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message_id: i64,
         pinned_at: i64,
         pinned_by: String,
     },
     MessageUnpinned {
-        server: Option<String>,
-        channel_id: Option<i64>,
-        dm_id: Option<i64>,
-        dm_users: Option<Vec<String>>,
+        #[serde(flatten)]
+        at: At,
         message_id: i64,
     },
     ChannelCreated {

@@ -5415,10 +5415,7 @@ mod tests {
     #[test]
     fn media_removed_events_carry_no_file_name() {
         let ev = crate::ws::WsEvent::MediaRemoved {
-            server: Some("rchat".to_string()),
-            channel_id: Some(1),
-            dm_id: None,
-            dm_users: None,
+            at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(1), dm_id: None, dm_users: None },
             message_id: 2,
             removed_by_author: false,
         };

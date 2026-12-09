@@ -190,10 +190,7 @@ pub(crate) async fn pin_as(
         });
     }
     state.hub.broadcast(WsEvent::MessagePinned {
-        server,
-        channel_id,
-        dm_id,
-        dm_users,
+        at: crate::ws::At { server, channel_id, dm_id, dm_users },
         message_id: id,
         pinned_at: at / 1000,
         pinned_by: by.to_string(),
@@ -242,10 +239,7 @@ pub(crate) async fn unpin_message(
             msg.dm_users().map(<[String]>::to_vec),
         );
         state.hub.broadcast(WsEvent::MessageUnpinned {
-            server,
-            channel_id,
-            dm_id,
-            dm_users,
+            at: crate::ws::At { server, channel_id, dm_id, dm_users },
             message_id: id,
         });
     }
@@ -386,8 +380,7 @@ mod tests {
                 WsEvent::MessagePinned {
                     message_id,
                     pinned_by,
-                    channel_id,
-                    dm_id,
+                    at: crate::ws::At { channel_id, dm_id, .. },
                     ..
                 } => Some(format!(
                     "pinned {message_id} by {pinned_by} c{channel_id:?} d{dm_id:?}"
@@ -803,19 +796,13 @@ mod tests {
         let db = &state.db;
         let msg = post(db, Some(cid), None, "bob", 5).await;
         let pinned = |pinned_at| WsEvent::MessagePinned {
-            server: Some("rchat".to_string()),
-            channel_id: Some(cid),
-            dm_id: None,
-            dm_users: None,
+            at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(cid), dm_id: None, dm_users: None },
             message_id: msg,
             pinned_at,
             pinned_by: "alice".to_string(),
         };
         let unpinned = WsEvent::MessageUnpinned {
-            server: Some("rchat".to_string()),
-            channel_id: Some(cid),
-            dm_id: None,
-            dm_users: None,
+            at: crate::ws::At { server: Some("rchat".to_string()), channel_id: Some(cid), dm_id: None, dm_users: None },
             message_id: msg,
         };
         assert!(crate::ws::current(&state, pinned(1)).await.is_none());

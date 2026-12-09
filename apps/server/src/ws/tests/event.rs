@@ -251,3 +251,27 @@ fn refused_call_commands_echo_the_requesting_attempt() {
         assert_eq!(wire["request"], serde_json::json!({"type": "other"}));
     }
 }
+
+#[test]
+fn a_place_keeps_its_fields_beside_the_event_fields() {
+    let at = crate::ws::At {
+        server: Some("rchat".to_string()),
+        channel_id: Some(4),
+        dm_id: None,
+        dm_users: None,
+    };
+    let unpinned = WsEvent::MessageUnpinned {
+        at: at.clone(),
+        message_id: 9,
+    };
+    let wire = serde_json::to_string(&unpinned).expect("json");
+    assert_eq!(
+        wire,
+        r#"{"type":"message_unpinned","server":"rchat","channel_id":4,"dm_id":null,"dm_users":null,"message_id":9}"#
+    );
+    let back: WsEvent = serde_json::from_str(&wire).expect("reads its own bytes");
+    assert!(matches!(
+        back,
+        WsEvent::MessageUnpinned { at: read, message_id: 9 } if read == at
+    ));
+}

@@ -137,26 +137,17 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             notices: _,
         }
         | WsEvent::MediaRemoved {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message_id: _,
             removed_by_author: _,
         }
         | WsEvent::EmbedsResolved {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message_id: _,
             embeds: _,
         }
         | WsEvent::EmbedsRemoved {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message_id: _,
             ord: _,
             banner: _,
@@ -196,19 +187,13 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             poll: _,
         }
         | WsEvent::MessagePinned {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message_id: _,
             pinned_at: _,
             pinned_by: _,
         }
         | WsEvent::MessageUnpinned {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message_id: _,
         }
         | WsEvent::VoiceEnded {
@@ -580,18 +565,12 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             to(targets)
         }
         WsEvent::E2eeAnnotation {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message_id: _,
             annotation: _,
         }
         | WsEvent::E2eeAnnotationRemoved {
-            server,
-            channel_id: _,
-            dm_id: _,
-            dm_users,
+            at: crate::ws::At { server, channel_id: _, dm_id: _, dm_users },
             message_id: _,
             id: _,
         } => to(scoped(server, dm_users)),

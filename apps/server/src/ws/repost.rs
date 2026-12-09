@@ -116,19 +116,13 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             })
         }
         WsEvent::EmbedsResolved {
-            server,
-            channel_id,
-            dm_id,
-            dm_users,
+            at: crate::ws::At { server, channel_id, dm_id, dm_users },
             message_id,
             embeds: _,
         } => {
             let message = load_broadcast(db, message_id).await.ok().flatten()?;
             Some(WsEvent::EmbedsResolved {
-                server,
-                channel_id,
-                dm_id,
-                dm_users,
+                at: crate::ws::At { server, channel_id, dm_id, dm_users },
                 message_id,
                 embeds: message.embeds,
             })
@@ -205,38 +199,26 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             .ok()
             .flatten(),
         WsEvent::MessagePinned {
-            server,
-            channel_id,
-            dm_id,
-            dm_users,
+            at: crate::ws::At { server, channel_id, dm_id, dm_users },
             message_id,
             pinned_at: _,
             pinned_by,
         } => {
             let pinned_at = crate::api::pins::pinned_at(db, message_id).await.ok()??;
             Some(WsEvent::MessagePinned {
-                server,
-                channel_id,
-                dm_id,
-                dm_users,
+                at: crate::ws::At { server, channel_id, dm_id, dm_users },
                 message_id,
                 pinned_at,
                 pinned_by,
             })
         }
         WsEvent::MessageUnpinned {
-            server,
-            channel_id,
-            dm_id,
-            dm_users,
+            at: crate::ws::At { server, channel_id, dm_id, dm_users },
             message_id,
         } => match crate::api::pins::pinned_at(db, message_id).await.ok()? {
             Some(_) => None,
             None => Some(WsEvent::MessageUnpinned {
-                server,
-                channel_id,
-                dm_id,
-                dm_users,
+                at: crate::ws::At { server, channel_id, dm_id, dm_users },
                 message_id,
             }),
         },

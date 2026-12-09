@@ -257,10 +257,7 @@ async fn reposted_messages_carry_their_embeds() {
         &state,
         Op::Broadcast {
             event: WsEvent::EmbedsResolved {
-                server: Some(s("rchat")),
-                channel_id: Some(text),
-                dm_id: None,
-                dm_users: None,
+                at: crate::ws::At { server: Some(s("rchat")), channel_id: Some(text), dm_id: None, dm_users: None },
                 message_id: posted.id,
                 embeds: Vec::new(),
             },

@@ -300,10 +300,7 @@ pub(crate) async fn annotate(
     let scope = message.scope();
     let sent = annotation.clone();
     broadcast(&state, &message, |dm_users| WsEvent::E2eeAnnotation {
-        server: scope.server().map(str::to_string),
-        channel_id: scope.channel_id(),
-        dm_id: scope.dm_id(),
-        dm_users,
+        at: crate::ws::At { server: scope.server().map(str::to_string), channel_id: scope.channel_id(), dm_id: scope.dm_id(), dm_users },
         message_id: id,
         annotation: Box::new(sent),
     });
@@ -335,10 +332,7 @@ pub(crate) async fn remove(
     let scope = message.scope();
     broadcast(&state, &message, |dm_users| {
         WsEvent::E2eeAnnotationRemoved {
-            server: scope.server().map(str::to_string),
-            channel_id: scope.channel_id(),
-            dm_id: scope.dm_id(),
-            dm_users,
+            at: crate::ws::At { server: scope.server().map(str::to_string), channel_id: scope.channel_id(), dm_id: scope.dm_id(), dm_users },
             message_id: id,
             id: aid,
         }

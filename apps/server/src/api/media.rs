@@ -1407,10 +1407,7 @@ pub(crate) async fn delete_media(
         }
     }
     state.hub.broadcast(WsEvent::MediaRemoved {
-        server,
-        channel_id,
-        dm_id,
-        dm_users,
+        at: crate::ws::At { server, channel_id, dm_id, dm_users },
         message_id: id,
         removed_by_author: true,
     });
@@ -2125,10 +2122,7 @@ async fn sweep_batch(db: &Db, at: i64) -> sqlx::Result<(Vec<String>, Vec<WsEvent
             (_, _) => None,
         };
         events.push(WsEvent::MediaRemoved {
-            server: r.try_get(3)?,
-            channel_id: r.try_get(1)?,
-            dm_id: r.try_get(2)?,
-            dm_users,
+            at: crate::ws::At { server: r.try_get(3)?, channel_id: r.try_get(1)?, dm_id: r.try_get(2)?, dm_users },
             message_id: r.try_get(0)?,
             removed_by_author: false,
         });
@@ -4860,7 +4854,7 @@ mod tests {
         assert_eq!(events.len() as i64, total);
         assert!(events.iter().all(|e| matches!(
             e,
-            crate::ws::WsEvent::MediaRemoved { server: Some(s), .. } if s == "rchat"
+            crate::ws::WsEvent::MediaRemoved { at: crate::ws::At { server: Some(s), .. }, .. } if s == "rchat"
         )));
         let left: i64 = sqlx::query("SELECT COUNT(*) FROM media")
             .fetch_one(db)
