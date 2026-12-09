@@ -103,34 +103,16 @@ pub struct BulkDeleteReq {
     dry_run: bool,
 }
 
-/// Where a bulk delete job is: `running`, `done`, `cancelled` (by you) or `failed` (the scope
-/// went away or an error stopped it).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum JobStatus {
-    Running,
-    Done,
-    Cancelled,
-    Failed,
-}
-
-impl JobStatus {
-    fn as_str(self) -> &'static str {
-        match self {
-            JobStatus::Running => "running",
-            JobStatus::Done => "done",
-            JobStatus::Cancelled => "cancelled",
-            JobStatus::Failed => "failed",
-        }
-    }
-
-    fn parse(s: &str) -> JobStatus {
-        match s {
-            "running" => JobStatus::Running,
-            "done" => JobStatus::Done,
-            "cancelled" => JobStatus::Cancelled,
-            _ => JobStatus::Failed,
-        }
+crate::stored::text_enum! {
+    /// Where a bulk delete job is: `running`, `done`, `cancelled` (by you) or `failed` (the scope
+    /// went away or an error stopped it).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum JobStatus {
+        Running = "running",
+        Done = "done",
+        Cancelled = "cancelled",
+        Failed = "failed",
     }
 }
 
@@ -582,7 +564,7 @@ fn job_from(r: &sqlx::any::AnyRow) -> sqlx::Result<BulkJob> {
     Ok(BulkJob {
         id: r.try_get(0)?,
         scope: r.try_get(1)?,
-        status: JobStatus::parse(&r.try_get::<String, _>(2)?),
+        status: JobStatus::from_text(&r.try_get::<String, _>(2)?).unwrap_or(JobStatus::Failed),
         deleted: r.try_get(3)?,
         skipped: r.try_get(4)?,
         estimate: r.try_get(5)?,

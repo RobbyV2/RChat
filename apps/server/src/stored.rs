@@ -37,6 +37,41 @@ impl Fields {
     }
 }
 
+/// An enum stored as text: each variant with its stored name. Gives `ALL`, `as_str` and
+/// `from_text` (`None` for a name it does not know).
+macro_rules! text_enum {
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident {
+            $($(#[$vmeta:meta])* $variant:ident = $text:literal),+ $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        $vis enum $name {
+            $($(#[$vmeta])* $variant),+
+        }
+
+        impl $name {
+            #[allow(dead_code)]
+            pub const ALL: &[$name] = &[$($name::$variant),+];
+
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $($name::$variant => $text),+
+                }
+            }
+
+            pub fn from_text(text: &str) -> Option<$name> {
+                match text {
+                    $($text => Some($name::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+pub(crate) use text_enum;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -50,5 +85,23 @@ mod tests {
         assert_eq!(fields.get("reason"), Some(&Value::from("spam")));
         assert_eq!(Fields::parse("[1]"), None);
         assert_eq!(Fields::or_empty("null").into_value(), serde_json::json!({}));
+    }
+
+    text_enum! {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        enum Fruit {
+            Apple = "apple",
+            Pear = "pear",
+        }
+    }
+
+    #[test]
+    fn a_text_enum_reads_back_every_name_it_writes() {
+        assert_eq!(Fruit::ALL, &[Fruit::Apple, Fruit::Pear]);
+        for fruit in Fruit::ALL {
+            assert_eq!(Fruit::from_text(fruit.as_str()), Some(*fruit));
+        }
+        assert_eq!(Fruit::Pear.as_str(), "pear");
+        assert_eq!(Fruit::from_text("plum"), None);
     }
 }

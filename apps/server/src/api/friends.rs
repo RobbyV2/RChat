@@ -73,78 +73,50 @@ static PAIR_PACE: LazyLock<Keyed> = LazyLock::new(|| {
     )
 });
 
-/// Who may open a DM with you or write in one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum DmPolicy {
-    /// Anyone who has not been blocked.
-    #[default]
-    Everyone,
-    /// Only your friends.
-    Friends,
-}
-
-impl DmPolicy {
-    fn as_str(self) -> &'static str {
-        match self {
-            DmPolicy::Everyone => "everyone",
-            DmPolicy::Friends => "friends",
-        }
-    }
-
-    fn parse(s: &str) -> DmPolicy {
-        match s {
-            "friends" => DmPolicy::Friends,
-            _ => DmPolicy::Everyone,
-        }
+crate::stored::text_enum! {
+    /// Who may open a DM with you or write in one.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum DmPolicy {
+        /// Anyone who has not been blocked.
+        #[default]
+        Everyone = "everyone",
+        /// Only your friends.
+        Friends = "friends",
     }
 }
 
-/// Who may send you a friend request.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum RequestPolicy {
-    /// Anyone who has not been blocked.
-    #[default]
-    Everyone,
-    /// People who are a member of a server you are a member of.
-    Servers,
-    /// Nobody.
-    Nobody,
-}
-
-impl RequestPolicy {
-    fn as_str(self) -> &'static str {
-        match self {
-            RequestPolicy::Everyone => "everyone",
-            RequestPolicy::Servers => "servers",
-            RequestPolicy::Nobody => "nobody",
-        }
-    }
-
-    fn parse(s: &str) -> RequestPolicy {
-        match s {
-            "servers" => RequestPolicy::Servers,
-            "nobody" => RequestPolicy::Nobody,
-            _ => RequestPolicy::Everyone,
-        }
+crate::stored::text_enum! {
+    /// Who may send you a friend request.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum RequestPolicy {
+        /// Anyone who has not been blocked.
+        #[default]
+        Everyone = "everyone",
+        /// People who are a member of a server you are a member of.
+        Servers = "servers",
+        /// Nobody.
+        Nobody = "nobody",
     }
 }
 
-/// Who can see your profile (your description, banner color and when you joined) and find you
-/// by name. The instance's `profile_choices` decides which choices apply.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum ProfilePolicy {
-    /// Whoever the instance's `profile_visibility` allows.
-    #[default]
-    Default,
-    /// People who share a server, a direct conversation you wrote in or a friendship with you.
-    Shared,
-    /// Only your friends, and people whose friend request to you is pending.
-    Friends,
-    /// Everyone.
-    Everyone,
+crate::stored::text_enum! {
+    /// Who can see your profile (your description, banner color and when you joined) and find you
+    /// by name. The instance's `profile_choices` decides which choices apply.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum ProfilePolicy {
+        /// Whoever the instance's `profile_visibility` allows.
+        #[default]
+        Default = "default",
+        /// People who share a server, a direct conversation you wrote in or a friendship with you.
+        Shared = "shared",
+        /// Only your friends, and people whose friend request to you is pending.
+        Friends = "friends",
+        /// Everyone.
+        Everyone = "everyone",
+    }
 }
 
 impl ProfilePolicy {
@@ -152,30 +124,16 @@ impl ProfilePolicy {
     fn stored(self) -> Option<&'static str> {
         match self {
             ProfilePolicy::Default => None,
-            ProfilePolicy::Shared => Some("shared"),
-            ProfilePolicy::Friends => Some("friends"),
-            ProfilePolicy::Everyone => Some("everyone"),
-        }
-    }
-
-    /// The choice a patch names.
-    fn named(value: &str) -> Option<ProfilePolicy> {
-        match value {
-            "default" => Some(ProfilePolicy::Default),
-            "shared" => Some(ProfilePolicy::Shared),
-            "friends" => Some(ProfilePolicy::Friends),
-            "everyone" => Some(ProfilePolicy::Everyone),
-            _ => None,
+            ProfilePolicy::Shared | ProfilePolicy::Friends | ProfilePolicy::Everyone => {
+                Some(self.as_str())
+            }
         }
     }
 
     fn parse(stored: Option<&str>) -> ProfilePolicy {
-        match stored {
-            Some("shared") => ProfilePolicy::Shared,
-            Some("friends") => ProfilePolicy::Friends,
-            Some("everyone") => ProfilePolicy::Everyone,
-            _ => ProfilePolicy::Default,
-        }
+        stored
+            .and_then(ProfilePolicy::from_text)
+            .unwrap_or_default()
     }
 }
 
@@ -336,8 +294,8 @@ pub(crate) async fn privacy_of(db: &Db, user: &str) -> Result<Privacy, ApiError>
     let row = stored::privacy(db, user).await?;
     Ok(match row {
         Some(r) => Privacy {
-            dms: DmPolicy::parse(&r.try_get::<String, _>(0)?),
-            friend_requests: RequestPolicy::parse(&r.try_get::<String, _>(1)?),
+            dms: DmPolicy::from_text(&r.try_get::<String, _>(0)?).unwrap_or_default(),
+            friend_requests: RequestPolicy::from_text(&r.try_get::<String, _>(1)?).unwrap_or_default(),
             profile: ProfilePolicy::parse(r.try_get::<Option<String>, _>(2)?.as_deref()),
         },
         None => Privacy::default(),
@@ -1169,7 +1127,7 @@ pub(crate) async fn patch_privacy(
     } = patch;
     let profile = match profile {
         Some(choice) => Some(
-            ProfilePolicy::named(&choice)
+            ProfilePolicy::from_text(&choice)
                 .ok_or_else(|| ApiError::invalid("Unknown profile choice", "profile"))?,
         ),
         None => None,
