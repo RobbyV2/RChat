@@ -1,5 +1,6 @@
 'use client'
 
+import { FaceAvatar } from './face_avatar'
 import { personName, p2pKey, p2pName, type Said } from '../lib/names'
 import { Name, useNameLabels } from './name'
 import { useState, type ReactNode } from 'react'
@@ -12,9 +13,7 @@ import { snippetParts, type SnippetPart } from '../lib/replies'
 import { PLACEHOLDER } from '../lib/e2ee/content'
 import { plainStamps } from '../lib/timestamps'
 import type { ReplyRef } from '../lib/types'
-import { UserAvatar } from './user_avatar'
 import { useShownOrNull } from './shown_user'
-import { KeyAvatar } from './p2p/p2p_badge'
 import { IconButton, Chip } from './controls'
 import { Masked, useOwn } from './ui'
 import { WebhookBadge } from './webhooks'
@@ -156,7 +155,7 @@ export function ReplyPreview({
         className="min-w-0 rounded-sm text-xs text-on-surface-variant hover:text-on-surface"
         contentClassName={inlineRowLook}
       >
-        {local ? <KeyAvatar person={author} size={16} /> : <UserAvatar person={author} size={16} />}
+        <FaceAvatar peer={!!local} person={author} size={16} />
         {local ? (
           <Name
             of={p2pName(author.display_name, own)}

@@ -1,4 +1,5 @@
 'use client'
+import { FaceAvatar } from './face_avatar'
 import { p2pName, personCalled } from '../lib/names'
 import { Name, useNameLabels } from './name'
 
@@ -20,8 +21,6 @@ import type { ShownPerson } from '../lib/people'
 import type { ChannelTyping } from '../lib/display'
 import type { ChannelTyper } from '../lib/place/channels'
 import { AvatarStack } from './controls'
-import { UserAvatar } from './user_avatar'
-import { KeyAvatar } from './p2p/key_avatar'
 
 const DOTS = [0, 1, 2]
 
@@ -58,9 +57,7 @@ export const RowTyping = memo(function RowTyping({
         people={pictures}
         keyOf={person => person.username}
         label={title}
-        picture={person =>
-          p2p ? <KeyAvatar person={person} size={20} /> : <UserAvatar person={person} size={20} />
-        }
+        picture={person => <FaceAvatar peer={!!p2p} person={person} size={20} />}
       />
     )
   return (
@@ -171,13 +168,7 @@ export function ComposerStatus({ list = 'main' }: { list?: ComposerList }) {
               keyOf={person => person.username}
               label={title}
               limit={5}
-              picture={person =>
-                peer ? (
-                  <KeyAvatar person={person} size={16} />
-                ) : (
-                  <UserAvatar person={person} size={16} />
-                )
-              }
+              picture={person => <FaceAvatar peer={!!peer} person={person} size={16} />}
             />
           </span>
         )}
