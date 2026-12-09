@@ -46,7 +46,7 @@ import { ComposerStatus } from './typing_indicator'
 import { Composer } from './composer'
 import { longPress, useMedia } from './context_menu'
 import { ProfileButton } from './profile_card'
-import { useCallShare, VoiceGrid } from './voice_grid'
+import { DmCallStage, useCallShare, VoiceGrid } from './voice_grid'
 import { FollowNotice } from './channel_follows'
 import { TicketBar } from './tickets/bar'
 import { ServerCommands } from './server_commands'
@@ -554,13 +554,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
       ) : (
         <>
           {dm && dmCall && (
-            <div
-              className={`flex shrink-0 flex-col overflow-hidden ${
-                callShare ? 'h-dvh-70' : 'h-dvh-45'
-              }`}
-            >
-              <VoiceGrid key={`d${dm.id}`} place={HostedDm.open(acct, dm.id)} />
-            </div>
+            <DmCallStage place={HostedDm.open(acct, dm.id)} tall={callShare} />
           )}
           {wide && <SelectionBar scope={scope} sheet={false} />}
           <BulkJobBar scope={scope} />

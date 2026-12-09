@@ -1,4 +1,5 @@
 'use client'
+import type { HostedDm, P2pDm } from '../lib/place/place'
 import { useStore as useStageStore } from 'zustand'
 import { tooltipText } from '../lib/controls'
 import { allowsAlert, pingToast, resolve as resolveNotify } from '../lib/notify'
@@ -1198,6 +1199,19 @@ function useIdle(enabled: boolean, bar: RefObject<HTMLDivElement | null>) {
     }
   }, [enabled])
   return { idle: enabled && idle, wake }
+}
+
+// The stage of a DM's call over its conversation, hosted or P2P: taller while a screen is
+// shared.
+export function DmCallStage({ place, tall }: { place: HostedDm | P2pDm; tall: boolean }) {
+  return (
+    <div
+      {...(place.kind === 'p2pDm' ? { 'data-p2p-stage': '' } : {})}
+      className={`flex shrink-0 flex-col overflow-hidden ${tall ? 'h-dvh-70' : 'h-dvh-45'}`}
+    >
+      <VoiceGrid key={place.id} place={place} />
+    </div>
+  )
 }
 
 export function VoiceGrid({

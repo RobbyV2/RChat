@@ -30,7 +30,7 @@ import {
   PresenceDot,
   useHasChip,
 } from './p2p_badge'
-import { useRoomCallShare, VoiceGrid } from '../voice_grid'
+import { DmCallStage, useRoomCallShare } from '../voice_grid'
 import { IncomingCallBar, P2pCallButtons } from './p2p_call'
 import { P2pDm } from '../../lib/place/place'
 import { PlaceProvider } from '../../lib/place/react'
@@ -192,12 +192,7 @@ function P2pDmPaneBody({ onBack, onMenu }: { onBack?: () => void; onMenu: () => 
     <>
       <IncomingCallBar room={chat.room} name={peerCalled} />
       {staged && (
-        <div
-          data-p2p-stage
-          className={`flex shrink-0 flex-col overflow-hidden ${callShare ? 'h-dvh-70' : 'h-dvh-45'}`}
-        >
-          <VoiceGrid key={`p${chat.room}`} place={P2pDm.open(identity, chat.room)} />
-        </div>
+        <DmCallStage place={P2pDm.open(identity, chat.room)} tall={callShare} />
       )}
     </>
   )
