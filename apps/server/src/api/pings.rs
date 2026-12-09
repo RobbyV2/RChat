@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 
 use crate::api::access::{ResolvedChannel, switches::On};
 use crate::api::{ApiError, Message, UserRef, placeholders};
-use crate::db::{Db, User, now};
+use crate::db::{Db, User};
 use crate::limits::bucket::{Keyed, Policy};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -165,6 +165,7 @@ pub async fn insert_pings(
     db: &Db,
     spec: &PingSpec<'_>,
     recipients: &[String],
+    t: i64,
 ) -> Result<Vec<(String, Ping)>, ApiError> {
     let PingSpec {
         kind,
@@ -174,7 +175,6 @@ pub async fn insert_pings(
         actor,
         emoji,
     } = spec;
-    let t = now();
     let pool = crate::db::pool_key(db);
     let mut out = Vec::with_capacity(recipients.len());
     let mut tx = db.begin().await?;
@@ -361,7 +361,7 @@ pub async fn create_pings(
     if recipients.is_empty() {
         return Ok(Vec::new());
     }
-    let stored = insert_pings(&state.db, spec, &recipients).await?;
+    let stored = insert_pings(&state.db, spec, &recipients, state.clock.unix()).await?;
     let mut out = Vec::with_capacity(stored.len());
     for (username, ping) in stored {
         if ping.kind == PingKind::Reaction {
@@ -1114,7 +1114,7 @@ mod tests {
         };
         let mut last = 0;
         for _ in 0..(PINGS_MAX + 5) {
-            let made = insert_pings(db, &spec, &["bob".to_string(), "carol".to_string()])
+            let made = insert_pings(db, &spec, &["bob".to_string(), "carol".to_string()], crate::db::now())
                 .await
                 .expect("insert");
             assert_eq!(made.len(), 2);
@@ -1224,7 +1224,7 @@ mod tests {
         let counts = || COUNTS.with(|c| c.get());
         let before = counts();
         for _ in 0..50 {
-            insert_pings(db, &spec, &["bob".to_string()])
+            insert_pings(db, &spec, &["bob".to_string()], crate::db::now())
                 .await
                 .expect("insert");
         }
@@ -1234,7 +1234,7 @@ mod tests {
             .execute(db)
             .await
             .expect("pings from another process");
-        insert_pings(db, &spec, &["dave".to_string()])
+        insert_pings(db, &spec, &["dave".to_string()], crate::db::now())
             .await
             .expect("insert");
         let unseen: i64 =
@@ -1283,11 +1283,11 @@ mod tests {
         };
         let friend: &'static User = Box::leak(Box::new(mem_user("friend", false)));
         let spam: &'static User = Box::leak(Box::new(mem_user("spam", false)));
-        insert_pings(db, &spec_of(friend), &["bob".to_string()])
+        insert_pings(db, &spec_of(friend), &["bob".to_string()], crate::db::now())
             .await
             .expect("friend");
         for _ in 0..PINGS_MAX + 3 {
-            insert_pings(db, &spec_of(spam), &["bob".to_string()])
+            insert_pings(db, &spec_of(spam), &["bob".to_string()], crate::db::now())
                 .await
                 .expect("spam");
         }
