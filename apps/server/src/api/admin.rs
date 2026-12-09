@@ -1643,6 +1643,22 @@ impl PurgeKind {
     }
 }
 
+/// What a purge is of, as a log line names it: the kind and the server, or a tag in place of
+/// an account's name.
+struct Purged<'a>(PurgeKind, &'a str);
+
+impl std::fmt::Display for Purged<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Purged(kind, key) = self;
+        match kind {
+            PurgeKind::Server => write!(f, "{} {key}", kind.tag()),
+            PurgeKind::User | PurgeKind::Ban => {
+                write!(f, "{} {}", kind.tag(), crate::log::Personal(key))
+            }
+        }
+    }
+}
+
 async fn note_purge(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     kind: PurgeKind,
@@ -1785,7 +1801,10 @@ impl HiddenUser {
         let devices: Vec<(String, &str)> =
             self.e2ee.iter().map(|d| (d.clone(), "revoked")).collect();
         if let Err(e) = crate::e2ee::sessions::announce(state, &self.key, &devices).await {
-            tracing::warn!("encryption devices of {} not removed yet: {e:?}", self.key);
+            tracing::warn!(
+                "encryption devices of {} not removed yet: {e:?}",
+                crate::log::Personal(&self.key)
+            );
         }
     }
 
@@ -1931,8 +1950,8 @@ fn spawn_purge(state: &AppState, kind: PurgeKind, key: &str) {
     tokio::spawn(async move {
         if let Err(e) = finish_purge(&state, kind, &key).await {
             tracing::warn!(
-                "purge of {} {key} paused, the sweeper resumes it: {e}",
-                kind.tag()
+                "purge of {} paused, the sweeper resumes it: {e}",
+                Purged(kind, &key)
             );
         }
     });
@@ -1959,7 +1978,10 @@ impl Lease {
             loop {
                 ticks.tick().await;
                 if let Err(e) = stamp_purge(&db, kind, &key, clock.unix()).await {
-                    tracing::warn!("renewing the {} {key} purge lease failed: {e}", kind.tag());
+                    tracing::warn!(
+                        "renewing the {} purge lease failed: {e}",
+                        Purged(kind, &key)
+                    );
                 }
             }
         });
@@ -2123,7 +2145,7 @@ async fn stamp_purge(db: &Db, kind: PurgeKind, key: &str, at: i64) -> sqlx::Resu
 async fn release_purge(db: &Db, kind: PurgeKind, key: &str) {
     let released = stamp_purge(db, kind, key, 0).await;
     if let Err(e) = released {
-        tracing::warn!("releasing the {} {key} purge failed: {e}", kind.tag());
+        tracing::warn!("releasing the {} purge failed: {e}", Purged(kind, key));
     }
 }
 
@@ -2154,14 +2176,17 @@ pub async fn resume_purges(state: &AppState) -> sqlx::Result<u64> {
             Ok(true) => {}
             Ok(false) => continue,
             Err(e) => {
-                tracing::warn!("claiming the {tag} {key} purge failed: {e}");
+                tracing::warn!("claiming the {} purge failed: {e}", Purged(kind, &key));
                 continue;
             }
         }
         match finish_purge(state, kind, &key).await {
             Ok(()) => done += 1,
             Err(e) => {
-                tracing::warn!("purge of {tag} {key} failed, retrying on the next sweep: {e}");
+                tracing::warn!(
+                    "purge of {} failed, retrying on the next sweep: {e}",
+                    Purged(kind, &key)
+                );
             }
         }
     }
@@ -2593,6 +2618,17 @@ mod tests {
         }))
         .expect("register req");
         register(State(state.clone()), Json(req)).await
+    }
+
+    #[test]
+    fn purge_log_lines_never_name_an_account() {
+        let server = Purged(PurgeKind::Server, "club").to_string();
+        assert_eq!(server, format!("{} club", PurgeKind::Server.tag()));
+        for kind in [PurgeKind::User, PurgeKind::Ban] {
+            let line = Purged(kind, "alice").to_string();
+            assert!(!line.contains("alice"), "{line}");
+            assert!(line.contains("user#"), "{line}");
+        }
     }
 
     #[tokio::test]
