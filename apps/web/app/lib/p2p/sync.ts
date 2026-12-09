@@ -29,7 +29,8 @@ import { RateWindow } from './rate'
 import { answer, ASK_MAX, IdSet, parseRanges, Reconciler } from './reconcile'
 import { PURGE_PER_MIN } from './purge'
 import type { Clock, Session } from './session'
-import { malformed, unentitled, volume } from './strike'
+import { malformed, readWith, unentitled, volume } from './strike'
+import { arr, bool, guarded, obj } from '../schema'
 import { refusedFor, type Refused } from './refused'
 
 // The outcome of checking an event from a peer: stored next, or refused (`Refused`: a strike,
@@ -252,6 +253,22 @@ const strArray = (x: unknown, max: number, ok: (v: unknown) => boolean): string[
 
 const isRid = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
 
+const eventIds = (max: number) => arr(guarded(isEventId, 'an event id'), { max })
+
+const typingFrame = obj({ on: bool, thread: guarded(isEventId, 'an event id').optional() })
+
+// The frames whose list lengths follow this node's limits.
+const listFrames = (limits: SyncLimits) => ({
+  get: obj({ ids: eventIds(limits.getIds) }),
+  ack: obj({
+    ids: eventIds(limits.acksMax),
+    drop: eventIds(limits.acksMax).optional(),
+    full: eventIds(limits.acksMax).optional(),
+    later: eventIds(limits.acksMax).optional(),
+  }),
+  lateAck: obj({ ids: eventIds(limits.acksMax).optional() }),
+})
+
 // What this version adds: 'hd', a digest of the lists in `heads` frames and changes against the
 // last frame on the link; servers, 'rs': ACL state reconciled by ranges (reconcile.ts), and 'cp':
 // a checkpoint served to joiners (`cpq` asks for a chunk, `cp` carries it).
@@ -315,6 +332,7 @@ const wireSize = (w: unknown) => {
 
 export class Sync {
   readonly limits: SyncLimits
+  private readonly frames: ReturnType<typeof listFrames>
   // Links per session, one per room the session syncs.
   private links = new Map<Session, Map<string, Link>>()
   // Pushes of ours still unacknowledged when their link closed, by session and room: an ack still
@@ -330,6 +348,7 @@ export class Sync {
 
   constructor(private deps: SyncDeps) {
     this.limits = { ...SYNC, ...LOCAL.sync, ...deps.limits }
+    this.frames = listFrames(this.limits)
     const prefix = deps.prefix ?? ''
     this.t = name => prefix + name
   }
@@ -1240,8 +1259,10 @@ export class Sync {
   private onGet(m: Message, s: Session) {
     const link = this.linkFor(s, m.room)
     if (!link) return
-    const ids = strArray(m.ids, this.limits.getIds, isEventId)
-    if (!ids) return s.strike(malformed('ids'))
+    const read = readWith(this.frames.get, m, 'ids')
+    if ('unknown' in read) return
+    if ('strike' in read) return s.strike(malformed('ids'))
+    const { ids } = read.v
     this.serve(link, m.rid, async () => {
       const found = this.deps.serving
         ? await this.deps.serving.get(link, ids)
@@ -1379,13 +1400,10 @@ export class Sync {
     const open = room === null ? undefined : this.links.get(s)?.get(room)
     const link = open && !open.closed ? open : this.linkFor(s, m.room)
     if (!link) return
-    const list = (x: unknown) =>
-      x === undefined ? [] : strArray(x, this.limits.acksMax, isEventId)
-    const ids = list(m.ids)
-    const drop = list(m.drop)
-    const full = list(m.full)
-    const later = list(m.later)
-    if (m.ids === undefined || !ids || !drop || !full || !later) return s.strike(malformed('ack'))
+    const read = readWith(this.frames.ack, m, 'ack')
+    if ('unknown' in read) return
+    if ('strike' in read) return s.strike(malformed('ack'))
+    const { ids, drop = [], full = [], later = [] } = read.v
     const set = new Set([...ids, ...drop, ...full, ...later])
     link.inFlight = link.inFlight.filter(p => !set.has(p.id))
     if (full.length && link.peerFull === null) {
@@ -1407,8 +1425,10 @@ export class Sync {
 
   // An ack on a link that closed meanwhile: what the peer stored of what we pushed it there.
   private lateAck(m: Message, s: Session, room: string, closed: { ik: string; ids: Set<string> }) {
-    const ids = m.ids === undefined ? [] : strArray(m.ids, this.limits.acksMax, isEventId)
-    if (!ids) return s.strike(malformed('ack'))
+    const read = readWith(this.frames.lateAck, m, 'ack')
+    if ('unknown' in read) return
+    if ('strike' in read) return s.strike(malformed('ack'))
+    const ids = read.v.ids ?? []
     const stored = ids.filter(id => closed.ids.delete(id))
     if (!closed.ids.size) this.closedOn.get(s)?.delete(room)
     if (stored.length) void this.deliveredTo(room, closed.ik, stored).catch(() => {})
@@ -1451,10 +1471,10 @@ export class Sync {
   private onTypingMsg(m: Message, s: Session) {
     const link = this.linkFor(s, m.room)
     if (!link) return
-    const thread = m.thread
-    if (typeof m.on !== 'boolean') return s.strike(malformed('on'))
-    if (thread !== undefined && !isEventId(thread)) return s.strike(malformed('thread'))
-    this.deps.onTyping(link.room, link.ik, m.on, thread ?? null)
+    const read = readWith(typingFrame, m, 'typing')
+    if ('unknown' in read) return
+    if ('strike' in read) return s.strike(read.strike)
+    this.deps.onTyping(link.room, link.ik, read.v.on, read.v.thread ?? null)
   }
 
   stop() {
