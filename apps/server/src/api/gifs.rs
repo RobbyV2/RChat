@@ -27,6 +27,14 @@ const PAGE: usize = 24;
 const QUERY_MAX: usize = 100;
 /// Bytes of a provider answer read.
 const ANSWER_MAX: usize = 2 * 1024 * 1024;
+/// Seconds a preview address stays good.
+const FILE_FOR_SECS: i64 = 86_400;
+/// Preview files fetched at once, and how long a request waits for a turn.
+const FILE_FETCHES: usize = 8;
+const FILE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+static FILE_TURNS: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
+    std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(FILE_FETCHES)));
 
 /// Where searches go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +145,8 @@ pub struct GifTrending {
 pub struct GifFile {
     /// The provider's file address, as a search answer names it.
     u: String,
+    /// Until when the address is good, in Unix seconds, as a search answer names it.
+    e: i64,
     /// Its signature, as a search answer names it.
     s: String,
 }
@@ -157,18 +167,19 @@ async fn ready(db: &Db) -> Result<GifConfig, ApiError> {
     config().ok_or_else(off)
 }
 
-fn sign(pepper: &[u8], url: &str) -> String {
+fn sign(pepper: &[u8], url: &str, until: i64) -> String {
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(pepper).expect("hmac key");
-    mac.update(b"gif-file\n");
+    mac.update(format!("gif-file\n{until}\n").as_bytes());
     mac.update(url.as_bytes());
     hex::encode(mac.finalize().into_bytes())
 }
 
-/// The address on this server of the provider's file `url`.
-fn file_path(pepper: &[u8], url: &str) -> String {
+/// The address on this server of the provider's file `url`, good until `until`.
+fn file_path(pepper: &[u8], url: &str, until: i64) -> String {
     let q = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("u", url)
-        .append_pair("s", &sign(pepper, url))
+        .append_pair("e", &until.to_string())
+        .append_pair("s", &sign(pepper, url, until))
         .finish();
     format!("/api/v1/gifs/file?{q}")
 }
@@ -304,7 +315,11 @@ fn web(url: &str) -> bool {
 }
 
 /// A provider's answer as a page; items without a usable file are left out.
-fn page_of(provider: Provider, pepper: &[u8], body: &[u8]) -> Result<GifPage, ApiError> {
+fn page_of(
+    provider: Provider,
+    (pepper, until): (&[u8], i64),
+    body: &[u8],
+) -> Result<GifPage, ApiError> {
     let bad =
         |_| ApiError::unavailable("The GIF provider answered with something unreadable", None);
     match provider {
@@ -339,7 +354,7 @@ fn page_of(provider: Provider, pepper: &[u8], body: &[u8]) -> Result<GifPage, Ap
                     Some(Gif {
                         id,
                         title,
-                        preview: file_path(pepper, &small.url),
+                        preview: file_path(pepper, &small.url, until),
                         url: gif.url,
                         width,
                         height,
@@ -370,7 +385,7 @@ fn page_of(provider: Provider, pepper: &[u8], body: &[u8]) -> Result<GifPage, Ap
                     Some(Gif {
                         id,
                         title,
-                        preview: file_path(pepper, &small.url),
+                        preview: file_path(pepper, &small.url, until),
                         url: original.url,
                         width: small.width.parse().ok()?,
                         height: small.height.parse().ok()?,
@@ -434,7 +449,8 @@ async fn page(
     let pepper = crate::db::pepper(&state.db).await?;
     let url = request(&config, q, next)?;
     let body = fetch(&config, &url).await?;
-    Ok(Json(page_of(config.provider, &pepper, &body)?))
+    let until = state.clock.unix().saturating_add(FILE_FOR_SECS);
+    Ok(Json(page_of(config.provider, (&pepper, until), &body)?))
 }
 
 /// Search GIFs
@@ -472,29 +488,35 @@ pub(crate) async fn trending_gifs(
 /// Get a GIF preview
 ///
 /// A file a GIF search named as `preview`, fetched from the provider by this server: only
-/// addresses a search answer signed, only images recognized from their bytes, at most 5 MiB.
-/// Cached for a day. No authentication: the signature is the permission. 404 while the `gifs`
-/// switch is off. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/gifs/file", tag = "Media", params(GifFile), responses((status = 200, description = "The image", content((Vec<u8> = "image/gif"), (Vec<u8> = "image/webp"), (Vec<u8> = "image/png"), (Vec<u8> = "image/jpeg"))), (status = 404, description = "`Not found`: a signature that does not match, or the switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "The provider's file can't be fetched", body = ApiErrorBody)), security(()))]
+/// addresses a search answer signed in the last day, only images recognized from their bytes,
+/// at most 5 MiB, at most 8 at once. Cached for a day. No authentication: the signature is the
+/// permission. 404 while the `gifs` switch is off. General rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/gifs/file", tag = "Media", params(GifFile), responses((status = 200, description = "The image", content((Vec<u8> = "image/gif"), (Vec<u8> = "image/webp"), (Vec<u8> = "image/png"), (Vec<u8> = "image/jpeg"))), (status = 400, description = "A missing or non-numeric `e` (plain-text framework error)", content_type = "text/plain", body = String), (status = 404, description = "`Not found`: a signature that does not match or has expired, or the switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "The provider's file can't be fetched, or 8 are being fetched already (with `Retry-After`)", body = ApiErrorBody)), security(()))]
 pub(crate) async fn gif_file(
     State(state): State<AppState>,
     Query(query): Query<GifFile>,
 ) -> Result<Response, ApiError> {
     let config = ready(&state.db).await?;
-    let GifFile { u, s } = query;
+    let GifFile { u, e, s } = query;
     let pepper = crate::db::pepper(&state.db).await?;
-    let want = sign(&pepper, &u);
+    let want = sign(&pepper, &u, e);
     let same: bool = subtle::ConstantTimeEq::ct_eq(want.as_bytes(), s.as_bytes()).into();
     let url = Url::parse(&u)
         .ok()
-        .filter(|_| same && want.len() == s.len());
+        .filter(|_| same && want.len() == s.len() && e >= state.clock.unix());
     let url = url.ok_or_else(crate::api::access::not_found)?;
-    let (mime, bytes) = crate::api::preview_images::fetch_image(&url, &config.policy)
+    let busy = || ApiError::unavailable("The GIF can't be fetched right now", Some(2));
+    let turn = tokio::time::timeout(FILE_WAIT, FILE_TURNS.clone().acquire_owned())
         .await
-        .map_err(|e| {
-            tracing::warn!("GIF file fetch failed: {e}");
-            ApiError::unavailable("The GIF can't be fetched right now", None)
-        })?;
+        .ok()
+        .and_then(Result::ok)
+        .ok_or_else(busy)?;
+    let fetched = crate::api::preview_images::fetch_image(&url, &config.policy).await;
+    drop(turn);
+    let (mime, bytes) = fetched.map_err(|e| {
+        tracing::warn!("GIF file fetch failed: {e}");
+        busy()
+    })?;
     let mut res = bytes.into_response();
     let headers = res.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));

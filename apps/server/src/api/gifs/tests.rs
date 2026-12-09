@@ -27,7 +27,7 @@ async fn switch(state: &AppState, on: bool) {
 #[test]
 fn provider_answers_become_pages_with_signed_previews() {
     let pepper = b"pepper";
-    let page = page_of(Provider::Klipy, pepper, KLIPY.as_bytes()).expect("klipy");
+    let page = page_of(Provider::Klipy, (pepper, 50), KLIPY.as_bytes()).expect("klipy");
     assert_eq!(page.next.as_deref(), Some("24"));
     assert_eq!(
         page.items.len(),
@@ -48,12 +48,16 @@ fn provider_answers_become_pages_with_signed_previews() {
     let preview = Url::parse(&format!("http://x{}", gif.preview)).expect("preview");
     let pairs: std::collections::HashMap<_, _> = preview.query_pairs().into_owned().collect();
     assert_eq!(pairs["u"], "https://static.example/7s.gif");
-    assert_eq!(pairs["s"], sign(pepper, "https://static.example/7s.gif"));
-    let page = page_of(Provider::Giphy, pepper, GIPHY.as_bytes()).expect("giphy");
+    assert_eq!(pairs["e"], "50");
+    assert_eq!(
+        pairs["s"],
+        sign(pepper, "https://static.example/7s.gif", 50)
+    );
+    let page = page_of(Provider::Giphy, (pepper, 50), GIPHY.as_bytes()).expect("giphy");
     assert_eq!(page.next.as_deref(), Some("1"));
     assert_eq!(page.items[0].url, "https://media.example/ab.gif");
     assert_eq!((page.items[0].width, page.items[0].height), (200, 160));
-    assert!(page_of(Provider::Giphy, pepper, b"<html>").is_err());
+    assert!(page_of(Provider::Giphy, (pepper, 50), b"<html>").is_err());
 }
 
 #[test]
@@ -115,7 +119,7 @@ async fn searches_go_through_this_server_and_files_need_their_signature() {
 
     let forged = gif_file(
         State(state.clone()),
-        query(json!({"u": "http://127.0.0.1:1/private", "s": "00"})),
+        query(json!({"u": "http://127.0.0.1:1/private", "e": i64::MAX, "s": "00"})),
     )
     .await
     .map(IntoResponse::into_response);
@@ -138,9 +142,23 @@ async fn searches_go_through_this_server_and_files_need_their_signature() {
     ));
     let pepper = crate::db::pepper(&state.db).await.expect("pepper");
     let at = file.url("/f.gif");
+    let until = state.clock.unix() + 60;
+    let stale = until - 120;
+    let expired = gif_file(
+        State(state.clone()),
+        query(json!({"u": at, "e": stale, "s": sign(&pepper, &at, stale)})),
+    )
+    .await
+    .map(IntoResponse::into_response);
+    assert_eq!(
+        expired.err().map(|e| e.0.as_u16()),
+        Some(404),
+        "a signature past its time"
+    );
+    assert_eq!(file.hits(), 0, "nothing expired is fetched");
     let served = gif_file(
         State(state.clone()),
-        query(json!({"u": at, "s": sign(&pepper, &at)})),
+        query(json!({"u": at, "e": until, "s": sign(&pepper, &at, until)})),
     )
     .await
     .unwrap_or_else(|e| panic!("file: {}", e.1));
