@@ -3,7 +3,7 @@
 // timer as `expires_at` (encrypted ones inside their envelope too), P2P DMs as `exp`. Times are
 // in seconds.
 import { TIMERS, expiryOf, isTimer, type Timer } from './message_timer'
-import { int, jsonObject, jsonOr } from './schema'
+import { fitting, int, jsonOr, lit, obj } from './schema'
 import { defineSetting } from './settings'
 
 export { TIMERS, expiryOf, isTimer, type Timer }
@@ -68,21 +68,14 @@ const KEPT = 500
 
 export const dmTimersKey = (username: string) => `rchat_dm_timers:${username}`
 
+const dmTimers = obj({ v: lit(1), dms: fitting(int()) })
+
 export function parseDmTimers(raw: string | null): DmTimers {
-  let data: Record<string, unknown> | null
-  try {
-    data = jsonOr(raw, jsonObject, null)
-  } catch {
-    return NO_TIMERS
-  }
-  if (!data || data.v !== 1) return NO_TIMERS
-  const dms = jsonObject.parse(data.dms)
-  if (!dms.ok) return NO_TIMERS
+  const read = jsonOr(raw, dmTimers, null)
+  if (!read) return NO_TIMERS
   const out: Record<string, Timer> = {}
-  for (const [k, v] of Object.entries(dms.value).slice(-KEPT)) {
-    const t = int().parse(v)
-    if (k.length <= 200 && t.ok && isTimer(t.value)) out[k] = t.value
-  }
+  for (const [k, t] of Object.entries(read.dms).slice(-KEPT))
+    if (k.length <= 200 && isTimer(t)) out[k] = t
   return out
 }
 

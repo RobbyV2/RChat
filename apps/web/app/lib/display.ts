@@ -3,8 +3,8 @@
 // `writeLocal` as `{ v: 1, ...fields }`. Every field is read on its own and clamped to its range,
 // so a value from another client or an older range never breaks the rest.
 
-import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { defineSetting, versioned } from './settings'
+import { anything, bool, obj, orElse } from './schema'
 import { TODAY_SEED, tokens } from './theme/scheme'
 
 export interface Range {
@@ -127,7 +127,11 @@ export const clampTo = (range: Range, n: unknown): number => {
   return Number(Math.min(range.max, snapped).toFixed(decimals(range.step)))
 }
 
-const flag = (x: unknown, fallback: boolean) => (typeof x === 'boolean' ? x : fallback)
+const flag = (name: BoolKey) => orElse(bool, DISPLAY_DEFAULT[name])
+
+type BoolKey = {
+  [K in keyof Display]: Display[K] extends boolean ? K : never
+}[keyof Display]
 
 const gifsOf = (x: unknown): GifMode =>
   (GIF_MODES as readonly unknown[]).includes(x) ? (x as GifMode) : DISPLAY_DEFAULT.gifs
@@ -135,39 +139,51 @@ const gifsOf = (x: unknown): GifMode =>
 const gapOf = (x: unknown): Gap =>
   (GAPS as readonly unknown[]).includes(x) ? (x as Gap) : DISPLAY_DEFAULT.gap
 
-export const parseDisplay = (raw: string | null): Display => {
-  const data = jsonOr(raw, jsonObject, null)
-  if (data === null || data.v !== 1) return DISPLAY_DEFAULT
-  return {
-    zoom: clampTo(ZOOM, data.zoom),
-    text: clampTo(TEXT, data.text),
-    gap: gapOf(data.gap),
-    compact: flag(data.compact, DISPLAY_DEFAULT.compact),
-    compactAvatars: flag(data.compactAvatars, DISPLAY_DEFAULT.compactAvatars),
-    underline: flag(data.underline, DISPLAY_DEFAULT.underline),
-    // The old default and two-button layouts become automatic. Keep a hidden button or
-    // an explicit GIF shortcut on devices where the emoji button was switched off.
-    picker:
-      PICKER_CHOICES.find(choice => choice.value === data.picker)?.value ??
-      (data.emojiButton === false ? (data.gifButton === true ? 'gifs' : 'hidden') : 'auto'),
-    sendButton: flag(data.sendButton, DISPLAY_DEFAULT.sendButton),
-    showOwnCamera: flag(data.showOwnCamera, DISPLAY_DEFAULT.showOwnCamera),
-    mirrorOwnCamera: flag(data.mirrorOwnCamera, DISPLAY_DEFAULT.mirrorOwnCamera),
-    watchStreams: flag(data.watchStreams, DISPLAY_DEFAULT.watchStreams),
-    mutedUnread: flag(data.mutedUnread, DISPLAY_DEFAULT.mutedUnread),
-    announce: flag(data.announce, DISPLAY_DEFAULT.announce),
-    toolbarReactions: flag(data.toolbarReactions, DISPLAY_DEFAULT.toolbarReactions),
-    toolbarMoreOnly: flag(data.toolbarMoreOnly, DISPLAY_DEFAULT.toolbarMoreOnly),
-    doubleClick: flag(data.doubleClick, DISPLAY_DEFAULT.doubleClick),
-    channelTyping:
-      CHANNEL_TYPING.find(choice => choice.value === data.channelTyping)?.value ??
-      DISPLAY_DEFAULT.channelTyping,
-    saturation: clampTo(SATURATION, data.saturation),
-    gifs: gifsOf(data.gifs),
-  }
-}
+const typingOf = (x: unknown): ChannelTyping =>
+  CHANNEL_TYPING.find(choice => choice.value === x)?.value ?? DISPLAY_DEFAULT.channelTyping
 
-export const displayValue = (d: Display) => JSON.stringify({ v: 1, ...d })
+// The old default and two-button layouts become automatic. Keep a hidden button or
+// an explicit GIF shortcut on devices where the emoji button was switched off.
+const pickerOf = (picker: unknown, emojiButton: unknown, gifButton: unknown): PickerChoice =>
+  PICKER_CHOICES.find(choice => choice.value === picker)?.value ??
+  (emojiButton === false ? (gifButton === true ? 'gifs' : 'hidden') : 'auto')
+
+// Each field is read on its own: one of another shape is its default.
+const displayCodec = versioned<Display>(
+  1,
+  obj({
+    zoom: anything.map(n => clampTo(ZOOM, n)),
+    text: anything.map(n => clampTo(TEXT, n)),
+    gap: anything.map(gapOf),
+    compact: flag('compact'),
+    compactAvatars: flag('compactAvatars'),
+    underline: flag('underline'),
+    picker: anything,
+    gifButton: anything,
+    emojiButton: anything,
+    sendButton: flag('sendButton'),
+    showOwnCamera: flag('showOwnCamera'),
+    mirrorOwnCamera: flag('mirrorOwnCamera'),
+    watchStreams: flag('watchStreams'),
+    mutedUnread: flag('mutedUnread'),
+    announce: flag('announce'),
+    toolbarReactions: flag('toolbarReactions'),
+    toolbarMoreOnly: flag('toolbarMoreOnly'),
+    doubleClick: flag('doubleClick'),
+    channelTyping: anything.map(typingOf),
+    saturation: anything.map(n => clampTo(SATURATION, n)),
+    gifs: anything.map(gifsOf),
+  }).map(({ picker, gifButton, emojiButton, ...rest }) => ({
+    ...rest,
+    picker: pickerOf(picker, emojiButton, gifButton),
+  })),
+  d => ({ ...d }),
+  DISPLAY_DEFAULT
+)
+
+export const parseDisplay = displayCodec.decode
+
+export const displayValue = displayCodec.encode
 
 export const DISPLAY_KEY = 'rchat_display'
 

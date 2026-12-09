@@ -1,7 +1,7 @@
 // Whether the next message of a hosted DM is encrypted. The choice is this account's own and
 // stays on this device: it never follows from what the server shows. A send that should be
 // encrypted and can't be is held, and sending it plain is asked each time.
-import { bool, jsonObject, jsonOr } from '../schema'
+import { anything, arr, bool, fitting, jsonOr, lit, obj, orElse } from '../schema'
 import { defineSetting } from '../settings'
 
 export interface DmLocal {
@@ -177,39 +177,24 @@ export const withLocal = (m: DmModes, dm: number, next: Partial<DmLocal>): DmMod
 
 export const dmModesKey = (username: string) => `rchat_e2ee_dm:${username}`
 
+const dmModes = obj({
+  v: lit(1),
+  def: orElse(bool, DM_MODES.def),
+  told: orElse(bool, DM_MODES.told),
+  dms: orElse(fitting(obj({ encrypt: bool, ever: bool })), {}),
+  own: orElse(fitting(arr(anything)), {}),
+})
+
+const numbered = <T>(rows: Record<string, T>) =>
+  Object.entries(rows).filter(([k]) => /^\d+$/.test(k))
+
 export function parseDmModes(raw: string | null): DmModes {
-  let data: Record<string, unknown> | null
-  try {
-    data = jsonOr(raw, jsonObject, null)
-  } catch {
-    return DM_MODES
-  }
-  if (!data || data.v !== 1) return DM_MODES
-  const def = bool.parse(data.def)
-  const told = bool.parse(data.told)
-  const dms: Record<string, DmLocal> = {}
+  const read = jsonOr(raw, dmModes, null)
+  if (!read) return DM_MODES
   const own: Record<string, number[]> = {}
-  const rows = jsonObject.parse(data.dms)
-  if (rows.ok)
-    for (const [k, v] of Object.entries(rows.value)) {
-      const r = jsonObject.parse(v)
-      if (!/^\d+$/.test(k) || !r.ok) continue
-      const encrypt = bool.parse(r.value.encrypt)
-      const ever = bool.parse(r.value.ever)
-      if (encrypt.ok && ever.ok) dms[k] = { encrypt: encrypt.value, ever: ever.value }
-    }
-  const sends = jsonObject.parse(data.own)
-  if (sends.ok)
-    for (const [k, v] of Object.entries(sends.value)) {
-      if (!/^\d+$/.test(k) || !Array.isArray(v)) continue
-      own[k] = v.filter((x): x is number => Number.isSafeInteger(x)).slice(-OWN_SENDS_MAX)
-    }
-  return {
-    def: def.ok ? def.value : DM_MODES.def,
-    told: told.ok ? told.value : DM_MODES.told,
-    dms,
-    own,
-  }
+  for (const [k, ids] of numbered(read.own))
+    own[k] = ids.filter((x): x is number => Number.isSafeInteger(x)).slice(-OWN_SENDS_MAX)
+  return { def: read.def, told: read.told, dms: Object.fromEntries(numbered(read.dms)), own }
 }
 
 export const dmModesValue = (m: DmModes) => JSON.stringify({ v: 1, ...m })

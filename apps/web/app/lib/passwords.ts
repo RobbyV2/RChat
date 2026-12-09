@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { isRecord, plural } from './bytes'
+import { plural } from './bytes'
 import { expiryText } from './rules'
 import type { PasswordStatus, ServerPassword, ServerPasswords } from './types'
 import { time } from './platform/time'
-import { jsonObject, jsonOr } from './schema'
+import { fitting, jsonOr, lit, obj, str } from './schema'
 
 export const EXPIRY_PRESETS: { label: string; seconds: number }[] = [
   { label: '30 minutes', seconds: 30 * 60 },
@@ -90,20 +90,14 @@ export const emptySecrets = (): SecretBook => ({ v: 1, servers: {} })
 
 export const secretsKey = (username: string) => `rchat_server_passwords:${username}`
 
+const secretBook = obj({ v: lit(1), servers: fitting(fitting(str({ min: 1 }))) })
+
 export const parseSecrets = (raw: string | null): SecretBook => {
-  let data: unknown
-  try {
-    data = jsonOr(raw, jsonObject, null)
-  } catch {
-    return emptySecrets()
-  }
-  if (!isRecord(data) || data.v !== 1 || !isRecord(data.servers)) return emptySecrets()
+  const read = jsonOr(raw, secretBook, null)
+  if (!read) return emptySecrets()
   const servers: SecretBook['servers'] = {}
-  for (const [server, ids] of Object.entries(data.servers)) {
-    if (!isRecord(ids)) continue
-    const kept: Record<string, string> = {}
-    for (const [id, secret] of Object.entries(ids))
-      if (/^\d+$/.test(id) && typeof secret === 'string' && secret) kept[id] = secret
+  for (const [server, ids] of Object.entries(read.servers)) {
+    const kept = Object.fromEntries(Object.entries(ids).filter(([id]) => /^\d+$/.test(id)))
     if (Object.keys(kept).length) servers[server] = kept
   }
   return { v: 1, servers }
