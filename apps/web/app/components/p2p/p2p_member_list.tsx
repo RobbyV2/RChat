@@ -1,4 +1,5 @@
 'use client'
+import { viewCan } from '../../lib/p2p/roles'
 import { useState } from 'react'
 import { useP2pApp, withP2pIdentity } from '../../lib/client/p2p_react'
 import type { ChannelView, ServerView } from '../../lib/p2p/server'
@@ -16,7 +17,6 @@ import { Stack } from '../layout'
 import { Chips, FieldError } from '../ui'
 import { notAName } from '../../lib/names'
 
-const manages = (v: ServerView) => v.me === 'join' && (v.perms & P.ManageServer) !== 0
 
 // Writes one change of the room's `member_list`, with its refusal shown.
 function useMemberListWrite(v: ServerView) {
@@ -48,7 +48,7 @@ const WHO: readonly { value: Who; label: string }[] = [
 function MemberListSettingsBody({ v }: { v: ServerView }) {
   const siteOn = useStore(s => s.settings.member_lists !== false)
   const { error, busy, write } = useMemberListWrite(v)
-  const edit = manages(v) && siteOn
+  const edit = viewCan(v, P.ManageServer) && siteOn
   const { hide, roles } = v.memberList
   const picked = roles ?? []
   const toggle = (id: string) =>
@@ -93,7 +93,7 @@ function MemberListSettingsBody({ v }: { v: ServerView }) {
         </Stack>
       )}
       <p className="text-xs text-on-surface-variant">{P2P_MEMBERS_NOTE}</p>
-      {!manages(v) && (
+      {!viewCan(v, P.ManageServer) && (
         <p className="text-xs text-on-surface-variant">
           Only members with Manage server can change this.
         </p>
@@ -107,7 +107,7 @@ function MemberListSettingsBody({ v }: { v: ServerView }) {
 function ChannelMemberListBody({ v, c }: { v: ServerView; c: ChannelView }) {
   const siteOn = useStore(s => s.settings.member_lists !== false)
   const { error, busy, write } = useMemberListWrite(v)
-  if (!manages(v)) return null
+  if (!viewCan(v, P.ManageServer)) return null
   const hidden = v.memberList.channels.includes(c.id)
   return (
     <Stack gap="none">

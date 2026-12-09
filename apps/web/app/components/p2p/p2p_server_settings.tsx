@@ -1,4 +1,6 @@
 'use client'
+import { Note } from '../ui'
+import { viewCan } from '../../lib/p2p/roles'
 import { Name } from '../name'
 import { p2pName, roomName } from '../../lib/names'
 import { PeerActorTag } from '../view_actor'
@@ -8,7 +10,7 @@ import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
 import { useAccount } from '../../lib/client/react'
 
-import { useEffect, type ReactNode } from 'react'
+import { useEffect } from 'react'
 import { Crown } from 'lucide-react'
 import { type ServerTab } from '../../lib/p2p/app'
 import { OWNER_TEXT } from '../../lib/p2p/flows'
@@ -44,20 +46,14 @@ import { P2pVisitorsSection } from './p2p_visitors'
 // Settings of a P2P server. Every change is a signed state event that members check against
 // the server's rules; what someone may not change shows read-only.
 
-const can = (v: ServerView, bit: number) => v.me === 'join' && (v.perms & bit) !== 0
-
 // A member's name in plain text (confirm bodies), unless streamer mode is on.
-
-const Note = ({ children }: { children: ReactNode }) => (
-  <p className="text-xs text-on-surface-variant">{children}</p>
-)
 
 function Overview({ v }: { v: ServerView }) {
   const identity = useP2pApp()!
   const { memberName } = identity
 
   const me = useP2p(s => s.me)
-  const edit = can(v, P.ManageServer)
+  const edit = viewCan(v, P.ManageServer)
   return (
     <Stack gap="md">
       <OverviewSection place={P2pRoom.open(identity, v.id)} />
@@ -180,7 +176,7 @@ export function useSealFacts() {
 function P2pStorage({ v }: { v: ServerView }) {
   const { p2pServer } = useP2pApp()!
   const facts = useSealFacts()
-  const allowed = can(v, P.ManageServer)
+  const allowed = viewCan(v, P.ManageServer)
   const state = p2pSeal({
     store: v.store,
     siteForced: facts.everything,

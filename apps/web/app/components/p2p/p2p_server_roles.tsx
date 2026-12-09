@@ -12,7 +12,7 @@ import type { P2pApp } from '../../lib/p2p/app/runtime'
 import { useAccount } from '../../lib/client/react'
 import { client } from '../../lib/client/client'
 
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Crown, X } from 'lucide-react'
 import { useMask } from '../../lib/store'
 
@@ -29,6 +29,7 @@ import {
   mayWriteRow,
   nameColor,
   subjectName,
+  viewCan,
 } from '../../lib/p2p/roles'
 import { RULES_NEXT } from '../../lib/p2p/acl/rules'
 import { fromWire } from '../../lib/perms'
@@ -50,7 +51,7 @@ import { allowListTitle, emptyAllowText, type RestrictKey } from '../../lib/chan
 import { matching, nextPage, page, PAGE } from '../../lib/paging'
 import { Row, Stack, Surface } from '../layout'
 import { RestrictionToggles } from '../settings_fields'
-import { Dialog, fieldCls, Masked } from '../ui'
+import { Dialog, fieldCls, Masked, Note } from '../ui'
 import { PeerTimeoutBadge } from '../timeout_dialog'
 import { MemberAvatar } from './p2p_badge'
 import { P2pRoom } from '../../lib/place/place'
@@ -62,14 +63,8 @@ import { PictureMenu } from '../picture_menu'
 // restrictions, allow list and slow mode, on the controls instance servers use. Every change is a
 // signed event members check against the rules.
 
-const can = (v: ServerView, bit: number) => v.me === 'join' && (v.perms & bit) !== 0
-
 // Who can still see or send in a restricted channel nobody is let into.
 const NOBODY = 'owners and members with Manage channels'
-
-const Note = ({ children }: { children: ReactNode }) => (
-  <p className="text-xs text-on-surface-variant">{children}</p>
-)
 
 const swatch = (c: number | null) => ({ backgroundColor: hex(c) ?? 'var(--color-outline)' })
 
@@ -157,7 +152,7 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
             {m.owner ? 'Owner' : m.admin ? 'Admin' : m.m === 'join' ? 'Member' : 'Invited'}
           </span>
         </span>
-        {(m.ik === me || can(v, P.TimeoutMembers)) && <PeerTimeoutBadge m={m} />}
+        {(m.ik === me || viewCan(v, P.TimeoutMembers)) && <PeerTimeoutBadge m={m} />}
         {m.owner && (
           <span title="Owner" aria-label="Owner" role="img" className="flex text-tertiary">
             <Crown size={14} />

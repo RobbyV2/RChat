@@ -130,6 +130,11 @@ export function Chips<T extends string | number | null>({
   )
 }
 
+// A small muted line under a setting or a list.
+export function Note({ children }: { children: ReactNode }) {
+  return <p className="text-xs text-on-surface-variant">{children}</p>
+}
+
 export function FieldError({ message, id }: { message: string | null; id?: string }) {
   if (!message) return null
   return (

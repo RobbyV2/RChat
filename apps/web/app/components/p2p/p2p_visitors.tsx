@@ -1,4 +1,5 @@
 'use client'
+import { viewCan } from '../../lib/p2p/roles'
 import { useState } from 'react'
 import { useAccount } from '../../lib/client/react'
 import { useP2p, useP2pApp, withP2pIdentity } from '../../lib/client/p2p_react'
@@ -23,13 +24,8 @@ import { P2pRoom } from '../../lib/place/place'
 import { WidgetSettings } from '../widget_settings'
 import { SettingSwitch } from '../settings_fields'
 import { GuestChatSwitch, GuestVoiceSwitch } from '../guest_switches'
-import { FieldError } from '../ui'
+import { FieldError, Note } from '../ui'
 
-const manages = (v: ServerView) => v.me === 'join' && (v.perms & P.ManageServer) !== 0
-
-const Note = ({ children }: { children: React.ReactNode }) => (
-  <p className="text-xs text-on-surface-variant">{children}</p>
-)
 
 // Guests and frames of a P2P server: whether it is published on this site through the site's
 // bridge. Publishing alone opens nothing to guests.
@@ -42,7 +38,7 @@ function VisitorsBody({ v }: { v: ServerView }) {
   const siteReads = useStore(s => s.settings.public_reading !== false)
   const siteChat = useStore(s => s.settings.guests_enabled && s.settings.guest_chat_enabled)
   const siteVoice = useStore(s => s.settings.guests_enabled && s.settings.guest_voice_enabled)
-  const edit = manages(v)
+  const edit = viewCan(v, P.ManageServer)
   const published = bridge !== null && v.bridgesIn.includes(bridge.ik)
   const act = (run: () => Promise<string | null>) => {
     if (busy) return

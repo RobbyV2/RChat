@@ -1,5 +1,6 @@
 'use client'
 
+import { viewCan } from '../../lib/p2p/roles'
 import { useEffect, useState } from 'react'
 import {
   CONSENT_TITLE,
@@ -27,12 +28,10 @@ import { Dialog } from '../ui'
 // "Run automations on this device" of a P2P server: whether this device carries out the
 // server's automations, whose it agreed to run, and which it leaves to other devices.
 
-const can = (v: ServerView, bits: number) => v.me === 'join' && (v.perms & bits) !== 0
-
 // Whether this identity may run a server's automations at all: an owner or a member who gives
 // roles.
 export const runsAutomations = (v: ServerView, me: string | null) =>
-  v.me === 'join' && (ownsP2pServer(v, me) || can(v, ROLES))
+  v.me === 'join' && (ownsP2pServer(v, me) || viewCan(v, ROLES))
 
 const RUN_LINE =
   'Automations of this server give roles from this device, within your rights and the rights of whoever saved them.'
@@ -57,7 +56,7 @@ export function AutomationDeviceSetting({ v }: { v: ServerView }) {
     p2pServer.setAutomationRuns(next)
     setRuns(next)
   }
-  const manages = ownsP2pServer(v, me) || can(v, P.ManageServer | ROLES)
+  const manages = ownsP2pServer(v, me) || viewCan(v, P.ManageServer | ROLES)
   const on = runsHere(runs, v.id, manages)
   const mine = roomRunOf(runs, v.id)
   const authors = [...new Set((rows ?? []).map(r => r.author))]

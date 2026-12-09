@@ -17,15 +17,11 @@ import { Name } from '../name'
 import { KeyAvatar } from '../p2p/key_avatar'
 import { ShortTime } from '../timestamp'
 import { errorText } from '../../lib/store'
-import { Chips, Dialog, FieldError, fieldCls } from '../ui'
+import { Chips, Dialog, FieldError, fieldCls, Note } from '../ui'
 
 export const VISIT_NOTE =
   'You are reading this P2P server from outside, through a device this site runs. Its members may see more.'
 export const LIVE_ONLY_NOTE = 'This server shows visitors only what arrives while they are here.'
-
-const Note = ({ children }: { children: React.ReactNode }) => (
-  <p className="text-xs text-on-surface-variant">{children}</p>
-)
 
 function VisitRow({ message, num }: { message: RoomMessage; num: number }) {
   const shown = useMemo(() => asVisitMessage(message, num), [message, num])
