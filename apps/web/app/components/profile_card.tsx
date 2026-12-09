@@ -1,4 +1,5 @@
 'use client'
+import { ColorDot, RoleChip } from './role_chip'
 import { Covered } from './covered'
 import { ask, asked, known as answered } from '../lib/asks'
 import { accountLabel, labelWith, personCalled, serverCalled } from '../lib/names'
@@ -30,7 +31,6 @@ import {
   UserCheck,
   UserMinus,
   UserX,
-  X,
   type LucideIcon,
 } from 'lucide-react'
 import { missing } from '../lib/api_errors'
@@ -75,7 +75,14 @@ import { sendKey } from '../lib/keys'
 import type { Member, Profile, Role, UserRef } from '../lib/types'
 import { useLook } from './shown_user'
 import { UserAvatar } from './user_avatar'
-import { Button, IconButton, ListRow, LinkButton, Pressable, type PressableProps } from './controls'
+import {
+  Button,
+  IconButton,
+  ListRow,
+  LinkButton,
+  Pressable,
+  type PressableProps,
+} from './controls'
 import { Row, Stack, Surface, Inset, Lift } from './layout'
 import { Anchored, Dialog, Masked, useOwnServer, fieldCls } from './ui'
 import { useCopied } from '../lib/use_copied'
@@ -666,37 +673,20 @@ function CardBody({
                       <p className={labelCls}>{roles.length === 1 ? 'Role' : 'Roles'}</p>
                       <Row gap="xs" wrap>
                         {roles.map(r => (
-                          <Surface
+                          <RoleChip
                             key={r.id}
-                            as="span"
-                            row
-                            pad="sm"
-                            inset="chip"
-                            gap="xs"
-                            tone="highest"
-                            radius="full"
-                            text="xs"
-                            look="font-medium"
-                            place="inline-flex max-w-full min-w-0"
-                          >
-                            <span
-                              aria-hidden
-                              style={{ background: r.color }}
-                              className="h-2.5 w-2.5 shrink-0 rounded-full"
-                            />
-                            <span className="truncate">
-                              <Masked text={r.name} own={ownServer} />
-                            </span>
-                            {editRoles && roleEditable(input, r, true) && (
-                              <IconButton
-                                icon={X}
-                                label={labelWith`Remove ${say.covered(r.name, 'this role', ownServer)}`}
-                                tone="danger"
-                                size="xs"
-                                onClick={() => roleChange(r, false)}
-                              />
-                            )}
-                          </Surface>
+                            name={r.name}
+                            color={r.color}
+                            own={ownServer}
+                            remove={
+                              editRoles && roleEditable(input, r, true)
+                                ? {
+                                    label: labelWith`Remove ${say.covered(r.name, 'this role', ownServer)}`,
+                                    run: () => roleChange(r, false),
+                                  }
+                                : null
+                            }
+                          />
                         ))}
                         {addable.length > 0 && (
                           <IconButton
@@ -716,13 +706,7 @@ function CardBody({
                               <ListRow
                                 key={r.id}
                                 onClick={() => roleChange(r, true)}
-                                leading={
-                                  <span
-                                    aria-hidden
-                                    style={{ background: r.color }}
-                                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                  />
-                                }
+                                leading={<ColorDot color={r.color} />}
                                 label={<Masked text={r.name} own={ownServer} />}
                               />
                             ))}

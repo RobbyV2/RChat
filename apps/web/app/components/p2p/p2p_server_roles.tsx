@@ -1,7 +1,8 @@
 'use client'
+import { RoleChip } from '../role_chip'
 import { PersonalNote } from '../personal_note'
 import { Covered } from '../covered'
-import { Button, IconButton, CardButton } from '../controls'
+import { Button, CardButton } from '../controls'
 import { Name, useNameLabels } from '../name'
 import { p2pName, type NameLabeller, labelWith, unnamed } from '../../lib/names'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -13,7 +14,7 @@ import { useAccount } from '../../lib/client/react'
 import { client } from '../../lib/client/client'
 
 import { useState } from 'react'
-import { Crown, X } from 'lucide-react'
+import { Crown } from 'lucide-react'
 import { useMask } from '../../lib/store'
 
 import { ownsP2pServer } from '../../lib/p2p/server/types'
@@ -183,34 +184,22 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
       {roles.length > 0 && (
         <Row as="ul" aria-label="Roles" gap="2xs" align="stretch" wrap>
           {roles.map(r => (
-            <Surface
+            <RoleChip
               key={r.id}
-              data-p2p-role-chip={r.name}
-              pad="sm"
-              inset="chip"
-              gap="2xs"
-              row
-              tone="highest"
-              radius="full"
-              text="xs"
-            >
-              <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={swatch(r.color)} />
-              <Masked text={r.name} own={own} />
-              {mayTakeRole(v, m, r, me) ? (
-                <IconButton
-                  icon={X}
-                  label={labelWith`Remove ${say.covered(r.name, 'this role', own)}`}
-                  tone="danger"
-                  size="xs"
-                  onClick={e => {
-                    e.stopPropagation()
-                    takePeerRole(identity, v, m, r, acct)
-                  }}
-                />
-              ) : (
-                <span className="w-1" />
-              )}
-            </Surface>
+              as="li"
+              data={{ 'data-p2p-role-chip': r.name }}
+              name={r.name}
+              color={hex(r.color)}
+              own={own}
+              remove={
+                mayTakeRole(v, m, r, me)
+                  ? {
+                      label: labelWith`Remove ${say.covered(r.name, 'this role', own)}`,
+                      run: () => takePeerRole(identity, v, m, r, acct),
+                    }
+                  : null
+              }
+            />
           ))}
         </Row>
       )}
