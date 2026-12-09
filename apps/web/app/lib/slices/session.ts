@@ -159,7 +159,7 @@ import { ANIM_DEFAULT } from '../motion/setting'
 import { cause, logError } from '../log'
 import { sleep, type Cancel } from '../clock'
 import { came, recorded, refused } from '../tried'
-import { anything, jsonOr } from '../schema'
+import { anything, jsonOr, record, str } from '../schema'
 import { background as backgroundFailure, refusalOf, reworded, statusOf } from '../api_errors'
 
 // Waits before opening the URL again after a boot left nothing open because of 429s. Exported
@@ -174,6 +174,16 @@ const readJson = <T>(key: string, fallback: T): T => {
     return jsonOr(raw, anything, fallback) as T
   } catch {
     return fallback
+  }
+}
+
+// The display names of the servers a guest opened, stored under `key`: text by server name, or
+// none.
+const readGuestNames = (key: string): Record<string, string> => {
+  try {
+    return jsonOr(readLocal(key), record(str()), {})
+  } catch {
+    return {}
   }
 }
 
@@ -2138,7 +2148,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
           guest: true,
           slowPosts: restoreSlowPosts(acct, null),
           guestServers,
-          guestNames: readJson<Record<string, string>>(LS.guestNames, {}),
+          guestNames: readGuestNames(LS.guestNames),
         })
         loadGuestLayout()
         armIce(null, false)
