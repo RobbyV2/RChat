@@ -2,166 +2,81 @@ use rchat_settings::features::{self as fs, FeatureSwitch};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-/// A site-wide feature switch: a `Settings` field of the same name and a control
-/// (`controls::Control`) with its env name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Feature {
-    ServerReports,
-    InstanceReports,
-    Widgets,
-    WidgetChat,
-    VanityLinks,
-    GuestChat,
-    GuestVoice,
-    WidgetReadLinks,
-    WidgetBridge,
-    E2ee,
-    E2eeCompliance,
-    BackupPhrase,
-    P2pBackup,
-    P2pListings,
-    DisplayNames,
-    Onboarding,
-    PasswordLogin,
-    Sfu,
-    P2p,
-    ClientOtherInstances,
-    ServerProfiles,
-    Docs,
-    ScheduledMessages,
-    InteractiveDocs,
-    MemberLists,
-    ProfilePictures,
-    AnimatedProfilePictures,
-    Gifs,
-    CustomEmbeds,
-    Threads,
-    DmThreads,
-    Replies,
-    Forwarding,
-    Following,
-    ServerOnboarding,
-    Automations,
-    Reminders,
-    DeviceMove,
-    Reactions,
-    Pins,
-    Polls,
-    MentionEveryone,
-    Edits,
-    Typing,
-    Video,
-    ScreenShare,
-    MessageSearch,
-    Push,
+/// The site-wide feature switches, each with its item in the registry: a `Settings` field of
+/// the same name and a control (`controls::Control`) with its env name.
+macro_rules! site_features {
+    ($($variant:ident => $item:ident),+ $(,)?) => {
+        /// A site-wide feature switch.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Feature {
+            $($variant),+
+        }
+
+        impl Feature {
+            pub const ALL: [Feature; [$(Feature::$variant),+].len()] = [$(Feature::$variant),+];
+
+            /// Its feature switch in the registry.
+            pub fn switch(self) -> &'static FeatureSwitch {
+                match self {
+                    $(Feature::$variant => &fs::$item),+
+                }
+            }
+        }
+    };
+}
+
+site_features! {
+    ServerReports => SERVER_REPORTS,
+    InstanceReports => INSTANCE_REPORTS,
+    Widgets => WIDGETS,
+    WidgetChat => WIDGET_CHAT,
+    VanityLinks => VANITY_LINKS,
+    GuestChat => GUEST_CHAT,
+    GuestVoice => GUEST_VOICE,
+    WidgetReadLinks => WIDGET_READ_LINKS,
+    WidgetBridge => WIDGET_BRIDGE,
+    E2ee => E2EE,
+    E2eeCompliance => E2EE_COMPLIANCE,
+    BackupPhrase => BACKUP_PHRASE,
+    P2pBackup => P2P_BACKUP,
+    P2pListings => P2P_LISTINGS,
+    DisplayNames => DISPLAY_NAMES,
+    Onboarding => ONBOARDING,
+    PasswordLogin => PASSWORD_LOGIN,
+    Sfu => SFU,
+    P2p => P2P,
+    ClientOtherInstances => CLIENT_OTHER_INSTANCES,
+    ServerProfiles => SERVER_PROFILES,
+    Docs => DOCS,
+    ScheduledMessages => SCHEDULED_MESSAGES,
+    InteractiveDocs => INTERACTIVE_DOCS,
+    MemberLists => MEMBER_LISTS,
+    ProfilePictures => PROFILE_PICTURES,
+    AnimatedProfilePictures => ANIMATED_PROFILE_PICTURES,
+    Gifs => GIFS,
+    CustomEmbeds => CUSTOM_EMBEDS,
+    Threads => THREADS,
+    DmThreads => DM_THREADS,
+    Replies => REPLIES,
+    Forwarding => FORWARDING,
+    Following => FOLLOWING,
+    ServerOnboarding => SERVER_ONBOARDING,
+    Automations => AUTOMATIONS,
+    Reminders => REMINDERS,
+    DeviceMove => DEVICE_MOVE,
+    Reactions => REACTIONS,
+    Pins => PINS,
+    Polls => POLLS,
+    MentionEveryone => MENTION_EVERYONE,
+    Edits => EDITS,
+    Typing => TYPING,
+    Video => VIDEO,
+    ScreenShare => SCREEN_SHARE,
+    MessageSearch => MESSAGE_SEARCH,
+    Push => PUSH,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 48] = [
-        Feature::ServerReports,
-        Feature::InstanceReports,
-        Feature::Widgets,
-        Feature::WidgetChat,
-        Feature::VanityLinks,
-        Feature::GuestChat,
-        Feature::GuestVoice,
-        Feature::WidgetReadLinks,
-        Feature::WidgetBridge,
-        Feature::E2ee,
-        Feature::E2eeCompliance,
-        Feature::BackupPhrase,
-        Feature::P2pBackup,
-        Feature::P2pListings,
-        Feature::DisplayNames,
-        Feature::Onboarding,
-        Feature::PasswordLogin,
-        Feature::Sfu,
-        Feature::P2p,
-        Feature::ClientOtherInstances,
-        Feature::ServerProfiles,
-        Feature::Docs,
-        Feature::ScheduledMessages,
-        Feature::InteractiveDocs,
-        Feature::MemberLists,
-        Feature::ProfilePictures,
-        Feature::AnimatedProfilePictures,
-        Feature::Gifs,
-        Feature::CustomEmbeds,
-        Feature::Threads,
-        Feature::DmThreads,
-        Feature::Replies,
-        Feature::Forwarding,
-        Feature::Following,
-        Feature::ServerOnboarding,
-        Feature::Automations,
-        Feature::Reminders,
-        Feature::DeviceMove,
-        Feature::Reactions,
-        Feature::Pins,
-        Feature::Polls,
-        Feature::MentionEveryone,
-        Feature::Edits,
-        Feature::Typing,
-        Feature::Video,
-        Feature::ScreenShare,
-        Feature::MessageSearch,
-        Feature::Push,
-    ];
-
-    /// Its feature switch in the registry.
-    pub fn switch(self) -> &'static FeatureSwitch {
-        match self {
-            Feature::ServerReports => &fs::SERVER_REPORTS,
-            Feature::InstanceReports => &fs::INSTANCE_REPORTS,
-            Feature::Widgets => &fs::WIDGETS,
-            Feature::WidgetChat => &fs::WIDGET_CHAT,
-            Feature::VanityLinks => &fs::VANITY_LINKS,
-            Feature::GuestChat => &fs::GUEST_CHAT,
-            Feature::GuestVoice => &fs::GUEST_VOICE,
-            Feature::WidgetReadLinks => &fs::WIDGET_READ_LINKS,
-            Feature::WidgetBridge => &fs::WIDGET_BRIDGE,
-            Feature::E2ee => &fs::E2EE,
-            Feature::E2eeCompliance => &fs::E2EE_COMPLIANCE,
-            Feature::BackupPhrase => &fs::BACKUP_PHRASE,
-            Feature::P2pBackup => &fs::P2P_BACKUP,
-            Feature::P2pListings => &fs::P2P_LISTINGS,
-            Feature::DisplayNames => &fs::DISPLAY_NAMES,
-            Feature::Onboarding => &fs::ONBOARDING,
-            Feature::PasswordLogin => &fs::PASSWORD_LOGIN,
-            Feature::Sfu => &fs::SFU,
-            Feature::P2p => &fs::P2P,
-            Feature::ClientOtherInstances => &fs::CLIENT_OTHER_INSTANCES,
-            Feature::ServerProfiles => &fs::SERVER_PROFILES,
-            Feature::Docs => &fs::DOCS,
-            Feature::ScheduledMessages => &fs::SCHEDULED_MESSAGES,
-            Feature::InteractiveDocs => &fs::INTERACTIVE_DOCS,
-            Feature::MemberLists => &fs::MEMBER_LISTS,
-            Feature::ProfilePictures => &fs::PROFILE_PICTURES,
-            Feature::AnimatedProfilePictures => &fs::ANIMATED_PROFILE_PICTURES,
-            Feature::Gifs => &fs::GIFS,
-            Feature::CustomEmbeds => &fs::CUSTOM_EMBEDS,
-            Feature::Threads => &fs::THREADS,
-            Feature::DmThreads => &fs::DM_THREADS,
-            Feature::Replies => &fs::REPLIES,
-            Feature::Forwarding => &fs::FORWARDING,
-            Feature::Following => &fs::FOLLOWING,
-            Feature::ServerOnboarding => &fs::SERVER_ONBOARDING,
-            Feature::Automations => &fs::AUTOMATIONS,
-            Feature::Reminders => &fs::REMINDERS,
-            Feature::DeviceMove => &fs::DEVICE_MOVE,
-            Feature::Reactions => &fs::REACTIONS,
-            Feature::Pins => &fs::PINS,
-            Feature::Polls => &fs::POLLS,
-            Feature::MentionEveryone => &fs::MENTION_EVERYONE,
-            Feature::Edits => &fs::EDITS,
-            Feature::Typing => &fs::TYPING,
-            Feature::Video => &fs::VIDEO,
-            Feature::ScreenShare => &fs::SCREEN_SHARE,
-            Feature::Push => &fs::PUSH,
-            Feature::MessageSearch => &fs::MESSAGE_SEARCH,
-        }
-    }
-
     /// Its site switch: the env name, the key and the value when nothing sets it.
     pub fn item(self) -> &'static rchat_settings::Switch {
         self.switch().site.expect("a site feature switch")
