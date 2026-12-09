@@ -1,5 +1,6 @@
 use super::flow::{self, AppCode, Confirmation};
 use crate::api::ApiError;
+#[cfg(test)]
 use crate::db::now;
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -563,21 +564,22 @@ pub(crate) async fn set_active_in(
     tx: &mut sqlx::AnyConnection,
     username: &str,
     active: bool,
+    at: i64,
 ) -> sqlx::Result<bool> {
     let changed = if active {
         sqlx::query("UPDATE users SET suspended_at=NULL WHERE username=$1 AND suspended_at IS NOT NULL AND password_hash <> '!purging'").bind(username).execute(&mut *tx).await?
     } else {
-        sqlx::query("UPDATE users SET suspended_at=$2 WHERE username=$1 AND suspended_at IS NULL AND password_hash <> '!purging'").bind(username).bind(now()).execute(&mut *tx).await?
+        sqlx::query("UPDATE users SET suspended_at=$2 WHERE username=$1 AND suspended_at IS NULL AND password_hash <> '!purging'").bind(username).bind(at).execute(&mut *tx).await?
     }.rows_affected() != 0;
     if changed && !active {
-        crate::api::auth::end_sessions(tx, username, None, now()).await?;
+        crate::api::auth::end_sessions(tx, username, None, at).await?;
     }
     Ok(changed)
 }
 
 pub async fn suspend(state: &AppState, username: &str) -> Result<bool, ApiError> {
     let mut tx = state.db.begin().await?;
-    let changed = set_active_in(&mut tx, username, false).await?;
+    let changed = set_active_in(&mut tx, username, false, state.clock.unix()).await?;
     tx.commit().await?;
     if changed {
         state.hub.broadcast(WsEvent::TokensRevoked {
@@ -589,7 +591,7 @@ pub async fn suspend(state: &AppState, username: &str) -> Result<bool, ApiError>
 
 pub async fn unsuspend(state: &AppState, username: &str) -> Result<bool, ApiError> {
     let mut tx = state.db.begin().await?;
-    let changed = set_active_in(&mut tx, username, true).await?;
+    let changed = set_active_in(&mut tx, username, true, state.clock.unix()).await?;
     tx.commit().await?;
     Ok(changed)
 }
