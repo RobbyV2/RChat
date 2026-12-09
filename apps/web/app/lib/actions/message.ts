@@ -42,7 +42,7 @@ import { isGuestName } from '../guest_voice'
 import { locatedNow } from '../forward_locate'
 import { hostedPill } from '../forward_pill'
 import { messageLinkUrl } from '../message_links'
-import { copyLinkedAddress } from './place_links'
+import { copyLinkedAddress, copyPlaceLink, copyTarget } from './place_links'
 import { openMessageLink } from '../link_open'
 import { copyText } from '../clipboard'
 import { pollClosed, votersShown } from '../polls'
@@ -482,13 +482,22 @@ export const messageActions: Action[] = [
     id: 'message_copy_link',
     title: 'Copy Message Link',
     icon: Link,
-    ...message,
+    ...onRow,
     order: 910,
-    available: ctx => copiesAll(ctx) && !!ctx.message && linkOf(ctx, ctx.message) !== null,
-    run: withMessage((m, _list, ctx) => {
-      const link = linkOf(ctx, m)
+    available: ctx =>
+      ctx.target.kind === 'p2p_message'
+        ? copyTarget(ctx, 'peer_message') !== null
+        : copiesAll(ctx) && !!ctx.message && linkOf(ctx, ctx.message) !== null,
+    run: ctx => {
+      if (ctx.target.kind === 'p2p_message') {
+        const place = copyTarget(ctx, 'peer_message')
+        if (place) void copyPlaceLink(ctx, place)
+        return
+      }
+      const at = onMessage(ctx)
+      const link = at && linkOf(ctx, at.m)
       if (link) void copyLinkedAddress(ctx, link)
-    }),
+    },
   },
   {
     id: 'message_copy_webhook_id',

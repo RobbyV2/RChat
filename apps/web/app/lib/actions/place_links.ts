@@ -234,12 +234,4 @@ export const placeLinkActions: Action[] = [
   ),
   copying('dm_copy_link', 'Copy DM Link', 'dm', 'dm', ['dm', 'p2p_contact'], 890),
   copying('thread_copy_link', 'Copy Thread Link', 'thread', 'channel', ['thread'], 890),
-  copying(
-    'p2p_message_copy_link',
-    'Copy Message Link',
-    'peer_message',
-    'p2p',
-    ['p2p_message'],
-    805
-  ),
 ]

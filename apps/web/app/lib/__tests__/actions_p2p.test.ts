@@ -1479,7 +1479,6 @@ test('P2P chat rows stay out of the palette', () => {
   expect(added.sort()).toEqual([
     'p2p_badge_copy',
     'p2p_badge_recheck',
-    'p2p_message_copy_link',
     'p2p_message_file',
     'p2p_message_files',
     'p2p_message_forward',
