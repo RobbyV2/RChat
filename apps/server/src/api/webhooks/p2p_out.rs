@@ -10,6 +10,7 @@ use sqlx::Row;
 use utoipa::ToSchema;
 
 use super::Switches;
+use super::p2p::{ID_MAX, P2pHookTarget, id_like};
 use super::{
     Claimed, Delivery, PAYLOAD_MAX, PEER, Ready, attempt, check_events, check_url, delivery_log,
     new_secret,
@@ -35,7 +36,6 @@ static OUT_EVENTS: std::sync::LazyLock<crate::limits::shared::Rate> =
 
 /// Events one call hands over.
 pub const EVENTS_MAX: usize = 50;
-const ID_MAX: usize = 64;
 /// Longest text field of one event.
 const TEXT_MAX: usize = 32 * 1024;
 const NAME_MAX: usize = 200;
@@ -234,13 +234,6 @@ async fn sending(db: &Db) -> Result<(), ApiError> {
     }
 }
 
-fn id_like(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= ID_MAX
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
 fn view(r: &sqlx::any::AnyRow) -> sqlx::Result<P2pOutHook> {
     Ok(P2pOutHook {
         id: r.try_get(0)?,
@@ -317,15 +310,7 @@ pub(crate) async fn create_out_hook(
         url,
         events,
     } = new;
-    if p2p_key(&ik).is_none() {
-        return Err(ApiError::invalid("Invalid identity key", "ik"));
-    }
-    if !id_like(&room) {
-        return Err(ApiError::invalid("Invalid room", "room"));
-    }
-    if !id_like(&hook) {
-        return Err(ApiError::invalid("Invalid webhook id", "hook"));
-    }
+    let _target = P2pHookTarget::parse(&ik, &room, &hook)?;
     let events = check_events(&events)?;
     rare::take(&state, Rare::Webhook, Some(&user))?;
     let url = check_url(&url).await?;

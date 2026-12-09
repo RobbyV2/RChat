@@ -475,3 +475,13 @@ async fn waiting_posts_are_sealed_while_the_site_requires_it() {
         temp.done(state).await;
     }
 }
+
+#[test]
+fn a_new_hook_names_a_key_and_plain_ids() {
+    let ik = ik();
+    assert!(P2pHookTarget::parse(&ik, ROOM, HOOK).is_ok());
+    assert!(P2pHookTarget::parse("not a key", ROOM, HOOK).is_err());
+    assert!(P2pHookTarget::parse(&ik, "", HOOK).is_err());
+    assert!(P2pHookTarget::parse(&ik, "room/1", HOOK).is_err());
+    assert!(P2pHookTarget::parse(&ik, ROOM, &"h".repeat(ID_MAX + 1)).is_err());
+}

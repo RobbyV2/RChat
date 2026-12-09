@@ -32,7 +32,7 @@ use rchat_content::hooks::check_post;
 pub const PULL_MAX: i64 = 50;
 /// Largest request body of one post.
 const BODY_MAX: usize = 64 * 1024;
-const ID_MAX: usize = 64;
+pub(super) const ID_MAX: usize = 64;
 
 /// A webhook of one of your P2P rooms.
 #[derive(Serialize, Deserialize, ToSchema)]
@@ -136,11 +136,32 @@ async fn hooks_on(db: &Db) -> Result<(), ApiError> {
     }
 }
 
-fn id_like(s: &str) -> bool {
+pub(super) fn id_like(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= ID_MAX
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// The identity, room and webhook a new P2P webhook of either direction names, checked.
+pub(super) struct P2pHookTarget {
+    _checked: (),
+}
+
+impl P2pHookTarget {
+    /// Refuses a key that is no identity key and room or webhook ids of another shape.
+    pub(super) fn parse(ik: &str, room: &str, hook: &str) -> Result<Self, ApiError> {
+        if p2p_key(ik).is_none() {
+            return Err(ApiError::invalid("Invalid identity key", "ik"));
+        }
+        if !id_like(room) {
+            return Err(ApiError::invalid("Invalid room", "room"));
+        }
+        if !id_like(hook) {
+            return Err(ApiError::invalid("Invalid webhook id", "hook"));
+        }
+        Ok(Self { _checked: () })
+    }
 }
 
 fn path_of(id: i64, token: &str) -> String {
@@ -207,15 +228,7 @@ pub(crate) async fn create_hook(
     let db = &state.db;
     hooks_on(db).await?;
     let NewP2pHook { ik, room, hook } = new;
-    if p2p_key(&ik).is_none() {
-        return Err(ApiError::invalid("Invalid identity key", "ik"));
-    }
-    if !id_like(&room) {
-        return Err(ApiError::invalid("Invalid room", "room"));
-    }
-    if !id_like(&hook) {
-        return Err(ApiError::invalid("Invalid webhook id", "hook"));
-    }
+    let _target = P2pHookTarget::parse(&ik, &room, &hook)?;
     rare::take(&state, Rare::Webhook, Some(&user))?;
     let token = new_token();
     let hash = token_hash(&pepper(db).await?, &token);
