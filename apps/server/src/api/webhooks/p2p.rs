@@ -128,7 +128,12 @@ pub struct P2pPostAck {
 /// P2P and incoming webhooks on, else the uniform 404.
 async fn hooks_on(db: &Db) -> Result<(), ApiError> {
     switched_on(&site_switches(db).await)?;
-    let settings = Settings::cached(db).await;
+    p2p_on(&Settings::cached(db).await)
+}
+
+/// The `p2p` switch is on, else the uniform 404: a P2P room's webhooks of either direction
+/// exist only with it.
+pub(super) fn p2p_on(settings: &Settings) -> Result<(), ApiError> {
     match settings.on(Feature::P2p) {
         true => Ok(()),
         false => Err(crate::api::policy::refused(

@@ -10,13 +10,12 @@ use sqlx::Row;
 use utoipa::ToSchema;
 
 use super::Switches;
-use super::p2p::{ID_MAX, P2pHookTarget, id_like};
+use super::p2p::{ID_MAX, P2pHookTarget, id_like, p2p_on};
 use super::{
     Claimed, Delivery, PAYLOAD_MAX, PEER, Ready, attempt, check_events, check_url, delivery_log,
     new_secret, sending_on,
 };
 use crate::api::access::{P2pKept, not_found, p2p_owned};
-use crate::api::features::Feature;
 use crate::api::rare::{self, Rare};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Settings, ok, seal};
 use crate::crypt::copies::{self, OUT_DELIVERIES};
@@ -204,16 +203,6 @@ pub struct P2pOutEvents {
 pub struct P2pOutQueued {
     /// Events queued now. The rest were known already, not subscribed, or past the queue.
     pub queued: i64,
-}
-
-fn p2p_on(settings: &Settings) -> Result<(), ApiError> {
-    match settings.on(Feature::P2p) {
-        true => Ok(()),
-        false => Err(crate::api::policy::refused(
-            Feature::P2p.item(),
-            not_found(),
-        )),
-    }
 }
 
 /// P2P on (else the uniform 404) and outgoing webhooks on (else the refusal a server gets).
