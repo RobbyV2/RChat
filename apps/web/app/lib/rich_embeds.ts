@@ -1,3 +1,4 @@
+import { colorInt } from './hex_color'
 import { isRecord } from './bytes'
 import { embedColor } from './webhooks'
 import type { EmbedField, Message, RichEmbed } from './types'
@@ -250,8 +251,7 @@ export const emptyDraft = (): EmbedDraft => ({
   at: null,
 })
 
-export const hexColor = (hex: string | null) =>
-  hex !== null && /^#[0-9a-f]{6}$/i.test(hex) ? parseInt(hex.slice(1), 16) : undefined
+export const hexColor = (hex: string | null) => colorInt(hex) ?? undefined
 
 export const draftOf = (e: RichEmbed): EmbedDraft => ({
   title: e.title ?? '',

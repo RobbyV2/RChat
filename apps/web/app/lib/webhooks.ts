@@ -1,3 +1,4 @@
+import { colorHex } from './hex_color'
 import type { Message, UserRef } from './types'
 import type { Delivery, OutgoingWebhook } from './api/gen'
 export type {
@@ -114,10 +115,7 @@ export function urlProblem(raw: string): string | null {
   return null
 }
 
-export const embedColor = (c: number | null | undefined) =>
-  typeof c === 'number' && Number.isInteger(c) && c >= 0 && c <= 0xffffff
-    ? `#${c.toString(16).padStart(6, '0')}`
-    : null
+export const embedColor = colorHex
 
 // Only http(s) links are ever rendered as links.
 export const safeLink = (url: string | null | undefined): string | null => {

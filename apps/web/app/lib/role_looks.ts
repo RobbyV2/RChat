@@ -1,3 +1,4 @@
+import { colorHex } from './hex_color'
 import { looksLikeEmoji } from './emoji'
 import type { Role, ServerDetail } from './types'
 
@@ -111,7 +112,7 @@ export interface P2pShownRole {
   icon: string | null
 }
 
-const hex = (c: number | null) => (c === null ? null : `#${c.toString(16).padStart(6, '0')}`)
+const hex = colorHex
 
 const p2pMemo = new WeakMap<readonly P2pShownRole[], Shown<string>[]>()
 

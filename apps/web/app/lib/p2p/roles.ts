@@ -1,3 +1,4 @@
+import { colorHex, colorInt } from '../hex_color'
 import { subjectLabel } from '../categories'
 import { p2pName, type Label, type NameLabeller } from '../names'
 import { cmp, EVERYONE, P, type Rank } from './acl/rules'
@@ -309,14 +310,10 @@ export const slowChanged = (
   is: { slow?: number; exempt: boolean } | undefined
 ) => (was?.slow ?? 0) !== (is?.slow ?? 0) || (was?.exempt ?? false) !== (is?.exempt ?? false)
 
-export const hex = (c: number | null) =>
-  c === null ? undefined : `#${c.toString(16).padStart(6, '0')}`
+export const hex = (c: number | null) => colorHex(c) ?? undefined
 
 // A room's banner color: its `colors` banner, else its old `settings.color`.
 export const roomBanner = (v: Pick<ServerView, 'colors' | 'color'>) =>
   v.colors.banner ?? hex(v.color)
 
-export const fromHex = (h: string): number | null => {
-  const m = /^#([0-9a-f]{6})$/i.exec(h)
-  return m ? parseInt(m[1], 16) : null
-}
+export const fromHex = (h: string): number | null => colorInt(h)
