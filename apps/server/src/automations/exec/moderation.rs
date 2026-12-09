@@ -308,7 +308,7 @@ async fn kick(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
     if !first_this_minute(&mut tx, run, i, &target).await? {
         return Ok(Acted::Skipped(Skip::Merged));
     }
-    let Some(ended) = servers::kick_in(&mut tx, &kick).await? else {
+    let Some(ended) = servers::kick_in(&mut tx, &kick, run.state.clock.unix()).await? else {
         return Ok(Acted::Skipped(Skip::Gone));
     };
     tx.commit().await?;

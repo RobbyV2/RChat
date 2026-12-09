@@ -2662,6 +2662,7 @@ async fn system_message_columns_are_added_to_an_old_database() {
                 "old",
                 "bob",
                 crate::api::system_messages::SystemKind::Join,
+                now(),
             )
             .await
             .expect("post");

@@ -3432,6 +3432,7 @@ async fn insert_member(
         username,
         sent,
         screen,
+        state.clock.unix(),
     ))
     .await?;
     tx.commit().await?;
@@ -3452,6 +3453,7 @@ pub(crate) async fn insert_member_locked(
     username: &str,
     sent: Option<&crate::api::onboarding::members::JoinOnboarding>,
     screen: Option<&AppState>,
+    at: i64,
 ) -> Result<Option<NewMember>, ApiError> {
     use crate::api::onboarding::members::{Joining, enter};
     let joining = match pass.managed() {
@@ -3474,7 +3476,7 @@ pub(crate) async fn insert_member_locked(
     )
     .bind(server)
     .bind(username)
-    .bind(now())
+    .bind(at)
     .bind(access.password_id())
     .execute(&mut *tx)
     .await?
@@ -3523,11 +3525,11 @@ pub(crate) async fn insert_member_locked(
                 refused: Some((banned, jobs)),
             }));
         }
-        let gate = enter(db, tx, settings, server, username, joining, now()).await?;
+        let gate = enter(db, tx, settings, server, username, joining, at).await?;
         crate::automations::members::joined(tx, server, username, via, gate).await?;
         let notice = match gate {
             rchat_automation::onboarding::Gate::In => {
-                post_system(tx, server, username, SystemKind::Join).await?
+                post_system(tx, server, username, SystemKind::Join, at).await?
             }
             _ => None,
         };
@@ -3725,6 +3727,7 @@ pub(crate) async fn end_membership(
     server: &str,
     username: &str,
     how: crate::automations::members::Left<'_>,
+    at: i64,
 ) -> sqlx::Result<Option<Ended>> {
     let announced: bool =
         sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
@@ -3767,17 +3770,17 @@ pub(crate) async fn end_membership(
     if removed == 0 {
         return Ok(None);
     }
-    end_links_of(conn, server, username, now()).await?;
+    end_links_of(conn, server, username, at).await?;
     crate::automations::members::left(conn, server, username, how).await?;
     sqlx::query("UPDATE member_onboarding SET left_at = $3, granted = '[]' WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(username)
-        .bind(now())
+        .bind(at)
         .execute(&mut *conn)
         .await?;
     shift_member_count(conn, server, -(removed as i64)).await?;
     let notice = match announced {
-        true => post_system(conn, server, username, SystemKind::Leave).await?,
+        true => post_system(conn, server, username, SystemKind::Leave, at).await?,
         false => None,
     };
     Ok(Some(Ended { notice }))
@@ -3845,6 +3848,7 @@ pub(crate) async fn leave_server(
         &key,
         &user.username,
         crate::automations::members::Left::Leave,
+        state.clock.unix(),
     )
     .await?;
     tx.commit().await?;
@@ -4311,7 +4315,15 @@ pub(crate) async fn update_server(
         Some(on) => {
             let sqlite = crate::db::is_sqlite(&state.db);
             let author = actor.named().unwrap_or("");
-            crate::api::seal::set_server(&mut tx, sqlite, &new_key, author, on).await?
+            crate::api::seal::set_server(
+                &mut tx,
+                sqlite,
+                &new_key,
+                author,
+                on,
+                state.clock.unix(),
+            )
+            .await?
         }
         None => crate::api::seal::Switched::Same,
     };
@@ -5577,7 +5589,7 @@ pub(crate) async fn kick_member(
     let granted = access.grant::<grants::Kick>(&state.db).await?;
     let kick = granted.moderate(&state.db, &target).await?.acting();
     let mut tx = state.db.begin().await?;
-    let ended = kick_in(&mut tx, &kick).await?;
+    let ended = kick_in(&mut tx, &kick, state.clock.unix()).await?;
     tx.commit().await?;
     match ended {
         None => Err(not_found("Not a member")),
@@ -5594,6 +5606,7 @@ pub(crate) async fn kick_member(
 pub(crate) async fn kick_in(
     conn: &mut AnyConnection,
     kick: &grants::Acting<grants::Kick>,
+    at: i64,
 ) -> sqlx::Result<Option<Ended>> {
     let (key, target) = (kick.server(), kick.target());
     lock_server(&mut *conn, key).await?;
@@ -5604,6 +5617,7 @@ pub(crate) async fn kick_in(
         key,
         target,
         crate::automations::members::Left::Kick(by),
+        at,
     )
     .await?;
     if ended.is_some() {
@@ -5801,6 +5815,7 @@ pub(crate) async fn ban_in(
         key,
         target,
         crate::automations::members::Left::Ban(by),
+        t,
     )
     .await?;
     if changed || ended.is_some() {

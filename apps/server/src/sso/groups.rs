@@ -282,6 +282,7 @@ async fn reconcile_after_lookup(
                     username,
                     None,
                     None,
+                    state.clock.unix(),
                 )
                 .await
                 {
@@ -370,6 +371,7 @@ async fn reconcile_after_lookup(
                 &server,
                 username,
                 crate::automations::members::Left::Managed,
+                state.clock.unix(),
             )
             .await?
             {

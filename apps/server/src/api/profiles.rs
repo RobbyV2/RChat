@@ -1567,6 +1567,7 @@ mod tests {
             "club",
             "carol",
             crate::automations::members::Left::Leave,
+            state.clock.unix(),
         )
         .await
         .expect("kick");

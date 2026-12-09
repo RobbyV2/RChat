@@ -8,7 +8,9 @@ use crate::api::access::{Proof, ServerAccess, grants, not_found, resolve_channel
 use crate::api::audit;
 use crate::api::messages::load_broadcast;
 use crate::api::{ApiError, ApiErrorBody, Authed};
-use crate::db::{ChannelKind, Db, User, now};
+#[cfg(test)]
+use crate::db::now;
+use crate::db::{ChannelKind, Db, User};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -55,8 +57,8 @@ pub(crate) async fn post_system(
     server: &str,
     username: &str,
     kind: SystemKind,
+    t: i64,
 ) -> sqlx::Result<Option<i64>> {
-    let t = now();
     let sql = format!(
         "INSERT INTO messages(channel_id, author, content, kind, created_at) SELECT x.ch, $2, '', '{kind}', $3 FROM (SELECT COALESCE({CONFIGURED}, {FALLBACK}) AS ch FROM servers s WHERE s.name = $1 AND s.{toggle} <> 0) x WHERE x.ch IS NOT NULL AND NOT EXISTS(SELECT 1 FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.author = $2 AND m.kind = '{kind}' AND m.created_at > $4 AND c.server = $1) AND (SELECT COUNT(*) FROM (SELECT 1 FROM messages n WHERE n.channel_id = x.ch AND n.kind IN ('join','leave') AND n.created_at > $5 LIMIT $6) recent) < $6 RETURNING id",
         kind = kind.kind(),
@@ -84,6 +86,7 @@ pub(crate) async fn post_storage(
     server: &str,
     author: &str,
     word: &str,
+    at: i64,
 ) -> sqlx::Result<Option<i64>> {
     let sql = format!(
         "INSERT INTO messages(channel_id, author, content, kind, created_at) SELECT x.ch, $2, $3, 'storage', $4 FROM (SELECT COALESCE({CONFIGURED}, {FALLBACK}) AS ch FROM servers s WHERE s.name = $1) x WHERE x.ch IS NOT NULL RETURNING id"
@@ -92,7 +95,7 @@ pub(crate) async fn post_storage(
         .bind(server)
         .bind(author)
         .bind(word)
-        .bind(now())
+        .bind(at)
         .fetch_optional(&mut *conn)
         .await?
         .map(|r| r.try_get(0))
@@ -105,12 +108,13 @@ pub(crate) async fn post_storage_dm(
     dm_id: i64,
     author: &str,
     word: &str,
+    at: i64,
 ) -> sqlx::Result<i64> {
     sqlx::query("INSERT INTO messages(dm_id, author, content, kind, created_at) VALUES($1, $2, $3, 'storage', $4) RETURNING id")
         .bind(dm_id)
         .bind(author)
         .bind(word)
-        .bind(now())
+        .bind(at)
         .fetch_one(&mut *conn)
         .await?
         .try_get(0)

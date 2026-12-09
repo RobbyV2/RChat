@@ -657,6 +657,7 @@ pub(crate) async fn set_server(
     key: &str,
     actor: &str,
     on: bool,
+    at: i64,
 ) -> Result<Switched, ApiError> {
     let lock = match sqlite {
         true => "",
@@ -696,7 +697,7 @@ pub(crate) async fn set_server(
         false => "off",
     };
     Ok(Switched::Changed(
-        post_storage(conn, key, actor, word).await?,
+        post_storage(conn, key, actor, word, at).await?,
     ))
 }
 
@@ -755,7 +756,7 @@ pub(crate) async fn put_dm_seal(
         true => "on",
         false => "off",
     };
-    let notice = post_storage_dm(&mut tx, id, &user.username, word).await?;
+    let notice = post_storage_dm(&mut tx, id, &user.username, word, state.clock.unix()).await?;
     tx.commit().await?;
     let seal = Floors {
         switch: from,
@@ -1023,7 +1024,7 @@ pub(crate) async fn force_server(
             true => "forced",
             false => "unforced",
         };
-        notice = post_storage(&mut tx, &key, "", word).await?;
+        notice = post_storage(&mut tx, &key, "", word, state.clock.unix()).await?;
     }
     tx.commit().await?;
     forget_site(db);

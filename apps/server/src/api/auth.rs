@@ -854,7 +854,7 @@ pub(crate) async fn add_account(
             continue;
         }
         shift_member_count(tx, server, 1).await?;
-        let notice = post_system(tx, server, key, SystemKind::Join).await?;
+        let notice = post_system(tx, server, key, SystemKind::Join, t).await?;
         joined.push((server.clone(), notice));
     }
     crate::db::dms::open_own(tx, key).await?;

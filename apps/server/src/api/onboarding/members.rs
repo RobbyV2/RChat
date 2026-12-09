@@ -640,7 +640,7 @@ async fn recompute(
     let notice = match (from, to) {
         (Gate::Pending, Gate::In) => {
             set_gate(&mut *conn, server, username, to, now).await?;
-            post_system(&mut *conn, server, username, SystemKind::Join).await?
+            post_system(&mut *conn, server, username, SystemKind::Join, now).await?
         }
         (Gate::RulesLock, Gate::In) => {
             set_gate(&mut *conn, server, username, to, now).await?;

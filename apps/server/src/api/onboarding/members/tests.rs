@@ -175,6 +175,7 @@ impl Club {
             "club",
             "frank",
             crate::automations::members::Left::Leave,
+            self.state.clock.unix(),
         )
         .await
         .expect("leave")
