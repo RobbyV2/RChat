@@ -211,17 +211,16 @@ const isHost = (x: unknown): x is string =>
 const isRid = (x: unknown): x is string => bytesOf(x, 32) !== null
 
 // `sfu`, or null when it is malformed (the frame stands without it).
+const sfuPart = obj({
+  host: guarded(isHost, 'a host'),
+  rid: guarded(isRid, 'a media room id').optional(),
+  sid: int({ min: 1 }).optional(),
+  sig: guarded(isSig, 'a signature'),
+})
+
 export const readVoiceSfu = (x: unknown): VoiceSfu | null => {
-  if (!isRecord(x) || !isHost(x.host) || !isSig(x.sig)) return null
-  const { host, rid, sid, sig } = x
-  if (rid !== undefined && !isRid(rid)) return null
-  if (sid !== undefined && !(Number.isSafeInteger(sid) && (sid as number) > 0)) return null
-  return {
-    host,
-    ...(rid !== undefined ? { rid } : {}),
-    ...(sid !== undefined ? { sid: sid as number } : {}),
-    sig,
-  }
+  const read = sfuPart.parse(x)
+  return read.ok ? read.value : null
 }
 
 const isSecret = (x: unknown): x is string =>
@@ -237,18 +236,31 @@ const voiceKey = obj({
 
 export const readVoiceKey = (x: unknown): Read<VoiceKey> => readWith(voiceKey, x, 'gvkey')
 
-const optionalFlag = (x: unknown) => x === undefined || typeof x === 'boolean'
+const audioPart = obj({
+  m: bool.optional(),
+  d: bool.optional(),
+  sig: guarded(isSig, 'a signature'),
+})
+const videoPart = obj({
+  c: bool.optional(),
+  s: bool.optional(),
+  sig: guarded(isSig, 'a signature'),
+})
 
 // `aud`, or null when it is malformed (the frame stands without it).
 export const readVoiceAudio = (x: unknown): VoiceAudio | null => {
-  if (!isRecord(x) || !isSig(x.sig) || !optionalFlag(x.m) || !optionalFlag(x.d)) return null
-  return { ...(x.m === true ? { m: true } : {}), ...(x.d === true ? { d: true } : {}), sig: x.sig }
+  const read = audioPart.parse(x)
+  if (!read.ok) return null
+  const { m, d, sig } = read.value
+  return { ...(m === true ? { m: true } : {}), ...(d === true ? { d: true } : {}), sig }
 }
 
 // `vid`, or null when it is malformed (the frame stands without it).
 export const readVoiceVideo = (x: unknown): VoiceVideo | null => {
-  if (!isRecord(x) || !isSig(x.sig) || !optionalFlag(x.c) || !optionalFlag(x.s)) return null
-  return { ...(x.c === true ? { c: true } : {}), ...(x.s === true ? { s: true } : {}), sig: x.sig }
+  const read = videoPart.parse(x)
+  if (!read.ok) return null
+  const { c, s, sig } = read.value
+  return { ...(c === true ? { c: true } : {}), ...(s === true ? { s: true } : {}), sig }
 }
 
 export interface VoiceRtcFrame {
