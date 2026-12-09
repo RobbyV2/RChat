@@ -323,8 +323,8 @@ async fn apply(state: &AppState, caller: &TicketCaller, op: Op) -> Result<(), Ap
     Ok(())
 }
 
-/// Gives `subject` view, send and history in `channel` of `server`, or takes its rule away, and
-/// logs the change as `actor`.
+/// Gives `subject` view, send and history in `channel` of `server`, or takes that grant away, and
+/// logs the change as `actor`. A rule of `subject` that says anything else stays as it is.
 pub(crate) async fn rule(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     server: &str,
@@ -334,12 +334,12 @@ pub(crate) async fn rule(
     on: bool,
 ) -> Result<(), ApiError> {
     let changed = match on {
-        true => sqlx::query("INSERT INTO channel_perms(channel_id, subject, can_view, can_send, can_read_history) VALUES($1, $2, 1, 1, 1) ON CONFLICT(channel_id, subject) DO UPDATE SET can_view = 1, can_send = 1, can_read_history = 1")
+        true => sqlx::query("INSERT INTO channel_perms(channel_id, subject, can_view, can_send, can_read_history) VALUES($1, $2, 1, 1, 1) ON CONFLICT(channel_id, subject) DO NOTHING")
             .bind(channel)
             .bind(subject)
             .execute(&mut **tx)
             .await?,
-        false => sqlx::query("DELETE FROM channel_perms WHERE channel_id = $1 AND subject = $2")
+        false => sqlx::query("DELETE FROM channel_perms WHERE channel_id = $1 AND subject = $2 AND can_view = 1 AND can_send = 1 AND can_read_history = 1 AND allow = 0 AND deny = 0")
             .bind(channel)
             .bind(subject)
             .execute(&mut **tx)

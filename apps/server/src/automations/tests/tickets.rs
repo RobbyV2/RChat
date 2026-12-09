@@ -188,6 +188,26 @@ async fn a_press_opens_a_private_ticket_that_its_opener_and_staff_work() {
         .await
         .expect("removed");
         assert!(!rules_of(&w, channel).await.contains(&"u:dave".to_string()));
+        sqlx::query("INSERT INTO channel_perms(channel_id, subject, can_view, can_send, can_read_history) VALUES($1, 'u:dave', 0, 0, 0)")
+            .bind(channel)
+            .execute(w.db())
+            .await
+            .expect("a moderator's rule");
+        let kept = format!("SELECT COUNT(*) FROM channel_perms WHERE channel_id = {channel} AND subject = 'u:dave' AND can_view = 0 AND can_send = 0");
+        for change in ["add", "remove"] {
+            let who = Path((channel, "dave".to_string()));
+            let _ = match change {
+                "add" => add_person(State(w.state.clone()), as_user("bob"), who).await,
+                _ => remove_person(State(w.state.clone()), as_user("bob"), who).await,
+            }
+            .expect("answered");
+            assert_eq!(int(w.db(), &kept).await, 1, "{change} leaves the rule");
+        }
+        sqlx::query("DELETE FROM channel_perms WHERE channel_id = $1 AND subject = 'u:dave'")
+            .bind(channel)
+            .execute(w.db())
+            .await
+            .expect("cleared");
         let Err(e) = add_person(
             State(w.state.clone()),
             as_user("bob"),
