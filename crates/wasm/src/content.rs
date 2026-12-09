@@ -1,4 +1,4 @@
-use rchat_content::{expiry::UploadExpiry, hooks, links, mentions, polls, reactions};
+use rchat_content::{expiry::UploadExpiry, hooks, links, mentions, polls, reactions, spoilers};
 use wasm_bindgen::prelude::*;
 
 // Use the platform URL parser on both sides. The browser already provides the URL standard's
@@ -24,6 +24,21 @@ use links::normalize;
 #[wasm_bindgen]
 pub fn content_preview_links(text: &str, max: usize) -> String {
     serde_json::to_string(&links::preview_links(text, max, normalize)).expect("preview links")
+}
+
+/// Spoilers of `text`, each with its start and end counted in UTF-16 code units, the way
+/// JavaScript indexes a string. `cut` marks an excerpt, where an unclosed `||` at the end hides
+/// the rest.
+#[wasm_bindgen]
+pub fn content_spoiler_spans(text: &str, cut: bool) -> String {
+    let units = |byte: usize| text[..byte].encode_utf16().count();
+    let spans: Vec<serde_json::Value> = spoilers::spans(text, cut)
+        .into_iter()
+        .map(|spoilers::Span { start, end, closed }| {
+            serde_json::json!({ "start": units(start), "end": units(end), "closed": closed })
+        })
+        .collect();
+    serde_json::to_string(&spans).expect("spoiler spans")
 }
 
 #[wasm_bindgen]
@@ -187,4 +202,31 @@ pub fn content_poll_tally(rules: &str, options: &str, ballots: &str) -> String {
 #[wasm_bindgen]
 pub fn content_poll_results_visible(setting: &str, closed: bool, voted: bool) -> bool {
     polls::ShowResults::parse(setting).is_some_and(|r| polls::results_visible(r, closed, voted))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::content_spoiler_spans;
+    use serde_json::{Value, json};
+
+    fn spans(text: &str, cut: bool) -> Value {
+        serde_json::from_str(&content_spoiler_spans(text, cut)).expect("spans are JSON")
+    }
+
+    #[test]
+    fn spoiler_spans_count_utf16_units() {
+        assert_eq!(
+            spans("a ||b|| c", false),
+            json!([{ "start": 2, "end": 7, "closed": true }])
+        );
+        assert_eq!(
+            spans("\u{1F600}||b||", false),
+            json!([{ "start": 2, "end": 7, "closed": true }])
+        );
+        assert_eq!(
+            spans("\u{e9} ||b", true),
+            json!([{ "start": 2, "end": 5, "closed": false }])
+        );
+        assert_eq!(spans("plain", false), json!([]));
+    }
 }

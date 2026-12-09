@@ -1,9 +1,9 @@
 import { defineSetting, fieldCodec } from './settings'
-import { choice } from './schema'
+import { arr, bool, choice, int, jsonOr, obj } from './schema'
+import { sharedRules } from './perms'
 // `||spoilers||` in message markdown. One reader for everything: the message view, every
-// preview (replies, forwards, link cards, search, toasts) and, ported to Rust with the same
-// fixture (`__tests__/fixtures/spoilers.json`), the server's link preview fetcher
-// (`apps/server/src/spoilers.rs`). Rules:
+// preview (replies, forwards, link cards, search, toasts) and the server's link preview fetcher
+// read them with the shared rules (`crates/content`). Rules:
 // - `||` opens and the next `||` closes; an empty pair (`||||`) and an unclosed `||` are text.
 // - Code is never a spoiler marker: fenced and indented code blocks and inline code. Inline code
 //   may sit inside a spoiler.
@@ -23,131 +23,12 @@ export interface SpoilerPart {
   spoiler: boolean
 }
 
-const FENCE = /^(?: {0,3}>)* {0,3}(`{3,}|~{3,})(.*)$/
-const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:\s|$)/
-const BREAK = /^[\s>]*$/
-const PUNCT = /[!-/:-@[-`{-~]/
-
-interface Run {
-  start: number
-  end: number
-}
-
-// Stretches of text between blank lines and code blocks, as [start, end) indices.
-const textRuns = (text: string): Run[] => {
-  const runs: Run[] = []
-  let fence: string | null = null
-  let indented = false
-  let list = false
-  let blank = true
-  let run: Run | null = null
-  let at = 0
-  const stop = () => {
-    if (run) runs.push(run)
-    run = null
-  }
-  for (const line of text.split('\n')) {
-    const from = at
-    at += line.length + 1
-    const open = line.match(FENCE)
-    if (fence !== null) {
-      const [, marks = '', rest = ''] = open ?? []
-      if (marks[0] === fence[0] && marks.length >= fence.length && !rest.trim()) {
-        fence = null
-        blank = true
-      }
-      continue
-    }
-    if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
-      stop()
-      fence = open[1]
-      indented = false
-      continue
-    }
-    if (BREAK.test(line)) {
-      stop()
-      blank = true
-      continue
-    }
-    const deep = /^(?: {4}|\t)/.test(line)
-    const code: boolean = deep && !list && (blank || indented)
-    if (!deep) list = LIST_ITEM.test(line) || (list && !blank)
-    indented = code
-    blank = false
-    if (code) {
-      stop()
-      continue
-    }
-    if (run) run.end = from + line.length
-    else run = { start: from, end: from + line.length }
-  }
-  stop()
-  return runs
-}
-
-const ticks = (text: string, at: number, end: number) => {
-  let n = 0
-  while (at + n < end && text[at + n] === '`') n += 1
-  return n
-}
-
-// The `||` markers of one run, outside inline code and escapes.
-const markers = (text: string, { start, end }: Run): number[] => {
-  const out: number[] = []
-  let i = start
-  while (i < end) {
-    const c = text[i]
-    if (c === '\\' && i + 1 < end && PUNCT.test(text[i + 1])) {
-      i += 2
-    } else if (c === '`') {
-      const n = ticks(text, i, end)
-      let j = i + n
-      let close = -1
-      while (j < end) {
-        if (text[j] !== '`') {
-          j += 1
-          continue
-        }
-        const m = ticks(text, j, end)
-        if (m === n) {
-          close = j
-          break
-        }
-        j += m
-      }
-      i = close === -1 ? i + n : close + n
-    } else if (c === '|' && text[i + 1] === '|' && i + 1 < end) {
-      out.push(i)
-      i += 2
-    } else {
-      i += 1
-    }
-  }
-  return out
-}
+const spanRows = arr(obj({ start: int(), end: int(), closed: bool }))
 
 // Spoilers of `text`. `cut`: the text is an excerpt, so an unclosed `||` at the end hides the
-// rest (the spoiler went on past the cut).
-export const spoilerSpans = (text: string, cut = false): SpoilerSpan[] => {
-  if (!text.includes('||')) return []
-  const spans: SpoilerSpan[] = []
-  const runs = textRuns(text)
-  runs.forEach((run, r) => {
-    const marks = markers(text, run)
-    let open: number | null = null
-    for (const at of marks) {
-      if (open === null) open = at
-      else if (at === open + 2) open = at
-      else {
-        spans.push({ start: open, end: at + 2, closed: true })
-        open = null
-      }
-    }
-    if (open !== null && cut && r === runs.length - 1)
-      spans.push({ start: open, end: text.length, closed: false })
-  })
-  return spans
-}
+// rest (the spoiler went on past the cut). The reader is the shared one (`crates/content`).
+export const spoilerSpans = (text: string, cut = false): SpoilerSpan[] =>
+  text.includes('||') ? jsonOr(sharedRules().content_spoiler_spans(text, cut), spanRows, []) : []
 
 // `text` split into spoiler and plain parts, markers removed.
 export const spoilerParts = (text: string, cut = false): SpoilerPart[] => {

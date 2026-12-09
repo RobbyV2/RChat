@@ -169,6 +169,7 @@ export interface PermsModule {
   ): string
   content_group_addresses(groups: string, online: boolean, mine: string): string
   content_mask_code(text: string): string
+  content_spoiler_spans(text: string, cut: boolean): string
   content_mention_candidates(text: string): string
   content_poll_runoff(options: string, ballots: string): string
   content_poll_prepare(request: string, posted: number): string

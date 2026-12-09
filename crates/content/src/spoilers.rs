@@ -1,5 +1,5 @@
-//! `||spoilers||` in message markdown, read exactly like the web client
-//! (`apps/web/app/lib/spoilers.ts`); both test suites check the same fixture. `||` opens and
+//! `||spoilers||` in message markdown, for the server and, through the rules module, the web
+//! client. `||` opens and
 //! the next `||` closes; an empty pair and an unclosed `||` are text; code (fenced, indented and
 //! inline) never holds markers; `\|` is a literal pipe; a spoiler may span lines but never a
 //! blank line or a code block.
