@@ -6454,11 +6454,11 @@ async fn upgraded_kept_db(db: &Db) {
         (hooks, 5),
     ] {
         assert!(
-            check_budget(db, charge, 1, used + 1).await.is_ok(),
+            check_budget(db, charge, 1, used + 1, now()).await.is_ok(),
             "{charge:?}: files kept past a day no longer count against the uploader"
         );
         assert!(
-            check_budget(db, charge, 2, used + 1).await.is_err(),
+            check_budget(db, charge, 2, used + 1, now()).await.is_err(),
             "{charge:?}: files in their first day still count"
         );
     }

@@ -908,6 +908,7 @@ pub(crate) async fn check_budget(
     charge: Charge<'_>,
     adding: u64,
     budget: u64,
+    at: i64,
 ) -> Result<(), ApiError> {
     if budget == 0 {
         return Ok(());
@@ -917,7 +918,7 @@ pub(crate) async fn check_budget(
         checks.push((files::Counted::Hooks, server));
     }
     for (counted, key) in checks {
-        let used = files::used(db, counted, key, now(), MEDIA_TTL_SECS).await?;
+        let used = files::used(db, counted, key, at, MEDIA_TTL_SECS).await?;
         if (used.max(0) as u64).saturating_add(adding) > budget {
             return Err(over_budget(budget, charge));
         }
@@ -1197,7 +1198,14 @@ pub(crate) async fn upload_media(
             ));
         }
     };
-    check_budget(&state.db, Charge::own(&user.username), 1, budget()).await?;
+    check_budget(
+        &state.db,
+        Charge::own(&user.username),
+        1,
+        budget(),
+        state.clock.unix(),
+    )
+    .await?;
     let slot = reading_slot(&state.db, &user.username)?;
     let body = state.limits.upload_body_bytes();
     let held = reserve(slot, declared_length(&headers), body, true).await?;
@@ -1287,7 +1295,7 @@ pub(crate) async fn save_within(
     let filename = &clean_filename(filename);
     let mime = &clean_mime(mime);
     // A cheap early refusal before the S3 write; `store_within` makes the binding check.
-    check_budget(&state.db, charge, data.len() as u64, budget).await?;
+    check_budget(&state.db, charge, data.len() as u64, budget, state.clock.unix()).await?;
     let id = fresh_id(&state.db).await?;
     let uploaded_at = state.clock.unix();
     let placeholder = placeholder_of(data).await;
@@ -2505,11 +2513,11 @@ mod tests {
         .expect("store");
         let budget = 4 * mib as u64;
         assert!(
-            check_budget(db, Charge::own("alice"), mib as u64, budget)
+            check_budget(db, Charge::own("alice"), mib as u64, budget, state.clock.unix())
                 .await
                 .is_ok()
         );
-        let refused = check_budget(db, Charge::own("alice"), mib as u64 + 1, budget).await;
+        let refused = check_budget(db, Charge::own("alice"), mib as u64 + 1, budget, state.clock.unix()).await;
         match refused {
             Err(ApiError(code, msg, _)) => {
                 assert_eq!(code, StatusCode::TOO_MANY_REQUESTS);
@@ -2522,7 +2530,7 @@ mod tests {
             Ok(()) => panic!("crossing the budget is refused"),
         }
         assert!(
-            check_budget(db, Charge::own("alice"), u64::MAX, 0)
+            check_budget(db, Charge::own("alice"), u64::MAX, 0, state.clock.unix())
                 .await
                 .is_ok(),
             "0 = no limit"
@@ -2533,7 +2541,7 @@ mod tests {
             .await
             .expect("age");
         assert!(
-            check_budget(db, Charge::own("alice"), budget, budget)
+            check_budget(db, Charge::own("alice"), budget, budget, state.clock.unix())
                 .await
                 .is_ok(),
             "space frees up once files are a day old"
@@ -3685,7 +3693,7 @@ mod tests {
             "the owner's own uploads share the budget"
         );
         assert!(refused(
-            check_budget(&state.db, hook("alice", "s3"), 6 * kib, budget)
+            check_budget(&state.db, hook("alice", "s3"), 6 * kib, budget, state.clock.unix())
                 .await
                 .map(|_| (String::new(), 0))
         ));

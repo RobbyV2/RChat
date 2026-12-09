@@ -1169,7 +1169,11 @@ async fn creator_may_group(db: &Db, hook: &Hook) -> Result<bool, ApiError> {
 /// Who a webhook's upload is charged to: its owner, and its server's webhooks together.
 /// Refused before anything is read when uploads are off, the webhook has no owner, or the
 /// budget is already used up.
-async fn upload_charge<'a>(db: &Db, hook: &'a Hook) -> Result<media::Charge<'a>, ApiError> {
+async fn upload_charge<'a>(
+    db: &Db,
+    hook: &'a Hook,
+    at: i64,
+) -> Result<media::Charge<'a>, ApiError> {
     if !Settings::cached(db).await.asset_uploads {
         return Err(ApiError::off_site(
             StatusCode::FORBIDDEN,
@@ -1187,7 +1191,7 @@ async fn upload_charge<'a>(db: &Db, hook: &'a Hook) -> Result<media::Charge<'a>,
         account: owner,
         hooks_of: Some(&hook.server),
     };
-    media::check_budget(db, charge, 1, media::budget()).await?;
+    media::check_budget(db, charge, 1, media::budget(), at).await?;
     Ok(charge)
 }
 
@@ -1213,7 +1217,7 @@ async fn read_execute(
     }
     let file_only = declared.is_some_and(|n| n > EXECUTE_FORM_MAX as u64);
     let room = async {
-        let charge = upload_charge(&state.db, hook).await?;
+        let charge = upload_charge(&state.db, hook, state.clock.unix()).await?;
         let slot = media::reading_slot(&state.db, charge.account)?;
         let body = state.limits.upload_body_bytes();
         media::reserve(slot, declared, body, file_only).await
@@ -1441,7 +1445,7 @@ async fn post(
                 ));
             };
             settings.check_profanity(ProfanityTarget::FileNames, &filename)?;
-            let charge = upload_charge(db, hook).await?;
+            let charge = upload_charge(db, hook, state.clock.unix()).await?;
             let place = media::sealed::Place::Channel(hook.channel_id);
             let key = media::sealed::place_key(db, place).await?;
             let stored = media::stored::Details::Remove.stored(data).await?;
