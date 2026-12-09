@@ -1,4 +1,4 @@
-import { readLocal, writeLocal } from '../../instances'
+import { defineSetting } from '../../settings'
 import {
   addToFolder,
   emptyLayout,
@@ -28,25 +28,28 @@ import type { IdentityScope, P2pParts } from './scope'
 // shape, only its server list used). { v: 2, servers, ... } as nav_layout parses it.
 export const p2pLayoutKey = (username: string) => `rchat_p2p_layout:${username}`
 
+const layoutSetting = defineSetting<Layout, [string]>({
+  scope: 'account',
+  key: p2pLayoutKey,
+  decode: parseLayout,
+  encode: layout => JSON.stringify(layout),
+})
+
 export function createRailPart(parts: Pick<P2pParts, 'store'>, scope: IdentityScope) {
   const state = parts.store
   const { useP2p } = state
 
   const readLayout = (username: string | null) => {
     if (!username) return state.initial.layout
-    try {
-      const layout = parseLayout(readLocal(scope.scoped(p2pLayoutKey(username))))
-      return layout === emptyLayout ? state.initial.layout : layout
-    } catch {
-      return state.initial.layout
-    }
+    const layout = layoutSetting.read(scope, username)
+    return layout === emptyLayout ? state.initial.layout : layout
   }
 
   const saveLayout = (layout: Layout) => {
     const user = useP2p.getState().account
     if (!scope.current(user ?? undefined)) return
     useP2p.setState({ layout })
-    if (user) writeLocal(scope.scoped(p2pLayoutKey(user)), JSON.stringify(layout))
+    if (user) layoutSetting.write(scope, layout, user)
   }
 
   const railRooms = () => Object.keys(useP2p.getState().servers).sort()

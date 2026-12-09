@@ -2,7 +2,7 @@ import { sha256 } from '../crypto/hash'
 import { ask, sendTo } from '../asks'
 import type { AccountSession } from '../client/session'
 import { peerStorage } from '../client/keys'
-import { readLocal, writeLocal } from '../instances'
+import { defineSetting } from '../settings'
 import { time } from '../platform/time'
 import { int, jsonOr, lit, obj, record, str } from '../schema'
 import type { P2pApp } from './app/runtime'
@@ -30,6 +30,13 @@ type Puts = Record<string, { at: number; h: string }>
 export const parsePuts = (raw: string | null): Puts =>
   raw === null ? {} : jsonOr(raw, PUTS, { v: 1 as const, rooms: {} }).rooms
 
+const putsSetting = defineSetting<Puts, [string]>({
+  scope: 'account',
+  key: listingsKey,
+  decode: parsePuts,
+  encode: rooms => JSON.stringify({ v: 1, rooms }),
+})
+
 const hashOf = (l: SignedListing) =>
   b64u(sha256(utf8(JSON.stringify([l.ik, l.name, l.about, l.by, l.mode, l.peers])))).slice(0, 22)
 
@@ -40,7 +47,7 @@ export const due = (had: { at: number; h: string } | undefined, h: string, now: 
 export const startP2pListings = (account: AccountSession, app: P2pApp) => {
   const username = account.store.getState().me?.username
   if (!username) return () => {}
-  const key = peerStorage(account.conn, username, app.localId).scoped(listingsKey(username))
+  const place = peerStorage(account.conn, username, app.localId)
   let stopped = false
   let running: Promise<void> | null = null
   let again = false
@@ -56,11 +63,11 @@ export const startP2pListings = (account: AccountSession, app: P2pApp) => {
       s.settings.server_search !== false
     )
   }
-  const save = (puts: Puts) => writeLocal(key, JSON.stringify({ v: 1, rooms: puts }))
+  const save = (puts: Puts) => putsSetting.write(place, puts, username)
   const pass = async () => {
     const st = app.useP2p.getState()
     if (!on() || !st.me || st.elsewhere) return
-    const puts = parsePuts(readLocal(key))
+    const puts = putsSetting.read(place, username)
     const now = time().now()
     const ts = Math.floor(now / 1000)
     const views = Object.entries(st.servers)

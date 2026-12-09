@@ -9,7 +9,7 @@ import { Row, Stack } from '../layout'
 import { QrScan } from '../p2p/qr_scan'
 import { QrCode } from '../share_controls'
 import { SignInLinks } from '../sso/sign_in_methods'
-import { Dialog, FieldError, fieldCls, DialogActions } from '../ui'
+import { Dialog, FieldError, fieldCls, DialogActions, DialogDone } from '../ui'
 import { VerifyPerson } from './verify_person'
 import { HoldSheet, IntroDialog } from './dm_lock'
 import { CallConsent } from './call_consent'
@@ -128,14 +128,9 @@ function Scan({ onClose }: { onClose: () => void }) {
     <Dialog title="Approve a device" onClose={onClose} layer="confirm">
       <Stack gap="lg">
         {done ? (
-          <>
-            <p role="status" className="text-sm text-on-surface">
-              {found?.label} can now read your encrypted messages.
-            </p>
-            <Row gap="sm" justify="end">
-              <Button onClick={onClose}>Done</Button>
-            </Row>
-          </>
+          <DialogDone onClose={onClose}>
+            {found?.label} can now read your encrypted messages.
+          </DialogDone>
         ) : found ? (
           <>
             <p className="text-sm text-on-surface">

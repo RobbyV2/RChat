@@ -45,9 +45,8 @@ import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
 import { markUnreadFrom, unreadHolds } from '../../mark_unread'
 import type { Cancel } from '../../clock'
-import { parseReplyMention, replyMentionKey, replyMentionValue } from '../../replies'
+import { replyMentionSetting } from '../../replies'
 import { replyPreference, startsMentioning, type ReplyPreference } from '../../reply_preference'
-import { readLocal, writeLocal } from '../../settings'
 
 export function createDmsPart(
   parts: Pick<P2pParts, 'store' | 'servers' | 'calls' | 'account' | 'attachments'>,
@@ -431,13 +430,13 @@ export function createDmsPart(
   }
 
   // Whether this identity's replies ping when their author asked for nothing: as it last chose.
-  const habitKey = () => {
+  const habitOwner = () => {
     const username = scope.owner.store.getState().me?.username
-    return username && scope.current(username) ? scope.scoped(replyMentionKey(username)) : null
+    return username && scope.current(username) ? username : null
   }
   const habit = () => {
-    const key = habitKey()
-    return key === null ? true : parseReplyMention(readLocal(key))
+    const username = habitOwner()
+    return username === null ? true : replyMentionSetting.read(scope, username)
   }
 
   // The message a draft key's place gets: `body`, a reply to `reply` (`quiet`: without its
@@ -890,9 +889,9 @@ export function createDmsPart(
       if (!cur || !m) return
       const mention = !cur.mention
       useP2p.setState({ replying: { ...cur, mention } })
-      const key = habitKey()
-      if (key !== null && askedBy(cur.room, m.sender) === null)
-        writeLocal(key, replyMentionValue(mention))
+      const username = habitOwner()
+      if (username !== null && askedBy(cur.room, m.sender) === null)
+        replyMentionSetting.write(scope, mention, username)
     },
 
     // What the author of the message being answered in `room` asked for.
