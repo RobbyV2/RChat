@@ -3,34 +3,16 @@
 
 import {
   ArrowRight,
-  Clock,
   Copy,
   Download,
-  ExternalLink,
-  EyeOff,
-  Flag,
   Forward,
-  Hash,
-  Lock,
-  LockOpen,
-  Mail,
-  Users,
-  Megaphone,
-  MessageSquareText,
   MessagesSquare,
-  Pencil,
   Pin,
-  PinOff,
   RefreshCw,
-  Reply,
-  Server,
   SquareCheck,
-  SquareCheckBig,
-  Trash2,
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { previewAction } from '../embed_links'
 import { identityScopeKey } from '../p2p/app/host'
 import { chatKey } from '../p2p/app/store'
 import { selectable } from '../selection'
@@ -66,10 +48,10 @@ import { displayHost, hostOf, manualRelays } from '../relays'
 import { plainLine } from '../replies'
 import { downloadName } from '../sniff'
 import { maskOf } from '../store'
-import { messageStampToken } from '../timestamps'
 import type { Message } from '../types'
 import { hidesIp } from './voice'
 import type { Action, ActionCtx, ArgChoice } from './types'
+import type { MessageAt } from './message_row'
 import { markedLabelsOf } from './ctx'
 import { identityActions } from './identity'
 import { unnamed, notAName, p2pName } from '../names'
@@ -295,10 +277,6 @@ export const peerChat = identityActions(identity => {
     ]
   }
 
-  // A message's row, or a pin line's.
-  const shownOf = ({ target }: ActionCtx) =>
-    target.kind === 'p2p_message' || target.kind === 'p2p_pin_line' ? target : null
-
   const pinLineOf = ({ target }: ActionCtx) => (target.kind === 'p2p_pin_line' ? target : null)
 
   const onMessage = { scope: 'p2p', targets: ['p2p_message'] } as const
@@ -319,25 +297,7 @@ export const peerChat = identityActions(identity => {
     if (!t?.p.guest || !room || !v || v.me !== 'join' || !viewCan(v, P.TimeoutMembers)) return null
     return { room, g: t.p.guest }
   }
-  const onShown = { scope: 'p2p', targets: ['p2p_message', 'p2p_pin_line'] } as const
   const onPinLine = { scope: 'p2p', targets: ['p2p_pin_line'] } as const
-
-  const publicationAction = (on: boolean): Action => ({
-    id: on ? 'p2p_message_publish' : 'p2p_message_unpublish',
-    title: on ? 'Publish' : 'Unpublish',
-    icon: Megaphone,
-    ...onMessage,
-    order: 135,
-    available: ctx => {
-      const t = rowOf(ctx)
-      return !!t?.chat.place?.ch && !!t.row.canPublish && (t.p.publishedAt === undefined) === on
-    },
-    run: ctx => {
-      const t = rowOf(ctx)
-      const source = t?.chat.place
-      if (t && source?.ch) publishIn(P2pRoom.open(identity(), source.room), source.ch, t.p.id, on)
-    },
-  })
 
   const pollOf = (ctx: ActionCtx) => {
     const t = rowOf(ctx)
@@ -349,92 +309,87 @@ export const peerChat = identityActions(identity => {
     const ops = peerPollOps(place, t.m, t.p.id)
     return { ops, m: t.m, poll: ops.at(Math.floor(ctx.acct.time.now() / 1000)) }
   }
-  const stateAction = (open: boolean): Action => ({
-    id: open ? 'p2p_poll_reopen' : 'p2p_poll_close',
-    title: open ? 'Reopen Poll' : 'Close Poll',
-    icon: open ? LockOpen : Lock,
-    ...onMessage,
-    order: 320,
-    available: ctx => {
-      const at = pollOf(ctx)
-      return (
-        !!at?.poll &&
-        at.ops.manage.get() &&
-        open === pollClosed(at.poll) &&
-        (!open || at.ops.reopen.get())
-      )
-    },
-    run: async ctx => {
-      const why = await pollOf(ctx)?.ops.setOpen(open)
-      if (why) identity().p2pHost.toast(why)
-    },
-  })
+  // The row of a P2P message for the menu both sides share.
+  const rowAt = (ctx: ActionCtx): MessageAt | null => {
+    const t = rowOf(ctx)
+    if (!t) return null
+    const app = identity()
+    const { p, m, row, chat } = t
+    const origin = originOf(ctx)
+    const source = chat.place
+    const reports = reportsIn(ctx)
+    const guest = guestIn(ctx)
+    const at = pollOf(ctx)
+    const poll = at?.poll
+    const toastWhy = (why: string | null | undefined) => {
+      if (why) app.p2pHost.toast(why)
+    }
+    const picking = pickingFor(ctx.acct, listScope(chat.draftKey))
+    return {
+      m,
+      row,
+      id: p.id,
+      text: messageActs(p, false, false).copy ? (p.fwd ? p.fwd.body : p.body) : null,
+      copies: true,
+      pinned: p.pinned !== null,
+      published: p.publishedAt !== undefined,
+      reply: () => app.p2pDm.startReply(chat.draftKey, p.id),
+      edit: () => app.p2pDm.startEdit(chat.draftKey, p.id),
+      setPreviewsHidden: hidden => void app.p2pDm.setPreviewsHidden(p.id, hidden),
+      openOriginal:
+        origin && (origin.pill.kind === 'open' || (origin.pill.kind === 'dm' && origin.pill.open))
+          ? () => void app.p2pOpenAt(origin.at.room, origin.at.ch, origin.ev)
+          : null,
+      openSource:
+        origin?.pill.kind === 'open' ? () => void app.p2pServer.open(origin.at.room) : null,
+      thread: () => void app.p2pThread.open(p.id),
+      publish: source?.ch
+        ? on => publishIn(P2pRoom.open(app, source.room), source.ch as string, p.id, on)
+        : null,
+      markUnread:
+        !p.thread && !p.system && !p.pending && !p.failed && !p.unavailable
+          ? () => void app.p2pDm.markUnread(p.id)
+          : null,
+      pin: on => void app.p2pDm.pin(p.id, on),
+      select:
+        !ctx.s.guest && picking.key(m) !== null && selectable(m, picking.canDelete(m))
+          ? () => ctx.acct.store.getState().startSelection(listScope(chat.draftKey), m)
+          : null,
+      remove: () => confirmDelete(p.id, undefined, ctx.acct),
+      report: reports
+        ? () =>
+            openReport(P2pRoom.open(app, reports.room), {
+              kind: 'message',
+              id: reports.id,
+              channel: reports.ch,
+            })
+        : null,
+      pauseGuest: guest
+        ? () => void app.p2pServer.pauseGuest(guest.room, guest.g).then(toastWhy)
+        : null,
+      poll: {
+        voters:
+          at && votersShown(poll)
+            ? () =>
+                ctx.acct.store
+                  .getState()
+                  .openDialog({ kind: 'poll_voters', message: at.m, source: at.ops })
+            : null,
+        close:
+          at && poll && at.ops.manage.get() && !pollClosed(poll)
+            ? () => void at.ops.setOpen(false).then(toastWhy)
+            : null,
+        reopen:
+          at && poll && at.ops.manage.get() && pollClosed(poll) && at.ops.reopen.get()
+            ? () => void at.ops.setOpen(true).then(toastWhy)
+            : null,
+      },
+    }
+  }
 
   const messageActions: Action[] = [
     {
-      id: 'p2p_poll_voters',
-      title: 'View Votes',
-      ...onMessage,
-      icon: Users,
-      order: 310,
-      available: ctx => votersShown(pollOf(ctx)?.poll),
-      run: ctx => {
-        const at = pollOf(ctx)
-        if (at && votersShown(at.poll))
-          ctx.acct.store
-            .getState()
-            .openDialog({ kind: 'poll_voters', message: at.m, source: at.ops })
-      },
-    },
-    stateAction(false),
-    stateAction(true),
-    {
-      id: 'p2p_message_reply',
-      title: 'Reply',
-      icon: Reply,
-      ...onMessage,
-      order: 100,
-      available: ctx => !!rowOf(ctx)?.row.canReply,
-      run: ctx => {
-        const t = rowOf(ctx)
-        if (t) identity().p2pDm.startReply(t.chat.draftKey, t.p.id)
-      },
-    },
-    {
-      id: 'p2p_message_edit',
-      title: 'Edit Message',
-      label: ctx => unnamed(rowOf(ctx)?.row.canEditAlt ? 'Edit Image Description' : 'Edit Message'),
-      icon: Pencil,
-      ...onMessage,
-      order: 110,
-      available: ctx => {
-        const row = rowOf(ctx)?.row
-        return !!row && (row.canEdit || !!row.canEditAlt)
-      },
-      run: ctx => {
-        const t = rowOf(ctx)
-        if (t) identity().p2pDm.startEdit(t.chat.draftKey, t.p.id)
-      },
-    },
-    {
-      id: 'p2p_message_previews',
-      title: 'Remove Embeds',
-      label: ctx => unnamed(rowOf(ctx)?.m.embeds_hidden ? 'Show Embeds' : 'Remove Embeds'),
-      icon: EyeOff,
-      ...onMessage,
-      order: 115,
-      available: ctx => {
-        const t = rowOf(ctx)
-        return (
-          !!t && !!previewAction(t.m, !!t.row.canTrim, t.row.canRestorePreviews ?? t.row.canEdit)
-        )
-      },
-      run: ctx => {
-        const t = rowOf(ctx)
-        if (t) void identity().p2pDm.setPreviewsHidden(t.p.id, !t.m.embeds_hidden)
-      },
-    },
-    {
+      // Forwarding names a contact to send to, or copies for a later Send.
       id: 'p2p_message_forward',
       title: 'Forward',
       icon: Forward,
@@ -457,165 +412,6 @@ export const peerChat = identityActions(identity => {
             () => ctx.acct.store.getState().forwardClip === clip
           )
         } else void forwardTo(to, t.p, author, ctx.acct, t.chat.draftKey)
-      },
-    },
-    {
-      id: 'p2p_message_open_original',
-      title: 'Open original message',
-      icon: ExternalLink,
-      ...onMessage,
-      order: 125,
-      available: ctx => {
-        const pill = originOf(ctx)?.pill
-        return pill?.kind === 'open' || (pill?.kind === 'dm' && pill.open)
-      },
-      run: ctx => {
-        const o = originOf(ctx)
-        if (o) void identity().p2pOpenAt(o.at.room, o.at.ch, o.ev)
-      },
-    },
-    {
-      id: 'p2p_message_open_source_room',
-      title: 'Open server',
-      icon: Server,
-      ...onMessage,
-      order: 126,
-      available: ctx => originOf(ctx)?.pill.kind === 'open',
-      run: ctx => {
-        const o = originOf(ctx)
-        if (o?.pill.kind === 'open') void identity().p2pServer.open(o.at.room)
-      },
-    },
-    {
-      id: 'p2p_message_thread',
-      title: 'Open thread',
-      label: ctx => notAName(rowOf(ctx)?.row.thread ?? 'Open thread'),
-      icon: MessageSquareText,
-      ...onMessage,
-      order: 130,
-      available: ctx => !!rowOf(ctx)?.row.thread,
-      run: ctx => {
-        const t = rowOf(ctx)
-        if (t) void identity().p2pThread.open(t.p.id)
-      },
-    },
-    publicationAction(true),
-    publicationAction(false),
-    {
-      id: 'p2p_message_mark_unread',
-      title: 'Mark Unread',
-      icon: Mail,
-      ...onMessage,
-      order: 290,
-      available: ctx => {
-        const t = rowOf(ctx)
-        return !!t && !t.p.thread && !t.p.system && !t.p.pending && !t.p.failed && !t.p.unavailable
-      },
-      run: ctx => {
-        const t = rowOf(ctx)
-        if (t) void identity().p2pDm.markUnread(t.p.id)
-      },
-    },
-    {
-      id: 'p2p_message_pin',
-      title: 'Pin Message',
-      icon: Pin,
-      ...onMessage,
-      order: 300,
-      available: ctx => {
-        const t = rowOf(ctx)
-        return !!t && t.row.canPin && t.p.pinned === null
-      },
-      run: ctx => {
-        const t = rowOf(ctx)
-        if (t) void identity().p2pDm.pin(t.p.id, true)
-      },
-    },
-    {
-      id: 'p2p_message_unpin',
-      title: 'Unpin Message',
-      icon: PinOff,
-      ...onMessage,
-      order: 300,
-      available: ctx => {
-        const t = rowOf(ctx)
-        return !!t && t.row.canPin && t.p.pinned !== null
-      },
-      run: ctx => {
-        const t = rowOf(ctx)
-        if (t) void identity().p2pDm.pin(t.p.id, false)
-      },
-    },
-    {
-      id: 'p2p_message_select',
-      title: 'Select Message',
-      icon: SquareCheckBig,
-      ...onMessage,
-      order: 500,
-      available: ctx => {
-        const t = rowOf(ctx)
-        if (!t || ctx.s.guest) return false
-        const list = pickingFor(ctx.acct, listScope(t.chat.draftKey))
-        return list.key(t.m) !== null && selectable(t.m, list.canDelete(t.m))
-      },
-      run: ctx => {
-        const t = rowOf(ctx)
-        if (t) ctx.acct.store.getState().startSelection(listScope(t.chat.draftKey), t.m)
-      },
-    },
-    {
-      id: 'p2p_message_delete',
-      title: 'Delete Message',
-      icon: Trash2,
-      danger: true,
-      ...onMessage,
-      order: 510,
-      available: ctx => !!rowOf(ctx)?.row.canDelete,
-      run: ctx => {
-        const t = rowOf(ctx)
-        if (t) confirmDelete(t.p.id, undefined, ctx.acct)
-      },
-    },
-    {
-      id: 'p2p_message_pause_guest',
-      title: 'Pause guest posting',
-      icon: Clock,
-      danger: true,
-      ...onMessage,
-      order: 515,
-      available: ctx => guestIn(ctx) !== null,
-      run: ctx => {
-        const at = guestIn(ctx)
-        if (!at) return
-        ctx.acct.store.getState().askConfirm({
-          title: 'Pause guest posting?',
-          body: 'Stops this guest and new guest sessions from their address from posting here for 10 minutes.',
-          confirm: 'Pause posting',
-          action: () => {
-            void identity()
-              .p2pServer.pauseGuest(at.room, at.g)
-              .then(why => {
-                if (why) identity().p2pHost.toast(why)
-              })
-          },
-        })
-      },
-    },
-    {
-      id: 'p2p_message_report',
-      title: 'Report Message',
-      icon: Flag,
-      ...onMessage,
-      order: 520,
-      available: ctx => reportsIn(ctx) !== null,
-      run: ctx => {
-        const at = reportsIn(ctx)
-        if (at)
-          openReport(P2pRoom.open(identity(), at.room), {
-            kind: 'message',
-            id: at.id,
-            channel: at.ch,
-          })
       },
     },
     {
@@ -661,45 +457,6 @@ export const peerChat = identityActions(identity => {
       run: (ctx, { file }) => {
         const f = filesOf(ctx).find(x => x.h === file)
         if (f && !f.disabled) f.run()
-      },
-    },
-    {
-      id: 'p2p_message_copy_text',
-      title: 'Copy Text',
-      icon: Copy,
-      ...onMessage,
-      order: 800,
-      available: ctx => {
-        const t = rowOf(ctx)
-        return !!t && messageActs(t.p, false, false).copy
-      },
-      run: ctx => {
-        const t = rowOf(ctx)
-        if (t) void copyText(t.p.fwd ? t.p.fwd.body : t.p.body)
-      },
-    },
-    {
-      id: 'p2p_message_copy_timestamp',
-      title: 'Copy Timestamp',
-      icon: Clock,
-      ...onShown,
-      order: 810,
-      available: ctx => shownOf(ctx) !== null,
-      run: ctx => {
-        const t = shownOf(ctx)
-        if (t) void copyText(messageStampToken(t.m.created_at))
-      },
-    },
-    {
-      id: 'p2p_message_copy_id',
-      title: 'Copy Message ID',
-      icon: Hash,
-      ...onShown,
-      order: 820,
-      available: ctx => shownOf(ctx) !== null,
-      run: ctx => {
-        const t = shownOf(ctx)
-        if (t) void copyText(t.p.id)
       },
     },
   ]
@@ -853,6 +610,7 @@ export const peerChat = identityActions(identity => {
     clipForP2p,
     forwardTo,
     startDownload,
+    rowAt,
   }
 })
 export const p2pChatActions = peerChat.actions

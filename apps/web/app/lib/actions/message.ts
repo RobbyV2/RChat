@@ -65,6 +65,8 @@ import { HostedDm, HostedServer, P2pRoom } from '../place/place'
 import type { ReportPlace } from '../place/reports'
 import { signedIn } from './global'
 import type { Action, ActionCtx } from './types'
+import type { MessageAt } from './message_row'
+import { peerChat } from './p2p_chat'
 import { unnamed } from '../names'
 
 // The author, or in a channel someone with Manage messages, may close and reopen. Nobody while
@@ -128,19 +130,294 @@ const reportPlace = (ctx: ActionCtx, m: Message): ReportPlace | null => {
   return HostedDm.open(ctx.acct, m.dm_id)
 }
 
-const publicationAction = (on: boolean): Action => ({
-  id: on ? 'message_publish' : 'message_unpublish',
-  title: on ? 'Publish' : 'Unpublish',
-  icon: Megaphone,
-  ...message,
-  order: 135,
-  available: ctx => !!flags(ctx)?.canPublish && (ctx.message?.published_at == null) === on,
-  run: withMessage((m, _list, ctx) => {
-    const server = messageServer(ctx.s, m)
-    if (server !== null && m.channel_id !== null)
-      publishIn(HostedServer.open(ctx.acct, server), String(m.channel_id), String(m.id), on)
-  }),
+// A hosted message's row for the menu both sides share.
+const hostedAt = (ctx: ActionCtx): MessageAt | null => {
+  const at = onMessage(ctx)
+  if (!at) return null
+  const { s, acct } = ctx
+  const { m, list } = at
+  const store = () => acct.store.getState()
+  const row = messageFlags(s, m, list)
+  const notice = isNotice(m)
+  const pill = originOf(ctx)
+  const server = messageServer(s, m)
+  const sealed = m.e2ee ? sealedPollOf(s, m) : undefined
+  const sealedNow = sealed ? pollAtTime(sealed, nowSec(ctx)) : undefined
+  const text = (m.e2ee ? sealedTextOf(s, m) : m.content) ?? ''
+  const report = reportPlace(ctx, m)
+  const guest =
+    signedIn(s) &&
+    isGuestName(m.author.username) &&
+    server !== null &&
+    hasPerm(myPerms(s, server), Perm.TimeoutMembers)
+  const failed = acct.lifetime.inSession((e: Error) => store().setError(e.message))
+  return {
+    m,
+    row,
+    id: String(m.id),
+    text: copiesAll(ctx) && text.trim() ? text : null,
+    copies: copiesAll(ctx),
+    pinned: !!m.pinned_at,
+    published: m.published_at != null,
+    reply: () => store().startReply(list, m),
+    edit: () => store().startEdit(list, m),
+    setPreviewsHidden: hidden => void store().setPreviewsHidden(m.id, hidden),
+    openOriginal:
+      pill?.kind === 'open' || (pill?.kind === 'dm' && pill.open)
+        ? () => void store().openForward(m)
+        : null,
+    openSource: pill?.kind === 'open' ? () => void store().openServer(pill.server.key) : null,
+    thread: () => void store().openThread(m),
+    publish:
+      server !== null && m.channel_id !== null
+        ? on =>
+            publishIn(HostedServer.open(acct, server), String(m.channel_id), String(m.id), on)
+        : null,
+    markUnread:
+      !!s.me && !s.guest && !m.thread_root_id && /^[cd]\d+$/.test(list) && !notice
+        ? () => store().markUnread(list, m)
+        : null,
+    pin: on => void (on ? store().pinMessage(m.id) : store().unpinMessage(m.id)),
+    select:
+      signedIn(s) && !threadRow(ctx)?.root && selectable(m, canDeleteIn(s, list, m))
+        ? () => store().startSelection(list, m)
+        : null,
+    remove: () => acct.store.menu.confirmDeleteMessage(m.id),
+    report: report
+      ? () =>
+          openReport(report, {
+            kind: 'message',
+            id: String(m.id),
+            channel: String(m.channel_id ?? m.dm_id),
+          })
+      : null,
+    pauseGuest: guest
+      ? () => void sendTo(acct, ask.pauseGuestPosting(m.id)).catch(failed)
+      : null,
+    poll: {
+      voters:
+        (sealedNow ? votersShown(sealedNow) : m.kind === 'poll' && votersShown(m.poll)) &&
+        (!!s.me || !!threadRow(ctx))
+          ? () =>
+              store().openDialog({
+                kind: 'poll_voters',
+                message: sealed ? { ...m, kind: 'poll', poll: sealed.poll } : m,
+                ...(sealed ? { source: sealedPollOps(acct, m) } : {}),
+              })
+          : null,
+      close: (
+        sealedNow
+          ? m.author.username === s.me?.username &&
+            s.e2ee.device?.state === 'active' &&
+            !sealedNow.closed
+          : !!m.poll && managesPoll(s, m) && !pollClosed(m.poll)
+      )
+        ? () => {
+            if (!m.e2ee) return void store().closePoll(m.id)
+            void store()
+              .e2eeAnnotate(m, { kind: 'poll_close' })
+              .catch((e: unknown) => store().setError(errorText(e)))
+          }
+        : null,
+      reopen:
+        !!m.poll && managesPoll(s, m) && pollClosed(m.poll) && pollOpenHere(s, m)
+          ? () => void store().reopenPoll(m.id)
+          : null,
+    },
+  }
+}
+
+// The row a message's menu is on, hosted or P2P.
+const rowAt = (ctx: ActionCtx): MessageAt | null =>
+  ctx.target.kind === 'p2p_message' && ctx.identity
+    ? peerChat.forIdentity(ctx.identity).rowAt(ctx)
+    : hostedAt(ctx)
+
+// A message's row or a P2P pin line: what its id and timestamp rows copy.
+const shownAt = (ctx: ActionCtx) => {
+  const t = ctx.target
+  if (t.kind === 'p2p_pin_line') return { id: t.p.id, at: t.m.created_at, copies: true }
+  const at = rowAt(ctx)
+  return at && { id: at.id, at: at.m.created_at, copies: at.copies }
+}
+
+const onRow = { scope: 'message', targets: ['message', 'p2p_message'] } as const
+const onShown = { scope: 'message', targets: ['message', 'p2p_message', 'p2p_pin_line'] } as const
+
+// One row of the menu: there while `pick` gives what it runs.
+const rowAction = (
+  head: Omit<Action, 'available' | 'run' | 'scope' | 'targets'>,
+  pick: (at: MessageAt) => (() => void) | null | false | undefined
+): Action => ({
+  ...onRow,
+  ...head,
+  available: ctx => {
+    const at = rowAt(ctx)
+    return !!at && !!pick(at)
+  },
+  run: ctx => {
+    const at = rowAt(ctx)
+    const run = at && pick(at)
+    if (run) run()
+  },
 })
+
+const sharedRows: Action[] = [
+  {
+    id: 'message_pause_guest',
+    title: 'Pause guest posting',
+    icon: Clock,
+    ...onRow,
+    order: 290,
+    danger: true,
+    args: [
+      {
+        kind: 'confirm',
+        title: 'Pause guest posting?',
+        body: () =>
+          'Stops this guest and new guest sessions from their address from posting here for 10 minutes.',
+        confirm: 'Pause posting',
+      },
+    ],
+    available: ctx => !!rowAt(ctx)?.pauseGuest,
+    run: ctx => rowAt(ctx)?.pauseGuest?.(),
+  },
+  rowAction(
+    {
+      id: 'message_edit',
+      title: 'Edit Message',
+      label: ctx => unnamed(rowAt(ctx)?.row.canEditAlt ? 'Edit Image Description' : 'Edit Message'),
+      icon: Pencil,
+      order: 100,
+    },
+    at => (at.row.canEdit || !!at.row.canEditAlt) && at.edit
+  ),
+  rowAction(
+    {
+      id: 'message_previews',
+      title: 'Remove Embeds',
+      label: ctx => unnamed(rowAt(ctx)?.m.embeds_hidden ? 'Show Embeds' : 'Remove Embeds'),
+      icon: EyeOff,
+      order: 105,
+    },
+    at =>
+      !!previewAction(at.m, !!at.row.canTrim, at.row.canRestorePreviews ?? at.row.canEdit) &&
+      (() => at.setPreviewsHidden(!at.m.embeds_hidden))
+  ),
+  rowAction(
+    { id: 'message_reply', title: 'Reply', icon: Reply, order: 110 },
+    at => at.row.canReply && at.reply
+  ),
+  rowAction(
+    {
+      id: 'message_open_original',
+      title: 'Open original message',
+      icon: ExternalLink,
+      order: 125,
+    },
+    at => at.openOriginal
+  ),
+  rowAction(
+    { id: 'message_open_source_server', title: 'Open server', icon: Server, order: 126 },
+    at => at.openSource
+  ),
+  rowAction(
+    {
+      id: 'message_thread',
+      title: 'Reply in thread',
+      label: ctx =>
+        unnamed(rowAt(ctx)?.row.thread === 'View thread' ? 'View thread' : 'Reply in thread'),
+      icon: MessageSquareText,
+      order: 130,
+    },
+    at => !!at.row.thread && at.thread
+  ),
+  ...[true, false].map(on =>
+    rowAction(
+      {
+        id: on ? 'message_publish' : 'message_unpublish',
+        title: on ? 'Publish' : 'Unpublish',
+        icon: Megaphone,
+        order: 135,
+      },
+      at => {
+        const { publish } = at
+        return !!at.row.canPublish && !at.published === on && !!publish && (() => publish(on))
+      }
+    )
+  ),
+  rowAction(
+    { id: 'message_mark_unread', title: 'Mark Unread', icon: Mail, order: 290 },
+    at => at.markUnread
+  ),
+  rowAction(
+    { id: 'message_pin', title: 'Pin Message', icon: Pin, order: 300 },
+    at => at.row.canPin && !at.pinned && (() => at.pin(true))
+  ),
+  rowAction(
+    { id: 'message_unpin', title: 'Unpin Message', icon: PinOff, order: 300 },
+    at => at.row.canPin && at.pinned && (() => at.pin(false))
+  ),
+  rowAction(
+    { id: 'poll_voters', title: 'View Votes', icon: Users, order: 310 },
+    at => at.poll.voters
+  ),
+  rowAction(
+    { id: 'poll_close', title: 'Close Poll', icon: Lock, order: 320 },
+    at => at.poll.close
+  ),
+  rowAction(
+    { id: 'poll_reopen', title: 'Reopen Poll', icon: LockOpen, order: 320 },
+    at => at.poll.reopen
+  ),
+  rowAction(
+    { id: 'message_select', title: 'Select Message', icon: SquareCheckBig, order: 500 },
+    at => at.select
+  ),
+  rowAction(
+    {
+      id: 'message_delete',
+      title: 'Delete Message',
+      icon: Trash2,
+      danger: true,
+      order: 510,
+      orderFor: ctx => (ctx.message && isNotice(ctx.message) ? 495 : 510),
+    },
+    at => at.row.canDelete && at.remove
+  ),
+  rowAction(
+    { id: 'message_report', title: 'Report Message', icon: Flag, order: 520 },
+    at => at.report
+  ),
+  rowAction({ id: 'message_copy_text', title: 'Copy Text', icon: Copy, order: 900 }, at => {
+    const { text } = at
+    return text !== null && (() => void copyText(text))
+  }),
+  {
+    id: 'message_copy_timestamp',
+    title: 'Copy Timestamp',
+    icon: Clock,
+    ...onShown,
+    order: 920,
+    available: ctx => !!shownAt(ctx)?.copies,
+    run: ctx => {
+      const at = shownAt(ctx)
+      if (at) void copyText(messageStampToken(at.at))
+    },
+  },
+  {
+    id: 'message_copy_id',
+    title: 'Copy Message ID',
+    icon: Hash,
+    ...onShown,
+    order: 930,
+    available: ctx => shownAt(ctx) !== null,
+    run: ctx => {
+      const at = shownAt(ctx)
+      if (at) void copyText(at.id)
+    },
+  },
+]
 
 function followed(ctx: ActionCtx) {
   const t = ctx.target
@@ -163,12 +440,11 @@ function followed(ctx: ActionCtx) {
       }
     : null
 }
-const unfollowSource = (id: string, target: 'message' | 'p2p_message'): Action => ({
-  id,
-  scope: target === 'message' ? 'message' : 'p2p',
+const unfollowSource: Action = {
+  id: 'message_unfollow_source',
+  ...onRow,
   title: 'Unfollow source channel',
   icon: Trash2,
-  targets: [target],
   available: ctx => {
     const at = followed(ctx)
     if (!at) return false
@@ -188,76 +464,12 @@ const unfollowSource = (id: string, target: 'message' | 'p2p_message'): Action =
         void f.remove(at.id).catch(e => ctx.acct.store.getState().showToast(errorText(e))),
     })
   },
-})
+}
 
 export const messageActions: Action[] = [
-  unfollowSource('message_unfollow_source', 'message'),
-  unfollowSource('p2p_message_unfollow_source', 'p2p_message'),
+  unfollowSource,
 
-  {
-    id: 'message_pause_guest',
-    title: 'Pause guest posting',
-    icon: Clock,
-    ...message,
-    order: 290,
-    danger: true,
-    available: ctx => {
-      const at = onMessage(ctx)
-      if (!at || !signedIn(ctx.s) || !isGuestName(at.m.author.username)) return false
-      const name = messageServer(ctx.s, at.m)
-      return name !== null && hasPerm(myPerms(ctx.s, name), Perm.TimeoutMembers)
-    },
-    run: withMessage((m, _list, ctx) =>
-      ctx.acct.store.getState().askConfirm({
-        title: 'Pause guest posting?',
-        body: 'Stops this guest and new guest sessions from their address from posting here for 10 minutes.',
-        confirm: 'Pause posting',
-        action: () => {
-          void sendTo(ctx.acct, ask.pauseGuestPosting(m.id)).catch(
-            ctx.acct.lifetime.inSession((e: Error) => ctx.acct.store.getState().setError(e.message))
-          )
-        },
-      })
-    ),
-  },
-  {
-    id: 'message_edit',
-    title: 'Edit Message',
-    label: ctx => unnamed(flags(ctx)?.canEditAlt ? 'Edit Image Description' : 'Edit Message'),
-    icon: Pencil,
-    ...message,
-    order: 100,
-    available: ctx => {
-      const row = flags(ctx)
-      return !!row && (row.canEdit || !!row.canEditAlt)
-    },
-    run: withMessage((m, list, ctx) => ctx.acct.store.getState().startEdit(list, m)),
-  },
-  {
-    id: 'message_previews',
-    title: 'Remove Embeds',
-    label: ctx => unnamed(onMessage(ctx)?.m.embeds_hidden ? 'Show Embeds' : 'Remove Embeds'),
-    icon: EyeOff,
-    ...message,
-    order: 105,
-    available: ctx => {
-      const at = onMessage(ctx)
-      const f = flags(ctx)
-      return !!at && !!f && !!previewAction(at.m, !!f.canTrim, f.canRestorePreviews ?? f.canEdit)
-    },
-    run: withMessage(
-      (m, _list, ctx) => void ctx.acct.store.getState().setPreviewsHidden(m.id, !m.embeds_hidden)
-    ),
-  },
-  {
-    id: 'message_reply',
-    title: 'Reply',
-    icon: Reply,
-    ...message,
-    order: 110,
-    available: ctx => !!flags(ctx)?.canReply,
-    run: withMessage((m, list, ctx) => ctx.acct.store.getState().startReply(list, m)),
-  },
+  ...sharedRows,
   {
     id: 'message_forward',
     title: 'Forward',
@@ -266,206 +478,6 @@ export const messageActions: Action[] = [
     order: 120,
     available: ctx => !!flags(ctx)?.canForward,
     run: withMessage((m, _list, ctx) => ctx.acct.store.getState().copyForward(m)),
-  },
-  {
-    id: 'message_open_original',
-    title: 'Open original message',
-    icon: ExternalLink,
-    ...message,
-    order: 125,
-    available: ctx => {
-      const pill = originOf(ctx)
-      return pill?.kind === 'open' || (pill?.kind === 'dm' && pill.open)
-    },
-    run: withMessage((m, _list, ctx) => void ctx.acct.store.getState().openForward(m)),
-  },
-  {
-    id: 'message_open_source_server',
-    title: 'Open server',
-    icon: Server,
-    ...message,
-    order: 126,
-    available: ctx => originOf(ctx)?.kind === 'open',
-    run: ctx => {
-      const pill = originOf(ctx)
-      if (pill?.kind === 'open') void ctx.acct.store.getState().openServer(pill.server.key)
-    },
-  },
-  {
-    id: 'message_thread',
-    title: 'Reply in thread',
-    label: ctx => unnamed(flags(ctx)?.thread === 'View thread' ? 'View thread' : 'Reply in thread'),
-    icon: MessageSquareText,
-    ...message,
-    order: 130,
-    available: ctx => !!flags(ctx)?.thread,
-    run: withMessage((m, _list, ctx) => void ctx.acct.store.getState().openThread(m)),
-  },
-  publicationAction(true),
-  publicationAction(false),
-  {
-    id: 'message_mark_unread',
-    title: 'Mark Unread',
-    icon: Mail,
-    ...message,
-    order: 290,
-    available: ctx => {
-      const at = onMessage(ctx)
-      return (
-        !!at &&
-        !!ctx.s.me &&
-        !ctx.s.guest &&
-        !at.m.thread_root_id &&
-        /^[cd]\d+$/.test(at.list) &&
-        !isNotice(at.m)
-      )
-    },
-    run: withMessage((m, list, ctx) => ctx.acct.store.getState().markUnread(list, m)),
-  },
-  {
-    id: 'message_pin',
-    title: 'Pin Message',
-    icon: Pin,
-    ...message,
-    order: 300,
-    available: ctx => !!flags(ctx)?.canPin && !ctx.message?.pinned_at,
-    run: withMessage((m, _list, ctx) => void ctx.acct.store.getState().pinMessage(m.id)),
-  },
-  {
-    id: 'message_unpin',
-    title: 'Unpin Message',
-    icon: PinOff,
-    ...message,
-    order: 300,
-    available: ctx => !!flags(ctx)?.canPin && !!ctx.message?.pinned_at,
-    run: withMessage((m, _list, ctx) => void ctx.acct.store.getState().unpinMessage(m.id)),
-  },
-  {
-    id: 'poll_voters',
-    title: 'View Votes',
-    icon: Users,
-    ...message,
-    order: 310,
-    available: ctx => {
-      const at = onMessage(ctx)
-      const sealed = at?.m.e2ee ? sealedPollOf(ctx.s, at.m) : undefined
-      return (
-        !!at &&
-        (sealed
-          ? votersShown(pollAtTime(sealed, nowSec(ctx)))
-          : at.m.kind === 'poll' && votersShown(at.m.poll)) &&
-        (!!ctx.s.me || !!threadRow(ctx))
-      )
-    },
-    run: withMessage((m, _list, ctx) => {
-      const sealed = m.e2ee ? sealedPollOf(ctx.s, m) : undefined
-      ctx.acct.store.getState().openDialog({
-        kind: 'poll_voters',
-        message: sealed ? { ...m, kind: 'poll', poll: sealed.poll } : m,
-        ...(sealed ? { source: sealedPollOps(ctx.acct, m) } : {}),
-      })
-    }),
-  },
-  {
-    id: 'poll_close',
-    title: 'Close Poll',
-    icon: Lock,
-    ...message,
-    order: 320,
-    available: ctx => {
-      const at = onMessage(ctx)
-      const sealed = at?.m.e2ee ? sealedPollOf(ctx.s, at.m) : undefined
-      if (at && sealed)
-        return (
-          at.m.author.username === ctx.s.me?.username &&
-          ctx.s.e2ee.device?.state === 'active' &&
-          !pollAtTime(sealed, nowSec(ctx)).closed
-        )
-      return !!at?.m.poll && managesPoll(ctx.s, at.m) && !pollClosed(at.m.poll)
-    },
-    run: withMessage((m, _list, ctx) => {
-      const s = ctx.acct.store.getState()
-      if (!m.e2ee) return void s.closePoll(m.id)
-      void s.e2eeAnnotate(m, { kind: 'poll_close' }).catch((e: unknown) => s.setError(errorText(e)))
-    }),
-  },
-  {
-    id: 'poll_reopen',
-    title: 'Reopen Poll',
-    icon: LockOpen,
-    ...message,
-    order: 320,
-    available: ctx => {
-      const at = onMessage(ctx)
-      return (
-        !!at?.m.poll &&
-        managesPoll(ctx.s, at.m) &&
-        pollClosed(at.m.poll) &&
-        pollOpenHere(ctx.s, at.m)
-      )
-    },
-    run: withMessage((m, _list, ctx) => void ctx.acct.store.getState().reopenPoll(m.id)),
-  },
-  {
-    id: 'message_select',
-    title: 'Select Message',
-    icon: SquareCheckBig,
-    ...message,
-    order: 500,
-    available: ctx => {
-      const at = onMessage(ctx)
-      return (
-        !!at &&
-        signedIn(ctx.s) &&
-        !threadRow(ctx)?.root &&
-        selectable(at.m, canDeleteIn(ctx.s, at.list, at.m))
-      )
-    },
-    run: withMessage((m, list, ctx) => ctx.acct.store.getState().startSelection(list, m)),
-  },
-  {
-    id: 'message_delete',
-    title: 'Delete Message',
-    icon: Trash2,
-    danger: true,
-    ...message,
-    order: 510,
-    orderFor: ctx => (ctx.message && isNotice(ctx.message) ? 495 : 510),
-    available: ctx => !!flags(ctx)?.canDelete,
-    run: withMessage((m, _list, ctx) => ctx.acct.store.menu.confirmDeleteMessage(m.id)),
-  },
-  {
-    id: 'message_report',
-    title: 'Report Message',
-    icon: Flag,
-    ...message,
-    order: 520,
-    available: ctx => {
-      const at = onMessage(ctx)
-      return !!at && reportPlace(ctx, at.m) !== null
-    },
-    run: withMessage((m, _list, ctx) => {
-      const place = reportPlace(ctx, m)
-      if (place)
-        openReport(place, {
-          kind: 'message',
-          id: String(m.id),
-          channel: String(m.channel_id ?? m.dm_id),
-        })
-    }),
-  },
-  {
-    id: 'message_copy_text',
-    title: 'Copy Text',
-    icon: Copy,
-    ...message,
-    order: 900,
-    available: ctx =>
-      copiesAll(ctx) &&
-      !!(ctx.message?.e2ee ? sealedTextOf(ctx.s, ctx.message) : ctx.message?.content)?.trim(),
-    run: withMessage(
-      (m, _list, ctx) => void copyText((m.e2ee ? sealedTextOf(ctx.s, m) : m.content) ?? '')
-    ),
   },
   {
     id: 'message_copy_link',
@@ -478,24 +490,6 @@ export const messageActions: Action[] = [
       const link = linkOf(ctx, m)
       if (link) void copyLinkedAddress(ctx, link)
     }),
-  },
-  {
-    id: 'message_copy_timestamp',
-    title: 'Copy Timestamp',
-    icon: Clock,
-    ...message,
-    order: 920,
-    available: copiesAll,
-    run: withMessage(m => void copyText(messageStampToken(m.created_at))),
-  },
-  {
-    id: 'message_copy_id',
-    title: 'Copy Message ID',
-    icon: Hash,
-    ...message,
-    order: 930,
-    available: ctx => onMessage(ctx) !== null,
-    run: withMessage(m => void copyText(String(m.id))),
   },
   {
     id: 'message_copy_webhook_id',

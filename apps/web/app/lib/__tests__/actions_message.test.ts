@@ -1656,3 +1656,32 @@ test('publishing is available on eligible announcement rows for their author and
   news(true)
   expect(labels(at(own))).not.toContain('Publish')
 })
+
+test('a P2P message menu is the hosted one, apart from the rows only P2P has', () => {
+  const onPeer = allActions().filter(a => a.targets?.includes('p2p_message'))
+  const own = onPeer.filter(a => !a.targets?.includes('message')).map(a => a.id)
+  for (const id of ['p2p_message_file', 'p2p_message_files', 'p2p_message_forward'])
+    expect(own).toContain(id)
+  expect(own.filter(id => /_(reply|edit|pin|unpin|delete|thread|copy_\w+)$/.test(id))).toEqual([])
+  const shared = onPeer.filter(a => a.targets?.includes('message')).map(a => a.id)
+  for (const id of [
+    'message_edit',
+    'message_reply',
+    'message_thread',
+    'message_pin',
+    'message_unpin',
+    'message_mark_unread',
+    'message_select',
+    'message_delete',
+    'message_report',
+    'message_pause_guest',
+    'message_copy_text',
+    'message_copy_link',
+    'message_copy_timestamp',
+    'message_copy_id',
+    'poll_voters',
+    'poll_close',
+    'poll_reopen',
+  ])
+    expect(shared).toContain(id)
+})

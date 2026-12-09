@@ -75,25 +75,14 @@ export interface RowActs {
 export type RowPress = 'pin' | 'unread' | 'copy'
 
 // The menu's action ids of each press: the first the menu offers runs.
-const HOSTED_PRESS: Record<RowPress, readonly string[]> = {
+const PRESS: Record<RowPress, readonly string[]> = {
   pin: ['message_pin', 'message_unpin'],
   unread: ['message_mark_unread'],
   copy: ['message_copy_text'],
 }
-const PEER_PRESS: Record<RowPress, readonly string[]> = {
-  pin: ['p2p_message_pin', 'p2p_message_unpin'],
-  unread: ['p2p_message_mark_unread'],
-  copy: ['p2p_message_copy_text'],
-}
 
 // What a toolbar adds while Shift is held, by the menu's action ids.
-const HOSTED_EXTRAS = ['message_mark_unread', 'message_pin', 'message_unpin', 'message_copy_id']
-const PEER_EXTRAS = [
-  'p2p_message_mark_unread',
-  'p2p_message_pin',
-  'p2p_message_unpin',
-  'p2p_message_copy_id',
-]
+const EXTRAS = ['message_mark_unread', 'message_pin', 'message_unpin', 'message_copy_id']
 
 export interface RowActsOf {
   at: (list: ComposerList) => RowActs
@@ -216,14 +205,14 @@ const hosted = (account: AccountSession, flags: (list: ComposerList) => Live<Row
       extras: m => {
         let rows: ContextMenuItem[] = []
         at(k => {
-          rows = actionRows(HOSTED_EXTRAS, { kind: 'message', message: m, list: k }, account)
+          rows = actionRows(EXTRAS, { kind: 'message', message: m, list: k }, account)
         })
         return rows
       },
       press: (m, what, x, y) =>
         at(k => {
           const target = { kind: 'message', message: m, list: k } as const
-          for (const id of HOSTED_PRESS[what]) {
+          for (const id of PRESS[what]) {
             const run = actionPress(id, target, account)
             if (run) return run(x, y)
           }
@@ -355,14 +344,14 @@ const peer = (place: P2pRoom | P2pDm): RowActsOf =>
         let rows: ContextMenuItem[] = []
         withStored(m, (p, draft) => {
           if (!p.system && !p.call)
-            rows = actionRows(PEER_EXTRAS, target(p, m, draft), account, app)
+            rows = actionRows(EXTRAS, target(p, m, draft), account, app)
         })
         return rows
       },
       press: (m, what, x, y) =>
         withStored(m, (p, draft) => {
           if (p.system || p.call) return
-          for (const id of PEER_PRESS[what]) {
+          for (const id of PRESS[what]) {
             const run = actionPress(id, target(p, m, draft), account, app)
             if (run) return run(x, y)
           }
@@ -384,7 +373,7 @@ const peer = (place: P2pRoom | P2pDm): RowActsOf =>
       reply: m => withStored(m, (p, draft) => p2pDm.startReply(draft, p.id)),
       publish: m =>
         withStored(m, (p, draft) =>
-          actionPress('p2p_message_publish', target(p, m, draft), account, app)?.(0, 0)
+          actionPress('message_publish', target(p, m, draft), account, app)?.(0, 0)
         ),
       forward: m =>
         withStored(m, (p, draft) => acts.copyForP2p(p, m, ownName(p.sender), draft, account)),
