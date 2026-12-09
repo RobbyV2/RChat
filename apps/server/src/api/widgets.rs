@@ -22,7 +22,9 @@ use super::{
     ApiError, Authed, LIST_PAGE, MaybeAuthed, Message, Paged, Settings, audit, guest_chat,
     messages, require_guest_ok, servers, unauthorized,
 };
-use crate::db::{ChannelKind, Db, User, now};
+#[cfg(test)]
+use crate::db::now;
+use crate::db::{ChannelKind, Db, User};
 use crate::identity::random_id;
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -178,17 +180,17 @@ impl WidgetPlace {
         }
     }
 
-    fn valid_ticket(&self, ticket: &str, parent: &str) -> bool {
+    fn valid_ticket(&self, ticket: &str, parent: &str, at: i64) -> bool {
         let Core { id, revision, .. } = self.core();
-        valid_ticket(id, revision, ticket, parent)
+        valid_ticket(id, revision, ticket, parent, at)
     }
 }
 
-fn valid_ticket(id: &str, revision: &str, ticket: &str, parent: &str) -> bool {
+fn valid_ticket(id: &str, revision: &str, ticket: &str, parent: &str, at: i64) -> bool {
     let Some((until, tag)) = ticket.split_once('.') else {
         return false;
     };
-    until.parse::<i64>().is_ok_and(|t| t > now())
+    until.parse::<i64>().is_ok_and(|t| t > at)
         && hex::decode(tag).is_ok_and(|bytes| {
             signature(revision, &format!("widget {id} {until} {parent}"))
                 .verify_slice(&bytes)
@@ -573,7 +575,7 @@ pub(crate) async fn scoped(
     parent: &str,
 ) -> Result<WidgetPlace, ApiError> {
     let w = enabled(&state.db, id).await?;
-    if !w.valid_ticket(ticket, parent) {
+    if !w.valid_ticket(ticket, parent, state.clock.unix()) {
         return Err(not_found());
     }
     Ok(w)

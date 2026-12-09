@@ -11,7 +11,7 @@ use crate::api::access::{Proof, ReactRight, ReactionTarget, resolve_message};
 use crate::api::messages::{Quotes, load_message};
 use crate::api::pings::{PingKind, PingScope, PingSpec, RETRACTED, announce_counts, create_pings};
 use crate::api::{
-    ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, OkResp, UserRef, now_ms, ok,
+    ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, OkResp, UserRef, ok,
     placeholders, require_guest_ok, user_from, user_refs,
 };
 use crate::db::messages as store;
@@ -294,7 +294,7 @@ pub(crate) async fn react_as(
         Some(run) => right.for_run(run)?,
     };
     let mut tx = state.db.begin().await?;
-    let result = store::react(&state.db, &mut tx, &right, emoji, now_ms(), REACTIONS_MAX)
+    let result = store::react(&state.db, &mut tx, &right, emoji, state.clock.unix_ms(), REACTIONS_MAX)
         .await?
         .ok_or_else(crate::api::access::not_found)?;
     if result != Reacted::Added {
@@ -974,7 +974,7 @@ mod tests {
         .await;
         let mut tx = db.begin().await.unwrap();
         assert_eq!(
-            store::react(db, &mut tx, &right, "👍", now_ms(), REACTIONS_MAX)
+            store::react(db, &mut tx, &right, "👍", state.clock.unix_ms(), REACTIONS_MAX)
                 .await
                 .unwrap(),
             None,
@@ -988,7 +988,7 @@ mod tests {
         exec(db, &format!("DELETE FROM messages WHERE id = {id}")).await;
         let mut tx = db.begin().await.unwrap();
         assert_eq!(
-            store::react(db, &mut tx, &right, "👍", now_ms(), REACTIONS_MAX)
+            store::react(db, &mut tx, &right, "👍", state.clock.unix_ms(), REACTIONS_MAX)
                 .await
                 .unwrap(),
             None,

@@ -9,7 +9,7 @@ use crate::api::access::{
 use crate::api::audit;
 use crate::api::messages::{Quotes, load_broadcast, load_message, moderated, pinned_messages};
 use crate::api::{
-    ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, OkResp, now_ms, ok, require_guest_ok,
+    ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, OkResp, ok, require_guest_ok,
 };
 use crate::db::messages::{self as store, Pinned, Pinning};
 use crate::db::{Db, User};
@@ -118,7 +118,7 @@ pub(crate) async fn pin_as(
     };
     let scope = resolved.scope();
     let full = full_text(&right)?;
-    let at = now_ms();
+    let at = state.clock.unix_ms();
     let mut tx = state.db.begin().await?;
     let pinned = store::pin(
         &state.db,

@@ -157,11 +157,6 @@ pub(crate) fn allowed<T>(res: Result<T, ApiError>) -> Result<Option<T>, ApiError
     }
 }
 
-/// Unix milliseconds, for timestamps that must keep their order within one second.
-pub(crate) fn now_ms() -> i64 {
-    crate::clock::Clock::system().unix_ms()
-}
-
 /// A user as shown next to messages and in lists. A deleted account still appears, as its
 /// username on a grey color avatar.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
