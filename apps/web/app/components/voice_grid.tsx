@@ -812,22 +812,26 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
   )
 }
 
+// The line over a call's stage, hosted or with a P2P contact: who it is with, its kind, the
+// side's own marks and how long it has run. `press`: the menu its line opens.
 function StageHeader({
   active,
   name,
   video,
   since,
   badge,
+  press,
 }: {
   active: boolean
-  name: string
+  name: ReactNode
   video: boolean
   since: number | null
   badge: ReactNode
+  press?: ReturnType<typeof longPress>
 }) {
   return (
     <Surface pad="lg" inset="bar" tone="plain" radius="none" place="shrink-0">
-      <div className="text-xs text-on-surface-variant">
+      <div className="text-xs text-on-surface-variant" {...press} data-call-head>
         <Row gap="sm">
           <span
             aria-hidden
@@ -837,11 +841,7 @@ function StageHeader({
           />
           <Row as="span" gap="2xs">
             {active ? 'In call with' : 'Calling'}
-            <Name
-              of={p2pName(name)}
-              after={active ? undefined : '…'}
-              look="truncate font-medium text-on-surface"
-            />
+            {name}
           </Row>
           <span aria-hidden>·</span>
           <span className="shrink-0">{video ? 'Video call' : 'Voice call'}</span>
@@ -1536,54 +1536,45 @@ function Stage({
       {head?.kind === 'contact' && (
         <StageHeader
           active={head.active}
-          name={head.name}
+          name={
+            <Name
+              of={p2pName(head.name)}
+              after={head.active ? undefined : '…'}
+              look="truncate font-medium text-on-surface"
+            />
+          }
           video={head.video}
           since={head.since}
           badge={<P2pBadge />}
         />
       )}
       {head?.kind === 'dm' && (
-        <Surface pad="lg" inset="bar" tone="plain" radius="none" place="shrink-0">
-          <div
-            className="text-xs text-on-surface-variant"
-            {...(dmOfCall && !head.direct
+        <StageHeader
+          active={head.active}
+          name={
+            <Name
+              of={head.name}
+              withUsername
+              after={head.active ? null : '…'}
+              look="truncate font-medium text-on-surface"
+            />
+          }
+          video={head.video}
+          since={head.since}
+          badge={
+            <>
+              {head.direct && <DirectBadge />}
+              {!head.direct && callDm !== null && <CallModeMark dm={callDm} />}
+            </>
+          }
+          press={
+            dmOfCall && !head.direct
               ? longPress((x, y) =>
                   openActionMenu(x, y, { kind: 'dm', dm: dmOfCall, where: 'header' }, {}, acct)
                 )
-              : {})}
-            data-call-head
-          >
-            <Row gap="sm">
-              <span
-                aria-hidden
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  head.active ? 'bg-status-green' : `bg-status-yellow ${FUNCTIONAL.pulseSafe}`
-                }`}
-              />
-              <Row as="span" gap="2xs">
-                {head.active ? 'In call with' : 'Calling'}
-                <Name
-                  of={head.name}
-                  withUsername
-                  after={head.active ? null : '…'}
-                  look="truncate font-medium text-on-surface"
-                />
-              </Row>
-              <span aria-hidden>·</span>
-              <span className="shrink-0">{head.video ? 'Video call' : 'Voice call'}</span>
-              {head.direct && <DirectBadge />}
-              {!head.direct && callDm !== null && <CallModeMark dm={callDm} />}
-              {head.active && head.since !== null && (
-                <span
-                  title="Call length"
-                  className="ml-auto shrink-0 font-medium text-on-surface tabular-nums"
-                >
-                  <CallDuration from={head.since} />
-                </span>
-              )}
-            </Row>
-          </div>
-        </Surface>
+              : undefined
+          }
+        />
       )}
       {!topicInHeader && st.topic?.topic && (
         <Surface pad="lg" inset="bar" tone="plain" radius="none" align="start" place="shrink-0">
@@ -1734,7 +1725,80 @@ function CallBannerBody() {
   }
   const p2pCall = call.kind === 'p2p'
   const dm = dms.find(d => d.id === call.dmId)
-  const avatar = (size: number) => <RingAvatar user={other} size={size} streamer={streamer} />
+  const named = (look: string) => (
+    <Name of={personName(asAccount(other, 'call'))} withUsername look={look} />
+  )
+  return (
+    <RingBanner
+      incoming={incoming}
+      user={other}
+      streamer={streamer}
+      named={named}
+      type={ringing => <CallType video={call.video} p2p={p2pCall} incoming={ringing} />}
+      account={!shown && <AccountLabel />}
+      notes={
+        !p2pCall && (
+          <>
+            <CallModeMark dm={call.dmId} />
+            <CallNotices dm={call.dmId} />
+          </>
+        )
+      }
+      link={{
+        title: 'Go to DM',
+        lead: 'DM with',
+        name: (
+          <Name
+            of={personName(asAccount(dm?.other ?? other, 'call'))}
+            withUsername
+            look="truncate"
+          />
+        ),
+      }}
+      onGo={go}
+      onCancel={hangupCall}
+      onDecline={declineCall}
+      onAccept={() => void acceptCall()}
+    />
+  )
+}
+
+// A ringing call, hosted or with a P2P contact: a pill while you call out (go to the call, or
+// cancel it), the incoming card while someone calls you.
+export function RingBanner({
+  incoming,
+  user,
+  streamer,
+  named,
+  type,
+  account,
+  notes,
+  link,
+  p2p = false,
+  accepting,
+  onGo,
+  onCancel,
+  onAccept,
+  onDecline,
+}: {
+  incoming: boolean
+  user: UserRef
+  streamer: boolean
+  // The other person's name, drawn with `look`.
+  named: (look: string) => ReactNode
+  type: (incoming: boolean) => ReactNode
+  // The account the call is on, while another one shows.
+  account?: ReactNode
+  notes?: ReactNode
+  link: { title: 'Go to DM' | 'Go to conversation'; lead: string; name: ReactNode }
+  p2p?: boolean
+  accepting?: boolean
+  onGo: () => void
+  onCancel: () => void
+  onAccept: () => void
+  onDecline: () => void
+}) {
+  const avatar = (size: number) => <RingAvatar user={user} size={size} streamer={streamer} />
   if (!incoming)
     return (
       <Surface
@@ -1747,22 +1811,17 @@ function CallBannerBody() {
         place="pointer-events-auto shrink-0"
       >
         <Row gap="md">
-          <CardButton title="Go to call" onClick={go} place="min-w-0" pad="none">
+          <CardButton title="Go to call" onClick={onGo} place="min-w-0" pad="none">
             {avatar(28)}
             <span className="flex min-w-0 flex-col text-left">
               <span className="text-sm">
                 <Row as="span" gap="2xs">
                   Calling
-                  <Name
-                    of={personName(asAccount(other, 'call'))}
-                    withUsername
-                    look="truncate font-medium"
-                  />
-                  …
+                  {named('truncate font-medium')}…
                 </Row>
               </span>
-              {!shown && <AccountLabel />}
-              <CallType video={call.video} p2p={p2pCall} />
+              {account}
+              {type(false)}
             </span>
           </CardButton>
           <CallButton
@@ -1770,40 +1829,33 @@ function CallBannerBody() {
             tone="danger"
             size="md"
             label="Cancel call"
-            onClick={hangupCall}
+            onClick={onCancel}
           />
         </Row>
       </Surface>
     )
   return (
     <IncomingCard
-      onDecline={declineCall}
+      p2p={p2p}
+      accepting={accepting}
+      onDecline={onDecline}
       onAccept={() => {
-        go()
-        void acceptCall()
+        onGo()
+        onAccept()
       }}
     >
       <span className="max-sm:hidden">{avatar(72)}</span>
       <span className="sm:hidden">{avatar(40)}</span>
       <div className="call-card-who">
-        <Name
-          of={personName(asAccount(other, 'call'))}
-          withUsername
-          look="w-full truncate text-base font-semibold"
-        />
-        {!shown && <AccountLabel />}
-        <CallType video={call.video} p2p={p2pCall} incoming />
-        {!p2pCall && <CallModeMark dm={call.dmId} />}
-        {!p2pCall && <CallNotices dm={call.dmId} />}
+        {named('w-full truncate text-base font-semibold')}
+        {account}
+        {type(true)}
+        {notes}
         <span className="flex max-w-full min-w-0 text-xs">
-          <LinkButton title="Go to DM" onClick={go} tone="muted">
+          <LinkButton title={link.title} onClick={onGo} tone="muted">
             <MessageCircle size={12} aria-hidden className="shrink-0" />
-            <span className="shrink-0">DM with</span>
-            <Name
-              of={personName(asAccount(dm?.other ?? other, 'call'))}
-              withUsername
-              look="truncate"
-            />
+            <span className="shrink-0">{link.lead}</span>
+            {link.name}
           </LinkButton>
         </span>
       </div>
@@ -1877,70 +1929,30 @@ function ContactCallBanner() {
   if (incoming ? quiet : shown && watching) return null
   if (!p2pUser) return null
   const user = p2pUser(c.peer, name)
-  const avatar = (size: number) => <RingAvatar user={user} size={size} streamer={streamer} />
   const go = () => {
     if (account !== client.shown() && !client.show(account)) return
     if (identity) account.identities.show(identity)
     p2pApp?.openHome()
     void p2pDm?.openDm(c.peer)
   }
-  if (!incoming)
-    return (
-      <Surface
-        role="status"
-        pad="xs"
-        tone="high"
-        radius="full"
-        elevation={3}
-        look="max-w-screen-inset"
-        place="pointer-events-auto shrink-0"
-      >
-        <Row gap="md">
-          <CardButton title="Go to call" onClick={go} place="min-w-0" pad="none">
-            {avatar(28)}
-            <span className="flex min-w-0 flex-col text-left">
-              <span className="text-sm">
-                <Row as="span" gap="2xs">
-                  Calling
-                  <Name of={p2pName(name)} look="truncate font-medium" />…
-                </Row>
-              </span>
-              <CallType video={c.video} p2p chip={<P2pBadge />} />
-            </span>
-          </CardButton>
-          <CallButton
-            icon={PhoneOff}
-            tone="danger"
-            size="md"
-            label="Cancel call"
-            onClick={() => peerCall?.hangup()}
-          />
-        </Row>
-      </Surface>
-    )
   return (
-    <IncomingCard
+    <RingBanner
       p2p
+      incoming={incoming}
       accepting={accepting}
-      onDecline={() => peerCall?.decline()}
-      onAccept={() => {
-        go()
-        void peerCall?.accept()
+      user={user}
+      streamer={streamer}
+      named={look => <Name of={p2pName(name)} look={look} />}
+      type={ringing => <CallType video={c.video} p2p incoming={ringing} chip={<P2pBadge />} />}
+      link={{
+        title: 'Go to conversation',
+        lead: 'Conversation with',
+        name: <Name of={p2pName(name)} look="truncate" />,
       }}
-    >
-      <span className="max-sm:hidden">{avatar(72)}</span>
-      <span className="sm:hidden">{avatar(40)}</span>
-      <div className="call-card-who">
-        <Name of={p2pName(name)} look="w-full truncate text-base font-semibold" />
-        <CallType video={c.video} p2p incoming chip={<P2pBadge />} />
-        <span className="flex max-w-full min-w-0 text-xs">
-          <LinkButton title="Go to conversation" onClick={go} tone="muted">
-            <MessageCircle size={12} aria-hidden className="shrink-0" />
-            <span className="shrink-0">Conversation with</span>
-            <Name of={p2pName(name)} look="truncate" />
-          </LinkButton>
-        </span>
-      </div>
-    </IncomingCard>
+      onGo={go}
+      onCancel={() => peerCall?.hangup()}
+      onDecline={() => peerCall?.decline()}
+      onAccept={() => void peerCall?.accept()}
+    />
   )
 }
