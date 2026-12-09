@@ -9,7 +9,7 @@ use sqlx::any::AnyRow;
 use utoipa::{IntoParams, ToSchema};
 
 use crate::api::access::resolve_dm;
-use crate::api::blocks::{NOT_ACCEPTING, YOU_FRIENDS_ONLY, check_dm, not_blocking};
+use crate::api::blocks::{DmRefusal, YOU_FRIENDS_ONLY, dm_refusal, not_blocking};
 use crate::api::messages::read_dm_latest;
 use crate::api::policy::DmCreation;
 use crate::api::servers::Page;
@@ -399,11 +399,12 @@ pub(crate) async fn open_dm(
             if get_user(&state.db, &target).await?.is_none() {
                 return Err(unknown());
             }
-            match check_dm(&state.db, &user.username, &target).await {
-                Err(e) if e.status() == StatusCode::FORBIDDEN && e.error() == NOT_ACCEPTING => {
-                    return Err(unknown());
+            match dm_refusal(&state.db, &user.username, &target).await? {
+                Some(DmRefusal::NotAccepting) => return Err(unknown()),
+                Some(refusal @ (DmRefusal::YouBlocked | DmRefusal::YouFriendsOnly)) => {
+                    return Err(refusal.error());
                 }
-                checked => checked?,
+                None => {}
             }
             let id = store::open(&state.db, &a, &b).await?;
             (id, 0, true)

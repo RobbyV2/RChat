@@ -100,19 +100,53 @@ pub(crate) async fn not_blocking(
 /// settings says so, and comes first, so the other side's block and its DM setting give one
 /// answer whatever you chose.
 pub(crate) async fn check_dm(db: &Db, sender: &str, other: &str) -> Result<(), ApiError> {
+    match dm_refusal(db, sender, other).await? {
+        Some(refusal) => Err(refusal.error()),
+        None => Ok(()),
+    }
+}
+
+/// Why `sender` may not message `other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DmRefusal {
+    /// The sender blocks the other side.
+    YouBlocked,
+    /// The sender's own setting takes messages from friends only.
+    YouFriendsOnly,
+    /// The other side blocks the sender, or its setting leaves the sender out.
+    NotAccepting,
+}
+
+impl DmRefusal {
+    pub(crate) fn error(self) -> ApiError {
+        let text = match self {
+            DmRefusal::YouBlocked => YOU_BLOCKED,
+            DmRefusal::YouFriendsOnly => YOU_FRIENDS_ONLY,
+            DmRefusal::NotAccepting => NOT_ACCEPTING,
+        };
+        ApiError::conflict(StatusCode::FORBIDDEN, text)
+    }
+}
+
+/// What `check_dm` refuses with, as a value.
+pub(crate) async fn dm_refusal(
+    db: &Db,
+    sender: &str,
+    other: &str,
+) -> Result<Option<DmRefusal>, ApiError> {
     if sender == other {
-        return Ok(());
+        return Ok(None);
     }
     if is_blocked(db, sender, other).await? {
-        return Err(ApiError::conflict(StatusCode::FORBIDDEN, YOU_BLOCKED));
+        return Ok(Some(DmRefusal::YouBlocked));
     }
     if friends::dm_refused(db, sender, other).await? {
-        return Err(ApiError::conflict(StatusCode::FORBIDDEN, YOU_FRIENDS_ONLY));
+        return Ok(Some(DmRefusal::YouFriendsOnly));
     }
     if is_blocked(db, other, sender).await? || friends::dm_refused(db, other, sender).await? {
-        return Err(ApiError::conflict(StatusCode::FORBIDDEN, NOT_ACCEPTING));
+        return Ok(Some(DmRefusal::NotAccepting));
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Whether `user` may see the account `name`, as for its profile card.
