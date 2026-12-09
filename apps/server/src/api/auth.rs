@@ -492,10 +492,17 @@ pub(crate) fn check_avatar(
 
 pub(crate) const PICK_WORDS: &str = "Pick 7 words from your word set";
 
-/// Whether every word of a `words` secret from `secret_from` is in the word set of `username`.
+/// Whether every word of a `words` secret from `secret_from` is in the word set of `username`,
+/// each one once.
 pub(crate) fn in_word_set(username: &str, secret: &str) -> bool {
     let set = word_set(username);
-    secret.split(' ').all(|w| set.iter().any(|s| s == w))
+    let words: Vec<&str> = secret.split(' ').collect();
+    each_once(&words) && words.iter().all(|w| set.iter().any(|s| s == w))
+}
+
+fn each_once<W: AsRef<str>>(words: &[W]) -> bool {
+    let seen: std::collections::HashSet<&str> = words.iter().map(AsRef::as_ref).collect();
+    seen.len() == words.len()
 }
 
 pub(crate) fn secret_from(
@@ -510,7 +517,8 @@ pub(crate) fn secret_from(
             let words: Vec<String> = words.into_iter().map(|w| w.to_lowercase()).collect();
             if validate_words {
                 let set = word_set(username);
-                if words.len() != 7 || words.iter().any(|w| !set.contains(w)) {
+                if words.len() != 7 || !each_once(&words) || words.iter().any(|w| !set.contains(w))
+                {
                     return Err(ApiError::invalid(PICK_WORDS, "words"));
                 }
             }
@@ -1917,6 +1925,20 @@ mod tests {
             "the stored value is not a token"
         );
         done(state, path).await;
+    }
+
+    #[test]
+    fn a_new_word_password_uses_each_word_once() {
+        let set = word_set("alice");
+        let pick = |from: &[usize]| -> Vec<String> { from.iter().map(|i| set[*i].clone()).collect() };
+        let new = |words: Vec<String>| secret_from("alice", None, Some(words), true);
+        assert!(new(pick(&[0, 1, 2, 3, 4, 5, 6])).is_ok());
+        assert!(new(pick(&[0, 1, 2, 3, 4, 5, 0])).is_err());
+        assert!(new(pick(&[3, 3, 3, 3, 3, 3, 3])).is_err());
+        let typed = secret_from("alice", None, Some(pick(&[3, 3, 3, 3, 3, 3, 3])), false);
+        assert!(typed.is_ok());
+        assert!(in_word_set("alice", &pick(&[0, 1, 2, 3, 4, 5, 6]).join(" ")));
+        assert!(!in_word_set("alice", &pick(&[0, 1, 2, 3, 4, 5, 5]).join(" ")));
     }
 
     #[test]
