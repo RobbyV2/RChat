@@ -259,6 +259,18 @@ fn signed(secret: &str, timestamp: i64, body: &[u8]) -> Vec<u8> {
 
 /// Refuses while the instance has incoming webhooks off: the same answer for every caller,
 /// server, webhook and token, before any of them is looked at.
+/// Outgoing webhooks are on for the site, else the refusal who manages webhooks gets, for a
+/// server's webhooks and a P2P room's.
+pub(super) fn sending_on(switches: &Switches) -> Result<On<'_, OutgoingWebhooks>, ApiError> {
+    switches.part::<OutgoingWebhooks>().ok_or_else(|| {
+        ApiError::off_site(
+            StatusCode::FORBIDDEN,
+            "Outgoing webhooks are turned off on this instance",
+            &rchat_settings::items::OUTGOING_WEBHOOKS,
+        )
+    })
+}
+
 fn switched_on(switches: &Switches) -> Result<On<'_, IncomingWebhooks>, ApiError> {
     switches.part::<IncomingWebhooks>().ok_or_else(|| {
         crate::api::policy::refused(
@@ -2171,13 +2183,8 @@ pub(crate) async fn create_outgoing(
     } = req;
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
-    if !Settings::cached(db).await.outgoing_webhooks {
-        return Err(ApiError::off_site(
-            StatusCode::FORBIDDEN,
-            "Outgoing webhooks are turned off on this instance",
-            &rchat_settings::items::OUTGOING_WEBHOOKS,
-        ));
-    }
+    let switches = Switches::site(&Settings::cached(db).await);
+    let _sending = sending_on(&switches)?;
     let plain = plain_member_perms(db, access.name(), &user.username).await?;
     if !access.is_member() || plain & MANAGE_BITS == 0 {
         return Err(ApiError::perm("Missing permission", "ManageWebhooks"));
@@ -2316,12 +2323,9 @@ pub(crate) async fn update_outgoing(
         Some(u) if u.trim() != before.url => check_url(&u).await?,
         Some(_) | None => before.url.clone(),
     };
-    if enabled && !before.enabled && !Settings::cached(db).await.outgoing_webhooks {
-        return Err(ApiError::off_site(
-            StatusCode::FORBIDDEN,
-            "Outgoing webhooks are turned off on this instance",
-            &rchat_settings::items::OUTGOING_WEBHOOKS,
-        ));
+    if enabled && !before.enabled {
+        let switches = Switches::site(&Settings::cached(db).await);
+        let _sending = sending_on(&switches)?;
     }
     let moves =
         url != before.url || events != before.events.join(" ") || enabled && !before.enabled;
@@ -2595,13 +2599,8 @@ pub(crate) async fn test_outgoing(
 ) -> Result<Json<OkResp>, ApiError> {
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
-    if !Settings::cached(db).await.outgoing_webhooks {
-        return Err(ApiError::off_site(
-            StatusCode::FORBIDDEN,
-            "Outgoing webhooks are turned off on this instance",
-            &rchat_settings::items::OUTGOING_WEBHOOKS,
-        ));
-    }
+    let switches = Switches::site(&Settings::cached(db).await);
+    let _sending = sending_on(&switches)?;
     let row = managed_outgoing(db, &access, id).await?;
     if row.try_get::<i64, _>(5)? == 0 {
         return Err(ApiError::conflict(

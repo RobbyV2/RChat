@@ -13,7 +13,7 @@ use super::Switches;
 use super::p2p::{ID_MAX, P2pHookTarget, id_like};
 use super::{
     Claimed, Delivery, PAYLOAD_MAX, PEER, Ready, attempt, check_events, check_url, delivery_log,
-    new_secret,
+    new_secret, sending_on,
 };
 use crate::api::access::{P2pKept, not_found, p2p_owned};
 use crate::api::features::Feature;
@@ -216,22 +216,11 @@ fn p2p_on(settings: &Settings) -> Result<(), ApiError> {
     }
 }
 
-fn turned_off() -> ApiError {
-    ApiError::off_site(
-        StatusCode::FORBIDDEN,
-        "Outgoing webhooks are turned off on this instance",
-        &rchat_settings::items::OUTGOING_WEBHOOKS,
-    )
-}
-
 /// P2P on (else the uniform 404) and outgoing webhooks on (else the refusal a server gets).
 async fn sending(db: &Db) -> Result<(), ApiError> {
     let settings = Settings::cached(db).await;
     p2p_on(&settings)?;
-    match settings.outgoing_webhooks {
-        true => Ok(()),
-        false => Err(turned_off()),
-    }
+    sending_on(&Switches::site(&settings)).map(|_on| ())
 }
 
 fn view(r: &sqlx::any::AnyRow) -> sqlx::Result<P2pOutHook> {
