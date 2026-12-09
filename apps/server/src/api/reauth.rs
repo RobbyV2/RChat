@@ -160,10 +160,10 @@ pub enum Purpose {
     SignOutSessions {
         target: String,
     },
-    /// Encrypting or decrypting the stored messages of a place (`s:<server>`, `d:<dm id>` or
-    /// `*`).
+    /// Encrypting or decrypting the stored messages of a place: `seal:<place>` or
+    /// `unseal:<place>`, the place `s:<server>`, `d:<dm id>` or `*`.
     SealData {
-        place: String,
+        job: String,
     },
     /// Turning a site encryption switch on or off: `required:<on|off>`, `copies:<on|off>` or
     /// `server:<server>:<on|off>`.
@@ -231,7 +231,7 @@ impl Purpose {
             Purpose::LinkIdp { provider } | Purpose::UnlinkIdp { provider } => provider,
             Purpose::P2pData { ik } => ik,
             Purpose::StaffView { channel } => channel,
-            Purpose::SealData { place } => place,
+            Purpose::SealData { job } => job,
             Purpose::SealSetting { setting } => setting,
             Purpose::ApproveDevice { device } | Purpose::RevokeDevice { device } => device,
             Purpose::RotateE2eeIdentity { key } | Purpose::SetE2eeBackup { key } => key,

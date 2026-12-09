@@ -334,7 +334,7 @@ function EncryptionControls({ view, reload }: { view: AdminEncryption; reload():
             title: EVERYWHERE,
             body: EVERYWHERE_CONFIRM,
             purpose: 'seal-data',
-            context: '*',
+            context: 'seal:*',
             run: job('*', 'seal'),
           })
         }
@@ -347,7 +347,7 @@ function EncryptionControls({ view, reload }: { view: AdminEncryption; reload():
             title: UNSEAL,
             body: UNSEAL_CONFIRM,
             purpose: 'seal-data',
-            context: '*',
+            context: 'unseal:*',
             run: job('*', 'unseal'),
           })
         }
@@ -461,7 +461,7 @@ export function ServerEncryption({
               title: UNSEAL,
               body: UNSEAL_SERVER_CONFIRM,
               purpose: 'seal-data',
-              context: place,
+              context: `unseal:${place}`,
               run: body => sendTo(owner, ask.startSealJob(place, 'unseal', body)),
             })
           }

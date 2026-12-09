@@ -1056,3 +1056,15 @@ async fn a_job_another_process_holds_runs_there_until_its_lease_ends() {
         temp.done(state).await;
     }
 }
+
+#[test]
+fn a_confirmation_is_for_one_direction() {
+    let everywhere = Target::parse("*").expect("target");
+    let seal = super::confirms(&everywhere, Direction::Seal);
+    let unseal = super::confirms(&everywhere, Direction::Unseal);
+    assert_eq!(seal.as_str(), unseal.as_str());
+    assert_eq!(seal.context(), "seal:*");
+    assert_eq!(unseal.context(), "unseal:*");
+    let server = Target::parse("s:home").expect("target");
+    assert_eq!(super::confirms(&server, Direction::Unseal).context(), "unseal:s:home");
+}

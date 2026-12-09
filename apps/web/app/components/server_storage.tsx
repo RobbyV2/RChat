@@ -86,7 +86,7 @@ export function SealJobConfirm({
           {list.notice}
           <ReAuthPrompt
             purpose="seal-data"
-            context={place}
+            context={`seal:${place}`}
             links={links ?? []}
             onBody={async (body: ReAuthBody) => {
               if (alsoOn) await turnOn()

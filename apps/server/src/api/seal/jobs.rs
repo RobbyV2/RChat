@@ -270,7 +270,7 @@ async fn newest(db: &Db, target: &Target) -> Result<i64, ApiError> {
 /// encrypted (`seal`: the earlier messages of a server for a member with Manage server, of a DM
 /// for a participant; only a place that stores new messages encrypted is touched). Their files
 /// go with them. Other places and directions are for this site's staff; anyone else gets the
-/// uniform 404. It confirms it is you with `reauth`. One job per place and
+/// uniform 404. It confirms it is you with `reauth`, for context `<direction>:<place>`. One job per place and
 /// direction runs at a time: asking again answers the running one. Progress arrives as
 /// `seal_job_progress` WebSocket events to your own connections. General rate-limit bucket.
 #[utoipa::path(post, path = "/api/v1/seal_jobs", tag = "Encryption", request_body = NewSealJob, responses((status = 200, description = "The job, started or already running", body = SealJob), (status = 400, description = "`place must be s:<server>, d:<dm id> or *`, or not exactly one way to confirm in `reauth`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase`, or `Confirm with your password`", body = ApiErrorBody), (status = 403, description = "`Missing permission`: no Manage server in the server", body = ApiErrorBody), (status = 404, description = "`Not found`: a server or DM you have no access to, or a job you may not start; identical responses", body = ApiErrorBody), (status = 409, description = "`This site needs an encryption key first` or `Not available while this site updates` (reason `keys`): encrypting needs a key every copy holds", body = ApiErrorBody), (status = 423, description = "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
@@ -285,9 +285,7 @@ pub(crate) async fn start_job(
 ) -> Result<Json<SealJob>, ApiError> {
     let target = Target::parse(&place).ok_or_else(|| ApiError::invalid(BAD_PLACE, "place"))?;
     allowed(&state.db, &session.user, &target, direction).await?;
-    let purpose = Purpose::SealData {
-        place: target.key(),
-    };
+    let purpose = confirms(&target, direction);
     check(&state, &session, ReAuth::try_from(reauth)?, purpose).await?;
     if direction == Direction::Seal {
         make_ready(&state).await?;
@@ -295,6 +293,13 @@ pub(crate) async fn start_job(
     let job = begin(&state, &target, direction, Some(&session.user.username)).await?;
     spawn_job(&state, job.id);
     Ok(Json(job))
+}
+
+/// What a confirmation of a job over `target` in `direction` is for: one direction only.
+fn confirms(target: &Target, direction: Direction) -> Purpose {
+    Purpose::SealData {
+        job: format!("{}:{}", direction.as_str(), target.key()),
+    }
 }
 
 /// The running job of `target` in `direction`, or a new one.

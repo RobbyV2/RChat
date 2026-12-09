@@ -30695,7 +30695,7 @@
           "Encryption"
         ],
         "summary": "Start a job over stored messages",
-        "description": "Starts encrypting the messages a place stored plain before it began storing new messages\nencrypted (`seal`: the earlier messages of a server for a member with Manage server, of a DM\nfor a participant; only a place that stores new messages encrypted is touched). Their files\ngo with them. Other places and directions are for this site's staff; anyone else gets the\nuniform 404. It confirms it is you with `reauth`. One job per place and\ndirection runs at a time: asking again answers the running one. Progress arrives as\n`seal_job_progress` WebSocket events to your own connections. General rate-limit bucket.",
+        "description": "Starts encrypting the messages a place stored plain before it began storing new messages\nencrypted (`seal`: the earlier messages of a server for a member with Manage server, of a DM\nfor a participant; only a place that stores new messages encrypted is touched). Their files\ngo with them. Other places and directions are for this site's staff; anyone else gets the\nuniform 404. It confirms it is you with `reauth`, for context `<direction>:<place>`. One job per place and\ndirection runs at a time: asking again answers the running one. Progress arrives as\n`seal_job_progress` WebSocket events to your own connections. General rate-limit bucket.",
         "operationId": "start_job",
         "parameters": [
           {
