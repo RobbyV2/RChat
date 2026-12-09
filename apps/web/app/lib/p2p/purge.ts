@@ -1,7 +1,7 @@
-import { isRecord } from '../bytes'
 import { isEventId } from './content'
 import { isKeyId } from './keys'
 import { RateWindow } from './rate'
+import { arr, guarded, int, obj } from '../schema'
 
 // A purge deletes many messages of one channel (or one thread, or a direct conversation) at
 // once: the ones it lists, or the ones a time range covers. Whether it may delete a message is
@@ -42,37 +42,35 @@ export interface PurgeReq {
 
 const NONE: ReadonlySet<string> = new Set()
 
-const idList = (x: unknown, min: number): ReadonlySet<string> | null =>
-  Array.isArray(x) && x.length >= min && x.length <= PURGE_IDS && x.every(isEventId)
-    ? new Set(x as string[])
-    : null
+const eventIds = arr(guarded(isEventId, 'an event id'), { max: PURGE_IDS })
 
-const time = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0
+const purgeContent = obj({
+  thread: guarded(isEventId, 'an event id').optional(),
+  ids: eventIds.refine(ids => ids.length >= 1, 'at least one id').optional(),
+  range: obj({
+    to: int({ min: 0 }),
+    from: int({ min: 0 }).optional(),
+    by: guarded(isKeyId, 'a key id').optional(),
+  }).optional(),
+  except: eventIds.optional(),
+})
 
 // The purge a content says, or null when it says none that can be read. Fields this version
 // does not know are left alone.
 export const readPurge = (c: unknown): Purge | null => {
-  if (!isRecord(c)) return null
-  const thread = c.thread === undefined ? null : isEventId(c.thread) ? c.thread : undefined
-  if (thread === undefined) return null
-  const hasIds = c.ids !== undefined
-  const hasRange = c.range !== undefined
-  if (hasIds === hasRange) return null
-  if (hasIds) {
-    const ids = idList(c.ids, 1)
-    return ids && c.except === undefined ? { thread, ids, range: null, except: NONE } : null
-  }
-  const r = c.range
-  if (!isRecord(r) || !time(r.to)) return null
-  if (r.from !== undefined && !time(r.from)) return null
-  if (r.by !== undefined && !isKeyId(r.by)) return null
-  const except = c.except === undefined ? NONE : idList(c.except, 0)
-  if (!except) return null
+  const read = purgeContent.parse(c)
+  if (!read.ok) return null
+  const { ids, range, except } = read.value
+  const thread = read.value.thread ?? null
+  if ((ids !== undefined) === (range !== undefined)) return null
+  if (ids !== undefined)
+    return except === undefined ? { thread, ids: new Set(ids), range: null, except: NONE } : null
+  if (range === undefined) return null
   return {
     thread,
     ids: null,
-    range: { to: r.to, from: (r.from as number | undefined) ?? null, by: (r.by as string) ?? null },
-    except,
+    range: { to: range.to, from: range.from ?? null, by: range.by ?? null },
+    except: except === undefined ? NONE : new Set(except),
   }
 }
 

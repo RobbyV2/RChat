@@ -4,6 +4,7 @@ import type { OwnBadge, P2pStore } from './db'
 import { isKeyId } from './keys'
 import { LOCAL, type Local } from './limits'
 import { realClock, type Clock } from './session'
+import { anything, guarded, int, obj, str } from '../schema'
 
 // The account badge: "Confirmed as alice@host". With it on, the instance signs
 // a binding (a JWT) of our identity key to our account, fetched again every day and carried in
@@ -130,28 +131,32 @@ export const accountTwin = (
 
 const KEY = 'badge:'
 
-const isBinding = (x: unknown): x is Binding => {
-  const b = x as Binding | null
-  return (
-    typeof b === 'object' &&
-    b !== null &&
-    typeof b.token === 'string' &&
-    typeof b.sub === 'string' &&
-    typeof b.iss === 'string' &&
-    Number.isSafeInteger(b.iat) &&
-    Number.isSafeInteger(b.exp) &&
-    Number.isSafeInteger(b.checked)
-  )
-}
+const binding = obj({
+  token: str(),
+  sub: str(),
+  iss: str(),
+  iat: int(),
+  exp: int(),
+  checked: int(),
+  tried: int().optional(),
+})
+const waiting = obj({ token: str(), tried: int() })
+// Each half is read on its own: one that is unreadable leaves the other standing.
+const slot = obj({
+  ik: guarded(isKeyId, 'a key id'),
+  ok: anything.optional(),
+  todo: anything.optional(),
+})
 
 // A stored slot, or null when it is unreadable.
 export const parseSlot = (x: unknown): BadgeSlot | null => {
-  const s = x as BadgeSlot | null
-  if (typeof s !== 'object' || s === null || !isKeyId(s.ik)) return null
-  const ok = isBinding(s.ok) ? s.ok : null
-  const todo =
-    typeof s.todo?.token === 'string' && Number.isSafeInteger(s.todo.tried) ? s.todo : null
-  return ok || todo ? { ik: s.ik, ok, todo } : null
+  const read = slot.parse(x)
+  if (!read.ok) return null
+  const held = binding.parse(read.value.ok)
+  const next = waiting.parse(read.value.todo)
+  const ok: Binding | null = held.ok ? held.value : null
+  const todo = next.ok ? next.value : null
+  return ok || todo ? { ik: read.value.ik, ok, todo } : null
 }
 
 export const readSlots = async (store: P2pStore) => {
