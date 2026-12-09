@@ -1,4 +1,3 @@
-import { isRecord } from '../../bytes'
 import { REPORT_NOTE_MAX, REPORT_STATUSES, type ReportStatus } from '../../reports'
 import { b64u, bytesOf, randomBytes } from '../canonical'
 import { serverWire, type ReportRecord } from '../db'
@@ -9,7 +8,7 @@ import type { Session } from '../session'
 import { chanFactsOf, managesReports, membershipOf } from '../state'
 import { canView } from '../acl/rules'
 import { malformed, readWith, unentitled, volume } from '../strike'
-import { guarded, obj, str } from '../../schema'
+import { guarded, obj, str, tagged } from '../../schema'
 import type { ServerCtx } from './context'
 import { reportEvent, runEvents } from './triggers'
 import { ServerError } from './types'
@@ -144,23 +143,18 @@ export async function queued(cx: ServerCtx, room: string) {
 
 const sessionCounts = new WeakMap<Session, number>()
 
+const aboutSchema = tagged('kind', {
+  message: obj({ id: str({ max: 64 }), ch: str({ max: 64 }) }),
+  member: obj({ ik: guarded(isKeyId, 'a key id') }),
+  server: obj({}),
+})
+
+// What a report is about; `unknown` for a kind this version has no name for, null for a
+// malformed one.
 const parseAbout = (x: unknown): ReportAbout | 'unknown' | null => {
-  if (!isRecord(x) || typeof x.kind !== 'string') return null
-  switch (x.kind) {
-    case 'message':
-      return typeof x.id === 'string' &&
-        x.id.length <= 64 &&
-        typeof x.ch === 'string' &&
-        x.ch.length <= 64
-        ? { kind: 'message', id: x.id, ch: x.ch }
-        : null
-    case 'member':
-      return isKeyId(x.ik) ? { kind: 'member', ik: x.ik } : null
-    case 'server':
-      return { kind: 'server' }
-    default:
-      return 'unknown'
-  }
+  const read = aboutSchema.parse(x)
+  if (read.ok) return read.value
+  return read.unknown ? 'unknown' : null
 }
 
 const isReportId = (x: unknown): x is string => bytesOf(x, 16) !== null
