@@ -30,7 +30,7 @@ import { answer, ASK_MAX, IdSet, parseRanges, Reconciler } from './reconcile'
 import { PURGE_PER_MIN } from './purge'
 import type { Clock, Session } from './session'
 import { malformed, readWith, unentitled, volume } from './strike'
-import { arr, bool, guarded, obj } from '../schema'
+import { anything, arr, bool, guarded, int, obj } from '../schema'
 import { refusedFor, type Refused } from './refused'
 
 // The outcome of checking an event from a peer: stored next, or refused (`Refused`: a strike,
@@ -260,6 +260,13 @@ const typingFrame = obj({ on: bool, thread: guarded(isEventId, 'an event id').op
 // The frames whose list lengths follow this node's limits.
 const listFrames = (limits: SyncLimits) => ({
   get: obj({ ids: eventIds(limits.getIds) }),
+  want: obj({
+    from: eventIds(limits.fromMax),
+    have: eventIds(limits.fromMax),
+    limit: int({ min: 1 }),
+    state: anything.optional(),
+    hf: anything.optional(),
+  }),
   ack: obj({
     ids: eventIds(limits.acksMax),
     drop: eventIds(limits.acksMax).optional(),
@@ -1230,15 +1237,14 @@ export class Sync {
   private onWant(m: Message, s: Session) {
     const link = this.linkFor(s, m.room)
     if (!link) return
-    const from = strArray(m.from, this.limits.fromMax, isEventId)
-    const have = strArray(m.have, this.limits.fromMax, isEventId)
-    const limit = Number.isSafeInteger(m.limit)
-      ? Math.min(m.limit as number, this.limits.wantLimit)
-      : -1
-    if (!from || !have || limit < 1) return s.strike(malformed('want'))
-    const state = m.state === true
-    const hf = m.hf === undefined ? null : readHaveFilter(m.hf)
-    if (m.hf !== undefined && !hf) return s.strike(malformed('want'))
+    const read = readWith(this.frames.want, m, 'want')
+    if ('unknown' in read) return
+    if ('strike' in read) return s.strike(malformed('want'))
+    const { from, have } = read.v
+    const limit = Math.min(read.v.limit, this.limits.wantLimit)
+    const state = read.v.state === true
+    const hf = read.v.hf === undefined ? null : readHaveFilter(read.v.hf)
+    if (read.v.hf !== undefined && !hf) return s.strike(malformed('want'))
     if (hf) {
       const roots = new Set(from)
       const seen = new Set(have)
