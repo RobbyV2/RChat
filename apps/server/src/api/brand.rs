@@ -549,13 +549,17 @@ pub struct AssetQuery {
     v: Option<String>,
 }
 
-/// The headers of every brand image answer: a PNG that nothing may read as anything else and
-/// that other sites may show.
+/// The headers of every brand image answer: a PNG that nothing may read as anything else, that
+/// runs nothing when opened on its own, and that other sites may show.
 fn image_headers(headers: &mut HeaderMap) {
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
     );
     headers.insert(
         HeaderName::from_static("cross-origin-resource-policy"),

@@ -574,6 +574,10 @@ async fn brand_images_are_stored_once_per_kind_and_served_as_pngs() {
             Some("nosniff")
         );
         assert_eq!(
+            header(&res, "content-security-policy").as_deref(),
+            Some("default-src 'none'; sandbox")
+        );
+        assert_eq!(
             header(&res, "cache-control").as_deref(),
             Some("public, max-age=31536000, immutable")
         );
