@@ -2,7 +2,7 @@ import { fromRequest, type LoadSource } from './load'
 import type { Live } from './place/live'
 import { time } from './platform/time'
 import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { fitting, guarded, int, jsonOr, lit, obj, orElse } from './schema'
 export type CategoryId =
   | 'recent'
   | 'people'
@@ -296,28 +296,17 @@ const EMOJI_SHAPE = new RegExp(
 
 export const looksLikeEmoji = (s: string) => s.length <= 32 && EMOJI_SHAPE.test(s)
 
+const emojiPrefs = obj({
+  v: lit(1),
+  tone: orElse(int({ min: 0, max: TONES }), 0),
+  used: orElse(fitting(guarded(isUse, 'an emoji use')), {}),
+})
+
 export function parseEmojiPrefs(raw: string | null): EmojiPrefs {
-  let data: unknown
-  try {
-    data = jsonOr(raw, jsonObject, null)
-  } catch {
-    return EMPTY_PREFS
-  }
-  if (typeof data !== 'object' || data === null) return EMPTY_PREFS
-  const { v, tone, used } = data as Record<string, unknown>
-  if (v !== 1) return EMPTY_PREFS
-  const entries =
-    typeof used === 'object' && used !== null && !Array.isArray(used)
-      ? Object.entries(used).filter(([k, u]) => k.length > 0 && k.length <= 32 && isUse(u))
-      : []
-  return {
-    v: 1,
-    tone:
-      Number.isInteger(tone) && (tone as number) >= 0 && (tone as number) <= TONES
-        ? (tone as number)
-        : 0,
-    used: Object.fromEntries(entries) as Record<string, EmojiUse>,
-  }
+  const read = jsonOr(raw, emojiPrefs, null)
+  if (!read) return EMPTY_PREFS
+  const used = Object.entries(read.used).filter(([k]) => k.length > 0 && k.length <= 32)
+  return { v: 1, tone: read.tone, used: Object.fromEntries(used) }
 }
 
 export const emojiSetting = defineSetting<EmojiPrefs, [string]>({

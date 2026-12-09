@@ -6,7 +6,7 @@
 
 import MiniSearch from 'minisearch'
 import type { BlobStore } from './platform/blobs'
-import { anything, arr, jsonObject, jsonOr, parseJson } from './schema'
+import { anything, arr, fitting, jsonOr, lit, num, obj, orElse, parseJson } from './schema'
 
 export type DocKind = 'message' | 'member'
 
@@ -85,23 +85,19 @@ export interface Manifest {
 
 export const EMPTY_MANIFEST: Manifest = { v: 1, buckets: [], filled: {} }
 
+const manifest = obj({
+  v: lit(1),
+  buckets: arr(anything),
+  filled: orElse(fitting(num()), {}),
+})
+
 export const parseManifest = (raw: string | null): Manifest => {
-  try {
-    const data = jsonOr(raw, jsonObject, null)
-    if (typeof data !== 'object' || data === null) return EMPTY_MANIFEST
-    const { v, buckets, filled } = data as Record<string, unknown>
-    if (v !== 1 || !Array.isArray(buckets)) return EMPTY_MANIFEST
-    const out: Record<string, number> = {}
-    if (typeof filled === 'object' && filled !== null)
-      for (const [k, at] of Object.entries(filled))
-        if (typeof at === 'number' && Number.isFinite(at)) out[k] = at
-    return {
-      v: 1,
-      buckets: [...new Set(buckets.filter((b): b is string => typeof b === 'string' && !!b))],
-      filled: out,
-    }
-  } catch {
-    return EMPTY_MANIFEST
+  const read = jsonOr(raw, manifest, null)
+  if (!read) return EMPTY_MANIFEST
+  return {
+    v: 1,
+    buckets: [...new Set(read.buckets.filter((b): b is string => typeof b === 'string' && !!b))],
+    filled: read.filled,
   }
 }
 
