@@ -67,6 +67,7 @@ const world = (
     saved?: Saved | null
     dumpSize?: number
     files?: boolean
+    unreadable?: string
     room?: number
     asks?: string[]
     approve?: 'approved' | 'mismatch' | 'not_pending' | 'skipped'
@@ -99,6 +100,7 @@ const world = (
     },
     dump: async (_origin, _username, local, files) => {
       calls.push(`dump ${local}`)
+      if (opts.unreadable === local) throw new Error('That identity is not on this device')
       return {
         dump: new Uint8Array(opts.dumpSize ?? 600_000).fill(local.length),
         files: files
@@ -261,6 +263,17 @@ describe('a move between two devices', () => {
     await running
     expect(w.calls.filter(c => c.startsWith('apply'))).toEqual(['apply main replace 600000'])
     expect(states(w, 'sender')[`dump ${A} ana second`]).toBe('skipped')
+  })
+
+  test('an identity the old device cannot read is left out and the rest still move', async () => {
+    const w = world({ unreadable: 'main' })
+    const running = w.sender.start()
+    await w.pump()
+    expect(await running).toBe('done')
+    const row = w.sender.items.find(i => i.id === dumpPart(A, 'ana', 'main'))
+    expect([row?.state, row?.reason]).toEqual(['refused', 'That identity is not on this device'])
+    expect(w.calls).toContain('apply second new 600000')
+    expect(states(w, 'sender')[`config ${B} ana`]).toBe('done')
   })
 
   test('cancelling on the old device tells the new one and revokes the grant not yet used', async () => {

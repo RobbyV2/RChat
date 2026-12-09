@@ -18,8 +18,23 @@ import type { Paired } from './protocol'
 import type { Applied, ReceiverDeps } from './receiver'
 import type { SenderDeps } from './sender'
 
-const sessionOf = (origin: string, username: string): AccountSession =>
-  switcherSession({ origin, username }) ?? createSavedSession(origin, username)
+// The sessions a move opened itself, so each step of it meets the same one.
+const opened = new Map<string, AccountSession>()
+
+const sessionOf = (origin: string, username: string): AccountSession => {
+  const key = `${origin}\n${username}`
+  const live = switcherSession({ origin, username })
+  if (live) {
+    opened.delete(key)
+    return live
+  }
+  let made = opened.get(key)
+  if (!made) {
+    made = createSavedSession(origin, username)
+    opened.set(key, made)
+  }
+  return made
+}
 
 const signedIn = (account: AccountSession, username: string) => {
   const s = account.store.getState()
@@ -120,7 +135,15 @@ export const FILES_CUT = 'Some files did not arrive. Download the rest again fro
 const landedKey = (origin: string, username: string, local: string) =>
   `${origin}\n${username}\n${local}`
 
-export const receiverDeps = (paired: Paired, landed = new Map<string, string>()): ReceiverDeps => ({
+export interface Landed {
+  get(key: string): string | undefined
+  set(key: string, local: string): unknown
+}
+
+export const receiverDeps = (
+  paired: Paired,
+  landed: Landed = new Map<string, string>()
+): ReceiverDeps => ({
   async approval(origin, username) {
     const account = sessionOf(origin, username)
     for (let waited = 0; waited <= APPROVAL_WAIT_MS; waited += APPROVAL_STEP_MS) {

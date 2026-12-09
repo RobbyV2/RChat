@@ -179,6 +179,48 @@ describe('a channel over a pair', () => {
     expect(lo.broken).toEqual(['a message over the limit'])
   })
 
+  test('a held side acknowledges nothing, so the sender stops at its window', async () => {
+    const { time, pipe, n, o, lo } = linkedPair()
+    o.hold(true)
+    const part = 1_500_000
+    let sent = 0
+    const sending = (async () => {
+      for (let i = 0; i < 5; i += 1) {
+        await n.send(filled(part, i))
+        sent += 1
+      }
+    })()
+    await settle(time, pipe)
+    expect(sent).toBeLessThan(5)
+    expect(n.pending).toBeGreaterThan(0)
+    o.hold(false)
+    await settle(time, pipe)
+    await sending
+    expect(sent).toBe(5)
+    expect(lo.messages.length).toBe(5)
+    expect(n.pending).toBe(0)
+  })
+
+  test('moving to another wire starts a new link there and loses nothing', async () => {
+    const { time, pipe, n, o, lo } = linkedPair()
+    await n.send(filled(10, 1))
+    await settle(time, pipe)
+    const second = new Pipe()
+    second.ends = [n, o]
+    pipe.up = false
+    await n.send(filled(20, 2))
+    n.rewire(second.wire(0))
+    o.rewire(second.wire(1))
+    n.start()
+    o.start()
+    await settle(time, second)
+    await n.send(filled(30, 3))
+    await settle(time, second)
+    expect(lo.messages.map(m => m.length)).toEqual([10, 20, 30])
+    expect(pipe.queue.length).toBe(0)
+    expect(second.sizes.length).toBeGreaterThan(0)
+  })
+
   test('sending waits while the window is full and goes on as acknowledgements come', async () => {
     const { time, pipe, n, lo } = linkedPair()
     pipe.held = true

@@ -251,6 +251,12 @@ export class Sender {
     this.stop('failed', error)
   }
 
+  // Stops on this device without ending the move for the other: the screen closed, and the
+  // move can be picked up again. Grants not yet used are revoked.
+  detach() {
+    this.stop('cancelled', null)
+  }
+
   private stop(phase: SenderPhase, error: string | null) {
     if (this.stopped) return
     this.stopped = true
@@ -371,7 +377,8 @@ export class Sender {
       if (!p.settings) this.settle(config, 'skipped')
       else if (done.has(config)) this.settle(config, 'done')
       else {
-        const text = await this.deps.config(a.origin, a.username)
+        const text = await this.deps.config(a.origin, a.username).catch(() => null)
+        if (this.stopped) throw new Error('stopped')
         if (text === null) this.settle(config, 'skipped')
         else await this.part(config, 'config', new TextEncoder().encode(text))
       }
@@ -391,7 +398,16 @@ export class Sender {
         this.settle(files, 'done')
         continue
       }
-      const out = await this.deps.dump(a.origin, a.username, i.local, wantFiles)
+      // An identity that cannot be read here is left out; the rest of the move goes on.
+      const out = await this.deps
+        .dump(a.origin, a.username, i.local, wantFiles)
+        .catch((e: unknown) => (e instanceof Error ? e.message : 'It could not be read'))
+      if (this.stopped) throw new Error('stopped')
+      if (typeof out === 'string') {
+        this.settle(id, 'refused', out)
+        this.settle(files, 'skipped')
+        continue
+      }
       if (done.has(id)) this.settle(id, 'done')
       else await this.part(id, 'dump', out.dump)
       if (!wantFiles) continue

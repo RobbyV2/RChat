@@ -5,7 +5,9 @@ import { Joined, Offer, isRefused, type Paired, type Refused } from '../move/pro
 import {
   forgetMove,
   loadMove,
+  saveLanded,
   saveManifest,
+  savedRole,
   savePair,
   saveProgress,
   saveSeat,
@@ -65,6 +67,8 @@ describe('a move kept for the tab', () => {
     saveSeat(store, seat)
     savePair(store, n)
     saveProgress(store, { plan, done: ['account\nhttps://a.example\nana'] })
+    expect(savedRole(store, 1_000)).toBe('new')
+    expect(savedRole(store, 2_000)).toBeNull()
     const back = loadMove(store, 1_000)
     expect(back?.role).toBe('new')
     expect([back?.slot, back?.seat, back?.limit]).toEqual(['slot', 'seat-token', null])
@@ -92,6 +96,9 @@ describe('a move kept for the tab', () => {
     saveManifest(store, 'AAAA')
     const back = loadMove(store, 1)
     expect([back?.role, back?.limit, back?.manifest, back?.paired]).toEqual(['old', 64, 'AAAA', null])
+    expect(back?.landed).toEqual({})
+    saveLanded(store, { 'a\nana\nmain': 'uuid-1' })
+    expect(loadMove(store, 1)?.landed).toEqual({ 'a\nana\nmain': 'uuid-1' })
   })
 
   test('nothing is written for a pair or progress without a seat, and damaged text reads as none', () => {

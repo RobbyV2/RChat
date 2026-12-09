@@ -23,6 +23,7 @@ import { Sender, type SenderDeps } from './sender'
 import {
   forgetMove,
   loadMove,
+  saveLanded,
   saveManifest,
   savePair,
   saveProgress,
@@ -31,6 +32,9 @@ import {
 } from './saved'
 import { decodeMessage, encodeFrame } from './frames'
 import { fromBase64Url, toBase64Url } from '../bytes'
+
+// How long a closed screen may take to come back before its move stops here.
+const RELEASE_MS = 200
 
 export type Step =
   // The new device shows its code; the old device has not joined.
@@ -104,15 +108,23 @@ export interface RunDeps {
   book(): Book
   allowed(origin: string): boolean
   sender(paired: Paired): SenderDeps
-  receiver(paired: Paired): ReceiverDeps
+  // `landed` keeps where each identity of the old device went on this one.
+  receiver(
+    paired: Paired,
+    landed: { get(key: string): string | undefined; set(key: string, local: string): unknown }
+  ): ReceiverDeps
   // The way to a direct connection between the devices, or null when the site has no
   // signaling for one.
   direct?(origin: string): DirectTransport | null
+  // Whether this device's direct connections go only through a relay it or its site set up.
+  relayed?(): boolean
+  // Adds a site the old device browsed as a guest to this device's sites.
+  addGuestSite?(site: Manifest['instances'][number]): void
 }
 
 const failureOf = (e: unknown): Failure => {
   const r = refusalOf(e)
-  if (r.status === 404) return r.reason?.kind === 'off_site' ? 'unavailable' : 'no-code'
+  if (r.status === 404) return r.kind === 'off_site' ? 'unavailable' : 'no-code'
   if (r.status === 429 || r.status === 503) return 'busy'
   return 'error'
 }
@@ -174,7 +186,7 @@ export class MoveRun {
       digits: this.link?.digits ?? null,
       reconnecting: linkPhase === 'reconnecting',
       paused: flow?.phase === 'paused',
-      path: this.link?.isDirect ? 'direct' : 'site',
+      path: this.link?.isDirect ? (this.deps.relayed?.() ? 'relay' : 'direct') : 'site',
       limit: this.limit,
       manifest: this.manifest,
       plan: this.plan,
@@ -259,9 +271,17 @@ export class MoveRun {
     }
     if (this.receiver) return
     const store = this.deps.store
+    const went = new Map(Object.entries(saved?.landed ?? {}))
+    const landed = {
+      get: (key: string) => went.get(key),
+      set: (key: string, local: string) => {
+        went.set(key, local)
+        saveLanded(store, Object.fromEntries(went))
+      },
+    }
     this.receiver = new Receiver(
       this.link as MoveLink,
-      this.deps.receiver(paired),
+      this.deps.receiver(paired, landed),
       { load: () => saved?.progress ?? null, save: progress => saveProgress(store, progress) },
       manifest =>
         new Promise(resolve => {
@@ -413,6 +433,8 @@ export class MoveRun {
     if (!decided || !this.plan) return
     this.decided = null
     this.step = 'moving'
+    for (const site of this.manifest?.instances ?? [])
+      if (site.guest && this.deps.allowed(site.origin)) this.deps.addGuestSite?.(site)
     decided(this.plan)
     this.changed()
   }
@@ -436,6 +458,33 @@ export class MoveRun {
     this.decided = null
     await (this.sender ?? this.receiver)?.cancel('Cancelled')
     this.fail('cancelled')
+  }
+
+  // The device cannot run the pairing (its crypto module did not load).
+  unavailable(detail: string) {
+    this.fail('error', detail)
+  }
+
+  private releasing: (() => void) | null = null
+
+  // The screen that shows this move is up (again).
+  retain() {
+    this.releasing?.()
+    this.releasing = null
+  }
+
+  // The screen closed. The connection and the flow stop here shortly, unless the screen comes
+  // back first; a paired move stays saved for the tab and `restore` picks it up.
+  release() {
+    this.releasing ??= this.deps.time.after(RELEASE_MS, () => {
+      this.releasing = null
+      if (this.ended) return
+      this.ended = true
+      this.decided?.(null)
+      this.decided = null
+      ;(this.sender ?? this.receiver)?.detach()
+      this.link?.close()
+    })
   }
 
   // Whether closing the dialog would stop something.

@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Pause, Play } from 'lucide-react'
 import { fmtSize } from '../../lib/bytes'
+import { addInstance, setGuest } from '../../lib/client/book'
 import { client } from '../../lib/client/client'
 import { allowsAccountOrigin } from '../../lib/client/hosted_policy'
 import { useAccount, useClock } from '../../lib/client/react'
@@ -20,6 +21,8 @@ import {
   type Choice,
 } from '../../lib/move/manifest'
 import { parseQr } from '../../lib/move/protocol'
+import { savedRole } from '../../lib/move/saved'
+import { NO_CRYPTO, ready } from '../../lib/crypto/load'
 import { PeerTransport } from '../../lib/p2p/transport'
 import { FAILURE_TEXT, MoveRun, type MoveView } from '../../lib/move/run'
 import { accountLabel, instanceAddress } from '../../lib/names'
@@ -55,6 +58,17 @@ const useRun = (role: MoveRole, origin: string) => {
         allowed: allowsAccountOrigin,
         sender: paired => senderDeps(paired, label => paired.keyFor(label)),
         receiver: receiverDeps,
+        addGuestSite: site =>
+          void client.updateBook(book =>
+            book.instances.some(i => i.origin === site.origin)
+              ? book
+              : setGuest(
+                  addInstance(book, { origin: site.origin, id: site.id, name: site.name }),
+                  site.origin,
+                  true
+                )
+          ),
+        relayed: () => account.ice.relayActive(),
         // A direct connection uses the site's signaling, where P2P is on.
         direct: () =>
           account.store.getState().settings.p2p
@@ -480,7 +494,19 @@ function Progress({ view, run }: { view: MoveView; run: MoveRun }) {
   )
 }
 
-function Failed({ view, onAgain }: { view: MoveView; onAgain: () => void }) {
+// After this many mismatches in a row, the file is the way suggested first.
+const MISMATCHES_BEFORE_FILE = 3
+
+function Failed({
+  view,
+  onAgain,
+  mismatches,
+}: {
+  view: MoveView
+  onAgain: () => void
+  mismatches: number
+}) {
+  const useFile = mismatches >= MISMATCHES_BEFORE_FILE
   return (
     <Stack gap="lg">
       <p className="text-sm">{FAILURE_TEXT[view.failure ?? 'error']}</p>
@@ -494,9 +520,9 @@ function Failed({ view, onAgain }: { view: MoveView; onAgain: () => void }) {
           ))}
         </Stack>
       ) : null}
-      <p className="text-sm text-on-surface-variant">
-        You can also move with a file: export it in Sync config on the old device and import it
-        on the new one.
+      <p className={useFile ? 'text-sm font-semibold' : 'text-sm text-on-surface-variant'}>
+        {useFile ? 'The numbers keep differing. Move with a file instead: ' : 'You can also move with a file: '}
+        export it in Sync config on the old device and import it on the new one.
       </p>
       <Row gap="sm" justify="end">
         <Button variant="filled" onClick={onAgain}>
@@ -507,18 +533,52 @@ function Failed({ view, onAgain }: { view: MoveView; onAgain: () => void }) {
   )
 }
 
-function Running({ role, onAgain }: { role: MoveRole; onAgain: () => void }) {
+function Running({
+  role,
+  onAgain,
+  mismatches,
+  onMismatch,
+  onBusy,
+}: {
+  role: MoveRole
+  onAgain: () => void
+  mismatches: number
+  onMismatch: () => void
+  onBusy: (busy: boolean) => void
+}) {
   const account = useAccount()
   const origin = role === 'new' ? client.homeInstance().origin : account.conn.origin
   const [run, view] = useRun(role, origin)
+  const started = useRef<MoveRun | null>(null)
   useEffect(() => {
-    if (!run.restore() && role === 'new') void run.showCode()
+    run.retain()
+    if (started.current !== run) {
+      started.current = run
+      // The pairing runs in the crypto module, which loads on first use.
+      void ready().then(
+        () => {
+          if (!run.restore() && role === 'new') void run.showCode()
+        },
+        () => run.unavailable(NO_CRYPTO)
+      )
+    }
     const wake = () => {
       if (document.visibilityState === 'visible') run.wake()
     }
     document.addEventListener('visibilitychange', wake)
-    return () => document.removeEventListener('visibilitychange', wake)
+    return () => {
+      document.removeEventListener('visibilitychange', wake)
+      run.release()
+    }
   }, [run, role])
+  const busy = view.step === 'moving' || view.step === 'plan'
+  useEffect(() => onBusy(busy), [busy, onBusy])
+  const mismatched = view.failure === 'mismatch'
+  useEffect(() => {
+    if (mismatched) onMismatch()
+    // Counted once per failed attempt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mismatched])
   const origins = useMemo(
     () =>
       [
@@ -553,20 +613,51 @@ function Running({ role, onAgain }: { role: MoveRole; onAgain: () => void }) {
     case 'done':
       return <Progress view={view} run={run} />
     case 'failed':
-      return <Failed view={view} onAgain={onAgain} />
+      return <Failed view={view} onAgain={onAgain} mismatches={mismatches} />
   }
 }
 
 export function MoveDialog({ initial }: { initial?: MoveRole }) {
   const closeDialog = useStore(s => s.closeDialog)
-  const [role, setRole] = useState<MoveRole | null>(initial ?? null)
+  const time = useClock()
+  // A move this tab was running comes back as the device it was.
+  const [role, setRole] = useState<MoveRole | null>(
+    () => savedRole(sessionStore, time.now()) ?? initial ?? null
+  )
   const [attempt, setAttempt] = useState(0)
+  const [mismatches, setMismatches] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const close = () => (busy && !asking ? setAsking(true) : closeDialog())
   return (
-    <Dialog title="Move to another device" onClose={closeDialog}>
+    <Dialog title="Move to another device" onClose={close}>
+      {asking ? (
+        <Surface tone="low" pad="sm">
+          <Stack gap="sm">
+            <p className="text-sm">
+              The move is still running. Closing stops it on this device. Open Move to another
+              device again in this tab to go on.
+            </p>
+            <Row gap="sm" justify="end">
+              <Button onClick={() => setAsking(false)}>Keep open</Button>
+              <Button variant="tonal" onClick={closeDialog}>
+                Close
+              </Button>
+            </Row>
+          </Stack>
+        </Surface>
+      ) : null}
       {role === null ? (
         <PickRole onPick={setRole} />
       ) : (
-        <Running key={`${role}:${attempt}`} role={role} onAgain={() => setAttempt(n => n + 1)} />
+        <Running
+          key={`${role}:${attempt}`}
+          role={role}
+          onAgain={() => setAttempt(n => n + 1)}
+          mismatches={mismatches}
+          onMismatch={() => setMismatches(n => n + 1)}
+          onBusy={setBusy}
+        />
       )}
     </Dialog>
   )

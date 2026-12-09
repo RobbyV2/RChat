@@ -1,7 +1,7 @@
 'use client'
 
 import { useSyncExternalStore, type MouseEvent } from 'react'
-import { Bell, House, Phone, Settings, UserRound, UsersRound } from 'lucide-react'
+import { Bell, House, Phone, Settings, Smartphone, UserRound, UsersRound } from 'lucide-react'
 import { accountHistoryState } from '../lib/client/account_paths'
 import { client } from '../lib/client/client'
 import { useAccount } from '../lib/client/react'
@@ -194,6 +194,12 @@ export function PhoneYou() {
         )}
       </Surface>
       <Surface tone="low" pad="xs">
+        <ListRow
+          label="Move to another device"
+          icon={Smartphone}
+          chevron
+          onClick={() => open({ kind: 'move', role: me ? 'old' : undefined })}
+        />
         <ListRow
           label="Accounts"
           icon={UsersRound}

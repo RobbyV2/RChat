@@ -449,6 +449,12 @@ export class Receiver {
     this.stop('cancelled', reason ?? null)
   }
 
+  // Stops on this device without ending the move for the other: the screen closed, and the
+  // move can be picked up again from what was applied.
+  detach() {
+    this.stop('cancelled', null)
+  }
+
   private fail(error: string) {
     if (this.stopped) return
     void this.say({ kind: 'abort', reason: error }).catch(() => {})

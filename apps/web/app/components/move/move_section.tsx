@@ -8,10 +8,16 @@ import { SettingRow } from '../settings_fields'
 export function MoveSection() {
   const openDialog = useStore(s => s.openDialog)
   const signedIn = useStore(s => s.me !== null)
+  const off = useStore(s => s.settings.device_move === false)
   return (
     <SettingRow
       title="Move to another device"
       line="Bring your accounts, settings and P2P identities to a new device. Both devices show numbers to compare first."
+      notes={
+        off
+          ? 'This site has moves turned off. Accounts on other sites can still move, and a file works everywhere.'
+          : undefined
+      }
       control={
         <Button
           variant="tonal"

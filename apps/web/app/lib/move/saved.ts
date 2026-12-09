@@ -3,7 +3,7 @@
 // tab closes or the move ends.
 import { fromBase64Url, toBase64Url } from '../bytes'
 import type { StorageLike } from '../settings'
-import { arr, bool, int, obj, opt, parseJson, str, type Infer } from '../schema'
+import { arr, bool, int, obj, opt, parseJson, record, str, type Infer } from '../schema'
 import { Secret, TO_STORE } from '../secret'
 import { decodeMessage, encodeFrame, type Plan } from './frames'
 import { Paired, isRefused, type Role } from './protocol'
@@ -22,6 +22,8 @@ const stored = obj({
   pair: opt(str({ max: 512 })),
   plan: opt(str({ max: 2 * 1024 * 1024 })),
   done: opt(arr(str({ max: 1024 }), { max: 1024 })),
+  // Where identities of the old device landed here: their local ids on this device.
+  landed: opt(record(str({ max: 128 }))),
   // The old device's offer, to make again after a reload.
   manifest: opt(str({ max: 2 * 1024 * 1024 })),
 })
@@ -38,6 +40,7 @@ export interface SavedMove {
   paired: Paired | null
   progress: Saved | null
   manifest: string | null
+  landed: Record<string, string>
 }
 
 const read = (store: StorageLike): Stored | null => {
@@ -75,7 +78,14 @@ export const loadMove = (store: StorageLike, now: number): SavedMove | null => {
     paired,
     progress,
     manifest: s.manifest ?? null,
+    landed: s.landed ?? {},
   }
+}
+
+// Which device this tab was in a move it can pick up, without opening the pair.
+export const savedRole = (store: StorageLike, now: number): Role | null => {
+  const s = read(store)
+  return s && s.expires > now && s.pair ? (s.old ? 'old' : 'new') : null
 }
 
 const write = (store: StorageLike, s: Stored) => store.setItem(KEY, JSON.stringify(s))
@@ -112,6 +122,11 @@ export const saveProgress = (store: StorageLike, progress: Saved) => {
 export const saveManifest = (store: StorageLike, manifest: string) => {
   const s = read(store)
   if (s) write(store, { ...s, manifest })
+}
+
+export const saveLanded = (store: StorageLike, landed: Record<string, string>) => {
+  const s = read(store)
+  if (s) write(store, { ...s, landed })
 }
 
 export const forgetMove = (store: StorageLike) => store.removeItem(KEY)

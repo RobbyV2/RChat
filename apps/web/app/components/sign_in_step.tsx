@@ -54,6 +54,7 @@ export function SignInStep({
   )
 
   const guestsEnabled = useStore(s => s.settings.guests_enabled)
+  const movesOn = useStore(s => s.settings.device_move !== false)
   const e2eeOn = useStore(s => s.settings.e2ee === true)
   const [shared, setShared] = useState(false)
 
@@ -259,7 +260,7 @@ export function SignInStep({
           {adding ? 'Browse as a guest' : 'Continue as a guest'} <ArrowRight size={16} />
         </Button>
       )}
-      {account && !missing && (
+      {account && !missing && movesOn && (
         <Button
           size="md"
           disabled={busy}
