@@ -157,14 +157,15 @@ pub(super) async fn check_copy(
     .await?;
     for r in &rows {
         let row = category_row(r)?;
-        if guard_category_rule(db, access, &row.subject, None, Some(&row))
-            .await
-            .is_err_and(|e| e.status() == StatusCode::FORBIDDEN)
-        {
-            return Err(ApiError::perm(
-                "You can't make a channel with this category's permissions",
-                "rank",
-            ));
+        match guard_category_rule(db, access, &row.subject, None, Some(&row)).await {
+            Ok(_) => {}
+            Err(e) if e.status() == StatusCode::FORBIDDEN => {
+                return Err(ApiError::perm(
+                    "You can't make a channel with this category's permissions",
+                    "rank",
+                ));
+            }
+            Err(e) => return Err(e),
         }
     }
     Ok(())

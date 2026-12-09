@@ -457,3 +457,105 @@ async fn category_rules_are_checked_against_the_editor_and_every_copy() {
     );
     done(state, path).await;
 }
+
+#[tokio::test]
+async fn a_category_rule_that_cannot_be_checked_makes_no_channel() {
+    let (state, path) = temp_state("category_rules_unchecked").await;
+    let db = &state.db;
+    club(&state, &["bob"]).await;
+    role(
+        db,
+        "mgr",
+        3,
+        CHANNELS | PIN | Perm::ManageRoles as i64,
+        &["bob"],
+    )
+    .await;
+    let cat = category(db, "Team").await;
+    sqlx::query("INSERT INTO category_perms(category_id, server, subject, allow, deny) VALUES($1, 'club', 'r:999999', 0, $2)")
+        .bind(cat)
+        .bind(PIN)
+        .execute(db)
+        .await
+        .expect("rule of a role that is gone");
+    let made = create_channel(
+        State(state.clone()),
+        Authed(mem_user("bob", false)),
+        Path("club".to_string()),
+        Json(CreateChannelReq {
+            user_limit: 0,
+            name: "more".to_string(),
+            kind: None,
+            restrict_view: false,
+            text_only: false,
+            category_id: Some(cat),
+        }),
+    )
+    .await;
+    assert!(made.is_err(), "the check failing refuses the channel");
+    assert_eq!(
+        one(
+            db,
+            "SELECT COUNT(*) FROM channels WHERE server = 'club' AND name = 'more'"
+        )
+        .await,
+        0
+    );
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn racing_rule_writes_stay_within_the_cap() {
+    let (state, path) = temp_state("channel_rules_cap_race").await;
+    let db = &state.db;
+    let names: Vec<String> = (0..10).map(|n| format!("m{n}")).collect();
+    club(
+        &state,
+        &names.iter().map(String::as_str).collect::<Vec<_>>(),
+    )
+    .await;
+    let plans = channel(&state, "plans", None, false).await;
+    sqlx::query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $1) INSERT INTO channel_perms(channel_id, subject, can_view, can_send, can_read_history, restrict_set, allow, deny, mode) SELECT $2, 'u:x' || i, 1, 1, 1, 1, $3, 0, 'override' FROM n")
+        .bind(CHANNEL_PERM_MAX - 1)
+        .bind(plans)
+        .bind(VIEW)
+        .execute(db)
+        .await
+        .expect("rules");
+    let tries: Vec<_> = names
+        .iter()
+        .map(|name| {
+            let state = state.clone();
+            let subject = format!("u:{name}");
+            tokio::spawn(async move {
+                set_channel_perm(
+                    State(state),
+                    Authed(mem_user("alice", false)),
+                    Path(plans),
+                    Json(
+                        serde_json::from_value(
+                            json!({"subject": subject, "allow": VIEW, "deny": 0}),
+                        )
+                        .expect("rule"),
+                    ),
+                )
+                .await
+                .is_ok()
+            })
+        })
+        .collect();
+    let mut written = 0;
+    for t in tries {
+        written += i64::from(t.await.expect("join"));
+    }
+    assert_eq!(written, 1);
+    assert_eq!(
+        one(
+            db,
+            &format!("SELECT COUNT(*) FROM channel_perms WHERE channel_id = {plans}")
+        )
+        .await,
+        CHANNEL_PERM_MAX
+    );
+    done(state, path).await;
+}

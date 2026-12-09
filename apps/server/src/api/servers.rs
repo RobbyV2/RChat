@@ -8217,16 +8217,19 @@ pub(crate) async fn set_channel_perm(
     } = req;
     let subject = subject.to_lowercase();
     check_subject(&state, &user, channel.server(), &subject).await?;
-    let was = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {} FROM channel_perms cp WHERE cp.channel_id = $1 AND cp.subject = $2",
-        perm_columns("cp")
-    )))
-    .bind(id)
-    .bind(&subject)
-    .fetch_optional(&state.db)
-    .await?
-    .map(|r| perm_row(&r, 0))
-    .transpose()?;
+    let read_rule = async |conn: &mut sqlx::AnyConnection| -> Result<Option<PermRow>, ApiError> {
+        Ok(sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {} FROM channel_perms cp WHERE cp.channel_id = $1 AND cp.subject = $2",
+            perm_columns("cp")
+        )))
+        .bind(id)
+        .bind(&subject)
+        .fetch_optional(&mut *conn)
+        .await?
+        .map(|r| perm_row(&r, 0))
+        .transpose()?)
+    };
+    let was = read_rule(&mut *state.db.acquire().await?).await?;
     let own = subject.starts_with("u:");
     let flagged = |[view, send, history]: [bool; 3]| PermRow {
         subject: subject.clone(),
@@ -8295,9 +8298,22 @@ pub(crate) async fn set_channel_perm(
             ));
         }
     };
+    let bypassed =
+        guard_rule_edit(&state.db, &channel, &subject, was.as_ref(), now.as_ref()).await?;
+    let actor = actor.staff_if(bypassed);
+    // Edits of one server's rules take turns, so the rule checked above is the one replaced and
+    // the cap counts every rule written before.
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, channel.server().name()).await?;
+    if read_rule(&mut tx).await? != was {
+        return Err(ApiError::conflict(
+            StatusCode::BAD_REQUEST,
+            "This rule changed. Try again.",
+        ));
+    }
     let rules: i64 = sqlx::query("SELECT COUNT(*) FROM channel_perms WHERE channel_id = $1")
         .bind(id)
-        .fetch_one(&state.db)
+        .fetch_one(&mut *tx)
         .await?
         .try_get(0)?;
     if was.is_none() && now.is_some() && rules >= CHANNEL_PERM_MAX {
@@ -8307,10 +8323,6 @@ pub(crate) async fn set_channel_perm(
             crate::api::error::Cap::ChannelPermRules,
         ));
     }
-    let bypassed =
-        guard_rule_edit(&state.db, &channel, &subject, was.as_ref(), now.as_ref()).await?;
-    let actor = actor.staff_if(bypassed);
-    let mut tx = state.db.begin().await?;
     stop_sync(&mut tx, id).await?;
     match &now {
         Some(row) => {
@@ -8419,6 +8431,23 @@ pub(crate) async fn clear_channel_perm(
     let bypassed = guard_rule_edit(&state.db, &channel, &subject, Some(&was), None).await?;
     let actor = actor.staff_if(bypassed);
     let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, &server).await?;
+    let current = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {} FROM channel_perms cp WHERE cp.channel_id = $1 AND cp.subject = $2",
+        perm_columns("cp")
+    )))
+    .bind(id)
+    .bind(&subject)
+    .fetch_optional(&mut *tx)
+    .await?
+    .map(|r| perm_row(&r, 0))
+    .transpose()?;
+    if current.as_ref() != Some(&was) {
+        return Err(ApiError::conflict(
+            StatusCode::BAD_REQUEST,
+            "This rule changed. Try again.",
+        ));
+    }
     stop_sync(&mut tx, id).await?;
     let at = audit::channel_ref(&mut *tx, id).await?;
     let removed = sqlx::query("DELETE FROM channel_perms WHERE channel_id = $1 AND subject = $2")

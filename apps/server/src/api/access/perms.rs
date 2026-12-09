@@ -349,7 +349,7 @@ where
 }
 
 /// A channel rule as stored. A rule with both masks 0 is read from its three flags.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermRow {
     pub subject: String,
     pub view: bool,
