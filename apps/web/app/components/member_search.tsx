@@ -1,5 +1,7 @@
 'use client'
 
+import type { ReactNode } from 'react'
+import type { NameValue } from '../lib/names'
 import { ask, sendTo } from '../lib/asks'
 import { Name } from './name'
 import { personCalled } from '../lib/names'
@@ -116,6 +118,42 @@ export function MemberSearchField({
   )
 }
 
+// The members a picker offers, hosted or P2P: each a row to press, or a line when none match.
+export function PickRows<T>({
+  rows,
+  keyOf,
+  avatar,
+  name,
+  onPick,
+  empty,
+}: {
+  rows: readonly T[]
+  keyOf: (row: T) => string
+  avatar: (row: T) => ReactNode
+  name: (row: T) => NameValue
+  onPick: (row: T) => void
+  // What it says with no rows; null while it shouldn't say anything yet.
+  empty: string | null
+}) {
+  return (
+    <Stack as="ul" aria-label="Members" gap="3xs">
+      {rows.map(row => (
+        <li key={keyOf(row)}>
+          <CardButton onClick={() => onPick(row)} pad="sm" place="w-full">
+            {avatar(row)}
+            <Name of={name(row)} look="min-w-0 flex-1 truncate text-sm" />
+          </CardButton>
+        </li>
+      ))}
+      {rows.length === 0 && empty !== null && (
+        <Surface as="li" pad="sm" inset="bar" tone="plain" radius="none">
+          <p className="text-xs text-on-surface-variant">{empty}</p>
+        </Surface>
+      )}
+    </Stack>
+  )
+}
+
 export function MemberPicker({
   server,
   onPick,
@@ -150,32 +188,23 @@ export function MemberPicker({
         className={`${fieldCls} w-full`}
       />
       {found.active && (
-        <Stack gap="3xs">
-          {hits.map(m => (
-            <CardButton
-              key={m.username}
-              onClick={() => {
-                onPick(m)
-                setQ('')
-              }}
-              pad="sm"
-              place="w-full"
-            >
-              <UserAvatar person={shownOf(m)} size={20} />
-              <Name
-                of={personCalled(shownOf(m).display_name, m.username)}
-                look="min-w-0 flex-1 truncate text-sm"
-              />
-            </CardButton>
-          ))}
-          {!found.loading && hits.length === 0 && (
-            <Surface pad="sm" inset="bar" tone="plain" radius="none">
-              <p className="text-xs text-on-surface-variant">
-                {found.hasMore ? 'Keep typing to narrow the search.' : 'No matching members.'}
-              </p>
-            </Surface>
-          )}
-        </Stack>
+        <PickRows
+          rows={hits}
+          keyOf={m => m.username}
+          avatar={m => <UserAvatar person={shownOf(m)} size={20} />}
+          name={m => personCalled(shownOf(m).display_name, m.username)}
+          onPick={m => {
+            onPick(m)
+            setQ('')
+          }}
+          empty={
+            found.loading
+              ? null
+              : found.hasMore
+                ? 'Keep typing to narrow the search.'
+                : 'No matching members.'
+          }
+        />
       )}
     </Stack>
   )

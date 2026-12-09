@@ -1,8 +1,9 @@
 'use client'
+import { PickRows } from '../member_search'
 import { RoleChip } from '../role_chip'
 import { PersonalNote } from '../personal_note'
 import { Covered } from '../covered'
-import { Button, CardButton } from '../controls'
+import { Button } from '../controls'
 import { Name, useNameLabels } from '../name'
 import { p2pName, type NameLabeller, labelWith, unnamed } from '../../lib/names'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -282,21 +283,16 @@ function MemberPickerBody({
         aria-label="Search members"
         className={fieldCls}
       />
-      <ul aria-label="Members" className="max-h-48 overflow-y-auto rounded-lg bg-surface-container">
-        {items.map(m => (
-          <li key={m.ik}>
-            <CardButton onClick={() => onPick(m)} pad="sm" place="w-full">
-              <MemberAvatar members={items} ik={m.ik} size={24} />
-              <Name of={p2pName(m.name, m.ik === me)} look="min-w-0 truncate" />
-            </CardButton>
-          </li>
-        ))}
-        {found.length === 0 && (
-          <Surface as="li" pad="sm" tone="plain" radius="none">
-            <span className="text-sm text-on-surface-variant">No matching members.</span>
-          </Surface>
-        )}
-      </ul>
+      <div className="max-h-48 overflow-y-auto rounded-lg bg-surface-container">
+        <PickRows
+          rows={items}
+          keyOf={m => m.ik}
+          avatar={m => <MemberAvatar members={items} ik={m.ik} size={24} />}
+          name={m => p2pName(m.name, m.ik === me)}
+          onPick={onPick}
+          empty="No matching members."
+        />
+      </div>
       {more && (
         <Button place="self-start" onClick={() => setShown(n => nextPage(n, found.length))}>
           Show more
