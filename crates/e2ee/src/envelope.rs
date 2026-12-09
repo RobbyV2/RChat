@@ -147,14 +147,14 @@ impl Aad<'_> {
     }
 }
 
-// HKDF-SHA256's expand step to 32 bytes.
-pub(crate) fn expand(key: &[u8; 32], info: &[u8]) -> [u8; 32] {
+// HKDF-SHA256's expand step to 32 bytes. A step the library refuses is an error, never a key.
+pub(crate) fn expand(key: &[u8; 32], info: &[u8]) -> Result<[u8; 32], Error> {
     let mut out = [0; 32];
-    // A 32-byte key and a 32-byte output are both within what the step takes.
-    if let Ok(hk) = Hkdf::<Sha256>::from_prk(key) {
-        let _ = hk.expand(info, &mut out);
-    }
-    out
+    Hkdf::<Sha256>::from_prk(key)
+        .map_err(|_| Error::TooLong)?
+        .expand(info, &mut out)
+        .map_err(|_| Error::TooLong)?;
+    Ok(out)
 }
 
 pub(crate) fn label(text: &str) -> Vec<u8> {
@@ -168,11 +168,11 @@ pub(crate) fn label(text: &str) -> Vec<u8> {
 pub fn scope_secret(root: &[u8; 32], scope: &str) -> Result<[u8; 32], Error> {
     let mut info = label("rchat scope v1");
     lp(&mut info, scope.as_bytes())?;
-    Ok(expand(root, &info))
+    expand(root, &info)
 }
 
 /// The AES-256-GCM key of one sender in a scope.
-pub fn content_key(scope_secret: &[u8; 32], sender_leaf: u32) -> [u8; 32] {
+pub fn content_key(scope_secret: &[u8; 32], sender_leaf: u32) -> Result<[u8; 32], Error> {
     let mut info = label("rchat content key v1");
     info.extend_from_slice(&sender_leaf.to_be_bytes());
     expand(scope_secret, &info)
@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn sealed_content_opens_only_in_its_place() {
-        let key = content_key(&scope_secret(&[1; 32], "c:42").unwrap(), 3);
+        let key = content_key(&scope_secret(&[1; 32], "c:42").unwrap(), 3).unwrap();
         let signer = crate::profile::SignatureKeys::from_seed(&[4; 32]);
         let len = sig_len(signer.public());
         let (inner, sig) = (b"{\"v\":1}".to_vec(), vec![9; len]);
@@ -336,12 +336,12 @@ mod tests {
         let mut moved = aad();
         *moved.last_mut().unwrap() = 1;
         assert_eq!(open(&key, &[2; 12], &moved, &ct, len), Err(Error::Decrypt));
-        let other = content_key(&scope_secret(&[1; 32], "c:43").unwrap(), 3);
+        let other = content_key(&scope_secret(&[1; 32], "c:43").unwrap(), 3).unwrap();
         assert_eq!(
             open(&other, &[2; 12], &aad(), &ct, len),
             Err(Error::Decrypt)
         );
-        let leaf = content_key(&scope_secret(&[1; 32], "c:42").unwrap(), 4);
+        let leaf = content_key(&scope_secret(&[1; 32], "c:42").unwrap(), 4).unwrap();
         assert_eq!(open(&leaf, &[2; 12], &aad(), &ct, len), Err(Error::Decrypt));
     }
 

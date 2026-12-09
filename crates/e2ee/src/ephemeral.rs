@@ -1,6 +1,7 @@
 //! Disappearing messages: the timers, their windows, and the keys that are ratcheted and deleted
 //! window by window.
 
+use crate::Error;
 use crate::envelope::{expand, label};
 
 /// The timers a message can carry, in seconds.
@@ -9,14 +10,14 @@ pub const TIMERS: [u32; 6] = [300, 3_600, 28_800, 86_400, 604_800, 2_592_000];
 pub const SLACK_SECS: u64 = 300;
 
 /// The key of a timer's first window in an epoch.
-pub fn timer_key(ephemeral_root: &[u8; 32], timer: u32) -> [u8; 32] {
+pub fn timer_key(ephemeral_root: &[u8; 32], timer: u32) -> Result<[u8; 32], Error> {
     let mut info = label("rchat ephemeral timer v1");
     info.extend_from_slice(&timer.to_be_bytes());
     expand(ephemeral_root, &info)
 }
 
 /// The key of the window after the one `k` belongs to.
-pub fn step(k: &[u8; 32]) -> [u8; 32] {
+pub fn step(k: &[u8; 32]) -> Result<[u8; 32], Error> {
     expand(k, &label("rchat ephemeral step v1"))
 }
 
@@ -100,10 +101,12 @@ mod tests {
     #[test]
     fn each_window_has_its_own_key() {
         let root = [8; 32];
-        let first = timer_key(&root, 300);
-        assert_ne!(first, timer_key(&root, 3_600));
-        assert_ne!(first, step(&first));
-        assert_ne!(step(&first), step(&step(&first)));
+        let first = timer_key(&root, 300).unwrap();
+        let next = step(&first).unwrap();
+        assert_ne!(first, timer_key(&root, 3_600).unwrap());
+        assert_ne!(first, next);
+        assert_ne!(next, step(&next).unwrap());
+        assert_ne!(first, [0; 32]);
     }
 
     #[test]

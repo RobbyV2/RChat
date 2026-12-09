@@ -88,7 +88,7 @@ fn v1_inputs() -> Value {
 fn v1(i: &Value) -> Value {
     let scope = scope_secret(&key32(i, "content_secret"), text(i, "scope")).unwrap();
     let leaf = u32::try_from(number(i, "sender_leaf")).unwrap();
-    json!({ "scope_secret": hex(&scope), "content_key": hex(&content_key(&scope, leaf)) })
+    json!({ "scope_secret": hex(&scope), "content_key": hex(&content_key(&scope, leaf).unwrap()) })
 }
 
 fn place(group_id: &[u8], timer: u64, window: u64) -> Value {
@@ -150,9 +150,9 @@ fn v2_inputs() -> Value {
         c
     };
     let content: [u8; 32] = std::array::from_fn(|i| i as u8);
-    let mut window_key = timer_key(&[0x77; 32], 3_600);
+    let mut window_key = timer_key(&[0x77; 32], 3_600).unwrap();
     for _ in 0..5 {
-        window_key = step(&window_key);
+        window_key = step(&window_key).unwrap();
     }
     json!({ "cases": [
         case(content, 0, 0, "standard"),
@@ -182,7 +182,7 @@ fn v2(i: &Value) -> Value {
             let device = signer(c, "device_seed");
             let sig = device.sign(&sig_input(&aad, inner)).encode();
             let scope = scope_secret(&key32(c, "root"), text(c, "scope")).unwrap();
-            let key = content_key(&scope, small("sender_leaf"));
+            let key = content_key(&scope, small("sender_leaf")).unwrap();
             let nonce: [u8; 12] = unhex(text(c, "nonce")).unwrap().try_into().unwrap();
             let ciphertext = seal(&key, nonce, &aad, inner, &sig, pad_of(text(c, "pad"))).unwrap();
             assert_eq!(
@@ -257,7 +257,7 @@ fn v16(i: &Value) -> Value {
         .iter()
         .map(|t| {
             let timer = u32::try_from(t.as_u64().unwrap()).unwrap();
-            let mut key = timer_key(&root, timer);
+            let mut key = timer_key(&root, timer).unwrap();
             let windows: Vec<Value> = (0..u32::try_from(number(i, "windows")).unwrap())
                 .map(|w| {
                     let opens = start + u64::from(w) * u64::from(timer);
@@ -266,7 +266,7 @@ fn v16(i: &Value) -> Value {
                         "delete_at": delete_at(start, timer, w, opens),
                         "delete_at_derived_early": delete_at(start, timer, w, start),
                     });
-                    key = step(&key);
+                    key = step(&key).unwrap();
                     row
                 })
                 .collect();

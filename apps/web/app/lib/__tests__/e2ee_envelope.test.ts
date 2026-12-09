@@ -284,3 +284,25 @@ test('envelope bytes that mean nothing are refused', async () => {
   expect(decodeEnvelope(encodeEnvelope({ ...header, timer: 0 }))).toBeNull()
   expect(decodeEnvelope(encodeEnvelope({ ...header, ciphertext: new Uint8Array(15) }))).toBeNull()
 })
+
+test('every seal draws its own nonce, and a source that gives the wrong length seals nothing', async () => {
+  const f = place()
+  const inner = message()
+  const nonces = new Set<string>()
+  for (let i = 0; i < 4; i++)
+    nonces.add(b64u(decodeEnvelope(unb64u((await sealed(f, inner)).env)!)!.nonce))
+  expect(nonces.size).toBe(4)
+  const short = await seal({
+    root,
+    f,
+    inner,
+    sign,
+    pad: 'standard',
+    random: n => new Uint8Array(n - 1),
+  })
+  expect(short).toBeNull()
+  type Options = Parameters<typeof seal>[0]
+  // @ts-expect-error A caller can't pick the nonce.
+  const picked: Options = { root, f, inner, sign, pad: 'standard', nonce: root }
+  expect(picked.root).toBe(root)
+})

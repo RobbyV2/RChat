@@ -348,7 +348,7 @@ fn ds_loads(w: &World) -> Result<Value, Error> {
 fn envelope_step(w: &World) -> Result<Value, Error> {
     let a = w.creator.device()?;
     let exports = a.exports(&GID)?;
-    let key = envelope::content_key(&envelope::scope_secret(&exports.content, "d:1")?, 0);
+    let key = envelope::content_key(&envelope::scope_secret(&exports.content, "d:1")?, 0)?;
     let aad = Aad {
         group_id: &GID,
         epoch: exports.epoch,

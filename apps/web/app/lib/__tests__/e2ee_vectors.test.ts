@@ -261,7 +261,7 @@ test('V2: the padded plaintext and the envelope, without and with a timer', asyn
       inner,
       sign: async m => hybrid.sign(m, seed),
       pad: c.pad,
-      nonce: bytes(c.nonce),
+      random: () => bytes(c.nonce),
     })
     expect(sealed!.env).toBe(want.base64)
     expect(want.base64).toBe(b64u(bytes(want.envelope)))

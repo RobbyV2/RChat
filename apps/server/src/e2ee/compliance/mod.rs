@@ -854,15 +854,15 @@ fn opened(row: &SealedRow, keys: &Epoch) -> Option<Value> {
         0 => keys.content.clone(),
         _ if env.window > WINDOWS_MAX => return None,
         timer => {
-            let mut k = Zeroizing::new(timer_key(&keys.ephemeral, timer));
+            let mut k = Zeroizing::new(timer_key(&keys.ephemeral, timer).ok()?);
             for _ in 0..env.window {
-                k = Zeroizing::new(step(&k));
+                k = Zeroizing::new(step(&k).ok()?);
             }
             k
         }
     };
     let secret = Zeroizing::new(scope_secret(&root, &row.scope).ok()?);
-    let key = Zeroizing::new(content_key(&secret, env.sender_leaf));
+    let key = Zeroizing::new(content_key(&secret, env.sender_leaf).ok()?);
     let (inner, _sig) = open(&key, &env.nonce, &row.aad, &env.ciphertext, SIG_LEN).ok()?;
     serde_json::from_slice(&inner).ok()
 }

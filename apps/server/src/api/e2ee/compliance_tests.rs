@@ -195,7 +195,8 @@ async fn say(state: &AppState, alice: &Dev, mls: &MlsDevice, gid: &str, dm: i64,
     let key = content_key(
         &scope_secret(&exports.content, &scope).expect("scope"),
         leaf,
-    );
+    )
+    .expect("content key");
     let nonce = [4u8; 12];
     let ciphertext = seal(&key, nonce, &aad, &inner, &sig, Pad::Standard).expect("sealed");
     let env = Envelope {

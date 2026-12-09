@@ -183,15 +183,16 @@ const gcm = (nonce: Uint8Array, aad: Uint8Array) => ({
 
 const keyFor = (root: Uint8Array, f: AadFields) => contentKey(scopeSecret(root, f.scope), f.leaf)
 
-// Seals `inner` for its place. `root` is the epoch's content secret, or the window key of the
-// timer in `f`. Null when the content does not fit an envelope.
+// Seals `inner` for its place under a fresh random nonce. `root` is the epoch's content secret,
+// or the window key of the timer in `f`. Null when the content does not fit an envelope.
+// `random` is the randomness source; tests pass a fixed one.
 export const seal = async (o: {
   root: Uint8Array
   f: AadFields
   inner: Inner
   sign: (m: Uint8Array) => Promise<Uint8Array>
   pad: Pad
-  nonce?: Uint8Array
+  random?: (n: number) => Uint8Array
 }): Promise<{ env: string; frank: string } | null> => {
   const fk = unb64u(o.inner.fk)
   if (!fk || fk.length !== 32 || o.inner.exp !== o.f.timer) return null
@@ -200,7 +201,8 @@ export const seal = async (o: {
   if (bucket(o.pad, plainLen(inner.length)) === null) return null
   const plain = plaintext(inner, await o.sign(sigInput(aad, inner)), o.pad)
   if (!plain) return null
-  const nonce = o.nonce ?? crypto.getRandomValues(new Uint8Array(12))
+  const nonce = (o.random ?? (n => crypto.getRandomValues(new Uint8Array(n))))(12)
+  if (nonce.length !== 12) return null
   const key = await aes(keyFor(o.root, o.f), 'encrypt')
   const ciphertext = new Uint8Array(
     await crypto.subtle.encrypt(gcm(nonce, aad), key, new Uint8Array(plain))
