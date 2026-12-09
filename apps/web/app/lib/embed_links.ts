@@ -1,5 +1,7 @@
 import type { Message } from './types'
-import { overlapsSpoiler, spoilerParts, spoilerSpans } from './spoilers'
+import { overlapsSpoiler, spoilerSpans } from './spoilers'
+import { sharedRules } from './perms'
+import { arr, jsonOr, obj, str } from './schema'
 
 const SECRET_PARAMS = new Set([
   'password',
@@ -20,14 +22,13 @@ const SECRET_PARAMS = new Set([
   'code',
 ])
 
-const cleanUrl = (raw: string, preview: boolean): string | null => {
+export const scrubUrl = (raw: string): string | null => {
   let url: URL
   try {
     url = new URL(raw)
   } catch {
     return null
   }
-  if (preview && /^\/(?:invite|i)\/[^/]+\/?$/.test(url.pathname)) return null
   url.username = ''
   url.password = ''
   url.hash = ''
@@ -39,7 +40,6 @@ const cleanUrl = (raw: string, preview: boolean): string | null => {
   return url.toString()
 }
 
-export const scrubUrl = (raw: string): string | null => cleanUrl(raw, false)
 
 const TRAIL = /[.,;:!?)\]"']+$/
 const WORD = /[^\s<>]+/g
@@ -66,29 +66,19 @@ export const postedLinks = (content: string) => postedLinkSpots(content).map(p =
 export const postedUrl = (content: string, embedUrl: string) =>
   postedLinks(content).find(link => scrubUrl(link) === embedUrl) ?? embedUrl
 
-// The viewer presents invite links locally, using its own access.
-const previewUrl = (raw: string) => cleanUrl(raw, true)
+const previewLinks = obj({ shown: arr(str()), hidden: arr(str()) })
 
-const unique = (urls: (string | null)[]) =>
-  urls.filter((u, i): u is string => u !== null && urls.indexOf(u) === i)
+// The links of `content` as the server reads them for previews: scrubbed and distinct, those in
+// the open (`shown`, at most `max`) and those that only appear inside spoilers (`hidden`).
+const linksOf = (content: string, max: number) =>
+  jsonOr(sharedRules().content_preview_links(content, max), previewLinks, { shown: [], hidden: [] })
 
 // Scrubbed links the server fetches previews for (at most `max`, like `MAX_URLS`).
-export const previewUrls = (content: string, max = 3) =>
-  unique(
-    postedLinkSpots(content)
-      .filter(p => !p.spoiler)
-      .map(p => previewUrl(p.url))
-  ).slice(0, max)
+export const previewUrls = (content: string, max = 3) => linksOf(content, max).shown
 
 // Scrubbed links that only appear inside spoilers: they get a "Spoiler" card instead of a
 // preview, and a preview stored before the link was hidden is not shown.
-export const spoileredUrls = (content: string) => {
-  const parts = spoilerParts(content)
-  const links = (spoiler: boolean) =>
-    parts.filter(p => p.spoiler === spoiler).flatMap(p => postedLinks(p.text).map(previewUrl))
-  const shown = new Set(links(false))
-  return unique(links(true)).filter(u => !shown.has(u))
-}
+export const spoileredUrls = (content: string) => linksOf(content, 0).hidden
 
 // Whether a message is a single link whose preview is the picture it leads to: then only the
 // picture shows. Text around the link, or a link in `<...>`, keeps the text.

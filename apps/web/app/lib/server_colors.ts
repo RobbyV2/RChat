@@ -1,10 +1,11 @@
 import { isRecord } from './bytes'
 import { validColor } from './hex_color'
+import { sharedRules } from './perms'
 
 // A color as a server keeps it: `#` and six hex digits, lowercase; null for anything else. The
 // same rule as `rchat_place::colors::clean`, checked by `assets/color_cases.json`.
 export const cleanColor = (color: unknown): string | null =>
-  typeof color === 'string' && validColor(color) ? color.toLowerCase() : null
+  typeof color === 'string' ? (sharedRules().place_color(color) ?? null) : null
 
 // A P2P room's colors (`colors`, a display register): each field read on its own, a malformed one
 // as unset.

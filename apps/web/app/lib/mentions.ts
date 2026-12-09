@@ -1,3 +1,6 @@
+import { sharedRules } from './perms'
+import { arr, jsonOr, str } from './schema'
+
 export interface MentionPart {
   text: string
   mention: boolean
@@ -13,39 +16,8 @@ export const NAME_MAX = 100
 const MENTION_MAX = 20
 const CANDIDATES_MAX = 400
 
-const FENCE = /^\s*(```|~~~)/
-
-export const maskCode = (text: string): string => {
-  let fenced = false
-  return text
-    .split('\n')
-    .map(line => {
-      if (FENCE.test(line)) {
-        fenced = !fenced
-        return ' '.repeat([...line].length)
-      }
-      if (fenced) return ' '.repeat([...line].length)
-      const chars = [...line]
-      let open: { at: number; len: number } | null = null
-      let i = 0
-      while (i < chars.length) {
-        if (chars[i] !== '`') {
-          i += 1
-          continue
-        }
-        const start = i
-        while (i < chars.length && chars[i] === '`') i += 1
-        const len = i - start
-        if (open === null) open = { at: start, len }
-        else if (open.len === len) {
-          chars.fill(' ', open.at, i)
-          open = null
-        }
-      }
-      return chars.join('')
-    })
-    .join('\n')
-}
+// `text` with code (fenced blocks and backtick spans) blanked out, one space per character.
+export const maskCode = (text: string): string => sharedRules().content_mask_code(text)
 
 const mentionRe = (username: string) =>
   new RegExp(`(^|(?!${WORD})[\\s\\S])(@${escapeRe(username)})(?!${WORD})`, 'giu')
@@ -93,17 +65,13 @@ function* scanCandidates(chars: string[]): Generator<Candidate> {
   }
 }
 
+const candidateNames = arr(str())
+
 // Usernames `content` may mention, in order (the server's rule in apps/server/src/api/pings.rs):
 // after an `@` that does not follow a word character, every run up to a character that is not
 // followed by a word character. Code is skipped.
-export const mentionCandidates = (content: string, max = CANDIDATES_MAX): string[] => {
-  const seen = new Set<string>()
-  for (const { name } of scanCandidates([...maskCode(content)])) {
-    seen.add(name)
-    if (seen.size >= max) break
-  }
-  return [...seen]
-}
+export const mentionCandidates = (content: string, max = CANDIDATES_MAX): string[] =>
+  jsonOr(sharedRules().content_mention_candidates(content), candidateNames, []).slice(0, max)
 
 // Names worth fetching member info for so pills can render: the first `perAt` candidates of
 // each of the first `ats` mentions. Rendering itself checks every candidate.
