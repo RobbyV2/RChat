@@ -529,7 +529,7 @@ export const threadAct = (p: P2pMessage, canAct: boolean) =>
     : p.replies
       ? 'View thread'
       : canAct && !p.unavailable
-        ? 'Create thread'
+        ? 'Reply in thread'
         : null
 
 const peer = (place: P2pRoom | P2pDm): Rows =>

@@ -67,7 +67,7 @@ import { signedIn } from './global'
 import type { Action, ActionCtx } from './types'
 import type { MessageAt } from './message_row'
 import { peerChat } from './p2p_chat'
-import { unnamed } from '../names'
+import { notAName, unnamed } from '../names'
 
 // The author, or in a channel someone with Manage messages, may close and reopen. Nobody while
 // timed out in the poll's server.
@@ -325,8 +325,7 @@ const sharedRows: Action[] = [
     {
       id: 'message_thread',
       title: 'Reply in thread',
-      label: ctx =>
-        unnamed(rowAt(ctx)?.row.thread === 'View thread' ? 'View thread' : 'Reply in thread'),
+      label: ctx => notAName(rowAt(ctx)?.row.thread ?? 'Reply in thread'),
       icon: MessageSquareText,
       order: 130,
     },

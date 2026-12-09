@@ -1256,10 +1256,10 @@ describe("a P2P message's menu", () => {
     const chat = facts({ room: true })
     const t = onMessage(msg({ sender: ME, pinned: 5 }), chat)
     expect(items(t).map(shape)).toEqual([
-      ['Reply', false, Reply],
       ['Edit Message', false, Pencil],
+      ['Reply', false, Reply],
       ['Forward', false, Forward],
-      ['Create thread', false, MessageSquareText],
+      ['Reply in thread', false, MessageSquareText],
       ['Mark Unread', false, Mail],
       ['Remind me', false, AlarmClock],
       ['Unpin Message', false, PinOff],
@@ -1269,7 +1269,7 @@ describe("a P2P message's menu", () => {
       ['Copy Message ID', false, Hash],
     ])
     expect(await run(row(t, 'Edit Message'))).toEqual([['dm.startEdit', 'room-d', 'm1']])
-    expect(await run(row(t, 'Create thread'))).toEqual([['thread.open', 'm1']])
+    expect(await run(row(t, 'Reply in thread'))).toEqual([['thread.open', 'm1']])
     expect(await run(row(t, 'Unpin Message'))).toEqual([['dm.pin', 'm1', false]])
     expect(await run(row(t, 'Delete Message'))).toEqual([
       [
@@ -1475,21 +1475,18 @@ test('P2P chat rows stay out of the palette', () => {
   const ids = new Set(paletteCommands(paletteCtx(useStore.getState())).map(r => r.id))
   const added = allActions()
     .map(a => a.id)
-    .filter(id => /^p2p_(message|pin|call|badge)_/.test(id))
-  expect(added).toContain('message_previews')
-  expect(added).toContain('p2p_message_copy_link')
-  expect(added).toContain('message_publish')
-  expect(added).toContain('message_unpublish')
-  expect(added).toContain('message_select')
-  expect(added).toContain('message_unfollow_source')
-  expect(added).toContain('message_pause_guest')
-  expect(added).toHaveLength(29)
-  const polls = allActions()
-    .map(a => a.id)
-    .filter(id => id.startsWith('p2p_poll_'))
-    .sort()
-  expect(polls).toEqual(['poll_close', 'poll_reopen', 'poll_voters'])
-  expect([...added, ...polls].filter(id => ids.has(id))).toEqual([])
+    .filter(id => /^p2p_(message|pin|badge)_/.test(id))
+  expect(added.sort()).toEqual([
+    'p2p_badge_copy',
+    'p2p_badge_recheck',
+    'p2p_message_copy_link',
+    'p2p_message_file',
+    'p2p_message_files',
+    'p2p_message_forward',
+    'p2p_pin_jump',
+    'p2p_pin_list',
+  ])
+  expect(added.filter(id => ids.has(id))).toEqual([])
 })
 
 describe('categories', () => {

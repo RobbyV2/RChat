@@ -46,7 +46,7 @@ describe('a message row', () => {
   })
 
   test('names its thread action as the place does, and counts replies only where asked', () => {
-    expect(labels(row({ thread: 'Create thread' }))).toContain('Create thread')
+    expect(labels(row({ thread: 'Reply in thread' }))).toContain('Reply in thread')
     expect(row().includes('data-thread-chip')).toBe(false)
     const chip = row({ chip: true })
     const action = chip.match(/<button[^>]*data-thread-chip[^>]*>/)?.[0] ?? ''

@@ -186,7 +186,7 @@ describe('conversation threads', () => {
       failed: false,
       call: null,
     }
-    expect(threadAct(row, true)).toBe('Create thread')
+    expect(threadAct(row, true)).toBe('Reply in thread')
     expect(threadAct({ ...row, replies: 2 }, false)).toBe('View thread')
     expect(threadAct({ ...row, thread: 'r' }, true)).toBeNull()
     expect(threadAct({ ...row, noThread: true }, true)).toBeNull()
