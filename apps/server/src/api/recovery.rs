@@ -208,7 +208,10 @@ pub(crate) async fn recover_at(
     user.password_hash = password_hash;
     user.password_kind = password_kind.to_string();
     let me = me_payload(db, &user, t).await?;
-    Ok(Json(AuthResp { token, user: me }))
+    Ok(Json(AuthResp {
+        token: crate::secret::Handed::new(token),
+        user: me,
+    }))
 }
 
 /// Whether the account has a backup phrase. The key itself is never returned.
@@ -743,6 +746,7 @@ mod tests {
             recover_at(&state, recovery("Alice", &nonce, &sig, text("new pass")), T)
                 .await
                 .expect("recovered");
+        let token = token.into_inner();
         assert_eq!(token.len(), 64);
         assert_eq!(user.username, "alice");
         assert_eq!(user.password_kind, "text");
@@ -776,6 +780,7 @@ mod tests {
             login_with(&state, "alice", json!({"password": "new pass"}), T + 6)
                 .await
                 .expect("new password");
+        let second = second.into_inner();
         let replay = recover_at(
             &state,
             recovery("Alice", &nonce, &sig, text("thief pass")),
@@ -972,6 +977,7 @@ mod tests {
             recover_at(state, recovery("RN0M", &nonce, &sig, text("new pass")), T)
                 .await
                 .expect("recovered by a look-alike");
+        let token = token.into_inner();
         assert_eq!(user.username, "mom");
         assert_eq!(tokens_of(state, "mom").await, vec![secret_key(&token)]);
         assert!(tokens_of(state, "rn0m").await.is_empty());
@@ -1258,7 +1264,7 @@ mod tests {
         assert_eq!((code, msg), wrong());
         assert_eq!(
             tokens_of(state, "alice").await,
-            vec![secret_key(&winner.token)]
+            vec![secret_key(winner.token.expose())]
         );
         let user = get_user(&state.db, "alice")
             .await
@@ -1294,7 +1300,7 @@ mod tests {
         .expect("the first recovery");
         assert_eq!(
             tokens_of(state, "alice").await,
-            vec![secret_key(&early.token)]
+            vec![secret_key(early.token.expose())]
         );
         let Json(late) = recover_at(
             state,
@@ -1310,7 +1316,7 @@ mod tests {
         .expect("the second recovery");
         assert_eq!(
             tokens_of(state, "alice").await,
-            vec![secret_key(&late.token)]
+            vec![secret_key(late.token.expose())]
         );
         assert_eq!(revoked(&mut rx), ["alice", "alice"]);
         let user = get_user(&state.db, "alice")
@@ -1422,6 +1428,7 @@ mod tests {
                 Ok(done) => done,
                 Err(ApiError(code, msg, _)) => panic!("{name}: {code} {msg}"),
             };
+            let token = token.into_inner();
             assert_eq!(&user.username, name);
             assert_eq!(tokens_of(state, name).await, vec![secret_key(&token)]);
         }
@@ -1876,6 +1883,7 @@ mod tests {
         )
         .await
         .expect("recovery still works");
+        let token = token.into_inner();
         let fresh = session_of(&state, "alice", &token, T).await;
         assert_eq!(
             shown(

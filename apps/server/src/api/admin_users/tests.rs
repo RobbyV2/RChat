@@ -271,7 +271,7 @@ async fn an_account_is_made_with_a_temporary_password_and_its_servers() {
             json!({"expires_at": expires, "change": "required"})
         );
         let Err(ApiError(status, error, _)) =
-            crate::api::user_for_token(&state, &session.token).await
+            crate::api::user_for_token(&state, session.token.expose()).await
         else {
             panic!("the session is not restricted");
         };

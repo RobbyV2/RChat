@@ -919,7 +919,7 @@ mod tests {
         let Json(resp) = register(State(state.clone()), Json(req))
             .await
             .expect("register");
-        let token = resp.token;
+        let token = resp.token.into_inner();
         sqlx::query("UPDATE tokens SET created_at = created_at + 12345 WHERE token = $1")
             .bind(secret_key(&token))
             .execute(&state.db)

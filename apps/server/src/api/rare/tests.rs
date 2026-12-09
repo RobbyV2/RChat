@@ -903,6 +903,7 @@ async fn spellings_sessions_and_addresses_share_counts_and_accounts_do_not() {
         )
         .await
         .expect(typed);
+        let token = token.into_inner();
         let user = user_for_token(&state, &token)
             .await
             .expect("lookup")
@@ -1440,7 +1441,7 @@ async fn an_ordinary_day_never_meets_the_limits() {
         )
         .await;
         let token = match &made {
-            Ok(Json(resp)) => resp.token.clone(),
+            Ok(Json(resp)) => resp.token.into_inner(),
             Err(e) => panic!("{name} signs up: {e:?}"),
         };
         tokens.insert(name.to_lowercase(), token);
@@ -1490,6 +1491,7 @@ async fn an_ordinary_day_never_meets_the_limits() {
     )
     .await
     .expect("a second device");
+    let phone = phone.into_inner();
     let res = change_password(
         st(),
         Authed(user("alice").await),

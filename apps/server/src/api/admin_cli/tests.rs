@@ -29,7 +29,7 @@ async fn sign_in(state: &AppState, name: &str, password: &str) -> Result<String,
         serde_json::from_value(json!({"username": name, "password": password})).expect("login");
     login_at(state, req, now())
         .await
-        .map(|Json(resp)| resp.token)
+        .map(|Json(resp)| resp.token.into_inner())
 }
 
 fn says(e: ApiError) -> (StatusCode, String) {

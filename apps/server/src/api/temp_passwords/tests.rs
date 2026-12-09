@@ -88,7 +88,7 @@ async fn add_token(state: &AppState, name: &str, token: &str) {
 async fn sign_in(state: &AppState, name: &str, password: &str, t: i64) -> Result<String, ApiError> {
     let req: LoginReq =
         serde_json::from_value(json!({"username": name, "password": password})).expect("login");
-    login_at(state, req, t).await.map(|Json(resp)| resp.token)
+    login_at(state, req, t).await.map(|Json(resp)| resp.token.into_inner())
 }
 
 async fn count(state: &AppState, sql: &str) -> i64 {

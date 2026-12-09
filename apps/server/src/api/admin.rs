@@ -3373,7 +3373,7 @@ mod tests {
 
         let (state, path) = temp_state("purging_hidden").await;
         let _ = reg(&state, "alice").await.expect("register alice");
-        let bob_token = reg(&state, "bob").await.expect("register bob").0.token;
+        let bob_token = reg(&state, "bob").await.expect("register bob").0.token.into_inner();
         let _ = reg(&state, "carol").await.expect("register carol");
         let db = &state.db;
         let cid: i64 = sqlx::query("SELECT id FROM channels WHERE server = 'rchat'")
@@ -5263,7 +5263,7 @@ mod tests {
         let (state, path) = temp_state("admin_phrase").await;
         let db = &state.db;
         let _ = reg(&state, "root").await.expect("root");
-        let bob_token = reg(&state, "bob").await.expect("bob").0.token;
+        let bob_token = reg(&state, "bob").await.expect("bob").0.token.into_inner();
         let _ = reg(&state, "carol").await.expect("carol");
         sqlx::query("UPDATE users SET is_site_admin = 1 WHERE username = 'root'")
             .execute(db)

@@ -613,7 +613,7 @@ mod tests {
         .await
         .unwrap()
         .0
-        .token
+        .token.into_inner()
     }
     async fn login(
         state: &AppState,
@@ -633,7 +633,7 @@ mod tests {
             let first = account(&state, "alice").await;
             let other = account(&state, "bob").await;
             let t = now();
-            let second = login(&state, "test", t).await.unwrap().0.token;
+            let second = login(&state, "test", t).await.unwrap().0.token.into_inner();
             let mut events = state.hub.subscribe();
             let (first_change, concurrent_change) =
                 tokio::join!(suspend(&state, "alice"), suspend(&state, "alice"));

@@ -113,7 +113,8 @@ pub struct AuthResp {
     /// Session token (64 hex characters). Send it as `Authorization: Bearer <token>`. It does
     /// not expire; it stays valid until logout, a password change from another session or a
     /// recovery.
-    pub token: String,
+    #[schema(value_type = String)]
+    pub token: crate::secret::Handed,
     /// The signed-in user's account, as returned by `GET /api/v1/me`.
     pub user: Me,
 }
@@ -732,7 +733,10 @@ pub(crate) async fn register(
     };
     let me = me_payload(&state.db, &user, state.clock.unix()).await?;
     announce_account(&state, &user, joined).await;
-    Ok(Json(AuthResp { token, user: me }))
+    Ok(Json(AuthResp {
+        token: crate::secret::Handed::new(token),
+        user: me,
+    }))
 }
 
 /// The key of a new account's username (its lowercase form), or why the name can't be one:
@@ -1069,7 +1073,10 @@ pub(crate) async fn login_at(
     // Issue against the hash we verified. A concurrent password change wins over rehashing.
     keep_cost(db, &user, &secret).await;
     let me = me_payload(db, &user, t).await?;
-    Ok(Json(AuthResp { token, user: me }))
+    Ok(Json(AuthResp {
+        token: crate::secret::Handed::new(token),
+        user: me,
+    }))
 }
 
 /// Get the signed-in account
@@ -1936,10 +1943,10 @@ mod tests {
             .expect("token")
             .try_get(0)
             .expect("value");
-        assert_ne!(stored, resp.token);
-        assert_eq!(stored, secret_key(&resp.token));
+        assert_ne!(&stored, resp.token.expose());
+        assert_eq!(stored, secret_key(resp.token.expose()));
         assert!(
-            crate::api::user_for_token(&state, &resp.token)
+            crate::api::user_for_token(&state, resp.token.expose())
                 .await
                 .expect("lookup")
                 .is_some()
@@ -2067,7 +2074,7 @@ mod tests {
         .expect("register")
         .0;
         assert_eq!(resp.user.username, "wendy");
-        assert!(!resp.token.is_empty());
+        assert!(!resp.token.expose().is_empty());
         let bad_words = register(
             State(state.clone()),
             Json(RegisterReq {
@@ -2095,7 +2102,7 @@ mod tests {
         .await
         .expect("login")
         .0;
-        assert!(!ok.token.is_empty());
+        assert!(!ok.token.expose().is_empty());
         done(state, path).await;
     }
 
@@ -2156,7 +2163,7 @@ mod tests {
         )
         .await
         .expect("existing passwords still sign in");
-        assert!(!back.token.is_empty());
+        assert!(!back.token.expose().is_empty());
         done(state, path).await;
     }
 
@@ -2329,6 +2336,7 @@ mod tests {
             )
             .await
             .unwrap_or_else(|e| panic!("{what}: {name:?} signs in: {e:?}"));
+            let token = token.into_inner();
             assert_eq!(user.username, name, "{what}");
             let session = crate::api::user_for_token(&state, &token)
                 .await
@@ -2681,7 +2689,7 @@ mod tests {
     #[tokio::test]
     async fn password_change_keeps_the_phrase_unless_told() {
         let (state, path) = temp_state("password_change_phrase").await;
-        let token = register_text(&state, "uma").await.expect("uma").0.token;
+        let token = register_text(&state, "uma").await.expect("uma").0.token.into_inner();
         let key = crate::api::test_util::PHRASE_KEY;
         sqlx::query(
             "UPDATE users SET recovery_pub = $1, recovery_set_at = 7 WHERE username = 'uma'",
@@ -2760,12 +2768,12 @@ mod tests {
     #[tokio::test]
     async fn password_change_switches_kinds_and_revokes_other_tokens() {
         let (state, path) = temp_state("password_change").await;
-        let other = register_text(&state, "bob").await.expect("bob").0.token;
+        let other = register_text(&state, "bob").await.expect("bob").0.token.into_inner();
         let mine = register_text(&state, "Tina")
             .await
             .expect("register")
             .0
-            .token;
+            .token.into_inner();
         add_token(&state, "tina", "stale").await;
         let mut rx = state.hub.subscribe();
         let words = word_set("tina");
@@ -2801,7 +2809,7 @@ mod tests {
         .await
         .expect("login with words")
         .0
-        .token;
+        .token.into_inner();
         rewind(&state).await;
         let _ = change(&state, "tina", &second, picked(&shouted), text("new pass"))
             .await
@@ -2834,7 +2842,7 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token;
+            .token.into_inner();
         add_token(&state, "uma", "other").await;
         let before = tokens_of(&state, "uma").await;
         let hash = get_user(&state.db, "uma")
@@ -2928,7 +2936,7 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token;
+            .token.into_inner();
         add_token(&state, "vic", "thief").await;
         let stale = get_user(&state.db, "vic")
             .await
@@ -2983,7 +2991,7 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token;
+            .token.into_inner();
         let stale = get_user(&state.db, "lou")
             .await
             .expect("load")
@@ -3042,7 +3050,7 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token;
+            .token.into_inner();
         add_token(&state, "ann", "thief").await;
         for n in 0..1001 {
             let _ = throttle_sign_in(&state.db, &["ann".to_string()], CLOCK + 3 * n).await;
@@ -3148,7 +3156,7 @@ mod tests {
             .await
             .expect("register")
             .0
-            .token;
+            .token.into_inner();
         add_token(&state, "lea", "phone").await;
         let user = get_user(&state.db, "lea")
             .await

@@ -826,7 +826,7 @@ impl Fixture {
         .await
         .unwrap()
         .0
-        .token
+        .token.into_inner()
     }
 
     async fn link_exchange(&self, token: &str, provider: &str, proof: Value) -> Response {
