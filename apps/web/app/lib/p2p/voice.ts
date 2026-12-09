@@ -10,7 +10,7 @@ import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import { isKeyId, signTagged, verifyTagged, type Cert } from './keys'
 import type { Clock, Session } from './session'
-import { isRoomId, readPayload } from './signal'
+import { isRoomId, rtcPayload } from './signal'
 import { isShortId } from './state'
 import { badSignature, readAs, readWith, struck, type Read, unentitled } from './strike'
 import { guarded, lit, obj } from '../schema'
@@ -329,11 +329,6 @@ const voiceRefuse = obj({
 
 export const readVoiceRefuse = (x: unknown): Read<VoiceRefuse> =>
   readWith(voiceRefuse, x, 'gvrefuse')
-
-const rtcPayload = guarded(
-  (x: unknown): x is unknown => readPayload(x) !== null,
-  'a negotiation payload'
-).map(x => readPayload(x) ?? {})
 
 const voiceRtc = obj({
   t: lit('gvrtc'),

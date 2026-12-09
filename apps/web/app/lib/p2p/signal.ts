@@ -6,7 +6,8 @@ import type { RtcPayload } from '../types'
 import { bytesOf, hasKeys } from './canonical'
 import { isCallId } from './content'
 import { isKeyId } from './keys'
-import { UNKNOWN, readAs, struck, type Read } from './strike'
+import { UNKNOWN, readAs, readWith, struck, type Read } from './strike'
+import { guarded, lit, obj } from '../schema'
 
 // Call signaling over the encrypted session with a contact: the media SDP and
 // candidates never pass the instance, so the DTLS fingerprints they carry are authenticated by
@@ -44,17 +45,21 @@ export interface CallFrame {
 export const isRoomId = (x: unknown): x is string =>
   typeof x === 'string' && bytesOf(x, 32) !== null
 
-export const readRtcFrame = (x: unknown): Read<RtcFrame> => {
-  if (!isRecord(x) || !hasKeys(x, ['t', 'to', 'target', 'call', 'payload'])) return struck('rtc')
-  const { t, to, target, call, payload } = x
-  if (t !== 'rtc' || !isKeyId(to)) return struck('to')
-  if (!isCallId(call)) return struck('call')
-  if (!isRecord(target) || !isRoomId(target.p2pRoom)) return struck('target')
-  const p = readPayload(payload)
-  return p
-    ? readAs({ t, to, target: { p2pRoom: target.p2pRoom }, call, payload: p })
-    : struck('payload')
-}
+// A negotiation payload as a frame field.
+export const rtcPayload = guarded(
+  (x: unknown): x is unknown => readPayload(x) !== null,
+  'a negotiation payload'
+).map(x => readPayload(x) ?? {})
+
+const rtcFrame = obj({
+  t: lit('rtc'),
+  to: guarded(isKeyId, 'a key id'),
+  target: obj({ p2pRoom: guarded(isRoomId, 'a room id') }),
+  call: guarded(isCallId, 'a call id'),
+  payload: rtcPayload,
+})
+
+export const readRtcFrame = (x: unknown): Read<RtcFrame> => readWith(rtcFrame, x, 'rtc')
 
 // A `call` frame, `unknown` for a well-formed one whose op is newer than this version (dropped
 // without a strike), or the strike of its malformed field.

@@ -1,10 +1,10 @@
 import { isRecord } from '../bytes'
 import { isGuestName } from '../guest_voice'
-import { hasKeys } from './canonical'
 import { isGuestId } from './guest_mod'
 import { isRoomId } from './signal'
 import { isShortId } from './state'
-import { readAs, struck, type Read } from './strike'
+import { readWith, type Read } from './strike'
+import { bool, guarded, int, lit, obj } from '../schema'
 
 // Guests in voice channels of published rooms. A guest has no P2P node: it talks to the instance
 // of a bridge the room lists, and that bridge, a member device, says who it seats where in
@@ -36,17 +36,20 @@ export interface GuestFrame {
   h?: true
 }
 
-export const readGuestFrame = (x: unknown): Read<GuestFrame> => {
-  if (!isRecord(x) || !hasKeys(x, ['t', 'room', 'ch', 'g', 'on', 'n'])) return struck('gvguest')
-  const { t, room, ch, g, on, n, h } = x
-  if (t !== 'gvguest' || !isRoomId(room)) return struck('room')
-  if (!isShortId(ch)) return struck('ch')
-  if (!isGuestId(g)) return struck('g')
-  if (typeof on !== 'boolean') return struck('on')
-  if (!Number.isSafeInteger(n) || (n as number) < 0) return struck('n')
-  if (h !== undefined && typeof h !== 'boolean') return struck('h')
-  return readAs({ t, room, ch, g, on, n: n as number, ...(h === true ? { h: true as const } : {}) })
-}
+const guestFrame = obj({
+  t: lit('gvguest'),
+  room: guarded(isRoomId, 'a room id'),
+  ch: guarded(isShortId, 'a channel id'),
+  g: guarded(isGuestId, 'a guest id'),
+  on: bool,
+  n: int({ min: 0 }),
+  h: bool.optional(),
+}).map(
+  ({ h, ...frame }): GuestFrame => ({ ...frame, ...(h === true ? { h: true as const } : {}) })
+)
+
+export const readGuestFrame = (x: unknown): Read<GuestFrame> =>
+  readWith(guestFrame, x, 'gvguest')
 
 // The guest id a `gvrtc` frame carries for its guest: absent, or null when it is malformed.
 export const rtcGuest = (x: unknown): string | undefined | null => {
