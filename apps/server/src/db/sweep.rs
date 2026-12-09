@@ -50,6 +50,7 @@ pub struct Swept {
     pub embeds: u64,
     pub pings: u64,
     pub config_shares: u64,
+    pub move_grants: u64,
     pub audit_log: u64,
     pub member_timeouts: u64,
     pub server_bans: u64,
@@ -212,6 +213,12 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
         config_shares: delete_batched(
             db,
             "DELETE FROM config_shares WHERE id IN (SELECT id FROM config_shares WHERE expires_at <= $1 LIMIT $2)",
+            t,
+        )
+        .await?,
+        move_grants: delete_batched(
+            db,
+            "DELETE FROM move_grants WHERE id IN (SELECT id FROM move_grants WHERE expires_at <= $1 - 86400 LIMIT $2)",
             t,
         )
         .await?,

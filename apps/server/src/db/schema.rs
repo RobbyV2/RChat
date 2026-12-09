@@ -162,6 +162,9 @@ CREATE INDEX IF NOT EXISTS idx_tickets_automation ON tickets(automation_id) WHER
 CREATE INDEX IF NOT EXISTS idx_tickets_delete ON tickets(delete_at) WHERE delete_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS reminders(id {ID}, username TEXT NOT NULL, due_at {INT} NOT NULL, note TEXT NOT NULL DEFAULT '', message_id {INT}, server TEXT, channel_id {INT}, dm_id {INT}, created_at {INT} NOT NULL, delivered_at {INT});
 CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders(username, delivered_at, due_at);
+CREATE TABLE IF NOT EXISTS move_grants(id TEXT PRIMARY KEY, secret TEXT NOT NULL UNIQUE, username TEXT NOT NULL, issuer TEXT NOT NULL, redeem_key TEXT NOT NULL, pairing TEXT NOT NULL, created_at {INT} NOT NULL, expires_at {INT} NOT NULL, used_at {INT}, used_by TEXT, revoked_at {INT});
+CREATE INDEX IF NOT EXISTS idx_move_grants_user ON move_grants(username, created_at);
+CREATE INDEX IF NOT EXISTS idx_move_grants_expires ON move_grants(expires_at);
 CREATE TABLE IF NOT EXISTS automation_marks(key TEXT PRIMARY KEY, job_id {INT} NOT NULL, automation_id {INT} REFERENCES automations(id) ON DELETE SET NULL, server TEXT NOT NULL REFERENCES servers(name) ON DELETE CASCADE ON UPDATE CASCADE, at {INT} NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_automation_marks_job ON automation_marks(job_id);
 CREATE INDEX IF NOT EXISTS idx_automation_marks_automation ON automation_marks(automation_id) WHERE automation_id IS NOT NULL;

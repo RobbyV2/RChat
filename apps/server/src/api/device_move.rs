@@ -18,6 +18,7 @@ use crate::api::{ApiError, ApiErrorBody, MaybeAuthed, Settings};
 use crate::server::client_ip::ClientIp;
 use crate::state::AppState;
 
+pub(crate) mod grants;
 pub(crate) mod relay;
 
 pub use relay::Runtime;

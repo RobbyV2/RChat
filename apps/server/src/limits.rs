@@ -284,6 +284,8 @@ pub struct Limits {
     pub device_move_relay_mib: i64,
     pub device_move_relay_anon_mib: i64,
     pub device_move_account_mib_per_day: i64,
+    pub device_move_grant_seconds: i64,
+    pub device_move_grants_per_day: i64,
     pub follow_workers: usize,
     pub follow_attempts: i64,
     pub webhook_attempts: i64,
@@ -625,6 +627,8 @@ impl Limits {
             device_move_relay_mib: e.get(&st::DEVICE_MOVE_RELAY_MIB)?,
             device_move_relay_anon_mib: e.get(&st::DEVICE_MOVE_RELAY_ANON_MIB)?,
             device_move_account_mib_per_day: e.get(&st::DEVICE_MOVE_ACCOUNT_MIB_PER_DAY)?,
+            device_move_grant_seconds: e.get(&st::DEVICE_MOVE_GRANT_SECONDS)?,
+            device_move_grants_per_day: e.get(&st::DEVICE_MOVE_GRANTS_PER_DAY)?,
             follow_workers: e.get(&st::FOLLOW_WORKERS)?,
             follow_attempts: e.get(&st::FOLLOW_ATTEMPTS)?,
             webhook_attempts: e.get(&st::WEBHOOK_ATTEMPTS)?,
@@ -842,6 +846,8 @@ impl Limits {
             device_move_relay_mib,
             device_move_relay_anon_mib,
             device_move_account_mib_per_day,
+            device_move_grant_seconds,
+            device_move_grants_per_day,
             follow_workers,
             follow_attempts,
             webhook_attempts,
@@ -1389,6 +1395,8 @@ impl Limits {
                 &st::DEVICE_MOVE_ACCOUNT_MIB_PER_DAY.setting,
                 set(device_move_account_mib_per_day),
             ),
+            (&st::DEVICE_MOVE_GRANT_SECONDS.setting, set(device_move_grant_seconds)),
+            (&st::DEVICE_MOVE_GRANTS_PER_DAY.setting, set(device_move_grants_per_day)),
             (&st::FOLLOW_WORKERS.setting, set(follow_workers)),
             (&st::FOLLOW_ATTEMPTS.setting, set(follow_attempts)),
             (&st::WEBHOOK_ATTEMPTS.setting, set(webhook_attempts)),
@@ -1859,7 +1867,7 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 204);
+        assert_eq!(ranges().len(), 206);
         for (name, lo, hi) in ranges() {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];

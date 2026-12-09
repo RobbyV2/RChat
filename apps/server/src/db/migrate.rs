@@ -473,7 +473,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 120: reminders (`reminders`).
 /// 121: disappearing messages by channel and sender role, and deadlines on their uploads.
 /// 122: the lookup key of a SCIM account's `externalId` (`scim_users.external_key`).
-pub const SCHEMA_VERSION: i64 = 122;
+/// 123: sign-in grants of a move to another device (`move_grants`).
+pub const SCHEMA_VERSION: i64 = 123;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -549,6 +550,9 @@ pub(super) const REMINDERS_VERSION: i64 = 120;
 /// The schema version that keys SCIM accounts by their `externalId`.
 #[cfg(test)]
 pub(super) const SCIM_EXTERNAL_KEY_VERSION: i64 = 122;
+/// The schema version that has the sign-in grants of a move.
+#[cfg(test)]
+pub(super) const MOVE_GRANTS_VERSION: i64 = 123;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.

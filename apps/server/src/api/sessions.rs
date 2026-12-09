@@ -1,8 +1,8 @@
 use crate::db::session_records as records;
 pub use records::AddressPolicy;
 pub(crate) use records::{
-    RequestClient, SessionAddress, SignIn, apply_address_policy, assign_handles, issue, record_use,
-    with_client,
+    RequestClient, SessionAddress, SignIn, apply_address_policy, assign_handles, issue,
+    issue_with, record_use, reserve_id, with_client,
 };
 
 use axum::{
@@ -29,6 +29,8 @@ pub enum SessionMethod {
     Password,
     Sso,
     BackupPhrase,
+    /// Moved from another device of the account.
+    DeviceMove,
     Unknown,
 }
 
@@ -257,6 +259,7 @@ pub(crate) async fn account_sessions(
         let method = match (method.as_deref(), &provider) {
             (Some("password"), _) => SessionMethod::Password,
             (Some("backup_phrase"), _) => SessionMethod::BackupPhrase,
+            (Some("device_move"), _) => SessionMethod::DeviceMove,
             (Some("sso"), _) | (None, Some(_)) => SessionMethod::Sso,
             _ => SessionMethod::Unknown,
         };

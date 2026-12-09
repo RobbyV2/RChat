@@ -312,10 +312,17 @@ pub(crate) async fn apply_address_policy(conn: &mut AnyConnection) -> sqlx::Resu
 pub(crate) enum SignIn<'a> {
     Password,
     BackupPhrase,
+    /// A grant of a move to another device, used up by its redemption.
+    DeviceMove(&'a crate::api::access::moves::Redeemed),
     Sso {
         provider: &'a str,
         sid: Option<&'a str>,
     },
+}
+
+/// A public handle for a session about to be issued.
+pub(crate) fn reserve_id() -> String {
+    random_id()
 }
 
 pub(crate) async fn issue(
@@ -325,19 +332,35 @@ pub(crate) async fn issue(
     t: i64,
     method: SignIn<'_>,
 ) -> sqlx::Result<()> {
+    issue_with(conn, bearer, &random_id(), username, t, method).await
+}
+
+/// `issue` under the public handle `id`.
+pub(crate) async fn issue_with(
+    conn: &mut AnyConnection,
+    bearer: &str,
+    id: &str,
+    username: &str,
+    t: i64,
+    method: SignIn<'_>,
+) -> sqlx::Result<()> {
     let (method, provider, sid) = match method {
         SignIn::Password => ("password", None, None),
         SignIn::BackupPhrase => ("backup_phrase", None, None),
+        SignIn::DeviceMove(redeemed) => match redeemed.sso() {
+            Some((provider, sid)) => ("device_move", Some(provider), sid),
+            None => ("device_move", None, None),
+        },
         SignIn::Sso { provider, sid } => ("sso", Some(provider), sid),
     };
     let mode = AddressPolicy::for_write(conn).await?;
     let address = RequestClient::address(mode);
     let (exact, network) = address.map(|ip| ip.store(mode)).unwrap_or_default();
-    let (id, label) = (random_id(), RequestClient::label());
+    let label = RequestClient::label();
     sqlx::query(
         "UPDATE tokens SET notice_id = $1, notice_client = $2, notice_at = $3 WHERE username = $4",
     )
-    .bind(&id)
+    .bind(id)
     .bind(&label)
     .bind(t)
     .bind(username)

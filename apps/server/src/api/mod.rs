@@ -3206,6 +3206,8 @@ pub fn routes(
                 "/move/slots",
                 post(device_move::create_slot).layer(axum::Extension(key.clone())),
             )
+            .route("/move/grants", post(device_move::grants::create_grant))
+            .route("/auth/move", post(device_move::grants::redeem))
             .route(
                 "/move/claims",
                 post(device_move::claim_slot).layer(axum::Extension(key.clone())),
@@ -3335,6 +3337,10 @@ fn api_routes(
             delete(push::peer_wake::forget),
         )
         .route("/push/peer_wake", post(push::peer_wake::request))
+        .route(
+            "/move/grants/{id}",
+            delete(device_move::grants::revoke_grant),
+        )
         .route("/me/sessions", get(sessions::account_sessions))
         .route("/me/media_cookie", post(media_cookie::media_cookie))
         .route("/me/sessions/{id}", delete(sessions::revoke_session))

@@ -45,10 +45,12 @@ pub enum Rare {
     P2pBinding,
     /// A signed statement of the account's identity for another instance.
     Assertion,
+    /// A sign-in grant of a move to another device.
+    DeviceMove,
 }
 
 impl Rare {
-    pub const ALL: [Rare; 15] = [
+    pub const ALL: [Rare; 16] = [
         Rare::DisplayName,
         Rare::SignUp,
         Rare::Password,
@@ -64,6 +66,7 @@ impl Rare {
         Rare::P2pIdentity,
         Rare::P2pBinding,
         Rare::Assertion,
+        Rare::DeviceMove,
     ];
 
     /// Its name in the counts.
@@ -84,6 +87,7 @@ impl Rare {
             Rare::P2pIdentity => "p2p_identity",
             Rare::P2pBinding => "p2p_binding",
             Rare::Assertion => "assertion",
+            Rare::DeviceMove => "device_move",
         }
     }
 
@@ -135,6 +139,7 @@ impl Rare {
             Rare::P2pIdentity => &[("put", "/api/v1/me/p2p_identity/{ik}")],
             Rare::P2pBinding => &[("post", "/api/v1/identity/p2p_binding")],
             Rare::Assertion => &[("post", "/api/v1/identity/assertion")],
+            Rare::DeviceMove => &[("post", "/api/v1/move/grants")],
         }
     }
 }

@@ -306,6 +306,8 @@ settings! {
     DEVICE_MOVE_RELAYS_TOTAL: Number<i64> = number(200, 1, 100_000);
     DEVICE_MOVE_RELAY_MIB: Number<i64> = number(1024, 1, 1_048_576);
     DEVICE_MOVE_RELAY_ANON_MIB: Number<i64> = number(64, 1, 1_048_576);
+    DEVICE_MOVE_GRANT_SECONDS: Number<i64> = number(300, 30, 1800);
+    DEVICE_MOVE_GRANTS_PER_DAY: Number<i64> = number(20, 1, 1000);
     DEVICE_MOVE_ACCOUNT_MIB_PER_DAY: Number<i64> = number(2048, 1, 1_048_576);
     FEATURE_FOLLOWING: Switch = switch(true).live("following");
     FOLLOW_PUBLISHES_PER_MINUTE: Number<i64> = number(30, 0, 10_000).live("follow_publishes_per_minute");

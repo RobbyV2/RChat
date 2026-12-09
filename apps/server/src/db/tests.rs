@@ -3439,6 +3439,7 @@ async fn stale_rows_are_swept() {
             embeds: 1,
             pings: 1,
             config_shares: 2,
+            move_grants: 0,
             audit_log: 1,
             member_timeouts: 1,
             server_bans: 0,
@@ -11554,6 +11555,64 @@ async fn tickets_are_added_to_an_old_database_and_keep_its_channels() {
                 assert_eq!(
                     count(&db, "SELECT COUNT(*) FROM tickets WHERE status = 'open' AND claimed_by IS NULL").await,
                     1
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn move_grants_are_added_to_an_old_database_and_keep_its_sessions() {
+    on_each_database("move_grants_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        crate::db::NewUser::plain("alice").add(&db).await;
+        sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at, session_id, sign_in_method) VALUES('k1', 'alice', 5, 5, 's1', 'password')")
+            .execute(&db)
+            .await
+            .expect("token");
+        for stmt in [
+            "DROP INDEX idx_move_grants_user",
+            "DROP INDEX idx_move_grants_expires",
+            "DROP TABLE move_grants",
+        ] {
+            sqlx::query(stmt).execute(&db).await.expect(stmt);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::MOVE_GRANTS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT COUNT(*) FROM tokens WHERE token = 'k1' AND session_id = 's1' AND sign_in_method = 'password'"
+                )
+                .await,
+                1,
+                "{round}: the session keeps its row and method"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM move_grants").await,
+                round,
+                "{round}: the table starts empty"
+            );
+            if round == 0 {
+                let sql = "INSERT INTO move_grants(id, secret, username, issuer, redeem_key, pairing, created_at, expires_at) VALUES('g1', 'h1', 'alice', 's1', 'k', 'p', 9, 99)";
+                sqlx::query(sql).execute(&db).await.expect(sql);
+                assert_eq!(
+                    count(
+                        &db,
+                        "SELECT COUNT(*) FROM move_grants WHERE used_at IS NULL AND used_by IS NULL AND revoked_at IS NULL"
+                    )
+                    .await,
+                    1,
+                    "a new grant is unused and not revoked"
                 );
             }
             close(&db).await;
