@@ -20,6 +20,7 @@ import {
   type Choice,
 } from '../../lib/move/manifest'
 import { parseQr } from '../../lib/move/protocol'
+import { PeerTransport } from '../../lib/p2p/transport'
 import { FAILURE_TEXT, MoveRun, type MoveView } from '../../lib/move/run'
 import { accountLabel, instanceAddress } from '../../lib/names'
 import { useStore } from '../../lib/store'
@@ -42,6 +43,7 @@ const hostOf = (origin: string) => {
 
 const useRun = (role: MoveRole, origin: string) => {
   const time = useClock()
+  const account = useAccount()
   const run = useMemo(
     () =>
       new MoveRun(role, origin, {
@@ -53,8 +55,13 @@ const useRun = (role: MoveRole, origin: string) => {
         allowed: allowsAccountOrigin,
         sender: paired => senderDeps(paired, label => paired.keyFor(label)),
         receiver: receiverDeps,
+        // A direct connection uses the site's signaling, where P2P is on.
+        direct: () =>
+          account.store.getState().settings.p2p
+            ? new PeerTransport({}, undefined, undefined, account)
+            : null,
       }),
-    [role, origin, time]
+    [role, origin, time, account]
   )
   const view = useSyncExternalStore(run.subscribe, run.view, run.view)
   return [run, view] as const
@@ -428,7 +435,7 @@ function Progress({ view, run }: { view: MoveView; run: MoveRun }) {
   return (
     <Stack gap="lg">
       <p className="text-sm text-on-surface-variant">
-        {pathText(view.path, view.limit, fmtSize)}
+        {pathText(view.path, view.path === 'site' ? view.limit : null, fmtSize)}
       </p>
       {view.reconnecting ? (
         <p className="text-sm text-on-surface-variant">

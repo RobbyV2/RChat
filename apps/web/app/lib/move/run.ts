@@ -7,7 +7,7 @@ import type { Time } from '../clock'
 import type { InstanceConnection } from '../instances'
 import type { StorageLike } from '../settings'
 import type { Manifest, Plan } from './frames'
-import { MoveLink, type LinkEnd, type LinkPhase } from './link'
+import { MoveLink, type DirectTransport, type LinkEnd, type LinkPhase } from './link'
 import {
   buildManifest,
   conflicts,
@@ -105,6 +105,9 @@ export interface RunDeps {
   allowed(origin: string): boolean
   sender(paired: Paired): SenderDeps
   receiver(paired: Paired): ReceiverDeps
+  // The way to a direct connection between the devices, or null when the site has no
+  // signaling for one.
+  direct?(origin: string): DirectTransport | null
 }
 
 const failureOf = (e: unknown): Failure => {
@@ -171,7 +174,7 @@ export class MoveRun {
       digits: this.link?.digits ?? null,
       reconnecting: linkPhase === 'reconnecting',
       paused: flow?.phase === 'paused',
-      path: 'site',
+      path: this.link?.isDirect ? 'direct' : 'site',
       limit: this.limit,
       manifest: this.manifest,
       plan: this.plan,
@@ -210,7 +213,8 @@ export class MoveRun {
         message: bytes => (this.sender ?? this.receiver)?.message(bytes),
         restarted: () => (this.sender ?? this.receiver)?.restarted(),
       },
-      this.offer ?? undefined
+      this.offer ?? undefined,
+      this.deps.direct?.(this.origin) ?? null
     )
   }
 

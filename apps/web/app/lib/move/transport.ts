@@ -255,6 +255,13 @@ export class Channel {
     return this.ready
   }
 
+  // Moves the stream onto another wire. The link ends; `start` makes a new one there, and what
+  // the other side had not acknowledged is sent again on it.
+  rewire(wire: Wire) {
+    this.pause()
+    this.wire = wire
+  }
+
   // A new connection between the devices: start a link.
   start() {
     if (this.closed) return

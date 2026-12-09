@@ -14,6 +14,39 @@ import {
 } from './protocol'
 import { Channel, RelayConn, type Ended, type OpenRelay, type Wire } from './transport'
 import type { Port } from './sender'
+import type { Cancel } from '../clock'
+import { obj, parseJson, str } from '../schema'
+
+// What a direct connection needs: the P2P transport's way to register an id and to dial one.
+export interface DirectPipe {
+  drain?: () => Promise<void>
+  send: (data: Uint8Array) => void
+  onData: (fn: (data: Uint8Array) => void) => void
+  onClose: (fn: () => void) => void
+  close: () => void
+}
+
+export interface DirectTransport {
+  listen: (
+    id: string,
+    onPipe: (pipe: DirectPipe) => void,
+    onLost: () => void
+  ) => Promise<{ close: () => void }>
+  dial: (from: string, to: string) => Promise<DirectPipe>
+}
+
+// How long the direct connection may take before the move stays on the site's relay.
+export const DIRECT_MS = 10_000
+// A message of the link itself, not of the move: older builds ignore the kind.
+const LINK_NOTE = 2
+const directNote = obj({ direct: str({ min: 8, max: 128 }) })
+const BUSY = 2 * 1024 * 1024
+
+const peerId = () => {
+  const b = new Uint8Array(16)
+  crypto.getRandomValues(b)
+  return `rcm-${Array.from(b, x => x.toString(16).padStart(2, '0')).join('')}`
+}
 
 export type LinkPhase =
   // Waiting for the other device to join the relay.
@@ -72,13 +105,19 @@ export class MoveLink implements Port {
   private pair: Paired | null = null
   private channel: Channel | null = null
   private backlog: Uint8Array[] = []
+  private pipe: DirectPipe | null = null
+  private listener: { close: () => void } | null = null
+  private offered = false
+  private giveUp: Cancel | null = null
 
   constructor(
     private seat: Seat,
     open: OpenRelay,
     private time: Time,
     private on: LinkEvents,
-    offer?: Offer
+    offer?: Offer,
+    // The way to a direct connection, when the site offers signaling.
+    private direct: DirectTransport | null = null
   ) {
     this.offer = seat.role === 'new' && !seat.paired ? (offer ?? null) : null
     if (seat.paired) this.adopt(seat.paired)
@@ -105,6 +144,9 @@ export class MoveLink implements Port {
     this.end = why
     this.checked?.free()
     this.checked = null
+    this.stopListening()
+    this.pipe?.close()
+    this.pipe = null
     this.channel?.close()
     this.relay.close()
     this.set('ended')
@@ -119,16 +161,135 @@ export class MoveLink implements Port {
         return relay().buffered
       },
     }
+    this.relayWire = wire
     this.channel = new Channel(pair, wire, this.time, {
-      message: bytes => this.on.message(bytes),
-      linked: () => this.set('linked'),
+      message: bytes => this.note(bytes),
+      linked: () => {
+        this.set('linked')
+        this.offerDirect()
+      },
       restarted: () => this.on.restarted(),
       broken: () => this.finish('broken'),
     })
     for (const m of this.backlog.splice(0)) void this.channel.send(m)
   }
 
+  private relayWire: Wire | null = null
+
+  // Whether the move's bytes go straight between the devices now.
+  get isDirect() {
+    return this.pipe !== null
+  }
+
+  // A message off the channel: the link's own notes stay here, the rest is the move's.
+  private note(bytes: Uint8Array) {
+    if (bytes[0] !== LINK_NOTE) return this.on.message(bytes)
+    const read = parseJson(new TextDecoder().decode(bytes.subarray(1)), directNote)
+    if (read.ok) this.dialDirect(read.value.direct)
+  }
+
+  // The new device registers a fresh id and tells the old one, once per move.
+  private offerDirect() {
+    if (!this.direct || this.offered || this.pipe || this.seat.role !== 'new') return
+    this.offered = true
+    const id = peerId()
+    void this.direct
+      .listen(
+        id,
+        pipe => this.adoptPipe(pipe),
+        () => {}
+      )
+      .then(
+        listener => {
+          if (this.phase === 'ended') return listener.close()
+          this.listener = listener
+          const body = new TextEncoder().encode(JSON.stringify({ direct: id }))
+          const out = new Uint8Array(1 + body.length)
+          out[0] = LINK_NOTE
+          out.set(body, 1)
+          void this.channel?.send(out)
+          this.giveUp = this.time.after(DIRECT_MS, () => this.stopListening())
+        },
+        () => {}
+      )
+  }
+
+  private stopListening() {
+    this.giveUp?.()
+    this.giveUp = null
+    this.listener?.close()
+    this.listener = null
+  }
+
+  // The old device dials the id; without a connection in time the move stays on the relay.
+  private dialDirect(id: string) {
+    if (!this.direct || this.pipe || this.seat.role !== 'old') return
+    let late = false
+    const stop = this.time.after(DIRECT_MS, () => {
+      late = true
+    })
+    void this.direct.dial(peerId(), id).then(
+      pipe => {
+        stop()
+        if (late || this.phase === 'ended') return pipe.close()
+        this.adoptPipe(pipe)
+      },
+      () => stop()
+    )
+  }
+
+  private adoptPipe(pipe: DirectPipe) {
+    if (this.pipe || !this.channel || this.phase === 'ended') return pipe.close()
+    this.pipe = pipe
+    this.stopListening()
+    let waiting = false
+    const wire: Wire = {
+      send: bytes => {
+        try {
+          pipe.send(bytes)
+        } catch {
+          return false
+        }
+        if (pipe.drain && !waiting) {
+          waiting = true
+          void pipe.drain().then(
+            () => {
+              waiting = false
+            },
+            () => {
+              waiting = false
+            }
+          )
+        }
+        return true
+      },
+      get buffered() {
+        return waiting ? BUSY : 0
+      },
+    }
+    pipe.onData(bytes => {
+      if (this.pipe === pipe) this.channel?.frame(bytes)
+    })
+    pipe.onClose(() => this.fallBack(pipe))
+    this.channel.rewire(wire)
+    this.channel.start()
+    this.on.changed()
+  }
+
+  // The direct connection ended: the move goes on through the site's relay.
+  private fallBack(pipe: DirectPipe | null = this.pipe) {
+    if (!pipe || this.pipe !== pipe || !this.channel || !this.relayWire) return
+    this.pipe = null
+    pipe.close()
+    this.channel.rewire(this.relayWire)
+    if (this.phase === 'ended') return
+    if (this.relay.up) this.channel.start()
+    else this.set('reconnecting')
+    this.on.changed()
+  }
+
   private met() {
+    if (this.pipe) return
     if (this.channel) {
       this.channel.start()
       return
@@ -144,12 +305,20 @@ export class MoveLink implements Port {
       if (this.phase !== 'waiting' && this.phase !== 'ended') this.finish('broken')
       return
     }
+    if (this.pipe) return
     this.channel.pause()
     if (this.phase !== 'ended') this.set('reconnecting')
   }
 
   private frame(bytes: Uint8Array) {
-    if (this.channel) return this.channel.frame(bytes)
+    if (this.channel) {
+      if (this.pipe) {
+        // The other device went back to the relay: follow it there.
+        if (frameKind(bytes) !== 'link') return
+        this.fallBack()
+      }
+      return this.channel.frame(bytes)
+    }
     if (bytes.length === MISMATCH.length && bytes[0] === MISMATCH[0]) return this.finish('mismatch')
     const { origin, slot } = this.seat
     switch (frameKind(bytes)) {

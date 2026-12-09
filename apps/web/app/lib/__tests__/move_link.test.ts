@@ -1,7 +1,13 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { ManualTime } from '../clock'
 import { ready } from '../crypto/load'
-import { MoveLink, type LinkEvents } from '../move/link'
+import {
+  DIRECT_MS,
+  MoveLink,
+  type DirectPipe,
+  type DirectTransport,
+  type LinkEvents,
+} from '../move/link'
 import { Offer, isRefused } from '../move/protocol'
 import type { RelaySocket } from '../move/transport'
 import { cryptoWasm } from './helpers/crypto'
@@ -77,7 +83,69 @@ interface Side {
   restarted: number
 }
 
-const side = (relay: FakeRelay, time: ManualTime, role: 'new' | 'old', scanned?: Uint8Array | null, offer?: Offer): Side => {
+// A signaling stand-in: one id listens, another dials it, and the two ends are joined.
+class FakeDirect {
+  listeners = new Map<string, (pipe: DirectPipe) => void>()
+  pipes: [End, End][] = []
+  dials = 0
+  refuse = false
+
+  transport(): DirectTransport {
+    return {
+      listen: async (id, onPipe) => {
+        this.listeners.set(id, onPipe)
+        return { close: () => void this.listeners.delete(id) }
+      },
+      dial: async (_from, to) => {
+        this.dials += 1
+        const answer = this.listeners.get(to)
+        if (!answer || this.refuse) throw new Error('unreachable')
+        const a = new End()
+        const b = new End()
+        a.other = b
+        b.other = a
+        this.pipes.push([a, b])
+        answer(b)
+        return a
+      },
+    }
+  }
+}
+
+class End implements DirectPipe {
+  other: End | null = null
+  sent = 0
+  private data: ((d: Uint8Array) => void)[] = []
+  private closed: (() => void)[] = []
+  private shut = false
+  send(d: Uint8Array) {
+    if (this.shut) throw new Error('closed')
+    this.sent += d.length
+    const to = this.other
+    queueMicrotask(() => to?.data.forEach(fn => fn(d.slice())))
+  }
+  onData(fn: (d: Uint8Array) => void) {
+    this.data.push(fn)
+  }
+  onClose(fn: () => void) {
+    this.closed.push(fn)
+  }
+  close() {
+    if (this.shut) return
+    this.shut = true
+    this.closed.forEach(fn => fn())
+    this.other?.close()
+  }
+}
+
+const side = (
+  relay: FakeRelay,
+  time: ManualTime,
+  role: 'new' | 'old',
+  scanned?: Uint8Array | null,
+  offer?: Offer,
+  direct: DirectTransport | null = null
+): Side => {
   const out: Side = { link: null as unknown as MoveLink, messages: [], restarted: 0 }
   const on: LinkEvents = {
     changed: () => {},
@@ -89,7 +157,8 @@ const side = (relay: FakeRelay, time: ManualTime, role: 'new' | 'old', scanned?:
     () => relay.open(role === 'new' ? 0 : 1),
     time,
     on,
-    offer
+    offer,
+    direct
   )
   return out
 }
@@ -170,5 +239,73 @@ describe('pairing two devices over the relay', () => {
     expect([n.link.phase, o.link.phase]).toEqual(['linked', 'linked'])
     expect(n.messages).toEqual([new Uint8Array([7])])
     expect([n.restarted, o.restarted]).toEqual([0, 0])
+  })
+})
+
+describe('the direct path', () => {
+  const pairedOver = async (direct: FakeDirect) => {
+    const relay = new FakeRelay()
+    const time = new ManualTime()
+    const offer = made()
+    const n = side(relay, time, 'new', null, offer, direct.transport())
+    const o = side(relay, time, 'old', offer.fingerprint(), undefined, direct.transport())
+    await settle(time)
+    n.link.matches()
+    o.link.matches()
+    await settle(time)
+    return { relay, time, n, o }
+  }
+
+  test('the move goes straight between the devices once the connection is up', async () => {
+    const direct = new FakeDirect()
+    const { time, n, o } = await pairedOver(direct)
+    expect([n.link.isDirect, o.link.isDirect]).toEqual([true, true])
+    expect([n.link.phase, o.link.phase]).toEqual(['linked', 'linked'])
+    const before = direct.pipes[0][0].sent
+    void o.link.send(new Uint8Array(100_000).fill(4))
+    await settle(time)
+    expect(n.messages.map(m => m.length)).toEqual([100_000])
+    expect(direct.pipes[0][0].sent - before).toBeGreaterThan(100_000)
+    expect([n.restarted, o.restarted]).toEqual([0, 0])
+  })
+
+  test('without a connection in time the move stays on the relay', async () => {
+    const direct = new FakeDirect()
+    direct.refuse = true
+    const { time, n, o } = await pairedOver(direct)
+    await time.pass(DIRECT_MS + 1000)
+    expect([n.link.isDirect, o.link.isDirect]).toEqual([false, false])
+    expect(direct.listeners.size).toBe(0)
+    void o.link.send(new Uint8Array([9]))
+    await settle(time)
+    expect(n.messages).toEqual([new Uint8Array([9])])
+  })
+
+  test('a direct connection that drops falls back to the relay and nothing is lost', async () => {
+    const direct = new FakeDirect()
+    const { time, n, o } = await pairedOver(direct)
+    void o.link.send(new Uint8Array([1]))
+    await settle(time)
+    direct.pipes[0][0].close()
+    void o.link.send(new Uint8Array([2]))
+    await settle(time)
+    expect([n.link.isDirect, o.link.isDirect]).toEqual([false, false])
+    expect([n.link.phase, o.link.phase]).toEqual(['linked', 'linked'])
+    expect(n.messages).toEqual([new Uint8Array([1]), new Uint8Array([2])])
+  })
+
+  test('a device without signaling never offers or dials', async () => {
+    const direct = new FakeDirect()
+    const relay = new FakeRelay()
+    const time = new ManualTime()
+    const offer = made()
+    const n = side(relay, time, 'new', null, offer, null)
+    const o = side(relay, time, 'old', offer.fingerprint(), undefined, direct.transport())
+    await settle(time)
+    n.link.matches()
+    o.link.matches()
+    await settle(time)
+    expect(direct.dials).toBe(0)
+    expect(o.link.isDirect).toBe(false)
   })
 })
