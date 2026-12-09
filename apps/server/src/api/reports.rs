@@ -21,7 +21,7 @@ use crate::api::access::members::Roster;
 use crate::api::access::subjects::{Caller, resolve_user};
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
-    HistoryFloor, Proof, ReportMode, ReportScope, Via, denied, not_found, report_scope,
+    HistoryFloor, Proof, ReportMode, ReportScope, not_found, report_scope,
     report_servers, resolve_message, resolve_server,
 };
 use crate::api::features::Feature;
@@ -356,10 +356,8 @@ async fn place(
             }
         }
         Aim::Member { server, username } => {
-            let access = resolve_server(db, &server, Some(user), &Proof::none()).await?;
-            if access.via() == Via::Joinable {
-                return Err(denied());
-            }
+            let opened = resolve_server(db, &server, Some(user), &Proof::none()).await?;
+            let access = opened.entered()?;
             let name = username.to_lowercase();
             let listed = match access.member_list(db, &Settings::cached(db).await).await? {
                 Roster::Shown(list) => list.has(db, &name).await?,

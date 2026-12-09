@@ -95,7 +95,7 @@ pub struct Lookup(());
 pub const BANNED: &str = "You are banned from this server";
 pub const TIMED_OUT: &str = "You are timed out in this server";
 
-pub fn denied() -> ApiError {
+pub(in crate::api::access) fn denied() -> ApiError {
     ApiError::denied(StatusCode::NOT_FOUND, DENIED, &Denial(()))
 }
 
@@ -1515,6 +1515,20 @@ impl ServerAccess {
 
     pub fn is_member(&self) -> bool {
         self.via == Via::Member
+    }
+
+    /// The server as one the viewer is inside: a server they could only join answers like one
+    /// they can't open.
+    pub fn entered(&self) -> Result<&ServerAccess, ApiError> {
+        match self.via == Via::Joinable {
+            true => Err(denied()),
+            false => Ok(self),
+        }
+    }
+
+    /// The answer once the server is gone, the same as for one the viewer can't open.
+    pub fn gone(&self) -> ApiError {
+        denied()
     }
 
     /// The viewer as a member of the server. Anyone else gets the uniform denial.
@@ -5408,6 +5422,8 @@ mod tests {
             .expect("a member opens the server");
         assert!(alice.member().is_ok());
         assert!(alice.member_or_staff().is_ok());
+        assert!(alice.entered().is_ok());
+        assert_eq!(alice.gone().error(), DENIED);
         let root = resolve_server(db, "rchat", Some(&mem_user("root", true)), &Proof::none())
             .await
             .expect("the site admin opens the server");

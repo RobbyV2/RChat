@@ -4686,7 +4686,7 @@ pub(crate) async fn delete_server(
     rare::take(&state, Rare::DeletedServer, Some(&user))?;
     match crate::api::admin::remove_server(&state, access.name()).await? {
         true => Ok(ok()),
-        false => Err(crate::api::access::denied()),
+        false => Err(access.gone()),
     }
 }
 
