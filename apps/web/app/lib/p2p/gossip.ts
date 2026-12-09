@@ -6,7 +6,8 @@ import type { Link } from './sync'
 import { isShortId } from './state'
 import { isEventId } from './content'
 import { HOPS_MAX, Presence, PRESENCE_MAX, type Entry } from './presence'
-import { malformed } from './strike'
+import { malformed, readWith } from './strike'
+import { arr, bool, guarded, obj, str } from '../schema'
 
 // Which members a P2P server room syncs with. Nobody
 // connects to everyone: each member links a room with at most `perRoom` sessions (a hard cap,
@@ -31,6 +32,32 @@ import { malformed } from './strike'
 export const GOSSIP_CAPS = ['pd']
 // Newcomers heard by gossip are passed on after this long.
 const RELAY_MS = 1000
+
+const typingFrame = obj({
+  room: str(),
+  ch: guarded(isShortId, 'a channel id'),
+  on: bool,
+  ik: guarded(isKeyId, 'a key id').optional(),
+})
+const threadTypingFrame = typingFrame.extend({ root: guarded(isEventId, 'an event id') })
+
+const isEntry = (e: unknown): e is Entry =>
+  Array.isArray(e) &&
+  e.length >= 3 &&
+  isKeyId(e[0]) &&
+  typeof e[1] === 'number' &&
+  Number.isFinite(e[1]) &&
+  e[1] >= 0 &&
+  Number.isInteger(e[2]) &&
+  e[2] >= 0 &&
+  e[2] <= HOPS_MAX + 1
+
+const presenceGossipFrame = obj({
+  room: str(),
+  on: arr(guarded(isEntry, 'a presence entry'), { max: PRESENCE_MAX }).map(on =>
+    on.map((e): Entry => [e[0], e[1], e[2]])
+  ),
+})
 
 export const GOSSIP = {
   presenceMax: 64,
@@ -658,23 +685,10 @@ export class Gossip {
   }
 
   private onPresenceGossip(m: Message, s: Session) {
-    const room = m.room
-    const on = Array.isArray(m.on) && m.on.length <= PRESENCE_MAX ? m.on : null
-    const entries = on?.every(
-      e =>
-        Array.isArray(e) &&
-        e.length >= 3 &&
-        isKeyId(e[0]) &&
-        typeof e[1] === 'number' &&
-        Number.isFinite(e[1]) &&
-        e[1] >= 0 &&
-        Number.isInteger(e[2]) &&
-        e[2] >= 0 &&
-        e[2] <= HOPS_MAX + 1
-    )
-      ? (on as Entry[]).map((e): Entry => [e[0], e[1], e[2]])
-      : null
-    if (typeof room !== 'string' || !entries) return s.strike(malformed('presence'))
+    const read = readWith(presenceGossipFrame, m, 'presence')
+    if ('unknown' in read) return
+    if ('strike' in read) return s.strike(malformed('presence'))
+    const { room, on: entries } = read.v
     if (!this.fullLink(s, room)) return
     const members = new Set(this.deps.members(room))
     const fresh = this.presenceOf(room).take(
@@ -813,30 +827,24 @@ export class Gossip {
 
   private onTypingMsg(m: Message, s: Session) {
     const from = s.remote?.ik
-    const { room, ch, on } = m
-    const thread = m.t === 'ttyping'
-    if (
-      !from ||
-      typeof room !== 'string' ||
-      !isShortId(ch) ||
-      typeof on !== 'boolean' ||
-      (thread && !isEventId(m.root)) ||
-      (m.ik !== undefined && !isKeyId(m.ik))
-    )
-      return s.strike(malformed('typing'))
+    const threadRead = m.t === 'ttyping' ? readWith(threadTypingFrame, m, 'typing') : null
+    const read = threadRead ?? readWith(typingFrame, m, 'typing')
+    if ('unknown' in read) return
+    if (!from || 'strike' in read) return s.strike(malformed('typing'))
+    const { room, ch, on } = read.v
+    const root = threadRead && 'v' in threadRead ? threadRead.v.root : null
     if (!this.fullLink(s, room) || !this.allow(s, 'in')) return
     if (this.deps.channel && !this.deps.channel(room, ch)) return
     if (this.deps.typingAllowed?.(room, ch) === false) return
-    const ik = (m.ik as string | undefined) ?? from
+    const ik = read.v.ik ?? from
     if (ik === this.deps.me() || !this.deps.members(room).includes(ik)) return
     if (!this.full(room, ik) || !this.sees(room, ch, ik)) return
-    const root = thread ? (m.root as string) : null
     const place = placeOf(ch, root)
     const changed = this.typed(room, place, ik, on)
     // One hop: what a peer typed goes on to our other links of the room, and no further; at
     // most once per typingRelayMs per typer (a stop only when it changes something), within
     // each link's budget.
-    if (m.ik !== undefined) return
+    if (read.v.ik !== undefined) return
     const key = `${room}\n${place}\n${ik}`
     const now = this.deps.clock.now()
     const last = this.relayed.get(key)

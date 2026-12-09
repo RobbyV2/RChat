@@ -837,8 +837,9 @@ describe('pings, presence and typing', () => {
     expect(a.servers.typingIn(room, mods)).toEqual([])
     expect(fromBob.state).toBe('ready')
     expect(fromCarol.state).toBe('ready')
-    await fromCarol.send({ t: 'gtyping', room, ch: mods, on: true })
+    await fromCarol.send({ t: 'gtyping', room, ch: mods, on: true, later: { field: 1 } })
     await pump(clock, () => a.servers.typingIn(room, mods).includes(c.node.ik), 'carol types')
+    expect(fromCarol.state).toBe('ready')
   }, 60_000)
 
   test('a room keeps at most 8 links per member', async () => {
