@@ -548,10 +548,8 @@ pub(crate) async fn list(
     Query(q): Query<TicketsQuery>,
 ) -> Result<Json<TicketPage>, ApiError> {
     let db = &state.db;
-    let access = resolve_server(db, &name.to_lowercase(), Some(&user), &Proof::none()).await?;
-    if !access.is_member() {
-        return Err(not_found());
-    }
+    let opened = resolve_server(db, &name.to_lowercase(), Some(&user), &Proof::none()).await?;
+    let access = opened.member()?;
     let rights = access.channel_rights(db).await?;
     let status = match q.status.as_deref() {
         Some("closed") => "closed",

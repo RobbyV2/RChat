@@ -73,6 +73,18 @@ pub const NOT_FOUND: &str = "Not found";
 /// The gate's decision that the caller gets a reason-less denial. Only this module makes one.
 pub struct Denial(());
 
+/// A server opened by one of its members (or by the instance staff where an endpoint lets
+/// them act). Only the gate makes one, from `ServerAccess::member` or `member_or_staff`.
+pub struct MemberAccess<'a>(&'a ServerAccess);
+
+impl std::ops::Deref for MemberAccess<'_> {
+    type Target = ServerAccess;
+
+    fn deref(&self) -> &ServerAccess {
+        self.0
+    }
+}
+
 /// The gate's decision of who an action is logged as. Only this module makes one.
 pub struct Decided(());
 
@@ -1419,6 +1431,23 @@ impl ServerAccess {
 
     pub fn is_member(&self) -> bool {
         self.via == Via::Member
+    }
+
+    /// The viewer as a member of the server. Anyone else gets the uniform denial.
+    pub fn member(&self) -> Result<MemberAccess<'_>, ApiError> {
+        match self.is_member() {
+            true => Ok(MemberAccess(self)),
+            false => Err(not_found()),
+        }
+    }
+
+    /// The viewer as a member of the server, or as the instance staff acting in it. Anyone
+    /// else gets the denial of a server they can't open.
+    pub fn member_or_staff(&self) -> Result<MemberAccess<'_>, ApiError> {
+        match self.is_member() || self.site_admin() {
+            true => Ok(MemberAccess(self)),
+            false => Err(denied()),
+        }
     }
 
     /// How the viewer's gate applies in this server.
@@ -5302,6 +5331,26 @@ mod tests {
 
     fn diff(after: (u64, u64), before: (u64, u64)) -> (u64, u64) {
         (after.0 - before.0, after.1 - before.1)
+    }
+
+    #[tokio::test]
+    async fn membership_is_a_value_only_members_get() {
+        let (state, path) = temp_state("access_member_value").await;
+        let _ = fixture(&state).await;
+        let db = &state.db;
+        let alice = resolve_server(db, "rchat", Some(&mem_user("alice", false)), &Proof::none())
+            .await
+            .expect("a member opens the server");
+        assert!(alice.member().is_ok());
+        assert!(alice.member_or_staff().is_ok());
+        let root = resolve_server(db, "rchat", Some(&mem_user("root", true)), &Proof::none())
+            .await
+            .expect("the site admin opens the server");
+        let refused = root.member().err().expect("staff are not members");
+        assert_eq!(refused.error(), NOT_FOUND);
+        assert!(refused.reason().is_none());
+        assert!(root.member_or_staff().is_ok());
+        done(state, path).await;
     }
 
     #[tokio::test]

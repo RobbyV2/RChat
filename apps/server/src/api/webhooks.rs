@@ -24,7 +24,7 @@ use zeroize::Zeroizing;
 use crate::api::access::perms::Perm;
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
-    Proof, ResolvedChannel, ServerAccess, denied, plain_member_perms, resolve_channel,
+    Proof, ResolvedChannel, ServerAccess, plain_member_perms, resolve_channel,
     resolve_message, resolve_server, timed_out_error, webhook_channel,
 };
 use crate::api::audit::{self, Action, Actor, Details, Entry, Target, TargetKind};
@@ -486,9 +486,7 @@ async fn manager(state: &AppState, user: &User, name: &str) -> Result<ServerAcce
 }
 
 pub(super) async fn check_manager(db: &Db, access: &ServerAccess) -> Result<(), ApiError> {
-    if !access.is_member() && !access.site_admin() {
-        return Err(denied());
-    }
+    let access = access.member_or_staff()?;
     match (access.perms(db).await?, access.view_perms(db).await?) {
         (p, _) if p & MANAGE_BITS != 0 => Ok(()),
         (_, v) if v & MANAGE_BITS != 0 => Err(timed_out_error()),

@@ -91,10 +91,8 @@ pub(crate) async fn list(
     Path(name): Path<String>,
 ) -> Result<Json<CommandList>, ApiError> {
     let db = &state.db;
-    let access = resolve_server(db, &name.to_lowercase(), Some(&user), &Proof::none()).await?;
-    if !access.is_member() {
-        return Err(not_found());
-    }
+    let opened = resolve_server(db, &name.to_lowercase(), Some(&user), &Proof::none()).await?;
+    let access = opened.member()?;
     access.joined().check()?;
     let switches = access.switches(&Settings::cached(db).await);
     if switches

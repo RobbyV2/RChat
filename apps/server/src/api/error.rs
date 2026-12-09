@@ -323,9 +323,12 @@ impl ApiError {
         )
     }
 
-    /// The same answer with another text.
+    /// The refusal with another text. A denial has no reason and keeps the gate's text.
     pub fn retext(self, error: impl Into<String>) -> ApiError {
-        ApiError(self.0, error.into(), self.2)
+        match self.2 {
+            Some(reason) => ApiError(self.0, error.into(), Some(reason)),
+            None => self,
+        }
     }
 
     pub fn status(&self) -> StatusCode {
@@ -693,6 +696,17 @@ impl From<anyhow::Error> for ApiError {
 #[cfg(test)]
 mod tests {
     use axum::http::{StatusCode, header};
+
+    #[test]
+    fn a_denial_keeps_its_text_and_a_refusal_takes_another() {
+        use super::ApiError;
+        let denial = crate::api::access::not_found().retext("Unknown thing");
+        assert_eq!(denial.error(), crate::api::access::NOT_FOUND);
+        assert!(denial.reason().is_none());
+        let slow = ApiError::rate("Slow down", Some(3)).retext("Too many lookups");
+        assert_eq!(slow.error(), "Too many lookups");
+        assert_eq!(slow.reason().and_then(|r| r.retry_after), Some(3));
+    }
 
     #[test]
     fn controls_name_the_setting_key_or_the_limit_and_caps_are_not_settings() {

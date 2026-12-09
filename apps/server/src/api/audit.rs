@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use sqlx::{AnyConnection, Row};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::api::access::{Proof, denied, grants, resolve_server};
+use crate::api::access::{Proof, grants, resolve_server};
 use crate::api::{
     ApiError, ApiErrorBody, Authed, Paged, UserRef, cursor_int, decode_cursor, encode_cursor,
     placeholders, user_from, user_refs,
@@ -1021,10 +1021,8 @@ pub(crate) async fn list_audit(
     Query(q): Query<AuditQuery>,
 ) -> Result<Paged<AuditEntry>, ApiError> {
     let db = &state.read();
-    let access = resolve_server(db, &name, Some(&user), &Proof::none()).await?;
-    if !access.is_member() && !access.site_admin() {
-        return Err(denied());
-    }
+    let opened = resolve_server(db, &name, Some(&user), &Proof::none()).await?;
+    let access = opened.member_or_staff()?;
     let _may_view_audit_log = access.grant::<grants::ViewAuditLog>(db).await?;
     let limit = q.limit.unwrap_or(PAGE_MAX).clamp(1, PAGE_MAX);
     let (clauses, mut binds) = filters(&q)?;

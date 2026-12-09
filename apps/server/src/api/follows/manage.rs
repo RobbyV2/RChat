@@ -45,7 +45,7 @@ pub struct After {
 }
 
 fn unknown() -> ApiError {
-    crate::api::access::not_found().retext("Unknown follow")
+    crate::api::access::missing("Unknown follow")
 }
 
 struct FollowManage {
