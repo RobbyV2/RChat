@@ -455,7 +455,7 @@ async fn exchange_code(
             confirmation,
             ..
         }) => {
-            let me = me_payload(&state.db, &user).await?;
+            let me = me_payload(&state.db, &user, state.clock.unix()).await?;
             let end_session = provider.config.end_session
                 && provider
                     .metadata(state.sso.http())

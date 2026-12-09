@@ -594,7 +594,7 @@ pub async fn sweep_sessions(state: &AppState) -> sqlx::Result<u64> {
     }
 }
 
-pub(crate) async fn me_payload(db: &Db, user: &User) -> Result<Me, ApiError> {
+pub(crate) async fn me_payload(db: &Db, user: &User, at: i64) -> Result<Me, ApiError> {
     let Page {
         items: servers,
         more: servers_more,
@@ -629,7 +629,10 @@ pub(crate) async fn me_payload(db: &Db, user: &User) -> Result<Me, ApiError> {
             .can_create_servers()
             .await?,
         password_temporary: match user.temp {
-            Some(temp) => Some(TempView::of(temp, crate::api::restricted(db, user).await)),
+            Some(temp) => Some(TempView::of(
+                temp,
+                crate::api::restricted(db, user, at).await,
+            )),
             None => None,
         },
         delete_at: crate::api::account_deletion::due(db, &user.username).await?,
@@ -727,7 +730,7 @@ pub(crate) async fn register(
         Some(user) => user,
         None => return Err(anyhow::anyhow!("user missing after insert").into()),
     };
-    let me = me_payload(&state.db, &user).await?;
+    let me = me_payload(&state.db, &user, state.clock.unix()).await?;
     announce_account(&state, &user, joined).await;
     Ok(Json(AuthResp { token, user: me }))
 }
@@ -1065,7 +1068,7 @@ pub(crate) async fn login_at(
     let token = issue_token(state, &user, t).await?;
     // Issue against the hash we verified. A concurrent password change wins over rehashing.
     keep_cost(db, &user, &secret).await;
-    let me = me_payload(db, &user).await?;
+    let me = me_payload(db, &user, t).await?;
     Ok(Json(AuthResp { token, user: me }))
 }
 
@@ -1078,7 +1081,9 @@ pub(crate) async fn me(
     State(state): State<AppState>,
     Authed(user): Authed,
 ) -> Result<Json<Me>, ApiError> {
-    Ok(Json(me_payload(&state.read(), &user).await?))
+    Ok(Json(
+        me_payload(&state.read(), &user, state.clock.unix()).await?,
+    ))
 }
 
 /// Change the password
@@ -2781,7 +2786,7 @@ mod tests {
             rx.try_recv(),
             Ok(WsEvent::TokensRevoked { username }) if username == "tina"
         ));
-        let me = me_payload(&state.db, &user).await.expect("me");
+        let me = me_payload(&state.db, &user, state.clock.unix()).await.expect("me");
         assert_eq!(me.password_kind, "words");
         rewind(&state).await;
         let shouted: Vec<String> = seven.iter().map(|w| w.to_uppercase()).collect();
@@ -3210,7 +3215,7 @@ mod tests {
                 .await
                 .expect("load user")
                 .expect("user exists");
-            let me = me_payload(&state.db, &user).await.expect("me payload");
+            let me = me_payload(&state.db, &user, state.clock.unix()).await.expect("me payload");
             let author = crate::api::user_refs(&state.db, &["olive".to_string()])
                 .await
                 .remove("olive")
@@ -3315,7 +3320,7 @@ mod tests {
                 .await
                 .expect("load user")
                 .expect("user exists");
-            me_payload(&state.db, &user)
+            me_payload(&state.db, &user, state.clock.unix())
                 .await
                 .expect("me payload")
                 .appear_offline
@@ -3545,7 +3550,7 @@ mod tests {
                 .await
                 .expect("load user")
                 .expect("user exists");
-            let me = me_payload(&state.db, &user).await.expect("me").bio;
+            let me = me_payload(&state.db, &user, state.clock.unix()).await.expect("me").bio;
             let profile = crate::api::users::profile(
                 State(state.clone()),
                 crate::api::MaybeAuthed(Some(user.clone())),

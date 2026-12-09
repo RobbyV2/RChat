@@ -2845,7 +2845,7 @@ pub(crate) async fn user_for_handle(
     else {
         return Ok(None);
     };
-    match restricted(&state.read(), &user).await {
+    match restricted(&state.read(), &user, state.clock.unix()).await {
         true => Err(change_first()),
         false => Ok(Some(user)),
     }
@@ -2866,10 +2866,10 @@ pub(crate) fn change_first() -> ApiError {
 /// Whether the sessions of `user` may only change the password, read the account and sign
 /// out: the account still has a temporary password, and the instance requires the change or
 /// the temporary password has expired. Settings that can't be read count as `required`.
-pub(crate) async fn restricted(db: &Db, user: &User) -> bool {
+pub(crate) async fn restricted(db: &Db, user: &User, at: i64) -> bool {
     match user.temp {
         Some(temp) => {
-            temp.expired(crate::db::now())
+            temp.expired(at)
                 || Settings::cached(db).await.password_change == TempChange::Required
         }
         None => false,
@@ -2894,7 +2894,7 @@ pub(crate) async fn session_for_token(
     token: &str,
 ) -> Result<Option<(User, i64)>, ApiError> {
     match any_session(state, token).await? {
-        Some((user, _)) if restricted(&state.read(), &user).await => Err(change_first()),
+        Some((user, _)) if restricted(&state.read(), &user, state.clock.unix()).await => Err(change_first()),
         session => Ok(session),
     }
 }
@@ -2963,7 +2963,7 @@ async fn bearer_user(parts: &Parts, state: &AppState) -> Result<Option<User>, Ap
     let user = any_session(state, token).await?.map(|(user, _)| user);
     if let Some(user) = &user
         && !restricted_may(parts)
-        && restricted(&state.read(), user).await
+        && restricted(&state.read(), user, state.clock.unix()).await
     {
         return Err(change_first());
     }

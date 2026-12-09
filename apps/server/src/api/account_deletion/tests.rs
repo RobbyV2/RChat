@@ -163,7 +163,7 @@ async fn a_session_opened_another_way_keeps_the_account_by_asking() {
         assert_eq!(ask(&state, "alice", T).await, Ok(T + GRACE_SECS));
         assert_eq!(ask(&state, "bob", T).await, Ok(T + GRACE_SECS));
         let alice = get_user(db, "alice").await.expect("read").expect("alice");
-        let me = crate::api::auth::me_payload(db, &alice).await.expect("me");
+        let me = crate::api::auth::me_payload(db, &alice, state.clock.unix()).await.expect("me");
         assert_eq!(me.delete_at, Some(T + GRACE_SECS));
         for _ in 0..2 {
             let Json(_) = cancel(State(state.clone()), Authed(alice.clone()))
@@ -172,7 +172,7 @@ async fn a_session_opened_another_way_keeps_the_account_by_asking() {
             assert_eq!(due(db, "alice").await.expect("due"), None);
             assert_eq!(due(db, "bob").await.expect("due"), Some(T + GRACE_SECS));
         }
-        let me = crate::api::auth::me_payload(db, &alice).await.expect("me");
+        let me = crate::api::auth::me_payload(db, &alice, state.clock.unix()).await.expect("me");
         assert_eq!(me.delete_at, None);
         assert_eq!(
             serde_json::to_value(&me).expect("json").get("delete_at"),

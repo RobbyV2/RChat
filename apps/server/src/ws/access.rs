@@ -1216,7 +1216,7 @@ pub(super) async fn socket_account(
         sqlx::Row::try_get(&row, "session_used_at")?,
     );
     let user = User::from_row(&row)?;
-    if restricted(db, &user).await {
+    if restricted(db, &user, clock.unix()).await {
         Ok(SocketAccount::Restricted)
     } else {
         let is_site_admin = user.staff().is_some();

@@ -258,7 +258,7 @@ pub(crate) async fn redeem_at(
     let user = crate::db::get_user(&state.db, redeemed.username())
         .await?
         .ok_or_else(not_found)?;
-    let me = me_payload(&state.db, &user).await?;
+    let me = me_payload(&state.db, &user, t).await?;
     Ok(AuthResp { token, user: me })
 }
 

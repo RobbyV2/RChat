@@ -882,7 +882,7 @@ mod tests {
             .await
             .expect("load")
             .expect("alice");
-        let me = me_payload(db, &user).await.expect("me");
+        let me = me_payload(db, &user, state.clock.unix()).await.expect("me");
         assert_eq!(me.dms.len(), 50);
         assert!(me.dms_more);
         assert!(me.dms[0].is_self);

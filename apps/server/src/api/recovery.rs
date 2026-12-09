@@ -207,7 +207,7 @@ pub(crate) async fn recover_at(
     let mut user = user;
     user.password_hash = password_hash;
     user.password_kind = password_kind.to_string();
-    let me = me_payload(db, &user).await?;
+    let me = me_payload(db, &user, t).await?;
     Ok(Json(AuthResp { token, user: me }))
 }
 
