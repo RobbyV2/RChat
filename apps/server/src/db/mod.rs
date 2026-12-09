@@ -88,31 +88,21 @@ pub(crate) use touch::{grant_touch_queued, token_touch_queued};
 /// only, so no second verifier is kept.
 pub const NO_EXTRA_HASH: &str = "!lookup";
 
-/// How an avatar is drawn: `identicon` is a pattern generated from the username (on the
-/// `avatar_color` background when one is set), `color` is a solid `avatar_color` circle.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum AvatarKind {
-    Identicon,
-    Color,
+crate::stored::text_enum! {
+    /// How an avatar is drawn: `identicon` is a pattern generated from the username (on the
+    /// `avatar_color` background when one is set), `color` is a solid `avatar_color` circle.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum AvatarKind {
+        Identicon = "identicon",
+        Color = "color",
+    }
 }
 
 impl AvatarKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AvatarKind::Identicon => "identicon",
-            AvatarKind::Color => "color",
-        }
-    }
-
     pub fn parse(s: &str) -> sqlx::Result<AvatarKind> {
-        match s {
-            "identicon" => Ok(AvatarKind::Identicon),
-            "color" => Ok(AvatarKind::Color),
-            other => Err(sqlx::Error::Decode(
-                format!("invalid avatar_kind: {other}").into(),
-            )),
-        }
+        AvatarKind::from_text(s)
+            .ok_or_else(|| sqlx::Error::Decode(format!("invalid avatar_kind: {s}").into()))
     }
 }
 
@@ -151,59 +141,39 @@ impl ReplyPreference {
     }
 }
 
-/// `text` channels hold messages; `voice` channels hold voice and video calls.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum ChannelKind {
-    Text,
-    Voice,
+crate::stored::text_enum! {
+    /// `text` channels hold messages; `voice` channels hold voice and video calls.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum ChannelKind {
+        Text = "text",
+        Voice = "voice",
+    }
 }
 
 impl ChannelKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ChannelKind::Text => "text",
-            ChannelKind::Voice => "voice",
-        }
-    }
-
     pub fn parse(s: &str) -> sqlx::Result<ChannelKind> {
-        match s {
-            "text" => Ok(ChannelKind::Text),
-            "voice" => Ok(ChannelKind::Voice),
-            other => Err(sqlx::Error::Decode(
-                format!("invalid channel kind: {other}").into(),
-            )),
-        }
+        ChannelKind::from_text(s)
+            .ok_or_else(|| sqlx::Error::Decode(format!("invalid channel kind: {s}").into()))
     }
 }
 
-/// `server`: uploaded through `POST /api/v1/media` and stored by the instance. `p2p`: kept in the
-/// sender's browser and shared peer to peer while they are online; the server stores only the
-/// metadata.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum MediaKind {
-    Server,
-    P2p,
+crate::stored::text_enum! {
+    /// `server`: uploaded through `POST /api/v1/media` and stored by the instance. `p2p`: kept in the
+    /// sender's browser and shared peer to peer while they are online; the server stores only the
+    /// metadata.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum MediaKind {
+        Server = "server",
+        P2p = "p2p",
+    }
 }
 
 impl MediaKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MediaKind::Server => "server",
-            MediaKind::P2p => "p2p",
-        }
-    }
-
     pub fn parse(s: &str) -> sqlx::Result<MediaKind> {
-        match s {
-            "server" => Ok(MediaKind::Server),
-            "p2p" => Ok(MediaKind::P2p),
-            other => Err(sqlx::Error::Decode(
-                format!("invalid media kind: {other}").into(),
-            )),
-        }
+        MediaKind::from_text(s)
+            .ok_or_else(|| sqlx::Error::Decode(format!("invalid media kind: {s}").into()))
     }
 }
 

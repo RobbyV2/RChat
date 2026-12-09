@@ -33,30 +33,15 @@ const RETRIES: u32 = 3;
 
 pub(crate) const BAD_PLACE: &str = "place must be s:<server>, d:<dm id> or *";
 
-/// What a job does to the stored messages of its place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Direction {
-    /// Stores encrypted what the place stored plain before it encrypted new messages.
-    Seal,
-    /// Stores encrypted messages plain again.
-    Unseal,
-}
-
-impl Direction {
-    fn as_str(self) -> &'static str {
-        match self {
-            Direction::Seal => "seal",
-            Direction::Unseal => "unseal",
-        }
-    }
-
-    fn parse(text: &str) -> Option<Direction> {
-        match text {
-            "seal" => Some(Direction::Seal),
-            "unseal" => Some(Direction::Unseal),
-            _ => None,
-        }
+crate::stored::text_enum! {
+    /// What a job does to the stored messages of its place.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum Direction {
+        /// Stores encrypted what the place stored plain before it encrypted new messages.
+        Seal = "seal",
+        /// Stores encrypted messages plain again.
+        Unseal = "unseal",
     }
 }
 
@@ -211,7 +196,7 @@ fn job_of(r: &sqlx::any::AnyRow) -> Result<(SealJob, Option<String>), ApiError> 
         SealJob {
             id: r.try_get(0)?,
             place: r.try_get(1)?,
-            direction: Direction::parse(&direction)
+            direction: Direction::from_text(&direction)
                 .ok_or_else(|| wrong("direction", &direction))?,
             upto: r.try_get(3)?,
             done: r.try_get(4)?,

@@ -54,37 +54,22 @@ impl Level {
     }
 }
 
-/// What accounts may choose for themselves (`profile_choices`): `any` of the three choices,
-/// only a `narrower` one than the instance's level (a wider one acts as no choice), or nothing
-/// (`site`: every account follows the instance's level, and stored choices are kept).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ProfileChoices {
-    Any,
-    Narrower,
-    Site,
+crate::stored::text_enum! {
+    /// What accounts may choose for themselves (`profile_choices`): `any` of the three choices,
+    /// only a `narrower` one than the instance's level (a wider one acts as no choice), or nothing
+    /// (`site`: every account follows the instance's level, and stored choices are kept).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ProfileChoices {
+        Any = "any",
+        Narrower = "narrower",
+        Site = "site",
+    }
 }
 
 impl ProfileChoices {
     pub const KEY: &str = rchat_settings::items::PROFILE_CHOICES.key();
     pub const ENV: &str = rchat_settings::items::PROFILE_CHOICES.env();
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ProfileChoices::Any => "any",
-            ProfileChoices::Narrower => "narrower",
-            ProfileChoices::Site => "site",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<ProfileChoices> {
-        match value {
-            "any" => Some(ProfileChoices::Any),
-            "narrower" => Some(ProfileChoices::Narrower),
-            "site" => Some(ProfileChoices::Site),
-            _ => None,
-        }
-    }
 }
 
 /// The relationship that lets a caller see an account. It stays in the server: no answer says

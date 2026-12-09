@@ -244,7 +244,7 @@ pub(crate) async fn annotate(
     Json(req): Json<AnnotationReq>,
 ) -> Result<Json<AnnotationOut>, ApiError> {
     let db = &state.db;
-    let kind = match AnnotationKind::parse(&req.kind) {
+    let kind = match AnnotationKind::from_text(&req.kind) {
         Some(AnnotationKind::Edit) | None => {
             return Err(ApiError::invalid(
                 "kind must be react, vote or poll_close",

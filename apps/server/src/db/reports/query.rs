@@ -309,7 +309,7 @@ fn raw(r: &AnyRow, opener: &Opener) -> Result<Raw, ApiError> {
     Ok(Raw {
         row: ReportRow {
             id,
-            kind: ReportKind::parse(&kind).ok_or_else(|| wrong("kind", &kind))?,
+            kind: ReportKind::from_text(&kind).ok_or_else(|| wrong("kind", &kind))?,
             status: Status::parse(&status).ok_or_else(|| wrong("status", &status))?,
             action: match action {
                 Some(action) => {
@@ -597,7 +597,7 @@ async fn scope_of(
         return Ok(None);
     };
     let (kind, server): (String, Option<String>) = (row.try_get(0)?, row.try_get(1)?);
-    match (ReportKind::parse(&kind), server) {
+    match (ReportKind::from_text(&kind), server) {
         (Some(ReportKind::Server), Some(server)) => {
             report_scope(db, user, Some(&server), mode).await.map(Some)
         }

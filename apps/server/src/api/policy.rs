@@ -11,137 +11,79 @@ use crate::api::reports::forms::{self, ReportForms};
 use crate::api::{ApiError, SETTINGS_TTL, Settings};
 use crate::db::{Db, User, pool_key};
 
-/// Who may create servers with `POST /api/v1/servers`: `everyone`, `nobody`, or `some` (the
-/// accounts and role holders the instance lists). `can_create_servers` in `GET /api/v1/me`
-/// says what it means for the caller.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum ServerCreation {
-    #[default]
-    Everyone,
-    Nobody,
-    Some,
+crate::stored::text_enum! {
+    /// Who may create servers with `POST /api/v1/servers`: `everyone`, `nobody`, or `some` (the
+    /// accounts and role holders the instance lists). `can_create_servers` in `GET /api/v1/me`
+    /// says what it means for the caller.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum ServerCreation {
+        #[default]
+        Everyone = "everyone",
+        Nobody = "nobody",
+        Some = "some",
+    }
 }
 
 impl ServerCreation {
     pub const KEY: &str = rchat_settings::items::SERVER_CREATION.key();
     pub const ENV: &str = rchat_settings::items::SERVER_CREATION.env();
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ServerCreation::Everyone => "everyone",
-            ServerCreation::Nobody => "nobody",
-            ServerCreation::Some => "some",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<ServerCreation> {
-        match value {
-            "everyone" => Some(ServerCreation::Everyone),
-            "nobody" => Some(ServerCreation::Nobody),
-            "some" => Some(ServerCreation::Some),
-            _ => None,
-        }
-    }
 }
 
-/// How people get into servers by themselves: `everyone` may join any server they can open,
-/// `invites` needs a server password or a ticket (a server without a password can't be joined
-/// or opened by its name alone), `nobody` turns joining off (only members open servers).
-/// Members stay in their servers either way.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum ServerJoining {
-    #[default]
-    Everyone,
-    Invites,
-    Nobody,
+crate::stored::text_enum! {
+    /// How people get into servers by themselves: `everyone` may join any server they can open,
+    /// `invites` needs a server password or a ticket (a server without a password can't be joined
+    /// or opened by its name alone), `nobody` turns joining off (only members open servers).
+    /// Members stay in their servers either way.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum ServerJoining {
+        #[default]
+        Everyone = "everyone",
+        Invites = "invites",
+        Nobody = "nobody",
+    }
 }
 
 impl ServerJoining {
     pub const KEY: &str = rchat_settings::items::SERVER_JOINING.key();
     pub const ENV: &str = rchat_settings::items::SERVER_JOINING.env();
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ServerJoining::Everyone => "everyone",
-            ServerJoining::Invites => "invites",
-            ServerJoining::Nobody => "nobody",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<ServerJoining> {
-        match value {
-            "everyone" => Some(ServerJoining::Everyone),
-            "invites" => Some(ServerJoining::Invites),
-            "nobody" => Some(ServerJoining::Nobody),
-            _ => None,
-        }
-    }
 }
 
-/// Who may start a direct conversation with `POST /api/v1/dms`: `everyone`, `friends` (only
-/// with a friend) or `nobody`. Conversations that exist keep working, and so does the self DM.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum DmCreation {
-    #[default]
-    Everyone,
-    Friends,
-    Nobody,
+crate::stored::text_enum! {
+    /// Who may start a direct conversation with `POST /api/v1/dms`: `everyone`, `friends` (only
+    /// with a friend) or `nobody`. Conversations that exist keep working, and so does the self DM.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum DmCreation {
+        #[default]
+        Everyone = "everyone",
+        Friends = "friends",
+        Nobody = "nobody",
+    }
 }
 
 impl DmCreation {
     pub const KEY: &str = rchat_settings::items::DM_CREATION.key();
     pub const ENV: &str = rchat_settings::items::DM_CREATION.env();
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            DmCreation::Everyone => "everyone",
-            DmCreation::Friends => "friends",
-            DmCreation::Nobody => "nobody",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<DmCreation> {
-        match value {
-            "everyone" => Some(DmCreation::Everyone),
-            "friends" => Some(DmCreation::Friends),
-            "nobody" => Some(DmCreation::Nobody),
-            _ => None,
-        }
-    }
 }
 
-/// What an account that signed in with a temporary password must do: `required` (its sessions
-/// can only change the password, read the account and sign out) or `encouraged` (it works as
-/// usual until the temporary password expires, then as under `required`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum TempChange {
-    #[default]
-    Required,
-    Encouraged,
+crate::stored::text_enum! {
+    /// What an account that signed in with a temporary password must do: `required` (its sessions
+    /// can only change the password, read the account and sign out) or `encouraged` (it works as
+    /// usual until the temporary password expires, then as under `required`).
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "lowercase")]
+    pub enum TempChange {
+        #[default]
+        Required = "required",
+        Encouraged = "encouraged",
+    }
 }
 
 impl TempChange {
     pub const KEY: &str = rchat_settings::items::TEMP_PASSWORD_CHANGE.key();
     pub const ENV: &str = rchat_settings::items::TEMP_PASSWORD_CHANGE.env();
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            TempChange::Required => "required",
-            TempChange::Encouraged => "encouraged",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<TempChange> {
-        match value {
-            "required" => Some(TempChange::Required),
-            "encouraged" => Some(TempChange::Encouraged),
-            _ => None,
-        }
-    }
 }
 
 /// The control that says how many hours a temporary password signs in for; 0 is forever.

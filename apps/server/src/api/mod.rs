@@ -2414,12 +2414,12 @@ impl Settings {
                 value(upload_expiry::CAP_KEY).as_deref(),
             )
             .unwrap_or(1),
-            server_creation: ServerCreation::parse(&stored(ServerCreation::KEY))
+            server_creation: ServerCreation::from_text(&stored(ServerCreation::KEY))
                 .unwrap_or(ServerCreation::Nobody),
-            server_joining: ServerJoining::parse(&stored(ServerJoining::KEY))
+            server_joining: ServerJoining::from_text(&stored(ServerJoining::KEY))
                 .unwrap_or(ServerJoining::Nobody),
             server_search: on(policy::SERVER_SEARCH),
-            dm_creation: DmCreation::parse(&stored(DmCreation::KEY)).unwrap_or(DmCreation::Nobody),
+            dm_creation: DmCreation::from_text(&stored(DmCreation::KEY)).unwrap_or(DmCreation::Nobody),
             friend_requests: on(policy::FRIEND_REQUESTS),
             public_reading: on(policy::PUBLIC_READING),
             builtin_server: match value(crate::db::BUILTIN_STATE).as_deref() {
@@ -2429,10 +2429,10 @@ impl Settings {
             calls: on(policy::CALLS),
             incoming_webhooks: on(policy::INCOMING_WEBHOOKS),
             profile_visibility: Level::parse(&stored(Level::KEY)).unwrap_or(Level::Shared),
-            profile_choices: ProfileChoices::parse(&stored(ProfileChoices::KEY))
+            profile_choices: ProfileChoices::from_text(&stored(ProfileChoices::KEY))
                 .unwrap_or(ProfileChoices::Narrower),
             session_addresses: sessions::AddressPolicy::parse(&stored("session_addresses")),
-            password_change: TempChange::parse(&stored(TempChange::KEY))
+            password_change: TempChange::from_text(&stored(TempChange::KEY))
                 .unwrap_or(TempChange::Required),
             temp_password_hours: controls::number(
                 policy::TEMP_PASSWORD_HOURS,

@@ -63,32 +63,19 @@ fn over_limit() -> ApiError {
     ApiError::rate(OVER_LIMIT, None)
 }
 
-/// Who a report goes to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ReportKind {
-    /// The moderators of the server it happened in: its members with Manage reports.
-    Server,
-    /// The instance.
-    Instance,
+crate::stored::text_enum! {
+    /// Who a report goes to.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ReportKind {
+        /// The moderators of the server it happened in: its members with Manage reports.
+        Server = "server",
+        /// The instance.
+        Instance = "instance",
+    }
 }
 
 impl ReportKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ReportKind::Server => "server",
-            ReportKind::Instance => "instance",
-        }
-    }
-
-    pub fn parse(kind: &str) -> Option<ReportKind> {
-        match kind {
-            "server" => Some(ReportKind::Server),
-            "instance" => Some(ReportKind::Instance),
-            _ => None,
-        }
-    }
-
     fn feature(self) -> Feature {
         match self {
             ReportKind::Server => Feature::ServerReports,

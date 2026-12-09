@@ -3037,33 +3037,14 @@ message_right!(
     UnpinRight
 );
 
-/// What an encrypted annotation of a message does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AnnotationKind {
-    Edit,
-    React,
-    Vote,
-    PollClose,
-}
-
-impl AnnotationKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AnnotationKind::Edit => "edit",
-            AnnotationKind::React => "react",
-            AnnotationKind::Vote => "vote",
-            AnnotationKind::PollClose => "poll_close",
-        }
-    }
-
-    pub fn parse(text: &str) -> Option<AnnotationKind> {
-        match text {
-            "edit" => Some(AnnotationKind::Edit),
-            "react" => Some(AnnotationKind::React),
-            "vote" => Some(AnnotationKind::Vote),
-            "poll_close" => Some(AnnotationKind::PollClose),
-            _ => None,
-        }
+crate::stored::text_enum! {
+    /// What an encrypted annotation of a message does.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum AnnotationKind {
+        Edit = "edit",
+        React = "react",
+        Vote = "vote",
+        PollClose = "poll_close",
     }
 }
 
