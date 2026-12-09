@@ -5,15 +5,15 @@ import { declaredHosts } from '../relays'
 import type { MediaSelection } from '../negotiation'
 import type { RtcTarget, Signaler } from '../rtc'
 import type { RtcPayload } from '../types'
-import { b64u, bytesOf, hasKeys, randomBytes } from './canonical'
+import { b64u, bytesOf, randomBytes } from './canonical'
 import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import { isKeyId, signTagged, verifyTagged, type Cert } from './keys'
 import type { Clock, Session } from './session'
-import { isRoomId, rtcPayload } from './signal'
+import { callRelays, isRoomId, rtcPayload } from './signal'
 import { isShortId } from './state'
 import { badSignature, readAs, readWith, struck, type Read, unentitled } from './strike'
-import { guarded, lit, obj } from '../schema'
+import { anything, bool, guarded, int, lit, obj } from '../schema'
 import { isP2pKeyId, P2pFrameKeys, P2P_SECRET_BYTES } from '../sfu/p2p_keys'
 import {
   GuestRoster,
@@ -260,20 +260,30 @@ export interface VoiceRtcFrame {
   g?: string
 }
 
+// The parts signed apart (`aud`, `vid`, `sfu`, `seat`) are read after the frame: a malformed
+// one is left out and the frame stands.
+const voiceFrame = obj({
+  t: lit('gvoice'),
+  room: guarded(isRoomId, 'a room id'),
+  ch: guarded(isShortId, 'a channel id'),
+  on: bool,
+  n: int({ min: 0 }),
+  video: bool.optional(),
+  relays: callRelays.optional(),
+  ik: guarded(isKeyId, 'a key id').optional(),
+  dk: guarded(isKeyId, 'a key id'),
+  sig: guarded(isSig, 'a signature'),
+  aud: anything.optional(),
+  vid: anything.optional(),
+  sfu: anything.optional(),
+  seat: anything.optional(),
+})
+
 export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
-  if (!isRecord(x) || !hasKeys(x, ['t', 'room', 'ch', 'on', 'n', 'dk', 'sig']))
-    return struck('gvoice')
-  const { t, room, ch, on, n, video, relays, ik, dk, sig, aud, vid, seat, sfu } = x
-  if (t !== 'gvoice' || !isRoomId(room)) return struck('room')
-  if (!isShortId(ch)) return struck('ch')
-  if (typeof on !== 'boolean') return struck('on')
-  if (!isKeyId(dk)) return struck('dk')
-  if (!isSig(sig)) return struck('sig')
-  if (!Number.isSafeInteger(n) || (n as number) < 0) return struck('n')
-  if (video !== undefined && typeof video !== 'boolean') return struck('video')
-  if (ik !== undefined && !isKeyId(ik)) return struck('ik')
-  const hosts = declaredHosts(relays)
-  if (hosts === null) return struck('relays')
+  const read = readWith(voiceFrame, x, 'gvoice')
+  if (!('v' in read)) return read
+  const { t, room, ch, on, n, video, relays, ik, dk, sig, aud, vid, seat, sfu } = read.v
+  const hosts = relays ?? []
   const audio = aud === undefined ? null : readVoiceAudio(aud)
   const shown = vid === undefined || !on ? null : readVoiceVideo(vid)
   const advert = sfu === undefined || !on ? null : readVoiceSfu(sfu)
@@ -285,7 +295,7 @@ export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
     typeof joined === 'number' &&
     Number.isSafeInteger(joined) &&
     joined >= 0 &&
-    joined <= (n as number)
+    joined <= n
       ? { joined, sig: seat.sig }
       : null
   return readAs({
@@ -293,7 +303,7 @@ export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
     room,
     ch,
     on,
-    n: n as number,
+    n,
     ...(video === true ? { video: true } : {}),
     ...(hosts.length ? { relays: hosts } : {}),
     ...(ik !== undefined ? { ik } : {}),

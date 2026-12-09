@@ -60,7 +60,8 @@ const rtcFrame = obj({
 
 export const readRtcFrame = (x: unknown): Read<RtcFrame> => readWith(rtcFrame, x, 'rtc')
 
-const callRelays = guarded(
+// The relay hosts a frame declares, as a frame field: none for null.
+export const callRelays = guarded(
   (x: unknown): x is unknown => declaredHosts(x) !== null,
   'relay hosts'
 ).map(x => declaredHosts(x) ?? [])
