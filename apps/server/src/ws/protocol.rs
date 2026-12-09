@@ -25,7 +25,7 @@ pub(super) enum Refused {
 impl Refused {
     pub(super) fn into_parts(self) -> (String, Option<Reason>) {
         match self {
-            Self::NoSharedVoice => ("No shared voice session".into(), None),
+            Self::NoSharedVoice => Self::state("No shared voice session").into_parts(),
             Self::AfterJoin(refusal) => refusal.into_parts(),
             Self::Error { message, reason } => (message, reason.map(|r| *r)),
         }
@@ -45,18 +45,50 @@ impl Refused {
     }
 }
 
-impl From<String> for Refused {
-    fn from(message: String) -> Refused {
-        Self::Error {
-            message,
-            reason: None,
-        }
+impl Refused {
+    /// A value of the request is wrong: `field` names it.
+    pub(super) fn invalid(message: impl Into<String>, field: &str) -> Refused {
+        ApiError::invalid(message, field).into()
     }
-}
 
-impl From<&str> for Refused {
-    fn from(message: &str) -> Refused {
-        message.to_string().into()
+    /// What the request acts on is not in the state it needs.
+    pub(super) fn state(message: impl Into<String>) -> Refused {
+        ApiError::conflict(axum::http::StatusCode::CONFLICT, message).into()
+    }
+
+    /// The caller lacks the permission or membership `control`.
+    pub(super) fn perm(message: impl Into<String>, control: &str) -> Refused {
+        ApiError::perm(message, control).into()
+    }
+
+    /// Too many requests of this kind.
+    pub(super) fn rate(message: impl Into<String>) -> Refused {
+        ApiError::rate(message, None).into()
+    }
+
+    /// The channel or conversation is not one the caller can open.
+    pub(super) fn missing(message: &'static str) -> Refused {
+        crate::api::access::missing(message).into()
+    }
+
+    /// Voice and calls need an account.
+    pub(super) fn account(message: impl Into<String>) -> Refused {
+        ApiError::sign_in(message).into()
+    }
+
+    /// The connection is not ready yet.
+    pub(super) fn unavailable(message: impl Into<String>) -> Refused {
+        ApiError::unavailable(message, None).into()
+    }
+
+    /// The server keeps guests out of voice.
+    pub(super) fn guests_off(message: impl Into<String>) -> Refused {
+        ApiError::off_server(
+            axum::http::StatusCode::FORBIDDEN,
+            message,
+            rchat_settings::features::GUEST_VOICE.key,
+        )
+        .into()
     }
 }
 
@@ -79,7 +111,12 @@ impl From<crate::hub::VoiceJoinError> for Refused {
                 None,
             )
             .into(),
-            _ => error.message().into(),
+            crate::hub::VoiceJoinError::Blocked(left) => ApiError::rate(
+                error.message(),
+                Some(u64::try_from((left.max(1) + 999) / 1000).unwrap_or(1)),
+            )
+            .into(),
+            crate::hub::VoiceJoinError::Unavailable => Self::unavailable(error.message()),
         }
     }
 }

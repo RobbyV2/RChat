@@ -170,14 +170,38 @@ fn error_frames_carry_the_reason_of_rest_errors() {
     use crate::ws::protocol::Refused;
     let wire = |refused: Refused| serde_json::to_string(&refused.frame(None)).expect("json");
     assert_eq!(
-        wire("Not a voice channel".into()),
-        r#"{"type":"error","message":"Not a voice channel"}"#,
-        "an error without a reason reads as before"
+        wire(Refused::invalid("Not a voice channel", "channel_id")),
+        r#"{"type":"error","message":"Not a voice channel","reason":{"kind":"invalid","field":"channel_id"}}"#
     );
     assert_eq!(
         wire(Refused::NoSharedVoice),
-        r#"{"type":"error","message":"No shared voice session"}"#
+        r#"{"type":"error","message":"No shared voice session","reason":{"kind":"conflict"}}"#
     );
+    assert_eq!(
+        wire(Refused::missing("Channel not found")),
+        r#"{"type":"error","message":"Channel not found"}"#,
+        "a denial carries no reason"
+    );
+    assert_eq!(
+        wire(Refused::rate(crate::ws::p2p::TOO_FAST)),
+        r#"{"type":"error","message":"Too many requests, slow down","reason":{"kind":"rate"}}"#
+    );
+    let guests: serde_json::Value =
+        serde_json::from_str(&wire(Refused::guests_off("Guests can't use voice in this server")))
+            .expect("json");
+    assert_eq!(guests["reason"]["kind"], "off_server");
+    assert_eq!(
+        guests["reason"]["control"],
+        rchat_settings::features::GUEST_VOICE.key
+    );
+    let blocked: serde_json::Value =
+        serde_json::from_str(&wire(crate::hub::VoiceJoinError::Blocked(1500).into()))
+            .expect("json");
+    assert_eq!(
+        blocked["reason"],
+        serde_json::json!({"kind": "rate", "retry_after": 2})
+    );
+    assert_eq!(blocked["message"], crate::hub::voice_blocked_text(1500));
     let off = ApiError::off_site(
         StatusCode::NOT_FOUND,
         "Calls are off",
@@ -215,14 +239,14 @@ fn refused_call_commands_echo_the_requesting_attempt() {
             "type": command, "dm_id": 7, "attempt_id": 12
         }))
         .unwrap();
-        let frame = Refused::from(message).frame(Some(msg.refusal_target()));
+        let frame = Refused::state(message).frame(Some(msg.refusal_target()));
         let wire = serde_json::to_value(frame).unwrap();
         assert_eq!(
             wire["request"],
             serde_json::json!({"type":"call", "attempt_id":12})
         );
         let ended =
-            Refused::AfterJoin(Box::new(Refused::from("Calls are turned off on this site")));
+            Refused::AfterJoin(Box::new(Refused::state("Calls are turned off on this site")));
         let wire = serde_json::to_value(ended.frame(Some(msg.refusal_target()))).unwrap();
         assert_eq!(wire["request"], serde_json::json!({"type": "other"}));
     }

@@ -142,7 +142,7 @@ pub(super) async fn guest_voice(
             relays: _,
         }
         | ClientMsg::CallDecline { dm_id: _ }
-        | ClientMsg::CallLeave { dm_id: _ } => Err(ACCOUNT_FOR_VOICE.into()),
+        | ClientMsg::CallLeave { dm_id: _ } => Err(Refused::account(ACCOUNT_FOR_VOICE)),
         ClientMsg::Auth { token: _, caps: _ }
         | ClientMsg::Viewing { server: _ }
         | ClientMsg::Subscribe {
@@ -199,7 +199,7 @@ async fn admit(
     access: &Access,
     channel_id: i64,
 ) -> Result<(String, Switches, usize), Refused> {
-    let gone = || Refused::from("Channel not found");
+    let gone = || Refused::missing("Channel not found");
     let Some((server, _)) = ws_channel_now(&crate::ws::LAYER, &state.db, channel_id).await? else {
         return Err(gone());
     };
@@ -216,17 +216,14 @@ async fn admit(
     )
     .await?;
     if channel.kind() != ChannelKind::Voice {
-        return Err("Not a voice channel".into());
-    }
-    if !channel.member_rights(&state.db).await?.view() {
-        return Err(gone());
+        return Err(Refused::invalid("Not a voice channel", "channel_id"));
     }
     let settings = crate::api::Settings::cached(&state.db).await;
     let seated = settings
         .guest_voice()
         .is_some_and(|on| channel.guest_seat(&on).is_ok());
     if !seated {
-        return Err(GUESTS_NO_VOICE.into());
+        return Err(Refused::guests_off(GUESTS_NO_VOICE));
     }
     let switches = channel.switches(&settings);
     switches.on::<Calls>()?;

@@ -234,17 +234,14 @@ pub(super) async fn voice_msg(
             voice_on(&settings)?;
             let channel = ws_voice_channel(&crate::ws::LAYER, &state.db, user, channel_id).await?;
             if channel.kind() != ChannelKind::Voice {
-                return Err("Not a voice channel".into());
+                return Err(Refused::invalid("Not a voice channel", "channel_id"));
             }
             if channel.server().via() == crate::api::access::Via::Staff {
-                return Err("Join this server to use voice".into());
+                return Err(Refused::perm("Join this server to use voice", "member"));
             }
             let rights = channel.member_rights(&state.db).await?;
-            if !rights.view() {
-                return Err("Channel not found".into());
-            }
             if !rights.holds(held::CONNECT) {
-                return Err(NO_CONNECT.into());
+                return Err(Refused::perm(NO_CONNECT, "Connect"));
             }
             channel.timeout_gate(&state.db).await?;
             let switches = channel.switches(&settings);
@@ -338,17 +335,17 @@ pub(super) async fn voice_msg(
             let on = switched_on(&settings, kind)?;
             let peer_id = call_peer_id(peer_id)?;
             let relays = match p2p {
-                true => crate::p2p::relay_hosts(relays)?,
+                true => relay_hosts(relays)?,
                 false => Vec::new(),
             };
             if !state.hub.call_ok(user, dm_id) {
-                return Err(CALLING_TOO_OFTEN.into());
+                return Err(Refused::rate(CALLING_TOO_OFTEN));
             }
             let (a, b) = ws_dm_users(&crate::ws::LAYER, &state.read(), dm_id, user)
                 .await?
-                .ok_or_else(|| "DM not found".to_string())?;
+                .ok_or_else(|| Refused::missing("DM not found"))?;
             if a == b {
-                return Err("Cannot call yourself".into());
+                return Err(Refused::invalid("Cannot call yourself", "dm_id"));
             }
             let other = match a == user {
                 true => &b,
@@ -359,7 +356,7 @@ pub(super) async fn voice_msg(
                 Switches::site(&settings).on::<Video>()?;
             }
             if let Some(busy) = state.hub.call_busy(user, other) {
-                return Err(busy.into());
+                return Err(Refused::state(busy));
             }
             let dm_users = vec![a, b];
             let log_id = insert_call_log(state, dm_id, user, (kind, video)).await?;
@@ -388,7 +385,7 @@ pub(super) async fn voice_msg(
                         .bind(log_id)
                         .execute(&state.db)
                         .await;
-                    Err(e.into())
+                    Err(Refused::state(e))
                 }
             }
         }
@@ -400,18 +397,18 @@ pub(super) async fn voice_msg(
         } => {
             let peer_id = call_peer_id(peer_id)?;
             if !state.hub.accept_ok(user) {
-                return Err(TOO_FAST.into());
+                return Err(Refused::rate(TOO_FAST));
             }
             let (a, b) = ws_dm_users(&crate::ws::LAYER, &state.read(), dm_id, user)
                 .await?
-                .ok_or_else(|| "No incoming call".to_string())?;
+                .ok_or_else(|| Refused::state("No incoming call"))?;
             let ringing = state.hub.call_kind(dm_id);
             let settings = Settings::cached(&state.db).await;
             let on = ringing
                 .map(|kind| switched_on(&settings, kind))
                 .transpose()?;
             let relays = match ringing {
-                Some(CallKind::P2p) => crate::p2p::relay_hosts(relays)?,
+                Some(CallKind::P2p) => relay_hosts(relays)?,
                 Some(CallKind::Rtc) | None => Vec::new(),
             };
             let other = match a == user {
@@ -419,21 +416,30 @@ pub(super) async fn voice_msg(
                 false => &a,
             };
             crate::api::blocks::check_dm(&state.db, user, other).await?;
-            let on = on.ok_or_else(|| "No incoming call".to_string())?;
+            let on = on.ok_or_else(|| Refused::state("No incoming call"))?;
             let (log_id, dm_users) = state
                 .hub
                 .call_accept_from(&on, user, conn, dm_id, (peer_id, relays))
-                .await?;
+                .await
+                .map_err(Refused::state)?;
             answer_call_log(state, dm_users, log_id).await;
             still_on(state, on.kind()).await
         }
         ClientMsg::CallDecline { dm_id } => {
-            let end = state.hub.call_end(user, dm_id).await?;
+            let end = state
+                .hub
+                .call_end(user, dm_id)
+                .await
+                .map_err(Refused::state)?;
             finalize_call_log(state, end, true).await;
             Ok(())
         }
         ClientMsg::CallLeave { dm_id } => {
-            let end = state.hub.call_end(user, dm_id).await?;
+            let end = state
+                .hub
+                .call_end(user, dm_id)
+                .await
+                .map_err(Refused::state)?;
             finalize_call_log(state, end, false).await;
             Ok(())
         }
@@ -503,7 +509,7 @@ async fn video_switches(
         .await
         .holds(held::VIDEO)
     {
-        return Err(NO_VIDEO.into());
+        return Err(Refused::perm(NO_VIDEO, "Video"));
     }
     match guest {
         Some(choices) => Ok(choices),
@@ -577,10 +583,10 @@ pub(super) async fn relay_signal(
     let to = to.to_lowercase();
     let size = serde_json::to_string(&payload).map_or(usize::MAX, |p| p.len());
     if size > SIGNAL_MAX {
-        return Err("Signal too large".into());
+        return Err(Refused::invalid("Signal too large", "payload"));
     }
     if !state.hub.signal_ok(user, size) {
-        return Err(TOO_FAST.into());
+        return Err(Refused::rate(TOO_FAST));
     }
     if !state.hub.rtc_shared(user, &to, channel_id, dm_id) {
         return Err(Refused::NoSharedVoice);
@@ -609,9 +615,15 @@ pub(super) async fn relay_signal(
     Ok(())
 }
 
-pub(super) fn call_peer_id(peer_id: Option<String>) -> Result<Option<String>, String> {
+fn relay_hosts(relays: Vec<String>) -> Result<Vec<String>, Refused> {
+    crate::p2p::relay_hosts(relays).map_err(|e| Refused::invalid(e, "relays"))
+}
+
+pub(super) fn call_peer_id(peer_id: Option<String>) -> Result<Option<String>, Refused> {
     match peer_id {
-        Some(id) if !crate::p2p::valid_peer_id(&id) => Err("Invalid peer id".to_string()),
+        Some(id) if !crate::p2p::valid_peer_id(&id) => {
+            Err(Refused::invalid("Invalid peer id", "peer_id"))
+        }
         other => Ok(other),
     }
 }
@@ -740,13 +752,13 @@ pub(super) async fn voice_cmd(
         && !access.e2ee
         && state.hub.call_encrypted(*dm_id)
     {
-        return Err(crate::e2ee::content::UPDATE_TO_JOIN_CALL.into());
+        return Err(Refused::state(crate::e2ee::content::UPDATE_TO_JOIN_CALL));
     }
     match (&access.user, &access.guest, access.retry.pending() && !held) {
-        (Some(_), _, true) | (None, Some(_), true) => Err(RECONNECTING.into()),
+        (Some(_), _, true) | (None, Some(_), true) => Err(Refused::unavailable(RECONNECTING)),
         (Some(user), _, false) => voice_msg(state, user, conn, msg).await,
         (None, Some(name), false) => guest_voice(state, access, name, conn, msg).await,
-        (None, None, _) => Err(ACCOUNT_FOR_VOICE.into()),
+        (None, None, _) => Err(Refused::account(ACCOUNT_FOR_VOICE)),
     }
 }
 

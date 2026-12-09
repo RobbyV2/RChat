@@ -32,7 +32,7 @@ async fn banned_user_cannot_join_voice() {
     let cid = insert_id(&state.db, "INSERT INTO channels(server, name, kind, created_at) VALUES('rchat', 'lounge', 'voice', 0) RETURNING id").await;
     exec(&state.db, "INSERT INTO server_bans(server, username, banned_by, created_at) VALUES('rchat', 'bob', 'alice', 0)").await;
     let join = |user| voice_msg(&state, user, 1, join_msg(cid));
-    assert_eq!(join("bob").await, Err("Channel not found".into()));
+    assert_eq!(join("bob").await, Err(crate::ws::protocol::Refused::missing("Channel not found")));
     join("carol").await.expect("carol joins");
     assert_eq!(
         state.hub.rooms_in("rchat", None),
@@ -228,11 +228,14 @@ async fn locked_server_voice_needs_membership() {
     )
     .await;
     for (outsider, want) in [
-        ("bob", "Channel not found"),
-        ("eve", "Channel not found"),
-        ("root", "Join this server to use voice"),
+        ("bob", crate::ws::protocol::Refused::missing("Channel not found")),
+        ("eve", crate::ws::protocol::Refused::missing("Channel not found")),
+        (
+            "root",
+            crate::ws::protocol::Refused::perm("Join this server to use voice", "member"),
+        ),
     ] {
-        assert_eq!(join(outsider).await, Err(want.into()), "{outsider}");
+        assert_eq!(join(outsider).await, Err(want), "{outsider}");
     }
     join("alice").await.expect("alice joins");
     assert_eq!(
@@ -245,7 +248,7 @@ async fn locked_server_voice_needs_membership() {
     )
     .await;
     state.hub.voice_leave("alice").await;
-    assert_eq!(join("alice").await, Err("Channel not found".into()));
+    assert_eq!(join("alice").await, Err(crate::ws::protocol::Refused::missing("Channel not found")));
     crate::api::test_util::done(state, path).await;
 }
 
@@ -316,7 +319,7 @@ async fn voice_follows_who_can_open_the_server() {
     let rooms = reading_world(&state).await;
     let hidden = insert_id(db, "INSERT INTO channels(server, name, kind, created_at, restrict_view) VALUES('open', 'staff', 'voice', 0, 1) RETURNING id").await;
     let join = |user, channel_id| voice_msg(&state, user, 1, join_msg(channel_id));
-    let gone = Err("Channel not found".into());
+    let gone = Err(crate::ws::protocol::Refused::missing("Channel not found"));
     for (mode, reading, opens) in [
         ("everyone", "1", ["vault", "open", "lobby"].as_slice()),
         ("invites", "1", &["vault", "open"]),
@@ -523,7 +526,7 @@ async fn guests_use_voice_where_they_can_open_the_server() {
     let text = insert_id(db, "INSERT INTO channels(server, name, kind, created_at) VALUES('lobby', 'chat', 'text', 0) RETURNING id").await;
     let all = guest_at(&["vault", "locked", "open", "lobby"], &[("locked", &grant)]);
     let join = join_msg;
-    let gone = Err("Channel not found".into());
+    let gone = Err(crate::ws::protocol::Refused::missing("Channel not found"));
     for (mode, opens) in [
         ("everyone", ["vault", "locked", "open", "lobby"].as_slice()),
         ("invites", &["vault", "locked", "open"]),
@@ -574,7 +577,7 @@ async fn guests_use_voice_where_they_can_open_the_server() {
     );
     assert_eq!(
         as_guest(&state, &all, join(text)).await,
-        Err("Not a voice channel".into())
+        Err(crate::ws::protocol::Refused::invalid("Not a voice channel", "channel_id"))
     );
     assert_eq!(
         as_guest(
@@ -590,7 +593,7 @@ async fn guests_use_voice_where_they_can_open_the_server() {
             }
         )
         .await,
-        Err("Create an account to join voice".into()),
+        Err(crate::ws::protocol::Refused::account("Create an account to join voice")),
         "calls need an account"
     );
     assert_eq!(
@@ -600,7 +603,7 @@ async fn guests_use_voice_where_they_can_open_the_server() {
             join(room("lobby"))
         )
         .await,
-        Err("Create an account to join voice".into()),
+        Err(crate::ws::protocol::Refused::account("Create an account to join voice")),
         "a connection without a voice name"
     );
 
@@ -686,7 +689,7 @@ async fn a_guest_leaves_voice_when_its_server_closes_to_it() {
     .await;
     assert_eq!(
         as_guest(&state, &guest, join(room("locked"))).await,
-        Err("Channel not found".into())
+        Err(crate::ws::protocol::Refused::missing("Channel not found"))
     );
 
     as_guest(&state, &guest, join(room("lobby")))
@@ -741,20 +744,21 @@ async fn a_guest_removed_by_staff_waits_before_using_that_servers_voice() {
         state.hub.rooms_in("lobby", None),
         vec![(room("lobby"), vec![s("alice")])]
     );
-    let refused = Err("Removed from voice by staff. Try again in 10 minutes".into());
-    assert_eq!(
-        as_guest(&state, &guest, join(room("lobby"))).await,
-        refused,
-        "the same connection"
-    );
+    let blocked = |result: Result<(), crate::ws::protocol::Refused>| {
+        let (message, reason) = result.expect_err("blocked").into_parts();
+        assert_eq!(
+            message,
+            "Removed from voice by staff. Try again in 10 minutes"
+        );
+        let reason = reason.expect("typed refusal");
+        assert_eq!(reason.kind, crate::api::ReasonKind::Rate);
+        assert!(reason.retry_after.is_some_and(|wait| wait <= 600));
+    };
+    blocked(as_guest(&state, &guest, join(room("lobby"))).await);
     let mut reload = guest_at(&["lobby", "open"], &[]);
     reload.guest = Some(s("@guest:00000000000000bb"));
     reload.addr = guest.addr;
-    assert_eq!(
-        as_guest(&state, &reload, join(room("lobby"))).await,
-        refused,
-        "a new tab from the same address"
-    );
+    blocked(as_guest(&state, &reload, join(room("lobby"))).await);
     as_guest(&state, &guest, join(room("open")))
         .await
         .expect("another server is not blocked");
@@ -846,7 +850,7 @@ async fn guests_use_a_servers_voice_only_while_it_lets_them() {
         logged["changes"],
         serde_json::json!([{ "field": "guest_voice", "before": "on", "after": "off" }])
     );
-    let refused = Err(GUESTS_NO_VOICE.into());
+    let refused = Err(crate::ws::protocol::Refused::guests_off(GUESTS_NO_VOICE));
     assert_eq!(as_guest(&state, &guest, join(room("lobby"))).await, refused);
     as_guest(&state, &guest, join(room("open")))
         .await
@@ -881,7 +885,7 @@ async fn a_guest_join_that_raced_the_switch_going_off_is_undone() {
     let guest = guest_at(&["lobby"], &[]);
     assert_eq!(
         as_guest(&lagging, &guest, join_msg(lobby)).await,
-        Err(GUESTS_NO_VOICE.into()),
+        Err(crate::ws::protocol::Refused::guests_off(GUESTS_NO_VOICE)),
         "the replica has not seen the switch yet"
     );
     assert!(state.hub.rooms_in("lobby", None).is_empty());
@@ -967,7 +971,7 @@ async fn site_admins_get_member_view_in_voice() {
     let join = |user| voice_msg(&state, user, 1, join_msg(cid));
     assert_eq!(
         join("root").await,
-        Err("Channel not found".into()),
+        Err(crate::ws::protocol::Refused::missing("Channel not found")),
         "a site admin who is a plain member can not join a hidden voice channel"
     );
     join("alice").await.expect("alice joins");
@@ -1165,11 +1169,11 @@ async fn voice_follows_connect_speak_and_video() {
     rule("u:bob", held::CONNECT).await;
     rule("u:carol", held::SPEAK | held::VIDEO).await;
     let mut rx = state.hub.subscribe();
-    assert_eq!(join("bob").await, Err(NO_CONNECT.into()));
+    assert_eq!(join("bob").await, Err(crate::ws::protocol::Refused::perm(NO_CONNECT, "Connect")));
     join("alice").await.expect("alice joins");
     join("carol").await.expect("Connect is enough to join");
     assert_eq!(mutes(&mut rx), vec![(s("carol"), true)], "no Speak");
-    assert_eq!(cam("carol", "alice").await, Err(NO_VIDEO.into()));
+    assert_eq!(cam("carol", "alice").await, Err(crate::ws::protocol::Refused::perm(NO_VIDEO, "Video")));
     cam("alice", "carol").await.expect("alice holds Video");
 
     crate::ws::end_voice_mute(&state, "rchat", "carol").await;
@@ -1401,7 +1405,7 @@ async fn calls_answer_alike_for_missing_and_unreachable_dms() {
     for dm in [theirs, purging + 100, purging] {
         assert_eq!(
             voice_msg(&state, "alice", 1, start(dm)).await,
-            Err("DM not found".into()),
+            Err(crate::ws::protocol::Refused::missing("DM not found")),
             "dm {dm}"
         );
         let rest = crate::api::access::resolve_dm(db, dm, &alice).await;
@@ -1457,7 +1461,7 @@ async fn accepts_answer_alike_for_missing_and_unreachable_dms() {
         peer_id: Some(s("peer-x")),
         relays,
     };
-    let none = Err(s("No incoming call").into());
+    let none = Err(crate::ws::protocol::Refused::state("No incoming call"));
     assert_eq!(
         voice_msg(&state, "alice", 2, accept(theirs, Vec::new())).await,
         none
@@ -1479,7 +1483,7 @@ async fn accepts_answer_alike_for_missing_and_unreachable_dms() {
     }
     assert_eq!(
         voice_msg(&state, "erin", 4, accept(theirs, vec![s("not a host!")])).await,
-        Err(s("Too many requests, slow down").into())
+        Err(crate::ws::protocol::Refused::rate("Too many requests, slow down"))
     );
     crate::api::test_util::done(state, path).await;
 }
@@ -1953,7 +1957,7 @@ async fn refused_call_starts_write_nothing_and_are_paced() {
     }
     assert_eq!(
         voice_msg(&state, "carol", 2, start(ac)).await,
-        Err(s("alice is already in a call").into())
+        Err(crate::ws::protocol::Refused::state("alice is already in a call"))
     );
     assert_eq!(
         message_seq(db).await,
@@ -1978,7 +1982,7 @@ async fn refused_call_starts_write_nothing_and_are_paced() {
     }
     assert_eq!(
         voice_msg(&state, "dave", 3, start(de)).await,
-        Err(s(CALLING_TOO_OFTEN).into()),
+        Err(crate::ws::protocol::Refused::rate(CALLING_TOO_OFTEN)),
         "ringing the same DM over and over is paced"
     );
     crate::api::test_util::done(state, path).await;
@@ -2005,7 +2009,7 @@ async fn signals_are_capped_in_size_and_bytes_per_account() {
     };
     assert_eq!(
         voice_msg(&state, "alice", 1, signal("bob", 24 * 1024)).await,
-        Err(s("Signal too large").into())
+        Err(crate::ws::protocol::Refused::invalid("Signal too large", "payload"))
     );
     let mut sent = 0;
     for _ in 0..100 {
@@ -2934,9 +2938,9 @@ async fn old_client_encrypted_call_refused() {
     };
     let mut access = Access::new(Some(s("bob")), false, set(&[]));
     let old = crate::ws::calls::voice_cmd(&state, &access, 2, accept()).await;
-    assert_eq!(old, Err(crate::e2ee::content::UPDATE_TO_JOIN_CALL.into()));
+    assert_eq!(old, Err(crate::ws::protocol::Refused::state(crate::e2ee::content::UPDATE_TO_JOIN_CALL)));
     access.e2ee = true;
     let new = crate::ws::calls::voice_cmd(&state, &access, 2, accept()).await;
-    assert_ne!(new, Err(crate::e2ee::content::UPDATE_TO_JOIN_CALL.into()));
+    assert_ne!(new, Err(crate::ws::protocol::Refused::state(crate::e2ee::content::UPDATE_TO_JOIN_CALL)));
     crate::api::test_util::done(state, path).await;
 }
