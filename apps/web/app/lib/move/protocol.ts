@@ -250,6 +250,11 @@ export class Paired {
     return Secret.of(this.#paired.secretFor(label))
   }
 
+  // The bytes of the key for one purpose, for the cipher that takes them.
+  keyFor(label: string): Uint8Array {
+    return this.secretFor(label).reveal(TO_CRYPTO)
+  }
+
   // Starts one connection's keys.
   link(): Linking | Refused {
     const linking = step(() => this.#paired.link())

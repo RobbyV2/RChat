@@ -115,7 +115,7 @@ const REQUEST_SINKS = [
   'apps/web/app/lib/instances.ts',
   'apps/web/app/lib/widget_connection.ts',
 ]
-const STORE_SINKS = ['apps/web/app/lib/client/credentials.ts']
+const STORE_SINKS = ['apps/web/app/lib/client/credentials.ts', 'apps/web/app/lib/move/saved.ts']
 const CRYPTO_SINKS = ['apps/web/app/lib/move/protocol.ts']
 const SCREEN_SINKS = ['apps/web/app/components/**', 'apps/web/app/**/page.tsx']
 const TEST_FILES = ['apps/web/app/**/__tests__/**', 'apps/web/app/**/*.test.{ts,tsx}']

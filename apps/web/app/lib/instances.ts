@@ -383,6 +383,13 @@ export class InstanceConnection {
     return this.api.socket(`${gateway.replace(/\/ws$/, '/p2p/pipe')}?${query}`)
   }
 
+  // A socket to the instance's move relay, for one device's seat in a move.
+  moveRelay(slot: string, seat: string): WebSocket {
+    const gateway = versionedUrl(this.ends.url(), this.api.prefix)
+    const query = `slot=${encodeURIComponent(slot)}&seat=${encodeURIComponent(seat)}`
+    return this.api.socket(`${gateway.replace(/\/ws$/, '/move/relay')}?${query}`)
+  }
+
   // A socket to the instance's media server signaling, signed in as the realtime connection is:
   // its first frame carries the session credential.
   sfuSocket(): WebSocket {

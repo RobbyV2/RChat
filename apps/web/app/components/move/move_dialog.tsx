@@ -1,0 +1,531 @@
+'use client'
+
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { Pause, Play } from 'lucide-react'
+import { fmtSize } from '../../lib/bytes'
+import { client } from '../../lib/client/client'
+import { allowsAccountOrigin } from '../../lib/client/hosted_policy'
+import { useAccount, useClock } from '../../lib/client/react'
+import { savedConnection } from '../../lib/client/saved_session'
+import { sessionStore } from '../../lib/instances'
+import type { How } from '../../lib/move/frames'
+import { fmtEta, pathText, type Item } from '../../lib/move/items'
+import { held, receiverDeps, senderDeps } from '../../lib/move/local'
+import {
+  accountKey,
+  everything,
+  withHow,
+  withSettings,
+  type Choice,
+} from '../../lib/move/manifest'
+import { parseQr } from '../../lib/move/protocol'
+import { FAILURE_TEXT, MoveRun, type MoveView } from '../../lib/move/run'
+import { accountLabel, instanceAddress } from '../../lib/names'
+import { useStore } from '../../lib/store'
+import { Badge, Button, CheckRow, RadioRow } from '../controls'
+import { Row, Stack, Surface } from '../layout'
+import { Name, NameInput } from '../name'
+import { QrScan } from '../p2p/qr_scan'
+import { CopyButton, QrCode } from '../share_code'
+import { Dialog } from '../ui'
+
+export type MoveRole = 'new' | 'old'
+
+const hostOf = (origin: string) => {
+  try {
+    return new URL(origin).host
+  } catch {
+    return origin
+  }
+}
+
+const useRun = (role: MoveRole, origin: string) => {
+  const time = useClock()
+  const run = useMemo(
+    () =>
+      new MoveRun(role, origin, {
+        time,
+        store: sessionStore,
+        site: savedConnection,
+        held: held(),
+        book: () => client.book.getState(),
+        allowed: allowsAccountOrigin,
+        sender: paired => senderDeps(paired, label => paired.keyFor(label)),
+        receiver: receiverDeps,
+      }),
+    [role, origin, time]
+  )
+  const view = useSyncExternalStore(run.subscribe, run.view, run.view)
+  return [run, view] as const
+}
+
+function PickRole({ onPick }: { onPick: (role: MoveRole) => void }) {
+  return (
+    <Stack gap="lg">
+      <p className="text-sm text-on-surface-variant">Is this the new device or the old one?</p>
+      <Stack gap="sm">
+        <Button variant="tonal" size="md" onClick={() => onPick('new')}>
+          This is the new device
+        </Button>
+        <Button variant="tonal" size="md" onClick={() => onPick('old')}>
+          This is the old device
+        </Button>
+      </Stack>
+    </Stack>
+  )
+}
+
+function Countdown({ until }: { until: number }) {
+  const time = useClock()
+  const [now, setNow] = useState(() => time.now())
+  useEffect(() => time.every(1000, () => setNow(time.now())), [time])
+  const left = Math.max(0, Math.floor((until - now) / 1000))
+  if (left === 0) return <span>This code expired</span>
+  return (
+    <span>
+      Expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
+    </span>
+  )
+}
+
+function ShowCode({ view, onNew }: { view: MoveView; onNew: () => void }) {
+  if (!view.code || !view.qr)
+    return <p className="text-sm text-on-surface-variant">Getting a code...</p>
+  return (
+    <Stack gap="lg" align="center">
+      <p className="text-sm text-on-surface-variant">
+        On your old device, open Move to another device and scan this code or type it.
+      </p>
+      <QrCode text={view.qr} label="Move code" size="md" />
+      <Row gap="sm" align="center">
+        <span className="streamer font-mono text-2xl font-semibold tracking-widest">
+          {view.code}
+        </span>
+        <CopyButton text={view.code} label="Copy code" />
+      </Row>
+      <p className="text-sm text-on-surface-variant">
+        on <Name of={instanceAddress(hostOf(view.origin))} />
+      </p>
+      <Row gap="lg" align="center">
+        <span className="text-sm text-on-surface-variant">
+          {view.expires ? <Countdown until={view.expires} /> : null}
+        </span>
+        <Button onClick={onNew}>New code</Button>
+      </Row>
+    </Stack>
+  )
+}
+
+function EnterCode({ run, origins }: { run: MoveRun; origins: string[] }) {
+  const [code, setCode] = useState('')
+  const [origin, setOrigin] = useState(origins[0] ?? '')
+  const [note, setNote] = useState<string | null>(null)
+  const scanned = (text: string) => {
+    const read = parseQr(text)
+    if (!read) return setNote('That is not a move code.')
+    if (!allowsAccountOrigin(read.origin)) return setNote('That code is for another site.')
+    void run.join({ scanned: read })
+  }
+  return (
+    <Stack gap="lg">
+      <p className="text-sm text-on-surface-variant">Scan the code on your new device</p>
+      <QrScan onCode={scanned} label="Scan the move code" />
+      {note ? <p className="text-sm text-error">{note}</p> : null}
+      <Stack gap="sm">
+        <span className="text-sm text-on-surface-variant">Type the code instead</span>
+        <NameInput
+          value={code}
+          onChange={e => setCode(e.target.value)}
+          placeholder="XXXX-XXXX"
+          aria-label="Move code"
+          autoCapitalize="characters"
+          autoComplete="off"
+        />
+        {origins.length > 1 ? (
+          <Stack gap="xs">
+            <span className="text-sm text-on-surface-variant">The site your new device shows</span>
+            {origins.map(o => (
+              <RadioRow
+                key={o}
+                checked={origin === o}
+                onChange={() => setOrigin(o)}
+                label={<Name of={instanceAddress(hostOf(o))} />}
+              />
+            ))}
+          </Stack>
+        ) : null}
+        <Row gap="sm" justify="end">
+          <Button
+            variant="filled"
+            disabled={code.trim().length < 8 || !origin}
+            onClick={() => void run.join({ code, origin })}
+          >
+            Continue
+          </Button>
+        </Row>
+      </Stack>
+    </Stack>
+  )
+}
+
+function CheckDigits({ view, run }: { view: MoveView; run: MoveRun }) {
+  const digits = view.digits ?? ''
+  const half = Math.ceil(digits.length / 2)
+  return (
+    <Stack gap="lg" align="center">
+      <p className="text-sm text-on-surface-variant">Do these numbers match on both devices?</p>
+      <span className="font-mono text-4xl font-semibold tracking-widest" aria-label={digits}>
+        {digits.slice(0, half)} {digits.slice(half)}
+      </span>
+      {view.step === 'confirmed' ? (
+        <p className="text-sm text-on-surface-variant">Waiting for the other device...</p>
+      ) : (
+        <Row gap="sm" justify="center">
+          <Button onClick={() => run.differs()}>Doesn&apos;t match</Button>
+          <Button variant="filled" onClick={() => run.matches()}>
+            Matches
+          </Button>
+        </Row>
+      )}
+    </Stack>
+  )
+}
+
+function Choose({ run }: { run: MoveRun }) {
+  const all = useMemo(() => everything(client.book.getState(), allowsAccountOrigin), [])
+  const [chosen, setChosen] = useState<Choice[]>(all)
+  const has = (c: Choice) => chosen.some(x => accountKey(x.origin, x.username) === accountKey(c.origin, c.username))
+  const toggle = (c: Choice, on: boolean) =>
+    setChosen(list =>
+      on
+        ? [...list, c]
+        : list.filter(x => accountKey(x.origin, x.username) !== accountKey(c.origin, c.username))
+    )
+  const toggleIdentity = (c: Choice, local: string, on: boolean) =>
+    setChosen(list =>
+      list.map(x =>
+        accountKey(x.origin, x.username) === accountKey(c.origin, c.username)
+          ? {
+              ...x,
+              identities: on ? [...x.identities, local] : x.identities.filter(i => i !== local),
+            }
+          : x
+      )
+    )
+  const book = client.book.getState()
+  return (
+    <Stack gap="lg">
+      <p className="text-sm text-on-surface-variant">Choose what to move.</p>
+      <Stack gap="xs">
+        {all.map(c => {
+          const picked = chosen.find(
+            x => accountKey(x.origin, x.username) === accountKey(c.origin, c.username)
+          )
+          const identities =
+            book.instances
+              .find(i => i.origin === c.origin)
+              ?.accounts.find(a => a.username === c.username)
+              ?.identities.filter(i => c.identities.includes(i.local)) ?? []
+          return (
+            <Stack key={accountKey(c.origin, c.username)} gap="2xs">
+              <CheckRow
+                checked={has(c)}
+                onChange={on => toggle(c, on)}
+                label={<Name of={accountLabel(c.username)} />}
+                line={<Name of={instanceAddress(hostOf(c.origin))} />}
+              />
+              {picked
+                ? identities.map(i => (
+                    <CheckRow
+                      key={i.local}
+                      checked={picked.identities.includes(i.local)}
+                      onChange={on => toggleIdentity(c, i.local, on)}
+                      label={<Name of={accountLabel(i.name)} />}
+                      line="P2P identity"
+                    />
+                  ))
+                : null}
+            </Stack>
+          )
+        })}
+      </Stack>
+      <p className="text-sm text-on-surface-variant">
+        P2P on this device pauses after the move, as it does after exporting a file.
+      </p>
+      <Row gap="sm" justify="end">
+        <Button variant="filled" disabled={chosen.length === 0} onClick={() => run.move(chosen)}>
+          Move
+        </Button>
+      </Row>
+    </Stack>
+  )
+}
+
+function PlanStep({ view, run }: { view: MoveView; run: MoveRun }) {
+  const plan = view.plan ?? []
+  const manifest = view.manifest
+  if (!manifest) return null
+  const how = (origin: string, username: string, local: string) =>
+    plan
+      .find(a => a.origin === origin && a.username === username)
+      ?.identities.find(i => i.local === local)?.how
+  const pick = (c: (typeof view.conflicts)[number], value: How) =>
+    run.setPlan(withHow(plan, c, value))
+  return (
+    <Stack gap="lg">
+      <p className="text-sm text-on-surface-variant">This device will receive:</p>
+      <Stack gap="xs">
+        {manifest.accounts.map(a => {
+          const p = plan.find(x => x.origin === a.origin && x.username === a.username)
+          return (
+            <Surface key={accountKey(a.origin, a.username)} tone="low" pad="sm">
+              <Stack gap="2xs">
+                <Row gap="sm" align="center">
+                  <Name of={accountLabel(a.username)} look="text-sm font-semibold" />
+                  <Name
+                    of={instanceAddress(hostOf(a.origin))}
+                    look="text-sm text-on-surface-variant"
+                  />
+                  {p?.refused ? <Badge tone="neutral">{p.refused}</Badge> : null}
+                  {p && !p.refused && !p.signIn ? <Badge tone="neutral">Already here</Badge> : null}
+                </Row>
+                {p && !p.refused && !p.signIn && a.settings ? (
+                  <CheckRow
+                    checked={p.settings}
+                    onChange={on => run.setPlan(withSettings(plan, a.origin, a.username, on))}
+                    label="Take the settings from the old device"
+                  />
+                ) : null}
+                {a.identities.length > 0 ? (
+                  <span className="text-sm text-on-surface-variant">
+                    {a.identities.length === 1
+                      ? '1 P2P identity'
+                      : `${a.identities.length} P2P identities`}
+                  </span>
+                ) : null}
+              </Stack>
+            </Surface>
+          )
+        })}
+      </Stack>
+      {view.conflicts.map(c => (
+        <Stack key={`${accountKey(c.origin, c.username)}\n${c.local}`} gap="xs">
+          <span className="text-sm">
+            This device already has another P2P identity where{' '}
+            <Name of={accountLabel(c.name)} /> would go.
+          </span>
+          {c.room ? (
+            <RadioRow
+              checked={how(c.origin, c.username, c.local) === 'add'}
+              onChange={() => pick(c, 'add')}
+              label="Add as another identity"
+            />
+          ) : null}
+          <RadioRow
+            checked={how(c.origin, c.username, c.local) === 'replace'}
+            onChange={() => pick(c, 'replace')}
+            label="Replace this device's P2P identity"
+            line="The identity here is removed from this device."
+          />
+          <RadioRow
+            checked={how(c.origin, c.username, c.local) === 'skip'}
+            onChange={() => pick(c, 'skip')}
+            label="Leave it on the old device"
+          />
+        </Stack>
+      ))}
+      <Row gap="sm" justify="end">
+        <Button onClick={() => void run.cancel()}>Cancel</Button>
+        <Button variant="filled" onClick={() => run.accept()}>
+          Receive
+        </Button>
+      </Row>
+    </Stack>
+  )
+}
+
+const KIND_TEXT: Record<Item['kind'], string> = {
+  account: 'Account',
+  settings: 'Settings',
+  identity: 'P2P identity',
+  files: 'Files',
+}
+
+const STATE_TEXT: Record<Item['state'], string> = {
+  waiting: 'Waiting',
+  moving: 'Moving',
+  done: 'Done',
+  already: 'Already here',
+  refused: 'Sign in yourself',
+  skipped: 'Left out',
+}
+
+function ItemRow({ item }: { item: Item }) {
+  const bytes =
+    item.total > 0 && item.state === 'moving'
+      ? `${fmtSize(item.done)} of ${fmtSize(item.total)} (${Math.floor((item.done * 100) / item.total)}%)`
+      : item.total > 0 && item.state === 'done'
+        ? fmtSize(item.total)
+        : null
+  return (
+    <Row gap="sm" align="center" justify="between">
+      <Stack gap="2xs">
+        <Row gap="xs" align="center">
+          <span className="text-sm">{KIND_TEXT[item.kind]}</span>
+          <Name
+            of={accountLabel(item.name ?? item.username)}
+            look="text-sm font-semibold"
+          />
+          <Name of={instanceAddress(hostOf(item.origin))} look="text-sm text-on-surface-variant" />
+        </Row>
+        {item.reason && item.state !== 'done' ? (
+          <span className="text-sm text-on-surface-variant">{item.reason}</span>
+        ) : null}
+        {bytes ? <span className="text-sm text-on-surface-variant">{bytes}</span> : null}
+      </Stack>
+      <Badge tone={item.state === 'refused' ? 'danger' : 'neutral'}>{STATE_TEXT[item.state]}</Badge>
+    </Row>
+  )
+}
+
+function Progress({ view, run }: { view: MoveView; run: MoveRun }) {
+  const t = view.totals
+  const done = view.step === 'done'
+  return (
+    <Stack gap="lg">
+      <p className="text-sm text-on-surface-variant">
+        {pathText(view.path, view.limit, fmtSize)}
+      </p>
+      {view.reconnecting ? (
+        <p className="text-sm text-on-surface-variant">
+          Connection lost. Reconnecting, and the move goes on from where it stopped.
+        </p>
+      ) : null}
+      <Stack gap="sm">
+        {view.items.map(i => (
+          <ItemRow key={i.id} item={i} />
+        ))}
+      </Stack>
+      {t && !done && t.total > 0 ? (
+        <p className="text-sm text-on-surface-variant" aria-live="polite">
+          {fmtSize(t.done)} of {fmtSize(t.total)}
+          {t.rate > 0 ? `, ${fmtSize(Math.round(t.rate))} per second` : ''}
+          {t.eta !== null ? `, ${fmtEta(t.eta)}` : ''}
+        </p>
+      ) : null}
+      {done ? (
+        <p className="text-sm">
+          {view.role === 'new' ? 'The move is done.' : 'The move is done. P2P is paused on this device.'}
+        </p>
+      ) : (
+        <>
+          <p className="text-sm text-on-surface-variant">Keep this screen open.</p>
+          <Row gap="sm" justify="end">
+            <Button onClick={() => void run.cancel()}>Cancel</Button>
+            {view.paused ? (
+              <Button icon={Play} variant="tonal" onClick={() => run.resume()}>
+                Resume
+              </Button>
+            ) : (
+              <Button icon={Pause} variant="tonal" onClick={() => run.pause()}>
+                Pause
+              </Button>
+            )}
+          </Row>
+        </>
+      )}
+    </Stack>
+  )
+}
+
+function Failed({ view, onAgain }: { view: MoveView; onAgain: () => void }) {
+  return (
+    <Stack gap="lg">
+      <p className="text-sm">{FAILURE_TEXT[view.failure ?? 'error']}</p>
+      {view.detail && view.detail !== 'Cancelled' ? (
+        <p className="text-sm text-on-surface-variant">{view.detail}</p>
+      ) : null}
+      {view.items.length > 0 ? (
+        <Stack gap="sm">
+          {view.items.map(i => (
+            <ItemRow key={i.id} item={i} />
+          ))}
+        </Stack>
+      ) : null}
+      <p className="text-sm text-on-surface-variant">
+        You can also move with a file: export it in Sync config on the old device and import it
+        on the new one.
+      </p>
+      <Row gap="sm" justify="end">
+        <Button variant="filled" onClick={onAgain}>
+          Try again
+        </Button>
+      </Row>
+    </Stack>
+  )
+}
+
+function Running({ role, onAgain }: { role: MoveRole; onAgain: () => void }) {
+  const account = useAccount()
+  const origin = role === 'new' ? client.homeInstance().origin : account.conn.origin
+  const [run, view] = useRun(role, origin)
+  useEffect(() => {
+    if (!run.restore() && role === 'new') void run.showCode()
+    const wake = () => {
+      if (document.visibilityState === 'visible') run.wake()
+    }
+    document.addEventListener('visibilitychange', wake)
+    return () => document.removeEventListener('visibilitychange', wake)
+  }, [run, role])
+  const origins = useMemo(
+    () =>
+      [
+        ...new Set([
+          client.homeInstance().origin,
+          ...client.book.getState().instances.map(i => i.origin),
+        ]),
+      ].filter(allowsAccountOrigin),
+    []
+  )
+  switch (view.step) {
+    case 'code':
+      return <ShowCode view={view} onNew={onAgain} />
+    case 'enter':
+      return <EnterCode run={run} origins={origins} />
+    case 'connecting':
+      return <p className="text-sm text-on-surface-variant">Connecting...</p>
+    case 'digits':
+    case 'confirmed':
+      return <CheckDigits view={view} run={run} />
+    case 'choose':
+      return role === 'old' ? (
+        <Choose run={run} />
+      ) : (
+        <p className="text-sm text-on-surface-variant">
+          Choose what to move on your old device.
+        </p>
+      )
+    case 'plan':
+      return <PlanStep view={view} run={run} />
+    case 'moving':
+    case 'done':
+      return <Progress view={view} run={run} />
+    case 'failed':
+      return <Failed view={view} onAgain={onAgain} />
+  }
+}
+
+export function MoveDialog({ initial }: { initial?: MoveRole }) {
+  const closeDialog = useStore(s => s.closeDialog)
+  const [role, setRole] = useState<MoveRole | null>(initial ?? null)
+  const [attempt, setAttempt] = useState(0)
+  return (
+    <Dialog title="Move to another device" onClose={closeDialog}>
+      {role === null ? (
+        <PickRole onPick={setRole} />
+      ) : (
+        <Running key={`${role}:${attempt}`} role={role} onAgain={() => setAttempt(n => n + 1)} />
+      )}
+    </Dialog>
+  )
+}

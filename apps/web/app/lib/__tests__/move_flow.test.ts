@@ -1,0 +1,374 @@
+import { describe, expect, test } from 'bun:test'
+import { ManualTime } from '../clock'
+import {
+  accountPart,
+  configPart,
+  decodeMessage,
+  dumpPart,
+  encodeFrame,
+  type Manifest,
+  type Plan,
+} from '../move/frames'
+import { Meter, fmtEta, item, pathText, totals } from '../move/items'
+import { Receiver, type ReceiverDeps, type Saved } from '../move/receiver'
+import { Sender, type SenderDeps } from '../move/sender'
+
+const A = 'https://a.example'
+const B = 'https://b.example'
+
+const manifest = (): Manifest => ({
+  kind: 'manifest',
+  id: 'm1',
+  instances: [
+    { origin: A, id: 'a', name: 'A', guest: false },
+    { origin: B, id: 'b', name: 'B', guest: false },
+  ],
+  accounts: [
+    {
+      origin: A,
+      username: 'ana',
+      settings: true,
+      identities: [
+        { local: 'main', name: 'Ana', ik: 'ik1', filesBytes: 0 },
+        { local: 'second', name: 'Work', ik: 'ik2', filesBytes: 0 },
+      ],
+    },
+    { origin: B, username: 'ana', settings: true, identities: [] },
+  ],
+  files: false,
+})
+
+const takeAll = (m: Manifest): Plan['accounts'] =>
+  m.accounts.map(a => ({
+    origin: a.origin,
+    username: a.username,
+    signIn: true,
+    settings: a.settings,
+    identities: a.identities.map(i => ({ local: i.local, how: 'new' as const })),
+  }))
+
+interface World {
+  sender: Sender
+  receiver: Receiver
+  calls: string[]
+  saved: { value: Saved | null }
+  revoked: string[]
+  // Messages wait here until `pump` delivers them.
+  toNew: Uint8Array[]
+  toOld: Uint8Array[]
+  pump(): Promise<void>
+}
+
+const world = (
+  opts: {
+    decide?: (m: Manifest) => Plan['accounts'] | null
+    refuseGrant?: string
+    signIn?: ReceiverDeps['signIn']
+    saved?: Saved | null
+    dumpSize?: number
+  } = {}
+): World => {
+  const time = new ManualTime()
+  const calls: string[] = []
+  const revoked: string[] = []
+  const saved = { value: opts.saved ?? null }
+  const toNew: Uint8Array[] = []
+  const toOld: Uint8Array[] = []
+  let grants = 0
+  const senderDeps: SenderDeps = {
+    binding: (origin, username) => ({ key: `k:${origin}:${username}`, pairing: 'p' }),
+    grant: async (origin, username) => {
+      calls.push(`grant ${origin} ${username}`)
+      if (opts.refuseGrant === origin) return { refused: 'off' }
+      grants += 1
+      return { id: `g${grants}`, grant: `secret${grants}` }
+    },
+    revoke: async (_origin, _username, id) => {
+      revoked.push(id)
+    },
+    config: async (origin, username) => `rc1.${origin}.${username}`,
+    dump: async (_origin, _username, local) => {
+      calls.push(`dump ${local}`)
+      return new Uint8Array(opts.dumpSize ?? 600_000).fill(local.length)
+    },
+  }
+  const receiverDeps: ReceiverDeps = {
+    signIn:
+      opts.signIn ??
+      (async (origin, username, id) => {
+        calls.push(`signIn ${origin} ${username} ${id}`)
+        return { state: 'done' }
+      }),
+    applyConfig: async (origin, username, text) => {
+      calls.push(`config ${origin} ${username} ${text}`)
+      return { state: 'done' }
+    },
+    applyDump: async (_origin, _username, local, how, bytes) => {
+      calls.push(`apply ${local} ${how} ${bytes.length}`)
+      return { state: 'done' }
+    },
+  }
+  const sender = new Sender(
+    { send: async m => void toNew.push(m) },
+    manifest(),
+    senderDeps,
+    time
+  )
+  const receiver = new Receiver(
+    { send: async m => void toOld.push(m) },
+    receiverDeps,
+    { load: () => saved.value, save: s => (saved.value = s) },
+    async m => (opts.decide ?? takeAll)(m),
+    time
+  )
+  const pump = async () => {
+    for (let quiet = 0; quiet < 3; ) {
+      await time.flush()
+      if (toNew.length === 0 && toOld.length === 0) {
+        quiet += 1
+        continue
+      }
+      quiet = 0
+      for (const m of toNew.splice(0)) receiver.message(m)
+      for (const m of toOld.splice(0)) sender.message(m)
+    }
+  }
+  return { sender, receiver, calls, saved, revoked, toNew, toOld, pump }
+}
+
+const states = (w: World, side: 'sender' | 'receiver') =>
+  Object.fromEntries(w[side].items.map(i => [i.id.replace(/\n/g, ' '), i.state]))
+
+describe('a move between two devices', () => {
+  test('signs in to every account, then brings settings and identities, in order', async () => {
+    const w = world()
+    const running = w.sender.start()
+    await w.pump()
+    expect(await running).toBe('done')
+    expect(w.receiver.phase).toBe('done')
+    expect(w.calls).toEqual([
+      `grant ${A} ana`,
+      `signIn ${A} ana g1`,
+      `config ${A} ana rc1.${A}.ana`,
+      'dump main',
+      'apply main new 600000',
+      'dump second',
+      'apply second new 600000',
+      `grant ${B} ana`,
+      `signIn ${B} ana g2`,
+      `config ${B} ana rc1.${B}.ana`,
+    ])
+    expect(new Set(Object.values(states(w, 'sender')))).toEqual(new Set(['done']))
+    expect(states(w, 'receiver')).toEqual(states(w, 'sender'))
+    expect(w.saved.value?.done.length).toBe(6)
+    expect(w.revoked).toEqual([])
+  })
+
+  test('an account whose site refuses the grant is left out with its identities, and the rest go on', async () => {
+    const w = world({ refuseGrant: A })
+    const running = w.sender.start()
+    await w.pump()
+    expect(await running).toBe('done')
+    const s = states(w, 'sender')
+    expect(s[`account ${A} ana`]).toBe('refused')
+    expect(s[`dump ${A} ana main`]).toBe('skipped')
+    expect(s[`account ${B} ana`]).toBe('done')
+    expect(w.calls.filter(c => c.startsWith('dump'))).toEqual([])
+    expect(states(w, 'receiver')[`account ${A} ana`]).toBe('refused')
+  })
+
+  test('a grant the site refuses to redeem leaves that account to sign in by hand', async () => {
+    const w = world({
+      signIn: async origin =>
+        origin === A ? { state: 'refused', reason: 'took too long' } : { state: 'done' },
+    })
+    const running = w.sender.start()
+    await w.pump()
+    expect(await running).toBe('done')
+    const item = w.sender.items.find(i => i.id === accountPart(A, 'ana'))
+    expect([item?.state, item?.reason]).toEqual(['refused', 'Sign in yourself'])
+    expect(states(w, 'sender')[`config ${B} ana`]).toBe('done')
+  })
+
+  test('an account already on the new device gets no grant, and settings only when chosen', async () => {
+    const w = world({
+      decide: m =>
+        takeAll(m).map(a => (a.origin === A ? { ...a, signIn: false, settings: false } : a)),
+    })
+    const running = w.sender.start()
+    await w.pump()
+    expect(await running).toBe('done')
+    expect(w.calls.includes(`grant ${A} ana`)).toBe(false)
+    const s = states(w, 'sender')
+    expect(s[`account ${A} ana`]).toBe('already')
+    expect(s[`config ${A} ana`]).toBe('skipped')
+    expect(s[`dump ${A} ana main`]).toBe('done')
+  })
+
+  test('the plan says how each identity lands: merged, replacing, added or left out', async () => {
+    const w = world({
+      decide: m =>
+        takeAll(m).map(a => ({
+          ...a,
+          identities: a.identities.map(i => ({
+            local: i.local,
+            how: i.local === 'main' ? ('replace' as const) : ('skip' as const),
+          })),
+        })),
+    })
+    const running = w.sender.start()
+    await w.pump()
+    await running
+    expect(w.calls.filter(c => c.startsWith('apply'))).toEqual(['apply main replace 600000'])
+    expect(states(w, 'sender')[`dump ${A} ana second`]).toBe('skipped')
+  })
+
+  test('cancelling on the old device tells the new one and revokes the grant not yet used', async () => {
+    let release: (() => void) | null = null
+    const w = world({
+      signIn: () =>
+        new Promise(done => {
+          release = () => done({ state: 'done' })
+        }),
+    })
+    const running = w.sender.start()
+    await w.pump()
+    await w.sender.cancel('Cancelled')
+    await w.pump()
+    expect(await running).toBe('cancelled')
+    expect(w.revoked).toEqual(['g1'])
+    expect(w.receiver.phase).toBe('cancelled')
+    release?.()
+  })
+
+  test('every grant made before a cancel is either used or revoked', async () => {
+    const w = world()
+    const running = w.sender.start()
+    for (let i = 0; i < 3; i += 1) {
+      await Promise.resolve()
+      for (const m of w.toNew.splice(0)) w.receiver.message(m)
+      await new Promise(done => setTimeout(done, 0))
+      for (const m of w.toOld.splice(0)) w.sender.message(m)
+    }
+    await w.sender.cancel()
+    await w.pump()
+    expect(await running).toBe('cancelled')
+    const count = (what: string) => w.calls.filter(c => c.startsWith(what)).length
+    expect(w.revoked.length + count('signIn')).toBeGreaterThanOrEqual(count('grant'))
+  })
+
+  test('declining the offer on the new device ends the move on both', async () => {
+    const w = world({ decide: () => null })
+    const running = w.sender.start()
+    await w.pump()
+    expect(await running).toBe('cancelled')
+    expect(w.calls).toEqual([])
+  })
+
+  test('a paused move sends nothing more until it is resumed, from either device', async () => {
+    const w = world()
+    const running = w.sender.start()
+    w.sender.pause()
+    await w.pump()
+    expect(w.sender.phase).toBe('paused')
+    expect(w.receiver.phase).toBe('paused')
+    expect(w.calls.filter(c => c.startsWith('signIn'))).toEqual([])
+    w.receiver.resume()
+    await w.pump()
+    expect(await running).toBe('done')
+  })
+
+  test('a new device that started over is sent only what it had not applied', async () => {
+    const first = world()
+    const running = first.sender.start()
+    await first.pump()
+    await running
+    const done = (first.saved.value as Saved).done.filter(p => !p.startsWith('dump'))
+    const again = world({ saved: { plan: (first.saved.value as Saved).plan, done } })
+    const rerun = again.sender.start()
+    await again.pump()
+    expect(await rerun).toBe('done')
+    expect(again.calls).toEqual([
+      'dump main',
+      'apply main new 600000',
+      'dump second',
+      'apply second new 600000',
+    ])
+  })
+
+  test('when the new device starts over mid-move the offer is made again', async () => {
+    const w = world()
+    const running = w.sender.start()
+    for (let i = 0; i < 4; i += 1) {
+      await Promise.resolve()
+      for (const m of w.toNew.splice(0)) w.receiver.message(m)
+      for (const m of w.toOld.splice(0)) w.sender.message(m)
+    }
+    w.receiver.restarted()
+    w.sender.restarted()
+    await w.pump()
+    expect(await running).toBe('done')
+    expect(new Set(Object.values(states(w, 'sender')))).toEqual(new Set(['done']))
+    expect(w.calls.filter(c => c.startsWith('apply main')).length).toBe(1)
+  })
+})
+
+describe('frames', () => {
+  test('a manifest is padded to whole blocks and reads back without the padding mattering', () => {
+    const bytes = encodeFrame(manifest())
+    expect((bytes.length - 1) % 4096).toBe(0)
+    const back = decodeMessage(bytes)
+    expect(back.is === 'frame' && back.frame.kind === 'manifest' && back.frame.accounts.length).toBe(2)
+  })
+
+  test('unknown kinds and fields are ignored and a malformed known frame is not', () => {
+    const raw = (x: unknown) =>
+      new Uint8Array([0, ...new TextEncoder().encode(JSON.stringify(x))])
+    expect(decodeMessage(raw({ kind: 'later' })).is).toBe('unknown')
+    expect(decodeMessage(raw({ kind: 'end', part: 'p', extra: 1 })).is).toBe('frame')
+    expect(decodeMessage(raw({ kind: 'end', part: 7 })).is).toBe('malformed')
+    expect(decodeMessage(new Uint8Array([9, 1])).is).toBe('unknown')
+    expect(decodeMessage(new Uint8Array()).is).toBe('malformed')
+    expect(decodeMessage(new Uint8Array([1, 5, 6]))).toEqual({
+      is: 'data',
+      bytes: new Uint8Array([5, 6]),
+    })
+  })
+
+  test('part ids name the account and identity', () => {
+    expect(configPart(A, 'ana')).not.toBe(accountPart(A, 'ana'))
+    expect(dumpPart(A, 'ana', 'main').split('\n')).toEqual(['dump', A, 'ana', 'main'])
+  })
+})
+
+describe('progress', () => {
+  test('the meter gives a rate and the time left, and forgets a stalled transfer', () => {
+    const time = new ManualTime()
+    const meter = new Meter(time)
+    expect(meter.rate()).toBe(0)
+    meter.add(1000)
+    time.advance(1000)
+    meter.add(1000)
+    expect(meter.rate()).toBe(1000)
+    expect(meter.eta(5000)).toBe(5)
+    time.advance(6000)
+    expect(meter.rate()).toBe(0)
+    expect(meter.eta(5000)).toBeNull()
+  })
+
+  test('totals count settled parts whole and moving parts by their bytes', () => {
+    const time = new ManualTime()
+    const a = { ...item('a', 'identity', A, 'ana', 'Ana', 100), state: 'done' as const }
+    const b = { ...item('b', 'identity', A, 'ana', 'Work', 300), state: 'moving' as const, done: 30 }
+    expect(totals([a, b], new Meter(time))).toEqual({ done: 130, total: 400, rate: 0, eta: null })
+  })
+
+  test('time left and the path read plainly', () => {
+    expect(fmtEta(null)).toBe('')
+    expect(fmtEta(42)).toBe('42 s left')
+    expect(fmtEta(125)).toBe('3 min left')
+    expect(pathText('site', 1024, n => `${n} B`)).toBe('Through this site, up to 1024 B')
+    expect(pathText('direct', null, String)).toBe('Direct between your devices')
+    expect(pathText('relay', null, String)).toBe('Through your relay')
+  })
+})

@@ -32,6 +32,7 @@ Set the two compliance settings on one copy only, and send `/api/v1/admin/e2ee/c
 
 - `REDIS_URL` carries realtime events between copies, and makes message rates, friend requests, invite previews and joins count across them. Use a password and a private network: the server connects to Redis without TLS.
 - P2P signaling at `/peerjs` is per process. With several copies, set `PEERJS_BUILTIN=false` on all of them and send `/peerjs` to one separate PeerJS server (`deploy/peer`).
+- Move codes and the move relay (`/api/v1/move/slots`, `/api/v1/move/claims`, `/api/v1/move/relay`) are per process. With several copies, route these three paths to one copy.
 - Start every copy with the same settings, and upgrade all copies together.
 - With `WS_SOCKETS_MAX` set, run the `gateway` role on copies of its own: a copy that holds that many connections answers `/api/v1/ready` with 503.
 

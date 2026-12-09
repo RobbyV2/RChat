@@ -49,6 +49,22 @@ On instances that allow it, Continue as a guest on the sign-in page opens server
 
 The app holds several accounts, on one instance or many, side by side. The account switcher (Ctrl+Shift+L, or ⌘+Shift+L on Apple devices) moves between them. Add an instance from the server rail.
 
+## Move to another device
+
+Settings → Sync config → Move to another device brings your accounts, their settings and your P2P identities to a new device. The sign-in page and the P2P identity setup have Move from another device.
+
+The new device shows a QR code and an 8-character code. The old device scans the QR code, or you type the code there. Both devices then show the same numbers: 6 digits after a scan, 8 after a typed code. Tap Matches on both. If the numbers differ, tap Doesn't match and start again with a new code.
+
+On the old device, choose the accounts and P2P identities to move. Include downloaded attachments is off by default. The new device lists what it will receive and asks before it replaces a P2P identity it already holds.
+
+Each account's site gives the new device its own session, listed as Moved from another device under Settings → Sessions. Passwords, session tokens, backup phrases and encryption keys are never sent. If the old device is approved for encrypted messages, it approves the new one during the move.
+
+Both devices show each part with its size, speed and time left, and say which path the move uses: through this site (up to `DEVICE_MOVE_RELAY_MIB`, default 1 GiB, or `DEVICE_MOVE_RELAY_ANON_MIB`, default 64 MiB, when the old device has no account on that site) or direct between your devices (no limit). Pause and Resume work on either device. After a dropped connection or a reload the move goes on from the parts already applied.
+
+P2P on the old device pauses after the move, as it does after exporting a `.rchat` file. An account whose site has moves turned off shows Sign in yourself, and the rest still move.
+
+The site that relays a move sees both devices' addresses, the sizes and the timing. It cannot read what is sent.
+
 ## Deleting your account
 
 Settings → Profile → Sign-in deletes the account after 14 days and signs it out everywhere. Signing in again within those days keeps it. After 14 days the account, its messages and its direct messages are deleted.

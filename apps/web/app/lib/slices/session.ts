@@ -1768,6 +1768,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'closeRoomVisit'
     | 'register'
     | 'login'
+    | 'moveIn'
     | 'ssoExchange'
     | 'enterSsoSession'
     | 'logout'
@@ -2320,6 +2321,20 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       return response
     },
     login: body => act(() => authenticate('/auth/login', body)),
+    moveIn: async (username, grant, sig) => {
+      const mark = sessionMark()
+      if (
+        typeof acct.credentialTarget === 'string' &&
+        username.toLowerCase() !== acct.credentialTarget
+      )
+        throw new Error('Sign in with the saved username for this link.')
+      const limit = accountAdmission(client.book.getState(), home.origin, username)
+      if (limit) throw new Error(limit)
+      const response = await api.moveIn(grant, sig)
+      if (mark !== sessionMark()) throw new Ended('The session ended')
+      if (response.user.username !== username) throw new Error('That grant is for another account')
+      await enter(response)
+    },
 
     logout: async () => {
       if (!get().authExpired) clearConfirmationHint(acct)

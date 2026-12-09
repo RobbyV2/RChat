@@ -408,6 +408,12 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
   ],
   sync: [
     {
+      id: 'user_move',
+      label: 'Move to another device',
+      line: 'Bring your accounts, settings and P2P identities to a new device.',
+      keywords: ['transfer', 'new phone', 'qr', 'pair'],
+    },
+    {
       id: 'user_sync',
       label: 'Sync config',
       line: 'Export, import or share your settings.',

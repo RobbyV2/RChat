@@ -1,4 +1,5 @@
 'use client'
+import { MoveDialog } from './move/move_dialog'
 import { FollowDialog } from './channel_follows'
 import { p2pName, roomName, serverName } from '../lib/names'
 import type { P2pMatch } from '../lib/api/gen'
@@ -478,6 +479,7 @@ export function ServerDialogs() {
   if (dialog?.kind === 'peer_code')
     return <PeerCodeDialog key={dialog.request.id} request={dialog.request} />
   if (dialog?.kind === 'account_switcher') return <SwitcherDialog initialManage={!!dialog.manage} />
+  if (dialog?.kind === 'move') return <MoveDialog initial={dialog.role} />
   if (dialog?.kind === 'add_instance')
     return <AddInstanceDialog initialOrigin={dialog.origin} initialUsername={dialog.username} />
   return dialog?.kind === 'add_server' ? (

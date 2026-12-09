@@ -183,6 +183,7 @@ export type ActiveDialog =
   | import('./client/instance_links').InstanceLinkDialog
   | { kind: 'add_instance'; origin?: string; username?: string }
   | { kind: 'account_switcher'; manage?: boolean }
+  | { kind: 'move'; role?: 'new' | 'old' }
   | { kind: 'add_server'; join?: string; locked?: boolean; tab?: 'create' | 'join' }
   | { kind: 'app_preview'; server: string }
   | { kind: 'server_settings'; server: string; section?: ServerSettingsSection }
@@ -591,6 +592,8 @@ export interface RChatState extends E2eeActions {
   ) => Promise<void>
   ssoExchange: (body: ExchangeRequest, current: () => boolean) => Promise<ExchangeResponse>
   login: (body: LoginRequest) => Promise<void>
+  // Signs in with a grant from this account's session on another device.
+  moveIn: (username: string, grant: string, sig: string) => Promise<void>
   logout: () => void
   enterGuest: () => Promise<void>
   guestJoinServer: (name: string, password?: string, nav?: Nav) => Promise<void>

@@ -1,0 +1,434 @@
+// A move as the dialog drives it: the code and pairing, then the offer, the plan and the
+// progress, on either device. One object per move; the dialog reads `view()` and calls the
+// actions.
+import { refusalOf } from '../api_errors'
+import type { Book } from '../client/book'
+import type { Time } from '../clock'
+import type { InstanceConnection } from '../instances'
+import type { StorageLike } from '../settings'
+import type { Manifest, Plan } from './frames'
+import { MoveLink, type LinkEnd, type LinkPhase } from './link'
+import {
+  buildManifest,
+  conflicts,
+  defaultPlan,
+  type Choice,
+  type Conflict,
+  type Held,
+} from './manifest'
+import { totals, type Item, type Path, type Totals } from './items'
+import { Offer, isRefused, normalizeCode, showCode, type Paired, type Scanned } from './protocol'
+import { Receiver, type ReceiverDeps } from './receiver'
+import { Sender, type SenderDeps } from './sender'
+import {
+  forgetMove,
+  loadMove,
+  saveManifest,
+  savePair,
+  saveProgress,
+  saveSeat,
+  type SavedMove,
+} from './saved'
+import { decodeMessage, encodeFrame } from './frames'
+import { fromBase64Url, toBase64Url } from '../bytes'
+
+export type Step =
+  // The new device shows its code; the old device has not joined.
+  | 'code'
+  // The old device asks for the code.
+  | 'enter'
+  | 'connecting'
+  | 'digits'
+  | 'confirmed'
+  // The old device chooses what to move; the new device waits for the offer.
+  | 'choose'
+  // The new device decides what to take.
+  | 'plan'
+  | 'moving'
+  | 'done'
+  | 'failed'
+
+export type Failure =
+  | LinkEnd
+  // The site has moves off or is an older build.
+  | 'unavailable'
+  // No waiting code matched.
+  | 'no-code'
+  | 'busy'
+  | 'cancelled'
+  | 'error'
+
+export const FAILURE_TEXT: Record<Failure, string> = {
+  limit: "The site's limit for a move was reached.",
+  expired: 'This code expired.',
+  off: "This site can't move devices. Use a file instead.",
+  replaced: 'This move was opened in another tab.',
+  gone: 'The connection was lost.',
+  'wrong-device': 'That is not the device you scanned.',
+  mismatch: "The numbers didn't match. Start again with a new code.",
+  broken: 'The connection was lost. Start again with a new code.',
+  unavailable: "This site can't move devices. Use a file instead.",
+  'no-code': "That code didn't work. Check it or get a new one.",
+  busy: 'Too many moves right now. Try again in a moment.',
+  cancelled: 'The move was cancelled.',
+  error: 'Something went wrong. Try again.',
+}
+
+export interface MoveView {
+  role: 'new' | 'old'
+  step: Step
+  failure: Failure | null
+  detail: string | null
+  origin: string
+  code: string | null
+  qr: string | null
+  expires: number | null
+  digits: string | null
+  reconnecting: boolean
+  paused: boolean
+  path: Path
+  limit: number | null
+  manifest: Manifest | null
+  plan: Plan['accounts'] | null
+  conflicts: Conflict[]
+  items: Item[]
+  totals: Totals | null
+}
+
+export interface RunDeps {
+  time: Time
+  store: StorageLike
+  // The site whose relay carries the move.
+  site(origin: string): InstanceConnection
+  held: Held
+  book(): Book
+  allowed(origin: string): boolean
+  sender(paired: Paired): SenderDeps
+  receiver(paired: Paired): ReceiverDeps
+}
+
+const failureOf = (e: unknown): Failure => {
+  const r = refusalOf(e)
+  if (r.status === 404) return r.reason?.kind === 'off_site' ? 'unavailable' : 'no-code'
+  if (r.status === 429 || r.status === 503) return 'busy'
+  return 'error'
+}
+
+export class MoveRun {
+  private listeners = new Set<() => void>()
+  private link: MoveLink | null = null
+  private sender: Sender | null = null
+  private receiver: Receiver | null = null
+  private offer: Offer | null = null
+  private step: Step
+  private failure: Failure | null = null
+  private detail: string | null = null
+  private origin: string
+  private code: string | null = null
+  private slot: string | null = null
+  private expires: number | null = null
+  private limit: number | null = null
+  private manifest: Manifest | null = null
+  private plan: Plan['accounts'] | null = null
+  private decided: ((plan: Plan['accounts'] | null) => void) | null = null
+  private snapshot: MoveView | null = null
+  private ended = false
+
+  constructor(
+    readonly role: 'new' | 'old',
+    origin: string,
+    private deps: RunDeps
+  ) {
+    this.origin = origin
+    this.step = role === 'new' ? 'code' : 'enter'
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private changed = () => {
+    this.snapshot = null
+    for (const l of this.listeners) l()
+  }
+
+  view = (): MoveView => {
+    if (this.snapshot) return this.snapshot
+    const flow = this.sender ?? this.receiver
+    const linkPhase: LinkPhase | null = this.link?.phase ?? null
+    this.snapshot = {
+      role: this.role,
+      step: this.step,
+      failure: this.failure,
+      detail: this.detail,
+      origin: this.origin,
+      code: this.code ? showCode(this.code) : null,
+      qr: this.offer && this.slot ? this.offer.qr(this.origin, this.slot) : null,
+      expires: this.expires,
+      digits: this.link?.digits ?? null,
+      reconnecting: linkPhase === 'reconnecting',
+      paused: flow?.phase === 'paused',
+      path: 'site',
+      limit: this.limit,
+      manifest: this.manifest,
+      plan: this.plan,
+      conflicts: this.manifest && this.role === 'new' ? conflicts(this.manifest, this.deps.held) : [],
+      items: flow ? flow.items.map(i => ({ ...i })) : [],
+      totals: flow ? totals(flow.items, flow.meter) : null,
+    }
+    return this.snapshot
+  }
+
+  private fail(failure: Failure, detail: string | null = null) {
+    if (this.ended) return
+    this.ended = true
+    this.failure = failure
+    this.detail = detail
+    this.step = 'failed'
+    this.link?.close()
+    forgetMove(this.deps.store)
+    this.changed()
+  }
+
+  private open(seat: {
+    slot: string
+    seat: string
+    scanned?: Uint8Array | null
+    paired?: Paired
+  }) {
+    const conn = this.deps.site(this.origin)
+    this.slot = seat.slot
+    this.link = new MoveLink(
+      { role: this.role, origin: this.origin, ...seat },
+      (slot, s) => conn.moveRelay(slot, s) as never,
+      this.deps.time,
+      {
+        changed: () => this.linkChanged(),
+        message: bytes => (this.sender ?? this.receiver)?.message(bytes),
+        restarted: () => (this.sender ?? this.receiver)?.restarted(),
+      },
+      this.offer ?? undefined
+    )
+  }
+
+  private linkChanged() {
+    const link = this.link
+    if (!link || this.ended) return
+    switch (link.phase) {
+      case 'waiting':
+        break
+      case 'pairing':
+        this.step = 'connecting'
+        break
+      case 'checking':
+        this.step = 'digits'
+        break
+      case 'confirmed':
+        this.step = 'confirmed'
+        break
+      case 'linked':
+        if (link.paired && this.step !== 'moving' && this.step !== 'plan' && this.step !== 'done')
+          this.paired(link.paired)
+        break
+      case 'reconnecting':
+        break
+      case 'ended':
+        if (this.step !== 'done') return this.fail(link.end ?? 'gone')
+        break
+    }
+    this.changed()
+  }
+
+  // Both people confirmed: the flow starts.
+  private paired(paired: Paired, saved: SavedMove | null = null) {
+    savePair(this.deps.store, paired)
+    if (this.role === 'old') {
+      if (saved?.manifest) {
+        const m = decodeMessage(fromBase64Url(saved.manifest))
+        if (m.is === 'frame' && m.frame.kind === 'manifest') return this.send(paired, m.frame)
+      }
+      if (this.step !== 'choose') this.step = 'choose'
+      return
+    }
+    if (this.receiver) return
+    const store = this.deps.store
+    this.receiver = new Receiver(
+      this.link as MoveLink,
+      this.deps.receiver(paired),
+      { load: () => saved?.progress ?? null, save: progress => saveProgress(store, progress) },
+      manifest =>
+        new Promise(resolve => {
+          this.manifest = manifest
+          this.plan = defaultPlan(manifest, this.deps.held)
+          this.decided = resolve
+          this.step = 'plan'
+          this.changed()
+        }),
+      this.deps.time,
+      () => this.flowChanged()
+    )
+    this.step = 'choose'
+  }
+
+  private flowChanged() {
+    const flow = this.sender ?? this.receiver
+    if (!flow || this.ended) return
+    if (flow.phase === 'done') {
+      this.step = 'done'
+      forgetMove(this.deps.store)
+    } else if (flow.phase === 'cancelled') return this.fail('cancelled', flow.error)
+    else if (flow.phase === 'failed') return this.fail('error', flow.error)
+    else if (flow.phase === 'moving' || flow.phase === 'paused') this.step = 'moving'
+    this.changed()
+  }
+
+  // The new device: asks its site for a code and waits for the old device.
+  async showCode() {
+    if (this.role !== 'new') return
+    const offer = Offer.create()
+    if (isRefused(offer)) return this.fail('error')
+    try {
+      const made = await this.deps.site(this.origin).api.moveSlot()
+      this.offer = offer
+      this.code = made.code
+      this.expires = made.expires_at * 1000
+      saveSeat(this.deps.store, {
+        role: 'new',
+        origin: this.origin,
+        slot: made.slot,
+        seat: made.seat,
+        expires: this.expires,
+        limit: null,
+      })
+      this.open({ slot: made.slot, seat: made.seat })
+      this.step = 'code'
+      this.changed()
+    } catch (e) {
+      this.fail(failureOf(e))
+    }
+  }
+
+  // The old device: claims the code it scanned or the person typed.
+  async join(by: { scanned: Scanned } | { code: string; origin: string }) {
+    if (this.role !== 'old') return
+    this.origin = 'scanned' in by ? by.scanned.origin : by.origin
+    const code = 'code' in by ? normalizeCode(by.code) : null
+    if ('code' in by && !code) return this.fail('no-code')
+    this.step = 'connecting'
+    this.changed()
+    try {
+      const claim = await this.deps
+        .site(this.origin)
+        .api.moveClaim('scanned' in by ? { slot: by.scanned.slot } : { code: code as string })
+      this.limit = claim.limit_bytes
+      this.expires = claim.expires_at * 1000
+      saveSeat(this.deps.store, {
+        role: 'old',
+        origin: this.origin,
+        slot: claim.slot,
+        seat: claim.seat,
+        expires: this.expires,
+        limit: this.limit,
+      })
+      this.open({
+        slot: claim.slot,
+        seat: claim.seat,
+        scanned: 'scanned' in by ? by.scanned.fingerprint : null,
+      })
+    } catch (e) {
+      this.fail(failureOf(e))
+    }
+  }
+
+  // Picks up a move this tab was running before a reload. False when there is none.
+  restore(): boolean {
+    const saved = loadMove(this.deps.store, this.deps.time.now())
+    if (!saved || saved.role !== this.role || !saved.paired) {
+      if (saved) forgetMove(this.deps.store)
+      return false
+    }
+    this.origin = saved.origin
+    this.expires = saved.expires
+    this.limit = saved.limit
+    this.open({ slot: saved.slot, seat: saved.seat, paired: saved.paired })
+    this.step = 'moving'
+    this.paired(saved.paired, saved)
+    this.changed()
+    return true
+  }
+
+  matches() {
+    this.link?.matches()
+  }
+
+  differs() {
+    this.link?.differs()
+  }
+
+  // The old device: sends what the person chose.
+  move(chosen: readonly Choice[]) {
+    const paired = this.link?.paired
+    if (this.role !== 'old' || !paired || this.sender) return
+    const id = toBase64Url(crypto.getRandomValues(new Uint8Array(12)))
+    this.send(paired, buildManifest(this.deps.book(), chosen, id))
+  }
+
+  private send(paired: Paired, manifest: Manifest) {
+    this.manifest = manifest
+    saveManifest(this.deps.store, toBase64Url(encodeFrame(manifest)))
+    this.sender = new Sender(this.link as MoveLink, manifest, this.deps.sender(paired), this.deps.time, () =>
+      this.flowChanged()
+    )
+    this.step = 'moving'
+    void this.sender.start()
+    this.changed()
+  }
+
+  // The new device: changes its answer before accepting.
+  setPlan(plan: Plan['accounts']) {
+    this.plan = plan
+    this.changed()
+  }
+
+  accept() {
+    const decided = this.decided
+    if (!decided || !this.plan) return
+    this.decided = null
+    this.step = 'moving'
+    decided(this.plan)
+    this.changed()
+  }
+
+  pause() {
+    ;(this.sender ?? this.receiver)?.pause()
+  }
+
+  resume() {
+    ;(this.sender ?? this.receiver)?.resume()
+  }
+
+  // The page came back to the front.
+  wake() {
+    this.link?.wake()
+  }
+
+  async cancel() {
+    if (this.ended) return
+    this.decided?.(null)
+    this.decided = null
+    await (this.sender ?? this.receiver)?.cancel('Cancelled')
+    this.fail('cancelled')
+  }
+
+  // Whether closing the dialog would stop something.
+  get busy() {
+    return !this.ended && this.step !== 'done' && this.step !== 'enter' && this.link !== null
+  }
+
+  allowedChoices() {
+    return this.deps.allowed
+  }
+}

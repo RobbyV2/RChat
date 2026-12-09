@@ -259,6 +259,15 @@ export function SignInStep({
           {adding ? 'Browse as a guest' : 'Continue as a guest'} <ArrowRight size={16} />
         </Button>
       )}
+      {account && !missing && (
+        <Button
+          size="md"
+          disabled={busy}
+          onClick={() => account.store.getState().openDialog({ kind: 'move', role: 'new' })}
+        >
+          Move from another device
+        </Button>
+      )}
     </>
   )
 }

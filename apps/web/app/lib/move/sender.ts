@@ -1,0 +1,330 @@
+// The old device's side of a move: it offers what it holds, takes the new device's plan, and
+// sends each account in turn: a sign-in grant, then the settings, then each P2P identity. Each
+// part waits for the new device's result before the next begins. After a dropped connection
+// the channel carries on by itself; after either device started over, the offer is made again
+// and the new device answers with what it already applied, so nothing is sent twice.
+import type { Clock } from '../clock'
+import {
+  accountPart,
+  configPart,
+  decodeMessage,
+  dumpPart,
+  encodeData,
+  encodeFrame,
+  type Frame,
+  type Manifest,
+  type Plan,
+  type PlannedAccount,
+  type ResultState,
+} from './frames'
+import { Meter, NEEDS_ACCOUNT, SIGN_IN_YOURSELF, item, type Item } from './items'
+import type { Redeem } from './protocol'
+
+export interface Port {
+  send(message: Uint8Array): Promise<void>
+}
+
+export interface Granted {
+  id: string
+  grant: string
+}
+
+export interface SenderDeps {
+  // What binds a grant for one account to this pairing.
+  binding(origin: string, username: string): Redeem
+  // Asks the account's site for a sign-in grant. A refusal is its reason.
+  grant(origin: string, username: string, binding: Redeem): Promise<Granted | { refused: string }>
+  revoke(origin: string, username: string, id: string): Promise<void>
+  // The account's settings as config text, or null when there are none to send.
+  config(origin: string, username: string): Promise<string | null>
+  // The identity's data. P2P pauses on this device from here on, as after a file export.
+  dump(origin: string, username: string, local: string): Promise<Uint8Array>
+}
+
+export type SenderPhase = 'offering' | 'moving' | 'paused' | 'done' | 'cancelled' | 'failed'
+
+const CHUNK = 256 * 1024
+const RESTART = Symbol('restart')
+
+interface Waiting {
+  settle(value: Frame | typeof RESTART): void
+}
+
+export class Sender {
+  items: Item[] = []
+  phase: SenderPhase = 'offering'
+  error: string | null = null
+  readonly meter: Meter
+  private waits = new Map<string, Waiting>()
+  private gates: (() => void)[] = []
+  private paused = false
+  private stopped = false
+  private grants = new Map<string, { origin: string; username: string; id: string }>()
+  private run = 0
+
+  constructor(
+    private port: Port,
+    private manifest: Manifest,
+    private deps: SenderDeps,
+    clock: Clock,
+    private changed: () => void = () => {}
+  ) {
+    this.meter = new Meter(clock)
+    for (const a of manifest.accounts) {
+      this.items.push(item(accountPart(a.origin, a.username), 'account', a.origin, a.username))
+      if (a.settings)
+        this.items.push(item(configPart(a.origin, a.username), 'settings', a.origin, a.username))
+      for (const i of a.identities)
+        this.items.push(
+          item(dumpPart(a.origin, a.username, i.local), 'identity', a.origin, a.username, i.name)
+        )
+    }
+  }
+
+  private find(id: string) {
+    return this.items.find(i => i.id === id)
+  }
+
+  private set(id: string, patch: Partial<Item>) {
+    const i = this.find(id)
+    if (i) Object.assign(i, patch)
+    this.changed()
+  }
+
+  private wait(key: string): Promise<Frame> {
+    if (this.stopped) return Promise.reject(new Error('stopped'))
+    return new Promise((resolve, reject) => {
+      this.waits.set(key, {
+        settle: value => {
+          this.waits.delete(key)
+          if (value === RESTART) reject(RESTART)
+          else resolve(value)
+        },
+      })
+    })
+  }
+
+  private async gate() {
+    while (this.paused && !this.stopped) await new Promise<void>(done => this.gates.push(done))
+    if (this.stopped) throw new Error('stopped')
+  }
+
+  private open() {
+    for (const go of this.gates.splice(0)) go()
+  }
+
+  private say(f: Frame) {
+    return this.port.send(encodeFrame(f))
+  }
+
+  // A message from the new device.
+  message(bytes: Uint8Array) {
+    const m = decodeMessage(bytes)
+    if (m.is === 'malformed') return this.fail('The other device sent something this one cannot read')
+    if (m.is !== 'frame') return
+    const f = m.frame
+    switch (f.kind) {
+      case 'plan':
+        this.waits.get('plan')?.settle(f)
+        return
+      case 'result':
+        this.waits.get(f.part)?.settle(f)
+        return
+      case 'pause':
+        this.paused = true
+        if (this.phase === 'moving') this.phase = 'paused'
+        this.changed()
+        return
+      case 'resume':
+        this.unpause()
+        return
+      case 'abort':
+        this.stop('cancelled', f.reason ?? null)
+        return
+      case 'manifest':
+      case 'account':
+      case 'part':
+      case 'end':
+      case 'done':
+        return
+    }
+  }
+
+  // The other device started over: offer again, and send only what it has not applied.
+  restarted() {
+    if (this.stopped || this.phase === 'done') return
+    for (const w of [...this.waits.values()]) w.settle(RESTART)
+  }
+
+  pause() {
+    if (this.paused || this.stopped) return
+    this.paused = true
+    if (this.phase === 'moving') this.phase = 'paused'
+    void this.say({ kind: 'pause' })
+    this.changed()
+  }
+
+  resume() {
+    if (!this.paused || this.stopped) return
+    void this.say({ kind: 'resume' })
+    this.unpause()
+  }
+
+  private unpause() {
+    this.paused = false
+    if (this.phase === 'paused') this.phase = 'moving'
+    this.open()
+    this.changed()
+  }
+
+  // Ends the move from this device: the new device is told and unused grants are revoked.
+  async cancel(reason?: string) {
+    if (this.stopped) return
+    await this.say({ kind: 'abort', reason }).catch(() => {})
+    this.stop('cancelled', reason ?? null)
+  }
+
+  private fail(error: string) {
+    void this.say({ kind: 'abort', reason: error }).catch(() => {})
+    this.stop('failed', error)
+  }
+
+  private stop(phase: SenderPhase, error: string | null) {
+    if (this.stopped) return
+    this.stopped = true
+    this.phase = phase
+    this.error = error
+    for (const w of [...this.waits.values()]) w.settle(RESTART)
+    this.open()
+    for (const g of this.grants.values()) void this.deps.revoke(g.origin, g.username, g.id).catch(() => {})
+    this.grants.clear()
+    this.changed()
+  }
+
+  // Runs the move to its end. Resolves when it is done, cancelled or failed.
+  async start(): Promise<SenderPhase> {
+    while (!this.stopped) {
+      const run = ++this.run
+      try {
+        await this.once()
+        if (!this.stopped) {
+          this.phase = 'done'
+          this.changed()
+        }
+        return this.phase
+      } catch (e) {
+        if (this.stopped) return this.phase
+        if (e !== RESTART || run !== this.run) {
+          this.fail(e instanceof Error ? e.message : String(e))
+          return this.phase
+        }
+      }
+    }
+    return this.phase
+  }
+
+  private async once() {
+    this.phase = this.paused ? 'paused' : 'offering'
+    this.changed()
+    const planned = this.wait('plan')
+    await this.say(this.manifest)
+    const plan = (await planned) as Plan
+    if (plan.id !== this.manifest.id) throw new Error('The other device answered another move')
+    const done = new Set(plan.done)
+    this.phase = this.paused ? 'paused' : 'moving'
+    for (const a of this.manifest.accounts) {
+      const p = plan.accounts.find(x => x.origin === a.origin && x.username === a.username)
+      await this.account(a, p, done)
+    }
+    await this.say({ kind: 'done' })
+  }
+
+  private settle(id: string, state: ResultState, reason?: string | null) {
+    this.set(id, { state, reason: reason ?? null })
+  }
+
+  private async account(
+    a: Manifest['accounts'][number],
+    p: PlannedAccount | undefined,
+    done: Set<string>
+  ) {
+    const part = accountPart(a.origin, a.username)
+    const skipRest = (reason: string) => {
+      if (a.settings) this.settle(configPart(a.origin, a.username), 'skipped', reason)
+      for (const i of a.identities)
+        this.settle(dumpPart(a.origin, a.username, i.local), 'skipped', reason)
+    }
+    if (!p || p.refused) {
+      this.settle(part, 'refused', p?.refused ?? SIGN_IN_YOURSELF)
+      return skipRest(NEEDS_ACCOUNT)
+    }
+    await this.gate()
+    if (!p.signIn) this.settle(part, 'already')
+    else if (done.has(part)) this.settle(part, 'done')
+    else {
+      this.set(part, { state: 'moving' })
+      // A grant from before the move started over is never used: it is revoked first.
+      const stale = this.grants.get(part)
+      if (stale) {
+        this.grants.delete(part)
+        await this.deps.revoke(stale.origin, stale.username, stale.id).catch(() => {})
+      }
+      const granted = await this.deps.grant(
+        a.origin,
+        a.username,
+        this.deps.binding(a.origin, a.username)
+      )
+      if (this.stopped) {
+        if (!('refused' in granted))
+          await this.deps.revoke(a.origin, a.username, granted.id).catch(() => {})
+        throw new Error('stopped')
+      }
+      if ('refused' in granted) {
+        this.settle(part, 'refused', SIGN_IN_YOURSELF)
+        await this.say({ kind: 'result', part, state: 'refused', reason: granted.refused })
+        return skipRest(NEEDS_ACCOUNT)
+      }
+      this.grants.set(part, { origin: a.origin, username: a.username, id: granted.id })
+      const answered = this.wait(part)
+      await this.say({ kind: 'account', part, id: granted.id, grant: granted.grant })
+      const r = (await answered) as Extract<Frame, { kind: 'result' }>
+      if (r.state === 'done' || r.state === 'already') this.grants.delete(part)
+      this.settle(part, r.state, r.state === 'refused' ? SIGN_IN_YOURSELF : r.reason)
+      if (r.state === 'refused' || r.state === 'skipped') return skipRest(NEEDS_ACCOUNT)
+    }
+    const config = configPart(a.origin, a.username)
+    if (a.settings) {
+      if (!p.settings) this.settle(config, 'skipped')
+      else if (done.has(config)) this.settle(config, 'done')
+      else {
+        const text = await this.deps.config(a.origin, a.username)
+        if (text === null) this.settle(config, 'skipped')
+        else await this.part(config, 'config', new TextEncoder().encode(text))
+      }
+    }
+    for (const i of a.identities) {
+      const id = dumpPart(a.origin, a.username, i.local)
+      const how = p.identities.find(x => x.local === i.local)?.how ?? 'skip'
+      if (how === 'skip') this.settle(id, 'skipped')
+      else if (done.has(id)) this.settle(id, 'done')
+      else await this.part(id, 'dump', await this.deps.dump(a.origin, a.username, i.local))
+    }
+  }
+
+  private async part(id: string, what: 'config' | 'dump', bytes: Uint8Array) {
+    await this.gate()
+    this.set(id, { state: 'moving', done: 0, total: bytes.length })
+    const answered = this.wait(id)
+    await this.say({ kind: 'part', part: id, what, size: bytes.length })
+    for (let at = 0; at < bytes.length; at += CHUNK) {
+      await this.gate()
+      const chunk = bytes.subarray(at, at + CHUNK)
+      await this.port.send(encodeData(chunk))
+      this.meter.add(chunk.length)
+      this.set(id, { done: Math.min(bytes.length, at + chunk.length) })
+    }
+    await this.say({ kind: 'end', part: id })
+    const r = (await answered) as Extract<Frame, { kind: 'result' }>
+    this.settle(id, r.state, r.reason)
+  }
+}

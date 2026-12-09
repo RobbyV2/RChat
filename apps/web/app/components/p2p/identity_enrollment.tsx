@@ -194,6 +194,14 @@ export function IdentityEnrollment({
           <Button disabled={busy} onClick={() => void submit(true)}>
             Import {imported ? 'this identity' : 'a .rchat file'}
           </Button>
+          {!imported && (
+            <Button
+              disabled={busy}
+              onClick={() => account.store.getState().openDialog({ kind: 'move', role: 'new' })}
+            >
+              Move from another device
+            </Button>
+          )}
         </>
       )}
       {error && (

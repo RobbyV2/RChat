@@ -1,4 +1,5 @@
 'use client'
+import { MoveSection } from './move/move_section'
 import { OwnLoadNotice } from './own_load'
 import { Name } from './name'
 import {
@@ -1406,9 +1407,14 @@ function SectionBody({ section }: { section: SettingsSection }) {
       )
     case 'sync':
       return (
-        <PageRow id="user_sync">
-          <ConfigSyncSection />
-        </PageRow>
+        <>
+          <PageRow id="user_move">
+            <MoveSection />
+          </PageRow>
+          <PageRow id="user_sync">
+            <ConfigSyncSection />
+          </PageRow>
+        </>
       )
     case 'palette':
       return (
