@@ -31,11 +31,17 @@ pub fn content_preview_links(text: &str, max: usize) -> String {
 /// the rest.
 #[wasm_bindgen]
 pub fn content_spoiler_spans(text: &str, cut: bool) -> String {
-    let units = |byte: usize| text[..byte].encode_utf16().count();
+    // Spans come in order and never overlap, so the text is walked once.
+    let mut at = (0, 0);
+    let mut units = |byte: usize| {
+        at = (byte, at.1 + text[at.0..byte].encode_utf16().count());
+        at.1
+    };
     let spans: Vec<serde_json::Value> = spoilers::spans(text, cut)
         .into_iter()
         .map(|spoilers::Span { start, end, closed }| {
-            serde_json::json!({ "start": units(start), "end": units(end), "closed": closed })
+            let (start, end) = (units(start), units(end));
+            serde_json::json!({ "start": start, "end": end, "closed": closed })
         })
         .collect();
     serde_json::to_string(&spans).expect("spoiler spans")
@@ -228,5 +234,12 @@ mod tests {
             json!([{ "start": 2, "end": 5, "closed": false }])
         );
         assert_eq!(spans("plain", false), json!([]));
+        assert_eq!(
+            spans("\u{1F600}||a|| \u{1F600} ||b||", false),
+            json!([
+                { "start": 2, "end": 7, "closed": true },
+                { "start": 11, "end": 16, "closed": true }
+            ])
+        );
     }
 }
