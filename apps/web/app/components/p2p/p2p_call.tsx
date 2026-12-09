@@ -1,16 +1,13 @@
 'use client'
 import { Button } from '../controls'
-import { CallSplit } from '../call_buttons'
+import { CallSplit, useCallMenu } from '../call_buttons'
 import { Name, useNameLabel } from '../name'
 import { labelWith, type NameValue, notAName } from '../../lib/names'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
-import { useState } from 'react'
 import { Phone, PhoneOff, Video } from 'lucide-react'
-import { useAccount } from '../../lib/client/react'
-import { openActionMenu } from '../../lib/actions/menu'
 import { useStore } from '../../lib/store'
 import { roomSwitches } from '../../lib/place/features'
 import { CALL_ELSEWHERE } from '../../lib/p2p/app'
@@ -22,28 +19,7 @@ function SplitCall({ peer, video, why }: { peer: string; video: boolean; why: st
   const identity = useP2pApp()!
   const { p2pCall } = identity
 
-  const account = useAccount()
-  const [shown, setShown] = useState<object | null>(null)
-  const open = useStore(s => shown !== null && s.contextMenu === shown)
-  const menu = (x: number, y: number) => {
-    openActionMenu(
-      x,
-      y,
-      { kind: 'p2p_call', peer, video },
-      {
-        header: (
-          <Surface as="span" pad="sm" tone="plain" radius="none">
-            <span className="text-xs font-medium text-on-surface-variant">
-              {video ? 'Start a video call' : 'Start a call'}
-            </span>
-          </Surface>
-        ),
-      },
-      account,
-      identity
-    )
-    setShown(account.store.getState().contextMenu)
-  }
+  const { open, menu } = useCallMenu({ kind: 'p2p_call', peer, video }, identity)
   return (
     <CallSplit
       video={video}

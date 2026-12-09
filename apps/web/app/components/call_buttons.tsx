@@ -1,5 +1,7 @@
 'use client'
 
+import type { Target } from '../lib/actions/types'
+import type { P2pApp } from '../lib/p2p/app/runtime'
 import { IconButton } from './controls'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, Phone, Video } from 'lucide-react'
@@ -146,33 +148,41 @@ export function CallSplit<const L extends string>({
   )
 }
 
+// The chevron's menu of a call button, hosted or with a P2P contact: how the call connects.
+// `open` while that menu shows.
+export function useCallMenu(target: Extract<Target, { kind: 'call' | 'p2p_call' }>, identity?: P2pApp) {
+  const account = useAccount()
+  const [shown, setShown] = useState<object | null>(null)
+  const open = useStore(s => shown !== null && s.contextMenu === shown)
+  const menu = (x: number, y: number) => {
+    openActionMenu(
+      x,
+      y,
+      target,
+      {
+        header: (
+          <span className="text-xs font-medium text-on-surface-variant">
+            {target.video ? 'Start a video call' : 'Start a call'}
+          </span>
+        ),
+      },
+      account,
+      identity
+    )
+    setShown(account.store.getState().contextMenu)
+  }
+  return { open, menu }
+}
+
 function SplitCall({ dm, video }: { dm: DmSummary; video: boolean }) {
   const chosen = useStore(s => s.callRoute)
   const busy = useStore(s => !s.canStartCall(dm.id))
   const startCall = useStore(s => s.startCall)
   const startP2pCall = useStore(s => s.startP2pCall)
   const p2pOk = useStore(s => p2pCallOk(s, dm))
-  const account = useAccount()
-  const [shown, setShown] = useState<object | null>(null)
-  const open = useStore(s => shown !== null && s.contextMenu === shown)
+  const { open, menu } = useCallMenu({ kind: 'call', dm, video })
   const route = routeFor(chosen, p2pOk)
   const kind = video ? 'Video call' : 'Call'
-  const menu = (x: number, y: number) => {
-    openActionMenu(
-      x,
-      y,
-      { kind: 'call', dm, video },
-      {
-        header: (
-          <span className="text-xs font-medium text-on-surface-variant">
-            {video ? 'Start a video call' : 'Start a call'}
-          </span>
-        ),
-      },
-      account
-    )
-    setShown(account.store.getState().contextMenu)
-  }
   return (
     <CallSplit
       video={video}
