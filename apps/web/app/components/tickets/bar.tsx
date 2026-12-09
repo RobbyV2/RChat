@@ -14,6 +14,7 @@ import { Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, useRefreshWhen, useSource } from '../loaded'
 import { Name } from '../name'
 import { Dialog, FieldError, Sheet, fieldCls, DialogActions } from '../ui'
+import { notAName } from '../../lib/label'
 
 type Asking = 'close' | 'add' | 'remove'
 
@@ -57,7 +58,7 @@ function AskDialog({
             if (enterKey(e)) go()
           }}
           placeholder={a.optional ? `${a.field} (optional)` : a.field}
-          label={a.field} labelShown={false}
+          label={notAName(a.field)} labelShown={false}
         />
         <DialogActions onCancel={onClose} size="md">
           <Button variant="filled" size="md" onClick={go} disabled={!ready}>

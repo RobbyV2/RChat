@@ -108,7 +108,7 @@ function FieldRows({
           <TextField
             value={f.name}
             maxLength={FIELD_NAME_MAX * 2}
-            label={`Field ${i + 1} name`} labelShown={false}
+            label={notAName(`Field ${i + 1} name`)} labelShown={false}
             placeholder="Name"
             onChange={e => set(i, { name: e.target.value })}
           />

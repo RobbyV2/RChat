@@ -40,6 +40,7 @@ import { Row, Stack } from './layout'
 import { SendLaterDialog } from './scheduled'
 import { Chips, Dialog, FieldError, fieldCls, smallFieldCls, DialogActions } from './ui'
 import { labelWith } from '../lib/names'
+import { notAName } from '../lib/label'
 
 const KINDS: PollKind[] = ['single', 'multiple', 'ranked', 'rating', 'yes_no']
 const SHOWS: ShowResults[] = ['always', 'after_vote', 'after_close']
@@ -250,7 +251,7 @@ function PollForm({
                       }
                     }}
                     placeholder={`Option ${i + 1}`}
-                    label={`Option ${i + 1}`} labelShown={false}
+                    label={notAName(`Option ${i + 1}`)} labelShown={false}
                   />
                   <IconButton
                     icon={Trash2}
