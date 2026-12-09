@@ -1,9 +1,9 @@
 'use client'
 
+import { ChatFoot } from './chat_foot'
 import { ChannelOnlyYou } from './only_you'
 import { isNotice } from '../lib/system_messages'
 import { sealedDm } from '../lib/e2ee/search'
-import { JoinBanner } from './onboarding_join'
 import { Name } from './name'
 import { asAccount } from '../lib/people'
 import { personCalled, personName } from '../lib/names'
@@ -41,8 +41,6 @@ import { UnreadDivider } from './unread_banner'
 import { DateDivider } from './date_divider'
 import { MarkdownMessage } from './markdown_message'
 import { ShownName } from './shown_user'
-import { ComposerStatus } from './typing_indicator'
-import { Composer } from './composer'
 import { longPress, useMedia } from './context_menu'
 import { ProfileButton } from './profile_card'
 import { DmCallStage, useCallShare, VoiceGrid } from './voice_grid'
@@ -639,11 +637,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
               )}
             />
           </MessageList>
-          <div className="relative shrink-0">
-            <ComposerStatus />
-            <JoinBanner />
-            {selecting && !wide ? <SelectionBar scope={scope} sheet /> : <Composer />}
-          </div>
+          <ChatFoot scope={scope} sheet={selecting && !wide} />
         </>
       )}
       {scope && <OpenPins />}

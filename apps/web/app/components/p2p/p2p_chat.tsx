@@ -1,7 +1,7 @@
 'use client'
 
+import { ChatFoot } from '../chat_foot'
 import { personCalled } from '../../lib/names'
-import { JoinBanner } from '../onboarding_join'
 import { Button, IconButton } from '../controls'
 import { identityScopeKey } from '../../lib/p2p/app/host'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -23,7 +23,6 @@ import { shownOf } from '../../lib/place/shown'
 import { PlaceProvider, useLive } from '../../lib/place/react'
 import { messagesAt } from '../../lib/place/use_messages'
 import { ChatEmpty, MessageList, type NewestRow } from '../message_list'
-import { Composer } from '../composer'
 import { PinsWindow } from '../pins'
 import { useGate } from '../composer_gate'
 import { GateNote } from '../gate_note'
@@ -35,7 +34,6 @@ import { useFileDrop } from '../file_drop'
 import { useRowFlags } from '../row_flags'
 import { rowsAt } from '../../lib/place/use_rows'
 import { ThreadsWindow } from '../threads'
-import { ComposerStatus } from '../typing_indicator'
 import { useChatScroll, useFocusMessage } from '../viewport_height'
 import { groupPlaces, p2pCue } from '../../lib/message_groups'
 import { dayStarts } from '../../lib/date_dividers'
@@ -296,17 +294,14 @@ function IdentityChatBody(props: ChatBodyProps) {
           ))}
           {chat.ch && <RoomOnlyYou room={chat.room} ch={chat.ch} />}
         </MessageList>
-        <div className="relative shrink-0">
-          <ComposerStatus />
-          <JoinBanner />
+        <ChatFoot scope={scope} sheet={selecting && !wide}>
           {!shut && (storageFull || props.peerFull) && (
             <GateNote data-p2p-full role="status">
               <CircleAlert size={16} className="shrink-0 text-error" aria-hidden />
               {storageFull ? STORAGE_FULL_TEXT : PEER_FULL_TEXT}
             </GateNote>
           )}
-          {selecting && !wide ? <SelectionBar scope={scope} sheet /> : <Composer />}
-        </div>
+        </ChatFoot>
         <PinsWindow />
         <ThreadsWindow />
         <ListReactPicker />
