@@ -8,7 +8,6 @@ import { errorText, useStore } from '../../lib/store'
 import { PageRow, type PageGroupOf } from '../settings_page'
 import { Button, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
-import { fieldCls } from '../ui'
 import { Loaded, useAccountSource, useRefreshOn } from '../loaded'
 import { ops } from '../../lib/api/gen'
 

@@ -5,7 +5,6 @@ import { useState } from 'react'
 import { groupItems, matchItems, type PermItem } from '../lib/perm_source'
 import { hasBit } from '../lib/perms'
 import { Stack } from './layout'
-import { fieldCls } from './ui'
 import { notAName } from '../lib/names'
 
 // A role's or @everyone's permissions in groups, with a search: one switch each. `blockOf(next)`

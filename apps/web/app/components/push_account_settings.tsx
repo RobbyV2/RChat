@@ -6,7 +6,7 @@ import { readQuiet, type QuietHours, type PushKind } from '../lib/notify'
 import { Button, TextField } from './controls'
 import { Row, Stack } from './layout'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { fieldCls, sectionCls } from './ui'
+import { sectionCls } from './ui'
 
 const kinds = [
   ['dms', 'Direct messages'],

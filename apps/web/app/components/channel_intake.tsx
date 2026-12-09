@@ -13,7 +13,7 @@ import { useLive } from '../lib/place/react'
 import { Button, TextField } from './controls'
 import { Row, Stack } from './layout'
 import { SettingSwitch } from './settings_fields'
-import { FieldError, smallFieldCls } from './ui'
+import { FieldError } from './ui'
 
 type ChannelPlace = HostedServer | P2pRoom
 

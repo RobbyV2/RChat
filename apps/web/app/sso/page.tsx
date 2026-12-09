@@ -27,7 +27,6 @@ import { NAME_MAX } from '../lib/rules'
 import type { ExchangeResponse } from '../lib/types'
 import { sameSecret, Secret } from '../lib/secret'
 import { time } from '../lib/platform/time'
-import { fieldCls } from '../components/ui'
 import { refusalOf, statusOf, type RefusalKind } from '../lib/api_errors'
 
 // Whether `e` is a refusal of `kind` about `control`.

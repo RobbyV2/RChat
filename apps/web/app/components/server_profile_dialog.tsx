@@ -37,7 +37,7 @@ import {
   type ProfileDraft,
   type ProfilePicture,
 } from '../lib/server_profile_editor'
-import { errorText, useStore } from '../lib/store'
+import { useStore } from '../lib/store'
 import { limitsOf } from '../lib/instance_limits'
 import type { AvatarKind, ProfilesMode, ServerProfile, UserRef } from '../lib/types'
 import { AvatarPicker } from './avatar_picker'
@@ -47,7 +47,7 @@ import { useLook } from './shown_user'
 import { useNow } from './timeout_dialog'
 import { Button, CheckRow, TextField } from './controls'
 import { Grid, Row, Stack, Surface, Inset, Lift } from './layout'
-import { Chips, Dialog, DialogActions, FieldError, Masked, fieldCls } from './ui'
+import { Chips, Dialog, DialogActions, FieldError, Masked } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
 import { UserAvatar } from './user_avatar'
 import { ops } from '../lib/api/gen'

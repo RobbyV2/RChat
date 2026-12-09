@@ -15,7 +15,7 @@ import { longPress } from './context_menu'
 import type { DragSpec } from './drag'
 import { Button, TextField } from './controls'
 import { Stack, Surface } from './layout'
-import { Chips, Dialog, FieldError, Masked, fieldCls, DialogActions } from './ui'
+import { Chips, Dialog, FieldError, Masked, DialogActions } from './ui'
 
 // The line after a label, or alone: dotted or solid. It fills the rest of the row at any
 // width.

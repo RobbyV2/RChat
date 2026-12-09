@@ -5,7 +5,6 @@ import { useStore } from '../../lib/store'
 import { PageRow } from '../settings_page'
 import { Button, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { fieldCls } from '../ui'
 
 export function DangerSection() {
   const adminDeleteMessage = useStore(s => s.adminDeleteMessage)

@@ -1,7 +1,7 @@
 'use client'
 import type { Local } from '../lib/p2p/limits'
 import { passProblem, passStrength, SLOW_KDF } from '../lib/p2p/transfer'
-import { FieldError, fieldCls } from './ui'
+import { FieldError } from './ui'
 import { TextField } from './controls'
 
 // A new passphrase typed twice, with how strong it looks and what is wrong with it: for every

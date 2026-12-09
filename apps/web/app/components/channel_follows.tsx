@@ -13,7 +13,7 @@ import type { DeliveryState } from '../lib/channel_follows'
 import type { ActiveDialog } from '../lib/store_types'
 import { useStore, errorText } from '../lib/store'
 import { Button, IconButton, TextField, Select } from './controls'
-import { Dialog, FieldError, fieldCls, DialogActions } from './ui'
+import { Dialog, FieldError, DialogActions } from './ui'
 import { Row, Stack, Surface } from './layout'
 import { Loaded } from './loaded'
 

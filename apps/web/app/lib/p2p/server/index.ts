@@ -2,67 +2,37 @@ import type { PingRec } from '../inbox'
 import { countWithPings } from '../ping_records'
 import { resumeSeal, stopSeals } from './seals'
 import { claimedId2 } from '../event_v2'
-import type { PollReq } from '../../api/gen'
-import type { PollAction } from '../polls'
-import type { SenderPreview } from '../sender_previews'
 import * as subscriptions from './channel_subscriptions'
 import { callMediaChoices } from '../../features/switches'
 import { registeredSwitches } from '../../features/parts'
 import { placePresence } from '../../place_presence'
-import type { RichEmbed } from '../../types'
-import { knownRules, type AdminFact } from '../acl/rules'
-import { emptySummary, type SumDelta, type Summary } from '../acl/summary'
-import type { Carried, PackedRec, Plan } from '../acl_room'
-import { aimedAt, capped, refitFull, type DevChain, type Inserted, type StoreLimits } from '../dag'
+import { knownRules } from '../acl/rules'
+import { emptySummary, type Summary } from '../acl/summary'
+import type { Plan } from '../acl_room'
+import { aimedAt, capped, refitFull, type Inserted, type StoreLimits } from '../dag'
 import type { EventRecord, IdentRecord, P2pDatabase, RoomRecord } from '../db'
 import type { PageOpts } from '../jump'
-import type { Attachment, Fwd } from '../content'
-import type { CheckedWire, Wire } from '../event_v1'
 import { FollowDelivery } from './follow_delivery'
 import type { CheckedWire2, WireV2 } from '../event_v2'
-import { CANT_TEXT, cutOut, TOO_OFTEN_TEXT, type Reached } from '../flows'
+import { CANT_TEXT, cutOut, TOO_OFTEN_TEXT } from '../flows'
 import type { Message } from '../frames'
 import { Gossip, type LinkKind } from '../gossip'
 import { cleanName, keyId, verifyProfile, liveCerts, type Cert, type Profile } from '../keys'
 import { identityReplies, type PlaceProfile, type RoomExtras } from '../../profile_fields'
 import type { ReplyPreference } from '../../reply_preference'
-import {
-  nextLockEnd,
-  roomLock,
-  shownRoomProfile,
-  type LockSecs,
-  type LockState,
-  type ResetField,
-} from '../../profile_reset'
-import type { ProfilesMode, SeparatorStyle } from '../../types'
+import { nextLockEnd, roomLock, shownRoomProfile, type LockState } from '../../profile_reset'
 import { mergeCerts, mergeRevocations, displayName } from '../contacts'
 import { LOCAL, type Local } from '../limits'
 import { RateWindow, clip } from '../rate'
 import { LocalHost, type AclHost, type WorkerLike } from '../resolve_host'
 import { WorkerPool } from '../worker_pool'
 import { realClock, type Clock, type Session } from '../session'
-import {
-  can,
-  channelPermsOf,
-  memberOf,
-  membershipOf,
-  membersOf,
-  MOD_BITS,
-  mayGiveAdmin,
-  P,
-  type HistoryVis,
-  type SystemContent,
-} from '../state'
-import { Sync, type Check, type InsertBatch, type Link, type Walked } from '../sync'
+import { can, channelPermsOf, memberOf, membershipOf, membersOf, MOD_BITS, mayGiveAdmin, P } from '../state'
+import { Sync, type Check } from '../sync'
 import { rebuildStep } from '../search'
 import { Voice } from '../voice'
 import { dmRoomId, type P2pMessage } from '../dm'
 import { bindModule, type ServerCtx } from './context'
-import type { AboutChange } from '../../server_about'
-import type { P2pMemberListChange } from '../../member_list'
-import type { RoomColorsChange } from '../../server_colors'
-import type { FeatureChoices } from '../../features/state'
-import type { JoinMode } from '../../join_modes'
 import {
   BAD_CODE,
   LEGACY_TEXT,
@@ -100,8 +70,6 @@ import * as runLog from './run_log'
 import type { AutoEvent } from '../../automation'
 import { runSlots, tryDoc } from './triggers'
 import { undoDue } from './undo_runs'
-import type { ReportStatus } from '../../reports'
-import type { RoomPause } from '../../invite_rules'
 import * as devices from './devices'
 import * as loader from './load'
 import * as storage from './storage'
@@ -111,11 +79,9 @@ import * as serve from './serve'
 import * as docs from './docs'
 import { SWEEP_MS } from '../file_expiry'
 import * as hooks from './hooks'
-import type { VisitorsChange } from '../visitors'
 import * as outHooks from './out_hooks'
 import * as frames from './room_frames'
 import * as guestMods from './guest_mods'
-import type { FrameChange } from '../room_frames'
 import * as emitter from './emit'
 import * as roles from './roles'
 import * as modlog from './modlog'
@@ -123,7 +89,6 @@ import * as categories from './categories'
 import * as sealing from './sealing'
 import * as moderation from './moderation'
 import * as purges from './purges'
-import type { PurgeReq } from '../purge'
 import { time } from '../../platform/time'
 import { sleep } from '../../clock'
 

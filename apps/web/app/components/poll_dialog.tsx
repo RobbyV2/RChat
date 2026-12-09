@@ -38,7 +38,7 @@ import { EmojiPicker } from './emoji_picker'
 import { Button, IconButton, CheckRow, TextField, Select } from './controls'
 import { Row, Stack } from './layout'
 import { SendLaterDialog } from './scheduled'
-import { Chips, Dialog, FieldError, fieldCls, smallFieldCls, DialogActions } from './ui'
+import { Chips, Dialog, FieldError, DialogActions } from './ui'
 import { labelWith } from '../lib/names'
 import { notAName } from '../lib/label'
 

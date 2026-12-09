@@ -104,7 +104,7 @@ import { keepsPhotoDetails, photoDetailsSetting } from '../lib/photo_details'
 import { LinkSafetySection } from './link_safety_settings'
 import { AccountWords, PassSwitch } from './word_grid'
 import { PageHeading, PageRow, SettingsPage, type PageSection } from './settings_page'
-import { Dialog, FieldError, fieldCls, sectionCls } from './ui'
+import { Dialog, FieldError, sectionCls } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
 
 export default function SettingsMenu() {

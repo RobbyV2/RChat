@@ -9,7 +9,7 @@ import { Button, CheckRow, Select } from './controls'
 import { useNameLabels } from './name'
 import { accountLabel, instanceAddress, labelWith } from '../lib/names'
 import { Stack } from './layout'
-import { Dialog, fieldCls, DialogActions } from './ui'
+import { Dialog, DialogActions } from './ui'
 
 function Choose({ dialog, close }: { dialog: InstanceLinkDialog; close: () => void }) {
   const label = useNameLabels()

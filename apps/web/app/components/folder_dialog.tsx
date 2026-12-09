@@ -9,7 +9,7 @@ import { enterKey } from '../lib/keys'
 import { ColorField } from './color_field'
 import { Button, TextField } from './controls'
 import { Grid, Row, Stack } from './layout'
-import { Dialog, fieldCls, DialogActions } from './ui'
+import { Dialog, DialogActions } from './ui'
 
 // The color choice of a folder with a preview of it open and closed. `tone` marks a P2P folder.
 export function FolderColorField({

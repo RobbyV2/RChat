@@ -29,7 +29,7 @@ import { time } from '../../lib/platform/time'
 import { anything, parseJson } from '../../lib/schema'
 import { IconButton, CheckRow, TextField, Select, TextArea } from '../controls'
 import { Row, Stack, Surface } from '../layout'
-import { FieldError, fieldCls } from '../ui'
+import { FieldError } from '../ui'
 import { notAName } from '../../lib/label'
 
 // What the field editors pick from: the place's channels and roles, and how its ids are held.

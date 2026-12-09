@@ -12,7 +12,6 @@ import type { Member } from '../lib/types'
 import { UserAvatar } from './user_avatar'
 import { useShownMembers } from './shown_user'
 import { Row, Stack, Surface } from './layout'
-import { fieldCls } from './ui'
 import { time } from '../lib/platform/time'
 import { CardButton, TextField } from './controls'
 

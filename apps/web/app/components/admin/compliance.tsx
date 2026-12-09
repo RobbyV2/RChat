@@ -21,7 +21,7 @@ import { missing } from '../../lib/api_errors'
 import { Button, SectionHeading, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { PageRow } from '../settings_page'
-import { FieldError, fieldCls } from '../ui'
+import { FieldError } from '../ui'
 
 // The compliance archive's export by a range of days, while a compliance service is registered.
 export function ComplianceExport() {

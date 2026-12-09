@@ -26,7 +26,7 @@ import { UserAvatar } from './user_avatar'
 import { Button, Pill, TextField, Select } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { ClosedComposer } from './composer_frame'
-import { Chips, Dialog, DialogActions, fieldCls } from './ui'
+import { Chips, Dialog, DialogActions } from './ui'
 import { time } from '../lib/platform/time'
 
 // The current time, ticking every `ms` while `on`.

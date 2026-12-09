@@ -22,7 +22,7 @@ import { ElsewhereNotice, MovingBanner } from './p2p/p2p_home'
 import { useAnswered } from './replies'
 import { TextComposer } from './text_composer'
 import { TimedOutBar, useNow } from './timeout_dialog'
-import { FieldError, fieldCls } from './ui'
+import { FieldError } from './ui'
 
 export const NO_SEND = "You can't send messages in this channel."
 

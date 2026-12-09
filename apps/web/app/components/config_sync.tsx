@@ -65,7 +65,7 @@ import {
 } from '../lib/config_transfer'
 import { Button, Cover, IconButton, CheckRow, Select, TextField, TextArea } from './controls'
 import { Row, Stack, Surface } from './layout'
-import { FieldError, LinkPage, fieldCls, sectionCls } from './ui'
+import { FieldError, LinkPage, sectionCls } from './ui'
 import { CopyButton, QrCode } from './share_code'
 import { fmtSize } from '../lib/bytes'
 import { type FilesPart } from '../lib/p2p/app'

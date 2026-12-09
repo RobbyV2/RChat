@@ -5,7 +5,6 @@ import { validColor } from '../lib/profile'
 import { onColor } from '../lib/server_colors'
 import { Button, Swatch, TextField } from './controls'
 import { Row, Stack } from './layout'
-import { smallFieldCls } from './ui'
 import { notAName } from '../lib/names'
 
 interface ColorPreset {

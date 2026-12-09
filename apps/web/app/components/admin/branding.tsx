@@ -28,7 +28,7 @@ import {
   type MarkSize,
 } from '../../lib/brand_images'
 
-import { errorText, useStore } from '../../lib/store'
+import { useStore } from '../../lib/store'
 import type { BrandAsset, BrandLink, InstanceSuggestion, SiteSettingsPatch } from '../../lib/types'
 import { PageGroups, PageRow } from '../settings_page'
 import { Button, IconButton, Pill, TextField } from '../controls'

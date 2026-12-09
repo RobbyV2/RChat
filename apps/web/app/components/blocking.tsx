@@ -13,7 +13,7 @@ import { UserAvatar } from './user_avatar'
 import { DateDivider } from './date_divider'
 import { Button, LinkButton, TextField } from './controls'
 import { Row, Stack, Surface } from './layout'
-import { fieldCls, FieldError, Sentinel } from './ui'
+import { FieldError, Sentinel } from './ui'
 import { time } from '../lib/platform/time'
 
 // Collapsed runs of blocked users' messages. A run opens with Show, or by itself when a jump

@@ -13,7 +13,7 @@ import { Name } from './name'
 import { Button, IconButton, CheckRow, Select, TextField, TextArea } from './controls'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Row, Stack, Surface } from './layout'
-import { FieldError, fieldCls, sectionCls } from './ui'
+import { FieldError, sectionCls } from './ui'
 import { notAName } from '../lib/label'
 import { useAction } from './loaded'
 

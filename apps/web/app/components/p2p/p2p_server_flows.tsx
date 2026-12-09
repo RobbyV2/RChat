@@ -46,7 +46,7 @@ import {
 import { reapplyLine } from '../../lib/p2p/roles'
 import type { ServerView } from '../../lib/p2p/server'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
-import { Dialog, fieldCls, Masked, DialogActions } from '../ui'
+import { Dialog, Masked, DialogActions } from '../ui'
 import { KeyAvatar } from './p2p_badge'
 import { Row, Stack, Surface } from '../layout'
 import { andMore, fewOf, nextPage, page, PAGE } from '../../lib/paging'

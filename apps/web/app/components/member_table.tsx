@@ -20,7 +20,6 @@ import {
 import { longPress } from './context_menu'
 import { Button, Chip, IconButton, TextField, Select } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
-import { fieldCls, smallFieldCls } from './ui'
 import { notAName } from '../lib/names'
 
 // The member search of server settings, the same on hosted servers and P2P rooms: a search

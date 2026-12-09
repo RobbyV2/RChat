@@ -8,7 +8,7 @@ import { QrScan } from './p2p/qr_scan'
 import { QrCode } from './share_code'
 import { SAS_EMOJI } from '../lib/e2ee/sas_emoji'
 import type { SasState } from '../lib/e2ee/sas'
-import { Dialog, FieldError, fieldCls } from './ui'
+import { Dialog, FieldError } from './ui'
 
 export type VerifyMode = 'number' | 'show' | 'scan' | 'emoji'
 

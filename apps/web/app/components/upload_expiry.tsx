@@ -29,7 +29,7 @@ import {
 } from '../lib/upload_expiry'
 import { Button, TextField } from './controls'
 import { Row, Stack } from './layout'
-import { Chips, FieldError, fieldCls, sectionCls } from './ui'
+import { Chips, FieldError, sectionCls } from './ui'
 import { useInstanceLabel } from './instance_badge'
 
 // Seconds a file posted now in `server` stays (null: until removed); DMs use the default.

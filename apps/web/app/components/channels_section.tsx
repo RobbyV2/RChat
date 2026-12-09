@@ -30,7 +30,7 @@ import { P2pChannelMemberList } from './p2p/p2p_member_list'
 import { HostedRules } from './perm_dialog'
 import { MessageTimerField, MessageTimerHelp } from './disappearing'
 import { SettingSwitch, SlowmodeField } from './settings_fields'
-import { FieldError, Masked, fieldCls, smallFieldCls } from './ui'
+import { FieldError, Masked } from './ui'
 import { notAName } from '../lib/label'
 
 type ChannelPlace = HostedServer | P2pRoom

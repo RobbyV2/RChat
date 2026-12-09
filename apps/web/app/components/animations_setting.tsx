@@ -20,7 +20,7 @@ import { ListRow, Select } from './controls'
 import { Grid, Inset, Row, Stack, Surface } from './layout'
 import { PageRow } from './settings_page'
 import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
-import { Sheet, smallFieldCls } from './ui'
+import { Sheet } from './ui'
 import { notAName } from '../lib/names'
 
 const PHONE = '(max-width: 767px)'

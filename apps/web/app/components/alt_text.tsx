@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type KeyboardEventHandler, type Ref } from
 import { X } from 'lucide-react'
 import { charCount } from '../lib/rules'
 import { ALT_MAX, altAnnouncement, altError, cleanAlt } from '../lib/alt_text'
-import { Masked, smallFieldCls } from './ui'
+import { Masked } from './ui'
 import { Stack, Surface } from './layout'
 
 // The ALT pill in the bottom-right corner of an image that has a description; pressing it shows

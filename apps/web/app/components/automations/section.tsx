@@ -27,7 +27,7 @@ import { Button, ListRow, Tick, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Name } from '../name'
 import { SettingSwitch } from '../settings_fields'
-import { Chips, FieldError, fieldCls } from '../ui'
+import { Chips, FieldError } from '../ui'
 import { AutomationBuilder } from './builder'
 
 type Editing = {

@@ -21,7 +21,7 @@ import {
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Button, IconButton, TextField, Select } from './controls'
 import { Inset, Row, Stack, Surface } from './layout'
-import { CloseButton, FieldError, TopDialog, fieldCls, sectionCls } from './ui'
+import { CloseButton, FieldError, TopDialog, sectionCls } from './ui'
 import { notAName } from '../lib/names'
 
 const relayLabel = (url: string) => displayHost(hostOf(url) ?? url)

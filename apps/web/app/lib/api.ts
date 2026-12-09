@@ -1,17 +1,7 @@
 import { shellInfo } from './platform/desktop'
-import type { Announcement } from './announcements'
 import type { WidgetConfig } from './widgets'
 import { reasonOf } from './reasons'
-import {
-  decode,
-  ops,
-  type ApiErrorBody,
-  type CreateReport,
-  type ModAction,
-  type OnboardingConfig,
-  type PutListing,
-  type Status as ReportStatus,
-} from './api/gen'
+import { decode, ops, type ApiErrorBody, type ModAction, type Status as ReportStatus } from './api/gen'
 import type { ArgsOf, CallOptions, Op, ResultOf } from './api/ops'
 import { sendWatched, watchable, type Sent } from './api/watched'
 import type { E2eeSend } from './api/gen'
@@ -46,49 +36,11 @@ import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
 import { localUntil } from './timeouts'
 import { DEFAULT_DM_QUERY, type DmQuery } from './dm_list'
 import { ALL_PERMS, ROLE_BITS } from './types'
-import type { ReplyPreference } from './reply_preference'
 import { resetBody, type LockSecs, type ResetField } from './profile_reset'
-import type {
-  AccountFilter,
-  AccountServer,
-  BrandAsset,
-  AuthResponse,
-  BulkJob,
-  InboxFilter,
-  InboxSource,
-  InboxUntil,
-  AvatarKind,
-  CategoryStyle,
-  ChannelKind,
-  ChannelPermInput,
-  InstanceInfo,
-  ReAuthBody,
-  SealJob,
-  SeparatorStyle,
-  ExchangeRequest,
-  ExchangeResponse,
-  Me,
-  PollKind,
-  ShowResults,
-  PasswordMembers,
-  JoinMode,
-  NewPassword,
-  SystemMessages,
-  ProfilesMode,
-  ServerProfilePatch,
-  ServerSummary,
-  SiteSettingsPatch,
-  RichEmbed,
-  UserRef,
-} from './types'
-import type { UploadExpiry } from './upload_expiry'
-import type { ServerIconKind } from './server_about'
-import type { LayoutOrder } from './categories'
+import type { AccountFilter, AuthResponse, InboxFilter, CategoryStyle, ChannelKind, InstanceInfo, ReAuthBody, ExchangeRequest, ExchangeResponse, Me, ServerSummary, RichEmbed } from './types'
 import type { AvatarCrop } from './avatar_images'
 import { retrySeconds } from './rate_limit'
 import { TO_REQUEST, type Secret as Sealed } from './secret'
-import type { Privacy } from './friends'
-import type { StatusChoice } from './place_presence'
 import type { Secret } from './password'
 import { time } from './platform/time'
 import { readJson, writeJson } from './api/masks'

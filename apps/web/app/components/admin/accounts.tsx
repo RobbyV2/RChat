@@ -22,7 +22,7 @@ import {
 import { listOf } from '../../lib/admin_servers'
 import { useAccount } from '../../lib/client/react'
 import { copyText } from '../../lib/clipboard'
-import { errorText, useStore } from '../../lib/store'
+import { useStore } from '../../lib/store'
 import type { AccountServer, AddedServer, IssuedPassword, ServerSummaryLite } from '../../lib/types'
 import { Button, Chip, IconButton, ListRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'

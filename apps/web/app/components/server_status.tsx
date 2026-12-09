@@ -18,7 +18,6 @@ import {
 import { Button, Select } from './controls'
 import { Row, Stack } from './layout'
 import { Name, useNameLabel } from './name'
-import { smallFieldCls } from './ui'
 import { notAName } from '../lib/label'
 
 const NOTHING = constant(null)

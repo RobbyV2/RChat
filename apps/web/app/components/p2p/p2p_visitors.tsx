@@ -1,6 +1,5 @@
 'use client'
 import { viewCan } from '../../lib/p2p/roles'
-import { useState } from 'react'
 import { useAccount } from '../../lib/client/react'
 import { useP2p, useP2pApp, withP2pIdentity } from '../../lib/client/p2p_react'
 import { copyText } from '../../lib/clipboard'

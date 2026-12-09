@@ -37,7 +37,7 @@ import { Grid, Inset, Row, Stack, Surface } from './layout'
 import { Loaded, More } from './loaded'
 import { Name } from './name'
 import { MemberAvatar } from './p2p/p2p_badge'
-import { Masked, fieldCls } from './ui'
+import { Masked } from './ui'
 import { usePermissionRules } from './use_permission_rules'
 
 const ICONS: Record<AuditGroup, LucideIcon> = {

@@ -16,8 +16,7 @@ import { MarkdownMessage } from '../markdown_message'
 import { Name } from '../name'
 import { KeyAvatar } from '../p2p/key_avatar'
 import { ShortTime } from '../timestamp'
-import { errorText } from '../../lib/store'
-import { Chips, Dialog, FieldError, fieldCls, Note } from '../ui'
+import { Chips, Dialog, FieldError, Note } from '../ui'
 import { notAName } from '../../lib/label'
 
 export const VISIT_NOTE =

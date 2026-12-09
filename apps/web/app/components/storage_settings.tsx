@@ -12,7 +12,6 @@ import {
   type SealPlace,
   type SealState,
 } from '../lib/sealing'
-import { errorText } from '../lib/store'
 import { Button, CheckRow } from './controls'
 import { Row, Stack } from './layout'
 import { SettingSwitch } from './settings_fields'

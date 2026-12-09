@@ -18,7 +18,7 @@ import { errorText } from '../../lib/store'
 import type { LinkedProvider, ReAuthBody } from '../../lib/types'
 import { PhraseInput } from './phrase_input'
 import { Stack } from '../layout'
-import { FieldError, fieldCls } from '../ui'
+import { FieldError } from '../ui'
 import { useConfirmation } from '../sso/use_confirmation'
 import { ops } from '../../lib/api/gen'
 

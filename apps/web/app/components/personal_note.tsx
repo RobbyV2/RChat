@@ -6,7 +6,6 @@ import { useP2p, useP2pApp } from '../lib/client/p2p_react'
 import { noteBook, NOTE_LIMIT } from '../lib/personal_notes'
 import { useStore } from '../lib/store'
 import { Stack } from './layout'
-import { fieldCls } from './ui'
 import { TextArea } from './controls'
 
 const idle = () => () => {}

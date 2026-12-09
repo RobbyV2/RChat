@@ -1,5 +1,4 @@
 'use client'
-import { useState } from 'react'
 import { notAName } from '../lib/names'
 import { MEMBERS_VISIBLE_LABEL } from '../lib/profile_choice'
 import { SettingSwitch } from './settings_fields'

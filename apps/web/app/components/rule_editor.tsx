@@ -27,7 +27,6 @@ import {
 import { hasBit, type Ow } from '../lib/perms'
 import { stableKey } from '../lib/stable_key'
 import { Row, Stack, Surface } from './layout'
-import { fieldCls, smallFieldCls } from './ui'
 import { notAName, labelWith, type Label } from '../lib/names'
 
 // The rules of a channel or category, for hosted servers and P2P rooms alike: the subjects with a

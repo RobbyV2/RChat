@@ -7,7 +7,7 @@ import { useStore } from '../../lib/store'
 import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
 import { SignInLinks } from '../sso/sign_in_methods'
 import { Row, Stack } from '../layout'
-import { Dialog, fieldCls } from '../ui'
+import { Dialog } from '../ui'
 import { TextField } from '../controls'
 
 // Asks the site admin to confirm before a channel their own membership does not open is shown.

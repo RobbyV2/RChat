@@ -25,7 +25,7 @@ import {
 } from '../lib/client/share_target'
 import { Button, Select } from './controls'
 import { Stack } from './layout'
-import { Dialog, fieldCls, DialogActions } from './ui'
+import { Dialog, DialogActions } from './ui'
 import { time } from '../lib/platform/time'
 import { serverName, notAName } from '../lib/names'
 

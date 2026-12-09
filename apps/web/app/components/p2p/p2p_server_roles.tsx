@@ -55,7 +55,7 @@ import { allowListTitle, emptyAllowText, type RestrictKey } from '../../lib/chan
 import { matching, nextPage, page, PAGE } from '../../lib/paging'
 import { Row, Stack, Surface } from '../layout'
 import { RestrictionToggles } from '../settings_fields'
-import { Dialog, fieldCls, Masked } from '../ui'
+import { Dialog, Masked } from '../ui'
 import { PeerTimeoutBadge } from '../timeout_dialog'
 import { MemberAvatar } from './p2p_badge'
 import { P2pRoom } from '../../lib/place/place'

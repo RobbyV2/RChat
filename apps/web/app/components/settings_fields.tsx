@@ -9,7 +9,7 @@ import { hasBit } from '../lib/perms'
 import { ROW_INSET, type Space } from '../lib/layout'
 import { Button, SwitchRow, CheckRow, TextField, Select } from './controls'
 import { Inset, Row, RowText, Stack } from './layout'
-import { Chips, colorSwatchCls, fieldCls, smallFieldCls } from './ui'
+import { Chips, colorSwatchCls } from './ui'
 import { type Said } from '../lib/names'
 
 // Settings controls shared across the app: an on or off row, permission checks, a role's color,

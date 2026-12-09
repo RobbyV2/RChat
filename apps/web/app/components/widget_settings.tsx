@@ -18,7 +18,6 @@ import { embedCode, type WidgetMode } from '../lib/widgets'
 import { Button, CheckRow, Select, TextArea } from './controls'
 import { Loaded, More, usePages } from './loaded'
 import { Row, Stack } from './layout'
-import { fieldCls } from './ui'
 
 const Note = ({ children }: { children: React.ReactNode }) => (
   <p className="text-sm text-on-surface-variant">{children}</p>

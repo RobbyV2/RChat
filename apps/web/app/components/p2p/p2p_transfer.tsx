@@ -13,7 +13,7 @@ import { type FilesPart, type Unlocked } from '../../lib/p2p/app'
 import { ready as cryptoReady } from '../../lib/crypto/load'
 import { Cancelled, summaryText, whileSlow, type P2pSection } from '../../lib/p2p/transfer'
 import { fmtSize } from '../../lib/bytes'
-import { FieldError, fieldCls } from '../ui'
+import { FieldError } from '../ui'
 import { PassphrasePair, SlowNote, type PassPair } from '../passphrase_fields'
 import { SettingNotes } from '../settings_fields'
 
