@@ -274,7 +274,7 @@ function PollForm({
             {d.kind === 'multiple' && (
               <Row gap="sm" wrap>
                 <span className="text-sm text-on-surface">Pick from</span>
-                <TextField
+                <TextField width={16} grow={false}
                   type="number"
                   min={1}
                   max={Math.max(1, count)}
@@ -284,7 +284,7 @@ function PollForm({
                   size="sm" fill={false}
                 />
                 <span className="text-sm text-on-surface">to</span>
-                <TextField
+                <TextField width={16} grow={false}
                   type="number"
                   min={1}
                   max={Math.max(1, count)}
@@ -356,7 +356,7 @@ function PollForm({
           />
           {custom && (
             <Row gap="sm">
-              <TextField
+              <TextField width={24} grow={false}
                 type="number"
                 min={1}
                 value={amount}
@@ -367,7 +367,7 @@ function PollForm({
                 label="Deadline amount" labelShown={false}
                 size="sm" fill={false}
               />
-              <Select
+              <Select grow={false}
                 value={mult}
                 onChange={e => setMult(Number(e.target.value))}
                 label="Deadline unit" labelShown={false}

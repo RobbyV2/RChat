@@ -71,7 +71,7 @@ export function ServerStatusRow({ place, name }: { place: Place; name: NameValue
             {FORCED_ONLINE}
           </span>
         ) : (
-          <Select
+          <Select place="shrink-0"
             id={id}
             label={notAName(`Your status in ${called}`)} labelShown={false}
             value={state.choice}

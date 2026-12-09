@@ -275,14 +275,14 @@ export function SearchView({
           </Row>
         )}
         <Row gap="sm" wrap>
-          <TextField
+          <TextField width={28}
             value={from}
             onChange={e => setFrom(e.target.value)}
             placeholder="from: user"
             size="sm" fill={false} named="outside"
           />
           {channels && (
-            <Select
+            <Select muted
               value={channelId}
               onChange={e => setChannelId(e.target.value)}
               size="sm" named="outside"

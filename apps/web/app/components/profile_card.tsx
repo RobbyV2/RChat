@@ -766,7 +766,7 @@ function CardBody({
                       <p className="text-sm text-on-surface-variant">You blocked this user.</p>
                     </Surface>
                   ) : (
-                    <TextField
+                    <TextField surface="low"
                       value={text}
                       maxLength={messageMax}
                       onChange={e => setText(e.target.value)}

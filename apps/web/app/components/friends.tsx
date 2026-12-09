@@ -268,7 +268,7 @@ function FriendList({ online, add }: { online: boolean; add?: () => void }) {
   return (
     <Stack gap="sm">
       <Surface tone="plain" radius="none" pad="sm">
-        <TextField
+        <TextField grow={false}
           value={q}
           onChange={e => setQ(e.target.value)}
           placeholder="Search friends"

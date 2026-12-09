@@ -46,7 +46,7 @@ export function RelayPicker({
       <label htmlFor={id} className="shrink-0 text-sm text-on-surface-variant">
         {label}
       </label>
-      <Select
+      <Select surface="high"
         id={id}
         value={value}
         onChange={e => onChange(e.target.value)}

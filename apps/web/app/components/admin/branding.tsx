@@ -275,13 +275,13 @@ function LinksControl() {
       {list.length === 0 && <p className={lineCls}>No links.</p>}
       {list.map((link, i) => (
         <Pair key={i}>
-          <TextField
+          <TextField basis={28}
             value={link.label}
             onChange={e => edit(i, { label: e.target.value })}
             placeholder="Label"
             label="Link label" labelShown={false}
           />
-          <TextField
+          <TextField basis={48}
             value={link.url}
             onChange={e => edit(i, { url: e.target.value })}
             placeholder="https://"

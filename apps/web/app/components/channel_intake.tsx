@@ -109,7 +109,7 @@ function IntakeFields({
         <label htmlFor={id} className="text-sm">
           Maximum followed channels
         </label>
-        <TextField
+        <TextField width={24}
           id={id}
           type="number"
           min={0}

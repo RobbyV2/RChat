@@ -263,6 +263,98 @@ export const fieldCodeLook = 'resize-none font-mono text-xs break-all md:text-xs
 export type FieldSize = 'sm' | 'md'
 export const fieldSizeLook = (size: FieldSize) =>
   size === 'sm' ? fieldSmallShapeLook : fieldShapeLook
+
+const FIELD_WIDTH = { 16: 'w-16', 20: 'w-20', 24: 'w-24', 28: 'w-28', 40: 'w-40' } as const
+const FIELD_MAX = {
+  24: 'max-w-24',
+  28: 'max-w-28',
+  32: 'max-w-32',
+  36: 'max-w-36',
+  40: 'max-w-40',
+  48: 'max-w-48',
+  56: 'max-w-56',
+  60: 'max-w-60',
+  72: 'max-w-72',
+  80: 'max-w-80',
+  96: 'max-w-96',
+} as const
+const FIELD_MIN = { 32: 'min-w-32', 36: 'min-w-36', 40: 'min-w-40', 48: 'min-w-48' } as const
+const FIELD_BASIS = { 28: 'basis-28', 48: 'basis-48' } as const
+const FIELD_SURFACE = {
+  high: 'bg-surface-container-high',
+  low: 'bg-surface-container-low',
+} as const
+const FIELD_TEXT = { xs: 'text-xs md:text-xs', base: 'md:text-base' } as const
+
+// How a field, a select or a text area looks and how wide it is. Widths are steps of the spacing
+// scale.
+export interface FieldShape {
+  // `sm` is the small field of a toolbar line.
+  size?: FieldSize
+  // What it holds is wrong: its edge takes the error color.
+  wrong?: boolean
+  // Takes the width of its place.
+  fill?: boolean
+  // In a row: takes the room left (true) or only its own width (false).
+  grow?: boolean
+  // Never narrower than what it shows (a select beside its label).
+  fit?: boolean
+  width?: keyof typeof FIELD_WIDTH
+  maxWidth?: keyof typeof FIELD_MAX
+  minWidth?: keyof typeof FIELD_MIN
+  basis?: keyof typeof FIELD_BASIS
+  // The surface it is filled with, where the page behind it is another.
+  surface?: keyof typeof FIELD_SURFACE
+  // The code face, for a key, an address or a code.
+  mono?: boolean
+  textSize?: keyof typeof FIELD_TEXT
+  // What it holds reads as secondary text.
+  muted?: boolean
+  // Inside a heading set in capitals: its own text keeps its case.
+  plainCase?: boolean
+}
+
+export const FIELD_SHAPE_KEYS = [
+  'size',
+  'wrong',
+  'fill',
+  'grow',
+  'fit',
+  'width',
+  'maxWidth',
+  'minWidth',
+  'basis',
+  'surface',
+  'mono',
+  'textSize',
+  'muted',
+  'plainCase',
+] as const satisfies readonly (keyof FieldShape)[]
+
+export const fieldClassOf = (shape: FieldShape, fillByDefault: boolean) => {
+  const { size = 'md', wrong = false, fill = fillByDefault, grow, fit = false } = shape
+  const base = fieldSizeLook(size)
+    .split(' ')
+    .filter(w => !(grow === false && w === 'flex-1') && !(fit && w === 'min-w-0'))
+  const more = [
+    fieldEdge(wrong),
+    shape.muted ? 'text-on-surface-variant' : 'text-on-surface',
+    'disabled:opacity-60',
+    fill && 'w-full',
+    grow === true && size === 'sm' && 'min-w-0 flex-1',
+    grow === false && 'flex-none',
+    fit && 'w-auto min-w-fit',
+    shape.width !== undefined && FIELD_WIDTH[shape.width],
+    shape.maxWidth !== undefined && FIELD_MAX[shape.maxWidth],
+    shape.minWidth !== undefined && FIELD_MIN[shape.minWidth],
+    shape.basis !== undefined && FIELD_BASIS[shape.basis],
+    shape.surface && FIELD_SURFACE[shape.surface],
+    shape.mono && 'font-mono',
+    shape.textSize && FIELD_TEXT[shape.textSize],
+    shape.plainCase && 'tracking-normal normal-case',
+  ]
+  return [...base, ...more.filter(w => typeof w === 'string')].join(' ')
+}
 // The label above a field.
 export const fieldLabelLook = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
 

@@ -31,8 +31,8 @@ import {
   choiceInputLook,
   choiceRowLook,
   fieldCodeLook,
-  fieldEdge,
-  fieldSizeLook,
+  FIELD_SHAPE_KEYS,
+  fieldClassOf,
   fieldLabelLook,
   coverLook,
   inputChipLook,
@@ -83,7 +83,7 @@ import {
   type MediaShape,
   type PressableShape,
   type Place,
-  type FieldSize,
+  type FieldShape,
   type RowTone,
   type RowVariant,
   type SideRowTone,
@@ -1218,7 +1218,7 @@ export function CheckRow<const S extends string = never>({
   return <ChoiceRow {...rest} kind="checkbox" onPick={onChange} />
 }
 
-type Plain<T> = Omit<T, 'className' | 'style' | 'size'>
+type Plain<T> = Omit<T, 'className' | 'style' | 'size' | 'width'>
 type NativeField = Plain<InputHTMLAttributes<HTMLInputElement>>
 type NativeSelect = Plain<SelectHTMLAttributes<HTMLSelectElement>>
 type NativeArea = Plain<TextareaHTMLAttributes<HTMLTextAreaElement>>
@@ -1229,17 +1229,23 @@ type FieldName<L extends string> =
   | { label: Said<L>; labelShown?: boolean; named?: undefined }
   | { label?: undefined; labelShown?: undefined; named: 'outside' }
 
-type FieldProps<L extends string> = FieldName<L> & {
-  // What it holds is wrong: its edge takes the error color.
-  wrong?: boolean
-  // `sm` is the small field of a toolbar line.
-  size?: FieldSize
-  // Takes the width of its place.
-  fill?: boolean
-}
+type FieldProps<L extends string, S extends string> = FieldName<L> & FieldShape & Placed<S>
 
-const fieldClass = (size: FieldSize, wrong: boolean, fill: boolean) =>
-  `${fieldSizeLook(size)} ${fieldEdge(wrong)} text-on-surface${fill ? ' w-full' : ''}`
+// A field's own props apart from the native ones: its class and what is left for the element.
+function fieldParts<P extends FieldShape & { place?: string }>(props: P, fillByDefault: boolean) {
+  const shape: Record<string, unknown> = {}
+  const rest: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(props)) {
+    if ((FIELD_SHAPE_KEYS as readonly string[]).includes(key)) shape[key] = value
+    else if (key !== 'place') rest[key] = value
+  }
+  const look = fieldClassOf(shape as FieldShape, fillByDefault)
+  return {
+    className: props.place ? `${look} ${props.place}` : look,
+    wrong: props.wrong === true,
+    rest: rest as Omit<P, keyof FieldShape | 'place'>,
+  }
+}
 
 function Labelled({
   label,
@@ -1260,16 +1266,14 @@ function Labelled({
 }
 
 // A one-line text field.
-export function TextField<const L extends string = never>({
+export function TextField<const L extends string = never, const S extends string = never>({
   label,
   labelShown = true,
   named,
-  wrong = false,
-  size = 'md',
-  fill = true,
   ref,
-  ...rest
-}: NativeField & FieldProps<L> & { ref?: Ref<HTMLInputElement> }) {
+  ...props
+}: NativeField & FieldProps<L, S> & { ref?: Ref<HTMLInputElement> }) {
+  const { className, wrong, rest } = fieldParts(props, true)
   return (
     <Labelled label={label} shown={named === undefined && labelShown}>
       <input
@@ -1277,7 +1281,7 @@ export function TextField<const L extends string = never>({
         ref={ref}
         aria-label={labelShown ? undefined : label}
         aria-invalid={wrong || undefined}
-        className={fieldClass(size, wrong, fill)}
+        className={className}
       />
     </Labelled>
   )
@@ -1285,17 +1289,23 @@ export function TextField<const L extends string = never>({
 
 // A text field of several lines. `code` holds a code to copy or paste whole: fixed size, in the
 // code face, breaking anywhere.
-export function TextArea<const L extends string = never>({
+export function TextArea<const L extends string = never, const S extends string = never>({
   label,
   labelShown = true,
   named,
-  wrong = false,
-  size = 'md',
-  fill = true,
   code = false,
+  resize,
   ref,
-  ...rest
-}: NativeArea & FieldProps<L> & { code?: boolean; ref?: Ref<HTMLTextAreaElement> }) {
+  ...props
+}: NativeArea &
+  FieldProps<L, S> & {
+    code?: boolean
+    // Whether the person can drag its size: not at all, or its height.
+    resize?: 'none' | 'y'
+    ref?: Ref<HTMLTextAreaElement>
+  }) {
+  const { className, wrong, rest } = fieldParts(props, true)
+  const sized = resize === 'none' ? ' resize-none' : resize === 'y' ? ' resize-y' : ''
   return (
     <Labelled label={label} shown={named === undefined && labelShown}>
       <textarea
@@ -1303,24 +1313,22 @@ export function TextArea<const L extends string = never>({
         ref={ref}
         aria-label={labelShown ? undefined : label}
         aria-invalid={wrong || undefined}
-        className={`${fieldClass(size, wrong, fill)}${code ? ` ${fieldCodeLook}` : ''}`}
+        className={`${className}${sized}${code ? ` ${fieldCodeLook}` : ''}`}
       />
     </Labelled>
   )
 }
 
 // A choice of one among its `<option>` children.
-export function Select<const L extends string = never>({
+export function Select<const L extends string = never, const S extends string = never>({
   label,
   labelShown = true,
   named,
-  wrong = false,
-  size = 'md',
-  fill = false,
   ref,
   children,
-  ...rest
-}: NativeSelect & FieldProps<L> & { ref?: Ref<HTMLSelectElement>; children: ReactNode }) {
+  ...props
+}: NativeSelect & FieldProps<L, S> & { ref?: Ref<HTMLSelectElement>; children: ReactNode }) {
+  const { className, wrong, rest } = fieldParts(props, false)
   return (
     <Labelled label={label} shown={named === undefined && labelShown}>
       <select
@@ -1328,7 +1336,7 @@ export function Select<const L extends string = never>({
         ref={ref}
         aria-label={labelShown ? undefined : label}
         aria-invalid={wrong || undefined}
-        className={`${fieldClass(size, wrong, fill)} cursor-pointer`}
+        className={`${className} cursor-pointer`}
       >
         {children}
       </select>

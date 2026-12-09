@@ -108,7 +108,7 @@ export function VerifyPanels({
             Paste a code only if it reached you in person or over a channel you trust.
           </p>
           <Row gap="sm" align="stretch">
-            <TextField
+            <TextField mono textSize="xs"
               value={paste}
               onChange={e => setPaste(e.target.value)}
               placeholder={pastePlaceholder}

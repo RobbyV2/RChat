@@ -144,7 +144,7 @@ function ExpiryFields({ expiry, first }: { expiry: PlaceFileExpiry; first: FileE
           <label htmlFor={amountId} className="sr-only">
             Time
           </label>
-          <TextField
+          <TextField maxWidth={24} grow={false}
             id={amountId}
             type="number"
             inputMode="numeric"

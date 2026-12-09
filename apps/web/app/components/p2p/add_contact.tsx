@@ -157,7 +157,7 @@ function AddContactDialogBody({
               {card && (
                 <>
                   <Preview card={card} />
-                  <TextArea
+                  <TextArea resize="none"
                     value={intro}
                     maxLength={p2p.limits().contacts.introMax}
                     onChange={e => setIntro(e.target.value)}

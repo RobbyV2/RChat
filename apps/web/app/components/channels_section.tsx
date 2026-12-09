@@ -177,7 +177,7 @@ function ParticipantLimit({
         <label htmlFor={id} className="text-sm">
           Participant limit
         </label>
-        <TextField
+        <TextField width={24}
           id={id}
           type="number"
           inputMode="numeric"
@@ -397,7 +397,7 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
           <option value="text">Text</option>
           <option value="voice">Voice</option>
         </Select>
-        <TextField
+        <TextField minWidth={40}
           value={fresh}
           maxLength={state.nameMax}
           onChange={e => setFresh(e.target.value)}
@@ -417,7 +417,7 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
         </Button>
       </Row>
       <Row gap="sm" wrap>
-        <TextField
+        <TextField minWidth={40}
           value={category}
           maxLength={state.nameMax}
           onChange={e => setCategory(e.target.value)}

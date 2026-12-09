@@ -76,7 +76,7 @@ export function AuditFilterBar({
     <Grid cols={2} gap="sm">
       <label className="col-span-2 sm:col-span-1">
         <span className="sr-only">Action type</span>
-        <Select
+        <Select surface="high"
           value={value.group}
           onChange={e => set({ group: e.target.value as AuditGroup | '' })}
           title="Action type"
@@ -92,7 +92,7 @@ export function AuditFilterBar({
       </label>
       <ActorField server={server} value={value.actor} onChange={actor => set({ actor })} />
       {automations}
-      <TextField
+      <TextField place="col-span-2"
         type="search"
         value={targetText}
         onChange={e => setTargetText(e.target.value)}

@@ -159,7 +159,7 @@ function Editor({
       </Stack>
       <Stack gap="sm">
         <p className={sectionCls}>Before they are let in</p>
-        <Select
+        <Select maxWidth={80}
           label="What new members see before they are let in" labelShown={false}
           value={draft.pending_view ?? 'read_only'}
           disabled={locked}
@@ -198,7 +198,7 @@ function Editor({
           {!p2p && (
             <Stack as="label" gap="2xs" text="sm">
               Account age (minutes)
-              <TextField
+              <TextField maxWidth={40}
                 type="number"
                 min={0}
                 named="outside"
@@ -214,7 +214,7 @@ function Editor({
           )}
           <Stack as="label" gap="2xs" text="sm">
             Time in the server (minutes)
-            <TextField
+            <TextField maxWidth={40}
               type="number"
               min={0}
               named="outside"
@@ -250,7 +250,7 @@ function Editor({
             Members without this role wait. The devices of members who give roles let people in.
           </p>
           <Row gap="sm" wrap>
-            <Select
+            <Select maxWidth={60}
               label="Member role" labelShown={false}
               value={typeof draft.member_role === 'string' ? draft.member_role : ''}
               disabled={locked}
@@ -355,7 +355,7 @@ function Editor({
               />
             </Row>
             <Row gap="md" wrap>
-              <Select
+              <Select minWidth={36} maxWidth={48}
                 label="Answers" labelShown={false}
                 value={q.kind ?? 'single'}
                 disabled={locked}
@@ -364,7 +364,7 @@ function Editor({
                 <option value="single">One answer</option>
                 <option value="multiple">Several answers</option>
               </Select>
-              <Select
+              <Select minWidth={36} maxWidth={48}
                 label="Asked" labelShown={false}
                 value={q.when ?? 'before'}
                 disabled={locked}
@@ -389,7 +389,7 @@ function Editor({
                   disabled={locked}
                   onChange={e => setChoice(i, k, { label: e.target.value })}
                 />
-                <Select
+                <Select minWidth={36} maxWidth={48}
                   label="Role it gives" labelShown={false}
                   value={o.roles?.[0] === undefined ? '' : String(o.roles[0])}
                   disabled={locked}

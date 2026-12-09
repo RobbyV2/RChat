@@ -269,7 +269,7 @@ function WidgetForm({
         <>
           <label className="block text-sm">
             Embed code
-            <TextArea
+            <TextArea mono textSize="xs"
               label="Embed code" labelShown={false}
               rows={3}
               readOnly

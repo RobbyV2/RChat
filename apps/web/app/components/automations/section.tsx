@@ -310,7 +310,7 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
       </Stack>
       {state.automations.length > 0 && (
         <Stack gap="sm">
-          <TextField
+          <TextField maxWidth={72}
             label="Search automations" labelShown={false}
             placeholder="Search"
             value={query}

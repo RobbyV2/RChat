@@ -28,7 +28,7 @@ export function DangerSection() {
             if (Number.isInteger(n) && n > 0) void adminDeleteMessage(n).then(() => setId(''))
           }}
         >
-          <TextField
+          <TextField minWidth={32}
             value={id}
             onChange={e => setId(e.target.value)}
             inputMode="numeric"

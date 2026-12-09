@@ -112,7 +112,7 @@ function FieldRows({
             placeholder="Name"
             onChange={e => set(i, { name: e.target.value })}
           />
-          <TextArea
+          <TextArea resize="y"
             value={f.value}
             rows={2}
             maxLength={FIELD_VALUE_MAX * 2}
@@ -231,7 +231,7 @@ export function EmbedBuilderDialog({
             />
             <Stack as="label" gap="xs" htmlFor={descId}>
               <span className="text-sm text-on-surface">Description</span>
-              <TextArea
+              <TextArea resize="y"
                 id={descId}
                 value={d.description}
                 rows={4}

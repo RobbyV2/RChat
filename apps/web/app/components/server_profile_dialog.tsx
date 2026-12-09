@@ -605,7 +605,7 @@ export function ProfileReset({
           <label className="block text-xs font-medium tracking-wide text-on-surface-variant uppercase">
             <Stack as="span" gap="xs">
               Reason
-              <TextField
+              <TextField plainCase
                 value={reason}
                 maxLength={REASON_MAX}
                 onChange={e => setReason(e.target.value)}

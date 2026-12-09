@@ -354,7 +354,7 @@ export function SlowmodeField({
             else apply(n)
           }}
         >
-          <TextField
+          <TextField width={20}
             value={text}
             onChange={e => setText(e.target.value)}
             inputMode="numeric"

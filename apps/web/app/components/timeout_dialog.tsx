@@ -210,7 +210,7 @@ export function TimeoutDialog({
         {preset === null && (
           <Stack gap="xs">
             <Row gap="sm">
-              <TextField
+              <TextField width={24}
                 type="number"
                 min={1}
                 autoFocus
@@ -219,7 +219,7 @@ export function TimeoutDialog({
                 label="Custom duration" labelShown={false}
                 placeholder="Amount"
               />
-              <Select
+              <Select grow={false}
                 value={mult}
                 onChange={e => setMult(Number(e.target.value))}
                 label="Unit" labelShown={false}

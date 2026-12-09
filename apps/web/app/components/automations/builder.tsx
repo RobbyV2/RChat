@@ -79,7 +79,7 @@ function AddPick({
   onPick: (spec: Spec, fit: Fit) => void
 }) {
   return (
-    <Select
+    <Select maxWidth={72}
       label={notAName(label)} labelShown={false}
       value=""
       disabled={disabled || offers.length === 0}
@@ -166,7 +166,7 @@ function TryPanel({
       <Row gap="md" wrap>
         <Stack as="label" gap="2xs" text="sm">
           Who
-          <TextField
+          <TextField maxWidth={48}
             label="Who" labelShown={false}
             placeholder="You"
             value={sample.member}
@@ -175,7 +175,7 @@ function TryPanel({
         </Stack>
         <Stack as="label" gap="2xs" text="sm">
           Where
-          <Select
+          <Select maxWidth={56}
             label="Where" labelShown={false}
             value={channel ?? ''}
             onChange={e => set({ channel: e.target.value || null })}
@@ -190,7 +190,7 @@ function TryPanel({
         {(kind === 'role_added' || kind === 'role_removed') && (
           <Stack as="label" gap="2xs" text="sm">
             Role
-            <Select
+            <Select maxWidth={56}
               label="Role" labelShown={false}
               value={sample.role ?? ''}
               onChange={e => set({ role: e.target.value || null })}
@@ -206,7 +206,7 @@ function TryPanel({
         {(kind === 'reaction_added' || kind === 'reaction_removed') && (
           <Stack as="label" gap="2xs" text="sm">
             Emoji
-            <TextField
+            <TextField maxWidth={24}
               label="Emoji" labelShown={false}
               value={sample.emoji}
               onChange={e => set({ emoji: e.target.value })}
@@ -446,7 +446,7 @@ export function AutomationBuilder({
       <Row gap="md" wrap>
         <Stack as="label" gap="2xs" text="sm">
           Name
-          <TextField
+          <TextField maxWidth={72}
             label="Name" labelShown={false}
             value={typeof draft.name === 'string' ? draft.name : ''}
             disabled={!editable}
@@ -456,7 +456,7 @@ export function AutomationBuilder({
         {timed && (
           <Stack as="label" gap="2xs" text="sm">
             Time zone
-            <TextField
+            <TextField maxWidth={56}
               label="Time zone" labelShown={false}
               value={typeof draft.tz === 'string' ? draft.tz : 'UTC'}
               disabled={!editable}
@@ -467,7 +467,7 @@ export function AutomationBuilder({
       </Row>
       <Problems list={partProblems('')} />
       <Card title="When">
-        <Select
+        <Select maxWidth={72}
           label="Trigger" labelShown={false}
           value={String(trigger.type ?? '')}
           disabled={!editable}

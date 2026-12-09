@@ -559,7 +559,7 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
         <label className="min-w-40 flex-1">
           <Stack as="span" gap="2xs">
             <span className="text-xs text-on-surface-variant">Expires after</span>
-            <Select
+            <Select surface="high"
               label="Expires after" labelShown={false}
               value={expiry}
               onChange={e => setExpiry(Number(e.target.value))}
@@ -598,7 +598,7 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
                 Config link
               </span>
             ) : (
-              <TextField
+              <TextField mono textSize="xs"
                 readOnly
                 value={shownUrl}
                 label="Config link" labelShown={false}

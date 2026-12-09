@@ -64,7 +64,7 @@ function DayRange({
         <label htmlFor={`${id}f`} className="text-xs text-on-surface-variant">
           From
         </label>
-        <TextField
+        <TextField maxWidth={40} grow={false}
           id={`${id}f`}
           type="date"
           value={after === null ? '' : dayOf(after)}
@@ -74,7 +74,7 @@ function DayRange({
         <label htmlFor={`${id}t`} className="text-xs text-on-surface-variant">
           To
         </label>
-        <TextField
+        <TextField maxWidth={40} grow={false}
           id={`${id}t`}
           type="date"
           value={before === null ? '' : lastDay(before)}
@@ -103,7 +103,7 @@ export function MemberFilterBar({
   return (
     <Stack data-member-filters gap="sm">
       <Row gap="sm" wrap>
-        <TextField
+        <TextField minWidth={40}
           type="search"
           value={value.q}
           onChange={e => onChange({ ...value, q: e.target.value })}
@@ -193,7 +193,7 @@ export function MemberFilterBar({
           {choices.via && choices.via.length > 0 && (
             <Stack as="label" gap="2xs">
               <span className={label}>Joined with</span>
-              <Select
+              <Select place="max-w-full"
                 value={value.via ?? ''}
                 onChange={e => onChange({ ...value, via: e.target.value || null })}
                 size="sm" fill named="outside"

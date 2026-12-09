@@ -265,7 +265,7 @@ function AutoSelect({
       <label htmlFor={id} className="text-sm">
         {label}
       </label>
-      <Select
+      <Select fit surface="high"
         id={id}
         value={value}
         onChange={e => onChange(Number(e.target.value))}

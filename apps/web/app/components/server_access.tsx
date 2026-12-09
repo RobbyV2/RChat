@@ -457,7 +457,7 @@ function NewPasswordDialog({
           </Stack>
           <Stack as="label" gap="2xs">
             <span className="text-xs text-on-surface-variant">Expires after</span>
-            <Select
+            <Select surface="high"
               value={expiry}
               onChange={e => setExpiry(e.target.value as ExpiryChoice)}
               fill named="outside"
@@ -483,7 +483,7 @@ function NewPasswordDialog({
           )}
           <Stack as="label" gap="2xs">
             <span className="text-xs text-on-surface-variant">Max uses</span>
-            <Select
+            <Select surface="high"
               value={uses}
               onChange={e => setUses(e.target.value as UsesChoice)}
               fill named="outside"

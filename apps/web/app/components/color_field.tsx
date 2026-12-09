@@ -69,7 +69,7 @@ export function ColorField({
         <label htmlFor={hexId} className="sr-only">
           {label} hex code
         </label>
-        <TextField
+        <TextField width={24}
           id={hexId}
           value={text}
           maxLength={7}

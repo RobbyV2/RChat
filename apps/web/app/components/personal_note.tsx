@@ -39,7 +39,7 @@ export function PersonalNote({ person, peer = false }: { person: string; peer?: 
   return (
     <Stack as="label" gap="2xs" data-personal-note>
       <span className="text-xs font-medium text-on-surface-variant">Personal note</span>
-      <TextArea
+      <TextArea resize="none"
         label="Personal note" labelShown={false}
         placeholder="Add a private note"
         rows={2}
