@@ -6,7 +6,7 @@ import { useStore } from '../lib/store'
 import { RISK_TEXT, linkRisks, siteOf, webLink } from '../lib/link_safety'
 import { Button, CheckRow } from './controls'
 import { FirstLine, Row, Stack, Surface } from './layout'
-import { Dialog } from './ui'
+import { Dialog, DialogActions } from './ui'
 
 // The warning before a link from a message opens another site.
 export default function ExternalLinkDialog() {
@@ -85,15 +85,12 @@ function ExternalLinkBody({ href, label }: { href: string; label: string | null 
             }
           />
         )}
-        <Row gap="sm" justify="end" wrap>
-          <Button size="md" autoFocus onClick={closeDialog}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={closeDialog} size="md" wrap focus>
           <Button variant="filled" size="md" onClick={visit}>
             Visit site
             <ArrowRight size={16} aria-hidden />
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

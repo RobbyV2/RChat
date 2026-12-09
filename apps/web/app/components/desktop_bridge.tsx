@@ -11,7 +11,7 @@ import { desktopInfo, listen, shell, watchMenuSections } from '../lib/platform/d
 import { updates } from '../lib/platform/update_feed'
 import { watchConfigFile } from '../lib/platform/desktop_files'
 import { Button } from './controls'
-import { Row, Stack } from './layout'
+import { Stack } from './layout'
 import { Dialog } from './ui'
 
 interface Ask {
@@ -180,14 +180,11 @@ export default function DesktopBridge() {
         <p className="text-sm text-on-surface-variant">
           Open <span className="font-medium break-all text-on-surface">{ask.host}</span>?
         </p>
-        <Row gap="sm" justify="end">
-          <Button size="md" autoFocus onClick={() => ask.answer(false)}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={() => ask.answer(false)} size="md" focus>
           <Button variant="filled" size="md" onClick={() => ask.answer(true)}>
             Open
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

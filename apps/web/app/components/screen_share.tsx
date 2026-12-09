@@ -188,14 +188,11 @@ export function CallShareSetup() {
           value={options.preview}
           onChange={on => change({ preview: on })}
         />
-        <Row gap="sm" justify="end" wrap>
-          <Button variant="text" onClick={onClose}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={onClose} wrap>
           <Button variant="filled" icon={ScreenShare} data-share-start onClick={onShare}>
             {onDevice ? 'Share' : 'Choose what to share'}
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

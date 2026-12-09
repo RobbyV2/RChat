@@ -18,7 +18,7 @@ import { Row, Stack } from '../layout'
 import { MarkdownMessage } from '../markdown_message'
 import { PollCard } from '../poll_card'
 import { SealedFile } from './sealed_file'
-import { Dialog } from '../ui'
+import { Dialog, DialogActions } from '../ui'
 
 export const ALWAYS_ENCRYPTED = 'Always end-to-end encrypted'
 
@@ -195,8 +195,7 @@ export function IntroDialog() {
           )}
         </Stack>
         <CheckRow checked={again} onChange={setAgain} label="Don't show again" />
-        <Row gap="sm" justify="end" wrap>
-          <Button onClick={cancel}>Cancel</Button>
+        <DialogActions onCancel={cancel} wrap>
           <Button
             variant="filled"
             size="md"
@@ -208,7 +207,7 @@ export function IntroDialog() {
           >
             Send encrypted
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

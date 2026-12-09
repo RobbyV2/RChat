@@ -44,6 +44,7 @@ import { useInstanceLabel } from './instance_badge'
 import { TO_SCREEN } from '../lib/secret'
 import { time } from '../lib/platform/time'
 import { consoleFieldLook } from '../lib/controls'
+import { DialogActions } from './ui'
 
 const METHOD_CLS = {
   GET: 'bg-secondary-container text-on-secondary-container',
@@ -582,10 +583,7 @@ export function ApiConsole({
                     : 'This changes something on the server.'}{' '}
                   Send it?
                 </p>
-                <Row gap="sm" justify="end">
-                  <Button size="md" onClick={() => setPending(null)}>
-                    Cancel
-                  </Button>
+                <DialogActions onCancel={() => setPending(null)} size="md">
                   <Button
                     variant={danger ? 'filled-danger' : 'filled'}
                     size="md"
@@ -594,7 +592,7 @@ export function ApiConsole({
                   >
                     Send {op.method}
                   </Button>
-                </Row>
+                </DialogActions>
               </Surface>
             </div>
           ) : (

@@ -136,23 +136,33 @@ export function Note({ children }: { children: ReactNode }) {
 }
 
 // The buttons that end a dialog: Cancel, then what confirms it (`children`). While the dialog's
-// work runs, Cancel stops it where it can be stopped (`onStop`) and waits otherwise.
+// work runs, Cancel stops it where it can be stopped (`onStop`) and waits otherwise. `focus`
+// starts the keyboard on Cancel, for a dialog whose other answer is not the safe one.
 export function DialogActions({
   onCancel,
   onStop,
   busy = false,
   size = 'sm',
+  wrap = false,
+  focus = false,
   children,
 }: {
   onCancel: () => void
   onStop?: () => void
   busy?: boolean
   size?: 'sm' | 'md'
+  wrap?: boolean
+  focus?: boolean
   children: ReactNode
 }) {
   return (
-    <Row gap="sm" justify="end">
-      <Button size={size} onClick={busy && onStop ? onStop : onCancel} disabled={busy && !onStop}>
+    <Row gap="sm" justify="end" wrap={wrap}>
+      <Button
+        size={size}
+        autoFocus={focus}
+        onClick={busy && onStop ? onStop : onCancel}
+        disabled={busy && !onStop}
+      >
         Cancel
       </Button>
       {children}

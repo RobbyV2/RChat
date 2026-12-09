@@ -49,7 +49,7 @@ import { ProfilesModeField } from './server_profile_dialog'
 import { useShownMembers } from './shown_user'
 import { Row, Stack, Surface, Inset } from './layout'
 import { serverCalled } from '../lib/names'
-import { Dialog, FieldError, Sentinel, sectionCls, useOwnServer } from './ui'
+import { Dialog, FieldError, Sentinel, sectionCls, useOwnServer, DialogActions } from './ui'
 import { LabelText } from './instance_badge'
 import { ServerSettingsPage } from './server_settings_page'
 import { HostedServer } from '../lib/place/place'
@@ -372,10 +372,7 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
             />
           </Stack>
         )}
-        <Row gap="sm" justify="end">
-          <Button autoFocus onClick={onClose}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={onClose} focus>
           <Button
             variant={danger ? 'filled-danger' : 'filled'}
             size="md"
@@ -389,7 +386,7 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
           >
             {confirm}
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

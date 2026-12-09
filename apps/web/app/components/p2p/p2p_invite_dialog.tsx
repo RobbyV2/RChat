@@ -229,10 +229,7 @@ function ServerNewDialogBody({
                 </p>
               )}
               <FieldError message={error} />
-              <Row gap="sm" justify="end">
-                <Button size="md" onClick={routed?.close ?? p2p.closeDialog}>
-                  Cancel
-                </Button>
+              <DialogActions onCancel={routed?.close ?? p2p.closeDialog} size="md">
                 <Button
                   variant="filled"
                   size="md"
@@ -241,7 +238,7 @@ function ServerNewDialogBody({
                 >
                   Create
                 </Button>
-              </Row>
+              </DialogActions>
             </Stack>
           ) : (
             <Stack gap="md">
@@ -307,10 +304,7 @@ function ServerNewDialogBody({
               </p>
               <p className="text-xs text-on-surface-variant">{IP_NOTE}</p>
               <FieldError message={error} />
-              <Row gap="sm" justify="end">
-                <Button size="md" onClick={routed?.close ?? p2p.closeDialog}>
-                  Cancel
-                </Button>
+              <DialogActions onCancel={routed?.close ?? p2p.closeDialog} size="md">
                 <Button
                   variant="filled"
                   size="md"
@@ -319,7 +313,7 @@ function ServerNewDialogBody({
                 >
                   {busy ? 'Joining…' : 'Join'}
                 </Button>
-              </Row>
+              </DialogActions>
             </Stack>
           )}
         </Stack>

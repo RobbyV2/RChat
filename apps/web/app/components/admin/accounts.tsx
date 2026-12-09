@@ -355,14 +355,11 @@ export function CreateAccountDialog() {
         </Stack>
         <p className="text-sm text-on-surface-variant">{changeLine(mode)}</p>
         <FieldError message={refused} />
-        <Row gap="sm" wrap justify="end">
-          <Button size="md" onClick={closeDialog}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={closeDialog} size="md" wrap>
           <Button type="submit" variant="filled" size="md" disabled={busy || !passwords}>
             Create account
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )
@@ -395,10 +392,7 @@ export function TempPasswordDialog({ username }: { username: string }) {
           </p>
           <FieldError message={refused} />
         </Stack>
-        <Row gap="sm" wrap justify="end">
-          <Button size="md" onClick={closeDialog}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={closeDialog} size="md" wrap>
           <Button
             variant="filled-danger"
             size="md"
@@ -414,7 +408,7 @@ export function TempPasswordDialog({ username }: { username: string }) {
           >
             New password
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )
@@ -454,14 +448,11 @@ export function AddToServerDialog({ username }: { username: string }) {
         </p>
         <ServerEntries servers={servers} onChange={next => setServers(next.slice(-1))} />
         <FieldError message={refused} />
-        <Row gap="sm" wrap justify="end">
-          <Button size="md" onClick={closeDialog}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={closeDialog} size="md" wrap>
           <Button type="submit" variant="filled" size="md" disabled={busy || !entry}>
             Add
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )
