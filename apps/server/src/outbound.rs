@@ -7,7 +7,8 @@ use serde::Serialize;
 
 use crate::secret::Secret;
 
-/// A client for requests leaving the instance. Its `reqwest` client is never handed out.
+/// A client for requests leaving the instance. Its `reqwest` client is never handed out, and
+/// only `net_guard` makes one: pinned to checked addresses, or for an endpoint the operator set.
 #[derive(Clone)]
 pub struct Outbound(reqwest::Client);
 
@@ -34,8 +35,11 @@ impl Value<'_> {
 }
 
 impl Outbound {
-    /// The client `builder` makes.
-    pub fn build(builder: reqwest::ClientBuilder) -> reqwest::Result<Outbound> {
+    /// The client `builder` makes, for the address guard: only it holds a `Vetted`.
+    pub fn build(
+        builder: reqwest::ClientBuilder,
+        _: &crate::net_guard::Vetted,
+    ) -> reqwest::Result<Outbound> {
         builder.build().map(Outbound)
     }
 

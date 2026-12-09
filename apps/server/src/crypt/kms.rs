@@ -185,13 +185,7 @@ fn bound(purpose: Purpose, generation: i64, id: &str, dek: &[u8]) -> Zeroizing<V
 
 impl Kms {
     pub fn new(config: KmsConfig) -> anyhow::Result<Kms> {
-        let http = crate::outbound::Outbound::build(
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .no_proxy()
-                .connect_timeout(CONNECT)
-                .timeout(TIMEOUT),
-        )?;
+        let http = crate::net_guard::operator_client(TIMEOUT, Some(CONNECT))?;
         Ok(Kms {
             id: format!("{PREFIX}{}", config.key),
             config,

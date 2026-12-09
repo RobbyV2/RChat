@@ -162,6 +162,17 @@ impl Policy {
         }
     }
 
+    /// Key sets of other instances: https on any port, public addresses only.
+    pub fn issuers() -> Policy {
+        Policy {
+            http: Http::Never,
+            web_ports_only: false,
+            allowed: Vec::new(),
+            own: Vec::new(),
+            own_hosts: Vec::new(),
+        }
+    }
+
     fn allowed_host(&self, host: &str, port: u16) -> bool {
         self.allowed.iter().any(|a| a.matches(host, port))
     }
@@ -280,6 +291,49 @@ async fn lookup(domain: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
     Ok(tokio::net::lookup_host((domain, port)).await?.collect())
 }
 
+/// The guard's decision that a client reaches only what it may. Only this module makes one.
+pub struct Vetted(());
+
+/// A client for an endpoint the operator configured (the key service, an identity provider),
+/// which may sit on a private address: it follows no redirects and uses no proxy.
+pub fn operator_client(
+    timeout: Duration,
+    connect: Option<Duration>,
+) -> reqwest::Result<crate::outbound::Outbound> {
+    let builder = reqwest::Client::builder()
+        .redirect(Redirects::none())
+        .no_proxy()
+        .timeout(timeout);
+    let builder = match connect {
+        Some(connect) => builder.connect_timeout(connect),
+        None => builder,
+    };
+    crate::outbound::Outbound::build(builder, &Vetted(()))
+}
+
+/// Resolves `url` once and pins it without an address check, for a setup whose other
+/// instances are local by its operator's choice.
+pub async fn pin_local(url: &Url) -> Result<Checked, Refusal> {
+    let port = url.port_or_known_default().ok_or(Refusal::Port)?;
+    match url.host() {
+        Some(Host::Domain(domain)) => {
+            let addrs = lookup(domain, port).await.map_err(|_| Refusal::Lookup)?;
+            match addrs.is_empty() {
+                true => Err(Refusal::Address),
+                false => Ok(Checked {
+                    domain: Some(domain.to_string()),
+                    addrs,
+                }),
+            }
+        }
+        Some(Host::Ipv4(_)) | Some(Host::Ipv6(_)) => Ok(Checked {
+            domain: None,
+            addrs: Vec::new(),
+        }),
+        None => Err(Refusal::Address),
+    }
+}
+
 impl Checked {
     /// A client that reaches only the checked addresses, follows no redirects and uses no proxy.
     pub fn client(
@@ -287,7 +341,7 @@ impl Checked {
         timeout: Duration,
         connect: Duration,
     ) -> reqwest::Result<crate::outbound::Outbound> {
-        crate::outbound::Outbound::build(self.client_builder(timeout, connect))
+        crate::outbound::Outbound::build(self.client_builder(timeout, connect), &Vetted(()))
     }
     /// A pinned HTTP/2 connection for services that require that protocol.
     pub fn http2_client(
@@ -298,6 +352,7 @@ impl Checked {
         crate::outbound::Outbound::build(
             self.client_builder(timeout, connect)
                 .http2_prior_knowledge(),
+            &Vetted(()),
         )
     }
     fn client_builder(&self, timeout: Duration, connect: Duration) -> reqwest::ClientBuilder {
@@ -421,5 +476,37 @@ mod tests {
         assert!(AllowedHost::parse("").is_none());
         assert!(AllowedHost::parse("a/b").is_none());
         assert!(AllowedHost::parse("user@host").is_none());
+    }
+
+    #[tokio::test]
+    async fn key_sets_come_over_https_from_public_addresses_only() {
+        let url = |text: &str| Url::parse(text).expect("url");
+        let issuers = Policy::issuers();
+        assert_eq!(
+            check(&url("http://93.184.216.34/keys"), &issuers)
+                .await
+                .err(),
+            Some(Refusal::Scheme)
+        );
+        assert_eq!(
+            check(&url("https://127.0.0.1:8443/keys"), &issuers)
+                .await
+                .err(),
+            Some(Refusal::Address)
+        );
+        assert!(
+            check(&url("https://93.184.216.34:8443/keys"), &issuers)
+                .await
+                .is_ok()
+        );
+        let local = pin_local(&url("http://127.0.0.1:8443/keys"))
+            .await
+            .expect("a local instance");
+        assert!(
+            local
+                .client(Duration::from_secs(1), Duration::from_secs(1))
+                .is_ok()
+        );
+        assert!(operator_client(Duration::from_secs(1), None).is_ok());
     }
 }

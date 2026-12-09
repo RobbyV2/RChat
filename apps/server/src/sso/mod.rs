@@ -58,12 +58,7 @@ impl Sso {
         }
     }
     fn client() -> reqwest::Result<crate::outbound::Outbound> {
-        crate::outbound::Outbound::build(
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(provider::FETCH_TIMEOUT)
-                .no_proxy(),
-        )
+        crate::net_guard::operator_client(provider::FETCH_TIMEOUT, None)
     }
     pub fn new(config: SsoConfig) -> anyhow::Result<Self> {
         let providers = config

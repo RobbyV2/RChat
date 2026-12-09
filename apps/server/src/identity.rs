@@ -1,5 +1,5 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -752,24 +752,6 @@ impl Default for Verifier {
     }
 }
 
-async fn resolve(url: &Url, allow_local: bool) -> Result<Vec<SocketAddr>, String> {
-    let Some(Host::Domain(domain)) = url.host() else {
-        return Ok(Vec::new());
-    };
-    let port = url.port_or_known_default().unwrap_or(443);
-    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((domain, port))
-        .await
-        .map_err(|e| e.to_string())?
-        .collect();
-    let routable = addrs
-        .iter()
-        .all(|a| allow_local || crate::api::embeds::ip_ok(a.ip()));
-    match !addrs.is_empty() && routable {
-        true => Ok(addrs),
-        false => Err(format!("{domain} does not resolve to a public address")),
-    }
-}
-
 impl Verifier {
     pub fn new(ttl: Duration, rules: IssuerRules) -> Verifier {
         Verifier {
@@ -825,16 +807,14 @@ impl Verifier {
 
     async fn download(&self, issuer: &Issuer) -> Result<JwkSet, String> {
         let url = &issuer.keys;
-        let addrs = resolve(url, self.rules.allow_local).await?;
-        let mut builder = reqwest::Client::builder()
-            .timeout(FETCH_TIMEOUT)
-            .connect_timeout(FETCH_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy();
-        if let Some(Host::Domain(domain)) = url.host() {
-            builder = builder.resolve_to_addrs(domain, &addrs);
+        let checked = match self.rules.allow_local {
+            true => crate::net_guard::pin_local(url).await,
+            false => crate::net_guard::check(url, &crate::net_guard::Policy::issuers()).await,
         }
-        let client = crate::outbound::Outbound::build(builder).map_err(|e| e.to_string())?;
+        .map_err(|e| format!("{}: {e}", url.host_str().unwrap_or_default()))?;
+        let client = checked
+            .client(FETCH_TIMEOUT, FETCH_TIMEOUT)
+            .map_err(|e| e.to_string())?;
         let mut res = client
             .get(url.clone())
             .header("accept", crate::outbound::Value::Fixed("application/json"))
