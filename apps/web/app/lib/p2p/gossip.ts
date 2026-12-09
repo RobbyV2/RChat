@@ -163,13 +163,28 @@ export interface GossipDeps {
   limits?: Partial<GossipLimits>
 }
 
-const strings = (x: unknown, max: number, ok: (v: unknown) => boolean): string[] | null =>
-  Array.isArray(x) && x.length <= max && x.every(ok) ? (x as string[]) : null
+const isRoomId = (x: unknown): x is string =>
+  typeof x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(x)
 
-const isRoomId = (x: unknown) => typeof x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(x)
+const roomIds = (max: number) => arr(guarded(isRoomId, 'a room id'), { max })
+
+// The frames whose list lengths follow this node's limits.
+const listFrames = (limits: GossipLimits) => ({
+  rooms: obj({ rooms: roomIds(limits.linkRooms) }),
+  linked: obj({
+    rooms: roomIds(limits.linkRooms),
+    busy: roomIds(limits.linkRooms).nullable().optional(),
+  }),
+  hide: obj({ rooms: roomIds(limits.hideRooms) }),
+  presence: obj({
+    room: str(),
+    on: arr(guarded(isKeyId, 'a key id'), { max: limits.presenceMax }),
+  }),
+})
 
 export class Gossip {
   readonly limits: GossipLimits
+  private readonly frames: ReturnType<typeof listFrames>
   // Room links we asked for, per room.
   private out = new Map<string, Set<string>>()
   private asked = new Map<string, number>()
@@ -196,6 +211,7 @@ export class Gossip {
 
   constructor(private deps: GossipDeps) {
     this.limits = { ...GOSSIP, ...LOCAL.gossip, ...deps.limits }
+    this.frames = listFrames(this.limits)
     this.salt = String(deps.random())
   }
 
@@ -563,8 +579,10 @@ export class Gossip {
 
   private onLink(m: Message, s: Session) {
     const ik = s.remote?.ik
-    const rooms = strings(m.rooms, this.limits.linkRooms, isRoomId)
-    if (!ik || !rooms || !this.noteCaps(m, s)) return s.strike(malformed('rooms'))
+    const read = readWith(this.frames.rooms, m, 'rooms')
+    if ('unknown' in read) return
+    if (!ik || 'strike' in read || !this.noteCaps(m, s)) return s.strike(malformed('rooms'))
+    const { rooms } = read.v
     const ok: string[] = []
     const busy: string[] = []
     for (const room of rooms) {
@@ -586,9 +604,11 @@ export class Gossip {
 
   private onLinked(m: Message, s: Session) {
     const ik = s.remote?.ik
-    const rooms = strings(m.rooms, this.limits.linkRooms, isRoomId)
-    const busy = strings(m.busy ?? [], this.limits.linkRooms, isRoomId)
-    if (!ik || !rooms || !busy || !this.noteCaps(m, s)) return s.strike(malformed('rooms'))
+    const read = readWith(this.frames.linked, m, 'rooms')
+    if ('unknown' in read) return
+    if (!ik || 'strike' in read || !this.noteCaps(m, s)) return s.strike(malformed('rooms'))
+    const rooms = read.v.rooms
+    const busy = read.v.busy ?? []
     const now = this.deps.clock.now()
     for (const room of rooms) {
       this.asked.delete(this.key(ik, room))
@@ -609,9 +629,10 @@ export class Gossip {
 
   private onDrop(m: Message, s: Session) {
     const ik = s.remote?.ik
-    const rooms = strings(m.rooms, this.limits.linkRooms, isRoomId)
-    if (!ik || !rooms) return s.strike(malformed('rooms'))
-    for (const room of rooms) {
+    const read = readWith(this.frames.rooms, m, 'rooms')
+    if ('unknown' in read) return
+    if (!ik || 'strike' in read) return s.strike(malformed('rooms'))
+    for (const room of read.v.rooms) {
       this.outOf(room).delete(ik)
       this.deps.unlink(s, room)
     }
@@ -717,9 +738,10 @@ export class Gossip {
   }
 
   private onPresenceMsg(m: Message, s: Session) {
-    const room = m.room
-    const on = strings(m.on, this.limits.presenceMax, isKeyId)
-    if (typeof room !== 'string' || !on) return s.strike(malformed('presence'))
+    const read = readWith(this.frames.presence, m, 'presence')
+    if ('unknown' in read) return
+    if ('strike' in read) return s.strike(malformed('presence'))
+    const { room, on } = read.v
     // Only over a link of that room with a joined member: presence never comes from (or goes
     // to) outside it.
     if (!this.fullLink(s, room)) return
@@ -758,8 +780,10 @@ export class Gossip {
 
   private onHideMsg(m: Message, s: Session) {
     const ik = s.remote?.ik
-    const rooms = strings(m.rooms, this.limits.hideRooms, isRoomId)
-    if (!ik || !rooms) return s.strike(malformed('rooms'))
+    const read = readWith(this.frames.hide, m, 'rooms')
+    if ('unknown' in read) return
+    if (!ik || 'strike' in read) return s.strike(malformed('rooms'))
+    const { rooms } = read.v
     const before = this.saidHiding.get(ik) ?? new Set<string>()
     const now = new Set(rooms.filter(room => this.full(room, ik)))
     if (now.size) this.saidHiding.set(ik, now)
