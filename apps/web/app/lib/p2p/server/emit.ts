@@ -86,7 +86,8 @@ import {
   type ChannelPatch,
 } from './types'
 import { clip } from '../rate'
-import { malformed } from '../strike'
+import { malformed, readWith } from '../strike'
+import { jsonObject, obj, str } from '../../schema'
 
 export async function author(cx: ServerCtx) {
   const author = cx.deps.node.author()
@@ -379,18 +380,25 @@ export async function askBundle(cx: ServerCtx, s: Session, g: Record<string, unk
 // A contact we agreed to co-own a server with sends its genesis content: we sign our device's
 // certificate over its digest if it is a genesis of rules we know, by that contact, with no
 // certificates yet, listing us once with this device.
+// The genesis content goes on as it came: its other fields are checked where they are read.
+const bundleFrame = obj({
+  room: str(),
+  g: jsonObject.refine(g => bytesOf(g.nonce, 16) !== null, 'a genesis with a nonce'),
+})
+
 export function onBundle(cx: ServerCtx, m: Message, s: Session) {
   const from = s.remote?.ik
-  const g = m.g
-  if (!from || !isRecord(g) || bytesOf(g.nonce, 16) === null || typeof m.room !== 'string')
-    return s.strike(malformed('bundle'))
+  const read = readWith(bundleFrame, m, 'bundle')
+  if ('unknown' in read) return
+  if (!from || 'strike' in read) return s.strike(malformed('bundle'))
+  const { room, g } = read.v
   const author = cx.deps.node.author()
   const dk = author ? keyId(author.dk.pk) : ''
   const owners = Array.isArray(g.owners) ? g.owners : []
   const ok =
     !!author &&
     cx.deps.node.contact(from)?.state === 'mutual' &&
-    m.room === g.nonce &&
+    room === g.nonce &&
     knownRules(g.rules) &&
     aclContentOk('genesis', g) &&
     sizeOf(g) <= LIMITS2.aclContent &&
@@ -398,15 +406,15 @@ export function onBundle(cx: ServerCtx, m: Message, s: Session) {
     owners.some(o => isRecord(o) && o.ik === from) &&
     owners.filter(o => isRecord(o) && o.ik === cx.me).length === 1 &&
     owners.some(o => isRecord(o) && o.ik === cx.me && o.dk === dk)
-  if (!ok || !author) return cx.answerBundle(s, m.room, g, ok)
+  if (!ok || !author) return cx.answerBundle(s, room, g, ok)
   // Asked here (coOwnerAsks): agreed or declined from the UI, or no answer in time.
-  const key = `${from}\n${m.room}`
+  const key = `${from}\n${room}`
   if (cx.coAsks.size >= cx.local.server.coOwnerAsks && !cx.coAsks.has(key))
-    return cx.answerBundle(s, m.room, g, false)
+    return cx.answerBundle(s, room, g, false)
   cx.coAsks.set(key, {
     from,
     name: typeof g.name === 'string' ? clip(g.name, cx.local.server.nameMax) : '',
-    room: m.room,
+    room,
     g,
     s,
   })
