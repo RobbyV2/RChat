@@ -8,7 +8,7 @@ import { QrScan } from './p2p/qr_scan'
 import { QrCode } from './share_code'
 import { SAS_EMOJI } from '../lib/e2ee/sas_emoji'
 import type { SasState } from '../lib/e2ee/sas'
-import { FieldError, fieldCls } from './ui'
+import { Dialog, FieldError, fieldCls } from './ui'
 
 export type VerifyMode = 'number' | 'show' | 'scan' | 'emoji'
 
@@ -247,4 +247,60 @@ export function EmojiPanel({
         </Stack>
       )
   }
+}
+
+// The dialog that verifies someone, an account or a P2P contact: who they are with their mark,
+// what to know first (`children` hold the warnings and the panels), and Close with "Mark as
+// verified" where it applies (`onVerify`).
+export function VerifyFrame({
+  title,
+  mark,
+  name,
+  standing,
+  layer,
+  data,
+  onClose,
+  onVerify,
+  children,
+}: {
+  title: 'Verify' | 'Verify contact'
+  mark: ReactNode
+  name: ReactNode
+  // What the mark says in words.
+  standing: string
+  layer?: 'confirm'
+  data?: Record<`data-${string}`, string>
+  onClose: () => void
+  onVerify: (() => void) | null
+  children: ReactNode
+}) {
+  return (
+    <Dialog title={title} onClose={onClose} full layer={layer}>
+      <Stack gap="lg" {...data}>
+        <Row gap="sm">
+          {mark}
+          {name}
+          <span className="text-sm text-on-surface-variant">{standing}</span>
+        </Row>
+        {children}
+        <Row gap="sm" justify="end" wrap>
+          <Button onClick={onClose}>Close</Button>
+          {onVerify && (
+            <Button variant="filled" size="md" onClick={onVerify}>
+              Mark as verified
+            </Button>
+          )}
+        </Row>
+      </Stack>
+    </Dialog>
+  )
+}
+
+// A warning to read before trusting a key.
+export function VerifyAlert({ children, data }: { children: ReactNode; data?: Record<`data-${string}`, string> }) {
+  return (
+    <Surface role="alert" pad="md" tone="error" radius="lg" {...data}>
+      <p className="text-sm">{children}</p>
+    </Surface>
+  )
 }

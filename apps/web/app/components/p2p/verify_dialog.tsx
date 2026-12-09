@@ -1,9 +1,14 @@
 'use client'
 import { Name, useNameLabel } from '../name'
 import { p2pName, unnamed } from '../../lib/names'
-import { Button } from '../controls'
-import { Row, Stack, Surface } from '../layout'
-import { EmojiPanel, VerifyPanels, type VerifyMode, type VerifyResult } from '../verify_dialog'
+import {
+  EmojiPanel,
+  VerifyAlert,
+  VerifyFrame,
+  VerifyPanels,
+  type VerifyMode,
+  type VerifyResult,
+} from '../verify_dialog'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
@@ -14,7 +19,6 @@ import { useStore } from '../../lib/store'
 import { displayName, shieldOf, warningText } from '../../lib/p2p/contacts'
 import { fingerprint } from '../../lib/p2p/keys'
 import { safetyGroups } from '../../lib/p2p/safety'
-import { Dialog } from '../ui'
 import { ContactShield, shieldText } from './p2p_badge'
 
 const MODES: readonly VerifyMode[] = ['number', 'show', 'scan', 'emoji']
@@ -44,35 +48,39 @@ function VerifyDialogBody({ ik, tab }: { ik: string; tab?: VerifyMode }) {
   }
 
   return (
-    <Dialog title="Verify contact" onClose={p2p.closeDialog} full>
-      <Stack gap="lg">
-        <Row gap="sm">
-          <ContactShield kind={shield} size={20} />
-          <Name of={p2pName(displayName(contact))} look="min-w-0 truncate font-medium" />
-          <span className="text-sm text-on-surface-variant">{shieldText(shield)}</span>
-        </Row>
-        {quantum === 'rival' ? (
-          <Surface role="alert" pad="md" tone="error" radius="lg" data-quantum="rival">
-            <p className="text-sm">
-              A second quantum-safe key for this contact was refused. Compare the safety number in
-              person before you trust it.
-            </p>
-          </Surface>
-        ) : (
-          <p className="text-sm text-on-surface-variant" data-quantum={quantum ?? 'no'}>
-            {quantum === 'safe'
-              ? 'Quantum-safe: their app showed a post-quantum key for this contact.'
-              : 'Not quantum-safe: their app has not shown a post-quantum key yet.'}
-          </p>
-        )}
-        {contact.warning && (
-          <Surface role="alert" pad="md" tone="error" radius="lg">
-            <p className="text-sm">
-              {warningText(lookalike ? called : unnamed('a contact'))} Compare the safety number in
-              person before you trust it.
-            </p>
-          </Surface>
-        )}
+    <VerifyFrame
+      title="Verify contact"
+      mark={<ContactShield kind={shield} size={20} />}
+      name={<Name of={p2pName(displayName(contact))} look="min-w-0 truncate font-medium" />}
+      standing={shieldText(shield)}
+      onClose={p2p.closeDialog}
+      onVerify={
+        contact.verified
+          ? null
+          : () => {
+              void p2p.markVerified(ik)
+              setResult({ ok: true, text: 'Verified' })
+            }
+      }
+    >
+      {quantum === 'rival' ? (
+        <VerifyAlert data={{ 'data-quantum': 'rival' }}>
+          A second quantum-safe key for this contact was refused. Compare the safety number in
+          person before you trust it.
+        </VerifyAlert>
+      ) : (
+        <p className="text-sm text-on-surface-variant" data-quantum={quantum ?? 'no'}>
+          {quantum === 'safe'
+            ? 'Quantum-safe: their app showed a post-quantum key for this contact.'
+            : 'Not quantum-safe: their app has not shown a post-quantum key yet.'}
+        </p>
+      )}
+      {contact.warning && (
+        <VerifyAlert>
+          {warningText(lookalike ? called : unnamed('a contact'))} Compare the safety number in
+          person before you trust it.
+        </VerifyAlert>
+      )}
         <VerifyPanels
           modes={MODES}
           mode={mode}
@@ -111,23 +119,7 @@ function VerifyDialogBody({ ik, tab }: { ik: string; tab?: VerifyMode }) {
           hidden={streamer}
           result={result}
         />
-        <Row gap="sm" justify="end" wrap>
-          <Button onClick={p2p.closeDialog}>Close</Button>
-          {!contact.verified && (
-            <Button
-              variant="filled"
-              size="md"
-              onClick={() => {
-                void p2p.markVerified(ik)
-                setResult({ ok: true, text: 'Verified' })
-              }}
-            >
-              Mark as verified
-            </Button>
-          )}
-        </Row>
-      </Stack>
-    </Dialog>
+    </VerifyFrame>
   )
 }
 

@@ -11,13 +11,20 @@ import { personName } from '../../lib/names'
 import { asAccount } from '../../lib/people'
 import type { PeerView, VerifyTab, VerifyView } from '../../lib/slices/e2ee'
 import { accountMark, markText } from '../../lib/trust_marks'
-import { Button, IconButton } from '../controls'
+import { IconButton } from '../controls'
 import { DeviceRows } from '../device_list'
-import { Row, Stack, Surface } from '../layout'
+import { Stack } from '../layout'
 import { Name } from '../name'
 import { TrustShield } from '../trust_mark'
-import { Dialog, Masked } from '../ui'
-import { EmojiPanel, VerifyPanels, type VerifyMode, type VerifyResult } from '../verify_dialog'
+import { Masked } from '../ui'
+import {
+  EmojiPanel,
+  VerifyAlert,
+  VerifyFrame,
+  VerifyPanels,
+  type VerifyMode,
+  type VerifyResult,
+} from '../verify_dialog'
 import { markOf, metaOf } from './e2ee_settings'
 
 const MODES: readonly VerifyMode[] = ['number', 'show', 'scan', 'emoji']
@@ -110,20 +117,28 @@ export function VerifyPerson({
     )
 
   return (
-    <Dialog title="Verify" onClose={onClose} full layer="confirm">
-      <Stack gap="lg" data-e2ee-verify>
-        <Row gap="sm">
-          {mark && <TrustShield kind={mark} size={20} />}
-          <Name of={personName(asAccount(user, 'dm'))} look="min-w-0 truncate font-medium" />
-          <span className="text-sm text-on-surface-variant">{markText(mark ?? 'unverified')}</span>
-        </Row>
-        {state === 'changed' && (
-          <Surface role="alert" pad="md" tone="error" radius="lg">
-            <p className="text-sm">
-              {name}&apos;s encryption key changed. Verify again before sending sensitive messages.
-            </p>
-          </Surface>
-        )}
+    <VerifyFrame
+      title="Verify"
+      layer="confirm"
+      data={{ 'data-e2ee-verify': '' }}
+      mark={mark && <TrustShield kind={mark} size={20} />}
+      name={<Name of={personName(asAccount(user, 'dm'))} look="min-w-0 truncate font-medium" />}
+      standing={markText(mark ?? 'unverified')}
+      onClose={onClose}
+      onVerify={
+        peer && peer !== 'loading' && active && parties && state !== 'verified' && mode === 'number'
+          ? () => {
+              void markVerified(user.username, peer.aek)
+              setResult({ ok: true, text: 'Verified' })
+            }
+          : null
+      }
+    >
+      {state === 'changed' && (
+        <VerifyAlert>
+          {name}&apos;s encryption key changed. Verify again before sending sensitive messages.
+        </VerifyAlert>
+      )}
         {peer === 'loading' ? (
           <p className="text-sm text-on-surface-variant">Loading</p>
         ) : !peer ? (
@@ -187,27 +202,6 @@ export function VerifyPerson({
             </Stack>
           </>
         )}
-        <Row gap="sm" justify="end" wrap>
-          <Button onClick={onClose}>Close</Button>
-          {peer &&
-            peer !== 'loading' &&
-            active &&
-            parties &&
-            state !== 'verified' &&
-            mode === 'number' && (
-              <Button
-                variant="filled"
-                size="md"
-                onClick={() => {
-                  void markVerified(user.username, peer.aek)
-                  setResult({ ok: true, text: 'Verified' })
-                }}
-              >
-                Mark as verified
-              </Button>
-            )}
-        </Row>
-      </Stack>
-    </Dialog>
+    </VerifyFrame>
   )
 }
