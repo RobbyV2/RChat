@@ -1,6 +1,6 @@
 import { parseDmList, type DmListPrefs } from './dm_list'
 import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { anything, int, jsonOr, obj } from './schema'
 
 export interface Folder {
   id: string
@@ -76,13 +76,19 @@ const isName = (x: unknown): x is string => typeof x === 'string' && x.length > 
 
 const isId = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
 
-const parseJson = (raw: string | null): unknown => {
-  try {
-    return jsonOr(raw, jsonObject, null)
-  } catch {
-    return null
-  }
-}
+// A stored layout: each field is cleaned on its own, so one of another shape is its default.
+const storedLayout = obj({
+  v: int(),
+  servers: anything,
+  dmOrder: anything,
+  dmPinned: anything,
+  dmSeen: anything,
+  selfPin: anything,
+  collapsed: anything,
+  dmList: anything,
+  peerOrder: anything,
+  peerPinned: anything,
+})
 
 export const cleanFolderName = (name: string) => name.trim().slice(0, FOLDER_NAME_MAX) || null
 
@@ -168,16 +174,13 @@ const withCollapsed = (layout: Layout, server: string, ids: number[]): Layout =>
 }
 
 export const parseLayout = (raw: string | null): Layout => {
-  const data = parseJson(raw)
-  if (typeof data !== 'object' || data === null) return emptyLayout
-  const { v, servers, dmOrder, dmPinned, dmSeen, selfPin, collapsed, dmList } = data as Record<
-    string,
-    unknown
-  >
+  const data = jsonOr(raw, storedLayout, null)
+  if (!data) return emptyLayout
+  const { v, servers, dmOrder, dmPinned, dmSeen, selfPin, collapsed, dmList } = data
   if (v !== 1 && v !== 2) return emptyLayout
   const list = parseDmList(dmList)
-  const peerOrder = listOf((data as Record<string, unknown>).peerOrder, isName)
-  const peerPinned = listOf((data as Record<string, unknown>).peerPinned, isName)
+  const peerOrder = listOf(data.peerOrder, isName)
+  const peerPinned = listOf(data.peerPinned, isName)
   return {
     v: 2,
     servers:

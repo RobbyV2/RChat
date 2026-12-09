@@ -1,6 +1,6 @@
 import { contrast, hex, toHex, type Rgb } from './color'
 import { hctOf, solve } from './hct'
-import { jsonObject, jsonOr } from '../schema'
+import { anything, jsonOr, obj, orElse } from '../schema'
 
 export type Mode = 'light' | 'dark' | 'black'
 export type PaletteName = 'p' | 's' | 't' | 'n' | 'nv' | 'e'
@@ -318,17 +318,26 @@ const COLOR = /^#[0-9a-f]{6}$/i
 const MODES: ModeSetting[] = ['light', 'dark', 'black', 'device']
 const OUTLINES = ['neutral', 'accent', 'white', 'yellow', 'cyan']
 
+// A stored look of either version: each field is read on its own.
+const storedLook = obj({
+  v: anything,
+  accent: anything,
+  mode: anything,
+  light: anything,
+  dark: anything,
+  black: anything,
+  outline: orElse(obj({ kind: anything, color: anything, id: anything }), {
+    kind: undefined,
+    color: undefined,
+    id: undefined,
+  }),
+})
+
 // The stored look. Version 1 kept Black as the dark theme `core.black`.
 export const parseLook = (raw: string | null, legacyTheme: string | null): LookV2 => {
   const base: LookV2 = { ...DEFAULT_LOOK, mode: legacyTheme === 'light' ? 'light' : 'dark' }
-  let x: unknown
-  try {
-    x = jsonOr(raw, jsonObject, null)
-  } catch {
-    return base
-  }
-  if (typeof x !== 'object' || x === null) return base
-  const o = x as Record<string, unknown>
+  const o = jsonOr(raw, storedLook, null)
+  if (!o) return base
   const str = (v: unknown, d: string) => (typeof v === 'string' && v.length <= 200 ? v : d)
   const accent =
     typeof o.accent === 'string' && COLOR.test(o.accent) ? o.accent.toLowerCase() : TODAY_SEED
@@ -344,11 +353,11 @@ export const parseLook = (raw: string | null, legacyTheme: string | null): LookV
     }
   }
   if (o.v !== 2) return base
-  const oc = o.outline as Record<string, unknown> | undefined
+  const oc = o.outline
   const outline: OutlineChoice =
-    oc && oc.kind === 'custom' && typeof oc.color === 'string' && COLOR.test(oc.color)
+    oc.kind === 'custom' && typeof oc.color === 'string' && COLOR.test(oc.color)
       ? { kind: 'custom', color: oc.color.toLowerCase() }
-      : oc && oc.kind === 'preset' && OUTLINES.includes(oc.id as string)
+      : oc.kind === 'preset' && typeof oc.id === 'string' && OUTLINES.includes(oc.id)
         ? { kind: 'preset', id: oc.id as 'neutral' }
         : DEFAULT_LOOK.outline
   return {
