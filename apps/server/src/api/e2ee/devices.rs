@@ -207,7 +207,12 @@ pub struct E2eeMe {
     pub backup: Option<BackupState>,
 }
 
-async fn me_of(state: &AppState, username: &str, token: &str) -> Result<E2eeMe, ApiError> {
+async fn me_of(
+    state: &AppState,
+    on: super::E2eeOn,
+    username: &str,
+    token: &str,
+) -> Result<E2eeMe, ApiError> {
     let db = &state.db;
     let account = sqlx::query("SELECT identity_pub, identity_seq, approved_only, account_sig, account_at FROM e2ee_accounts WHERE username = $1")
         .bind(username)
@@ -223,7 +228,7 @@ async fn me_of(state: &AppState, username: &str, token: &str) -> Result<E2eeMe, 
             })
         })
         .transpose()?;
-    let device = match super::bound_device(db, token)
+    let device = match super::bound_device(db, on, token)
         .await?
         .filter(|d| d.username == username)
     {
@@ -288,13 +293,14 @@ async fn announce_device(state: &AppState, username: &str, device_id: &str, devi
 ///
 /// The account's encryption identity, the device this session is bound to and the key backup.
 /// Requires a bearer token. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/e2ee/me", tag = "End-to-end encryption", operation_id = "e2ee_me", responses((status = 200, description = "The account's encryption state", body = E2eeMe), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/e2ee/me", tag = "End-to-end encryption", operation_id = "e2ee_me", responses((status = 200, description = "The account's encryption state", body = E2eeMe), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn get_me(
     State(state): State<AppState>,
+    on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
 ) -> Result<Json<E2eeMe>, ApiError> {
     Ok(Json(
-        me_of(&state, &session.user.username, &session.token).await?,
+        me_of(&state, on, &session.user.username, &session.token).await?,
     ))
 }
 
@@ -401,9 +407,10 @@ fn changed() -> ApiError {
 /// `reauth` (purpose `rotate_e2ee_identity`, the new key as context; `fresh_session` within 15
 /// minutes of sign-in counts). Emits `e2ee_identity`. Requires a bearer token. Strict and
 /// general rate-limit buckets.
-#[utoipa::path(put, path = "/api/v1/e2ee/me/identity", tag = "End-to-end encryption", operation_id = "e2ee_put_identity", request_body = IdentityPut, responses((status = 200, description = "The key as stored", body = IdentityOut), (status = 400, description = "A malformed key, `That signature doesn't verify` (the account record, a certificate or the rotation), `Unknown device` in `certs`, or not exactly one way to confirm in `reauth`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`", body = ApiErrorBody), (status = 409, description = "`Identity changed. Try again.`: the account's key is not the one this change starts from", body = ApiErrorBody), (status = 423, description = "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(put, path = "/api/v1/e2ee/me/identity", tag = "End-to-end encryption", operation_id = "e2ee_put_identity", request_body = IdentityPut, responses((status = 200, description = "The key as stored", body = IdentityOut), (status = 400, description = "A malformed key, `That signature doesn't verify` (the account record, a certificate or the rotation), `Unknown device` in `certs`, or not exactly one way to confirm in `reauth`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`", body = ApiErrorBody), (status = 404, description = "`Not found`: the site's `e2ee` switch is off", body = ApiErrorBody), (status = 409, description = "`Identity changed. Try again.`: the account's key is not the one this change starts from", body = ApiErrorBody), (status = 423, description = "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn put_identity(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Json(req): Json<IdentityPut>,
 ) -> Result<Json<IdentityOut>, ApiError> {
@@ -548,7 +555,7 @@ pub(crate) async fn put_identity(
 /// Stores a new account record signed by the account identity key. Its `at` must be later than
 /// the stored one's. Only an active device's session may. Requires a bearer token. General
 /// rate-limit bucket.
-#[utoipa::path(put, path = "/api/v1/e2ee/me/account", tag = "End-to-end encryption", operation_id = "e2ee_put_account", request_body = AccountRecord, responses((status = 200, description = "The account's encryption state", body = E2eeMe), (status = 400, description = "`Register this device first`, `Approve this device first`, `That signature doesn't verify`, or `That record is older than the stored one`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the account has no identity key", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(put, path = "/api/v1/e2ee/me/account", tag = "End-to-end encryption", operation_id = "e2ee_put_account", request_body = AccountRecord, responses((status = 200, description = "The account's encryption state", body = E2eeMe), (status = 400, description = "`Register this device first`, `Approve this device first`, `That signature doesn't verify`, or `That record is older than the stored one`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the account has no identity key. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn put_account(
     State(state): State<AppState>,
     AuthedSession(session): AuthedSession,
@@ -578,7 +585,9 @@ pub(crate) async fn put_account(
     if stored != 1 || record.at <= at {
         return Err(ApiError::invalid(OLDER_RECORD, "at"));
     }
-    Ok(Json(me_of(&state, username, &session.token).await?))
+    Ok(Json(
+        me_of(&state, device.on(), username, &session.token).await?,
+    ))
 }
 
 /// The device a new one replaces, with that device's signature.
@@ -667,9 +676,10 @@ fn pace_wait(wait: std::time::Duration, text: &str) -> ApiError {
 /// `E2EE_DEVICES_PER_ACCOUNT` (20) live devices and `E2EE_DEVICE_CHANGES_PER_DAY` (10)
 /// registrations a day per account by default. Emits `e2ee_device`. Requires a bearer token.
 /// Strict and general rate-limit buckets.
-#[utoipa::path(post, path = "/api/v1/e2ee/devices", tag = "End-to-end encryption", operation_id = "e2ee_register_device", request_body = DeviceNew, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "A malformed id, key or name, `That KeyPackage isn't valid for this device`, `That signature doesn't verify` (the certificate or `replaces`), `Unknown device` in `replaces`, `Approve this device from one of your devices` (a certificate on a device that isn't the account's first), or `Too many devices`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 409, description = "`Device already registered`: this session has a device, or the id or key is taken", body = ApiErrorBody), (status = 429, description = "`Too many device changes today. Try again tomorrow.` (with `Retry-After`), or too many requests in the strict or general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/e2ee/devices", tag = "End-to-end encryption", operation_id = "e2ee_register_device", request_body = DeviceNew, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "A malformed id, key or name, `That KeyPackage isn't valid for this device`, `That signature doesn't verify` (the certificate or `replaces`), `Unknown device` in `replaces`, `Approve this device from one of your devices` (a certificate on a device that isn't the account's first), or `Too many devices`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the site's `e2ee` switch is off", body = ApiErrorBody), (status = 409, description = "`Device already registered`: this session has a device, or the id or key is taken", body = ApiErrorBody), (status = 429, description = "`Too many device changes today. Try again tomorrow.` (with `Retry-After`), or too many requests in the strict or general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn register_device(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Json(req): Json<DeviceNew>,
 ) -> Result<Json<DeviceOut>, ApiError> {
@@ -872,9 +882,10 @@ pub struct BindChallenge {
 /// A single-use nonce for `POST /api/v1/e2ee/devices/{id}/bind`, valid for 5 minutes. The
 /// device must be one of the account's, not revoked. Requires a bearer token. General rate-limit
 /// bucket.
-#[utoipa::path(get, path = "/api/v1/e2ee/devices/{id}/bind", tag = "End-to-end encryption", operation_id = "e2ee_bind_challenge", params(("id" = String, Path, description = "Device id")), responses((status = 200, description = "The challenge", body = BindChallenge), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a live device of your account", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/e2ee/devices/{id}/bind", tag = "End-to-end encryption", operation_id = "e2ee_bind_challenge", params(("id" = String, Path, description = "Device id")), responses((status = 200, description = "The challenge", body = BindChallenge), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a live device of your account. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn bind_challenge(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Path(id): Path<String>,
 ) -> Result<Json<BindChallenge>, ApiError> {
@@ -908,9 +919,10 @@ pub struct BindReq {
 /// bound to it before is unbound, and this session leaves any other device. The nonce works
 /// once. At most `E2EE_BINDS_PER_DAY` (200) binds a day per device by default. Requires a bearer
 /// token. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/bind", tag = "End-to-end encryption", operation_id = "e2ee_bind", params(("id" = String, Path, description = "Device id")), request_body = BindReq, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "`That challenge expired. Try again.` (used, expired or for another device) or `That signature doesn't verify`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a live device of your account", body = ApiErrorBody), (status = 429, description = "`Too many sign-ins on this device today. Try again tomorrow.` (with `Retry-After`), or too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/bind", tag = "End-to-end encryption", operation_id = "e2ee_bind", params(("id" = String, Path, description = "Device id")), request_body = BindReq, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "`That challenge expired. Try again.` (used, expired or for another device) or `That signature doesn't verify`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a live device of your account. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "`Too many sign-ins on this device today. Try again tomorrow.` (with `Retry-After`), or too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn bind(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Path(id): Path<String>,
     Json(req): Json<BindReq>,
@@ -1004,9 +1016,10 @@ pub struct Directory {
 /// shown only for your own. The username `-` lists the compliance member's devices, whose
 /// certificates the instance compliance key signs. Requires a bearer token. General rate-limit
 /// bucket.
-#[utoipa::path(get, path = "/api/v1/e2ee/users/{username}/devices", tag = "End-to-end encryption", operation_id = "e2ee_user_devices", params(("username" = String, Path, description = "Username"), DirectoryQuery), responses((status = 200, description = "The directory page; `X-Next-Cursor` when there are more devices", body = Directory), (status = 400, description = "`Invalid cursor`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such account, or one you share no server or DM with; identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/e2ee/users/{username}/devices", tag = "End-to-end encryption", operation_id = "e2ee_user_devices", params(("username" = String, Path, description = "Username"), DirectoryQuery), responses((status = 200, description = "The directory page; `X-Next-Cursor` when there are more devices", body = Directory), (status = 400, description = "`Invalid cursor`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such account, or one you share no server or DM with; identical responses. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn user_devices(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     Authed(user): Authed,
     Path(username): Path<String>,
     Query(q): Query<DirectoryQuery>,
@@ -1113,9 +1126,10 @@ pub struct KeyPackageCount {
 /// they expire and don't count), and optionally replaces its last-resort one. Each is checked as at
 /// registration. Emits `e2ee_keypackages_low` when fewer than half the stock stays usable.
 /// Requires a bearer token. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/keypackages", tag = "End-to-end encryption", operation_id = "e2ee_upload_keypackages", params(("id" = String, Path, description = "Device id")), request_body = KeyPackagesUp, responses((status = 200, description = "The device's stock", body = KeyPackageCount), (status = 400, description = "`That KeyPackage isn't valid for this device`, a wrong count, or `Too many KeyPackages`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a live device of your account", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/keypackages", tag = "End-to-end encryption", operation_id = "e2ee_upload_keypackages", params(("id" = String, Path, description = "Device id")), request_body = KeyPackagesUp, responses((status = 200, description = "The device's stock", body = KeyPackageCount), (status = 400, description = "`That KeyPackage isn't valid for this device`, a wrong count, or `Too many KeyPackages`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a live device of your account. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn upload_keypackages(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Path(id): Path<String>,
     Json(req): Json<KeyPackagesUp>,
@@ -1188,9 +1202,10 @@ const APPROVE_HOW: &str =
 /// tells it), or the pending device approves itself with a backup phrase proof (purpose
 /// `approve_device`, context `<device id>:<signature_pub>`; nothing else proves it). Emits
 /// `e2ee_device`. Requires a bearer token. Strict and general rate-limit buckets.
-#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/approve", tag = "End-to-end encryption", operation_id = "e2ee_approve", params(("id" = String, Path, description = "Device id")), request_body = ApproveReq, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "`That signature doesn't verify` (the certificate), a bundle over 64 KiB, or not exactly one way to approve", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, or `Wrong backup phrase`", body = ApiErrorBody), (status = 404, description = "`Not found`: no pending device of your account with this id", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/approve", tag = "End-to-end encryption", operation_id = "e2ee_approve", params(("id" = String, Path, description = "Device id")), request_body = ApproveReq, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "`That signature doesn't verify` (the certificate), a bundle over 64 KiB, or not exactly one way to approve", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, or `Wrong backup phrase`", body = ApiErrorBody), (status = 404, description = "`Not found`: no pending device of your account with this id. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn approve(
     State(state): State<AppState>,
+    on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Path(id): Path<String>,
     Json(req): Json<ApproveReq>,
@@ -1220,7 +1235,7 @@ pub(crate) async fn approve(
         seq,
         &req.cert,
     )?;
-    let caller = super::bound_device(db, &session.token).await?;
+    let caller = super::bound_device(db, on, &session.token).await?;
     let secrets = match (caller, req.secrets, req.reauth) {
         (Some(by), Some(secrets), None) if by.state == "active" && by.id != id => {
             let bytes = URL_SAFE_NO_PAD
@@ -1287,9 +1302,10 @@ pub struct Approval {
 ///
 /// The bundle the approving device left, once: later calls answer 404. Only the session bound
 /// to the device. Requires a bearer token. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/e2ee/devices/{id}/approval", tag = "End-to-end encryption", operation_id = "e2ee_approval", params(("id" = String, Path, description = "Device id")), responses((status = 200, description = "The bundle", body = Approval), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no bundle waits for this session's device", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/e2ee/devices/{id}/approval", tag = "End-to-end encryption", operation_id = "e2ee_approval", params(("id" = String, Path, description = "Device id")), responses((status = 200, description = "The bundle", body = Approval), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no bundle waits for this session's device. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn approval(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Path(id): Path<String>,
 ) -> Result<Json<Approval>, ApiError> {
@@ -1347,9 +1363,10 @@ pub struct RevokeReq {
 /// housekeeping commit. Another device of the account needs a record signed by the identity
 /// key or a `reauth`, and its groups drop it at once. Revoked devices stay listed as tombstones.
 /// Never paced. Emits `e2ee_device`. Requires a bearer token. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/revoke", tag = "End-to-end encryption", operation_id = "e2ee_revoke", params(("id" = String, Path, description = "Device id")), request_body = RevokeReq, responses((status = 200, description = "Revoked", body = crate::api::OkResp), (status = 400, description = "No proof for another device, `That signature doesn't verify`, or a reason other than `lost` or `retired`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`", body = ApiErrorBody), (status = 404, description = "`Not found`: no live device of your account with this id", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/revoke", tag = "End-to-end encryption", operation_id = "e2ee_revoke", params(("id" = String, Path, description = "Device id")), request_body = RevokeReq, responses((status = 200, description = "Revoked", body = crate::api::OkResp), (status = 400, description = "No proof for another device, `That signature doesn't verify`, or a reason other than `lost` or `retired`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`", body = ApiErrorBody), (status = 404, description = "`Not found`: no live device of your account with this id. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn revoke(
     State(state): State<AppState>,
+    on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Path(id): Path<String>,
     Json(req): Json<RevokeReq>,
@@ -1357,7 +1374,7 @@ pub(crate) async fn revoke(
     let db = &state.db;
     let username = session.user.username.clone();
     own_device(db, &session, &id).await?;
-    let own = super::bound_device(db, &session.token)
+    let own = super::bound_device(db, on, &session.token)
         .await?
         .is_some_and(|d| d.id == id);
     let reason = match own {
@@ -1425,9 +1442,10 @@ pub struct DeviceLabel {
 /// Rename a device
 ///
 /// Renames a live device of your account. Requires a bearer token. General rate-limit bucket.
-#[utoipa::path(patch, path = "/api/v1/e2ee/devices/{id}", tag = "End-to-end encryption", operation_id = "e2ee_rename_device", params(("id" = String, Path, description = "Device id")), request_body = DeviceLabel, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "A name that isn't 1 to 64 visible characters", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no live device of your account with this id", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(patch, path = "/api/v1/e2ee/devices/{id}", tag = "End-to-end encryption", operation_id = "e2ee_rename_device", params(("id" = String, Path, description = "Device id")), request_body = DeviceLabel, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "A name that isn't 1 to 64 visible characters", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no live device of your account with this id. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn rename(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Path(id): Path<String>,
     Json(req): Json<DeviceLabel>,
@@ -1463,9 +1481,10 @@ pub struct Share {
 ///
 /// Only the session bound to a device marked as a shared computer. The server deletes the share
 /// when that session ends. Requires a bearer token. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/e2ee/devices/{id}/share", tag = "End-to-end encryption", operation_id = "e2ee_share", params(("id" = String, Path, description = "Device id")), responses((status = 200, description = "The share", body = Share), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a shared device bound to this session", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/e2ee/devices/{id}/share", tag = "End-to-end encryption", operation_id = "e2ee_share", params(("id" = String, Path, description = "Device id")), responses((status = 200, description = "The share", body = Share), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a shared device bound to this session. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn share(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Path(id): Path<String>,
 ) -> Result<Json<Share>, ApiError> {

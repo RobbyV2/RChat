@@ -68,7 +68,7 @@ async fn place(
         .and_then(|users| users.iter().find(|u| **u != user.username).cloned())
         .unwrap_or_else(|| user.username.clone());
     let token = crate::api::bearer_token(headers).unwrap_or_default();
-    let device = super::bound_device(db, token)
+    let device = super::bound_device(db, super::E2eeOn::of(db).await?, token)
         .await?
         .ok_or_else(|| ApiError::invalid("Register this device first", "device"))?;
     let timer: i64 = sqlx::query_scalar("SELECT timer FROM e2ee_bodies WHERE message_id = $1")

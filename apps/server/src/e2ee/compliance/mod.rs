@@ -21,8 +21,8 @@ use sha2::{Digest, Sha256};
 use sqlx::Row as _;
 use zeroize::Zeroizing;
 
-use crate::api::e2ee::E2eeDevice;
 use crate::api::e2ee::groups::{CommitReq, accept_commit, note_problem};
+use crate::api::e2ee::{E2eeDevice, E2eeOn};
 use crate::e2ee::frank::{FrankTarget, SealedRow, sealed_row};
 use crate::e2ee::keypackages::{self, Owner};
 use crate::state::AppState;
@@ -764,6 +764,10 @@ impl Service {
             held.update_at = now + RETRY_SECS;
             return Ok(());
         };
+        let Ok(on) = E2eeOn::of(&state.db).await else {
+            held.update_at = now + RETRY_SECS;
+            return Ok(());
+        };
         let made = self.mls.self_update(&gid, &[])?;
         self.save()?;
         let req = CommitReq {
@@ -774,11 +778,7 @@ impl Service {
             group_info: b64(&made.group_info),
             welcome: None,
         };
-        let device = E2eeDevice {
-            id: self.device_id.clone(),
-            username: "-".to_string(),
-            state: "active".to_string(),
-        };
+        let device = E2eeDevice::compliance(on, self.device_id.clone());
         let accepted = Box::pin(accept_commit(state, group, &device, req, now)).await;
         let Some(held) = self.groups.get_mut(group) else {
             return Ok(());

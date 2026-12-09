@@ -3737,7 +3737,8 @@ async fn send_sealed_dm(
     let db = &state.db;
     let write = resolve_dm(db, id, user).await?.writable(db).await?;
     let token = crate::api::bearer_token(headers).unwrap_or_default();
-    let device = crate::api::e2ee::bound_device(db, token)
+    let on = crate::api::e2ee::E2eeOn::of(db).await?;
+    let device = crate::api::e2ee::bound_device(db, on, token)
         .await?
         .ok_or_else(|| ApiError::invalid("Register this device first", "device"))?;
     let peer = write

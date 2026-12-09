@@ -187,6 +187,7 @@ pub(super) async fn set_identity(
     }
     put_identity(
         State(state.clone()),
+        super::E2eeOn(()),
         crate::api::reauth::AuthedSession(session),
         Json(serde_json::from_value(body).expect("body")),
     )
@@ -201,6 +202,7 @@ pub(super) async fn register(
 ) -> Result<Device, ApiError> {
     register_device(
         State(state.clone()),
+        super::E2eeOn(()),
         crate::api::reauth::AuthedSession(session),
         Json(serde_json::from_value(body).expect("body")),
     )
@@ -225,6 +227,7 @@ async fn first_identity_needs_reauth_and_one_wins() {
             async move {
                 put_identity(
                     State(state),
+                    super::E2eeOn(()),
                     crate::api::reauth::AuthedSession(s),
                     Json(serde_json::from_value(b).expect("body")),
                 )
@@ -370,6 +373,7 @@ async fn registration_rotation_and_recertification() {
     assert_eq!(seqs, [(1, None), (2, Some(d1.id.clone()))]);
     let Json(me) = get_me(
         State(state.clone()),
+        super::E2eeOn(()),
         crate::api::reauth::AuthedSession(session(&state, "alice", "t2", 0)),
     )
     .await
@@ -477,6 +481,7 @@ async fn binds_need_the_device_key_once_and_are_paced() {
         async move {
             bind_challenge(
                 State(state.clone()),
+                super::E2eeOn(()),
                 crate::api::reauth::AuthedSession(session(&state, "erin", token, 0)),
                 Path(id),
             )
@@ -492,6 +497,7 @@ async fn binds_need_the_device_key_once_and_are_paced() {
         async move {
             bind(
                 State(state.clone()),
+                super::E2eeOn(()),
                 crate::api::reauth::AuthedSession(session(&state, "erin", token, 0)),
                 Path(id),
                 Json(BindReq { nonce, sig }),
@@ -577,6 +583,7 @@ async fn keypackages_are_checked_capped_and_warned_about() {
         async move {
             upload_keypackages(
                 State(state.clone()),
+                super::E2eeOn(()),
                 crate::api::reauth::AuthedSession(session(&state, "finn", "t1", 0)),
                 Path(id),
                 Json(KeyPackagesUp {
@@ -609,6 +616,7 @@ async fn keypackages_are_checked_capped_and_warned_about() {
     assert_eq!(refused(upload(vec!["@@".to_string()], None).await), bad());
     let Json(me) = get_me(
         State(state.clone()),
+        super::E2eeOn(()),
         crate::api::reauth::AuthedSession(session(&state, "finn", "t1", 0)),
     )
     .await
@@ -678,6 +686,7 @@ async fn the_directory_is_for_people_sharing_a_space() {
         async move {
             let res = user_devices(
                 State(state.clone()),
+                super::E2eeOn(()),
                 Authed(get_user(&state.db, who).await.expect("load").expect("user")),
                 Path(whom.to_string()),
                 Query(DirectoryQuery { cursor: None }),
@@ -890,5 +899,66 @@ async fn a_key_of_the_older_suite_hands_over_to_nothing_and_its_devices_are_repl
     .await
     .expect("live");
     assert_eq!(live, 1, "a key of the profile's suite supersedes no device");
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn every_encryption_route_is_gone_while_the_site_switch_is_off() {
+    let (state, path) = temp_state("e2ee_switch_routes").await;
+    NewUser::plain("alice").add(&state.db).await;
+    sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, 'alice', $2)")
+        .bind(crate::db::secret_key("alice-token"))
+        .bind(state.clock.unix())
+        .execute(&state.db)
+        .await
+        .expect("token");
+    let trusted =
+        crate::server::client_ip::ProxyTrust::from_config(false, Some("127.0.0.1")).expect("trust");
+    let app = crate::api::routes(
+        state.clone(),
+        &crate::config::Roles::ALL,
+        crate::server::client_ip::ClientIp(trusted),
+        None,
+    )
+    .with_state(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await;
+    });
+    let client = reqwest::Client::new();
+    let ask = |method: reqwest::Method, path: &'static str| {
+        client
+            .request(method, format!("http://{addr}{path}"))
+            .header("x-forwarded-for", "198.51.100.30")
+            .bearer_auth("alice-token")
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+    };
+    let routes = [
+        (reqwest::Method::GET, "/e2ee/me"),
+        (reqwest::Method::POST, "/e2ee/devices"),
+        (reqwest::Method::PUT, "/e2ee/me/identity"),
+        (reqwest::Method::GET, "/e2ee/backup"),
+        (reqwest::Method::PUT, "/e2ee/backup/items"),
+        (reqwest::Method::GET, "/e2ee/users/alice/devices"),
+        (reqwest::Method::GET, "/e2ee/welcomes"),
+        (reqwest::Method::GET, "/e2ee/groups/00/members"),
+    ];
+    for (method, route) in routes.clone() {
+        let res = ask(method, route).await.expect("ask");
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{route}");
+    }
+    super::request_tests::switch(&state, true).await;
+    let me = ask(reqwest::Method::GET, "/e2ee/me").await.expect("me");
+    assert_eq!(me.status(), StatusCode::OK);
+    server.abort();
     done(state, path).await;
 }

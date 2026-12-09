@@ -83,6 +83,7 @@ pub(super) fn device(dev: &Dev, name: &str) -> E2eeDevice {
         id: dev.id.clone(),
         username: name.to_string(),
         state: "pending".to_string(),
+        _on: super::E2eeOn(()),
     }
 }
 

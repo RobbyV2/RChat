@@ -100,9 +100,10 @@ pub(crate) async fn drop_header(
 /// Get the encryption key backup
 ///
 /// The account's backup header. Requires a bearer token. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/e2ee/backup", tag = "End-to-end encryption", operation_id = "e2ee_get_backup", responses((status = 200, description = "The header", body = BackupOut), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no backup, or backups are off on this instance (`E2EE_BACKUP_MAX_MIB` 0)", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/e2ee/backup", tag = "End-to-end encryption", operation_id = "e2ee_get_backup", responses((status = 200, description = "The header", body = BackupOut), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no backup, or backups are off on this instance (`E2EE_BACKUP_MAX_MIB` 0). Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn get_backup(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
 ) -> Result<Json<BackupOut>, ApiError> {
     limit(&state)?;
@@ -142,9 +143,10 @@ pub struct BackupPut {
 /// `aek_sig` under its recovery key; a new `phrase_pub` needs a backup phrase proof. The
 /// session's device must be approved. Items uploaded from now on carry this `version`.
 /// Requires a bearer token. Strict and general rate-limit buckets.
-#[utoipa::path(put, path = "/api/v1/e2ee/backup", tag = "End-to-end encryption", operation_id = "e2ee_put_backup", request_body = BackupPut, responses((status = 200, description = "The header as stored", body = BackupOut), (status = 400, description = "`Set a backup phrase first`, `Approve this device first`, `Set an encryption key first`, `That signature doesn't verify`, a malformed key or signature, a header over 64 KiB, or `Confirm with your backup phrase`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, or `Wrong backup phrase`", body = ApiErrorBody), (status = 404, description = "`Not found`: backups are off on this instance", body = ApiErrorBody), (status = 409, description = "`Backup changed. Try again.`: `version` is not the stored one plus one", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(put, path = "/api/v1/e2ee/backup", tag = "End-to-end encryption", operation_id = "e2ee_put_backup", request_body = BackupPut, responses((status = 200, description = "The header as stored", body = BackupOut), (status = 400, description = "`Set a backup phrase first`, `Approve this device first`, `Set an encryption key first`, `That signature doesn't verify`, a malformed key or signature, a header over 64 KiB, or `Confirm with your backup phrase`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, or `Wrong backup phrase`", body = ApiErrorBody), (status = 404, description = "`Not found`: backups are off on this instance. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 409, description = "`Backup changed. Try again.`: `version` is not the stored one plus one", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn put_backup(
     State(state): State<AppState>,
+    on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Json(req): Json<BackupPut>,
 ) -> Result<Json<BackupOut>, ApiError> {
@@ -158,7 +160,7 @@ pub(crate) async fn put_backup(
             .await?
             .flatten();
     let recovery = recovery.ok_or_else(|| ApiError::invalid(SET_PHRASE_FIRST, "phrase"))?;
-    super::bound_device(db, &session.token)
+    super::bound_device(db, on, &session.token)
         .await?
         .filter(|d| d.username == username && d.state == "active")
         .ok_or_else(|| ApiError::invalid("Approve this device first", "device"))?;
@@ -256,9 +258,10 @@ pub struct BackupDelete {
 /// Deletes the backup header, and with `items` the items too. The version is kept, so the
 /// next header counts on from it. Requires a bearer token. Strict and general rate-limit
 /// buckets.
-#[utoipa::path(delete, path = "/api/v1/e2ee/backup", tag = "End-to-end encryption", operation_id = "e2ee_delete_backup", request_body = BackupDelete, responses((status = 200, description = "Deleted; body `{\"ok\": true}`", body = OkResp), (status = 400, description = "Not exactly one way to confirm in `reauth`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`", body = ApiErrorBody), (status = 404, description = "`Not found`: backups are off on this instance", body = ApiErrorBody), (status = 423, description = "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(delete, path = "/api/v1/e2ee/backup", tag = "End-to-end encryption", operation_id = "e2ee_delete_backup", request_body = BackupDelete, responses((status = 200, description = "Deleted; body `{\"ok\": true}`", body = OkResp), (status = 400, description = "Not exactly one way to confirm in `reauth`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`", body = ApiErrorBody), (status = 404, description = "`Not found`: backups are off on this instance. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 423, description = "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn delete_backup(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Json(req): Json<BackupDelete>,
 ) -> Result<Json<OkResp>, ApiError> {
@@ -326,9 +329,10 @@ pub struct ItemsOut {
 /// Stores items sealed under the newest items key: their `version` must be the header's (400
 /// otherwise), and the account's items stay within `E2EE_BACKUP_MAX_MIB` (413 `Backup is
 /// full`). Requires a bearer token and a backup header. Strict and general rate-limit buckets.
-#[utoipa::path(put, path = "/api/v1/e2ee/backup/items", tag = "End-to-end encryption", operation_id = "e2ee_put_backup_items", request_body = ItemsPut, responses((status = 200, description = "Stored", body = ItemsOut), (status = 400, description = "1 to 100 items, an unknown kind, a name that isn't 1 to 200 visible ASCII characters, data that isn't base64url or is over 1 MiB, or `Backup changed. Try again.` (a `version` that isn't the header's)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no backup header, or backups are off on this instance", body = ApiErrorBody), (status = 413, description = "`Backup is full`: the items would pass `E2EE_BACKUP_MAX_MIB`", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(put, path = "/api/v1/e2ee/backup/items", tag = "End-to-end encryption", operation_id = "e2ee_put_backup_items", request_body = ItemsPut, responses((status = 200, description = "Stored", body = ItemsOut), (status = 400, description = "1 to 100 items, an unknown kind, a name that isn't 1 to 200 visible ASCII characters, data that isn't base64url or is over 1 MiB, or `Backup changed. Try again.` (a `version` that isn't the header's)", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no backup header, or backups are off on this instance. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 413, description = "`Backup is full`: the items would pass `E2EE_BACKUP_MAX_MIB`", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn put_items(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Json(req): Json<ItemsPut>,
 ) -> Result<Json<ItemsOut>, ApiError> {
@@ -439,9 +443,10 @@ pub struct ItemOut {
 ///
 /// The account's items by kind and name, 50 a page with `X-Next-Cursor`. Requires a bearer
 /// token. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/e2ee/backup/items", tag = "End-to-end encryption", operation_id = "e2ee_backup_items", params(ItemsQuery), responses((status = 200, description = "Up to 50 items. When more follow, the `X-Next-Cursor` response header holds the `cursor` of the next page", body = Vec<ItemOut>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))), (status = 400, description = "`Invalid cursor` or an unknown kind", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: backups are off on this instance", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/e2ee/backup/items", tag = "End-to-end encryption", operation_id = "e2ee_backup_items", params(ItemsQuery), responses((status = 200, description = "Up to 50 items. When more follow, the `X-Next-Cursor` response header holds the `cursor` of the next page", body = Vec<ItemOut>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))), (status = 400, description = "`Invalid cursor` or an unknown kind", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: backups are off on this instance. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn list_items(
     State(state): State<AppState>,
+    _on: super::E2eeOn,
     AuthedSession(session): AuthedSession,
     Query(q): Query<ItemsQuery>,
 ) -> Result<Paged<ItemOut>, ApiError> {

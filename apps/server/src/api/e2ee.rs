@@ -4,7 +4,6 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use sqlx::Row;
 
 use crate::api::{ApiError, Authed, bearer_token, unauthorized};
 use crate::db::{Db, secret_key};
@@ -58,12 +57,50 @@ mod welcome_tests;
 
 const REGISTER_FIRST: &str = "Register this device first";
 
-/// The encryption device the request's session is bound to. Only its row makes one, for a
-/// session `Authed` lets through.
+/// The site's `e2ee` switch, on. Only `E2eeOn::of` makes one, and every end-to-end encryption
+/// route takes one (or an `E2eeDevice`, which holds one), so while the switch is off they all
+/// answer the gate's uniform 404.
+#[derive(Clone, Copy)]
+pub struct E2eeOn(());
+
+impl E2eeOn {
+    pub(crate) async fn of(db: &Db) -> Result<E2eeOn, ApiError> {
+        crate::e2ee::require_on(db).await.map(|()| E2eeOn(()))
+    }
+}
+
+impl FromRequestParts<AppState> for E2eeOn {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(_: &mut Parts, state: &AppState) -> Result<E2eeOn, ApiError> {
+        E2eeOn::of(&state.db).await
+    }
+}
+
+/// The encryption device the request's session is bound to, while the site's `e2ee` switch is
+/// on. Only its row makes one, for a session `Authed` lets through.
 pub struct E2eeDevice {
     pub id: String,
     pub username: String,
     pub state: String,
+    _on: E2eeOn,
+}
+
+impl E2eeDevice {
+    /// The switch this device was made under.
+    pub(crate) fn on(&self) -> E2eeOn {
+        self._on
+    }
+
+    /// The compliance member's own device, which no session holds.
+    pub(crate) fn compliance(on: E2eeOn, id: String) -> E2eeDevice {
+        E2eeDevice {
+            id,
+            username: "-".to_string(),
+            state: "active".to_string(),
+            _on: on,
+        }
+    }
 }
 
 impl FromRequestParts<AppState> for E2eeDevice {
@@ -73,36 +110,46 @@ impl FromRequestParts<AppState> for E2eeDevice {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<E2eeDevice, ApiError> {
+        let on = E2eeOn::of(&state.db).await?;
         let Authed(user) = Authed::from_request_parts(parts, state).await?;
         let token = bearer_token(&parts.headers).ok_or_else(unauthorized)?;
-        bound_device(&state.db, token)
+        bound_device(&state.db, on, token)
             .await?
             .filter(|device| device.username == user.username)
             .ok_or_else(|| ApiError::invalid(REGISTER_FIRST, "device"))
     }
 }
 
-/// The live device bound to the session of `token`.
-pub(crate) async fn bound_device(db: &Db, token: &str) -> sqlx::Result<Option<E2eeDevice>> {
-    sqlx::query(
+/// The id, account and state of the live device bound to the session of `token`.
+async fn device_row(db: &Db, token: &str) -> sqlx::Result<Option<(String, String, String)>> {
+    sqlx::query_as(
         "SELECT id, username, state FROM e2ee_devices WHERE session = $1 AND state <> 'revoked'",
     )
     .bind(secret_key(token))
     .fetch_optional(db)
-    .await?
-    .map(|r| {
-        Ok(E2eeDevice {
-            id: r.try_get(0)?,
-            username: r.try_get(1)?,
-            state: r.try_get(2)?,
-        })
-    })
-    .transpose()
+    .await
 }
 
-/// The id of the live device bound to the session of `token`.
+/// The live device bound to the session of `token`.
+pub(crate) async fn bound_device(
+    db: &Db,
+    on: E2eeOn,
+    token: &str,
+) -> sqlx::Result<Option<E2eeDevice>> {
+    Ok(device_row(db, token)
+        .await?
+        .map(|(id, username, state)| E2eeDevice {
+            id,
+            username,
+            state,
+            _on: on,
+        }))
+}
+
+/// The id of the live device bound to the session of `token`, whatever the switch: signing out
+/// ends it either way.
 pub(crate) async fn device_of_token(db: &Db, token: &str) -> sqlx::Result<Option<String>> {
-    Ok(bound_device(db, token).await?.map(|d| d.id))
+    Ok(device_row(db, token).await?.map(|(id, _, _)| id))
 }
 
 /// A 32-byte key or signature half given as base64url without padding.

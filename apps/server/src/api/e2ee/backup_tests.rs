@@ -86,6 +86,7 @@ async fn put(
     }
     put_backup(
         State(state.clone()),
+        super::E2eeOn(()),
         AuthedSession(own(state, token)),
         Json(serde_json::from_value(body).expect("body")),
     )
@@ -101,14 +102,19 @@ async fn put_new(state: &AppState, body: Value) -> Result<BackupOut, ApiError> {
 }
 
 async fn current(state: &AppState) -> Result<BackupOut, ApiError> {
-    get_backup(State(state.clone()), AuthedSession(own(state, "t1")))
-        .await
-        .map(|Json(b)| b)
+    get_backup(
+        State(state.clone()),
+        super::E2eeOn(()),
+        AuthedSession(own(state, "t1")),
+    )
+    .await
+    .map(|Json(b)| b)
 }
 
 async fn items(state: &AppState, list: Value) -> Result<i64, ApiError> {
     put_items(
         State(state.clone()),
+        super::E2eeOn(()),
         AuthedSession(own(state, "t1")),
         Json(serde_json::from_value(json!({"items": list})).expect("items")),
     )
@@ -149,6 +155,7 @@ async fn backup_version_cas() {
     .expect("item");
     let Json(_) = delete_backup(
         State(state.clone()),
+        super::E2eeOn(()),
         AuthedSession(own(&state, "t1")),
         Json(
             serde_json::from_value(json!({"reauth": {"fresh_session": true}, "items": true}))
@@ -380,6 +387,7 @@ async fn phrase_set_after_removal_rotates_items_key() {
     );
     let Json(listed) = list_items(
         State(state.clone()),
+        super::E2eeOn(()),
         AuthedSession(own(&state, "t1")),
         Query(ItemsQuery {
             kind: Some("epochs".to_string()),
@@ -469,6 +477,7 @@ async fn backup_off_at_zero() {
     );
     let deleted = delete_backup(
         State(state.clone()),
+        super::E2eeOn(()),
         AuthedSession(own(&state, "t1")),
         Json(serde_json::from_value(json!({"reauth": {"fresh_session": true}})).expect("body")),
     )

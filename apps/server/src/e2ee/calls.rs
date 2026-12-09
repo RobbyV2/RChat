@@ -126,7 +126,8 @@ pub fn replay(dm: i64, kept: &[Kept], joiner: &str) -> Vec<WsEvent> {
 
 /// The live device the session `token` of `user` is bound to.
 async fn device_of(state: &AppState, user: &str, token: &str) -> Option<String> {
-    crate::api::e2ee::bound_device(&state.db, token)
+    let on = crate::api::e2ee::E2eeOn::of(&state.db).await.ok()?;
+    crate::api::e2ee::bound_device(&state.db, on, token)
         .await
         .ok()
         .flatten()
@@ -257,6 +258,11 @@ mod tests {
             e2ee_verify_starts_per_day: starts,
             ..Default::default()
         }));
+        sqlx::query("INSERT INTO settings(key, value) VALUES('e2ee', '1')")
+            .execute(&state.db)
+            .await
+            .expect("switch");
+        crate::api::Settings::forget(&state.db);
         for (n, name) in ["alice", "bob", "carol"].iter().enumerate() {
             NewUser::plain(name).hash("!").at(1).add(&state.db).await;
             sqlx::query("INSERT INTO e2ee_devices(id, username, session, signature_pub, history_pub, state, created_at, last_seen_at) VALUES($1, $2, $3, $4, $4, 'active', 0, 0)")

@@ -24,6 +24,7 @@ async fn approve_as(
 ) -> Result<String, crate::api::ApiError> {
     approve(
         State(state.clone()),
+        super::E2eeOn(()),
         AuthedSession(who),
         Path(id.to_string()),
         Json(serde_json::from_value::<ApproveReq>(body).expect("body")),
@@ -40,6 +41,7 @@ async fn revoke_as(
 ) -> Result<(), crate::api::ApiError> {
     revoke(
         State(state.clone()),
+        super::E2eeOn(()),
         AuthedSession(who),
         Path(id.to_string()),
         Json(serde_json::from_value::<RevokeReq>(body).expect("body")),
@@ -137,6 +139,7 @@ async fn an_approved_device_approves_another_and_leaves_its_bundle_once() {
         async move {
             approval(
                 State(state.clone()),
+                super::E2eeOn(()),
                 AuthedSession(session(&state, "alice", token, 0)),
                 Path(id),
             )
@@ -348,6 +351,7 @@ async fn devices_outlive_their_sessions_but_shared_and_idle_ones_go() {
         async move {
             share(
                 State(state.clone()),
+                super::E2eeOn(()),
                 AuthedSession(session(&state, "dan", "shared", 0)),
                 Path(id),
             )
@@ -410,9 +414,15 @@ async fn device_label_rename_own_only() {
         let state = state.clone();
         let body = serde_json::from_value::<DeviceLabel>(json!({ "label": label })).expect("body");
         async move {
-            rename(State(state), AuthedSession(who), Path(id), Json(body))
-                .await
-                .map(|Json(d)| d.device.label)
+            rename(
+                State(state),
+                super::E2eeOn(()),
+                AuthedSession(who),
+                Path(id),
+                Json(body),
+            )
+            .await
+            .map(|Json(d)| d.device.label)
         }
     };
     let renamed = rename_as(
