@@ -1,5 +1,6 @@
 'use client'
 import { MoveSection } from './move/move_section'
+import { ProfileBanner } from './profile_banner'
 import { OwnLoadNotice } from './own_load'
 import { Name } from './name'
 import {
@@ -143,7 +144,7 @@ export function BannerPicker({
     <Stack gap="sm">
       <span className="text-sm text-on-surface-variant">Banner</span>
       <div className="overflow-hidden rounded-2xl bg-surface-container-high" aria-hidden>
-        <div style={{ background: shown }} className="h-14" />
+        <ProfileBanner background={shown} size="md" />
         <Lift by="3xl">
           <Surface pad="md" tone="plain">
             <Row gap="md" align="end">

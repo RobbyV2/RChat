@@ -1,4 +1,5 @@
 'use client'
+import { ProfileBanner } from './profile_banner'
 import { Covered } from './covered'
 import { ask, asked } from '../lib/asks'
 import { Loaded, Refreshed, useAccountRequest, useAccountSource } from './loaded'
@@ -121,7 +122,7 @@ function Preview({ source, draft }: { source: Shown; draft: ProfileDraft }) {
         </div>
       </Surface>
       <div className="min-w-0 overflow-hidden rounded-2xl bg-surface">
-        <div aria-hidden style={{ background: banner }} className="h-10" />
+        <ProfileBanner background={banner} size="sm" />
         <Lift by="lg">
           <Inset row pad="md" inset="sides" gap="sm" align="end" place="min-w-0">
             <Surface

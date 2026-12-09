@@ -1,4 +1,5 @@
 'use client'
+import { ProfileBanner } from './profile_banner'
 import { ColorDot, RoleChip } from './role_chip'
 import { Covered } from './covered'
 import { ask, asked, known as answered } from '../lib/asks'
@@ -500,15 +501,11 @@ function CardBody({
       <WebhookProfile user={target.user} sheet={sheet} titleId={titleId} />
     ) : (
       <>
-        <div
-          aria-hidden
-          style={{ background: banner }}
-          className={`relative shrink-0 ${sheet ? 'h-24' : 'h-16'}`}
-        >
+        <ProfileBanner background={banner} size={sheet ? 'xl' : 'lg'}>
           {sheet && !full && (
             <div className="absolute top-2 left-1/2 h-1 w-8 -translate-x-1/2 rounded-full bg-surface-container-highest/80 ring-1 ring-outline-variant" />
           )}
-        </div>
+        </ProfileBanner>
         <Inset pad="lg" inset={sheet ? 'sides' : 'open-top'}>
           <Stack gap="md">
             <Stack gap="sm">

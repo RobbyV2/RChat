@@ -1,4 +1,5 @@
 'use client'
+import { ProfileBanner } from '../profile_banner'
 import { SyncLine, SyncedNote } from '../perm_sync'
 import { PickRows } from '../member_search'
 import { RoleChip } from '../role_chip'
@@ -122,20 +123,18 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
   return (
     <Surface data-p2p-member-card pad="2xs" gap="sm" tone="plain" radius="none">
       {m.bn && (
-        <div
-          aria-hidden
-          data-p2p-member-banner
-          className="h-8 rounded-lg"
-          style={{
-            background: shownBanner(
+        <ProfileBanner
+          rounded
+          size="xs"
+          data={{ 'data-p2p-member-banner': '' }}
+          background={shownBanner(
               {
                 username: m.ik,
                 avatar_kind: m.av?.kind ?? 'identicon',
                 avatar_color: m.av?.bg ?? null,
               },
               { server_banner: m.bn }
-            ),
-          }}
+            )}
         />
       )}
       <Row gap="sm">

@@ -1,4 +1,5 @@
 'use client'
+import { ProfileBanner } from './profile_banner'
 import { Covered } from './covered'
 import { ask, asked, together, type Ask } from '../lib/asks'
 import { OwnLoadNotice } from './own_load'
@@ -763,10 +764,7 @@ export function FriendPreview({
   if (!profile) return null
   return (
     <div data-preview={name} className="overflow-hidden rounded-2xl bg-surface-container">
-      <div
-        className="h-8"
-        style={{ background: bannerColor(profile.user, profile.banner_color) }}
-      />
+      <ProfileBanner background={bannerColor(profile.user, profile.banner_color)} size="xs" />
       <Inset row pad="md" gap="md" align="start">
         <Lift by="lg">
           <span className="block rounded-full border-4 border-surface-container">
