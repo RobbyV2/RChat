@@ -1,10 +1,11 @@
 'use client'
+import { AllowMemberList, useMemberListWrite } from './member_list_switch'
 import { ServerVisibilityField } from './server_visibility_field'
 import { tooltipText } from '../lib/controls'
 
 import { ask, sendTo } from '../lib/asks'
 import { Name, NameInput } from './name'
-import { handleName, type Said, notAName, unnamed } from '../lib/names'
+import { handleName, type Said, unnamed } from '../lib/names'
 import { useEffect, useId, useState } from 'react'
 import { Check, Copy, Plus } from 'lucide-react'
 import { readLocal, writeLocal } from '../lib/instances'
@@ -28,7 +29,6 @@ import {
 import { membersVisibleLine, parseMembersVisible } from '../lib/profile_choice'
 import { serverAdminPerms } from '../lib/selectors'
 import { Perm, hasPerm } from '../lib/types'
-import { HIDE_MEMBERS_LABEL, SITE_OFF_LINE, hideMembersLine } from '../lib/member_list'
 import {
   ACTIVE_MAX,
   EXPIRY_PRESETS,
@@ -63,7 +63,6 @@ import type {
   ServerPasswords,
 } from '../lib/types'
 import { WITH_OPTION, keepGuestsChoices } from './server_settings'
-import { SettingSwitch } from './settings_fields'
 import { GuestChatSwitch, GuestVoiceSwitch } from './guest_switches'
 import { Button, IconButton, RadioRow } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
@@ -623,28 +622,16 @@ function MemberPrivacy({ server, visible }: { server: string; visible: boolean }
 // has member lists off it shows off and can't change.
 export function MemberListSwitch({ server, hide }: { server: string; hide: boolean }) {
   const account = useAccount()
-  const siteOn = useStore(s => s.settings.member_lists !== false)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const flip = (allow: boolean) => {
-    if (busy || allow === !hide) return
-    setBusy(true)
-    void sendTo(account, ask.updateServer(server, { hide_members: !allow }))
-      .then(
-        () => setError(null),
-        (err: unknown) => setError(errorText(err))
-      )
-      .finally(() => setBusy(false))
-  }
+  const { error, busy, run } = useMemberListWrite()
   return (
     <div>
       <div>
-        <SettingSwitch
-          label={HIDE_MEMBERS_LABEL}
-          hint={notAName(siteOn ? hideMembersLine(hide) : SITE_OFF_LINE)}
-          value={siteOn && !hide}
-          onChange={flip}
-          disabled={busy || !siteOn}
+        <AllowMemberList
+          hide={hide}
+          disabled={busy}
+          onChange={allow =>
+            run(() => sendTo(account, ask.updateServer(server, { hide_members: !allow })))
+          }
         />
       </div>
       <FieldError message={error} />

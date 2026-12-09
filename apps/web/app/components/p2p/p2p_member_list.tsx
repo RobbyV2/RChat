@@ -1,17 +1,11 @@
 'use client'
+import { AllowMemberList, useMemberListWrite } from '../member_list_switch'
 import { viewCan } from '../../lib/p2p/roles'
-import { useState } from 'react'
 import { useP2pApp, withP2pIdentity } from '../../lib/client/p2p_react'
 import type { ChannelView, ServerView } from '../../lib/p2p/server'
 import { P } from '../../lib/p2p/state'
-import {
-  HIDE_MEMBERS_LABEL,
-  P2P_MEMBERS_NOTE,
-  SITE_OFF_LINE,
-  hideMembersLine,
-  type P2pMemberListChange,
-} from '../../lib/member_list'
-import { errorText, useStore } from '../../lib/store'
+import { P2P_MEMBERS_NOTE, type P2pMemberListChange } from '../../lib/member_list'
+import { useStore } from '../../lib/store'
 import { SettingSwitch } from '../settings_fields'
 import { Stack } from '../layout'
 import { Chips, FieldError } from '../ui'
@@ -19,21 +13,10 @@ import { notAName } from '../../lib/names'
 
 
 // Writes one change of the room's `member_list`, with its refusal shown.
-function useMemberListWrite(v: ServerView) {
+function useRoomMemberList(v: ServerView) {
   const { p2pServer } = useP2pApp()!
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const write = (change: P2pMemberListChange) => {
-    if (busy) return
-    setBusy(true)
-    void p2pServer
-      .setMemberList(v.id, change)
-      .then(
-        () => setError(null),
-        (err: unknown) => setError(errorText(err))
-      )
-      .finally(() => setBusy(false))
-  }
+  const { error, busy, run } = useMemberListWrite()
+  const write = (change: P2pMemberListChange) => run(() => p2pServer.setMemberList(v.id, change))
   return { error, busy, write }
 }
 
@@ -47,7 +30,7 @@ const WHO: readonly { value: Who; label: string }[] = [
 // members with Manage server.
 function MemberListSettingsBody({ v }: { v: ServerView }) {
   const siteOn = useStore(s => s.settings.member_lists !== false)
-  const { error, busy, write } = useMemberListWrite(v)
+  const { error, busy, write } = useRoomMemberList(v)
   const edit = viewCan(v, P.ManageServer) && siteOn
   const { hide, roles } = v.memberList
   const picked = roles ?? []
@@ -55,12 +38,10 @@ function MemberListSettingsBody({ v }: { v: ServerView }) {
     write({ roles: picked.includes(id) ? picked.filter(r => r !== id) : [...picked, id] })
   return (
     <Stack gap="2xs">
-      <SettingSwitch
-        label={HIDE_MEMBERS_LABEL}
-        hint={notAName(siteOn ? hideMembersLine(hide) : SITE_OFF_LINE)}
-        value={siteOn && !hide}
-        onChange={allow => write({ hide: !allow })}
+      <AllowMemberList
+        hide={hide}
         disabled={busy || !edit}
+        onChange={allow => write({ hide: !allow })}
       />
       {!hide && (
         <Stack gap="xs">
@@ -106,7 +87,7 @@ function MemberListSettingsBody({ v }: { v: ServerView }) {
 // Whether one channel of a P2P server shows the member list, for members with Manage server.
 function ChannelMemberListBody({ v, c }: { v: ServerView; c: ChannelView }) {
   const siteOn = useStore(s => s.settings.member_lists !== false)
-  const { error, busy, write } = useMemberListWrite(v)
+  const { error, busy, write } = useRoomMemberList(v)
   if (!viewCan(v, P.ManageServer)) return null
   const hidden = v.memberList.channels.includes(c.id)
   return (
