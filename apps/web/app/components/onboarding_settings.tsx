@@ -10,10 +10,11 @@ import { missingLine } from '../lib/onboarding_text'
 import { errorText } from '../lib/store'
 import { p2pName, personCalled } from '../lib/names'
 import { Name } from './name'
-import { Button, IconButton, CheckRow } from './controls'
+import { Button, IconButton, CheckRow, Select, TextField, TextArea } from './controls'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Row, Stack, Surface } from './layout'
 import { FieldError, fieldCls, sectionCls } from './ui'
+import { notAName } from '../lib/label'
 
 type Question = NonNullable<OnboardingConfig['questions']>[number]
 type Choice = NonNullable<Question['options']>[number]
@@ -162,16 +163,15 @@ function Editor({
       </Stack>
       <Stack gap="sm">
         <p className={sectionCls}>Before they are let in</p>
-        <select
-          aria-label="What new members see before they are let in"
-          className={`${fieldCls} max-w-80`}
+        <Select
+          label="What new members see before they are let in" labelShown={false}
           value={draft.pending_view ?? 'read_only'}
           disabled={locked}
           onChange={e => set({ pending_view: e.target.value as OnboardingConfig['pending_view'] })}
         >
           <option value="read_only">Everything everyone can read, read only</option>
           <option value="waiting_room">Only the waiting room</option>
-        </select>
+        </Select>
         {draft.pending_view === 'waiting_room' && (
           <SettingNotes gap="xs">
             {channels.map(c => (
@@ -202,10 +202,10 @@ function Editor({
           {!p2p && (
             <Stack as="label" gap="2xs" text="sm">
               Account age (minutes)
-              <input
+              <TextField
                 type="number"
                 min={0}
-                className={`${fieldCls} max-w-40`}
+                named="outside"
                 value={req.account_age_minutes ?? 0}
                 disabled={locked}
                 onChange={e =>
@@ -218,10 +218,10 @@ function Editor({
           )}
           <Stack as="label" gap="2xs" text="sm">
             Time in the server (minutes)
-            <input
+            <TextField
               type="number"
               min={0}
-              className={`${fieldCls} max-w-40`}
+              named="outside"
               value={req.member_minutes ?? 0}
               disabled={locked}
               onChange={e =>
@@ -254,9 +254,8 @@ function Editor({
             Members without this role wait. The devices of members who give roles let people in.
           </p>
           <Row gap="sm" wrap>
-            <select
-              aria-label="Member role"
-              className={`${fieldCls} max-w-60`}
+            <Select
+              label="Member role" labelShown={false}
               value={typeof draft.member_role === 'string' ? draft.member_role : ''}
               disabled={locked}
               onChange={e => set({ member_role: e.target.value || undefined })}
@@ -267,7 +266,7 @@ function Editor({
                   {r.name}
                 </option>
               ))}
-            </select>
+            </Select>
             <Button disabled={locked} onClick={setGateRole}>
               Set up the Member role
             </Button>
@@ -281,9 +280,8 @@ function Editor({
       )}
       <Stack gap="sm">
         <p className={sectionCls}>Rules</p>
-        <textarea
-          aria-label="Rules intro"
-          className={fieldCls}
+        <TextArea
+          label="Rules intro" labelShown={false}
           rows={2}
           value={rules.intro ?? ''}
           disabled={locked}
@@ -292,9 +290,8 @@ function Editor({
         />
         {items.map((r, i) => (
           <Row key={r.id} gap="sm">
-            <input
-              aria-label={`Rule ${i + 1}`}
-              className={`${fieldCls} min-w-0 flex-1`}
+            <TextField
+              label={notAName(`Rule ${i + 1}`)} labelShown={false}
               value={r.text}
               disabled={locked}
               onChange={e =>
@@ -347,9 +344,8 @@ function Editor({
         {questions.map((q, i) => (
           <Surface key={q.id} pad="sm" gap="sm" tone="plain" radius="lg" data-question>
             <Row gap="sm">
-              <input
-                aria-label={`Question ${i + 1}`}
-                className={`${fieldCls} min-w-0 flex-1`}
+              <TextField
+                label={notAName(`Question ${i + 1}`)} labelShown={false}
                 value={q.title ?? ''}
                 disabled={locked}
                 placeholder="What brings you here?"
@@ -363,26 +359,24 @@ function Editor({
               />
             </Row>
             <Row gap="md" wrap>
-              <select
-                aria-label="Answers"
-                className={`${fieldCls} min-w-36 max-w-48`}
+              <Select
+                label="Answers" labelShown={false}
                 value={q.kind ?? 'single'}
                 disabled={locked}
                 onChange={e => setQuestion(i, { kind: e.target.value as Question['kind'] })}
               >
                 <option value="single">One answer</option>
                 <option value="multiple">Several answers</option>
-              </select>
-              <select
-                aria-label="Asked"
-                className={`${fieldCls} min-w-36 max-w-48`}
+              </Select>
+              <Select
+                label="Asked" labelShown={false}
                 value={q.when ?? 'before'}
                 disabled={locked}
                 onChange={e => setQuestion(i, { when: e.target.value as Question['when'] })}
               >
                 <option value="before">Before joining</option>
                 <option value="after">After joining</option>
-              </select>
+              </Select>
               <CheckRow
                 checked={q.required === true}
                 disabled={locked}
@@ -393,16 +387,14 @@ function Editor({
             </Row>
             {(q.options ?? []).map((o, k) => (
               <Row key={o.id} gap="sm" wrap>
-                <input
-                  aria-label={`Answer ${k + 1}`}
-                  className={`${fieldCls} min-w-0 flex-1`}
+                <TextField
+                  label={notAName(`Answer ${k + 1}`)} labelShown={false}
                   value={o.label ?? ''}
                   disabled={locked}
                   onChange={e => setChoice(i, k, { label: e.target.value })}
                 />
-                <select
-                  aria-label="Role it gives"
-                  className={`${fieldCls} min-w-36 max-w-48`}
+                <Select
+                  label="Role it gives" labelShown={false}
                   value={o.roles?.[0] === undefined ? '' : String(o.roles[0])}
                   disabled={locked}
                   onChange={e =>
@@ -415,7 +407,7 @@ function Editor({
                       {r.name}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <IconButton
                   icon={Trash2}
                   label="Remove answer"
@@ -470,9 +462,8 @@ function Editor({
       </Stack>
       <Stack gap="sm">
         <p className={sectionCls}>Welcome</p>
-        <textarea
-          aria-label="Welcome message"
-          className={fieldCls}
+        <TextArea
+          label="Welcome message" labelShown={false}
           rows={3}
           value={draft.welcome?.message ?? ''}
           disabled={locked}

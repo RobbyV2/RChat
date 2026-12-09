@@ -5,7 +5,7 @@ import { AccountProvider, useStore } from '../lib/client/react'
 import { client } from '../lib/client/client'
 import type { InstanceLinkDialog } from '../lib/client/instance_links'
 import { AddInstanceFlow } from './add_instance'
-import { Button, CheckRow } from './controls'
+import { Button, CheckRow, Select } from './controls'
 import { useNameLabels } from './name'
 import { accountLabel, instanceAddress, labelWith } from '../lib/names'
 import { Stack } from './layout'
@@ -21,10 +21,10 @@ function Choose({ dialog, close }: { dialog: InstanceLinkDialog; close: () => vo
       <Stack gap="lg">
         <Stack as="label" gap="sm">
           Open this link as
-          <select
+          <Select
             autoFocus
             value={user}
-            className={fieldCls}
+            named="outside"
             onChange={e => setUser(e.target.value)}
           >
             {dialog.users.map((name, index) => (
@@ -35,7 +35,7 @@ function Choose({ dialog, close }: { dialog: InstanceLinkDialog; close: () => vo
                 )}
               </option>
             ))}
-          </select>
+          </Select>
         </Stack>
         <CheckRow
           checked={remember}

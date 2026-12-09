@@ -14,7 +14,7 @@ import { useLive } from '../lib/place/react'
 import { charCount } from '../lib/rules'
 import { errorText } from '../lib/slices/ctx'
 import { clock } from '../lib/slowmode'
-import { Button, IconButton, SwitchRow, TextField } from './controls'
+import { Button, IconButton, SwitchRow, TextField, TextArea } from './controls'
 import { Inset, Row, Stack } from './layout'
 import { InlinePlaceLink, PlaceLinkScope } from './place_links'
 import { CopyButton } from './share_code'
@@ -183,11 +183,11 @@ export function PaletteHere({ request }: { request: HereRequest }) {
                     ))}
                   </select>
                 ) : field.kind === 'message' ? (
-                  <textarea
+                  <TextArea
                     id={id}
                     ref={holdControl}
                     rows={3}
-                    className={fieldCls}
+                    named="outside"
                     value={value}
                     disabled={busy}
                     aria-describedby={field.max === undefined ? undefined : id + '-count'}
@@ -201,10 +201,10 @@ export function PaletteHere({ request }: { request: HereRequest }) {
                     }}
                   />
                 ) : (
-                  <input
+                  <TextField
                     id={id}
                     ref={holdControl}
-                    className={fieldCls}
+                    named="outside"
                     inputMode={field.kind === 'number' ? 'numeric' : undefined}
                     value={value}
                     disabled={busy}

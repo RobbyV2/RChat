@@ -31,7 +31,7 @@ import { useStable } from '../lib/stable_key'
 import { fullTimeOf, relativeTime } from '../lib/timestamps'
 import { AuditFilterBar } from './audit_log'
 import { SettingsSectionVisible } from './settings_section_visible'
-import { CardButton } from './controls'
+import { CardButton, Select } from './controls'
 import { Covered } from './covered'
 import { Grid, Inset, Row, Stack, Surface } from './layout'
 import { Loaded, More } from './loaded'
@@ -260,12 +260,12 @@ function AutomationFilter({
   return (
     <label className="col-span-2 sm:col-span-1">
       <span className="sr-only">Automation</span>
-      <select
+      <Select
         value={value.automation}
         onChange={e => onChange({ ...value, automation: e.target.value })}
         title="Only what this automation did"
-        aria-label="Automation"
-        className={`${fieldCls} w-full`}
+        label="Automation" labelShown={false}
+        fill
       >
         <option value="">Any automation or member</option>
         {list.map(a => (
@@ -273,7 +273,7 @@ function AutomationFilter({
             {a.name || 'Automation'}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   )
 }

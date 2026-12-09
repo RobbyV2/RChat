@@ -7,7 +7,7 @@ import { CUSTOM, SLOWMODE_PRESETS, customSeconds, isPreset, slowLabel } from '..
 import { restrictionItems, type RestrictKey } from '../lib/channel_access'
 import { hasBit } from '../lib/perms'
 import { ROW_INSET, type Space } from '../lib/layout'
-import { Button, SwitchRow, CheckRow, TextField } from './controls'
+import { Button, SwitchRow, CheckRow, TextField, Select } from './controls'
 import { Inset, Row, RowText, Stack } from './layout'
 import { Chips, colorSwatchCls, fieldCls, smallFieldCls } from './ui'
 import { type Said } from '../lib/names'
@@ -243,14 +243,13 @@ export function RoleNameForm({
       title={locked ?? undefined}
       place="min-w-0 flex-1"
     >
-      <input
+      <TextField
         value={name}
         onChange={e => setName(e.target.value)}
         placeholder="Role name"
-        aria-label="Role name"
+        label="Role name" labelShown={false}
         maxLength={maxLength}
         disabled={!!locked}
-        className={`${fieldCls} disabled:opacity-60`}
       />
       <Button type="submit" disabled={!!locked}>
         Rename
@@ -323,7 +322,7 @@ export function SlowmodeField({
     <Row gap="xs" wrap>
       <Row as="label" gap="xs">
         <span className="text-xs text-on-surface-variant">Slow mode</span>
-        <select
+        <Select
           value={custom ? CUSTOM : String(current)}
           onChange={e => {
             if (e.target.value === CUSTOM) {
@@ -334,7 +333,7 @@ export function SlowmodeField({
             setCustom(false)
             apply(Number(e.target.value))
           }}
-          className={`${smallFieldCls} text-on-surface`}
+          size="sm" named="outside"
         >
           {SLOWMODE_PRESETS.map(n => (
             <option key={n} value={n}>
@@ -342,7 +341,7 @@ export function SlowmodeField({
             </option>
           ))}
           <option value={CUSTOM}>Custom</option>
-        </select>
+        </Select>
       </Row>
       {custom && (
         <Row
@@ -355,14 +354,14 @@ export function SlowmodeField({
             else apply(n)
           }}
         >
-          <input
+          <TextField
             value={text}
             onChange={e => setText(e.target.value)}
             inputMode="numeric"
             placeholder="Seconds"
-            aria-label="Slow mode seconds"
+            label="Slow mode seconds" labelShown={false}
             title={`1 to ${SLOWMODE_MAX} seconds`}
-            className={`w-20 ${smallFieldCls} text-on-surface`}
+            size="sm" fill={false}
           />
           <Button type="submit">Set</Button>
         </Row>

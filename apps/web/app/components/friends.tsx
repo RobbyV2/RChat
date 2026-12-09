@@ -268,12 +268,11 @@ function FriendList({ online, add }: { online: boolean; add?: () => void }) {
   return (
     <Stack gap="sm">
       <Surface tone="plain" radius="none" pad="sm">
-        <input
+        <TextField
           value={q}
           onChange={e => setQ(e.target.value)}
           placeholder="Search friends"
-          aria-label="Search friends"
-          className={`${fieldCls} flex-none`}
+          label="Search friends" labelShown={false}
         />
       </Surface>
       <Stack gap="none">

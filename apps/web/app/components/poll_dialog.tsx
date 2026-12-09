@@ -35,7 +35,7 @@ import type { CreatePollTarget, PeerPollTarget } from '../lib/place/composer'
 import { DM_POLL_PRIVACY, PEER_POLL_PRIVACY } from '../lib/p2p/polls'
 import { errorText } from '../lib/slices/ctx'
 import { EmojiPicker } from './emoji_picker'
-import { Button, IconButton, CheckRow, TextField } from './controls'
+import { Button, IconButton, CheckRow, TextField, Select } from './controls'
 import { Row, Stack } from './layout'
 import { SendLaterDialog } from './scheduled'
 import { Chips, Dialog, FieldError, fieldCls, smallFieldCls, DialogActions } from './ui'
@@ -201,13 +201,13 @@ function PollForm({
       <Stack gap="lg">
         <Stack as="label" gap="xs">
           <span className="text-sm text-on-surface">Question</span>
-          <input
+          <TextField
             autoFocus
             value={d.question}
             maxLength={POLL_QUESTION_MAX}
             onChange={e => patch({ question: e.target.value })}
             placeholder="What do you want to ask?"
-            className={fieldCls}
+            named="outside"
           />
         </Stack>
         <Section title="Kind">
@@ -274,24 +274,24 @@ function PollForm({
             {d.kind === 'multiple' && (
               <Row gap="sm" wrap>
                 <span className="text-sm text-on-surface">Pick from</span>
-                <input
+                <TextField
                   type="number"
                   min={1}
                   max={Math.max(1, count)}
                   value={d.minChoices}
                   onChange={e => patch({ minChoices: Number(e.target.value) || 1 })}
-                  aria-label="Fewest choices"
-                  className={`${smallFieldCls} w-16 flex-none`}
+                  label="Fewest choices" labelShown={false}
+                  size="sm" fill={false}
                 />
                 <span className="text-sm text-on-surface">to</span>
-                <input
+                <TextField
                   type="number"
                   min={1}
                   max={Math.max(1, count)}
                   value={d.maxChoices ?? Math.max(count, 1)}
                   onChange={e => patch({ maxChoices: Number(e.target.value) || null })}
-                  aria-label="Most choices"
-                  className={`${smallFieldCls} w-16 flex-none`}
+                  label="Most choices" labelShown={false}
+                  size="sm" fill={false}
                 />
                 <span className="text-sm text-on-surface-variant">options</span>
               </Row>
@@ -356,7 +356,7 @@ function PollForm({
           />
           {custom && (
             <Row gap="sm">
-              <input
+              <TextField
                 type="number"
                 min={1}
                 value={amount}
@@ -364,21 +364,21 @@ function PollForm({
                   setAmount(e.target.value)
                   setError(null)
                 }}
-                aria-label="Deadline amount"
-                className={`${smallFieldCls} w-24 flex-none`}
+                label="Deadline amount" labelShown={false}
+                size="sm" fill={false}
               />
-              <select
+              <Select
                 value={mult}
                 onChange={e => setMult(Number(e.target.value))}
-                aria-label="Deadline unit"
-                className={`${smallFieldCls} flex-none`}
+                label="Deadline unit" labelShown={false}
+                size="sm"
               >
                 {UNITS.map(u => (
                   <option key={u.mult} value={u.mult}>
                     {u.label}
                   </option>
                 ))}
-              </select>
+              </Select>
               <span className="text-xs text-on-surface-variant">
                 up to {POLL_DURATION_MAX / 86400} days
               </span>

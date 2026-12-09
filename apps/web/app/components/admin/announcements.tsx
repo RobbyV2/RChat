@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { orMissing } from '../../lib/api_errors'
 import { errorText, useStore } from '../../lib/store'
 import { PageRow, type PageGroupOf } from '../settings_page'
-import { Button } from '../controls'
+import { Button, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { fieldCls } from '../ui'
 import { Loaded, useAccountSource, useRefreshOn } from '../loaded'
@@ -83,12 +83,12 @@ function Editor() {
         <label className="text-sm font-medium">
           <Stack as="span" gap="2xs">
             Announcement
-            <input
+            <TextField
               required
               maxLength={500}
               value={message}
               onChange={e => setMessage(e.target.value)}
-              className={fieldCls}
+              named="outside"
             />
           </Stack>
         </label>
@@ -96,23 +96,23 @@ function Editor() {
           <label className="min-w-0 text-sm">
             <Stack as="span" gap="2xs">
               Start (leave blank for now)
-              <input
+              <TextField
                 type="datetime-local"
                 value={start}
                 onChange={e => setStart(e.target.value)}
-                className={fieldCls}
+                named="outside"
               />
             </Stack>
           </label>
           <label className="min-w-0 text-sm">
             <Stack as="span" gap="2xs">
               End
-              <input
+              <TextField
                 type="datetime-local"
                 required
                 value={end}
                 onChange={e => setEnd(e.target.value)}
-                className={fieldCls}
+                named="outside"
               />
             </Stack>
           </label>

@@ -15,7 +15,7 @@ import {
 import type { HostedServer, P2pRoom } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { embedCode, type WidgetMode } from '../lib/widgets'
-import { Button, CheckRow } from './controls'
+import { Button, CheckRow, Select, TextArea } from './controls'
 import { Loaded, More, usePages } from './loaded'
 import { Row, Stack } from './layout'
 import { fieldCls } from './ui'
@@ -62,9 +62,9 @@ function WidgetPicker({ feature, facts }: { feature: PlaceFrames; facts: FrameFa
           <>
             <label className="block text-sm">
               Widget
-              <select
-                aria-label="Widget"
-                className={fieldCls + ' w-full cursor-pointer'}
+              <Select
+                label="Widget" labelShown={false}
+                fill
                 value={selected}
                 onChange={e => setSelected(e.target.value)}
               >
@@ -75,7 +75,7 @@ function WidgetPicker({ feature, facts }: { feature: PlaceFrames; facts: FrameFa
                     {w.enabled ? '' : ' (disabled)'}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <More pages={pages} label="Load more widgets" />
             <WidgetForm
@@ -157,9 +157,9 @@ function WidgetForm({
     <Stack gap="md">
       <label className="block text-sm">
         Widget channel
-        <select
-          aria-label="Widget channel"
-          className={fieldCls + ' w-full cursor-pointer'}
+        <Select
+          label="Widget channel" labelShown={false}
+          fill
           value={channel}
           disabled={locked !== null}
           onChange={e => {
@@ -173,13 +173,13 @@ function WidgetForm({
               {c.name}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label className="block text-sm">
         Widget access
-        <select
-          aria-label="Widget access"
-          className={fieldCls + ' w-full cursor-pointer'}
+        <Select
+          label="Widget access" labelShown={false}
+          fill
           value={mode}
           disabled={locked !== null}
           onChange={e => setMode(e.target.value as WidgetMode)}
@@ -189,12 +189,12 @@ function WidgetForm({
               {FRAME_MODE_LABELS[m]}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <label className="block text-sm">
         Allowed parent origins, one per line
-        <textarea
-          className={fieldCls + ' w-full'}
+        <TextArea
+          named="outside"
           rows={2}
           placeholder="https://community.example"
           value={origins}
@@ -270,10 +270,9 @@ function WidgetForm({
         <>
           <label className="block text-sm">
             Embed code
-            <textarea
-              aria-label="Embed code"
+            <TextArea
+              label="Embed code" labelShown={false}
               rows={3}
-              className={fieldCls + ' w-full font-mono text-xs'}
               readOnly
               value={code}
             />

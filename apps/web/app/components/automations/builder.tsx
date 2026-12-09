@@ -34,12 +34,13 @@ import { useLive } from '../../lib/place/react'
 import { time } from '../../lib/platform/time'
 import { whenText } from '../../lib/scheduled'
 import { errorText } from '../../lib/store'
-import { Button, IconButton } from '../controls'
+import { Button, IconButton, Select, TextField, TextArea } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Name } from '../name'
 import { SettingSwitch } from '../settings_fields'
 import { FieldError, fieldCls, sectionCls } from '../ui'
 import { ItemFields, type Picks } from './fields'
+import { notAName } from '../../lib/label'
 
 const OUTCOMES: Record<string, string> = {
   ok: 'Ran',
@@ -77,9 +78,8 @@ function AddPick({
   onPick: (spec: Spec, fit: Fit) => void
 }) {
   return (
-    <select
-      aria-label={label}
-      className={`${fieldCls} max-w-72`}
+    <Select
+      label={notAName(label)} labelShown={false}
       value=""
       disabled={disabled || offers.length === 0}
       onChange={e => {
@@ -94,7 +94,7 @@ function AddPick({
           {fit === 'after_post' ? ' (after it posts)' : ''}
         </option>
       ))}
-    </select>
+    </Select>
   )
 }
 
@@ -170,9 +170,8 @@ function TryPanel({
       <Row gap="md" wrap>
         <Stack as="label" gap="2xs" text="sm">
           Who
-          <input
-            aria-label="Who"
-            className={`${fieldCls} max-w-48`}
+          <TextField
+            label="Who" labelShown={false}
             placeholder="You"
             value={sample.member}
             onChange={e => set({ member: e.target.value })}
@@ -180,9 +179,8 @@ function TryPanel({
         </Stack>
         <Stack as="label" gap="2xs" text="sm">
           Where
-          <select
-            aria-label="Where"
-            className={`${fieldCls} max-w-56`}
+          <Select
+            label="Where" labelShown={false}
             value={channel ?? ''}
             onChange={e => set({ channel: e.target.value || null })}
           >
@@ -191,14 +189,13 @@ function TryPanel({
                 #{c.name}
               </option>
             ))}
-          </select>
+          </Select>
         </Stack>
         {(kind === 'role_added' || kind === 'role_removed') && (
           <Stack as="label" gap="2xs" text="sm">
             Role
-            <select
-              aria-label="Role"
-              className={`${fieldCls} max-w-56`}
+            <Select
+              label="Role" labelShown={false}
               value={sample.role ?? ''}
               onChange={e => set({ role: e.target.value || null })}
             >
@@ -207,15 +204,14 @@ function TryPanel({
                   {r.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </Stack>
         )}
         {(kind === 'reaction_added' || kind === 'reaction_removed') && (
           <Stack as="label" gap="2xs" text="sm">
             Emoji
-            <input
-              aria-label="Emoji"
-              className={`${fieldCls} max-w-24`}
+            <TextField
+              label="Emoji" labelShown={false}
               value={sample.emoji}
               onChange={e => set({ emoji: e.target.value })}
             />
@@ -225,9 +221,8 @@ function TryPanel({
       {kind.startsWith('message_') || kind.startsWith('reaction_') ? (
         <Stack as="label" gap="2xs" text="sm">
           Message
-          <textarea
-            aria-label="Message"
-            className={fieldCls}
+          <TextArea
+            label="Message" labelShown={false}
             rows={2}
             value={sample.text}
             onChange={e => set({ text: e.target.value })}
@@ -469,9 +464,8 @@ export function AutomationBuilder({
       <Row gap="md" wrap>
         <Stack as="label" gap="2xs" text="sm">
           Name
-          <input
-            aria-label="Name"
-            className={`${fieldCls} max-w-72`}
+          <TextField
+            label="Name" labelShown={false}
             value={typeof draft.name === 'string' ? draft.name : ''}
             disabled={!editable}
             onChange={e => set({ name: e.target.value })}
@@ -480,9 +474,8 @@ export function AutomationBuilder({
         {timed && (
           <Stack as="label" gap="2xs" text="sm">
             Time zone
-            <input
-              aria-label="Time zone"
-              className={`${fieldCls} max-w-56`}
+            <TextField
+              label="Time zone" labelShown={false}
               value={typeof draft.tz === 'string' ? draft.tz : 'UTC'}
               disabled={!editable}
               onChange={e => set({ tz: e.target.value })}
@@ -492,9 +485,8 @@ export function AutomationBuilder({
       </Row>
       <Problems list={partProblems('')} />
       <Card title="When">
-        <select
-          aria-label="Trigger"
-          className={`${fieldCls} max-w-72`}
+        <Select
+          label="Trigger" labelShown={false}
           value={String(trigger.type ?? '')}
           disabled={!editable}
           onChange={e => {
@@ -510,7 +502,7 @@ export function AutomationBuilder({
               {t.label}
             </option>
           ))}
-        </select>
+        </Select>
         <ItemFields
           spec={specOf(TRIGGERS, trigger)}
           item={trigger}

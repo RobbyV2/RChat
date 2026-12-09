@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react'
 import { Eye } from 'lucide-react'
 import { Covered } from './covered'
-import { Button, Tab } from './controls'
+import { Button, Tab, TextField } from './controls'
 import { Grid, Row, Stack, Surface } from './layout'
 import { QrScan } from './p2p/qr_scan'
 import { QrCode } from './share_code'
@@ -108,12 +108,11 @@ export function VerifyPanels({
             Paste a code only if it reached you in person or over a channel you trust.
           </p>
           <Row gap="sm" align="stretch">
-            <input
+            <TextField
               value={paste}
               onChange={e => setPaste(e.target.value)}
               placeholder={pastePlaceholder}
-              aria-label="Verification code"
-              className={`${fieldCls} font-mono text-xs md:text-xs`}
+              label="Verification code" labelShown={false}
             />
             <Button onClick={() => onScan(paste)} disabled={!paste.trim()}>
               Check

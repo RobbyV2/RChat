@@ -9,7 +9,7 @@ import { DeadlineMark, MessageTimerNote } from '../disappearing'
 import { asVisitMessage, joinsVoice, readsHistory, sendsHere } from '../../lib/visit/room_visits'
 import { RoomVoiceAudio, RoomVoicePanel } from './room_voice_panel'
 import type { ViewPass } from '../../lib/viewing'
-import { Button } from '../controls'
+import { Button, TextArea } from '../controls'
 import { Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, useLoad } from '../loaded'
 import { MarkdownMessage } from '../markdown_message'
@@ -18,6 +18,7 @@ import { KeyAvatar } from '../p2p/key_avatar'
 import { ShortTime } from '../timestamp'
 import { errorText } from '../../lib/store'
 import { Chips, Dialog, FieldError, fieldCls, Note } from '../ui'
+import { notAName } from '../../lib/label'
 
 export const VISIT_NOTE =
   'You are reading this P2P server from outside, through a device this site runs. Its members may see more.'
@@ -120,10 +121,9 @@ function GuestComposer({ id, channel }: { id: string; channel: RoomChannel }) {
   return (
     <Stack gap="xs" data-visit-composer>
       <Row gap="sm" align="end">
-        <textarea
-          aria-label={`Message #${channel.name} as a guest`}
+        <TextArea
+          label={notAName(`Message #${channel.name} as a guest`)} labelShown={false}
           placeholder={`Message #${channel.name} as a guest`}
-          className={fieldCls + ' min-w-0 flex-1'}
           rows={2}
           value={text}
           disabled={busy}

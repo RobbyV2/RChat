@@ -10,7 +10,7 @@ import { channelFeatures } from '../lib/place/features'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import type { HostedServer, P2pRoom } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
-import { Button } from './controls'
+import { Button, TextField } from './controls'
 import { Row, Stack } from './layout'
 import { SettingSwitch } from './settings_fields'
 import { FieldError, smallFieldCls } from './ui'
@@ -109,7 +109,7 @@ function IntakeFields({
         <label htmlFor={id} className="text-sm">
           Maximum followed channels
         </label>
-        <input
+        <TextField
           id={id}
           type="number"
           min={0}
@@ -118,7 +118,7 @@ function IntakeFields({
           inputMode="numeric"
           aria-describedby={`${id}-hint`}
           aria-invalid={invalid}
-          className={`w-24 ${smallFieldCls}`}
+          size="sm" fill={false} named="outside"
           disabled={busy}
           value={text}
           onChange={e => {

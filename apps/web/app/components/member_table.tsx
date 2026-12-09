@@ -18,7 +18,7 @@ import {
   type MemberSort,
 } from '../lib/member_filters'
 import { longPress } from './context_menu'
-import { Button, Chip, IconButton } from './controls'
+import { Button, Chip, IconButton, TextField, Select } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
 import { fieldCls, smallFieldCls } from './ui'
 import { notAName } from '../lib/names'
@@ -65,22 +65,22 @@ function DayRange({
         <label htmlFor={`${id}f`} className="text-xs text-on-surface-variant">
           From
         </label>
-        <input
+        <TextField
           id={`${id}f`}
           type="date"
           value={after === null ? '' : dayOf(after)}
           onChange={e => onChange(dayStart(e.target.value), before)}
-          className={`${smallFieldCls} max-w-40 flex-none`}
+          size="sm" fill={false} named="outside"
         />
         <label htmlFor={`${id}t`} className="text-xs text-on-surface-variant">
           To
         </label>
-        <input
+        <TextField
           id={`${id}t`}
           type="date"
           value={before === null ? '' : lastDay(before)}
           onChange={e => onChange(after, dayEnd(e.target.value))}
-          className={`${smallFieldCls} max-w-40 flex-none`}
+          size="sm" fill={false} named="outside"
         />
       </Row>
     </Stack>
@@ -104,30 +104,29 @@ export function MemberFilterBar({
   return (
     <Stack data-member-filters gap="sm">
       <Row gap="sm" wrap>
-        <input
+        <TextField
           type="search"
           value={value.q}
           onChange={e => onChange({ ...value, q: e.target.value })}
           placeholder="Search members"
-          aria-label="Search members"
-          className={`${fieldCls} min-w-40`}
+          label="Search members" labelShown={false}
         />
         <Button icon={SlidersHorizontal} aria-expanded={open} onClick={() => setOpen(o => !o)}>
           Filters
         </Button>
-        <select
+        <Select
           value={value.sort}
           onChange={e => onChange({ ...value, sort: e.target.value as MemberSort })}
-          aria-label="Sort members"
+          label="Sort members" labelShown={false}
           title="Sort members"
-          className={`${smallFieldCls} text-on-surface`}
+          size="sm"
         >
           {sorts.map(s => (
             <option key={s} value={s}>
               {SORT_LABELS[s]}
             </option>
           ))}
-        </select>
+        </Select>
       </Row>
       {chips.length > 0 && (
         <Row as="ul" aria-label="Filters in use" gap="xs" wrap>
@@ -195,10 +194,10 @@ export function MemberFilterBar({
           {choices.via && choices.via.length > 0 && (
             <Stack as="label" gap="2xs">
               <span className={label}>Joined with</span>
-              <select
+              <Select
                 value={value.via ?? ''}
                 onChange={e => onChange({ ...value, via: e.target.value || null })}
-                className={`${smallFieldCls} max-w-full text-on-surface`}
+                size="sm" fill named="outside"
               >
                 <option value="">Any way</option>
                 {choices.via.map(v => (
@@ -206,7 +205,7 @@ export function MemberFilterBar({
                     {v.label || 'No label'}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Stack>
           )}
           {filtering({ ...value, q: '' }) && (

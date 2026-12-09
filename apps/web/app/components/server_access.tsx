@@ -64,7 +64,7 @@ import type {
 } from '../lib/types'
 import { WITH_OPTION, keepGuestsChoices } from './server_settings'
 import { GuestChatSwitch, GuestVoiceSwitch } from './guest_switches'
-import { Button, IconButton, RadioRow, TextField } from './controls'
+import { Button, IconButton, RadioRow, TextField, Select } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
 import { Chips, Dialog, FieldError, fieldCls, sectionCls, DialogActions } from './ui'
 import { time } from '../lib/platform/time'
@@ -369,7 +369,6 @@ function NewPasswordDialog({
     )
   }
 
-  const selectCls = `${fieldCls} w-full bg-surface-container-high`
   const nowMs = time().now()
 
   return (
@@ -412,12 +411,12 @@ function NewPasswordDialog({
         >
           <Stack as="label" gap="2xs">
             <span className="text-xs text-on-surface-variant">Label</span>
-            <input
+            <TextField
               value={label}
               onChange={e => setLabel(e.target.value)}
               maxLength={100}
               placeholder="For example: Friends from school"
-              className={`${fieldCls} w-full`}
+              named="outside"
             />
           </Stack>
           <Stack as="fieldset" gap={custom ? 'sm' : '2xs'}>
@@ -458,10 +457,10 @@ function NewPasswordDialog({
           </Stack>
           <Stack as="label" gap="2xs">
             <span className="text-xs text-on-surface-variant">Expires after</span>
-            <select
+            <Select
               value={expiry}
               onChange={e => setExpiry(e.target.value as ExpiryChoice)}
-              className={selectCls}
+              fill named="outside"
             >
               <option value="never">Never</option>
               {EXPIRY_PRESETS.map(p => (
@@ -470,7 +469,7 @@ function NewPasswordDialog({
                 </option>
               ))}
               <option value="custom">Custom date and time</option>
-            </select>
+            </Select>
           </Stack>
           {expiry === 'custom' && (
             <TextField
@@ -484,10 +483,10 @@ function NewPasswordDialog({
           )}
           <Stack as="label" gap="2xs">
             <span className="text-xs text-on-surface-variant">Max uses</span>
-            <select
+            <Select
               value={uses}
               onChange={e => setUses(e.target.value as UsesChoice)}
-              className={selectCls}
+              fill named="outside"
             >
               <option value="unlimited">Unlimited</option>
               {USE_PRESETS.map(n => (
@@ -496,7 +495,7 @@ function NewPasswordDialog({
                 </option>
               ))}
               <option value="custom">Custom</option>
-            </select>
+            </Select>
           </Stack>
           {uses === 'custom' && (
             <TextField

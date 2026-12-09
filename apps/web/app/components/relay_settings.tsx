@@ -19,7 +19,7 @@ import {
   type RelayPrefs,
 } from '../lib/relays'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { Button, IconButton, TextField } from './controls'
+import { Button, IconButton, TextField, Select } from './controls'
 import { Inset, Row, Stack, Surface } from './layout'
 import { CloseButton, FieldError, TopDialog, fieldCls, sectionCls } from './ui'
 import { notAName } from '../lib/names'
@@ -46,11 +46,11 @@ export function RelayPicker({
       <label htmlFor={id} className="shrink-0 text-sm text-on-surface-variant">
         {label}
       </label>
-      <select
+      <Select
         id={id}
         value={value}
         onChange={e => onChange(e.target.value)}
-        className={`${fieldCls} bg-surface-container-high`}
+        named="outside"
       >
         <option value={AUTO}>Auto (best working relay)</option>
         {manual.map(r => (
@@ -58,7 +58,7 @@ export function RelayPicker({
             Only {relayLabel(r.url)}
           </option>
         ))}
-      </select>
+      </Select>
     </Row>
   )
 }

@@ -23,7 +23,7 @@ import {
   type Timeout,
 } from '../lib/timeouts'
 import { UserAvatar } from './user_avatar'
-import { Button, Pill } from './controls'
+import { Button, Pill, TextField, Select } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { ClosedComposer } from './composer_frame'
 import { Chips, Dialog, DialogActions, fieldCls } from './ui'
@@ -210,28 +210,26 @@ export function TimeoutDialog({
         {preset === null && (
           <Stack gap="xs">
             <Row gap="sm">
-              <input
+              <TextField
                 type="number"
                 min={1}
                 autoFocus
                 value={amount}
                 onChange={e => setAmount(e.target.value)}
-                aria-label="Custom duration"
+                label="Custom duration" labelShown={false}
                 placeholder="Amount"
-                className={`${fieldCls} w-24`}
               />
-              <select
+              <Select
                 value={mult}
                 onChange={e => setMult(Number(e.target.value))}
-                aria-label="Unit"
-                className={`${fieldCls} flex-none`}
+                label="Unit" labelShown={false}
               >
                 {TIMEOUT_UNITS.map(u => (
                   <option key={u.mult} value={u.mult}>
                     {u.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Row>
             {amount.trim() !== '' && custom === null && (
               <p role="alert" className="text-xs text-error">
@@ -244,7 +242,7 @@ export function TimeoutDialog({
           <span className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
             Reason
           </span>
-          <input
+          <TextField
             value={reason}
             maxLength={TIMEOUT_REASON_MAX}
             onChange={e => setReason(e.target.value)}
@@ -252,7 +250,7 @@ export function TimeoutDialog({
               if (e.key === 'Enter') void submit()
             }}
             placeholder="Optional, shown to moderators"
-            className={`${fieldCls} w-full text-on-surface`}
+            named="outside"
           />
         </Stack>
         <DialogActions onCancel={onClose} size="md">

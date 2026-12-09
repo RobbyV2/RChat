@@ -31,7 +31,7 @@ import {
 import { errorText, useStore } from '../../lib/store'
 import type { BrandAsset, BrandLink, InstanceSuggestion, SiteSettingsPatch } from '../../lib/types'
 import { PageGroups, PageRow } from '../settings_page'
-import { Button, IconButton, Pill } from '../controls'
+import { Button, IconButton, Pill, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
 import { useApplyConfig, useControl } from './config_state'
@@ -274,20 +274,18 @@ function LinksControl() {
       {list.length === 0 && <p className={lineCls}>No links.</p>}
       {list.map((link, i) => (
         <Pair key={i}>
-          <input
+          <TextField
             value={link.label}
             onChange={e => edit(i, { label: e.target.value })}
             placeholder="Label"
-            aria-label="Link label"
-            className={`${fieldCls} basis-28`}
+            label="Link label" labelShown={false}
           />
-          <input
+          <TextField
             value={link.url}
             onChange={e => edit(i, { url: e.target.value })}
             placeholder="https://"
-            aria-label="Link address"
+            label="Link address" labelShown={false}
             inputMode="url"
-            className={`${fieldCls} basis-48`}
           />
           <RemoveButton
             label="Remove the link"

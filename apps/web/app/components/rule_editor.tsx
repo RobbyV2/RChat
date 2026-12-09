@@ -1,7 +1,7 @@
 'use client'
 
 import { Covered } from './covered'
-import { Button, IconButton, Chip, CardButton, TriButton, TextField } from './controls'
+import { Button, IconButton, Chip, CardButton, TriButton, TextField, Select } from './controls'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Slash, X } from 'lucide-react'
 import {
@@ -214,12 +214,11 @@ export function RuleEditor({
         {choices.length > 0 && (
           <span className="flex min-w-48 flex-1">
             <Row as="span" gap="sm" place="flex-1">
-              <select
+              <Select
                 value={adding}
                 onChange={e => setAdding(e.target.value)}
                 title="Add role"
-                aria-label="Add role"
-                className={fieldCls}
+                label="Add role" labelShown={false}
               >
                 <option value="">Add role…</option>
                 {choices.map(c => (
@@ -227,7 +226,7 @@ export function RuleEditor({
                     {c.label}
                   </option>
                 ))}
-              </select>
+              </Select>
               <Button
                 type="button"
                 onClick={() => {
@@ -323,11 +322,11 @@ export function RuleEditor({
       <Surface pad="sm" gap="2xs" tone="plain" radius="none" border="top">
         <Row as="label" gap="sm">
           <span className="text-xs text-on-surface-variant">View as</span>
-          <select
+          <Select
             value={viewed ?? ''}
             onChange={e => setAs(e.target.value)}
-            aria-label="View as"
-            className={`${smallFieldCls} min-w-0 flex-1 text-on-surface`}
+            label="View as" labelShown={false}
+            size="sm"
           >
             <option value="">Choose…</option>
             {viewable.map(s => (
@@ -335,7 +334,7 @@ export function RuleEditor({
                 {label(s)}
               </option>
             ))}
-          </select>
+          </Select>
         </Row>
         {viewed && <ViewAs src={view} subject={viewed} items={items} />}
       </Surface>

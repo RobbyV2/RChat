@@ -63,7 +63,7 @@ import {
   type ConfigSource,
   type SectionKey,
 } from '../lib/config_transfer'
-import { Button, Cover, IconButton, CheckRow } from './controls'
+import { Button, Cover, IconButton, CheckRow, Select, TextField, TextArea } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { FieldError, LinkPage, fieldCls, sectionCls } from './ui'
 import { CopyButton, QrCode } from './share_code'
@@ -486,13 +486,13 @@ function ExportBlock({
         (p2p === false || text) && (
           <Row gap="2xs" align="start">
             <StreamerCover what="config string" always>
-              <textarea
+              <TextArea
                 readOnly
                 rows={3}
                 value={text}
-                aria-label="Config string"
+                label="Config string" labelShown={false}
                 onFocus={e => e.currentTarget.select()}
-                className={codeAreaCls}
+                code
               />
             </StreamerCover>
             <CopyButton text={text} label="Copy config string" />
@@ -559,18 +559,18 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
         <label className="min-w-40 flex-1">
           <Stack as="span" gap="2xs">
             <span className="text-xs text-on-surface-variant">Expires after</span>
-            <select
-              aria-label="Expires after"
+            <Select
+              label="Expires after" labelShown={false}
               value={expiry}
               onChange={e => setExpiry(Number(e.target.value))}
-              className={`${fieldCls} w-full bg-surface-container-high`}
+              fill
             >
               {EXPIRY_CHOICES.map(c => (
                 <option key={c.seconds} value={c.seconds}>
                   {c.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </Stack>
         </label>
         <Button variant="filled" size="md" disabled={busy || empty} onClick={() => void create()}>
@@ -598,12 +598,11 @@ function ShareBlock({ doc }: { doc: ConfigDoc }) {
                 Config link
               </span>
             ) : (
-              <input
+              <TextField
                 readOnly
                 value={shownUrl}
-                aria-label="Config link"
+                label="Config link" labelShown={false}
                 onFocus={e => e.currentTarget.select()}
-                className={`${fieldCls} font-mono text-xs md:text-xs`}
               />
             )}
             <CopyButton text={shownUrl} label="Copy link" />
@@ -816,11 +815,12 @@ function ImportBlock() {
           </Row>
         </Stack>
       )}
-      <textarea
+      <TextArea
         rows={3}
         value={text}
         placeholder="Paste a config string or link"
-        aria-label="Config string to import"
+        label="Config string to import"
+        labelShown={false}
         disabled={reading}
         onChange={e => {
           setText(e.target.value)
@@ -828,7 +828,7 @@ function ImportBlock() {
           setResult(null)
           setError(null)
         }}
-        className={codeAreaCls}
+        code
       />
       <Row gap="sm" wrap>
         <Button

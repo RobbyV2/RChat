@@ -1,6 +1,6 @@
 'use client'
 
-import { IconButton, CardButton } from './controls'
+import { IconButton, CardButton, Select, TextField } from './controls'
 import { personName } from '../lib/names'
 import { Name, NameInput } from './name'
 
@@ -24,7 +24,6 @@ import { time } from '../lib/platform/time'
 const TEXT_DEBOUNCE = 300
 const SUGGESTIONS = 5
 
-const smallField = `${fieldCls} w-full`
 
 export default function AuditLogDialog() {
   const dialog = useStore(s => s.activeDialog)
@@ -77,11 +76,11 @@ export function AuditFilterBar({
     <Grid cols={2} gap="sm">
       <label className="col-span-2 sm:col-span-1">
         <span className="sr-only">Action type</span>
-        <select
+        <Select
           value={value.group}
           onChange={e => set({ group: e.target.value as AuditGroup | '' })}
           title="Action type"
-          className={`${smallField} bg-surface-container-high`}
+          fill named="outside"
         >
           <option value="">All actions</option>
           {AUDIT_GROUPS.map(g => (
@@ -89,40 +88,39 @@ export function AuditFilterBar({
               {g.label}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <ActorField server={server} value={value.actor} onChange={actor => set({ actor })} />
       {automations}
-      <input
+      <TextField
         type="search"
         value={targetText}
         onChange={e => setTargetText(e.target.value)}
         placeholder="Target name"
         title="Only entries whose target name contains this"
-        aria-label="Target name"
-        className={`${smallField} col-span-2`}
+        label="Target name" labelShown={false}
       />
       <label className="min-w-0 text-xs text-on-surface-variant">
         <Row as="span" gap="sm">
           From
-          <input
+          <TextField
             type="date"
             value={value.from}
             max={value.to || undefined}
             onChange={e => set({ from: e.target.value })}
-            className={smallField}
+            named="outside"
           />
         </Row>
       </label>
       <label className="min-w-0 text-xs text-on-surface-variant">
         <Row as="span" gap="sm">
           To
-          <input
+          <TextField
             type="date"
             value={value.to}
             min={value.from || undefined}
             onChange={e => set({ to: e.target.value })}
-            className={smallField}
+            named="outside"
           />
         </Row>
       </label>
@@ -189,7 +187,7 @@ function ActorField({
         title="Only entries by this member. Press Enter to use a username."
         aria-label="Done by"
         named={!!value}
-        className={smallField}
+        className={`${fieldCls} w-full`}
       />
       {value && (
         <IconButton

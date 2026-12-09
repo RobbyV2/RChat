@@ -255,6 +255,14 @@ export const fieldShapeLook =
 export const fieldEdge = (wrong: boolean) =>
   wrong ? 'edge-error' : 'edge-outline focus:edge-primary'
 export const fieldLook = `${fieldShapeLook} ${fieldEdge(false)}`
+// The small field or select of a toolbar line (a search filter).
+export const fieldSmallShapeLook =
+  'rounded-lg bg-transparent px-2 py-1 text-base outline-none placeholder:text-on-surface-variant md:text-xs'
+// A text area that holds a code to copy or paste whole.
+export const fieldCodeLook = 'resize-none font-mono text-xs break-all md:text-xs'
+export type FieldSize = 'sm' | 'md'
+export const fieldSizeLook = (size: FieldSize) =>
+  size === 'sm' ? fieldSmallShapeLook : fieldShapeLook
 // The label above a field.
 export const fieldLabelLook = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
 

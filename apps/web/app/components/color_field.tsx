@@ -3,7 +3,7 @@
 import { useId, useState } from 'react'
 import { validColor } from '../lib/profile'
 import { onColor } from '../lib/server_colors'
-import { Button, Swatch } from './controls'
+import { Button, Swatch, TextField } from './controls'
 import { Row, Stack } from './layout'
 import { smallFieldCls } from './ui'
 import { notAName } from '../lib/names'
@@ -70,7 +70,7 @@ export function ColorField({
         <label htmlFor={hexId} className="sr-only">
           {label} hex code
         </label>
-        <input
+        <TextField
           id={hexId}
           value={text}
           maxLength={7}
@@ -84,7 +84,7 @@ export function ColorField({
             if (validColor(hex)) onChange(hex.toLowerCase())
           }}
           onBlur={() => setText(value ?? '')}
-          className={`w-24 ${smallFieldCls} text-on-surface`}
+          size="sm" fill={false} named="outside"
         />
         {value === null ? (
           <span className="text-xs text-on-surface-variant">{defaultNote}</span>

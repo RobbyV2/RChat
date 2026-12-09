@@ -22,7 +22,7 @@ import { voiceLimitProblem } from '../lib/voice_capacity'
 import { useStore } from '../lib/store'
 import { useP2p, withP2pIdentity } from '../lib/client/p2p_react'
 import { TopicEditor } from './channel_topic'
-import { Button, IconButton, CheckRow } from './controls'
+import { Button, IconButton, CheckRow, TextField, Select } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { useNameLabels } from './name'
 import { ChannelAccess } from './p2p/p2p_server_roles'
@@ -31,6 +31,7 @@ import { HostedRules } from './perm_dialog'
 import { MessageTimerField, MessageTimerHelp } from './disappearing'
 import { SettingSwitch, SlowmodeField } from './settings_fields'
 import { FieldError, Masked, fieldCls, smallFieldCls } from './ui'
+import { notAName } from '../lib/label'
 
 type ChannelPlace = HostedServer | P2pRoom
 
@@ -123,7 +124,7 @@ function NameField({
   const label = row.kind === 'voice' ? row.name : `#${row.name}`
   return (
     <>
-      <input
+      <TextField
         value={text}
         disabled={!state.canManage}
         maxLength={state.nameMax}
@@ -131,8 +132,7 @@ function NameField({
         onKeyDown={e => {
           if (enterKey(e) && dirty) void settings.rename(row.key, trimmed).then(setError)
         }}
-        aria-label={`Name of ${label}`}
-        className={`${fieldCls} min-w-0 flex-1`}
+        label={notAName(`Name of ${label}`)} labelShown={false}
       />
       {dirty && (
         <Button onClick={() => void settings.rename(row.key, trimmed).then(setError)}>
@@ -177,7 +177,7 @@ function ParticipantLimit({
         <label htmlFor={id} className="text-sm">
           Participant limit
         </label>
-        <input
+        <TextField
           id={id}
           type="number"
           inputMode="numeric"
@@ -192,7 +192,7 @@ function ParticipantLimit({
             setText(e.target.value)
             setError(null)
           }}
-          className={`w-24 ${smallFieldCls}`}
+          size="sm" fill={false} named="outside"
         />
         <Button type="submit" disabled={!change}>
           Save limit
@@ -389,22 +389,20 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
   return (
     <Stack gap="sm">
       <Row gap="sm" align="stretch" wrap>
-        <select
+        <Select
           value={kind}
           onChange={e => setKind(e.target.value === 'voice' ? 'voice' : 'text')}
-          aria-label="New channel type"
-          className={fieldCls}
+          label="New channel type" labelShown={false}
         >
           <option value="text">Text</option>
           <option value="voice">Voice</option>
-        </select>
-        <input
+        </Select>
+        <TextField
           value={fresh}
           maxLength={state.nameMax}
           onChange={e => setFresh(e.target.value)}
           placeholder="new-channel"
-          aria-label="New channel name"
-          className={`${fieldCls} min-w-40 flex-1`}
+          label="New channel name" labelShown={false}
         />
         <Button
           variant="filled"
@@ -419,13 +417,12 @@ function Creators({ settings, state }: { settings: ChannelSettings; state: Chann
         </Button>
       </Row>
       <Row gap="sm" wrap>
-        <input
+        <TextField
           value={category}
           maxLength={state.nameMax}
           onChange={e => setCategory(e.target.value)}
           placeholder="Category name"
-          aria-label="Category name"
-          className={`${fieldCls} min-w-40 flex-1`}
+          label="Category name" labelShown={false}
         />
         <Button
           disabled={!category.trim()}

@@ -27,9 +27,10 @@ import {
 import type { Named, PlaceChannel } from '../../lib/place/automations'
 import { time } from '../../lib/platform/time'
 import { anything, parseJson } from '../../lib/schema'
-import { IconButton, CheckRow } from '../controls'
+import { IconButton, CheckRow, TextField, Select, TextArea } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { FieldError, fieldCls } from '../ui'
+import { notAName } from '../../lib/label'
 
 // What the field editors pick from: the place's channels and roles, and how its ids are held.
 export interface Picks {
@@ -94,18 +95,16 @@ function Seconds({
   return (
     <Labelled label={label}>
       <Row gap="xs">
-        <input
+        <TextField
           type="number"
           min={0}
-          aria-label={label}
-          className={`${fieldCls} max-w-28`}
+          label={notAName(label)} labelShown={false}
           value={Number.isInteger(amount) ? amount : Number(amount.toFixed(2))}
           disabled={disabled}
           onChange={e => onChange(toSeconds(Number(e.target.value) || 0, unit))}
         />
-        <select
-          aria-label={`${label}, unit`}
-          className={`${fieldCls} max-w-32`}
+        <Select
+          label={notAName(`${label}, unit`)} labelShown={false}
           value={unit}
           disabled={disabled}
           onChange={e => {
@@ -119,7 +118,7 @@ function Seconds({
               {u}
             </option>
           ))}
-        </select>
+        </Select>
       </Row>
     </Labelled>
   )
@@ -141,9 +140,8 @@ function Json({
   const [bad, setBad] = useState(false)
   return (
     <Labelled label={label}>
-      <textarea
-        aria-label={label}
-        className={`${fieldCls} font-mono`}
+      <TextArea
+        label={notAName(label)} labelShown={false}
         rows={Math.min(8, Math.max(2, draft.split('\n').length))}
         value={draft}
         disabled={disabled}
@@ -186,9 +184,8 @@ function ChannelPick({
   const kind = voice ? 'voice' : 'text'
   return (
     <Labelled label={label}>
-      <select
-        aria-label={label}
-        className={`${fieldCls} max-w-72`}
+      <Select
+        label={notAName(label)} labelShown={false}
         value={current}
         disabled={picks.disabled}
         onChange={e => {
@@ -209,7 +206,7 @@ function ChannelPick({
         {current !== '' && current !== 'here' && !picks.channels.some(c => c.id === current) && (
           <option value={current}>A channel you can&apos;t see</option>
         )}
-      </select>
+      </Select>
     </Labelled>
   )
 }
@@ -264,9 +261,8 @@ function ScopePick({
   return (
     <Stack gap="xs">
       <Labelled label={label}>
-        <select
-          aria-label={label}
-          className={`${fieldCls} max-w-72`}
+        <Select
+          label={notAName(label)} labelShown={false}
           value={view.mode}
           disabled={picks.disabled}
           onChange={e =>
@@ -276,7 +272,7 @@ function ScopePick({
           <option value="all">All channels</option>
           <option value="only">Only some channels</option>
           <option value="except">All but some channels</option>
-        </select>
+        </Select>
       </Labelled>
       {view.mode !== 'all' && (
         <>
@@ -318,10 +314,9 @@ function SchedulePick({
   const set = (patch: Rec) => onChange({ ...s, ...patch })
   const at = (
     <Labelled label="At">
-      <input
+      <TextField
         type="time"
-        aria-label="At"
-        className={`${fieldCls} max-w-36`}
+        label="At" labelShown={false}
         value={text(s.at)}
         disabled={disabled}
         onChange={e => set({ at: e.target.value })}
@@ -330,12 +325,11 @@ function SchedulePick({
   )
   const count = (key: string, label: string, min: number, max: number) => (
     <Labelled label={label}>
-      <input
+      <TextField
         type="number"
-        aria-label={label}
+        label={notAName(label)} labelShown={false}
         min={min}
         max={max}
-        className={`${fieldCls} max-w-28`}
         value={num(s[key], min)}
         disabled={disabled}
         onChange={e => set({ [key]: Number(e.target.value) || 0 })}
@@ -351,9 +345,8 @@ function SchedulePick({
   return (
     <Stack gap="xs">
       <Labelled label="Repeat">
-        <select
-          aria-label="Repeat"
-          className={`${fieldCls} max-w-72`}
+        <Select
+          label="Repeat" labelShown={false}
           value={kind}
           disabled={disabled}
           onChange={e =>
@@ -365,15 +358,14 @@ function SchedulePick({
               {label}
             </option>
           ))}
-        </select>
+        </Select>
       </Labelled>
       <Row gap="md" wrap>
         {kind === 'once' && (
           <Labelled label="On">
-            <input
+            <TextField
               type="datetime-local"
-              aria-label="On"
-              className={`${fieldCls} max-w-60`}
+              label="On" labelShown={false}
               value={local}
               disabled={disabled}
               onChange={e => {
@@ -430,9 +422,8 @@ export function NestedCondition({
   const spec = specOf(CONDITIONS, item)
   return (
     <Surface pad="sm" gap="xs" tone="lowest" border>
-      <select
-        aria-label="Condition"
-        className={`${fieldCls} max-w-72`}
+      <Select
+        label="Condition" labelShown={false}
         value={spec.type}
         disabled={picks.disabled}
         onChange={e => {
@@ -445,7 +436,7 @@ export function NestedCondition({
             {c.label}
           </option>
         ))}
-      </select>
+      </Select>
       <ItemFields spec={spec} item={item} picks={picks} onChange={onChange} />
     </Surface>
   )
@@ -470,18 +461,16 @@ function FieldEditor({
       return (
         <Labelled label={f.label}>
           {f.kind === 'long' ? (
-            <textarea
-              aria-label={f.label}
-              className={fieldCls}
+            <TextArea
+              label={notAName(f.label)} labelShown={false}
               rows={3}
               value={text(v)}
               disabled={off}
               onChange={e => set(e.target.value)}
             />
           ) : (
-            <input
-              aria-label={f.label}
-              className={`${fieldCls} max-w-96`}
+            <TextField
+              label={notAName(f.label)} labelShown={false}
               value={text(v)}
               disabled={off}
               onChange={e => set(e.target.value)}
@@ -492,11 +481,10 @@ function FieldEditor({
     case 'number':
       return (
         <Labelled label={f.label}>
-          <input
+          <TextField
             type="number"
             min={0}
-            aria-label={f.label}
-            className={`${fieldCls} max-w-28`}
+            label={notAName(f.label)} labelShown={false}
             value={num(v)}
             disabled={off}
             onChange={e => set(Number(e.target.value) || 0)}
@@ -519,9 +507,8 @@ function FieldEditor({
       const current = idOf(v)
       return (
         <Labelled label={f.label}>
-          <select
-            aria-label={f.label}
-            className={`${fieldCls} max-w-72`}
+          <Select
+            label={notAName(f.label)} labelShown={false}
             value={current}
             disabled={off}
             onChange={e => set(e.target.value === '' ? 0 : picks.wireId(e.target.value))}
@@ -535,7 +522,7 @@ function FieldEditor({
             {current !== '' && !picks.categories.some(c => c.id === current) && (
               <option value={current}>A category that is gone</option>
             )}
-          </select>
+          </Select>
         </Labelled>
       )
     }
@@ -545,9 +532,8 @@ function FieldEditor({
       const current = idOf(v)
       return (
         <Labelled label={f.label}>
-          <select
-            aria-label={f.label}
-            className={`${fieldCls} max-w-72`}
+          <Select
+            label={notAName(f.label)} labelShown={false}
             value={current}
             disabled={off}
             onChange={e => set(e.target.value === '' ? 0 : picks.wireId(e.target.value))}
@@ -561,7 +547,7 @@ function FieldEditor({
             {current !== '' && !picks.roles.some(r => r.id === current) && (
               <option value={current}>A role that is gone</option>
             )}
-          </select>
+          </Select>
         </Labelled>
       )
     }
@@ -578,9 +564,8 @@ function FieldEditor({
     case 'words':
       return (
         <Labelled label={f.label}>
-          <textarea
-            aria-label={f.label}
-            className={fieldCls}
+          <TextArea
+            label={notAName(f.label)} labelShown={false}
             rows={3}
             value={Array.isArray(v) ? v.join('\n') : ''}
             disabled={off}
@@ -606,9 +591,8 @@ function FieldEditor({
     case 'choice':
       return (
         <Labelled label={f.label}>
-          <select
-            aria-label={f.label}
-            className={`${fieldCls} max-w-72`}
+          <Select
+            label={notAName(f.label)} labelShown={false}
             value={text(v)}
             disabled={off}
             onChange={e => set(e.target.value)}
@@ -618,7 +602,7 @@ function FieldEditor({
                 {label}
               </option>
             ))}
-          </select>
+          </Select>
         </Labelled>
       )
     case 'than': {
@@ -626,21 +610,19 @@ function FieldEditor({
       const side = 'over' in t ? 'over' : 'under'
       return (
         <Row gap="xs" wrap>
-          <select
-            aria-label={`${f.label}, under or over`}
-            className={`${fieldCls} max-w-36`}
+          <Select
+            label={notAName(`${f.label}, under or over`)} labelShown={false}
             value={side}
             disabled={off}
             onChange={e => set({ [e.target.value]: num(t[side]) })}
           >
             <option value="under">Under</option>
             <option value="over">Over</option>
-          </select>
-          <input
+          </Select>
+          <TextField
             type="number"
             min={0}
-            aria-label={f.label}
-            className={`${fieldCls} max-w-28`}
+            label={notAName(f.label)} labelShown={false}
             value={num(t[side])}
             disabled={off}
             onChange={e => set({ [side]: Number(e.target.value) || 0 })}
@@ -662,10 +644,9 @@ function FieldEditor({
     case 'clock':
       return (
         <Labelled label={f.label}>
-          <input
+          <TextField
             type="time"
-            aria-label={f.label}
-            className={`${fieldCls} max-w-36`}
+            label={notAName(f.label)} labelShown={false}
             value={text(v)}
             disabled={off}
             onChange={e => set(e.target.value)}

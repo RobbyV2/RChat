@@ -21,7 +21,7 @@ import {
   systemParts,
 } from '../lib/system_messages'
 import type { Message } from '../lib/types'
-import { Button } from './controls'
+import { Button, Select } from './controls'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { LineInset, type LineReactions } from './system_line'
 import { MessageTime } from './timestamp'
@@ -156,19 +156,19 @@ export function SystemMessagesSection({ place }: { place: SystemPlace }) {
         <label htmlFor={selectId} className="text-sm text-on-surface">
           {SYSTEM_CHANNEL_LABEL}
         </label>
-        <select
+        <Select
           id={selectId}
           value={settings.channel}
           disabled={locked}
           onChange={e => save({ channel: e.target.value })}
-          className={`${fieldCls} max-w-80`}
+          named="outside"
         >
           {choices.map(c => (
             <option key={c.value} value={c.value}>
               {c.channel === undefined ? c.label : `#${mask(c.channel)}`}
             </option>
           ))}
-        </select>
+        </Select>
         <p className="text-xs text-on-surface-variant">{SYSTEM_DEFAULT_NOTE}</p>
       </SettingNotes>
       <Stack gap="none">

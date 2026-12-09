@@ -3,7 +3,7 @@ import { OwnLoadNotice } from './own_load'
 
 import { Name, useNameLabels } from './name'
 import { instanceName, labelWith, unnamed, type Label, type NameLabeller } from '../lib/names'
-import { Button, IconButton } from './controls'
+import { Button, IconButton, TextField, Select } from './controls'
 import { PeerCodeButton } from './p2p/peer_code_button'
 import { useActorSuffix, usePlaceActor } from './view_actor'
 import { useEffect, useRef, useState } from 'react'
@@ -85,21 +85,21 @@ function ExpiryDialog({
           </Row>
         </Stack>
         <Row gap="sm">
-          <input
+          <TextField
             type="number"
             min={1}
             value={amount}
             onChange={e => setAmount(e.target.value)}
             placeholder="Custom"
-            className={`${fieldCls} w-24 flex-1`}
+            named="outside"
           />
-          <select value={mult} onChange={e => setMult(Number(e.target.value))} className={fieldCls}>
+          <Select value={mult} onChange={e => setMult(Number(e.target.value))} named="outside">
             {UNITS.map(u => (
               <option key={u.mult} value={u.mult}>
                 {u.label}
               </option>
             ))}
-          </select>
+          </Select>
           <Button
             variant="filled"
             size="md"

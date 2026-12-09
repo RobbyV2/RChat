@@ -6,7 +6,7 @@ import { reports as reportsFeature, type ReportPlace, type Reports } from '../li
 import { REPORT_NOTE_MAX, formFor, reasonsOf, type ReportAbout } from '../lib/reports'
 import { useStore } from '../lib/store'
 import { useSource, Loaded } from './loaded'
-import { Button, CheckRow } from './controls'
+import { Button, CheckRow, TextArea } from './controls'
 import { Row, Stack } from './layout'
 import { Chips, Dialog, DialogActions, FieldError, fieldCls } from './ui'
 
@@ -117,13 +117,13 @@ function ReportForm({
               </Stack>
               <Stack as="label" gap="xs">
                 <span className={heading}>Note</span>
-                <textarea
+                <TextArea
                   value={note}
                   maxLength={REPORT_NOTE_MAX}
                   rows={3}
                   onChange={e => setNote(e.target.value)}
                   placeholder="Optional, shown to moderators"
-                  className={`${fieldCls} w-full resize-none text-on-surface`}
+                  named="outside"
                 />
               </Stack>
               {withContext && (

@@ -7,7 +7,7 @@ import { useConfirmation } from '../sso/use_confirmation'
 import { p2pKey, p2pName, roomName } from '../../lib/names'
 import { fingerprint } from '../../lib/p2p/keys'
 import { identityPerson } from '../../lib/people'
-import { Button, IconButton, ListRow, LinkButton, CheckRow } from '../controls'
+import { Button, IconButton, ListRow, LinkButton, CheckRow, TextField } from '../controls'
 import { localInput } from '../../lib/scheduled'
 import { client } from '../../lib/client/client'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -740,7 +740,7 @@ function LostDeviceDialogBody({ dk }: { dk: string }) {
         <Stack gap="sm">
           <Stack as="label" gap="2xs">
             <span className="text-sm">It was yours until</span>
-            <input
+            <TextField
               type="datetime-local"
               step={1}
               value={localInput(t, true)}
@@ -750,7 +750,7 @@ function LostDeviceDialogBody({ dk }: { dk: string }) {
                 if (Number.isFinite(v)) setT(Math.min(v, at))
               }}
               data-p2p-lost-time
-              className={fieldCls}
+              named="outside"
             />
           </Stack>
           <Row gap="2xs" align="stretch" wrap>

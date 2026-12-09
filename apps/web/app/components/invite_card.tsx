@@ -73,7 +73,7 @@ import { ServerGlyph } from './server_rail'
 import { openMessageLink } from '../lib/link_open'
 import { AboutLine } from './server_about'
 import { aboutText } from '../lib/server_about'
-import { Button } from './controls'
+import { Button, TextField } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Dialog, fieldCls, FieldError, LinkPage, useOwn, DialogActions } from './ui'
 import { SpoilerLine } from './replies'
@@ -301,14 +301,14 @@ function PasswordDialog({
             )}
           </p>
           <Stack gap="none">
-            <input
+            <TextField
               autoFocus
               type="password"
               value={password}
               onChange={e => setPassword(e.target.value)}
               placeholder="Server password"
               aria-invalid={error !== null}
-              className={`${fieldCls} w-full`}
+              named="outside"
             />
             <FieldError message={error} />
           </Stack>

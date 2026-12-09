@@ -2,7 +2,7 @@
 import { Name, NameArea } from '../name'
 import { p2pKey, p2pName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
-import { Button, Tab } from '../controls'
+import { Button, Tab, TextArea } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
@@ -157,14 +157,13 @@ function AddContactDialogBody({
               {card && (
                 <>
                   <Preview card={card} />
-                  <textarea
+                  <TextArea
                     value={intro}
                     maxLength={p2p.limits().contacts.introMax}
                     onChange={e => setIntro(e.target.value)}
                     rows={2}
                     placeholder="Say who you are (optional)"
-                    aria-label="Introduction"
-                    className={`${fieldCls} w-full resize-none`}
+                    label="Introduction" labelShown={false}
                   />
                   <p className="text-xs text-on-surface-variant">
                     They see your request the next time you are both online.

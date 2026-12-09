@@ -7,6 +7,7 @@ import { noteBook, NOTE_LIMIT } from '../lib/personal_notes'
 import { useStore } from '../lib/store'
 import { Stack } from './layout'
 import { fieldCls } from './ui'
+import { TextArea } from './controls'
 
 const idle = () => () => {}
 const empty = () => ''
@@ -39,12 +40,11 @@ export function PersonalNote({ person, peer = false }: { person: string; peer?: 
   return (
     <Stack as="label" gap="2xs" data-personal-note>
       <span className="text-xs font-medium text-on-surface-variant">Personal note</span>
-      <textarea
-        aria-label="Personal note"
+      <TextArea
+        label="Personal note" labelShown={false}
         placeholder="Add a private note"
         rows={2}
         value={note.text}
-        className={`w-full resize-none ${fieldCls}`}
         onChange={event => setFailed(!note.set(event.target.value))}
       />
       {failed && (

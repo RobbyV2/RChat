@@ -23,7 +23,7 @@ import {
   type SharedContent,
   type ShareOwner,
 } from '../lib/client/share_target'
-import { Button } from './controls'
+import { Button, Select } from './controls'
 import { Stack } from './layout'
 import { Dialog, fieldCls, DialogActions } from './ui'
 import { time } from '../lib/platform/time'
@@ -95,9 +95,8 @@ function Destinations({
       {!owner.identity && content.files.length > 1 && (
         <Stack as="label" gap="2xs">
           Choose one attachment for this draft
-          <select
-            className={fieldCls}
-            aria-label="Choose one attachment for this draft"
+          <Select
+            label="Choose one attachment for this draft" labelShown={false}
             value={fileIndex}
             onChange={e => {
               request.current++
@@ -110,14 +109,13 @@ function Destinations({
                 {f.name}
               </option>
             ))}
-          </select>
+          </Select>
         </Stack>
       )}
       <Stack as="label" gap="2xs">
         Destination
-        <select
-          className={fieldCls}
-          aria-label="Destination"
+        <Select
+          label="Destination" labelShown={false}
           value={dest?.key ?? ''}
           disabled={busy}
           onChange={e => setRoom(e.target.value)}
@@ -129,7 +127,7 @@ function Destinations({
               {r.reason ? ' — ' + r.reason : ''}
             </option>
           ))}
-        </select>
+        </Select>
       </Stack>
       {!owner.identity &&
         joined
@@ -242,9 +240,8 @@ function Picker({
           <>
             <Stack as="label" gap="2xs">
               As
-              <select
-                className={fieldCls}
-                aria-label="As"
+              <Select
+                label="As" labelShown={false}
                 value={selected?.key ?? ''}
                 onChange={e => void select(e.target.value)}
               >
@@ -260,7 +257,7 @@ function Picker({
                       ))}
                   </optgroup>
                 ))}
-              </select>
+              </Select>
             </Stack>
             {ready ? (
               <AccountProvider session={ready.account}>

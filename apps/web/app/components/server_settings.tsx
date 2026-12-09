@@ -160,7 +160,7 @@ export function ServerPasswordField({
             })
           }}
         >
-          <input
+          <TextField
             type="password"
             value={password}
             onChange={e => {
@@ -168,7 +168,7 @@ export function ServerPasswordField({
               setDone(null)
             }}
             placeholder={hasPassword ? 'New password (blank clears)' : 'Set a join password'}
-            className={fieldCls}
+            named="outside"
           />
           <Button
             variant="filled"

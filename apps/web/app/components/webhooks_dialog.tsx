@@ -40,7 +40,7 @@ import {
 } from '../lib/webhooks'
 import { AvatarPicker } from './avatar_picker'
 import { UserAvatar } from './user_avatar'
-import { Button, IconButton, Tab, CheckRow } from './controls'
+import { Button, IconButton, Tab, CheckRow, Select, TextField } from './controls'
 import { Grid, Row, Stack, Surface } from './layout'
 import { Dialog, FieldError, fieldCls, Masked, sectionCls, DialogActions } from './ui'
 import { useCopied } from '../lib/use_copied'
@@ -169,17 +169,17 @@ function ChannelSelect({
   return (
     <Stack as="label" gap="2xs">
       <span className="text-sm text-on-surface-variant">Channel</span>
-      <select
+      <Select
         value={value ?? ''}
         onChange={e => onChange(e.target.value)}
-        className={`${fieldCls} bg-surface-container-high text-on-surface`}
+        named="outside"
       >
         {channels.map(c => (
           <option key={c.key} value={c.key}>
             #{c.name}
           </option>
         ))}
-      </select>
+      </Select>
     </Stack>
   )
 }
@@ -213,12 +213,12 @@ function HookEditor({
     <Surface pad="md" gap="md" tone="base">
       <Stack as="label" gap="2xs">
         <span className="text-sm text-on-surface-variant">Name</span>
-        <input
+        <TextField
           value={form.name}
           maxLength={80}
           onChange={e => setForm({ ...form, name: e.target.value })}
           placeholder="Deploy bot"
-          className={`${fieldCls} text-on-surface`}
+          named="outside"
         />
       </Stack>
       <ChannelSelect
@@ -567,23 +567,23 @@ function OutEditor({
     <Surface pad="md" gap="md" tone="base">
       <Stack as="label" gap="2xs">
         <span className="text-sm text-on-surface-variant">Name</span>
-        <input
+        <TextField
           value={form.name}
           maxLength={80}
           onChange={e => setForm({ ...form, name: e.target.value })}
           placeholder="Moderation log"
-          className={`${fieldCls} text-on-surface`}
+          named="outside"
         />
       </Stack>
       <Stack as="label" gap="2xs">
         <span className="text-sm text-on-surface-variant">URL</span>
-        <input
+        <TextField
           value={form.url}
           type="url"
           inputMode="url"
           onChange={e => setForm({ ...form, url: e.target.value })}
           placeholder={urlHidden ? 'Keep the current URL' : 'https://example.com/hooks/chat'}
-          className={`${fieldCls} text-on-surface`}
+          named="outside"
         />
         {urlHidden && (
           <span className="text-xs text-on-surface-variant">
@@ -654,14 +654,14 @@ function TakeoverForm({
       </p>
       <Stack as="label" gap="2xs">
         <span className="text-sm text-on-surface-variant">Destination URL</span>
-        <input
+        <TextField
           value={url}
           type="url"
           inputMode="url"
           autoFocus
           onChange={e => setUrl(e.target.value)}
           placeholder={host ? `https://${host}/…` : 'https://example.com/hooks/chat'}
-          className={`${fieldCls} text-on-surface`}
+          named="outside"
         />
         <span className="text-xs text-on-surface-variant">
           {host

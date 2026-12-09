@@ -1,5 +1,5 @@
 'use client'
-import { Button } from '../components/controls'
+import { Button, TextField } from '../components/controls'
 import { Stack, Surface } from '../components/layout'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
@@ -239,13 +239,13 @@ function LocalReturn() {
             </p>
             <label>
               Username
-              <input
+              <TextField
                 value={name}
                 maxLength={NAME_MAX}
                 onChange={e => setName(e.target.value)}
                 autoComplete="username"
                 required
-                className={fieldCls}
+                named="outside"
               />
             </label>
             <Button type="submit" variant="filled" size="md" disabled={busy || !name.trim()}>

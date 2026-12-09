@@ -8,6 +8,7 @@ import type {
   HTMLAttributes,
   InputHTMLAttributes,
   SelectHTMLAttributes,
+  TextareaHTMLAttributes,
   MouseEventHandler,
   ReactNode,
   Ref,
@@ -29,8 +30,9 @@ import {
   choiceBoxLook,
   choiceInputLook,
   choiceRowLook,
+  fieldCodeLook,
   fieldEdge,
-  fieldShapeLook,
+  fieldSizeLook,
   fieldLabelLook,
   coverLook,
   inputChipLook,
@@ -81,6 +83,7 @@ import {
   type MediaShape,
   type PressableShape,
   type Place,
+  type FieldSize,
   type RowTone,
   type RowVariant,
   type SideRowTone,
@@ -1215,27 +1218,39 @@ export function CheckRow<const S extends string = never>({
   return <ChoiceRow {...rest} kind="checkbox" onPick={onChange} />
 }
 
-type NativeField = Omit<InputHTMLAttributes<HTMLInputElement>, 'className' | 'style' | 'size'>
-type NativeSelect = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'className' | 'style' | 'size'>
+type Plain<T> = Omit<T, 'className' | 'style' | 'size'>
+type NativeField = Plain<InputHTMLAttributes<HTMLInputElement>>
+type NativeSelect = Plain<SelectHTMLAttributes<HTMLSelectElement>>
+type NativeArea = Plain<TextareaHTMLAttributes<HTMLTextAreaElement>>
 
-interface FieldProps<L extends string> {
-  // Names the field; shown above it unless `labelShown` is false.
-  label: Said<L>
-  labelShown?: boolean
+// How a field is named: by its own label (shown above it unless `labelShown` is false), or by
+// the label element around it (`named="outside"`).
+type FieldName<L extends string> =
+  | { label: Said<L>; labelShown?: boolean; named?: undefined }
+  | { label?: undefined; labelShown?: undefined; named: 'outside' }
+
+type FieldProps<L extends string> = FieldName<L> & {
   // What it holds is wrong: its edge takes the error color.
   wrong?: boolean
+  // `sm` is the small field of a toolbar line.
+  size?: FieldSize
+  // Takes the width of its place.
+  fill?: boolean
 }
+
+const fieldClass = (size: FieldSize, wrong: boolean, fill: boolean) =>
+  `${fieldSizeLook(size)} ${fieldEdge(wrong)} text-on-surface${fill ? ' w-full' : ''}`
 
 function Labelled({
   label,
   shown,
   children,
 }: {
-  label: string
+  label: string | undefined
   shown: boolean
   children: ReactNode
 }) {
-  if (!shown) return children
+  if (!shown || label === undefined) return children
   return (
     <label className="flex min-w-0 flex-col gap-1">
       <span className={fieldLabelLook}>{label}</span>
@@ -1244,63 +1259,78 @@ function Labelled({
   )
 }
 
-// A one-line text field with its label.
+// A one-line text field.
 export function TextField<const L extends string = never>({
   label,
   labelShown = true,
+  named,
   wrong = false,
+  size = 'md',
+  fill = true,
   ref,
   ...rest
 }: NativeField & FieldProps<L> & { ref?: Ref<HTMLInputElement> }) {
   return (
-    <Labelled label={label} shown={labelShown}>
+    <Labelled label={label} shown={named === undefined && labelShown}>
       <input
         {...rest}
         ref={ref}
         aria-label={labelShown ? undefined : label}
         aria-invalid={wrong || undefined}
-        className={`${fieldShapeLook} ${fieldEdge(wrong)} w-full text-on-surface`}
+        className={fieldClass(size, wrong, fill)}
       />
     </Labelled>
   )
 }
 
-// A choice of one among `options`, with its label.
-export function Select<const V extends string, const L extends string = never>({
+// A text field of several lines. `code` holds a code to copy or paste whole: fixed size, in the
+// code face, breaking anywhere.
+export function TextArea<const L extends string = never>({
   label,
   labelShown = true,
+  named,
   wrong = false,
-  value,
-  options,
-  onChange,
+  size = 'md',
+  fill = true,
+  code = false,
   ref,
   ...rest
-}: Omit<NativeSelect, 'value' | 'onChange' | 'children'> &
-  FieldProps<L> & {
-    value: V
-    options: readonly { value: V; label: string; disabled?: boolean }[]
-    onChange: (value: V) => void
-    ref?: Ref<HTMLSelectElement>
-  }) {
+}: NativeArea & FieldProps<L> & { code?: boolean; ref?: Ref<HTMLTextAreaElement> }) {
   return (
-    <Labelled label={label} shown={labelShown}>
+    <Labelled label={label} shown={named === undefined && labelShown}>
+      <textarea
+        {...rest}
+        ref={ref}
+        aria-label={labelShown ? undefined : label}
+        aria-invalid={wrong || undefined}
+        className={`${fieldClass(size, wrong, fill)}${code ? ` ${fieldCodeLook}` : ''}`}
+      />
+    </Labelled>
+  )
+}
+
+// A choice of one among its `<option>` children.
+export function Select<const L extends string = never>({
+  label,
+  labelShown = true,
+  named,
+  wrong = false,
+  size = 'md',
+  fill = false,
+  ref,
+  children,
+  ...rest
+}: NativeSelect & FieldProps<L> & { ref?: Ref<HTMLSelectElement>; children: ReactNode }) {
+  return (
+    <Labelled label={label} shown={named === undefined && labelShown}>
       <select
         {...rest}
         ref={ref}
-        value={value}
         aria-label={labelShown ? undefined : label}
         aria-invalid={wrong || undefined}
-        onChange={e => {
-          const picked = options.find(o => o.value === e.target.value)
-          if (picked) onChange(picked.value)
-        }}
-        className={`${fieldShapeLook} ${fieldEdge(wrong)} w-full cursor-pointer text-on-surface`}
+        className={`${fieldClass(size, wrong, fill)} cursor-pointer`}
       >
-        {options.map(o => (
-          <option key={o.value} value={o.value} disabled={o.disabled}>
-            {o.label}
-          </option>
-        ))}
+        {children}
       </select>
     </Labelled>
   )

@@ -13,7 +13,7 @@ import {
 } from '../lib/apps/preview'
 import { savedPreviews } from '../lib/apps/preview_files'
 import type { Node } from '../lib/apps/ui/types'
-import { Button } from './controls'
+import { Button, TextField } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { CloseButton, fieldCls, Masked, TopDialog } from './ui'
 
@@ -79,8 +79,8 @@ function Parts({ node, app }: { node: Node; app: LoadedPreview }): ReactNode {
           {node.fields?.map(name => (
             <Stack key={name} as="label" gap="2xs">
               {name}
-              <input
-                className={fieldCls}
+              <TextField
+                named="outside"
                 maxLength={4096}
                 value={values[name] ?? ''}
                 onChange={e => setField(name, e.target.value)}

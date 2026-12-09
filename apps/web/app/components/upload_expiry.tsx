@@ -27,7 +27,7 @@ import {
   type ExpiryMode,
   type ExpiryUnit,
 } from '../lib/upload_expiry'
-import { Button } from './controls'
+import { Button, TextField } from './controls'
 import { Row, Stack } from './layout'
 import { Chips, FieldError, fieldCls, sectionCls } from './ui'
 import { useInstanceLabel } from './instance_badge'
@@ -144,7 +144,7 @@ function ExpiryFields({ expiry, first }: { expiry: PlaceFileExpiry; first: FileE
           <label htmlFor={amountId} className="sr-only">
             Time
           </label>
-          <input
+          <TextField
             id={amountId}
             type="number"
             inputMode="numeric"
@@ -152,7 +152,7 @@ function ExpiryFields({ expiry, first }: { expiry: PlaceFileExpiry; first: FileE
             max={form.unit === 'days' ? 365 : 8760}
             value={Number.isFinite(form.amount) ? form.amount : ''}
             onChange={e => setForm({ ...form, amount: e.target.valueAsNumber })}
-            className={`${fieldCls} max-w-24 flex-none`}
+            named="outside"
           />
           <Chips
             label="Unit"

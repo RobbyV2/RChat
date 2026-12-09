@@ -32,7 +32,7 @@ import { useStore } from '../../lib/store'
 import type { SiteSettings, SiteSettingsPatch } from '../../lib/types'
 import { PageGroups, PageRow } from '../settings_page'
 import { SettingNotes, SettingRow, SettingSwitch } from '../settings_fields'
-import { Button, CheckRow, IconButton, RadioRow } from '../controls'
+import { Button, CheckRow, IconButton, RadioRow, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Chips, FieldError, fieldCls } from '../ui'
 import { ConfigTrouble, useConfigStore, useControl, usePinned } from './config_state'
@@ -145,7 +145,7 @@ function NumberControl({ row }: { row: NumberRow }) {
         htmlFor={id}
         control={
           <Row as="span" gap="sm">
-            <input
+            <TextField
               id={id}
               type="number"
               inputMode="numeric"
@@ -154,7 +154,7 @@ function NumberControl({ row }: { row: NumberRow }) {
               value={text}
               disabled={pinned}
               onChange={e => setText(e.target.value)}
-              className={`${fieldCls} max-w-24 flex-none disabled:opacity-50`}
+              named="outside"
             />
             <span className="text-sm text-on-surface-variant">{row.unit}</span>
             <Button
@@ -402,9 +402,9 @@ function SiteTextControl({ row }: { row: Extract<AdminRow, { kind: 'text' }> }) 
         htmlFor={id}
         control={
           <Row gap="sm">
-            <input
+            <TextField
               id={id}
-              className={fieldCls}
+              named="outside"
               value={draft ?? control?.value ?? ''}
               placeholder={row.placeholder}
               minLength={row.min}

@@ -1,6 +1,6 @@
 'use client'
 
-import { IconButton } from './controls'
+import { IconButton, TextField } from './controls'
 import { useEffect, useRef, useState, type KeyboardEventHandler, type Ref } from 'react'
 import { X } from 'lucide-react'
 import { charCount } from '../lib/rules'
@@ -110,15 +110,15 @@ export function AltField({
   const tooLong = altError(value)
   return (
     <Stack as="span" gap="3xs" place={compact ? undefined : 'w-full'}>
-      <input
+      <TextField
         ref={inputRef}
         onKeyDown={onKeyDown}
         value={value}
         onChange={e => onChange(e.target.value)}
         placeholder="Describe this image"
-        aria-label="Describe this image"
+        label="Describe this image" labelShown={false}
         aria-invalid={tooLong !== null}
-        className={`${smallFieldCls} min-w-0`}
+        size="sm" fill={false}
       />
       {(tooLong || count > ALT_MAX - 50) && (
         <span

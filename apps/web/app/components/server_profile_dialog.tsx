@@ -45,7 +45,7 @@ import { PictureField, type PictureSource } from './avatar_upload'
 import { BannerPicker } from './settings_menu'
 import { useLook } from './shown_user'
 import { useNow } from './timeout_dialog'
-import { Button, CheckRow } from './controls'
+import { Button, CheckRow, TextField } from './controls'
 import { Grid, Row, Stack, Surface, Inset, Lift } from './layout'
 import { Chips, Dialog, DialogActions, FieldError, Masked, fieldCls } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
@@ -605,7 +605,7 @@ export function ProfileReset({
           <label className="block text-xs font-medium tracking-wide text-on-surface-variant uppercase">
             <Stack as="span" gap="xs">
               Reason
-              <input
+              <TextField
                 value={reason}
                 maxLength={REASON_MAX}
                 onChange={e => setReason(e.target.value)}
@@ -613,7 +613,7 @@ export function ProfileReset({
                   if (e.key === 'Enter') void submit()
                 }}
                 placeholder="Optional, shown to moderators"
-                className={`${fieldCls} w-full tracking-normal text-on-surface normal-case`}
+                named="outside"
               />
             </Stack>
           </label>

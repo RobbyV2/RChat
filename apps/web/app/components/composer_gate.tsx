@@ -12,7 +12,7 @@ import type { Compose, ComposerList, Gate } from '../lib/place/composer'
 import { useLive } from '../lib/place/react'
 import { time } from '../lib/platform/time'
 import { errorText, useStore } from '../lib/store'
-import { Button, LinkButton } from './controls'
+import { Button, LinkButton, TextField } from './controls'
 import { useFocusAsks } from './composer_field'
 import { ClosedComposer } from './composer_frame'
 import { MEMBER_POSTS_OFF } from '../lib/channel_follows'
@@ -108,12 +108,12 @@ function JoinBar({ name, compose }: { name: string; compose: Compose }) {
             </span>
           </Row>
           {locked && (
-            <input
+            <TextField
               type="password"
               value={password}
               onChange={e => setPassword(e.target.value)}
               placeholder="Server password"
-              className={`${fieldCls} max-w-56`}
+              named="outside"
             />
           )}
           <Button type="submit" variant="filled" size="md" disabled={!ready}>

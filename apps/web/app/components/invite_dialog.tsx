@@ -19,7 +19,7 @@ import { PAUSE_CHOICES } from '../lib/invite_rules'
 import { untilText } from '../lib/notify'
 import { useAccount } from '../lib/client/react'
 import { useStore } from '../lib/store'
-import { Button, CheckRow } from './controls'
+import { Button, CheckRow, Select, TextField, TextArea } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Name, NameInput, NameSelect } from './name'
 import { CopyButton } from './share_code'
@@ -238,18 +238,17 @@ function PauseBlock({ invites }: { invites: Invites }) {
             <>
               <Stack as="label" gap="2xs">
                 <span className="text-xs text-on-surface-variant">For</span>
-                <select
+                <Select
                   value={pick}
                   onChange={e => setPick(Number(e.target.value))}
-                  aria-label="Pause for"
-                  className={fieldCls}
+                  label="Pause for" labelShown={false}
                 >
                   {PAUSE_CHOICES.map((c, n) => (
                     <option key={c.label} value={n}>
                       {c.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </Stack>
               <Button
                 variant="danger"
@@ -399,44 +398,42 @@ function InviteForm({
                 <Row gap="sm" align="end" wrap>
                   <Stack as="label" gap="2xs">
                     <span className="text-xs text-on-surface-variant">Expire after</span>
-                    <select
+                    <Select
                       value={lifeIndex}
                       onChange={e => setLife(Number(e.target.value))}
-                      aria-label="Expire after"
-                      className={fieldCls}
+                      label="Expire after" labelShown={false}
                     >
                       {state.lifetimes.map((t, n) => (
                         <option key={t.label} value={n}>
                           {t.label}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </Stack>
                   <Stack as="label" gap="2xs">
                     <span className="text-xs text-on-surface-variant">Max uses</span>
-                    <select
+                    <Select
                       value={uses ?? ''}
                       onChange={e => setUses(e.target.value === '' ? null : Number(e.target.value))}
-                      aria-label="Max uses"
-                      className={fieldCls}
+                      label="Max uses" labelShown={false}
                     >
                       {state.uses.map(u => (
                         <option key={u ?? 'none'} value={u ?? ''}>
                           {u === null ? 'No limit' : `${u} ${u === 1 ? 'use' : 'uses'}`}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </Stack>
                   <Stack as="label" gap="2xs" place="flex-1">
                     <span className="text-xs text-on-surface-variant">
                       Label (only for you and the server)
                     </span>
-                    <input
+                    <TextField
                       value={label}
                       maxLength={state.labelMax}
                       onChange={e => setLabel(e.target.value)}
                       placeholder="For the book club"
-                      className={fieldCls}
+                      named="outside"
                     />
                   </Stack>
                 </Row>

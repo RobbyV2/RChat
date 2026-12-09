@@ -1,7 +1,7 @@
 'use client'
 import { guestCalled, handleName, personCalled } from '../lib/names'
 import { Name } from '../components/name'
-import { Button, IconButton, CheckRow } from '../components/controls'
+import { Button, IconButton, CheckRow, TextField } from '../components/controls'
 import { asAccount } from '../lib/people'
 import { useAccount } from '../lib/client/react'
 import {
@@ -102,21 +102,19 @@ function AccessForm({ client }: { client: WidgetConnection }) {
         <form onSubmit={submit}>
           <Grid cols={1} gap="sm">
             {choice === 'account' && (
-              <input
-                className={fieldCls}
+              <TextField
                 name="username"
                 autoComplete="username"
-                aria-label="Username"
+                label="Username" labelShown={false}
                 placeholder="Username"
                 required
               />
             )}
-            <input
-              className={fieldCls}
+            <TextField
               name="password"
               type="password"
               autoComplete={choice === 'account' ? 'current-password' : 'off'}
-              aria-label="Password"
+              label="Password" labelShown={false}
               placeholder="Password"
               required
             />

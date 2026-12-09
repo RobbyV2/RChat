@@ -27,7 +27,7 @@ import {
 import { iceOffer } from '../../lib/ice'
 import { fmtSize } from '../../lib/bytes'
 import { SettingSwitch } from '../settings_fields'
-import { Button } from '../controls'
+import { Button, Select } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { fieldCls, sectionCls } from '../ui'
 import { ServerProfileList, ServerProfileRow } from '../server_profile_list'
@@ -243,8 +243,6 @@ function BadgeSetting() {
   )
 }
 
-// Never narrower than its choice: on a narrow screen it goes under its label instead.
-const selectCls = fieldCls.replace('min-w-0', 'min-w-fit')
 
 const autoLabel = (n: number) => (n === 0 ? 'Never' : `Up to ${fmtSize(n)}`)
 
@@ -267,18 +265,18 @@ function AutoSelect({
       <label htmlFor={id} className="text-sm">
         {label}
       </label>
-      <select
+      <Select
         id={id}
         value={value}
         onChange={e => onChange(Number(e.target.value))}
-        className={`${selectCls} w-auto bg-surface-container-high`}
+        named="outside"
       >
         {options.map(n => (
           <option key={n} value={n}>
             {text(n)}
           </option>
         ))}
-      </select>
+      </Select>
     </Row>
   )
 }

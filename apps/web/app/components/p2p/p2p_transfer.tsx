@@ -1,6 +1,6 @@
 'use client'
 import { Covered } from '../covered'
-import { Button, CheckRow } from '../controls'
+import { Button, CheckRow, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
@@ -244,14 +244,13 @@ function P2pImportBody({
           align="stretch"
           wrap
         >
-          <input
+          <TextField
             type="password"
             autoComplete="current-password"
             value={pass}
             onChange={e => setPass(e.target.value)}
             placeholder="Passphrase"
-            aria-label="Passphrase for the P2P data"
-            className={`${fieldCls} min-w-48 flex-1`}
+            label="Passphrase for the P2P data" labelShown={false}
           />
           <Button type="submit" variant="filled" size="md" disabled={!pass || busy !== null}>
             {busy !== 'unlock' ? 'Unlock' : 'Unlocking…'}

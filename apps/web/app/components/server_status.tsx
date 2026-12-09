@@ -15,10 +15,11 @@ import {
   STATUS_LABELS,
   statusChoice,
 } from '../lib/place_presence'
-import { Button } from './controls'
+import { Button, Select } from './controls'
 import { Row, Stack } from './layout'
 import { Name, useNameLabel } from './name'
 import { smallFieldCls } from './ui'
+import { notAName } from '../lib/label'
 
 const NOTHING = constant(null)
 
@@ -71,23 +72,23 @@ export function ServerStatusRow({ place, name }: { place: Place; name: NameValue
             {FORCED_ONLINE}
           </span>
         ) : (
-          <select
+          <Select
             id={id}
-            aria-label={`Your status in ${called}`}
+            label={notAName(`Your status in ${called}`)} labelShown={false}
             value={state.choice}
             onChange={e =>
               void feature.set(statusChoice(e.target.value)).then(error => {
                 if (error) toast(error)
               })
             }
-            className={`${smallFieldCls} shrink-0 text-on-surface`}
+            size="sm"
           >
             {STATUS_CHOICES.map(choice => (
               <option key={choice} value={choice}>
                 {STATUS_LABELS[choice]}
               </option>
             ))}
-          </select>
+          </Select>
         )}
       </Row>
     </li>

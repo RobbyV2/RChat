@@ -16,7 +16,7 @@ import { SLOTS, type Slot } from '../lib/motion/slots'
 import { useMotionDevice } from '../lib/motion/use_motion'
 import { useRadioKeys } from './choice_keys'
 import { useMedia } from './context_menu'
-import { ListRow } from './controls'
+import { ListRow, Select } from './controls'
 import { Grid, Inset, Row, Stack, Surface } from './layout'
 import { PageRow } from './settings_page'
 import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
@@ -105,9 +105,9 @@ function SlotChoice({ slot, anim, onChange }: SlotProps) {
       >
         {slot.label}
       </label>
-      <select
+      <Select
         id={id}
-        className={`${smallFieldCls} w-40 shrink-0 cursor-pointer`}
+        size="sm" named="outside"
         value={anim.custom[slot.id] ?? OWN}
         onChange={e => onChange(withChoice(anim, slot.id, e.target.value))}
       >
@@ -116,7 +116,7 @@ function SlotChoice({ slot, anim, onChange }: SlotProps) {
             {o.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Row>
   )
 }

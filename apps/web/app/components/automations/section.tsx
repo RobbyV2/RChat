@@ -23,7 +23,7 @@ import { useLive } from '../../lib/place/react'
 import { time } from '../../lib/platform/time'
 import { whenText } from '../../lib/scheduled'
 import { errorText } from '../../lib/store'
-import { Button, ListRow, Tick } from '../controls'
+import { Button, ListRow, Tick, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { Name } from '../name'
 import { SettingSwitch } from '../settings_fields'
@@ -315,10 +315,9 @@ export function AutomationsSection({ place }: { place: AutomationsPlace }) {
       </Stack>
       {state.automations.length > 0 && (
         <Stack gap="sm">
-          <input
-            aria-label="Search automations"
+          <TextField
+            label="Search automations" labelShown={false}
             placeholder="Search"
-            className={`${fieldCls} max-w-72`}
             value={query}
             onChange={e => setQuery(e.target.value)}
           />

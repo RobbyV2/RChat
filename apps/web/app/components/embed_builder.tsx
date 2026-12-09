@@ -26,7 +26,7 @@ import { useClock } from '../lib/client/react'
 import { labelWith, notAName } from '../lib/names'
 import type { RichEmbed } from '../lib/types'
 import { ColorField } from './color_field'
-import { Button, IconButton, CheckRow, TextField } from './controls'
+import { Button, IconButton, CheckRow, TextField, TextArea } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Dialog, FieldError, fieldCls } from './ui'
 
@@ -112,14 +112,13 @@ function FieldRows({
             placeholder="Name"
             onChange={e => set(i, { name: e.target.value })}
           />
-          <textarea
+          <TextArea
             value={f.value}
             rows={2}
             maxLength={FIELD_VALUE_MAX * 2}
-            aria-label={`Field ${i + 1} value`}
+            label={notAName(`Field ${i + 1} value`)} labelShown={false}
             placeholder="Value"
             onChange={e => set(i, { value: e.target.value })}
-            className={`${fieldCls} resize-y`}
           />
           <Row gap="2xs">
             <span className="mr-auto">
@@ -232,14 +231,14 @@ export function EmbedBuilderDialog({
             />
             <Stack as="label" gap="xs" htmlFor={descId}>
               <span className="text-sm text-on-surface">Description</span>
-              <textarea
+              <TextArea
                 id={descId}
                 value={d.description}
                 rows={4}
                 maxLength={DESCRIPTION_MAX * 2}
                 placeholder="Markdown works here, like [a link](https://example.com)"
                 onChange={e => patch({ description: e.target.value })}
-                className={`${fieldCls} resize-y`}
+                named="outside"
               />
             </Stack>
             <FieldRows fields={d.fields} onChange={fields => patch({ fields })} />

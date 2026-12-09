@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useStore } from '../lib/client/react'
 import { readQuiet, type QuietHours, type PushKind } from '../lib/notify'
-import { Button } from './controls'
+import { Button, TextField } from './controls'
 import { Row, Stack } from './layout'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { fieldCls, sectionCls } from './ui'
@@ -67,20 +67,20 @@ function QuietForm({
               <Row gap="sm" wrap>
                 <label className="text-sm">
                   From
-                  <input
+                  <TextField
                     type="time"
                     required
-                    className={fieldCls}
+                    named="outside"
                     value={start}
                     onChange={e => setStart(e.target.value)}
                   />
                 </label>
                 <label className="text-sm">
                   Until
-                  <input
+                  <TextField
                     type="time"
                     required
-                    className={fieldCls}
+                    named="outside"
                     value={end}
                     onChange={e => setEnd(e.target.value)}
                   />
@@ -88,9 +88,9 @@ function QuietForm({
               </Row>
               <label className="text-sm">
                 Time zone
-                <input
+                <TextField
                   required
-                  className={fieldCls}
+                  named="outside"
                   value={zone}
                   autoComplete="off"
                   maxLength={100}

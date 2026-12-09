@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useStore } from '../../lib/store'
 import { PageRow } from '../settings_page'
-import { Button } from '../controls'
+import { Button, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { fieldCls } from '../ui'
 
@@ -29,13 +29,12 @@ export function DangerSection() {
             if (Number.isInteger(n) && n > 0) void adminDeleteMessage(n).then(() => setId(''))
           }}
         >
-          <input
+          <TextField
             value={id}
             onChange={e => setId(e.target.value)}
             inputMode="numeric"
             placeholder="Message id"
-            aria-label="Message id"
-            className={`${fieldCls} min-w-32`}
+            label="Message id" labelShown={false}
           />
           <Button type="submit" variant="danger" place="shrink-0">
             Delete message

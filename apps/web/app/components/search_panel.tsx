@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { CircleAlert, FileText, Hash, Search, X } from 'lucide-react'
 import { useMask } from '../lib/store'
 import { dayEndTs, dayStartTs, endOfList } from '../lib/search'
-import { Button, Chip, TextField } from './controls'
+import { Button, Chip, TextField, Select } from './controls'
 import { Inset, Row, Stack, Surface } from './layout'
 import { fieldCls, Masked, PanelHeader, Sentinel, smallFieldCls, useEscape } from './ui'
 import { MessageListSkeleton } from './skeletons'
@@ -221,12 +221,12 @@ export function SearchView({
     <label className="text-xs text-on-surface-variant">
       <Row as="span" gap="xs">
         {label}
-        <input
+        <TextField
           type="date"
           value={value}
           max={max}
           onChange={e => onChange(e.target.value)}
-          className={smallFieldCls}
+          size="sm" fill={false} named="outside"
         />
       </Row>
     </label>
@@ -275,17 +275,17 @@ export function SearchView({
           </Row>
         )}
         <Row gap="sm" wrap>
-          <input
+          <TextField
             value={from}
             onChange={e => setFrom(e.target.value)}
             placeholder="from: user"
-            className={`${smallFieldCls} w-28`}
+            size="sm" fill={false} named="outside"
           />
           {channels && (
-            <select
+            <Select
               value={channelId}
               onChange={e => setChannelId(e.target.value)}
-              className={`${smallFieldCls} text-on-surface-variant`}
+              size="sm" named="outside"
             >
               <option value="">in: any channel</option>
               {channels.map(c => (
@@ -293,7 +293,7 @@ export function SearchView({
                   in: #{mask(c.name)}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
           <Chip on={hasFile} title="Only messages with a file" onClick={() => setHasFile(v => !v)}>
             has:file

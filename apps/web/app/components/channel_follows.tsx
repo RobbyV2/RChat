@@ -12,7 +12,7 @@ import type { SubscriptionRow } from '../lib/place/channel_subscriptions'
 import type { DeliveryState } from '../lib/channel_follows'
 import type { ActiveDialog } from '../lib/store_types'
 import { useStore, errorText } from '../lib/store'
-import { Button, IconButton } from './controls'
+import { Button, IconButton, TextField, Select } from './controls'
 import { Dialog, FieldError, fieldCls, DialogActions } from './ui'
 import { Row, Stack, Surface } from './layout'
 import { Loaded } from './loaded'
@@ -201,8 +201,8 @@ function Add({ r, f, close }: { r: Req; f: Following; close: () => void }) {
         <>
           <label className="block">
             Find a server
-            <input
-              className={fieldCls}
+            <TextField
+              named="outside"
               value={search}
               onChange={e => {
                 setSearch(e.target.value)
@@ -211,9 +211,8 @@ function Add({ r, f, close }: { r: Req; f: Following; close: () => void }) {
           </label>
           <label className="block">
             Server
-            <select
-              aria-label="Server"
-              className={fieldCls}
+            <Select
+              label="Server" labelShown={false}
               value={server}
               onChange={e => {
                 setServer(e.target.value)
@@ -226,7 +225,7 @@ function Add({ r, f, close }: { r: Req; f: Following; close: () => void }) {
                   {s.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           {next !== null && (
             <Button disabled={loading} onClick={() => void more(next, generation.current)}>
@@ -235,9 +234,8 @@ function Add({ r, f, close }: { r: Req; f: Following; close: () => void }) {
           )}
           <label className="block">
             Channel
-            <select
-              aria-label="Channel"
-              className={fieldCls}
+            <Select
+              label="Channel" labelShown={false}
               value={ch}
               disabled={!selected}
               onChange={e => setCh(e.target.value)}
@@ -249,7 +247,7 @@ function Add({ r, f, close }: { r: Req; f: Following; close: () => void }) {
                   {!c.takes ? " · Doesn't take followed channels" : ''}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <p className="text-sm">
             New posts in #{r.name} appear there. Managers of {origin} see that server's name.
@@ -373,8 +371,8 @@ function Review({ r, f }: { r: Req; f: Following }) {
                   {moving === row.id && (
                     <label className="block">
                       Move into
-                      <select
-                        className={fieldCls}
+                      <Select
+                        named="outside"
                         value=""
                         onChange={e => {
                           const ch = e.target.value
@@ -390,7 +388,7 @@ function Review({ r, f }: { r: Req; f: Following }) {
                               #{c.name}
                             </option>
                           ))}
-                      </select>
+                      </Select>
                     </label>
                   )}
                 </Surface>

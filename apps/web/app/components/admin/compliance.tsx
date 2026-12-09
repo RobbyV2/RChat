@@ -18,7 +18,7 @@ import { sharing } from '../../lib/platform'
 import { time } from '../../lib/platform/time'
 import { errorText, useStore } from '../../lib/store'
 import { missing } from '../../lib/api_errors'
-import { Button, SectionHeading } from '../controls'
+import { Button, SectionHeading, TextField } from '../controls'
 import { Grid, Row, Stack, Surface } from '../layout'
 import { PageRow } from '../settings_page'
 import { FieldError, fieldCls } from '../ui'
@@ -62,24 +62,24 @@ export function ComplianceExport() {
                 <label className="min-w-0 text-xs text-on-surface-variant">
                   <Stack as="span" gap="2xs">
                     From (UTC)
-                    <input
+                    <TextField
                       type="date"
                       value={from}
                       max={to || undefined}
                       onChange={e => setFrom(e.target.value)}
-                      className={`${fieldCls} w-full`}
+                      named="outside"
                     />
                   </Stack>
                 </label>
                 <label className="min-w-0 text-xs text-on-surface-variant">
                   <Stack as="span" gap="2xs">
                     To (UTC)
-                    <input
+                    <TextField
                       type="date"
                       value={to}
                       min={from || undefined}
                       onChange={e => setTo(e.target.value)}
-                      className={`${fieldCls} w-full`}
+                      named="outside"
                     />
                   </Stack>
                 </label>

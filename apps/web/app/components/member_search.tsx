@@ -14,7 +14,7 @@ import { useShownMembers } from './shown_user'
 import { Row, Stack, Surface } from './layout'
 import { fieldCls } from './ui'
 import { time } from '../lib/platform/time'
-import { CardButton } from './controls'
+import { CardButton, TextField } from './controls'
 
 // Searching a hosted server's members: the paged search, its field, and a picker that adds one.
 
@@ -107,12 +107,12 @@ export function MemberSearchField({
 }) {
   return (
     <Row gap="none">
-      <input
+      <TextField
         type="search"
         value={value}
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
-        className={fieldCls}
+        named="outside"
       />
     </Row>
   )
@@ -179,13 +179,13 @@ export function MemberPicker({
   }, [q, active, loading, hasMore, more, matching.length])
   return (
     <Stack gap="2xs" place="flex-1">
-      <input
+      <TextField
         type="search"
         value={q}
         onChange={e => setQ(e.target.value)}
         placeholder="Add member…"
         title="Search members to add"
-        className={`${fieldCls} w-full`}
+        named="outside"
       />
       {found.active && (
         <PickRows
