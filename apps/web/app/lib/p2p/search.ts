@@ -14,6 +14,7 @@ import type { Keyed } from './search_keys'
 import { isEventId, type EditContent, type MsgContent } from './content'
 import { LOCAL, type Local } from './limits'
 import { matches, words } from '../local_search'
+import { anything, bool, lit, obj, str } from '../schema'
 
 // Local search over P2P server messages (store `search`): one row per word and message, written
 // with the message in the transaction that stores, purges or drops it, and counted in the room's
@@ -277,16 +278,24 @@ const UNSTATED_CUT: IndexCut = { word: 32, words: 256, exact: 2 }
 
 // The index's progress, or null when it is of another version or cut (it is built again), or,
 // on a device that sealed something, does not say it holds keyed rows (`keyed`).
+const metaDoc = obj({
+  v: lit(SEARCH_V),
+  done: bool,
+  at: str(),
+  word: anything.nullable().optional(),
+  words: anything.nullable().optional(),
+  exact: anything.nullable().optional(),
+  keyed: anything.optional(),
+})
+
 const readMeta = (x: unknown, cut: IndexCut, keyed: boolean): SearchMeta | null => {
-  if (typeof x !== 'object' || x === null) return null
-  const m = x as Record<string, unknown>
+  const read = metaDoc.parse(x)
+  if (!read.ok) return null
+  const m = read.value
   const word = m.word ?? UNSTATED_CUT.word
   const max = m.words ?? UNSTATED_CUT.words
   const exact = m.exact ?? UNSTATED_CUT.exact
-  return m.v === SEARCH_V &&
-    typeof m.done === 'boolean' &&
-    typeof m.at === 'string' &&
-    word === cut.word &&
+  return word === cut.word &&
     max === cut.words &&
     exact === cut.exact &&
     (!keyed || m.keyed === true)

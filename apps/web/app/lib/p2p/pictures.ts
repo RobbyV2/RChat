@@ -1,4 +1,5 @@
 import { bytesOf } from './canonical'
+import { anything, guarded, int, obj } from '../schema'
 
 // A P2P profile picture: its files, each a P2P file named by its hash with its size in bytes.
 // `s` and `l` are the 128 and 512 pixel stills, `a` the animation when there is one. An identity
@@ -17,25 +18,32 @@ export interface P2pPic {
 // The most bytes a still file and an animation may have (assets/avatar_images.json).
 export const PIC_LIMITS = { still: 262_144, animated: 1_048_576 } as const
 
-const fileOf = (x: unknown, max: number): P2pFile | undefined => {
-  if (!Array.isArray(x) || x.length !== 2) return undefined
-  const [h, size] = x as unknown[]
-  if (typeof h !== 'string' || bytesOf(h, 32) === null) return undefined
-  if (!Number.isSafeInteger(size) || (size as number) < 1 || (size as number) > max)
-    return undefined
-  return { h, size: size as number }
+const isHash = (x: unknown): x is string => typeof x === 'string' && bytesOf(x, 32) !== null
+const isPair = (x: unknown): x is [unknown, unknown] => Array.isArray(x) && x.length === 2
+
+// A file of at most `max` bytes, as its `[hash, size]` pair.
+const fileOf = (max: number) => {
+  const file = obj({ h: guarded(isHash, 'a file hash'), size: int({ min: 1, max }) })
+  return (x: unknown): P2pFile | undefined => {
+    if (!isPair(x)) return undefined
+    const read = file.parse({ h: x[0], size: x[1] })
+    return read.ok ? read.value : undefined
+  }
 }
+const stillOf = fileOf(PIC_LIMITS.still)
+const animatedOf = fileOf(PIC_LIMITS.animated)
+const picDoc = obj({ s: anything.optional(), l: anything.optional(), a: anything.optional() })
 
 // The picture a profile names. Anything malformed reads as no picture, and an animation that is
 // malformed or past its cap is left out while the stills count. Fields this version does not
 // know are not read.
 export function parsePic(x: unknown): P2pPic | undefined {
-  if (typeof x !== 'object' || x === null || Array.isArray(x)) return undefined
-  const { s, l, a } = x as Record<string, unknown>
-  const small = fileOf(s, PIC_LIMITS.still)
-  const large = fileOf(l, PIC_LIMITS.still)
+  const read = picDoc.parse(x)
+  if (!read.ok) return undefined
+  const small = stillOf(read.value.s)
+  const large = stillOf(read.value.l)
   if (!small || !large) return undefined
-  const moving = fileOf(a, PIC_LIMITS.animated)
+  const moving = animatedOf(read.value.a)
   return moving ? { s: small, l: large, a: moving } : { s: small, l: large }
 }
 
