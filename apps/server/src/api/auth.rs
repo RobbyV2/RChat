@@ -370,6 +370,36 @@ fn hash_now(argon2: &Argon2<'_>, secret: &str) -> Result<String, ApiError> {
     }
 }
 
+/// Whether `hash` was made at another cost than the one set now.
+fn other_cost(hash: &str) -> bool {
+    let set = hashing();
+    let now = set.argon2.params();
+    PasswordHash::new(hash)
+        .ok()
+        .and_then(|parsed| Params::try_from(&parsed).ok())
+        .is_some_and(|was| {
+            (was.m_cost(), was.t_cost(), was.p_cost())
+                != (now.m_cost(), now.t_cost(), now.p_cost())
+        })
+}
+
+/// Hashes the password `secret` of `user`, just verified, again at the cost set now when its
+/// stored hash was made at another, so sign-ins of every account take the same work.
+async fn keep_cost(db: &Db, user: &User, secret: &str) {
+    if !other_cost(&user.password_hash) {
+        return;
+    }
+    let stored = match hash_password(secret).await {
+        Ok(fresh) => accounts::rehash(db, &user.username, &user.password_hash, &fresh)
+            .await
+            .map(|_| ()),
+        Err(_) => Ok(()),
+    };
+    if let Err(e) = stored {
+        tracing::warn!("storing a password hash at the new cost failed: {e}");
+    }
+}
+
 fn verify_now(secret: &str, hash: &str) -> bool {
     match PasswordHash::new(hash) {
         Ok(parsed) => Argon2::default()
@@ -1040,6 +1070,7 @@ pub(crate) async fn login_at(
     if temp.is_some_and(|temp| temp.expired(t)) {
         return Err(invalid_credentials());
     }
+    keep_cost(db, &user, &secret).await;
     let mut user = user;
     user.temp = temp;
     let token = issue_token(state, &user, t).await?;
@@ -1924,6 +1955,54 @@ mod tests {
                 .is_none(),
             "the stored value is not a token"
         );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_brings_an_old_hash_to_the_cost_set_now() {
+        let (state, path) = temp_state("rehash_on_sign_in").await;
+        register_text(&state, "alice").await.expect("register");
+        let set = hashing();
+        let now = set.argon2.params();
+        let other =
+            Params::new(now.m_cost(), now.t_cost() + 1, now.p_cost(), None).expect("params");
+        let old = hash_now(
+            &Argon2::new(Algorithm::Argon2id, Version::V0x13, other),
+            "a",
+        )
+        .ok()
+        .expect("hash");
+        assert!(other_cost(&old));
+        sqlx::query("UPDATE users SET password_hash = $1 WHERE username = 'alice'")
+            .bind(&old)
+            .execute(&state.db)
+            .await
+            .expect("old hash");
+        let start = state.clock.unix();
+        let sign_in = |password: &'static str, nth: i64| {
+            let req = LoginReq {
+                username: "alice".to_string(),
+                password: Some(password.to_string()),
+                words: None,
+            };
+            let state = state.clone();
+            async move { login_at(&state, req, start + nth * 60).await }
+        };
+        assert!(sign_in("wrong", 1).await.is_err());
+        let kept: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE username = 'alice'")
+            .fetch_one(&state.db)
+            .await
+            .expect("hash");
+        assert_eq!(kept, old, "a wrong password changes nothing");
+        assert!(sign_in("a", 2).await.is_ok());
+        let fresh: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE username = 'alice'")
+            .fetch_one(&state.db)
+            .await
+            .expect("hash");
+        assert_ne!(fresh, old);
+        assert!(!other_cost(&fresh));
+        assert!(verify_password("a", &fresh).await);
+        assert!(sign_in("a", 3).await.is_ok());
         done(state, path).await;
     }
 

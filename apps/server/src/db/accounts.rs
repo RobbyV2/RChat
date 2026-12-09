@@ -323,6 +323,20 @@ pub(crate) async fn note_change_failure(db: &Db, key: &str) -> sqlx::Result<()> 
 
 /// Holds the row of `username` while it still has the password `hash` and is not suspended.
 /// The number of rows held.
+/// Stores `fresh`, another hash of the same password, in place of `was`: nothing when the
+/// password changed meanwhile.
+pub(crate) async fn rehash(db: &Db, username: &str, was: &str, fresh: &str) -> sqlx::Result<u64> {
+    Ok(sqlx::query(
+        "UPDATE users SET password_hash = $1 WHERE username = $2 AND password_hash = $3",
+    )
+    .bind(fresh)
+    .bind(username)
+    .bind(was)
+    .execute(db)
+    .await?
+    .rows_affected())
+}
+
 pub(crate) async fn hold_password(
     conn: &mut AnyConnection,
     username: &str,
