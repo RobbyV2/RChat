@@ -335,23 +335,41 @@ fn hook_row(r: &sqlx::any::AnyRow) -> sqlx::Result<Hook> {
 /// The webhook `id` answers to `token`. Unknown ids, deleted webhooks and wrong tokens get the
 /// same 404 after the same work.
 async fn hook_for(
-    _on: &On<'_, IncomingWebhooks>,
+    on: &On<'_, IncomingWebhooks>,
     db: &Db,
     id: &str,
     token: &str,
 ) -> Result<Hook, ApiError> {
+    let row = match hook_id(id) {
+        Some(id) => stored::incoming(db, id).await?,
+        None => None,
+    };
+    Ok(hook_row(&token_row(on, db, row, 10, token).await?)?)
+}
+
+/// The id a webhook URL names; none for anything that is no positive number.
+pub(super) fn hook_id(id: &str) -> Option<i64> {
+    id.parse::<i64>().ok().filter(|id| *id > 0)
+}
+
+/// The stored row of an incoming webhook of either kind when it answers to `token`, whose hash
+/// the row keeps in column `hash_at`. A missing row and a wrong token get the same 404 after the
+/// same work.
+pub(super) async fn token_row(
+    _on: &On<'_, IncomingWebhooks>,
+    db: &Db,
+    row: Option<sqlx::any::AnyRow>,
+    hash_at: usize,
+    token: &str,
+) -> Result<sqlx::any::AnyRow, ApiError> {
     let pepper = pepper(db).await?;
     let given = token_hash(&pepper, token);
-    let row = match id.parse::<i64>() {
-        Ok(id) if id > 0 => stored::incoming(db, id).await?,
-        Ok(_) | Err(_) => None,
-    };
     let stored: String = match &row {
-        Some(r) => r.try_get(10)?,
+        Some(r) => r.try_get(hash_at)?,
         None => token_hash(&pepper, "\n"),
     };
     match (row, same(stored.as_bytes(), given.as_bytes())) {
-        (Some(r), true) => Ok(hook_row(&r)?),
+        (Some(r), true) => Ok(r),
         (_, _) => Err(unknown()),
     }
 }

@@ -12,9 +12,11 @@ use tokio::time::Instant;
 use utoipa::ToSchema;
 
 use super::{
-    HOOK_PACE, hook_pace, new_token, same, site_switches, switched_on, token_hash, unknown,
+    HOOK_PACE, hook_id, hook_pace, new_token, site_switches, switched_on, token_hash, token_row,
 };
+use crate::api::access::switches::On;
 use crate::api::access::{P2pKept, not_found, p2p_owned};
+use rchat_settings::features::IncomingWebhooks;
 use crate::api::budget::slow_down;
 use crate::api::features::Feature;
 use crate::api::rare::{self, Rare};
@@ -328,24 +330,21 @@ struct Target {
 }
 
 /// The webhook a URL names. Wrong ids and tokens get the same answer in the same time.
-async fn hook_for(db: &Db, id: &str, token: &str) -> Result<Target, ApiError> {
-    let pepper = pepper(db).await?;
-    let given = token_hash(&pepper, token);
-    let row = match id.parse::<i64>() {
-        Ok(id) if id > 0 => store::incoming(db, id).await?,
-        Ok(_) | Err(_) => None,
+async fn hook_for(
+    on: &On<'_, IncomingWebhooks>,
+    db: &Db,
+    id: &str,
+    token: &str,
+) -> Result<Target, ApiError> {
+    let row = match hook_id(id) {
+        Some(id) => store::incoming(db, id).await?,
+        None => None,
     };
-    let stored: String = match &row {
-        Some(r) => r.try_get(2)?,
-        None => token_hash(&pepper, "\n"),
-    };
-    match (row, same(stored.as_bytes(), given.as_bytes())) {
-        (Some(r), true) => Ok(Target {
-            id: r.try_get(0)?,
-            username: r.try_get(1)?,
-        }),
-        (_, _) => Err(unknown()),
-    }
+    let r = token_row(on, db, row, 2, token).await?;
+    Ok(Target {
+        id: r.try_get(0)?,
+        username: r.try_get(1)?,
+    })
 }
 
 fn paced(state: &AppState, hook: i64) -> Result<(), ApiError> {
@@ -415,7 +414,9 @@ pub(crate) async fn execute_hook(
 ) -> Result<Response, ApiError> {
     let db = &state.db;
     hooks_on(db).await?;
-    let hook = hook_for(db, &id, &token).await?;
+    let switches = site_switches(db).await;
+    let on = switched_on(&switches)?;
+    let hook = hook_for(&on, db, &id, &token).await?;
     paced(&state, hook.id)?;
     let body = read_post(&state, req).await?;
     let text = serde_json::to_string(&body).map_err(ApiError::internal)?;
