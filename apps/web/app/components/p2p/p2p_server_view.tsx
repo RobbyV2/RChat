@@ -491,7 +491,7 @@ function P2pChannelPaneBody({
       <ChannelTitle
         peer
         channel={channel}
-        fallback={v.name}
+        fallback={<Name of={roomName(v.name, own)} />}
         own={own}
         restricted={!!channel?.restrict_view}
         slow={channel?.slow ?? 0}
@@ -587,7 +587,7 @@ function P2pChannelPaneBody({
               ) : waiting ? (
                 <>
                   <span data-p2p-joining className="text-lg font-medium text-on-surface">
-                    Joining <Masked text={v.name} own={own} />…
+                    Joining <Name of={roomName(v.name, own)} />…
                   </span>
                   <span data-p2p-join-wait className="max-w-md text-sm">
                     {v.joinWait ??

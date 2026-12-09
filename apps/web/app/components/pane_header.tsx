@@ -96,7 +96,7 @@ export function ChannelTitle({
   peer = false,
 }: {
   channel: Parameters<typeof ChannelHeading>[0]['channel']
-  fallback?: string
+  fallback?: ReactNode
   own: boolean
   restricted: boolean
   // Seconds of slow mode; 0 without.

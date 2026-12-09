@@ -54,12 +54,13 @@ type TopicChannel = {
 // The same title and description for a hosted channel and an encrypted room channel.
 export function ChannelHeading({
   channel,
-  fallback = '',
+  fallback = null,
   own,
   children,
 }: {
   channel?: TopicChannel
-  fallback?: string
+  // What stands in while no channel is open: the server's name.
+  fallback?: ReactNode
   own: boolean
   children?: ReactNode
 }) {
@@ -79,9 +80,13 @@ export function ChannelHeading({
         ) : (
           <Icon size={18} className="shrink-0 text-on-surface-variant" />
         )}
-        <Covered what="channel" look="truncate">
-          <Masked text={channel?.name ?? fallback} own={own} />
-        </Covered>
+        {channel ? (
+          <Covered what="channel" look="truncate">
+            <Masked text={channel.name} own={own} />
+          </Covered>
+        ) : (
+          <span className="truncate">{fallback}</span>
+        )}
         {channel?.announcement && (
           <FollowChannelButton channel={String(channel.id)} name={channel.name} />
         )}
