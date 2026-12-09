@@ -7,6 +7,7 @@ import { client } from '../../lib/client/client'
 import { allowsAccountOrigin } from '../../lib/client/hosted_policy'
 import { useAccount, useClock } from '../../lib/client/react'
 import { savedConnection } from '../../lib/client/saved_session'
+import { switcherSession } from '../../lib/client/switch_actor'
 import { sessionStore } from '../../lib/instances'
 import type { How } from '../../lib/move/frames'
 import { fmtEta, pathText, type Item } from '../../lib/move/items'
@@ -213,6 +214,27 @@ function Choose({ run }: { run: MoveRun }) {
       )
     )
   const book = client.book.getState()
+  const [withFiles, setWithFiles] = useState(false)
+  const [sizes, setSizes] = useState<Map<string, number>>(() => new Map())
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      const found = new Map<string, number>()
+      for (const c of all)
+        for (const local of c.identities) {
+          const app = switcherSession({ origin: c.origin, username: c.username })?.identities.get(
+            local
+          )
+          const size = app ? await app.p2pTransfer.filesSize().catch(() => 0) : 0
+          if (size > 0) found.set(`${c.origin}\n${c.username}\n${local}`, size)
+        }
+      if (live) setSizes(found)
+    })()
+    return () => {
+      live = false
+    }
+  }, [all])
+  const filesTotal = [...sizes.values()].reduce((n, x) => n + x, 0)
   return (
     <Stack gap="lg">
       <p className="text-sm text-on-surface-variant">Choose what to move.</p>
@@ -249,11 +271,23 @@ function Choose({ run }: { run: MoveRun }) {
           )
         })}
       </Stack>
+      {filesTotal > 0 ? (
+        <CheckRow
+          checked={withFiles}
+          onChange={setWithFiles}
+          label={`Include downloaded attachments (${fmtSize(filesTotal)})`}
+          line="Without them, files load again from contacts when they are online."
+        />
+      ) : null}
       <p className="text-sm text-on-surface-variant">
         P2P on this device pauses after the move, as it does after exporting a file.
       </p>
       <Row gap="sm" justify="end">
-        <Button variant="filled" disabled={chosen.length === 0} onClick={() => run.move(chosen)}>
+        <Button
+          variant="filled"
+          disabled={chosen.length === 0}
+          onClick={() => run.move(chosen, withFiles ? sizes : null)}
+        >
           Move
         </Button>
       </Row>

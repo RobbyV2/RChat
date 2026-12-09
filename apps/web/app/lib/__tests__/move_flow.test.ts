@@ -16,7 +16,7 @@ import { Sender, type SenderDeps } from '../move/sender'
 const A = 'https://a.example'
 const B = 'https://b.example'
 
-const manifest = (): Manifest => ({
+const manifest = (files = false): Manifest => ({
   kind: 'manifest',
   id: 'm1',
   instances: [
@@ -29,13 +29,13 @@ const manifest = (): Manifest => ({
       username: 'ana',
       settings: true,
       identities: [
-        { local: 'main', name: 'Ana', ik: 'ik1', filesBytes: 0 },
+        { local: 'main', name: 'Ana', ik: 'ik1', filesBytes: files ? 700_000 : 0 },
         { local: 'second', name: 'Work', ik: 'ik2', filesBytes: 0 },
       ],
     },
     { origin: B, username: 'ana', settings: true, identities: [] },
   ],
-  files: false,
+  files,
 })
 
 const takeAll = (m: Manifest): Plan['accounts'] =>
@@ -66,6 +66,8 @@ const world = (
     signIn?: ReceiverDeps['signIn']
     saved?: Saved | null
     dumpSize?: number
+    files?: boolean
+    filesCut?: number
   } = {}
 ): World => {
   const time = new ManualTime()
@@ -87,9 +89,21 @@ const world = (
       revoked.push(id)
     },
     config: async (origin, username) => `rc1.${origin}.${username}`,
-    dump: async (_origin, _username, local) => {
+    dump: async (_origin, _username, local, files) => {
       calls.push(`dump ${local}`)
-      return new Uint8Array(opts.dumpSize ?? 600_000).fill(local.length)
+      return {
+        dump: new Uint8Array(opts.dumpSize ?? 600_000).fill(local.length),
+        files: files
+          ? {
+              head: { id: 'dump-id', salt: 'salt' },
+              bytes: 700_000,
+              write: async piece => {
+                await piece(new Uint8Array(300_000).fill(1))
+                await piece(new Uint8Array(400_000).fill(2))
+              },
+            }
+          : null,
+      }
     },
   }
   const receiverDeps: ReceiverDeps = {
@@ -107,10 +121,26 @@ const world = (
       calls.push(`apply ${local} ${how} ${bytes.length}`)
       return { state: 'done' }
     },
+    applyFiles: async (_origin, _username, local, head, stream, progress) => {
+      let got = 0
+      const reader = stream.getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        got += value.length
+        progress(got)
+        if (opts.filesCut && got >= opts.filesCut) {
+          calls.push(`files ${local} cut`)
+          return { state: 'refused', reason: 'cut' }
+        }
+      }
+      calls.push(`files ${local} ${head.id} ${got}`)
+      return { state: 'done' }
+    },
   }
   const sender = new Sender(
     { send: async m => void toNew.push(m) },
-    manifest(),
+    manifest(opts.files),
     senderDeps,
     time
   )
@@ -310,6 +340,52 @@ describe('a move between two devices', () => {
     expect(await running).toBe('done')
     expect(new Set(Object.values(states(w, 'sender')))).toEqual(new Set(['done']))
     expect(w.calls.filter(c => c.startsWith('apply main')).length).toBe(1)
+  })
+})
+
+describe('downloaded files', () => {
+  test('follow their identity as a stream and count toward its progress', async () => {
+    const w = world({ files: true })
+    const running = w.sender.start()
+    await w.pump()
+    expect(await running).toBe('done')
+    expect(w.calls).toContain('files main dump-id 700000')
+    expect(w.calls.indexOf('apply main new 600000')).toBeLessThan(
+      w.calls.indexOf('files main dump-id 700000')
+    )
+    const row = w.receiver.items.find(i => i.kind === 'files')
+    expect([row?.state, row?.total]).toEqual(['done', 700_000])
+    expect(w.sender.items.filter(i => i.kind === 'files').length).toBe(1)
+  })
+
+  test('files cut short are reported and the rest of the move goes on', async () => {
+    const w = world({ files: true, filesCut: 300_000 })
+    const running = w.sender.start()
+    await w.pump()
+    expect(await running).toBe('done')
+    const row = w.sender.items.find(i => i.kind === 'files')
+    expect([row?.state, row?.reason]).toEqual(['refused', 'cut'])
+    expect(states(w, 'sender')[`config ${B} ana`]).toBe('done')
+  })
+
+  test('an identity left out takes no files, and without the option none are sent', async () => {
+    const none = world()
+    const running = none.sender.start()
+    await none.pump()
+    await running
+    expect(none.calls.some(c => c.startsWith('files'))).toBe(false)
+    const skipped = world({
+      files: true,
+      decide: m =>
+        takeAll(m).map(a => ({
+          ...a,
+          identities: a.identities.map(i => ({ local: i.local, how: 'skip' as const })),
+        })),
+    })
+    const rerun = skipped.sender.start()
+    await skipped.pump()
+    await rerun
+    expect(skipped.calls.some(c => c.startsWith('files') || c.startsWith('dump'))).toBe(false)
   })
 })
 

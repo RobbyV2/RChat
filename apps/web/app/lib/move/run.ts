@@ -368,12 +368,15 @@ export class MoveRun {
     this.link?.differs()
   }
 
-  // The old device: sends what the person chose.
-  move(chosen: readonly Choice[]) {
+  // The old device: sends what the person chose. `files` are the bytes of downloaded files per
+  // identity (by account key and local id) when the person chose to send them.
+  move(chosen: readonly Choice[], files: ReadonlyMap<string, number> | null = null) {
     const paired = this.link?.paired
     if (this.role !== 'old' || !paired || this.sender) return
     const id = toBase64Url(crypto.getRandomValues(new Uint8Array(12)))
-    this.send(paired, buildManifest(this.deps.book(), chosen, id))
+    const sized = (origin: string, username: string, local: string) =>
+      files?.get(`${origin}\n${username}\n${local}`) ?? 0
+    this.send(paired, buildManifest(this.deps.book(), chosen, id, sized, files !== null))
   }
 
   private send(paired: Paired, manifest: Manifest) {

@@ -59,11 +59,25 @@ export const senderDeps = (
     const include = new Set(SECTIONS.map(s => s.key))
     return encodeConfig(buildConfig(configSourceOf(account.store.getState()), include))
   },
-  async dump(origin, username, local) {
+  async dump(origin, username, local, files) {
     const app = sessionOf(origin, username).identities.get(local)
     if (!app) throw new Error('That identity is not on this device')
-    const out = await app.p2pTransfer.exportForMove(raw(dumpKeyLabel(origin, username, local)))
-    return out.dump
+    const bytes = files ? await app.p2pTransfer.filesSize() : 0
+    const out = await app.p2pTransfer.exportForMove(
+      raw(dumpKeyLabel(origin, username, local)),
+      files && bytes > 0
+    )
+    const key = out.files
+    return {
+      dump: out.dump,
+      files: key
+        ? {
+            head: { id: key.id, salt: key.salt },
+            bytes,
+            write: piece => app.p2pTransfer.writeFiles(key, piece),
+          }
+        : null,
+    }
   },
 })
 
@@ -84,7 +98,26 @@ export const held = (): Held => ({
 
 const done: Applied = { state: 'done' }
 
-export const receiverDeps = (paired: Paired): ReceiverDeps => ({
+export const FILES_CUT = 'Some files did not arrive. Download the rest again from contacts'
+
+// Where each identity of the old device landed here: its local id on this device.
+const landedKey = (origin: string, username: string, local: string) =>
+  `${origin}\n${username}\n${local}`
+
+export const receiverDeps = (paired: Paired, landed = new Map<string, string>()): ReceiverDeps => ({
+  async applyFiles(origin, username, local, head, stream, progress) {
+    const account = sessionOf(origin, username)
+    const app = account.identities.get(landed.get(landedKey(origin, username, local)) ?? local)
+    if (!app || !signedIn(account, username))
+      return { state: 'skipped', reason: 'Not signed in here' }
+    const res = await app.p2pTransfer.takeFiles(
+      stream,
+      head,
+      paired.keyFor(dumpKeyLabel(origin, username, local)),
+      progress
+    )
+    return res.complete ? done : { state: 'refused', reason: FILES_CUT }
+  },
   async signIn(origin, username, id, grant) {
     if (!allowsAccountOrigin(origin)) return { state: 'refused', reason: 'Not allowed here' }
     const account = sessionOf(origin, username)
@@ -116,6 +149,7 @@ export const receiverDeps = (paired: Paired): ReceiverDeps => ({
     try {
       const app =
         how === 'add' ? account.identities.add() : (account.identities.get(local) ?? account.identities.add(local))
+      landed.set(landedKey(origin, username, local), app.localId)
       const unlocked = await app.p2pTransfer.unlockDump(bytes)
       if (unlocked.already) return { state: 'already' }
       if (unlocked.kind === 'replace' && how !== 'replace')

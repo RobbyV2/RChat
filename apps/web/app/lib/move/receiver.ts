@@ -15,6 +15,7 @@ import {
   accountPart,
   configPart,
   dumpPart,
+  filesPart,
 } from './frames'
 import { Meter, item, type Item } from './items'
 import type { Port } from './sender'
@@ -36,6 +37,15 @@ export interface ReceiverDeps {
     local: string,
     how: Exclude<How, 'skip'>,
     bytes: Uint8Array
+  ): Promise<Applied>
+  // Reads an identity's files as they arrive. `progress` gets the bytes stored so far.
+  applyFiles(
+    origin: string,
+    username: string,
+    local: string,
+    head: { id: string; salt: string },
+    stream: ReadableStream<Uint8Array>,
+    progress: (done: number) => void
   ): Promise<Applied>
 }
 
@@ -67,6 +77,9 @@ interface Incoming {
   size: number
   chunks: Uint8Array[]
   got: number
+  // A files part goes straight into the import as it arrives.
+  feed: ReadableStreamDefaultController<Uint8Array> | null
+  applying: Promise<Applied> | null
 }
 
 export class Receiver {
@@ -127,13 +140,15 @@ export class Receiver {
       if (p && !p.signIn && !p.refused) this.set(acc, { state: 'already' })
       if (p?.refused) this.set(acc, { state: 'refused', reason: p.refused })
       if (a.settings) row(configPart(a.origin, a.username), 'settings', null, !!p?.settings)
-      for (const i of a.identities)
-        row(
-          dumpPart(a.origin, a.username, i.local),
-          'identity',
-          i.name,
-          (p?.identities.find(x => x.local === i.local)?.how ?? 'skip') !== 'skip'
-        )
+      for (const i of a.identities) {
+        const wanted = (p?.identities.find(x => x.local === i.local)?.how ?? 'skip') !== 'skip'
+        row(dumpPart(a.origin, a.username, i.local), 'identity', i.name, wanted)
+        if (m.files && i.filesBytes > 0) {
+          const id = filesPart(a.origin, a.username, i.local)
+          row(id, 'files', i.name, wanted)
+          this.set(id, { total: i.filesBytes })
+        }
+      }
     }
   }
 
@@ -144,6 +159,16 @@ export class Receiver {
 
   // The old device started over. It offers again; nothing to do until then.
   restarted() {
+    this.drop()
+  }
+
+  // Ends a part that will not finish: a files import keeps what it has stored.
+  private drop() {
+    try {
+      this.incoming?.feed?.close()
+    } catch {
+      // Closed already.
+    }
     this.incoming = null
   }
 
@@ -160,8 +185,17 @@ export class Receiver {
       case 'account':
         return this.account(f)
       case 'part':
+        if (f.what === 'files') return this.filesStart(f)
         if (f.size > PART_MAX) return this.fail('That is more than this device can take in one part')
-        this.incoming = { part: f.part, what: f.what, size: f.size, chunks: [], got: 0 }
+        this.incoming = {
+          part: f.part,
+          what: f.what,
+          size: f.size,
+          chunks: [],
+          got: 0,
+          feed: null,
+          applying: null,
+        }
         this.set(f.part, { state: 'moving', done: 0, total: f.size })
         return
       case 'end':
@@ -192,7 +226,7 @@ export class Receiver {
 
   private async offered(m: Manifest) {
     this.manifest = m
-    this.incoming = null
+    this.drop()
     if (!this.plan || this.plan.id !== m.id) {
       this.phase = 'deciding'
       this.changed()
@@ -233,9 +267,52 @@ export class Receiver {
     await this.finish(f.part, await this.deps.signIn(origin, username, f.id, f.grant))
   }
 
+  private filesStart(f: Extract<Frame, { kind: 'part' }>) {
+    const [tag, origin, username, local] = f.part.split('\n')
+    const p = origin && username ? this.planned(origin, username) : undefined
+    const wanted =
+      tag === 'files' &&
+      !!local &&
+      !!f.head &&
+      !!p &&
+      (p.identities.find(x => x.local === local)?.how ?? 'skip') !== 'skip' &&
+      this.done.has(dumpPart(origin, username, local))
+    const incoming: Incoming = {
+      part: f.part,
+      what: 'files',
+      size: f.size,
+      chunks: [],
+      got: 0,
+      feed: null,
+      applying: null,
+    }
+    this.incoming = incoming
+    if (!wanted || !f.head) return
+    const head = f.head
+    const stream = new ReadableStream<Uint8Array>({
+      start: controller => {
+        incoming.feed = controller
+      },
+    })
+    this.set(f.part, { state: 'moving', done: 0, total: f.size })
+    incoming.applying = this.deps
+      .applyFiles(origin, username, local, head, stream, done =>
+        this.set(f.part, { done: Math.min(done, f.size) })
+      )
+      .catch(e => ({
+        state: 'refused' as const,
+        reason: e instanceof Error ? e.message : 'The files could not be read',
+      }))
+  }
+
   private data(bytes: Uint8Array) {
     const cur = this.incoming
     if (!cur) return
+    if (cur.what === 'files') {
+      this.meter.add(bytes.length)
+      cur.feed?.enqueue(bytes.slice())
+      return
+    }
     cur.got += bytes.length
     if (cur.got > cur.size) return this.fail('The other device sent more than it said')
     cur.chunks.push(bytes.slice())
@@ -247,6 +324,15 @@ export class Receiver {
     const cur = this.incoming
     this.incoming = null
     if (!cur || cur.part !== part) return
+    if (cur.what === 'files') {
+      if (!cur.applying) return this.finish(part, { state: 'skipped', reason: 'Not asked for' })
+      try {
+        cur.feed?.close()
+      } catch {
+        // The import ended the stream already.
+      }
+      return this.finish(part, await cur.applying)
+    }
     if (cur.got !== cur.size)
       return this.finish(part, { state: 'refused', reason: 'It arrived incomplete' })
     const whole = new Uint8Array(cur.size)
@@ -307,7 +393,7 @@ export class Receiver {
     this.stopped = true
     this.phase = phase
     this.error = error
-    this.incoming = null
+    this.drop()
     this.changed()
   }
 }

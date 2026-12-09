@@ -221,6 +221,21 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
       return { dump: out.dump, id: out.id, files: out.files }
     },
 
+    // Reads the files a paired device streams after an identity's data into this identity's
+    // store, block by block. `raw` is the pair's bytes for their key.
+    async takeFiles(
+      stream: FilesSource,
+      head: FilesHead,
+      raw: Uint8Array,
+      progress?: (done: number) => void
+    ) {
+      const username = signedIn()
+      const key = await pairingFilesKeyFor(raw, head)
+      return withDb(s =>
+        importFiles(s.db, stream, key, progress, state.identityLimits(username).transfer)
+      )
+    },
+
     // Reads a dump a paired device sent; nothing is written. `part` is the files stream that
     // follows it, with its header and the pair's bytes for its key.
     async unlockDump(

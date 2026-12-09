@@ -9,6 +9,7 @@ import {
   configPart,
   decodeMessage,
   dumpPart,
+  filesPart,
   encodeData,
   encodeFrame,
   type Frame,
@@ -37,8 +38,21 @@ export interface SenderDeps {
   revoke(origin: string, username: string, id: string): Promise<void>
   // The account's settings as config text, or null when there are none to send.
   config(origin: string, username: string): Promise<string | null>
-  // The identity's data. P2P pauses on this device from here on, as after a file export.
-  dump(origin: string, username: string, local: string): Promise<Uint8Array>
+  // The identity's data, and its files when asked for. P2P pauses on this device from here
+  // on, as after a file export.
+  dump(origin: string, username: string, local: string, files: boolean): Promise<Dumped>
+}
+
+export interface Dumped {
+  dump: Uint8Array
+  files: SentFiles | null
+}
+
+// The files of an identity, written piece by piece under the pair's key.
+export interface SentFiles {
+  head: { id: string; salt: string }
+  bytes: number
+  write(piece: (part: Uint8Array) => Promise<void>): Promise<void>
 }
 
 export type SenderPhase = 'offering' | 'moving' | 'paused' | 'done' | 'cancelled' | 'failed'
@@ -74,10 +88,22 @@ export class Sender {
       this.items.push(item(accountPart(a.origin, a.username), 'account', a.origin, a.username))
       if (a.settings)
         this.items.push(item(configPart(a.origin, a.username), 'settings', a.origin, a.username))
-      for (const i of a.identities)
+      for (const i of a.identities) {
         this.items.push(
           item(dumpPart(a.origin, a.username, i.local), 'identity', a.origin, a.username, i.name)
         )
+        if (manifest.files && i.filesBytes > 0)
+          this.items.push(
+            item(
+              filesPart(a.origin, a.username, i.local),
+              'files',
+              a.origin,
+              a.username,
+              i.name,
+              i.filesBytes
+            )
+          )
+      }
     }
   }
 
@@ -251,8 +277,10 @@ export class Sender {
     const part = accountPart(a.origin, a.username)
     const skipRest = (reason: string) => {
       if (a.settings) this.settle(configPart(a.origin, a.username), 'skipped', reason)
-      for (const i of a.identities)
+      for (const i of a.identities) {
         this.settle(dumpPart(a.origin, a.username, i.local), 'skipped', reason)
+        this.settle(filesPart(a.origin, a.username, i.local), 'skipped', reason)
+      }
     }
     if (!p || p.refused) {
       this.settle(part, 'refused', p?.refused ?? SIGN_IN_YOURSELF)
@@ -305,10 +333,47 @@ export class Sender {
     for (const i of a.identities) {
       const id = dumpPart(a.origin, a.username, i.local)
       const how = p.identities.find(x => x.local === i.local)?.how ?? 'skip'
-      if (how === 'skip') this.settle(id, 'skipped')
-      else if (done.has(id)) this.settle(id, 'done')
-      else await this.part(id, 'dump', await this.deps.dump(a.origin, a.username, i.local))
+      const files = filesPart(a.origin, a.username, i.local)
+      const wantFiles = this.manifest.files && i.filesBytes > 0
+      if (how === 'skip') {
+        this.settle(id, 'skipped')
+        this.settle(files, 'skipped')
+        continue
+      }
+      if (done.has(id) && (!wantFiles || done.has(files))) {
+        this.settle(id, 'done')
+        this.settle(files, 'done')
+        continue
+      }
+      const out = await this.deps.dump(a.origin, a.username, i.local, wantFiles)
+      if (done.has(id)) this.settle(id, 'done')
+      else await this.part(id, 'dump', out.dump)
+      if (!wantFiles) continue
+      if (!out.files || this.find(id)?.state !== 'done') this.settle(files, 'skipped')
+      else await this.files(files, out.files)
     }
+  }
+
+  // Streams an identity's files, piece by piece; nothing is held whole.
+  private async files(id: string, files: SentFiles) {
+    await this.gate()
+    this.set(id, { state: 'moving', done: 0, total: files.bytes })
+    const answered = this.wait(id)
+    await this.say({ kind: 'part', part: id, what: 'files', size: files.bytes, head: files.head })
+    let sent = 0
+    await files.write(async piece => {
+      for (let at = 0; at < piece.length; at += CHUNK) {
+        await this.gate()
+        const chunk = piece.subarray(at, at + CHUNK)
+        await this.port.send(encodeData(chunk))
+        this.meter.add(chunk.length)
+        sent += chunk.length
+        this.set(id, { done: Math.min(files.bytes, sent) })
+      }
+    })
+    await this.say({ kind: 'end', part: id })
+    const r = (await answered) as Extract<Frame, { kind: 'result' }>
+    this.settle(id, r.state, r.reason)
   }
 
   private async part(id: string, what: 'config' | 'dump', bytes: Uint8Array) {

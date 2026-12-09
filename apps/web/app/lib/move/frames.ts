@@ -71,7 +71,14 @@ const frame = tagged('kind', {
     done: arr(str(ID), { max: 1024 }),
   }),
   account: obj({ part: str(ID), id: str({ max: 64 }), grant: str({ max: 256 }) }),
-  part: obj({ part: str(ID), what: choice(...PART_KINDS), size: int({ min: 0 }) }),
+  part: obj({
+    part: str(ID),
+    what: choice(...PART_KINDS),
+    // The part's bytes; for files, the bytes of the files themselves (their frames add more).
+    size: int({ min: 0 }),
+    // The header of a files part: which data the files belong to, and the salt of their key.
+    head: opt(obj({ id: str({ max: 64 }), salt: str({ max: 64 }) })),
+  }),
   end: obj({ part: str(ID) }),
   result: obj({
     part: str(ID),
