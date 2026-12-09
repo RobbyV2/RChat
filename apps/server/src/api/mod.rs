@@ -2471,10 +2471,15 @@ impl Settings {
 
     /// The site switch of the registry's feature `f`, by its key; none for a feature without one.
     pub fn feature_on(&self, f: &rchat_settings::features::FeatureSwitch) -> Option<bool> {
-        let Settings {
-            profanity_filter: _,
-            profanity_targets: _,
-            profanity_strict_file_names: _,
+        let key = f.site?.key();
+        macro_rules! switch_fields {
+            ($($field:ident),+ $(,)?) => {
+                $(if key == stringify!($field) {
+                    return Some(self.$field);
+                })+
+            };
+        }
+        switch_fields![
             asset_previews,
             asset_uploads,
             p2p_attachments,
@@ -2529,92 +2534,13 @@ impl Settings {
             video,
             screen_share,
             message_search,
-            registration: _,
-            upload_expiry_max_days: _,
-            follows_per_channel: _,
-            follow_publishes_per_minute: _,
-            follows_per_server: _,
-            followers_per_channel: _,
-            follow_deliveries_per_minute: _,
-            follow_queue_max: _,
-            server_creation: _,
-            server_joining: _,
             server_search,
-            dm_creation: _,
             friend_requests,
             public_reading,
-            builtin_server: _,
             calls,
             incoming_webhooks,
-            profile_visibility: _,
-            profile_choices: _,
-            password_change: _,
-            session_addresses: _,
-            temp_password_hours: _,
-        } = *self;
-        let site = f.site?;
-        Some(match site.key() {
-            "asset_previews" => asset_previews,
-            "asset_uploads" => asset_uploads,
-            "p2p_attachments" => p2p_attachments,
-            "guests_enabled" => guests_enabled,
-            "outgoing_webhooks" => outgoing_webhooks,
-            "push" => push,
-            "push_peer_wakes" => push_peer_wakes,
-            "server_reports" => server_reports,
-            "instance_reports" => instance_reports,
-            "widgets" => widgets,
-            "widget_chat" => widget_chat,
-            "vanity_links" => vanity_links,
-            "guest_chat_enabled" => guest_chat_enabled,
-            "guest_voice_enabled" => guest_voice_enabled,
-            "widget_read_links" => widget_read_links,
-            "widget_bridge" => widget_bridge,
-            "e2ee" => e2ee,
-            "e2ee_compliance" => e2ee_compliance,
-            "backup_phrase" => backup_phrase,
-            "p2p_backup" => p2p_backup,
-            "p2p_listings" => p2p_listings,
-            "display_names" => display_names,
-            "onboarding" => onboarding,
-            "password_login" => password_login,
-            "sfu" => sfu,
-            "p2p" => p2p,
-            "client_other_instances" => client_other_instances,
-            "server_profiles" => server_profiles,
-            "docs" => docs,
-            "scheduled_messages" => scheduled_messages,
-            "interactive_docs" => interactive_docs,
-            "member_lists" => member_lists,
-            "profile_pictures" => profile_pictures,
-            "animated_profile_pictures" => animated_profile_pictures,
-            "gifs" => gifs,
-            "custom_embeds" => custom_embeds,
-            "threads" => threads,
-            "dm_threads" => dm_threads,
-            "replies" => replies,
-            "forwarding" => forwarding,
-            "following" => following,
-            "server_onboarding" => server_onboarding,
-            "automations" => automations,
-            "reminders" => reminders,
-            "device_move" => device_move,
-            "reactions" => reactions,
-            "pins" => pins,
-            "polls" => polls,
-            "mention_everyone" => mention_everyone,
-            "edits" => edits,
-            "typing" => typing,
-            "video" => video,
-            "screen_share" => screen_share,
-            "message_search" => message_search,
-            "server_search" => server_search,
-            "friend_requests" => friend_requests,
-            "public_reading" => public_reading,
-            "calls" => calls,
-            "incoming_webhooks" => incoming_webhooks,
-            _ => return None,
-        })
+        ];
+        None
     }
 
     /// New accounts with a password: registration is open and password sign-in is on.
