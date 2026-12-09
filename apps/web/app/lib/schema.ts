@@ -211,6 +211,18 @@ export const orElse = <T>(inner: Schema<T>, fallback: T): Schema<T> =>
     return r.ok ? r : good(fallback)
   })
 
+// The entries of an object that fit `value`; an entry of another shape is left out.
+export const fitting = <T>(value: Schema<T>): Schema<Record<string, T>> =>
+  new Schema(made, x => {
+    if (!isObject(x)) return bad('an object')
+    const out: [string, T][] = []
+    for (const key of Object.keys(x)) {
+      const r = value[run](x[key])
+      if (r.ok) out.push([key, r.value])
+    }
+    return good(Object.fromEntries(out))
+  })
+
 export const lazy = <T>(get: () => Schema<T>): Schema<T> => new Schema(made, x => get()[run](x))
 
 // A field a server may leave out where it means null: a missing one reads as null.

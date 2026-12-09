@@ -4,7 +4,7 @@ import { sessionStore, type InstanceConnection } from './instances'
 import type { IceServers, InstanceIce } from './types'
 import { time } from './platform/time'
 import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { bool, jsonOr, lit, obj, orElse } from './schema'
 import { ops } from './api/gen'
 
 // The only source of ICE servers. Without it, PeerJS uses its own public STUN and TURN servers,
@@ -214,16 +214,12 @@ export interface IcePrefs {
   relay: boolean
 }
 
+const NO_ICE_PREFS: IcePrefs = { on: true, relay: false }
+const icePrefs = obj({ v: lit(1), on: orElse(bool, true), relay: orElse(bool, false) })
+
 export const parseIce = (raw: string | null): IcePrefs => {
-  try {
-    const v = jsonOr(raw, jsonObject, null)
-    if (typeof v !== 'object' || v === null || (v as { v?: unknown }).v !== 1)
-      return { on: true, relay: false }
-    const { on, relay } = v as { on?: unknown; relay?: unknown }
-    return { on: on !== false, relay: relay === true }
-  } catch {
-    return { on: true, relay: false }
-  }
+  const read = jsonOr(raw, icePrefs, null)
+  return read ? { on: read.on, relay: read.relay } : NO_ICE_PREFS
 }
 
 export const parseHelpers = (raw: string | null): boolean => parseIce(raw).on

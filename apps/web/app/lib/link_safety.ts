@@ -4,7 +4,7 @@
 
 import { parse } from 'tldts'
 import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { anything, arr, bool, jsonOr, lit, obj, orElse } from './schema'
 
 declare const siteMark: unique symbol
 
@@ -57,20 +57,21 @@ const storedSite = (raw: unknown): Site | null => {
   return site !== null && site === cleanHost(raw) ? site : null
 }
 
+const linkPrefs = obj({
+  v: lit(1),
+  warn: orElse(bool, true),
+  strip: orElse(bool, false),
+  trusted: orElse(arr(anything), []),
+})
+
 export const parseLinkPrefs = (raw: string | null): LinkPrefs => {
-  try {
-    const v = jsonOr(raw, jsonObject, null)
-    if (typeof v !== 'object' || v === null || (v as { v?: unknown }).v !== 1)
-      return DEFAULT_LINK_PREFS
-    const { warn, strip, trusted } = v as { warn?: unknown; strip?: unknown; trusted?: unknown }
-    const sites = Array.isArray(trusted) ? trusted.map(storedSite) : []
-    return {
-      warn: warn !== false,
-      strip: strip === true,
-      trusted: [...new Set(sites.filter(h => h !== null))].slice(0, TRUSTED_MAX),
-    }
-  } catch {
-    return DEFAULT_LINK_PREFS
+  const read = jsonOr(raw, linkPrefs, null)
+  if (!read) return DEFAULT_LINK_PREFS
+  const sites = read.trusted.map(storedSite)
+  return {
+    warn: read.warn,
+    strip: read.strip,
+    trusted: [...new Set(sites.filter(h => h !== null))].slice(0, TRUSTED_MAX),
   }
 }
 

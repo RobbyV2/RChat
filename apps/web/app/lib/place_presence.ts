@@ -3,7 +3,7 @@
 // read it the same way.
 
 import { sharedRules } from './perms'
-import { jsonObject, jsonOr } from './schema'
+import { choice, fitting, jsonOr, lit, obj } from './schema'
 
 // `default` follows the account's Appear offline setting.
 export type StatusChoice = 'default' | 'online' | 'offline'
@@ -47,16 +47,10 @@ export const FORCED_ONLINE_NOTE = "This server shows you online while you're con
 // { v: 1, rooms: { <room>: 'online' | 'offline' } }. A room it does not name follows the default.
 export type StoredChoices = Record<string, 'online' | 'offline'>
 
-export const parseStoredChoices = (raw: string | null): StoredChoices => {
-  const doc = jsonOr(raw, jsonObject, null)
-  if (doc?.v !== 1) return {}
-  const rooms = doc.rooms
-  if (typeof rooms !== 'object' || rooms === null || Array.isArray(rooms)) return {}
-  const out: StoredChoices = {}
-  for (const [room, choice] of Object.entries(rooms))
-    if (choice === 'online' || choice === 'offline') out[room] = choice
-  return out
-}
+const storedChoices = obj({ v: lit(1), rooms: fitting(choice('online', 'offline')) })
+
+export const parseStoredChoices = (raw: string | null): StoredChoices =>
+  jsonOr(raw, storedChoices, null)?.rooms ?? {}
 
 export const withStoredChoice = (
   choices: StoredChoices,

@@ -3,7 +3,7 @@
 // width is read on its own and clamped, and one left out is the pane's default.
 
 import { clampSize, type Bounds } from './resize'
-import { jsonObject, jsonOr } from './schema'
+import { fitting, jsonOr, num } from './schema'
 import { defineSetting } from './settings'
 
 export const PANES = ['channels', 'members', 'panel'] as const
@@ -17,12 +17,14 @@ export const PANE_BOUNDS: Record<Pane, Bounds> = {
 
 export type PaneWidths = Partial<Record<Pane, number>>
 
+const paneSizes = fitting(num())
+
 export const parsePaneWidths = (raw: string | null): PaneWidths => {
-  const data = jsonOr(raw, jsonObject, null)
-  if (data === null || data.v !== 1) return {}
+  const data = jsonOr(raw, paneSizes, null)
+  if (data?.v !== 1) return {}
   const out: PaneWidths = {}
   for (const pane of PANES)
-    if (typeof data[pane] === 'number') out[pane] = clampSize(PANE_BOUNDS[pane], data[pane])
+    if (data[pane] !== undefined) out[pane] = clampSize(PANE_BOUNDS[pane], data[pane])
   return out
 }
 

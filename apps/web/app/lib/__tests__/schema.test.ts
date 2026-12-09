@@ -6,6 +6,7 @@ import {
   bool,
   bytes,
   choice,
+  fitting,
   orElse,
   type Infer,
   int,
@@ -288,5 +289,19 @@ describe('orElse', () => {
 
   test('does not make a value of another shape an object', () => {
     expect(prefs.parse(null).ok).toBe(false)
+  })
+})
+
+describe('fitting', () => {
+  test('keeps the entries that fit and leaves the others out', () => {
+    expect(fitting(choice('on', 'off')).parse({ a: 'on', b: 'later', c: 3, d: 'off' })).toEqual({
+      ok: true,
+      value: { a: 'on', d: 'off' },
+    })
+  })
+
+  test('takes only an object', () => {
+    expect(fitting(bool).parse([true]).ok).toBe(false)
+    expect(fitting(bool).parse(null).ok).toBe(false)
   })
 })

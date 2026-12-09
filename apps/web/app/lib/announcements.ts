@@ -6,7 +6,7 @@ import { fromRequest, type Load } from './load'
 import { persistently } from './own_loads'
 import type { Live } from './place/live'
 import { device } from './platform'
-import { jsonObject, jsonOr } from './schema'
+import { fitting, jsonOr, num } from './schema'
 import { ops } from './api/gen'
 
 export interface Announcement {
@@ -36,17 +36,10 @@ export function refreshDelay(feed: AnnouncementFeed, elapsedMs = 0) {
   )
 }
 
-export function guestDismissals(raw: string | null, now: number): Record<string, number> {
-  try {
-    const parsed: unknown = jsonOr(raw, jsonObject, {})
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    return Object.fromEntries(
-      Object.entries(parsed).filter(([, end]) => typeof end === 'number' && end > now)
-    )
-  } catch {
-    return {}
-  }
-}
+const dismissals = fitting(num())
+
+export const guestDismissals = (raw: string | null, now: number): Record<string, number> =>
+  Object.fromEntries(Object.entries(jsonOr(raw, dismissals, {})).filter(([, end]) => end > now))
 
 // How often a feed that was refused is asked for again, after its quiet tries.
 export const FEED_RETRY_MS = 60_000
