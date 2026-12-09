@@ -829,6 +829,16 @@ describe('pings, presence and typing', () => {
     await clock.advance(10_000)
     expect(heard).toEqual([])
     expect(b.servers.typingIn(room, mods)).toEqual([])
+    const fromBob = b.node.readySessions(a.node.ik)[0]
+    const fromCarol = c.node.readySessions(a.node.ik)[0]
+    await fromBob.send({ t: 'gtyping', room, ch: mods, on: true })
+    await fromCarol.send({ t: 'gtyping', room, ch: mods, on: true, ik: b.node.ik })
+    await clock.advance(1_000)
+    expect(a.servers.typingIn(room, mods)).toEqual([])
+    expect(fromBob.state).toBe('ready')
+    expect(fromCarol.state).toBe('ready')
+    await fromCarol.send({ t: 'gtyping', room, ch: mods, on: true })
+    await pump(clock, () => a.servers.typingIn(room, mods).includes(c.node.ik), 'carol types')
   }, 60_000)
 
   test('a room keeps at most 8 links per member', async () => {

@@ -829,6 +829,7 @@ export class Gossip {
     if (this.deps.typingAllowed?.(room, ch) === false) return
     const ik = (m.ik as string | undefined) ?? from
     if (ik === this.deps.me() || !this.deps.members(room).includes(ik)) return
+    if (!this.full(room, ik) || !this.sees(room, ch, ik)) return
     const root = thread ? (m.root as string) : null
     const place = placeOf(ch, root)
     const changed = this.typed(room, place, ik, on)
