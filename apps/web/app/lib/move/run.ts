@@ -386,7 +386,15 @@ export class MoveRun {
   private send(paired: Paired, manifest: Manifest) {
     this.manifest = manifest
     saveManifest(this.deps.store, toBase64Url(encodeFrame(manifest)))
-    this.sender = new Sender(this.link as MoveLink, manifest, this.deps.sender(paired), this.deps.time, () =>
+    const deps: SenderDeps = {
+      ...this.deps.sender(paired),
+      // The site's relay passes a set number of bytes; a direct connection has no limit.
+      room: () =>
+        this.link?.isDirect || this.limit === null
+          ? null
+          : Math.max(0, this.limit - (this.link?.sent ?? 0)),
+    }
+    this.sender = new Sender(this.link as MoveLink, manifest, deps, this.deps.time, () =>
       this.flowChanged()
     )
     this.step = 'moving'

@@ -24,6 +24,8 @@ export interface Item {
 export const SIGN_IN_YOURSELF = 'Sign in yourself'
 export const ENCRYPTION_READY = 'Encrypted messages are ready here'
 export const ENCRYPTION_WAITS = 'Approve this device from another one to read encrypted messages'
+export const FILES_TOO_BIG =
+  "Too large for this site's limit. They load again from contacts, or use a file"
 export const NEEDS_ACCOUNT =
   'Sign in to this account to bring its P2P identity, or use a file'
 

@@ -21,6 +21,7 @@ import {
 } from './frames'
 import {
   ENCRYPTION_READY,
+  FILES_TOO_BIG,
   Meter,
   NEEDS_ACCOUNT,
   SIGN_IN_YOURSELF,
@@ -54,6 +55,8 @@ export interface SenderDeps {
   // Approves the new device's encryption device for the account, from the text its approval
   // code would show.
   approve(origin: string, username: string, ask: string): Promise<Approval>
+  // Bytes the path in use still lets through, or null when it has no limit.
+  room?(): number | null
 }
 
 export interface Dumped {
@@ -400,6 +403,8 @@ export class Sender {
   // Streams an identity's files, piece by piece; nothing is held whole.
   private async files(id: string, files: SentFiles) {
     await this.gate()
+    const room = this.deps.room?.() ?? null
+    if (room !== null && files.bytes > room) return this.settle(id, 'skipped', FILES_TOO_BIG)
     this.set(id, { state: 'moving', done: 0, total: files.bytes })
     const answered = this.wait(id)
     await this.say({ kind: 'part', part: id, what: 'files', size: files.bytes, head: files.head })

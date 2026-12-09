@@ -403,6 +403,11 @@ export class MoveLink implements Port {
     this.channel?.hold(on)
   }
 
+  // Bytes of the move this device sent so far.
+  get sent() {
+    return this.channel?.sentBytes ?? 0
+  }
+
   // Bytes sent and not yet acknowledged by the other device.
   get pending() {
     return this.channel?.pending ?? 0

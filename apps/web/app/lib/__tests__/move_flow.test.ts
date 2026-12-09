@@ -67,6 +67,7 @@ const world = (
     saved?: Saved | null
     dumpSize?: number
     files?: boolean
+    room?: number
     asks?: string[]
     approve?: 'approved' | 'mismatch' | 'not_pending' | 'skipped'
     filesCut?: number
@@ -91,6 +92,7 @@ const world = (
       revoked.push(id)
     },
     config: async (origin, username) => `rc1.${origin}.${username}`,
+    room: () => opts.room ?? null,
     approve: async (origin, username, ask) => {
       calls.push(`approve ${origin} ${username} ${ask}`)
       return opts.approve ?? 'approved'
@@ -374,6 +376,18 @@ describe('downloaded files', () => {
     const row = w.sender.items.find(i => i.kind === 'files')
     expect([row?.state, row?.reason]).toEqual(['refused', 'cut'])
     expect(states(w, 'sender')[`config ${B} ana`]).toBe('done')
+  })
+
+  test("files larger than the path's limit are left out and the identity still moves", async () => {
+    const w = world({ files: true, room: 100_000 })
+    const running = w.sender.start()
+    await w.pump()
+    expect(await running).toBe('done')
+    expect(w.calls.some(c => c.startsWith('files'))).toBe(false)
+    expect(w.calls).toContain('apply main new 600000')
+    const row = w.sender.items.find(i => i.kind === 'files')
+    expect(row?.state).toBe('skipped')
+    expect(row?.reason).toContain("this site's limit")
   })
 
   test('files past what was announced end the move', async () => {
