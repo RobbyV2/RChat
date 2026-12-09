@@ -122,7 +122,7 @@ export async function emitNow(
   make: (plan: Plan, signedMs: number) => Record<string, unknown>,
   opts: EmitOpts = {}
 ): Promise<string> {
-  const author = await cx.author()
+  const author = await emitter.author(cx)
   if (cx.readOnly(room)) throw new ServerError(cx.readOnly(room) as string)
   const rt = cx.ensureRt(room)
   await rt.loading
@@ -182,7 +182,7 @@ export async function emitOne(
   plan: Plan,
   signedMs?: number
 ): Promise<string> {
-  const author = await cx.author()
+  const author = await emitter.author(cx)
   const now = cx.clock.now()
   const seq = Math.max(chain?.seq ?? -1, plan.seq) + 1
   const fields: ChainFields = { seq, ap: plan.ap }
@@ -293,7 +293,7 @@ export async function create(
   name: string,
   coOwners: string[] = []
 ): Promise<string> {
-  const author = await cx.author()
+  const author = await emitter.author(cx)
   const clean = clip(name.trim(), cx.local.server.nameMax) || 'P2P server'
   const dk = keyId(author.dk.pk)
   if (coOwners.length > SERVER.coOwners) throw new ServerError(CO_OWNERS_MAX_TEXT)

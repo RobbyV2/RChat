@@ -317,6 +317,7 @@ export class Servers {
     'createRole',
     'deleteRole',
     'editRole',
+    'forget',
     'grandfatherRole',
     'kick',
     'leave',
@@ -1409,12 +1410,6 @@ export class Servers {
   // while we are still in.
   private memberFrames = new WeakMap<Session, Set<string>>()
 
-  // ----- Our own events -----
-
-  private author() {
-    return emitter.author(ctx(this))
-  }
-
   private emit(
     room: string,
     t: string,
@@ -1530,10 +1525,6 @@ export class Servers {
     })
   }
 
-  forget(room: string) {
-    return roles.forget(ctx(this), room)
-  }
-
   // ----- Moderation waits for sync -----
 
   private modSeq = 0
@@ -1612,11 +1603,7 @@ export class Servers {
 
   // Signs and posts an automation or onboarding doc in channel `ch`.
   postDoc(room: string, kind: docs.DocKind, ch: string, content: Record<string, unknown>) {
-    return this.content(room, kind, { ...content, ch })
-  }
-
-  private content(room: string, t: string, c: Record<string, unknown>, poll?: PollReq) {
-    return messages.content(ctx(this), room, t, c, poll)
+    return messages.content(ctx(this), room, kind, { ...content, ch })
   }
 
   private rootOf(
@@ -1666,20 +1653,12 @@ export class Servers {
     return views.loadChannel(ctx(this), room, ch, opts)
   }
 
-  private pinRows(room: string, pins: EventRecord[]) {
-    return views.pinRows(ctx(this), room, pins)
-  }
-
   loadThread(
     room: string,
     root: string,
     opts: { before?: string; after?: string; limit?: number } = {}
   ) {
     return views.loadThread(ctx(this), room, root, opts)
-  }
-
-  private rows(room: string, recs: EventRecord[]) {
-    return views.rows(ctx(this), room, recs)
   }
 
   // ----- Search -----

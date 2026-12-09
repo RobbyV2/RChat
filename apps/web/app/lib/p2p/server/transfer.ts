@@ -1,3 +1,5 @@
+import * as emitter from './emit'
+import * as messages from './messages'
 import { isRecord } from '../../bytes'
 import { parseP2pMemberList } from '../../member_list'
 import { genesisBundle, ownerKey } from '../acl/binding'
@@ -491,7 +493,7 @@ export async function answerTransfer(cx: ServerCtx, key: string, yes: boolean) {
 // The genesis of a new copy of `room` that we own, with the room's name and what @everyone may
 // do (`from` names the room it follows).
 export async function successorOf(cx: ServerCtx, room: string): Promise<WireV2> {
-  const author = await cx.author()
+  const author = await emitter.author(cx)
   const dk = keyId(author.dk.pk)
   const s = cx.sumOf(room)
   const bare: Record<string, unknown> = {
@@ -569,7 +571,7 @@ export async function followTo(cx: ServerCtx, room: string, g: WireV2) {
   if (owner) {
     await cx.locked(next, async () => {
       if (await cx.db.get('events', next)) return
-      await cx.withDevice(keyId((await cx.author()).dk.pk), () => cx.take(next, next, v.wire, now))
+      await cx.withDevice(keyId((await emitter.author(cx)).dk.pk), () => cx.take(next, next, v.wire, now))
     })
     void carryOver(cx, next).catch(() => {})
   } else {
@@ -795,7 +797,7 @@ export async function carryOver(cx: ServerCtx, to: string) {
           const was = (await roomDocs(cx, from)).onboarding[part]
           if (!was?.channel || !cur().channels[was.channel]) return
           if ((await roomDocs(cx, to)).onboarding[part]) return
-          await cx.content(to, 'onb', {
+          await messages.content(cx, to, 'onb', {
             part,
             v: 1,
             body: carriedOnboarding(was.doc.body, carry.roles),
@@ -819,7 +821,7 @@ export async function carryOver(cx: ServerCtx, to: string) {
           if ((await roomDocs(cx, to)).autos.some(a => a.doc.id === id)) return
           const body = mapAutomationRoles(was.doc.body, carry.roles)
           if (!body) return
-          await cx.content(to, 'auto', { id, v: 1, body, ch: was.channel })
+          await messages.content(cx, to, 'auto', { id, v: 1, body, ch: was.channel })
         },
       ])
     for (const ik of s.bans)

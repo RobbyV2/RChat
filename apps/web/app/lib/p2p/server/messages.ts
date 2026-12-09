@@ -156,7 +156,7 @@ export function content(
       const edit = switches.on('edits')
       if (isOff(edit)) {
         const target = await message(cx, room, String(c.target))
-        const [row] = await cx.rows(room, [target])
+        const [row] = await views.rows(cx, room, [target])
         if (!row || c.body !== row.body) throw new ServerError(`${offText(edit.key, edit.at)}.`)
       }
     }
@@ -280,7 +280,7 @@ export async function send(
     if (mentions.length) content.mentions = mentions
   }
   requireHeld(cx, room, msg.ch, 'msg', content as unknown as Record<string, unknown>)
-  return cx.content(
+  return messagesOps.content(cx, 
     room,
     'msg',
     fitForward(content) as unknown as Record<string, unknown>,
@@ -348,7 +348,7 @@ export async function edit(
   const source = serverWire(r).c as MsgContent | null
   if (r.sender !== cx.me || source?.fwd || (source?.poll && peerPoll(r, [], cx.me, cx.clock.now())))
     throw new ServerError("You can't edit this message")
-  return cx.content(room, 'edit', {
+  return content(cx, room, 'edit', {
     target,
     body,
     ch: r.chan,
@@ -380,7 +380,7 @@ async function removablePreview(cx: ServerCtx, room: string, target: string) {
     (cx.sumOf(room).members[cx.me]?.timeoutUntil ?? -Infinity) > cx.clock.now()
   )
     throw new ServerError("You can't remove this embed")
-  const [row] = await cx.rows(room, [r])
+  const [row] = await views.rows(cx, room, [r])
   if (!row || row.unavailable || row.archived) throw new ServerError('Message not found')
   return { row, ch: r.chan }
 }
@@ -403,22 +403,22 @@ export async function setPreviewsHidden(
     noemb: hidden,
     ...(row.previewChange ? { noemb_after: row.previewChange } : {}),
   }
-  if (row.sender !== cx.me) return cx.content(room, 'unembed', change)
+  if (row.sender !== cx.me) return content(cx, room, 'unembed', change)
   if (!row.body.trim()) throw new ServerError('Message not found')
-  return cx.content(room, 'edit', { ...change, body: row.body })
+  return content(cx, room, 'edit', { ...change, body: row.body })
 }
 
 export async function removeEmbed(cx: ServerCtx, room: string, target: string, key: string) {
   const { row, ch } = await removablePreview(cx, room, target)
   const problem = removalProblem(row, key)
   if (problem) throw new ServerError(problem)
-  return cx.content(room, 'unembed', { target, key, ch })
+  return content(cx, room, 'unembed', { target, key, ch })
 }
 
 // `via`: the automation doc a runner deletes it for.
 export async function redact(cx: ServerCtx, room: string, target: string, via?: string) {
   const r = await removable(cx, room, target)
-  const id = await cx.content(room, 'redact', { target, ch: r.chan, ...viaField(via) })
+  const id = await content(cx, room, 'redact', { target, ch: r.chan, ...viaField(via) })
   cx.sync.redactWaiting(room, target)
   const o = await cx.db.get('outbox', target)
   if (o?.failed) await cx.db.delete('outbox', target)
@@ -470,7 +470,7 @@ export async function publish(cx: ServerCtx, room: string, target: string, on: b
     const ch = raw.chan
     if (!ch || !views.canViewCh(cx, room, ch) || raw.thread)
       throw new ServerError('Choose a top-level channel message.')
-    const [row] = await cx.rows(room, [raw])
+    const [row] = await views.rows(cx, room, [raw])
     if (!row || row.unavailable || row.archived || row.removed || row.slowHidden)
       throw new ServerError('Message not found')
     const sum = cx.sumOf(room)
@@ -527,7 +527,7 @@ export async function pin(cx: ServerCtx, room: string, target: string, on: boole
     const max = cx.local.dm.pinsMax
     if (pins.length >= max) throw new ServerError(`You can pin up to ${max} messages`)
   }
-  return cx.content(room, 'pin', { target, on, ch: r.chan, ...viaField(via) })
+  return content(cx, room, 'pin', { target, on, ch: r.chan, ...viaField(via) })
 }
 
 export async function retry(cx: ServerCtx, room: string, id: string) {
@@ -674,7 +674,7 @@ export function pollAction(cx: ServerCtx, room: string, target: string, action: 
     const c = { ...effectBody(action), target, ch }
     const feature = offPart(action.type, c, switchesIn(cx, room, ch))
     if (feature) throw new ServerError(offText(feature.key, feature.at))
-    const [row] = await cx.rows(room, [r])
+    const [row] = await views.rows(cx, room, [r])
     return cx.emitNow(
       room,
       action.type,

@@ -1,3 +1,5 @@
+import * as emitter from './emit'
+import * as messagesOps from './messages'
 import * as storage from './storage'
 import * as transfer from './transfer'
 import type { Disowned, Reapply } from '../acl_room'
@@ -189,7 +191,7 @@ export async function lostPreview(cx: ServerCtx, dk: string, t: number): Promise
 // trusted (it made the server), it is revoked on the heads: what it did stays, nothing it signs
 // later counts. Returns those servers and the ones where it failed, with why.
 export async function disownDevice(cx: ServerCtx, dk: string, t: number) {
-  const author = await cx.author()
+  const author = await emitter.author(cx)
   // A retry after an attempt that changed the key already: that key stays (contacts heard of
   // it; a new one each time is another move for them and another device here), and this
   // browser's key from before that attempt is the one whose work is signed again.
@@ -215,7 +217,7 @@ export async function disownDevice(cx: ServerCtx, dk: string, t: number) {
     await cx.deps.node.rekey({ moved: true, lost: [dk] })
     for (const rt of cx.rts.values()) rt.conflict = false
   }
-  const fresh = await cx.author()
+  const fresh = await emitter.author(cx)
   const dev = keyId(fresh.dk.pk)
   const late: string[] = []
   const failed: { room: string; why: string }[] = []
@@ -289,7 +291,7 @@ export async function resign(cx: ServerCtx, room: string, recs: EventRecord[]) {
     // A message goes through the slow-mode check: one it would hide isn't sent.
     const id = await (
       content
-        ? cx.content(room, w.ev.t, c)
+        ? messagesOps.content(cx, room, w.ev.t, c)
         : cx.emit(room, w.ev.t, plan => (seen ? { ...c, seen: plan.seen ?? {} } : c), { to })
     ).catch((e: unknown) => {
       if (content && e instanceof Error && e.message.startsWith('Slow mode')) unsent += 1
@@ -305,7 +307,7 @@ export async function resign(cx: ServerCtx, room: string, recs: EventRecord[]) {
 // is signed out. Copies transferred to a new one are left alone. Returns the servers where it
 // failed, with why.
 export async function recover(cx: ServerCtx, keep: string[]) {
-  const author = await cx.author()
+  const author = await emitter.author(cx)
   const dev = keyId(author.dk.pk)
   const failed: { room: string; why: string }[] = []
   // Signed out: not ours any more, so what they did is never offered to re-apply.

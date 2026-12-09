@@ -539,10 +539,10 @@ export async function loadChannel(
   }
   const more = recs.length > limit
   const page = up ? recs.slice(0, limit) : recs.slice(0, limit).reverse()
-  const rows = await withReplies(cx, room, ch, await cx.rows(room, page))
+  const rows = await withReplies(cx, room, ch, await views.rows(cx, room, page))
   const lo = more && !up ? page[0]?.sortKey : (opts.after ?? opts.from)
   const hi = more && up ? recs[limit].sortKey : opts.before
-  const pinRows = await cx.pinRows(
+  const pinRows = await views.pinRows(cx, 
     room,
     pins.filter(p => (lo === undefined || p.sortKey > lo) && (hi === undefined || p.sortKey < hi))
   )
@@ -745,8 +745,8 @@ export async function loadThread(
   }
   const more = recs.length > limit
   const page = recs.slice(0, limit).reverse()
-  const [head] = await withReplies(cx, room, r.chan, await cx.rows(room, [r]))
-  return { root: head ?? null, ch: r.chan, messages: await cx.rows(room, page), more }
+  const [head] = await withReplies(cx, room, r.chan, await rows(cx, room, [r]))
+  return { root: head ?? null, ch: r.chan, messages: await rows(cx, room, page), more }
 }
 
 // Every thread of channel `ch` that shows here: its root (with its replies) and the sort key of
@@ -792,7 +792,7 @@ export async function listThreads(cx: ServerCtx, room: string, ch: string) {
     )
       roots.push(r)
   }
-  const rows = await withReplies(cx, room, ch, await cx.rows(room, roots))
+  const rows = await withReplies(cx, room, ch, await views.rows(cx, room, roots))
   return rows.flatMap(m =>
     m.replies && !m.removed && !m.system ? [{ root: m, last: last.get(m.id) ?? '' }] : []
   )
@@ -811,7 +811,7 @@ export async function loadThreadAround(cx: ServerCtx, room: string, root: string
     limit: cx.local.server.threadAfter,
   })
   if (!older || !newer) return null
-  const self = await cx.rows(room, [r])
+  const self = await rows(cx, room, [r])
   return { ...older, messages: [...older.messages, ...self, ...newer.messages] }
 }
 
@@ -1172,7 +1172,7 @@ export async function loadAround(cx: ServerCtx, room: string, ch: string, id: st
   }
   return around(
     r.sortKey,
-    async () => withReplies(cx, room, ch, await cx.rows(room, [r])),
+    async () => withReplies(cx, room, ch, await rows(cx, room, [r])),
     o => cx.loadChannel(room, ch, o),
     cx.local.misc
   )
@@ -1207,5 +1207,5 @@ export async function loadPins(cx: ServerCtx, room: string, ch: string) {
   for (const r of await getEvents(cx.db, room, on))
     if (r.type === 'msg' && r.chan === ch && !(await cx.rootOf(r)) && (!keep || keep(r)))
       recs.push(r)
-  return cx.rows(room, recs.slice(0, cx.local.dm.pinsMax))
+  return rows(cx, room, recs.slice(0, cx.local.dm.pinsMax))
 }

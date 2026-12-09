@@ -1,3 +1,4 @@
+import * as messagesOps from './messages'
 import { NO_RUNS, runsHere } from '../../automation_device'
 import {
   applyWant,
@@ -175,11 +176,11 @@ export async function press(
       if (got.pressed.change?.refused) return { kind: 'refused' }
       const want = got.want
       if (!want) return { kind: 'nothing' }
-      await cx.content(room, 'press', { target, cid, want, ch })
+      await messagesOps.content(cx, room, 'press', { target, cid, want, ch })
       return { kind: 'roles', want }
     }
     case 'run':
-      await cx.content(room, 'press', {
+      await messagesOps.content(cx, room, 'press', {
         target,
         cid,
         ...(got.pressed.values?.length ? { values: got.pressed.values } : {}),

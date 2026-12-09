@@ -924,7 +924,7 @@ export function createServersPart(
     },
 
     async forget(room: string) {
-      const ok = await withServers(s => s.forget(room).then(() => true))
+      const ok = await withServers(s => s.roles.forget(room).then(() => true))
       if (!ok) return
       if (useP2p.getState().server?.room === room) p2pServer.close()
       refreshServers()

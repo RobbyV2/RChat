@@ -505,7 +505,7 @@ describe('moderation and soft-fail', () => {
     const lines = (await a.servers.loadChannel(room, ch)).messages.filter(m => m.system)
     expect(lines.map(l => l.system?.kind)).toEqual(['join', 'join', 'leave', 'join', 'leave'])
     // A member who isn't in any more can drop the server from this device.
-    await b.servers.forget(room)
+    await b.servers.roles.forget(room)
     expect(b.servers.isServer(room)).toBe(false)
     expect(
       await b.store.db.countFromIndex(
@@ -675,7 +675,7 @@ describe('history and files', () => {
       ((await b.store.db.getAllKeys('meta')) as string[]).filter(k => k.includes(`\n${room}`))
     expect((await keys()).some(k => k.startsWith('held\n'))).toBe(true)
     await b.servers.roles.leave(room)
-    await b.servers.forget(room)
+    await b.servers.roles.forget(room)
     expect((await keys()).filter(k => !k.startsWith('chain2\n'))).toEqual([])
     expect(await b.store.db.countFromIndex('dropped', 'room', room)).toBe(0)
     expect(await b.dms.blobs.record(f.att.h)).toBeUndefined()

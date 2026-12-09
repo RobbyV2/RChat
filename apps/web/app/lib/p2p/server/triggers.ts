@@ -1,3 +1,4 @@
+import * as viewsOps from './views'
 import { NO_RUNS, runsHere } from '../../automation_device'
 import {
   type AutoEvent,
@@ -588,7 +589,7 @@ const lookupOf = async (cx: ServerCtx, room: string, docs: Docs, recs: readonly 
       return t && t.room === room ? t : undefined
     },
     reactions: async msg => {
-      const [row] = await cx.rows(room, [msg])
+      const [row] = await viewsOps.rows(cx, room, [msg])
       return Object.fromEntries((row?.reactions ?? []).map(x => [x.key, x.count]))
     },
     hidden: id => hidden.has(id),

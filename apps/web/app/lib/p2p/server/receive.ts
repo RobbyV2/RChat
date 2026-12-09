@@ -750,7 +750,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
         const source = await cx.db.get('events', id)
         if (!source || source.room !== room || !source.chan || !views.canViewCh(cx, room, source.chan))
           continue
-        const [row] = await cx.rows(room, [source])
+        const [row] = await views.rows(cx, room, [source])
         if (row?.poll?.superseded.length) await cx.purge(room, row.poll.superseded, 'evict')
       }
     })

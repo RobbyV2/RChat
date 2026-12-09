@@ -970,7 +970,7 @@ describe('rules versions', () => {
     const again = await restart(hub, a, clock)
     expect(again.servers.views.view(room)?.readOnly).toBe(LEGACY_TEXT)
     expect(again.servers.views.view(room)?.channels).toEqual([])
-    await again.servers.forget(room)
+    await again.servers.roles.forget(room)
     expect(again.servers.isServer(room)).toBe(false)
   }, 60_000)
 })

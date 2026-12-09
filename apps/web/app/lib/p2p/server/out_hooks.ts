@@ -1,4 +1,5 @@
 import { sameEmoji } from '../../reaction_key'
+import * as views from './views'
 import { b64u, randomBytes } from '../canonical'
 import { shownReaction, type MsgContent } from '../content'
 import { serverWire, type EventRecord } from '../db'
@@ -187,7 +188,7 @@ export async function eventsOf(
       if (!t?.chan || t.chan !== r.chan || typeof c.key !== 'string') continue
       const type = c.on ? 'reaction.added' : 'reaction.removed'
       if (!want.has(type)) continue
-      const [row] = await cx.rows(room, [t])
+      const [row] = await views.rows(cx, room, [t])
       const emoji = c.key
       push({
         id: r.id,
