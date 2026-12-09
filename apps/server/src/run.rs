@@ -479,7 +479,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     match &config.proxy_trust {
         ProxyTrust::Peer => {}
         ProxyTrust::Any => info!(
-            "TRUST_PROXY: rate limits key on X-Forwarded-For / X-Real-IP / Forwarded from any peer"
+            "TRUST_PROXY: rate limits key on the last X-Forwarded-For / X-Real-IP / Forwarded hop from any peer"
         ),
         ProxyTrust::Listed(ranges) => info!(
             "TRUSTED_PROXIES: rate limits key on X-Forwarded-For / X-Real-IP / Forwarded from {} trusted range(s)",

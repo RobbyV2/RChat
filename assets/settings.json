@@ -2392,7 +2392,7 @@
         "value": "10.0.0.0/8,192.0.2.10"
       },
       {
-        "note": "# Trust X-Forwarded-For from all peers. Prefer TRUSTED_PROXIES."
+        "note": "# Trust the last X-Forwarded-For entry from any peer, for one proxy in front. Prefer TRUSTED_PROXIES."
       },
       {
         "env": "TRUST_PROXY",

@@ -408,7 +408,7 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&REDIS_HUB_MAXLEN.setting, "100000"),
         n("# Proxy addresses or CIDR ranges. Their X-Forwarded-For gives the client address."),
         shown(&TRUSTED_PROXIES.setting, "10.0.0.0/8,192.0.2.10"),
-        n("# Trust X-Forwarded-For from all peers. Prefer TRUSTED_PROXIES."),
+        n("# Trust the last X-Forwarded-For entry from any peer, for one proxy in front. Prefer TRUSTED_PROXIES."),
         shown(&TRUST_PROXY.setting, "false"),
         n(
             "# Docker only: on runs the separate PeerJS server in this container too. Default: only when",

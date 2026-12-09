@@ -105,6 +105,9 @@ impl ProxyTrust {
             }
             return peer;
         }
+        if matches!(self, ProxyTrust::Any) {
+            return hops(headers).pop().flatten().unwrap_or(peer);
+        }
         let mut client = peer;
         for hop in hops(headers).into_iter().rev() {
             match hop {
@@ -274,12 +277,27 @@ mod tests {
         assert_eq!(trust.client(ip("10.0.0.2"), &inside), ip("10.9.9.9"));
         assert_eq!(
             ProxyTrust::Any.client(ip("10.0.0.2"), &chain),
-            ip("6.6.6.6")
+            ip("10.0.0.7")
         );
         assert_eq!(
             trust.client(ip("10.0.0.2"), &HeaderMap::new()),
             ip("10.0.0.2")
         );
+    }
+
+    #[test]
+    fn one_unlisted_proxy_gives_the_hop_it_wrote() {
+        let peer = ip("10.0.0.2");
+        let at = |value: &str| ProxyTrust::Any.client(peer, &headers(&[("x-forwarded-for", value)]));
+        assert_eq!(at("6.6.6.6, 203.0.113.9"), ip("203.0.113.9"));
+        assert_eq!(at("203.0.113.9"), ip("203.0.113.9"));
+        assert_eq!(at("203.0.113.9, garbage"), peer);
+        assert_eq!(ProxyTrust::Any.client(peer, &HeaderMap::new()), peer);
+        let lines = headers(&[
+            ("x-forwarded-for", "6.6.6.6"),
+            ("x-forwarded-for", "203.0.113.9"),
+        ]);
+        assert_eq!(ProxyTrust::Any.client(peer, &lines), ip("203.0.113.9"));
     }
 
     #[test]
