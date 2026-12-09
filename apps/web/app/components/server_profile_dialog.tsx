@@ -47,7 +47,7 @@ import { useLook } from './shown_user'
 import { useNow } from './timeout_dialog'
 import { Button, CheckRow } from './controls'
 import { Grid, Row, Stack, Surface, Inset, Lift } from './layout'
-import { Chips, Dialog, FieldError, Masked, fieldCls } from './ui'
+import { Chips, Dialog, DialogActions, FieldError, Masked, fieldCls } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
 import { UserAvatar } from './user_avatar'
 import { ops } from '../lib/api/gen'
@@ -620,10 +620,7 @@ export function ProfileReset({
         )}
         {notice}
         <FieldError message={error} />
-        <Row gap="sm" justify="end">
-          <Button size="md" onClick={onClose}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={onClose} size="md">
           <Button
             variant="filled-danger"
             size="md"
@@ -632,7 +629,7 @@ export function ProfileReset({
           >
             {fields.length ? 'Reset' : 'Lock'}
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

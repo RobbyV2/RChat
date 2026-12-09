@@ -46,7 +46,7 @@ import {
 import { reapplyLine } from '../../lib/p2p/roles'
 import type { ServerView } from '../../lib/p2p/server'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
-import { Dialog, fieldCls, Masked } from '../ui'
+import { Dialog, fieldCls, Masked, DialogActions } from '../ui'
 import { KeyAvatar } from './p2p_badge'
 import { Row, Stack, Surface } from '../layout'
 import { andMore, fewOf, nextPage, page, PAGE } from '../../lib/paging'
@@ -863,12 +863,11 @@ function LostDeviceDialogBody({ dk }: { dk: string }) {
             ))}
           </Stack>
         )}
-        <Row gap="sm" justify="end">
-          <Button onClick={p2p.closeDialog}>Cancel</Button>
+        <DialogActions onCancel={p2p.closeDialog}>
           <Button variant="danger" onClick={() => void remove()} disabled={busy || !list?.length}>
             Remove device
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )
@@ -914,12 +913,11 @@ function RecoverDialogBody() {
             <p className="text-xs text-on-surface-variant">This device stays.</p>
           </Surface>
         </Stack>
-        <Row gap="sm" justify="end">
-          <Button onClick={p2p.closeDialog}>Cancel</Button>
+        <DialogActions onCancel={p2p.closeDialog}>
           <Button variant="danger" onClick={() => void run()} disabled={busy}>
             Sign out the others
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

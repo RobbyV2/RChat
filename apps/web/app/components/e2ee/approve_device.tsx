@@ -9,7 +9,7 @@ import { Row, Stack } from '../layout'
 import { QrScan } from '../p2p/qr_scan'
 import { QrCode } from '../share_controls'
 import { SignInLinks } from '../sso/sign_in_methods'
-import { Dialog, FieldError, fieldCls } from '../ui'
+import { Dialog, FieldError, fieldCls, DialogActions } from '../ui'
 import { VerifyPerson } from './verify_person'
 import { HoldSheet, IntroDialog } from './dm_lock'
 import { CallConsent } from './call_consent'
@@ -222,14 +222,11 @@ function Revoke({ id, label, onClose }: { id: string; label: string | null; onCl
         {holdsKey ? (
           <>
             <FieldError message={error} />
-            <Row gap="sm" justify="end">
-              <Button onClick={onClose} disabled={busy}>
-                Cancel
-              </Button>
+            <DialogActions onCancel={onClose} busy={busy}>
               <Button variant="danger" onClick={() => void signed()} disabled={busy}>
                 Revoke
               </Button>
-            </Row>
+            </DialogActions>
           </>
         ) : (
           <SignInLinks>
@@ -319,14 +316,11 @@ function Rename({ id, label, onClose }: { id: string; label: string | null; onCl
           onChange={e => setText(e.target.value)}
         />
         <FieldError message={error} />
-        <Row gap="sm" justify="end">
-          <Button onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={onClose} busy={busy}>
           <Button type="submit" variant="filled" disabled={busy || !text.trim()}>
             Save
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

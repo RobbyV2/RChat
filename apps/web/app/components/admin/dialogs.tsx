@@ -4,8 +4,8 @@ import { Name } from '../name'
 import { handleName } from '../../lib/names'
 import { useStore } from '../../lib/store'
 import { Button } from '../controls'
-import { Row, Stack } from '../layout'
-import { Dialog } from '../ui'
+import { Stack } from '../layout'
+import { Dialog, DialogActions } from '../ui'
 import { useAccountChanges } from './account_state'
 import { AddToServerDialog, CreateAccountDialog, TempPasswordDialog } from './accounts'
 
@@ -51,14 +51,11 @@ function UserConfirm({
     <Dialog title={title} onClose={closeDialog}>
       <Stack gap="xl">
         <p className="text-sm text-on-surface-variant">{children}</p>
-        <Row gap="sm" justify="end">
-          <Button size="md" onClick={closeDialog}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={closeDialog} size="md">
           <Button variant="filled-danger" size="md" onClick={() => void run().then(closeDialog)}>
             {confirm}
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

@@ -13,7 +13,7 @@ import type { DeliveryState } from '../lib/channel_follows'
 import type { ActiveDialog } from '../lib/store_types'
 import { useStore, errorText } from '../lib/store'
 import { Button, IconButton } from './controls'
-import { Dialog, FieldError, fieldCls } from './ui'
+import { Dialog, FieldError, fieldCls, DialogActions } from './ui'
 import { Row, Stack, Surface } from './layout'
 import { Loaded } from './loaded'
 
@@ -262,12 +262,11 @@ function Add({ r, f, close }: { r: Req; f: Following; close: () => void }) {
           : "Peer-to-peer servers can't follow this channel yet."}
       </p>
       <FieldError message={error} />
-      <Row gap="sm" justify="end">
-        <Button onClick={close}>Cancel</Button>
+      <DialogActions onCancel={close}>
         <Button disabled={!able || saving} onClick={() => void submit()}>
           Follow
         </Button>
-      </Row>
+      </DialogActions>
     </Stack>
   )
 }

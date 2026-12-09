@@ -24,8 +24,8 @@ import {
   type ShareOwner,
 } from '../lib/client/share_target'
 import { Button } from './controls'
-import { Row, Stack } from './layout'
-import { Dialog, fieldCls } from './ui'
+import { Stack } from './layout'
+import { Dialog, fieldCls, DialogActions } from './ui'
 import { time } from '../lib/platform/time'
 import { serverName, notAName } from '../lib/names'
 
@@ -156,10 +156,7 @@ function Destinations({
         </Button>
       )}
       {error && <p role="alert">{error}</p>}
-      <Row gap="sm" justify="end">
-        <Button size="md" onClick={close}>
-          Cancel
-        </Button>
+      <DialogActions onCancel={close} size="md">
         <Button
           variant="filled"
           size="md"
@@ -168,7 +165,7 @@ function Destinations({
         >
           Open draft
         </Button>
-      </Row>
+      </DialogActions>
     </>
   )
 }

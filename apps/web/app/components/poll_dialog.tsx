@@ -38,7 +38,7 @@ import { EmojiPicker } from './emoji_picker'
 import { Button, IconButton, CheckRow } from './controls'
 import { Row, Stack } from './layout'
 import { SendLaterDialog } from './scheduled'
-import { Chips, Dialog, FieldError, fieldCls, smallFieldCls } from './ui'
+import { Chips, Dialog, FieldError, fieldCls, smallFieldCls, DialogActions } from './ui'
 import { labelWith } from '../lib/names'
 
 const KINDS: PollKind[] = ['single', 'multiple', 'ranked', 'rating', 'yes_no']
@@ -409,10 +409,7 @@ function PollForm({
           )}
         </Section>
         <FieldError message={stopped ?? error} />
-        <Row gap="sm" justify="end">
-          <Button size="md" onClick={onClose}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={onClose} size="md">
           {schedule && (
             <Button
               size="md"
@@ -432,7 +429,7 @@ function PollForm({
           >
             Post poll
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
       {later && schedule && (
         <SendLaterDialog

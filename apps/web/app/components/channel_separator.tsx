@@ -14,8 +14,8 @@ import type { CategoryStyle, SeparatorStyle } from '../lib/types'
 import { longPress } from './context_menu'
 import type { DragSpec } from './drag'
 import { Button } from './controls'
-import { Row, Stack, Surface } from './layout'
-import { Chips, Dialog, FieldError, Masked, fieldCls } from './ui'
+import { Stack, Surface } from './layout'
+import { Chips, Dialog, FieldError, Masked, fieldCls, DialogActions } from './ui'
 
 // The line after a label, or alone: dotted or solid. It fills the rest of the row at any
 // width.
@@ -125,12 +125,11 @@ export function SeparatorForm({
             <ChannelSeparatorRow label={clean ?? ''} style={style} own={own} />
           </Surface>
         </Stack>
-        <Row gap="sm" justify="end">
-          <Button onClick={onClose}>Cancel</Button>
+        <DialogActions onCancel={onClose}>
           <Button variant="filled" size="md" onClick={save} disabled={clean === null}>
             {editing ? 'Save' : 'Create'}
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

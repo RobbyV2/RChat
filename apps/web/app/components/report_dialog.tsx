@@ -8,7 +8,7 @@ import { useStore } from '../lib/store'
 import { useSource, Loaded } from './loaded'
 import { Button, CheckRow } from './controls'
 import { Row, Stack } from './layout'
-import { Chips, Dialog, FieldError, fieldCls } from './ui'
+import { Chips, Dialog, DialogActions, FieldError, fieldCls } from './ui'
 
 const heading = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
 
@@ -135,10 +135,7 @@ function ReportForm({
               )}
               {notice && <p className="text-sm text-on-surface-variant">{notice}</p>}
               <FieldError message={error} />
-              <Row gap="sm" justify="end">
-                <Button size="md" onClick={onClose}>
-                  Cancel
-                </Button>
+              <DialogActions onCancel={onClose} size="md">
                 <Button
                   variant="filled"
                   size="md"
@@ -147,7 +144,7 @@ function ReportForm({
                 >
                   {busy ? 'Sending…' : 'Send report'}
                 </Button>
-              </Row>
+              </DialogActions>
             </Stack>
           )
         }}

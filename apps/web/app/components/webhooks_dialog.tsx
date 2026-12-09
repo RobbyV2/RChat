@@ -42,7 +42,7 @@ import { AvatarPicker } from './avatar_picker'
 import { UserAvatar } from './user_avatar'
 import { Button, IconButton, Tab, CheckRow } from './controls'
 import { Grid, Row, Stack, Surface } from './layout'
-import { Dialog, FieldError, fieldCls, Masked, sectionCls } from './ui'
+import { Dialog, FieldError, fieldCls, Masked, sectionCls, DialogActions } from './ui'
 import { useCopied } from '../lib/use_copied'
 import { useInstanceLabel } from './instance_badge'
 import { time } from '../lib/platform/time'
@@ -609,14 +609,11 @@ function OutEditor({
         once.
       </p>
       <FieldError message={error} />
-      <Row gap="sm" justify="end">
-        <Button size="md" onClick={onCancel}>
-          Cancel
-        </Button>
+      <DialogActions onCancel={onCancel} size="md">
         <Button variant="filled" size="md" disabled={busy} onClick={() => void save()}>
           {submitLabel}
         </Button>
-      </Row>
+      </DialogActions>
     </Surface>
   )
 }
@@ -673,14 +670,11 @@ function TakeoverForm({
         </span>
       </Stack>
       <FieldError message={error} />
-      <Row gap="sm" justify="end">
-        <Button size="md" onClick={onCancel}>
-          Cancel
-        </Button>
+      <DialogActions onCancel={onCancel} size="md">
         <Button variant="filled" size="md" disabled={busy} onClick={() => void go()}>
           {kind === 'on' ? 'Turn on' : 'Make new secret'}
         </Button>
-      </Row>
+      </DialogActions>
     </Surface>
   )
 }

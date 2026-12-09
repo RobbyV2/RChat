@@ -3,10 +3,10 @@
 import { useState } from 'react'
 import type { NameValue } from '../lib/names'
 import { Button } from './controls'
-import { Row, Stack } from './layout'
+import { Stack } from './layout'
 import { Name } from './name'
 import { PermChecks, type PermItem } from './settings_fields'
-import { Dialog, FieldError } from './ui'
+import { Dialog, FieldError, DialogActions } from './ui'
 
 // Making someone an admin, or changing what an admin may do: the permissions to give, each
 // offered only where `allowed` says the giver may. `save` answers why it failed, or null.
@@ -52,12 +52,11 @@ export function AdminDialog({ source, onClose }: { source: AdminSource; onClose:
           )}
           <FieldError message={error} />
         </Stack>
-        <Row gap="sm" justify="end">
-          <Button onClick={onClose}>Cancel</Button>
+        <DialogActions onCancel={onClose}>
           <Button variant="filled" size="md" onClick={() => void save()} disabled={!ok || busy}>
             {source.appointing ? 'Make admin' : 'Save'}
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

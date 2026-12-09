@@ -66,7 +66,7 @@ import { WITH_OPTION, keepGuestsChoices } from './server_settings'
 import { GuestChatSwitch, GuestVoiceSwitch } from './guest_switches'
 import { Button, IconButton, RadioRow } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
-import { Chips, Dialog, FieldError, fieldCls, sectionCls } from './ui'
+import { Chips, Dialog, FieldError, fieldCls, sectionCls, DialogActions } from './ui'
 import { time } from '../lib/platform/time'
 import { copyText } from '../lib/clipboard'
 import { useCopied } from '../lib/use_copied'
@@ -514,14 +514,11 @@ function NewPasswordDialog({
             Each join or guest visit uses it once. Previewing an invite does not.
           </p>
           <FieldError message={error} />
-          <Row gap="sm" justify="end">
-            <Button size="md" onClick={onClose}>
-              Cancel
-            </Button>
+          <DialogActions onCancel={onClose} size="md">
             <Button type="submit" variant="filled" size="md" disabled={busy}>
               {busy ? 'Creating…' : 'Create'}
             </Button>
-          </Row>
+          </DialogActions>
         </Stack>
       )}
     </Dialog>

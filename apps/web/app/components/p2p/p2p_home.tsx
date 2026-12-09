@@ -57,7 +57,7 @@ import { longPress } from '../context_menu'
 import { RailPingBadge } from '../ping_badge'
 import { P2pDmPane } from './p2p_dm_pane'
 import { VoiceDock } from '../voice_grid'
-import { Dialog, fieldCls, Masked, TopDialog } from '../ui'
+import { Dialog, fieldCls, Masked, TopDialog, DialogActions } from '../ui'
 import { AddContactDialog } from './add_contact'
 import { PeerConversationList } from './conversation_list'
 import { VerifyDialog } from './verify_dialog'
@@ -860,12 +860,11 @@ function RenameDialog({ ik }: { ik: string }) {
             Only you see this name. Leave empty to use theirs.
           </p>
         </Stack>
-        <Row gap="sm" justify="end">
-          <Button onClick={p2p.closeDialog}>Cancel</Button>
+        <DialogActions onCancel={p2p.closeDialog}>
           <Button variant="filled" size="md" onClick={save}>
             Save
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

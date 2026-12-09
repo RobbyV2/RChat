@@ -75,7 +75,7 @@ import { AboutLine } from './server_about'
 import { aboutText } from '../lib/server_about'
 import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
-import { Dialog, fieldCls, FieldError, LinkPage, useOwn } from './ui'
+import { Dialog, fieldCls, FieldError, LinkPage, useOwn, DialogActions } from './ui'
 import { SpoilerLine } from './replies'
 import { PreviewFilename, RevealChannelPreview } from './preview_reveal'
 import { InstanceChip } from './instance_badge'
@@ -312,14 +312,11 @@ function PasswordDialog({
             />
             <FieldError message={error} />
           </Stack>
-          <Row gap="sm" justify="end">
-            <Button size="md" onClick={onClose}>
-              Cancel
-            </Button>
+          <DialogActions onCancel={onClose} size="md">
             <Button type="submit" variant="filled" size="md" disabled={busy || !password.trim()}>
               {unlock ? (busy ? 'Checking…' : 'Continue') : busy ? 'Joining…' : 'Join'}
             </Button>
-          </Row>
+          </DialogActions>
         </Stack>
       </Dialog>
     </div>,

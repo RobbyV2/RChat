@@ -33,7 +33,7 @@ import { shellInfo } from '../lib/platform'
 import type { InstanceInfo, SiteSettings } from '../lib/types'
 import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
-import { Dialog } from './ui'
+import { Dialog, DialogActions } from './ui'
 import { SignInStep } from './sign_in_step'
 export { SignInStep } from './sign_in_step'
 
@@ -77,14 +77,11 @@ export function TrustNotice({
             hosts.includes(part) ? <Name key={i} as="strong" of={instanceAddress(part)} /> : part
           )}
       </p>
-      <Row gap="sm" justify="end">
-        <Button size="md" onClick={onCancel}>
-          Cancel
-        </Button>
+      <DialogActions onCancel={onCancel} size="md">
         <Button variant="filled" size="md" autoFocus onClick={onTrust}>
           I trust this app
         </Button>
-      </Row>
+      </DialogActions>
     </Stack>
   )
 }

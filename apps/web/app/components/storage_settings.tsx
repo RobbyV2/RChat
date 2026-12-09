@@ -16,7 +16,7 @@ import { errorText } from '../lib/store'
 import { Button, CheckRow } from './controls'
 import { Row, Stack } from './layout'
 import { SettingSwitch } from './settings_fields'
-import { Dialog, FieldError, sectionCls } from './ui'
+import { Dialog, FieldError, sectionCls, DialogActions } from './ui'
 import { notAName } from '../lib/names'
 
 // The small lock beside a place whose new messages are stored encrypted.
@@ -135,8 +135,7 @@ function EarlierDialog({
             {earlierStep(onClose, turnOn)}
           </>
         ) : (
-          <Row gap="sm" justify="end">
-            <Button onClick={onClose}>Cancel</Button>
+          <DialogActions onCancel={onClose}>
             <Button
               variant="filled"
               disabled={busy}
@@ -147,7 +146,7 @@ function EarlierDialog({
             >
               Turn on
             </Button>
-          </Row>
+          </DialogActions>
         )}
       </Stack>
     </Dialog>

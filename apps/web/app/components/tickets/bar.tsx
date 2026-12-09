@@ -13,7 +13,7 @@ import { Button, IconButton, ListRow } from '../controls'
 import { Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, useRefreshWhen, useSource } from '../loaded'
 import { Name } from '../name'
-import { Dialog, FieldError, Sheet, fieldCls } from '../ui'
+import { Dialog, FieldError, Sheet, fieldCls, DialogActions } from '../ui'
 
 type Asking = 'close' | 'add' | 'remove'
 
@@ -60,14 +60,11 @@ function AskDialog({
           aria-label={a.field}
           className={`${fieldCls} w-full`}
         />
-        <Row gap="sm" justify="end">
-          <Button size="md" onClick={onClose}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={onClose} size="md">
           <Button variant="filled" size="md" onClick={go} disabled={!ready}>
             {a.confirm}
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

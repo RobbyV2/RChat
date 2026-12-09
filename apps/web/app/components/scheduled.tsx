@@ -62,7 +62,7 @@ import { MessageEditor } from './message_editor'
 import type { EditBinding } from '../lib/place/row_acts'
 import { Badge, Button, IconButton, SectionHeading } from './controls'
 import { Row, Stack, Surface } from './layout'
-import { Chips, Dialog, FieldError, fieldCls, Masked } from './ui'
+import { Chips, Dialog, DialogActions, FieldError, fieldCls, Masked } from './ui'
 import { ViewActorTag } from './view_actor'
 
 const deliveryNote = (side: ScheduledSide) =>
@@ -651,12 +651,11 @@ export function SendLaterDialog({
         </p>
         <p className="text-xs text-on-surface-variant">{deliveryNote(side)}</p>
         <FieldError message={refused ?? (value ? problem : null)} />
-        <Row gap="sm" justify="end">
-          <Button onClick={onClose}>Cancel</Button>
+        <DialogActions onCancel={onClose}>
           <Button type="submit" variant="filled" size="md" disabled={!!problem} busy={busy}>
             {previous === undefined ? 'Schedule' : 'Reschedule'}
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

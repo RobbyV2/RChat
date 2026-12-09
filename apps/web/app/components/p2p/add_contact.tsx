@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react'
 import { looksLikeCard, type Card } from '../../lib/p2p/card'
 import { fingerprint } from '../../lib/p2p/keys'
 import { CodeBox, codeAreaCls } from '../code_box'
-import { Dialog, FieldError, fieldCls } from '../ui'
+import { Dialog, DialogActions, FieldError, fieldCls } from '../ui'
 import { KeyAvatar } from './p2p_badge'
 import { QrScan } from './qr_scan'
 
@@ -172,10 +172,7 @@ function AddContactDialogBody({
                 </>
               )}
             </Stack>
-            <Row gap="sm" justify="end">
-              <Button size="md" onClick={close}>
-                Cancel
-              </Button>
+            <DialogActions onCancel={close} size="md">
               <Button
                 variant="filled"
                 size="md"
@@ -184,7 +181,7 @@ function AddContactDialogBody({
               >
                 Send request
               </Button>
-            </Row>
+            </DialogActions>
           </>
         )}
       </Stack>

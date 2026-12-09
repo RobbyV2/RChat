@@ -42,6 +42,7 @@ import { MemberSearchSection } from '../member_search_section'
 import { AutomationDeviceSetting, runsAutomations } from './automation_device'
 import { P2pMemberListSettings } from './p2p_member_list'
 import { P2pVisitorsSection } from './p2p_visitors'
+import { DialogActions } from '../ui'
 
 // Settings of a P2P server. Every change is a signed state event that members check against
 // the server's rules; what someone may not change shows read-only.
@@ -195,8 +196,7 @@ function P2pStorage({ v }: { v: ServerView }) {
       onSwitch={on => p2pServer.setStore(v.id, on).then(() => undefined)}
       note={deviceKeyNote(facts.durable, inShell())}
       earlierStep={(close, alsoOn) => (
-        <Row gap="sm" justify="end">
-          <Button onClick={close}>Cancel</Button>
+        <DialogActions onCancel={close}>
           <Button
             variant="filled"
             onClick={() =>
@@ -207,7 +207,7 @@ function P2pStorage({ v }: { v: ServerView }) {
           >
             {alsoOn ? 'Turn on' : 'Encrypt'}
           </Button>
-        </Row>
+        </DialogActions>
       )}
     />
   )

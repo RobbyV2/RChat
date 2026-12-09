@@ -26,7 +26,7 @@ import { UserAvatar } from './user_avatar'
 import { Button, Pill } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { ClosedComposer } from './composer_frame'
-import { Chips, Dialog, fieldCls } from './ui'
+import { Chips, Dialog, DialogActions, fieldCls } from './ui'
 import { time } from '../lib/platform/time'
 
 // The current time, ticking every `ms` while `on`.
@@ -255,10 +255,7 @@ export function TimeoutDialog({
             className={`${fieldCls} w-full text-on-surface`}
           />
         </Stack>
-        <Row gap="sm" justify="end">
-          <Button size="md" onClick={onClose}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={onClose} size="md">
           <Button
             variant="filled-danger"
             size="md"
@@ -267,7 +264,7 @@ export function TimeoutDialog({
           >
             {current ? 'Update timeout' : 'Time out'}
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

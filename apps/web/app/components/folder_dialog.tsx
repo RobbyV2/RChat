@@ -9,7 +9,7 @@ import { enterKey } from '../lib/keys'
 import { ColorField } from './color_field'
 import { Button } from './controls'
 import { Grid, Row, Stack } from './layout'
-import { Dialog, fieldCls } from './ui'
+import { Dialog, fieldCls, DialogActions } from './ui'
 
 // The color choice of a folder with a preview of it open and closed. `tone` marks a P2P folder.
 export function FolderColorField({
@@ -116,14 +116,11 @@ export function EditFolderDialog({
           </Stack>
           <FolderColorField color={color} onColor={setColor} tone={peer ? 'tertiary' : 'primary'} />
         </Stack>
-        <Row gap="sm" justify="end">
-          <Button size="md" onClick={onClose}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={onClose} size="md">
           <Button variant="filled" size="md" onClick={save}>
             Save
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )

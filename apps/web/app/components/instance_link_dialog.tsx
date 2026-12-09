@@ -8,8 +8,8 @@ import { AddInstanceFlow } from './add_instance'
 import { Button, CheckRow } from './controls'
 import { useNameLabels } from './name'
 import { accountLabel, instanceAddress, labelWith } from '../lib/names'
-import { Row, Stack } from './layout'
-import { Dialog, fieldCls } from './ui'
+import { Stack } from './layout'
+import { Dialog, fieldCls, DialogActions } from './ui'
 
 function Choose({ dialog, close }: { dialog: InstanceLinkDialog; close: () => void }) {
   const label = useNameLabels()
@@ -45,14 +45,11 @@ function Choose({ dialog, close }: { dialog: InstanceLinkDialog; close: () => vo
             () => labelWith`Always use this account for links to ${label(instanceAddress(host))}`
           )}
         />
-        <Row gap="sm" justify="end">
-          <Button size="md" onClick={close}>
-            Cancel
-          </Button>
+        <DialogActions onCancel={close} size="md">
           <Button variant="filled" size="md" onClick={() => dialog.accept(user, remember)}>
             Open
           </Button>
-        </Row>
+        </DialogActions>
       </Stack>
     </Dialog>
   )
