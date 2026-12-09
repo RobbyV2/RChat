@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { ApiClient, ApiError, RETRY_AFTER_MS, type Pace } from '../api'
+import { ApiClient, ApiError, RETRY_AFTER_MS, UNREADABLE, type Pace } from '../api'
 import { Secret } from '../secret'
 import { ops } from '../api/gen'
 
@@ -228,14 +228,35 @@ describe('credentials', () => {
   test('the sign-in exchange carries no token and no cookie', async () => {
     const c = client()
     c.setToken(Secret.of('tok'))
-    const sent = serve(ok())
-    await c.ssoExchange({ code: 'c' } as Parameters<ApiClient['ssoExchange']>[0])
+    const sent = serve(Response.json({ kind: 'linked', provider: 'okta' }))
+    expect(await c.ssoExchange({ code: 'c' } as Parameters<ApiClient['ssoExchange']>[0])).toEqual({
+      kind: 'linked',
+      provider: 'okta',
+    })
     expect(sent[0].url).toBe('https://chat.example/api/auth/oidc/exchange')
     expect(sent[0].init.method).toBe('POST')
     expect(header(sent[0], 'Authorization')).toBeUndefined()
     expect(sent[0].init.credentials).toBe('omit')
     expect(sent[0].init.redirect).toBe('error')
     expect(sent[0].init.cache).toBe('no-store')
+  })
+
+  test('a sign-in exchange answer that does not fit its schema is refused', async () => {
+    const c = client()
+    for (const answer of [
+      { kind: 'session', token: 7 },
+      { kind: 'pick_username', suggestion: ['x'], reason: 'taken' },
+      { ok: true },
+    ]) {
+      serve(Response.json(answer))
+      const refused = await c
+        .ssoExchange({ code: 'c' } as Parameters<ApiClient['ssoExchange']>[0])
+        .then(
+          () => null,
+          (e: unknown) => e
+        )
+      expect([answer, String(refused).includes(UNREADABLE)]).toEqual([answer, true])
+    }
   })
 
   test('a file goes out with the token and no cookie, never following a redirect', async () => {

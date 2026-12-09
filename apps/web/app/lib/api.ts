@@ -16,6 +16,7 @@ import type { ArgsOf, CallOptions, Op, ResultOf } from './api/ops'
 import { sendWatched, watchable, type Sent } from './api/watched'
 import type { E2eeSend } from './api/gen'
 import { Refused, unavailable } from './refusal'
+import type { Parsed } from './schema'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
 import { localUntil } from './timeouts'
 import { DEFAULT_DM_QUERY, type DmQuery } from './dm_list'
@@ -171,6 +172,17 @@ async function handleResponse<T>(response: Response): Promise<T> {
   return bodyOf<T>(response)
 }
 
+// The answer of `response` read against `schema`, the generated decoder of its type.
+async function parsedAnswer<T>(
+  response: Response,
+  schema: { parse(x: unknown): Parsed<T> }
+): Promise<T> {
+  if (!response.ok) return failed(response)
+  const read = schema.parse(await bodyOf<unknown>(response))
+  if (!read.ok) throw new Refused(unavailable('answer', UNREADABLE))
+  return read.value
+}
+
 const NEXT_CURSOR = 'X-Next-Cursor'
 
 // The line of a refusal for an answer that does not fit its operation's schema.
@@ -300,7 +312,15 @@ export class ApiClient {
         'Confirmation sign-in is unavailable. Go back to sign in with a normal login method.',
         response.status
       )
-    return handleResponse<ExchangeResponse>(response)
+    const read = await parsedAnswer(response, decode.ExchangeResp)
+    switch (read.kind) {
+      case 'session':
+        return { ...read, confirmation: read.confirmation ?? undefined }
+      case 'pick_username':
+        return { ...read, reason: read.reason === 'taken' ? 'taken' : 'invalid' }
+      case 'linked':
+        return read
+    }
   }
 
   // The instance's discovery document, on the unversioned path every version serves. Only a JSON
