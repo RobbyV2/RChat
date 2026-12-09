@@ -220,8 +220,13 @@ async fn member_facts(
             let roles = member_roles(db, &lite.name, username).await?;
             let timeout = match access.can_view(db, Perm::TimeoutMembers).await {
                 true => {
-                    crate::api::timeouts::running_timeouts(db, &lite.name, &[username.to_string()])
-                        .await?
+                    crate::api::timeouts::running_timeouts(
+                        db,
+                        &lite.name,
+                        &[username.to_string()],
+                        state.clock.unix(),
+                    )
+                    .await?
                         .remove(username)
                 }
                 false => None,

@@ -1884,7 +1884,7 @@ async fn member_objects(
         false => HashMap::new(),
     };
     let mut timeouts = match access.can_view(db, Perm::TimeoutMembers).await {
-        true => running_timeouts(db, key, &names).await?,
+        true => running_timeouts(db, key, &names, state.clock.unix()).await?,
         false => HashMap::new(),
     };
     let mut looks = crate::api::profiles::looks_of(db, key, &names).await?;
@@ -3697,7 +3697,7 @@ pub(crate) async fn announce_join(
             member,
         });
     });
-    let timeout = running_timeouts(&state.db, key, &[username.to_owned()])
+    let timeout = running_timeouts(&state.db, key, &[username.to_owned()], state.clock.unix())
         .await
         .map(|running| {
             if let Some(timeout) = running.into_values().next() {

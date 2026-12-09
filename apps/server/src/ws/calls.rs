@@ -653,8 +653,15 @@ pub(super) async fn send_voice_snapshot(state: &AppState, out: &Out, access: &mu
             && !users.is_empty()
         {
             let muted =
-                ws_voice_silenced(&crate::ws::LAYER, &state.read(), server, *channel_id, users)
-                    .await
+                ws_voice_silenced(
+                    &crate::ws::LAYER,
+                    &state.read(),
+                    server,
+                    *channel_id,
+                    users,
+                    state.clock.unix(),
+                )
+                .await
                     .unwrap_or_default();
             for username in users.iter().filter(|u| muted.contains(*u)) {
                 let ev = WsEvent::VoiceMuted {

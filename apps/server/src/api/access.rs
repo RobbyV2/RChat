@@ -4453,8 +4453,9 @@ pub(crate) async fn ws_voice_silenced(
     server: &str,
     cid: i64,
     users: &[String],
+    at: i64,
 ) -> Result<HashSet<String>, ApiError> {
-    let timed_out = crate::api::timeouts::running_timeouts(db, server, users).await?;
+    let timed_out = crate::api::timeouts::running_timeouts(db, server, users, at).await?;
     let masks = member_masks(db, server, cid, users).await?;
     let mut silenced = HashSet::new();
     for name in users {

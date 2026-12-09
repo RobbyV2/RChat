@@ -572,7 +572,7 @@ pub(crate) async fn search_members(
         false => HashMap::new(),
     };
     let mut timeouts = match perms & Perm::TimeoutMembers as i64 != 0 {
-        true => running_timeouts(db, &key, &names).await?,
+        true => running_timeouts(db, &key, &names, state.clock.unix()).await?,
         false => HashMap::new(),
     };
     let mut looks = crate::api::profiles::looks_of(db, &key, &names).await?;

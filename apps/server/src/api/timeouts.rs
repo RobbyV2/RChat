@@ -10,7 +10,9 @@ use crate::api::access::{Proof, acting_on, grants, resolve_server};
 use crate::api::audit::{self, Details, Entry, Target};
 use crate::api::{ApiError, ApiErrorBody, OkResp, ok};
 use crate::api::{Authed, check_len};
-use crate::db::{Db, now};
+#[cfg(test)]
+use crate::db::now;
+use crate::db::Db;
 use crate::state::AppState;
 use crate::ws::{Hub, WsEvent};
 
@@ -47,12 +49,12 @@ pub(crate) async fn running_timeouts(
     db: &Db,
     server: &str,
     usernames: &[String],
+    t: i64,
 ) -> Result<HashMap<String, MemberTimeout>, ApiError> {
     let mut out = HashMap::new();
     if usernames.is_empty() {
         return Ok(out);
     }
-    let t = now();
     for r in &crate::db::members::running_timeouts(db, server, usernames, t).await? {
         let until: i64 = r.try_get(1)?;
         out.insert(
@@ -106,8 +108,9 @@ async fn stored(
     conn: &mut sqlx::AnyConnection,
     server: &str,
     username: &str,
+    at: i64,
 ) -> Result<Option<Stored>, ApiError> {
-    let row = crate::db::members::timeout_of(conn, server, username, now()).await?;
+    let row = crate::db::members::timeout_of(conn, server, username, at).await?;
     match row {
         Some(r) => Ok(Some(Stored {
             until: r.try_get(0)?,
@@ -214,7 +217,7 @@ pub(crate) async fn time_out(
     reason: Option<String>,
 ) -> Result<MemberTimeout, ApiError> {
     let (key, target, actor) = (timeout.server(), timeout.target(), timeout.actor());
-    let before = stored(&mut *conn, key, target).await?;
+    let before = stored(&mut *conn, key, target, t).await?;
     crate::db::members::time_out(&mut *conn, timeout, by, until, reason.as_deref(), t).await?;
     let before_until = before.map(|b| b.until);
     audit::record(
