@@ -2,7 +2,7 @@
 // members and its roles.
 
 
-import { Bot, Copy, Crown, Globe, GlobeLock, Link2, ShieldCheck, Webhook } from 'lucide-react'
+import { Bot, Copy, Crown, Globe, GlobeLock, Link2, ShieldCheck } from 'lucide-react'
 
 import { TRANSFER_CO_OWNERS_TEXT, transferText, WITHDRAW_TEXT } from '../p2p/flows'
 import { ownsP2pServer, type MemberView, type ServerView } from '../p2p/server/types'
@@ -274,35 +274,9 @@ export const peerServer = identityActions(identity => {
     },
   ]
 
-  // A room's incoming webhooks: who manages them opens the list from the server or a text
-  // channel, and each row of the list has its menu.
-  const hooksAt = (ctx: ActionCtx) => {
-    const t = ctx.target
-    const v = t.kind === 'p2p_server' || t.kind === 'p2p_channel' ? t.v : null
-    if (!v || !v.hooksManaged || v.readOnly) return null
-    return t.kind === 'p2p_channel' && t.ch.kind === 'voice' ? null : v
-  }
-  const webhookActions: Action[] = [
-    {
-      id: 'p2p_channel_webhooks',
-      title: 'Webhooks',
-      icon: Webhook,
-      scope: 'p2p',
-      targets: ['p2p_server', 'p2p_channel'],
-      keywords: ['integrations', 'bots'],
-      order: 212,
-      available: ctx => hooksAt(ctx) !== null,
-      run: ctx => {
-        const v = hooksAt(ctx)
-        if (v) identity().p2p.openDialog({ kind: 'server_settings', room: v.id, tab: 'webhooks' })
-      },
-    },
-  ]
-
   const p2pServerActions: Action[] = [
     ...serverActions,
     ...memberActions,
-    ...webhookActions,
   ]
 
   return {

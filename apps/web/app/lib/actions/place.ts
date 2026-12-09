@@ -366,6 +366,24 @@ const peerOpen = ({ identity: app }: ActionCtx) => {
   return { app, st, chat: st.chat }
 }
 
+// Opens the webhooks of the place a tile, a header or a text channel's row belongs to, else of
+// the open server, for who manages them there.
+const hooksAt = (ctx: ActionCtx): (() => void) | null => {
+  const t = ctx.target
+  if (t.kind === 'p2p_server' || t.kind === 'p2p_channel') {
+    const app = ctx.identity
+    const { v } = t
+    if (!app || !v.hooksManaged || v.readOnly) return null
+    if (t.kind === 'p2p_channel' && t.ch.kind === 'voice') return null
+    return () => app.p2p.openDialog({ kind: 'server_settings', room: v.id, tab: 'webhooks' })
+  }
+  if (t.kind === 'channel' && t.channel.kind !== 'text') return null
+  const server = t.kind === 'server' ? railServer(ctx) : ctx.server
+  if (server === null || !may(Perm.ManageWebhooks, Perm.ManageChannels)({ ...ctx, server }))
+    return null
+  return () => ctx.acct.store.getState().openDialog({ kind: 'webhooks', server })
+}
+
 export const placeActions: Action[] = [
   {
     id: 'channel_follow',
@@ -663,13 +681,14 @@ export const placeActions: Action[] = [
   {
     id: 'webhooks',
     title: 'Manage webhooks',
+    label: ({ via }) => unnamed(via === 'menu' ? 'Webhooks' : 'Manage webhooks'),
     scope: 'server',
     icon: Webhook,
     keywords: ['integrations', 'bots'],
-    available: may(Perm.ManageWebhooks, Perm.ManageChannels),
-    run: ({ acct, server }) => {
-      if (server) acct.store.getState().openDialog({ kind: 'webhooks', server })
-    },
+    targets: ['server', 'channel', 'p2p_server', 'p2p_channel'],
+    order: 212,
+    available: ctx => hooksAt(ctx) !== null,
+    run: ctx => hooksAt(ctx)?.(),
   },
   {
     id: 'timeout_member',
