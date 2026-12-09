@@ -5,7 +5,7 @@ import type { DeviceKey, DeviceKeys, KeyVault } from '../platform'
 import { DEVICE_KEYS_META } from '../platform/device_keys'
 import { deviceAad, deviceSearchKey, openDevice, recordHeader, sealDevice } from '../seal_record'
 import { keyedWords, type Keyed } from './search_keys'
-import { anything, jsonOr } from '../schema'
+import { anything, jsonOr, lit, obj } from '../schema'
 
 // Sealed event storage. A sealed room or DM keeps the `wire` of every event it stores as a device
 // record (seal_record.ts) under this device's key; ids, room ids, senders, sort keys, channels and
@@ -36,20 +36,28 @@ interface Kept {
   checks: Record<string, Uint8Array>
 }
 
+// Each field is read on its own: what can't be read of one is left out of it.
+const keptDoc = obj({
+  v: lit(1),
+  all: anything.optional(),
+  rooms: anything.optional(),
+  keys: anything.optional(),
+  checks: anything.optional(),
+})
+
 const kept = (value: unknown): Kept => {
-  const blank: Kept = { v: 1, all: false, rooms: [], keys: [], checks: {} }
-  if (typeof value !== 'object' || value === null) return blank
-  const { v, all, rooms, keys, checks } = value as Partial<Kept>
-  if (v !== 1) return blank
+  const read = keptDoc.parse(value)
+  if (!read.ok) return { v: 1, all: false, rooms: [], keys: [], checks: {} }
+  const { all, rooms, keys, checks } = read.value
   const held: Record<string, Uint8Array> = {}
   if (typeof checks === 'object' && checks !== null)
     for (const [id, record] of Object.entries(checks))
-      if (ArrayBuffer.isView(record)) held[id] = record
+      if (ArrayBuffer.isView(record)) held[id] = record as Uint8Array
   return {
     v: 1,
     all: all === true,
-    rooms: Array.isArray(rooms) ? rooms.filter(r => typeof r === 'string') : [],
-    keys: Array.isArray(keys) ? keys.filter(k => Number.isInteger(k)) : [],
+    rooms: Array.isArray(rooms) ? rooms.filter((r): r is string => typeof r === 'string') : [],
+    keys: Array.isArray(keys) ? keys.filter((k): k is number => Number.isInteger(k)) : [],
     checks: held,
   }
 }
