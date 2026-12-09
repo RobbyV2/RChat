@@ -55,6 +55,8 @@ import { EMPTY_NOTIFY } from '../notify'
 import { BLOCK, blobRoot, hashBytes } from '../p2p/hashing'
 import {
   exportP2pWithFiles,
+  exportUnder,
+  pairingFilesKeyFor,
   filesHead,
   filesSize,
   FILES_FRAME_MAX,
@@ -1106,4 +1108,70 @@ describe('moving safely', () => {
       false
     )
   })
+})
+
+describe('a transfer under a pairing key', () => {
+  const RAW = new Uint8Array(32).map((_, i) => i + 1)
+
+  test('the dump and its files cross as a stream and work on the new device', async () => {
+    const { a } = await scene()
+    const [rec] = await a.store.db.getAll('blobs')
+    const out = await exportUnder(a.store.db, { from: 'pairing', raw: RAW }, true)
+    if (out.from !== 'pairing' || !out.files) throw new Error('a pairing export with files')
+    const parts: Uint8Array[] = []
+    await writeFiles(a.store.db, out.files, async part => {
+      parts.push(part)
+    })
+    const dump = await parseDump(out.dump)
+    expect(dump.id).toBe(out.id)
+    const head = await filesHead(new Blob(parts as BlobPart[]))
+    expect(head).toEqual({ id: out.id, salt: out.files.salt })
+    const key = await pairingFilesKeyFor(RAW, head as NonNullable<typeof head>)
+    const target = await fresh()
+    await applyImport(target.db, dump, 'new', { now: 1_700_000_100_000 })
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const part of parts) controller.enqueue(part)
+        controller.close()
+      },
+    })
+    const res = await importFiles(target.db, stream, key)
+    expect(res).toEqual({ files: 1, skipped: 0, complete: true })
+    expect((await target.db.get('blobs', rec.h))?.done).toBe(true)
+    target.close()
+  }, 60_000)
+
+  test('files under another pairing do not open, and a cut stream is not complete', async () => {
+    const { a } = await scene()
+    const out = await exportUnder(a.store.db, { from: 'pairing', raw: RAW }, true)
+    if (out.from !== 'pairing' || !out.files) throw new Error('a pairing export with files')
+    const parts: Uint8Array[] = []
+    await writeFiles(a.store.db, out.files, async part => {
+      parts.push(part)
+    })
+    const head = { id: out.id, salt: out.files.salt }
+    const other = await pairingFilesKeyFor(new Uint8Array(32).fill(9), head)
+    const wrong = await fresh()
+    const refused = await importFiles(wrong.db, new Blob(parts as BlobPart[]), other).then(
+      r => r,
+      () => null
+    )
+    expect(refused?.files ?? 0).toBe(0)
+    expect(refused?.complete ?? false).toBe(false)
+    wrong.close()
+    const cut = await fresh()
+    const key = await pairingFilesKeyFor(RAW, head)
+    const res = await importFiles(cut.db, new Blob(parts.slice(0, -1) as BlobPart[]), key)
+    expect(res.complete).toBe(false)
+    cut.close()
+  }, 60_000)
+
+  test('a passphrase source gives the same section a file export does', async () => {
+    const { a } = await scene()
+    const out = await exportUnder(a.store.db, { from: 'passphrase', pass: PASS, kdf: KDF }, false)
+    if (out.from !== 'passphrase') throw new Error('a passphrase export')
+    expect(out.files).toBeNull()
+    const dump = await unlockP2p(out.section, PASS)
+    expect(importKind(undefined, dump)).toBe('new')
+  }, 60_000)
 })

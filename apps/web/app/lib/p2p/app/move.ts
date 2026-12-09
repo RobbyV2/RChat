@@ -14,6 +14,9 @@ import {
   IMPORTED_HERE,
   importFiles,
   importKind,
+  exportUnder,
+  parseDump,
+  pairingFilesKeyFor,
   summarize,
   unlockP2p,
   unlockP2pWithFiles,
@@ -21,6 +24,7 @@ import {
   TransferError,
   type FilesHead,
   type FilesKey,
+  type FilesSource,
   type Dump,
   type ImportKind,
   type Imported,
@@ -40,7 +44,7 @@ export interface Unlocked {
   // This identity already took this file in: importing changes nothing.
   already: boolean
   // The files that follow the data in the `.rchat` file, and their key.
-  files: { blob: Blob; key: FilesKey } | null
+  files: { blob: FilesSource; key: FilesKey } | null
 }
 
 // A `.rchat` file's files part: everything after its first line.
@@ -129,6 +133,48 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
     }
   }
 
+  type Operation = ReturnType<typeof operationFor>
+
+  // Marks the identity exported: sending pauses here until the person resumes.
+  const markMoving = async (op: Operation) => {
+    const at = time().now()
+    const n = state.node
+    if (n && !n.moved) await n.markExported(at)
+    else
+      await withDb(s =>
+        s.updateSelf(cur => (cur && !cur.moved ? { ...cur, moving: { at }, exported: at } : null))
+      )
+    op.check()
+    useP2p.setState({ movingAt: at })
+  }
+
+  // What importing `dump` here would do, against the identity this browser holds.
+  const placed = async (
+    username: string,
+    op: Operation,
+    dump: Dump,
+    files: Unlocked['files']
+  ): Promise<Unlocked> => {
+    const st = useP2p.getState()
+    let kind: ImportKind = 'new'
+    let already = false
+    let destinationKey: string | null = null
+    if (st.ik !== null || (await hasDb(op.name))) {
+      const local = await withDb(
+        s => s.self(),
+        op,
+        () => undefined
+      )
+      destinationKey = local ? keyId(local.ik.pk) : null
+      kind = importKind(local, dump)
+      already = alreadyImported(local, dump)
+    }
+    op.check()
+    if (kind !== 'merge' && readImports(username).includes(dump.id))
+      throw new TransferError(IMPORTED_HERE)
+    return { dump, destinationKey, summary: summarize(dump), kind, already, files }
+  }
+
   const p2pTransfer = {
     // Bytes of the complete files here, for the export option.
     async filesSize() {
@@ -156,16 +202,40 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
       )
       op.check()
       if (watch?.signal?.aborted) throw new Cancelled()
-      const at = time().now()
-      const n = state.node
-      if (n && !n.moved) await n.markExported(at)
-      else
-        await withDb(s =>
-          s.updateSelf(cur => (cur && !cur.moved ? { ...cur, moving: { at }, exported: at } : null))
-        )
-      op.check()
-      useP2p.setState({ movingAt: at })
+      await markMoving(op)
       return out
+    },
+
+    // The same for a paired device: the dump's bytes as they are (the pair's channel seals
+    // them) and, with `files`, the key for the files under the pair's `raw` bytes. Sending
+    // pauses here afterwards, as after a file export.
+    async exportForMove(
+      raw: Uint8Array,
+      files = false
+    ): Promise<{ dump: Uint8Array; id: string; files: FilesKey | null }> {
+      const op = operationFor(signedIn())
+      const out = await withDb(s => exportUnder(s.db, { from: 'pairing', raw }, files))
+      op.check()
+      if (out.from !== 'pairing') throw new TransferError('No P2P identity here')
+      await markMoving(op)
+      return { dump: out.dump, id: out.id, files: out.files }
+    },
+
+    // Reads a dump a paired device sent; nothing is written. `part` is the files stream that
+    // follows it, with its header and the pair's bytes for its key.
+    async unlockDump(
+      bytes: Uint8Array,
+      part?: { stream: FilesSource; head: FilesHead; raw: Uint8Array } | null
+    ): Promise<Unlocked> {
+      const username = signedIn()
+      const op = operationFor(username)
+      const dump = await parseDump(bytes, state.identityLimits(username))
+      if (part && part.head.id !== dump.id) throw new TransferError('The files are of other data')
+      const files = part
+        ? { blob: part.stream, key: await pairingFilesKeyFor(part.raw, part.head) }
+        : null
+      op.check()
+      return placed(username, op, dump, files)
     },
 
     // Streams the files after the config text, block by block.
@@ -195,24 +265,7 @@ export function createMovePart(parts: Pick<P2pParts, 'store' | 'account'>, scope
         files = { blob: part.blob, key: got.files }
       } else dump = await unlockP2p(section, pass, lim, watch)
       op.check()
-      const st = useP2p.getState()
-      let kind: ImportKind = 'new'
-      let already = false
-      let destinationKey: string | null = null
-      if (st.ik !== null || (await hasDb(op.name))) {
-        const local = await withDb(
-          s => s.self(),
-          op,
-          () => undefined
-        )
-        destinationKey = local ? keyId(local.ik.pk) : null
-        kind = importKind(local, dump)
-        already = alreadyImported(local, dump)
-      }
-      op.check()
-      if (kind !== 'merge' && readImports(username).includes(dump.id))
-        throw new TransferError(IMPORTED_HERE)
-      return { dump, destinationKey, summary: summarize(dump), kind, already, files }
+      return placed(username, op, dump, files)
     },
 
     // Runs in the tab that holds the account's P2P lock: the node stops, the import writes in one

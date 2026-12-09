@@ -359,6 +359,58 @@ const filesKeyOf = (raw: Uint8Array, salt: Uint8Array) => {
   return key
 }
 
+// Where the key of a transfer comes from: a passphrase the person types, stretched with `kdf`,
+// or 32 bytes two paired devices already share.
+export type KeySource =
+  | { from: 'passphrase'; pass: string; kdf: Kdf }
+  | { from: 'pairing'; raw: Uint8Array }
+
+// The key for the files of the dump `id` under a pairing's bytes, with a fresh salt. The sender
+// makes it; the receiver makes the same from the files header (`pairingFilesKeyFor`).
+export const pairingFilesKey = async (raw: Uint8Array, id: string): Promise<FilesKey> => {
+  const salt = randomBytes(SALT_BYTES)
+  return { id, salt: b64u(salt), key: await filesKeyOf(raw, salt) }
+}
+
+export const pairingFilesKeyFor = async (raw: Uint8Array, head: FilesHead): Promise<FilesKey> => {
+  const salt = bytesOf(head.salt, SALT_BYTES)
+  if (!salt) throw new TransferError(DAMAGED_DUMP)
+  return { id: head.id, salt: head.salt, key: await filesKeyOf(raw, salt) }
+}
+
+// The dump and, when asked, the key for its files, under a key source. A passphrase seals the
+// dump into a section; paired devices send the dump's bytes over their own sealed channel.
+export const exportUnder = async (
+  db: P2pDatabase,
+  source: KeySource,
+  files: boolean,
+  now = time().now(),
+  watch?: KdfWatch
+): Promise<
+  | { from: 'passphrase'; section: P2pSection; files: FilesKey | null }
+  | { from: 'pairing'; dump: Uint8Array; id: string; files: FilesKey | null }
+> => {
+  if (source.from === 'passphrase') {
+    if (!files)
+      return {
+        from: 'passphrase',
+        section: await exportP2p(db, source.pass, source.kdf, now, watch),
+        files: null,
+      }
+    return {
+      from: 'passphrase',
+      ...(await exportP2pWithFiles(db, source.pass, source.kdf, now, watch)),
+    }
+  }
+  const id = b64u(randomBytes(16))
+  return {
+    from: 'pairing',
+    dump: await dumpBytes(db, now, { id }),
+    id,
+    files: files ? await pairingFilesKey(source.raw, id) : null,
+  }
+}
+
 // Seals the dump; with `filesSalt`, also gives the key for the files that follow it.
 const sealWith = async (
   plain: Uint8Array,
@@ -1579,14 +1631,17 @@ const isFileMeta = (x: unknown, t: Pick<Tl, 'fileSizeMax'>) =>
 // checked against the hashes it adds up to and the file's root, and its type is sniffed here; a
 // file that doesn't check out, or is cut off, is dropped (blocks and all). What came before a
 // damaged or missing part stays.
+// The files part as it arrives: a `.rchat` file's tail, or a stream from a paired device.
+export type FilesSource = Blob | ReadableStream<Uint8Array>
+
 export const importFiles = async (
   db: P2pDatabase,
-  trailer: Blob,
+  trailer: FilesSource,
   fk: FilesKey,
   progress?: (done: number) => void,
   t: Pick<Tl, 'headMax' | 'fileSizeMax'> = LOCAL.transfer
 ): Promise<FilesResult> => {
-  const r = new ByteReader(trailer.stream().getReader())
+  const r = new ByteReader((trailer instanceof Blob ? trailer.stream() : trailer).getReader())
   const out: FilesResult = { files: 0, skipped: 0, complete: false }
   let cur: Incoming | null = null
   let n = 0
