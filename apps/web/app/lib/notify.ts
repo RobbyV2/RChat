@@ -7,7 +7,7 @@ import type { GroupKind } from './types'
 import { loaded, sharedRules } from './perms'
 import { time } from './platform/time'
 import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { anything, bool, jsonOr, lit, obj, orElse } from './schema'
 
 export type Level = 'all' | 'mentions' | 'nothing'
 export type MuteUntil = number | 'forever'
@@ -231,29 +231,31 @@ export const hostedThreadFollows = (
     Object.fromEntries(Object.entries(threads ?? {}).filter(([key]) => hostedThread.test(key)))
   )
 
+const notifyPrefs = obj({
+  v: lit(1),
+  servers: anything,
+  channels: anything,
+  dms: anything,
+  p2p: anything,
+  desktop: orElse(bool, false),
+  threads: anything,
+  kinds: anything,
+  quietHours: anything,
+})
+
 export const parseNotify = (raw: string | null, now = time().now()): NotifyPrefs => {
-  let data: unknown
-  try {
-    data = jsonOr(raw, jsonObject, null)
-  } catch {
-    return EMPTY_NOTIFY
-  }
-  if (typeof data !== 'object' || data === null) return EMPTY_NOTIFY
-  const { v, servers, channels, dms, p2p, desktop, threads, kinds, quietHours } = data as Record<
-    string,
-    unknown
-  >
-  if (v !== 1) return EMPTY_NOTIFY
-  const follows = readThreads(threads)
-  const disabled = disabledKinds(kinds)
-  const quiet = readQuiet(quietHours)
+  const read = jsonOr(raw, notifyPrefs, null)
+  if (!read) return EMPTY_NOTIFY
+  const follows = readThreads(read.threads)
+  const disabled = disabledKinds(read.kinds)
+  const quiet = readQuiet(read.quietHours)
   return {
     v: 1,
-    servers: rulesOf(servers, now, isServerName),
-    channels: rulesOf(channels, now, isIdKey),
-    dms: rulesOf(dms, now, isIdKey),
-    p2p: rulesOf(p2p, now, isRoomKey),
-    desktop: desktop === true,
+    servers: rulesOf(read.servers, now, isServerName),
+    channels: rulesOf(read.channels, now, isIdKey),
+    dms: rulesOf(read.dms, now, isIdKey),
+    p2p: rulesOf(read.p2p, now, isRoomKey),
+    desktop: read.desktop,
     ...(follows && { threads: follows }),
     ...(disabled && { kinds: disabled }),
     ...(quiet && { quietHours: quiet }),
