@@ -199,7 +199,7 @@ async fn admit(
     access: &Access,
     channel_id: i64,
 ) -> Result<(String, Switches, usize), Refused> {
-    let gone = || Refused::missing("Channel not found");
+    let gone = || Refused::missing(crate::api::access::Missing::Channel);
     let Some((server, _)) = ws_channel_now(&crate::ws::LAYER, &state.db, channel_id).await? else {
         return Err(gone());
     };

@@ -281,7 +281,7 @@ pub struct RequestListQuery {
 }
 
 fn refused() -> ApiError {
-    crate::api::access::missing(REFUSED)
+    crate::api::access::missing(crate::api::access::Missing::FriendRefused)
 }
 
 fn target_name(raw: &str) -> String {
@@ -487,9 +487,7 @@ async fn befriend(state: &AppState, me: &User, other: &User) -> Result<Friend, A
     lock_users(&mut tx, &state.db, &[&me.username, &other.username]).await?;
     let taken = stored::drop_request(&mut *tx, &other.username, &me.username).await?;
     if taken == 0 || either_blocked(&mut tx, &me.username, &other.username).await? {
-        return Err(crate::api::access::missing(
-            "No friend request from this user",
-        ));
+        return Err(crate::api::access::missing(crate::api::access::Missing::FriendRequest));
     }
     let most = state.limits.friends_max;
     for (user, msg) in [
@@ -799,7 +797,7 @@ pub(crate) async fn accept_request(
     Authed(user): Authed,
     Path(username): Path<String>,
 ) -> Result<Json<Friend>, ApiError> {
-    let missing = || crate::api::access::missing("No friend request from this user");
+    let missing = || crate::api::access::missing(crate::api::access::Missing::FriendRequest);
     let Some(other) = get_user(&state.db, &target_name(&username)).await? else {
         return Err(missing());
     };

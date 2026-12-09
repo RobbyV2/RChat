@@ -1194,7 +1194,7 @@ pub(crate) async fn revoke_password(
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
     let Some((held, label)) = stored::find(&mut tx, access.key(), id).await? else {
-        return Err(crate::api::access::missing("Password not found"));
+        return Err(crate::api::access::missing(crate::api::access::Missing::Password));
     };
     let revoked = stored::revoke(&mut tx, &held, state.clock.unix()).await?;
     if revoked > 0 {

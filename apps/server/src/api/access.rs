@@ -109,8 +109,92 @@ pub fn not_found() -> ApiError {
 
 /// A 404 that names what is missing, as uniform as `not_found` for things the caller can't
 /// open.
-pub fn missing(error: impl Into<String>) -> ApiError {
-    ApiError::denied(StatusCode::NOT_FOUND, error, &Denial(()))
+pub fn missing(what: Missing) -> ApiError {
+    ApiError::denied(StatusCode::NOT_FOUND, what.text(), &Denial(()))
+}
+
+/// What a 404 may name. The texts live here, so no code outside the gate writes one of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    Channel,
+    Dm,
+    Server,
+    Category,
+    Role,
+    Rule,
+    Member,
+    Admin,
+    Assigned,
+    Banned,
+    User,
+    Password,
+    Embed,
+    Image,
+    Media,
+    Attachment,
+    Follow,
+    FriendRequest,
+    FriendRefused,
+    Conversation,
+    Automation,
+    Webhook,
+    WebhookMessage,
+}
+
+impl Missing {
+    pub const ALL: [Missing; 23] = [
+        Missing::Channel,
+        Missing::Dm,
+        Missing::Server,
+        Missing::Category,
+        Missing::Role,
+        Missing::Rule,
+        Missing::Member,
+        Missing::Admin,
+        Missing::Assigned,
+        Missing::Banned,
+        Missing::User,
+        Missing::Password,
+        Missing::Embed,
+        Missing::Image,
+        Missing::Media,
+        Missing::Attachment,
+        Missing::Follow,
+        Missing::FriendRequest,
+        Missing::FriendRefused,
+        Missing::Conversation,
+        Missing::Automation,
+        Missing::Webhook,
+        Missing::WebhookMessage,
+    ];
+
+    pub fn text(self) -> &'static str {
+        match self {
+            Missing::Channel => "Channel not found",
+            Missing::Dm => "DM not found",
+            Missing::Server => "Server not found",
+            Missing::Category => "Category not found",
+            Missing::Role => "Role not found",
+            Missing::Rule => "No such rule",
+            Missing::Member => "Not a member",
+            Missing::Admin => "Not an admin",
+            Missing::Assigned => "Not assigned",
+            Missing::Banned => "Not banned",
+            Missing::User => "User not found",
+            Missing::Password => "Password not found",
+            Missing::Embed => "Embed not found",
+            Missing::Image => "Image not found",
+            Missing::Media => "Media not found",
+            Missing::Attachment => "No attachment",
+            Missing::Follow => "Unknown follow",
+            Missing::FriendRequest => "No friend request from this user",
+            Missing::FriendRefused => crate::api::friends::REFUSED,
+            Missing::Conversation => crate::api::dms::NO_CONVERSATION,
+            Missing::Automation => crate::api::automations::UNKNOWN,
+            Missing::Webhook => crate::api::webhooks::UNKNOWN,
+            Missing::WebhookMessage => crate::api::webhooks::UNKNOWN_MESSAGE,
+        }
+    }
 }
 
 /// The 401 of a request with no valid session.
@@ -2450,7 +2534,7 @@ impl ResolvedChannel {
         channel_now(db, self.id)
             .await?
             .map(|(_, channel)| channel)
-            .ok_or_else(|| missing("Channel not found"))
+            .ok_or_else(|| missing(crate::api::access::Missing::Channel))
     }
 
     /// The site's, server's and channel's choices for this channel, including text-only mode.
@@ -4781,7 +4865,7 @@ pub(crate) async fn ws_voice_channel(
     username: &str,
     id: i64,
 ) -> Result<ResolvedChannel, ApiError> {
-    let gone = || crate::api::access::missing("Channel not found");
+    let gone = || crate::api::access::missing(crate::api::access::Missing::Channel);
     let user = crate::db::get_user(db, username).await?.ok_or_else(gone)?;
     match resolve_channel(db, id, Some(&user), &Proof::none()).await {
         Ok(channel) => Ok(channel),
@@ -4802,7 +4886,7 @@ pub(crate) async fn ws_guest_voice_channel(
     match resolve_channel(db, id, None, &proof).await {
         Ok(channel) => Ok(channel),
         Err(e) if e.failed() => Err(e),
-        Err(_) => Err(crate::api::access::missing("Channel not found")),
+        Err(_) => Err(crate::api::access::missing(crate::api::access::Missing::Channel)),
     }
 }
 

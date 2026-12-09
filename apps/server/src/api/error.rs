@@ -698,6 +698,20 @@ mod tests {
     use axum::http::{StatusCode, header};
 
     #[test]
+    fn every_named_404_is_a_plain_denial_with_its_own_text() {
+        use crate::api::access::{Missing, missing};
+        let mut texts = std::collections::HashSet::new();
+        for what in Missing::ALL {
+            let denial = missing(what);
+            assert_eq!(denial.status(), StatusCode::NOT_FOUND);
+            assert_eq!(denial.error(), what.text());
+            assert!(denial.reason().is_none());
+            assert!(what.text().is_ascii() && !what.text().is_empty());
+            assert!(texts.insert(what.text()), "{what:?}");
+        }
+    }
+
+    #[test]
     fn a_denial_keeps_its_text_and_a_refusal_takes_another() {
         use super::ApiError;
         let denial = crate::api::access::not_found().retext("Unknown thing");

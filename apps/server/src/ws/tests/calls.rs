@@ -32,7 +32,7 @@ async fn banned_user_cannot_join_voice() {
     let cid = insert_id(&state.db, "INSERT INTO channels(server, name, kind, created_at) VALUES('rchat', 'lounge', 'voice', 0) RETURNING id").await;
     exec(&state.db, "INSERT INTO server_bans(server, username, banned_by, created_at) VALUES('rchat', 'bob', 'alice', 0)").await;
     let join = |user| voice_msg(&state, user, 1, join_msg(cid));
-    assert_eq!(join("bob").await, Err(crate::ws::protocol::Refused::missing("Channel not found")));
+    assert_eq!(join("bob").await, Err(crate::ws::protocol::Refused::missing(crate::api::access::Missing::Channel)));
     join("carol").await.expect("carol joins");
     assert_eq!(
         state.hub.rooms_in("rchat", None),
@@ -228,8 +228,8 @@ async fn locked_server_voice_needs_membership() {
     )
     .await;
     for (outsider, want) in [
-        ("bob", crate::ws::protocol::Refused::missing("Channel not found")),
-        ("eve", crate::ws::protocol::Refused::missing("Channel not found")),
+        ("bob", crate::ws::protocol::Refused::missing(crate::api::access::Missing::Channel)),
+        ("eve", crate::ws::protocol::Refused::missing(crate::api::access::Missing::Channel)),
         (
             "root",
             crate::ws::protocol::Refused::perm("Join this server to use voice", "member"),
@@ -248,7 +248,7 @@ async fn locked_server_voice_needs_membership() {
     )
     .await;
     state.hub.voice_leave("alice").await;
-    assert_eq!(join("alice").await, Err(crate::ws::protocol::Refused::missing("Channel not found")));
+    assert_eq!(join("alice").await, Err(crate::ws::protocol::Refused::missing(crate::api::access::Missing::Channel)));
     crate::api::test_util::done(state, path).await;
 }
 
@@ -319,7 +319,7 @@ async fn voice_follows_who_can_open_the_server() {
     let rooms = reading_world(&state).await;
     let hidden = insert_id(db, "INSERT INTO channels(server, name, kind, created_at, restrict_view) VALUES('open', 'staff', 'voice', 0, 1) RETURNING id").await;
     let join = |user, channel_id| voice_msg(&state, user, 1, join_msg(channel_id));
-    let gone = Err(crate::ws::protocol::Refused::missing("Channel not found"));
+    let gone = Err(crate::ws::protocol::Refused::missing(crate::api::access::Missing::Channel));
     for (mode, reading, opens) in [
         ("everyone", "1", ["vault", "open", "lobby"].as_slice()),
         ("invites", "1", &["vault", "open"]),
@@ -526,7 +526,7 @@ async fn guests_use_voice_where_they_can_open_the_server() {
     let text = insert_id(db, "INSERT INTO channels(server, name, kind, created_at) VALUES('lobby', 'chat', 'text', 0) RETURNING id").await;
     let all = guest_at(&["vault", "locked", "open", "lobby"], &[("locked", &grant)]);
     let join = join_msg;
-    let gone = Err(crate::ws::protocol::Refused::missing("Channel not found"));
+    let gone = Err(crate::ws::protocol::Refused::missing(crate::api::access::Missing::Channel));
     for (mode, opens) in [
         ("everyone", ["vault", "locked", "open", "lobby"].as_slice()),
         ("invites", &["vault", "locked", "open"]),
@@ -689,7 +689,7 @@ async fn a_guest_leaves_voice_when_its_server_closes_to_it() {
     .await;
     assert_eq!(
         as_guest(&state, &guest, join(room("locked"))).await,
-        Err(crate::ws::protocol::Refused::missing("Channel not found"))
+        Err(crate::ws::protocol::Refused::missing(crate::api::access::Missing::Channel))
     );
 
     as_guest(&state, &guest, join(room("lobby")))
@@ -965,7 +965,7 @@ async fn site_admins_get_member_view_in_voice() {
     let join = |user| voice_msg(&state, user, 1, join_msg(cid));
     assert_eq!(
         join("root").await,
-        Err(crate::ws::protocol::Refused::missing("Channel not found")),
+        Err(crate::ws::protocol::Refused::missing(crate::api::access::Missing::Channel)),
         "a site admin who is a plain member can not join a hidden voice channel"
     );
     join("alice").await.expect("alice joins");
@@ -1399,7 +1399,7 @@ async fn calls_answer_alike_for_missing_and_unreachable_dms() {
     for dm in [theirs, purging + 100, purging] {
         assert_eq!(
             voice_msg(&state, "alice", 1, start(dm)).await,
-            Err(crate::ws::protocol::Refused::missing("DM not found")),
+            Err(crate::ws::protocol::Refused::missing(crate::api::access::Missing::Dm)),
             "dm {dm}"
         );
         let rest = crate::api::access::resolve_dm(db, dm, &alice).await;

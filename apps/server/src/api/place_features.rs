@@ -238,7 +238,7 @@ pub(crate) async fn update_channel_features(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| super::access::missing("Channel not found"))?;
+        .ok_or_else(|| super::access::missing(crate::api::access::Missing::Channel))?;
     let before = super::access::channel_features(&mut *tx, id).await?;
     let mut changed = false;
     let mut following_changed = false;
@@ -267,7 +267,7 @@ pub(crate) async fn update_channel_features(
     if changed {
         let at = audit::channel_ref(&mut *tx, id)
             .await?
-            .ok_or_else(|| super::access::missing("Channel not found"))?;
+            .ok_or_else(|| super::access::missing(crate::api::access::Missing::Channel))?;
         audit::record(
             &mut tx,
             audit::channel_entry(server, grant.actor(), audit::Action::ChannelFeatures, &at)

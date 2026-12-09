@@ -23,7 +23,7 @@ use crate::ws::WsEvent;
 #[cfg(test)]
 mod tests;
 
-const UNKNOWN: &str = "Unknown automation";
+pub(crate) const UNKNOWN: &str = "Unknown automation";
 const CREATOR_ONLY: &str = "Only the server creator can change this";
 const NEEDS: &str = "You don't have every permission this automation uses";
 
@@ -175,7 +175,7 @@ async fn one_of<'e, E: sqlx::Executor<'e, Database = sqlx::Any>>(
     .await?;
     match row {
         Some(r) => stored(&r),
-        None => Err(missing(UNKNOWN)),
+        None => Err(missing(crate::api::access::Missing::Automation)),
     }
 }
 
@@ -1007,7 +1007,7 @@ async fn remove(
         .await?
         .rows_affected();
     if gone == 0 {
-        return Err(missing(UNKNOWN));
+        return Err(missing(crate::api::access::Missing::Automation));
     }
     let version = bump(&mut tx, server).await?;
     audit::record(

@@ -67,8 +67,8 @@ impl Refused {
     }
 
     /// The channel or conversation is not one the caller can open.
-    pub(super) fn missing(message: &'static str) -> Refused {
-        crate::api::access::missing(message).into()
+    pub(super) fn missing(what: crate::api::access::Missing) -> Refused {
+        crate::api::access::missing(what).into()
     }
 
     /// Voice and calls need an account.

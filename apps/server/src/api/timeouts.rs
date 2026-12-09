@@ -190,7 +190,7 @@ pub(crate) async fn set_timeout(
     }
     let reason = clean_reason(reason)?;
     if !access.member_in(&state.db, &target).await? {
-        return Err(crate::api::access::missing("Not a member"));
+        return Err(crate::api::access::missing(crate::api::access::Missing::Member));
     }
     let timeout = granted.moderate(&state.db, &target).await?.acting();
     let t = state.clock.unix();

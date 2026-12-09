@@ -340,7 +340,7 @@ pub(super) async fn voice_msg(
             }
             let (a, b) = ws_dm_users(&crate::ws::LAYER, &state.read(), dm_id, user)
                 .await?
-                .ok_or_else(|| Refused::missing("DM not found"))?;
+                .ok_or_else(|| Refused::missing(crate::api::access::Missing::Dm))?;
             if a == b {
                 return Err(Refused::invalid("Cannot call yourself", "dm_id"));
             }

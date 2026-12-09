@@ -106,8 +106,8 @@ const EXECUTE_FORM_MAX: usize = EXECUTE_JSON_MAX + 64 * 1024;
 pub const USER_AGENT: &str = "rchat-webhooks/1.0";
 const TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const UNKNOWN: &str = "Unknown webhook";
-const UNKNOWN_MESSAGE: &str = "Unknown message";
+pub(crate) const UNKNOWN: &str = "Unknown webhook";
+pub(crate) const UNKNOWN_MESSAGE: &str = "Unknown message";
 pub(super) const MANAGE_BITS: i64 = Perm::ManageWebhooks as i64 | Perm::ManageChannels as i64;
 
 use rchat_content::hooks::{Data, data, known_event};
@@ -309,11 +309,11 @@ async fn site_switches(db: &Db) -> Switches {
 }
 
 fn unknown() -> ApiError {
-    crate::api::access::missing(UNKNOWN)
+    crate::api::access::missing(crate::api::access::Missing::Webhook)
 }
 
 fn unknown_message() -> ApiError {
-    crate::api::access::missing(UNKNOWN_MESSAGE)
+    crate::api::access::missing(crate::api::access::Missing::WebhookMessage)
 }
 
 /// An incoming webhook as stored.

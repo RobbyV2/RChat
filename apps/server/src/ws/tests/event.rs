@@ -178,7 +178,7 @@ fn error_frames_carry_the_reason_of_rest_errors() {
         r#"{"type":"error","message":"No shared voice session","reason":{"kind":"conflict"}}"#
     );
     assert_eq!(
-        wire(Refused::missing("Channel not found")),
+        wire(Refused::missing(crate::api::access::Missing::Channel)),
         r#"{"type":"error","message":"Channel not found"}"#,
         "a denial carries no reason"
     );

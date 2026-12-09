@@ -205,7 +205,7 @@ pub(crate) async fn block_user(
     };
     let found = get_user(&state.db, &target)
         .await?
-        .ok_or_else(|| crate::api::access::missing("User not found"));
+        .ok_or_else(|| crate::api::access::missing(crate::api::access::Missing::User));
     let other = match (held, found) {
         (Some(held), Ok(other)) => {
             if !sees(&state, &user, &other.username).await? {

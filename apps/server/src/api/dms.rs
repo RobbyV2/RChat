@@ -360,7 +360,7 @@ pub(crate) async fn open_dm(
 ) -> Result<Json<DmSummary>, ApiError> {
     let OpenDmReq { username } = req;
     let target = username.to_lowercase();
-    let unknown = || crate::api::access::missing(NO_CONVERSATION);
+    let unknown = || crate::api::access::missing(crate::api::access::Missing::Conversation);
     let (a, b) = match user.username <= target {
         true => (user.username.clone(), target.clone()),
         false => (target.clone(), user.username.clone()),

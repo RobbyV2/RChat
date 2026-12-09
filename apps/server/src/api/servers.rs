@@ -1027,10 +1027,6 @@ async fn grouped_members(
 
 pub const CHANNEL_PERM_MAX: i64 = 500;
 
-fn not_found(msg: &str) -> ApiError {
-    crate::api::access::missing(msg)
-}
-
 pub(crate) async fn check_name(
     db: &Db,
     target: ProfanityTarget,
@@ -4504,7 +4500,7 @@ async fn rename_live(
     .await?
     .rows_affected();
     if renamed == 0 {
-        return Err(not_found("Server not found"));
+        return Err(crate::api::access::missing(crate::api::access::Missing::Server));
     }
     if new_key != key {
         sqlx::query("UPDATE media SET kept_by = $1 WHERE kept_by = $2")
@@ -4871,7 +4867,7 @@ pub(crate) async fn add_channel(
         .fetch_optional(&mut *tx)
         .await?
     else {
-        return Err(not_found("Category not found"));
+        return Err(crate::api::access::missing(crate::api::access::Missing::Category));
     };
     let id: i64 = row.try_get(0)?;
     let (synced, ruled) = match category_id {
@@ -5592,7 +5588,7 @@ pub(crate) async fn kick_member(
     let ended = kick_in(&mut tx, &kick, state.clock.unix()).await?;
     tx.commit().await?;
     match ended {
-        None => Err(not_found("Not a member")),
+        None => Err(crate::api::access::missing(crate::api::access::Missing::Member)),
         Some(ended) => {
             kicked(&state, &kick, ended).await;
             Ok(ok())
@@ -5903,7 +5899,7 @@ pub(crate) async fn unban_member(
         return Err(
             match bans::banned(&mut *tx, lifted.server(), lifted.target()).await? {
                 true => ApiError::conflict(StatusCode::CONFLICT, "The ban changed. Try again."),
-                false => not_found("Not banned"),
+                false => crate::api::access::missing(crate::api::access::Missing::Banned),
             },
         );
     }
@@ -6175,7 +6171,7 @@ async fn set_admin(
     }
     tx.commit().await?;
     match changed {
-        0 => Err(not_found("Not a member")),
+        0 => Err(crate::api::access::missing(crate::api::access::Missing::Member)),
         _ => {
             state.hub.broadcast(WsEvent::AdminChanged {
                 server: server.to_string(),
@@ -6324,7 +6320,7 @@ pub(crate) async fn transfer_admin(
             crate::automations::members::rights(&mut tx, &key, &target).await?;
             r.try_get(0)?
         }
-        None => return Err(not_found("Not a member")),
+        None => return Err(crate::api::access::missing(crate::api::access::Missing::Member)),
     };
     let granted = perm_bits(true, stored, 0);
     if !can_grant(mine, user.staff().is_some(), granted) {
@@ -6443,7 +6439,7 @@ pub(crate) async fn set_admin_perms(
     .await?
     {
         Some(r) => r.try_get(0)?,
-        None => return Err(not_found("Not an admin")),
+        None => return Err(crate::api::access::missing(crate::api::access::Missing::Admin)),
     };
     let old = perm_bits(true, stored, 0);
     let perms = match sent {
@@ -6536,7 +6532,7 @@ async fn require_role(db: &Db, server: &str, id: i64) -> Result<i64, ApiError> {
         .await?
     {
         Some(r) => Ok(r.try_get(0)?),
-        None => Err(not_found("Role not found")),
+        None => Err(crate::api::access::missing(crate::api::access::Missing::Role)),
     }
 }
 
@@ -6809,7 +6805,7 @@ async fn require_role_change(
     }
     let role = ranks::role_rank_in(db, access.name(), id)
         .await?
-        .ok_or_else(|| not_found("Role not found"))?;
+        .ok_or_else(|| crate::api::access::missing(crate::api::access::Missing::Role))?;
     match hier::manages_role(&access.actor(db).await?, &role, None) {
         true => Ok(mine),
         false => Err(ApiError::perm(ROLE_NOT_BELOW, "rank")),
@@ -6851,7 +6847,7 @@ async fn check_locked_role_edit(
     };
     let role = ranks::role_rank_in(&mut *conn, access.name(), id)
         .await?
-        .ok_or_else(|| not_found("Role not found"))?;
+        .ok_or_else(|| crate::api::access::missing(crate::api::access::Missing::Role))?;
     let below = hier::manages_role(
         &Actor {
             rank,
@@ -6877,7 +6873,7 @@ const ROLE_ABOVE: &str = "You can't give or take a role that is not below your h
 async fn require_below(db: &Db, access: &ServerAccess, id: i64) -> Result<(), ApiError> {
     let role = ranks::role_rank_in(db, access.name(), id)
         .await?
-        .ok_or_else(|| not_found("Role not found"))?;
+        .ok_or_else(|| crate::api::access::missing(crate::api::access::Missing::Role))?;
     match hier::outranks(&access.rank(db).await?, &role) {
         true => Ok(()),
         false => Err(ApiError::perm(ROLE_ABOVE, "rank")),
@@ -7300,7 +7296,7 @@ where
         .bind(id)
         .fetch_optional(ex)
         .await?
-        .ok_or_else(|| not_found("Role not found"))?;
+        .ok_or_else(|| crate::api::access::missing(crate::api::access::Missing::Role))?;
     role_of(&row)
 }
 
@@ -7447,7 +7443,7 @@ pub(crate) async fn assign_role(
     let key = access.name().to_string();
     let role_perms = require_role(&state.db, &key, id).await?;
     if !access.member_in(&state.db, &target).await? {
-        return Err(not_found("Not a member"));
+        return Err(crate::api::access::missing(crate::api::access::Missing::Member));
     }
     require_below(&state.db, &access, id).await?;
     if target != user.username {
@@ -7500,11 +7496,11 @@ pub(crate) async fn assign_role(
     let theirs = access
         .member_perms_in(&mut tx, &target)
         .await?
-        .ok_or_else(|| not_found("Not a member"))?;
+        .ok_or_else(|| crate::api::access::missing(crate::api::access::Missing::Member))?;
     let guard = ranks::guard_in(&mut *tx, &key).await?;
     let role = ranks::role_rank_in(&mut *tx, &key, id)
         .await?
-        .ok_or_else(|| not_found("Role not found"))?;
+        .ok_or_else(|| crate::api::access::missing(crate::api::access::Missing::Role))?;
     let member = ranks::rank_in(&mut tx, &key, &user.username).await?;
     let them = Actor {
         rank: ranks::rank_in(&mut tx, &key, &target).await?,
@@ -7622,7 +7618,7 @@ pub(crate) async fn unassign_role(
     let removed = unassign_in(&mut tx, &key, &actor, id, &target, by).await?;
     tx.commit().await?;
     match removed {
-        0 => Err(not_found("Not assigned")),
+        0 => Err(crate::api::access::missing(crate::api::access::Missing::Assigned)),
         _ => {
             announce_member_roles(&state, &key, &target).await;
             Ok(ok())
@@ -8442,7 +8438,7 @@ pub(crate) async fn clear_channel_perm(
     .await?
     .map(|r| perm_row(&r, 0))
     .transpose()?
-    .ok_or_else(|| not_found("No such rule"))?;
+    .ok_or_else(|| crate::api::access::missing(crate::api::access::Missing::Rule))?;
     let bypassed = guard_rule_edit(&state.db, &channel, &subject, Some(&was), None).await?;
     let actor = actor.staff_if(bypassed);
     let mut tx = state.db.begin().await?;
@@ -8484,7 +8480,7 @@ pub(crate) async fn clear_channel_perm(
     }
     tx.commit().await?;
     match removed {
-        0 => Err(not_found("No such rule")),
+        0 => Err(crate::api::access::missing(crate::api::access::Missing::Rule)),
         _ => {
             state.hub.broadcast(WsEvent::ChannelPermsChanged {
                 server: server.clone(),

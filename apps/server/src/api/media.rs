@@ -1364,7 +1364,7 @@ pub(crate) async fn delete_media(
     let media_id = match media_id {
         Some(media_id) => media_id,
         None => {
-            return Err(crate::api::access::missing("No attachment"));
+            return Err(crate::api::access::missing(crate::api::access::Missing::Attachment));
         }
     };
     let entry = audit.map(|(server, actor, channel)| {
@@ -1415,7 +1415,7 @@ pub(crate) async fn delete_media(
 }
 
 fn media_hidden() -> ApiError {
-    crate::api::access::missing("Media not found")
+    crate::api::access::missing(crate::api::access::Missing::Media)
 }
 
 /// Most messages that may carry one uploaded file. Forwards past this carry the file name

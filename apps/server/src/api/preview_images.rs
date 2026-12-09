@@ -63,7 +63,7 @@ static REQUESTS: LazyLock<Keyed> = LazyLock::new(|| {
 });
 
 fn not_found() -> ApiError {
-    crate::api::access::missing("Image not found")
+    crate::api::access::missing(crate::api::access::Missing::Image)
 }
 
 fn busy() -> ApiError {

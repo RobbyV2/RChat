@@ -1444,7 +1444,7 @@ enum Done {
 }
 
 fn server_gone() -> ApiError {
-    crate::api::access::missing("Server not found")
+    crate::api::access::missing(crate::api::access::Missing::Server)
 }
 
 /// What `action` does to the server of the server report `row`, checked: nothing for the

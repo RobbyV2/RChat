@@ -1614,7 +1614,7 @@ pub(crate) async fn delete_server(
     }
     match remove_server(&state, &name).await? {
         true => Ok(ok()),
-        false => Err(crate::api::access::missing("Server not found")),
+        false => Err(crate::api::access::missing(crate::api::access::Missing::Server)),
     }
 }
 
@@ -1882,7 +1882,7 @@ pub(crate) async fn hide_user_in(
             .await?
             .is_some_and(|u| u.password_hash == PURGING_HASH);
         if !pending {
-            return Err(crate::api::access::missing("User not found"));
+            return Err(crate::api::access::missing(crate::api::access::Missing::User));
         }
         let changed = match kind {
             PurgeKind::Ban => {

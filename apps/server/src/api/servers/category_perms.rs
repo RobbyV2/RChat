@@ -347,7 +347,7 @@ pub(crate) async fn clear_category_perm(
     let subject = subject.to_lowercase();
     let was = category_rule(&state.db, id, &subject)
         .await?
-        .ok_or_else(|| not_found("No such rule"))?;
+        .ok_or_else(|| crate::api::access::missing(crate::api::access::Missing::Rule))?;
     change_category_rule(&state, &user, &access, id, &subject, Some(was), None).await?;
     Ok(ok())
 }
