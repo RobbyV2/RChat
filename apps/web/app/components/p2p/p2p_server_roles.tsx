@@ -1,4 +1,5 @@
 'use client'
+import { SyncLine, SyncedNote } from '../perm_sync'
 import { PickRows } from '../member_search'
 import { RoleChip } from '../role_chip'
 import { PersonalNote } from '../personal_note'
@@ -53,7 +54,7 @@ import { allowListTitle, emptyAllowText, type RestrictKey } from '../../lib/chan
 import { matching, nextPage, page, PAGE } from '../../lib/paging'
 import { Row, Stack, Surface } from '../layout'
 import { RestrictionToggles } from '../settings_fields'
-import { Dialog, fieldCls, Masked, Note } from '../ui'
+import { Dialog, fieldCls, Masked } from '../ui'
 import { PeerTimeoutBadge } from '../timeout_dialog'
 import { MemberAvatar } from './p2p_badge'
 import { P2pRoom } from '../../lib/place/place'
@@ -452,18 +453,12 @@ function ChannelAccessBody({
         {channel ? (
           <>
             {category && (
-              <Row data-p2p-sync gap="sm" wrap text="xs" ink="muted">
-                <span className="min-w-0 flex-1">
-                  {channel.sync
-                    ? `Synced with ${category.name}. Changing a rule here stops it.`
-                    : `Not synced with ${category.name}.`}
-                </span>
-                {!channel.sync && (
-                  <Button type="button" onClick={() => void syncNow()}>
-                    Sync now
-                  </Button>
-                )}
-              </Row>
+              <SyncLine
+                peer
+                category={category.name}
+                synced={channel.sync}
+                onSync={() => void syncNow()}
+              />
             )}
             <RestrictionToggles nobody={NOBODY} value={channel} onToggle={toggle} send={!voice} />
             <p className="text-xs font-medium text-on-surface-variant">
@@ -471,11 +466,7 @@ function ChannelAccessBody({
             </p>
           </>
         ) : (
-          <Note>
-            {synced === 1
-              ? 'Applies to 1 synced channel.'
-              : `Applies to ${synced} synced channels.`}
-          </Note>
+          <SyncedNote count={synced} />
         )}
       </RuleEditor>
     </Stack>

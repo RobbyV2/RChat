@@ -1,5 +1,6 @@
 'use client'
 
+import { SyncLine, SyncedNote } from './perm_sync'
 import { Covered } from './covered'
 import { ask, sendTo } from '../lib/asks'
 import { Button } from './controls'
@@ -274,28 +275,18 @@ export function HostedRules({
       {channel ? (
         <>
           {category && (
-            <Row data-sync gap="sm" wrap>
-              <span className="min-w-0 flex-1 text-xs text-on-surface-variant">
-                {channel.perm_sync
-                  ? `Synced with ${category.name}. Changing a rule here stops it.`
-                  : `Not synced with ${category.name}.`}
-              </span>
-              {!channel.perm_sync && (
-                <Button
-                  type="button"
-                  onClick={() =>
-                    void syncChannelPerms(server, channel.id).then(
-                      inSession(() => {
-                        void reload()
-                        refresh?.()
-                      })
-                    )
-                  }
-                >
-                  Sync now
-                </Button>
-              )}
-            </Row>
+            <SyncLine
+              category={category.name}
+              synced={!!channel.perm_sync}
+              onSync={() =>
+                void syncChannelPerms(server, channel.id).then(
+                  inSession(() => {
+                    void reload()
+                    refresh?.()
+                  })
+                )
+              }
+            />
           )}
           <RestrictionToggles
             nobody="admins"
@@ -312,11 +303,7 @@ export function HostedRules({
           )}
         </>
       ) : (
-        <p data-copies className="text-xs text-on-surface-variant">
-          {synced.length === 1
-            ? 'Applies to 1 synced channel.'
-            : `Applies to ${synced.length} synced channels.`}
-        </p>
+        <SyncedNote count={synced.length} />
       )}
     </RuleEditor>
   )
