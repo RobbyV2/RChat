@@ -1,4 +1,5 @@
 import { p2pTimerKey, timerFor } from '../../disappearing'
+import { watchedNow } from './watched'
 import type { PurgeReq } from '../purge'
 import type { PollReq } from '../../api/gen'
 import type { PollAction } from '../polls'
@@ -53,7 +54,7 @@ export function createDmsPart(
   scope: IdentityScope
 ) {
   const state = parts.store
-  const { useP2p, p2pHost, chatKey, threadKey, threadScope, chatScope, writeHome } = state
+  const { useP2p, p2pHost, chatKey, threadKey, threadScope, writeHome } = state
 
   // ----- Direct messages -----
 
@@ -276,16 +277,13 @@ export function createDmsPart(
   // notification level, like an instance DM. Reading the conversation at the bottom marks it read.
   const arrived = (a: Arrival) => {
     const st = useP2p.getState()
-    const visible = typeof document === 'undefined' || document.visibilityState === 'visible'
-    const t = st.thread
     // A thread reply is seen in its open thread, read at the bottom.
-    const watched = a.thread
-      ? !!t &&
-        t.room === a.room &&
-        t.root === a.thread &&
-        p2pHost.following(threadScope(t)) &&
-        visible
-      : st.home && st.chat?.room === a.room && p2pHost.following(chatScope(a.room)) && visible
+    const watched = watchedNow(
+      st,
+      { room: a.room, thread: a.thread },
+      st.home && st.chat?.room === a.room,
+      p2pHost.following
+    )
     if (watched) {
       if (a.thread) time().after(0, () => void parts.servers.p2pThread.markRead())
       else void state.dms?.markRead(a.room)

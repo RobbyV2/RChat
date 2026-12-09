@@ -1,3 +1,4 @@
+import { watchedNow } from './watched'
 import { samePic, picFiles } from '../pictures'
 import type { Narrowing } from '../../search_query'
 import type { RuleHide } from '../rule_hide'
@@ -128,7 +129,7 @@ export function createServersPart(
   scope: IdentityScope
 ) {
   const state = parts.store
-  const { useP2p, p2pHost, chatKey, threadKey, threadScope, chatScope, emptySearch, writeHome } =
+  const { useP2p, p2pHost, chatKey, threadKey, threadScope, emptySearch, writeHome } =
     state
 
   // ----- Servers -----
@@ -714,19 +715,13 @@ export function createServersPart(
     const timed = a.rec.disappearAt !== undefined
     if (timed && expired(a.rec, time().now())) return
     const st = useP2p.getState()
-    const visible = typeof document === 'undefined' || document.visibilityState === 'visible'
-    const t = st.thread
     // A thread reply is seen in its open thread, read at the bottom.
-    const watched = a.thread
-      ? !!t &&
-        t.room === a.room &&
-        t.root === a.thread &&
-        p2pHost.following(threadScope(t)) &&
-        visible
-      : st.server?.room === a.room &&
-        st.chat?.ch === a.ch &&
-        p2pHost.following(chatScope(a.room, a.ch)) &&
-        visible
+    const watched = watchedNow(
+      st,
+      a,
+      st.server?.room === a.room && st.chat?.ch === a.ch,
+      p2pHost.following
+    )
     if (watched) {
       if (a.thread) time().after(0, () => void p2pThread.markRead())
       else void state.servers?.markRead(a.room, a.ch)
