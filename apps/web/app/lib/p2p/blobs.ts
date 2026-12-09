@@ -42,7 +42,8 @@ import {
 import type { P2pNode } from './node'
 import { LOCAL, type Local } from './limits'
 import { realClock, type Clock, type Pipe, type Session } from './session'
-import { malformed, Strike, unentitled, volume } from './strike'
+import { malformed, readWith, Strike, unentitled, volume } from './strike'
+import { arr, guarded, obj } from '../schema'
 import { cause, logError } from '../log'
 
 // P2P attachments. Files are split into 1 MiB blocks, named by a root hash over
@@ -752,6 +753,10 @@ const hashOk = (x: unknown): x is string => typeof x === 'string' && bytesOf(x, 
 
 const blockOk = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0
 
+const fileHash = guarded(hashOk, 'a file hash')
+const blockFrame = obj({ h: fileHash, block: guarded(blockOk, 'a block number') })
+const metaFrame = obj({ h: fileHash, from: guarded(blockOk, 'a block number') })
+
 export class Blobs {
   readonly limits: BulkLimits
   private clock: Clock
@@ -994,8 +999,10 @@ export class Blobs {
   // Block requests queue up to the credit we advertised and are served in order; only one past
   // it costs a strike.
   private onGet(m: Message, link: BulkLink) {
-    const { h, block } = m
-    if (!hashOk(h) || !blockOk(block)) return link.strike(malformed('blob_get'))
+    const read = readWith(blockFrame, m, 'blob_get')
+    if ('unknown' in read) return
+    if ('strike' in read) return link.strike(malformed('blob_get'))
+    const { h, block } = read.v
     const key = `${h}:${block}`
     if (link.serveCur?.key === key || link.serveQueue.some(r => r.key === key))
       return link.strike(volume('blob_get'))
@@ -1012,8 +1019,10 @@ export class Blobs {
   // that it stopped, after whatever of it was already sent. A block already sent in full needs
   // no answer.
   private onCancel(m: Message, link: BulkLink) {
-    const { h, block } = m
-    if (!hashOk(h) || !blockOk(block)) return link.strike(malformed('blob_cancel'))
+    const read = readWith(blockFrame, m, 'blob_cancel')
+    if ('unknown' in read) return
+    if ('strike' in read) return link.strike(malformed('blob_cancel'))
+    const { h, block } = read.v
     const key = `${h}:${block}`
     const at = link.serveQueue.findIndex(r => r.key === key)
     const req =
@@ -1128,14 +1137,15 @@ export class Blobs {
   // (the message may not have reached us yet), so it costs no strike. Each distinct hash costs
   // the same gate check, whatever we hold.
   private async answerHas(m: Message, link: BulkLink): Promise<Message | null> {
-    const hs = m.hs
-    if (!Array.isArray(hs) || hs.length > this.limits.hasMax || !hs.every(hashOk)) {
-      link.strike(malformed('blob_has'))
+    const read = readWith(obj({ hs: arr(fileHash, { max: this.limits.hasMax }) }), m, 'blob_has')
+    if (!('v' in read)) {
+      if ('strike' in read) link.strike(malformed('blob_has'))
       return null
     }
+    const { hs } = read.v
     const have: string[] = []
     const metas: { h: string; size: number; blocks: string[]; pictures?: string[] }[] = []
-    for (const h of new Set(hs as string[])) {
+    for (const h of new Set(hs)) {
       if ((await this.gate(link, h)) !== 'yes') continue
       const rec = await this.db.get('blobs', h)
       if (!rec?.done) continue
@@ -1155,11 +1165,12 @@ export class Blobs {
   }
 
   private async answerMeta(m: Message, link: BulkLink): Promise<Message | null> {
-    const { h, from } = m
-    if (!hashOk(h) || !blockOk(from)) {
-      link.strike(malformed('blob_meta'))
+    const read = readWith(metaFrame, m, 'blob_meta')
+    if (!('v' in read)) {
+      if ('strike' in read) link.strike(malformed('blob_meta'))
       return null
     }
+    const { h, from } = read.v
     const gate = await this.gate(link, h)
     if (gate !== 'yes') {
       if (gate === 'no') link.strike(unentitled('blob_meta'))
