@@ -229,7 +229,9 @@ pub(crate) async fn create_hook(
             id
         }
         None => {
-            let kept = store::count(&mut tx, &user.username).await?;
+            let held =
+                crate::db::accounts::hold_count(&mut tx, "p2p hooks", &user.username).await?;
+            let kept = store::count(&mut tx, &held, &user.username).await?;
             if kept >= state.limits.p2p_hooks_per_account {
                 return Err(ApiError::limit(
                     StatusCode::BAD_REQUEST,

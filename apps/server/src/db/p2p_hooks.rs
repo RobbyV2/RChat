@@ -6,6 +6,7 @@ use sqlx::any::AnyRow;
 
 use crate::api::access::P2pOwned;
 use crate::db::Db;
+use crate::db::accounts::CountHeld;
 
 /// The columns of an incoming P2P webhook; `$1` is the time its waiting posts are counted at.
 const HOOK_COLS: &str = "h.id, h.ik, h.room, h.hook, h.created_at, h.last_used_at, (SELECT COUNT(*) FROM p2p_hook_posts p WHERE p.hook_id = h.id AND p.expires_at > $1)";
@@ -73,7 +74,11 @@ pub(crate) async fn rekey(
 }
 
 /// The incoming webhooks `username` keeps.
-pub(crate) async fn count(conn: &mut sqlx::AnyConnection, username: &str) -> sqlx::Result<i64> {
+pub(crate) async fn count(
+    conn: &mut sqlx::AnyConnection,
+    _held: &CountHeld,
+    username: &str,
+) -> sqlx::Result<i64> {
     sqlx::query_scalar("SELECT COUNT(*) FROM p2p_hooks WHERE username = $1")
         .bind(username)
         .fetch_one(&mut *conn)
@@ -280,7 +285,11 @@ pub(crate) async fn out_retarget(
 }
 
 /// The outgoing webhooks `username` keeps.
-pub(crate) async fn out_count(conn: &mut sqlx::AnyConnection, username: &str) -> sqlx::Result<i64> {
+pub(crate) async fn out_count(
+    conn: &mut sqlx::AnyConnection,
+    _held: &CountHeld,
+    username: &str,
+) -> sqlx::Result<i64> {
     sqlx::query_scalar("SELECT COUNT(*) FROM p2p_out_hooks WHERE username = $1")
         .bind(username)
         .fetch_one(&mut *conn)

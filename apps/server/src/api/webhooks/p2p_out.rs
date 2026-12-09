@@ -352,7 +352,9 @@ pub(crate) async fn create_out_hook(
             id
         }
         None => {
-            let kept = store::out_count(&mut tx, &user.username).await?;
+            let held =
+                crate::db::accounts::hold_count(&mut tx, "p2p out hooks", &user.username).await?;
+            let kept = store::out_count(&mut tx, &held, &user.username).await?;
             if kept >= state.limits.p2p_out_hooks_per_account {
                 return Err(ApiError::limit(
                     StatusCode::BAD_REQUEST,

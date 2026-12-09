@@ -164,6 +164,7 @@ pub(crate) async fn put_listing(
         return Err(bad("The signature does not match"));
     }
     let mut tx = db.begin().await?;
+    let _held = crate::db::accounts::hold_count(&mut tx, "p2p listings", &user.username).await?;
     let others: i64 =
         sqlx::query("SELECT COUNT(*) FROM p2p_listings WHERE username = $1 AND room <> $2")
             .bind(&user.username)

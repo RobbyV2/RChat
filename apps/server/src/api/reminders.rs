@@ -105,10 +105,11 @@ fn due(now: i64, due_at: i64) -> Result<i64, ApiError> {
 
 /// Refuses one more reminder of `user` not yet delivered past `REMINDERS_PER_ACCOUNT`.
 async fn has_room(conn: &mut AnyConnection, state: &AppState, user: &User) -> Result<(), ApiError> {
+    let _held = crate::db::accounts::hold_count(conn, "reminders", &user.username).await?;
     let open: i64 =
         sqlx::query("SELECT COUNT(*) FROM reminders WHERE username = $1 AND delivered_at IS NULL")
             .bind(&user.username)
-            .fetch_one(conn)
+            .fetch_one(&mut *conn)
             .await?
             .try_get(0)?;
     match open >= state.limits.reminders_per_account {

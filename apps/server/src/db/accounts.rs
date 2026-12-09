@@ -31,6 +31,26 @@ impl From<sqlx::Error> for NotAdded {
     }
 }
 
+/// A count of what one account keeps, held until the transaction ends: only `hold_count` makes
+/// one, and the queries that count toward a per-account cap take it.
+pub(crate) struct CountHeld(());
+
+/// On Postgres, holds the `what` of the account `username` until the transaction ends, so the
+/// requests that count them and then add one run one after another (SQLite has one writer).
+pub(crate) async fn hold_count(
+    conn: &mut AnyConnection,
+    what: &'static str,
+    username: &str,
+) -> sqlx::Result<CountHeld> {
+    if conn.backend_name() == "PostgreSQL" {
+        sqlx::query("SELECT COUNT(*) FROM pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("kept {what}:{username}"))
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(CountHeld(()))
+}
+
 /// Holds the lock on new usernames until the transaction ends (on Postgres; SQLite has one
 /// writer), so accounts are added one at a time. Whoever counts the accounts to decide what a
 /// new one becomes takes it before counting.
