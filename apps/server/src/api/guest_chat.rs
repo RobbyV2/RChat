@@ -44,8 +44,9 @@ pub(crate) async fn paused_until(
     db: &Db,
     server: &str,
     headers: &HeaderMap,
+    at: i64,
 ) -> Result<Option<i64>, ApiError> {
-    visitors::paused_until(db, &GuestPlace::Server(server), headers).await
+    visitors::paused_until(db, &GuestPlace::Server(server), headers, at).await
 }
 
 /// Check this guest's posting pause in a writable channel
@@ -63,7 +64,7 @@ pub(crate) async fn status(
     let on = settings.guest_chat().ok_or_else(not_found)?;
     channel.guest_send(&on)?;
     Ok(Json(
-        paused_until(db, channel.server().name(), &headers).await?,
+        paused_until(db, channel.server().name(), &headers, state.clock.unix()).await?,
     ))
 }
 

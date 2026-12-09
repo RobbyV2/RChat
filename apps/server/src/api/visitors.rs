@@ -11,7 +11,7 @@ use sqlx::Row;
 use tokio::time::Instant;
 
 use super::{ApiError, ProfanityTarget, budget, check_profanity};
-use crate::db::{Db, now, pool_key, secret_key};
+use crate::db::{Db, pool_key, secret_key};
 use crate::identity::random_id;
 use crate::limits::bucket::{Keyed, Policy};
 
@@ -113,12 +113,13 @@ pub(crate) async fn paused_until(
     db: &Db,
     place: &GuestPlace<'_>,
     headers: &HeaderMap,
+    at: i64,
 ) -> Result<Option<i64>, ApiError> {
     let row = sqlx::query(place.sql("SELECT MAX(blocked_until) FROM {table} WHERE {place} = $1 AND (address = $2 OR secret = $3) AND blocked_until > $4"))
         .bind(place.key())
         .bind(address(db, place).await?)
         .bind(session_of(headers).map(secret_key))
-        .bind(now())
+        .bind(at)
         .fetch_one(db)
         .await?;
     Ok(row.try_get(0)?)

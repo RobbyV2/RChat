@@ -846,7 +846,7 @@ pub(crate) async fn view(
             };
             let place = super::visitors::GuestPlace::Room(&shown.frame.publication);
             let participate = shown.participate
-                && super::visitors::paused_until(&state.db, &place, &headers)
+                && super::visitors::paused_until(&state.db, &place, &headers, state.clock.unix())
                     .await?
                     .is_none();
             return Ok(Json(View {
@@ -863,7 +863,7 @@ pub(crate) async fn view(
     };
     check_room_revision(&headers, &channel)?;
     if participate && user.is_none() && channel.kind() == ChannelKind::Text {
-        participate = guest_chat::paused_until(&state.db, &widget.server, &headers)
+        participate = guest_chat::paused_until(&state.db, &widget.server, &headers, state.clock.unix())
             .await?
             .is_none();
     }

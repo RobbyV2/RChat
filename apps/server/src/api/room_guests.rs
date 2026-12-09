@@ -136,7 +136,9 @@ pub(crate) async fn status(
     let right = room.guest_send(&on)?;
     channel_ok(&channel)?;
     let place = GuestPlace::Room(right.room().publication());
-    Ok(Json(visitors::paused_until(db, &place, &headers).await?))
+    Ok(Json(
+        visitors::paused_until(db, &place, &headers, state.clock.unix()).await?,
+    ))
 }
 
 /// Post guest text in a channel of a published P2P server

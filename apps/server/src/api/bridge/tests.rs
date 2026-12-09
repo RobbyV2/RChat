@@ -1691,13 +1691,23 @@ mod guests {
         loop {
             let paused = as_client(
                 OTHER,
-                crate::api::visitors::paused_until(&state.db, &place, &HeaderMap::new()),
+                crate::api::visitors::paused_until(
+                    &state.db,
+                    &place,
+                    &HeaderMap::new(),
+                    state.clock.unix(),
+                ),
             )
             .await
             .expect("status");
             let mine = as_client(
                 ADDRESS,
-                crate::api::visitors::paused_until(&state.db, &place, &HeaderMap::new()),
+                crate::api::visitors::paused_until(
+                    &state.db,
+                    &place,
+                    &HeaderMap::new(),
+                    state.clock.unix(),
+                ),
             )
             .await
             .expect("status");
