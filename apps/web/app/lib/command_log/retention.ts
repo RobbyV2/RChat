@@ -1,6 +1,6 @@
 import type { RecordStore, RecordTable } from '../platform/records'
 import type { LogEntry, LogPrefs } from './types'
-import { jsonObject, jsonOr } from '../schema'
+import { bool, jsonOr, lit, num, obj, orElse } from '../schema'
 
 export const TABLE = 'rchat_cmdlog'
 export const PREFS = 'rchat_cmdlog_prefs'
@@ -23,28 +23,21 @@ export const DEFAULT_PREFS: LogPrefs = {
 export const tableName = (account: string) => `${TABLE}:${account}`
 export const prefsKey = (account: string) => `${PREFS}:${account}`
 
-const flag = (v: unknown, or: boolean) => (typeof v === 'boolean' ? v : or)
+const logPrefs = obj({
+  v: lit(1),
+  on: orElse(bool, DEFAULT_PREFS.on),
+  days: orElse(
+    num().refine(days => DAY_CHOICES.includes(days), 'a day choice'),
+    DEFAULT_PREFS.days
+  ),
+  max: orElse(
+    num().map(max => Math.min(MAX_MAX, Math.max(MAX_MIN, Math.floor(max)))),
+    DEFAULT_PREFS.max
+  ),
+  keep_after_sign_out: orElse(bool, DEFAULT_PREFS.keep_after_sign_out),
+})
 
-export const parsePrefs = (raw: string | null): LogPrefs => {
-  try {
-    const p: unknown = jsonOr(raw, jsonObject, null)
-    if (typeof p !== 'object' || p === null || Array.isArray(p)) return DEFAULT_PREFS
-    const { v, on, days, max, keep_after_sign_out } = p as Record<string, unknown>
-    if (v !== 1) return DEFAULT_PREFS
-    return {
-      v: 1,
-      on: flag(on, DEFAULT_PREFS.on),
-      days: typeof days === 'number' && DAY_CHOICES.includes(days) ? days : DEFAULT_PREFS.days,
-      max:
-        typeof max === 'number' && Number.isFinite(max)
-          ? Math.min(MAX_MAX, Math.max(MAX_MIN, Math.floor(max)))
-          : DEFAULT_PREFS.max,
-      keep_after_sign_out: flag(keep_after_sign_out, DEFAULT_PREFS.keep_after_sign_out),
-    }
-  } catch {
-    return DEFAULT_PREFS
-  }
-}
+export const parsePrefs = (raw: string | null): LogPrefs => jsonOr(raw, logPrefs, DEFAULT_PREFS)
 
 export const pruneOpts = (prefs: LogPrefs, now: number) => ({
   olderThan: now - prefs.days * DAY_MS,

@@ -1,6 +1,6 @@
 import type { View } from './view'
 import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { anything, arr, jsonOr, lit, obj, orElse } from './schema'
 
 // Home's local state per account: the places visited last ("Jump back in") and the tips and
 // notices the user dismissed. Stored as `{v: 1, recents, tips}`; anything unreadable gives the
@@ -86,28 +86,28 @@ const recentOf = (x: unknown): Recent | null => {
   return null
 }
 
+const homePrefs = obj({
+  v: lit(1),
+  recents: orElse(arr(anything), []),
+  tips: orElse(arr(anything), []),
+})
+
 export const parseHome = (raw: string | null): HomePrefs => {
-  try {
-    const data = jsonOr(raw, jsonObject, null)
-    if (typeof data !== 'object' || data === null) return EMPTY_HOME
-    const { v, recents, tips } = data as Record<string, unknown>
-    if (v !== 1) return EMPTY_HOME
-    const seen = new Set<string>()
-    const list: Recent[] = []
-    for (const x of Array.isArray(recents) ? recents : []) {
-      const r = recentOf(x)
-      if (!r || seen.has(recentKey(r))) continue
-      seen.add(recentKey(r))
-      list.push(r)
-      if (list.length >= RECENTS_MAX) break
-    }
-    const dismissed = Array.isArray(tips)
-      ? [...new Set(tips.filter((t): t is string => typeof t === 'string' && t.length <= 40))]
-      : []
-    return { v: 1, recents: list, tips: dismissed.slice(0, TIPS_MAX) }
-  } catch {
-    return EMPTY_HOME
+  const read = jsonOr(raw, homePrefs, null)
+  if (!read) return EMPTY_HOME
+  const seen = new Set<string>()
+  const list: Recent[] = []
+  for (const x of read.recents) {
+    const r = recentOf(x)
+    if (!r || seen.has(recentKey(r))) continue
+    seen.add(recentKey(r))
+    list.push(r)
+    if (list.length >= RECENTS_MAX) break
   }
+  const dismissed = [
+    ...new Set(read.tips.filter((t): t is string => typeof t === 'string' && t.length <= 40)),
+  ]
+  return { v: 1, recents: list, tips: dismissed.slice(0, TIPS_MAX) }
 }
 
 export const homeValue = (prefs: HomePrefs) => JSON.stringify(prefs)

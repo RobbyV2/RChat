@@ -7,7 +7,7 @@ import type { MotionPower } from '../platform/motion_power'
 import { BUILTIN_LABELS, BUILTIN_NAMES, isBuiltin, type BuiltinName } from './names'
 import { SLOT_IDS, isLook, type SlotId } from './slots'
 import { defineSetting } from '../settings'
-import { jsonObject, jsonOr } from '../schema'
+import { anything, bool, guarded, jsonOr, lit, obj, orElse } from '../schema'
 
 export const STYLES = ['subtle', 'lively', 'custom'] as const
 export type AnimStyle = (typeof STYLES)[number]
@@ -60,22 +60,20 @@ export const cleanChoices = (x: unknown): CustomChoices => {
   return Object.keys(out).length ? out : NO_CHOICES
 }
 
+const animPrefs = obj({
+  v: lit(1),
+  on: orElse(bool, ANIM_DEFAULT.on),
+  motion: orElse(guarded(isMotionChoice, 'a motion choice'), ANIM_DEFAULT.motion),
+  style: orElse(guarded(isStyle, 'a style'), ANIM_DEFAULT.style),
+  custom: anything.map(cleanChoices),
+  autoplayGifs: anything,
+})
+
 export const parseAnim = (raw: string | null): AnimPrefs => {
-  try {
-    const data = jsonOr(raw, jsonObject, null)
-    if (typeof data !== 'object' || data === null || Array.isArray(data)) return ANIM_DEFAULT
-    const { v, on, motion, style, custom, autoplayGifs } = data as Record<string, unknown>
-    if (v !== 1) return ANIM_DEFAULT
-    return {
-      on: typeof on === 'boolean' ? on : ANIM_DEFAULT.on,
-      motion: isMotionChoice(motion) ? motion : ANIM_DEFAULT.motion,
-      style: isStyle(style) ? style : ANIM_DEFAULT.style,
-      custom: cleanChoices(custom),
-      ...(autoplayGifs === false ? { autoplayGifs: false } : {}),
-    }
-  } catch {
-    return ANIM_DEFAULT
-  }
+  const read = jsonOr(raw, animPrefs, null)
+  if (!read) return ANIM_DEFAULT
+  const { on, motion, style, custom, autoplayGifs } = read
+  return { on, motion, style, custom, ...(autoplayGifs === false ? { autoplayGifs: false } : {}) }
 }
 
 const sorted = (c: CustomChoices) =>

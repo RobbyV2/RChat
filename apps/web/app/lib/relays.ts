@@ -1,7 +1,7 @@
 import { probeRelay, type IceCache } from './ice'
 import { device } from './platform'
 import { time } from './platform/time'
-import { jsonObject, jsonOr } from './schema'
+import { anything, bool, jsonOr, lit, obj, orElse } from './schema'
 
 // The user's own STUN and TURN relays, on top of what the instance offers, for P2P files and
 // P2P calls. They live on this device only (credentials included) and are never sent to the
@@ -160,21 +160,23 @@ const cleanList = <T>(xs: unknown, clean: (x: unknown) => T | null, key: (t: T) 
 
 // Stored per account: { v: 1, relays, allowed, ask, choice }. Anything unreadable falls back to
 // the defaults, field by field.
+const relayPrefs = obj({
+  v: lit(1),
+  relays: anything,
+  allowed: anything,
+  ask: orElse(bool, true),
+  choice: anything,
+})
+
 export const parseRelayPrefs = (raw: string | null): RelayPrefs => {
-  let v: unknown
-  try {
-    v = jsonOr(raw, jsonObject, null)
-  } catch {
-    return defaultRelays()
-  }
-  if (typeof v !== 'object' || v === null || (v as { v?: unknown }).v !== 1) return defaultRelays()
-  const { relays, allowed, ask, choice } = v as Record<string, unknown>
-  const list = cleanList(relays, relayOf, r => r.url).slice(0, RELAYS_MAX)
+  const read = jsonOr(raw, relayPrefs, null)
+  if (!read) return defaultRelays()
+  const list = cleanList(read.relays, relayOf, r => r.url).slice(0, RELAYS_MAX)
   return {
     relays: list,
-    allowed: cleanList(allowed, cleanHost, h => h).slice(0, ALLOWED_MAX),
-    ask: ask !== false,
-    choice: validChoice(choice, list) ? choice : AUTO,
+    allowed: cleanList(read.allowed, cleanHost, h => h).slice(0, ALLOWED_MAX),
+    ask: read.ask,
+    choice: validChoice(read.choice, list) ? read.choice : AUTO,
   }
 }
 

@@ -9,7 +9,9 @@ import {
   type InstanceConnection,
 } from '../instances'
 import { hostOf } from '../qualified'
-import { anything, jsonObject, jsonOr } from '../schema'
+import { anything, arr, bool, jsonOr, lit, obj } from '../schema'
+
+const onFlag = obj({ v: lit(1), on: bool })
 
 // Reconstruct origins which can produce the historical authority. WHATWG URL
 // canonicalizes IP spellings, case, credentials-free ports and IDNs. The old
@@ -73,14 +75,8 @@ function namespace(
   const enabled = (key: string) => {
     const raw = readLocal(key)
     if (raw === null) return false
-    try {
-      const value = jsonOr(raw, anything, null)
-      if (slot === null) return Array.isArray(value)
-      const flag = jsonOr(raw, jsonObject, null)
-      return flag?.v === 1 && flag.on === true
-    } catch {
-      return false
-    }
+    if (slot === null) return jsonOr(raw, arr(anything), null) !== null
+    return jsonOr(raw, onFlag, null)?.on === true
   }
   const own = enabled(legacyKey)
   const remote = enabled(legacyKey + '@' + conn.host)

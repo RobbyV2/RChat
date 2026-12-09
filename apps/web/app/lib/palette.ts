@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import type { LucideIcon } from 'lucide-react'
 import { fuzzy } from './fuzzy'
 import { defineSetting } from './settings'
-import { jsonObject, jsonOr } from './schema'
+import { fitting, guarded, int, jsonOr, lit, num, obj, orElse } from './schema'
 
 // The command palette registers its opener here; Home and the mobile headers offer it once it did.
 interface PaletteState {
@@ -212,26 +212,22 @@ const capUsage = (used: UsageMap): UsageMap => {
   return Object.fromEntries(entries.slice(0, USED_MAX))
 }
 
+const usage = obj({
+  n: int({ min: 1 }).map(n => Math.min(n, 1_000_000)),
+  at: num({ min: 0 }),
+})
+
+const palettePrefs = obj({
+  v: lit(1),
+  used: orElse(fitting(usage), {}),
+  index: orElse(guarded(isMode, 'an index mode'), 'off'),
+})
+
 export const parsePalette = (raw: string | null): PalettePrefs => {
-  try {
-    const data = jsonOr(raw, jsonObject, null)
-    if (typeof data !== 'object' || data === null || Array.isArray(data)) return EMPTY_PALETTE
-    const { v, used, index } = data as Record<string, unknown>
-    if (v !== 1) return EMPTY_PALETTE
-    const out: UsageMap = {}
-    if (typeof used === 'object' && used !== null && !Array.isArray(used)) {
-      for (const [id, u] of Object.entries(used)) {
-        if (typeof id !== 'string' || !id || id.length > 200) continue
-        const { n, at } = (u ?? {}) as Record<string, unknown>
-        if (!Number.isSafeInteger(n) || (n as number) < 1) continue
-        if (typeof at !== 'number' || !Number.isFinite(at) || at < 0) continue
-        out[id] = { n: Math.min(n as number, 1_000_000), at }
-      }
-    }
-    return { v: 1, used: capUsage(out), index: isMode(index) ? index : 'off' }
-  } catch {
-    return EMPTY_PALETTE
-  }
+  const read = jsonOr(raw, palettePrefs, null)
+  if (!read) return EMPTY_PALETTE
+  const used = Object.entries(read.used).filter(([id]) => id.length > 0 && id.length <= 200)
+  return { v: 1, used: capUsage(Object.fromEntries(used)), index: read.index }
 }
 
 export const paletteValue = (prefs: PalettePrefs) => JSON.stringify(prefs)
