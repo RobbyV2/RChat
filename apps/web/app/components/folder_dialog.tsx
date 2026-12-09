@@ -71,20 +71,30 @@ export function FolderColorField({
   )
 }
 
-function EditFolder({ folder, colorFirst }: { folder: Folder; colorFirst: boolean }) {
-  const closeDialog = useStore(s => s.closeDialog)
-  const renameFolder = useStore(s => s.renameFolder)
-  const setFolderColor = useStore(s => s.setFolderColor)
-  const fallback = useStore(s => (s.streamer ? 'Folder name' : folderLabel(s, folder, null)))
+// The form that names and colors a folder of either rail. `peer`: a folder of P2P servers.
+export function EditFolderDialog({
+  folder,
+  colorFirst,
+  placeholder,
+  peer = false,
+  onSave,
+  onClose,
+}: {
+  folder: Folder
+  colorFirst: boolean
+  placeholder: string
+  peer?: boolean
+  onSave: (name: string, color: string | null) => void
+  onClose: () => void
+}) {
   const [name, setName] = useState(folder.name ?? '')
   const [color, setColor] = useState(folder.color ?? null)
   const save = () => {
-    renameFolder(folder.id, name)
-    setFolderColor(folder.id, color)
-    closeDialog()
+    onSave(name, color)
+    onClose()
   }
   return (
-    <Dialog title="Edit folder" onClose={closeDialog}>
+    <Dialog title="Edit folder" onClose={onClose}>
       <Stack gap="xl">
         <Stack gap="lg">
           <Stack gap="xs">
@@ -96,7 +106,7 @@ function EditFolder({ folder, colorFirst }: { folder: Folder; colorFirst: boolea
               onKeyDown={e => {
                 if (enterKey(e)) save()
               }}
-              placeholder={fallback}
+              placeholder={placeholder}
               aria-label="Folder name"
               className={`${fieldCls} w-full`}
             />
@@ -104,10 +114,10 @@ function EditFolder({ folder, colorFirst }: { folder: Folder; colorFirst: boolea
               Shown when hovering the folder. Leave empty to list its servers.
             </p>
           </Stack>
-          <FolderColorField color={color} onColor={setColor} />
+          <FolderColorField color={color} onColor={setColor} tone={peer ? 'tertiary' : 'primary'} />
         </Stack>
         <Row gap="sm" justify="end">
-          <Button size="md" onClick={closeDialog}>
+          <Button size="md" onClick={onClose}>
             Cancel
           </Button>
           <Button variant="filled" size="md" onClick={save}>
@@ -116,6 +126,25 @@ function EditFolder({ folder, colorFirst }: { folder: Folder; colorFirst: boolea
         </Row>
       </Stack>
     </Dialog>
+  )
+}
+
+function EditFolder({ folder, colorFirst }: { folder: Folder; colorFirst: boolean }) {
+  const closeDialog = useStore(s => s.closeDialog)
+  const renameFolder = useStore(s => s.renameFolder)
+  const setFolderColor = useStore(s => s.setFolderColor)
+  const fallback = useStore(s => (s.streamer ? 'Folder name' : folderLabel(s, folder, null)))
+  return (
+    <EditFolderDialog
+      folder={folder}
+      colorFirst={colorFirst}
+      placeholder={fallback}
+      onClose={closeDialog}
+      onSave={(name, color) => {
+        renameFolder(folder.id, name)
+        setFolderColor(folder.id, color)
+      }}
+    />
   )
 }
 

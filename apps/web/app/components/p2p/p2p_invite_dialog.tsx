@@ -18,7 +18,8 @@ import { NEEDS_INVITER } from '../../lib/p2p/app'
 import { LINK_PREFIX } from '../../lib/p2p/server/types'
 import { displayName } from '../../lib/p2p/contacts'
 import { Dialog, FieldError, fieldCls } from '../ui'
-import { FolderColorField } from '../folder_dialog'
+import { EditFolderDialog } from '../folder_dialog'
+import type { Folder } from '../../lib/nav_layout'
 import { KeyAvatar, P2pBadge } from './p2p_badge'
 import { InviteSection } from '../invite_dialog'
 import { P2pRoom } from '../../lib/place/place'
@@ -332,43 +333,22 @@ function P2pFolderDialogBody({ id, colorFirst = false }: { id: string; colorFirs
   const identity = useP2pApp()!
   const { p2pRail, p2p } = identity
 
-  const folder = useP2p(s => s.layout.servers.find(e => typeof e !== 'string' && e.id === id))
-  const [name, setName] = useState(typeof folder === 'object' ? (folder.name ?? '') : '')
-  const [color, setColor] = useState(typeof folder === 'object' ? (folder.color ?? null) : null)
+  const folder = useP2p(s =>
+    s.layout.servers.find((e): e is Folder => typeof e !== 'string' && e.id === id)
+  )
   if (!folder) return null
-  const save = () => {
-    p2pRail.rename(id, name)
-    p2pRail.setFolderColor(id, color)
-    p2p.closeDialog()
-  }
   return (
-    <Dialog title="Edit folder" onClose={p2p.closeDialog} compact>
-      <Stack gap="xl">
-        <Stack gap="lg">
-          <input
-            autoFocus={!colorFirst}
-            value={name}
-            maxLength={50}
-            onChange={e => setName(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') save()
-            }}
-            placeholder="Folder name"
-            aria-label="Folder name"
-            className={`${fieldCls} w-full`}
-          />
-          <FolderColorField color={color} onColor={setColor} tone="tertiary" />
-        </Stack>
-        <Row gap="sm" justify="end">
-          <Button size="md" onClick={p2p.closeDialog}>
-            Cancel
-          </Button>
-          <Button variant="filled" size="md" onClick={save}>
-            Save
-          </Button>
-        </Row>
-      </Stack>
-    </Dialog>
+    <EditFolderDialog
+      peer
+      folder={folder}
+      colorFirst={colorFirst}
+      placeholder="Folder name"
+      onClose={p2p.closeDialog}
+      onSave={(name, color) => {
+        p2pRail.rename(id, name)
+        p2pRail.setFolderColor(id, color)
+      }}
+    />
   )
 }
 
