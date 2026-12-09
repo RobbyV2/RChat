@@ -30,7 +30,7 @@ import { answer, ASK_MAX, IdSet, parseRanges, Reconciler } from './reconcile'
 import { PURGE_PER_MIN } from './purge'
 import type { Clock, Session } from './session'
 import { malformed, readWith, unentitled, volume } from './strike'
-import { anything, arr, bool, guarded, int, obj } from '../schema'
+import { anything, arr, bool, guarded, int, obj, str } from '../schema'
 import { refusedFor, type Refused } from './refused'
 
 // The outcome of checking an event from a peer: stored next, or refused (`Refused`: a strike,
@@ -257,6 +257,8 @@ const eventIds = (max: number) => arr(guarded(isEventId, 'an event id'), { max }
 
 const typingFrame = obj({ on: bool, thread: guarded(isEventId, 'an event id').optional() })
 
+const checkpointAsk = obj({ at: int({ min: 0 }) })
+
 // The frames whose list lengths follow this node's limits.
 const listFrames = (limits: SyncLimits) => ({
   get: obj({ ids: eventIds(limits.getIds) }),
@@ -274,6 +276,7 @@ const listFrames = (limits: SyncLimits) => ({
     later: eventIds(limits.acksMax).optional(),
   }),
   lateAck: obj({ ids: eventIds(limits.acksMax).optional() }),
+  checkpoint: obj({ n: int({ min: 0 }), data: str({ max: limits.responseBytes }) }),
 })
 
 // What this version adds: 'hd', a digest of the lists in `heads` frames and changes against the
@@ -800,13 +803,16 @@ export class Sync {
   private onCpq(m: Message, s: Session) {
     const link = this.linkFor(s, m.room)
     if (!link) return
-    if (!Number.isSafeInteger(m.at) || (m.at as number) < 0) return s.strike(malformed('cpq'))
-    const c = this.deps.checkpoints?.chunk(link.room, m.at as number) ?? null
+    const read = readWith(checkpointAsk, m, 'cpq')
+    if ('unknown' in read) return
+    if ('strike' in read) return s.strike(malformed('cpq'))
+    const { at } = read.v
+    const c = this.deps.checkpoints?.chunk(link.room, at) ?? null
     if (c && ++link.cpServed > 2 * c.n) return s.strike(volume('cpq'))
     this.send(link, {
       t: this.t('cp'),
       room: link.room,
-      at: m.at,
+      at,
       n: c?.n ?? 0,
       data: c?.data ?? '',
     })
@@ -818,16 +824,13 @@ export class Sync {
     // An answer after we gave up on it is let go; one we never asked for is a strike.
     if (link.cpAt === null && link.cpAsked) return
     if (link.cpAt === null || m.at !== link.cpAt) return s.strike(unentitled('cp'))
-    const { n, data } = m
-    if (
-      !Number.isSafeInteger(n) ||
-      (n as number) < 0 ||
-      typeof data !== 'string' ||
-      data.length > this.limits.responseBytes
-    )
-      return s.strike(malformed('cp'))
+    const read = readWith(this.frames.checkpoint, m, 'cp')
+    if ('unknown' in read) return
+    if ('strike' in read) return s.strike(malformed('cp'))
+    const { n, data } = read.v
+    const at = link.cpAt
     link.cpAt = null
-    const next = this.deps.checkpoints?.take(link.room, link.ik, m.at, n as number, data) ?? null
+    const next = this.deps.checkpoints?.take(link.room, link.ik, at, n, data) ?? null
     if (next !== null && !link.closed) return this.askCp(link, next)
     this.cpDone(link)
   }
