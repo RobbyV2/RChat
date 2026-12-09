@@ -1,7 +1,7 @@
 'use client'
 
 import { Covered } from './covered'
-import { Button, IconButton, Chip, CardButton, TriButton } from './controls'
+import { Button, IconButton, Chip, CardButton, TriButton, TextField } from './controls'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Slash, X } from 'lucide-react'
 import {
@@ -284,13 +284,12 @@ export function RuleEditor({
             </Row>
           )}
           {items.length > 6 && (
-            <input
+            <TextField
               type="search"
               value={q}
               onChange={e => setQ(e.target.value)}
               placeholder="Search permissions"
-              aria-label="Search permissions"
-              className={`${fieldCls} w-full`}
+              label="Search permissions" labelShown={false}
             />
           )}
           {shown.map(g => (

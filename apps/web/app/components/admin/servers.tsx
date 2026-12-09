@@ -23,7 +23,7 @@ import {
 import { missing } from '../../lib/api_errors'
 import { errorText, useStore } from '../../lib/store'
 import { PageGroups, PageRow } from '../settings_page'
-import { Button, IconButton, ListRow } from '../controls'
+import { Button, IconButton, ListRow, TextField } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { FieldError, Sentinel, fieldCls } from '../ui'
 import { useControl } from './config_state'
@@ -300,14 +300,13 @@ function CreateServer({ onCreated }: { onCreated: () => void }) {
           />
         </Row>
         <Row gap="none">
-          <input
+          <TextField
             type="password"
             value={form.password}
             onChange={field('password')}
             placeholder="Password (optional)"
-            aria-label="Password (optional)"
+            label="Password (optional)" labelShown={false}
             autoComplete="new-password"
-            className={fieldCls}
           />
         </Row>
         <FieldError message={wrong} />

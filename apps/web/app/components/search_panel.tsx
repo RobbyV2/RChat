@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { CircleAlert, FileText, Hash, Search, X } from 'lucide-react'
 import { useMask } from '../lib/store'
 import { dayEndTs, dayStartTs, endOfList } from '../lib/search'
-import { Button, Chip } from './controls'
+import { Button, Chip, TextField } from './controls'
 import { Inset, Row, Stack, Surface } from './layout'
 import { fieldCls, Masked, PanelHeader, Sentinel, smallFieldCls, useEscape } from './ui'
 import { MessageListSkeleton } from './skeletons'
@@ -242,15 +242,14 @@ export function SearchView({
         onClose={onClose}
       />
       <Surface pad="md" gap="sm" tone="plain" radius="none" border="bottom" place="shrink-0">
-        <input
+        <TextField
           ref={inputRef}
           value={q}
           onChange={e => setQ(e.target.value)}
           data-message-search
-          aria-label="Search messages"
+          label="Search messages" labelShown={false}
           placeholder="Search messages"
           autoFocus
-          className={fieldCls}
         />
         {chips.length > 0 && (
           <Row gap="xs" wrap>

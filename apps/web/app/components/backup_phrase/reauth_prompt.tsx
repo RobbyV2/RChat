@@ -1,6 +1,6 @@
 'use client'
 import { ask, asked, known, sendTo } from '../../lib/asks'
-import { Button } from '../controls'
+import { Button, TextField } from '../controls'
 import { Loaded, useAccountRequest } from '../loaded'
 import { statusOf } from '../../lib/api_errors'
 import {
@@ -103,12 +103,11 @@ export function ReAuthPrompt({
       <legend>Confirm your identity</legend>
       {ways.includes('password') && !me.password_temporary && me.has_password !== false && (
         <>
-          <input
+          <TextField
             type="password"
-            aria-label={wordPassword ? 'Current 7 words' : 'Current password'}
+            label={wordPassword ? 'Current 7 words' : 'Current password'} labelShown={false}
             placeholder={wordPassword ? 'Current 7 words in order' : 'Current password'}
             autoComplete="current-password"
-            className={fieldCls}
             value={password}
             onChange={e => setPassword(e.target.value)}
           />

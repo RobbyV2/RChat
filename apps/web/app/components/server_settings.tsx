@@ -54,7 +54,7 @@ import { LabelText } from './instance_badge'
 import { ServerSettingsPage } from './server_settings_page'
 import { HostedServer } from '../lib/place/place'
 import { type ServerSettingsSection } from '../lib/server_settings_sections'
-import { Button, CheckRow, RadioRow } from './controls'
+import { Button, CheckRow, RadioRow, TextField } from './controls'
 import { ops } from '../lib/api/gen'
 
 function LockedNote() {
@@ -363,13 +363,12 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
         {request.reason && (
           <Stack as="label" gap="2xs">
             <span className="text-sm text-on-surface-variant">Reason</span>
-            <input
+            <TextField
               value={reason}
               onChange={e => setReason(e.target.value)}
               maxLength={REASON_MAX}
               placeholder="Optional"
-              aria-label="Reason"
-              className={`${fieldCls} w-full`}
+              label="Reason" labelShown={false}
             />
           </Stack>
         )}

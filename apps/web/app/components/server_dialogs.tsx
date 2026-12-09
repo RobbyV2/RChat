@@ -27,7 +27,7 @@ import type { ServerMatch } from '../lib/types'
 import { enterKey } from '../lib/keys'
 import { JOIN_NOTE, runJoinStep, type JoinStep } from '../lib/join_flow'
 import { SHORT_PASSWORD, tooShort } from '../lib/passwords'
-import { Button, ListRow, Tab } from './controls'
+import { Button, ListRow, Tab, TextField } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Dialog, fieldCls, FieldError, smallFieldCls } from './ui'
 import { ServerGlyph } from './server_rail'
@@ -315,7 +315,7 @@ function AddServerDialog({
             )}
           </Stack>
           {(creating || step === 'password') && (
-            <input
+            <TextField
               autoFocus={step === 'password'}
               type="password"
               value={password}
@@ -324,8 +324,7 @@ function AddServerDialog({
                 if (enterKey(e)) void submit()
               }}
               placeholder={creating ? 'password (optional)' : 'password'}
-              aria-label={creating ? 'Password (optional)' : 'Server password'}
-              className={`w-full ${fieldCls}`}
+              label={creating ? 'Password (optional)' : 'Server password'} labelShown={false}
             />
           )}
           {joining && <p className="text-xs text-on-surface-variant">{JOIN_NOTE}</p>}

@@ -44,7 +44,7 @@ import {
 import { useStore } from '../lib/store'
 import type { Message, Poll, PollVoter } from '../lib/types'
 import { EmojiPicker } from './emoji_picker'
-import { Button, IconButton, LinkButton, Tab, Chip, PollChoice } from './controls'
+import { Button, IconButton, LinkButton, Tab, Chip, PollChoice, TextField } from './controls'
 import { useRadioKeys } from './choice_keys'
 import { Dialog, fieldCls, FieldError, Masked, Sentinel } from './ui'
 import { ShownAvatar, ShownName, useViewServer } from './shown_user'
@@ -400,7 +400,7 @@ function AddOption({ add, onDone }: { add: PollOps['add']; onDone: () => void })
           {...(emoji ? { glyph: emoji } : { icon: Smile })}
           label={emoji ? 'Change emoji' : 'Add an emoji'}
         />
-        <input
+        <TextField
           autoFocus
           value={text}
           maxLength={POLL_OPTION_MAX}
@@ -413,8 +413,7 @@ function AddOption({ add, onDone }: { add: PollOps['add']; onDone: () => void })
             if (e.key === 'Escape') onDone()
           }}
           placeholder="New option"
-          aria-label="New option"
-          className={fieldCls}
+          label="New option" labelShown={false}
         />
         <Button onClick={() => void submit()} disabled={!text.trim() || busy}>
           Add

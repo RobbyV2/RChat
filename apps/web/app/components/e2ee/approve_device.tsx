@@ -4,7 +4,7 @@ import { useStore } from '../../lib/client/react'
 import { parseApproveQr, type ApproveQr, type Checked } from '../../lib/e2ee/devices'
 import { errorText } from '../../lib/slices/ctx'
 import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
-import { Button, CheckRow, RadioRow } from '../controls'
+import { Button, CheckRow, RadioRow, TextField } from '../controls'
 import { Row, Stack } from '../layout'
 import { QrScan } from '../p2p/qr_scan'
 import { QrCode } from '../share_controls'
@@ -159,10 +159,9 @@ function Scan({ onClose }: { onClose: () => void }) {
             </p>
             <QrScan label="Scan the new device's code" onCode={text => void read(text)} />
             <Stack as="form" gap="sm" onSubmit={e => (e.preventDefault(), void read(pasted))}>
-              <input
-                aria-label="Approval code"
+              <TextField
+                label="Approval code" labelShown={false}
                 placeholder="rchat-approve:..."
-                className={fieldCls}
                 value={pasted}
                 onChange={e => setPasted(e.target.value)}
               />
@@ -308,9 +307,8 @@ function Rename({ id, label, onClose }: { id: string; label: string | null; onCl
   return (
     <Dialog title="Rename device" onClose={onClose} layer="confirm">
       <Stack as="form" gap="md" onSubmit={e => (e.preventDefault(), void save())}>
-        <input
-          aria-label="Device name"
-          className={fieldCls}
+        <TextField
+          label="Device name" labelShown={false}
           maxLength={64}
           value={text}
           onChange={e => setText(e.target.value)}

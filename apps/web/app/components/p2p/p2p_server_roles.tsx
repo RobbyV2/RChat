@@ -5,7 +5,7 @@ import { PickRows } from '../member_search'
 import { RoleChip } from '../role_chip'
 import { PersonalNote } from '../personal_note'
 import { Covered } from '../covered'
-import { Button } from '../controls'
+import { Button, TextField } from '../controls'
 import { Name, useNameLabels } from '../name'
 import { p2pName, type NameLabeller, labelWith, unnamed } from '../../lib/names'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -273,15 +273,14 @@ function MemberPickerBody({
   const { items, more } = page(found, shown)
   return (
     <Stack data-p2p-member-picker gap="2xs">
-      <input
+      <TextField
         value={q}
         onChange={e => {
           setQ(e.target.value)
           setShown(PAGE)
         }}
         placeholder="Search members"
-        aria-label="Search members"
-        className={fieldCls}
+        label="Search members" labelShown={false}
       />
       <div className="max-h-48 overflow-y-auto rounded-lg bg-surface-container">
         <PickRows

@@ -2,6 +2,7 @@
 import type { Local } from '../lib/p2p/limits'
 import { passProblem, passStrength, SLOW_KDF } from '../lib/p2p/transfer'
 import { FieldError, fieldCls } from './ui'
+import { TextField } from './controls'
 
 // A new passphrase typed twice, with how strong it looks and what is wrong with it: for every
 // file sealed under a passphrase.
@@ -32,23 +33,21 @@ export function PassphrasePair({
   const problem = value.again ? passProblem(value.pass, value.again, limits) : null
   return (
     <>
-      <input
+      <TextField
         type="password"
         autoComplete="new-password"
         value={value.pass}
         onChange={e => onChange({ ...value, pass: e.target.value })}
         placeholder={`Passphrase (at least ${limits.passMin} characters)`}
-        aria-label="Passphrase"
-        className={fieldCls}
+        label="Passphrase" labelShown={false}
       />
-      <input
+      <TextField
         type="password"
         autoComplete="new-password"
         value={value.again}
         onChange={e => onChange({ ...value, again: e.target.value })}
         placeholder="Passphrase again"
-        aria-label="Passphrase again"
-        className={fieldCls}
+        label="Passphrase again" labelShown={false}
       />
       {value.pass && (
         <p data-strength={strength.score} className={`text-xs ${strengthCls[strength.score]}`}>

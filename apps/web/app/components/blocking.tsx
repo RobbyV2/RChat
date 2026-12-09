@@ -11,7 +11,7 @@ import { dayLines } from '../lib/date_dividers'
 import type { Message } from '../lib/types'
 import { UserAvatar } from './user_avatar'
 import { DateDivider } from './date_divider'
-import { Button, LinkButton } from './controls'
+import { Button, LinkButton, TextField } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { fieldCls, FieldError, Sentinel } from './ui'
 import { time } from '../lib/platform/time'
@@ -201,19 +201,18 @@ function BlockByName() {
       }}
     >
       <Row gap="sm" align="stretch">
-        <input
+        <TextField
           value={name}
           onChange={e => {
             setName(e.target.value)
             setError(null)
           }}
           placeholder="Username"
-          aria-label="Username to block"
+          label="Username to block" labelShown={false}
           aria-invalid={error !== null}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          className={fieldCls}
         />
         <Button type="submit" variant="filled" size="md" disabled={!name.trim() || busy}>
           Block
@@ -242,12 +241,11 @@ export function BlockedUsersSection() {
         not told.
       </p>
       <BlockByName />
-      <input
+      <TextField
         value={q}
         onChange={e => setQ(e.target.value)}
         placeholder="Search blocked users"
-        aria-label="Search blocked users"
-        className={fieldCls}
+        label="Search blocked users" labelShown={false}
       />
       <Stack gap="2xs">
         {page.list.map(({ user }) => (

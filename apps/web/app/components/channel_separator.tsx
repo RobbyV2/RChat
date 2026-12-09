@@ -13,7 +13,7 @@ import { enterKey } from '../lib/keys'
 import type { CategoryStyle, SeparatorStyle } from '../lib/types'
 import { longPress } from './context_menu'
 import type { DragSpec } from './drag'
-import { Button } from './controls'
+import { Button, TextField } from './controls'
 import { Stack, Surface } from './layout'
 import { Chips, Dialog, FieldError, Masked, fieldCls, DialogActions } from './ui'
 
@@ -105,7 +105,7 @@ export function SeparatorForm({
     <Dialog title={editing ? 'Edit separator' : 'Create separator'} onClose={onClose}>
       <Stack gap="lg">
         <Stack gap="md">
-          <input
+          <TextField
             autoFocus
             value={label}
             onChange={e => setLabel(e.target.value)}
@@ -113,9 +113,8 @@ export function SeparatorForm({
               if (enterKey(e)) save()
             }}
             placeholder="Label (optional)"
-            aria-label="Separator label"
+            label="Separator label" labelShown={false}
             aria-invalid={clean === null}
-            className={`${fieldCls} w-full`}
           />
           <FieldError
             message={clean === null ? `At most ${SEPARATOR_LABEL_MAX} characters, one line.` : null}

@@ -35,7 +35,7 @@ import type { CreatePollTarget, PeerPollTarget } from '../lib/place/composer'
 import { DM_POLL_PRIVACY, PEER_POLL_PRIVACY } from '../lib/p2p/polls'
 import { errorText } from '../lib/slices/ctx'
 import { EmojiPicker } from './emoji_picker'
-import { Button, IconButton, CheckRow } from './controls'
+import { Button, IconButton, CheckRow, TextField } from './controls'
 import { Row, Stack } from './layout'
 import { SendLaterDialog } from './scheduled'
 import { Chips, Dialog, FieldError, fieldCls, smallFieldCls, DialogActions } from './ui'
@@ -235,7 +235,7 @@ function PollForm({
                     }
                     tooltip={o.emoji ? 'Remove emoji' : 'Add an emoji'}
                   />
-                  <input
+                  <TextField
                     value={o.text}
                     maxLength={POLL_OPTION_MAX}
                     onChange={e => setOption(i, { text: e.target.value })}
@@ -250,8 +250,7 @@ function PollForm({
                       }
                     }}
                     placeholder={`Option ${i + 1}`}
-                    aria-label={`Option ${i + 1}`}
-                    className={fieldCls}
+                    label={`Option ${i + 1}`} labelShown={false}
                   />
                   <IconButton
                     icon={Trash2}

@@ -75,7 +75,7 @@ import { RowTyping } from './typing_indicator'
 import { ServerGlyph } from './server_rail'
 import StatusClock from './status_clock'
 import { UserAvatar } from './user_avatar'
-import { Button, IconButton, ListRow, Chip, LinkButton, CardButton, MediaButton } from './controls'
+import { Button, IconButton, ListRow, Chip, LinkButton, CardButton, MediaButton, TextField } from './controls'
 import { Masked, fieldCls } from './ui'
 import { RowsSkeleton } from './skeletons'
 import { Row, Stack, Surface, Inset, Grid } from './layout'
@@ -478,9 +478,9 @@ function QuickActions({
             submit()
           }}
         >
-          <input
+          <TextField
             autoFocus
-            aria-label="Username"
+            label="Username" labelShown={false}
             value={name}
             onChange={e => {
               setName(e.target.value)
@@ -494,7 +494,6 @@ function QuickActions({
               }
             }}
             placeholder="username or username@host"
-            className={fieldCls}
           />
           <Button type="submit" variant="filled" size="md" disabled={!name.trim()}>
             Message

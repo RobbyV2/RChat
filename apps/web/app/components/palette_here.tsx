@@ -14,7 +14,7 @@ import { useLive } from '../lib/place/react'
 import { charCount } from '../lib/rules'
 import { errorText } from '../lib/slices/ctx'
 import { clock } from '../lib/slowmode'
-import { Button, IconButton, SwitchRow } from './controls'
+import { Button, IconButton, SwitchRow, TextField } from './controls'
 import { Inset, Row, Stack } from './layout'
 import { InlinePlaceLink, PlaceLinkScope } from './place_links'
 import { CopyButton } from './share_code'
@@ -133,10 +133,9 @@ export function PaletteHere({ request }: { request: HereRequest }) {
           <>
             {result.share && !unavailable && (
               <Row gap="sm">
-                <input
+                <TextField
                   readOnly
-                  aria-label="Invite link"
-                  className={fieldCls}
+                  label="Invite link" labelShown={false}
                   value={result.share}
                 />
                 <CopyButton label="Copy invite link" text={result.share} />

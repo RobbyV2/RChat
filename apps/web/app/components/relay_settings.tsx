@@ -19,7 +19,7 @@ import {
   type RelayPrefs,
 } from '../lib/relays'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { Button, IconButton } from './controls'
+import { Button, IconButton, TextField } from './controls'
 import { Inset, Row, Stack, Surface } from './layout'
 import { CloseButton, FieldError, TopDialog, fieldCls, sectionCls } from './ui'
 import { notAName } from '../lib/names'
@@ -96,39 +96,36 @@ function AddRelay({ prefs }: { prefs: RelayPrefs }) {
   }
   return (
     <Stack as="form" onSubmit={submit} gap="sm">
-      <input
+      <TextField
         value={url}
         onChange={e => {
           setUrl(e.target.value)
           setError(null)
         }}
         placeholder="Address (stun:, turn: or turns:)"
-        aria-label="Relay address"
+        label="Relay address" labelShown={false}
         aria-describedby={error ? errorId : undefined}
         autoComplete="off"
         spellCheck={false}
         disabled={full}
-        className={fieldCls}
       />
       <Row gap="sm" align="stretch" wrap>
-        <input
+        <TextField
           value={username}
           onChange={e => setUsername(e.target.value)}
           placeholder="Username (optional)"
-          aria-label="Relay username"
+          label="Relay username" labelShown={false}
           autoComplete="off"
           disabled={full}
-          className={fieldCls}
         />
-        <input
+        <TextField
           type="password"
           value={credential}
           onChange={e => setCredential(e.target.value)}
           placeholder="Password (optional)"
-          aria-label="Relay password"
+          label="Relay password" labelShown={false}
           autoComplete="new-password"
           disabled={full}
-          className={fieldCls}
         />
       </Row>
       <FieldError id={errorId} message={error} />

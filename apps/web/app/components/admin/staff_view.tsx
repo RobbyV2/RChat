@@ -8,6 +8,7 @@ import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
 import { SignInLinks } from '../sso/sign_in_methods'
 import { Row, Stack } from '../layout'
 import { Dialog, fieldCls } from '../ui'
+import { TextField } from '../controls'
 
 // Asks the site admin to confirm before a channel their own membership does not open is shown.
 export default function StaffViewPrompt() {
@@ -35,13 +36,12 @@ function Confirm({ channel }: { channel: number }) {
           open it for {STAFF_VIEW_MINUTES} minutes. This is added to the audit log.
         </p>
         <Row gap="none">
-          <input
+          <TextField
             value={reason}
             onChange={e => setReason(e.target.value)}
             maxLength={STAFF_REASON_MAX}
             placeholder="Reason (optional)"
-            aria-label="Reason"
-            className={fieldCls}
+            label="Reason" labelShown={false}
           />
         </Row>
         <SignInLinks>

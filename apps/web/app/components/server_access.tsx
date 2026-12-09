@@ -64,7 +64,7 @@ import type {
 } from '../lib/types'
 import { WITH_OPTION, keepGuestsChoices } from './server_settings'
 import { GuestChatSwitch, GuestVoiceSwitch } from './guest_switches'
-import { Button, IconButton, RadioRow } from './controls'
+import { Button, IconButton, RadioRow, TextField } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
 import { Chips, Dialog, FieldError, fieldCls, sectionCls, DialogActions } from './ui'
 import { time } from '../lib/platform/time'
@@ -269,7 +269,7 @@ function PermanentPassword({
           })
         }}
       >
-        <input
+        <TextField
           type="password"
           value={password}
           onChange={e => {
@@ -277,9 +277,8 @@ function PermanentPassword({
             setDone(null)
           }}
           autoComplete="new-password"
-          aria-label="Permanent password"
+          label="Permanent password" labelShown={false}
           placeholder={has ? 'New password (blank removes it)' : 'Set a permanent password'}
-          className={fieldCls}
         />
         <Button type="submit" variant="filled" size="md" disabled={!password.trim() && !has}>
           {password.trim() ? (has ? 'Change' : 'Set') : has ? 'Remove' : 'Set'}
@@ -474,14 +473,13 @@ function NewPasswordDialog({
             </select>
           </Stack>
           {expiry === 'custom' && (
-            <input
+            <TextField
               type="datetime-local"
               value={expiryAt}
               min={toLocalInput(nowMs + 60_000)}
               max={toLocalInput(nowMs + EXPIRY_MAX * 1000)}
               onChange={e => setExpiryAt(e.target.value)}
-              aria-label="Expiry date and time"
-              className={`${fieldCls} w-full`}
+              label="Expiry date and time" labelShown={false}
             />
           )}
           <Stack as="label" gap="2xs">
@@ -501,13 +499,12 @@ function NewPasswordDialog({
             </select>
           </Stack>
           {uses === 'custom' && (
-            <input
+            <TextField
               inputMode="numeric"
               value={usesRaw}
               onChange={e => setUsesRaw(e.target.value)}
-              aria-label="Number of uses"
+              label="Number of uses" labelShown={false}
               placeholder="1 to 10000"
-              className={`${fieldCls} w-full`}
             />
           )}
           <p className="text-xs text-on-surface-variant">
@@ -840,9 +837,8 @@ export function CustomCodeField({
         Custom code
         <Row gap="xs">
           <span>/i/</span>
-          <input
-            aria-label="Custom code"
-            className={fieldCls}
+          <TextField
+            label="Custom code" labelShown={false}
             value={text}
             onChange={e => {
               setText(e.target.value)
@@ -950,7 +946,7 @@ function StandingLink({
   }
   return (
     <Stack gap="xs">
-      {link && <input readOnly value={link} aria-label="Invite link" className={fieldCls} />}
+      {link && <TextField readOnly value={link} label="Invite link" labelShown={false} />}
       <Row gap="sm" wrap>
         {link && (
           <Button onClick={() => void copyText(link).then(setCopied)}>
@@ -1008,14 +1004,13 @@ function InviteLinkField({ server, hasPassword }: { server: string; hasPassword:
           </Button>
         </Row>
         {hasPassword && (
-          <input
+          <TextField
             type="password"
             value={password}
             onChange={e => setPassword(e.target.value)}
             placeholder="Server password (optional)"
             autoComplete="off"
-            aria-label="Include the server password in the link"
-            className={`${fieldCls} w-full`}
+            label="Include the server password in the link" labelShown={false}
           />
         )}
         <p className="text-xs text-on-surface-variant">

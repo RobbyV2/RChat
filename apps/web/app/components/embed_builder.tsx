@@ -26,7 +26,7 @@ import { useClock } from '../lib/client/react'
 import { labelWith, notAName } from '../lib/names'
 import type { RichEmbed } from '../lib/types'
 import { ColorField } from './color_field'
-import { Button, IconButton, CheckRow } from './controls'
+import { Button, IconButton, CheckRow, TextField } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Dialog, FieldError, fieldCls } from './ui'
 
@@ -105,13 +105,12 @@ function FieldRows({
       <span className="text-sm text-on-surface">Fields</span>
       {fields.map((f, i) => (
         <Surface key={i} pad="sm" tone="plain" border gap="xs" data-embed-field={i}>
-          <input
+          <TextField
             value={f.name}
             maxLength={FIELD_NAME_MAX * 2}
-            aria-label={`Field ${i + 1} name`}
+            label={`Field ${i + 1} name`} labelShown={false}
             placeholder="Name"
             onChange={e => set(i, { name: e.target.value })}
-            className={fieldCls}
           />
           <textarea
             value={f.value}

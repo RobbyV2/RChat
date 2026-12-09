@@ -1,6 +1,6 @@
 'use client'
 
-import { SwitchRow } from './controls'
+import { SwitchRow, TextField } from './controls'
 import { useState } from 'react'
 import { groupItems, matchItems, type PermItem } from '../lib/perm_source'
 import { hasBit } from '../lib/perms'
@@ -28,13 +28,12 @@ export function PermGroups({
   return (
     <Stack data-perm-groups gap="sm">
       {items.length > 8 && (
-        <input
+        <TextField
           type="search"
           value={q}
           onChange={e => setQ(e.target.value)}
           placeholder="Search permissions"
-          aria-label="Search permissions"
-          className={`${fieldCls} w-full`}
+          label="Search permissions" labelShown={false}
         />
       )}
       {groups.map(g => (

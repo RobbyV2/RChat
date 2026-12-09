@@ -85,7 +85,7 @@ import { InstanceDetails, useInstanceLabel } from './instance_badge'
 import { UserAvatar } from './user_avatar'
 import { AnimationsSetting } from './animations_setting'
 import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
-import { Button, ButtonLink, LinkButton, CheckRow } from './controls'
+import { Button, ButtonLink, LinkButton, CheckRow, TextField } from './controls'
 import Link from 'next/link'
 import { Row, Stack, Surface, Grid, Lift } from './layout'
 import { AVATAR_MODE_CHOICES, AVATAR_MODE_NOTES } from '../lib/avatar_setting'
@@ -630,14 +630,13 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
             selected={currentWords}
             onSelected={edit(setCurrentWords)}
           >
-            <input
+            <TextField
               type="password"
               value={current}
               onChange={e => edit(setCurrent)(e.target.value)}
               autoComplete="current-password"
               placeholder="Current password"
-              aria-label="Current password"
-              className={fieldCls}
+              label="Current password" labelShown={false}
             />
           </SecretField>
         )}
@@ -649,23 +648,21 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
           selected={newWords}
           onSelected={edit(setNewWords)}
         >
-          <input
+          <TextField
             type="password"
             value={next}
             onChange={e => edit(setNext)(e.target.value)}
             autoComplete="new-password"
             placeholder="New password"
-            aria-label="New password"
-            className={fieldCls}
+            label="New password" labelShown={false}
           />
-          <input
+          <TextField
             type="password"
             value={confirm}
             onChange={e => edit(setConfirm)(e.target.value)}
             autoComplete="new-password"
             placeholder="Confirm new password"
-            aria-label="Confirm new password"
-            className={fieldCls}
+            label="Confirm new password" labelShown={false}
           />
         </SecretField>
         <Stack gap="md">

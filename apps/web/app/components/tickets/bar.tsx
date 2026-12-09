@@ -9,7 +9,7 @@ import { ticketNumber, tickets, type TicketHere, type TicketsAt } from '../../li
 import { time } from '../../lib/platform/time'
 import { whenText } from '../../lib/scheduled'
 import { errorText } from '../../lib/store'
-import { Button, IconButton, ListRow } from '../controls'
+import { Button, IconButton, ListRow, TextField } from '../controls'
 import { Inset, Row, Stack, Surface } from '../layout'
 import { Loaded, useRefreshWhen, useSource } from '../loaded'
 import { Name } from '../name'
@@ -48,7 +48,7 @@ function AskDialog({
   return (
     <Dialog title={a.title} onClose={onClose}>
       <Stack gap="xl">
-        <input
+        <TextField
           autoFocus
           value={text}
           maxLength={200}
@@ -57,8 +57,7 @@ function AskDialog({
             if (enterKey(e)) go()
           }}
           placeholder={a.optional ? `${a.field} (optional)` : a.field}
-          aria-label={a.field}
-          className={`${fieldCls} w-full`}
+          label={a.field} labelShown={false}
         />
         <DialogActions onCancel={onClose} size="md">
           <Button variant="filled" size="md" onClick={go} disabled={!ready}>

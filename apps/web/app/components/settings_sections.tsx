@@ -6,7 +6,7 @@ import { useLive } from '../lib/place/react'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import { joining } from '../lib/place/joining'
 import { copyText } from '../lib/clipboard'
-import { Button } from './controls'
+import { Button, TextField } from './controls'
 import { fieldCls } from './ui'
 import { BanList } from './ban_list'
 import { RolesSection } from './roles_section'
@@ -60,7 +60,7 @@ function RoomLink({
         <>
           <label>
             Server link
-            <input aria-label="Server link" className={fieldCls} readOnly value={view.link} />
+            <TextField label="Server link" labelShown={false} readOnly value={view.link} />
           </label>
           <Button
             onClick={() => {
@@ -73,7 +73,7 @@ function RoomLink({
       )}
       <label>
         Custom code
-        <input aria-label="Custom code" className={fieldCls} disabled />
+        <TextField label="Custom code" labelShown={false} disabled />
       </label>
       <p className="text-xs text-on-surface-variant">Custom codes need a hosted server.</p>
     </Stack>

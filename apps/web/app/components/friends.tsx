@@ -61,7 +61,7 @@ import { UserAvatar } from './user_avatar'
 import { longPress } from './context_menu'
 import { ProfileButton } from './profile_card'
 import { PingBadge } from './ping_badge'
-import { Button, IconButton, ListRow, Chip, Tab, LinkButton, SideRow } from './controls'
+import { Button, IconButton, ListRow, Chip, Tab, LinkButton, SideRow, TextField } from './controls'
 import { Dialog, fieldCls, FieldError, PanelHeader, Sentinel, useEscape, smallFieldCls } from './ui'
 import { Choice } from './settings_fields'
 import { RowsSkeleton } from './skeletons'
@@ -443,7 +443,7 @@ export function AddFriendBox({
         Add friends by username. Separate several names with spaces.
       </p>
       <Row gap="sm" align="stretch">
-        <input
+        <TextField
           autoFocus={autoFocus}
           value={text}
           onChange={e => {
@@ -452,11 +452,10 @@ export function AddFriendBox({
             setUnknown('')
           }}
           placeholder="Username"
-          aria-label="Usernames to add"
+          label="Usernames to add" labelShown={false}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          className={fieldCls}
         />
         <Button type="submit" variant="filled" size="md" disabled={!text.trim() || !account}>
           Next

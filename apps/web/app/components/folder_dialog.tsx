@@ -7,7 +7,7 @@ import { FOLDER_BASE, FOLDER_PRESETS, folderStyle } from '../lib/folder_colors'
 import { FOLDER_NAME_MAX, type Folder } from '../lib/nav_layout'
 import { enterKey } from '../lib/keys'
 import { ColorField } from './color_field'
-import { Button } from './controls'
+import { Button, TextField } from './controls'
 import { Grid, Row, Stack } from './layout'
 import { Dialog, fieldCls, DialogActions } from './ui'
 
@@ -98,7 +98,7 @@ export function EditFolderDialog({
       <Stack gap="xl">
         <Stack gap="lg">
           <Stack gap="xs">
-            <input
+            <TextField
               autoFocus={!colorFirst}
               value={name}
               maxLength={FOLDER_NAME_MAX}
@@ -107,8 +107,8 @@ export function EditFolderDialog({
                 if (enterKey(e)) save()
               }}
               placeholder={placeholder}
-              aria-label="Folder name"
-              className={`${fieldCls} w-full`}
+              label="Folder name"
+              labelShown={false}
             />
             <p className="text-xs text-on-surface-variant">
               Shown when hovering the folder. Leave empty to list its servers.

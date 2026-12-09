@@ -7,7 +7,7 @@ import { CUSTOM, SLOWMODE_PRESETS, customSeconds, isPreset, slowLabel } from '..
 import { restrictionItems, type RestrictKey } from '../lib/channel_access'
 import { hasBit } from '../lib/perms'
 import { ROW_INSET, type Space } from '../lib/layout'
-import { Button, SwitchRow, CheckRow } from './controls'
+import { Button, SwitchRow, CheckRow, TextField } from './controls'
 import { Inset, Row, RowText, Stack } from './layout'
 import { Chips, colorSwatchCls, fieldCls, smallFieldCls } from './ui'
 import { type Said } from '../lib/names'
@@ -288,13 +288,12 @@ export function RoleCreateForm({
         onChange={e => setColor(e.target.value)}
         className={colorSwatchCls}
       />
-      <input
+      <TextField
         value={name}
         maxLength={maxLength}
         onChange={e => setName(e.target.value)}
         placeholder="New role"
-        aria-label="New role name"
-        className={fieldCls}
+        label="New role name" labelShown={false}
       />
       <Button type="submit">Add</Button>
     </Row>
