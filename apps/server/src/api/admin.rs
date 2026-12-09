@@ -1938,10 +1938,11 @@ pub(crate) async fn ban_in(
 /// purge removes of the P2P data the instance holds when this starts it.
 async fn hide_user(
     state: &AppState,
-    admin: &str,
+    admin: &SiteAdmin,
     key: &str,
     kind: PurgeKind,
 ) -> Result<(), ApiError> {
+    let admin = admin.user().username.as_str();
     let mut tx = state.db.begin().await?;
     let hidden = hide_user_in(&mut tx, key, kind, state.clock.unix()).await?;
     if hidden.starts_purge() {
@@ -2375,13 +2376,13 @@ pub(crate) async fn ban_user(
     Authed(user): Authed,
     Json(req): Json<BanReq>,
 ) -> Result<Json<OkResp>, ApiError> {
-    let user = SiteAdmin::of(user)?.into_user();
+    let admin = SiteAdmin::of(user)?;
     let BanReq { username } = req;
     let key = username.to_lowercase();
-    if key == user.username {
+    if key == admin.user().username {
         return Err(ApiError::invalid(BAN_SELF, "username"));
     }
-    hide_user(&state, &user.username, &key, PurgeKind::Ban).await?;
+    hide_user(&state, &admin, &key, PurgeKind::Ban).await?;
     Ok(ok())
 }
 
@@ -2424,12 +2425,12 @@ pub(crate) async fn delete_user(
     Authed(user): Authed,
     Path(username): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    let user = SiteAdmin::of(user)?.into_user();
+    let admin = SiteAdmin::of(user)?;
     let key = username.to_lowercase();
-    if key == user.username {
+    if key == admin.user().username {
         return Err(ApiError::invalid("Cannot delete yourself", "username"));
     }
-    hide_user(&state, &user.username, &key, PurgeKind::User).await?;
+    hide_user(&state, &admin, &key, PurgeKind::User).await?;
     Ok(ok())
 }
 
