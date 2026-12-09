@@ -1292,7 +1292,7 @@ pub(crate) async fn list_reports(
     Query(q): Query<reports::ReportQuery>,
 ) -> Result<Paged<reports::ReportRow>, ApiError> {
     let db = &state.read();
-    let scope = reports::admin_scope(db, &user, &which).await?;
+    let scope = reports::admin_scope(db, &SiteAdmin::of(user.clone())?, &which).await?;
     reports::list_in(db, &scope, &q).await
 }
 
@@ -1307,7 +1307,7 @@ pub(crate) async fn report_groups(
     Query(q): Query<reports::ReportQuery>,
 ) -> Result<Paged<reports::ReportGroup>, ApiError> {
     let db = &state.read();
-    let scope = reports::admin_scope(db, &user, &which).await?;
+    let scope = reports::admin_scope(db, &SiteAdmin::of(user.clone())?, &which).await?;
     reports::groups_in(db, &scope, &q).await
 }
 
@@ -1321,7 +1321,7 @@ pub(crate) async fn reports_open(
     Query(which): Query<reports::AdminScope>,
 ) -> Result<Json<reports::Open>, ApiError> {
     let db = &state.read();
-    let scope = reports::admin_scope(db, &user, &which).await?;
+    let scope = reports::admin_scope(db, &SiteAdmin::of(user.clone())?, &which).await?;
     Ok(Json(reports::Open {
         open: reports::open_count(db, &scope).await?,
     }))
@@ -1339,7 +1339,7 @@ pub(crate) async fn export_reports(
     Query(reports::export::ExportQuery { format }): Query<reports::export::ExportQuery>,
     Query(q): Query<reports::ReportQuery>,
 ) -> Result<axum::response::Response, ApiError> {
-    let scope = reports::admin_scope(&state.read(), &user, &which).await?;
+    let scope = reports::admin_scope(&state.read(), &SiteAdmin::of(user.clone())?, &which).await?;
     reports::export::export_in(&state, &scope, &user, &q, format.unwrap_or_default()).await
 }
 

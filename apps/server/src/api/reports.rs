@@ -1265,15 +1265,13 @@ pub struct AdminScope {
     pub server: Option<String>,
 }
 
-/// The scope an admin route reads. Only for the site admin: everyone else gets `not_found()`.
+/// The scope an admin route reads, for the site admin.
 pub(crate) async fn admin_scope(
     db: &Db,
-    user: &User,
+    admin: &crate::api::admin::SiteAdmin,
     which: &AdminScope,
 ) -> Result<ReportScope, ApiError> {
-    if user.staff().is_none() {
-        return Err(not_found());
-    }
+    let user = admin.user();
     match (which.scope.as_deref(), which.server.as_deref()) {
         (None | Some("instance"), _) => report_scope(db, user, None, ReportMode::Read).await,
         (Some("server"), Some(server)) => {
