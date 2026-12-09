@@ -21,7 +21,7 @@ use super::*;
 use crate::api::auth::{AuthResp, change_password, hash_password, login_at, patch_me, register};
 use crate::api::budget::as_client;
 use crate::api::config_shares::create_share;
-use crate::api::instance::{Peer, p2p_binding};
+use crate::api::instance::{Peer, assertion, p2p_binding};
 use crate::api::p2p_backup::{PutError, put_backup};
 use crate::api::p2p_identity::put_identity;
 use crate::api::passwords::{create_password, make_standing_invite};
@@ -275,10 +275,11 @@ enum Route {
     P2pBackup,
     P2pIdentity,
     P2pBinding,
+    Assertion,
 }
 
 impl Route {
-    const ALL: [Route; 29] = [
+    const ALL: [Route; 30] = [
         Route::DisplayName,
         Route::ServerName,
         Route::SignUp,
@@ -308,6 +309,7 @@ impl Route {
         Route::P2pBackup,
         Route::P2pIdentity,
         Route::P2pBinding,
+        Route::Assertion,
     ];
 
     /// The kind it counts as, and its method and path in the API document.
@@ -366,6 +368,7 @@ impl Route {
             Route::P2pBackup => (Rare::P2pBackup, "put", "/api/v1/me/p2p_backup/{ik}"),
             Route::P2pIdentity => (Rare::P2pIdentity, "put", "/api/v1/me/p2p_identity/{ik}"),
             Route::P2pBinding => (Rare::P2pBinding, "post", "/api/v1/identity/p2p_binding"),
+            Route::Assertion => (Rare::Assertion, "post", "/api/v1/identity/assertion"),
         }
     }
 
@@ -593,6 +596,16 @@ impl Route {
                     Peer(None),
                     HeaderMap::new(),
                     body(json!({ "ik": "nope", "ts": 0, "proof": "x" })),
+                )
+                .await,
+            ),
+            Route::Assertion => answer(
+                assertion(
+                    state(),
+                    me(),
+                    Peer(None),
+                    HeaderMap::new(),
+                    body(json!({ "aud": "" })),
                 )
                 .await,
             ),

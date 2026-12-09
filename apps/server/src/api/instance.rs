@@ -249,7 +249,9 @@ pub struct Assertion {
 /// instance, for the audience named in `aud`. The audience verifies it with the keys at
 /// `/.well-known/jwks.json` of the issuer. Requires a bearer token; guests can't call it. No
 /// side effects. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/identity/assertion", tag = "Instance", request_body = AssertionRequest, responses((status = 200, description = "Short-lived JWT signed by the instance key (alg RC-H1) proving the caller is sub = user@host on this instance", body = Assertion), (status = 400, description = "Missing or oversized aud or nonce", body = ApiErrorBody), (status = 401, description = "Not signed in", body = ApiErrorBody), (status = 403, description = "The username contains '@' (allowed for older accounts) and so has no unambiguous user@host form", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+/// Assertions are rare requests: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and
+/// `RARE_REQUESTS_PER_DAY` (100) a day per account by default.
+#[utoipa::path(post, path = "/api/v1/identity/assertion", tag = "Instance", request_body = AssertionRequest, responses((status = 200, description = "Short-lived JWT signed by the instance key (alg RC-H1) proving the caller is sub = user@host on this instance", body = Assertion), (status = 400, description = "Missing or oversized aud or nonce", body = ApiErrorBody), (status = 401, description = "Not signed in", body = ApiErrorBody), (status = 403, description = "The username contains '@' (allowed for older accounts) and so has no unambiguous user@host form", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn assertion(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -258,6 +260,7 @@ pub(crate) async fn assertion(
     Json(req): Json<AssertionRequest>,
 ) -> Result<Json<Assertion>, ApiError> {
     let AssertionRequest { aud, nonce } = req;
+    rare::take(&state, Rare::Assertion, Some(&user))?;
     if user.username.contains('@') {
         return Err(ApiError::conflict(
             StatusCode::FORBIDDEN,
