@@ -1,7 +1,6 @@
 'use client'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Volume2 } from 'lucide-react'
-import { useStore } from '../lib/client/react'
 import type { CallPlace } from '../lib/client/calls'
 import { audibleStreams, streamOwner } from '../lib/guest_voice'
 import { decodeLevel, playbackKey, readLevel, useVoiceLevel } from '../lib/voice_volume'
@@ -17,6 +16,7 @@ function RemoteAudio({
   setting,
   output,
   devices,
+  setError,
   onAutoplay,
 }: {
   stream: MediaStream
@@ -24,11 +24,11 @@ function RemoteAudio({
   setting: string | null
   output: VoiceOutput
   devices: VoiceDevices
+  setError?: (message: string) => void
   onAutoplay: (player: HTMLAudioElement, blocked: boolean) => void
 }) {
   const ref = useRef<HTMLAudioElement>(null)
   const route = useRef<ReturnType<VoiceOutput['adjust']> | null>(null)
-  const setError = useStore(s => s.setError)
   const level = useVoiceLevel(setting)
   const adjusted = level.volume !== 100 && level.volume > 0
   const subscribe = useCallback(
@@ -51,9 +51,8 @@ function RemoteAudio({
     if (track && track.readyState !== 'ended' && adjusted && typeof AudioContext === 'function') {
       try {
         applied = output.adjust(track, initial)
-      } catch (cause) {
-        const reason = cause instanceof Error ? cause.message : String(cause)
-        setError(`Couldn't adjust call audio. Using the browser's volume control. ${reason}`)
+      } catch {
+        setError?.("Couldn’t adjust call audio. Using system volume.")
       }
     }
     route.current = applied
@@ -114,6 +113,24 @@ export function CallPlayback({
   silenced: string[]
   deafened: boolean
 }) {
+  return (
+    <VoicePlayers
+      place={place}
+      devices={place.account.voiceDevices}
+      audible={audibleStreams(streams, silenced, deafened)}
+    />
+  )
+}
+
+export function VoicePlayers({
+  place = null,
+  devices,
+  audible,
+}: {
+  place?: CallPlace | null
+  devices: VoiceDevices
+  audible: ReturnType<typeof audibleStreams>
+}) {
   const [output] = useState(() => new VoiceOutput())
   const [blocked, setBlocked] = useState(false)
   const players = useRef<HTMLDivElement>(null)
@@ -153,13 +170,14 @@ export function CallPlayback({
   return (
     <>
       <div ref={players} hidden>
-        {audibleStreams(streams, silenced, deafened).map(({ key, stream, muted }) => (
+        {audible.map(({ key, stream, muted }) => (
           <RemoteAudio
             key={key}
             stream={stream}
             muted={muted}
             output={output}
-            devices={place.account.voiceDevices}
+            devices={devices}
+            setError={place?.account.store.getState().setError}
             onAutoplay={onAutoplay}
             setting={playbackKey(
               place,

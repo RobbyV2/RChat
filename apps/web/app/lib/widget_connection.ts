@@ -19,7 +19,8 @@ import { asVisitMessage } from './visit/room_visits'
 import { sameSecret, Secret, TO_REQUEST } from './secret'
 import { readToken, writeToken } from './client/credentials'
 import { time } from './platform/time'
-import { micSource } from './mic'
+import { deviceMic } from './mic'
+import { VoiceDevices } from './voice_devices'
 import { micGate } from './mic_gate'
 import { PLAIN_SHARE } from './screen'
 import type { PressAction } from './voice_input'
@@ -98,15 +99,18 @@ export class WidgetConnection {
   private sequence = 0
   private interval: Cancel | null = null
   private ice: RTCConfiguration = { iceServers: [] }
+  readonly devices = new VoiceDevices(null)
+  private readonly mic = deviceMic(micGate, () => this.devices)
   readonly rtc = new RtcManager({
     send: msg => this.signal(msg),
     ice: () => this.ice,
     gate: micGate,
-    mic: micSource,
+    mic: this.mic,
     screen: PLAIN_SHARE,
   })
   // A guest's seat in the voice channel of a published P2P server's frame.
   readonly roomVoice = new RoomVoiceSeat({
+    mic: this.mic,
     send: msg => this.signal(msg),
     name: () => this.name || null,
     ice: () => this.guestIce(),

@@ -279,11 +279,12 @@ export async function captureFor(
 
 // The microphone of this device's calls. What a call started with stays for the call, except
 // the gate: once it is there it follows the setting while the call runs.
-export const deviceMic = (from: MicSettings, devices?: () => VoiceDevices): MicSource => ({
-  devices,
-  capture: (id, signal) =>
-    captureFor(from, false, level => useMicLevel.setState({ level }), id, signal),
-})
-
-// The microphone source of every call on this device.
-export const micSource: MicSource = deviceMic(micGate)
+export function deviceMic(from: MicSettings): MicSource
+export function deviceMic(from: MicSettings, devices: () => VoiceDevices): Required<MicSource>
+export function deviceMic(from: MicSettings, devices?: () => VoiceDevices): MicSource {
+  return {
+    devices,
+    capture: (id, signal) =>
+      captureFor(from, false, level => useMicLevel.setState({ level }), id, signal),
+  }
+}

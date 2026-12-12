@@ -159,6 +159,12 @@ describe('search over the settings', () => {
     return searchRows(sections, query).map(hit => hit.row.id)
   }
 
+  test('finds call devices by role, hardware and input mode', () => {
+    for (const query of ['output device', 'headphones', 'microphone', 'webcam', 'input mode'])
+      for (const account of [true, false])
+        expect(found(account, query)).toContain('user_voice_input')
+  })
+
   test('finds the P2P storage limits and background sync', () => {
     expect(found(true, 'limits')).toContain('user_p2p')
     expect(found(true, 'background sync')).toContain('user_p2p')

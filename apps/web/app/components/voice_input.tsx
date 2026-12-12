@@ -57,6 +57,7 @@ import { shortcutOf } from '../lib/shortcuts'
 import { Button, CallButton, InputChip, LinkButton, Slider } from './controls'
 import { notAName } from '../lib/names'
 import { Choice } from './friends'
+import { DeviceLists } from './voice_devices'
 import { Row, Stack } from './layout'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { sectionCls } from './ui'
@@ -127,6 +128,8 @@ export function VoiceKeys({
     if (!active || recording) return
     const inCall = () => act() !== null
     const key = (type: 'down' | 'up') => (e: KeyboardEvent) => {
+      if (type === 'down' && e.target instanceof Element && e.target.closest('[data-call-devices]'))
+        return
       if (voiceKey(micGate, type, e, typesText(e.target), act(), b => desktopVoice.portalOwns(b)))
         e.preventDefault()
     }
@@ -647,6 +650,7 @@ function StreamWatchSetting() {
 }
 
 export function VoiceInputSetting() {
+  const devices = useAccount().voiceDevices
   const input = useVoiceInput()
   const coarse = useMedia(COARSE_QUERY)
   const [recording, setRecording] = useState<KeyAction | null>(null)
@@ -655,6 +659,7 @@ export function VoiceInputSetting() {
   const ptt = input.mode === 'ptt'
   return (
     <Stack gap="md">
+      <DeviceLists devices={devices} />
       <Choice
         label="Input mode"
         value={input.mode}

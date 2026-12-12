@@ -43,7 +43,8 @@ import { errorText } from '../lib/store'
 import { WidgetConnection } from '../lib/widget_connection'
 import { ViewingPrompt } from '../components/viewing_prompt'
 import { TalkButton, VoiceKeys } from '../components/voice_input'
-import { RoomVoiceAudio, RoomVoicePanel } from '../components/visit/room_voice_panel'
+import { VoicePlayers } from '../components/voice_playback'
+import { GuestMic, RoomVoiceAudio, RoomVoicePanel } from '../components/visit/room_voice_panel'
 import type { VoiceAct } from '../lib/voice_keys'
 import {
   canView,
@@ -59,20 +60,6 @@ import {
 } from '../lib/viewing'
 import type { WidgetRoomMetadata } from '../lib/widgets'
 import type { ForwardRef, Message } from '../lib/types'
-
-function Audio({ stream }: { stream: MediaStream }) {
-  const ref = useRef<HTMLAudioElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.srcObject = stream
-    void el.play().catch(() => {})
-    return () => {
-      el.srcObject = null
-    }
-  }, [stream])
-  return <audio ref={ref} autoPlay />
-}
 
 function AccessForm({ client }: { client: WidgetConnection }) {
   const [choice, setChoice] = useState<'account' | 'grant' | null>(null)
@@ -588,14 +575,12 @@ export default function WidgetPage() {
               {client.inVoice ? (
                 <Row gap="sm" align="stretch" wrap>
                   {!client.userMuted && <TalkButton />}
-                  <Button
-                    variant="filled"
-                    size="md"
+                  <GuestMic
+                    devices={client.devices}
+                    muted={client.userMuted}
                     disabled={client.silenced.includes(client.name)}
-                    onClick={() => client.mute()}
-                  >
-                    {client.userMuted ? 'Unmute' : 'Mute'}
-                  </Button>
+                    toggle={() => client.mute()}
+                  />
                   <Button onClick={() => client.leave()}>Leave voice</Button>
                 </Row>
               ) : room.participate && !client.hideSend ? (
@@ -612,9 +597,12 @@ export default function WidgetPage() {
                   Voice participation is unavailable.
                 </p>
               )}
-              {audibleStreams(client.rtc.remoteStreams(), client.silenced, false).map(a => (
-                <Audio key={a.key} stream={a.stream} />
-              ))}
+              {client.inVoice && (
+                <VoicePlayers
+                  devices={client.devices}
+                  audible={audibleStreams(client.rtc.remoteStreams(), client.silenced, false)}
+                />
+              )}
             </Surface>
           )}
         </>

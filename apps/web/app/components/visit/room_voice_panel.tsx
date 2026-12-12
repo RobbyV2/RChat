@@ -1,27 +1,44 @@
 'use client'
-import { useEffect, useRef } from 'react'
+import { VoicePlayers } from '../voice_playback'
 import { guestCalled, p2pName } from '../../lib/names'
 import type { RoomVoiceSeat } from '../../lib/visit/room_voice'
 import { voiceStatus, voiceStatusText } from '../../lib/voice_status'
 import { Button } from '../controls'
 import { Row, Stack } from '../layout'
 import { Name } from '../name'
+import { useDeviceMenu } from '../voice_devices'
+import type { VoiceDevices } from '../../lib/voice_devices'
 import { FieldError } from '../ui'
 
 export const NO_GUEST_VOICE = 'Voice participation is unavailable.'
 
-function Audio({ stream }: { stream: MediaStream }) {
-  const ref = useRef<HTMLAudioElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.srcObject = stream
-    void el.play().catch(() => {})
-    return () => {
-      el.srcObject = null
-    }
-  }, [stream])
-  return <audio ref={ref} data-remote-audio autoPlay />
+export function GuestMic({
+  devices,
+  muted,
+  disabled,
+  toggle,
+}: {
+  devices: VoiceDevices
+  muted: boolean
+  disabled: boolean
+  toggle: () => void
+}) {
+  const menu = useDeviceMenu(devices, false)
+  return (
+    <>
+      <Button
+        variant="filled"
+        disabled={disabled}
+        onClick={toggle}
+        {...menu.secondary('audioinput')}
+      >
+        {muted ? 'Unmute' : 'Mute'}
+      </Button>
+      {menu.arrow}
+      {menu.panel}
+      {menu.notice}
+    </>
+  )
 }
 
 // What a guest in a published P2P server's voice hears.
@@ -30,13 +47,7 @@ export function RoomVoiceAudio({ seat }: { seat: RoomVoiceSeat }) {
   seat.view(s => s.tick)
   seat.view(s => s.users)
   if (!inVoice) return null
-  return (
-    <div hidden>
-      {seat.audible().map(a => (
-        <Audio key={a.key} stream={a.stream} />
-      ))}
-    </div>
-  )
+  return <VoicePlayers devices={seat.devices} audible={seat.audible()} />
 }
 
 // A voice channel of a published P2P server as a guest takes part in it: who is there while it
@@ -88,13 +99,12 @@ export function RoomVoicePanel({
       )}
       {here && (v.inVoice || v.joining) ? (
         <Row gap="sm" wrap>
-          <Button
-            variant="filled"
+          <GuestMic
+            devices={seat.devices}
+            muted={v.muted}
             disabled={!v.inVoice || v.hushed}
-            onClick={() => seat.toggleMute()}
-          >
-            {v.muted ? 'Unmute' : 'Mute'}
-          </Button>
+            toggle={() => seat.toggleMute()}
+          />
           <Button onClick={() => seat.leave()}>{v.joining ? 'Cancel' : 'Leave voice'}</Button>
         </Row>
       ) : can ? (

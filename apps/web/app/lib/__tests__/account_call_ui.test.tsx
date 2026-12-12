@@ -238,6 +238,8 @@ test('contact call and server voice audio and controls follow the claimed siblin
           kind === 'p2p-call' ? 'aria-label="Leave call"' : 'aria-label="Disconnect"'
         )
         expect(html).toContain('aria-label="Mute"')
+        expect(html).toContain('aria-label="Microphone')
+        expect(html).toContain('data-long-press')
         const shell = () =>
           renderToStaticMarkup(
             <AppRouterContext.Provider value={router}>

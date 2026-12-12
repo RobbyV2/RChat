@@ -2,6 +2,7 @@
 import { useStore as useStageStore } from 'zustand'
 import { tooltipText } from '../lib/controls'
 import { allowsAlert, pingToast, resolve as resolveNotify } from '../lib/notify'
+import { useDeviceMenu } from './voice_devices'
 import { CallPlayback } from './voice_playback'
 import { CallCameraPreview } from './camera_preview'
 import { useStageBox, VoicePages } from './voice_pages'
@@ -713,6 +714,10 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
   const here = useCall()
   const state = here?.state
   const ends = usePeerTimeoutEnds(state?.timeoutEnds ?? undefined)
+  const devices = useDeviceMenu(
+    useAccount().voiceDevices,
+    !!state?.cameraAllowed && state.can.video && ends === null && !state.listed
+  )
   if (!here || !state?.connected) return null
   const { call } = here
   const { can, camera, deafened } = state
@@ -750,7 +755,7 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
         </Pill>
       )}
       {!muted && <TalkButton showStatus={lg} />}
-      <Row gap={lg ? 'md' : 'xs'} place={lg ? undefined : 'w-full'}>
+      <Row gap={lg ? 'sm' : '2xs'} justify="center" wrap={lg} place={lg ? undefined : 'w-full'}>
         <CallButton
           icon={muted ? MicOff : Mic}
           tone={muted ? 'off' : 'idle'}
@@ -759,7 +764,9 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
           pressed={muted}
           disabled={forced || hushed}
           onClick={toggleMute}
+          {...devices.secondary('audioinput')}
         />
+        {devices.arrow}
         <CallButton
           icon={deafened ? HeadphoneOff : Headphones}
           tone={deafened ? 'off' : 'idle'}
@@ -767,6 +774,7 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
           label={deafened ? 'Undeafen' : 'Deafen (others see you as muted)'}
           pressed={deafened}
           onClick={toggleDeafen}
+          {...devices.secondary('audiooutput')}
         />
         {state.cameraAllowed && (
           <CallButton
@@ -777,6 +785,7 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
             pressed={camera}
             disabled={sightless}
             onClick={() => void toggleCamera()}
+            {...devices.secondary('videoinput')}
           />
         )}
         {state.screenAllowed && (
@@ -797,6 +806,8 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
           />
         )}
       </Row>
+      {devices.notice}
+      {devices.panel}
     </Stack>
   )
 }

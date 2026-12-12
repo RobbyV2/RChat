@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { RoomVoiceUser, WsEvent } from '../api/gen'
 import { audibleStreams } from '../guest_voice'
-import { micSource, type MicSource } from '../mic'
+import type { MicSource } from '../mic'
 import { micGate } from '../mic_gate'
 import { PLAIN_SHARE } from '../screen'
 import type { RoomVoiceMsg, RtcPayload } from '../realtime_types'
@@ -41,7 +41,7 @@ const IDLE: RoomVoiceView = {
 }
 
 export interface RoomVoiceDeps {
-  mic?: MicSource
+  mic: Required<MicSource>
   send: (msg: RoomVoiceMsg) => boolean
   // The guest's name in voice, once the socket gave one.
   name: () => string | null
@@ -61,7 +61,7 @@ export class RoomVoiceSeat {
       },
       ice: () => this.config,
       gate: micGate,
-      mic: deps.mic ?? micSource,
+      mic: deps.mic,
       screen: PLAIN_SHARE,
       mediaFor: () => ({ cameraAllowed: false, screenAllowed: false }),
     })
@@ -70,7 +70,7 @@ export class RoomVoiceSeat {
   }
 
   get devices() {
-    return this.deps.mic?.devices?.()
+    return this.deps.mic.devices()
   }
 
   async join(publication: string, ch: string) {
