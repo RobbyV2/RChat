@@ -20,6 +20,7 @@ members = [
   "crates/identity",
   "crates/media-strip",
   "crates/media-strip-wasm",
+  "crates/netguard",
   "crates/notify",
   "crates/perms",
   "crates/picture-wasm",

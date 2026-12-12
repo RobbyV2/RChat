@@ -6817,6 +6817,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-netguard"
+version = "0.1.0"
+dependencies = [
+ "url",
+]
+
+[[package]]
 name = "rchat-notify"
 version = "0.4.0"
 dependencies = [
