@@ -239,3 +239,24 @@ test('an unanswered native question releases on logout and cannot revive its gra
   answer(true)
   expect(await connect(plugin, [])).toBeNull()
 })
+
+test('a write-only clipboard request cannot bypass the native mirror', async () => {
+  const writer = await samplePlugin({
+    permissions: { required: ['clipboard:write'], optional: [] },
+  })
+  let asked = false
+  const { connect, questions } = setup({
+    kind: 'native',
+    async confirm(items) {
+      asked =
+        items.length === 1 &&
+        items[0].plugin === writer &&
+        items[0].permissions[0].perm === 'clipboard:write'
+      return false
+    },
+  })
+  const session = connect(writer, [])
+  expect(questions[0].accept([])).toBe(true)
+  expect(await session).toBeNull()
+  expect(asked).toBe(true)
+})

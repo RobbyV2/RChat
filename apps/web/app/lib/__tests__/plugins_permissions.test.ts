@@ -55,6 +55,7 @@ describe('plugin permissions', () => {
     expect(needsMirror(['ui:slots', 'read:settings'])).toBe(false)
     expect(needsMirror(['read:settings', 'signals'])).toBe(true)
     expect(needsMirror(['clipboard:read'])).toBe(true)
+    expect(needsMirror(['clipboard:write'])).toBe(true)
   })
 })
 

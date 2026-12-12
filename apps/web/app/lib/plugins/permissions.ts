@@ -75,5 +75,8 @@ export function updatePermissions(granted: readonly string[], next: PermissionLi
   }
 }
 
+// Even a write-only clipboard plugin needs a device-side capability. Risk
+// determines the review UI, independently of who issues the native handle.
 export const needsMirror = (perms: readonly string[]) =>
-  perms.some(p => risk(p) === 'H' || risk(p) === 'C') || summary(perms).passesOn
+  perms.some(p => p.startsWith('clipboard:') || risk(p) === 'H' || risk(p) === 'C') ||
+  summary(perms).passesOn
