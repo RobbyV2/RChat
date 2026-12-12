@@ -134,6 +134,12 @@ describe('message decisions', () => {
       if (decideMessage(ev({ id: String(i), scope: `c${i % 7}` }), g, i * 10)) n++
     expect(n).toBeLessThanOrEqual(3)
   })
+  test('the tab cooldown spans matching ids across instances', () => {
+    const g = createGate(MESSAGE_GATE.scopeMs, MESSAGE_GATE.globalMs)
+    expect(decideMessage(ev({ scope: 'a' }), g, 0)).toBe('confetti')
+    expect(decideMessage(ev({ scope: 'b' }), g, 4000)).toBe('confetti')
+    expect(decideMessage(ev({ scope: 'a' }), g, 20000)).toBeNull()
+  })
 })
 
 describe('reaction decisions', () => {
@@ -153,6 +159,13 @@ describe('reaction decisions', () => {
     ...over,
   })
   const g = () => createGate(REACTION_GATE.scopeMs, REACTION_GATE.globalMs)
+  test('one party burst per actor and message, including my own echoes and other emoji', () => {
+    const gate = g()
+    expect(decideReaction(ev(), gate, 0)).not.toBeNull()
+    expect(decideReaction(ev({ emoji: '🥳' }), gate, 4000)).toBeNull()
+    expect(decideReaction(ev({ mine: false }), gate, 8000)).toBeNull()
+    expect(decideReaction(ev({ reactor: 'bob', byAutomation: true }), gate, 12000)).toBeNull()
+  })
   test('party reactions burst for the reactor', () => {
     expect(decideReaction(ev(), g(), 0)).toEqual({ kind: 'burst', effect: 'confetti' })
     expect(decideReaction(ev({ emoji: '🎂' }), g(), 0)).toEqual({

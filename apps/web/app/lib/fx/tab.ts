@@ -12,6 +12,7 @@ import { webPower } from '../platform/web_power'
 import { sessionStore } from '../settings'
 import { placeEffects, type FxPolicy } from './access'
 import { openFxAccount, type FxAccount } from './account'
+import { createArrivals } from './arrivals'
 import { createClock } from './clock'
 import { fxKindOn, hemisphereFor, seasonsOff } from './prefs'
 import { FxRuntime, type FxHandle, type FxSurface, type FxSwitch } from './runtime'
@@ -33,6 +34,7 @@ const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 // Constructed by the tab owner. No timers, canvas probes or browser listeners at import.
 export function createFxTab(platform: FxPlatform = { power: webPower(), device: webDeviceStore }) {
   const clock = time()
+  const arrivals = createArrivals(clock)
   const compact = window.matchMedia('(pointer: coarse), (max-width: 599px)')
   const watchVisible = (cb: () => void) => {
     const change = () => { if (visible()) cb() }
@@ -97,6 +99,7 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
   })
 
   const interrupt = () => {
+    arrivals.cancel()
     runtime.stopAll()
     for (const stop of [...interrupts]) stop()
   }
@@ -109,6 +112,7 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
     const was = owner
     if (!was) return
     owner = null
+    arrivals.dispose()
     was.off()
     was.profile.dispose()
     refresh()
@@ -186,7 +190,7 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
   }
 
   return {
-    attach, mount, today, runtime, clock,
+    attach, mount, today, runtime, clock, arrivals,
     revision: () => revision,
     subscribe: subscribe(listeners),
     onInterrupt: subscribe(interrupts),

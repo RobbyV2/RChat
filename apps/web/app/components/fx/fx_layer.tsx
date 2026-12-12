@@ -9,10 +9,17 @@ import { canRain, emptyArea, type Area, type EmptyArea } from '../../lib/fx/prog
 import type { FxHandle } from '../../lib/fx/runtime'
 import type { FxOwner, FxTab } from '../../lib/fx/tab'
 import type { Place } from '../../lib/place/place'
+import { isHosted } from '../../lib/place/place'
+import { sameEmoji } from '../../lib/reactions'
 import { Stack } from '../layout'
 
 const Tab = createContext<FxTab | null>(null)
-const Host = createContext<{ handle: FxHandle; rain: boolean } | null>(null)
+interface HostState {
+  handle: FxHandle
+  rain: boolean
+  root: HTMLElement
+}
+const Host = createContext<HostState | null>(null)
 const idle = () => () => {}
 const zero = () => 0
 
@@ -50,7 +57,7 @@ interface Binding {
   area: Area
   empty: boolean
   layer: HTMLElement
-  ready(host: { handle: FxHandle; rain: boolean } | null): void
+  ready(host: HostState | null): void
 }
 
 // The layer is a sibling of the content. The surrounding viewport alone receives input.
@@ -89,7 +96,7 @@ export function bindFxLayer({ tab, profile, place, area, empty, layer, ready }: 
       box.width !== previous.width || box.height !== previous.height || (previous.rain && !rain)
     ))) stop()
     if (!previous || previous.rain !== rain || previous.visible !== visible)
-      ready(visible ? { handle, rain } : null)
+      ready(visible ? { handle, rain, root } : null)
     if (rain && !previous?.rain && !document.activeElement?.closest('[data-composer]'))
       handle.maybeRain()
     previous = { width: box?.width ?? 0, height: box?.height ?? 0, rain, visible }
@@ -124,24 +131,37 @@ export function bindFxLayer({ tab, profile, place, area, empty, layer, ready }: 
 
 type Scope =
   | { area: EmptyArea; empty: boolean; place: Place | null }
-  | { area: 'list'; place: Place; empty?: never }
+  | { area: 'list'; place: Place; empty?: never; draftKey: string; atBottom(): boolean }
   | { area: 'dialog' | 'preview'; place?: never; empty?: never }
 
 // Wrap an empty block, list viewport or a dedicated preview, never a complete pane.
 // A list's scrolling child and the decorative layer occupy the same viewport.
-export function FxLayer({ area, place, empty, children }: Scope & { children: ReactNode }) {
+export function FxLayer(props: Scope & { children: ReactNode }) {
+  const { area, place, empty, children } = props
   const fx = useFx()
   const tab = fx?.tab
   const profile = fx?.profile
   const layer = useRef<HTMLElement>(null)
   const [host, ready] = useState<ReturnType<typeof useFxHost>>(null)
+  const draftKey = props.area === 'list' ? props.draftKey : null
+  const atBottom = props.area === 'list' ? props.atBottom : null
+  const bottom = useRef(atBottom)
+  useLayoutEffect(() => { bottom.current = atBottom }, [atBottom])
   useLayoutEffect(() => {
     if (!tab || !profile || !layer.current) return
     return bindFxLayer({
       area, place: place ?? null, empty: empty === true, tab, profile,
       layer: layer.current, ready,
     })
-  }, [tab, profile, area, place, empty])
+  }, [tab, profile, area, place, empty, draftKey])
+  useLayoutEffect(() => {
+    if (!tab || !place || !draftKey || !host || host.handle.area !== 'list') return
+    return tab.arrivals.register({
+      place, key: draftKey, handle: host.handle,
+      atBottom: () => bottom.current?.() === true,
+      rect: (id, emoji) => rowRect(host.root, isHosted(place), id, emoji),
+    })
+  }, [tab, host, place, draftKey])
   return (
     <Stack
       gap="none"
@@ -161,4 +181,24 @@ export function FxLayer({ area, place, empty, children }: Scope & { children: Re
       />
     </Stack>
   )
+}
+
+// Never put a peer-supplied event id or reaction into a CSS selector. Rows can
+// be virtualized, recycled or numbered anew while a frame is pending.
+function rowRect(root: HTMLElement, hosted: boolean, id: string, emoji?: string) {
+  if (!root.isConnected) return null
+  const row = Array.from(root.querySelectorAll<HTMLElement>('[data-row]')).find(node =>
+    (hosted ? node.dataset.mid : node.dataset.event) === id &&
+    node.closest('[data-fx-area]') === root
+  )
+  if (!row) return null
+  const node = emoji === undefined ? row
+    : Array.from(row.querySelectorAll<HTMLElement>('[data-reaction]')).find(chip =>
+        sameEmoji(chip.dataset.reaction ?? '', emoji)
+      )
+  if (!node) return null
+  const box = node.getBoundingClientRect()
+  const view = root.getBoundingClientRect()
+  return clipped(box) > 0 && box.left < view.right && box.right > view.left &&
+    box.top < view.bottom && box.bottom > view.top ? box : null
 }

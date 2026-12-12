@@ -334,8 +334,9 @@ export function createGate(scopeMs: number, globalMs: number, keysMax = 2000): G
   let lastAny = -Infinity
   return {
     allow(scope, key, now) {
-      if (keys.has(key)) return false
-      keys.add(key)
+      const scoped = JSON.stringify([scope, key])
+      if (keys.has(scoped)) return false
+      keys.add(scoped)
       if (keys.size > keysMax) keys.delete(keys.values().next().value as string)
       if (now - lastAny < globalMs) return false
       if (now - (lastScope.get(scope) ?? -Infinity) < scopeMs) return false
@@ -399,18 +400,20 @@ export type ReactionEffect =
 // bursts the reacted emoji for watchers, once per crossing; it wins over a party burst.
 export function decideReaction(ev: ReactionEvent, gate: Gate, now: number): ReactionEffect | null {
   if (!ev.added || !ev.placeOn || !ev.onScreen) return null
-  if (!ev.mine && (ev.reactorBlocked || ev.byAutomation)) return null
+  if (ev.reactorBlocked || ev.byAutomation) return null
   if (!ev.mine && ev.count !== null && ev.previous !== null) {
     const crossed = ROUND_COUNTS.filter(n => ev.previous! < n && ev.count! >= n).pop()
     if (crossed !== undefined)
-      return gate.allow(ev.scope, `r:${ev.messageId}:${ev.emoji}:${crossed}`, now)
+      return gate.allow(
+        ev.scope,
+        JSON.stringify(['round', ev.messageId, bare(ev.emoji), crossed]),
+        now
+      )
         ? { kind: 'round', emoji: ev.emoji, count: crossed }
         : null
   }
   const effect = REACTION_BARE.get(bare(ev.emoji))
   if (!effect) return null
-  const key = ev.mine
-    ? `r:${ev.messageId}:${ev.emoji}:mine:${now}`
-    : `r:${ev.messageId}:${ev.emoji}:${ev.reactor}`
+  const key = JSON.stringify(['party', ev.messageId, ev.reactor])
   return gate.allow(ev.scope, key, now) ? { kind: 'burst', effect } : null
 }
