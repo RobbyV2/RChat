@@ -6817,6 +6817,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-netcard"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bs58",
+ "data-encoding",
+ "prost",
+ "prost-build",
+ "protox",
+ "rchat-crypto",
+ "rchat-fed",
+ "rchat-route",
+ "sha3",
+]
+
+[[package]]
 name = "rchat-netguard"
 version = "0.1.0"
 dependencies = [

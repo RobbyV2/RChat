@@ -1,0 +1,20 @@
+[package]
+name = "rchat-netcard"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+base64 = "0.22"
+bs58 = "0.5"
+data-encoding = "2"
+prost = "=0.14.5"
+rchat-crypto = { path = "../crypto" }
+rchat-fed = { path = "../fed" }
+rchat-route = { path = "../route" }
+sha3 = "0.12"
+
+[build-dependencies]
+prost-build = "=0.14.5"
+protox = "=0.10.0"

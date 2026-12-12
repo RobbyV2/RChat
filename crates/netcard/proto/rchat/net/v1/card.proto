@@ -1,0 +1,66 @@
+syntax = "proto3";
+package rchat.net.v1;
+
+message AddressCard {
+  bytes body = 1;
+  string kid = 2;
+  bytes sig = 3;
+}
+
+message AddressCardBody {
+  uint32 v = 1;
+  string instance_id = 2;
+  string primary = 3;
+  uint64 seq = 4;
+  int64 issued = 5;
+  int64 expires = 6;
+  bool anchor = 7;
+  repeated Route routes = 8;
+  repeated Jwk keys = 9;
+  repeated Endorsement endorsements = 10;
+  string client_cid = 11;
+  string release = 12;
+  repeated string names = 13;
+  bytes waku_hpke = 14;
+  bool self_built = 15;
+}
+
+message Route {
+  Kind kind = 1;
+  string address = 2;
+  uint32 weight = 3;
+  repeated Surface serves = 4;
+
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    HTTPS = 1;
+    ONION = 2;
+    I2P = 3;
+    LIBP2P = 4;
+    WAKU = 5;
+  }
+
+  enum Surface {
+    SURFACE_UNSPECIFIED = 0;
+    CLIENT = 1;
+    FED = 2;
+    MEDIA = 3;
+    IPFS = 4;
+    WAKU_NODE = 5;
+    PEERJS = 6;
+  }
+}
+
+message Jwk {
+  string kty = 1;
+  reserved 2, 3;
+  reserved "crv", "x";
+  string public = 4;
+}
+
+message Endorsement {
+  string new_kid = 1;
+  int64 at = 2;
+  string by_kid = 3;
+  bytes sig = 4;
+}
