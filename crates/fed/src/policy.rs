@@ -164,7 +164,22 @@ impl Policy {
                 until: None,
             };
         };
-        fleet.gate(peer.authority(), svc, Dir::Out, now, None)
+        let host = peer.authority();
+        let gate = fleet.gate(host, svc, Dir::Out, now, None);
+        if let Gate::No {
+            why: Why::Hello | Why::Version,
+            ..
+        } = gate
+            && let Some(row) = fleet.host(host)
+        {
+            let refresh = crate::health::refresh_gate(row, svc, now);
+            let refresh =
+                crate::registry::sibling_gate(refresh, fleet.siblings(host), svc, Dir::Out, now);
+            if !refresh.go() {
+                return refresh;
+            }
+        }
+        gate
     }
 
     /// A service call needs an existing Hello and the actual signing key must

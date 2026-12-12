@@ -368,14 +368,61 @@ pub struct Outbound<'a, W: WarmthStore> {
     pub pacer: &'a mut Pacer,
 }
 
+pub(crate) struct Prepared {
+    pub token: Token,
+    pub signed: Signed,
+}
+
+pub(crate) enum StartError {
+    Invalid,
+    Random,
+    Wait(Wait),
+}
+
 impl<W: WarmthStore> Outbound<'_, W> {
-    pub(crate) fn start(
+    pub(crate) fn prepare(
         &mut self,
         peer: &Origin,
         method: &str,
+        body: &[u8],
+        signer: &Signer,
         now: i64,
-        token: Token,
-    ) -> Result<i64, Wait> {
+    ) -> Result<Prepared, StartError> {
+        if !crate::call::bare_origin(&signer.origin)
+            || signer.origin == peer.as_str()
+            || signer.instance_id.len() > crate::limits::hello::TEXT_MAX
+            || signer.key.suite() != crate::keys::SUITE
+            || signer.kid != crate::keys::thumbprint(signer.key.verifying_key())
+        {
+            return Err(StartError::Invalid);
+        }
+        let token = random::array().map_err(|_| StartError::Random)?;
+        let jti = random::array().map_err(|_| StartError::Random)?;
+        let skew = self
+            .start(peer, method, now, token)
+            .map_err(StartError::Wait)?;
+        let Some(iat) = now
+            .checked_add(skew)
+            .filter(|iat| iat.checked_add(crate::limits::call::LIFE_MAX).is_some())
+        else {
+            self.release(token);
+            return Err(StartError::Invalid);
+        };
+        let signed = sign_call(
+            signer,
+            &Call {
+                aud: peer.as_str(),
+                method,
+                body,
+                now: iat,
+                jti,
+                stamp: &[],
+            },
+        );
+        Ok(Prepared { token, signed })
+    }
+
+    fn start(&mut self, peer: &Origin, method: &str, now: i64, token: Token) -> Result<i64, Wait> {
         let gate = self
             .policy
             .outbound(self.fleet, self.ports, peer, method, now);
@@ -540,38 +587,14 @@ impl Queued {
             _ => {}
         }
         let attempts = self.attempts.checked_add(1).ok_or(Error::Exhausted)?;
-        if !crate::call::bare_origin(&signer.origin)
-            || signer.origin == self.host().as_str()
-            || signer.key.suite() != crate::keys::SUITE
-            || signer.kid != crate::keys::thumbprint(signer.key.verifying_key())
-        {
-            return Err(Error::Invalid);
-        }
-        let token = random::array().map_err(|_| Error::Random)?;
-        let jti = random::array().map_err(|_| Error::Random)?;
         let method = self.request.method;
-        let skew = match out.start(self.host(), method.path(), now, token) {
-            Ok(skew) => skew,
-            Err(reason) => return wait(reason),
-        };
-        let Some(iat) = now
-            .checked_add(skew)
-            .filter(|iat| iat.checked_add(crate::limits::call::LIFE_MAX).is_some())
-        else {
-            out.release(token);
-            return Err(Error::Invalid);
-        };
-        let signed = sign_call(
-            signer,
-            &Call {
-                aud: self.host().as_str(),
-                method: method.path(),
-                body: &self.request.body,
-                now: iat,
-                jti,
-                stamp: &[],
-            },
-        );
+        let Prepared { token, signed } =
+            match out.prepare(self.host(), method.path(), &self.request.body, signer, now) {
+                Ok(call) => call,
+                Err(StartError::Invalid) => return Err(Error::Invalid),
+                Err(StartError::Random) => return Err(Error::Random),
+                Err(StartError::Wait(reason)) => return wait(reason),
+            };
         let deadline = now.saturating_add(LEASE).min(self.expires);
         self.state = State::Leased {
             token,

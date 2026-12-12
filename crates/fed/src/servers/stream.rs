@@ -6,11 +6,11 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use prost::{Message, encoding::encoded_len_varint};
 
 use super::{PUSH, REALTIME, Refusal, RemoteCaller};
-use crate::call::Origin;
+use crate::call::{Origin, Signed, Signer};
 use crate::health::Event;
 use crate::levels::Service;
 use crate::limits::relay as max;
-use crate::outbox::{Outbound, Wait};
+use crate::outbox::{Outbound, Prepared, StartError, Wait};
 use crate::outcomes::{Answer, Code, Job, outcome};
 use crate::pb::{self, Item, PushRequest, PushResponse, RealtimeRequest};
 use crate::policy::Incoming;
@@ -125,11 +125,21 @@ pub struct Batch {
     count: usize,
     last: u64,
     wire: Vec<u8>,
+    signed: Signed,
+    deadline: i64,
 }
 
 impl Batch {
     pub fn host(&self) -> &Origin {
         &self.host
+    }
+
+    pub fn authorization(&self) -> &str {
+        &self.signed.authorization
+    }
+
+    pub fn deadline(&self) -> i64 {
+        self.deadline
     }
 
     pub fn body(&self) -> &[u8] {
@@ -405,6 +415,7 @@ impl Stream {
         &mut self,
         now: i64,
         out: &mut Outbound<'_, W>,
+        signer: &Signer,
         mut wants: impl FnMut(&RemoteCaller, Conn, &[u8]) -> bool,
     ) -> Result<Option<Batch>, Error> {
         if self.old(now) {
@@ -425,9 +436,6 @@ impl Stream {
                 return Ok(None);
             }
         }
-        let token = rchat_crypto::random::array().map_err(|_| Error::Unavailable)?;
-        out.start(&self.host, PUSH, now.div_euclid(1000), token)
-            .map_err(Error::Wait)?;
         self.expire(now);
         let mut request = PushRequest {
             stream: self.id.to_vec(),
@@ -467,9 +475,18 @@ impl Stream {
                 request.resync = true;
             }
         }
+        let deadline = now.checked_add(IN_FLIGHT_MS).ok_or(Error::Exhausted)?;
+        let wire = request.encode_to_vec();
+        let Prepared { token, signed } = out
+            .prepare(&self.host, PUSH, &wire, signer, now.div_euclid(1000))
+            .map_err(|e| match e {
+                StartError::Wait(why) => Error::Wait(why),
+                StartError::Invalid => Error::Malformed,
+                StartError::Random => Error::Unavailable,
+            })?;
         self.flight = Some(Attempt {
             token,
-            until: now.saturating_add(IN_FLIGHT_MS),
+            until: deadline,
         });
         Ok(Some(Batch {
             host: self.host.clone(),
@@ -478,7 +495,9 @@ impl Stream {
             token,
             count: request.items.len(),
             last: request.items.last().map_or(0, |i| i.seq),
-            wire: request.encode_to_vec(),
+            wire,
+            signed,
+            deadline,
         }))
     }
 

@@ -228,12 +228,20 @@ fn stream() -> Stream {
     Stream::new(origin("a.example"), [5; 16], 7, Limits::default()).unwrap()
 }
 
+fn sender() -> rchat_fed::call::Signer {
+    rchat_fed::call::Signer {
+        origin: "https://b.example".to_owned(),
+        ..a()
+    }
+}
+
 fn begin(
     s: &mut Stream,
     fleet: &mut Outbound<'_, rchat_fed::registry::MemoryWarmth>,
     ms: i64,
 ) -> Option<Batch> {
-    s.begin(START + ms, fleet, |_, _, _| true).unwrap()
+    s.begin(START + ms, fleet, &sender(), |_, _, _| true)
+        .unwrap()
 }
 
 async fn frame(
@@ -361,6 +369,8 @@ async fn retries_cannot_ack_later_events_or_cross_a_busy_hold() {
     let first = begin(&mut s, &mut fleet, 25).unwrap();
     let retry = begin(&mut s, &mut fleet, 30_025).unwrap();
     assert_eq!(first.body(), retry.body());
+    assert_ne!(first.authorization(), retry.authorization());
+    assert_eq!(first.deadline(), START + 30_025);
     let late = PushResponse {
         acked: 1,
         unknown_epoch: false,
@@ -383,7 +393,7 @@ async fn retries_cannot_ack_later_events_or_cross_a_busy_hold() {
         Ok(Job::Retry)
     );
     assert!(matches!(
-        s.begin(START + 34_999, &mut fleet, |_, _, _| true),
+        s.begin(START + 34_999, &mut fleet, &sender(), |_, _, _| true),
         Err(Error::Wait(_))
     ));
     let retry = begin(&mut s, &mut fleet, 35_000).unwrap();
@@ -465,4 +475,49 @@ async fn receive_claims_only_after_enqueue_and_resyncs_on_a_gap() {
         .receive(input, |_, delivery| matches!(delivery, Delivery::Items(_)))
         .unwrap();
     assert_eq!(reply.acked, 1);
+}
+
+#[tokio::test]
+async fn a_push_binds_the_paced_attempt_to_its_body_and_the_opposite_origin() {
+    let mut s = stream();
+    let mut fleet = Outbound {
+        fleet: &mut known(),
+        policy: &open(),
+        ports: &Ports::Any,
+        pacer: &mut Pacer::default(),
+    };
+    assert!(matches!(
+        s.begin(START, &mut fleet, &a(), |_, _, _| true),
+        Err(Error::Malformed)
+    ));
+    let batch = begin(&mut s, &mut fleet, 0).unwrap();
+    let mut ctx = Ctx::new();
+    ctx.aud = "https://a.example".to_owned();
+    // The envelope fixture indexes cached keys by issuer. Encode a push in
+    // the reverse direction with the same sender key for the verifier.
+    let mut reverse = Stream::new(origin("b.example"), [5; 16], 7, Limits::default()).unwrap();
+    let mut info = crate::support::hello();
+    info.budgets.insert(Service::Servers, 1200);
+    fleet.fleet.step("b.example", &said(info, T0), T0);
+    let signed = reverse
+        .begin(START, &mut fleet, &a(), |_, _, _| true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(batch.body(), signed.body());
+    assert!(
+        verify_call(Some(signed.authorization()), PUSH, signed.body(), &mut ctx)
+            .await
+            .is_err()
+    );
+    let mut ctx = Ctx::new();
+    assert!(
+        verify_call(Some(signed.authorization()), PUSH, MSG, &mut ctx)
+            .await
+            .is_err()
+    );
+    assert!(
+        verify_call(Some(signed.authorization()), PUSH, signed.body(), &mut ctx)
+            .await
+            .is_ok()
+    );
 }

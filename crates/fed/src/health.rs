@@ -687,24 +687,24 @@ pub fn step(prev: &Host, e: &Event, now: i64, ours: &Caps) -> Host {
                     h.next_hello = now + hello::RECHECK;
                 }
                 Refused::Paused => {
-                    let until = until.unwrap_or(now + strikes::COOLDOWN);
+                    let until = until.unwrap_or_else(|| now.saturating_add(strikes::COOLDOWN));
                     h.their_pause
-                        .insert(*svc, until.min(now + abuse::COOLDOWN_MAX));
+                        .insert(*svc, until.min(now.saturating_add(abuse::COOLDOWN_MAX)));
                 }
                 Refused::Version | Refused::HelloNeeded => h.next_hello = now,
                 Refused::Identity => {
                     h.their_identity = true;
-                    h.next_hello = now + hello::RECHECK;
+                    h.next_hello = now.saturating_add(hello::RECHECK);
                 }
             }
         }
         Event::OutLimited { svc, until } => {
             let hold = h.holds.entry(Some(*svc)).or_insert(0);
-            *hold = (*hold).max((*until).min(now + HOLD_MAX));
+            *hold = (*hold).max((*until).min(now.saturating_add(HOLD_MAX)));
         }
         Event::OutBusy { until } => {
             let hold = h.holds.entry(None).or_insert(0);
-            *hold = (*hold).max((*until).min(now + HOLD_MAX));
+            *hold = (*hold).max((*until).min(now.saturating_add(HOLD_MAX)));
         }
         Event::OutBadReply { svc } => {
             ok(&mut h, now);
@@ -873,6 +873,29 @@ pub fn needs_hello(h: &Host, now: i64) -> bool {
         Some(_) => now >= h.circuit.next_probe,
         None => now >= h.next_hello,
     }
+}
+
+/// A stale Hello can mask a later hold in the normal service gate. A worker
+/// requesting a refresh must still honor that hold and the circuit probe time.
+pub(crate) fn refresh_gate(h: &Host, svc: Service, now: i64) -> Gate {
+    let until = [None, Some(Service::Core), Some(svc)]
+        .iter()
+        .filter_map(|key| h.holds.get(key))
+        .copied()
+        .max();
+    if until.is_some_and(|at| now < at) {
+        return no(Why::Held, until);
+    }
+    if h.circuit.open_since.is_some() && now < h.circuit.next_probe {
+        return no(Why::Waiting, Some(h.circuit.next_probe));
+    }
+    if let Some(until) = halted_dir(h, Dir::Out, now) {
+        return no(Why::Halted, Some(until));
+    }
+    if let Some(pause) = active(h, (svc, Dir::Out), now) {
+        return no(Why::Paused, Some(pause.until));
+    }
+    Gate::Go
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

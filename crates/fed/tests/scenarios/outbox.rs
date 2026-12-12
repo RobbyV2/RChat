@@ -316,3 +316,26 @@ fn ping_has_ids_only_and_expires_even_on_an_identity_hold() {
     assert_eq!(t.wait(&mut row, 3600), Wait::Identity);
     assert_eq!(t.wait(&mut row, 7 * 86400), Wait::Finished(Final::Expired));
 }
+
+#[test]
+fn a_requested_hello_observes_a_later_host_hold() {
+    let mut t = Test::new();
+    let mut job = leave();
+    let send = t.send(&mut job, 0);
+    let answer = error(Code::Unimplemented, None);
+    assert_eq!(
+        job.settle(&mut t.out(), T0, send, answer),
+        Ok(Job::HelloThenRetry)
+    );
+    t.fleet
+        .step(HOST, &Event::OutBusy { until: T0 + 30 }, T0 + 1);
+    assert_eq!(
+        t.wait(&mut job, 29),
+        Wait::Gate(Gate::No {
+            why: Why::Held,
+            until: Some(T0 + 30),
+        })
+    );
+    assert_eq!(t.wait(&mut job, 30), Wait::Refresh { stamp: false });
+    assert_eq!(job.attempts(), 1);
+}
