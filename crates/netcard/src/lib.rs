@@ -11,7 +11,7 @@ use rchat_crypto::kem::EncapsulationKey;
 use rchat_crypto::sig::{SigningKey, VerifyingKey};
 use rchat_fed::call::Origin;
 use rchat_fed::keys::{self, KTY, KeySet, SUITE};
-use rchat_fed::pb::KeyEndorsement;
+use rchat_fed::pb::{KeyEndorsement, Malformed, Ranged, decode_ranged};
 
 pub mod wire {
     include!(concat!(env!("OUT_DIR"), "/rchat.net.v1.rs"));
@@ -25,6 +25,63 @@ const SIGNING_TAG: &[u8] = b"rchat-card1\0";
 const SKEW: i64 = 300;
 const KEYS_MAX: usize = 8;
 const ROUTES_MAX: usize = 12;
+const NAMES_MAX: usize = 4;
+const SERVICES_MAX: usize = 8;
+
+// Count both packed and unpacked enum entries before prost allocates the list.
+fn surfaces(mut wire: &[u8]) -> Result<(), Malformed> {
+    use prost::encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field};
+    let mut left = SERVICES_MAX;
+    let mut one = |bytes: &mut &[u8]| -> Result<(), Malformed> {
+        left = left.checked_sub(1).ok_or(Malformed::Range)?;
+        decode_varint(bytes).map_err(|_| Malformed::Decode)?;
+        Ok(())
+    };
+    while !wire.is_empty() {
+        let (tag, kind) = decode_key(&mut wire).map_err(|_| Malformed::Decode)?;
+        match (tag, kind) {
+            (4, WireType::Varint) => one(&mut wire)?,
+            (4, WireType::LengthDelimited) => {
+                let n = decode_varint(&mut wire).map_err(|_| Malformed::Decode)?;
+                let n = usize::try_from(n).map_err(|_| Malformed::TooLarge)?;
+                let (mut packed, rest) = wire.split_at_checked(n).ok_or(Malformed::Decode)?;
+                while !packed.is_empty() {
+                    one(&mut packed)?;
+                }
+                wire = rest;
+            }
+            (4, _) => return Err(Malformed::Decode),
+            _ => skip_field(kind, tag, &mut wire, DecodeContext::default())
+                .map_err(|_| Malformed::Decode)?,
+        }
+    }
+    Ok(())
+}
+
+impl Ranged for AddressCardBody {
+    const REPEATED: &'static [(u32, usize)] = &[
+        (8, ROUTES_MAX),
+        (9, KEYS_MAX),
+        (10, KEYS_MAX),
+        (13, NAMES_MAX),
+    ];
+
+    fn check_child(tag: u32, bytes: &[u8]) -> Result<(), Malformed> {
+        match tag {
+            8 => surfaces(bytes),
+            13 if bytes.len() > 128 => Err(Malformed::Range),
+            _ => Ok(()),
+        }
+    }
+
+    fn in_range(&self) -> bool {
+        self.keys.len() <= KEYS_MAX
+            && self.endorsements.len() <= KEYS_MAX
+            && self.routes.len() <= ROUTES_MAX
+            && self.names.len() <= NAMES_MAX
+            && self.routes.iter().all(|r| r.serves.len() <= SERVICES_MAX)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -123,9 +180,8 @@ fn range(body: &AddressCardBody, now: i64) -> Result<(), Error> {
     if body.seq == 0
         || !printable(&body.instance_id, 64)
         || !printable(&body.release, 32)
+        || !body.in_range()
         || body.routes.is_empty()
-        || body.routes.len() > ROUTES_MAX
-        || body.names.len() > 4
         || !body.names.iter().all(|s| printable(s, 128))
         || !address::cid(&body.client_cid)
     {
@@ -214,7 +270,10 @@ fn verify(bytes: &[u8], now: i64) -> Result<Candidate, Error> {
     if !kid(&signed.kid) || signed.sig.len() != SUITE.info().signature_len + 1 {
         return Err(Error::Signature);
     }
-    let body = AddressCardBody::decode(signed.body.as_slice()).map_err(|_| Error::Encoding)?;
+    let body: AddressCardBody = decode_ranged(&signed.body, CARD_MAX).map_err(|e| match e {
+        Malformed::TooLarge | Malformed::Range => Error::Length,
+        Malformed::Decode => Error::Encoding,
+    })?;
     let Parsed {
         origin,
         routes,

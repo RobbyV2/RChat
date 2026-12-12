@@ -202,7 +202,7 @@ pub(crate) fn checked(route: &wire::Route) -> Result<Option<Address>, Error> {
     if route.address.len() > 300
         || !route.address.is_ascii()
         || route.weight > 100
-        || route.serves.len() > 8
+        || route.serves.len() > crate::SERVICES_MAX
         || route.serves.is_empty()
     {
         return Err(Error::Route);

@@ -250,3 +250,24 @@ fn the_card_budget_includes_hybrid_keys_and_endorsements() {
     b.routes.push(route(Kind::Https, SITE));
     assert_eq!(sign(&b, &k).err(), Some(Error::Length));
 }
+
+#[test]
+fn route_surface_counts_span_packed_and_unpacked_fields() {
+    use rchat_fed::pb::{Malformed, decode_ranged};
+
+    let mut route = vec![0x22, 4, 1, 2, 3, 4, 0x20, 5, 0x22, 3, 1, 2, 3];
+    let read = |route: &[u8]| {
+        let mut wire = vec![0x42, route.len() as u8];
+        wire.extend_from_slice(route);
+        decode_ranged::<AddressCardBody>(&wire, CARD_MAX)
+    };
+    assert_eq!(read(&route).unwrap().routes[0].serves.len(), 8);
+    route.extend_from_slice(&[0x20, 1]);
+    assert_eq!(read(&route).err(), Some(Malformed::Range));
+    assert_eq!(read(&[0x22, 1, 0x80]).err(), Some(Malformed::Decode));
+    let too_many_keys = [0x4a, 0].repeat(9);
+    assert_eq!(
+        decode_ranged::<AddressCardBody>(&too_many_keys, CARD_MAX).err(),
+        Some(Malformed::Range)
+    );
+}
