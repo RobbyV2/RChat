@@ -11,7 +11,14 @@ import { hkdfExpand } from '../crypto/kdf'
 import { cat, lp } from '../e2ee/bytes'
 import { FRAME_KEY_GRACE_MS, SWITCH_DELAY_MS } from '../e2ee/frame_keys'
 import type { Clock } from '../p2p/session'
-import { instanceTag, newInstance, type FrameKey, type FrameKeys, type SenderKeys } from './keys'
+import {
+  INSTANCE_BYTES,
+  instanceTag,
+  newInstance,
+  type FrameKey,
+  type FrameKeys,
+  type SenderKeys,
+} from './keys'
 
 export const P2P_SECRET_BYTES = 32
 export const P2P_KEY_ID_MAX = 2 ** 30
@@ -21,7 +28,9 @@ const INDEX_MAX = 2 ** 22
 // at once.
 const PEER_IDS_MAX = 4
 const SENDERS_MAX = 8
-const DERIVED_MAX = 256
+// A publisher can have four mesh slots and three relay senders, plus reconnects.
+// A full budget cannot evict an existing key and reset its replay window.
+const INSTANCES_PER_SECRET = 64
 // A join guards its audio, camera and screen senders at once.
 const SPARES = 3
 
@@ -60,6 +69,8 @@ interface Held {
   secret: Uint8Array
   // Once a newer secret of the participant arrived, frames under this one open until then.
   until: number | null
+  timer: unknown
+  derived: Map<string, CryptoKey | null>
 }
 
 export class P2pFrameKeys implements FrameKeys {
@@ -72,7 +83,6 @@ export class P2pFrameKeys implements FrameKeys {
   private rotation: Promise<OwnKey> | null = null
   private switchTimer: unknown = null
   private peers = new Map<string, Map<number, Held>>()
-  private derived = new Map<string, CryptoKey | null>()
   private cbs = new Set<(who?: string) => void>()
   private ended = false
 
@@ -204,26 +214,42 @@ export class P2pFrameKeys implements FrameKeys {
     const ids = this.peers.get(who) ?? new Map<number, Held>()
     const had = ids.get(id)
     if (had && had.secret.every((b, i) => b === k[i])) return true
+    if (had) this.forget(ids, id)
     const until = this.clock.now() + FRAME_KEY_GRACE_MS
-    for (const h of ids.values()) h.until ??= until
-    ids.delete(id)
-    ids.set(id, { secret: new Uint8Array(k), until: null })
-    while (ids.size > PEER_IDS_MAX) ids.delete(ids.keys().next().value as number)
+    for (const [prior, held] of ids) {
+      if (held.until !== null) continue
+      held.until = until
+      // A worker already holding the old key will not ask for it again. Wake
+      // its receivers at expiry so cached keys get withdrawn there too.
+      held.timer = this.clock.set(() => {
+        if (ids.get(prior) !== held) return
+        this.forget(ids, prior)
+        this.changed(who)
+      }, FRAME_KEY_GRACE_MS)
+    }
+    ids.set(id, { secret: new Uint8Array(k), until: null, timer: null, derived: new Map() })
+    while (ids.size > PEER_IDS_MAX) this.forget(ids, ids.keys().next().value!)
     this.peers.set(who, ids)
-    this.forgetDerived(`${who}|${id}:`)
     this.changed(who)
     return true
   }
 
-  // A participant left: nothing of theirs opens from now on.
-  drop(who: string) {
-    if (!this.peers.delete(who)) return
-    this.forgetDerived(`${who}|`)
-    this.changed(who)
+  private forget(ids: Map<number, Held>, id: number) {
+    const held = ids.get(id)
+    if (!held) return
+    if (held.timer !== null) this.clock.clear(held.timer)
+    held.derived.clear()
+    held.secret.fill(0)
+    ids.delete(id)
   }
 
-  private forgetDerived(prefix: string) {
-    for (const tag of this.derived.keys()) if (tag.startsWith(prefix)) this.derived.delete(tag)
+  // A participant left: nothing of theirs opens from now on.
+  drop(who: string) {
+    const ids = this.peers.get(who)
+    if (!ids) return
+    for (const id of ids.keys()) this.forget(ids, id)
+    this.peers.delete(who)
+    this.changed(who)
   }
 
   private holder(id: number): string | null {
@@ -239,18 +265,21 @@ export class P2pFrameKeys implements FrameKeys {
   private keyOf(who: string, id: number, instance: Uint8Array): CryptoKey | null {
     const held = this.peers.get(who)?.get(id)
     if (!held || (held.until !== null && held.until <= this.clock.now())) return null
-    const tag = `${who}|${instanceTag(id, instance)}`
-    const got = this.derived.get(tag)
+    if (instance.length !== INSTANCE_BYTES) return null
+    const tag = instanceTag(id, instance)
+    const { derived } = held
+    const got = derived.get(tag)
     if (got !== undefined) return got
-    this.derived.set(tag, null)
-    if (this.derived.size > DERIVED_MAX) this.derived.delete(this.derived.keys().next().value!)
-    void frameKeyOf(held.secret, instance).then(key => {
-      if (this.peers.get(who)?.get(id) !== held || !this.derived.has(tag)) return
-      this.derived.set(tag, key)
-      this.changed(who)
-    }, () => {
-      if (this.peers.get(who)?.get(id) === held) this.derived.delete(tag)
-    })
+    if (derived.size >= INSTANCES_PER_SECRET) return null
+    derived.set(tag, null)
+    void frameKeyOf(held.secret, instance).then(
+      key => {
+        if (this.peers.get(who)?.get(id) !== held) return
+        derived.set(tag, key)
+        this.changed(who)
+      },
+      () => { derived.delete(tag) }
+    )
     return null
   }
 
@@ -291,8 +320,9 @@ export class P2pFrameKeys implements FrameKeys {
     this.ended = true
     this.clock.clear(this.switchTimer)
     this.switchTimer = null
+    for (const ids of this.peers.values())
+      for (const id of ids.keys()) this.forget(ids, id)
     this.peers.clear()
-    this.derived.clear()
     this.spares = []
     this.senders.clear()
     this.changed()

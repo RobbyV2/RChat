@@ -22,6 +22,7 @@ import {
   type SenderKeys,
 } from '../sfu/keys'
 import { own } from './helpers/fixture'
+import { testClock } from './helpers/test_clock'
 
 const hex = (b: ArrayBuffer | Uint8Array) =>
   Buffer.from(b instanceof Uint8Array ? b : new Uint8Array(b)).toString('hex')
@@ -271,6 +272,29 @@ describe('the transforms', () => {
     await settle(() => first.outs.length === 1)
     expect(again.outs.length).toBe(0)
     expect(hex(first.outs[0].data)).not.toContain(hex(payload()))
+  })
+
+  test('a missing answer cannot strand later frames or leave old waits running', async () => {
+    const clock = testClock()
+    const recv = pipe()
+    const { port1, port2 } = new MessageChannel()
+    const key = { id: 2, instance: newInstance(), key: await aes(new Uint8Array(16)) }
+    let asks = 0
+    port1.onmessage = (e: MessageEvent<{ need: [number, Uint8Array] }>) => {
+      asks++
+      if (asks === 2) port1.postMessage({ keys: [[...e.data.need, key.key, 1]] })
+    }
+    runFrameJob({ sframe: 'receive', port: port2 }, recv)
+    recv.push({ data: await sealFrame(payload(), key, 0n) })
+    await settle(() => asks === 1)
+    clock.advance(50)
+    recv.push({ data: await sealFrame(payload(), key, 1n) })
+    await settle(() => recv.outs.length > 0)
+    expect(asks).toBe(2)
+    expect(recv.outs).toHaveLength(1)
+    expect(clock.pending).toBe(0)
+    recv.end()
+    port1.close()
   })
 
   test('video keeps the payload header readable and opens from the sealed copy', async () => {

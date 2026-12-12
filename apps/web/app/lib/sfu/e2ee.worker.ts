@@ -1,6 +1,6 @@
 import { time } from '../platform/time'
-import { openFrame, parseFrame, sealFrame, type FrameJob, type ReceiverReply } from './frame'
-import { instanceTag, type FrameKey, type FrameKeys } from './keys'
+import { openParsedFrame, parseFrame, sealFrame, type FrameJob, type ReceiverReply } from './frame'
+import { instanceTag, type FrameKey } from './keys'
 
 // The worker side of the frame transforms (run by p2p.worker.ts, the app's one worker script):
 // a sender seals every frame, a receiver opens every frame and drops what doesn't open. Plain
@@ -80,18 +80,25 @@ export const sendFrames = ({ readable, writable }: Streams, port: MessagePort, f
 }
 
 const CACHE_MAX = 256
-const PENDING_MAX = 64
 // How long a frame under a key the worker hasn't got waits for the page's answer.
 const ASK_WAIT_MS = 50
 
 export const receiveFrames = ({ readable, writable }: Streams, port: MessagePort) => {
   const cache = new Map<string, [CryptoKey, number]>()
-  const pending = new Set<string>()
-  const waiting = new Map<string, (() => void)[]>()
-  const answered = (tag: string) =>
+  // A TransformStream runs one transform at a time. A key request either gets
+  // this frame an answer or expires before the next frame is processed.
+  let waiting: { tag: string; finish(): void } | null = null
+  const ask = (tag: string, id: number, instance: Uint8Array) =>
     new Promise<void>(resolve => {
-      waiting.set(tag, [...(waiting.get(tag) ?? []), resolve])
-      time().after(ASK_WAIT_MS, resolve)
+      const finish = () => {
+        if (waiting?.finish !== finish) return
+        waiting = null
+        cancel()
+        resolve()
+      }
+      const cancel = time().after(ASK_WAIT_MS, finish)
+      waiting = { tag, finish }
+      port.postMessage({ need: [id, instance] })
     })
   port.onmessage = (e: MessageEvent<ReceiverReply>) => {
     const { keys, flush } = e.data
@@ -99,9 +106,7 @@ export const receiveFrames = ({ readable, writable }: Streams, port: MessagePort
     if (flush) cache.clear()
     for (const [id, instance, key, ref] of keys) {
       const tag = instanceTag(id, instance)
-      pending.delete(tag)
-      for (const resolve of waiting.get(tag) ?? []) resolve()
-      waiting.delete(tag)
+      if (waiting?.tag === tag) waiting.finish()
       if (!key) {
         cache.delete(tag)
         continue
@@ -112,22 +117,6 @@ export const receiveFrames = ({ readable, writable }: Streams, port: MessagePort
       if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string)
     }
   }
-  const keys: FrameKeys = {
-    get: (id, instance) => {
-      const tag = instanceTag(id, instance)
-      const hit = cache.get(tag)
-      if (hit) return hit[0]
-      if (!pending.has(tag) && pending.size < PENDING_MAX) {
-        pending.add(tag)
-        port.postMessage({ need: [id, instance] })
-      }
-      return null
-    },
-    forSender: () => {
-      throw new Error('A receiver has no sender keys')
-    },
-    onRotate: () => () => {},
-  }
   void readable
     .pipeThrough(
       new TransformStream<Encoded, Encoded>({
@@ -136,15 +125,16 @@ export const receiveFrames = ({ readable, writable }: Streams, port: MessagePort
           if (isVideo(frame)) {
             const n = data.length ? data[data.length - 1] : MAX_CLEAR + 1
             if (n > MAX_CLEAR || n + 1 > data.length) return
-            data = data.slice(n, data.length - 1)
+            data = data.subarray(n, data.length - 1)
           }
           const head = parseFrame(data)
           if (!head) return
           const tag = instanceTag(head.id, head.instance)
-          if (!cache.has(tag) && keys.get(head.id, head.instance) === null && pending.has(tag))
-            await answered(tag)
-          const plain = await openFrame(data.buffer as ArrayBuffer, keys)
-          if (!plain) return
+          if (!cache.has(tag)) await ask(tag, head.id, head.instance)
+          const key = cache.get(tag)?.[0]
+          if (!key) return
+          const plain = await openParsedFrame(head, key)
+          if (!plain || cache.get(tag)?.[0] !== key) return
           frame.data = plain
           out.enqueue(frame)
         },
@@ -152,7 +142,12 @@ export const receiveFrames = ({ readable, writable }: Streams, port: MessagePort
     )
     .pipeTo(writable)
     .catch(() => {})
-    .finally(() => port.close())
+    .finally(() => {
+      waiting?.finish()
+      cache.clear()
+      port.onmessage = null
+      port.close()
+    })
 }
 
 export const runFrameJob = (job: FrameJob, streams: Streams) =>

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { ManualClock, settle } from './p2p_net'
 import { FRAME_KEY_GRACE_MS, SWITCH_DELAY_MS } from '../e2ee/frame_keys'
 import { openFrame, sealFrame } from '../sfu/e2ee'
-import { receiverKeys, type FrameKeys, type SenderKeys } from '../sfu/keys'
+import { newInstance, receiverKeys, type FrameKeys, type SenderKeys } from '../sfu/keys'
 import { isP2pKeyId, P2pFrameKeys, P2P_KEY_ID_MAX } from '../sfu/p2p_keys'
 import { e2eeSupported } from '../sfu/e2ee'
 import { p2pSfu } from '../sfu/p2p'
@@ -182,6 +182,53 @@ describe('P2P frame keys', () => {
     keys.drop('jo')
     expect(updates).toBe(2)
     keys.dispose()
+  })
+
+  test('a quiet receiver gets an expiry notification even without another rotation', async () => {
+    const clock = new ManualClock()
+    const receiver = await party(clock)
+    const sender = await party(clock)
+    const { id, instance } = sender.forSender('audio').current()
+    const from = receiver.of(() => 'ann')
+    receiver.add('ann', id, sender.own().k)
+    expect(from.get(id, instance)).toBeNull()
+    await settle(3)
+    expect(from.get(id, instance)).not.toBeNull()
+    const cached: boolean[] = []
+    from.onRotate(() => cached.push(from.get(id, instance) !== null))
+    const next = await sender.rotate()
+    receiver.add('ann', next.id, next.k)
+    await clock.advance(FRAME_KEY_GRACE_MS - 1)
+    expect(cached).toEqual([true])
+    await clock.advance(1)
+    expect(cached).toEqual([true, false])
+    receiver.dispose()
+    sender.dispose()
+  })
+
+  test('other publishers cannot evict a working key or reset its replay window', async () => {
+    const clock = new ManualClock()
+    const receiver = await party(clock)
+    const sender = await party(clock)
+    const source = sender.forSender('audio')
+    const { id, instance } = source.current()
+    receiver.add('ann', id, sender.own().k)
+    const from = receiver.of(() => 'ann')
+    const frame = await seal(source, 5, 0n)
+    expect(await opens(from, frame)).not.toBeNull()
+    const key = from.get(id, instance)
+    for (let i = 0; i < 5; i++) {
+      const who = 'other' + i
+      receiver.add(who, i, new Uint8Array(32).fill(i))
+      const other = receiver.of(() => who)
+      for (let j = 0; j < 70; j++) other.get(i, newInstance())
+    }
+    await settle(5)
+    expect(from.get(id, instance)).toBe(key)
+    expect(await openFrame(frame, from)).toBeNull()
+    expect(await opens(from, await seal(source, 6, 1n))).not.toBeNull()
+    receiver.dispose()
+    sender.dispose()
   })
 
   test('an earlier secret opens for the grace period after a newer one arrives', async () => {

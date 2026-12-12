@@ -134,7 +134,11 @@ export async function openFrame(data: ArrayBuffer, keys: FrameKeys): Promise<Arr
   const f = parseFrame(new Uint8Array(data))
   if (!f) return null
   const key = keys.get(f.id, f.instance)
-  if (!key) return null
+  return key ? openParsedFrame(f, key) : null
+}
+
+// The transform already parsed the header to request this instance's key.
+export async function openParsedFrame(f: Parsed, key: CryptoKey): Promise<ArrayBuffer | null> {
   const tag = instanceTag(f.id, f.instance)
   if (!fresh(windows.get(key)?.get(tag), f.counter)) return null
   let plain: ArrayBuffer
