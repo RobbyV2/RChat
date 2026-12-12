@@ -115,7 +115,7 @@ type SharedUtility =
   | `group/${string}`
   | 'peer'
 // A layout box may also have a fixed size (a rail, a media frame); a control's size is its look.
-type LayoutUtility = SharedUtility | `${Size}-${number}` | `${Size}-${number}/${number}`
+type LayoutUtility = SharedUtility | `${Size}-${number}` | `${Size}-${number}/${number}` | `basis-${number}`
 type PlaceUtility = SharedUtility
 type Breakpoint = 'sm' | 'md' | 'lg' | 'xl' | '2xl'
 type Variant =
@@ -199,7 +199,8 @@ const POSITION: readonly string[] = ['absolute', 'relative', 'fixed', 'sticky']
 // A placement that sets the display (`hidden md:inline-flex`) or the position (`absolute`) takes
 // the place of the control's own.
 export const placed = (base: string, look: string, place?: string) => {
-  const own = words(place ?? '')
+  if (!place) return base ? `${base} ${look}` : look
+  const own = words(place)
   const kept = words(base).filter(
     w =>
       !own.some(
@@ -212,7 +213,8 @@ export const placed = (base: string, look: string, place?: string) => {
 }
 
 // The focus ring without its color, for a control that sets the ring's color itself.
-const FOCUS_BARE = 'outline-offset-2 focus-visible:outline-2'
+const FOCUS_BARE = 'app-control outline-offset-2 focus-visible:outline-2'
+const INSET_FOCUS = '-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary app-control'
 const FOCUS = `${FOCUS_BARE} focus-visible:outline-primary`
 const HOVER = 'hover-idle:bg-on-surface/8'
 // The state layer on a colored surface (a banner): a tint of the text color it inherits.
@@ -224,16 +226,17 @@ const ON =
 const CHECKED = 'checked:bg-secondary-container checked:text-on-secondary-container'
 // A control that stays focusable while it cannot be used (`aria-disabled`) is dimmed like a
 // disabled one.
-const OFF = 'disabled:opacity-40 soft-off:cursor-not-allowed soft-off:opacity-40'
+const OFF = 'disabled:cursor-not-allowed disabled:opacity-65 soft-off:cursor-not-allowed soft-off:opacity-65'
+const LABELLED = `${FOCUS} ${OFF} app-target`
 
 const BUTTON_TONE: Record<ButtonVariant, string> = {
-  filled: 'bg-primary text-on-primary hover-idle:opacity-90',
-  tonal: 'bg-secondary-container text-on-secondary-container hover-idle:opacity-90',
+  filled: 'bg-primary text-on-primary hover-idle:state-layer',
+  tonal: 'bg-secondary-container text-on-secondary-container hover-idle:state-layer',
   text: `text-primary ${HOVER}`,
   danger: `text-error ${HOVER}`,
-  'filled-danger': 'bg-error text-on-error hover-idle:opacity-90',
-  accept: 'bg-status-green text-surface hover-idle:brightness-110',
-  inverse: 'bg-inverse-surface text-inverse-on-surface hover-idle:opacity-90',
+  'filled-danger': 'bg-error text-on-error hover-idle:state-layer',
+  accept: 'bg-status-green text-surface hover-idle:state-layer',
+  inverse: 'bg-inverse-surface text-inverse-on-surface hover-idle:state-layer',
   inherit: HOVER_OWN,
 }
 
@@ -252,7 +255,7 @@ export const fieldLook = `${fieldShapeLook} ${fieldEdge(false)}`
 
 // A labelled button: pill shape, medium label, 32 px (`sm`) or 36 px (`md`) high.
 export const buttonLook = (variant: ButtonVariant, size: ButtonSize) =>
-  `rounded-full ${BUTTON_SIZE[size]} text-sm font-medium ${BUTTON_TONE[variant]} ${FOCUS} disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11`
+  `rounded-full ${BUTTON_SIZE[size]} wrap-anywhere text-sm font-medium ${BUTTON_TONE[variant]} ${LABELLED}`
 
 export const BUTTON_ICON: Record<ButtonSize, number> = { sm: 16, md: 18 }
 
@@ -269,8 +272,8 @@ const ICON_TONE: Record<IconButtonTone, string> = {
   // On a server's banner: a chip of the color the header sets in `--gear-chip`.
   banner:
     'bg-gear-chip text-on-surface shadow-elevation-1 hover-idle:bg-surface-container-highest focus-visible:outline-hdr-gear',
-  filled: 'bg-primary text-on-primary hover-idle:opacity-90',
-  'filled-danger': 'bg-error text-on-error hover-idle:opacity-90',
+  filled: BUTTON_TONE.filled,
+  'filled-danger': BUTTON_TONE['filled-danger'],
   overlay: 'bg-scrim/70 text-on-scrim hover-idle:bg-scrim/85',
 }
 
@@ -299,8 +302,8 @@ export const iconBoxLook = (size: IconButtonSize) =>
   `${ICON_BOX[size]} relative flex items-center justify-center`
 
 // An icon only button: a 20 (inside a chip), 28, 32, 36 or 44 px circle (or rounded square) with its
-// icon in the middle. On a coarse pointer it grows to 44 px; the one inside a chip grows into the
-// chip's margin, so the chip keeps its size. `aria-pressed` shows it on, `aria-expanded` on
+// icon in the middle. On a coarse pointer it reserves a full 44 px, including inside a chip.
+// `aria-pressed` shows it on, `aria-expanded` on
 // a button with a popup shows the popup open (the `pressed:` and `expanded:` variants of
 // globals.css). A `tight` one in a crowded row (the composer) grows into the gaps beside it on a
 // coarse pointer, so the row keeps its width.
@@ -310,7 +313,7 @@ export const iconButtonLook = (
   shape: IconButtonShape = 'round',
   tight = false
 ) =>
-  `${ICON_BOX[size]} shrink-0 items-center justify-center ${shape === 'round' ? 'rounded-full' : 'rounded-lg'} ${ICON_TONE[tone]} ${tone === 'banner' ? FOCUS_BARE : FOCUS} expanded:bg-on-surface/8 ${ON} ${CHECKED} ${OFF} pointer-coarse:size-11${size === 'xs' ? ' pointer-coarse:-m-3' : ''}${tight ? ' pointer-coarse:-mx-1.5' : ''}`
+  `${ICON_BOX[size]} shrink-0 items-center justify-center ${shape === 'round' ? 'rounded-full' : 'rounded-lg'} ${ICON_TONE[tone]} ${tone === 'banner' ? FOCUS_BARE : FOCUS} expanded:bg-on-surface/8 ${ON} ${CHECKED} ${OFF} app-target${tight ? ' pointer-coarse:-mx-1.5' : ''}`
 
 const ROW_TONE: Record<RowTone, string> = {
   plain: 'text-on-surface',
@@ -320,9 +323,9 @@ const ROW_TONE: Record<RowTone, string> = {
 }
 
 const ROW_VARIANT: Record<RowVariant, string> = {
-  plain: `gap-3 rounded-lg px-3 py-2 text-sm ${HOVER} pointer-coarse:min-h-11`,
+  plain: `gap-3 rounded-lg px-3 py-2 text-sm ${HOVER}`,
   card: 'min-h-11 gap-3 rounded-xl bg-surface-container px-3 py-2 text-sm hover-idle:bg-surface-container-highest',
-  menu: `gap-3 px-4 py-2 text-sm ${HOVER} focus-visible:bg-on-surface/8 expanded:bg-on-surface/8`,
+  menu: `gap-3 px-4 py-2 text-sm ${HOVER} expanded:bg-on-surface/8`,
   'menu-touch': 'min-h-13 gap-3 px-6 py-3 text-base active:bg-on-surface/8',
 }
 
@@ -330,11 +333,11 @@ const ROW_VARIANT: Record<RowVariant, string> = {
 // surface and is 44 px high with any pointer; a `menu` row is an item of a menu (`menu-touch`: of
 // a menu shown as a sheet). `aria-current`, `aria-selected` or `aria-pressed` marks the open one.
 export const rowLook = (tone: RowTone, variant: RowVariant = 'plain') =>
-  `w-full min-w-0 items-center text-left ${ROW_TONE[tone]} ${ROW_VARIANT[variant]} ${FOCUS} ${ON} ${OFF}`
+  `app-target w-full min-w-0 items-center text-left ${ROW_TONE[tone]} ${ROW_VARIANT[variant]} ${INSET_FOCUS} ${ON} ${OFF}`
 
 // A row of the channel sidebar (a channel, a voice channel, a link): inset from the sidebar's sides.
 const sideRowLook =
-  'mx-2 flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm pointer-coarse:min-h-11'
+  'app-target mx-2 flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm'
 
 // The text field of a composer: it grows with its lines up to a height, inside the composer's
 // own frame.
@@ -342,7 +345,7 @@ export const composerTextLook =
   'max-h-40 min-w-0 flex-1 resize-none bg-transparent py-(--space-xs) text-base outline-none placeholder:whitespace-nowrap placeholder:text-on-surface-variant md:text-sm'
 
 // A button inside a line of text (with an icon before its words, if any): it reads as a link and
-// keeps the line's height; on a coarse pointer it is 44 px to tap, grown into its margins.
+// reserves the height of its touch target so wrapped links never steal each other's taps.
 const LINK_TONE: Record<LinkTone, string> = {
   primary: 'font-medium text-primary',
   error: 'font-medium text-error',
@@ -356,17 +359,17 @@ const LINK_SIZE: Record<LinkSize, string> = { xs: ' text-xs', sm: ' text-sm' }
 
 // A link takes the type size of the text around it unless `size` names one.
 export const linkLook = (tone: LinkTone = 'primary', underlined = false, size?: LinkSize) =>
-  `max-w-full min-w-0 items-center gap-1 rounded-sm text-left ${LINK_TONE[tone]}${size ? LINK_SIZE[size] : ''} underline-offset-2 ${underlined ? 'underline' : 'hover-idle:underline'} ${FOCUS} disabled:opacity-40 pointer-coarse:-my-3.5 pointer-coarse:min-w-11 pointer-coarse:py-3.5`
+  `max-w-full min-w-0 items-center gap-1 rounded-sm text-left wrap-anywhere ${LINK_TONE[tone]}${size ? LINK_SIZE[size] : ''} underline-offset-2 ${underlined ? 'underline' : 'hover-idle:underline'} ${LABELLED}`
 
 // One choice of a few, as a chip: the chosen one is filled.
 export const chipLook = (on: boolean, variant: ChipVariant = 'pill') =>
   variant === 'reaction'
-    ? `h-7 max-w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-sm font-medium tabular-nums select-none ${FOCUS} ${OFF} pointer-coarse:h-11 pointer-coarse:min-w-11 ${
+    ? `app-target h-7 max-w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-sm font-medium tabular-nums select-none ${FOCUS} ${OFF} ${
         on
           ? 'edge-primary bg-primary/15 text-primary'
           : 'border-transparent bg-surface-container-high text-on-surface-variant hover-idle:edge-outline-variant hover-idle:text-on-surface'
       }`
-    : `max-w-full min-w-0 items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-sm ${FOCUS} disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
+    : `max-w-full min-w-0 items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium ${LABELLED} ${
         on
           ? 'border-transparent bg-secondary-container text-on-secondary-container'
           : `edge-outline text-on-surface-variant ${HOVER}`
@@ -374,14 +377,14 @@ export const chipLook = (on: boolean, variant: ChipVariant = 'pill') =>
 
 // A chip that shows a value with a button that removes it: the button sits at its end, and the
 // value keeps its distance from the start.
-export const inputChipLook = `inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-secondary-container p-0.5 text-sm text-on-secondary-container pointer-coarse:min-h-11`
+export const inputChipLook = `inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-secondary-container p-0.5 text-sm text-on-secondary-container pointer-coarse:p-0`
 export const inputChipValueLook = 'min-w-0 truncate pl-3'
 
 // A tab of a tab list: the selected one is filled.
-export const tabLook = `items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-on-surface-variant ${HOVER} ${FOCUS} selected:bg-secondary-container selected:text-on-secondary-container disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11`
+export const tabLook = `items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-on-surface-variant ${HOVER} ${LABELLED} selected:bg-secondary-container selected:text-on-secondary-container`
 
 // What covers a secret until pressed: a dashed box the width of its place.
-export const coverLook = `min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant px-3 py-2 text-center text-sm text-on-surface-variant ${HOVER} hover-idle:text-on-surface ${FOCUS}`
+export const coverLook = `app-target min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant px-3 py-2 text-center text-sm text-on-surface-variant ${HOVER} hover-idle:text-on-surface ${FOCUS}`
 
 export const sectionHeadingLook =
   'pb-2 pt-5 text-xs font-medium uppercase tracking-wide text-on-surface-variant first:pt-0'
@@ -401,7 +404,7 @@ export const badgeLook = (tone: BadgeTone) =>
 
 // A short label on a pill.
 export const pillLook = (tone: BadgeTone) =>
-  `min-w-0 shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs leading-4 font-medium ${BADGE_TONE[tone]}`
+  `max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-2xs leading-4 font-medium wrap-anywhere tabular-nums ${BADGE_TONE[tone]}`
 
 // Looks of single controls that only one screen uses. Their padding is fixed here, like every
 // control's, so the screen that places them sets none.
@@ -415,7 +418,7 @@ export const sourcePillLook =
   'mt-2 flex w-fit max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-outline-variant/70 bg-surface-container-high px-2 py-1 text-xs text-on-surface-variant'
 
 // A destination within a line of message text.
-export const placeLinkLook = `inline-flex max-w-full min-w-0 items-center gap-0.5 rounded-md bg-primary-container px-1.5 align-middle text-sm leading-5 font-semibold text-on-primary-container hover-idle:underline ${FOCUS} pointer-coarse:min-h-11 pointer-coarse:min-w-11`
+export const placeLinkLook = `inline-flex max-w-full min-w-0 items-center gap-0.5 rounded-md bg-primary-container px-1.5 align-middle text-sm leading-5 font-semibold text-on-primary-container hover-idle:underline ${FOCUS} app-target`
 
 // A place named in that pill.
 export const sourcePlaceLook =
@@ -441,7 +444,7 @@ export const muteBadgeLook = 'rounded-full bg-mute p-0.5 text-on-mute'
 
 // An option of a poll: a full-width row with its bar behind the text.
 export const pollOptionLook =
-  'relative flex min-h-10 w-full items-center gap-2 overflow-hidden rounded-xl px-3 py-2 text-left text-sm'
+  'app-target relative flex min-h-10 w-full items-center gap-2 overflow-hidden rounded-xl px-3 py-2 text-left text-sm'
 
 // The box that stands in for a hidden secret of any size (a QR code).
 export const coverBoxLook =
@@ -471,12 +474,12 @@ const TILE_TONE: Record<TileTone, string> = {
 // A tile of the rail: a 48 px rounded square holding a glyph, an avatar or an icon, with its
 // badges on its corners.
 export const tileLook = (tone: TileTone) =>
-  `relative size-12 shrink-0 items-center justify-center rounded-2xl text-lg font-semibold transition-colors ${TILE_TONE[tone]} ${FOCUS}`
+  `app-target relative size-12 shrink-0 items-center justify-center rounded-2xl text-lg font-semibold ${TILE_TONE[tone]} ${FOCUS}`
 
 // A small toggle of the rail that folds a group of tiles: a chip (`chip`) or whatever it holds
 // (an avatar).
 export const railToggleLook = (chip: boolean) =>
-  `relative shrink-0 items-center justify-center ${chip ? 'h-5 w-10 rounded bg-surface-container-high text-xs pointer-coarse:h-11 pointer-coarse:w-11' : 'rounded-full'} ${FOCUS}`
+  `app-target relative shrink-0 items-center justify-center ${chip ? 'h-5 w-10 rounded bg-surface-container-high text-xs' : 'rounded-full'} ${FOCUS}`
 
 const SIDE_TONE: Record<SideRowTone, string> = {
   plain: 'text-on-surface-variant',
@@ -490,23 +493,23 @@ const SIDE_TONE: Record<SideRowTone, string> = {
 // A `heading` (of a category) or a `section` (of the conversations) folds the rows under it.
 export const sideRowButtonLook = (tone: SideRowTone, dim = false) =>
   tone === 'heading' || tone === 'section'
-    ? `min-w-0 flex-1 items-center gap-1 rounded-md px-2 py-1.5 text-left font-medium ${SIDE_TONE[tone]} -outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:min-h-11`
-    : `${sideRowLook} shrink-0 text-left ${SIDE_TONE[tone]} -outline-offset-2 transition-colors hover-idle:bg-surface-container hover-idle:text-on-surface focus-visible:outline-2 focus-visible:outline-primary ${ON} ${dim ? 'opacity-60' : ''}`
+    ? `app-target min-w-0 flex-1 items-center gap-1 rounded-md px-2 py-1.5 text-left font-medium ${SIDE_TONE[tone]} ${INSET_FOCUS}`
+    : `${sideRowLook} shrink-0 text-left ${SIDE_TONE[tone]} ${INSET_FOCUS} ${HOVER} hover-idle:text-on-surface ${ON}${dim ? ' app-muted' : ''}`
 
 const CALL_TONE: Record<CallTone, string> = {
   idle: 'bg-surface-container-highest text-on-surface hover-idle:bg-surface-bright',
   on: 'bg-on-surface text-surface hover-idle:bg-on-surface/85',
   off: 'bg-mute text-on-mute hover-idle:bg-mute-hover',
-  danger: 'bg-danger text-on-danger hover-idle:brightness-110',
-  accept: 'bg-status-green text-surface hover-idle:brightness-110',
+  danger: 'bg-danger text-on-danger hover-idle:state-layer',
+  accept: BUTTON_TONE.accept,
   quiet: 'text-on-surface-variant hover-idle:bg-error/15 hover-idle:text-error',
 }
 
 const CALL_SIZE: Record<CallSize, string> = {
-  sm: 'size-8 pointer-coarse:size-11',
-  md: 'size-9 pointer-coarse:size-11',
+  sm: 'size-8',
+  md: 'size-9',
   lg: 'size-11 sm:size-12',
-  bar: 'h-8 flex-1 pointer-coarse:h-11',
+  bar: 'h-8 flex-1',
   wide: 'h-11 w-16 sm:h-12 sm:w-18',
 }
 
@@ -514,7 +517,7 @@ export const CALL_ICON: Record<CallSize, number> = { sm: 18, md: 16, lg: 20, bar
 
 // A round control of a call: mute, camera, share, leave, accept, decline.
 export const callButtonLook = (tone: CallTone, size: CallSize) =>
-  `shrink-0 items-center justify-center rounded-full transition-colors ${CALL_SIZE[size]} ${CALL_TONE[tone]} ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`
+  `shrink-0 items-center justify-center rounded-full app-target ${CALL_SIZE[size]} ${CALL_TONE[tone]} ${FOCUS} ${OFF}`
 
 const CARD_TONE: Record<CardTone, string> = {
   plain: HOVER,
@@ -534,7 +537,7 @@ const CARD_PAD: Record<CardPad, string> = {
 // A card one can press: what it holds side by side (or one under the other, centered, when
 // `column`), on a surface of its tone. `aria-pressed` and `aria-current` show it chosen.
 export const cardButtonLook = (tone: CardTone, pad: CardPad, column: boolean) =>
-  `min-w-0 rounded-xl text-sm text-on-surface ${column ? 'flex-col items-center text-center' : 'items-center text-left'} ${CARD_PAD[pad]} ${CARD_TONE[tone]} ${FOCUS} ${ON} disabled:opacity-40 pointer-coarse:min-h-11`
+  `min-w-0 rounded-xl text-sm text-on-surface ${column ? 'flex-col items-center text-center' : 'items-center text-left'} ${CARD_PAD[pad]} ${CARD_TONE[tone]} ${LABELLED} ${ON}`
 
 const MEDIA_SHAPE: Record<MediaShape, string> = {
   card: 'overflow-hidden rounded-xl',
@@ -554,7 +557,7 @@ export type PressableShape = 'text' | 'round' | 'row'
 const PRESSABLE_SHAPE: Record<PressableShape, string> = {
   text: `rounded-sm ${FOCUS}`,
   round: `rounded-full ${FOCUS}`,
-  row: `w-full rounded-lg -outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary`,
+  row: `w-full rounded-lg ${INSET_FOCUS}`,
 }
 
 // A button with no box of its own around what it holds: the pointer and the focus ring only,
@@ -564,20 +567,20 @@ export const pressableLook = (inline: boolean, shape: PressableShape) =>
   `${inline ? '' : 'max-w-full min-w-0 items-center '}cursor-pointer text-left ${PRESSABLE_SHAPE[shape]}`
 
 export const hotspotLook = (tint: boolean) =>
-  `absolute inset-0 cursor-pointer rounded-inherit -outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary ${tint ? 'transition-colors hover-idle:bg-on-surface/5' : ''}`
+  `absolute inset-0 cursor-pointer rounded-inherit ${INSET_FOCUS} ${tint ? 'hover-idle:bg-on-surface/5' : ''}`
 
 // A color one can pick: a 32 px circle of that color, ringed when it is the chosen one.
 export const swatchLook =
-  'size-8 items-center justify-center rounded-full edge-outline-variant outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-high pressed:ring-2 pressed:ring-primary pressed:ring-offset-2 pressed:ring-offset-surface-container-high pointer-coarse:size-11'
+  'app-target size-8 items-center justify-center rounded-full edge-outline-variant outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-high pressed:ring-2 pressed:ring-primary pressed:ring-offset-2 pressed:ring-offset-surface-container-high'
 
 // A switch with its label (and a hint under it) as one row to press.
-export const switchRowLook = `w-full min-w-0 items-center justify-between gap-3 rounded-lg ${rowInsetLook} text-left text-sm ${HOVER} ${FOCUS} disabled:opacity-50 pointer-coarse:min-h-11`
+export const switchRowLook = `w-full min-w-0 items-center justify-between gap-3 rounded-lg ${rowInsetLook} text-left text-sm ${HOVER} ${INSET_FOCUS} ${OFF} app-target`
 
 // A radio or a check with its label (and a line under it) as one row to press, inset like a
 // switch row. Its mark sits in a box one line of the label high, so it is on the middle of the
 // first line whatever the type size and however many lines the label takes. On a coarse pointer
 // a one-line row is 44 px high.
-export const choiceRowLook = `w-full min-w-0 cursor-pointer items-start gap-3 rounded-lg ${rowInsetLook} text-left text-sm text-on-surface ${HOVER} has-disabled:cursor-not-allowed has-disabled:opacity-50 pointer-coarse:py-(--space-md)`
+export const choiceRowLook = `app-target w-full min-w-0 cursor-pointer items-start gap-3 rounded-lg ${rowInsetLook} text-left text-sm text-on-surface ${HOVER} has-disabled:cursor-not-allowed has-disabled:opacity-65 pointer-coarse:py-(--space-md)`
 export const choiceBoxLook = 'relative flex h-lh shrink-0 items-center'
 // The native control, over its mark and unseen: it takes the clicks, the keys and the focus.
 export const choiceInputLook = 'peer absolute inset-0 m-0 size-full cursor-[inherit] opacity-0'
@@ -588,12 +591,12 @@ export const radioDotLook = 'size-2.5 rounded-full bg-current'
 // A check's mark: a box, filled with a tick when it is on.
 export const checkMarkLook = `${MARK} rounded-md peer-checked:border-primary peer-checked:bg-primary peer-checked:text-on-primary`
 export const switchTrackLook =
-  'h-6 w-10 shrink-0 items-center rounded-full edge-outline bg-surface-container-highest p-0.5 transition-colors group-checked/switch:justify-end group-checked/switch:border-transparent group-checked/switch:bg-primary group-checked/switch:ring-0'
+  'h-6 w-10 shrink-0 items-center rounded-full edge-outline bg-surface-container-highest p-0.5 group-checked/switch:justify-end group-checked/switch:border-transparent group-checked/switch:bg-primary group-checked/switch:ring-0'
 export const switchThumbLook =
   'size-4.5 items-center justify-center rounded-full bg-outline text-primary group-checked/switch:bg-on-primary'
 
 // A range: a full-width track in the primary color, 44 px high on a coarse pointer.
-export const sliderLook = `w-full min-w-0 accent-primary disabled:opacity-40 ${FOCUS} pointer-coarse:h-11`
+export const sliderLook = `app-target w-full min-w-0 accent-primary ${OFF} ${FOCUS}`
 
 // A resize handle on the edge of a pane: an 8 px strip over the edge that shows a line in the
 // primary color while pointed at, focused or dragged. Phones never show it.
@@ -608,7 +611,7 @@ export const resizeHandleLook = (axis: 'x' | 'y', edge: 'start' | 'end') =>
 // Beside a list row (`row`) its box sits on the middle of the row's first line, and it stays 44 px
 // high.
 export const tickLook = (row = false) =>
-  `group/tick shrink-0 items-start outline-none ${row ? 'px-3 pt-2 pb-4' : 'p-3'}`
+  `group/tick app-target shrink-0 items-start outline-none ${row ? 'px-3 pt-2 pb-4' : 'p-3'}`
 export const tickBoxLook =
   'size-5 items-center justify-center rounded-md border-2 border-outline bg-surface group-hover/tick:border-primary group-focus-visible/tick:outline-2 group-focus-visible/tick:outline-primary group-checked/tick:border-primary group-checked/tick:bg-primary group-checked/tick:text-on-primary'
 
@@ -621,7 +624,7 @@ const WINDOW_KIND: Record<WindowButtonKind, string> = {
 
 // A button of the window's title bar (minimize, maximize, close).
 export const windowButtonLook = (kind: WindowButtonKind) =>
-  `items-center justify-center -outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary ${WINDOW_KIND[kind]}`
+  `items-center justify-center ${INSET_FOCUS} ${WINDOW_KIND[kind]}`
 
 // An emoji of the picker's grid: it fills its cell; the one the keys are on is ringed.
 export const emojiCellLook = (touch: boolean) =>
@@ -629,14 +632,14 @@ export const emojiCellLook = (touch: boolean) =>
 
 const APP_STYLE: Record<AppButtonStyle, string> = {
   plain: 'edge-outline text-on-surface hover-idle:bg-surface-container-highest',
-  primary: 'bg-primary text-on-primary hover-idle:opacity-90',
-  danger: 'bg-error text-on-error hover-idle:opacity-90',
+  primary: BUTTON_TONE.filled,
+  danger: BUTTON_TONE['filled-danger'],
 }
 
 // A button an app puts under its message, in the color of its style; `wide` is the closed face of
 // a select menu.
 export const appButtonStyleLook = (style: AppButtonStyle, wide: boolean) =>
-  `min-h-11 max-w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-sm font-medium ${wide ? 'w-full justify-between rounded-xl' : 'rounded-full'} ${APP_STYLE[style]} ${FOCUS} pressed:border pressed:border-transparent pressed:bg-secondary-container pressed:text-on-secondary-container disabled:cursor-default disabled:opacity-40`
+  `app-target min-h-11 max-w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-sm font-medium ${wide ? 'w-full justify-between rounded-xl' : 'rounded-full'} ${APP_STYLE[style]} ${FOCUS} pressed:border pressed:border-transparent pressed:bg-secondary-container pressed:text-on-secondary-container ${OFF}`
 
 const TRI_TONE: Record<TriTone, string> = {
   allow: 'pressed:bg-primary pressed:text-on-primary',
@@ -646,7 +649,7 @@ const TRI_TONE: Record<TriTone, string> = {
 
 // One of the three states of a permission (allow, inherit, deny), side by side in one frame.
 export const triLook = (tone: TriTone) =>
-  `h-8 w-9 items-center justify-center text-on-surface-variant hover-idle:bg-on-surface/8 ${TRI_TONE[tone]} -outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40 pointer-coarse:size-11`
+  `h-8 w-9 items-center justify-center text-on-surface-variant hover-idle:bg-on-surface/8 ${TRI_TONE[tone]} ${INSET_FOCUS} ${OFF} app-target`
 
 // An option of a poll one can vote for: `pollOptionLook`, its border darker under the mouse and
 // primary when it is the vote.

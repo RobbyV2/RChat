@@ -1,3 +1,4 @@
+import { smallSectionControls } from './helpers/control_markup'
 import { afterEach, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import AdminRoot from '../../components/admin/admin_page'
@@ -116,16 +117,10 @@ test('what the server config says about a list of names is marked for streamer m
   expect(row(sign, 'registration')).toContain('Server config says Closed.')
 })
 
-// The buttons of a section that are under 44 px high on touch screens.
-const small = (html: string) =>
-  (html.slice(html.indexOf('class="max-w-2xl"')).match(/<button[^>]*>/g) ?? []).filter(
-    b => !/\bh-11\b|role="switch"/.test(b)
-  )
-
 test('the server controls are 44 px high on touch screens', () => {
-  expect(small(page('features', config()))).toEqual([])
-  expect(small(page('servers', config()))).toEqual([])
-  expect(small(page('servers', config(), {}, 'rchat'))).toEqual([])
+  expect(smallSectionControls(page('features', config()))).toEqual([])
+  expect(smallSectionControls(page('servers', config()))).toEqual([])
+  expect(smallSectionControls(page('servers', config(), {}, 'rchat'))).toEqual([])
 })
 
 test('a pinned list cannot be edited', () => {

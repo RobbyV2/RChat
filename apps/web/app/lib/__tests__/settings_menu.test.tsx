@@ -342,7 +342,6 @@ describe('the settings dialog', () => {
   test('the way to the profile is a full size touch target on a coarse pointer', () => {
     const html = signedIn({ kind: 'settings' })
     const button = /<button[^>]*>(<svg[^>]*>.*?<\/svg>)?Edit your profile/.exec(html)?.[0] ?? ''
-    expect(button).toContain('pointer-coarse:py-3.5')
-    expect(button).toContain('pointer-coarse:min-w-11')
+    expect(button).toContain('app-target')
   })
 })

@@ -87,6 +87,7 @@ import {
 import type { Label, Said } from '../lib/label'
 import { FUNCTIONAL } from '../lib/motion/functional'
 import { look, plays } from '../lib/motion/play'
+import { RowText } from './layout'
 
 type NativeButton = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -98,22 +99,45 @@ type Placed<S extends string> = {
   place?: Place<S>
 }
 
-function Busy({ busy, children }: { busy: boolean; children: ReactNode }) {
+function ButtonContent({
+  icon: Icon,
+  size,
+  busy = false,
+  children,
+}: {
+  icon?: LucideIcon
+  size: ButtonSize
+  busy?: boolean
+  children: ReactNode
+}) {
+  if (Icon) {
+    const Mark = busy ? LoaderCircle : Icon
+    return (
+      <>
+        <Mark
+          size={BUTTON_ICON[size]}
+          aria-hidden
+          className={busy ? `shrink-0 ${FUNCTIONAL.spin}` : 'shrink-0'}
+        />
+        {children}
+      </>
+    )
+  }
   if (!busy) return children
   return (
-    <span className="grid">
-      <span className="col-start-1 row-start-1 flex items-center gap-1.5 opacity-0">
+    <span className="grid min-w-0">
+      <span className="col-start-1 row-start-1 opacity-0">
         {children}
       </span>
       <span className="col-start-1 row-start-1 flex items-center justify-center">
-        <LoaderCircle size={16} aria-hidden className={FUNCTIONAL.spinSafe} />
+        <LoaderCircle size={BUTTON_ICON[size]} aria-hidden className={FUNCTIONAL.spin} />
       </span>
     </span>
   )
 }
 
-// A labelled button. `busy` disables it and shows a spinner in place of its label while the
-// label keeps the width. `title` is for a longer description than the label, and `label` names it
+// A labelled button. `busy` replaces its icon or overlays its label, keeping its width and name.
+// `title` is for a longer description than the label, and `label` names it
 // when its words are not always shown. `align="start"` starts a wide one's label at its edge;
 // `raised` lifts one that floats over the page.
 export function Button<
@@ -157,16 +181,16 @@ export function Button<
       aria-label={label}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
+      {...look('press')}
       className={placed(
         'inline-flex',
         `items-center ${align === 'start' ? 'justify-start text-left' : 'justify-center'} gap-1.5 ${buttonLook(variant, size)}${raised ? ' shadow-elevation-2' : ''}`,
         place
       )}
     >
-      <Busy busy={busy}>
-        {Icon && <Icon size={BUTTON_ICON[size]} aria-hidden className="shrink-0" />}
+      <ButtonContent busy={busy} icon={Icon} size={size}>
         {children}
-      </Busy>
+      </ButtonContent>
     </button>
   )
 }
@@ -238,14 +262,14 @@ export function ButtonLink<const S extends string = never>({
       {...(replace === undefined ? {} : { replace })}
       title={title}
       aria-label={label}
+      {...look('press')}
       className={placed(
         'inline-flex',
         `items-center justify-center gap-1.5 ${buttonLook(variant, size)}`,
         place
       )}
     >
-      {Icon && <Icon size={BUTTON_ICON[size]} aria-hidden className="shrink-0" />}
-      {children}
+      <ButtonContent icon={Icon} size={size}>{children}</ButtonContent>
     </Anchor>
   )
 }
@@ -278,6 +302,7 @@ export function IconLink<const S extends string = never>({
       {...rest}
       {...tooltipText(tooltip ?? label)}
       aria-label={label}
+      {...look('press')}
       className={placed('inline-flex', iconButtonLook(tone, size, shape), place)}
     >
       <Icon size={ICON_SIZE[size]} aria-hidden />
@@ -340,6 +365,7 @@ export function IconButton<
       {...tooltipText(tooltip ?? label)}
       aria-label={label}
       aria-pressed={pressed}
+      {...look('press')}
       className={placed(
         'inline-flex',
         `${iconButtonLook(tone, size, shape, tight)}${grip ? ' cursor-grab touch-none' : ''}`,
@@ -413,14 +439,9 @@ export function ListRow<
       aria-pressed={pressed}
       className={placed('flex', rowLook(tone, variant), place)}
     >
-      {Icon && <Icon size={18} aria-hidden className="shrink-0 opacity-80" />}
+      {Icon && <Icon size={18} aria-hidden className="shrink-0" />}
       {leading}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className={wrap ? 'break-words' : 'truncate'}>{label}</span>
-        {description && (
-          <span className="break-words text-xs text-on-surface-variant">{description}</span>
-        )}
-      </span>
+      <RowText label={label} line={description} truncate={!wrap} />
       {trailing}
       {chevron && (
         <ChevronRight
@@ -520,6 +541,7 @@ export function Chip<
       aria-checked={as === 'radio' || as === 'switch' ? on : undefined}
       aria-selected={as === 'tab' ? on : undefined}
       aria-pressed={as === 'toggle' ? on : undefined}
+      {...look('press')}
       className={placed('inline-flex', chipLook(on, variant), place)}
     >
       {Icon && <Icon size={14} aria-hidden className="shrink-0" />}
@@ -733,7 +755,7 @@ export function Tile<
       aria-label={label}
       aria-pressed={pressed}
       style={tint}
-      {...look('hover', 'nav.indicator')}
+      {...look('press', 'hover', 'nav.indicator')}
       className={placed('flex', tileLook(tone), place)}
     >
       {children}
@@ -905,7 +927,6 @@ export function CardButton<
       aria-pressed={pressed}
       aria-current={current ? 'true' : undefined}
       aria-expanded={open}
-      {...look('hover')}
       className={placed('flex', cardButtonLook(tone, pad, column), place)}
     >
       {children}
@@ -1057,6 +1078,7 @@ export function SwitchRow<
   hint,
   hintId,
   title,
+  'aria-describedby': describedBy,
   type = 'button',
   ...rest
 }: NativeButton & {
@@ -1066,6 +1088,8 @@ export function SwitchRow<
   hintId?: string
   title?: Said<T>
 }) {
+  const generated = useId()
+  const description = hint ? (hintId ?? generated) : undefined
   return (
     <button
       type={type}
@@ -1073,18 +1097,11 @@ export function SwitchRow<
       role="switch"
       aria-checked={checked}
       aria-label={label}
-      aria-describedby={hint && hintId ? hintId : undefined}
+      aria-describedby={descriptions(describedBy, description)}
       title={title ?? label}
       className={`group/switch flex ${switchRowLook}`}
     >
-      <span className="flex min-w-0 flex-col">
-        <span>{label}</span>
-        {hint && (
-          <span id={hintId} className="text-xs text-on-surface-variant">
-            {hint}
-          </span>
-        )}
-      </span>
+      <RowText label={label} line={hint} lineId={description} />
       <span aria-hidden {...look('toggle')} className={`flex ${switchTrackLook}`}>
         <span className={`flex ${switchThumbLook}`}>
           <Check size={12} strokeWidth={4} />
@@ -1092,6 +1109,12 @@ export function SwitchRow<
       </span>
     </button>
   )
+}
+
+const descriptions = (existing?: string, added?: string) => {
+  if (!added) return existing
+  if (!existing) return added
+  return [...new Set([...existing.split(/\s+/), added])].join(' ')
 }
 
 type ChoiceInput = Omit<
@@ -1121,16 +1144,21 @@ function ChoiceRow<const S extends string>({
   onMouseDown,
   ...input
 }: ChoiceRowProps<S> & { kind: 'radio' | 'checkbox'; onPick: (checked: boolean) => void }) {
+  const id = useId()
+  const labelId = line && !input['aria-label'] ? `${id}-label` : undefined
+  const lineId = line ? `${id}-hint` : undefined
   return (
     <label title={title} onMouseDown={onMouseDown} className={placed('flex', choiceRowLook, place)}>
       <span className={choiceBoxLook}>
         <input
           {...input}
           type={kind}
+          aria-labelledby={input['aria-labelledby'] ?? labelId}
+          aria-describedby={descriptions(input['aria-describedby'], lineId)}
           onChange={e => onPick(e.target.checked)}
           className={choiceInputLook}
         />
-        <span aria-hidden className={kind === 'radio' ? radioMarkLook : checkMarkLook}>
+        <span aria-hidden data-choice-mark="" className={kind === 'radio' ? radioMarkLook : checkMarkLook}>
           {kind === 'radio' ? (
             <span className={radioDotLook} />
           ) : (
@@ -1138,10 +1166,7 @@ function ChoiceRow<const S extends string>({
           )}
         </span>
       </span>
-      <span className="flex min-w-0 flex-1 flex-col break-words">
-        <span>{label}</span>
-        {line && <span className="text-xs text-on-surface-variant">{line}</span>}
-      </span>
+      <RowText label={label} labelId={labelId} line={line} lineId={lineId} />
     </label>
   )
 }
@@ -1189,12 +1214,12 @@ export function Slider<const L extends string = never, const H extends string = 
   const id = useId()
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 items-baseline justify-between gap-3 text-sm">
-        <label htmlFor={id} className="min-w-0 truncate">
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
+        <label htmlFor={id} className="min-w-0 wrap-anywhere">
           {label}
         </label>
         {shown !== undefined && (
-          <output htmlFor={id} className="shrink-0 text-on-surface-variant tabular-nums">
+          <output htmlFor={id} className="ml-auto min-w-0 text-on-surface-variant tabular-nums wrap-anywhere">
             {shown}
           </output>
         )}

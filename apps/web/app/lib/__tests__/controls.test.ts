@@ -72,8 +72,7 @@ describe('button looks', () => {
     for (const v of VARIANTS)
       for (const s of SIZES) {
         const c = classes(buttonLook(v, s))
-        expect(c).toContain('pointer-coarse:min-h-11')
-        expect(c).toContain('pointer-coarse:min-w-11')
+        expect(c).toContain('app-target')
         expect(c.filter(x => /^(min-)?[hw]-|^size-/.test(x))).toEqual([])
       }
   })
@@ -85,7 +84,7 @@ describe('button looks', () => {
 
   test('every button shows focus and a disabled state', () => {
     for (const v of VARIANTS)
-      has(buttonLook(v, 'md'), 'focus-visible:outline-2', 'disabled:opacity-40')
+      has(buttonLook(v, 'md'), 'focus-visible:outline-2', 'disabled:opacity-65')
   })
 
   test('hover never lights up a disabled control or covers a chosen one', () => {
@@ -126,6 +125,9 @@ describe('button looks', () => {
       "[aria-current='page']",
       "[aria-selected='true']",
       "[aria-disabled='true']",
+      "[aria-checked='true']",
+      "[aria-expanded='true'][aria-haspopup]",
+      "(pointer: fine)",
     ])
       expect(idle).toContain(state)
   })
@@ -144,14 +146,14 @@ describe('icon button looks', () => {
       for (const s of ICON_SIZES) {
         const c = classes(iconButtonLook(t, s))
         expect(c).toContain(box[s])
-        expect(c).toContain('pointer-coarse:size-11')
+        expect(c).toContain('app-target')
         expect(c).toContain('shrink-0')
       }
   })
 
-  test('the one inside a chip grows into its margin on a coarse pointer, so the chip keeps its size', () => {
-    has(iconButtonLook('plain', 'xs'), 'size-5', 'pointer-coarse:size-11', 'pointer-coarse:-m-3')
-    expect(classes(iconButtonLook('plain', 'sm'))).not.toContain('pointer-coarse:-m-3')
+  test('a remove button reserves a whole tap target inside a chip', () => {
+    has(iconButtonLook('plain', 'xs'), 'size-5', 'app-target')
+    expect(iconButtonLook('plain', 'xs')).not.toContain('pointer-coarse:-m')
   })
 
   test('pressed and open states follow the ARIA attributes', () => {
@@ -175,7 +177,7 @@ describe('rows, chips, badges', () => {
       rowLook('plain'),
       'current:bg-secondary-container',
       'selected:bg-secondary-container',
-      'pointer-coarse:min-h-11',
+      'app-target',
       'text-on-surface'
     )
     expect(classes(rowLook('danger'))).toContain('text-error')
@@ -183,7 +185,7 @@ describe('rows, chips, badges', () => {
   })
 
   test('a chip is 44 px on a coarse pointer and shows the chosen one filled', () => {
-    expect(classes(chipLook(false))).toContain('pointer-coarse:min-h-11')
+    expect(classes(chipLook(false))).toContain('app-target')
     expect(classes(chipLook(true))).toContain('bg-secondary-container')
     expect(classes(chipLook(false))).toContain('edge-outline')
   })
@@ -224,19 +226,24 @@ describe('the other controls', () => {
   })
 
   test('each reaches 44 px on a coarse pointer', () => {
-    has(tileLook('idle'), 'size-12')
-    has(sideRowButtonLook('plain'), 'pointer-coarse:min-h-11')
-    has(sideRowButtonLook('heading'), 'pointer-coarse:min-h-11')
-    has(callButtonLook('idle', 'sm'), 'pointer-coarse:size-11')
-    has(callButtonLook('idle', 'md'), 'pointer-coarse:size-11')
+    const css = readFileSync(fileURLToPath(new URL('../../globals.css', import.meta.url)), 'utf8')
+    expect(css).toContain('min-inline-size: max(44px, 2.75rem)')
+    expect(css).toContain('min-block-size: max(44px, 2.75rem)')
+    for (const variant of ['plain', 'card', 'menu', 'menu-touch'] as const)
+      has(rowLook('plain', variant), 'app-target', '-outline-offset-2')
+    has(tileLook('idle'), 'size-12', 'app-target')
+    has(sideRowButtonLook('plain'), 'app-target')
+    has(sideRowButtonLook('heading'), 'app-target')
+    has(callButtonLook('idle', 'sm'), 'app-target')
+    has(callButtonLook('idle', 'md'), 'app-target')
     has(callButtonLook('idle', 'lg'), 'size-11')
-    has(callButtonLook('idle', 'bar'), 'pointer-coarse:h-11')
-    has(cardButtonLook('plain', 'sm', true), 'pointer-coarse:min-h-11')
-    has(switchRowLook, 'pointer-coarse:min-h-11')
+    has(callButtonLook('idle', 'bar'), 'app-target')
+    has(cardButtonLook('plain', 'sm', true), 'app-target')
+    has(switchRowLook, 'app-target')
     has(appButtonStyleLook('primary', true), 'min-h-11')
-    has(triLook('neutral'), 'pointer-coarse:size-11')
-    has(chipLook(true, 'reaction'), 'pointer-coarse:h-11', 'pointer-coarse:min-w-11')
-    has(linkLook('error'), 'pointer-coarse:py-3.5', 'pointer-coarse:min-w-11')
+    has(triLook('neutral'), 'app-target')
+    has(chipLook(true, 'reaction'), 'app-target')
+    has(linkLook('error'), 'app-target')
   })
 
   test('a chosen row, tile or card is filled through its ARIA state', () => {
@@ -252,9 +259,10 @@ describe('the other controls', () => {
     has(tileLook('active'), 'bg-primary', 'text-on-primary')
   })
 
-  test('a muted sidebar row fades', () => {
-    expect(classes(sideRowButtonLook('plain', true))).toContain('opacity-60')
-    expect(classes(sideRowButtonLook('plain'))).not.toContain('opacity-60')
+  test('a muted sidebar row quiets the text without fading badges or focus', () => {
+    expect(classes(sideRowButtonLook('plain', true))).toContain('app-muted')
+    expect(classes(sideRowButtonLook('plain'))).not.toContain('app-muted')
+    expect(sideRowButtonLook('plain', true)).not.toContain('opacity-')
   })
 })
 
@@ -340,9 +348,8 @@ test('a tight icon button grows into the gaps beside it on a coarse pointer', ()
 // The steps of the spacing scale as Tailwind numbers (quarter rems): 2, 4, 6, 8, 12, 16, 24, 32
 // and 48 px.
 const SCALE_STEPS = ['0', '0.5', '1', '1.5', '2', '3', '4', '6', '8', '12']
-// Off the scale on purpose: what grows a text link to a 44 px touch target, the top of a dialog
-// under its grip, and a seat's indent under its channel's icon.
-const OFF_SCALE = ['py-3.5', '-my-3.5', 'pt-5', 'ml-7']
+// The top of a dialog under its grip, and a seat's indent under its channel's icon.
+const OFF_SCALE = ['pt-5', 'ml-7']
 
 test('the padding, margins and gaps the controls set are steps of the spacing scale', () => {
   const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')

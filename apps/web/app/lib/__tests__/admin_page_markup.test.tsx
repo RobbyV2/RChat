@@ -1,3 +1,4 @@
+import { smallSectionControls } from './helpers/control_markup'
 import { afterEach, beforeAll, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
@@ -101,23 +102,12 @@ test('who can see profiles ends with what always shows', () => {
   expect(note).toBeLessThan(row.indexOf('id="row-', 1))
 })
 
-// The buttons, chips and check boxes of a section that are under 44 px high on touch screens.
-const small = (page: string) => {
-  const html = page.slice(page.indexOf('class="max-w-2xl"'))
-  return [
-    ...(html.match(/<button[^>]*>/g) ?? []).filter(b => !/\bh-11\b|role="switch"/.test(b)),
-    ...(html.match(/<label[^>]*>\s*<input[^>]*type="(checkbox|radio)"/g) ?? []).filter(
-      l => !/\bh-11\b/.test(l)
-    ),
-  ]
-}
-
 test('the controls of every section are 44 px high on touch screens', () => {
   const part = {
     adminOverview: { user_count: 2, server_count: 1 } as AdminOverview,
   }
-  for (const section of ADMIN_SECTIONS) expect(small(page(place(section), true, part))).toEqual([])
-  expect(small(page(place('users', 'bob'), true, part))).toEqual([])
+  for (const section of ADMIN_SECTIONS) expect(smallSectionControls(page(place(section), true, part))).toEqual([])
+  expect(smallSectionControls(page(place('users', 'bob'), true, part))).toEqual([])
 })
 
 test('the rail button that opens the page has a name', () => {

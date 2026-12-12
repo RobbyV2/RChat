@@ -1,13 +1,13 @@
 'use client'
 
-import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { SLOWMODE_MAX } from '../lib/rules'
 import { CUSTOM, SLOWMODE_PRESETS, customSeconds, isPreset, slowLabel } from '../lib/slowmode'
 import { restrictionItems, type RestrictKey } from '../lib/channel_access'
 import { hasBit } from '../lib/perms'
 import { ROW_INSET, type Space } from '../lib/layout'
 import { Button, SwitchRow, CheckRow } from './controls'
-import { Inset, Row, Stack } from './layout'
+import { Inset, Row, RowText, Stack } from './layout'
 import { colorSwatchCls, fieldCls, smallFieldCls } from './ui'
 import { type Said } from '../lib/names'
 
@@ -27,13 +27,11 @@ export function SettingSwitch<const L extends string, const H extends string = n
   onChange: (value: boolean) => void
   disabled?: boolean
 }) {
-  const hintId = useId()
   return (
     <SwitchRow
       checked={value}
       label={label}
       hint={hint}
-      hintId={hintId}
       disabled={disabled}
       onClick={() => onChange(!value)}
     />
@@ -88,22 +86,14 @@ export function SettingRow({
   rows?: ReactNode
   notes?: ReactNode
 }) {
-  const words = (
-    <>
-      <span className="text-sm text-on-surface">{title}</span>
-      {line && <span className="text-xs text-on-surface-variant">{line}</span>}
-    </>
+  const named = (
+    <RowText
+      label={<span className="text-sm font-medium text-on-surface">{title}</span>}
+      line={line}
+      htmlFor={htmlFor}
+      reserve={!!end}
+    />
   )
-  const text = end ? (
-    <Stack as="span" gap="none" place="min-w-40 flex-1">
-      {words}
-    </Stack>
-  ) : (
-    <Stack as="span" gap="none">
-      {words}
-    </Stack>
-  )
-  const named = htmlFor === undefined ? text : <label htmlFor={htmlFor}>{text}</label>
   return (
     <Stack gap="none">
       <Keyline gap="sm">

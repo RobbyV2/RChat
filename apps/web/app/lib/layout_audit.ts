@@ -32,6 +32,8 @@ export interface AuditNode {
   heading?: { above: number; below: number | null }
   // A radio or check that starts a row: its center less the middle of the row's first line.
   mark?: { offset: number }
+  // Physical hit box of an action, including the label around a native choice.
+  target?: { width: number; height: number }
   field?: {
     ink: Rgb
     paper: Rgb
@@ -70,6 +72,7 @@ export type AuditIssue =
   | { kind: 'field-contrast'; label: string; ratio: number }
   | { kind: 'select-surface'; label: string; scheme: string; expected: string; opaque: boolean }
   | { kind: 'field-touch'; label: string; width: number; height: number; font: number }
+  | { kind: 'control-touch'; label: string; width: number; height: number }
 
 const onScale = (px: number, tolerance: number) =>
   SCALE_PX.some(step => Math.abs(step - px) <= tolerance)
@@ -81,6 +84,8 @@ export const HEADING_ROOM_PX = 12
 export function auditIssues(nodes: AuditNode[], tolerance = 0.5): AuditIssue[] {
   const out: AuditIssue[] = []
   for (const n of nodes) {
+    if (n.target && (n.target.width < 44 || n.target.height < 44))
+      out.push({ kind: 'control-touch', label: n.label, ...n.target })
     if (n.field) {
       const { ink, paper, select, touch } = n.field
       const ratio = contrast(ink, paper)
@@ -131,6 +136,8 @@ export const describeAudit = (i: AuditIssue) => {
       return `${i.label} needs an opaque ${i.expected} face (got ${i.opaque ? 'opaque' : 'transparent'} with color-scheme ${i.scheme})`
     case 'field-touch':
       return `${i.label} measures ${px(i.width)} by ${px(i.height)} with ${px(i.font)} text on touch`
+    case 'control-touch':
+      return `${i.label} measures ${px(i.width)} by ${px(i.height)} on touch (needs 44px each way)`
     case 'uneven':
       return `${i.label} is padded unevenly (${px(i.padding.top)} ${px(i.padding.right)} ${px(i.padding.bottom)} ${px(i.padding.left)})`
     case 'off-scale-padding':

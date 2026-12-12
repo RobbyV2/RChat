@@ -62,9 +62,7 @@ describe('Button', () => {
 
   test('a busy button is disabled, says so, and keeps its label for its width and name', () => {
     const html = renderToStaticMarkup(
-      <Button busy icon={Trash2}>
-        Delete
-      </Button>
+      <Button busy>Delete</Button>
     )
     expect(html).toContain('disabled=""')
     expect(html).toContain('aria-busy="true"')
@@ -73,6 +71,15 @@ describe('Button', () => {
     const label = /<span class="([^"]*)">(<svg[^>]*>.*?<\/svg>)?Delete/.exec(html)?.[1] ?? ''
     expect(label.split(' ')).toContain('opacity-0')
     expect(html).not.toContain('invisible')
+  })
+
+  test('a busy button with a leading icon keeps the label legible and the icon size steady', () => {
+    const html = renderToStaticMarkup(<Button busy icon={Trash2} size="md">Delete</Button>)
+    expect(html).toContain('aria-busy="true"')
+    expect(html).toContain('lucide-loader-circle')
+    expect(html).toContain('width="18"')
+    expect(html).toContain('Delete')
+    expect(html).not.toContain('opacity-0')
   })
 
   test('a button that is not busy has no spinner', () => {
@@ -196,8 +203,8 @@ describe('LinkButton', () => {
     expect(attr(html, 'type')).toBe('button')
     expect(attr(html, 'class')?.split(' ')).toContain('inline-flex')
     const cls = attr(html, 'class')?.split(' ') ?? []
-    expect(cls).toContain('pointer-coarse:py-3.5')
-    expect(cls).toContain('pointer-coarse:-my-3.5')
+    expect(cls).toContain('app-target')
+    expect(cls.some(c => c.includes(':-my-'))).toBe(false)
     expect(html).toContain('>Add friend</button>')
   })
 })
@@ -293,6 +300,17 @@ describe('controls that show no words', () => {
       'role="switch" aria-checked="true" aria-label="Sounds" aria-describedby="h"'
     )
     expect(html).toContain('<span id="h"')
+  })
+
+  test('each switch associates its hint and preserves any external description', () => {
+    const html = renderToStaticMarkup(
+      <SwitchRow checked label="Sounds" hint="Plays" aria-describedby="external" />
+    )
+    const description = attr(html, 'aria-describedby')?.split(' ')
+    expect(description).toHaveLength(2)
+    expect(description?.[0]).toBe('external')
+    expect(html).toContain(`<span id="${description?.[1]}"`)
+    expect(renderToStaticMarkup(<SwitchRow checked label="Sounds" />)).not.toContain('aria-describedby')
   })
 
   test('a sidebar row marks the open one and a heading says whether it is unfolded', () => {
@@ -418,6 +436,10 @@ describe('radio and check rows', () => {
     expect(html).toContain('type="checkbox"')
     expect(html).toContain('checked=""')
     expect(html).toContain('data-test-check="true"')
+    const name = attr(html, 'aria-labelledby')
+    const description = attr(html, 'aria-describedby')
+    expect(html).toContain(`<span id="${name}">Remember on this device`)
+    expect(html).toContain(`<span id="${description}"`)
     expect(html).toContain('aria-hidden="true"')
     expect(html.indexOf('Remember on this device')).toBeLessThan(
       html.indexOf('Kept in this browser')

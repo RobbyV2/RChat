@@ -1,3 +1,4 @@
+import { smallSectionControls } from './helpers/control_markup'
 import { afterEach, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import AdminRoot from '../../components/admin/admin_page'
@@ -113,17 +114,11 @@ test('the config section lists every control with its source, and the limits rea
   expect(page('config', null)).toContain('Loading')
 })
 
-// The buttons and chips of a section that are under 44 px high on touch screens.
-const small = (html: string) =>
-  (html.slice(html.indexOf('class="max-w-2xl"')).match(/<button[^>]*>/g) ?? []).filter(
-    b => !/\bh-11\b|role="switch"/.test(b)
-  )
-
 test('the config section and the source lines are 44 px high on touch screens', () => {
   expect(page('config')).toContain('Use server config</button>')
-  expect(small(page('config'))).toEqual([])
+  expect(smallSectionControls(page('config'))).toEqual([])
   expect(page('features')).toContain('Use it')
-  expect(small(page('features'))).toEqual([])
+  expect(smallSectionControls(page('features'))).toEqual([])
 })
 
 test('the overview links to the config with its summary', () => {

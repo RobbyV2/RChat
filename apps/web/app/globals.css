@@ -307,7 +307,6 @@ body {
     background-color: var(--app-field-surface);
     max-inline-size: 100%;
   }
-
 }
 
 :is(select, input, textarea).bg-transparent:is(select, .edge-outline, .edge-error):not(
@@ -357,7 +356,6 @@ select:focus-visible {
   :is(textarea, input):is(.edge-outline, .edge-error),
   select {
     min-block-size: max(44px, 2.75rem);
-    min-inline-size: max(44px, 2.75rem);
     font-size: max(16px, 1rem);
   }
 }
@@ -369,7 +367,107 @@ select:focus-visible {
   }
 }
 
-/* Everything clickable shows the hand; disabled controls keep the default cursor. */
+/* The fill changes beneath the label so contrast and icons stay intact. */
+@utility state-layer {
+  --state-ink: color-mix(in srgb, currentColor 8%, transparent);
+  background-image: linear-gradient(var(--state-ink), var(--state-ink));
+}
+
+.app-control {
+  -webkit-tap-highlight-color: transparent;
+  scroll-margin-block: var(--space-xs);
+}
+
+.app-control:active:not(:disabled, [aria-disabled='true'], [data-pressed]) {
+  --state-ink: color-mix(in srgb, currentColor 12%, transparent);
+  background-image: linear-gradient(var(--state-ink), var(--state-ink));
+}
+
+.app-control[aria-busy='true'] {
+  cursor: progress;
+  opacity: 1;
+}
+
+/* Quiet muted conversation labels without fading their icons, counts or focus ring. */
+.app-muted:not(:hover, :focus-visible) {
+  color: color-mix(in srgb, var(--color-on-surface-variant) 84%, var(--color-surface));
+}
+
+@media (pointer: coarse) {
+  /* App zoom can make a rem smaller than 16px. Keep real hit boxes independent of it. */
+  .app-target {
+    min-inline-size: max(44px, 2.75rem);
+    min-block-size: max(44px, 2.75rem);
+  }
+
+  .app-target.min-h-12 {
+    min-block-size: max(44px, 3rem);
+  }
+
+  .app-target.min-h-13 {
+    min-block-size: max(44px, 3.25rem);
+  }
+
+  :is(input, textarea, select):is(select, .edge-outline, .edge-error):not(
+      .min-w-fit, .min-w-32, .min-w-36, .min-w-40, .min-w-48
+    ) {
+    min-inline-size: max(44px, 2.75rem);
+  }
+}
+
+@media (forced-colors: active) {
+  .app-control:focus-visible,
+  :is(button, a, summary, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+  }
+
+  .app-control:is(:disabled, [aria-disabled='true']) {
+    color: GrayText;
+    opacity: 1;
+  }
+
+  .app-control:is([aria-pressed='true'], [aria-current='page'], [aria-current='true'],
+      [aria-selected='true'], [role='radio'][aria-checked='true']):not(:focus-visible) {
+    outline: 1px solid Highlight;
+    outline-offset: -3px;
+  }
+
+  .app-control:focus-visible {
+    outline-width: 2px;
+    outline-offset: -2px;
+  }
+
+  [role='switch'] [data-motion~='toggle'],
+  [role='switch'] [data-motion~='toggle'] > *,
+  [data-choice-mark] {
+    forced-color-adjust: none;
+    border-color: ButtonText;
+    box-shadow: none;
+    background: Canvas;
+    color: ButtonText;
+  }
+
+  [role='switch'] [data-motion~='toggle'] > *,
+  input:checked + [data-choice-mark] {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  input:not(:checked) + [data-choice-mark] > * {
+    visibility: hidden;
+  }
+
+  input:focus-visible + [data-choice-mark] {
+    outline-color: Highlight;
+  }
+
+  label:has(> span > input:disabled) {
+    color: GrayText;
+    opacity: 1;
+  }
+}
+
+/* Everything clickable shows the hand; disabled controls keep their own cursor. */
 @layer base {
   :where(
     button,
@@ -606,38 +704,29 @@ select:focus-visible {
    through its `data-motion` mark. With animations off, reduced, or the tab running late, neither
    attribute is there and none of this applies. */
 
-/* press: every control gives a little while held, except in the composer and in a call. */
-:root[data-motion-slots~='press']
-  :is(button, [role='button'], [role='switch'], [role='tab'], [role='menuitem']):not(
-    :disabled,
-    [data-motion-none] *,
-    [data-motion-only] *
+/* Only compact actions compress. The label and keyline of a full row stay put. Keyboard
+   activation is immediate, and disabled, selected and pressed states keep their full contrast. */
+:root[data-motion-slots~='press'] [data-motion~='press']:not(
+    :disabled, [aria-disabled='true'], [data-motion-none] *, [data-motion-only] *
   ) {
-  transition-property:
-    color, background-color, border-color, outline-color, opacity, box-shadow, scale;
-  transition-duration: var(--motion-short);
-  transition-timing-function: var(--motion-standard);
+  transition: scale var(--motion-short) var(--motion-standard);
 }
 
-:root[data-motion-slots~='press']
-  :is(button, [role='button'], [role='switch'], [role='tab'], [role='menuitem']):active:not(
-    :disabled,
-    [data-motion-none] *,
-    [data-motion-only] *
+:root[data-motion-slots~='press'] [data-motion~='press']:active:not(
+    :focus-visible, :disabled, [aria-disabled='true'], [data-motion-none] *, [data-motion-only] *
   ) {
   scale: var(--motion-press);
 }
 
-/* hover: tiles and cards grow a little under a mouse. */
+/* Only small tiles lift. Large cards keep their edges aligned with the list. */
 @media (hover: hover) and (pointer: fine) {
   :root[data-motion-slots~='hover'] [data-motion~='hover'] {
-    transition-property:
-      color, background-color, border-color, outline-color, opacity, box-shadow, scale;
-    transition-duration: var(--motion-short);
-    transition-timing-function: var(--motion-standard);
+    transition: scale var(--motion-short) var(--motion-standard);
   }
 
-  :root[data-motion-slots~='hover'] [data-motion~='hover']:hover:not(:active, :disabled) {
+  :root[data-motion-slots~='hover'] [data-motion~='hover']:hover:not(
+      :active, :disabled, [aria-disabled='true'], [data-motion-none] *, [data-motion-only] *
+    ) {
     scale: var(--motion-hover);
   }
 
@@ -703,15 +792,16 @@ select:focus-visible {
   transition-timing-function: var(--motion-spring-bouncy, var(--motion-standard));
 }
 
-/* toggle: the thumb of a switch that is on carries a check, which pops in as it turns on. A
-   switch shows no check while this does not play. */
+/* The check is a state cue, present even without color or animation. */
 [data-motion~='toggle'] svg {
-  display: none;
+  opacity: 0;
+}
+
+[aria-checked='true'] [data-motion~='toggle'] svg {
+  opacity: 1;
 }
 
 :root[data-motion-slots~='toggle'] [data-motion~='toggle'] svg {
-  display: block;
-  opacity: 0;
   scale: 0.4;
   transition:
     opacity var(--motion-short) var(--motion-standard),
@@ -719,7 +809,6 @@ select:focus-visible {
 }
 
 :root[data-motion-slots~='toggle'] [aria-checked='true'] [data-motion~='toggle'] svg {
-  opacity: 1;
   scale: 1;
 }
 
@@ -747,9 +836,7 @@ select:focus-visible {
 
 /* nav.indicator: the marker of the open server, channel or tab glides and changes shape. */
 :root[data-motion-slots~='nav.indicator'] [data-motion~='nav.indicator'] {
-  transition-property:
-    color, background-color, border-color, outline-color, opacity, box-shadow, border-radius,
-    translate, scale;
+  transition-property: border-radius, translate, scale;
   transition-duration: var(--motion-short);
   transition-timing-function: var(--motion-standard);
 }
@@ -1527,14 +1614,17 @@ body {
 @custom-variant checked (&:is([aria-checked='true'], :checked));
 @custom-variant soft-off (&[aria-disabled='true']);
 @custom-variant hover-idle {
-  @media (hover: hover) {
+  @media (hover: hover) and (pointer: fine) {
     &:hover:not(
         :disabled,
         [aria-pressed='true'],
         [aria-current='true'],
         [aria-current='page'],
         [aria-selected='true'],
-        [aria-disabled='true']
+        [aria-checked='true']:not([role='switch']),
+        [aria-expanded='true'][aria-haspopup],
+        [aria-disabled='true'],
+        :has(> span > input:disabled)
       ) {
       @slot;
     }

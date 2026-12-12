@@ -234,6 +234,46 @@ export function FirstLine({ children }: { children: ReactNode }) {
   return <span className={`flex ${firstLineLook}`}>{children}</span>
 }
 
+// The label and supporting text in a control or settings row share an edge and stay closer
+// together than the next control. Only the primary line can be ellipsized.
+export function RowText({
+  label,
+  line,
+  labelId,
+  lineId,
+  truncate = false,
+  htmlFor,
+  reserve = false,
+}: {
+  label: ReactNode
+  line?: ReactNode
+  labelId?: string
+  lineId?: string
+  truncate?: boolean
+  htmlFor?: string
+  // Keep room for the label beside a trailing control until that control wraps below.
+  reserve?: boolean
+}) {
+  return (
+    <Stack
+      as={htmlFor === undefined ? 'span' : 'label'}
+      htmlFor={htmlFor}
+      gap="3xs"
+      place={reserve ? 'min-w-0 max-w-full grow basis-40' : 'min-w-0 flex-1'}
+      look="wrap-anywhere"
+    >
+      <span id={labelId} className={truncate ? 'truncate' : undefined}>
+        {label}
+      </span>
+      {line != null && line !== false && (
+        <span id={lineId} className="text-xs text-on-surface-variant">
+          {line}
+        </span>
+      )}
+    </Stack>
+  )
+}
+
 // The place of a bar at the bottom of a pane (the composer, or what stands in for it): inset from
 // the sides and above the home indicator, or the keyboard while it is open. What it holds is a
 // column, `gap` apart.

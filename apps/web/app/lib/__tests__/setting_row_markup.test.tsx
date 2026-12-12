@@ -47,3 +47,21 @@ test('a setting in the notes of another adds no inset of its own', () => {
   )
   expect(insets(nested)).toBe(1)
 })
+
+test('the title is the wrapping label itself when an action sits beside a field', () => {
+  const html = renderToStaticMarkup(
+    <SettingRow
+      title="Reminder time"
+      line="In your time zone"
+      end={<span>Reset</span>}
+      htmlFor="reminder"
+      control={<input id="reminder" />}
+    />
+  )
+  const label = /<label [^>]*for="reminder"[^>]*>.*?<\/label>/.exec(html)?.[0] ?? ''
+  expect(label).toContain('basis-40')
+  expect(label).toContain('wrap-anywhere')
+  expect(label).toContain('Reminder time')
+  expect(label).toContain('In your time zone')
+  expect(label).not.toContain('Reset')
+})

@@ -73,6 +73,7 @@ export const measure = (page: Page) =>
     // What only a screen reader gets (clipped to one pixel), with everything in it.
     const unseen = new WeakSet<Element>()
     for (const el of document.querySelectorAll('body *')) {
+      if (el.closest('[data-motion-exit]')) continue
       if (el instanceof SVGElement && !(el instanceof SVGSVGElement)) continue
       const cs = getComputedStyle(el)
       if (cs.display === 'contents' || !visible(el)) continue
@@ -114,6 +115,16 @@ export const measure = (page: Page) =>
           bottom: neg(cs.marginBottom),
         },
       })
+      if (coarse && el instanceof HTMLElement && el.matches('.app-target')) {
+        audit.push({
+          label: el.tagName.toLowerCase() + ' #' + layout.length,
+          surface: false,
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          gap: null,
+          centers: null,
+          target: { width: el.offsetWidth, height: el.offsetHeight },
+        })
+      }
       if (
         (el instanceof HTMLSelectElement ||
           el instanceof HTMLTextAreaElement ||

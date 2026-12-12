@@ -140,3 +140,10 @@ test('a touch field has room to tap and read without zooming', () => {
   for (const issues of [field(43, 44, 16), field(44, 43, 16), field(44, 44, 15)])
     expect(issues.map(i => i.kind)).toEqual(['field-touch'])
 })
+
+test('a control needs a full hit box in both dimensions even when text zoom is low', () => {
+  const target = (width: number, height: number) => auditIssues([node({ target: { width, height } })])
+  expect(target(44, 44)).toEqual([])
+  expect(target(220, 43).map(issue => issue.kind)).toEqual(['control-touch'])
+  expect(target(39, 52).map(describeAudit)[0]).toContain('44px each way')
+})
