@@ -8,6 +8,7 @@ members = [
   "apps/desktop/plugins/push",
   "crates/access-policy",
   "crates/app-docs",
+  "crates/app-engines",
   "crates/app-sheet",
   "crates/automation",
   "crates/automation-wasm",
