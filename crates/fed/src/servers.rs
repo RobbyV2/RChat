@@ -102,11 +102,19 @@ pub enum Credential<'a> {
     Password(&'a [u8]),
 }
 
+// Discard the protobuf presence bit once an explicit open join is confirmed.
+// No later gate has to interpret a false or unknown choice.
+enum JoinMethod {
+    Open,
+    Code(String),
+    Password(Vec<u8>),
+}
+
 pub struct Join {
     server: String,
     caller: RemoteCaller,
     person: Person,
-    how: How,
+    how: JoinMethod,
 }
 
 impl Join {
@@ -119,9 +127,9 @@ impl Join {
             how,
         } = pb::decode_ranged(body, max::BODY).map_err(Refusal::Malformed)?;
         let how = match how {
-            Some(How::Open(true)) => How::Open(true),
-            Some(How::Code(code)) if !code.is_empty() => How::Code(code),
-            Some(How::Password(password)) if !password.is_empty() => How::Password(password),
+            Some(How::Open(true)) => JoinMethod::Open,
+            Some(How::Code(code)) if !code.is_empty() => JoinMethod::Code(code),
+            Some(How::Password(password)) if !password.is_empty() => JoinMethod::Password(password),
             // A newer oneof member is not an open join.
             None => return Err(Refusal::Unrecognized),
             _ => return Err(Refusal::Hidden),
@@ -150,10 +158,9 @@ impl Join {
         gate: impl FnOnce(&RemoteCaller, &str, Credential<'_>) -> bool,
     ) -> Result<AdmittedMember, Refusal> {
         let credential = match &self.how {
-            How::Open(true) => Credential::Open,
-            How::Code(code) => Credential::Code(code),
-            How::Password(password) => Credential::Password(password),
-            How::Open(false) => return Err(Refusal::Hidden),
+            JoinMethod::Open => Credential::Open,
+            JoinMethod::Code(code) => Credential::Code(code),
+            JoinMethod::Password(password) => Credential::Password(password),
         };
         if self.server != facts.server
             || self.caller.qualified() != facts.qualified

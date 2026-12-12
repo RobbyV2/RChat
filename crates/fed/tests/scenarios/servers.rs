@@ -120,6 +120,16 @@ async fn authenticate_before_using_the_username_or_the_join_secret() {
     let mut other = request();
     other.how = None;
     assert!(matches!(read(&other).await, Err(Refusal::Unrecognized)));
+    for invalid in [
+        How::Open(false),
+        How::Code(String::new()),
+        How::Password(Vec::new()),
+    ] {
+        other.how = Some(invalid);
+        assert!(matches!(read(&other).await, Err(Refusal::Hidden)));
+    }
+    other.how = Some(How::Open(true));
+    assert!(read(&other).await.is_ok());
     let join = read(&request()).await.unwrap();
     assert_eq!(join.caller().qualified(), "ana@a.example");
     let rules = Membership {
