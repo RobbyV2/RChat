@@ -159,6 +159,20 @@ describe('naming a slot', () => {
     expect(l.rec.calls[1]).toEqual(['leave', el, 'toast'])
   })
 
+  test('a ref from a previous account never hands its content to the replacement player', async () => {
+    const first = loader()
+    const next = loader()
+    await applyMotion(ON, false, first.load)
+    const el = node()
+    const leave = plays('dialog')(el)
+    if (typeof leave !== 'function') throw new Error('no cleanup')
+    stopMotion()
+    await applyMotion(ON, false, next.load)
+    leave()
+    expect(first.rec.calls).toEqual([['enter', el, 'dialog'], ['stop']])
+    expect(next.rec.calls).toEqual([])
+  })
+
   test('a keyed ref hands the element and its key over', async () => {
     const l = loader()
     await applyMotion(ON, false, l.load)

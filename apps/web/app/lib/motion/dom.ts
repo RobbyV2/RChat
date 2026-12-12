@@ -29,12 +29,15 @@ const STYLE_PROPS = new Set([
   'max-height', 'top', 'left', 'right', 'bottom', 'transform', 'transform-origin', 'opacity',
   'font-size', 'line-height', 'text-align', 'flex-basis', 'grid-template-columns',
 ])
+const PRIVATE = [
+  '[data-no-copy]', '[data-safety-number]', '.streamer-secret',
+  '[data-spoiler]', '[data-spoiler-link]', '[data-spoiler-media]',
+].join(',')
 const UNCOPIED = [
   'audio', 'video', 'canvas', 'iframe', 'img', 'picture', 'image', 'use', 'object', 'embed',
   'script', 'style', 'link', 'dialog', 'form', 'textarea', 'select', '[contenteditable]', '[is]',
   'input:not([role="combobox"])', '[type="password"]', '[type="file"]',
-  '[src]', '[srcset]', '[style*="url(" i]', '[data-no-copy]', '[data-safety-number]',
-  '.streamer-secret',
+  '[src]', '[srcset]', '[style*="url(" i]', PRIVATE,
 ].join(',')
 const PAINT = new Set([
   'class', 'dir', 'hidden', 'width', 'height', 'viewBox', 'fill',
@@ -53,7 +56,7 @@ const CARRIED = [
 interface Taken {
   box: DOMRect
   carried: [string, string][]
-  scrolls: [number, number][]
+  scrolls: [index: number, left: number, top: number][]
 }
 
 const GENTLE = '--motion-spring-gentle'
@@ -177,7 +180,8 @@ export const page = (doc: Document, time: Time): Page & { close(): void } => {
       return { x: box.offsetLeft ?? 0, y: box.offsetTop ?? 0 }
     },
     shoot(el): Shot | null {
-      if (el.closest('.streamer-mode, [data-no-copy]') || el.matches('input')) return null
+      if (el.closest(PRIVATE) || el.closest('.streamer-mode, [hidden], [inert]') || el.matches('input'))
+        return null
       if (!canCopy(el)) return null
       const box = el.getBoundingClientRect()
       if (box.width === 0 || box.height === 0) return null
@@ -185,10 +189,11 @@ export const page = (doc: Document, time: Time): Page & { close(): void } => {
       if (box.top > root.clientHeight || box.left > root.clientWidth) return null
       const style = getComputedStyle(el)
       const inside = el.getElementsByTagName('*')
-      const scrolls: [number, number][] = []
-      for (let i = 0; i < inside.length; i++) {
-        if (inside[i].localName.includes('-')) return null
-        if (inside[i].scrollTop > 0) scrolls.push([i, inside[i].scrollTop])
+      const scrolls: Taken['scrolls'] = []
+      for (let i = -1; i < inside.length; i++) {
+        const node = i < 0 ? el : inside[i]
+        if (node.localName.includes('-')) return null
+        if (node.scrollLeft || node.scrollTop) scrolls.push([i, node.scrollLeft, node.scrollTop])
       }
       const taken: Taken = {
         box,
@@ -222,7 +227,10 @@ export const page = (doc: Document, time: Time): Page & { close(): void } => {
       s.setProperty('z-index', 'var(--z-index-drag)')
       doc.body.appendChild(copy)
       const inside = copy.getElementsByTagName('*')
-      for (const [i, top] of scrolls) if (inside[i]) inside[i].scrollTop = top
+      for (const [i, left, top] of scrolls) {
+        const node = i < 0 ? copy : inside[i]
+        if (node) node.scrollTo({ left, top, behavior: 'instant' })
+      }
       return copy
     },
     twin(el, inner, ghost) {

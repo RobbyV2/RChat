@@ -16,11 +16,23 @@ export interface Player {
 const NONE: ReadonlySet<SlotId> = new Set()
 
 let player: Player | null = null
+let generation = 0
 let live = NONE
 let blurring = NONE
 const watchers = new Set<() => void>()
 
 export const playerNow = () => player
+
+// A ref may outlive the account or policy that animated its entrance. Its
+// cleanup cannot pass old content to the next player or keep the old player alive.
+export function enterSlot(el: Element, slot: PlaySlot, behind: boolean) {
+  if (!player) return
+  const at = generation
+  player.enter(el, slot, behind)
+  return () => {
+    if (generation === at) player?.leave(el, slot, behind)
+  }
+}
 
 // The slots that move now: none while animations are off or reduced, fewer once the tab runs
 // late. Backdrops blur for the same slots until the tab runs late at all.
@@ -59,6 +71,7 @@ export const addList = (scope: Element, items: string) => {
 // Puts `make`'s player in place of the one running, which stops first, so what the new one
 // tells the page is not undone.
 export const setPlayer = (make: (() => Player) | null) => {
+  generation++
   player?.stop()
   player = null
   for (const list of lists.values()) list.off = null

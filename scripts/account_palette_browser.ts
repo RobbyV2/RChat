@@ -21,7 +21,7 @@ const { css } = await postcss([tailwind({ base: web })]).process(
   }
 )
 
-async function checkClose(page: Page, width: number, theme: string, motion: string) {
+async function checkClose(page: Page, width: number, theme: string, motion: string, spoiler = false) {
   await page.setViewportSize({ width, height: width === 390 ? 844 : 800 })
   await page.goto(`https://shown.test/?results&grouped&motion=${motion}&theme=${theme}`)
   if (motion !== 'off')
@@ -33,7 +33,7 @@ async function checkClose(page: Page, width: number, theme: string, motion: stri
   else await opener.press('Control+k')
 
   const palette = page.getByRole('dialog', { name: 'Command palette' })
-  const measurement = await palette.evaluateHandle(async panel => {
+  const measurement = await palette.evaluateHandle(async (panel, spoiler) => {
     await Promise.all(panel.getAnimations().map(animation => animation.finished))
     const center = (el: Element) => {
       const box = el.getBoundingClientRect()
@@ -42,9 +42,18 @@ async function checkClose(page: Page, width: number, theme: string, motion: stri
     const open = center(panel)
     const field = panel.querySelector('input')
     if (field) field.value = 'Private palette query'
+    if (spoiler) {
+      const hidden = document.createElement('span')
+      hidden.dataset.spoiler = 'hidden'
+      hidden.textContent = 'Private spoiler'
+      panel.append(hidden)
+    }
     let exit: number | null = null
     let interactive = false
     const observer = new MutationObserver(() => {
+      interactive ||= [...document.querySelectorAll('[data-motion-exit]')].some(el =>
+        el.textContent?.includes('Private spoiler')
+      )
       const copy = document.querySelector('[data-motion-exit="panel"][inert]')
       if (!copy) return
       exit = center(copy)
@@ -60,7 +69,7 @@ async function checkClose(page: Page, width: number, theme: string, motion: stri
       observer.disconnect()
       return { open, exit, interactive }
     }
-  })
+  }, spoiler)
   if (theme === 'dark') await page.keyboard.press('Escape')
   else await page.locator('[data-backdrop]').click({ position: { x: 5, y: 5 } })
   await page.locator('[data-palette]').waitFor({ state: 'detached' })
@@ -72,7 +81,7 @@ async function checkClose(page: Page, width: number, theme: string, motion: stri
     `${width} ${theme} ${motion}: open center ${open}, exit center ${exit}, opener focused ${focused}`
   )
   assert(Math.abs(open - width / 2) < 0.5)
-  if (motion === 'off') assert.equal(exit, null)
+  if (motion === 'off' || spoiler) assert.equal(exit, null)
   else
     assert(
       exit !== null && Math.abs(exit - open) < 0.5,
@@ -253,6 +262,7 @@ try {
   for (const width of [1280, 390])
     for (const theme of ['dark', 'light'])
       for (const motion of ['subtle', 'lively', 'off']) await checkClose(page, width, theme, motion)
+  await checkClose(page, 1280, 'dark', 'subtle', true)
   assert.deepEqual(errors, [])
   console.log(
     'Passed account palette settings, blocked threads, foreground selection, same-brand Switch rows and single/foreign filtered-word reveal'

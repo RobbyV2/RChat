@@ -3,18 +3,12 @@
 // off these are constants and calls that return at once: no state, effect or listener.
 import type { RefCallback, RefObject } from 'react'
 import type { LookSlot, PlaySlot } from './slots'
-import { addList, playerNow } from './wire'
+import { addList, enterSlot, playerNow } from './wire'
 
 type Other = RefCallback<never> | { current: unknown } | null | undefined
 
-const made = (slot: PlaySlot, behind: boolean): RefCallback<Element> => {
-  return el => {
-    const player = playerNow()
-    if (!el || !player) return
-    player.enter(el, slot, behind)
-    return () => playerNow()?.leave(el, slot, behind)
-  }
-}
+const made = (slot: PlaySlot, behind: boolean): RefCallback<Element> =>
+  el => el ? enterSlot(el, slot, behind) : undefined
 
 // `ref` and `also` as one ref.
 const joined = (ref: RefCallback<Element>, also: NonNullable<Other>): RefCallback<Element> => {
