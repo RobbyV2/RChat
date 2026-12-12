@@ -1,3 +1,4 @@
+import { inboxHookBody } from '../inbox/hook'
 import { parse } from 'tldts'
 import { Secret, TO_REQUEST } from '../secret'
 import { getBasePath } from '../basePath'
@@ -201,10 +202,19 @@ function hookAddress(secret: Secret, local: readonly string[]) {
     const url = new URL(raw)
     const host = url.hostname
     if (
-      url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash ||
-      url.pathname === '/' || host.length > 253 || host.endsWith('.') || local.includes(url.origin) ||
+      url.protocol !== 'https:' ||
+      url.port ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      url.pathname === '/' ||
+      host.length > 253 ||
+      host.endsWith('.') ||
+      local.includes(url.origin) ||
       (typeof window !== 'undefined' && url.origin === window.location.origin)
-    ) return null
+    )
+      return null
     const labels = host.split('.')
     if (labels.some(s => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))) return null
     const parsed = parse(host)
@@ -216,8 +226,6 @@ function hookAddress(secret: Secret, local: readonly string[]) {
 
 export const inboxHookOrigin = (secret: Secret, local: readonly string[]) =>
   hookAddress(secret, local)?.origin ?? null
-
-export const inboxHookBody = '{"event":"inbox.match"}'
 
 export async function deliverInboxHook(
   secret: Secret,
