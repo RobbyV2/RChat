@@ -7,6 +7,7 @@
 //
 // Key ids: `index * 256 + generation % 256`. The index is a random 22-bit number the participant
 // draws for the call; the generation counts its secrets. Ids stay below 2^30, four varint bytes.
+import { loaded, ready } from '../crypto/load'
 import { hkdfExpand } from '../crypto/kdf'
 import { cat, lp } from '../e2ee/bytes'
 import { FRAME_KEY_GRACE_MS, SWITCH_DELAY_MS } from '../e2ee/frame_keys'
@@ -39,14 +40,17 @@ export const p2pKeyId = (index: number, generation: number) => index * 256 + (ge
 export const isP2pKeyId = (id: unknown): id is number =>
   typeof id === 'number' && Number.isSafeInteger(id) && id >= 0 && id < P2P_KEY_ID_MAX
 
-const frameKeyOf = (secret: Uint8Array, instance: Uint8Array): Promise<CryptoKey> =>
-  crypto.subtle.importKey(
+const frameKeyOf = (secret: Uint8Array, instance: Uint8Array): Promise<CryptoKey> => {
+  // A guest can enter an embedded call before any account has loaded the crypto module.
+  if (!loaded()) return ready().then(() => frameKeyOf(secret, instance))
+  return crypto.subtle.importKey(
     'raw',
     new Uint8Array(hkdfExpand('sha256', secret, cat(lp('rchat p2p frame v1'), instance), 16)),
     'AES-GCM',
     false,
     ['encrypt', 'decrypt']
   )
+}
 
 // What `gvkey` carries: this device's sending secret and its id.
 export interface OwnKey {
