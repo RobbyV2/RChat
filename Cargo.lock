@@ -7087,6 +7087,7 @@ dependencies = [
 name = "rchat-server-plugin-host"
 version = "0.3.0"
 dependencies = [
+ "hashlink",
  "hmac 0.13.0",
  "libc",
  "rchat-server-api",

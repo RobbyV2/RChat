@@ -182,6 +182,7 @@ pub struct Live {
     execs: Mutex<HashMap<&'static str, Exec>>,
     widens: HashMap<&'static str, Vec<SafeBit>>,
     fail_closed: HashSet<&'static str>,
+    has_view: bool,
     health: Mutex<Health>,
     generation: AtomicU64,
     calls: Mutex<HashMap<(&'static str, &'static str, Kind), usize>>,
@@ -381,8 +382,12 @@ impl Live {
             .filter(|e| matches!(e.on_fail, OnFail::Deny | OnFail::Refuse))
             .map(|e| e.plugin)
             .collect();
+        let has_view = entries
+            .iter()
+            .any(|e| e.marker == std::any::TypeId::of::<rchat_server_api::points::gate::View1>());
         Ok(Live {
             entries,
+            has_view,
             seal,
             events: ctxs
                 .keys()
@@ -400,7 +405,7 @@ impl Live {
         })
     }
 
-    pub fn ctx(&self, plugin: &'static str) -> Ctx {
+    fn ctx(&self, plugin: &'static str) -> Ctx {
         self.ctxs[plugin].clone()
     }
 
@@ -424,6 +429,10 @@ impl Live {
 
     pub fn fails_closed(&self, plugin: &str) -> bool {
         self.fail_closed.contains(plugin)
+    }
+
+    pub(crate) fn has_view_hooks(&self) -> bool {
+        self.has_view
     }
 
     /// The capabilities a plugin declared it may add (perms.effective@1).

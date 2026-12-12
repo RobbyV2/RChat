@@ -234,6 +234,262 @@ fn a_cursor_can_only_be_used_by_its_viewer_on_its_list() {
     assert_ne!(account_key(&key, "notes", 1), account_key(&key, "books", 1));
 }
 
+use crate::access::{Audience, Refusal as GateRefusal, Views};
+use rchat_server_api::Perm;
+use rchat_server_api::points::{perms, routes};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn member(domain: i64) -> Audience {
+    Audience::Member {
+        viewer: caller(domain),
+        member_bits: Perm::BanMembers.bit(),
+    }
+}
+
+fn places() -> BTreeMap<i64, String> {
+    [(1, "books".to_string()), (4, "hidden".to_string())]
+        .into_iter()
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_narrowing_is_scoped_to_the_viewer_and_domain_and_never_sees_staff() {
+    static SEEN: AtomicUsize = AtomicUsize::new(0);
+    static PLUGIN: Hooks = Hooks(|r| {
+        r.narrow::<gate::View1, _, _>(|_, ask| async move {
+            SEEN.fetch_add(ask.subjects.len(), Ordering::Relaxed);
+            ask.subjects
+                .iter()
+                .map(|place| {
+                    if place.channel_name() == Some("hidden") && ask.viewer.domain().id() == 1 {
+                        Narrowing::Hide
+                    } else {
+                        Narrowing::Allow
+                    }
+                })
+                .collect()
+        });
+        r.narrow::<gate::Send1, _, _>(|_, ask| async move {
+            ask.subjects
+                .iter()
+                .map(|subject| match subject.action() {
+                    gate::SendAction::Pin => Narrowing::Deny,
+                    _ => Narrowing::Allow,
+                })
+                .collect()
+        });
+    });
+    let live = start(&PLUGIN);
+    let gate = Views::new(live.clone()).server("space".into());
+    assert!(gate.begin().narrow(None).await.is_err());
+    let staff = gate
+        .begin()
+        .narrow(Some((Audience::Staff, places())))
+        .await
+        .unwrap();
+    assert!(staff.visible(4));
+    assert!(staff.rights(&BTreeSet::new()).await.unwrap().is_none());
+    assert_eq!(SEEN.load(Ordering::Relaxed), 0);
+    let one = gate
+        .begin()
+        .narrow(Some((member(1), places())))
+        .await
+        .unwrap();
+    assert_eq!(one.channels().collect::<Vec<_>>(), [(1, "books")]);
+    assert!(!one.visible(7));
+    assert_eq!(
+        one.send(4, gate::SendAction::Pin, true).await,
+        Err(GateRefusal::Hidden)
+    );
+    assert_eq!(
+        one.send(1, gate::SendAction::Pin, true).await,
+        Err(GateRefusal::Denied)
+    );
+    assert_eq!(
+        one.send(1, gate::SendAction::Send, false).await,
+        Err(GateRefusal::Denied)
+    );
+    assert_eq!(one.send(1, gate::SendAction::Send, true).await, Ok(()));
+    let mut more = places();
+    more.insert(8, "other".into());
+    let added = gate.begin().narrow(Some((member(1), more))).await.unwrap();
+    assert!(added.visible(8));
+    assert_eq!(SEEN.load(Ordering::Relaxed), 4);
+    let two = gate
+        .begin()
+        .narrow(Some((member(2), places())))
+        .await
+        .unwrap();
+    assert!(two.visible(4));
+    assert_eq!(SEEN.load(Ordering::Relaxed), 7);
+    gate.changed();
+    assert!(!two.visible(4));
+    assert_eq!(one.finish(7), Err(GateRefusal::Changed));
+    let request = gate.begin();
+    live.set_on("notes", false);
+    assert!(matches!(
+        request.narrow(Some((member(2), places()))).await,
+        Err(GateRefusal::Changed)
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_view_is_never_cached_or_reused_for_a_new_lower_channel() {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    static PLUGIN: Hooks = Hooks(|r| {
+        r.narrow::<gate::View1, _, _>(|_, ask| async move {
+            if COUNT.fetch_add(1, Ordering::Relaxed) == 0 {
+                return vec![];
+            }
+            ask.subjects
+                .iter()
+                .map(|p| {
+                    if p.channel() == Some(3) {
+                        Narrowing::Hide
+                    } else {
+                        Narrowing::Allow
+                    }
+                })
+                .collect()
+        });
+    });
+    let gate = Views::new(start(&PLUGIN)).server("space".into());
+    assert!(matches!(
+        gate.begin().narrow(Some((member(1), places()))).await,
+        Err(GateRefusal::Hidden)
+    ));
+    for _ in 0..2 {
+        let view = gate
+            .begin()
+            .narrow(Some((member(1), places())))
+            .await
+            .unwrap();
+        assert!(view.visible(1));
+    }
+    assert_eq!(COUNT.load(Ordering::Relaxed), 2);
+    let mut extra = places();
+    extra.insert(3, "new".into());
+    let view = gate.begin().narrow(Some((member(1), extra))).await.unwrap();
+    assert!(!view.visible(3));
+    assert_eq!(COUNT.load(Ordering::Relaxed), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn pin_is_declared_opted_in_and_applied_before_channel_overrides() {
+    static PLUGIN: Hooks = Hooks(|r| {
+        r.widens(&[SafeBit::Pin]);
+        r.after::<perms::Effective1, _, _>(|_, mut rights| async move {
+            rights.add(SafeBit::Pin);
+            rights
+        });
+    });
+    let gate = Views::new(start(&PLUGIN)).server("space".into());
+    let view = gate
+        .begin()
+        .narrow(Some((member(1), places())))
+        .await
+        .unwrap();
+    let none = view.rights(&BTreeSet::new()).await.unwrap().unwrap();
+    let own = Perm::BanMembers.bit();
+    assert_eq!(none.before_channel(), Ok(own));
+    let enabled = BTreeSet::from(["notes".to_string()]);
+    let rights = view.rights(&enabled).await.unwrap().unwrap();
+    assert_eq!(rights.before_channel(), Ok(own | Perm::PinMessages.bit()));
+    assert_eq!(rights.pin_actor(true), Ok(None));
+    assert_eq!(rights.pin_actor(false), Ok(Some("notes")));
+    assert_eq!(
+        serde_json::to_value(rights.answer().unwrap()).unwrap(),
+        serde_json::json!({"bits": own, "caps": ["pin"]})
+    );
+    let reader = gate
+        .begin()
+        .narrow(Some((Audience::Reader(caller(1)), places())))
+        .await
+        .unwrap();
+    assert!(reader.rights(&enabled).await.unwrap().is_none());
+    gate.changed();
+    assert_eq!(rights.before_channel(), Err(GateRefusal::Changed));
+}
+
+#[tokio::test(start_paused = true)]
+async fn routes_use_live_grants_and_uniform_missing_answers() {
+    static PLUGIN: Hooks = Hooks(|r| {
+        r.replace::<routes::Place1, _, _>(|_, place| async move {
+            assert_eq!(place.bound(), Ok(()));
+            if place.value().channel() == Some(4) {
+                return Err(Refusal::not_found());
+            }
+            Ok(r#"{"items":[]}"#.to_string())
+        });
+    });
+    let live = start(&PLUGIN);
+    let gate = Views::new(live.clone()).server("space".to_string());
+    let view = gate
+        .begin()
+        .narrow(Some((member(1), places())))
+        .await
+        .unwrap();
+    let missing = Err(crate::ApiError::unknown_path());
+    assert_eq!(
+        view.route(1, "notes").await,
+        Ok(serde_json::json!({"items": []}))
+    );
+    assert_eq!(view.route(2, "notes").await, missing);
+    assert_eq!(view.route(4, "notes").await, missing);
+    assert_eq!(view.route(1, "other").await, missing);
+    live.set_on("notes", false);
+    assert_eq!(view.route(1, "notes").await, missing);
+}
+
+#[tokio::test(start_paused = true)]
+async fn message_draft_reenters_validation_before_a_single_commit() {
+    static PLUGIN: Hooks = Hooks(|r| {
+        r.before::<message::Create1, _, _>(|ctx, mut message| async move {
+            message.set_text("edited");
+            ctx.set_ext(&mut message, r#"{"ok":true}"#).unwrap();
+            Step::Go(message)
+        });
+    });
+    let gate = Views::new(start(&PLUGIN)).server("space".into());
+    let view = gate
+        .begin()
+        .narrow(Some((member(1), places())))
+        .await
+        .unwrap();
+    let answer = view
+        .create_message(
+            1,
+            Ok(Some("before".into())),
+            |draft| {
+                if draft.text() == Some("edited") {
+                    return Err(crate::ApiError::bad("Too long"));
+                }
+                Ok(())
+            },
+            |_| panic!("refused before writing"),
+        )
+        .await;
+    assert_eq!(answer, Err(crate::ApiError::bad("Too long")));
+    let answer = view
+        .create_message(
+            1,
+            Ok(None),
+            |_| Ok(()),
+            |pending| {
+                Box::pin(async move {
+                    let message = pending.current()?;
+                    assert!(message.encrypted());
+                    assert_eq!(message.text(), None);
+                    Ok(72)
+                })
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer.id(), 72);
+    assert_eq!(answer.ext("notes"), Some(r#"{"ok":true}"#));
+}
+
 #[tokio::test(start_paused = true)]
 async fn scheduler_wait_is_late_without_a_busy_strike() {
     static PLUGIN: Hooks = Hooks(|r| {

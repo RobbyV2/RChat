@@ -5,8 +5,9 @@
 #[cfg(not(panic = "unwind"))]
 compile_error!("server plugins need panic = \"unwind\": a plugin's panic would end the server");
 
+pub mod access;
 mod catch;
-pub mod chain;
+mod chain;
 pub mod cursor;
 mod events;
 mod exec;
@@ -68,6 +69,19 @@ pub struct ApiError {
 }
 
 impl ApiError {
+    fn cannot_send() -> Self {
+        let message = "No permission to send in this channel";
+        Self {
+            status: 403,
+            message: message.into(),
+            body: serde_json::json!({
+                "error": message,
+                "reason": { "kind": "perm", "control": "SendMessages" }
+            })
+            .to_string(),
+        }
+    }
+
     fn failed() -> Self {
         ApiError {
             status: 500,
