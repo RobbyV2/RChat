@@ -334,6 +334,12 @@ body {
   background-color: var(--app-field-surface);
 }
 
+/* Size a growing select from its options before deciding which controls wrap.
+   A zero flex basis leaves only the arrow when a row nearly fits. */
+.flex-wrap > select.app-field.flex-1 {
+  flex-basis: auto;
+}
+
 select :is(option, optgroup) {
   color: var(--color-on-surface);
   background-color: var(--app-field-surface);

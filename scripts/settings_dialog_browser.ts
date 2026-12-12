@@ -257,6 +257,27 @@ try {
           assert.deepEqual([box.x, box.width], [0, PHONE.width])
           assert.equal(Math.round(box.y + box.height), PHONE.height)
         } else assert.equal(box.width, 1120)
+        if (hash === 'p2p/channels') {
+          const kind = page.getByRole('combobox', { name: 'New channel type' })
+          await kind.selectOption('voice')
+          for (const zoom of [0.8, 1, 1.4]) {
+            await page.evaluate(scale => document.documentElement.style.setProperty('--app-zoom', String(scale)), zoom)
+            // Compare with the same native select at its intrinsic width, including
+            // the platform's own arrow and padding, without reading option labels.
+            const size = await kind.evaluate(el => {
+              if (!(el instanceof HTMLSelectElement)) throw new Error('Expected a native select')
+              const width = el.offsetWidth
+              const style = el.style.flex
+              el.style.flex = 'none'
+              const needed = el.offsetWidth
+              el.style.flex = style
+              return { width, needed }
+            })
+            assert(size.width >= size.needed, JSON.stringify({ viewport, zoom, size }))
+            assert.deepEqual(await sticksOut(page), [])
+          }
+          await page.evaluate(() => document.documentElement.style.removeProperty('--app-zoom'))
+        }
         assert.deepEqual(await sticksOut(page), [])
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth),
