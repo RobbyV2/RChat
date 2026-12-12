@@ -927,6 +927,12 @@ async fn linking_needs_reauth_and_a_free_subject() {
         "removing a sign-in needs a confirmation"
     );
     assert_eq!(f.links(&token).await[0]["provider"], "fake");
+    // Allow the interval between password confirmations to pass after the link ticket.
+    sqlx::query("UPDATE change_attempts SET last_at = last_at - 3 WHERE session = $1")
+        .bind(crate::api::auth::session_key(&token))
+        .execute(&f.state.db)
+        .await
+        .unwrap();
     assert_eq!(
         f.remove(&token, "fake", json!({"password":"test"}))
             .await
@@ -1024,7 +1030,14 @@ async fn concurrent_unlinks_keep_one_method_and_sessions() {
     );
     let mut statuses = [a.status().as_u16(), b.status().as_u16()];
     statuses.sort();
-    assert_eq!(statuses, [200, 400]);
+    // The first unlink can also invalidate the other request's proof from that provider.
+    assert!(matches!(statuses, [200, 400] | [200, 401]), "{statuses:?}");
+    let remaining = f.links(&session.token).await;
+    assert_eq!(remaining.as_array().expect("linked providers").len(), 1);
+    assert_eq!(remaining[0]["can_unlink"], false);
+    if statuses[1] == 401 {
+        assert_eq!(remaining[0]["provider"], "second");
+    }
     assert!(
         crate::api::user_for_token(&f.state, &session.token)
             .await

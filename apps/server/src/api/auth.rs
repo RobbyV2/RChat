@@ -1069,10 +1069,11 @@ pub(crate) async fn login_at(
     if temp.is_some_and(|temp| temp.expired(t)) {
         return Err(invalid_credentials());
     }
-    keep_cost(db, &user, &secret).await;
     let mut user = user;
     user.temp = temp;
     let token = issue_token(state, &user, t).await?;
+    // Issue against the hash we verified. A concurrent password change wins over rehashing.
+    keep_cost(db, &user, &secret).await;
     let me = me_payload(db, &user).await?;
     Ok(Json(AuthResp { token, user: me }))
 }

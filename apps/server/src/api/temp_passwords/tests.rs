@@ -241,10 +241,26 @@ async fn a_session_that_must_change_its_password_reaches_only_its_own_account() 
         me["password_temporary"],
         json!({"expires_at": issued.expires_at, "change": "required"})
     );
+    sqlx::query("UPDATE tokens SET session_id = $1 WHERE token = $2")
+        .bind(crate::identity::random_id())
+        .bind(secret_key("dana-me"))
+        .execute(&state.db)
+        .await
+        .expect("session handle");
+    let Json(issued) = crate::api::media_cookie::media_cookie(
+        State(state.clone()),
+        crate::api::reauth::AuthedSession(Session {
+            user: get_user(&state.db, "dana").await.unwrap().unwrap(),
+            token: "dana-me".into(),
+            created_at: state.clock.unix(),
+        }),
+    )
+    .await
+    .expect("media credential");
     let cookie = client
         .get(format!("http://{addr}/media/1"))
         .header("x-forwarded-for", "12.0.0.1")
-        .header("cookie", "rchat_token=dana-me")
+        .header("cookie", format!("rchat_media={}", issued.credential))
         .send()
         .await
         .expect("media");
