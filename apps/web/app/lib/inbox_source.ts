@@ -4,7 +4,7 @@ import type { InboxQuery } from './api'
 import { client } from './client/client'
 import type { AccountSession } from './client/session'
 
-import { DM_PLACE, entryOf, type InboxAdapter, type InboxEntry, type InboxView } from './inbox'
+import { DM_PLACE, INSTANCE_INBOX, entryOf, type InboxAdapter, type InboxEntry, type InboxView } from './inbox'
 import { groupKindsShown, pingShown, type NotifyPrefs } from './notify'
 import { holderSources } from './place/holder'
 import { inboxSource } from './place/inbox_source'
@@ -14,7 +14,7 @@ import { channelMask } from './selectors'
 import type { RChatState } from './store_types'
 import { ChannelPermBit, type GroupKind, type InboxItem, type InboxUntil } from './types'
 
-export const INSTANCE_INBOX = 'instance'
+export { INSTANCE_INBOX } from './inbox'
 
 const queryOf = (view: InboxView): InboxQuery => ({
   unread: view.unread,

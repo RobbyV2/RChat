@@ -42,7 +42,11 @@ export const openPings = async (sealing: Sealing | undefined, rows: PingRow[]) =
 
 // The stored ping rows and the read positions, as stored; sealed rows stay boxed.
 const storedPings = async (s: P2pStore) => {
-  const [raw, rooms] = await Promise.all([s.meta<unknown>(PING_LOG), s.rooms()])
+  // Read the matching counter positions and log from the same database snapshot.
+  const tx = s.db.transaction(['rooms', 'meta'])
+  const [raw, rooms] = await Promise.all([
+    tx.objectStore('meta').get(PING_LOG), tx.objectStore('rooms').getAll(), tx.done,
+  ])
   return { list: parseLog(raw), readSeq: readSeqs(rooms) }
 }
 

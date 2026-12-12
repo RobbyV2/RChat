@@ -101,6 +101,16 @@ export function policy(p: Preferences): Preferences {
 export const sameRule = (a: Rule | undefined, b: Rule) =>
   !!a && a.id === b.id && a.name === b.name && a.code === b.code && a.enabled === b.enabled
 
+export const sameRules = (a: Rule[], b: Rule[]) =>
+  a.length === b.length && a.every((rule, i) => sameRule(rule, b[i]))
+
+export const samePolicy = (a: Preferences, b: Preferences) =>
+  a.order === b.order && a.antispam === b.antispam && sameRules(a.rules, b.rules) &&
+  a.marks.length === b.marks.length && a.marks.every((m, i) => {
+    const other = b.marks[i]
+    return m.key === other.key && m.folder === other.folder && m.star === other.star
+  })
+
 export const putRule = (list: Rule[], rule: Rule) =>
   list.some(r => r.id === rule.id) ? list.map(r => r.id === rule.id ? rule : r) : [...list, rule]
 

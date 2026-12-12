@@ -1,4 +1,4 @@
-import { compareEntries, type InboxEntry } from '../inbox'
+import { P2P_INBOX, compareEntries, type InboxEntry } from '../inbox'
 import { previewParts } from '../invite'
 import type { InboxFilter } from '../types'
 import type { Folder, Order, Preferences, Rule } from './prefs'
@@ -28,7 +28,7 @@ export const compile = (rules: Rule[]): Compiled[] => rules.flatMap(rule => {
   return rule.enabled ? [{ ...rule, program: prepare(parsed.program) }] : []
 })
 
-export const isPeer = (e: Pick<InboxEntry, 'adapter'>) => e.adapter === 'p2p' || e.adapter.startsWith('p2p:')
+export const isPeer = (e: Pick<InboxEntry, 'adapter'>) => e.adapter === P2P_INBOX || e.adapter.startsWith(P2P_INBOX + ':')
 export const direct = (e: InboxEntry) => e.where.kind === 'dm' || (isPeer(e) && e.where.kind === 'other')
 // An in-memory filter compares account identifiers, never display names.
 export const senderKey = (e: InboxEntry) => JSON.stringify([e.adapter, e.peerSender ?? e.actor.username])

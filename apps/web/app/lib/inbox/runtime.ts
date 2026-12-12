@@ -2,16 +2,17 @@ import { deliverInboxHook, inboxHookOrigin } from '../api/public'
 import { randomHex } from '../bytes'
 import type { AccountSession } from '../client/session'
 import type { Cancel } from '../clock'
-import { DEFAULT_VIEW, hostedEntryKey, type InboxAdapter, type InboxEntry } from '../inbox'
-import { INSTANCE_INBOX } from '../inbox_source'
+import {
+  DEFAULT_VIEW, INSTANCE_INBOX, hostedEntryKey, peerEntryKey, peerInboxId,
+  type InboxAdapter, type InboxEntry,
+} from '../inbox'
 import { localOrigins } from '../instances'
-import { peerEntryKey, peerInboxId } from '../p2p/inbox'
 import { inboxActionOf, invokeInboxAction } from '../plugins/inbox'
 import type { Secret } from '../secret'
 import type { InboxItem } from '../types'
 import { classify, compile, type Letter } from './mailbox'
 import {
-  defaults, inboxPreferences, policy, putRule, sameRule, withMark,
+  defaults, inboxPreferences, policy, putRule, samePolicy, sameRule, sameRules, withMark,
   type Mark, type Order, type Preferences, type Rule,
 } from './prefs'
 import { isJob, LIMITS } from './program'
@@ -102,7 +103,7 @@ export function createMailbox(account: AccountSession) {
       const { action, plugin } = job
       if (action.kind === 'send' && found.source.post) {
         await found.source.post.send(action.value, signal, () =>
-          authorized() && live(found.at, found.adapter) && !!found.adapter.canPreview?.(found.entry))
+          authorized() && live(found.at, found.adapter) && !!found.adapter.canPreview?.(found.entry) && latest())
         return 'sent'
       }
       if (action.kind === 'webhook' && url)
@@ -133,7 +134,7 @@ export function createMailbox(account: AccountSession) {
   }
   const install = (next: Settings) => {
     const previous = settings.prefs
-    const rulesChanged = JSON.stringify(previous.rules) !== JSON.stringify(next.prefs.rules)
+    const rulesChanged = !sameRules(previous.rules, next.prefs.rules)
     // A spam decision must immediately stop a pending or already authorized action, including
     // an approval in another tab. Stars and ordinary filing leave reviews alone.
     const quarantined = new Set(previous.marks.filter(m => m.folder === 'spam').map(m => m.key))
@@ -172,7 +173,7 @@ export function createMailbox(account: AccountSession) {
   function latest(showError = false): boolean {
     if (!current() || !settings.owner || store.getState().streamer) return false
     const saved = inboxPreferences.read(conn, origin, settings.owner)
-    if (JSON.stringify(saved) === JSON.stringify(settings.prefs)) return true
+    if (samePolicy(saved, settings.prefs)) return true
     install({ owner: settings.owner, prefs: saved, error: showError })
     return false
   }

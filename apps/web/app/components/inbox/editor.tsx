@@ -55,7 +55,7 @@ function Choice<K extends string>({ value, names, change }: {
 const pretty = (value: string) => value.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase())
 const help: Partial<Record<Field, string>> = {
   username: 'Use the hosted username without @.',
-  sender: 'Display names can change and two people can have the same name.',
+  sender: 'Matches the account or contact name. Server profiles can differ and names can be shared.',
   text: 'Matches any phrase in the visible preview. Spoilers stay hidden.',
   starts: 'Matches a phrase at the start of the visible preview.',
   server: 'Use the server’s display name.',

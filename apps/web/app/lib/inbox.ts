@@ -12,6 +12,13 @@ export interface InboxView {
   place: string | null
 }
 
+// Adapter IDs and event keys also identify live arrivals. Deriving them here keeps
+// account setup independent of source registration and of the active client.
+export const INSTANCE_INBOX = 'instance'
+export const P2P_INBOX = 'p2p'
+export const peerInboxId = (local: string) => `${P2P_INBOX}:${encodeURIComponent(local)}`
+export const peerEntryKey = (adapter: string, id: string) => `${adapter}:${id}`
+
 export const DM_PLACE = 'dms'
 
 export const DEFAULT_VIEW: InboxView = { unread: true, kind: null, place: null }

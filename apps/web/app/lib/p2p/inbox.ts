@@ -1,4 +1,4 @@
-import { DM_PLACE, type InboxEntry, type InboxPlace, type InboxView } from '../inbox'
+import { DM_PLACE, P2P_INBOX, peerEntryKey, type InboxEntry, type InboxPlace, type InboxView } from '../inbox'
 import type { GroupKind, InboxFilter } from '../types'
 import { addressedGroups, readGroups, type PeerGroups } from './group_mentions'
 import type { ChanCounts, RoomRecord } from './db'
@@ -56,9 +56,7 @@ export type PingWhat = Pick<PingRec, 'kind' | 'emoji' | 'groups' | 'uncounted'>
 export const PING_LOG = 'inbox'
 // limits.ts `inbox`: pings kept and for how long, the page, and how soon counts and reader tabs follow.
 export type InboxLimits = Local['inbox']
-export const P2P_INBOX = 'p2p'
-export const peerInboxId = (local: string) => `${P2P_INBOX}:${encodeURIComponent(local)}`
-export const peerEntryKey = (adapter: string, id: string) => `${adapter}:${id}`
+export { P2P_INBOX, peerEntryKey, peerInboxId } from '../inbox'
 export const P2P_DM_LABEL = 'P2P direct message'
 
 const KINDS: readonly P2pPingKind[] = ['mention', 'reply', 'reaction', 'everyone', 'here', 'role']
