@@ -7,7 +7,7 @@ import { openPluginSurface, type AppQuestion, type MemberApp } from '../apps/sur
 import { samplePlugin } from './helpers/plugin_package'
 import { answerPrompt } from './helpers/viewing'
 
-async function fixture(kind: 'p2p' | 'hosted' = 'hosted') {
+async function fixture(kind: 'p2p' | 'hosted' = 'hosted', optional: string[] = []) {
   const profile = new AbortController()
   const closed = new AbortController()
   const scope = { kind, ended: profile.signal }
@@ -15,7 +15,7 @@ async function fixture(kind: 'p2p' | 'hosted' = 'hosted') {
   const viewing = createViewing({ origin: '', scoped: key => key })
   const target: ViewingTarget = { kind: 'app', key: 'test-app', name: 'Office', sensitive: false }
   const plugin = await samplePlugin({
-    permissions: { required: ['signals'], optional: [] },
+    permissions: { required: ['signals'], optional },
   })
   const grants = (await permissionDesk({
     clock,
@@ -163,5 +163,26 @@ test('losing app consent discards a late read and revokes the controls', async (
   finish(canonicalData({ note: 'hidden' }))
   expect((await request).ok).toBe(false)
   expect(controls.snapshot().status).toBe('closed')
+  profile.abort()
+})
+
+test('changing the plugin grant closes the current app and dismisses pending changes', async () => {
+  const permission = 'net:api.example.com'
+  const { launch, questions, commits, profile, grants, plugin } = await fixture('p2p', [permission])
+  const { call, controls } = await launch()
+  controls.allow()
+  const pending = call(canonicalData({ op: 'delete', record: 'notes', version: 1 }))
+  await Promise.resolve()
+  const q = questions.shift()!
+  expect(q.change?.op).toBe('delete')
+  const request = grants.gesture(plugin, 'connect')!
+  expect(await grants.request(plugin, 'connect', request.token, [permission])).toBe(true)
+  expect(grants.has(plugin, permission)).toBe(true)
+  expect(q.signal.aborted).toBe(true)
+  expect(q.accept([])).toBe(false)
+  expect((await pending).ok).toBe(false)
+  expect(commits).toHaveLength(0)
+  expect(controls.snapshot().status).toBe('closed')
+  expect((await call(canonicalData({ op: 'get', record: 'notes' }))).ok).toBe(false)
   profile.abort()
 })
