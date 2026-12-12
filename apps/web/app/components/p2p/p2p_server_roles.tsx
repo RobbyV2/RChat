@@ -128,13 +128,13 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
           size="xs"
           data={{ 'data-p2p-member-banner': '' }}
           background={shownBanner(
-              {
-                username: m.ik,
-                avatar_kind: m.av?.kind ?? 'identicon',
-                avatar_color: m.av?.bg ?? null,
-              },
-              { server_banner: m.bn }
-            )}
+            {
+              username: m.ik,
+              avatar_kind: m.av?.kind ?? 'identicon',
+              avatar_color: m.av?.bg ?? null,
+            },
+            { server_banner: m.bn }
+          )}
         />
       )}
       <Row gap="sm">

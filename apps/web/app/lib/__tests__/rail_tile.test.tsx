@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { RailFolder, RailMini, RailTile, dropOnRail, folderLabel } from '../../components/rail_tile'
-import { unnamed, serverCalled, type Label, type NameLabeller } from '../names'
+import { unnamed, serverCalled, type Label, labellerFor } from '../names'
 import type { Folder } from '../nav_layout'
 
 const press = { 'data-long-press': '' } as never
@@ -93,9 +93,11 @@ test('one folder draws both rails, closed as a grid and open over its tiles', ()
 })
 
 test('an unnamed folder is called by its first four servers on both rails', () => {
-  const say = Object.assign((n: { text?: string }) => unnamed(String(n.text ?? n)), {
-    line: (_generic: string, named: () => Label) => named(),
-  }) as unknown as NameLabeller
+  const say = labellerFor(
+    false,
+    text => text,
+    () => false
+  )
   const names = ['a', 'b', 'c', 'd', 'e', 'f'].map(n => serverCalled(n))
   const text = (l: Label) => String(l)
   expect(text(folderLabel(folder, names, say))).toContain('and 2 more')

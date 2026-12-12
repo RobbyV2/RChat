@@ -32,7 +32,7 @@ import { latestPreview, previewChoice, type PreviewChoice } from './preview_visi
 import { withAlts } from '../alt_text'
 import { removalProblem, visibleCards, type PeerEmbeds } from './embed_removal'
 import type { RichEmbed } from '../types'
-import { emojiKey, FULL_TITLE, reactionsFullFor, sameEmoji } from '../reactions'
+import { emojiKey, fullTitle, reactionsFullFor, sameEmoji } from '../reactions'
 import { b64u, concat, utf8 } from './canonical'
 import {
   aimedAt,
@@ -1811,7 +1811,7 @@ export class Dms {
     if (!row || !sharedReactionTarget(row)) throw new DmError('Message not found')
     const type = row.call || row.system ? 'line_react' : 'react'
     if (type === 'line_react' && !shownReaction({ key })) throw new DmError('Choose an emoji')
-    if (on && reactionsFullFor(row.reactions, key)) throw new DmError(FULL_TITLE)
+    if (on && reactionsFullFor(row.reactions, key)) throw new DmError(fullTitle())
     const last = pick(marks, m => {
       const previous = (m.wire.c as ReactContent | null)?.key
       return (

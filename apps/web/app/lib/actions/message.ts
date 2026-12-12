@@ -170,8 +170,7 @@ const hostedAt = (ctx: ActionCtx): MessageAt | null => {
     thread: () => void store().openThread(m),
     publish:
       server !== null && m.channel_id !== null
-        ? on =>
-            publishIn(HostedServer.open(acct, server), String(m.channel_id), String(m.id), on)
+        ? on => publishIn(HostedServer.open(acct, server), String(m.channel_id), String(m.id), on)
         : null,
     markUnread:
       !!s.me && !s.guest && !m.thread_root_id && /^[cd]\d+$/.test(list) && !notice
@@ -191,9 +190,7 @@ const hostedAt = (ctx: ActionCtx): MessageAt | null => {
             channel: String(m.channel_id ?? m.dm_id),
           })
       : null,
-    pauseGuest: guest
-      ? () => void sendTo(acct, ask.pauseGuestPosting(m.id)).catch(failed)
-      : null,
+    pauseGuest: guest ? () => void sendTo(acct, ask.pauseGuestPosting(m.id)).catch(failed) : null,
     poll: {
       voters:
         (sealedNow ? votersShown(sealedNow) : m.kind === 'poll' && votersShown(m.poll)) &&
@@ -361,10 +358,7 @@ const sharedRows: Action[] = [
     { id: 'poll_voters', title: 'View Votes', icon: Users, order: 310 },
     at => at.poll.voters
   ),
-  rowAction(
-    { id: 'poll_close', title: 'Close Poll', icon: Lock, order: 320 },
-    at => at.poll.close
-  ),
+  rowAction({ id: 'poll_close', title: 'Close Poll', icon: Lock, order: 320 }, at => at.poll.close),
   rowAction(
     { id: 'poll_reopen', title: 'Reopen Poll', icon: LockOpen, order: 320 },
     at => at.poll.reopen

@@ -36,6 +36,8 @@ export function SyncLine({
 // How many channels a category's rules reach.
 export function SyncedNote({ count }: { count: number }) {
   return (
-    <Note>{count === 1 ? 'Applies to 1 synced channel.' : `Applies to ${count} synced channels.`}</Note>
+    <Note>
+      {count === 1 ? 'Applies to 1 synced channel.' : `Applies to ${count} synced channels.`}
+    </Note>
   )
 }

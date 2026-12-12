@@ -25,7 +25,7 @@ import { Button, IconButton, LinkButton, Tile } from '../controls'
 import MemberSidebar from '../member_sidebar'
 
 import { useMemo, type CSSProperties } from 'react'
-import { Menu, Plus, Search, Users, Waypoints } from 'lucide-react'
+import { Menu, Plus, Search, Users } from 'lucide-react'
 import { useStore } from '../../lib/store'
 import { allPings } from '../../lib/selectors'
 import { P2P_SERVER_INTRO } from '../../lib/home'
@@ -98,21 +98,19 @@ const P2P_ZONES = (zone: string) => zone === 'p2p' || zone.startsWith('p2p:')
 
 const zoneOfFolder = (id: string) => `p2p:${id}`
 
-const dropServer =
-  (identity: P2pApp) =>
-  (room: string, target: DropTarget) => {
-    const { p2pRail } = identity
-    dropOnRail(
-      target,
-      { folder: P2P_FOLDER, server: P2P_SERVER, zone: 'p2p:' },
-      {
-        addToFolder: folder => p2pRail.addToFolder(room, folder),
-        merge: other => p2pRail.merge(room, other),
-        moveIntoFolder: (folder, index) => p2pRail.moveIntoFolder(room, folder, index),
-        move: index => p2pRail.move(room, index),
-      }
-    )
-  }
+const dropServer = (identity: P2pApp) => (room: string, target: DropTarget) => {
+  const { p2pRail } = identity
+  dropOnRail(
+    target,
+    { folder: P2P_FOLDER, server: P2P_SERVER, zone: 'p2p:' },
+    {
+      addToFolder: folder => p2pRail.addToFolder(room, folder),
+      merge: other => p2pRail.merge(room, other),
+      moveIntoFolder: (folder, index) => p2pRail.moveIntoFolder(room, folder, index),
+      move: index => p2pRail.move(room, index),
+    }
+  )
+}
 
 // The tile's ring is dashed and a Waypoints badge sits on it: this server lives on its members'
 // devices.

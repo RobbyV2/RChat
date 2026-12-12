@@ -191,9 +191,7 @@ function P2pDmPaneBody({ onBack, onMenu }: { onBack?: () => void; onMenu: () => 
   const above = (
     <>
       <IncomingCallBar room={chat.room} name={peerCalled} />
-      {staged && (
-        <DmCallStage place={P2pDm.open(identity, chat.room)} tall={callShare} />
-      )}
+      {staged && <DmCallStage place={P2pDm.open(identity, chat.room)} tall={callShare} />}
     </>
   )
 

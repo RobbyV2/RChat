@@ -81,44 +81,44 @@ function VerifyDialogBody({ ik, tab }: { ik: string; tab?: VerifyMode }) {
           person before you trust it.
         </VerifyAlert>
       )}
-        <VerifyPanels
-          modes={MODES}
-          mode={mode}
-          onMode={m => {
-            setMode(m)
-            setResult(null)
-          }}
-          groups={groups}
-          keyLine={<>Their key {fingerprint(ik)}</>}
-          numberNote={
-            <>
-              Compare these numbers with <Name of={p2pName(displayName(contact))} />, in person or
-              on a call. If they match, nobody is in between.
-            </>
-          }
-          showNote={
-            <>
-              Let <Name of={p2pName(displayName(contact))} /> scan this. When it matches, you both
-              see each other as verified.
-            </>
-          }
-          code={code}
-          pastePlaceholder="Or paste their code (rcv1.…)"
-          onScan={t => void scanned(t)}
-          emoji={
-            <EmojiPanel
-              name={<Name of={p2pName(displayName(contact))} />}
-              view={sas?.ik === ik ? sas : null}
-              onStart={() => p2p.sasStart(ik)}
-              onAccept={p2p.sasAccept}
-              onConfirm={p2p.sasConfirm}
-              onCancel={p2p.sasCancel}
-              onRetry={p2p.sasDismiss}
-            />
-          }
-          hidden={streamer}
-          result={result}
-        />
+      <VerifyPanels
+        modes={MODES}
+        mode={mode}
+        onMode={m => {
+          setMode(m)
+          setResult(null)
+        }}
+        groups={groups}
+        keyLine={<>Their key {fingerprint(ik)}</>}
+        numberNote={
+          <>
+            Compare these numbers with <Name of={p2pName(displayName(contact))} />, in person or on
+            a call. If they match, nobody is in between.
+          </>
+        }
+        showNote={
+          <>
+            Let <Name of={p2pName(displayName(contact))} /> scan this. When it matches, you both see
+            each other as verified.
+          </>
+        }
+        code={code}
+        pastePlaceholder="Or paste their code (rcv1.…)"
+        onScan={t => void scanned(t)}
+        emoji={
+          <EmojiPanel
+            name={<Name of={p2pName(displayName(contact))} />}
+            view={sas?.ik === ik ? sas : null}
+            onStart={() => p2p.sasStart(ik)}
+            onAccept={p2p.sasAccept}
+            onConfirm={p2p.sasConfirm}
+            onCancel={p2p.sasCancel}
+            onRetry={p2p.sasDismiss}
+          />
+        }
+        hidden={streamer}
+        result={result}
+      />
     </VerifyFrame>
   )
 }

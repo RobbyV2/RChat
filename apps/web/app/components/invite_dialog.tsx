@@ -27,7 +27,6 @@ import { CodeBox } from './code_box'
 import { SettingsSectionVisible } from './settings_section_visible'
 import { Dialog, FieldError, fieldCls } from './ui'
 
-
 const expiryText = (ends: number | null, now: number) => {
   if (ends === null) return 'Never expires'
   if (ends <= now) return 'Expired'
@@ -64,7 +63,9 @@ const MadeBox = ({ made }: { made: Made }) =>
     <CodeBox text={made.text} what="invite">
       {INVITE_CODE_NOTE}
     </CodeBox>
-  ) : <LinkBox url={made.url} />
+  ) : (
+    <LinkBox url={made.url} />
+  )
 
 function InviteLine({ row, now, onRevoke }: { row: InviteRow; now: number; onRevoke: () => void }) {
   const [open, setOpen] = useState(false)

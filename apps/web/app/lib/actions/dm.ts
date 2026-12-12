@@ -2,16 +2,7 @@
 // open place's commands (place.ts), and adding or blocking the other person are member actions.
 
 import { ask, sendTo } from '../asks'
-import {
-  ArrowDownUp,
-  AtSign,
-  ExternalLink,
-  ListFilter,
-  Lock,
-  PinOff,
-  Timer,
-  X,
-} from 'lucide-react'
+import { ArrowDownUp, AtSign, ExternalLink, ListFilter, Lock, PinOff, Timer, X } from 'lucide-react'
 import { TIMER_CHOICES, hostedTimerKey, p2pTimerKey, timerFor, timerLabel } from '../disappearing'
 import type { ArgStep } from './types'
 import { DM_SORTS, clearDmFilters, dmListPrefs, filtersOn, type DmListPrefs } from '../dm_list'

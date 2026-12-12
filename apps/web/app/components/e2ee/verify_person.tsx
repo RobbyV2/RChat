@@ -139,69 +139,69 @@ export function VerifyPerson({
           {name}&apos;s encryption key changed. Verify again before sending sensitive messages.
         </VerifyAlert>
       )}
-        {peer === 'loading' ? (
-          <p className="text-sm text-on-surface-variant">Loading</p>
-        ) : !peer ? (
-          <p className="text-sm text-on-surface-variant">{name} hasn&apos;t set up encryption.</p>
-        ) : !active || !parties ? (
-          <p className="text-sm text-on-surface-variant">
-            Set up encryption on this device to verify people.
-          </p>
-        ) : (
-          <>
-            <VerifyPanels
-              modes={MODES}
-              mode={mode}
-              onMode={m => {
-                setMode(m)
-                setResult(null)
-              }}
-              groups={groups}
-              numberNote={
-                <>
-                  Compare these numbers with {name}, in person or on a call. If they match, nobody
-                  is in between.
-                </>
-              }
-              showNote={<>Let {name} scan this to verify you.</>}
-              code={verifyQr(parties.me, parties.them)}
-              pastePlaceholder="Or paste their code (rchat-verify:…)"
-              onScan={scanned}
-              emoji={<EmojiCheck user={user} view={view} />}
-              hidden={streamer}
-              result={result}
+      {peer === 'loading' ? (
+        <p className="text-sm text-on-surface-variant">Loading</p>
+      ) : !peer ? (
+        <p className="text-sm text-on-surface-variant">{name} hasn&apos;t set up encryption.</p>
+      ) : !active || !parties ? (
+        <p className="text-sm text-on-surface-variant">
+          Set up encryption on this device to verify people.
+        </p>
+      ) : (
+        <>
+          <VerifyPanels
+            modes={MODES}
+            mode={mode}
+            onMode={m => {
+              setMode(m)
+              setResult(null)
+            }}
+            groups={groups}
+            numberNote={
+              <>
+                Compare these numbers with {name}, in person or on a call. If they match, nobody is
+                in between.
+              </>
+            }
+            showNote={<>Let {name} scan this to verify you.</>}
+            code={verifyQr(parties.me, parties.them)}
+            pastePlaceholder="Or paste their code (rchat-verify:…)"
+            onScan={scanned}
+            emoji={<EmojiCheck user={user} view={view} />}
+            hidden={streamer}
+            result={result}
+          />
+          <Stack gap="sm">
+            <h3 className="text-sm font-medium">Their devices</h3>
+            <DeviceRows
+              rows={peer.devices
+                .filter(d => d.kind === 'device' && d.state !== 'revoked')
+                .map(d => {
+                  const blocked = record?.blocked_devices.includes(d.id) ?? false
+                  return {
+                    key: d.id,
+                    label: <Masked text={d.label ?? 'Unnamed device'} />,
+                    mine: false,
+                    meta: metaOf(d),
+                    ...(blocked ? { mark: 'Blocked' } : markOf(d) ? { mark: markOf(d) } : {}),
+                    data: { 'data-e2ee-peer-device': blocked ? 'blocked' : d.state },
+                    menu: menu(d),
+                    action: (
+                      <IconButton
+                        icon={MoreHorizontal}
+                        label="Device actions"
+                        onClick={e => {
+                          const r = e.currentTarget.getBoundingClientRect()
+                          menu(d)(r.left, r.bottom)
+                        }}
+                      />
+                    ),
+                  }
+                })}
             />
-            <Stack gap="sm">
-              <h3 className="text-sm font-medium">Their devices</h3>
-              <DeviceRows
-                rows={peer.devices
-                  .filter(d => d.kind === 'device' && d.state !== 'revoked')
-                  .map(d => {
-                    const blocked = record?.blocked_devices.includes(d.id) ?? false
-                    return {
-                      key: d.id,
-                      label: <Masked text={d.label ?? 'Unnamed device'} />,
-                      mine: false,
-                      meta: metaOf(d),
-                      ...(blocked ? { mark: 'Blocked' } : markOf(d) ? { mark: markOf(d) } : {}),
-                      data: { 'data-e2ee-peer-device': blocked ? 'blocked' : d.state },
-                      menu: menu(d),
-                      action: (
-                        <IconButton
-                          icon={MoreHorizontal}
-                          label="Device actions"
-                          onClick={e => {
-                            const r = e.currentTarget.getBoundingClientRect()
-                            menu(d)(r.left, r.bottom)
-                          }}
-                        />
-                      ),
-                    }
-                  })}
-              />
-            </Stack>
-          </>
-        )}
+          </Stack>
+        </>
+      )}
     </VerifyFrame>
   )
 }

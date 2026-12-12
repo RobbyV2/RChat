@@ -418,7 +418,6 @@ pub(crate) async fn out_queue(
         .await
 }
 
-
 /// The pending delivery `id` with its outgoing webhook.
 pub(crate) async fn out_pending(db: &Db, id: i64) -> sqlx::Result<Option<AnyRow>> {
     sqlx::query("SELECT d.hook_id, d.event, d.payload, d.payload_sealed, d.attempts, d.created_at, h.url, h.secret, h.secret_sealed, h.enabled, h.room FROM p2p_out_deliveries d JOIN p2p_out_hooks h ON h.id = d.hook_id WHERE d.id = $1 AND d.status = 'pending'")

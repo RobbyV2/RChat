@@ -17,7 +17,6 @@ import { Dialog, FieldError, fieldCls } from '../ui'
 import { KeyAvatar } from './p2p_badge'
 import { QrScan } from './qr_scan'
 
-
 // Our contact code as a QR and a string. In streamer mode both stay hidden until asked for.
 function MyCodeBody() {
   const card = useP2p(s => s.card)

@@ -25,9 +25,7 @@ const guestOf = (ctx: ActionCtx): GuestAt | null => {
     const may = guestVoiceActions(t.name, myPerms(ctx.s, t.server), hushed)
     return {
       mute: may.includes('mute') ? () => void store().muteGuest(t.server, t.name, true) : null,
-      unmute: may.includes('unmute')
-        ? () => void store().muteGuest(t.server, t.name, false)
-        : null,
+      unmute: may.includes('unmute') ? () => void store().muteGuest(t.server, t.name, false) : null,
       disconnect: may.includes('disconnect')
         ? () => void store().disconnectGuest(t.server, t.name)
         : null,
@@ -47,7 +45,8 @@ const guestOf = (ctx: ActionCtx): GuestAt | null => {
     }
     const hushes = viewCan(t.v, P.TimeoutMembers)
     const hushed = seat.hushed === true
-    const mute = (on: boolean) => () => void app.p2pServer.muteVoiceGuest(room, g, on).then(toastWhy)
+    const mute = (on: boolean) => () =>
+      void app.p2pServer.muteVoiceGuest(room, g, on).then(toastWhy)
     return {
       mute: hushes && !hushed ? mute(true) : null,
       unmute: hushes && hushed ? mute(false) : null,

@@ -11,7 +11,6 @@ import { Stack } from '../layout'
 import { Chips, FieldError } from '../ui'
 import { notAName } from '../../lib/names'
 
-
 // Writes one change of the room's `member_list`, with its refusal shown.
 function useRoomMemberList(v: ServerView) {
   const { p2pServer } = useP2pApp()!

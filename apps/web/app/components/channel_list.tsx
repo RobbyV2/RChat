@@ -19,13 +19,7 @@ import {
   type ListEntry,
 } from '../lib/place/channels'
 import { CategoryLine, ChannelSeparatorRow } from './channel_separator'
-import {
-  categoryStyleOf,
-  CATEGORIES_ZONE,
-  NO_CATEGORY,
-  fullIndex,
-  zoneOf,
-} from '../lib/categories'
+import { categoryStyleOf, CATEGORIES_ZONE, NO_CATEGORY, fullIndex, zoneOf } from '../lib/categories'
 import { IconButton, SideRow, CheckRow } from './controls'
 import { OverflowTip, Tooltip } from './tooltip'
 import { channelHint } from './channel_hint'

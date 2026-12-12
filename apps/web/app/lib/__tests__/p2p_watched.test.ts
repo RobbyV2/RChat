@@ -3,7 +3,10 @@ import { chatScope, threadScope } from '../p2p/app/store'
 import { watchedNow } from '../p2p/app/watched'
 
 const thread = { room: 'r1', ch: 'c1', root: 'e1' }
-const follows = (...scopes: string[]) => (scope: string) => scopes.includes(scope)
+const follows =
+  (...scopes: string[]) =>
+  (scope: string) =>
+    scopes.includes(scope)
 
 test('a message is seen in the open conversation the reader follows on a visible page', () => {
   const st = { thread: null }
@@ -22,5 +25,7 @@ test('a thread reply is seen only in its own open thread', () => {
   expect(watchedNow(st, { ...reply, thread: 'e2' }, true, follows(threadScope(thread)), true)).toBe(
     false
   )
-  expect(watchedNow({ thread: null }, reply, true, follows(chatScope('r1', 'c1')), true)).toBe(false)
+  expect(watchedNow({ thread: null }, reply, true, follows(chatScope('r1', 'c1')), true)).toBe(
+    false
+  )
 })

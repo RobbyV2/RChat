@@ -247,9 +247,7 @@ function ChannelCard({
         ) : (
           <Hash size={16} className="shrink-0 text-on-surface-variant" />
         )}
-        {row.private && (
-          <PrivateMark muted />
-        )}
+        {row.private && <PrivateMark muted />}
         {row.slow > 0 && !voice && !state.slowmode && (
           <span
             title={slowTitle(row.slow)}

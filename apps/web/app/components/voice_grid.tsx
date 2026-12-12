@@ -12,7 +12,7 @@ import type { Anchor } from './ui'
 import { Covered } from './covered'
 import { p2pName, roomName, serverName, labelWith, unnamed } from '../lib/names'
 import { asAccount, shownUser } from '../lib/people'
-import { personName } from '../lib/names'
+import { personName, type NameValue } from '../lib/names'
 import { Name, useNameLabels } from './name'
 import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
 
@@ -174,7 +174,7 @@ export function useRoomCallShare(room: string) {
 
   useStore(s => s.rtcTick)
   const c = useP2p(s => s.call)
-  return c?.room === room && c.state === 'active' && callRtc?.anyShare()
+  return c?.room === room && c.state === 'active' && !!callRtc?.anyShare()
 }
 
 // Whether a share is on in the DM call shown, which then gets a taller stage.
@@ -1739,15 +1739,12 @@ function CallBannerBody() {
   }
   const p2pCall = call.kind === 'p2p'
   const dm = dms.find(d => d.id === call.dmId)
-  const named = (look: string) => (
-    <Name of={personName(asAccount(other, 'call'))} withUsername look={look} />
-  )
   return (
     <RingBanner
       incoming={incoming}
       user={other}
       streamer={streamer}
-      named={named}
+      caller={personName(asAccount(other, 'call'))}
       type={ringing => <CallType video={call.video} p2p={p2pCall} incoming={ringing} />}
       account={!shown && <AccountLabel />}
       notes={
@@ -1783,7 +1780,7 @@ export function RingBanner({
   incoming,
   user,
   streamer,
-  named,
+  caller,
   type,
   account,
   notes,
@@ -1798,8 +1795,7 @@ export function RingBanner({
   incoming: boolean
   user: UserRef
   streamer: boolean
-  // The other person's name, drawn with `look`.
-  named: (look: string) => ReactNode
+  caller: NameValue
   type: (incoming: boolean) => ReactNode
   // The account the call is on, while another one shows.
   account?: ReactNode
@@ -1831,7 +1827,7 @@ export function RingBanner({
               <span className="text-sm">
                 <Row as="span" gap="2xs">
                   Calling
-                  {named('truncate font-medium')}…
+                  <Name of={caller} withUsername={!p2p} look="truncate font-medium" />…
                 </Row>
               </span>
               {account}
@@ -1861,7 +1857,7 @@ export function RingBanner({
       <span className="max-sm:hidden">{avatar(72)}</span>
       <span className="sm:hidden">{avatar(40)}</span>
       <div className="call-card-who">
-        {named('w-full truncate text-base font-semibold')}
+        <Name of={caller} withUsername={!p2p} look="w-full truncate text-base font-semibold" />
         {account}
         {type(true)}
         {notes}
@@ -1956,7 +1952,7 @@ function ContactCallBanner() {
       accepting={accepting}
       user={user}
       streamer={streamer}
-      named={look => <Name of={p2pName(name)} look={look} />}
+      caller={p2pName(name)}
       type={ringing => <CallType video={c.video} p2p incoming={ringing} chip={<P2pBadge />} />}
       link={{
         title: 'Go to conversation',

@@ -1,8 +1,7 @@
 // The menus of a P2P server: its rail tile and header, a P2P rail folder, its channels, its
 // members and its roles.
 
-
-import { Bot, Copy, Crown, Globe, GlobeLock, Link2, ShieldCheck } from 'lucide-react'
+import { Bot, Crown, Globe, GlobeLock, Link2, ShieldCheck } from 'lucide-react'
 
 import { TRANSFER_CO_OWNERS_TEXT, transferText, WITHDRAW_TEXT } from '../p2p/flows'
 import { ownsP2pServer, type MemberView, type ServerView } from '../p2p/server/types'
@@ -274,10 +273,7 @@ export const peerServer = identityActions(identity => {
     },
   ]
 
-  const p2pServerActions: Action[] = [
-    ...serverActions,
-    ...memberActions,
-  ]
+  const p2pServerActions: Action[] = [...serverActions, ...memberActions]
 
   return {
     actions: p2pServerActions,

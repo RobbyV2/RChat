@@ -512,11 +512,7 @@ export const peerChat = identityActions(identity => {
     },
   ]
 
-  const p2pChatActions: Action[] = [
-    ...messageActions,
-    ...pinLineActions,
-    ...badgeActions,
-  ]
+  const p2pChatActions: Action[] = [...messageActions, ...pinLineActions, ...badgeActions]
 
   return {
     actions: p2pChatActions,

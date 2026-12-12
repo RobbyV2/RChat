@@ -297,7 +297,13 @@ export function VerifyFrame({
 }
 
 // A warning to read before trusting a key.
-export function VerifyAlert({ children, data }: { children: ReactNode; data?: Record<`data-${string}`, string> }) {
+export function VerifyAlert({
+  children,
+  data,
+}: {
+  children: ReactNode
+  data?: Record<`data-${string}`, string>
+}) {
   return (
     <Surface role="alert" pad="md" tone="error" radius="lg" {...data}>
       <p className="text-sm">{children}</p>

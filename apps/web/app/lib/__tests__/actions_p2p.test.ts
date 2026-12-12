@@ -57,7 +57,7 @@ import type { Attachment } from '../p2p/content'
 import type { Contact } from '../p2p/contacts'
 import type { P2pMessage } from '../p2p/dm'
 import { keyId, newKeyPair } from '../p2p/keys'
-import type { MemberView, RoleView, ServerView } from '../p2p/server'
+import type { ChannelView, MemberView, RoleView, ServerView } from '../p2p/server'
 import { P } from '../p2p/state'
 import { RULES_NEXT } from '../p2p/acl/rules'
 import { setSharing, sharing } from '../platform'
@@ -205,7 +205,11 @@ const onServer = (v: ServerView, folder: string | null = null, at = 0): Target =
   folder,
   at,
 })
-const onChannel = (v: ServerView, ch = TEXT): Target => ({ kind: 'p2p_channel', v, ch })
+const onChannel = (v: ServerView, ch: ChannelView = TEXT): Target => ({
+  kind: 'p2p_channel',
+  v,
+  ch,
+})
 // A member row, with the room holding the member as the row shows them.
 const onMember = (v: ServerView, m: MemberView): Target => {
   const members = [...(v.members ?? []).filter(x => x.ik !== m.ik), m]

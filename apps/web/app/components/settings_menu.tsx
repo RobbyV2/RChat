@@ -69,14 +69,7 @@ import { defaultBanner } from '../lib/profile'
 import { passwordChangeError, secretOf, type PassKind } from '../lib/password'
 import { capabilities, desktopInfo, inShell } from '../lib/platform'
 import { filterSwitch } from '../lib/profanity'
-import {
-  BIO_MAX,
-  bioAnnouncement,
-  bioError,
-  charCount,
-  cleanBio,
-  siteFilterOn,
-} from '../lib/rules'
+import { BIO_MAX, bioAnnouncement, bioError, charCount, cleanBio, siteFilterOn } from '../lib/rules'
 import { SHORTCUTS, shortcutLabel, type Shortcut } from '../lib/shortcuts'
 import { shownParts } from '../lib/server_profile'
 import type { AvatarKind, ServerSummary } from '../lib/types'
@@ -96,11 +89,7 @@ import { Button, ButtonLink, LinkButton, CheckRow } from './controls'
 import Link from 'next/link'
 import { Row, Stack, Surface, Grid, Lift } from './layout'
 import { AVATAR_MODE_CHOICES, AVATAR_MODE_NOTES } from '../lib/avatar_setting'
-import {
-  ANIMATE_MODE_CHOICES,
-  ANIMATE_MODE_NOTES,
-  REDUCED_MOTION_NOTE,
-} from '../lib/avatar_motion'
+import { ANIMATE_MODE_CHOICES, ANIMATE_MODE_NOTES, REDUCED_MOTION_NOTE } from '../lib/avatar_motion'
 import { useMotionAllowed } from '../lib/motion/use_motion'
 import { NotificationsSection } from './notify_settings'
 import { ConfigSyncSection } from './config_sync'

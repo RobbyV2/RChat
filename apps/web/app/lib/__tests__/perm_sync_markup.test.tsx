@@ -17,7 +17,5 @@ test('a channel says whether it copies its category, with Sync now only when it 
 
 test('a category says how many channels its rules reach', () => {
   expect(renderToStaticMarkup(<SyncedNote count={1} />)).toContain('Applies to 1 synced channel.')
-  expect(renderToStaticMarkup(<SyncedNote count={3} />)).toContain(
-    'Applies to 3 synced channels.'
-  )
+  expect(renderToStaticMarkup(<SyncedNote count={3} />)).toContain('Applies to 3 synced channels.')
 })

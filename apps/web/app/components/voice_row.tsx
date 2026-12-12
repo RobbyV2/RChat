@@ -274,9 +274,7 @@ function Row({
           <Covered what="channel" data-tip-text="" look="truncate">
             <Masked text={channel.name} own={own} />
           </Covered>
-          {channel.private && (
-            <PrivateMark size={12} />
-          )}
+          {channel.private && <PrivateMark size={12} />}
           <VoiceCount count={count} limit={userLimit} />
         </SideRow>
       </Tooltip>

@@ -31,14 +31,7 @@ import {
   X,
 } from 'lucide-react'
 import { copyText } from '../clipboard'
-import {
-  canModerate,
-  canPromote,
-  canRevoke,
-  canTransferTo,
-  memberPerms,
-  rolePerms,
-} from '../rules'
+import { canModerate, canPromote, canRevoke, canTransferTo, memberPerms, rolePerms } from '../rules'
 import {
   changeableRoles,
   memberOf,

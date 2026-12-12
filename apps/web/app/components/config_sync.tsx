@@ -79,7 +79,6 @@ import { useInstanceLabel } from './instance_badge'
 import { time } from '../lib/platform/time'
 import { exportPersonalNotes, noteBook } from '../lib/personal_notes'
 
-
 // A secret stays covered until pressed, so it never shows by accident: in streamer mode always,
 // and outside it too when `always`. Copy and share buttons next to it still work.
 function StreamerCover({

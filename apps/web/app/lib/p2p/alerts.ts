@@ -63,7 +63,7 @@ export const p2pAlert = (
   }
   if (a.ping) {
     if (!pingToast(rule)) return null
-    const key = a.ping === 'reaction' && c && 'key' in c ? c.key : null
+    const key = a.ping === 'reaction' && c && 'key' in c && typeof c.key === 'string' ? c.key : null
     const body = a.ping === 'reaction' ? '' : ((c as MsgContent | null)?.body ?? '')
     return {
       ...base,

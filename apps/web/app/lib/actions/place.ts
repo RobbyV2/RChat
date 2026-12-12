@@ -477,9 +477,7 @@ export const placeActions: Action[] = [
       ctx.s.selection === null && (peerOpen(ctx) ? !ctx.s.guest : ctx.list !== null),
     run: ctx => {
       const peer = peerOpen(ctx)
-      const list = peer
-        ? identityScopeKey(peer.app.localId, `p2p:${chatKey(peer.chat)}`)
-        : ctx.list
+      const list = peer ? identityScopeKey(peer.app.localId, `p2p:${chatKey(peer.chat)}`) : ctx.list
       if (list) ctx.acct.store.getState().startSelection(list)
     },
   },

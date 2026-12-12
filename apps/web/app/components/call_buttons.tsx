@@ -150,7 +150,10 @@ export function CallSplit<const L extends string>({
 
 // The chevron's menu of a call button, hosted or with a P2P contact: how the call connects.
 // `open` while that menu shows.
-export function useCallMenu(target: Extract<Target, { kind: 'call' | 'p2p_call' }>, identity?: P2pApp) {
+export function useCallMenu(
+  target: Extract<Target, { kind: 'call' | 'p2p_call' }>,
+  identity?: P2pApp
+) {
   const account = useAccount()
   const [shown, setShown] = useState<object | null>(null)
   const open = useStore(s => shown !== null && s.contextMenu === shown)

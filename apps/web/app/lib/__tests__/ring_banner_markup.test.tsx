@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { RingBanner } from '../../components/voice_grid'
+import { p2pName, personName } from '../names'
+import { shownUser } from '../people'
 import { user } from './fixtures'
 
 const draw = (incoming: boolean, p2p: boolean) =>
@@ -10,7 +12,7 @@ const draw = (incoming: boolean, p2p: boolean) =>
       incoming={incoming}
       user={user('bob')}
       streamer={false}
-      named={look => <b className={look}>Bob</b>}
+      caller={p2p ? p2pName('Bob') : personName(shownUser(user('bob'), null))}
       type={ringing => <i>{ringing ? 'Incoming call' : 'Voice call'}</i>}
       link={{ title: 'Go to DM', lead: 'DM with', name: <b>Bob</b> }}
       onGo={() => {}}

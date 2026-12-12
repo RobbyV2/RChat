@@ -34,7 +34,6 @@ const IP_NOTE =
 // members who can let people in; it expires and can be revoked. Joining with one needs one of
 // those members online.
 
-
 function ServerInviteDialogBody({ room, ch = null }: { room: string; ch?: string | null }) {
   const identity = useP2pApp()!
   const { p2p, p2pServer } = identity

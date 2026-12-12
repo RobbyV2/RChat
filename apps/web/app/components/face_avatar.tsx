@@ -8,5 +8,9 @@ import { UserAvatar } from './user_avatar'
 type Shown = Parameters<typeof KeyAvatar>[0]['person'] & Parameters<typeof UserAvatar>[0]['person']
 
 export function FaceAvatar({ peer, person, size }: { peer: boolean; person: Shown; size: number }) {
-  return peer ? <KeyAvatar person={person} size={size} /> : <UserAvatar person={person} size={size} />
+  return peer ? (
+    <KeyAvatar person={person} size={size} />
+  ) : (
+    <UserAvatar person={person} size={size} />
+  )
 }

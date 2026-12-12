@@ -77,7 +77,10 @@ export const canAddEmoji = (m: Message, emoji: string) => {
 }
 
 export const reactionsFullFor = (list: readonly { key: string }[], emoji: string) =>
-  !sharedRules().content_reaction_takes(list.length, list.some(r => sameEmoji(r.key, emoji)))
+  !sharedRules().content_reaction_takes(
+    list.length,
+    list.some(r => sameEmoji(r.key, emoji))
+  )
 
 // A channel where the viewer may read but not send: no new reactions, own ones can go.
 export const readOnly = (detail: ServerDetail | undefined, channelId: number | null) =>

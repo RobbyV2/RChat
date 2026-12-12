@@ -46,7 +46,12 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: 'PageUp / PageDown', action: 'Move a page of messages', where: 'focused' },
   { keys: 'R', action: 'Reply', where: 'focused', acts: both('reply') },
   { keys: 'E', action: 'Edit your message', where: 'focused', acts: both('edit') },
-  { keys: 'F', action: 'Forward', where: 'focused', acts: ['message_forward', 'p2p_message_forward'] },
+  {
+    keys: 'F',
+    action: 'Forward',
+    where: 'focused',
+    acts: ['message_forward', 'p2p_message_forward'],
+  },
   { keys: 'T', action: 'Open or start the thread', where: 'focused', acts: both('thread') },
   {
     keys: 'P',

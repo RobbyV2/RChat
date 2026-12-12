@@ -443,9 +443,7 @@ function RequestRow({ c }: { c: Contact }) {
           label={labelWith`Block ${called}`}
           tooltip="Block"
           tone="danger"
-          onClick={e =>
-            actionPress('member_block', target, acct, identity)?.(e.clientX, e.clientY)
-          }
+          onClick={e => actionPress('member_block', target, acct, identity)?.(e.clientX, e.clientY)}
         />
       </Row>
       {shield === 'warning' && (

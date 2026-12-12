@@ -57,12 +57,7 @@ import { unreadTarget } from '../lib/unread_edges'
 import { UnreadEdges } from './unread_edges'
 import { ServerIcon } from './server_about'
 import { PictureOver } from './avatar_picture'
-import {
-  useAccountAnimation,
-  useAccountPicture,
-  useAvatarView,
-  usePlays,
-} from '../lib/avatar_view'
+import { useAccountAnimation, useAccountPicture, useAvatarView, usePlays } from '../lib/avatar_view'
 import { longPress } from './context_menu'
 import { dragScope } from './drag'
 import { InstallButton } from './pwa_register'
@@ -82,7 +77,6 @@ import { P2pJoinTile, P2pServerRail } from './p2p/p2p_server_view'
 const NO_DETAILS: Record<string, ServerDetail> = {}
 const SERVER = serverKey('')
 const FOLDER = folderKey('')
-
 
 const dropServer = (s: RChatState, name: string, target: DropTarget) =>
   dropOnRail(

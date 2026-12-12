@@ -26,7 +26,6 @@ import { SettingSwitch } from '../settings_fields'
 import { GuestChatSwitch, GuestVoiceSwitch } from '../guest_switches'
 import { FieldError, Note } from '../ui'
 
-
 // Guests and frames of a P2P server: whether it is published on this site through the site's
 // bridge. Publishing alone opens nothing to guests.
 function VisitorsBody({ v }: { v: ServerView }) {

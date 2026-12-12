@@ -3,12 +3,11 @@ import { ctxFor } from '../actions/ctx'
 import { registerAppActions } from '../actions/index'
 import { menuItems } from '../actions/menu'
 import type { Target } from '../actions/types'
-import { getHomeSession } from '../client/client'
 import { HostedServer } from '../place/place'
 import type { OutRow } from '../place/outgoing_webhooks'
 import type { HookRow } from '../place/webhooks'
 import { Secret } from '../secret'
-import { useStore } from '../store'
+import { getHomeSession, useStore } from '../store'
 import { Perm } from '../types'
 import { me, member, paged, role, serverDetail } from './fixtures'
 
@@ -52,8 +51,7 @@ const state = (perms: bigint) =>
     members: { s: paged([member('alice', { role_ids: [1] })]) },
   })
 
-const labels = (t: Target) =>
-  menuItems(ctxFor(useStore.getState(), t, 'menu')).map(i => i.label)
+const labels = (t: Target) => menuItems(ctxFor(useStore.getState(), t, 'menu')).map(i => i.label)
 
 test("a hosted server's webhook rows have the menu a P2P server's rows have", () => {
   const place = HostedServer.open(getHomeSession(), 's')

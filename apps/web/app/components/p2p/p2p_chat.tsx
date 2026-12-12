@@ -123,7 +123,6 @@ export interface ChatBodyProps {
 }
 
 function IdentityChatBody(props: ChatBodyProps) {
-  const acct = useAccount()
   const identity = useP2pApp()!
   const { p2pDm } = identity
 
@@ -260,9 +259,7 @@ function IdentityChatBody(props: ChatBodyProps) {
           fresh={fresh}
           toBottom={scroll.toBottom}
           intro={props.intro}
-          empty={
-            !chat.loading && messages.length === 0 && <ChatEmpty {...props.empty} />
-          }
+          empty={!chat.loading && messages.length === 0 && <ChatEmpty {...props.empty} />}
           lightbox={{
             rows: () => ({ ids: messages.map(p => p.id), places }),
             forward: forwardShown,

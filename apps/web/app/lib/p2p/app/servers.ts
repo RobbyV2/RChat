@@ -130,8 +130,7 @@ export function createServersPart(
   scope: IdentityScope
 ) {
   const state = parts.store
-  const { useP2p, p2pHost, chatKey, threadKey, threadScope, emptySearch, writeHome } =
-    state
+  const { useP2p, p2pHost, chatKey, threadKey, threadScope, emptySearch, writeHome } = state
 
   // ----- Servers -----
 

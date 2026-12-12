@@ -76,14 +76,7 @@ import { sendKey } from '../lib/keys'
 import type { Member, Profile, Role, UserRef } from '../lib/types'
 import { useLook } from './shown_user'
 import { UserAvatar } from './user_avatar'
-import {
-  Button,
-  IconButton,
-  ListRow,
-  LinkButton,
-  Pressable,
-  type PressableProps,
-} from './controls'
+import { Button, IconButton, ListRow, LinkButton, Pressable, type PressableProps } from './controls'
 import { Row, Stack, Surface, Inset, Lift } from './layout'
 import { Anchored, Dialog, Masked, useOwnServer, fieldCls } from './ui'
 import { useCopied } from '../lib/use_copied'

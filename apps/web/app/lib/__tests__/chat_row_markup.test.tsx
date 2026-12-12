@@ -11,6 +11,7 @@ test('a conversation row is the listed row inside its selection frame, alone wit
   const flags = {
     server: null,
     mentioned: false,
+    editing: false as const,
     canEdit: false,
     canReply: true,
     canForward: true,

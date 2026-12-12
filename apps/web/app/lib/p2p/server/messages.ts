@@ -8,7 +8,7 @@ import { offPart, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
 import { isOff, offText } from '../../features/switches'
 import type { RichEmbed } from '../../types'
-import { FULL_TITLE, reactionsFullFor, sameEmoji } from '../../reactions'
+import { fullTitle, reactionsFullFor, sameEmoji } from '../../reactions'
 import {
   contentLack,
   canSend,
@@ -444,7 +444,7 @@ export async function react(
     if (on) {
       const off = offPart('react', c, switchesIn(cx, room, ch))
       if (off) throw new ServerError(`${offText(off.key, off.at)}.`)
-      if (reactionsFullFor(row.reactions, key)) throw new ServerError(FULL_TITLE)
+      if (reactionsFullFor(row.reactions, key)) throw new ServerError(fullTitle())
     }
     // Reversing a choice in the same clock tick must win over the previous signature.
     const marks = await cx.db.getAllFromIndex('events', 'room_target', [room, target])
