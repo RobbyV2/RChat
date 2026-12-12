@@ -26,10 +26,17 @@ const dm: DmSummary = {
 const place = HostedDm.open(account, dm.id)
 const asked: string[] = []
 const evidence = document.body.dataset
+const preview = '/api/v1/gifs/file?' + new URLSearchParams({
+  u: 'https://media.example.org/preview.gif', s: 'a'.repeat(64),
+})
 const page = async (q: string) => {
   asked.push(q)
   evidence.queries = JSON.stringify(asked)
-  return { items: [], next: null }
+  const items = q === 'cats' ? [{
+    id: 'one', title: 'A cat', width: 100, height: 100, preview,
+    url: 'https://media.example.org/cat.gif',
+  }] : []
+  return { items, next: null }
 }
 Object.assign(account.api, {
   searchGifs: page,

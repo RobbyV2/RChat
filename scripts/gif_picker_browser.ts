@@ -26,6 +26,7 @@ try {
     })
     page.setDefaultTimeout(7000)
     const requests: string[] = []
+    const previews: string[] = []
     const errors: Error[] = []
     page.on('pageerror', error => errors.push(error))
     await page.route('**/*', route => {
@@ -41,6 +42,10 @@ try {
         })
       if (url.pathname === '/fixture.js')
         return route.fulfill({ contentType: 'application/javascript', body: js })
+      if (url.pathname === '/api/v1/gifs/file') {
+        previews.push(url.searchParams.get('u') ?? '')
+        return route.fulfill({ contentType: 'image/gif', body: gif })
+      }
       if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname))
         return route.fulfill({
           path: fileURLToPath(new URL('../apps/web/public' + url.pathname, import.meta.url)),
@@ -183,6 +188,22 @@ try {
     assert.equal(await queries(), '[""]')
     await page.getByRole('searchbox').fill('cats')
     await page.waitForFunction(() => document.body.dataset.queries === '["","cats"]')
+    const online = page.getByRole('button', { name: 'A cat' })
+    await online.locator('img').first().waitFor({ state: 'attached' })
+    await online.scrollIntoViewIfNeeded()
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('[data-gif] img')?.naturalWidth)
+    assert.deepEqual(previews, ['https://media.example.org/preview.gif'])
+    await online.click()
+    assert.equal(await page.locator('body').getAttribute('data-sent'), 'https://media.example.org/cat.gif')
+    assert.equal(await file.count(), 0)
+    await field.fill('Look')
+    await secondary(picker, search)
+    await click('Online')
+    await page.getByRole('searchbox').fill('cats')
+    await online.click()
+    assert.equal((await field.inputValue()).trim(), 'Look https://media.example.org/cat.gif')
+    await secondary(picker, search)
+    await click('Online')
     await click('My GIFs')
     await click('Clear My GIFs')
     await page.keyboard.press('Escape')

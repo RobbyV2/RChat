@@ -20,6 +20,8 @@ test('reject credentials, local endpoints, invalid shapes and unsigned or substi
     'file:///home/ann/cat.gif', 'blob:https://site.test/uuid', 'http://localhost/a',
     'https://name:password@images.example.org/file', 'https://192.168.1.5/music.gif',
     'https://127.1/a', 'http://[::1]/a', 'https://intranet/a', 'https://im.local/b',
+    'https://host.internal/a', 'https://host.home.arpa/a', 'https://intranet./a',
+    'https://site.example.org/api/v1/%67ifs/file?u=ignored',
     'https://site.example.org' + preview, url + '\nhttps://another.example.org',
   ]) {
     expect(onlineGif({ ...answer, url: value })).toBeNull()
@@ -29,4 +31,12 @@ test('reject credentials, local endpoints, invalid shapes and unsigned or substi
     expect(onlineGif({ ...answer, preview: path })).toBeNull()
   expect(onlineGif({ ...answer, width: 0 })).toBeNull()
   expect(onlineGif({ ...answer, height: 1_000_000 })).toBeNull()
+})
+
+test('private preview credentials cannot become shareable file links', () => {
+  for (const tail of ['#secret', '?api_key=private', '?%74oken=private', '?X-Amz-Signature=private']) {
+    const temporary = 'https://media.example.org/file.gif' + tail
+    expect(onlineGif({ ...answer, url: temporary })).toBeNull()
+    expect(onlineGif({ ...answer, preview: signed(temporary) })?.link).toBe(url)
+  }
 })
