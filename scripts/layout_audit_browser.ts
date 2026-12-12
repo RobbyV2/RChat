@@ -1145,7 +1145,8 @@ async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, f: 
     viewport: { width: f.width, height: f.height },
     hasTouch: f.phone,
     isMobile: f.phone,
-    colorScheme: f.theme,
+    // Native controls must follow the chosen app theme even when the system disagrees.
+    colorScheme: f.theme === 'light' ? 'dark' : 'light',
     serviceWorkers: 'block',
   })
   await ctx.addInitScript(theme => localStorage.setItem('rchat_theme', theme), f.theme)

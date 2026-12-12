@@ -100,3 +100,43 @@ test('a radio or check off the middle of its first line is found, either way', (
   const [down] = auditIssues([node({ label: 'label', mark: { offset: 2.5 } })])
   expect(down).toEqual({ kind: 'off-first-line', label: 'label', offset: 2.5 })
 })
+
+test('a native select needs its own opaque face in the app scheme even on a legible page', () => {
+  const field: NonNullable<AuditNode['field']> = {
+    ink: [230, 224, 233],
+    paper: [43, 41, 48],
+  }
+  const face = (opaque: boolean, scheme: string) =>
+    auditIssues([node({ field: { ...field, select: { opaque, scheme, expected: 'dark' } } })])
+  expect(face(true, 'dark')).toEqual([])
+  for (const issues of [face(false, 'dark'), face(true, 'normal'), face(true, 'light')])
+    expect(issues.map(i => i.kind)).toEqual(['select-surface'])
+})
+
+test('a field needs readable text on its painted background in either theme', () => {
+  const field = (lightText: boolean, lightFace: boolean) =>
+    auditIssues([node({
+      label: 'select',
+      field: {
+        ink: lightText ? [230, 224, 233] : [29, 27, 32],
+        paper: lightFace ? [255, 255, 255] : [43, 41, 48],
+      },
+    })])
+  expect(field(true, false)).toEqual([])
+  expect(field(false, true)).toEqual([])
+  for (const light of [true, false]) {
+    const [issue] = field(light, light)
+    expect(issue.kind).toBe('field-contrast')
+    expect(describeAudit(issue)).toContain('4.5:1')
+  }
+})
+
+test('a touch field has room to tap and read without zooming', () => {
+  const field = (width: number, height: number, font: number) =>
+    auditIssues([node({
+      field: { ink: [0, 0, 0], paper: [255, 255, 255], touch: { width, height, font } },
+    })])
+  expect(field(44, 44, 16)).toEqual([])
+  for (const issues of [field(43, 44, 16), field(44, 43, 16), field(44, 44, 15)])
+    expect(issues.map(i => i.kind)).toEqual(['field-touch'])
+})

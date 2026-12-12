@@ -20,6 +20,34 @@ export const measure = (page: Page) =>
     const ids = new Map<Element, number>()
     const layout: LayoutNode[] = []
     const audit: AuditNode[] = []
+    const coarse = matchMedia('(pointer: coarse)').matches
+    // Let the browser convert CSS colors (including color-mix) to sRGB and composite them
+    // over the surfaces behind the control. Never read or draw a field's value.
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const pixel = canvas.getContext('2d', { willReadFrequently: true })!
+    const paint = (color: string) => {
+      pixel.fillStyle = color
+      pixel.fillRect(0, 0, 1, 1)
+    }
+    const readPixel = (): [number, number, number] => {
+      const [r, g, b] = pixel.getImageData(0, 0, 1, 1).data
+      return [r, g, b]
+    }
+    const fieldColors = (el: Element, style: CSSStyleDeclaration) => {
+      pixel.clearRect(0, 0, 1, 1)
+      paint(style.backgroundColor)
+      const opaque = pixel.getImageData(0, 0, 1, 1).data[3] === 255
+      if (!opaque) {
+        pixel.globalCompositeOperation = 'destination-over'
+        for (let p = el.parentElement; p; p = p.parentElement)
+          paint(getComputedStyle(p).backgroundColor)
+        pixel.globalCompositeOperation = 'source-over'
+      }
+      const paper = readPixel()
+      paint(style.color)
+      return { ink: readPixel(), paper, opaque }
+    }
     const ownText = (el: Element) =>
       [...el.childNodes]
         .filter(n => n.nodeType === 3)
@@ -86,6 +114,35 @@ export const measure = (page: Page) =>
           bottom: neg(cs.marginBottom),
         },
       })
+      if (
+        (el instanceof HTMLSelectElement ||
+          el instanceof HTMLTextAreaElement ||
+          (el instanceof HTMLInputElement &&
+            ['text', 'number', 'password', 'email', 'search', 'url', 'tel', 'date', 'time', 'datetime-local'].includes(el.type))) &&
+        !el.matches(':disabled')
+      ) {
+        const { ink, paper, opaque } = fieldColors(el, cs)
+        const select = el instanceof HTMLSelectElement
+        const expected =
+          document.documentElement.dataset.theme === 'light' && !el.closest('.stage')
+            ? 'light'
+            : 'dark'
+        audit.push({
+          label: el.tagName.toLowerCase() + ' #' + layout.length,
+          surface: false,
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          gap: null,
+          centers: null,
+          field: {
+            ink,
+            paper,
+            select: select ? { opaque, scheme: cs.colorScheme, expected } : undefined,
+            touch: coarse && (select || el.matches('.edge-outline, .edge-error'))
+              ? { width: el.offsetWidth, height: el.offsetHeight, font: parseFloat(cs.fontSize) }
+              : undefined,
+          },
+        })
+      }
       if (el.matches('button,input,textarea,select,a,[role=button]')) continue
       const bg = cs.backgroundColor
       const painted = bg !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(bg)

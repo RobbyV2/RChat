@@ -1,4 +1,6 @@
-// Spacing faults on a rendered screen, from boxes measured in the page (see
+import { contrast, type Rgb } from './theme/color'
+
+// Layout faults on a rendered screen, from boxes measured in the page (see
 // scripts/layout_audit_browser.ts): a surface padded unevenly or off the spacing scale, a gap off
 // the scale, children of a centered row that do not share one center line (a row that wraps has
 // one center line per line), a group heading that sits as close to the block above it as to its
@@ -30,6 +32,13 @@ export interface AuditNode {
   heading?: { above: number; below: number | null }
   // A radio or check that starts a row: its center less the middle of the row's first line.
   mark?: { offset: number }
+  field?: {
+    ink: Rgb
+    paper: Rgb
+    // A transparent native select can paint a face the computed style doesn't describe.
+    select?: { opaque: boolean; scheme: string; expected: 'dark' | 'light' }
+    touch?: { width: number; height: number; font: number }
+  }
 }
 
 export interface Span {
@@ -58,6 +67,9 @@ export type AuditIssue =
   | { kind: 'misaligned'; label: string; spread: number }
   | { kind: 'flush-heading'; label: string; above: number }
   | { kind: 'off-first-line'; label: string; offset: number }
+  | { kind: 'field-contrast'; label: string; ratio: number }
+  | { kind: 'select-surface'; label: string; scheme: string; expected: string; opaque: boolean }
+  | { kind: 'field-touch'; label: string; width: number; height: number; font: number }
 
 const onScale = (px: number, tolerance: number) =>
   SCALE_PX.some(step => Math.abs(step - px) <= tolerance)
@@ -69,6 +81,15 @@ export const HEADING_ROOM_PX = 12
 export function auditIssues(nodes: AuditNode[], tolerance = 0.5): AuditIssue[] {
   const out: AuditIssue[] = []
   for (const n of nodes) {
+    if (n.field) {
+      const { ink, paper, select, touch } = n.field
+      const ratio = contrast(ink, paper)
+      if (ratio < 4.5) out.push({ kind: 'field-contrast', label: n.label, ratio })
+      if (select && (!select.opaque || select.scheme !== select.expected))
+        out.push({ kind: 'select-surface', label: n.label, ...select })
+      if (touch && (touch.width < 44 || touch.height < 44 || touch.font < 16))
+        out.push({ kind: 'field-touch', label: n.label, ...touch })
+    }
     const p = n.padding
     if (n.surface && p.top + p.right + p.bottom + p.left > 0) {
       // Even on every side, or a bar: the same at both sides and the same above and below.
@@ -104,6 +125,12 @@ const px = (n: number) => `${Math.round(n * 10) / 10}px`
 
 export const describeAudit = (i: AuditIssue) => {
   switch (i.kind) {
+    case 'field-contrast':
+      return `${i.label} has ${i.ratio.toFixed(2)}:1 text contrast (needs 4.5:1)`
+    case 'select-surface':
+      return `${i.label} needs an opaque ${i.expected} face (got ${i.opaque ? 'opaque' : 'transparent'} with color-scheme ${i.scheme})`
+    case 'field-touch':
+      return `${i.label} measures ${px(i.width)} by ${px(i.height)} with ${px(i.font)} text on touch`
     case 'uneven':
       return `${i.label} is padded unevenly (${px(i.padding.top)} ${px(i.padding.right)} ${px(i.padding.bottom)} ${px(i.padding.left)})`
     case 'off-scale-padding':

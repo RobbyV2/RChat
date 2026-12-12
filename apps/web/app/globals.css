@@ -166,6 +166,8 @@
 }
 
 :root[data-theme='light'] {
+  color-scheme: light;
+  --app-field-surface: var(--color-surface-container-lowest);
   --app-tooltip-surface: var(--color-inverse-surface);
   --app-tooltip-ink: var(--color-inverse-on-surface);
   --app-scrollbar-thumb: color-mix(in srgb, var(--color-on-surface-variant) 65%, transparent);
@@ -218,8 +220,13 @@
   --shadow-elevation-3: 0 4px 8px 3px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.2);
 }
 
+:root,
 .stage {
   color-scheme: dark;
+  --app-field-surface: var(--color-surface-container-high);
+}
+
+.stage {
   --color-primary: #d0bcff;
   --color-on-primary: #381e72;
   --color-primary-container: #4f378b;
@@ -290,6 +297,76 @@ body {
   background: var(--color-surface);
   color: var(--color-on-surface);
   font-family: var(--font-sans);
+}
+
+/* Native controls use the scheme of their own surface, including a dark call in a light page.
+   A transparent menulist can still get an opaque system face under the app's text. */
+@layer base {
+  select {
+    color: var(--color-on-surface);
+    background-color: var(--app-field-surface);
+    max-inline-size: 100%;
+  }
+
+}
+
+:is(select, input, textarea).bg-transparent:is(select, .edge-outline, .edge-error):not(
+    .bg-surface-container-high, .bg-surface-container-low
+  ) {
+  background-color: var(--app-field-surface);
+}
+
+:is(input, textarea):is(.edge-outline, .edge-error)::placeholder {
+  color: var(--color-on-surface-variant);
+  opacity: 1;
+}
+
+select :is(option, optgroup) {
+  color: var(--color-on-surface);
+  background-color: var(--app-field-surface);
+}
+
+select option:checked {
+  color: HighlightText;
+  background-color: Highlight;
+}
+
+select :is(option, optgroup):disabled {
+  color: GrayText;
+}
+
+:is(select, input, textarea):disabled {
+  cursor: not-allowed;
+}
+
+:is(select, input, textarea):disabled:is(.edge-outline, .edge-error) {
+  opacity: 1;
+  color: var(--color-on-surface-variant);
+  background-color: var(--color-surface-container);
+  border-color: var(--color-outline-variant);
+  box-shadow: none;
+}
+
+:is(select, input, textarea):focus-visible:is(.edge-outline, .edge-error),
+select:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  :is(textarea, input):is(.edge-outline, .edge-error),
+  select {
+    min-block-size: max(44px, 2.75rem);
+    min-inline-size: max(44px, 2.75rem);
+    font-size: max(16px, 1rem);
+  }
+}
+
+@media (forced-colors: active) {
+  :is(select, input, textarea):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 /* Everything clickable shows the hand; disabled controls keep the default cursor. */
