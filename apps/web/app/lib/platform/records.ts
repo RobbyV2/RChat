@@ -11,6 +11,9 @@ export interface Stored {
 export interface RecordTable<T extends Stored> {
   // Adds the records in one write. A record whose id is already there replaces it.
   put: (records: T[]) => Promise<void>
+  // For a small collection with a hard limit. Decide one write from its current contents in
+  // the same transaction, even when another window is editing it. Null leaves it unchanged.
+  revise: (limit: number, change: (current: readonly T[]) => T | null) => Promise<void>
   // The newest records first; with `before`, only those older than that record (pass the last
   // one of the previous page). Records of the same time are ordered by id.
   list: (opts?: { before?: Stored; limit?: number }) => Promise<T[]>

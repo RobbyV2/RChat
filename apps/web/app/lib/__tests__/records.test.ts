@@ -23,6 +23,21 @@ const stores: [string, () => RecordStore][] = [
 
 for (const [kind, make] of stores) {
   describe(`${kind} record store`, () => {
+    test('concurrent edits read the previous edit before deciding what to store', async () => {
+      const store = make()
+      const id = name()
+      const table = store.open<Row>(id)
+      const other = store.open<Row>(id)
+      const increment = (rows: readonly Row[]) => row('a', (rows[0]?.at ?? 0) + 1)
+      await Promise.all([table.revise(1, increment), other.revise(1, increment)])
+      expect(await table.list()).toEqual([row('a', 2)])
+      await expect(table.revise(1, () => row('b', 3))).rejects.toThrow('Collection full')
+      await expect(other.revise(1, () => { throw new Error('cancel') })).rejects.toThrow('cancel')
+      await table.revise(1, () => null)
+      expect(await table.list()).toEqual([row('a', 2)])
+      await store.remove(id)
+    })
+
     test('lists the newest first, a page at a time', async () => {
       const table = make().open<Row>(name())
       expect(await table.list()).toEqual([])

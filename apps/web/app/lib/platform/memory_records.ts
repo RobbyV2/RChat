@@ -6,6 +6,14 @@ const table = <T extends Stored>(rows: Map<string, Stored>): RecordTable<T> => {
     put: async records => {
       for (const r of records) rows.set(r.id, structuredClone(r))
     },
+    revise: async (limit, change) => {
+      if (!Number.isSafeInteger(limit) || limit < 1 || rows.size > limit)
+        throw new Error('Invalid collection size')
+      const next = change(structuredClone([...rows.values()]) as T[])
+      if (!next) return
+      if (rows.size === limit && !rows.has(next.id)) throw new Error('Collection full')
+      rows.set(next.id, structuredClone(next))
+    },
     list: async ({ before, limit = PAGE } = {}) =>
       sorted()
         .filter(r => !before || olderThan(r, before))

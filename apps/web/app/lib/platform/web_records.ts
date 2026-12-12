@@ -66,6 +66,30 @@ const sweep = (
 }
 
 const idbTable = <T extends Stored>(db: IDBDatabase): RecordTable<T> => ({
+  revise: (limit, change) =>
+    new Promise<void>((resolve, reject) => {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit >= 0xffffffff)
+        return reject(new Error('Invalid collection size'))
+      const tx = db.transaction(STORE, 'readwrite')
+      const store = tx.objectStore(STORE)
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB aborted'))
+      const read = store.getAll(undefined, limit + 1)
+      read.onsuccess = () => {
+        try {
+          const rows = read.result as T[]
+          if (rows.length > limit) throw new Error('Invalid collection size')
+          const next = change(rows)
+          if (!next) return
+          if (rows.length === limit && !rows.some(row => row.id === next.id))
+            throw new Error('Collection full')
+          store.put(next)
+        } catch (e) {
+          tx.abort()
+          reject(e)
+        }
+      }
+    }),
   put: records =>
     within<void>(
       db,
@@ -172,6 +196,7 @@ export const webRecordsOn = (factory: () => IDBFactory | undefined): RecordStore
     const on = async () => (await use(name)).table as unknown as RecordTable<T>
     return {
       put: async records => (await on()).put(records),
+      revise: async (limit, change) => (await on()).revise(limit, change),
       list: async opts => (await on()).list(opts),
       delete: async ids => (await on()).delete(ids),
       prune: async opts => (await on()).prune(opts),
