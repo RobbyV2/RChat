@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  addProgram,
+  addPrograms,
   captureSelection,
   MAX_PROGRAMS,
   programOptions,
@@ -28,14 +28,32 @@ const selection = () => {
 describe('program selection', () => {
   test('the same exact names and families apply to picking and typing', () => {
     const initial = selection()
-    expect(addProgram(initial, initial.selected, 'obs64.EXE')).toHaveProperty('error')
-    expect(addProgram(initial, initial.selected, ' recorder.exe ')).toHaveProperty('error')
-    const chosen = addProgram(initial, [], ' Xsplit.EXE ')
+    expect(addPrograms(initial, initial.selected, ['obs64.EXE'])).toHaveProperty('error')
+    expect(addPrograms(initial, initial.selected, [' recorder.exe '])).toHaveProperty('error')
+    const chosen = addPrograms(initial, [], [' Xsplit.EXE '])
     if ('error' in chosen) throw new Error(chosen.error)
     expect(chosen.selected).toEqual(['XSplit'])
     expect(programOptions(initial, chosen.selected)).toEqual(['OBS Studio', 'XSplit', 'Recorder.exe'])
-    expect(addProgram(initial, chosen.selected, '录屏')).toEqual({ selected: ['XSplit', '录屏'] })
-    expect(addProgram(initial, Array(MAX_PROGRAMS).fill(initial.selected[0]), 'Other')).toHaveProperty('error')
+    expect(addPrograms(initial, chosen.selected, ['录屏'])).toEqual({ selected: ['XSplit', '录屏'] })
+    expect(addPrograms(initial, Array(MAX_PROGRAMS).fill(initial.selected[0]), ['Other'])).toHaveProperty('error')
+  })
+
+  test('multi-select can span pages and cannot partly apply a conflicting group', () => {
+    const initial = selection()
+    const before = [...initial.selected]
+    expect(addPrograms(initial, initial.selected, ['one.exe', 'two.exe'])).toEqual({
+      selected: [...before, 'one.exe', 'two.exe'],
+    })
+    for (const bad of [
+      ['one', 'ONE'],
+      ['ok', 'obs.exe', 'obs64.exe'],
+      ['other', 'Recorder.exe'],
+      ['other', '/tmp/bad'],
+      Array.from({ length: MAX_PROGRAMS }, (_, i) => `test${i}`),
+    ]) {
+      expect(addPrograms(initial, initial.selected, bad)).toHaveProperty('error')
+      expect(initial.selected).toEqual(before)
+    }
   })
 
   test('the picker filters locally and omits selected names', () => {

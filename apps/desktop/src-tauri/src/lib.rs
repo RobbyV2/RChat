@@ -59,6 +59,8 @@ mod tray_smoke;
 use rchat_desktop_core::settings::{self, Settings};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
+#[cfg(desktop)]
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::ipc::{InvokeBody, Request};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WebviewWindowBuilder};
@@ -94,6 +96,10 @@ struct Shell {
     #[cfg(desktop)]
     program_picker: Mutex<()>,
     #[cfg(desktop)]
+    prompt: Mutex<()>,
+    #[cfg(desktop)]
+    document: AtomicU64,
+    #[cfg(desktop)]
     integration: Mutex<()>,
     #[cfg(desktop)]
     opening: Mutex<()>,
@@ -127,10 +133,23 @@ impl Shell {
             #[cfg(desktop)]
             program_picker: Mutex::new(()),
             #[cfg(desktop)]
+            prompt: Mutex::new(()),
+            #[cfg(desktop)]
+            document: AtomicU64::new(0),
+            #[cfg(desktop)]
             integration: Mutex::new(()),
             #[cfg(desktop)]
             opening: Mutex::new(()),
         }
+    }
+
+    #[cfg(desktop)]
+    fn reset_document(&self) {
+        self.document.fetch_add(1, Ordering::SeqCst);
+        lock(&self.documents).reload();
+        lock(&self.voice).reset();
+        lock(&self.streaming).reset();
+        share_audio::reset(self);
     }
 
     fn settings(&self) -> Settings {
@@ -180,6 +199,9 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
 #[cfg(desktop)]
 fn confirm_in_main(app: &AppHandle, question: &str, accept: &str) -> bool {
     use tauri_plugin_dialog::MessageDialogButtons;
+    let shell = app.state::<Shell>();
+    let Ok(_prompt) = shell.prompt.try_lock() else { return false };
+    let document = shell.document.load(Ordering::SeqCst);
     let Some(window) = main_window(app) else { return false };
     window.is_visible().unwrap_or(false)
         && window.is_focused().unwrap_or(false)
@@ -188,6 +210,7 @@ fn confirm_in_main(app: &AppHandle, question: &str, accept: &str) -> bool {
             .parent(&window)
             .buttons(MessageDialogButtons::OkCancelCustom(accept.into(), "Cancel".into()))
             .blocking_show()
+        && shell.document.load(Ordering::SeqCst) == document
         && window.is_visible().unwrap_or(false)
 }
 
@@ -666,6 +689,7 @@ mod desktop {
             match close::on_close(&settings, has_tray(app), server::running(app)) {
                 Close::Hide => {
                     api.prevent_close();
+                    let _ = app.emit_to(MAIN, "window-hiding", ());
                     let _ = window.hide();
                 }
                 Close::Quit(Quit::Ask) => {
@@ -744,12 +768,7 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             if let PageLoadEvent::Started = payload.event() {
                 webview.state::<Shell>().saves.clear();
                 #[cfg(desktop)]
-                {
-                    lock(&webview.state::<Shell>().documents).reload();
-                    lock(&webview.state::<Shell>().voice).reset();
-                    lock(&webview.state::<Shell>().streaming).reset();
-                    share_audio::reset(&webview.state::<Shell>());
-                }
+                webview.state::<Shell>().reset_document();
             }
         })
         .on_new_window(move |url, _| {
@@ -994,9 +1013,7 @@ pub fn run() {
             {
                 desktop::on_window_event(window, event);
                 if window.label() == MAIN && matches!(event, tauri::WindowEvent::Destroyed) {
-                    lock(&window.state::<Shell>().voice).reset();
-                    lock(&window.state::<Shell>().streaming).reset();
-                    share_audio::reset(&window.state::<Shell>());
+                    window.state::<Shell>().reset_document();
                 }
             }
             #[cfg(mobile)]

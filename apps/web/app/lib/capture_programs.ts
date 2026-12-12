@@ -51,19 +51,26 @@ export const programRows = (
     .sort((a, b) => a.localeCompare(b))
 }
 
-// Both a typed name and a pick pass through the same alias, duplicate and capacity rules.
-export function addProgram(
+// A manual entry, a preset and several picks all commit as one bounded selection.
+// Never leave the first part of a rejected batch in the draft.
+export function addPrograms(
   selection: CaptureSelection,
   selected: readonly ProgramName[],
-  text: string
+  additions: readonly string[]
 ): { error: string } | { selected: ProgramName[] } {
-  const program = choiceOf(text, selection)
-  if (!program) return { error: 'Enter the executable name without its folder.' }
-  if (selected.some(n => n.toLowerCase() === program.toLowerCase()))
-    return { error: 'That program is already selected.' }
-  if (selected.length >= MAX_PROGRAMS)
-    return { error: 'Clear a selection to add another program.' }
-  return { selected: [...selected, program] }
+  const next = [...selected]
+  const keys = new Set(selected.map(name => name.toLowerCase()))
+  for (const text of additions) {
+    const program = choiceOf(text, selection)
+    if (!program) return { error: 'Enter the executable name without its folder.' }
+    const key = program.toLowerCase()
+    if (keys.has(key)) return { error: 'That program is already selected.' }
+    if (next.length >= MAX_PROGRAMS)
+      return { error: 'Clear a selection to add another program.' }
+    keys.add(key)
+    next.push(program)
+  }
+  return { selected: next }
 }
 
 export function programOptions(initial: CaptureSelection, selected: readonly ProgramName[]) {

@@ -1,9 +1,8 @@
 'use client'
 
-import { Plus } from 'lucide-react'
-import { useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  addProgram,
+  addPrograms,
   programOptions,
   MAX_PROGRAM_NAME,
   MAX_PROGRAMS,
@@ -19,9 +18,9 @@ import {
   setFollowCapture,
   watchFollowCapture,
 } from '../lib/capture_watch'
-import { shell } from '../lib/platform/desktop'
+import { listen, shell } from '../lib/platform/desktop'
 import { useStore } from '../lib/store'
-import { Button, CheckRow, ListRow } from './controls'
+import { Button, CheckRow } from './controls'
 import { Row, Stack } from './layout'
 import { Loaded, useRequest } from './loaded'
 import { SettingNotes, SettingRow, SettingSwitch } from './settings_fields'
@@ -38,11 +37,13 @@ function Running({
 }: {
   choices: RunningChoices
   selected: readonly ProgramName[]
-  add: (name: ProgramName) => void
+  add: (...names: ProgramName[]) => void
   back: () => void
 }) {
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
+  const [picked, setPicked] = useState<ProgramName[]>([])
+  const room = MAX_PROGRAMS - selected.length
   const rows = programRows(choices.names, selected, query)
   const start = page * PAGE
   return (
@@ -66,12 +67,15 @@ function Running({
       </Stack>
       <Stack gap="none">
         {rows.slice(start, start + PAGE).map(name => (
-          <ListRow
+          <CheckRow
             key={name}
             label={<bdi className="break-all">{name}</bdi>}
-            trailing={<Plus aria-hidden size={16} />}
-            wrap
-            onClick={() => add(name)}
+            checked={picked.includes(name)}
+            disabled={picked.length >= room && !picked.includes(name)}
+            onChange={on => setPicked(current => on
+              ? [...current, name]
+              : current.filter(n => n !== name)
+            )}
           />
         ))}
         {rows.length === 0 && (
@@ -94,9 +98,20 @@ function Running({
         </Row>
       )}
       {choices.limited && <p className={note}>Showing the first 256 names. You can also type a name.</p>}
-      <Button variant="tonal" size="md" place="self-start" onClick={back}>
-        Back to selection
-      </Button>
+      <p role="status" className="text-xs text-on-surface-variant tabular-nums">
+        {picked.length} of {room} available slots selected
+      </p>
+      <Row gap="sm" wrap justify="end">
+        <Button size="md" onClick={back}>Back to selection</Button>
+        <Button
+          size="md"
+          variant="filled"
+          disabled={!picked.length}
+          onClick={() => add(...picked)}
+        >
+          Add selected
+        </Button>
+      </Row>
     </Stack>
   )
 }
@@ -113,8 +128,9 @@ function Selection({ initial, close }: { initial: CaptureSelection; close: () =>
   const id = useId()
   const full = selected.length >= MAX_PROGRAMS
   const busy = pending !== null
-  const add = (name: string) => {
-    const next = addProgram(initial, selected, name)
+  const add = (...names: string[]) => {
+    const next = addPrograms(initial, selected, names)
+    setChoices(null)
     if ('error' in next) {
       setInputError(next.error)
       field.current?.focus()
@@ -124,7 +140,6 @@ function Selection({ initial, close }: { initial: CaptureSelection; close: () =>
     setText('')
     setProblem(null)
     setInputError(null)
-    setChoices(null)
   }
   const list = async () => {
     setPending('list')
@@ -207,7 +222,7 @@ function Selection({ initial, close }: { initial: CaptureSelection; close: () =>
           disabled={full || busy || !!text.trim()}
           onClick={() => void list()}
         >
-          {pending === 'list' ? 'Waiting for permission…' : 'Choose a running program'}
+          {pending === 'list' ? 'Waiting for permission…' : 'Choose running programs'}
         </Button>
       </Stack>
       <Stack gap="none">
@@ -261,6 +276,20 @@ function Selection({ initial, close }: { initial: CaptureSelection; close: () =>
 
 function ProgramDialog({ close }: { close: () => void }) {
   const load = useRequest(shell.capturePrograms, [])
+  // Drop every displayed name and pending draft when the window leaves the screen.
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden) close()
+    }
+    const off = listen('window-hiding', close)
+    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('pagehide', close)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('pagehide', close)
+      void off.then(stop => stop(), () => {})
+    }
+  }, [close])
   return (
     <Dialog title="Streamer mode programs" layer="confirm" onClose={close}>
       <Loaded load={load} what="saved programs">

@@ -1,4 +1,5 @@
-use crate::{Shell, confirm_in_main, lock};
+use crate::{Shell, confirm_in_main, lock, main_window};
+use std::sync::atomic::Ordering;
 use rchat_desktop_core::capture::{self, Choices, Programs, Selection};
 use tauri::{AppHandle, Manager, State};
 
@@ -48,6 +49,7 @@ pub async fn running_programs(app: AppHandle) -> Result<Option<Choices>, &'stati
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         let _picker = shell.program_picker.try_lock().map_err(|_| "Picker already open")?;
+        let document = shell.document.load(Ordering::SeqCst);
         if !confirm_in_main(
             &app,
             "Show the names of your running programs? Anyone watching your screen can see them.",
@@ -55,7 +57,13 @@ pub async fn running_programs(app: AppHandle) -> Result<Option<Choices>, &'stati
         ) {
             return Ok(None);
         }
-        capture::running_programs().map(Some).ok_or("Could not list programs")
+        let names = capture::running_programs().ok_or("Could not list programs")?;
+        if document != shell.document.load(Ordering::SeqCst)
+            || !main_window(&app).is_some_and(|window| window.is_visible().unwrap_or(false))
+        {
+            return Ok(None);
+        }
+        Ok(Some(names))
     })
     .await
     .map_err(|_| "Could not list programs")?

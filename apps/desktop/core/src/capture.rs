@@ -141,18 +141,26 @@ mod desktop {
     // A missing owner or a failed scan is not evidence that a stream ended.
     fn inspect<T>(read: impl FnOnce(&mut dyn Iterator<Item = String>) -> T) -> Option<T> {
         let mut system = System::new();
-        system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing()
-                .without_tasks()
-                .with_user(UpdateKind::Always)
-                .with_exe(UpdateKind::OnlyIfNotSet),
-        );
+        let owners = ProcessRefreshKind::nothing().without_tasks().with_user(UpdateKind::Always);
+        system.refresh_processes_specifics(ProcessesToUpdate::All, true, owners);
         let pid = sysinfo::get_current_pid().ok()?;
-        let owner = system.process(pid)?.user_id()?;
-        let mut names = system.processes().values().filter_map(|process| {
-            if process.pid() == pid || process.user_id() != Some(owner)
+        let owner = system.process(pid)?.user_id()?.clone();
+        let ours: Vec<_> = system.processes().values()
+            .filter(|process| process.pid() != pid && process.user_id() == Some(&owner))
+            .map(sysinfo::Process::pid)
+            .collect();
+        // Only request executable information for our user. Recheck ownership after
+        // refreshing because a process can exit and its PID can be reused.
+        if !ours.is_empty() && system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&ours),
+            true,
+            owners.with_exe(UpdateKind::OnlyIfNotSet),
+        ) == 0 {
+            return None;
+        }
+        let mut names = ours.into_iter().filter_map(|pid| {
+            let process = system.process(pid)?;
+            if process.user_id() != Some(&owner)
                 || matches!(process.status(), ProcessStatus::Zombie | ProcessStatus::Dead)
             {
                 return None;
