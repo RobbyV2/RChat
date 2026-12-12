@@ -3,6 +3,7 @@
 import { micGate, type MicGate } from './mic_gate'
 import type { VoiceDevices } from './voice_devices'
 import { playVoice } from './voice_output'
+import { time } from './platform/time'
 import {
   VOICE_INPUT,
   actionsFor,
@@ -129,24 +130,52 @@ export class TalkSounds {
   private context: AudioContext | null = null
   private destination: MediaStreamAudioDestinationNode | null = null
   private disconnect: (() => void) | null = null
+  private playing = false
+  private pending: { opening: boolean; at: number } | null = null
 
   constructor(private devices: VoiceDevices) {}
 
   tone(opening: boolean) {
     try {
       const context = (this.context ??= new AudioContext())
+      this.pending = { opening, at: time().elapsed() }
+      if (context.state === 'suspended')
+        void context.resume().then(
+          () => { if (this.context === context) this.sound() },
+          () => { if (this.context === context) this.close() }
+        )
       if (!this.destination) {
         this.destination = context.createMediaStreamDestination()
-        this.disconnect = playVoice(this.devices, new Audio(), this.destination.stream)
+        this.disconnect = playVoice(this.devices, new Audio(), this.destination.stream, {
+          playing: () => {
+            this.playing = true
+            this.sound()
+          },
+          detached: () => { this.playing = false },
+          failed: () => this.close(),
+        })
       }
-      if (context.state === 'suspended') void context.resume().catch(() => {})
+      this.sound()
+    } catch {
+      this.close()
+    }
+  }
+
+  private sound() {
+    const { context, destination, pending } = this
+    if (!context || context.state !== 'running' || !destination || !this.playing || !pending) return
+    this.pending = null
+    // Opening the output can take longer than a brief press. Only sound the latest
+    // transition, and never play stale feedback on reconnect.
+    if (time().elapsed() - pending.at > 250) return
+    try {
       const osc = context.createOscillator()
       const gain = context.createGain()
       const at = context.currentTime
-      osc.frequency.value = opening ? 880 : 660
+      osc.frequency.value = pending.opening ? 880 : 660
       gain.gain.setValueAtTime(0.08, at)
       gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.06)
-      osc.connect(gain).connect(this.destination)
+      osc.connect(gain).connect(destination)
       osc.onended = () => {
         osc.disconnect()
         gain.disconnect()
@@ -159,6 +188,8 @@ export class TalkSounds {
   }
 
   close() {
+    this.pending = null
+    this.playing = false
     this.disconnect?.()
     this.disconnect = null
     for (const track of this.destination?.stream.getTracks() ?? []) track.stop()

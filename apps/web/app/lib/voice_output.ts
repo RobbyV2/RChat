@@ -5,6 +5,7 @@ interface Playback {
   playing?(): void
   failed?(error: unknown): void
   detached?(): void
+  replace?(): void
 }
 
 // A player only gets a source after the selected output is ready. A late play()
@@ -29,13 +30,23 @@ export function playVoice(
       await Promise.all([events.resume?.(), player.play()])
       if (mine === attempt) events.playing?.()
     } catch (error) {
-      if (mine === attempt) events.failed?.(error)
+      // A synchronous play() failure can occur before the caller owns its cleanup.
+      queueMicrotask(() => {
+        if (mine === attempt) events.failed?.(error)
+      })
     }
   }
-  const off = devices.connect(player, ready => {
-    if (ready) void play()
-    else detach()
-  })
+  const off = devices.connect(
+    player,
+    ready => {
+      if (ready) void play()
+      else detach()
+    },
+    {
+      failed: () => events.failed?.(new Error('Audio output unavailable')),
+      replace: events.replace,
+    }
+  )
   return () => {
     off()
     detach()

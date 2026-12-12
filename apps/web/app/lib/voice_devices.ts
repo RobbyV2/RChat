@@ -185,34 +185,57 @@ export class VoiceDevices {
 
   // No audio is attached until the player has the requested sink. Serialize sink changes on
   // the element, including across React effect cleanups that reuse it.
-  connect(player: HTMLMediaElement, ready: (canPlay: boolean) => void): Cancel {
+  connect(
+    player: HTMLMediaElement,
+    ready: (canPlay: boolean) => void,
+    recovery: { failed?(): void; replace?(): void } = {}
+  ): Cancel {
     let current = true
+    let deadline: Cancel | null = null
     this.players++
     this.observe()
     const set = (output: DeviceState['output']) => {
-      const live = () => current && this.state.getState().output === output
+      deadline?.()
+      deadline = null
       ready(false)
       if (output.missing) return
-      const { hardware } = this.survey
+      // setSinkId cannot be cancelled. Retrying on an element that timed out could
+      // send audio to the old output when that operation eventually finishes.
+      if (retired.has(player)) {
+        recovery.replace?.()
+        return
+      }
+      const live = () => current && this.state.getState().output === output && !retired.has(player)
       if (!output.id && !player.sinkId && !routing.has(player)) {
         ready(true)
         return
       }
+      const finish = (result: 'ready' | 'failed' | 'timeout') => {
+        if (!live()) return
+        deadline?.()
+        deadline = null
+        if (result === 'ready') return ready(true)
+        if (result === 'timeout') retired.add(player)
+        this.problem('audiooutput', UNAVAILABLE_OUTPUT)
+        recovery.failed?.()
+      }
+      deadline = this.survey.outputDeadline(() => finish('timeout'))
       const previous = routing.get(player) ?? Promise.resolve()
       const applying = previous.then(async () => {
         if (!live()) return
         try {
-          await hardware.route(player, output.id)
+          await this.survey.hardware.route(player, output.id)
         } catch {
-          if (live()) this.problem('audiooutput', UNAVAILABLE_OUTPUT)
+          finish('failed')
           return
         }
-        if (live()) ready(true)
+        finish('ready')
       })
       routing.set(player, applying)
-      void applying.finally(() => {
+      const done = () => {
         if (routing.get(player) === applying) routing.delete(player)
-      })
+      }
+      void applying.then(done, done)
     }
     const off = this.state.subscribe((next, prev) => {
       if (next.output !== prev.output) set(next.output)
@@ -221,6 +244,7 @@ export class VoiceDevices {
     return () => {
       if (!current) return
       current = false
+      deadline?.()
       off()
       this.players--
       this.observe()
@@ -228,4 +252,5 @@ export class VoiceDevices {
   }
 }
 
+const retired = new WeakSet<HTMLMediaElement>()
 const routing = new WeakMap<HTMLMediaElement, Promise<void>>()

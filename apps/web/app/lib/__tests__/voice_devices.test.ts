@@ -230,3 +230,45 @@ describe('call audio routing', () => {
     leave()
   })
 })
+
+test('a timed out sink stays silent and retry replaces only that element', async () => {
+  const stuck = {} as HTMLAudioElement
+  const healthy = {} as HTMLAudioElement
+  const fresh = {} as HTMLAudioElement
+  let release!: () => void
+  const { devices, clock } = controls({
+    route: async player => {
+      if (player === stuck) await new Promise<void>(resolve => { release = resolve })
+    },
+  })
+  await devices.choose('audiooutput', 'headset')
+  const audible = new Set<HTMLAudioElement>()
+  let failures = 0
+  let replacements = 0
+  const connect = (player: HTMLAudioElement) =>
+    devices.connect(player, ready => {
+      if (ready) audible.add(player)
+      else audible.delete(player)
+    }, {
+      failed: () => { failures++ },
+      replace: () => { replacements++ },
+    })
+  const closeStuck = connect(stuck)
+  const closeHealthy = connect(healthy)
+  await drain()
+  clock.advance(5000)
+  expect(failures).toBe(1)
+  expect(devices.state.getState().errors.audiooutput).toBeTruthy()
+  expect([...audible]).toEqual([healthy])
+  await devices.choose('audiooutput', '')
+  expect(replacements).toBe(1)
+  closeStuck()
+  const closeFresh = connect(fresh)
+  release()
+  await drain()
+  expect(audible.has(stuck)).toBe(false)
+  expect(audible.has(fresh) && audible.has(healthy)).toBe(true)
+  closeHealthy()
+  closeFresh()
+  expect(clock.pending).toBe(0)
+})

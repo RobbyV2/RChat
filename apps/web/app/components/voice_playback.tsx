@@ -28,6 +28,7 @@ function RemoteAudio({
   onAutoplay: (player: HTMLAudioElement, blocked: boolean) => void
 }) {
   const ref = useRef<HTMLAudioElement>(null)
+  const [player, replacePlayer] = useState(0)
   const route = useRef<ReturnType<VoiceOutput['adjust']> | null>(null)
   const level = useVoiceLevel(setting)
   const adjusted = level.volume !== 100 && level.volume > 0
@@ -66,6 +67,7 @@ function RemoteAudio({
       },
       playing: clear,
       detached: clear,
+      replace: () => replacePlayer(n => n + 1),
       failed: error => {
         if (error instanceof DOMException && error.name === 'NotAllowedError')
           onAutoplay(el, true)
@@ -84,13 +86,14 @@ function RemoteAudio({
       track.removeEventListener('ended', ended)
       ended()
     }
-  }, [track, adjusted, setting, output, devices, onAutoplay, setError])
+  }, [track, adjusted, setting, output, devices, onAutoplay, setError, player])
   useEffect(() => {
     if (route.current) route.current.level(level.volume)
     else if (ref.current) ref.current.volume = Math.min(level.volume / 100, 1)
   }, [level.volume])
   return (
     <audio
+      key={player}
       ref={ref}
       data-remote-audio
       autoPlay

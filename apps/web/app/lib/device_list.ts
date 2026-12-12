@@ -115,6 +115,10 @@ export class DeviceSurvey {
     void this.hardware.enumerate().then(finish, () => finish(null))
   }
 
+  outputDeadline(cancel: Cancel) {
+    return this.clock.after(DEVICE_TIMEOUT_MS, cancel)
+  }
+
   async verifyOutput(id: string, signal: AbortSignal) {
     if (!id) return
     if (!this.hardware.canRoute()) throw new Error('Output choice unavailable')
@@ -126,7 +130,7 @@ export class DeviceSurvey {
         if (allowed) resolve()
         else reject(new Error('Output unavailable'))
       }
-      const stop = this.clock.after(DEVICE_TIMEOUT_MS, cancel)
+      const stop = this.outputDeadline(cancel)
       signal.addEventListener('abort', cancel, { once: true })
       void this.hardware.verifyOutput(id).then(() => finish(true), cancel)
     })
