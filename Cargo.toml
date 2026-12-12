@@ -36,6 +36,7 @@ members = [
   "crates/reports",
   "crates/route",
   "crates/server-api",
+  "crates/server-plugin-host",
   "crates/settings",
   "crates/stores",
   "crates/wasm",
