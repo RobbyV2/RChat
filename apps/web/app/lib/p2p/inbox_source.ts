@@ -89,7 +89,7 @@ type Checked = Map<string, { seq: number; bytes?: number; ok: boolean }>
 // Unread pings the list can show, by counter (`{room}` or `{room}/{channel}`).
 const listedActivity = async (checked: Checked, app: P2pApp) => {
   const { p2pPings, useP2p } = app
-  const snap = await p2pPings.read()
+  const snap = await p2pPings.read().catch(() => null)
   const st = useP2p.getState()
   if (!snap || !st.enabled) return null
   const w = worldOf(st, snap.readSeq)
@@ -315,6 +315,44 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
   const preview = (entry: InboxEntry) => active() && owns(entry) &&
     (entry.expiresAtMs === undefined || entry.expiresAtMs > account.time.now()) &&
     allowedPing(entry.raw as PingRec)
+  const subscribeAccess = (onChange: () => void) => useP2p.subscribe((st, prev) => {
+    if (st.enabled !== prev.enabled || st.account !== prev.account || st.me !== prev.me ||
+        st.reader !== prev.reader || st.elsewhere !== prev.elsewhere ||
+        st.movingAt !== prev.movingAt || (st.status === 'moved' && prev.status !== 'moved')) {
+      onChange()
+      return
+    }
+    if (st.contacts !== prev.contacts) {
+      const states = new Map(st.contacts.map(c => [c.ik, c.state]))
+      if (prev.contacts.some(c => !states.has(c.ik) ||
+          (c.state === 'mutual' && states.get(c.ik) !== 'mutual')) ||
+          st.contacts.some(c => c.state === 'blocked' &&
+            !prev.contacts.some(old => old.ik === c.ik && old.state === 'blocked'))) {
+        onChange()
+        return
+      }
+    }
+    if (st.servers === prev.servers) return
+    for (const [room, before] of Object.entries(prev.servers)) {
+      const after = st.servers[room]
+      if (after === before || before.me !== 'join') continue
+      if (!after || after.me !== 'join' || (after.awaitingAcl && !before.awaitingAcl) ||
+          before.myRoles?.some(role => !after.myRoles?.includes(role))) {
+        onChange()
+        return
+      }
+      if (before.channels === after.channels) continue
+      const channels = new Map(after.channels.map(c => [c.id, c]))
+      if (before.channels.some(c => {
+        const next = channels.get(c.id)
+        return !next || (!c.gone && next.gone) || (c.send && !next.send) ||
+          (!c.sensitive && next.sensitive)
+      })) {
+        onChange()
+        return
+      }
+    }
+  })
   return {
     id,
     canList: preview,
@@ -368,7 +406,8 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
     markAll: async (view, shown) => {
       const mark = account.lifetime.sessionMark()
       const snap = active() ? await p2pPings.read() : null
-      if (!active() || mark !== account.lifetime.sessionMark() || !snap) return
+      if (!active() || mark !== account.lifetime.sessionMark()) return
+      if (!snap) throw new Error('P2P inbox unavailable')
       const w = worldOf(useP2p.getState(), snap.readSeq)
       const list = snap.list.filter(listedIn(view, w, account.store.getState().notifyPrefs))
       const recs = shown.filter(preview).map(e => e.raw as PingRec)
@@ -392,54 +431,25 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
             listed.getState().by
           )
         : 0,
-    subscribeAccess: onChange => useP2p.subscribe((st, prev) => {
-      if (st.enabled !== prev.enabled || st.account !== prev.account || st.me !== prev.me ||
-          st.reader !== prev.reader || st.elsewhere !== prev.elsewhere ||
-          st.movingAt !== prev.movingAt || (st.status === 'moved' && prev.status !== 'moved')) {
-        onChange()
-        return
-      }
-      if (st.contacts !== prev.contacts) {
-        const states = new Map(st.contacts.map(c => [c.ik, c.state]))
-        if (prev.contacts.some(c => !states.has(c.ik) ||
-            (c.state === 'mutual' && states.get(c.ik) !== 'mutual')) ||
-            st.contacts.some(c => c.state === 'blocked' &&
-              !prev.contacts.some(old => old.ik === c.ik && old.state === 'blocked'))) {
-          onChange()
-          return
-        }
-      }
-      if (st.servers === prev.servers) return
-      for (const [room, before] of Object.entries(prev.servers)) {
-        const after = st.servers[room]
-        if (after === before || before.me !== 'join') continue
-        if (!after || after.me !== 'join' || (after.awaitingAcl && !before.awaitingAcl) ||
-            before.myRoles?.some(role => !after.myRoles?.includes(role))) {
-          onChange()
-          return
-        }
-        if (before.channels === after.channels) continue
-        const channels = new Map(after.channels.map(c => [c.id, c]))
-        if (before.channels.some(c => {
-          const next = channels.get(c.id)
-          return !next || (!c.gone && next.gone) || (c.send && !next.send) ||
-            (!c.sensitive && next.sensitive)
-        })) {
-          onChange()
-          return
-        }
-      }
-    }),
+    subscribeAccess,
     subscribeRows: onChange => {
+      const offAccess = subscribeAccess(() => onChange('invalidate'))
+      const offEdit = p2pPings.onEdit(targets => onChange('invalidate', entry => {
+        const row = entry.raw as PingRec
+        return targets.has(row.id) || !!row.target && targets.has(row.target) ||
+          !!row.thread && targets.has(row.thread) || !!entry.edit && targets.has(entry.edit)
+      }))
       const offStore = useP2p.subscribe((st, prev) => {
         if (pingInputsChanged(st, prev) || st.name !== prev.name ||
             (st.contacts !== prev.contacts && st.contacts.some((c, i) =>
               !prev.contacts[i] || displayName(c) !== displayName(prev.contacts[i])))) onChange()
       })
       const offViewing = account.viewing.useViewing.subscribe((s, prev) => {
-        if (s.revision !== prev.revision) onChange()
+        if (s.revision !== prev.revision) onChange('invalidate')
       })
       return () => {
+        offAccess()
+        offEdit()
         offStore()
         offViewing()
       }

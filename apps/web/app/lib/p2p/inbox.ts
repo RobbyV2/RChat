@@ -337,6 +337,7 @@ export type PingDisplay = ReadonlyMap<PingRec, {
 }>
 
 export interface PingText {
+  edit?: string
   expiresAtMs?: number
   automated?: boolean
   content: string | null
@@ -355,6 +356,7 @@ export const pingEntry = (
   adapter,
   conversation: JSON.stringify([p.room, p.ch, p.thread ?? null]),
   message: p.kind === 'reaction' ? p.target ?? p.id : p.id,
+  ...(shown.edit ? { edit: shown.edit } : {}),
   inThread: !!p.thread,
   id: p.seq,
   created_at: Math.floor(p.at / 1000),

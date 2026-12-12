@@ -251,9 +251,12 @@ export const inboxLoads = (
     start: () => {
       running = true
       markedUntil = 0
-      const offs = adapters.map(a => a.subscribeRows?.((mode = 'refresh') => {
+      const offs = adapters.map(a => a.subscribeRows?.((mode = 'refresh', affected) => {
         if (!live()) return
         if (mode === 'invalidate') {
+          // An edit may refer to a deeper page than the one a normal refresh replaces.
+          // An in-flight page might also contain the affected notification.
+          if (affected && !requests.has(a.id) && !sources[a.id].entries.some(affected)) return
           failures.delete(a.id)
           requests.delete(a.id)
           again.delete(a.id)

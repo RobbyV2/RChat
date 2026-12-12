@@ -106,11 +106,12 @@ describe('Account inbox automation', () => {
   })
 
   test('a read row or missing original cannot trigger a delivery', async () => {
-    for (const changed of ['read', 'missing', 'replaced']) {
+    for (const changed of ['read', 'missing', 'replaced', 'edited']) {
       const { account, clock, sent, queue, mailbox, replace } = hosted()
       mailbox.hosted('ping', 1)
       await clock.pass(1000)
       if (changed === 'read') replace({ unread: false })
+      else if (changed === 'edited') replace({ edit: 'new-edit' })
       else if (changed === 'replaced') replace({ message: 'another' })
       else account.api.channelMessages = async () => []
       await queue.approve(1, { repeat: true })

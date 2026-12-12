@@ -87,7 +87,7 @@ export function createMailbox(account: AccountSession) {
     const [letter] = await page(a, new Set([job.key]), at)
     if (!letter || signal.aborted || !live(at, a)) return null
     const match = () => proposals(a, letter).find(p =>
-      job.key === p.job.key && job.message === p.job.message && sameScope(job, p.job))?.source
+      job.key === p.job.key && job.message === p.job.message && job.edit === p.job.edit && sameScope(job, p.job))?.source
     const source = match()
     if (!source || (source.verify && !await source.verify())) return null
     if (signal.aborted || !live(at, a)) return null

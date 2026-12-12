@@ -12,6 +12,7 @@ export interface Proposal {
   adapter: string
   conversation: string
   message?: string
+  edit?: string
   identity: string
   label: string
   inThread: boolean
@@ -81,7 +82,7 @@ export function proposal(
   if (action.kind === 'plugin' && plugin?.id !== action.value) return null
   return {
     key: e.key, adapter: e.adapter, conversation: e.conversation, identity, label, inThread: !!e.inThread,
-    message: e.message,
+    message: e.message, edit: e.edit,
     actor: {
       username: e.actor.username, display_name: e.actor.display_name,
       avatar_kind: 'identicon', avatar_color: null, avatar_image: null,

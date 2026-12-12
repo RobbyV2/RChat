@@ -116,6 +116,7 @@ export const pingText = async (
     if (end !== null && end <= now()) return null
     const att = c.fwd?.att ?? c.att ?? []
     return {
+      ...(edit ? { edit: edit.id } : {}),
       content: edit ? (edit.wire.c as EditContent).body : (c.fwd?.body ?? c.body),
       media: att[0]?.name ?? null,
       mediaSpoiler: att[0]?.spoiler === true,

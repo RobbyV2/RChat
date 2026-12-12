@@ -25,16 +25,20 @@ export function createInboxPart(
     useP2p.setState(st => ({ pingLog: st.pingLog + 1 }))
   }
 
+  const edits = new Set<(targets: ReadonlySet<string>) => void>()
   const p2pPings = {
+    onEdit(listener: (targets: ReadonlySet<string>) => void) {
+      edits.add(listener)
+      return () => { edits.delete(listener) }
+    },
+
     // The noted pings and the read positions, from the running node's database or the stored one.
     async read(): Promise<{ list: PingRec[]; readSeq: Map<string, number> } | null> {
       const s = parts.dms.dbNow()
       if (!s) return null
-      try {
-        return state.pingLog && state.store === s ? await state.pingLog.read() : await readPings(s)
-      } catch {
-        return null
-      }
+      // A missing node during startup has no rows. A database failure belongs to the
+      // source's retry UI and must never look like a successful empty page.
+      return state.pingLog && state.store === s ? state.pingLog.read() : readPings(s)
     },
 
     async display(pings: readonly PingRec[]): Promise<PingDisplay> {
@@ -307,8 +311,10 @@ export function createInboxPart(
 
   // Edits and redactions aimed at `targets` arrived: the originals they touch are read again.
   const heldTouched = (targets: string[]) => {
+    const changed = new Set(targets)
+    for (const listener of edits) listener(changed)
     for (const [ev, entry] of held)
-      if (entry.watch.some(id => targets.includes(id))) void readAgain(ev)
+      if (entry.watch.some(id => changed.has(id))) void readAgain(ev)
   }
 
   const onHeld = (fn: () => void) => {

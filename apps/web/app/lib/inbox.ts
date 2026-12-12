@@ -31,6 +31,7 @@ export interface InboxEntry {
   // Stable within this adapter, including the thread. Never used as a display name.
   conversation?: string
   message?: string
+  edit?: string
   // A local opaque reference to a sender on one specific peer identity.
   peerSender?: string
   expiresAtMs?: number
@@ -106,7 +107,10 @@ export interface InboxAdapter {
   // A loss of access invalidates even a closed panel's queued permissions.
   subscribeAccess?: (onChange: () => void) => () => void
   // Project local changes immediately. Invalidate also drops cursors and older cached pages.
-  subscribeRows?: (onChange: (mode?: 'project' | 'refresh' | 'invalidate') => void) => () => void
+  subscribeRows?: (onChange: (
+    mode?: 'project' | 'refresh' | 'invalidate',
+    affected?: (entry: InboxEntry) => boolean
+  ) => void) => () => void
 }
 
 // Paging state of one source.

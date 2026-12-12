@@ -269,6 +269,35 @@ describe('the inbox list', () => {
     expect(stopped).toBe(true)
   })
 
+  test('an edit invalidates an older cached page and cannot resurrect its previous body', async () => {
+    const clock = new ManualTime()
+    let changed!: Parameters<NonNullable<InboxAdapter['subscribeRows']>>[0]
+    const newest = entry('a', 9, 90)
+    const old = entry('a', 1, 10)
+    const a = source('a', async cursor => cursor
+      ? { entries: [old], next: null }
+      : { entries: [newest], next: 'older' })
+    a.adapter.subscribeRows = listener => {
+      changed = listener
+      return () => {}
+    }
+    const loads = inboxLoads(clock, [a.adapter], DEFAULT_VIEW, () => true)
+    const stop = loads.start()
+    await settle()
+    loads.loadMore()
+    await settle()
+    changed('invalidate', row => row.id === 4)
+    expect(loads.entries.get()).toEqual([newest, old])
+    changed('invalidate', row => row.id === old.id)
+    expect(loads.entries.get()).toEqual([])
+    loads.read(old)
+    expect(a.marked).toEqual([])
+    clock.advance(500)
+    await settle()
+    expect(loads.entries.get()).toEqual([newest])
+    stop()
+  })
+
   test('a slow load gets only one follow-up even when arrivals continue', async () => {
     const clock = new ManualTime()
     let requests = 0

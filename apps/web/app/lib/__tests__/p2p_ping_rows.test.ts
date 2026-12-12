@@ -94,8 +94,17 @@ describe('stored ping rows', () => {
     const store = {
       closed: false,
       sealing: undefined,
-      meta: async () => logValue([inThread]),
-      rooms: async () => [],
+      db: {
+        transaction: (stores: string[]) => {
+          expect(stores).toEqual(['rooms', 'meta'])
+          return {
+            done: Promise.resolve(),
+            objectStore: (name: string) => name === 'meta'
+              ? { get: async () => logValue([inThread]) }
+              : { getAll: async () => [] },
+          }
+        },
+      },
     } as unknown as P2pStore
     const log = new PingLog({
       store,
