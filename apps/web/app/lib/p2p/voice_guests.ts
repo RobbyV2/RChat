@@ -44,12 +44,9 @@ const guestFrame = obj({
   on: bool,
   n: int({ min: 0 }),
   h: bool.optional(),
-}).map(
-  ({ h, ...frame }): GuestFrame => ({ ...frame, ...(h === true ? { h: true as const } : {}) })
-)
+}).map(({ h, ...frame }): GuestFrame => ({ ...frame, ...(h === true ? { h: true as const } : {}) }))
 
-export const readGuestFrame = (x: unknown): Read<GuestFrame> =>
-  readWith(guestFrame, x, 'gvguest')
+export const readGuestFrame = (x: unknown): Read<GuestFrame> => readWith(guestFrame, x, 'gvguest')
 
 // The guest id a `gvrtc` frame carries for its guest: absent, or null when it is malformed.
 export const rtcGuest = (x: unknown): string | undefined | null => {

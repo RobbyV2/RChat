@@ -381,7 +381,10 @@ pub(crate) async fn public_guest_link(
     let key = server.trim().to_lowercase();
     let found_by = code_lookup(db, &code).await?;
     let known = invites::guest_link_known(db, ServerKey::deciding(&key), &found_by).await?;
-    match (known, resolve_code(db, &code, None, Vec::new(), limits).await) {
+    match (
+        known,
+        resolve_code(db, &code, None, Vec::new(), limits).await,
+    ) {
         (true, Ok(InviteView::Open(access)))
             if access.name() == key && access.ticket().is_some_and(|t| t.guests_only) =>
         {
@@ -4332,7 +4335,9 @@ pub(crate) async fn ws_sees_timeouts(
         return Ok(true);
     }
     let settings = crate::api::Settings::cached(db).await;
-    Ok(!rules::joined(db, server, username, &settings).await?.waits()
+    Ok(!rules::joined(db, server, username, &settings)
+        .await?
+        .waits()
         && member_perms(db, server, username).await? & Perm::TimeoutMembers as i64 != 0)
 }
 

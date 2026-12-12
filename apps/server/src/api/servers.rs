@@ -17192,7 +17192,11 @@ mod tests {
                 .map_err(|ApiError(status, _, _)| status.as_u16())
             })
         };
-        assert_eq!(guess(None).await, Ok(false), "public reading needs no grant");
+        assert_eq!(
+            guess(None).await,
+            Ok(false),
+            "public reading needs no grant"
+        );
         assert_eq!(
             guess(Some("not a code!".to_string())).await,
             Ok(false),
@@ -17202,7 +17206,11 @@ mod tests {
         for n in 0..12 {
             answers.push(guess(Some(format!("guess{n:03}"))).await);
         }
-        assert_eq!(answers[0], Ok(false), "a wrong code gets the answer of no code");
+        assert_eq!(
+            answers[0],
+            Ok(false),
+            "a wrong code gets the answer of no code"
+        );
         assert!(answers.contains(&Err(429)), "guesses run out: {answers:?}");
         assert!(
             answers.iter().all(|a| matches!(a, Ok(false) | Err(429))),

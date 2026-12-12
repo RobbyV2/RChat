@@ -497,7 +497,8 @@ export const MEDIA_COOKIE_CHANGE = 'rchat-media-cookie-change'
 const MEDIA_COOKIE = 'rchat_media'
 
 // The session handle of a media credential `m1.<handle>.<until>.<mac>`.
-const handleOf = (credential: string) => /^m1\.([0-9a-f]{1,64})\.\d+\.[0-9a-f]+$/.exec(credential)?.[1] ?? null
+const handleOf = (credential: string) =>
+  /^m1\.([0-9a-f]{1,64})\.\d+\.[0-9a-f]+$/.exec(credential)?.[1] ?? null
 
 const mediaHandles = new WeakMap<InstanceConnection, string>()
 
@@ -531,8 +532,11 @@ export function setMediaCookie(
   else mediaHandles.delete(connection)
   try {
     // A session token an earlier version kept in a cookie goes.
-    if (document.cookie.includes('rchat_token=')) document.cookie = `rchat_token=; ${attrs}; max-age=0`
-    const age = credential ? Math.max(0, Math.floor(credential.expires_at - time().now() / 1000)) : 0
+    if (document.cookie.includes('rchat_token='))
+      document.cookie = `rchat_token=; ${attrs}; max-age=0`
+    const age = credential
+      ? Math.max(0, Math.floor(credential.expires_at - time().now() / 1000))
+      : 0
     document.cookie =
       credential && handle
         ? `${MEDIA_COOKIE}=${credential.credential}; ${attrs}; max-age=${age}`

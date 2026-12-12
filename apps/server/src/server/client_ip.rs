@@ -288,7 +288,8 @@ mod tests {
     #[test]
     fn one_unlisted_proxy_gives_the_hop_it_wrote() {
         let peer = ip("10.0.0.2");
-        let at = |value: &str| ProxyTrust::Any.client(peer, &headers(&[("x-forwarded-for", value)]));
+        let at =
+            |value: &str| ProxyTrust::Any.client(peer, &headers(&[("x-forwarded-for", value)]));
         assert_eq!(at("6.6.6.6, 203.0.113.9"), ip("203.0.113.9"));
         assert_eq!(at("203.0.113.9"), ip("203.0.113.9"));
         assert_eq!(at("203.0.113.9, garbage"), peer);

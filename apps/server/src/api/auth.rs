@@ -378,8 +378,7 @@ fn other_cost(hash: &str) -> bool {
         .ok()
         .and_then(|parsed| Params::try_from(&parsed).ok())
         .is_some_and(|was| {
-            (was.m_cost(), was.t_cost(), was.p_cost())
-                != (now.m_cost(), now.t_cost(), now.p_cost())
+            (was.m_cost(), was.t_cost(), was.p_cost()) != (now.m_cost(), now.t_cost(), now.p_cost())
         })
 }
 
@@ -1961,7 +1960,7 @@ mod tests {
     #[tokio::test]
     async fn a_sign_in_brings_an_old_hash_to_the_cost_set_now() {
         let (state, path) = temp_state("rehash_on_sign_in").await;
-        register_text(&state, "alice").await.expect("register");
+        let _ = register_text(&state, "alice").await.expect("register");
         let set = hashing();
         let now = set.argon2.params();
         let other =
@@ -1970,7 +1969,6 @@ mod tests {
             &Argon2::new(Algorithm::Argon2id, Version::V0x13, other),
             "a",
         )
-        .ok()
         .expect("hash");
         assert!(other_cost(&old));
         sqlx::query("UPDATE users SET password_hash = $1 WHERE username = 'alice'")
@@ -1989,16 +1987,18 @@ mod tests {
             async move { login_at(&state, req, start + nth * 60).await }
         };
         assert!(sign_in("wrong", 1).await.is_err());
-        let kept: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE username = 'alice'")
-            .fetch_one(&state.db)
-            .await
-            .expect("hash");
+        let kept: String =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE username = 'alice'")
+                .fetch_one(&state.db)
+                .await
+                .expect("hash");
         assert_eq!(kept, old, "a wrong password changes nothing");
         assert!(sign_in("a", 2).await.is_ok());
-        let fresh: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE username = 'alice'")
-            .fetch_one(&state.db)
-            .await
-            .expect("hash");
+        let fresh: String =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE username = 'alice'")
+                .fetch_one(&state.db)
+                .await
+                .expect("hash");
         assert_ne!(fresh, old);
         assert!(!other_cost(&fresh));
         assert!(verify_password("a", &fresh).await);
@@ -2009,15 +2009,22 @@ mod tests {
     #[test]
     fn a_new_word_password_uses_each_word_once() {
         let set = word_set("alice");
-        let pick = |from: &[usize]| -> Vec<String> { from.iter().map(|i| set[*i].clone()).collect() };
+        let pick =
+            |from: &[usize]| -> Vec<String> { from.iter().map(|i| set[*i].clone()).collect() };
         let new = |words: Vec<String>| secret_from("alice", None, Some(words), true);
         assert!(new(pick(&[0, 1, 2, 3, 4, 5, 6])).is_ok());
         assert!(new(pick(&[0, 1, 2, 3, 4, 5, 0])).is_err());
         assert!(new(pick(&[3, 3, 3, 3, 3, 3, 3])).is_err());
         let typed = secret_from("alice", None, Some(pick(&[3, 3, 3, 3, 3, 3, 3])), false);
         assert!(typed.is_ok());
-        assert!(in_word_set("alice", &pick(&[0, 1, 2, 3, 4, 5, 6]).join(" ")));
-        assert!(!in_word_set("alice", &pick(&[0, 1, 2, 3, 4, 5, 5]).join(" ")));
+        assert!(in_word_set(
+            "alice",
+            &pick(&[0, 1, 2, 3, 4, 5, 6]).join(" ")
+        ));
+        assert!(!in_word_set(
+            "alice",
+            &pick(&[0, 1, 2, 3, 4, 5, 5]).join(" ")
+        ));
     }
 
     #[test]

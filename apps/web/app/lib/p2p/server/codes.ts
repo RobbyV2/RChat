@@ -364,7 +364,10 @@ const expiresAt = async (cx: ServerCtx, id: string, exp: number | undefined) => 
   return rec ? Math.min(exp, serverWire(rec).ev.ts + cx.local.display.codeTtl) : exp
 }
 
-const sized = (bytes: number) => (x: unknown): x is string => bytesOf(x, bytes) !== null
+const sized =
+  (bytes: number) =>
+  (x: unknown): x is string =>
+    bytesOf(x, bytes) !== null
 
 const redeemFrame = obj({ room: str(), secret: guarded(sized(16), 'a code secret') })
 const joinFrame = obj({ room: str(), pw: guarded(sized(32), 'a password key').optional() })

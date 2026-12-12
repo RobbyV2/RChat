@@ -162,10 +162,7 @@ const isReportId = (x: unknown): x is string => bytesOf(x, 16) !== null
 const reportFrame = obj({
   room: str(),
   id: guarded(isReportId, 'a report id'),
-  about: guarded(
-    (x: unknown): x is unknown => parseAbout(x) !== null,
-    'what the report is about'
-  ),
+  about: guarded((x: unknown): x is unknown => parseAbout(x) !== null, 'what the report is about'),
   reason: str({ max: REASON_MAX }),
   note: str()
     .refine(note => Array.from(note).length <= REPORT_NOTE_MAX, 'a shorter note')

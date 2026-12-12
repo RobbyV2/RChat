@@ -193,7 +193,9 @@ async fn a_press_opens_a_private_ticket_that_its_opener_and_staff_work() {
             .execute(w.db())
             .await
             .expect("a moderator's rule");
-        let kept = format!("SELECT COUNT(*) FROM channel_perms WHERE channel_id = {channel} AND subject = 'u:dave' AND can_view = 0 AND can_send = 0");
+        let kept = format!(
+            "SELECT COUNT(*) FROM channel_perms WHERE channel_id = {channel} AND subject = 'u:dave' AND can_view = 0 AND can_send = 0"
+        );
         for change in ["add", "remove"] {
             let who = Path((channel, "dave".to_string()));
             let _ = match change {
