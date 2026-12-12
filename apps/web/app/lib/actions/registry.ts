@@ -98,11 +98,18 @@ export const isolateActions = (): (() => void) => {
 
 export const actionById = (id: string, ctx?: ActionCtx): Action | undefined => {
   const action = entries.get(qualifiedId(id))?.action
-  return ctx && action ? onIdentity(action, ctx) : action
+  if (!action || action.egg) return undefined
+  const resolved = ctx ? onIdentity(action, ctx) : action
+  return resolved.egg ? undefined : resolved
 }
 
 export const allActions = (): readonly Action[] =>
-  (listed ??= [...entries.values()].map(e => e.action))
+  (listed ??= [...entries.values()].map(e => e.action).filter(a => !a.egg))
+
+// An id alone cannot run an egg, including through a saved shortcut or stale palette
+// result. Its owner must still hold this exact registration.
+export const ownsEgg = (action: Action) =>
+  action.egg === true && entries.get(qualifiedId(action.id))?.action === action
 
 // Runs one of the action's own functions; when it throws, the action shows as `fallback` and
 // the error is logged once.
@@ -120,7 +127,7 @@ export const guardAction = <T>(a: Action, f: () => T, fallback: T): T => {
 }
 
 export const isAvailable = (a: Action, ctx: ActionCtx) =>
-  guardAction(a, () => (a.scope !== 'p2p' || !!ctx.identity) && a.available(ctx), false)
+  !a.egg && guardAction(a, () => (a.scope !== 'p2p' || !!ctx.identity) && a.available(ctx), false)
 
 const orderOf = (a: Action, ctx: ActionCtx) =>
   a.orderFor ? guardAction(a, () => a.orderFor!(ctx), a.order ?? 500) : (a.order ?? 500)

@@ -289,6 +289,8 @@ export interface Action<A extends Args = Args> {
   danger?: boolean
   // The menus, palette contexts and row lists it joins; none: the palette and keys only.
   targets?: readonly Target['kind'][]
+  // Only its owning exact-phrase handler can invoke it. Never a discoverable command.
+  egg?: true
   // Text for this context; `title` stays the static, searchable name.
   label?(ctx: ActionCtx): Label
   subtitle?(ctx: ActionCtx): string | undefined
