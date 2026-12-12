@@ -369,8 +369,8 @@ select:focus-visible {
 
 /* The fill changes beneath the label so contrast and icons stay intact. */
 @utility state-layer {
-  --state-ink: color-mix(in srgb, currentColor 8%, transparent);
-  background-image: linear-gradient(var(--state-ink), var(--state-ink));
+  --app-state-ink: color-mix(in srgb, currentColor 8%, transparent);
+  background-image: linear-gradient(var(--app-state-ink), var(--app-state-ink));
 }
 
 .app-control {
@@ -379,8 +379,8 @@ select:focus-visible {
 }
 
 .app-control:active:not(:disabled, [aria-disabled='true'], [data-pressed]) {
-  --state-ink: color-mix(in srgb, currentColor 12%, transparent);
-  background-image: linear-gradient(var(--state-ink), var(--state-ink));
+  --app-state-ink: color-mix(in srgb, currentColor 12%, transparent);
+  background-image: linear-gradient(var(--app-state-ink), var(--app-state-ink));
 }
 
 .app-control[aria-busy='true'] {
