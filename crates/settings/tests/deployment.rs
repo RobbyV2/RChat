@@ -10,9 +10,12 @@ fn help(setting: &Setting) -> &'static str {
 
 fn deployment() -> Value {
     let connections = 8;
-    assert!(st::DATABASE_MAX_CONNECTIONS.setting.range().is_some_and(
-        |(min, max)| (min..=max).contains(&connections)
-    ));
+    assert!(
+        st::DATABASE_MAX_CONNECTIONS
+            .setting
+            .range()
+            .is_some_and(|(min, max)| (min..=max).contains(&connections))
+    );
     let registration = "closed";
     assert!(st::AUTH_REGISTRATION.words().contains(&registration));
     assert_eq!(st::PASSWORD_PEPPER.setting.kind, Kind::Secret);
@@ -65,5 +68,8 @@ fn heroku_manifest_matches_the_settings() {
         fs::write(&path, serde_json::to_string_pretty(&want).unwrap() + "\n").unwrap();
     }
     let got: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(got, want, "run UPDATE_FIXTURES=1 cargo test -p rchat-settings");
+    assert_eq!(
+        got, want,
+        "run UPDATE_FIXTURES=1 cargo test -p rchat-settings"
+    );
 }

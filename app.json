@@ -1,37 +1,46 @@
 {
-  "name": "RChat",
+  "addons": [
+    {
+      "plan": "heroku-postgresql:essential-0"
+    }
+  ],
   "description": "Self-hosted chat with channels, direct messages, voice and peer-to-peer rooms. Sign-up starts closed.",
-  "repository": "https://github.com/RobbyV2/RChat",
-  "logo": "https://raw.githubusercontent.com/RobbyV2/RChat/main/assets/rchat_r.png",
-  "keywords": ["chat", "webrtc", "rust", "postgresql"],
-  "stack": "container",
-  "formation": { "web": { "quantity": 1, "size": "basic" } },
-  "addons": [{ "plan": "heroku-postgresql:essential-0" }],
-  "success_url": "/docs/run/heroku/",
   "env": {
-    "INSTANCE_NAME": {
-      "description": "Choose the name people see for your instance, 1 to 64 characters.",
-      "value": "RChat"
-    },
-    "PUBLIC_URL": {
-      "description": "Your public HTTPS address. If Heroku assigns the address, leave this blank and set it after deployment.",
-      "required": false
-    },
     "AUTH_REGISTRATION": {
       "description": "Keep sign-up closed until you create your account. The first account becomes site admin. Create yours before enabling provisioning or opening sign-up.",
       "value": "closed"
-    },
-    "PASSWORD_PEPPER": {
-      "description": "Changing it after first start ends every temporary server password and ticket.",
-      "generator": "secret"
     },
     "DATABASE_MAX_CONNECTIONS": {
       "description": "Maximum connections for this web dyno. Leave room for maintenance and a second dyno during restarts.",
       "value": "8"
     },
+    "INSTANCE_NAME": {
+      "description": "Choose the name people see for your instance, 1 to 64 characters.",
+      "value": "RChat"
+    },
+    "PASSWORD_PEPPER": {
+      "description": "Changing it after first start ends every temporary server password and ticket.",
+      "generator": "secret"
+    },
     "PGSSLMODE": {
       "description": "Require TLS for connections to Heroku Postgres.",
       "value": "require"
+    },
+    "PUBLIC_URL": {
+      "description": "Your public HTTPS address. If Heroku assigns the address, leave this blank and set it after deployment.",
+      "required": false
     }
-  }
+  },
+  "formation": {
+    "web": {
+      "quantity": 1,
+      "size": "basic"
+    }
+  },
+  "keywords": ["chat", "webrtc", "rust", "postgresql"],
+  "logo": "https://raw.githubusercontent.com/RobbyV2/RChat/main/assets/rchat_r.png",
+  "name": "RChat",
+  "repository": "https://github.com/RobbyV2/RChat",
+  "stack": "container",
+  "success_url": "/docs/run/heroku/"
 }
