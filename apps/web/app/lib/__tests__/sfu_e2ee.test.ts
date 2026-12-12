@@ -418,7 +418,13 @@ describe('protecting senders and receivers', () => {
     const before = await forward(5)
     await caughtUp()
     expect(audio().map(f => hex(f.data))).toEqual(Array(5).fill(hex(payload())))
+    // A frame still being sealed when a key is withdrawn is intentionally
+    // discarded. Wait for the transform's actual switch before sending.
+    const switched = new Promise<void>(done =>
+      made[0].job.port.addEventListener('message', () => done(), { once: true })
+    )
     await provider.rotate()
+    await switched
     await caughtUp()
     const after = await forward(5)
     await caughtUp()

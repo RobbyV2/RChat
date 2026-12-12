@@ -472,21 +472,25 @@ export function mlsCallKeys(
       h.epoch % 256 === low && (h.until === null || h.until > t) &&
       (leaving.get(h.gid) ?? Infinity) > t && h.leaves.has(leaf)
     )
-    const h = candidates.find(x => username === null || x.leaves.get(leaf) === username)
-    if (!h) {
+    // The header has only the low epoch byte. During a group move a lookup
+    // without a track owner primes both groups, each under its own leaf map.
+    const matches = username === null ? candidates : candidates.filter(h => h.leaves.get(leaf) === username)
+    if (!matches.length) {
       if (candidates.length && !notifying) env.onUnverified?.(leaf)
       return null
     }
     const r = admit(leaf, source, instance)
     if (!r) return null
-    const slot = receiveSlot(r, h, leaf, m)
-    if (slot.key !== undefined) return slot.key
-    if (!slot.pending) {
+    let key: CryptoKey | null = null
+    for (const h of matches) {
+      const slot = receiveSlot(r, h, leaf, m)
+      if (h === matches[0]) key = slot.key ?? null
+      if (slot.key !== undefined || slot.pending) continue
       void derive(h.gid, [slot]).then(() => {
         if (slot.key && r.slots.get(h)?.get(m) === slot) rotated()
       }).catch(() => {})
     }
-    return null
+    return key
   }
 
   const offEpoch = env.onEpoch(gid => {
