@@ -7,6 +7,7 @@ import { deviceOptions, noDeviceList, type DeviceList } from '../lib/device_list
 import { deviceTitle, type DeviceKind, type VoiceDevices } from '../lib/voice_devices'
 import { Button, IconButton, RadioRow } from './controls'
 import { longPress } from './context_menu'
+import { Covered } from './covered'
 import { Row, Stack, Surface } from './layout'
 import { SettingNotes } from './settings_fields'
 import { Anchored, type Anchor } from './ui'
@@ -96,7 +97,7 @@ function DeviceGroup({
             key={option.id}
             name={name}
             checked={shown === option.id}
-            label={<bdi className="streamer">{option.label}</bdi>}
+            label={<Covered what="value"><bdi>{option.label}</bdi></Covered>}
             onChange={() => choose(option.id)}
           />
         ))}
