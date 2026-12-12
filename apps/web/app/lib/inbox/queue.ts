@@ -153,7 +153,9 @@ export function createQueue(time: Time, io: QueueIO) {
       recent: [activity, ...snapshot.recent].slice(0, LIMITS.recent),
     })
   }
-  const missed = () => publish({ missed: Math.min(999, snapshot.missed + 1) })
+  const missed = () => {
+    if (snapshot.missed < 999) publish({ missed: snapshot.missed + 1 })
+  }
   const revoke = (id: number) => {
     urls.delete(id)
     if (active?.grant === id) active.controller.abort()

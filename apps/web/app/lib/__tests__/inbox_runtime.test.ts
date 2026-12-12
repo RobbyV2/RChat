@@ -105,6 +105,19 @@ describe('Account inbox automation', () => {
     expect(sent).toEqual([])
   })
 
+  test('closing and reopening a DM cannot restore earlier temporary permissions', async () => {
+    const { account, clock, mailbox, queue } = hosted()
+    const dm = { id: 9, other: user('alice'), is_self: false, closed: false } as DmSummary
+    account.store.setState({ dms: [dm] })
+    mailbox.hosted('ping', 1)
+    await clock.pass(1000)
+    await queue.approve(1, { repeat: true })
+    expect(queue.get().grants).toHaveLength(1)
+    account.store.setState({ dms: [{ ...dm, closed: true }] })
+    account.store.setState({ dms: [dm] })
+    expect(queue.get().grants).toHaveLength(0)
+  })
+
   test('a read row or missing original cannot trigger a delivery', async () => {
     for (const changed of ['read', 'missing', 'replaced', 'edited']) {
       const { account, clock, sent, queue, mailbox, replace } = hosted()

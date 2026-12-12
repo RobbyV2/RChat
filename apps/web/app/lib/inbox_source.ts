@@ -57,6 +57,12 @@ function narrowed(s: RChatState, prev: RChatState) {
   if (prev.me?.username !== s.me?.username) return true
   if (prev.me?.servers !== s.me?.servers &&
       prev.me?.servers.some(v => !s.me?.servers.some(now => now.name === v.name))) return true
+  // Closing a conversation must retire its approvals even if the same DM reopens
+  // before the next match. An ID alone does not establish the recipient.
+  if (s.dms !== prev.dms && prev.dms.length) {
+    const open = new Map(s.dms.filter(d => !d.closed).map(d => [d.id, d.other.username]))
+    if (prev.dms.some(d => !d.closed && open.get(d.id) !== d.other.username)) return true
+  }
   if (s.servers === prev.servers) return false
   const guarded = ChannelPermBit.ViewChannels | ChannelPermBit.ReadHistory | ChannelPermBit.SendMessages
   for (const [server, before] of Object.entries(prev.servers)) {
