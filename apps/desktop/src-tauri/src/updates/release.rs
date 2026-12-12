@@ -164,12 +164,10 @@ async fn fetch(
 
 #[derive(Clone, Serialize)]
 pub(super) struct Offer {
-    pub version: String,
+    version: String,
     tag: String,
     #[serde(skip)]
     package: Arc<Update>,
-    #[serde(skip)]
-    installer: Installer,
 }
 
 pub(super) async fn check(
@@ -179,7 +177,7 @@ pub(super) async fn check(
 ) -> Result<Option<Offer>, &'static str> {
     let bytes = fetch(channel.endpoint(), MANIFEST_LIMIT, Duration::from_secs(30), |_, _| {}).await?;
     let json: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
-    let version = json["version"].as_str().ok_or(INVALID)?;
+    let version = json["version"].as_str().filter(|v| v.len() <= 96).ok_or(INVALID)?;
     let parsed = Version::parse(version).map_err(|_| INVALID)?;
     let tag = release_tag(channel, &parsed).ok_or(INVALID)?;
     if !parsed.cmp_precedence(&app.package_info().version).is_gt() {
@@ -188,29 +186,33 @@ pub(super) async fn check(
     let target = format!("{}-{}", tauri_plugin_updater::target().ok_or(INVALID)?, installer.kind());
     let asset = format!("{DOWNLOAD}{tag}/{}", installer.asset(version));
     let platform = &json["platforms"][&target];
-    if platform["url"].as_str() != Some(asset.as_str()) || !platform["signature"].is_string() {
+    if platform["url"].as_str() != Some(asset.as_str()) {
         return Err(INVALID);
     }
-    // Pass only the selected entry. The plugin cannot fall back to a different installer,
-    // a server-format response or a URL embedded in release notes.
+    let signature = platform["signature"].as_str().ok_or(INVALID)?;
+    // Reject malformed offers before spending bandwidth on a download. This only checks
+    // the declared metadata. The plugin authenticates this same immutable signature and
+    // the payload before we can construct a Verified download.
+    check_identity(signature, &installer.signed_file(version), version)?;
     let metadata = serde_json::json!({
-        "version": version, "platforms": { (target.clone()): platform },
+        "version": version,
+        "platforms": { (target.clone()): { "url": asset, "signature": signature } },
     });
     let updater = app.updater_builder().target(target).build().map_err(|_| INVALID)?;
     let package = updater.restore_update(metadata).map_err(|_| INVALID)?.ok_or(INVALID)?;
-    Ok(Some(Offer { version: version.into(), tag, package: Arc::new(package), installer }))
+    Ok(Some(Offer { version: version.into(), tag, package: Arc::new(package) }))
 }
 
 #[derive(Clone, Serialize)]
 pub(super) struct Verified {
     #[serde(flatten)]
-    pub offer: Offer,
+    offer: Offer,
     #[serde(skip)]
     bytes: Arc<Vec<u8>>,
 }
 
-// Called only after the plugin verifies both Minisign signatures. Match the CLI’s
-// complete field layout so a duplicate filename or version cannot change its meaning.
+// Match the CLI’s complete field layout so a duplicate filename or version cannot
+// change its meaning. Only the authenticated comment can bind the target to the bytes.
 fn signed_for(comment: &str, file: &str, version: &str) -> bool {
     let mut fields = comment.split('\t');
     let timestamp = fields.next().and_then(|s| s.strip_prefix("timestamp:"));
@@ -220,30 +222,39 @@ fn signed_for(comment: &str, file: &str, version: &str) -> bool {
         && fields.next().is_none()
 }
 
+fn check_identity(encoded: &str, file: &str, version: &str) -> Result<(), &'static str> {
+    if encoded.len() > 8192 {
+        return Err(INVALID);
+    }
+    let raw = STANDARD.decode(encoded).map_err(|_| INVALID)?;
+    let text = std::str::from_utf8(&raw).map_err(|_| INVALID)?;
+    if text.lines().count() != 4 {
+        return Err(INVALID);
+    }
+    let signature = minisign_verify::Signature::decode(text).map_err(|_| INVALID)?;
+    signed_for(signature.trusted_comment(), file, version).then_some(()).ok_or(INVALID)
+}
+
 impl Offer {
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
     pub async fn download(&self, progress: impl FnMut(u64, Option<u64>)) -> Result<Vec<u8>, &'static str> {
         fetch(self.package.download_url.as_str(), PACKAGE_LIMIT, Duration::from_secs(1200), progress).await
     }
 
     pub fn verify(self, bytes: Vec<u8>) -> Result<Verified, &'static str> {
         self.package.verify(&bytes).map_err(|_| UNVERIFIED)?;
-        // The plugin verifies the global signature and version. Also bind this target's
-        // filename so another platform’s signed package for the same release cannot replace it.
-        let raw = STANDARD.decode(&self.package.signature).map_err(|_| UNVERIFIED)?;
-        let signature = minisign_verify::Signature::decode(std::str::from_utf8(&raw).map_err(|_| UNVERIFIED)?)
-            .map_err(|_| UNVERIFIED)?;
-        if !signed_for(
-            signature.trusted_comment(),
-            &self.installer.signed_file(&self.version),
-            &self.version,
-        ) {
-            return Err(UNVERIFIED);
-        }
         Ok(Verified { offer: self, bytes: Arc::new(bytes) })
     }
 }
 
 impl Verified {
+    pub fn version(&self) -> &str {
+        self.offer.version()
+    }
+
     pub fn install(&self) -> Result<(), &'static str> {
         self.offer.package.install(self.bytes.as_slice())
             .map_err(|_| "Couldn’t install the update. Check disk space and permissions.")
@@ -282,6 +293,25 @@ mod tests {
         assert!(!signed_for(&valid, &Installer::Nsis.signed_file("1.2.3"), "1.2.3"));
         for extra in ["\tfile:other", "\tversion:2.0.0", "\n"] {
             assert!(!signed_for(&format!("{valid}{extra}"), &file, "1.2.3"));
+        }
+    }
+
+    #[test]
+    fn malformed_or_substituted_offers_fail_before_download() {
+        // Structurally readable fields only. No cryptographic material is needed here.
+        let mut packet = [0u8; 74];
+        packet[..2].copy_from_slice(b"ED");
+        let file = Installer::Nsis.signed_file("1.2.3");
+        let text = format!(
+            "untrusted comment: test\n{}\ntrusted comment: timestamp:42\tfile:{file}\tversion:1.2.3\n{}\n",
+            STANDARD.encode(packet), STANDARD.encode([0u8; 64]),
+        );
+        let metadata = STANDARD.encode(&text);
+        assert!(check_identity(&metadata, &file, "1.2.3").is_ok());
+        assert!(check_identity(&metadata, &Installer::Msi.signed_file("1.2.3"), "1.2.3").is_err());
+        assert!(check_identity(&metadata, &file, "1.2.4").is_err());
+        for bad in [String::new(), "!".repeat(8193), STANDARD.encode(text + "extra")] {
+            assert!(check_identity(&bad, &file, "1.2.3").is_err());
         }
     }
 

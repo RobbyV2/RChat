@@ -1,4 +1,5 @@
 interface Release {
+  channel: 'stable' | 'weekly'
   repo: string
   tag: string
   version: string

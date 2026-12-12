@@ -244,7 +244,7 @@ async fn run(app: &AppHandle, token: u64, action: Action) -> Result<(), Problem>
         Work::Confirm(offer) => {
             let message = format!(
                 "Install version {} and restart? Calls will end. Anyone using a server on this computer will disconnect until it restarts.",
-                offer.offer.version,
+                offer.version(),
             );
             let yes = confirm(app, message, "Install and restart").await;
             if !yes {
@@ -340,7 +340,7 @@ async fn menu_steps(app: &AppHandle) -> Result<(), Problem> {
     let available = {
         let updates = lock(&state);
         match &updates.phase {
-            Phase::Available { offer, .. } => Some((updates.token, offer.version.clone())),
+            Phase::Available { offer, .. } => Some((updates.token, offer.version().to_owned())),
             Phase::Ready { .. } => None,
             Phase::Unavailable { reason } => return Err(reason),
             Phase::Idle { error } => return Err(error.unwrap_or(STALE)),

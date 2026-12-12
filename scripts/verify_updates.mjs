@@ -66,13 +66,22 @@ export async function verifyPackage(path, signature, pubkey, version, signedName
 
 // Build paths from the release contract, never from a URL in a manifest. Older client
 // aliases have to name the same URL and signature as the exact installer target.
-export function packagesFor(manifest, { repo, tag, version }) {
-  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version) || manifest.version !== version)
+export function packagesFor(manifest, { repo, tag, version, channel }) {
+  if (typeof version !== 'string' || version.length > 96 ||
+      !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version) || manifest.version !== version)
     throw new Error('Invalid updater version')
-  const weekly = /-weekly\.(\d{4})(\d{2})(\d{2})$/.exec(version)
-  const expected = weekly ? `weekly-${weekly[1]}-${weekly[2]}-${weekly[3]}` : version
-  if (!/^[\w-]+\/[\w-][\w.-]*$/.test(repo) || tag !== expected)
-    throw new Error('Invalid updater repository or tag')
+  const weekly = /^\d+\.\d+\.\d+-weekly\.(\d{4})(\d{2})(\d{2})$/.exec(version)
+  if (channel === 'weekly') {
+    if (!weekly || weekly[1] === '0000') throw new Error('Invalid weekly version')
+    const date = `${weekly[1]}-${weekly[2]}-${weekly[3]}`
+    const day = new Date(date + 'T00:00:00Z')
+    if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date ||
+        tag !== `weekly-${date}`)
+      throw new Error('Invalid weekly tag')
+  } else if (channel !== 'stable' || tag !== version) {
+    throw new Error('Invalid updater channel or tag')
+  }
+  if (!/^[\w-]+\/[\w-][\w.-]*$/.test(repo)) throw new Error('Invalid updater repository')
   const pending = new Set(Object.keys(manifest.platforms))
   const packages = []
   for (const [name, targets] of Object.entries(updateTargets(version))) {
@@ -109,6 +118,7 @@ export async function verifyManifest(dir, pubkey, release) {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   await verifyManifest(process.argv[2], process.env.UPDATER_PUBKEY, {
     repo: process.env.GITHUB_REPOSITORY,
+    channel: process.env.CHANNEL,
     tag: process.env.TAG,
     version: process.env.VERSION,
   })

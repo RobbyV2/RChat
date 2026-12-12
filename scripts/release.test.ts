@@ -340,7 +340,7 @@ describe('updater manifest', () => {
   })
 
   test('publication independently binds every exact target and default alias to this release', () => {
-    const release = { repo: 'RobbyV2/RChat', version: opts.version, tag: opts.version }
+    const release = { repo: 'RobbyV2/RChat', version: opts.version, tag: opts.version, channel: 'stable' } as const
     const base = `https://github.com/${release.repo}/releases/download/${release.tag}/`
     const manifest = updaterManifest(files, { ...opts, base })
     expect(packagesFor(manifest, release).map(p => p.name).sort()).toEqual(files.map(f => f.name).sort())
@@ -360,6 +360,29 @@ describe('updater manifest', () => {
     expect(() => packagesFor({ ...manifest, platforms: extra }, release)).toThrow('Unexpected')
     expect(() => packagesFor({ ...manifest, platforms: {} }, release)).toThrow('Invalid updater target')
     expect(() => packagesFor(manifest, { ...release, tag: 'weekly' })).toThrow('tag')
+  })
+
+  test('a weekly pointer binds the calendar date to the channel and signed version', () => {
+    const repo = 'RobbyV2/RChat'
+    const version = '0.3.1-weekly.20240229'
+    const weekly = { channel: 'weekly', repo, version, tag: 'weekly-2024-02-29' } as const
+    const packages = Object.keys(updateTargets(version)).map(name => ({ name, signature: 's' }))
+    const manifest = updaterManifest(packages, {
+      ...opts, version, base: `https://github.com/${repo}/releases/download/${weekly.tag}/`,
+    })
+    expect(packagesFor(manifest, weekly)).toHaveLength(packages.length)
+    expect(() => packagesFor(manifest, { ...weekly, channel: 'stable' })).toThrow('tag')
+    expect(() => packagesFor(manifest, { ...weekly, tag: 'weekly' })).toThrow('tag')
+    const impossible = '0.3.1-weekly.20260229'
+    expect(() => packagesFor({ ...manifest, version: impossible }, {
+      ...weekly, tag: 'weekly-2026-02-29', version: impossible,
+    })).toThrow('tag')
+    // Explicit tags are published as their own pre-release, even with a weekly suffix.
+    const tagged = updaterManifest(packages, {
+      ...opts, version, base: `https://github.com/${repo}/releases/download/${version}/`,
+    })
+    expect(packagesFor(tagged, { channel: 'stable', repo, tag: version, version }))
+      .toHaveLength(packages.length)
   })
 
   test('invalid public material fails before accessing a package', async () => {
