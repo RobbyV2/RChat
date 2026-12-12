@@ -151,7 +151,15 @@ export const conflicts = (m: Manifest, held: Held): Conflict[] =>
       ? a.identities.flatMap(i => {
           const l = landing(held.identities(a.origin, a.username), i)
           return l.conflict
-            ? [{ origin: a.origin, username: a.username, local: i.local, name: i.name, room: l.room }]
+            ? [
+                {
+                  origin: a.origin,
+                  username: a.username,
+                  local: i.local,
+                  name: i.name,
+                  room: l.room,
+                },
+              ]
             : []
         })
       : []

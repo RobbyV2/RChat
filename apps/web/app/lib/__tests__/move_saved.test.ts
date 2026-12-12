@@ -95,7 +95,12 @@ describe('a move kept for the tab', () => {
     saveSeat(store, { ...seat, role: 'old', limit: 64 })
     saveManifest(store, 'AAAA')
     const back = loadMove(store, 1)
-    expect([back?.role, back?.limit, back?.manifest, back?.paired]).toEqual(['old', 64, 'AAAA', null])
+    expect([back?.role, back?.limit, back?.manifest, back?.paired]).toEqual([
+      'old',
+      64,
+      'AAAA',
+      null,
+    ])
     expect(back?.landed).toEqual({})
     saveLanded(store, { 'a\nana\nmain': 'uuid-1' })
     expect(loadMove(store, 1)?.landed).toEqual({ 'a\nana\nmain': 'uuid-1' })

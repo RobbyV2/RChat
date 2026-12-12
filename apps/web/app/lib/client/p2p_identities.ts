@@ -1,7 +1,7 @@
 import { markWakeRemoval } from '../p2p/wake_receipts'
 import { clipMessage } from '../forward'
 import { client } from './client'
-import { describeIdentity } from './book'
+import { describeIdentity, validIdentityId } from './book'
 import { identityRecords } from './identity_enrollment'
 import { saveRequestBadge } from './request_badge'
 import { requests } from '../p2p/contacts'
@@ -24,8 +24,6 @@ import { time } from '../platform/time'
 import { anything, arr, jsonOr } from '../schema'
 
 const MAX_IDENTITIES = 8
-const validId = (id: unknown): id is string =>
-  typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)
 
 function instanceUncovered(account: AccountSession) {
   const view = account.store.getState().view
@@ -45,7 +43,7 @@ function savedIds(key: string): string[] {
   try {
     const saved: unknown = jsonOr(readLocal(key), arr(anything), [])
     if (Array.isArray(saved))
-      return [...new Set(saved.filter(id => validId(id) && id !== 'main'))].slice(
+      return [...new Set(saved.filter(id => validIdentityId(id) && id !== 'main'))].slice(
         0,
         MAX_IDENTITIES - 1
       )
@@ -343,7 +341,7 @@ export class P2pIdentities {
     const state = this.account.store.getState()
     if (!username || !state.settings.p2p || state.guest || state.me?.username !== username)
       throw new Error('Sign in with P2P enabled to add an identity')
-    if (!validId(localId)) throw new Error('Invalid local identity ID')
+    if (!validIdentityId(localId)) throw new Error('Invalid local identity ID')
     const existing = this.get(localId)
     if (existing) return existing
     const key = this.account.keys.local('rchat_p2p_identities')

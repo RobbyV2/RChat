@@ -2321,7 +2321,11 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       return response
     },
     login: body => act(() => authenticate('/auth/login', body)),
-    moveIn: async (username, grant, sig) => {
+    moveIn: async (username, grant, sig, signal) => {
+      signal.throwIfAborted()
+      const origin = home.origin
+      const current = () => !signal.aborted && origin === home.origin && allowsAccountOrigin(origin)
+      if (!current()) throw new Ended('The session ended')
       const mark = sessionMark()
       if (
         typeof acct.credentialTarget === 'string' &&
@@ -2332,7 +2336,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       if (limit) throw new Error(limit)
       const revoke = issuedTokenCleanup()
       const response = await api.moveIn(grant, sig)
-      if (mark !== sessionMark()) {
+      if (!current() || mark !== sessionMark()) {
         revoke(Secret.of(response.token))
         throw new Ended('The session ended')
       }
@@ -2340,7 +2344,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         revoke(Secret.of(response.token))
         throw new Error('That grant is for another account')
       }
-      await enter(response)
+      await enter(response, current)
     },
 
     logout: async () => {

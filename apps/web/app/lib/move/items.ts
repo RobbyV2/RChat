@@ -26,8 +26,7 @@ export const ENCRYPTION_READY = 'Encrypted messages are ready here'
 export const ENCRYPTION_WAITS = 'Approve this device from another one to read encrypted messages'
 export const FILES_TOO_BIG =
   "Too large for this site's limit. They load again from contacts, or use a file"
-export const NEEDS_ACCOUNT =
-  'Sign in to this account to bring its P2P identity, or use a file'
+export const NEEDS_ACCOUNT = 'Sign in to this account to bring its P2P identity, or use a file'
 
 export const item = (
   id: string,
@@ -114,7 +113,9 @@ export type Path = 'site' | 'direct' | 'relay'
 export const pathText = (path: Path, limitBytes: number | null, fmt: (n: number) => string) => {
   switch (path) {
     case 'site':
-      return limitBytes === null ? 'Through this site' : `Through this site, up to ${fmt(limitBytes)}`
+      return limitBytes === null
+        ? 'Through this site'
+        : `Through this site, up to ${fmt(limitBytes)}`
     case 'direct':
       return 'Direct between your devices'
     case 'relay':

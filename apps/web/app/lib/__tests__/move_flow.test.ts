@@ -163,7 +163,7 @@ const world = (
     time
   )
   const pump = async () => {
-    for (let quiet = 0; quiet < 3; ) {
+    for (let quiet = 0; quiet < 3;) {
       await time.flush()
       if (toNew.length === 0 && toOld.length === 0) {
         quiet += 1
@@ -265,7 +265,7 @@ describe('a move between two devices', () => {
     expect(states(w, 'sender')[`dump ${A} ana second`]).toBe('skipped')
   })
 
-  test('an identity the old device cannot read is left out and the rest still move', async () => {
+  test('an identity the old device cannot read is left out and the rest move', async () => {
     const w = world({ unreadable: 'main' })
     const running = w.sender.start()
     await w.pump()
@@ -277,7 +277,7 @@ describe('a move between two devices', () => {
   })
 
   test('cancelling on the old device tells the new one and revokes the grant not yet used', async () => {
-    let release: (() => void) | null = null
+    let release!: () => void
     const w = world({
       signIn: () =>
         new Promise(done => {
@@ -291,7 +291,7 @@ describe('a move between two devices', () => {
     expect(await running).toBe('cancelled')
     expect(w.revoked).toEqual(['g1'])
     expect(w.receiver.phase).toBe('cancelled')
-    release?.()
+    release()
   })
 
   test('every grant made before a cancel is either used or revoked', async () => {
@@ -391,7 +391,7 @@ describe('downloaded files', () => {
     expect(states(w, 'sender')[`config ${B} ana`]).toBe('done')
   })
 
-  test("files larger than the path's limit are left out and the identity still moves", async () => {
+  test("files larger than the path's limit are left out and the identity moves", async () => {
     const w = world({ files: true, room: 100_000 })
     const running = w.sender.start()
     await w.pump()
@@ -506,7 +506,7 @@ describe('encryption on the new device', () => {
     await w.pump()
     await running
     w.sender.message(
-      encodeFrame({ kind: 'approve', part: accountPart(A, 'ana'), ask: 'forged' })
+      encodeFrame({ kind: 'result', state: 'done', part: accountPart(A, 'ana'), ask: 'forged' })
     )
     await w.pump()
     expect(w.calls.some(c => c.startsWith('approve'))).toBe(false)
@@ -515,15 +515,41 @@ describe('encryption on the new device', () => {
 
 describe('frames', () => {
   test('a manifest is padded to whole blocks and reads back without the padding mattering', () => {
-    const bytes = encodeFrame(manifest())
+    const offer = manifest()
+    offer.instances[0].name = 'Été 🌳'
+    const bytes = encodeFrame(offer)
     expect((bytes.length - 1) % 4096).toBe(0)
     const back = decodeMessage(bytes)
-    expect(back.is === 'frame' && back.frame.kind === 'manifest' && back.frame.accounts.length).toBe(2)
+    expect(back).toEqual({ is: 'frame', frame: offer })
+  })
+
+  test('rejects ambiguous part ids and sites before prompting', () => {
+    for (const origin of [
+      'https://u@a.example',
+      'https://a.example/path',
+      'https://a.example#',
+      'file:///etc',
+      A + '\n',
+    ]) {
+      const m = manifest()
+      m.accounts[0].origin = origin
+      expect(decodeMessage(encodeFrame(m)).is).toBe('malformed')
+    }
+    const bad = manifest()
+    bad.accounts[0].username = 'ana\nother'
+    expect(decodeMessage(encodeFrame(bad)).is).toBe('malformed')
+    const second = manifest()
+    second.accounts.push(second.accounts[0])
+    expect(decodeMessage(encodeFrame(second)).is).toBe('malformed')
+    const duplicate = manifest()
+    duplicate.accounts[0].identities[1].local = 'main'
+    expect(decodeMessage(encodeFrame(duplicate)).is).toBe('malformed')
+    duplicate.accounts[0].identities[1].local = 'main\nother'
+    expect(decodeMessage(encodeFrame(duplicate)).is).toBe('malformed')
   })
 
   test('unknown kinds and fields are ignored and a malformed known frame is not', () => {
-    const raw = (x: unknown) =>
-      new Uint8Array([0, ...new TextEncoder().encode(JSON.stringify(x))])
+    const raw = (x: unknown) => new Uint8Array([0, ...new TextEncoder().encode(JSON.stringify(x))])
     expect(decodeMessage(raw({ kind: 'later' })).is).toBe('unknown')
     expect(decodeMessage(raw({ kind: 'end', part: 'p', extra: 1 })).is).toBe('frame')
     expect(decodeMessage(raw({ kind: 'end', part: 7 })).is).toBe('malformed')
@@ -559,7 +585,11 @@ describe('progress', () => {
   test('totals count settled parts whole and moving parts by their bytes', () => {
     const time = new ManualTime()
     const a = { ...item('a', 'identity', A, 'ana', 'Ana', 100), state: 'done' as const }
-    const b = { ...item('b', 'identity', A, 'ana', 'Work', 300), state: 'moving' as const, done: 30 }
+    const b = {
+      ...item('b', 'identity', A, 'ana', 'Work', 300),
+      state: 'moving' as const,
+      done: 30,
+    }
     expect(totals([a, b], new Meter(time))).toEqual({ done: 130, total: 400, rate: 0, eta: null })
   })
 

@@ -91,8 +91,6 @@ export class Sender {
   private stopped = false
   private grants = new Map<string, { origin: string; username: string; id: string }>()
   private run = 0
-  // The accounts the new device signed in to with a grant of this move.
-  private signed = new Set<string>()
 
   constructor(
     private port: Port,
@@ -164,7 +162,8 @@ export class Sender {
   // A message from the new device.
   message(bytes: Uint8Array) {
     const m = decodeMessage(bytes)
-    if (m.is === 'malformed') return this.fail('The other device sent something this one cannot read')
+    if (m.is === 'malformed')
+      return this.fail('The other device sent something this one cannot read')
     if (m.is !== 'frame') return
     const f = m.frame
     switch (f.kind) {
@@ -173,9 +172,6 @@ export class Sender {
         return
       case 'result':
         this.waits.get(f.part)?.settle(f)
-        return
-      case 'approve':
-        void this.approve(f.part, f.ask)
         return
       case 'approved':
         return
@@ -197,19 +193,6 @@ export class Sender {
       case 'done':
         return
     }
-  }
-
-  // The new device signed in with this move's grant and asks for its encryption device to be
-  // approved. Only an account this move signed in is answered.
-  private async approve(part: string, ask: string) {
-    const a = this.manifest.accounts.find(x => accountPart(x.origin, x.username) === part)
-    const moved = this.find(part)?.state === 'done' && this.signed.has(part)
-    let state: Approval = 'skipped'
-    if (a && moved && !this.stopped)
-      state = await this.deps.approve(a.origin, a.username, ask).catch(() => 'skipped' as const)
-    if (this.stopped) return
-    if (state === 'approved') this.set(part, { note: ENCRYPTION_READY })
-    await this.say({ kind: 'approved', part, state }).catch(() => {})
   }
 
   // The other device started over: offer again, and send only what it has not applied.
@@ -366,7 +349,16 @@ export class Sender {
       const r = (await answered) as Extract<Frame, { kind: 'result' }>
       // A grant the new device did not sign in with is of no use: it is revoked now.
       this.grants.delete(part)
-      if (r.state === 'done') this.signed.add(part)
+      // An approval belongs to this exact account result. A later, unrelated
+      // request cannot ask the old device to approve another device.
+      if (r.state === 'done' && r.ask && !this.stopped) {
+        const state = await this.deps
+          .approve(a.origin, a.username, r.ask)
+          .catch(() => 'skipped' as const)
+        if (this.stopped) return
+        if (state === 'approved') this.set(part, { note: ENCRYPTION_READY })
+        await this.say({ kind: 'approved', part, state })
+      }
       if (r.state !== 'done')
         await this.deps.revoke(a.origin, a.username, granted.id).catch(() => {})
       this.settle(part, r.state, r.state === 'refused' ? SIGN_IN_YOURSELF : r.reason)

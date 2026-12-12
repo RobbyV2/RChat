@@ -28,7 +28,8 @@ class FakeRelay {
       seat.onopen?.({})
       const [a, b] = this.seats
       if (a?.readyState === 1 && b?.readyState === 1)
-        for (const s of [a, b]) s.onmessage?.({ data: JSON.stringify({ type: 'joined', slot: SLOT }) })
+        for (const s of [a, b])
+          s.onmessage?.({ data: JSON.stringify({ type: 'joined', slot: SLOT }) })
     })
     return seat
   }
@@ -40,7 +41,8 @@ class FakeRelay {
 
   left(at: 0 | 1) {
     const other = this.seats[at === 0 ? 1 : 0]
-    if (other?.readyState === 1) other.onmessage?.({ data: '{"type":"left"}' })
+    if (other?.readyState === 1)
+      queueMicrotask(() => other.onmessage?.({ data: '{"type":"left"}' }))
   }
 }
 
@@ -96,7 +98,8 @@ class FakeDirect {
         this.listeners.set(id, onPipe)
         return { close: () => void this.listeners.delete(id) }
       },
-      dial: async (_from, to) => {
+      dial: async (from, to) => {
+        if (!this.listeners.has(from)) throw new Error('not registered')
         this.dials += 1
         const answer = this.listeners.get(to)
         if (!answer || this.refuse) throw new Error('unreachable')
@@ -287,11 +290,12 @@ describe('the direct path', () => {
     void o.link.send(new Uint8Array([1]))
     await settle(time)
     direct.pipes[0][0].close()
-    void o.link.send(new Uint8Array([2]))
+    void o.link.send(new Uint8Array([1, 2]))
     await settle(time)
     expect([n.link.isDirect, o.link.isDirect]).toEqual([false, false])
     expect([n.link.phase, o.link.phase]).toEqual(['linked', 'linked'])
-    expect(n.messages).toEqual([new Uint8Array([1]), new Uint8Array([2])])
+    expect(n.messages).toEqual([new Uint8Array([1]), new Uint8Array([1, 2])])
+    expect(direct.listeners.size).toBe(0)
   })
 
   test('a device without signaling never offers or dials', async () => {

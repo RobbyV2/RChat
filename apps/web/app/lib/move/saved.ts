@@ -5,7 +5,7 @@ import { fromBase64Url, toBase64Url } from '../bytes'
 import type { StorageLike } from '../settings'
 import { arr, bool, int, obj, opt, parseJson, record, str, type Infer } from '../schema'
 import { Secret, TO_STORE } from '../secret'
-import { decodeMessage, encodeFrame, type Plan } from './frames'
+import { decodeMessage, encodeFrame, moveOrigin, type Plan } from './frames'
 import { Paired, isRefused, type Role } from './protocol'
 import type { Saved } from './receiver'
 
@@ -14,7 +14,7 @@ const KEY = 'rchat_move'
 const stored = obj({
   v: int({ min: 1, max: 1 }),
   old: bool,
-  origin: str({ max: 512 }),
+  origin: moveOrigin,
   slot: str({ max: 64 }),
   seat: str({ max: 64 }),
   expires: int({ min: 0 }),

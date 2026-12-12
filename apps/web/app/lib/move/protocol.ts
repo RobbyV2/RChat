@@ -3,6 +3,7 @@
 // digits (`Checked`), and only after this side's person confirms (`Confirmed`) and the other
 // side's confirmation checks is there a `Paired`. Sealed frames come only from a `Link` of a
 // `Paired`, so nothing is sealed before both people said the digits match.
+import { originOf } from '../client/book'
 import { fromBase64Url, toBase64Url } from '../bytes'
 import {
   roles,
@@ -61,12 +62,7 @@ export const parseQr = (text: string): Scanned | null => {
   const slot = parts.pop() ?? ''
   const origin = parts.join(':')
   if (!SLOT.test(slot) || !FP.test(fp)) return null
-  try {
-    const url = new URL(origin)
-    if (url.origin !== origin || !/^https?:$/.test(url.protocol)) return null
-  } catch {
-    return null
-  }
+  if (origin.length > 512 || originOf(origin) !== origin) return null
   return { origin, slot, fingerprint: fromBase64Url(fp) }
 }
 

@@ -1,6 +1,7 @@
 // A move as the dialog drives it: the code and pairing, then the offer, the plan and the
 // progress, on either device. One object per move; the dialog reads `view()` and calls the
 // actions.
+import { ask, sendTo } from '../asks'
 import { refusalOf } from '../api_errors'
 import type { Book } from '../client/book'
 import type { Time } from '../clock'
@@ -10,6 +11,7 @@ import type { Manifest, Plan } from './frames'
 import { MoveLink, type DirectTransport, type LinkEnd, type LinkPhase } from './link'
 import {
   buildManifest,
+  NOT_ALLOWED,
   conflicts,
   defaultPlan,
   type Choice,
@@ -134,13 +136,12 @@ export class MoveRun {
   private link: MoveLink | null = null
   private sender: Sender | null = null
   private receiver: Receiver | null = null
-  private offer: Offer | null = null
+  private qr: string | null = null
   private step: Step
   private failure: Failure | null = null
   private detail: string | null = null
   private origin: string
   private code: string | null = null
-  private slot: string | null = null
   private expires: number | null = null
   private limit: number | null = null
   private manifest: Manifest | null = null
@@ -181,7 +182,7 @@ export class MoveRun {
       detail: this.detail,
       origin: this.origin,
       code: this.code ? showCode(this.code) : null,
-      qr: this.offer && this.slot ? this.offer.qr(this.origin, this.slot) : null,
+      qr: this.step === 'code' ? this.qr : null,
       expires: this.expires,
       digits: this.link?.digits ?? null,
       reconnecting: linkPhase === 'reconnecting',
@@ -190,7 +191,8 @@ export class MoveRun {
       limit: this.limit,
       manifest: this.manifest,
       plan: this.plan,
-      conflicts: this.manifest && this.role === 'new' ? conflicts(this.manifest, this.deps.held) : [],
+      conflicts:
+        this.manifest && this.role === 'new' ? conflicts(this.manifest, this.deps.held) : [],
       items: flow ? flow.items.map(i => ({ ...i })) : [],
       totals: flow ? totals(flow.items, flow.meter) : null,
     }
@@ -203,19 +205,19 @@ export class MoveRun {
     this.failure = failure
     this.detail = detail
     this.step = 'failed'
+    this.decided?.(null)
+    this.decided = null
+    ;(this.sender ?? this.receiver)?.detach()
     this.link?.close()
     forgetMove(this.deps.store)
     this.changed()
   }
 
-  private open(seat: {
-    slot: string
-    seat: string
-    scanned?: Uint8Array | null
-    paired?: Paired
-  }) {
+  private open(
+    seat: { slot: string; seat: string; scanned?: Uint8Array | null; paired?: Paired },
+    offer?: Offer
+  ) {
     const conn = this.deps.site(this.origin)
-    this.slot = seat.slot
     this.link = new MoveLink(
       { role: this.role, origin: this.origin, ...seat },
       (slot, s) => conn.moveRelay(slot, s) as never,
@@ -225,7 +227,7 @@ export class MoveRun {
         message: bytes => (this.sender ?? this.receiver)?.message(bytes),
         restarted: () => (this.sender ?? this.receiver)?.restarted(),
       },
-      this.offer ?? undefined,
+      offer,
       this.deps.direct?.(this.origin) ?? null
     )
   }
@@ -311,12 +313,15 @@ export class MoveRun {
 
   // The new device: asks its site for a code and waits for the old device.
   async showCode() {
-    if (this.role !== 'new') return
+    if (this.ended || this.role !== 'new' || this.link) return
+    if (!this.deps.allowed(this.origin)) return this.fail('unavailable')
     const offer = Offer.create()
     if (isRefused(offer)) return this.fail('error')
     try {
-      const made = await this.deps.site(this.origin).api.moveSlot()
-      this.offer = offer
+      const made = await sendTo(this.deps.site(this.origin), ask.moveSlot())
+      if (this.ended) return
+      if (!this.deps.allowed(this.origin)) return this.fail('unavailable')
+      this.qr = offer.qr(this.origin, made.slot)
       this.code = made.code
       this.expires = made.expires_at * 1000
       saveSeat(this.deps.store, {
@@ -327,7 +332,7 @@ export class MoveRun {
         expires: this.expires,
         limit: null,
       })
-      this.open({ slot: made.slot, seat: made.seat })
+      this.open({ slot: made.slot, seat: made.seat }, offer)
       this.step = 'code'
       this.changed()
     } catch (e) {
@@ -337,16 +342,20 @@ export class MoveRun {
 
   // The old device: claims the code it scanned or the person typed.
   async join(by: { scanned: Scanned } | { code: string; origin: string }) {
-    if (this.role !== 'old') return
+    if (this.ended || this.role !== 'old' || this.step !== 'enter') return
     this.origin = 'scanned' in by ? by.scanned.origin : by.origin
+    if (!this.deps.allowed(this.origin)) return this.fail('unavailable')
     const code = 'code' in by ? normalizeCode(by.code) : null
     if ('code' in by && !code) return this.fail('no-code')
     this.step = 'connecting'
     this.changed()
     try {
-      const claim = await this.deps
-        .site(this.origin)
-        .api.moveClaim('scanned' in by ? { slot: by.scanned.slot } : { code: code as string })
+      const claim = await sendTo(
+        this.deps.site(this.origin),
+        ask.moveClaim('scanned' in by ? { slot: by.scanned.slot } : { code: code as string })
+      )
+      if (this.ended) return
+      if (!this.deps.allowed(this.origin)) return this.fail('unavailable')
       this.limit = claim.limit_bytes
       this.expires = claim.expires_at * 1000
       saveSeat(this.deps.store, {
@@ -369,8 +378,9 @@ export class MoveRun {
 
   // Picks up a move this tab was running before a reload. False when there is none.
   restore(): boolean {
+    if (this.ended || this.link) return false
     const saved = loadMove(this.deps.store, this.deps.time.now())
-    if (!saved || saved.role !== this.role || !saved.paired) {
+    if (!saved || saved.role !== this.role || !saved.paired || !this.deps.allowed(saved.origin)) {
       if (saved) forgetMove(this.deps.store)
       return false
     }
@@ -400,10 +410,20 @@ export class MoveRun {
     const id = toBase64Url(crypto.getRandomValues(new Uint8Array(12)))
     const sized = (origin: string, username: string, local: string) =>
       files?.get(`${origin}\n${username}\n${local}`) ?? 0
-    this.send(paired, buildManifest(this.deps.book(), chosen, id, sized, files !== null))
+    const book = this.deps.book()
+    const visible = {
+      ...book,
+      instances: book.instances.filter(site => this.deps.allowed(site.origin)),
+    }
+    this.send(paired, buildManifest(visible, chosen, id, sized, files !== null))
   }
 
   private send(paired: Paired, manifest: Manifest) {
+    if (
+      manifest.instances.some(site => !this.deps.allowed(site.origin)) ||
+      manifest.accounts.some(a => !this.deps.allowed(a.origin))
+    )
+      return this.fail('unavailable')
     this.manifest = manifest
     saveManifest(this.deps.store, toBase64Url(encodeFrame(manifest)))
     const deps: SenderDeps = {
@@ -435,7 +455,19 @@ export class MoveRun {
     this.step = 'moving'
     for (const site of this.manifest?.instances ?? [])
       if (site.guest && this.deps.allowed(site.origin)) this.deps.addGuestSite?.(site)
-    decided(this.plan)
+    decided(
+      this.plan.map(a =>
+        this.deps.allowed(a.origin)
+          ? a
+          : {
+              ...a,
+              signIn: false,
+              settings: false,
+              identities: [],
+              refused: NOT_ALLOWED,
+            }
+      )
+    )
     this.changed()
   }
 
@@ -458,6 +490,10 @@ export class MoveRun {
     this.decided = null
     await (this.sender ?? this.receiver)?.cancel('Cancelled')
     this.fail('cancelled')
+  }
+
+  replaceCode() {
+    if (this.step === 'code') this.fail('cancelled')
   }
 
   // The device cannot run the pairing (its crypto module did not load).

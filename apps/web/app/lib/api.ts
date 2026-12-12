@@ -816,8 +816,7 @@ export const endpoints = (c: ApiClient) => ({
   // A move to another device: the code a new device shows, the old device's claim of it, the
   // sign-in grant the old device asks its site for, and the new device's redemption.
   moveSlot: () => c.call(ops.create_move_slot, {}),
-  moveClaim: (by: { code: string } | { slot: string }) =>
-    c.call(ops.claim_move_slot, { body: by }),
+  moveClaim: (by: { code: string } | { slot: string }) => c.call(ops.claim_move_slot, { body: by }),
   moveGrant: (redeem_key: string, pairing: string) =>
     c.call(ops.create_move_grant, { body: { redeem_key, pairing } }),
   revokeMoveGrant: (id: string) => c.call(ops.revoke_move_grant, { path: { id } }),

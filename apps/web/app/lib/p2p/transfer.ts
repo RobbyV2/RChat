@@ -362,8 +362,7 @@ const filesKeyOf = (raw: Uint8Array, salt: Uint8Array) => {
 // Where the key of a transfer comes from: a passphrase the person types, stretched with `kdf`,
 // or 32 bytes two paired devices already share.
 export type KeySource =
-  | { from: 'passphrase'; pass: string; kdf: Kdf }
-  | { from: 'pairing'; raw: Uint8Array }
+  { from: 'passphrase'; pass: string; kdf: Kdf } | { from: 'pairing'; raw: Uint8Array }
 
 // The key for the files of the dump `id` under a pairing's bytes, with a fresh salt. The sender
 // makes it; the receiver makes the same from the files header (`pairingFilesKeyFor`).

@@ -1,8 +1,11 @@
 // The move's flows on this device's accounts: what the old device reads to send (grants from
 // each account's site, settings, P2P data) and what the new device does with what arrives
 // (signs in, applies settings, imports identities).
+import { ask, sendTo } from '../asks'
 import { refusalOf } from '../api_errors'
 import { client } from '../client/client'
+import { reserveIdentity, identityRecords } from '../client/identity_enrollment'
+import { keyId } from '../p2p/keys'
 import { accountAdmission } from '../client/book'
 import { allowsAccountOrigin } from '../client/hosted_policy'
 import { createSavedSession } from '../client/saved_session'
@@ -18,22 +21,10 @@ import type { Paired } from './protocol'
 import type { Applied, ReceiverDeps } from './receiver'
 import type { SenderDeps } from './sender'
 
-// The sessions a move opened itself, so each step of it meets the same one.
-const opened = new Map<string, AccountSession>()
-
-const sessionOf = (origin: string, username: string): AccountSession => {
-  const key = `${origin}\n${username}`
-  const live = switcherSession({ origin, username })
-  if (live) {
-    opened.delete(key)
-    return live
-  }
-  let made = opened.get(key)
-  if (!made) {
-    made = createSavedSession(origin, username)
-    opened.set(key, made)
-  }
-  return made
+const sessionOf = (origin: string, username: string) => {
+  const account = allowsAccountOrigin(origin) && switcherSession({ origin, username })
+  if (!account || !signedIn(account, username)) throw new Error('Not signed in here')
+  return account
 }
 
 const signedIn = (account: AccountSession, username: string) => {
@@ -52,27 +43,22 @@ const reasonText = (e: unknown) => {
 export const dumpKeyLabel = (origin: string, username: string, local: string) =>
   `dump\n${origin}\n${username}\n${local}`
 
-export const senderDeps = (
-  paired: Paired,
-  raw: (label: string) => Uint8Array
-): SenderDeps => ({
+export const senderDeps = (paired: Paired, raw: (label: string) => Uint8Array): SenderDeps => ({
   binding: (origin, username) => paired.grantBinding(origin, username),
   async grant(origin, username, binding) {
-    const account = sessionOf(origin, username)
-    if (!signedIn(account, username)) return { refused: 'Not signed in on the old device' }
     try {
-      const made = await account.api.moveGrant(binding.key, binding.pairing)
+      const account = sessionOf(origin, username)
+      const made = await sendTo(account, ask.moveGrant(binding.key, binding.pairing))
       return { id: made.id, grant: made.grant }
     } catch (e) {
       return { refused: reasonText(e) }
     }
   },
   async revoke(origin, username, id) {
-    await sessionOf(origin, username).api.revokeMoveGrant(id)
+    await sendTo(sessionOf(origin, username), ask.revokeMoveGrant(id))
   },
   async config(origin, username) {
     const account = sessionOf(origin, username)
-    if (!signedIn(account, username)) return null
     const include = new Set(SECTIONS.map(s => s.key))
     return encodeConfig(buildConfig(configSourceOf(account.store.getState()), include))
   },
@@ -80,7 +66,6 @@ export const senderDeps = (
     const q = parseApproveQr(ask)
     if (!q || q.username !== username) return 'mismatch'
     const account = sessionOf(origin, username)
-    if (!signedIn(account, username)) return 'skipped'
     const state = account.store.getState()
     // Only a device that is approved itself can approve another.
     if (state.e2ee.device?.state !== 'active') return 'skipped'
@@ -157,9 +142,9 @@ export const receiverDeps = (
   },
   async applyFiles(origin, username, local, head, stream, progress) {
     const account = sessionOf(origin, username)
-    const app = account.identities.get(landed.get(landedKey(origin, username, local)) ?? local)
-    if (!app || !signedIn(account, username))
-      return { state: 'skipped', reason: 'Not signed in here' }
+    const target = landed.get(landedKey(origin, username, local))
+    const app = target && account.identities.get(target)
+    if (!app) return { state: 'skipped', reason: 'Not signed in here' }
     const res = await app.p2pTransfer.takeFiles(
       stream,
       head,
@@ -168,21 +153,35 @@ export const receiverDeps = (
     )
     return res.complete ? done : { state: 'refused', reason: FILES_CUT }
   },
-  async signIn(origin, username, id, grant) {
+  async signIn(origin, username, id, grant, signal) {
     if (!allowsAccountOrigin(origin)) return { state: 'refused', reason: 'Not allowed here' }
-    const account = sessionOf(origin, username)
-    if (signedIn(account, username)) return { state: 'already' }
+    const live = switcherSession({ origin, username })
+    if (live && signedIn(live, username)) return { state: 'already' }
+    const account = live ?? createSavedSession(origin, username)
     try {
-      await account.store.getState().moveIn(username, grant, paired.redeem(origin, username, id))
+      await account.store
+        .getState()
+        .moveIn(username, grant, paired.redeem(origin, username, id), signal)
       return signedIn(account, username) ? done : { state: 'refused', reason: 'Sign in yourself' }
     } catch (e) {
       return { state: 'refused', reason: reasonText(e) }
+    } finally {
+      if (
+        !live &&
+        !account.store.getState().me &&
+        client.live().includes(account) &&
+        account !== client.shown() &&
+        account.credentialTarget === username
+      )
+        account.store.dispose()
     }
   },
   async applyConfig(origin, username, text) {
     const account = sessionOf(origin, username)
-    if (!signedIn(account, username)) return { state: 'skipped', reason: 'Not signed in here' }
+    const mark = account.lifetime.sessionMark()
     const read = await decodeConfig(text)
+    if (account.lifetime.sessionMark() !== mark || sessionOf(origin, username) !== account)
+      return { state: 'skipped', reason: 'The account changed' }
     if (!read.ok) return { state: 'refused', reason: read.error }
     const state = account.store.getState()
     // Whether this device shows notifications is this device's choice.
@@ -193,21 +192,45 @@ export const receiverDeps = (
     const error = await state.applyConfig(doc, keys, account.identities.get() ?? null)
     return error ? { state: 'refused', reason: error } : done
   },
-  async applyDump(origin, username, local, how: Exclude<How, 'skip'>, bytes) {
-    const account = sessionOf(origin, username)
-    if (!signedIn(account, username)) return { state: 'skipped', reason: 'Not signed in here' }
+  async applyDump(origin, username, local, how: Exclude<How, 'skip'>, bytes, offered) {
+    let reserved: Awaited<ReturnType<typeof reserveIdentity>> | undefined
     try {
-      const app =
-        how === 'add' ? account.identities.add() : (account.identities.get(local) ?? account.identities.add(local))
-      landed.set(landedKey(origin, username, local), app.localId)
+      const account = sessionOf(origin, username)
+      const records = identityRecords(client.readStoredBook(), origin, username) ?? []
+      const existing =
+        how === 'merge'
+          ? records.find(i => i.ik === offered.ik)
+          : how === 'add'
+            ? undefined
+            : records.find(i => i.local === local)
+      if (!existing && (how === 'merge' || how === 'replace'))
+        return { state: 'skipped', reason: 'The selected identity changed' }
+      if (!existing) reserved = await reserveIdentity(account, offered.name)
+      const app = reserved?.app ?? (existing && account.identities.get(existing.local))
+      if (!app) return { state: 'skipped', reason: 'That identity is not available' }
       const unlocked = await app.p2pTransfer.unlockDump(bytes)
-      if (unlocked.already) return { state: 'already' }
-      if (unlocked.kind === 'replace' && how !== 'replace')
+      if (
+        keyId(unlocked.dump.self.ik.pk) !== offered.ik ||
+        (reserved && !reserved.current()) ||
+        sessionOf(origin, username) !== account
+      )
+        return { state: 'refused', reason: 'The selected identity changed' }
+      if (
+        unlocked.kind === 'replace' &&
+        (how !== 'replace' || existing?.ik !== unlocked.destinationKey)
+      )
         return { state: 'skipped', reason: 'Another identity is here' }
-      const out = await app.p2pTransfer.apply(unlocked)
-      return out.ok ? done : { state: 'refused', reason: out.error }
+      if (!unlocked.already) {
+        const out = await app.p2pTransfer.apply(unlocked)
+        if (!out.ok) return { state: 'refused', reason: out.error }
+      }
+      reserved = undefined
+      landed.set(landedKey(origin, username, local), app.localId)
+      return unlocked.already ? { state: 'already' } : done
     } catch (e) {
       return { state: 'refused', reason: e instanceof Error ? e.message : 'The import failed' }
+    } finally {
+      await reserved?.cancel()
     }
   },
 })

@@ -9,6 +9,7 @@ import {
   type Frame,
   type How,
   type Manifest,
+  type ManifestIdentity,
   type Plan,
   type PartKind,
   type ResultState,
@@ -27,7 +28,13 @@ export interface Applied {
 
 export interface ReceiverDeps {
   // Signs this device in to the account with the old device's grant.
-  signIn(origin: string, username: string, id: string, grant: string): Promise<Applied>
+  signIn(
+    origin: string,
+    username: string,
+    id: string,
+    grant: string,
+    signal: AbortSignal
+  ): Promise<Applied>
   // Applies the account's settings from config text.
   applyConfig(origin: string, username: string, text: string): Promise<Applied>
   // Imports an identity's data the way the plan says.
@@ -36,7 +43,8 @@ export interface ReceiverDeps {
     username: string,
     local: string,
     how: Exclude<How, 'skip'>,
-    bytes: Uint8Array
+    bytes: Uint8Array,
+    offered: ManifestIdentity
   ): Promise<Applied>
   // The text this device's approval code would show for the account, once its encryption
   // device waits for approval; null when encryption is off, ready already, or nothing came.
@@ -63,13 +71,7 @@ export interface ReceiverStore {
 }
 
 export type ReceiverPhase =
-  | 'waiting'
-  | 'deciding'
-  | 'moving'
-  | 'paused'
-  | 'done'
-  | 'cancelled'
-  | 'failed'
+  'waiting' | 'deciding' | 'moving' | 'paused' | 'done' | 'cancelled' | 'failed'
 
 // The largest settings or identity part this device takes.
 export const PART_MAX = 512 * 1024 * 1024
@@ -105,6 +107,7 @@ export class Receiver {
   private incoming: Incoming | null = null
   private queue: Promise<void> = Promise.resolve()
   private stopped = false
+  private readonly abort = new AbortController()
   private queued = 0
   private asked = new Set<string>()
 
@@ -168,10 +171,15 @@ export class Receiver {
 
   // A message from the old device. Messages are handled one at a time, in order.
   message(bytes: Uint8Array) {
+    if (this.stopped) return
+    // Cancellation must interrupt a pending sign-in or a plan awaiting a decision.
+    const message = decodeMessage(bytes)
+    if (message.is === 'frame' && message.frame.kind === 'abort')
+      return this.stop('cancelled', message.frame.reason ?? null)
     this.queued += bytes.length
     if (this.queued > HOLD_ABOVE) this.port.hold?.(true)
     this.queue = this.queue
-      .then(() => this.handle(bytes))
+      .then(() => this.handle(message))
       .catch(e => this.fail(String(e)))
       .then(() => {
         this.queued -= bytes.length
@@ -195,10 +203,10 @@ export class Receiver {
     this.incoming = null
   }
 
-  private async handle(bytes: Uint8Array) {
+  private async handle(m: ReturnType<typeof decodeMessage>) {
     if (this.stopped) return
-    const m = decodeMessage(bytes)
-    if (m.is === 'malformed') return this.fail('The other device sent something this one cannot read')
+    if (m.is === 'malformed')
+      return this.fail('The other device sent something this one cannot read')
     if (m.is === 'unknown') return
     if (m.is === 'data') return this.data(m.bytes)
     const f = m.frame
@@ -209,7 +217,8 @@ export class Receiver {
         return this.account(f)
       case 'part':
         if (f.what === 'files') return this.filesStart(f)
-        if (f.size > PART_MAX) return this.fail('That is more than this device can take in one part')
+        if (f.size > PART_MAX)
+          return this.fail('That is more than this device can take in one part')
         this.incoming = {
           part: f.part,
           what: f.what,
@@ -226,7 +235,10 @@ export class Receiver {
         return this.end(f.part)
       case 'result':
         // The old device could not get a grant for this account.
-        this.set(f.part, { state: f.state === 'refused' ? 'refused' : 'skipped', reason: f.reason ?? null })
+        this.set(f.part, {
+          state: f.state === 'refused' ? 'refused' : 'skipped',
+          reason: f.reason ?? null,
+        })
         return
       case 'pause':
         if (this.phase === 'moving') this.phase = 'paused'
@@ -247,7 +259,6 @@ export class Receiver {
         if (this.asked.has(f.part))
           this.set(f.part, { note: f.state === 'approved' ? ENCRYPTION_READY : ENCRYPTION_WAITS })
         return
-      case 'approve':
       case 'plan':
         return
     }
@@ -277,34 +288,29 @@ export class Receiver {
     return this.plan?.accounts.find(a => a.origin === origin && a.username === username)
   }
 
-  private async finish(part: string, applied: Applied) {
+  private async finish(part: string, applied: Applied, ask?: string) {
+    if (this.stopped) return
     if (applied.state === 'done' || applied.state === 'already') {
       this.done.add(part)
       this.persist()
     }
     this.set(part, { state: applied.state, reason: applied.reason ?? null })
-    await this.say({ kind: 'result', part, state: applied.state, reason: applied.reason })
+    await this.say({ kind: 'result', part, state: applied.state, reason: applied.reason, ask })
   }
 
   private async account(f: Extract<Frame, { kind: 'account' }>) {
     const [tag, origin, username] = f.part.split('\n')
     const p = tag === 'account' && origin && username ? this.planned(origin, username) : undefined
-    if (!p || !p.signIn || p.refused)
+    if (!p || !p.signIn || p.refused || f.part !== accountPart(origin, username))
       return this.finish(f.part, { state: 'skipped', reason: 'Not asked for' })
     if (this.done.has(f.part)) return this.finish(f.part, { state: 'done' })
     this.set(f.part, { state: 'moving' })
-    const applied = await this.deps.signIn(origin, username, f.id, f.grant)
-    await this.finish(f.part, applied)
-    if (applied.state === 'done') void this.askApproval(f.part, origin, username)
-  }
-
-  // Asks the old device to approve this device's encryption device, so encrypted messages
-  // read here without a second step.
-  private async askApproval(part: string, origin: string, username: string) {
-    const ask = await this.deps.approval(origin, username).catch(() => null)
-    if (!ask || this.stopped) return
-    this.asked.add(part)
-    await this.say({ kind: 'approve', part, ask }).catch(() => {})
+    const applied = await this.deps.signIn(origin, username, f.id, f.grant, this.abort.signal)
+    if (this.stopped) return
+    const ask =
+      applied.state === 'done' ? await this.deps.approval(origin, username).catch(() => null) : null
+    if (ask) this.asked.add(f.part)
+    await this.finish(f.part, applied, ask ?? undefined)
   }
 
   private filesStart(f: Extract<Frame, { kind: 'part' }>) {
@@ -313,6 +319,7 @@ export class Receiver {
     const wanted =
       tag === 'files' &&
       !!local &&
+      f.part === filesPart(origin, username, local) &&
       !!f.head &&
       !!p &&
       (p.identities.find(x => x.local === local)?.how ?? 'skip') !== 'skip' &&
@@ -414,7 +421,8 @@ export class Receiver {
       !!p && !p.refused && (!p.signIn || this.done.has(accountPart(origin, username)))
     if (!signedIn) return this.finish(part, { state: 'skipped', reason: 'Not signed in here' })
     if (cur.what === 'config' && tag === 'config') {
-      if (!p.settings) return this.finish(part, { state: 'skipped', reason: 'Not asked for' })
+      if (!p.settings || part !== configPart(origin, username))
+        return this.finish(part, { state: 'skipped', reason: 'Not asked for' })
       return this.finish(
         part,
         await this.deps.applyConfig(origin, username, new TextDecoder().decode(whole))
@@ -422,8 +430,15 @@ export class Receiver {
     }
     if (cur.what === 'dump' && tag === 'dump' && local) {
       const how = p.identities.find(x => x.local === local)?.how ?? 'skip'
-      if (how === 'skip') return this.finish(part, { state: 'skipped', reason: 'Not asked for' })
-      return this.finish(part, await this.deps.applyDump(origin, username, local, how, whole))
+      const offered = this.manifest?.accounts
+        .find(a => a.origin === origin && a.username === username)
+        ?.identities.find(i => i.local === local)
+      if (!offered || how === 'skip' || part !== dumpPart(origin, username, local))
+        return this.finish(part, { state: 'skipped', reason: 'Not asked for' })
+      return this.finish(
+        part,
+        await this.deps.applyDump(origin, username, local, how, whole, offered)
+      )
     }
     // A part of a kind this build does not apply.
     return this.finish(part, { state: 'skipped' })
@@ -464,6 +479,7 @@ export class Receiver {
   private stop(phase: ReceiverPhase, error: string | null) {
     if (this.stopped) return
     this.stopped = true
+    this.abort.abort()
     this.phase = phase
     this.error = error
     this.drop()

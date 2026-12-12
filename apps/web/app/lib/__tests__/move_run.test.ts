@@ -21,12 +21,11 @@ class FakeSite {
   claimed = false
 
   conn(): InstanceConnection {
-    const site = this
     return {
       origin: ORIGIN,
       api: {
         moveSlot: async () => {
-          if (site.off)
+          if (this.off)
             throw new ApiError('Not found', 404, {
               error: 'Not found',
               reason: { kind: 'off_site', control: 'device_move' },
@@ -35,12 +34,12 @@ class FakeSite {
         },
         moveClaim: async (by: { code: string } | { slot: string }) => {
           const good = 'code' in by ? by.code === 'K7QM2XRD' : by.slot === SLOT
-          if (!good || site.claimed) throw new ApiError('Not found', 404, { error: 'Not found' })
-          site.claimed = true
+          if (!good || this.claimed) throw new ApiError('Not found', 404, { error: 'Not found' })
+          this.claimed = true
           return { slot: SLOT, seat: 'old-seat', expires_at: 2_000_000, limit_bytes: 1024 }
         },
       },
-      moveRelay: (_slot: string, seat: string) => site.open(seat === 'new-seat' ? 0 : 1),
+      moveRelay: (_slot: string, seat: string) => this.open(seat === 'new-seat' ? 0 : 1),
     } as unknown as InstanceConnection
   }
 
@@ -52,7 +51,8 @@ class FakeSite {
       seat.onopen?.({})
       const [a, b] = this.seats
       if (a?.readyState === 1 && b?.readyState === 1)
-        for (const s of [a, b]) s.onmessage?.({ data: JSON.stringify({ type: 'joined', slot: SLOT }) })
+        for (const s of [a, b])
+          s.onmessage?.({ data: JSON.stringify({ type: 'joined', slot: SLOT }) })
     })
     return seat
   }
@@ -186,6 +186,39 @@ describe('a move as the dialog drives it', () => {
       expect(o.view().items.map(i => i.state)).toEqual(['done', 'done'])
       expect(o.view().path).toBe('site')
     }
+  })
+
+  test('an offer leaves out hidden guest sites and consent rechecks site policy', async () => {
+    const time = new ManualTime()
+    const site = new FakeSite()
+    const calls: string[] = []
+    let allowed = true
+    const n = new MoveRun('new', ORIGIN, { ...deps(site, time, calls), allowed: () => allowed })
+    const o = new MoveRun('old', ORIGIN, {
+      ...deps(site, time, calls),
+      allowed: origin => origin === ORIGIN,
+      book: () => ({
+        ...book,
+        instances: [
+          ...book.instances,
+          { origin: 'https://other.example', id: 'b', name: 'Private', guest: true, accounts: [] },
+        ],
+      }),
+    })
+    await n.showCode()
+    await o.join({ code: 'k7qm 2xrd', origin: ORIGIN })
+    await settle(time)
+    n.matches()
+    o.matches()
+    await settle(time)
+    o.move(everything(book, () => true))
+    await settle(time)
+    expect(n.view().manifest?.instances.map(i => i.origin)).toEqual([ORIGIN])
+    allowed = false
+    n.accept()
+    await settle(time)
+    expect(calls).toEqual([])
+    expect(n.view().items[0].state).toBe('refused')
   })
 
   test('a site with moves off, a wrong code and differing numbers each say what happened', async () => {

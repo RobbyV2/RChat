@@ -43,7 +43,10 @@ export interface Book {
   instances: BookInstance[]
 }
 
-function originOf(raw: unknown) {
+export const validIdentityId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)
+
+export function originOf(raw: unknown) {
   if (typeof raw !== 'string') return null
   try {
     const url = new URL(raw)

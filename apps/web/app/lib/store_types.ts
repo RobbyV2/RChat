@@ -593,7 +593,7 @@ export interface RChatState extends E2eeActions {
   ssoExchange: (body: ExchangeRequest, current: () => boolean) => Promise<ExchangeResponse>
   login: (body: LoginRequest) => Promise<void>
   // Signs in with a grant from this account's session on another device.
-  moveIn: (username: string, grant: string, sig: string) => Promise<void>
+  moveIn: (username: string, grant: string, sig: string, signal: AbortSignal) => Promise<void>
   logout: () => void
   enterGuest: () => Promise<void>
   guestJoinServer: (name: string, password?: string, nav?: Nav) => Promise<void>

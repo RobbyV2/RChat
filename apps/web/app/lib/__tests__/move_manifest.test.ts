@@ -38,7 +38,11 @@ const book: Book = {
           avatar: null,
           connect: true,
           added: 1,
-          identities: [identity('main', 'ik1', 'Ana'), identity('second', null), identity('work', 'ik2')],
+          identities: [
+            identity('main', 'ik1', 'Ana'),
+            identity('second', null),
+            identity('work', 'ik2'),
+          ],
         },
       ],
     },
@@ -47,7 +51,9 @@ const book: Book = {
       id: 'b',
       name: 'B',
       guest: false,
-      accounts: [{ username: 'bo', display: null, avatar: null, connect: true, added: 2, identities: [] }],
+      accounts: [
+        { username: 'bo', display: null, avatar: null, connect: true, added: 2, identities: [] },
+      ],
     },
     { origin: 'https://g.example', id: 'g', name: 'G', guest: true, accounts: [] },
   ],
@@ -90,13 +96,21 @@ describe('the offer', () => {
   })
 
   test('an account that left the book since the choice is left out', () => {
-    const m = buildManifest(book, [{ origin: A, username: 'gone', settings: true, identities: [] }], 'm')
+    const m = buildManifest(
+      book,
+      [{ origin: A, username: 'gone', settings: true, identities: [] }],
+      'm'
+    )
     expect(m.accounts).toEqual([])
   })
 })
 
 describe('the plan', () => {
-  const m = buildManifest(book, everything(book, () => true), 'm1')
+  const m = buildManifest(
+    book,
+    everything(book, () => true),
+    'm1'
+  )
 
   test('a new device takes everything', () => {
     expect(defaultPlan(m, held())).toEqual([
@@ -146,7 +160,10 @@ describe('the plan', () => {
       conflict: true,
       room: true,
     })
-    const full = Array.from({ length: 8 }, (_, i) => ({ local: i === 0 ? 'main' : `i${i}`, ik: `k${i}` }))
+    const full = Array.from({ length: 8 }, (_, i) => ({
+      local: i === 0 ? 'main' : `i${i}`,
+      ik: `k${i}`,
+    }))
     expect(landing(full, { local: 'main', ik: 'ik1' })).toEqual({
       how: 'skip',
       conflict: true,

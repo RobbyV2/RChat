@@ -39,7 +39,9 @@ export interface DirectTransport {
 export const DIRECT_MS = 10_000
 // A message of the link itself, not of the move: older builds ignore the kind.
 const LINK_NOTE = 2
-const directNote = obj({ direct: str({ min: 8, max: 128 }) })
+const directNote = obj({
+  direct: str({ max: 36 }).refine(id => /^rcm-[0-9a-f]{32}$/.test(id), 'a move peer'),
+})
 const BUSY = 2 * 1024 * 1024
 
 const peerId = () => {
@@ -144,9 +146,10 @@ export class MoveLink implements Port {
     this.end = why
     this.checked?.free()
     this.checked = null
-    this.stopListening()
-    this.pipe?.close()
+    const pipe = this.pipe
     this.pipe = null
+    this.stopListening()
+    pipe?.close()
     this.channel?.close()
     this.relay.close()
     this.set('ended')
@@ -165,6 +168,10 @@ export class MoveLink implements Port {
     this.channel = new Channel(pair, wire, this.time, {
       message: bytes => this.note(bytes),
       linked: () => {
+        if (this.pipe) {
+          this.giveUp?.()
+          this.giveUp = null
+        }
         this.set('linked')
         this.offerDirect()
       },
@@ -223,31 +230,40 @@ export class MoveLink implements Port {
 
   // The old device dials the id; without a connection in time the move stays on the relay.
   private dialDirect(id: string) {
-    if (!this.direct || this.pipe || this.seat.role !== 'old') return
-    let late = false
-    const stop = this.time.after(DIRECT_MS, () => {
-      late = true
-    })
-    void this.direct.dial(peerId(), id).then(
-      pipe => {
-        stop()
-        if (late || this.phase === 'ended') return pipe.close()
+    if (!this.direct || this.offered || this.pipe || this.seat.role !== 'old') return
+    this.offered = true
+    const from = peerId()
+    const direct = this.direct
+    this.giveUp = this.time.after(DIRECT_MS, () => this.stopListening())
+    void direct
+      .listen(
+        from,
+        pipe => pipe.close(),
+        () => {}
+      )
+      .then(async listener => {
+        if (!this.giveUp || this.phase === 'ended') return listener.close()
+        this.listener = listener
+        const pipe = await direct.dial(from, id)
+        if (this.listener !== listener) return pipe.close()
         this.adoptPipe(pipe)
-      },
-      () => stop()
-    )
+      })
+      .catch(() => this.stopListening())
   }
 
   private adoptPipe(pipe: DirectPipe) {
     if (this.pipe || !this.channel || this.phase === 'ended') return pipe.close()
     this.pipe = pipe
-    this.stopListening()
+    // Destroying the signaling peer also closes its active data channels.
+    this.giveUp?.()
+    this.giveUp = this.time.after(DIRECT_MS, () => this.fallBack(pipe))
     let waiting = false
     const wire: Wire = {
       send: bytes => {
         try {
           pipe.send(bytes)
         } catch {
+          this.fallBack(pipe)
           return false
         }
         if (pipe.drain && !waiting) {
@@ -272,7 +288,8 @@ export class MoveLink implements Port {
     })
     pipe.onClose(() => this.fallBack(pipe))
     this.channel.rewire(wire)
-    this.channel.start()
+    // The dialer initiates once its receive handler is attached.
+    if (this.seat.role === 'old') this.channel.start()
     this.on.changed()
   }
 
@@ -280,6 +297,7 @@ export class MoveLink implements Port {
   private fallBack(pipe: DirectPipe | null = this.pipe) {
     if (!pipe || this.pipe !== pipe || !this.channel || !this.relayWire) return
     this.pipe = null
+    this.stopListening()
     pipe.close()
     this.channel.rewire(this.relayWire)
     if (this.phase === 'ended') return
@@ -319,7 +337,8 @@ export class MoveLink implements Port {
       }
       return this.channel.frame(bytes)
     }
-    if (bytes.length === MISMATCH.length && bytes[0] === MISMATCH[0]) return this.finish('mismatch')
+    if (bytes.length === MISMATCH.length && bytes.every((b, i) => b === MISMATCH[i]))
+      return this.finish('mismatch')
     const { origin, slot } = this.seat
     switch (frameKind(bytes)) {
       case 'hello': {
