@@ -2,6 +2,7 @@ import { inboxHookBody } from '../inbox/hook'
 import { parse } from 'tldts'
 import { Secret, TO_REQUEST } from '../secret'
 import { getBasePath } from '../basePath'
+import { engineUrl } from '../engines/address'
 import { time } from '../platform/time'
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
@@ -147,6 +148,23 @@ export const appAsset = (asset: AppAsset, signal?: AbortSignal) =>
     signal,
     method: 'GET',
     redirect: 'error',
+  })
+
+// An editor package is public, including when another account needs the same bytes.
+export const editorAsset = (
+  apiRoot: string,
+  id: string,
+  hash: string,
+  path: string,
+  signal: AbortSignal
+) =>
+  new PublicRequest(made, {
+    url: engineUrl(apiRoot, id, hash, path),
+    method: 'GET',
+    redirect: 'error',
+    hideReferrer: true,
+    timeoutMs: 60_000,
+    signal,
   })
 
 // A content-free nudge to the recipient's signed site. Cross-origin redirects cannot see the request.

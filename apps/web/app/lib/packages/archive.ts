@@ -1,3 +1,4 @@
+import { readStart } from '../api/read_start'
 import { invalidLine, Refused } from '../refusal'
 
 export interface ArchiveLimits {
@@ -29,28 +30,9 @@ export async function inflateBounded(
   format: 'deflate' | 'deflate-raw' = 'deflate-raw'
 ) {
   const stream = new Blob([bytes.slice()]).stream().pipeThrough(new DecompressionStream(format))
-  const reader = stream.getReader()
-  const parts: Uint8Array[] = []
-  let size = 0
-  try {
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      size += value.length
-      if (size > limit) return refuse('The file expands beyond its size limit.')
-      parts.push(value)
-    }
-  } finally {
-    await reader.cancel().catch(() => {})
-    reader.releaseLock()
-  }
-  const out = new Uint8Array(size)
-  let at = 0
-  for (const part of parts) {
-    out.set(part, at)
-    at += part.length
-  }
-  return out
+  const result = await readStart(stream, limit)
+  if (result.cut) return refuse('The file expands beyond its size limit.')
+  return result.bytes
 }
 
 interface Entry {

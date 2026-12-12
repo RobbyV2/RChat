@@ -38,7 +38,7 @@ export function checkFiles(
 export async function verifyManifest(
   bytes: Uint8Array,
   raw: Uint8Array,
-  kind: 'plugin' | 'repo' | 'app'
+  kind: 'plugin' | 'repo'
 ): Promise<PackageSigner> {
   const signed = readCanonical(raw, signature, 64 * 1024)
   const key = signed && bytesOf(signed.key, 32)
@@ -46,7 +46,7 @@ export async function verifyManifest(
   if (signed && key && sig) {
     try {
       await ready()
-      const body = kind === 'app' ? bytes : concat(utf8(`rchat-${kind}-sig-v1\n`), sha256(bytes))
+      const body = concat(utf8(`rchat-${kind}-sig-v1\n`), sha256(bytes))
       const publicKey = classical(key)
       if (keyOk(publicKey) && verify(publicKey, body, classical(sig)).ok)
         return Object.freeze({ key: signed.key, fingerprint: toHex(sha256(key)).slice(0, 16) })
