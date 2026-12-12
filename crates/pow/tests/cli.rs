@@ -1,10 +1,11 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+#[cfg(unix)]
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use rchat_pow::cli;
-use rchat_pow::{decode_nonces, encode_nonces, open, seal, seed_of, solve, target_for, verify};
+use rchat_pow::{decode_nonces, open, seal, seed_of, target_for, verify};
 use serde_json::{Value, json};
 
 const KEY: &[u8] = b"0123456789abcdef0123456789abcdef";
@@ -26,10 +27,16 @@ enum Mood {
     NotJson,
     TooMuchWork,
     Huge,
+    Redirect,
+    UnsafeToken,
+    WrongTarget,
 }
 
 fn answer(mood: Mood, seen: &Seen) -> (u16, String) {
     match (mood, seen.path.as_str()) {
+        (Mood::Redirect, _) => (307, String::new()),
+        (Mood::UnsafeToken, "/api/v1/pow/token") => (200,
+            json!({"token": "t1.1.e30.\\nsecret", "kind": "general", "level": 4096}).to_string()),
         (Mood::PowOff, _) => (404, json!({"error": "Not found"}).to_string()),
         (Mood::NotJson, _) => (200, "<html>Checking your browser</html>".to_string()),
         (Mood::Huge, _) => (
@@ -46,9 +53,12 @@ fn answer(mood: Mood, seen: &Seen) -> (u16, String) {
             let payload = json!({"v": 1, "alg": "s256", "cls": cls, "sub": "g:5e3c1d2a9f0b7c41a2b3",
                 "k": 4, "w": 4096, "iat": 1767225600, "exp": 1767225901, "r": "AAECAwQFBgcICQoLDA0ODw"});
             let challenge = seal(KEY, "c1", "1", payload.to_string().as_bytes());
-            let body = json!({"challenge": challenge, "alg": "s256", "k": 4,
+            let mut body = json!({"challenge": challenge, "alg": "s256", "k": 4,
                 "target": target_for(4, 4096).to_string(), "work": 4096, "expires_at": 1767225901,
                 "estimate": {"laptop_ms": 1, "phone_ms": 1, "slow_phone_ms": 2}});
+            if mood == Mood::WrongTarget {
+                body["target"] = json!("1");
+            }
             (200, body.to_string())
         }
         (Mood::Fine, "/api/v1/pow/token") => {
@@ -63,19 +73,19 @@ fn answer(mood: Mood, seen: &Seen) -> (u16, String) {
             match (cls, solved) {
                 (Some(cls), true) => (
                     200,
-                    json!({"token": format!("{TOKEN}{cls}"), "kind": cls, "expires_at": 1767268810,
+                    json!({"token": TOKEN, "kind": cls, "expires_at": 1767268810,
                         "budget": 30000, "renew_at": 1767260170, "level": 4096})
                     .to_string(),
                 ),
                 (_, _) => (
                     400,
-                    json!({"error": "Invalid or expired challenge"}).to_string(),
+                    json!({"error": "s3cret\u{1b}[31m"}).to_string(),
                 ),
             }
         }
         (_, "/api/v1/pow/token") => (
             400,
-            json!({"error": "Invalid or expired challenge"}).to_string(),
+            json!({"error": "s3cret\u{1b}[31m"}).to_string(),
         ),
         (_, _) => (404, json!({"error": "Not found"}).to_string()),
     }
@@ -112,11 +122,11 @@ fn serve(mut stream: TcpStream, mood: Mood, log: &Mutex<Vec<Seen>>) {
     let (status, text) = answer(mood, &seen);
     log.lock().unwrap().push(seen);
     let head = format!(
-        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        "HTTP/1.1 {status} X\r\nlocation: /leak\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
         text.len()
     );
     stream.write_all(head.as_bytes()).unwrap();
-    stream.write_all(text.as_bytes()).unwrap();
+    let _ = stream.write_all(text.as_bytes());
 }
 
 /// A stand-in instance on a loopback port: the two endpoints a script needs, as the API
@@ -141,392 +151,307 @@ fn args(list: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The command with an environment and a standard input of the test's making.
-fn run_in(list: &[&str], env: &[(&str, &str)], stdin: &str) -> Result<String, String> {
-    let var = |name: &str| {
-        let found = env.iter().find(|(n, _)| *n == name);
-        found.map(|(_, value)| value.to_string())
-    };
-    cli::run(args(list), &var, &mut stdin.as_bytes())
-}
-
-fn run(list: Vec<String>) -> Result<String, String> {
-    cli::run(list, &|_| None, &mut std::io::empty())
-}
-
-fn session_file(name: &str, text: &str) -> String {
-    let path = std::env::temp_dir().join(format!("rchat-pow-test-{}-{name}", std::process::id()));
-    std::fs::write(&path, text).unwrap();
-    path.to_string_lossy().into_owned()
+fn run(list: &[&str]) -> Result<String, String> {
+    cli::run(args(list), &|_| None, &mut std::io::empty())
 }
 
 #[test]
-fn token_solves_for_a_guest_and_prints_the_token() {
-    let (url, log) = instance(Mood::Fine);
-    assert_eq!(run(args(&["token", &url])), Ok(format!("{TOKEN}general")));
-    let log = log.lock().unwrap();
-    assert_eq!(log.len(), 2);
-    assert_eq!(log[0].path, "/api/v1/pow/challenge");
-    assert_eq!(log[0].body, json!({"class": "general", "algs": ["s256"]}));
-    assert_eq!(log[1].path, "/api/v1/pow/token");
-    assert_eq!(
-        log[1].body["challenge"].as_str().unwrap().split('.').next(),
-        Some("c1")
-    );
-    assert_eq!(log[1].body["nonces"].as_str().unwrap().len(), 64);
-    assert!(log[1].body["elapsed_ms"].is_u64());
-    assert!(log.iter().all(|s| s.auth.is_none() && s.client.is_none()));
-}
-
-#[test]
-fn the_session_comes_from_the_environment_a_file_or_standard_input() {
-    let bearer = |log: &Mutex<Vec<Seen>>| {
-        let log = log.lock().unwrap();
-        assert_eq!(log.len(), 2);
-        assert_eq!(log[0].path, "/api/v1/pow/challenge");
-        log.iter().map(|s| s.auth.clone()).collect::<Vec<_>>()
-    };
-    let sent = |token: &str| vec![Some(format!("Bearer {token}")); 2];
-    let (url, log) = instance(Mood::Fine);
-    let slash = format!("{url}/");
-    assert_eq!(
-        run_in(&["token", &slash], &[("RCHAT_SESSION", "s3cret")], ""),
-        Ok(format!("{TOKEN}general"))
-    );
-    assert_eq!(bearer(&log), sent("s3cret"));
-
-    let (url, log) = instance(Mood::Fine);
-    let file = session_file("file", "from-a-file\n");
-    assert_eq!(
-        run_in(&["token", &url, "--session-file", &file], &[], ""),
-        Ok(format!("{TOKEN}general"))
-    );
-    assert_eq!(bearer(&log), sent("from-a-file"));
-
-    let (url, log) = instance(Mood::Fine);
-    assert_eq!(
-        run_in(
-            &["token", &url, "--session-file", "-"],
-            &[],
-            "  from-stdin \r\n"
-        ),
-        Ok(format!("{TOKEN}general"))
-    );
-    assert_eq!(bearer(&log), sent("from-stdin"));
-
-    let (url, log) = instance(Mood::Fine);
-    run_in(
-        &["token", &url, "--session-file", &file],
-        &[("RCHAT_SESSION", "from-the-environment")],
-        "",
-    )
-    .unwrap();
-    assert_eq!(
-        bearer(&log),
-        sent("from-a-file"),
-        "the file is the more explicit of the two"
-    );
-    std::fs::remove_file(&file).unwrap();
-
-    let (url, log) = instance(Mood::Fine);
-    run_in(&["token", &url], &[("RCHAT_SESSION", "")], "").unwrap();
-    assert_eq!(
-        bearer(&log),
-        vec![None, None],
-        "an empty variable is no session"
-    );
-}
-
-#[test]
-fn the_session_is_never_taken_as_an_argument() {
-    let (url, log) = instance(Mood::Fine);
+fn a_session_argument_or_an_ambiguous_input_is_refused_without_echo() {
     for list in [
-        &["token", url.as_str(), "--session", "s3cret"][..],
-        &["token", "--session=s3cret", url.as_str()],
-        &["token", url.as_str(), "--session"],
+        &["token", "https://a.example", "--session", "s3cret"][..],
+        &["token", "--session=s3cret", "https://a.example"],
+        &[
+            "token",
+            "https://a.example",
+            "--session",
+            "--class",
+            "s3cret",
+        ],
+        &[
+            "token",
+            "https://a.example",
+            "--session-stdin",
+            "--session-file",
+            "s3cret",
+        ],
+        &[
+            "token",
+            "https://a.example",
+            "--out",
+            "s3cret",
+            "--show-secret",
+        ],
+        &["token", "http://s3cret@127.0.0.1"],
+        &["token", "http://localhost/s3cret"],
+        &["token", "http://example.org"],
+        &["token", "https://a.example", "--username", "s3cret"],
     ] {
-        let e = run_in(list, &[], "").unwrap_err();
-        assert!(
-            e.contains("RCHAT_SESSION") && e.contains("--session-file"),
-            "{e}"
-        );
-        assert!(e.contains("never taken on the command line"), "{e}");
-        assert!(!e.contains("s3cret"), "{e}");
+        let error = run(list).unwrap_err();
+        assert!(!error.contains("s3cret"));
     }
-    assert!(log.lock().unwrap().is_empty(), "nothing was sent");
-    let help = run_in(&["token", "--help"], &[], "").unwrap();
-    assert!(
-        help.contains("--session-file") && help.contains("RCHAT_SESSION"),
-        "{help}"
-    );
-    assert!(
-        !help.contains("--session <") && !help.contains("--session "),
-        "{help}"
-    );
+    let help = run(&["token", "--help"]).unwrap();
+    assert!(help.contains("--session-file") && help.contains("--session-stdin"));
+    assert!(!help.contains("RCHAT_SESSION"));
 }
 
-#[test]
-fn no_secret_is_printed() {
-    let secret = "s3cret-s3ss10n";
-    let env = [("RCHAT_SESSION", secret)];
-    for mood in [
-        Mood::RefusesSolutions,
-        Mood::PowOff,
-        Mood::NotJson,
-        Mood::TooMuchWork,
-        Mood::Huge,
-    ] {
-        let (url, _) = instance(mood);
-        let e = run_in(&["token", &url], &env, "").unwrap_err();
-        assert!(!e.contains(secret), "{e}");
-    }
-    let e = run_in(&["token", "http://127.0.0.1:1"], &env, "").unwrap_err();
-    assert!(!e.contains(secret), "{e}");
-    let (url, log) = instance(Mood::Fine);
-    for odd in [
-        "two words",
-        "line\nbreak",
-        "tab\tbed",
-        "caf\u{e9}",
-        "nul\u{0}",
-    ] {
-        let e = run_in(&["token", &url, "--session-file", "-"], &[], odd).unwrap_err();
-        assert_eq!(e, "error: the session token has a character no token has");
-        let e = run_in(&["token", &url], &[("RCHAT_SESSION", odd)], "").unwrap_err();
-        assert_eq!(e, "error: the session token has a character no token has");
-    }
-    let long = "a".repeat(4097);
-    let e = run_in(&["token", &url, "--session-file", "-"], &[], &long).unwrap_err();
-    assert_eq!(e, "error: the session token is over 4096 bytes");
-    let e = run_in(&["token", &url, "--session-file", "-"], &[], " \n").unwrap_err();
-    assert_eq!(e, "error: the session file is empty");
-    let missing = std::env::temp_dir().join("rchat-pow-test-no-such-file");
-    let missing = missing.to_string_lossy();
-    let e = run_in(&["token", &url, "--session-file", &missing], &[], "").unwrap_err();
-    assert!(
-        e.starts_with(&format!("error: can't read the session file {missing}: ")),
-        "{e}"
-    );
-    assert!(log.lock().unwrap().is_empty(), "nothing was sent");
-}
+#[cfg(unix)]
+mod requests {
+    use super::*;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
-#[test]
-fn work_past_2_to_the_32_and_answers_past_1_mib_are_refused() {
-    let (url, log) = instance(Mood::TooMuchWork);
-    assert_eq!(
-        run(args(&["token", &url])),
-        Err("POST /api/v1/pow/challenge asks for too much work: more than 2^32 tries".to_string())
-    );
-    assert_eq!(
-        log.lock().unwrap().len(),
-        1,
-        "the solution was never started or sent"
-    );
-    for (k, target) in [
-        ("4", "1"),
-        ("16", "68719476735"),
-        ("1", "0"),
-        ("64", "274877906943"),
-    ] {
+    struct Home(tempfile::TempDir);
+
+    impl Home {
+        fn new() -> Self {
+            Self(
+                tempfile::Builder::new()
+                    .permissions(std::fs::Permissions::from_mode(0o700))
+                    .tempdir()
+                    .unwrap(),
+            )
+        }
+
+        fn run(&self, list: &[&str], stdin: &str) -> Result<String, String> {
+            let var = |name: &str| match name {
+                "XDG_DATA_HOME" => Some(self.0.path().to_str().unwrap().to_owned()),
+                "RCHAT_SESSION" => Some("never-read".to_owned()),
+                _ => None,
+            };
+            cli::run(args(list), &var, &mut stdin.as_bytes())
+        }
+    }
+
+    #[test]
+    fn the_same_id_reaches_both_endpoints_and_only_its_origin() {
+        let home = Home::new();
+        let (url, log) = instance(Mood::Fine);
+        let id = home.run(&["client-id", &url], "").unwrap();
+        assert!(rchat_pow::client_id_ok(&id));
         assert_eq!(
-            run(args(&["solve", "c1.1.e30.AAAA", k, target])),
-            Err("error: too much work: more than 2^32 tries".to_string()),
-            "{k} {target}"
+            home.run(&["client-id", &format!("{url}/")], "").unwrap(),
+            id
+        );
+        assert_ne!(
+            home.run(&["client-id", "http://127.0.0.1:1"], "").unwrap(),
+            id
+        );
+        let hidden = home.run(&["token", &url], "").unwrap();
+        assert!(!hidden.contains(TOKEN));
+        assert_eq!(
+            home.run(&["token", &url, "--show-secret"], "").unwrap(),
+            TOKEN
+        );
+        let log = log.lock().unwrap();
+        assert_eq!(log.len(), 4);
+        assert!(
+            log.iter()
+                .all(|s| s.auth.is_none() && s.client.as_ref() == Some(&id))
+        );
+        assert_eq!(log[0].body, json!({"class": "general", "algs": ["s256"]}));
+        assert_eq!(log[1].body["nonces"].as_str().unwrap().len(), 64);
+        assert!(log[1].body["elapsed_ms"].is_u64());
+        let dir = home.0.path().join("rchat-pow");
+        assert_eq!(dir.metadata().unwrap().mode() & 0o777, 0o700);
+        for file in dir.read_dir().unwrap() {
+            assert_eq!(file.unwrap().metadata().unwrap().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn a_session_stays_on_the_requested_instance_and_output_is_exclusive() {
+        let home = Home::new();
+        let (url, log) = instance(Mood::Fine);
+        let input = home.0.path().join("session");
+        let alias = home.0.path().join("alias");
+        let output = home.0.path().join("token");
+        let path = input.to_str().unwrap();
+        let out = output.to_str().unwrap();
+        std::fs::write(&input, "from-file\n").unwrap();
+        std::fs::set_permissions(&input, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(
+            home.run(&["token", &url, "--session-file", path], "")
+                .is_err()
+        );
+        std::fs::set_permissions(&input, std::fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&input, &alias).unwrap();
+        assert!(
+            home.run(
+                &["token", &url, "--session-file", alias.to_str().unwrap()],
+                ""
+            )
+            .is_err()
+        );
+        assert!(log.lock().unwrap().is_empty());
+        let reply = home
+            .run(&["token", &url, "--session-file", path, "--out", out], "")
+            .unwrap();
+        assert!(!reply.contains(TOKEN));
+        assert_eq!(
+            std::fs::read_to_string(&output).unwrap(),
+            format!("{TOKEN}\n")
+        );
+        assert_eq!(output.metadata().unwrap().mode() & 0o777, 0o600);
+        assert!(
+            log.lock()
+                .unwrap()
+                .iter()
+                .all(|s| s.auth.as_deref() == Some("Bearer from-file"))
+        );
+        assert!(home.run(&["token", &url, "--out", path], "").is_err());
+        assert_eq!(std::fs::read_to_string(input).unwrap(), "from-file\n");
+    }
+
+    #[test]
+    fn pipe_accepts_one_line_and_rejects_truncation() {
+        let home = Home::new();
+        let (url, log) = instance(Mood::Fine);
+        let args = ["token", &url, "--session-stdin"];
+        for value in [
+            "",
+            " \n",
+            "two words",
+            "nul\0",
+            "caf\u{e9}",
+            "a\n\n",
+            "a\r",
+            &"a".repeat(4097),
+        ] {
+            assert!(home.run(&args, value).is_err());
+        }
+        assert!(log.lock().unwrap().is_empty());
+        home.run(&args, "from-pipe\r\n").unwrap();
+        assert!(
+            log.lock()
+                .unwrap()
+                .iter()
+                .all(|s| s.auth.as_deref() == Some("Bearer from-pipe"))
         );
     }
-    let (url, _) = instance(Mood::Huge);
-    assert_eq!(
-        run(args(&["token", &url])),
-        Err("POST /api/v1/pow/challenge answered with more than 1 MiB".to_string())
-    );
-}
 
-#[test]
-fn a_sign_in_token_names_its_class_and_username() {
-    let (url, log) = instance(Mood::Fine);
-    assert_eq!(
-        run(args(&[
+    #[test]
+    fn signin_names_the_user_without_a_bearer() {
+        let home = Home::new();
+        let (url, log) = instance(Mood::Fine);
+        let args = [
             "token",
             &url,
             "--class",
             "signin",
             "--username",
-            "Alice"
-        ])),
-        Ok(format!("{TOKEN}signin"))
-    );
-    assert_eq!(
-        log.lock().unwrap()[0].body,
-        json!({"class": "signin", "algs": ["s256"], "username": "Alice"})
-    );
-    let (url, log) = instance(Mood::Fine);
-    run(args(&[
-        "token",
-        &url,
-        "--class",
-        "signin",
-        "--threads",
-        "1",
-    ]))
-    .unwrap();
-    assert_eq!(
-        log.lock().unwrap()[0].body,
-        json!({"class": "signin", "algs": ["s256"]})
-    );
-}
-
-#[test]
-fn refusals_carry_the_instances_words() {
-    let (url, _) = instance(Mood::RefusesSolutions);
-    assert_eq!(
-        run(args(&["token", &url])),
-        Err("POST /api/v1/pow/token answered 400: Invalid or expired challenge".to_string())
-    );
-    let (url, log) = instance(Mood::PowOff);
-    assert_eq!(
-        run(args(&["token", &url])),
-        Err("POST /api/v1/pow/challenge answered 404: Not found".to_string())
-    );
-    assert_eq!(log.lock().unwrap().len(), 1);
-    let (url, _) = instance(Mood::NotJson);
-    let e = run(args(&["token", &url])).unwrap_err();
-    assert!(
-        e.starts_with("POST /api/v1/pow/challenge answered 200 without JSON"),
-        "{e}"
-    );
-    let e = run(args(&["token", "http://127.0.0.1:1"])).unwrap_err();
-    assert!(e.starts_with("POST /api/v1/pow/challenge failed"), "{e}");
-}
-
-#[test]
-fn solve_prints_winning_nonces() {
-    let v: Value = serde_json::from_str(include_str!("vectors.json")).unwrap();
-    let (challenge, target) = (
-        v["challenge"].as_str().unwrap(),
-        v["target"].as_str().unwrap(),
-    );
-    assert_eq!(
-        run(args(&["solve", challenge, "4", target, "--threads", "1"])).as_deref(),
-        Ok(v["nonces_wire"].as_str().unwrap())
-    );
-    let wire = run(args(&["solve", challenge, "4", target])).unwrap();
-    let nonces = decode_nonces(&wire, 4).unwrap();
-    assert!(verify(
-        &seed_of(challenge),
-        4,
-        target.parse().unwrap(),
-        &nonces
-    ));
-    assert_eq!(
-        run(args(&["solve", "c1.1.x.y", "0", "1"])).as_deref(),
-        Ok("")
-    );
-    let (nonces, _) = solve(&seed_of("c1.1.x.y"), 2, u64::MAX);
-    assert_eq!(
-        run(args(&[
-            "solve",
-            "c1.1.x.y",
-            "2",
-            &u64::MAX.to_string(),
-            "--threads",
-            "1"
-        ])),
-        Ok(encode_nonces(&nonces))
-    );
-}
-
-#[test]
-fn bad_arguments_are_refused_with_the_usage() {
-    for bad in [
-        &[][..],
-        &["token"],
-        &["mine", "x"],
-        &["token", "http://127.0.0.1:1", "--class", "page"],
-        &["token", "http://127.0.0.1:1", "--username", "alice"],
-        &["solve", "c1.1.x.y", "4"],
-        &["solve", "c1.1.x.y", "65", "1"],
-        &["solve", "c1.1.x.y", "4", "many"],
-        &["solve", "c1.1.x.y", "4", "1", "--threads", "0"],
-    ] {
-        let e = run(args(bad)).unwrap_err();
-        assert!(
-            e.contains("Usage") || e.contains("usage") || e.contains("error:"),
-            "{bad:?}: {e}"
+            "Alice",
+            "--show-secret",
+        ];
+        assert_eq!(home.run(&args, "").unwrap(), TOKEN);
+        assert_eq!(
+            log.lock().unwrap()[0].body,
+            json!({"class": "signin", "algs": ["s256"], "username": "Alice"})
         );
+    }
+
+    #[test]
+    fn the_client_ignores_redirects_and_never_echoes_server_text() {
+        let home = Home::new();
+        for mood in [
+            Mood::Redirect,
+            Mood::PowOff,
+            Mood::TooMuchWork,
+            Mood::NotJson,
+            Mood::Huge,
+            Mood::WrongTarget,
+            Mood::RefusesSolutions,
+            Mood::UnsafeToken,
+        ] {
+            let (url, log) = instance(mood);
+            let error = home
+                .run(
+                    &["token", &url, "--session-stdin", "--show-secret"],
+                    "s3cret",
+                )
+                .unwrap_err();
+            assert!(!error.contains("s3cret") && !error.contains('\x1b'));
+            let expected = if matches!(mood, Mood::RefusesSolutions | Mood::UnsafeToken) {
+                2
+            } else {
+                1
+            };
+            assert_eq!(log.lock().unwrap().len(), expected);
+        }
+    }
+
+    #[test]
+    fn binary_ignores_environment_tokens_and_reads_a_pipe() {
+        let home = Home::new();
+        let (url, log) = instance(Mood::Fine);
+        let command = || {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_rchat-pow"));
+            cmd.args(["token", &url])
+                .env("RCHAT_SESSION", "s3cret")
+                .env("XDG_DATA_HOME", home.0.path());
+            cmd
+        };
+        let output = command().output().unwrap();
+        assert!(output.status.success());
+        assert!(!String::from_utf8(output.stdout).unwrap().contains(TOKEN));
+        assert!(log.lock().unwrap().iter().all(|s| s.auth.is_none()));
+        let mut child = command()
+            .args(["--session-stdin", "--show-secret"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"piped-in\n")
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!("{TOKEN}\n")
+        );
+        assert_eq!(
+            log.lock().unwrap()[2].auth.as_deref(),
+            Some("Bearer piped-in")
+        );
+        let output = command().args(["--session", "s3cret"]).output().unwrap();
+        assert!(!output.status.success() && output.stdout.is_empty());
+        assert!(!String::from_utf8(output.stderr).unwrap().contains("s3cret"));
     }
 }
 
 #[test]
-fn the_binary_prints_the_token_and_exits_with_the_outcome() {
-    let (url, log) = instance(Mood::Fine);
-    let out = Command::new(env!("CARGO_BIN_EXE_rchat-pow"))
-        .args(["token", &url])
-        .env("RCHAT_SESSION", "s3cret")
-        .output()
-        .unwrap();
-    assert!(out.status.success());
+fn solve_prints_winners_and_refuses_excess_work() {
+    let v: Value = serde_json::from_str(include_str!("vectors.json")).unwrap();
+    let challenge = v["challenge"].as_str().unwrap();
+    let target = v["target"].as_str().unwrap();
     assert_eq!(
-        String::from_utf8(out.stdout).unwrap(),
-        format!("{TOKEN}general\n")
+        run(&["solve", challenge, "4", target, "--threads", "1"]).unwrap(),
+        v["nonces_wire"].as_str().unwrap()
     );
-    assert!(out.stderr.is_empty());
-    assert_eq!(
-        log.lock().unwrap()[1].auth.as_deref(),
-        Some("Bearer s3cret")
-    );
-
-    let (url, log) = instance(Mood::Fine);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rchat-pow"))
-        .args(["token", &url, "--session-file", "-"])
-        .env_remove("RCHAT_SESSION")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"piped-in\n")
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success());
-    assert_eq!(
-        log.lock().unwrap()[0].auth.as_deref(),
-        Some("Bearer piped-in")
-    );
-
-    let (url, _) = instance(Mood::PowOff);
-    let out = Command::new(env!("CARGO_BIN_EXE_rchat-pow"))
-        .args(["token", &url, "--session", "s3cret"])
-        .env_remove("RCHAT_SESSION")
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    assert!(out.stdout.is_empty());
-    let said = String::from_utf8(out.stderr).unwrap();
-    assert!(
-        said.contains("never taken on the command line") && !said.contains("s3cret"),
-        "{said}"
-    );
-
-    let out = Command::new(env!("CARGO_BIN_EXE_rchat-pow"))
-        .args(["token", &url])
-        .env_remove("RCHAT_SESSION")
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    assert!(out.stdout.is_empty());
-    assert_eq!(
-        String::from_utf8(out.stderr).unwrap(),
-        "POST /api/v1/pow/challenge answered 404: Not found\n"
-    );
+    let wire = run(&["solve", challenge, "4", target]).unwrap();
+    assert!(verify(
+        &seed_of(challenge),
+        4,
+        target.parse().unwrap(),
+        &decode_nonces(&wire, 4).unwrap()
+    ));
+    for (k, target) in [
+        ("4", "1"),
+        ("16", "68719476735"),
+        ("1", "0"),
+        ("64", "274877906943"),
+        ("0", "1"),
+        ("65", "1"),
+        ("4", "many"),
+    ] {
+        assert!(run(&["solve", "c1.1.e30.AAAA", k, target]).is_err());
+    }
 }
 
 #[test]
-fn generated_command_lines_never_panic_and_answer_the_same_in_every_build() {
-    use sha2::{Digest, Sha256};
+fn generated_command_lines_never_echo_secrets() {
     let words = [
         "solve",
         "token",
@@ -563,43 +488,13 @@ fn generated_command_lines_never_panic_and_answer_the_same_in_every_build() {
         state ^= state << 17;
         (state.wrapping_mul(0x2545_f491_4f6c_dd1d) % n as u64) as usize
     };
-    let mut seen = Sha256::new();
     for _ in 0..3000 {
-        let list: Vec<&str> = match below(3) {
-            0 => {
-                let k = ["0", "1", "2", "64", "65", "-1", ""][below(7)];
-                let target = [
-                    "18446744073709551615",
-                    "18446744073709551616",
-                    "0",
-                    "1",
-                    "65",
-                    "-1",
-                ][below(6)];
-                let mut list = vec!["solve", "c1.1.x.y", k, target];
-                if below(3) == 0 {
-                    list.extend(["--threads", ["0", "1", "2", "x"][below(4)]]);
-                }
-                list
-            }
-            _ => (0..below(7)).map(|_| words[below(words.len())]).collect(),
-        };
-        let answer = run_in(&list, &[], "tok\n");
-        if let Ok(line) = &answer {
-            assert!(line.is_ascii(), "{list:?}: {line}");
-        }
-        let said = match &answer {
-            Ok(line) if list.first() == Some(&"solve") => format!("solved {}", line.len()),
-            Ok(line) => format!("ok {line}"),
-            Err(e) if e.contains("failed: ") => "the request could not be made".to_string(),
-            Err(e) => format!("no {e}"),
-        };
-        seen.update((said.len() as u64).to_le_bytes());
-        seen.update(said);
+        let mut list: Vec<_> = (0..below(7)).map(|_| words[below(words.len())]).collect();
+        let reply = run(&list).unwrap_or_else(|e| e);
+        assert!(reply.is_ascii());
+        let pos = below(list.len() + 1);
+        list.insert(pos, "--session=hidden");
+        let err = run(&list).unwrap_err();
+        assert!(err.contains("--session-stdin") && !err.contains("hidden"));
     }
-    let digest: String = seen.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    assert_eq!(
-        digest,
-        "fd56520b3c28f5a36eed54511e1a7b1b76ec1e570488e92e729c4959e761866f"
-    );
 }

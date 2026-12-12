@@ -6934,14 +6934,19 @@ version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "clap",
+ "getrandom 0.4.3",
  "hmac 0.13.0",
+ "rchat-netguard",
  "rchat-pow",
  "regex",
  "reqwest 0.13.5",
+ "rustix",
  "serde",
  "serde_json",
  "serde_norway",
  "sha2 0.11.1",
+ "tempfile",
+ "zeroize",
 ]
 
 [[package]]

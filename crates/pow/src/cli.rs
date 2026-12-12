@@ -1,23 +1,32 @@
-//! The `rchat-pow` command for scripts: gets a trust token from an instance, or solves a
-//! challenge.
+//! Script interface to the challenge and token endpoints.
 
-use std::fs::File;
+mod files;
+
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use clap::error::ErrorKind;
 use clap::{Parser, Subcommand, ValueEnum};
+use rchat_netguard::client::Origin;
+use reqwest::blocking::Client;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use zeroize::Zeroizing;
 
-use crate::{K_MAX, encode_nonces, seed_of, solve_parallel, work_of};
+use crate::{
+    K_MAX, SEALED_MAX, TRIES_MAX, client_id_ok, encode_nonces, kid_of, seed_of, solve_parallel,
+    target_for,
+};
 
-/// The most tries one solve may take, whatever an instance asks.
-const WORK_MAX: f64 = 4_294_967_296.0;
-const ANSWER_MAX: u64 = 1024 * 1024;
+const ANSWER_MAX: u64 = 64 * 1024;
 const SESSION_MAX: usize = 4096;
-const SESSION_ENV: &str = "RCHAT_SESSION";
-const SESSION_ARG: &str = "error: the session token is never taken on the command line, where other users and the shell history can read it. Put it in the RCHAT_SESSION environment variable, or in a file and pass --session-file <path> (- reads standard input)";
+const SESSION_ARG: &str = "error: the session token is never taken on the command line. Use --session-stdin or --session-file.";
+const BAD_SESSION: &str = "error: provide a single session token of at most 4096 bytes";
+const INVALID: &str = "error: invalid challenge";
+const INVALID_URL: &str = "error: choose an HTTPS instance or a loopback address";
 
 #[derive(Parser)]
 #[command(name = "rchat-pow", about = "Solve an instance's proof of work")]
@@ -28,39 +37,43 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Ask an instance for a challenge, solve it and print the trust token it gives.
-    /// Send the token as X-Trust-Token.
+    /// Get an X-Trust-Token. Guests and sign-ins must also send X-Trust-Client.
     Token {
         /// The instance, for example https://chat.example.com
         url: String,
-        /// A file holding the session token of an account; - reads standard input. Without it
-        /// the RCHAT_SESSION environment variable is read, and without both the token is a
-        /// guest's.
+        /// Read the account session from an owner-only regular file.
+        #[arg(long, conflicts_with = "session_stdin")]
+        session_file: Option<PathBuf>,
+        /// Read the account session from a pipe.
         #[arg(long)]
-        session_file: Option<String>,
-        #[arg(long, hide = true, num_args = 0..=1)]
-        session: Option<Option<String>>,
-        /// The kind of token.
+        session_stdin: bool,
+        /// Print the token to standard output.
+        #[arg(long, conflicts_with = "out")]
+        show_secret: bool,
+        /// Write the token to a new owner-only file.
+        #[arg(long)]
+        out: Option<PathBuf>,
         #[arg(long, value_enum, default_value_t = Class::General)]
         class: Class,
         /// The username a sign-in token is for.
         #[arg(long)]
         username: Option<String>,
         /// Threads to solve on. All cores but one when absent.
-        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=256))]
         threads: Option<u32>,
+        /// Permit work estimated over 30 seconds on one slow core.
+        #[arg(long)]
+        allow_long: bool,
     },
+    /// Print this installation's X-Trust-Client for one instance, without contacting it.
+    ClientId { url: String },
     /// Solve a challenge and print the nonces as POST /pow/token takes them.
     Solve {
-        /// The sealed challenge string, as the instance sent it.
         challenge: String,
-        /// The number of sub-puzzles.
-        #[arg(value_parser = clap::value_parser!(u32).range(..=i64::from(K_MAX)))]
+        #[arg(value_parser = clap::value_parser!(u32).range(1..=i64::from(K_MAX)))]
         k: u32,
-        /// The target, in decimal.
         target: u64,
-        /// Threads to solve on. All cores but one when absent.
-        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=256))]
         threads: Option<u32>,
     },
 }
@@ -71,206 +84,264 @@ enum Class {
     Signin,
 }
 
-fn threads(asked: Option<u32>) -> usize {
-    let spare = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1));
-    asked.map_or(spare.max(1), |n| n as usize)
-}
-
-fn too_much(k: u32, target: u64) -> bool {
-    k > 0 && work_of(k, target) > WORK_MAX
-}
-
-/// The session token, from the file (`-` is standard input) or else the environment. It is
-/// never taken as an argument and never printed.
-fn session(
-    file: Option<&str>,
-    env: &dyn Fn(&str) -> Option<String>,
-    stdin: &mut dyn Read,
-) -> Result<Option<String>, String> {
-    let capped = |from: &mut dyn Read| {
-        let mut text = String::new();
-        from.take(16 * SESSION_MAX as u64)
-            .read_to_string(&mut text)
-            .map(|_| text)
-    };
-    let raw = match file {
-        Some("-") => Some(
-            capped(stdin)
-                .map_err(|e| format!("error: can't read the session from standard input: {e}"))?,
-        ),
-        Some(path) => Some(
-            File::open(path)
-                .and_then(|mut f| capped(&mut f))
-                .map_err(|e| format!("error: can't read the session file {path}: {e}"))?,
-        ),
-        None => env(SESSION_ENV).filter(|v| !v.trim().is_empty()),
-    };
-    let Some(raw) = raw else {
-        return Ok(None);
-    };
-    let token = raw.trim();
-    if token.is_empty() {
-        return Err("error: the session file is empty".to_string());
-    }
-    if token.len() > SESSION_MAX {
-        return Err(format!(
-            "error: the session token is over {SESSION_MAX} bytes"
-        ));
-    }
-    if !token.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
-        return Err("error: the session token has a character no token has".to_string());
-    }
-    Ok(Some(token.to_string()))
-}
-
-fn solved(challenge: &str, k: u32, target: u64, asked: Option<u32>) -> Result<String, String> {
-    let cancel = AtomicBool::new(false);
-    solve_parallel(
-        &seed_of(challenge),
-        k,
-        target,
-        threads(asked),
-        |_| {},
-        &cancel,
-    )
-    .map(|nonces| encode_nonces(&nonces))
-    .ok_or_else(|| "The challenge has too many sub-puzzles".to_string())
-}
-
-fn post(
-    client: &reqwest::blocking::Client,
-    base: &str,
-    path: &str,
-    session: Option<&str>,
-    body: Value,
-) -> Result<Value, String> {
-    let request = client
-        .post(format!("{base}{path}"))
-        .header("content-type", "application/json")
-        .body(body.to_string());
-    let request = match session {
-        Some(token) => request.bearer_auth(token),
-        None => request,
-    };
-    let answer = request
-        .send()
-        .map_err(|e| format!("POST {path} failed: {e}"))?;
-    let status = answer.status().as_u16();
-    let mut text = Vec::new();
-    answer
-        .take(ANSWER_MAX + 1)
-        .read_to_end(&mut text)
-        .map_err(|e| format!("POST {path} failed: {e}"))?;
-    if text.len() as u64 > ANSWER_MAX {
-        return Err(format!("POST {path} answered with more than 1 MiB"));
-    }
-    let json = serde_json::from_slice::<Value>(&text).ok();
-    match ((200..300).contains(&status), json) {
-        (true, Some(json)) => Ok(json),
-        (true, None) => Err(format!("POST {path} answered {status} without JSON")),
-        (false, json) => {
-            let said = json.as_ref().and_then(|j| j["error"].as_str());
-            Err(format!(
-                "POST {path} answered {status}: {}",
-                said.unwrap_or("no reason given")
-            ))
+impl Class {
+    fn name(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Signin => "signin",
         }
     }
 }
 
-fn token(
-    url: &str,
-    session: Option<&str>,
-    class: Class,
-    username: Option<&str>,
-    asked: Option<u32>,
-) -> Result<String, String> {
-    let base = url.trim_end_matches('/');
-    let client = reqwest::blocking::Client::new();
-    let class = match class {
-        Class::General => "general",
-        Class::Signin => "signin",
+fn session(
+    file: Option<&Path>,
+    from_pipe: bool,
+    stdin: &mut dyn Read,
+) -> Result<Option<Zeroizing<String>>, String> {
+    let mut handle;
+    let input: &mut dyn Read = match (file, from_pipe) {
+        (None, false) => return Ok(None),
+        (None, true) => stdin,
+        (Some(path), false) => {
+            handle = files::read_session(path)
+                .map_err(|_| "error: cannot open an owner-only session file")?;
+            &mut handle
+        }
+        (Some(_), true) => return Err(SESSION_ARG.to_owned()),
     };
-    let mut ask = json!({"class": class, "algs": ["s256"]});
-    if let Some(name) = username {
-        ask["username"] = json!(name);
+    let mut raw = Zeroizing::new(Vec::with_capacity(SESSION_MAX + 3));
+    input
+        .take((SESSION_MAX + 3) as u64)
+        .read_to_end(&mut raw)
+        .map_err(|_| BAD_SESSION)?;
+    let value = std::str::from_utf8(&raw).map_err(|_| BAD_SESSION)?;
+    let token = value
+        .strip_suffix("\r\n")
+        .or_else(|| value.strip_suffix('\n'))
+        .unwrap_or(value);
+    if token.is_empty() || token.len() > SESSION_MAX || !token.bytes().all(|b| b.is_ascii_graphic())
+    {
+        return Err(BAD_SESSION.to_owned());
     }
-    let path = "/api/v1/pow/challenge";
-    let given = post(&client, base, path, session, ask)?;
-    let puzzle = (
-        given["challenge"].as_str(),
-        given["k"].as_u64().and_then(|k| u32::try_from(k).ok()),
-        given["target"].as_str().and_then(|t| t.parse::<u64>().ok()),
-    );
-    let (Some(challenge), Some(k), Some(target)) = puzzle else {
-        return Err(format!("POST {path} answered without a challenge"));
-    };
-    if too_much(k, target) {
-        return Err(format!(
-            "POST {path} asks for too much work: more than 2^32 tries"
-        ));
-    }
-    let started = Instant::now();
-    let nonces = solved(challenge, k, target, asked)?;
-    let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let redeem = json!({"challenge": challenge, "nonces": nonces, "elapsed_ms": elapsed});
-    let path = "/api/v1/pow/token";
-    let given = post(&client, base, path, session, redeem)?;
-    given["token"]
-        .as_str()
-        .map(String::from)
-        .ok_or_else(|| format!("POST {path} answered without a token"))
+    Ok(Some(Zeroizing::new(token.to_owned())))
 }
 
-/// Runs the command line `args` (the program name first) with the environment and standard
-/// input it is given: the line to print, or the error.
+fn solved(challenge: &str, k: u32, target: u64, asked: Option<u32>) -> Result<String, String> {
+    if !(1..=K_MAX).contains(&k) || challenge.is_empty() || challenge.len() > SEALED_MAX {
+        return Err(INVALID.to_owned());
+    }
+    if target < u64::from(k) << 32 {
+        return Err("error: too much work: more than 2^32 tries".to_owned());
+    }
+    let spare = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1));
+    let threads = asked.map_or(spare.max(1), |n| n as usize);
+    solve_parallel(
+        &seed_of(challenge),
+        k,
+        target,
+        threads,
+        |_| {},
+        &AtomicBool::new(false),
+    )
+    .map(|nonces| encode_nonces(&nonces))
+    .ok_or_else(|| "error: the solve stopped before it found all winners".to_owned())
+}
+
+struct Instance<'a> {
+    client: Client,
+    origin: &'a Origin,
+    session: Option<&'a str>,
+    id: &'a str,
+}
+
+impl<'a> Instance<'a> {
+    fn connect(origin: &'a Origin, session: Option<&'a str>, id: &'a str) -> Result<Self, String> {
+        let mut builder = Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .referer(false)
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30));
+        if let Some(addrs) = origin.local_only() {
+            builder = builder.resolve_to_addrs(origin.destination().host().as_str(), &addrs);
+        }
+        let client = builder
+            .build()
+            .map_err(|_| "error: cannot start the HTTP client")?;
+        Ok(Self {
+            client,
+            origin,
+            session,
+            id,
+        })
+    }
+
+    fn post<T: DeserializeOwned>(&self, action: &str, body: Value) -> Result<T, String> {
+        let path = self
+            .origin
+            .path(["api", "v1", "pow", action])
+            .ok_or(INVALID_URL)?;
+        let mut request = self
+            .client
+            .post(path)
+            .header("content-type", "application/json")
+            .header("x-trust-client", self.id)
+            .body(body.to_string());
+        if let Some(token) = self.session {
+            request = request.bearer_auth(token);
+        }
+        let answer = request
+            .send()
+            .map_err(|_| format!("error: {action} request failed"))?;
+        let status = answer.status().as_u16();
+        if status != 200 {
+            return Err(format!("error: {action} request returned HTTP {status}"));
+        }
+        let mut bytes = Zeroizing::new(Vec::new());
+        answer
+            .take(ANSWER_MAX + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| format!("error: cannot read the {action} response"))?;
+        if bytes.len() as u64 > ANSWER_MAX {
+            return Err(format!("error: {action} response exceeded 64 KiB"));
+        }
+        serde_json::from_slice(&bytes).map_err(|_| format!("error: invalid {action} response"))
+    }
+}
+
+#[derive(Deserialize)]
+struct Challenge {
+    challenge: String,
+    alg: String,
+    k: u32,
+    target: String,
+    work: u64,
+}
+
+#[derive(Deserialize)]
+struct Issued {
+    token: String,
+    kind: String,
+    level: u64,
+}
+
+fn envelope(kind: &str, text: &str) -> bool {
+    if kid_of(kind, text).is_none() {
+        return false;
+    }
+    let mut parts = text.split('.').skip(2);
+    matches!((parts.next(), parts.next(), parts.next()),
+        (Some(body), Some(tag), None) if !body.is_empty() && client_id_ok(tag)
+            && body.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+}
+
+fn token(
+    instance: &Instance<'_>,
+    class: Class,
+    username: Option<String>,
+    asked: Option<u32>,
+    allow_long: bool,
+) -> Result<Zeroizing<String>, String> {
+    let mut ask = json!({"class": class.name(), "algs": ["s256"]});
+    if let Some(name) = username {
+        ask["username"] = Value::String(name);
+    }
+    let Challenge {
+        challenge,
+        alg,
+        k,
+        target,
+        work,
+    } = instance.post("challenge", ask)?;
+    if alg != "s256"
+        || !envelope("c1", &challenge)
+        || !(1..=K_MAX).contains(&k)
+        || !(1024..=TRIES_MAX).contains(&work)
+        || target_for(k, work).to_string() != target
+    {
+        return Err(INVALID.to_owned());
+    }
+    if work > 30 * 500_000 && !allow_long {
+        return Err(
+            "error: this may take over 30 seconds. Use --allow-long to continue.".to_owned(),
+        );
+    }
+    let started = Instant::now();
+    let nonces = solved(&challenge, k, target_for(k, work), asked)?;
+    let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let redeem = json!({"challenge": challenge, "nonces": nonces, "elapsed_ms": elapsed});
+    let Issued { token, kind, level } = instance.post("token", redeem)?;
+    let token = Zeroizing::new(token);
+    if kind != class.name() || level != work || !envelope("t1", &token) {
+        return Err("error: invalid token response".to_owned());
+    }
+    Ok(token)
+}
+
+fn client_id(origin: &Origin, env: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+    files::client(origin, env)
+        .map_err(|_| "error: cannot open private client ID storage".to_owned())
+}
+
+/// Return only the output selected by the caller. Untrusted arguments, response bodies
+/// and transport errors may contain credentials or terminal escape sequences.
 pub fn run(
     args: Vec<String>,
     env: &dyn Fn(&str) -> Option<String>,
     stdin: &mut dyn Read,
 ) -> Result<String, String> {
+    if args
+        .iter()
+        .any(|arg| arg == "--session" || arg.starts_with("--session="))
+    {
+        return Err(SESSION_ARG.to_owned());
+    }
     let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
-        Err(e) => {
-            let text = e.to_string().trim_end().to_string();
-            return match e.kind() {
-                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => Ok(text),
-                _ => Err(text),
-            };
+        Err(e) if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
+            return Ok(e.to_string().trim_end().to_owned());
         }
+        Err(_) => return Err("error: invalid arguments. See rchat-pow --help.".to_owned()),
     };
     match cli.command {
         Command::Token {
             url,
             session_file,
-            session: on_the_command_line,
+            session_stdin,
+            show_secret,
+            out,
             class,
             username,
             threads,
-        } => match (on_the_command_line, class, &username) {
-            (Some(_), _, _) => Err(SESSION_ARG.to_string()),
-            (None, Class::General, Some(_)) => {
-                Err("error: --username needs --class signin".to_string())
+            allow_long,
+        } => {
+            if username.is_some() && class != Class::Signin {
+                return Err("error: --username needs --class signin".to_owned());
             }
-            (None, Class::General, None) | (None, Class::Signin, _) => {
-                let session = session(session_file.as_deref(), env, stdin)?;
-                token(
-                    &url,
-                    session.as_deref(),
-                    class,
-                    username.as_deref(),
-                    threads,
-                )
+            if class == Class::Signin && (session_file.is_some() || session_stdin) {
+                return Err("error: sign-in challenges do not use a session".to_owned());
             }
-        },
+            let origin = Origin::parse(&url).ok_or(INVALID_URL)?;
+            let bearer = session(session_file.as_deref(), session_stdin, stdin)?;
+            let id = client_id(&origin, env)?;
+            let instance = Instance::connect(&origin, bearer.as_ref().map(|s| s.as_str()), &id)?;
+            let issued = token(&instance, class, username, threads, allow_long)?;
+            match (out, show_secret) {
+                (Some(path), _) => {
+                    files::save(&path, &issued)
+                        .map_err(|_| "error: cannot save a new private token file")?;
+                    Ok("Trust token saved.".to_owned())
+                }
+                (None, true) => Ok(issued.as_str().to_owned()),
+                (None, false) => Ok("Token hidden. Use --out <file> or --show-secret.".to_owned()),
+            }
+        }
+        Command::ClientId { url } => client_id(&Origin::parse(&url).ok_or(INVALID_URL)?, env),
         Command::Solve {
             challenge,
             k,
             target,
             threads,
-        } => match too_much(k, target) {
-            true => Err("error: too much work: more than 2^32 tries".to_string()),
-            false => solved(&challenge, k, target, threads),
-        },
+        } => solved(&challenge, k, target, threads),
     }
 }
