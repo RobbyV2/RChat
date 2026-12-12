@@ -3,7 +3,7 @@ import { randomHex } from '../bytes'
 import { askHost, type HostChoice } from '../packages/decision'
 import { conflict, invalidLine, Refused } from '../refusal'
 import { isInspected, type ServicePackage } from './package'
-import { lines, type PermLine } from './perm_text'
+import { egress, lines, type PermLine } from './perm_text'
 import { covers, needsMirror, permissionIssues } from './permissions'
 import { summaryLine } from './summary'
 import { satisfiesVersion } from './version'
@@ -25,6 +25,7 @@ export interface GrantPrompt extends HostChoice {
   readonly peers: readonly ServicePackage[]
   readonly items: readonly GrantItem[]
   readonly combined: string | null
+  readonly addsEgress: boolean
 }
 
 export interface GrantHost {
@@ -69,7 +70,7 @@ function dependencies(root: ServicePackage, packages: readonly ServicePackage[])
   return [...order]
 }
 
-type PromptFields = Pick<GrantPrompt, 'kind' | 'requestedBy' | 'items' | 'combined' | 'peers'>
+type PromptFields = Omit<GrantPrompt, keyof HostChoice | 'scope'>
 
 function decision(host: GrantHost, fields: PromptFields, stop: AbortSignal): Promise<boolean> {
   const checks = new Set(
@@ -96,12 +97,39 @@ const permissions = (grants: Map<ServicePackage, readonly string[]>) => [
 
 const active = new WeakSet<object>()
 
+// A dismissed OS dialog may never call its completion handler. Ending the
+// account or plugin must release the request even in that case.
+function mirror(
+  platform: Extract<GrantHost['platform'], { kind: 'native' }>,
+  items: readonly GrantItem[],
+  signal: AbortSignal
+) {
+  return new Promise<boolean>(resolve => {
+    const finish = (answer: boolean) => {
+      signal.removeEventListener('abort', cancel)
+      resolve(answer && !signal.aborted)
+    }
+    const cancel = () => finish(false)
+    if (signal.aborted) return cancel()
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      void platform.confirm(items, signal).then(finish, cancel)
+    } catch {
+      cancel()
+    }
+  })
+}
+
 export interface PluginGrants {
   readonly plugins: readonly ServicePackage[]
   readonly scope: ServiceScope
   readonly signal: AbortSignal
+  // The lifetime of the *exact* permissions reviewed for the connected group.
+  // Host capabilities issued under these permissions close on any change.
+  readonly revision: AbortSignal
   has(plugin: ServicePackage, perm: string): boolean
   gesture(plugin: ServicePackage, handler: string): { token: string; end(): void } | null
+  consume(plugin: ServicePackage, handler: string, token: string): boolean
   request(plugin: ServicePackage, handler: string, token: string, perms: string[]): Promise<boolean>
   stop(): void
 }
@@ -123,6 +151,7 @@ export function permissionDesk(host: GrantHost) {
     if (occupied || scope.ended.aborted) return null
     occupied = true
     const life = new AbortController()
+    let revision = new AbortController()
     const signal = life.signal
     const grants = new Map([root, ...plugins].map(p => [p, p.required] as const))
     const gestures = new Map<ServicePackage, { handler: string; token: string; at: number }>()
@@ -133,6 +162,7 @@ export function permissionDesk(host: GrantHost) {
       gestures.clear()
       grants.clear()
       life.abort()
+      revision.abort()
       occupied = false
     }
     scope.ended.addEventListener('abort', stop, { once: true })
@@ -150,6 +180,7 @@ export function permissionDesk(host: GrantHost) {
             requestedBy: requester,
             peers: plugins,
             combined: summaryLine(all),
+            addsEgress: extra?.some(egress) ?? false,
             items,
           },
           signal
@@ -157,13 +188,8 @@ export function permissionDesk(host: GrantHost) {
         signal.aborted
       )
         return false
-      if (platform.kind === 'native' && needsMirror(all)) {
-        try {
-          if (!(await platform.confirm(promptItems(after), signal))) return false
-        } catch {
-          return false
-        }
-      }
+      if (platform.kind === 'native' && needsMirror(all))
+        return mirror(platform, promptItems(after), signal)
       return !signal.aborted
     }
 
@@ -171,16 +197,28 @@ export function permissionDesk(host: GrantHost) {
       stop()
       return null
     }
+    function consume(plugin: ServicePackage, handler: string, token: string) {
+      const action = gestures.get(plugin)
+      if (!action || action.handler !== handler || action.token !== token) return false
+      gestures.delete(plugin)
+      const age = clock.elapsed() - action.at
+      return !asking && !signal.aborted && age >= 0 && age < 5000
+    }
     const session: PluginGrants = {
       plugins,
       scope,
       signal,
       stop,
+      consume,
+      get revision() {
+        return revision.signal
+      },
       has(plugin, perm) {
         return !signal.aborted && covers(grants.get(plugin) ?? [], perm)
       },
       gesture(plugin, handler) {
-        if (signal.aborted || !grants.has(plugin) || !handler || handler.length > 64) return null
+        if (asking || signal.aborted || !grants.has(plugin) || !handler || handler.length > 64)
+          return null
         const token = randomHex(16)
         gestures.set(plugin, { handler, token, at: clock.elapsed() })
         return {
@@ -191,10 +229,7 @@ export function permissionDesk(host: GrantHost) {
         }
       },
       async request(plugin, handler, token, perms) {
-        const action = gestures.get(plugin)
-        if (!action || action.handler !== handler || action.token !== token) return false
-        gestures.delete(plugin)
-        if (asking || signal.aborted || clock.elapsed() - action.at >= 5000) return false
+        if (!consume(plugin, handler, token)) return false
         const own = grants.get(plugin)
         if (!own || !perms.length || perms.length > plugin.optional.length) return false
         if (perms.some(p => !plugin.optional.includes(p))) return false
@@ -213,7 +248,13 @@ export function permissionDesk(host: GrantHost) {
               for (const key of keys) refused.set(key, clock.elapsed() + 86_400_000)
             return false
           }
+          // End every old app consent and capability before exposing a new
+          // way to read or send data, including one held by a dependency.
+          gestures.clear()
+          revision.abort()
+          if (signal.aborted) return false
           grants.set(plugin, required)
+          revision = new AbortController()
           return true
         } finally {
           asking = false

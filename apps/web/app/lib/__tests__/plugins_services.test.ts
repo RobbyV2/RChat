@@ -190,3 +190,52 @@ test('service envelopes have an exact length and schema', () => {
     encodeService({ id: 1, body: { op: 'result', output: 'x'.repeat(1024 ** 2) } })
   ).toThrow()
 })
+
+test('a dependent permission upgrade expires prior gestures and consent before taking effect', async () => {
+  const root = await samplePlugin({ depends: { remote: '^1.1.0' } })
+  const dependency = await samplePlugin({
+    id: 'remote',
+    permissions: { required: [], optional: ['net:api.example.com'] },
+  })
+  const { connect, questions } = setup()
+  const pending = connect(root, [dependency])
+  questions[0].accept([])
+  const grants = (await pending)!
+  const before = grants.revision
+  const previous = grants.gesture(root, 'pick')!
+  const action = grants.gesture(dependency, 'request')!
+  const request = grants.request(dependency, 'request', action.token, ['net:api.example.com'])
+  let visible = false
+  before.addEventListener('abort', () => {
+    visible = grants.has(dependency, 'net:api.example.com')
+  })
+  expect(questions[1].addsEgress).toBe(true)
+  questions[1].accept([])
+  expect(await request).toBe(true)
+  expect(before.aborted).toBe(true)
+  expect(visible).toBe(false)
+  expect(grants.revision.aborted).toBe(false)
+  expect(grants.consume(root, 'pick', previous.token)).toBe(false)
+  expect(grants.has(dependency, 'net:api.example.com')).toBe(true)
+  grants.stop()
+  expect(grants.revision.aborted).toBe(true)
+})
+
+test('an unanswered native question releases on logout and cannot revive its grants', async () => {
+  const plugin = await samplePlugin()
+  let answer!: (allow: boolean) => void
+  const { session, questions, connect } = setup({
+    kind: 'native',
+    confirm: () =>
+      new Promise(resolve => {
+        answer = resolve
+      }),
+  })
+  const result = connect(plugin, [])
+  questions[0].accept([])
+  await Promise.resolve()
+  session.abort()
+  expect(await result).toBeNull()
+  answer(true)
+  expect(await connect(plugin, [])).toBeNull()
+})

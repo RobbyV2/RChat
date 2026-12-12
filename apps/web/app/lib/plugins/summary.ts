@@ -48,9 +48,13 @@ export const summaryLine = (perms: readonly string[]): string | null => {
   if (s.full) return null
   const hosts = sites(perms)
   if (s.reads.length === 0) {
-    const does = byRisk(perms).flatMap(p =>
-      netHost(p) !== null ? [`exchange data with ${list(hosts)}`] : (PERMS[p]?.can ?? [])
-    )
+    let mentioned = false
+    const does = byRisk(perms).flatMap(p => {
+      if (netHost(p) === null) return PERMS[p]?.can ?? []
+      if (mentioned) return []
+      mentioned = true
+      return [`exchange data with ${list(hosts)}`]
+    })
     return does.length ? `Can ${list(does)}` : null
   }
   const sorted = byRisk(s.reads)

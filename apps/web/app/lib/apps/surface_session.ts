@@ -137,8 +137,10 @@ export async function openPluginSurface(
   present: (question: AppQuestion) => void
 ) {
   const target = Object.freeze({ ...app.target })
+  const revision = grants.revision
   if (
     !granted(grants) ||
+    revision.aborted ||
     !grants.plugins.includes(plugin) ||
     grants.scope !== app.scope ||
     app.closed.aborted ||
@@ -170,13 +172,17 @@ export async function openPluginSurface(
   }
 
   const available = () =>
-    !signal.aborted && !app.closed.aborted && granted(grants) && !!app.viewing.canView(target)
+    !signal.aborted &&
+    !revision.aborted &&
+    !app.closed.aborted &&
+    granted(grants) &&
+    !!app.viewing.canView(target)
   const forget = app.viewing.useViewing.subscribe(() => {
     if (!available()) stop()
   })
   function stop() {
     if (signal.aborted) return
-    grants.signal.removeEventListener('abort', stop)
+    revision.removeEventListener('abort', stop)
     app.closed.removeEventListener('abort', stop)
     forget()
     lastUndo = undefined
@@ -187,7 +193,7 @@ export async function openPluginSurface(
     listeners.clear()
   }
   app.closed.addEventListener('abort', stop, { once: true })
-  grants.signal.addEventListener('abort', stop, { once: true })
+  revision.addEventListener('abort', stop, { once: true })
 
   const confirm = (change: Change | null = null, plan?: PreparedChange) => {
     const hasExit = grants.plugins.some(p =>

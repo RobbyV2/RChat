@@ -68,6 +68,12 @@ function Review({ question, fullAccess }: { question: GrantPrompt; fullAccess: b
               Only for {target} during this session.
             </p>
             {question.combined && <p className="break-all font-medium">{question.combined}</p>}
+            {question.addsEgress && (
+              <p>
+                Granting access also lets these plugins pass on data they already read. Open app
+                sessions will close and ask again.
+              </p>
+            )}
             {question.peers.length > 1 && (
               <p className="break-words text-sm">
                 These plugins can share data with each other. The summary includes all of them.
