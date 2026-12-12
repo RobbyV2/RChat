@@ -10,10 +10,9 @@ import { usePaletteUi } from '../lib/palette_store'
 import { useIndexStatus } from '../lib/palette_sync'
 import { useStore } from '../lib/store'
 import { useAccount } from '../lib/client/react'
-import { Choice } from './friends'
 import { Button } from './controls'
 import { Row, Stack, Grid } from './layout'
-import { SettingNotes } from './settings_fields'
+import { Choice, SettingNotes } from './settings_fields'
 import { sectionCls } from './ui'
 
 const MODES: { value: IndexMode; label: string }[] = [

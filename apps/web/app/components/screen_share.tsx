@@ -23,9 +23,8 @@ import {
 import { shareOptions, useShareOptions, useShareSetup } from '../lib/screen_share'
 import { useStore } from '../lib/store'
 import { Button, CallButton, ListRow } from './controls'
-import { Choice } from './friends'
 import { Row, Stack, Surface } from './layout'
-import { SettingNotes, SettingSwitch } from './settings_fields'
+import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
 import { Anchored, Dialog, type Anchor } from './ui'
 
 // The screen share controls of a call: what to send before a share starts, and the share

@@ -81,7 +81,7 @@ import { ColorField } from './color_field'
 import { InstanceDetails, useInstanceLabel } from './instance_badge'
 import { UserAvatar } from './user_avatar'
 import { AnimationsSetting } from './animations_setting'
-import { SettingNotes, SettingSwitch } from './settings_fields'
+import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
 import { Button, ButtonLink, LinkButton, CheckRow } from './controls'
 import Link from 'next/link'
 import { Row, Stack, Surface, Grid, Lift } from './layout'
@@ -95,12 +95,12 @@ import { DesktopSection } from './desktop_settings'
 import { BlockedUsersSection } from './blocking'
 import { PaletteSettingsSection } from './palette_settings'
 import { DisplaySection } from './display_settings'
-import { Choice, PrivacyChoices } from './friends'
+import { PrivacyChoices } from './friends'
 import { ReplyPreferenceChoice } from './reply_preference'
 import { keepsPhotoDetails, photoDetailsSetting } from '../lib/photo_details'
 import { LinkSafetySection } from './link_safety_settings'
 import { AccountWords, PassSwitch } from './word_grid'
-import { PageRow, SettingsPage, type PageSection } from './settings_page'
+import { PageHeading, PageRow, SettingsPage, type PageSection } from './settings_page'
 import { Dialog, FieldError, fieldCls, sectionCls } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
 
@@ -800,17 +800,15 @@ function StatusSection() {
   if (appearOffline === undefined) return null
   return (
     <section>
-      <p className={sectionCls}>Status</p>
+      <PageHeading>Status</PageHeading>
       <PageRow id="user_status">
         <SettingSwitch
           label="Appear offline"
+          hint="Others see you offline. You can still chat normally."
           value={appearOffline}
           onChange={v => void setAppearOffline(v)}
         />
         <SettingNotes>
-          <p className="text-xs text-on-surface-variant">
-            Others see you offline. You can still chat normally.
-          </p>
           <ServerStatuses />
         </SettingNotes>
       </PageRow>
@@ -830,14 +828,14 @@ function PhotoDetailsChoice() {
   }
   return (
     <PageRow id="user_photo_details">
-      <SettingSwitch label="Keep photo details (location, camera)" value={kept} onChange={keep} />
-      <SettingNotes>
-        <p className="text-xs text-on-surface-variant">
-          {kept
-            ? 'Photos are sent as they are, with their location, camera and other details.'
-            : 'The location, camera and other details are removed from photos before they are sent. The picture stays the same.'}
-        </p>
-      </SettingNotes>
+      <SettingSwitch
+        label="Keep photo details (location, camera)"
+        value={kept}
+        onChange={keep}
+        hint={kept
+          ? 'Photos are sent as they are, with their location, camera and other details.'
+          : 'The location, camera and other details are removed from photos before they are sent. The picture stays the same.'}
+      />
     </PageRow>
   )
 }
@@ -862,15 +860,15 @@ function ChatSection() {
   if (!shown) return null
   return (
     <section>
-      <p className={sectionCls}>Chat</p>
+      <PageHeading>Chat</PageHeading>
       <Stack gap="sm">
         <PageRow id="user_typing">
-          <SettingSwitch label="Typing indicators" value={on} onChange={setOn} />
-          <SettingNotes>
-            <p className="text-xs text-on-surface-variant">
-              Show when others are typing and let them see when you type. Off hides both.
-            </p>
-          </SettingNotes>
+          <SettingSwitch
+            label="Typing indicators"
+            value={on}
+            onChange={setOn}
+            hint="Show when others are typing and let them see when you type. Off hides both."
+          />
         </PageRow>
         <PageRow id="user_profanity">
           <ProfanitySwitch />
@@ -895,15 +893,13 @@ function AvatarModeSetting() {
   const setMode = useStore(s => s.setAvatarMode)
   return (
     <PageRow id="user_avatars">
-      <Stack gap="sm">
-        <Choice
-          label="Profile pictures"
-          value={mode}
-          options={AVATAR_MODE_CHOICES}
-          onChange={setMode}
-        />
-        <p className="text-xs text-on-surface-variant">{AVATAR_MODE_NOTES[mode]}</p>
-      </Stack>
+      <Choice
+        label="Profile pictures"
+        value={mode}
+        options={AVATAR_MODE_CHOICES}
+        onChange={setMode}
+        note={AVATAR_MODE_NOTES[mode]}
+      />
     </PageRow>
   )
 }
@@ -915,17 +911,13 @@ function AnimateModeSetting() {
   const moves = useMotionAllowed() === 'full'
   return (
     <PageRow id="user_avatar_motion">
-      <Stack gap="sm">
-        <Choice
-          label="Animate pictures"
-          value={mode}
-          options={ANIMATE_MODE_CHOICES}
-          onChange={setMode}
-        />
-        <p className="text-xs text-on-surface-variant">
-          {moves ? ANIMATE_MODE_NOTES[mode] : REDUCED_MOTION_NOTE}
-        </p>
-      </Stack>
+      <Choice
+        label="Animate pictures"
+        value={mode}
+        options={ANIMATE_MODE_CHOICES}
+        onChange={setMode}
+        note={moves ? ANIMATE_MODE_NOTES[mode] : REDUCED_MOTION_NOTE}
+      />
     </PageRow>
   )
 }
@@ -939,13 +931,13 @@ function SpoilersChoice() {
   const show = useStore(s => s.showSpoilers)
   const setShow = useStore(s => s.setShowSpoilers)
   return (
-    <SettingNotes>
-      <Choice label="Show spoilers" value={show} options={SPOILER_CHOICES} onChange={setShow} />
-      <p className="text-xs text-on-surface-variant">
-        Always shows spoiler text and attachments without a click, except in streamer mode. Previews
-        and notifications keep them hidden.
-      </p>
-    </SettingNotes>
+    <Choice
+      label="Show spoilers"
+      value={show}
+      options={SPOILER_CHOICES}
+      onChange={setShow}
+      note="Always shows spoiler text and attachments without a click, except in streamer mode. Previews and notifications keep them hidden."
+    />
   )
 }
 
@@ -1002,7 +994,7 @@ function ConnectionSection() {
   const relayUsable = (info?.turn === true || own) && on && signedIn
   return (
     <PageRow id="user_connection">
-      <p className={sectionCls}>Voice and P2P</p>
+      <PageHeading>Voice and P2P</PageHeading>
       <SettingNotes>
         <p className="text-xs text-on-surface-variant">
           Calls, voice and P2P files connect you straight to the other person, so they can see your
@@ -1096,7 +1088,7 @@ function GeneralSection() {
       <StatusSection />
       <ChatSection />
       <section>
-        <p className={sectionCls}>Voice and video</p>
+        <PageHeading>Voice and video</PageHeading>
         <PageRow id="user_voice_input">
           <VoiceInputSetting />
         </PageRow>
@@ -1108,7 +1100,7 @@ function GeneralSection() {
         </PageRow>
       )}
       <section>
-        <p className={sectionCls}>Appearance</p>
+        <PageHeading>Appearance</PageHeading>
         <PageRow id="user_announcements">
           <AnnouncementSetting />
         </PageRow>
@@ -1124,13 +1116,12 @@ function GeneralSection() {
         <AnimateModeSetting />
       </section>
       <PageRow id="user_streamer">
-        <p className={sectionCls}>Streamer mode</p>
-        <SettingSwitch label="Streamer mode" value={streamer} onChange={setStreamer} />
-        <SettingNotes>
-          <p className="text-xs text-on-surface-variant">
-            Blurs server names, usernames, and DM names until hovered.
-          </p>
-        </SettingNotes>
+        <SettingSwitch
+          label="Streamer mode"
+          value={streamer}
+          onChange={setStreamer}
+          hint="Blurs server names, usernames, and DM names until hovered."
+        />
       </PageRow>
       {desktop && (
         <PageRow id="user_desktop" className="empty:hidden">

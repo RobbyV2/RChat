@@ -40,7 +40,7 @@ import { REVEAL_EVENT } from '../lib/masked_reveal'
 import { ThemeToggle } from './status_clock'
 import { Chip, IconButton } from './controls'
 import { Row, Stack } from './layout'
-import type { ChoiceOption } from '../lib/choice_keys'
+import type { ChoiceProps } from '../lib/choice_keys'
 import { useRadioKeys } from './choice_keys'
 import { createPortal } from 'react-dom'
 import { placePopover, type Align, type Side } from '../lib/autocomplete'
@@ -79,19 +79,24 @@ export function Chips<T extends string | number | null>({
   automatic = false,
   heading = false,
   compact = false,
-}: {
-  label: string
-  value: T | undefined
-  options: readonly (ChoiceOption<T> & { label: string })[]
-  onChange: (v: T) => void
+  describedBy,
+}: ChoiceProps<T> & {
   disabled?: boolean
   automatic?: boolean
   heading?: boolean
   compact?: boolean
+  describedBy?: string
 }) {
   const keys = useRadioKeys(options, value, automatic)
   const group = (
-    <Row role="radiogroup" aria-label={label} gap={compact ? 'xs' : 'sm'} wrap {...keys.group}>
+    <Row
+      role="radiogroup"
+      aria-label={label}
+      aria-describedby={describedBy}
+      gap={compact ? 'xs' : 'sm'}
+      wrap
+      {...keys.group}
+    >
       {options.map((o, i) => (
         <Chip
           key={`${typeof o.value}:${o.value}`}

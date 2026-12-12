@@ -28,6 +28,13 @@ export function choiceIndex(
 
 export type ChoiceOption<T> = { value: T; disabled?: boolean }
 
+export interface ChoiceProps<T extends string | number | null> {
+  label: string
+  value: T | undefined
+  options: readonly (ChoiceOption<T> & { label: string })[]
+  onChange: (value: T) => void
+}
+
 // A disabled or missing selection cannot serve as the group's entry point. If the
 // option being explored disappears, fall back to the saved selection.
 export function choiceEntry<T>(

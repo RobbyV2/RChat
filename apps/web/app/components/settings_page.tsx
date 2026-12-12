@@ -94,13 +94,19 @@ export interface PageGroupOf {
   key?: string
 }
 
+export function PageHeading({ children }: { children: ReactNode }) {
+  return (
+    <Inset pad="md" inset="sides">
+      <h2 className="text-sm font-medium text-on-surface">{children}</h2>
+    </Inset>
+  )
+}
+
 function PageGroup({ label, body }: Omit<PageGroupOf, 'key'>) {
   return (
     <section aria-label={label}>
       <Stack gap="sm">
-        <Inset pad="md" inset="sides">
-          <h2 className="text-sm font-medium text-on-surface">{label}</h2>
-        </Inset>
+        <PageHeading>{label}</PageHeading>
         <Stack gap="2xs">{body}</Stack>
       </Stack>
     </section>

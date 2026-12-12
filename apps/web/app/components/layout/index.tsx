@@ -243,7 +243,7 @@ export function RowText({
   lineId,
   truncate = false,
   htmlFor,
-  reserve = false,
+  layout = 'row',
 }: {
   label: ReactNode
   line?: ReactNode
@@ -251,15 +251,17 @@ export function RowText({
   lineId?: string
   truncate?: boolean
   htmlFor?: string
-  // Keep room for the label beside a trailing control until that control wraps below.
-  reserve?: boolean
+  // A lone label takes only its height. A wrapping row needs enough room to
+  // read the label before its trailing control moves below.
+  layout?: 'row' | 'wrap' | 'column'
 }) {
   return (
     <Stack
       as={htmlFor === undefined ? 'span' : 'label'}
       htmlFor={htmlFor}
       gap="3xs"
-      place={reserve ? 'min-w-0 max-w-full grow basis-40' : 'min-w-0 flex-1'}
+      place={layout === 'wrap' ? 'min-w-0 max-w-full grow basis-40' :
+        layout === 'column' ? 'min-w-0' : 'min-w-0 flex-1'}
       look="wrap-anywhere"
     >
       <span id={labelId} className={truncate ? 'truncate' : undefined}>

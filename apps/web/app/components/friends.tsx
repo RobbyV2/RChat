@@ -62,7 +62,6 @@ import { ProfileButton } from './profile_card'
 import { PingBadge } from './ping_badge'
 import { Button, IconButton, ListRow, Chip, Tab, LinkButton, SideRow } from './controls'
 import {
-  Chips,
   Dialog,
   fieldCls,
   FieldError,
@@ -71,7 +70,7 @@ import {
   useEscape,
   smallFieldCls,
 } from './ui'
-import { SettingNotes, SettingRow } from './settings_fields'
+import { Choice } from './settings_fields'
 import { RowsSkeleton } from './skeletons'
 import { Row, Stack, Surface, Inset, Lift } from './layout'
 import { time } from '../lib/platform/time'
@@ -949,32 +948,7 @@ function FriendAction({
   )
 }
 
-export function Choice<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string
-  value: T | undefined
-  options: readonly { value: T; label: string }[]
-  onChange: (v: T) => void
-}) {
-  return (
-    <SettingRow
-      title={label}
-      control={
-        <Chips
-          label={label}
-          value={value}
-          options={options}
-          onChange={onChange}
-          disabled={value === undefined}
-        />
-      }
-    />
-  )
-}
+export { Choice } from './settings_fields'
 
 // Who can see your profile and find you by name, as far as the site lets you choose.
 function ProfileChoiceRow() {
@@ -987,27 +961,12 @@ function ProfileChoiceRow() {
   if (!settings.profile_visibility) return null
   const value = privacy ? shownProfileChoice(privacy.profile, settings) : undefined
   return (
-    <SettingRow
-      title={label}
-      control={
-        options.length > 0 && (
-          <Chips
-            label={label}
-            value={value}
-            options={options}
-            onChange={profile => void setPrivacy({ profile })}
-            disabled={value === undefined}
-          />
-        )
-      }
-      notes={
-        <>
-          {line && <p className="text-xs text-on-surface-variant">{line}</p>}
-          <p className="text-xs text-on-surface-variant">
-            Your name still shows next to your messages.
-          </p>
-        </>
-      }
+    <Choice
+      label={label}
+      value={value}
+      options={options}
+      onChange={profile => void setPrivacy({ profile })}
+      note={`${line ? line + ' ' : ''}Your name still shows next to your messages.`}
     />
   )
 }
@@ -1028,6 +987,7 @@ export function PrivacyChoices() {
         value={privacy?.dms}
         options={DM_POLICIES}
         onChange={dms => void setPrivacy({ dms })}
+        note="With Friends only, only friends can DM you or write in a DM you already have, and you can only DM your friends."
       />
       <Choice
         label="Who can send you friend requests"
@@ -1035,12 +995,6 @@ export function PrivacyChoices() {
         options={REQUEST_POLICIES}
         onChange={friend_requests => void setPrivacy({ friend_requests })}
       />
-      <SettingNotes>
-        <p className="text-xs text-on-surface-variant">
-          With Friends only, only friends can DM you or write in a DM you already have, and you can
-          only DM your friends.
-        </p>
-      </SettingNotes>
       <ProfileChoiceRow />
     </Stack>
   )

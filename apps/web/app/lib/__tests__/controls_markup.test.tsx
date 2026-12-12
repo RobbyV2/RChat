@@ -31,6 +31,7 @@ import {
   WindowButton,
 } from '../../components/controls'
 import { Chips, CloseButton, PanelHeader, sectionCls } from '../../components/ui'
+import { Choice } from '../../components/settings_fields'
 import {
   buttonLook,
   chipLook,
@@ -250,6 +251,28 @@ describe('Chip', () => {
 })
 
 describe('keyboard entry into choices', () => {
+  test('an explanatory note belongs to its setting, with no empty group for locked policies', () => {
+    const options = [{ label: 'Default', value: null }]
+    const html = renderToStaticMarkup(
+      <Choice label="Policy" value={null} options={options} note="Follows the site" onChange={() => {}} />
+    )
+    const hint = attr(html, 'aria-describedby')
+    expect(hint).toBeTruthy()
+    expect(html).toContain(`<p id="${hint}"`)
+    expect(html).toContain('aria-checked="true"')
+    expect(html).not.toContain('disabled=""')
+    const loading = renderToStaticMarkup(
+      <Choice label="Policy" value={undefined} options={options} onChange={() => {}} />
+    )
+    expect(loading).toContain('disabled=""')
+    expect(loading).not.toContain('aria-describedby')
+    const locked = renderToStaticMarkup(
+      <Choice label="Policy" value={null} options={[]} note="Site only" onChange={() => {}} />
+    )
+    expect(locked).toContain('Site only')
+    expect(locked).not.toContain('radiogroup')
+  })
+
   test('one enabled chip is tabbable even before a choice or with a disabled selection', () => {
     for (const value of [undefined, 0, null]) {
       const html = renderToStaticMarkup(

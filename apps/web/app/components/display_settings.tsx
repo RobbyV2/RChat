@@ -20,8 +20,7 @@ import { COMPACT_TIME, compactTimeCls, groupPadCls } from './grouped_row'
 import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
 import { PageGroups, PageRow } from './settings_page'
-import { SettingNotes } from './settings_fields'
-import { Choice } from './friends'
+import { Choice, SettingNotes } from './settings_fields'
 import { useMotionAllowed } from '../lib/motion/use_motion'
 
 interface Sample {
@@ -354,12 +353,10 @@ function GifChoice() {
         value={mode}
         options={GIF_MODE_CHOICES}
         onChange={gifs => change({ gifs })}
-      />
-      <p className="text-xs text-on-surface-variant">
-        {full
+        note={full
           ? 'Motion is not reduced now. Change Motion under Animations or in your device settings.'
           : 'GIFs in messages and the GIF picker. An opened GIF always plays.'}
-      </p>
+      />
     </Stack>
   )
 }

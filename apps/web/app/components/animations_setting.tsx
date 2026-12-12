@@ -17,10 +17,9 @@ import { useMotionDevice } from '../lib/motion/use_motion'
 import { useRadioKeys } from './choice_keys'
 import { useMedia } from './context_menu'
 import { ListRow } from './controls'
-import { Choice } from './friends'
 import { Grid, Inset, Row, Stack, Surface } from './layout'
 import { PageRow } from './settings_page'
-import { SettingNotes, SettingSwitch } from './settings_fields'
+import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
 import { Sheet, smallFieldCls } from './ui'
 import { notAName } from '../lib/names'
 
@@ -195,11 +194,8 @@ export function AnimationsSetting() {
             value={anim.motion}
             options={MOTION_CHOICES}
             onChange={motion => setAnim({ ...anim, motion })}
+            note="This also controls animated pictures. Follow my device respects reduced motion, battery saver and data saver."
           />
-          <p className="text-xs text-on-surface-variant">
-            This also controls animated pictures. Follow my device respects reduced motion,
-            battery saver and data saver.
-          </p>
           {held && (
             <p role="status" className="text-xs text-on-surface">
               {held}

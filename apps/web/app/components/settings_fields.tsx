@@ -1,6 +1,7 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
+import type { ChoiceProps } from '../lib/choice_keys'
 import { SLOWMODE_MAX } from '../lib/rules'
 import { CUSTOM, SLOWMODE_PRESETS, customSeconds, isPreset, slowLabel } from '../lib/slowmode'
 import { restrictionItems, type RestrictKey } from '../lib/channel_access'
@@ -8,7 +9,7 @@ import { hasBit } from '../lib/perms'
 import { ROW_INSET, type Space } from '../lib/layout'
 import { Button, SwitchRow, CheckRow } from './controls'
 import { Inset, Row, RowText, Stack } from './layout'
-import { colorSwatchCls, fieldCls, smallFieldCls } from './ui'
+import { Chips, colorSwatchCls, fieldCls, smallFieldCls } from './ui'
 import { type Said } from '../lib/names'
 
 // Settings controls shared across the app: an on or off row, permission checks, a role's color,
@@ -91,7 +92,7 @@ export function SettingRow({
       label={<span className="text-sm font-medium text-on-surface">{title}</span>}
       line={line}
       htmlFor={htmlFor}
-      reserve={!!end}
+      layout={end ? 'wrap' : 'column'}
     />
   )
   return (
@@ -111,6 +112,29 @@ export function SettingRow({
       {rows}
       {rows !== undefined && notes && <Keyline gap="sm">{notes}</Keyline>}
     </Stack>
+  )
+}
+
+// A setting with a small set of values. An undefined value is still loading.
+// A supplied explanation stays with the options and names their description.
+export function Choice<T extends string | number | null>({
+  note,
+  ...choice
+}: ChoiceProps<T> & { note?: ReactNode }) {
+  const id = useId()
+  const described = note != null && note !== false
+  return (
+    <SettingRow
+      title={choice.label}
+      control={choice.options.length > 0 && (
+        <Chips
+          {...choice}
+          disabled={choice.value === undefined}
+          describedBy={described ? id : undefined}
+        />
+      )}
+      notes={described && <p id={id} className="text-xs text-on-surface-variant">{note}</p>}
+    />
   )
 }
 

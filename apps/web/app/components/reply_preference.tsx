@@ -1,7 +1,6 @@
 'use client'
 
-import { Choice } from './friends'
-import { Stack } from './layout'
+import { Choice } from './settings_fields'
 import {
   REPLY_CHOICES,
   REPLY_CHOICE_NOTES,
@@ -20,14 +19,12 @@ export function ReplyPreferenceChoice({
 }) {
   const choice = value === undefined ? undefined : choiceOf(value)
   return (
-    <Stack gap="sm">
-      <Choice
-        label="When people reply to me"
-        value={choice}
-        options={REPLY_CHOICES}
-        onChange={c => onChange(preferenceOf(c))}
-      />
-      <p className="text-xs text-on-surface-variant">{REPLY_CHOICE_NOTES[choice ?? 'none']}</p>
-    </Stack>
+    <Choice
+      label="When people reply to me"
+      value={choice}
+      options={REPLY_CHOICES}
+      onChange={c => onChange(preferenceOf(c))}
+      note={REPLY_CHOICE_NOTES[choice ?? 'none']}
+    />
   )
 }
