@@ -1,4 +1,5 @@
 import { isTimer } from '../message_timer'
+import { defaultForum, FORUMS_ENABLED, type ForumActor } from '../forum/rules'
 import { validVoiceLimit } from '../voice_capacity'
 import { bytesOf } from './canonical'
 import { bit, fromWire, hasBit, mayAdmin, outranks as above, type Actor } from '../perms'
@@ -9,6 +10,7 @@ import {
   reportManagerBits,
   CHANGE_PROFILE,
   channelPerms,
+  canSend,
   textOnlyChannel,
   cmp,
   EVERYONE,
@@ -47,7 +49,9 @@ export const LIMITS = {
 // limits.ts `display`: what this device shows of names, topics, labels and reasons members write.
 export type DisplayLimits = Local['display']
 
-export const CHANNEL_KINDS: readonly string[] = ['text', 'voice']
+export const CHANNEL_KINDS: readonly string[] = FORUMS_ENABLED
+  ? ['text', 'voice', 'forum']
+  : ['text', 'voice']
 
 export interface ChannelContent {
   name: string
@@ -320,6 +324,20 @@ const buildChanFacts = (s: Summary): ChanFacts => ({
   channels: new Map(Object.entries(s.channels)),
   rules: s.rules ?? undefined,
 })
+
+// Presentation and the locked signer use the same live permissions. Historical events
+// additionally take concurrent role removals at their own frontier into account.
+export function forumAccess(s: Summary, id: string, ch: string, now: number, f = chanFactsOf(s)) {
+  const member = s.members[id]
+  const manage = !!(permsQ(f, id) & P.ManageChannels)
+  const actor: ForumActor = {
+    id,
+    roles: member?.roles ?? [],
+    send: member?.m === 'join' && canSend(f, id, ch) && (member.timeoutUntil ?? 0) <= now,
+    moderator: manage || !!(channelPerms(f, id, ch) & P.ManageMessages),
+  }
+  return { actor, manage, options: s.forums?.[ch] ?? defaultForum }
+}
 
 // `ik`'s permissions in channel `ch` (owners and Manage channels have every bit).
 export const channelPermsOf = (s: Summary, ik: string, ch: string, F = chanFactsOf(s)) =>

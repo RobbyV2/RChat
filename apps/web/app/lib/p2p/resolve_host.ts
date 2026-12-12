@@ -66,7 +66,7 @@ export interface AclHost {
     room: string,
     versions: Record<string, string>
   ): Promise<Record<string, DeliveryState>>
-  display(room: string, ids: string[]): Promise<(Shown | null)[]>
+  display(room: string, ids: string[], me?: string): Promise<(Shown | null)[]>
   history(room: string, ik: string, ids: string[]): Promise<boolean[]>
   diff(room: string, from: string[], have: string[], limit: number): Promise<string[]>
   // Storage (acl_room.ts): what to drop, proofs worth posting, purgeable bodies, bodies wanted
@@ -80,7 +80,7 @@ export interface AclHost {
   unhold(room: string, ids: string[]): Promise<null>
   restorable(room: string, ids: string[], viewed: boolean): Promise<boolean[]>
   viewable(room: string, ik: string, chs: (string | null)[]): Promise<boolean[]>
-  lastSent(room: string, a: string, ch: string): Promise<number | null>
+  lastSent(room: string, a: string, ch: string, root?: string): Promise<number | null>
   // Flows: our denies to re-apply, and what a lost device did after `t`.
   // `from`: an old copy and its upgrade, whose concurrent kicks and bans of ours count too.
   reapply(
@@ -157,7 +157,7 @@ export type HostRequest =
   | { id: number; op: 'delta'; room: string }
   | { id: number; op: 'plan'; room: string; q: PlanReq }
   | { id: number; op: 'followReports'; room: string; versions: Record<string, string> }
-  | { id: number; op: 'display'; room: string; ids: string[] }
+  | { id: number; op: 'display'; room: string; ids: string[]; me?: string }
   | { id: number; op: 'history'; room: string; ik: string; ids: string[] }
   | { id: number; op: 'diff'; room: string; from: string[]; have: string[]; limit: number }
   | { id: number; op: 'drops'; room: string; mine?: string }
@@ -169,7 +169,7 @@ export type HostRequest =
   | { id: number; op: 'unhold'; room: string; ids: string[] }
   | { id: number; op: 'restorable'; room: string; ids: string[]; viewed: boolean }
   | { id: number; op: 'viewable'; room: string; ik: string; chs: (string | null)[] }
-  | { id: number; op: 'last'; room: string; a: string; ch: string }
+  | { id: number; op: 'last'; room: string; a: string; ch: string; root?: string }
   | {
       id: number
       op: 'reapply'
@@ -243,7 +243,7 @@ export const runRequest = (
     case 'followReports':
       return roomOf(rooms, m.room, opts).followReports(m.versions)
     case 'display':
-      return roomOf(rooms, m.room, opts).display(m.ids)
+      return roomOf(rooms, m.room, opts).display(m.ids, m.me)
     case 'history':
       return roomOf(rooms, m.room, opts).history(m.ik, m.ids)
     case 'diff':
@@ -272,7 +272,7 @@ export const runRequest = (
     case 'viewable':
       return roomOf(rooms, m.room, opts).viewable(m.ik, m.chs)
     case 'last':
-      return roomOf(rooms, m.room, opts).lastSent(m.a, m.ch)
+      return roomOf(rooms, m.room, opts).lastSent(m.a, m.ch, m.root)
     case 'reapply': {
       const here = roomOf(rooms, m.room, opts)
       const own = here.reapply(m.me, m.exclude)
@@ -459,8 +459,8 @@ export abstract class HostBase implements AclHost {
   followReports(room: string, versions: Record<string, string>) {
     return this.call<Record<string, DeliveryState>>({ op: 'followReports', room, versions })
   }
-  display(room: string, ids: string[]) {
-    return this.call<(Shown | null)[]>({ op: 'display', room, ids })
+  display(room: string, ids: string[], me?: string) {
+    return this.call<(Shown | null)[]>({ op: 'display', room, ids, ...(me ? { me } : {}) })
   }
   history(room: string, ik: string, ids: string[]) {
     return this.call<boolean[]>({ op: 'history', room, ik, ids })
@@ -495,8 +495,8 @@ export abstract class HostBase implements AclHost {
   viewable(room: string, ik: string, chs: (string | null)[]) {
     return this.call<boolean[]>({ op: 'viewable', room, ik, chs })
   }
-  lastSent(room: string, a: string, ch: string) {
-    return this.call<number | null>({ op: 'last', room, a, ch })
+  lastSent(room: string, a: string, ch: string, root?: string) {
+    return this.call<number | null>({ op: 'last', room, a, ch, ...(root ? { root } : {}) })
   }
   reapply(room: string, me: string, exclude?: string[], from?: { room: string; up: string }) {
     return this.call<Reapply[]>({

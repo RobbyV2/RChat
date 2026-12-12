@@ -1,4 +1,5 @@
 import { expired, expiresMs, shorten } from './disappear'
+import { FORUMS_ENABLED } from '../forum/rules'
 import type { Admitted, Drops } from './acl_room'
 import type { Summary } from './acl/summary'
 import { LOCAL, type Local } from './limits'
@@ -1059,7 +1060,9 @@ const insertServerRow = async (
   const tid =
     !acl &&
     c &&
-    (TARGETED.includes(ev.t) || (ev.t === 'publish' && typeof c.on === 'boolean')) &&
+    (TARGETED.includes(ev.t) ||
+      (FORUMS_ENABLED && ['fpost', 'vote', 'wedit'].includes(ev.t)) ||
+      (ev.t === 'publish' && typeof c.on === 'boolean')) &&
     typeof c.target === 'string'
       ? c.target
       : null

@@ -5,7 +5,7 @@ import { look as moves } from '../lib/motion/play'
 import { PrivateMark } from './channel_marks'
 import { AnnouncementIcon } from './channel_topic'
 import { VoiceRow } from './voice_row'
-import { ChevronDown, FolderPlus, Hash, Plus, Volume2 } from 'lucide-react'
+import { ChevronDown, FolderPlus, Hash, MessagesSquare, Plus, Volume2 } from 'lucide-react'
 import {
   showChannelUnread,
   unfolded,
@@ -126,10 +126,10 @@ function CreateField({
   channels: Channels
   draft: ChannelDraft & { mode: 'create' }
 }) {
-  const kind = (k: 'text' | 'voice') => (
+  const kind = (k: 'text' | 'voice' | 'forum') => (
     <IconButton
-      icon={k === 'text' ? Hash : Volume2}
-      label={k === 'text' ? 'Text channel' : 'Voice channel'}
+      icon={k === 'text' ? Hash : k === 'forum' ? MessagesSquare : Volume2}
+      label={k === 'text' ? 'Text channel' : k === 'forum' ? 'Forum' : 'Voice channel'}
       size="sm"
       shape="square"
       pressed={draft.kind === k}
@@ -152,6 +152,7 @@ function CreateField({
         <Row as="span" gap="3xs" place="shrink-0">
           {kind('text')}
           {kind('voice')}
+          {draft.forums && kind('forum')}
         </Row>
         <NameField channels={channels} draft={draft} blurSubmits={false} />
       </Row>
@@ -247,7 +248,9 @@ export function ChannelList({
           current={c.active}
           dim={muted}
         >
-          {c.announcement ? (
+          {c.forum ? (
+            <MessagesSquare size={16} className="shrink-0" aria-label="Forum" />
+          ) : c.announcement ? (
             <AnnouncementIcon size={16} className="inline-flex shrink-0" />
           ) : (
             <Hash size={16} className="shrink-0" />

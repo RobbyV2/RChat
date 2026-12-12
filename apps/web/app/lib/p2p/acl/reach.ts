@@ -1,3 +1,4 @@
+import { FORUMS_ENABLED } from '../../forum/rules'
 import { Evidence } from './evidence'
 import {
   EVERYONE,
@@ -154,6 +155,7 @@ export class Ix {
   hookOutEv = new Map<string, number[]>()
   frameEv = new Map<string, number[]>()
   guestModEv = new Map<string, number[]>()
+  forumConfigEv = new Map<string, number[]>()
   channelFeaturesEv = new Map<string, number[]>()
   joinModeEv: number[] = []
   joinsEv: number[] = []
@@ -383,6 +385,10 @@ export class Ix {
         break
       case 'annc':
         if (typeof c.ch === 'string') pushM(this.anncEv, c.ch, i)
+        break
+      case 'chcfg':
+        if (FORUMS_ENABLED && typeof c.ch === 'string' && c.ch.length === 11)
+          pushM(this.forumConfigEv, c.ch, i)
         break
       case 'chfeatures':
         if (typeof c.ch === 'string') pushM(this.channelFeaturesEv, c.ch, i)

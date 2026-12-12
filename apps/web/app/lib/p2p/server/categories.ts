@@ -201,7 +201,12 @@ export function moveInList(cx: ServerCtx, room: string, move: SidebarMove) {
     if (!view || !viewCan(view, P.ManageChannels))
       throw new ServerError('You cannot manage channels here.')
     const groups = roomGroups(
-      { ...view, channels: view.channels.filter(c => c.kind === 'text' || c.kind === 'voice') },
+      {
+        ...view,
+        channels: view.channels.filter(
+          c => c.kind === 'text' || c.kind === 'voice' || c.kind === 'forum'
+        ),
+      },
       true
     )
     const group =
@@ -347,7 +352,7 @@ export async function addChannelIn(
   room: string,
   name: string,
   cat: string,
-  opts: { restrictView?: boolean; kind?: 'text' | 'voice' } = {}
+  opts: import('./types').NewChannel = {}
 ) {
   categoryOf(cx, room, cat)
   const sync = !opts.restrictView

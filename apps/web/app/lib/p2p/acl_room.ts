@@ -1,11 +1,14 @@
 import { postTimer, isTimer } from '../message_timer'
 import { copyReceipt } from './disappear'
+import { FORUMS_ENABLED } from '../forum/rules'
+import { forumFields, type ResolvedPost, type VoteCount } from './forum_ops'
 import { postMark, type RoomHook } from './hooks'
 import type { FollowStamp } from './follow_records'
 import { copyClaim, editClaim } from './follow_proof'
 import { signedRoles, type GroupRights } from './group_mentions'
 import { previewChoice } from './preview_visibility'
 import {
+  aclRemaining,
   AclReplica,
   decide,
   decideContent,
@@ -170,6 +173,7 @@ export type Judged = Admitted | Exclude<Received, { s: Stored }>
 // What a message shows: hidden or not, its last edit, its reactions and its pin, and whether its
 // mention of everyone counts.
 export interface Shown {
+  forum?: { post?: ResolvedPost; votes: VoteCount }
   pollEffects?: string[]
   // The webhook the message posts as.
   hook?: RoomHook
@@ -207,6 +211,7 @@ export interface PlanReq {
 }
 
 export interface Plan {
+  remaining?: number
   ap: string[]
   iprev?: string
   seen?: Record<string, number>
@@ -229,6 +234,10 @@ export const trimContent = (m: ContentEv): ContentEv => {
   const c = m.c
   if (!c) return m
   const t: Record<string, unknown> = {}
+  if (FORUMS_ENABLED && !m.forum && typeof c.ch === 'string') {
+    const fields = forumFields(m.t, c)
+    if (fields) m = { ...m, forum: fields }
+  }
   if (m.t === 'fcopy' || m.t === 'fedit' || m.t === 'fgone' || m.t === 'fstate') {
     for (const key of ['f', 'src', 'why', 's', 'mark'])
       if (typeof c[key] === 'string') t[key] = c[key]
@@ -1224,6 +1233,7 @@ export class AclRoom {
     const plan: Plan = { ap, ts, aclSeq, seq }
     if (mine >= 0) plan.aprev = ix.ids[mine]
     if (q.L === 'c') return plan
+    if (q.t === 'chcfg') plan.remaining = aclRemaining(ix, ap, q.a, q.dev)
     const St = this.r.acl.stateOf(ap)
     const probe = { id: '', t: q.t, a: q.a, dev: q.dev, seq: 0, ap, ts, c: {} } as AclEv
     if (idOp(probe, St.facts)) {
@@ -1271,8 +1281,9 @@ export class AclRoom {
     return this.view().followReports(versions)
   }
 
-  display(ids: readonly string[]): (Shown | null)[] {
+  display(ids: readonly string[], me?: string): (Shown | null)[] {
     const v = this.view()
+    const readForum = FORUMS_ENABLED ? v.forumReader(this.bodiless, me) : null
     const ix = this.r.acl.ix
     const fe = this.r.acl.evaluation()
     return ids.map(id => {
@@ -1296,7 +1307,9 @@ export class AclRoom {
           ...(e.t === 'store' ? { store: this.r.state().facts.storeWrites.has(id) } : {}),
         }
       }
-      const hidden = v.hidden(m)
+      const why = v.hidden(m)
+      const forum = !why && readForum ? readForum(m) : undefined
+      const hidden: Hidden | null = forum === null ? { why: 'forum' } : why
       if (hidden) {
         const follow = m.t === 'fcopy' && hidden.why === 'redacted' ? v.followLabel(m) : null
         return {
@@ -1312,7 +1325,8 @@ export class AclRoom {
       const edits = v.editsOf(m)
       const out: Shown = {
         hidden: null,
-        edit: edits.body?.id ?? null,
+        ...(forum ? { forum } : {}),
+        edit: forum?.post?.wikiEdit ?? edits.body?.id ?? null,
         reactions: v.reactions(m).map(r => ({ id: r.id, a: r.a, key: String(r.c?.key) })),
         pin: pin ? { id: pin.id, on: pin.c?.on === true } : null,
         everyone: v.mentionsEveryone(m),
@@ -1487,9 +1501,9 @@ export class AclRoom {
   }
 
   // The time of `a`'s latest held message in `ch` (slow mode), or null.
-  lastSent(a: string, ch: string): number | null {
+  lastSent(a: string, ch: string, root?: string): number | null {
     if (this.r.acl.ix.genesis < 0 || this.r.unknownRules !== undefined) return null
-    return this.view().lastIn(a, ch)
+    return this.view().lastIn(a, ch, root)
   }
 
   // Whether `ik` may be sent content of these channels (Discord order: owners and

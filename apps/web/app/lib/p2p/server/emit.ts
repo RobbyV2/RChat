@@ -6,6 +6,7 @@ import * as serve from './serve'
 import * as devices from './devices'
 import * as transfer from './transfer'
 import * as codesOps from './codes'
+import { FORUMS_ENABLED } from '../../forum/rules'
 import { noteStored } from './out_hooks'
 import { owe, sealsStored } from './seals'
 import { mayRemember, restoreOn } from './memory_runs'
@@ -682,8 +683,9 @@ export function addChannel(
   cx: ServerCtx,
   room: string,
   name: string,
-  opts: { restrictView?: boolean; kind?: 'text' | 'voice' } = {}
+  opts: import('./types').NewChannel = {}
 ) {
+  if (opts.kind === 'forum' && !FORUMS_ENABLED) throw new ServerError(CANT_TEXT)
   const pos = Math.ceil(lastPlace(cx.sumOf(room), cx.local.display))
   const id = newShortId()
   return cx

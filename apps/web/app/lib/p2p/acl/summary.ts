@@ -1,3 +1,4 @@
+import { FORUMS_ENABLED, type ForumOptions } from '../../forum/rules'
 import type { FollowStamp } from '../follow_records'
 import { timeoutWrite, type EvalResult } from './facts'
 import type { Ix } from './reach'
@@ -28,7 +29,7 @@ import {
 // (acl_room.ts) is a SummarySource.
 
 // The shape of the page's summary: a cached one of another shape is not used.
-export const SUM_SHAPE = 17
+export const SUM_SHAPE = FORUMS_ENABLED ? 18 : 17
 
 export type Membership = 'invite' | 'join' | 'leave' | 'ban'
 
@@ -189,6 +190,7 @@ export interface Summary {
   memberList: AclContent | null
   colors: AclContent | null
   // The room's feature choices, as written (read with `switchMap`).
+  forums?: Record<string, ForumOptions>
   channelFeatures: Record<string, AclContent>
   intake: Record<string, AclContent>
   annc: Record<string, AclContent>
@@ -227,6 +229,7 @@ type Keyed =
   | 'overwrites'
   | 'categories'
   | 'chcats'
+  | 'forums'
   | 'channelFeatures'
   | 'intake'
   | 'annc'
@@ -246,6 +249,7 @@ const KEYED: readonly Keyed[] = [
   'overwrites',
   'categories',
   'chcats',
+  'forums',
   'channelFeatures',
   'intake',
   'annc',
@@ -622,6 +626,7 @@ export function buildSummary(
       memberList: F.memberList ?? null,
       colors: F.colors ?? null,
       features: F.features ?? null,
+      ...(FORUMS_ENABLED ? { forums: Object.fromEntries(F.forums ?? []) } : {}),
       channelFeatures: Object.fromEntries(F.channelFeatures),
       intake: Object.fromEntries(F.intake),
       annc: Object.fromEntries(F.annc),

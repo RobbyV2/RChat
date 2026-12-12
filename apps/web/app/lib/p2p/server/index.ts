@@ -2,6 +2,7 @@ import type { PingRec } from '../inbox'
 import { countWithPings } from '../ping_records'
 import { resumeSeal, stopSeals } from './seals'
 import { claimedId2 } from '../event_v2'
+import * as forums from './forums'
 import * as subscriptions from './channel_subscriptions'
 import { callMediaChoices } from '../../features/switches'
 import { registeredSwitches } from '../../features/parts'
@@ -63,6 +64,7 @@ import * as tickets from './ticket_ops'
 import * as commandRuns from './command_runs'
 import * as search from './search'
 import * as messages from './messages'
+import { switchesIn } from './switches'
 import * as transfer from './transfer'
 import * as codes from './codes'
 import * as reports from './reports'
@@ -354,6 +356,7 @@ export class Servers {
     'threadOf',
     'typing',
   ])
+  readonly forums = bindModule(forums, ctx(this), ['applyForumAction', 'saveForum'])
   readonly purges = bindModule(purges, ctx(this), ['purge', 'purgeCount'])
   readonly views = bindModule(views, ctx(this), [
     'listThreads',
@@ -472,7 +475,7 @@ export class Servers {
       idle: s => this.idle(s),
       onTick: () => this.tick(),
       channel: (room, ch) => this.searchOps.isChannel(room, ch),
-      typingAllowed: (room, ch) => messages.switchesIn(ctx(this), room, ch).part('typing') !== null,
+      typingAllowed: (room, ch) => switchesIn(ctx(this), room, ch).part('typing') !== null,
       sees: (room, ch, ik) => (channelPermsOf(this.sumOf(room), ik, ch) & P.ViewChannel) !== 0,
       settled: (room, ik) =>
         this.myMembership(room) === 'join' && membershipOf(this.sumOf(room), ik) === 'join',
@@ -510,7 +513,7 @@ export class Servers {
       userLimit: (room, ch) => search.voiceUserLimit(ctx(this), room, ch),
       bypassLimit: (room, ch, ik) => search.voiceBypassLimit(ctx(this), room, ch, ik),
       onFull: deps.voiceFull,
-      mediaChoices: (room, ch) => callMediaChoices(messages.switchesIn(ctx(this), room, ch)),
+      mediaChoices: (room, ch) => callMediaChoices(switchesIn(ctx(this), room, ch)),
       rights: (room, ch, ik) => search.voiceRights(ctx(this), room, ch, ik),
       guest: (room, ch, via, g) => search.voiceGuest(ctx(this), room, ch, via, g),
       certs: ik => {
@@ -1379,11 +1382,7 @@ export class Servers {
     )
   }
 
-  addChannel(
-    room: string,
-    name: string,
-    opts: { restrictView?: boolean; kind?: 'text' | 'voice' } = {}
-  ) {
+  addChannel(room: string, name: string, opts: import('./types').NewChannel = {}) {
     return emitter.addChannel(ctx(this), room, name, opts)
   }
 
@@ -1400,12 +1399,7 @@ export class Servers {
 
   // ----- Categories -----
 
-  addChannelIn(
-    room: string,
-    name: string,
-    cat: string,
-    opts: { restrictView?: boolean; kind?: 'text' | 'voice' } = {}
-  ) {
+  addChannelIn(room: string, name: string, cat: string, opts: import('./types').NewChannel = {}) {
     return categories.addChannelIn(ctx(this), room, name, cat, opts)
   }
 

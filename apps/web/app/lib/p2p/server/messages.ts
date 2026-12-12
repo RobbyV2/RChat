@@ -3,12 +3,14 @@ import { expired } from '../disappear'
 import * as serve from './serve'
 import * as rolesOps from './roles'
 import * as views from './views'
+import { FORUMS_ENABLED, type Opening } from '../../forum/rules'
+import { forumMessage } from './forums'
 import { prevField, shownPreviews, type SenderPreview } from '../sender_previews'
 import { peerPoll, preparePoll, checkPollAction, effectBody, type PollAction } from '../polls'
 import type { PollReq } from '../../api/gen'
 import { channelTakes, mayPublish, memberPostsRefusal } from '../../channel_follows'
-import { offPart, roomSwitches } from '../../features/parts'
-import { resolvedChoices } from '../../features/register'
+import { offPart } from '../../features/parts'
+import { switchesIn } from './switches'
 import { isOff, offText } from '../../features/switches'
 import type { RichEmbed } from '../../types'
 import { fullTitle, reactionsFullFor, sameEmoji } from '../../reactions'
@@ -120,29 +122,21 @@ export function mentionables(cx: ServerCtx, room: string) {
   return out
 }
 
-export function switchesIn(cx: ServerCtx, room: string, ch: string | null) {
-  const sum = cx.sumOf(room)
-  return roomSwitches(
-    resolvedChoices(sum.features),
-    cx.deps.ownFeatureChoices?.() ?? null,
-    ch === null ? null : (resolvedChoices(sum.channelFeatures?.[ch]) ?? {}),
-    ch !== null && textOnlyChannel(sum.rules, sum.channels[ch])
-  )
-}
-
 // A message inside our slow-mode interval would be hidden: it isn't signed.
 export function content(
   cx: ServerCtx,
   room: string,
   t: string,
   c: Record<string, unknown>,
-  poll?: PollReq
+  poll?: PollReq,
+  current?: () => boolean
 ) {
   const ch = c.ch
   const addition = (t === 'react' || t === 'pin') && c.on === true
   if ((t !== 'msg' && t !== 'edit' && !addition) || typeof ch !== 'string')
     return cx.emit(room, t, () => c, { L: 'c' })
   return cx.locked(room, async () => {
+    if (current && !current()) throw new ServerError('Channel unavailable')
     const sum = cx.sumOf(room)
     const intake = sum.intake?.[ch]
     if (t === 'msg' && intake && !channelTakes(intake.members !== false, true, true, 'member'))
@@ -194,17 +188,23 @@ export function content(
           }
         }
       }
+      const forum = FORUMS_ENABLED && sum.channels[ch]?.kind === 'forum'
+      if (forum) body = await forumMessage(cx, room, ch, body)
       const fitted = fitContent(body)
       if (!fitted) throw new ServerError(TOO_BIG_TEXT)
       body = fitted
       // A bridge keeps the pace of each guest it posts for on its own.
-      const wait = c.g === undefined ? await rolesOps.slowLeft(cx, room, ch) : 0
+      const wait =
+        c.g === undefined && !(forum && c.thread) ? await rolesOps.slowLeft(cx, room, ch) : 0
       if (wait > 0) throw new SlowModeError(wait)
     }
     return cx.emitNow(
       room,
       t,
-      (_plan, signedMs) => (poll ? { ...body, poll: preparePoll(poll, signedMs).def } : body),
+      (_plan, signedMs) => {
+        if (current && !current()) throw new ServerError('Channel unavailable')
+        return poll ? { ...body, poll: preparePoll(poll, signedMs).def } : body
+      },
       { L: 'c' }
     )
   })
@@ -228,6 +228,8 @@ export async function send(
     prev?: readonly SenderPreview[]
     poll?: PollReq
     thread?: string
+    current?: () => boolean
+    forum?: Opening & { allow_replies?: boolean }
     // A post of one of the room's webhooks that we keep.
     post?: { hook: string; hp: string }
     // On a bridge: the guest the text is posted for. It mentions nobody.
@@ -243,6 +245,14 @@ export async function send(
     ...(poll ? { poll: poll.def } : {}),
   }
   const F = chanFactsOf(cx.sumOf(room))
+  if (msg.forum) {
+    if (!FORUMS_ENABLED || msg.thread || cx.sumOf(room).channels[msg.ch]?.kind !== 'forum')
+      throw new ServerError('Forum not found')
+    const { title, ptype, tags, allow_replies } = msg.forum
+    Object.assign(content, { title, ptype, tags: [...tags] })
+    if (ptype === 'announcement' && allow_replies === false)
+      Object.assign(content, { allow_replies: false })
+  }
   const root = msg.thread ? await threadRoot(cx, room, msg.thread, msg.ch) : undefined
   if (msg.thread) {
     // From rules 5 the first reply of a thread needs Start threads.
@@ -288,7 +298,8 @@ export async function send(
     room,
     'msg',
     fitForward(content) as unknown as Record<string, unknown>,
-    poll ? msg.poll : undefined
+    poll ? msg.poll : undefined,
+    msg.current
   )
 }
 

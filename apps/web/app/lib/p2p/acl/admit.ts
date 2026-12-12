@@ -242,6 +242,35 @@ const seenAt = (e: AclEv, v: string): number | undefined => {
   return typeof x === 'number' ? x : undefined
 }
 
+function unacknowledged(ix: Ix, heads: readonly string[], X: string) {
+  const ap = [...new Set(heads)]
+  const poolOf = new Map<string, Set<string>>()
+  for (const p of ap) {
+    const pi = ix.at.get(p)!
+    if (poster(ix.ev[pi]) === X) poolOf.set(p, new Set(ix.rec[pi].pool ?? []))
+  }
+  const cand = new Set<string>()
+  for (const P of poolOf.values()) for (const x of P) cand.add(x)
+  return [...cand].filter(x =>
+    ap.every(p => {
+      const xi = ix.at.get(x)
+      const pi = ix.at.get(p)!
+      if (p !== x && !(xi !== undefined && ix.has(pi, xi))) return true
+      const P = poolOf.get(p)
+      return P !== undefined && P.has(x)
+    })
+  )
+}
+
+export function aclRemaining(ix: Ix, heads: readonly string[], author: string, device: string) {
+  let remaining = ix.cx.lim.totU
+  for (const id of unacknowledged(ix, heads, author)) {
+    const i = ix.at.get(id)
+    if (i !== undefined && ix.ev[i].dev === device && w3bCounted(ix.ev[i])) remaining--
+  }
+  return Math.max(0, remaining)
+}
+
 export function decide(
   e: AclEv,
   B: Past,
@@ -320,28 +349,7 @@ export function decide(
   const A = poster(e)
   const exempt = !relay && exemptOf(e, cls, B)
   const owner = F.owners.has(A)
-  // W3(g) identity pool: U(e) = the events of e's poster in B(e) ∪ {e} that no event of another
-  // poster in B(e) has in its past, computed from the parents' recorded pools.
-  const ap = [...new Set(e.ap)]
-  const poolFor = (X: string) => {
-    const poolOf = new Map<string, Set<string>>()
-    for (const p of ap) {
-      const pi = ix.at.get(p)!
-      if (poster(ix.ev[pi]) === X) poolOf.set(p, new Set(ix.rec[pi].pool ?? []))
-    }
-    const cand = new Set<string>()
-    for (const P of poolOf.values()) for (const x of P) cand.add(x)
-    return [...cand].filter(x =>
-      ap.every(p => {
-        const xi = ix.at.get(x)
-        const pi = ix.at.get(p)!
-        if (p !== x && !(xi !== undefined && ix.has(pi, xi))) return true
-        const P = poolOf.get(p)
-        return P !== undefined && P.has(x)
-      })
-    )
-  }
-  const pool = [...poolFor(A), e.id].sort()
+  const pool = [...unacknowledged(ix, e.ap, A), e.id].sort()
   const unacked = new Set(pool.filter(x => x !== e.id))
   const unackedIdx = [...unacked].map(x => ix.at.get(x)!)
   // A4 deterministic windows

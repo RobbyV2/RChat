@@ -128,9 +128,15 @@ const pollWords = (poll: unknown): string[] => {
 
 // Everything of a message that the rules read, a line each: its text, the text of the copy it
 // forwards, and the question and options of its poll or of the poll it forwards.
-export const readOf = (m: { body: string; fwd?: unknown; poll?: unknown }): string => {
+export const readOf = (m: {
+  title?: string
+  body: string
+  fwd?: unknown
+  poll?: unknown
+}): string => {
   const fwd = isRecord(m.fwd) ? m.fwd : null
   return [
+    m.title ?? '',
     m.body,
     ...(fwd && typeof fwd.body === 'string' ? [fwd.body] : []),
     ...pollWords(m.poll),
@@ -143,8 +149,8 @@ export const readOf = (m: { body: string; fwd?: unknown; poll?: unknown }): stri
 // A message of channel `ch` as the rules read it.
 export const draftOf = (p: P2pMessage, ch: string): GuardDraft => ({
   ch,
-  sender: p.sender,
-  body: readOf({ body: p.body, fwd: p.fwd, poll: p.poll?.poll }),
+  sender: p.forum?.post?.editor ?? p.sender,
+  body: readOf({ title: p.forum?.post?.state.title, body: p.body, fwd: p.fwd, poll: p.poll?.poll }),
   mentions: p.mentions,
   attachments: p.att.length,
   reply: p.reply !== null,
@@ -165,7 +171,7 @@ export const flaggedIds = (
   new Set(
     on && check
       ? messages
-          .filter(p => p.sender !== me && !p.system)
+          .filter(p => (p.forum?.post?.editor ?? p.sender) !== me && !p.system)
           .map(p => ({ id: p.id, draft: draftOf(p, ch) }))
           .filter(x => x.draft.body !== '' && check(x.draft))
           .map(x => x.id)

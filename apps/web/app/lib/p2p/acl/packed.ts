@@ -423,6 +423,20 @@ class SnapFacts implements Facts {
     )
   }
 
+  get forums() {
+    return this.one('forums', () =>
+      lazyMap<string, import('../../forum/rules').ForumOptions>(
+        ch => this.V.forumOf(ch) !== undefined,
+        ch => this.V.forumOf(ch),
+        () =>
+          (this.full().forums ?? new Map()) as ReadonlyMap<
+            string,
+            import('../../forum/rules').ForumOptions
+          >
+      )
+    )
+  }
+
   get channelFeatures() {
     return this.one('channelFeatures', () =>
       lazyMap(

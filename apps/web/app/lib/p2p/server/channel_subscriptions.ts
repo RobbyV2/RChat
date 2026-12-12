@@ -9,7 +9,7 @@ import { AGREED } from '../limits'
 import { clip } from '../rate'
 import { can, channelsOf, membershipOf, nameOf, P } from '../state'
 import { validFollow, followOf, followerOf } from '../follow_records'
-import { switchesIn } from './messages'
+import { switchesIn } from './switches'
 import type { ServerCtx } from './context'
 import { ServerError } from './types'
 

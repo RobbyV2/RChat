@@ -1,3 +1,4 @@
+import { FORUMS_ENABLED } from '../../forum/rules'
 import { expired } from '../disappear'
 import * as transferOps from './transfer'
 import { sealState } from './seals'
@@ -43,6 +44,7 @@ import {
   channelMaskOf,
   channelPermsOf,
   channelsOf,
+  forumAccess,
   historyFor,
   historyOf,
   mayResetProfile,
@@ -386,6 +388,7 @@ export function channelViews(
     const cat = placed?.cat && s.categories?.[placed.cat] ? placed.cat : null
     out.push({
       ...c,
+      ...(c.kind === 'forum' ? { forum: forumAccess(s, myIk, c.id, now, F) } : {}),
       features: resolvedChoices(s.channelFeatures?.[c.id]) ?? {},
       announcement: s.annc?.[c.id]?.on === true,
       autoPublish: s.annc?.[c.id]?.on === true && s.annc[c.id].auto === true,
@@ -701,7 +704,8 @@ export async function withReplies(cx: ServerCtx, room: string, ch: string, rows:
   const all = [...replies.values()].flat().filter(r => r.type === 'msg' && r.chan === ch)
   const shown = await cx.host.display(
     room,
-    all.map(r => r.id)
+    all.map(r => r.id),
+    cx.me
   )
   const vis = new Set(all.filter((_r, i) => shown[i] && !shown[i]?.hidden).map(r => r.id))
   return rows.map(m => {
@@ -952,7 +956,8 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
   )
   const shown = await cx.host.display(
     room,
-    recs.map(r => r.id)
+    recs.map(r => r.id),
+    cx.me
   )
   const out: P2pMessage[] = []
   const viewed: string[] = []
@@ -965,6 +970,21 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
     return x
   }
   const cards = async (r: EventRecord, c: MsgContent, edit: EventRecord | undefined, sh: Shown) => {
+    // A wiki contributor signs text only. Never let other fields travel with the OP's authority.
+    if (sh.forum?.post?.wikiEdit) {
+      if (
+        edit?.type !== 'wedit' ||
+        edit.room !== room ||
+        edit.chan !== r.chan ||
+        edit.target !== r.id ||
+        edit.purged ||
+        edit.redacted ||
+        edit.unreadable
+      )
+        return { body: '' }
+      const body = serverWire(edit).c?.body
+      return { body: typeof body === 'string' ? body : '' }
+    }
     const mayEmbed = !c.fwd && !!r.chan && embedsShow(facts, r.sender, r.chan)
     const ec = edit ? serverWire(edit).c : null
     const earlier = mayEmbed && sh.cardEdit ? await cx.db.get('events', sh.cardEdit) : undefined
@@ -981,6 +1001,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
   const previews = (r: EventRecord, c: MsgContent, edit: EventRecord | undefined, sh: Shown) => {
     if (
       r.disappearAt !== undefined ||
+      sh.forum?.post?.wikiEdit ||
       c.fwd ||
       !r.chan ||
       sh.previewChoice?.hidden ||
@@ -1064,7 +1085,12 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       continue
     }
     const edit = sh.edit && !c.fwd ? await cx.db.get('events', sh.edit) : undefined
-    const alt = sh.altEdit && !c.fwd ? await cx.db.get('events', sh.altEdit) : edit
+    const alt =
+      sh.altEdit && !c.fwd
+        ? await cx.db.get('events', sh.altEdit)
+        : sh.forum?.post?.wikiEdit
+          ? undefined
+          : edit
     const reacts = (await getEvents(
       cx.db,
       room,
@@ -1076,7 +1102,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       const t = await cx.db.get('events', c.reply)
       let ts = replies.get(c.reply)
       if (ts === undefined && t && t.room === room) {
-        ts = (await cx.host.display(room, [t.id]))[0]
+        ts = (await cx.host.display(room, [t.id], cx.me))[0]
         replies.set(c.reply, ts)
       }
       const tc = t && t.room === room ? (serverWire(t).c as MsgContent | null) : null
@@ -1086,7 +1112,15 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
         body: null,
         ...(replyPings(c) ? {} : { quiet: true as const }),
       }
-      if (t && tc && !t.redacted && ts && !ts.hidden && t.disappearAt === undefined) {
+      if (
+        t &&
+        (!FORUMS_ENABLED || t.chan === r.chan) &&
+        tc &&
+        !t.redacted &&
+        ts &&
+        !ts.hidden &&
+        t.disappearAt === undefined
+      ) {
         const tedit = !tc.fwd && ts.edit ? await cx.db.get('events', ts.edit) : undefined
         reply.body = (await cards(t, tc, tedit, ts)).body
       }
@@ -1112,6 +1146,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
     out.push({
       id: r.id,
       ...deadlineOf(r),
+      ...(sh.forum ? { forum: sh.forum } : {}),
       ...(poll ? { poll } : {}),
       ...(sh.hook && !c.fwd ? { hook: sh.hook } : {}),
       ...(sh.guest && !c.fwd ? { guest: sh.guest } : {}),

@@ -129,6 +129,7 @@ export interface P2pReaction {
 }
 
 export interface P2pMessage extends PeerEmbeds {
+  forum?: import('./acl_room').Shown['forum']
   id: string
   sender: string
   // P2P servers of rules 6: whether one of its device's seals vouches for it (server/seals.ts).

@@ -22,7 +22,7 @@ import type { VoiceRights } from '../voice'
 import { candidates, matches, words } from '../search'
 import { narrows, type Facts } from '../../search_query'
 import type { P2pMessage } from '../dm'
-import { switchesIn } from './messages'
+import { switchesIn } from './switches'
 import type { ServerCtx } from './context'
 import type { SearchQuery, SearchHit } from './types'
 

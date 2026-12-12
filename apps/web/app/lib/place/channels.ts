@@ -1,3 +1,4 @@
+import { FORUMS_ENABLED } from '../forum/rules'
 import type { ContextMenuOptions } from '../store_types'
 import { actionPress, openActionMenu } from '../actions/menu'
 import {
@@ -45,6 +46,7 @@ import { HostedServer, P2pRoom } from './place'
 // A channel of a server or room as its list shows it; `key` names it to the place.
 export interface ChannelEntry {
   announcement?: boolean
+  forum?: boolean
   key: string
   name: string
   topic?: string
@@ -164,7 +166,8 @@ export type ChannelDraft = {
   | {
       mode: 'create'
       category: string | null
-      kind: 'text' | 'voice'
+      kind: 'text' | 'voice' | 'forum'
+      forums?: boolean
       // Whether the new text channel takes only text; null where there is no such choice.
       textOnly: boolean | null
     }
@@ -187,7 +190,7 @@ export interface Channels {
   // Asks for a new category's name, from a control at a point.
   addCategory: (x: number, y: number) => void
   nameDraft: (name: string) => void
-  setDraftKind: (kind: 'text' | 'voice') => void
+  setDraftKind: (kind: 'text' | 'voice' | 'forum') => void
   setDraftTextOnly: (on: boolean) => void
   // Makes or renames the channel as the field says; nothing with an empty name.
   submitDraft: () => void
@@ -461,7 +464,9 @@ const hosted = (account: AccountSession, server: string): Channels => {
       if (channel) edit.getState().start({ mode: 'rename', server, id: channel.id }, channel.name)
     },
     nameDraft: name => edit.getState().setName(name),
-    setDraftKind: kind => edit.getState().setKind(kind),
+    setDraftKind: kind => {
+      if (kind !== 'forum') edit.getState().setKind(kind)
+    },
     setDraftTextOnly: on => edit.getState().setTextOnly(on),
     submitDraft: () => {
       const { editing, name, stop } = edit.getState()
@@ -561,7 +566,9 @@ const peer = (app: P2pApp, room: string): Channels => {
       ([v, active, me, folded, voice, account]): ChannelsState => {
         if (!v) return WAITING
         const canManage = viewCan(v, P.ManageChannels)
-        const shown = v.channels.filter(c => c.kind === 'text' || c.kind === 'voice')
+        const shown = v.channels.filter(
+          c => c.kind === 'text' || c.kind === 'voice' || (FORUMS_ENABLED && c.kind === 'forum')
+        )
         const groups = roomGroups(
           { channels: shown, categories: v.categories, separators: v.separators },
           canManage
@@ -569,6 +576,7 @@ const peer = (app: P2pApp, room: string): Channels => {
         const entry = (c: (typeof shown)[number]): ChannelEntry => ({
           ...(c.announcement ? { announcement: true } : {}),
           key: c.id,
+          ...(c.kind === 'forum' ? { forum: true } : {}),
           name: c.name,
           ...(c.topic && app.owner.viewing.canView(app.listedChannelTarget(account, room, c))
             ? { topic: c.topic }
@@ -660,7 +668,7 @@ const peer = (app: P2pApp, room: string): Channels => {
               )
             continue
           }
-          if (c.kind !== 'text') continue
+          if (c.kind !== 'text' && c.kind !== 'forum') continue
           const counts = chans?.[c.id]
           const scope = channelScope(room, c.id)
           const muted = mutedOf(prefs, scope, now) || whole
@@ -753,6 +761,7 @@ const peer = (app: P2pApp, room: string): Channels => {
         mode: 'create',
         category,
         kind: 'text',
+        ...(FORUMS_ENABLED ? { forums: true } : {}),
         textOnly: null,
         name: '',
         max: app.p2p.limits().server.nameMax,
@@ -784,7 +793,12 @@ const peer = (app: P2pApp, room: string): Channels => {
           ? p2pServer.addChannel(room, name, made.kind)
           : p2pServer.addChannelIn(room, name, made.category, made.kind)
       void adding.then(id => {
-        if (id && made.kind === 'text') void p2pServer.openChannel(id)
+        if (
+          id &&
+          (made.kind === 'text' ||
+            (made.kind === 'forum' && useP2p.getState().server?.room === room))
+        )
+          void p2pServer.openChannel(id)
       })
     },
     dropDraft: () => setDraft(null),

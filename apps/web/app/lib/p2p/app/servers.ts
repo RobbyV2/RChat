@@ -809,7 +809,50 @@ export function createServersPart(
     if (c) threadsChecked.set(`${room}/${ch}`, threadsSig(c, v.seq))
   }
 
+  const forumCurrent = (room: string, ch: string, sv: Servers) => (): boolean => {
+    const s = useP2p.getState()
+    return (
+      state.servers === sv &&
+      scope.current() &&
+      scope.owner.mode === 'shown' &&
+      scope.owner.identities.viewed()?.localId === scope.localId &&
+      s.server?.room === room &&
+      s.server.ch === ch &&
+      s.servers[room]?.channels.some(c => c.id === ch && c.kind === 'forum') === true &&
+      parts.viewing.peerVisible(s, room, ch)
+    )
+  }
+
   const p2pServer = {
+    saveForum: (
+      room: string,
+      ch: string,
+      before: import('../../forum/rules').ForumOptions,
+      next: import('../../forum/rules').ForumOptions
+    ) =>
+      withServers(s => s.forums.saveForum(room, ch, before, next, forumCurrent(room, ch, s)), true),
+    forumAction: (
+      room: string,
+      ch: string,
+      target: string,
+      action: import('../server/forums').ForumAction
+    ) =>
+      withServers(
+        s => s.forums.applyForumAction(room, ch, target, action, forumCurrent(room, ch, s)),
+        true
+      ),
+    newPost: (
+      room: string,
+      ch: string,
+      body: string,
+      forum: import('../../forum/rules').Opening & { allow_replies?: boolean },
+      poll?: import('../../api/gen').PollReq
+    ) =>
+      withServers(s => {
+        const current = forumCurrent(room, ch, s)
+        if (!current()) throw new ServerError('Forum not found')
+        return s.messages.send(room, { ch, body, forum, current, poll })
+      }, true),
     // Opens a server (its last channel, or the first one); the P2P home closes.
     open(room: string, ch?: string | null, current?: () => boolean) {
       const v = useP2p.getState().servers[room]
@@ -1131,15 +1174,23 @@ export function createServersPart(
     },
     setSystem: (room: string, sys: { ch: string | null; join: boolean; leave: boolean }) =>
       withServers(s => s.emitter.setSystem(room, sys)),
-    addChannel: (room: string, name: string, kind: 'text' | 'voice' = 'text', checked = false) =>
-      withServers(s => s.addChannel(room, name, { kind }), checked),
+    addChannel: (
+      room: string,
+      name: string,
+      kind: import('../server/types').PeerChannelKind = 'text',
+      checked = false
+    ) => withServers(s => s.addChannel(room, name, { kind }), checked),
     editChannel: (room: string, id: string, patch: ChannelPatch, checked = false) =>
       withServers(s => s.emitter.editChannel(room, id, patch), checked),
     setOverwrite: (room: string, ch: string, subj: string, o: { allow: number; deny: number }) =>
       withServers(s => s.setOverwrite(room, ch, subj, o.allow, o.deny)),
     // Categories: a category's overwrites reach the channels that copy them.
-    addChannelIn: (room: string, name: string, cat: string, kind: 'text' | 'voice' = 'text') =>
-      withServers(s => s.addChannelIn(room, name, cat, { kind })),
+    addChannelIn: (
+      room: string,
+      name: string,
+      cat: string,
+      kind: import('../server/types').PeerChannelKind = 'text'
+    ) => withServers(s => s.addChannelIn(room, name, cat, { kind })),
     createCategory: (room: string, name: string) =>
       withServers(s => s.categories.createCategory(room, name)),
     editCategory: (room: string, id: string, patch: CategoryPatch) =>

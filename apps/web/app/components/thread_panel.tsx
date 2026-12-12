@@ -289,7 +289,13 @@ function PickBars({ scope, wide, peer }: { scope: string; wide: boolean; peer: b
 
 // The thread open beside the conversation of the place around it: its first message, the
 // replies and the composer.
-export default function ThreadPanel() {
+export default function ThreadPanel({
+  decorate,
+  composer,
+}: {
+  decorate?: (id: string, head: boolean, content: ReactNode) => ReactNode
+  composer?: ReactNode
+} = {}) {
   const { store } = useAccount()
   const place = usePlace()
   const thread = useThread()
@@ -323,7 +329,7 @@ export default function ThreadPanel() {
 
   const row = (m: Message, { first, last }: GroupPlace, head: boolean) => {
     const of = flags.of(m, head)
-    return (
+    const content = (
       <ListedRow
         key={m.id}
         m={m}
@@ -337,6 +343,7 @@ export default function ThreadPanel() {
         on={head ? onRoot : on}
       />
     )
+    return decorate && of.event ? decorate(of.event, head, content) : content
   }
 
   return (
@@ -353,7 +360,7 @@ export default function ThreadPanel() {
         }
         root={root && row(root, ALONE, true)}
         composer={
-          picks !== null && selecting && !wide ? <SelectionBar scope={picks} sheet /> : undefined
+          picks !== null && selecting && !wide ? <SelectionBar scope={picks} sheet /> : composer
         }
       >
         <BlockedList

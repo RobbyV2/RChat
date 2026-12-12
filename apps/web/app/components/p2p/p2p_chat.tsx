@@ -2,6 +2,8 @@
 
 import { ChatFoot } from '../chat_foot'
 import { personCalled } from '../../lib/names'
+import { FORUMS_ENABLED } from '../../lib/forum/rules'
+import { ForumView } from '../forum/view'
 import { Button, IconButton } from '../controls'
 import { identityScopeKey } from '../../lib/p2p/app/host'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -10,7 +12,15 @@ import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
 import { useAccount, useStore } from '../../lib/client/react'
 
-import { Fragment, useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
+import {
+  Fragment,
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { CircleAlert, History, X } from 'lucide-react'
 import { noticeOpen } from '../../lib/home'
 import { useHome } from '../../lib/home_store'
@@ -122,15 +132,87 @@ export interface ChatBodyProps {
   dataAttr: Record<string, string>
 }
 
+function OlderHistory(props: ChatBodyProps) {
+  const { p2pDm } = useP2pApp()!
+  const pulling = useP2p(s => s.pulling)
+  const { chat } = props
+  const gapNote = props.gap && !chat.more && (
+    <Surface data-p2p-gap pad="lg" tone="plain" radius="none">
+      <Row gap="sm" justify="center" wrap>
+        <History size={14} className="text-on-surface-variant" />
+        {props.online ? (
+          <>
+            <span className="text-xs text-on-surface-variant">
+              Older messages are not on this device yet.
+            </span>
+            <Button onClick={p2pDm.loadOlderHistory} disabled={pulling}>
+              {pulling ? 'Loading…' : 'Load older'}
+            </Button>
+          </>
+        ) : (
+          <span className="text-xs text-on-surface-variant">{props.gapOffline}</span>
+        )}
+      </Row>
+    </Surface>
+  )
+  return gapNote || null
+}
+
+function ForumOrTimeline(props: ChatBodyProps) {
+  const app = useP2pApp()!
+  const { room, ch } = props.chat
+  const forum = useP2p(s => s.servers[room]?.channels.find(c => c.id === ch)?.forum)
+  const jump = useP2p(s => !!s.focus && s.focus.room === room)
+  const scope = identityScopeKey(app.localId, chatScope(room, ch))
+  const selecting = useStore(s => s.selection?.scope === scope)
+  const [timeline, showTimeline] = useState<string | null>(null)
+  useEffect(() => {
+    if (jump) showTimeline(scope)
+  }, [scope, jump])
+  if (!forum || !ch) return <IdentityChatBody {...props} />
+  if (jump || selecting || timeline === scope)
+    return (
+      <IdentityChatBody
+        {...props}
+        above={
+          <>
+            {props.above}
+            <Row gap="sm">
+              <Button disabled={selecting} onClick={() => showTimeline(null)}>
+                Back to posts
+              </Button>
+            </Row>
+          </>
+        }
+      />
+    )
+  // The ordinary chat scroller marks the channel read at the bottom. A reordered list of
+  // filtered posts has no such position, so only the explicit Mark forum read does that here.
+  return (
+    <PlaceProvider place={P2pRoom.open(app, room)}>
+      <main {...props.dataAttr} className="relative flex h-full min-w-0 flex-1 flex-col bg-surface">
+        {props.header}
+        {props.above}
+        <ForumView
+          key={scope}
+          forum={{ ...forum, room, ch }}
+          timeline={() => showTimeline(scope)}
+          gap={<OlderHistory {...props} />}
+        />
+        <PinsWindow />
+        <ThreadsWindow />
+        <ListReactPicker />
+      </main>
+    </PlaceProvider>
+  )
+}
+
 function IdentityChatBody(props: ChatBodyProps) {
   const identity = useP2pApp()!
-  const { p2pDm } = identity
-
   const { chat } = props
   const key = chatKey(chat)
   const me = useP2p(s => s.me)
   const focus = useP2p(s => (s.focus && s.focus.room === s.chat?.room ? s.focus : null))
-  const pulling = useP2p(s => s.pulling)
   const storageFull = useP2p(s => s.storageFull)
   const listRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -212,25 +294,7 @@ function IdentityChatBody(props: ChatBodyProps) {
   )
   const days = useMemo(() => dayStarts(rows.map(r => r.m.created_at)), [rows])
   const { shut } = useGate(composeAt(place, 'main'))
-  const gapNote = props.gap && !chat.more && (
-    <Surface data-p2p-gap pad="lg" tone="plain" radius="none">
-      <Row gap="sm" justify="center" wrap>
-        <History size={14} className="text-on-surface-variant" />
-        {props.online ? (
-          <>
-            <span className="text-xs text-on-surface-variant">
-              Older messages are not on this device yet.
-            </span>
-            <Button onClick={p2pDm.loadOlderHistory} disabled={pulling}>
-              {pulling ? 'Loading…' : 'Load older'}
-            </Button>
-          </>
-        ) : (
-          <span className="text-xs text-on-surface-variant">{props.gapOffline}</span>
-        )}
-      </Row>
-    </Surface>
-  )
+  const gapNote = props.gap && !chat.more && <OlderHistory {...props} />
 
   return (
     <PlaceProvider place={place}>
@@ -305,4 +369,4 @@ function IdentityChatBody(props: ChatBodyProps) {
 }
 
 export const P2pIntro = withP2pIdentity(P2pIntroBody)
-export const P2pChatBody = withP2pIdentity(IdentityChatBody)
+export const P2pChatBody = withP2pIdentity(FORUMS_ENABLED ? ForumOrTimeline : IdentityChatBody)

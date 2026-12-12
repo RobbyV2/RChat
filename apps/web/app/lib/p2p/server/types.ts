@@ -346,7 +346,11 @@ export interface RoleView {
 
 // A channel we may view, what we may do there (Discord order), whether slow mode leaves
 // us out, and its overwrites by subject.
+export type PeerChannelKind = 'text' | 'voice' | 'forum'
+export type NewChannel = { restrictView?: boolean; kind?: PeerChannelKind }
+
 export type ChannelView = {
+  forum?: ReturnType<typeof import('../state').forumAccess>
   id: string
   features?: FeatureChoices
   memberPosts?: boolean

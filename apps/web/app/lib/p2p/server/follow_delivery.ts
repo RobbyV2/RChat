@@ -17,7 +17,7 @@ import { followManagerBits } from '../acl/rules'
 import type { Shown } from '../acl_room'
 import type { ServerCtx } from './context'
 import { FollowEvidence } from './follow_evidence'
-import { switchesIn } from './messages'
+import { switchesIn } from './switches'
 
 type Fields = Record<string, unknown>
 type Pair = { at: number; room: string; follow: SourceSubscription; version: string }

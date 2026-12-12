@@ -1,3 +1,6 @@
+import { defaultForum, FORUMS_ENABLED, type ForumActor } from '../../forum/rules'
+import { countVotes, resolvePost, type ForumFields, type PostOp, type VoteOp } from '../forum_ops'
+import { afterRoleDenies } from './facts'
 import type { CopyClaim, EditClaim } from '../follow_proof'
 import { followFrontier, FollowCopies } from '../follow_projection'
 import { followOf } from '../follow_records'
@@ -23,6 +26,11 @@ import { EMPTY, type Ix } from './reach'
 import { uncontested, witnessed } from './storage'
 import {
   banWipes,
+  CHANNELS,
+  MESSAGES,
+  channelPerms,
+  permsQ,
+  readsHistory,
   canView,
   canSend,
   cmp,
@@ -52,6 +60,7 @@ import {
 // of redactions, pins, edits and reactions, and the history point.
 
 export interface ContentEv {
+  forum?: ForumFields
   id: string
   t: string
   a: string
@@ -71,6 +80,7 @@ export interface ContentEv {
 }
 
 export type Hidden =
+  | { why: 'forum' }
   | { why: 'fork' }
   // Rules 6: a content event its device's seal leaves out (another one holds its place in the
   // sealed chain, or it is built on one that is left out). Nobody is blamed for it.
@@ -808,9 +818,13 @@ export class ContentView {
 
   // The time of P's latest held message in `ch` that counts for slow mode (not hidden for its
   // device or membership, as `slowed` reads it).
-  lastIn(P: string, ch: string): number | null {
+  lastIn(P: string, ch: string, root?: string): number | null {
     const l = this.msgs.get(`${P}\u0001${ch}`) ?? []
-    for (let i = l.length - 1; i >= 0; i--) if (!this.base(l[i])) return l[i].ts
+    const forum = FORUMS_ENABLED && this.S.facts.channels.get(ch)?.kind === 'forum'
+    for (let i = l.length - 1; i >= 0; i--) {
+      if (forum && l[i].c?.thread !== root) continue
+      if (!this.base(l[i])) return l[i].ts
+    }
     return null
   }
 
@@ -861,7 +875,9 @@ export class ContentView {
     const ch = m.c?.ch
     if (m.t !== 'msg' || typeof ch !== 'string') return false
     const F = this.stateOf(m).facts
-    const slow = F.channels.get(ch)?.slow
+    const channel = F.channels.get(ch)
+    const forum = FORUMS_ENABLED && channel?.kind === 'forum'
+    const slow = forum && m.c?.thread ? F.forums?.get(ch)?.reply_slowmode : channel?.slow
     if (!Number.isSafeInteger(slow) || (slow as number) <= 0) return false
     // A bridge's guests each keep the channel's pace on their own.
     const g = this.guestOf(m)
@@ -869,7 +885,12 @@ export class ContentView {
     const l = this.msgs.get(msgKey(m)!) ?? []
     let prev: ContentEv | undefined
     for (let i = slot(l, m) - 1; i >= 0 && !prev; i--)
-      if (!this.base(l[i]) && (g === null || l[i].c?.g === g)) prev = l[i]
+      if (
+        (!forum || l[i].c?.thread === m.c?.thread) &&
+        !this.base(l[i]) &&
+        (g === null || l[i].c?.g === g)
+      )
+        prev = l[i]
     return prev !== undefined && m.ts - prev.ts < (slow as number) * 1000
   }
 
@@ -1020,6 +1041,115 @@ export class ContentView {
       removed.add(key)
     }
     return [...removed].sort()
+  }
+
+  private forumActor(m: ContentEv): ForumActor {
+    const ch = chOf(m)
+    const f = this.stateOf(m).facts
+    const send = f.mem.has(m.a) && canSend(f, m.a, ch) && (f.timeouts.get(m.a) ?? 0) <= m.ts
+    const has = (facts: Parameters<typeof channelPerms>[0]) =>
+      !!(permsQ(facts, m.a) & CHANNELS || channelPerms(facts, m.a, ch) & MESSAGES)
+    let moderator = f.owners.has(m.a)
+    if (!moderator && has(f)) {
+      const after = afterRoleDenies(
+        this.ix,
+        f,
+        m.a,
+        d => this.fe.inS(d) && this.fe.isEffI(d) && this.frontier(m, d)
+      )
+      moderator = has(after.facts)
+    }
+    return { id: m.a, roles: [...(f.holds.get(m.a) ?? [])], send, moderator }
+  }
+
+  // Share the ordered state history across replies in one display batch. Keep it out of ACL
+  // admission and the long-lived visibility memo: a body may disappear between requests.
+  forumReader(bodiless: ReadonlySet<string>, me?: string) {
+    const cache = new Map<string, ReturnType<typeof resolvePost>>()
+    const f = this.S.facts
+    const options = (m: ContentEv) => this.stateOf(m).facts.forums?.get(chOf(m)) ?? defaultForum
+    const entry = (m: ContentEv) => ({
+      id: m.id,
+      ts: m.ts,
+      actor: this.forumActor(m),
+      options: options(m),
+    })
+    const held = (m: ContentEv) => !!m.c && !bodiless.has(m.id) && this.visible(m)
+    return (m: ContentEv) => {
+      if (!FORUMS_ENABLED || m.t !== 'msg' || !m.c || bodiless.has(m.id)) return
+      const ch = chOf(m)
+      if (f.channels.get(ch)?.kind !== 'forum') return
+      const joined = f.setting?.history !== undefined && f.setting.history !== 'shared'
+      const whole = !me || readsHistory(f, me, ch, joined)
+      const visible = (item: ContentEv) =>
+        sameCh(m, item) && held(item) && (whole || (!!me && this.inHistory(item, me)))
+      const root = typeof m.c.thread === 'string' ? this.byId.get(m.c.thread) : m
+      if (
+        !root ||
+        root.t !== 'msg' ||
+        root.forum?.kind !== 'root' ||
+        !visible(root) ||
+        (me && (!canView(f, me, ch) || !visible(m))) ||
+        this.stateOf(root).facts.channels.get(ch)?.kind !== 'forum'
+      )
+        return null
+      const current = f.forums?.get(ch) ?? defaultForum
+      const applicable = (t: ContentEv, op: ContentEv) =>
+        target(op) === t.id &&
+        visible(op) &&
+        this.after(t, op) &&
+        this.stateOf(op).facts.channels.get(ch)?.kind === 'forum'
+      let resolved = cache.get(root.id)
+      if (!resolved) {
+        const operations: PostOp[] = []
+        for (const op of this.aimed.get(root.id) ?? []) {
+          const fields = op.forum
+          if (
+            !fields ||
+            fields.kind === 'vote' ||
+            fields.kind === 'root' ||
+            fields.kind === 'reply' ||
+            !applicable(root, op)
+          )
+            continue
+          if (
+            fields.kind === 'wedit' &&
+            (root.forum.has.poll || switchesAt(this.stateOf(op).facts, ch).part('edits') === null)
+          )
+            continue
+          operations.push({ ...entry(op), ...fields })
+        }
+        resolved = resolvePost({ ...entry(root), ...root.forum }, current, operations, id => {
+          const r = this.byId.get(id)
+          if (
+            !r ||
+            r.t !== 'msg' ||
+            r.c?.thread !== root.id ||
+            r.forum?.kind !== 'reply' ||
+            !visible(r)
+          )
+            return null
+          return { v: r.forum.v, actor: this.forumActor(r) }
+        })
+        cache.set(root.id, resolved)
+      }
+      if (resolved.post.held) return null
+      if (
+        m !== root &&
+        (m.forum?.kind !== 'reply' ||
+          !resolved.replyAllowed({ v: m.forum.v, actor: this.forumActor(m) }))
+      )
+        return null
+      const votes: VoteOp[] = []
+      for (const op of this.aimed.get(m.id) ?? []) {
+        if (op.forum?.kind === 'vote' && applicable(m, op))
+          votes.push({ ...entry(op), ...op.forum })
+      }
+      return {
+        ...(m === root ? { post: resolved.post } : {}),
+        votes: countVotes(m.a, current.votes, me, votes),
+      }
+    }
   }
 
   // Return authorized event IDs only. Their ballot choices and option text stay in storage.

@@ -1,4 +1,6 @@
 import { postTimer, validTimerSetting } from '../../message_timer'
+import { FORUMS_ENABLED, type ForumOptions } from '../../forum/rules'
+import { forumConfig } from '../chcfg'
 import type { FollowStamp } from '../follow_records'
 import { keptFollows, validFollow, validFollower } from '../follow_records'
 import { keptHooks, validHook } from '../hooks'
@@ -183,6 +185,7 @@ export interface Facts extends FactsQ {
   frames: RMap<string, AclContent>
   // The moderation of the room's guests by guest id (`guest_mod`, a display register).
   guestMods: RMap<string, AclContent>
+  forums?: RMap<string, ForumOptions>
   channelFeatures: RMap<string, AclContent>
   // How people join (`join_mode`, a display register).
   joinMode: AclContent | undefined
@@ -333,6 +336,49 @@ export function adminWrite(
   if (!r) return undefined
   if ((ix.remEv.get(T) ?? EMPTY).some(d => eff(d) && !ix.before(d, r.win))) return undefined
   return adminOfContent(ix.ev[r.win].c, rulesOf(rules))
+}
+
+// Apply concurrent role removals once, for both ACL registers and content at its signed position.
+export function afterRoleDenies(ix: Ix, St: Facts, author: string, conc: (d: number) => boolean) {
+  const held = [...(St.holds.get(author) ?? [])]
+  const lost = new Set<string>()
+  const off = new Map<string, number>()
+  const down = new Map<string, number>()
+  for (const X of [...held, EVERYONE]) {
+    for (const d of ix.roleNamed.get(X) ?? EMPTY) {
+      if (!conc(d)) continue
+      const de = ix.ev[d]
+      if (de.t === 'role_del') lost.add(X)
+      else if (de.t === 'role_bits' && !de.c.on) off.set(X, (off.get(X) ?? 0) | de.c.bit)
+      else if (de.t === 'role_move' && ix.isD[d])
+        down.set(X, Math.min(down.get(X) ?? Infinity, de.c.pos))
+    }
+    for (const d of ix.revokeEv.get(`${author}|${X}`) ?? EMPTY) if (conc(d)) lost.add(X)
+  }
+  const kept = held.filter(X => !lost.has(X))
+  const after = (X: string) => (St.bits.get(X) ?? 0) & ~(off.get(X) ?? 0)
+  let me: Rank = BOT
+  for (const X of kept) {
+    const r: Rank = [Math.min(St.pos.get(X) ?? -1, down.get(X) ?? Infinity), X]
+    if (gt(r, me)) me = r
+  }
+  const admin = St.admins?.get(author)
+  const keptAdmin =
+    admin && !(ix.adminEv.get(author) ?? EMPTY).some(d => ix.isD[d] && conc(d)) ? admin : undefined
+  const facts = {
+    owners: NO_OWNERS,
+    bits: { get: after },
+    holds: { get: () => kept },
+    admins: { get: () => keptAdmin },
+    get channels() {
+      return St.channels
+    },
+    get overwrites() {
+      return St.overwrites
+    },
+    rules: St.rules,
+  }
+  return { facts, me: keptAdmin ? ADMIN_RANK : me, perms: permsQ(facts, author) }
 }
 
 // A view: (event set E, void set, effective denies) as predicates over event indices. Every fact
@@ -1075,6 +1121,21 @@ export abstract class View {
     const r = this.register(ws)
     return r && ix.ev[r.win].c
   }
+  forumOf(ch: string): ForumOptions | undefined {
+    const ix = this.ix
+    if (!FORUMS_ENABLED || !ix.forumConfigEv.has(ch) || this.channel(ch)?.kind !== 'forum')
+      return undefined
+    const writes = []
+    for (const index of ix.forumConfigEv.get(ch) ?? []) {
+      if (!this.live(index)) continue
+      const { a, c, dev, seq } = ix.ev[index]
+      const facts = ix.rec[index].local.facts
+      if (!facts.mem.has(a) || !(permsQ(facts, a) & CHANNELS) || this.metaDenied(index, CHANNELS))
+        continue
+      writes.push({ index, author: a, device: dev, seq, content: c })
+    }
+    return forumConfig(ch, writes, rows => this.register(rows)?.win)
+  }
   // Features: the register over the live `features` writes that are well formed and whose
   // Authority holds in their own admission state and after the denies concurrent with them, as
   // for RoleMeta. Concurrent latest writes are read together, `false` winning per key.
@@ -1416,46 +1477,7 @@ export abstract class View {
     const St = ix.rec[w].local.facts
     if (St.owners.has(e.a)) return null
     const conc = (d: number) => this.effIn(d) && !ix.before(d, w) && !ix.before(w, d)
-    const held = [...(St.holds.get(e.a) ?? [])]
-    const lost = new Set<string>()
-    const off = new Map<string, number>()
-    const down = new Map<string, number>()
-    for (const X of [...held, EVERYONE]) {
-      for (const d of ix.roleNamed.get(X) ?? EMPTY) {
-        if (!conc(d)) continue
-        const de = ix.ev[d]
-        if (de.t === 'role_del') lost.add(X)
-        else if (de.t === 'role_bits' && !de.c.on) off.set(X, (off.get(X) ?? 0) | de.c.bit)
-        else if (de.t === 'role_move' && ix.isD[d])
-          down.set(X, Math.min(down.get(X) ?? Infinity, de.c.pos))
-      }
-      for (const d of ix.revokeEv.get(`${e.a}|${X}`) ?? EMPTY) if (conc(d)) lost.add(X)
-    }
-    const kept = held.filter(X => !lost.has(X))
-    const after = (X: string) => (St.bits.get(X) ?? 0) & ~(off.get(X) ?? 0)
-    let perms = after(EVERYONE)
-    let me: Rank = BOT
-    for (const X of kept) {
-      perms |= after(X)
-      const r: Rank = [Math.min(St.pos.get(X) ?? -1, down.get(X) ?? Infinity), X]
-      if (gt(r, me)) me = r
-    }
-    const admin = St.admins?.get(e.a)
-    if (admin && !(ix.adminEv.get(e.a) ?? EMPTY).some(d => ix.isD[d] && conc(d)))
-      return {
-        perms: permsQ(
-          {
-            owners: NO_OWNERS,
-            bits: { get: after },
-            holds: { get: () => kept },
-            admins: { get: () => admin },
-            rules: St.rules,
-          },
-          e.a
-        ),
-        me: ADMIN_RANK,
-      }
-    return { perms, me }
+    return afterRoleDenies(ix, St, e.a, conc)
   }
   // Store: the register over the live `store` writes whose Authority holds in their own admission
   // state (an owner, or a member with Manage server) and still holds after the effective denies
@@ -1631,6 +1653,12 @@ export function fullFacts(V: View): Facts {
     const c = V.anncOf(ch)
     if (c) annc.set(ch, c)
   }
+  const forums = new Map<string, ForumOptions>()
+  if (FORUMS_ENABLED)
+    for (const ch of ix.forumConfigEv.keys()) {
+      const options = V.forumOf(ch)
+      if (options) forums.set(ch, options)
+    }
   const channelFeatures = new Map<string, AclContent>()
   for (const ch of ix.channelFeaturesEv.keys()) {
     const value = V.featuresOf(ch)
@@ -1693,6 +1721,7 @@ export function fullFacts(V: View): Facts {
     memberList: V.memberListOf(),
     colors: V.colorsOf(),
     features: V.featuresOf(),
+    ...(forums.size ? { forums } : {}),
     channelFeatures,
     intake,
     annc,
