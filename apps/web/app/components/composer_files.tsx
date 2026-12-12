@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import {
   Eye,
   EyeOff,
@@ -19,6 +19,8 @@ import { FUNCTIONAL } from '../lib/motion/functional'
 import type { Compose, DraftFile } from '../lib/place/composer'
 import { useLive, usePlace } from '../lib/place/react'
 import { downloadName } from '../lib/sniff'
+import { SnippetContext } from './snippet_context'
+import { longPress } from './context_menu'
 import { AltField } from './alt_text'
 import { Chip, IconButton } from './controls'
 import { Inset, Row, Stack, Surface } from './layout'
@@ -170,26 +172,41 @@ export function ComposerFiles({ compose }: { compose: Compose }) {
 export function AttachButton({ compose }: { compose: Compose }) {
   const { add } = useLive(compose.files)
   const input = useRef<HTMLInputElement>(null)
-  if (add === null) return null
+  const snippets = useContext(SnippetContext)
+  if (add === null && !snippets) return null
+  const attach = () => input.current?.click()
+  const open = () => (snippets ? snippets.open(add === null ? undefined : attach) : attach())
   return (
     <>
       <IconButton
         icon={Plus}
-        label={add === 'many' ? 'Attach files' : 'Attach a file'}
+        label={
+          snippets
+            ? add
+              ? 'Add to message'
+              : 'Snippets'
+            : add === 'many'
+              ? 'Attach files'
+              : 'Attach a file'
+        }
         tight
-        onClick={() => input.current?.click()}
+        onClick={open}
+        aria-haspopup={snippets ? 'dialog' : undefined}
+        {...(snippets ? longPress(open) : {})}
       />
-      <input
-        ref={input}
-        type="file"
-        multiple={add === 'many'}
-        data-file-input
-        className="hidden"
-        onChange={e => {
-          compose.attach(Array.from(e.target.files ?? []))
-          e.target.value = ''
-        }}
-      />
+      {add && (
+        <input
+          ref={input}
+          type="file"
+          multiple={add === 'many'}
+          data-file-input
+          className="hidden"
+          onChange={e => {
+            compose.attach(Array.from(e.target.files ?? []))
+            e.target.value = ''
+          }}
+        />
+      )}
     </>
   )
 }

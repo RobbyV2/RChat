@@ -1,11 +1,14 @@
 // The menus of P2P conversations, channels and threads: a message, a pin line, the call
 // buttons' chevrons, an account badge and the rail's P2P tile.
 
+import { SNIPPETS_ENABLED } from '../personal/availability'
+import { snippetWriter } from '../personal/requests'
 import {
   ArrowRight,
   Copy,
   Download,
   Forward,
+  Pencil,
   Pin,
   RefreshCw,
   X,
@@ -42,6 +45,7 @@ import { copyText } from '../clipboard'
 import { plainLine } from '../replies'
 import { downloadName } from '../sniff'
 import { maskOf } from '../store'
+import { maskOutsideCode } from '../profanity'
 import type { Message } from '../types'
 import type { Action, ActionCtx, ArgChoice } from './types'
 import type { MessageAt } from './message_row'
@@ -380,7 +384,36 @@ export const peerChat = identityActions(identity => {
     }
   }
 
+  const snippetSource = (ctx: ActionCtx) => {
+    const t = rowOf(ctx)
+    if (!t || !ownsSource(ctx.acct) || ctx.s.streamer) return null
+    const { chat, thread } = identity().useP2p.getState()
+    const find = (p: P2pMessage) => p.id === t.p.id
+    const p =
+      chat?.messages.find(find) ??
+      thread?.messages.find(find) ??
+      (thread?.head && find(thread.head) ? thread.head : null)
+    if (!p || p.expiresAt != null || p.system || p.unreadable || !messageActs(p, false, false).copy)
+      return null
+    const writer = snippetWriter(ctx.acct, identity())
+    return writer ? { writer, text: p.fwd?.body ?? p.body } : null
+  }
+
+  const saveSnippet: Action = {
+    id: 'p2p_message_snippet',
+    title: 'Save as snippet',
+    icon: Pencil,
+    ...onMessage,
+    order: 895,
+    available: ctx => snippetSource(ctx) !== null,
+    run: ctx => {
+      const source = snippetSource(ctx)
+      if (source) source.writer.open(maskOutsideCode(source.text, maskOf(ctx.s)))
+    },
+  }
+
   const messageActions: Action[] = [
+    ...(SNIPPETS_ENABLED ? [saveSnippet] : []),
     {
       // Forwarding names a contact to send to, or copies for a later Send.
       id: 'p2p_message_forward',

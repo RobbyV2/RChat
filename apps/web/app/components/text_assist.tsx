@@ -5,6 +5,7 @@ import { handleName, personCalled, serverCalled } from '../lib/names'
 import { shownUser } from '../lib/people'
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -14,6 +15,8 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react'
+import { searchSnippets, snippetTrigger, type SavedSnippet } from '../lib/snippets'
+import { SnippetContext } from './snippet_context'
 import { useStore } from '../lib/store'
 import type { UserRef } from '../lib/types'
 import { MENTION_QUERY, SUGGEST_DEBOUNCE, mentionText } from '../lib/mention_suggest'
@@ -75,6 +78,8 @@ export function useTextAssist({
   const noteEmoji = useStore(s => s.noteEmoji)
   const [caret, setCaret] = useState<number | null>(null)
   const placeCaret = useRef<number | null>(null)
+  const snippets = useContext(SnippetContext)
+  const snippetId = useId()
   const acId = useId()
   const peopleId = useId()
   const stampId = useId()
@@ -94,6 +99,15 @@ export function useTextAssist({
   }, [text, listKey, inputRef, maxHeight])
 
   const rich = !channelsOnly && caret !== null && !paused
+  const snippet = rich && snippets?.items.length ? snippetTrigger(text, caret) : null
+  const completions = useAutocomplete<SavedSnippet>({
+    scope: snippet ? listKey + ';;' + snippet.start : null,
+    query: snippet?.query ?? '',
+    search: q => searchSnippets(snippets?.items ?? [], q, true).slice(0, 10),
+    onAccept: item => {
+      if (snippet && snippets?.accept(item, snippet.start, snippet.end, text)) setCaret(null)
+    },
+  })
   const stampTrigger = rich ? findStampTrigger(text, caret) : null
   const trigger = rich && !stampTrigger ? findTrigger(text, caret, ':', 2) : null
   const atTrigger =
@@ -222,13 +236,15 @@ export function useTextAssist({
       inputRef.current?.focus()
     },
   })
-  const [popup, popupId] = stamps.open
-    ? [stamps, stampId]
-    : people.open
-      ? [people, peopleId]
-      : channels.open
-        ? [channels, channelId]
-        : [ac, acId]
+  const [popup, popupId] = completions.open
+    ? [completions, snippetId]
+    : stamps.open
+      ? [stamps, stampId]
+      : people.open
+        ? [people, peopleId]
+        : channels.open
+          ? [channels, channelId]
+          : [ac, acId]
 
   const onType = (value: string, at: number | null) => {
     if (emoji && at !== null && value[at - 1] === ':' && value.length === text.length + 1) {
@@ -250,6 +266,22 @@ export function useTextAssist({
 
   const popups = (
     <>
+      {snippet && (
+        <AutocompletePopup
+          id={snippetId}
+          title="Snippets"
+          ac={completions}
+          below={below}
+          keyOf={item => item.collection + ':' + item.name}
+          render={item => (
+            <>
+              <bdi className="min-w-0 truncate font-medium">{item.name}</bdi>
+              <bdi className="min-w-0 flex-1 truncate">{item.text.slice(0, 120)}</bdi>
+              {item.collection === 'device' && <span className="text-xs">All accounts</span>}
+            </>
+          )}
+        />
+      )}
       <AutocompletePopup
         id={acId}
         title={`Emoji matching :${trigger?.query ?? ''}`}

@@ -83,6 +83,8 @@ import { canEditDisplayName } from '../lib/display_name'
 import { ColorField } from './color_field'
 import { InstanceDetails, useInstanceLabel } from './instance_badge'
 import { UserAvatar } from './user_avatar'
+import { SnippetSettings } from './snippets'
+import { SNIPPETS_ENABLED } from '../lib/personal/availability'
 import { AnimationsSetting } from './animations_setting'
 import { Choice, SettingNotes, SettingSwitch } from './settings_fields'
 import { Button, ButtonLink, LinkButton, CheckRow, TextField } from './controls'
@@ -887,6 +889,11 @@ function ChatSection() {
           <SpoilersChoice />
         </PageRow>
         <RepliesChoice />
+        {SNIPPETS_ENABLED && (
+          <PageRow id="user_snippets">
+            <SnippetSettings />
+          </PageRow>
+        )}
       </Stack>
     </section>
   )

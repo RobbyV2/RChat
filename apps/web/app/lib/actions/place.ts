@@ -1,3 +1,5 @@
+import { SNIPPETS_ENABLED } from '../personal/availability'
+import { snippetWriter } from '../personal/requests'
 import { ask, sendTo } from '../asks'
 // Commands on the open place: its conversation (the open thread, else the channel or DM), the
 // channel, the DM and the server.
@@ -384,7 +386,18 @@ const hooksAt = (ctx: ActionCtx): (() => void) | null => {
   return () => ctx.acct.store.getState().openDialog({ kind: 'webhooks', server })
 }
 
+const insertSnippet: Action = {
+  id: 'insert_snippet',
+  title: 'Insert snippet',
+  scope: 'global',
+  icon: MessagesSquare,
+  keywords: ['reply', 'saved text'],
+  available: ({ acct }) => snippetWriter(acct) !== null,
+  run: ({ acct }) => snippetWriter(acct)?.open(),
+}
+
 export const placeActions: Action[] = [
+  ...(SNIPPETS_ENABLED ? [insertSnippet] : []),
   {
     id: 'channel_follow',
     title: 'Follow channel',

@@ -1,4 +1,6 @@
 'use client'
+import { SNIPPETS_ENABLED } from '../lib/personal/availability'
+import { SnippetScope } from './snippets'
 import { OwnLoadNotice } from './own_load'
 
 import { Name, useNameLabels } from './name'
@@ -250,7 +252,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
     />
   ) : null
 
-  return (
+  const dock = (
     <Dock gap="sm">
       <PeerCodeButton text={text} peer={peer} />
       {pollOpen && <CreatePollDialog target={pollOpen} onClose={() => setPollOpen(null)} />}
@@ -319,5 +321,12 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
         }
       />
     </Dock>
+  )
+  return SNIPPETS_ENABLED ? (
+    <SnippetScope compose={compose} input={field}>
+      {dock}
+    </SnippetScope>
+  ) : (
+    dock
   )
 }

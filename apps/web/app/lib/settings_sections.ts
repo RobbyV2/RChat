@@ -1,6 +1,7 @@
 // The entries of the settings nav, the rows search finds in them, and which entry a request to
 // open settings lands on.
 
+import { SNIPPETS_ENABLED } from './personal/availability'
 import { SLOTS } from './motion/slots'
 import type { SearchRow } from './settings_search'
 import { HIDE_FLAGGED } from './guard_text'
@@ -175,6 +176,13 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['status', 'invisible', 'online'],
       account: true,
     },
+    ...(SNIPPETS_ENABLED ? [{
+      id: 'user_snippets',
+      label: 'Snippets',
+      line: 'Save replies and insert them in a message.',
+      keywords: ['chat', 'quick replies', 'saved text'],
+      account: true,
+    }] : []),
     {
       id: 'user_typing',
       label: 'Typing indicators',

@@ -1,3 +1,5 @@
+import { SNIPPETS_ENABLED } from '../personal/availability'
+import { snippetWriter } from '../personal/requests'
 import { featureAt, isUnsupported } from '../place/feature'
 import { following } from '../place/following'
 import { errorText } from '../slices/ctx'
@@ -49,7 +51,8 @@ import { pollClosed, votersShown } from '../polls'
 import { managesPoll, pollOpenHere } from '../polls_store'
 import { pollAtTime } from '../p2p/polls'
 import { sealedPollOps } from '../place/polls'
-import { sealedPollOf, sealedTextOf } from '../slices/e2ee'
+import { maskOf, maskOutsideCode } from '../profanity'
+import { sealedPollOf, sealedTextOf, sealedTimerOf } from '../slices/e2ee'
 export { managesPoll } from '../polls_store'
 import { selectable } from '../selection'
 import { canDeleteIn } from '../selection_store'
@@ -462,7 +465,45 @@ const unfollowSource: Action = {
   },
 }
 
+const snippetSource = (ctx: ActionCtx) => {
+  const { s, target, acct } = ctx
+  if (!signedIn(s) || s.streamer || target.kind !== 'message') return null
+  const m = s.messages[target.list]?.find(row => row.id === target.message.id)
+  if (!m || m.kind !== 'user' || !lastingMessage(m) || m.forward || m.follow) return null
+  if (m.channel_id !== null && s.staffOpen.includes(m.channel_id)) return null
+  const opened = m.e2ee ? s.e2ee.shown[m.id] : null
+  if (
+    m.e2ee &&
+    (s.e2ee.device?.state !== 'active' ||
+      s.e2ee.device.shared ||
+      opened?.kind !== 'ok' ||
+      opened.mismatch ||
+      opened.fwd ||
+      sealedTimerOf(s, m))
+  )
+    return null
+  const writer = snippetWriter(acct, null)
+  if (!writer) return null
+  const text = m.e2ee ? sealedTextOf(s, m) : m.content
+  if (!text?.trim()) return null
+  return { text, writer }
+}
+
+const saveSnippet: Action = {
+  id: 'message_snippet',
+  title: 'Save as snippet',
+  icon: Pencil,
+  ...message,
+  order: 895,
+  available: ctx => snippetSource(ctx) !== null,
+  run: ctx => {
+    const source = snippetSource(ctx)
+    if (source) source.writer.open(maskOutsideCode(source.text, maskOf(ctx.s)))
+  },
+}
+
 export const messageActions: Action[] = [
+  ...(SNIPPETS_ENABLED ? [saveSnippet] : []),
   unfollowSource,
 
   ...sharedRows,
