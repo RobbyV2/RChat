@@ -81,6 +81,31 @@ fn step<T>(app: &AppHandle, work: impl FnOnce(&Supervisor, &ServerSettings) -> T
     work(&host.supervisor, &saved(app))
 }
 
+// Hold the same step lock as start, restore and move while the installer replaces the app.
+// No user prompt is shown under this lock. On failure restore the running server before
+// letting any queued server actions proceed.
+pub fn during_update(
+    app: &AppHandle,
+    prepare: impl FnOnce(bool) -> Result<(), &'static str>,
+    install: impl FnOnce() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    step(app, |supervisor, saved| {
+        let running = supervisor.running();
+        prepare(running)?;
+        if running {
+            supervisor.stop(saved);
+        }
+        let result = install();
+        if result.is_err() && running {
+            supervisor.start(saved);
+            if !supervisor.running() {
+                return Err("The install failed and the server couldn’t restart. Check its logs.");
+            }
+        }
+        result
+    })
+}
+
 // False as well in a run that never brought the supervisor up.
 pub fn running(app: &AppHandle) -> bool {
     app.try_state::<Host>()

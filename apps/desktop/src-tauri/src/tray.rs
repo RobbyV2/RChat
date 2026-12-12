@@ -8,7 +8,6 @@ use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 const NAME: &str = "RChat";
 const ID: &str = "main";
@@ -386,7 +385,7 @@ fn pick(app: &AppHandle, action: Action) {
             | Effect::RestartServer
             | Effect::CopyAddress),
         ) => crate::server::pick(app, effect),
-        Some(Effect::CheckUpdates) => check_updates(app),
+        Some(Effect::CheckUpdates) => crate::updates::from_menu(app),
         Some(Effect::Quit) => desktop::request_quit(app),
         None => {}
     }
@@ -405,38 +404,4 @@ fn mute(app: &AppHandle, on: bool) {
         eprintln!("{e}");
     }
     let _ = app.emit_to(crate::MAIN, "shell-settings", ());
-}
-
-// Works with no window open: the answers come in native dialogs.
-fn check_updates(app: &AppHandle) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let text = match desktop::check(&app).await {
-            Ok(Some(found)) => return offer(&app, &found.version),
-            Ok(None) => "You have the latest version.".to_string(),
-            Err(e) => format!("{e}."),
-        };
-        app.dialog().message(text).show(|_| {});
-    });
-}
-
-fn offer(app: &AppHandle, version: &str) {
-    let install = app.clone();
-    app.dialog()
-        .message(format!(
-            "Version {version} is available. Install and restart?"
-        ))
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            "Install and restart".into(),
-            "Later".into(),
-        ))
-        .show(move |yes| {
-            if yes {
-                tauri::async_runtime::spawn(async move {
-                    if let Err(e) = desktop::install(&install).await {
-                        install.dialog().message(format!("{e}.")).show(|_| {});
-                    }
-                });
-            }
-        });
 }

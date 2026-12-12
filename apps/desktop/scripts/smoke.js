@@ -161,7 +161,15 @@
       document.querySelector('[data-settings-section="general"]')?.click()
       return find('p', 'Desktop app')
     })
-    await wait('update button', () => exact('button', 'Check for updates'))
+    const update = await invoke('update_status')
+    if (update.phase === 'unavailable') {
+      await wait('update explanation', () => find('p', update.reason))
+    } else {
+      await wait('update button', () => exact('button', 'Check for updates'))
+    }
+    const installed = await invoke('update_action', { action: 'install', token: update.token })
+      .then(() => true, () => false)
+    if (installed) throw new Error('unverified update accepted')
     await sleep(SMOKE_HOLD * 1000)
     done(true)
   }

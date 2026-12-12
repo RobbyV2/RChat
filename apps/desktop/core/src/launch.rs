@@ -1,5 +1,6 @@
 use crate::settings::{Boot, Settings};
 
+pub const AFTER_UPDATE: &str = "--after-update";
 pub const AUTOSTART: &str = "--autostart";
 // Login entries on disk may carry this flag.
 const LEGACY_HIDDEN: &str = "--hidden";
@@ -36,6 +37,16 @@ pub struct Plan {
     pub webview: bool,
     pub show: bool,
     pub server: bool,
+}
+
+// An update restores the previous session. A manually stopped server stays off even
+// if ordinary launches are configured to start it.
+pub fn after_update(settings: &Settings, tray: bool) -> Plan {
+    Plan {
+        webview: true,
+        show: settings.resume_window || !tray,
+        server: settings.server.set_up && settings.resume_server,
+    }
 }
 
 pub fn plan(launch: Launch, settings: &Settings, tray: bool) -> Plan {
@@ -103,6 +114,18 @@ mod tests {
             hidden,
             server,
         }
+    }
+
+    #[test]
+    fn update_restores_only_what_was_running() {
+        let mut loaded = settings(boot(true, false, true), true, true, false);
+        assert_eq!(after_update(&loaded, true), HIDDEN);
+        assert_eq!(after_update(&loaded, false), SHOWN);
+        loaded.resume_server = true;
+        loaded.resume_window = true;
+        assert_eq!(after_update(&loaded, true), Plan { server: true, ..SHOWN });
+        loaded.server.set_up = false;
+        assert!(!after_update(&loaded, true).server);
     }
 
     const SHOWN: Plan = Plan {

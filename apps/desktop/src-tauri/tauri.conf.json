@@ -105,6 +105,7 @@
       ]
     },
     "updater": {
+      "requireSignedVersion": true,
       "pubkey": "RCHAT_UPDATER_PUBKEY_PLACEHOLDER",
       "endpoints": ["https://github.com/RobbyV2/RChat/releases/latest/download/latest.json"],
       "windows": {

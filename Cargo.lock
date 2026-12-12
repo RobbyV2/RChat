@@ -6587,9 +6587,13 @@ dependencies = [
 name = "rchat-desktop"
 version = "0.3.0"
 dependencies = [
+ "base64 0.23.1",
  "gtk",
+ "minisign-verify",
  "objc2",
  "rchat-desktop-core",
+ "reqwest 0.13.5",
+ "semver",
  "serde",
  "serde_json",
  "tauri",
@@ -6606,6 +6610,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tokio",
  "tray-icon",
  "url",
  "webkit2gtk",

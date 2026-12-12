@@ -12,6 +12,8 @@ mod share_audio;
 mod streaming;
 #[cfg(desktop)]
 mod voice_shortcuts;
+#[cfg(desktop)]
+mod updates;
 // A build without the app's own server: none runs, and the tray has no server block.
 #[cfg(all(desktop, not(feature = "server")))]
 mod server {
@@ -29,6 +31,15 @@ mod server {
     pub fn start_later(_: &AppHandle) {}
 
     pub fn stop_now(_: &AppHandle) {}
+
+    pub fn during_update(
+        _: &AppHandle,
+        prepare: impl FnOnce(bool) -> Result<(), &'static str>,
+        install: impl FnOnce() -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        prepare(false)?;
+        install()
+    }
 
     pub fn pick(_: &AppHandle, _: Effect) {}
 }
@@ -70,8 +81,6 @@ struct Shell {
     #[cfg(desktop)]
     reported: Mutex<tray::Reported>,
     #[cfg(desktop)]
-    update: Mutex<Option<tauri_plugin_updater::Update>>,
-    #[cfg(desktop)]
     program_picker: Mutex<()>,
 }
 
@@ -96,8 +105,6 @@ impl Shell {
             tray: Mutex::new(None),
             #[cfg(desktop)]
             reported: Mutex::default(),
-            #[cfg(desktop)]
-            update: Mutex::new(None),
             #[cfg(desktop)]
             program_picker: Mutex::new(()),
         }
@@ -191,8 +198,13 @@ fn desktop_settings(shell: State<'_, Shell>) -> serde_json::Value {
 }
 
 #[tauri::command]
-fn set_desktop_settings(shell: State<'_, Shell>, settings: Settings) -> Result<(), String> {
-    shell.change(|current| {
+fn set_desktop_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        updates::save(&app, settings)
+    }
+    #[cfg(mobile)]
+    app.state::<Shell>().change(|current| {
         *current = settings::from_page(current, settings);
         Ok(())
     })
@@ -470,12 +482,9 @@ mod desktop {
     use rchat_desktop_core::close::{self, Close, Quit};
     use rchat_desktop_core::launch::{self, Launch, Plan};
     use rchat_desktop_core::tray_menu::Snapshot;
-    use serde::Serialize;
     use tauri_plugin_autostart::ManagerExt;
     use tauri_plugin_dialog::MessageDialogButtons;
-    use tauri_plugin_updater::UpdaterExt;
 
-    const UPDATER_PLACEHOLDER: &str = "RCHAT_UPDATER_PUBKEY_PLACEHOLDER";
 
     const QUIT_QUESTION: &str =
         "Quit and stop your server? People connected to it are disconnected.";
@@ -489,7 +498,12 @@ mod desktop {
     pub fn plan(app: &AppHandle, tray: bool) -> Plan {
         let shell = app.state::<Shell>();
         let loaded = shell.settings();
-        let plan = launch::plan(Launch::from_args(std::env::args()), &loaded, tray);
+        let args = || std::env::args_os().skip(1);
+        let plan = if args().any(|a| a == launch::AFTER_UPDATE) {
+            launch::after_update(&loaded, tray)
+        } else {
+            launch::plan(Launch::from_args(args().filter_map(|a| a.into_string().ok())), &loaded, tray)
+        };
         if loaded.resume_server || loaded.resume_window {
             let cleared = shell.change(|current| {
                 current.resume_server = false;
@@ -512,7 +526,7 @@ mod desktop {
                 "Cancel".into(),
             ))
             .show(move |yes| {
-                if yes {
+                if yes && !updates::installing(&quit) {
                     quit.exit(0);
                 }
             });
@@ -520,6 +534,9 @@ mod desktop {
 
     // Quitting stops the server for everyone connected to it, so it asks first while one runs.
     pub fn request_quit(app: &AppHandle) {
+        if updates::installing(app) {
+            return;
+        }
         let settings = app.state::<Shell>().settings();
         match close::on_quit(&settings, server::running(app)) {
             Quit::Now => app.exit(0),
@@ -530,6 +547,10 @@ mod desktop {
     // An exit nobody confirmed (the last window went away, or the system's own Quit) waits for
     // the answer while the server runs. `code` is set when the app itself decided to exit.
     pub fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitRequestApi) {
+        if code != Some(tauri::RESTART_EXIT_CODE) && updates::installing(app) {
+            api.prevent_exit();
+            return;
+        }
         let settings = app.state::<Shell>().settings();
         if code.is_none() && close::on_quit(&settings, server::running(app)) == Quit::Ask {
             api.prevent_exit();
@@ -577,6 +598,10 @@ mod desktop {
             && window.label() == MAIN
         {
             let app = window.app_handle();
+            if updates::installing(app) {
+                api.prevent_close();
+                return;
+            }
             let settings = app.state::<Shell>().settings();
             match close::on_close(&settings, has_tray(app), server::running(app)) {
                 Close::Hide => {
@@ -617,12 +642,6 @@ mod desktop {
         }
     }
 
-    #[derive(Serialize)]
-    pub struct Found {
-        pub version: String,
-        pub notes: Option<String>,
-    }
-
     #[tauri::command]
     pub fn autostart(app: AppHandle) -> bool {
         app.autolaunch().is_enabled().unwrap_or(false)
@@ -637,107 +656,6 @@ mod desktop {
             launch.disable()
         };
         done.map_err(|e| plain(e, "Could not change start on login"))
-    }
-
-    fn configured(app: &AppHandle) -> bool {
-        app.config()
-            .plugins
-            .0
-            .get("updater")
-            .and_then(|u| u.get("pubkey"))
-            .and_then(|k| k.as_str())
-            .is_some_and(|k| !k.is_empty() && k != UPDATER_PLACEHOLDER)
-    }
-
-    pub async fn check(app: &AppHandle) -> Result<Option<Found>, String> {
-        if !configured(app) {
-            return Err("Updates are not set up for this build".into());
-        }
-        let channel = app.state::<Shell>().settings().channel;
-        let endpoint =
-            Url::parse(channel.endpoint()).map_err(|e| plain(e, "Bad update address"))?;
-        let found = app
-            .updater_builder()
-            .endpoints(vec![endpoint])
-            .and_then(|b| b.build())
-            .map_err(|e| plain(e, "Could not check for updates"))?
-            .check()
-            .await
-            .map_err(|e| plain(e, "Could not check for updates"))?;
-        let info = found.as_ref().map(|u| Found {
-            version: u.version.clone(),
-            notes: u.body.clone(),
-        });
-        *lock(&app.state::<Shell>().update) = found;
-        Ok(info)
-    }
-
-    #[tauri::command]
-    pub async fn update_check(app: AppHandle) -> Result<Option<Found>, String> {
-        check(&app).await
-    }
-
-    #[tauri::command]
-    pub async fn update_install(app: AppHandle) -> Result<(), String> {
-        install(&app).await
-    }
-
-    // Stops the server for the install and notes what the next start brings back: the server,
-    // and the window when it is open now.
-    fn before_install(app: &AppHandle) -> Result<bool, String> {
-        let ran = server::running(app);
-        let shown = main_window(app).is_some_and(|w| w.is_visible().unwrap_or(false));
-        app.state::<Shell>().change(|current| {
-            current.resume_server = ran;
-            current.resume_window = shown;
-            Ok(())
-        })?;
-        server::stop_now(app);
-        Ok(ran)
-    }
-
-    // An install that failed leaves the app as it was.
-    fn after_failed_install(app: &AppHandle, ran: bool) {
-        let cleared = app.state::<Shell>().change(|current| {
-            current.resume_server = false;
-            current.resume_window = false;
-            Ok(())
-        });
-        if let Err(e) = cleared {
-            eprintln!("{e}");
-        }
-        if ran {
-            server::start_later(app);
-        }
-    }
-
-    pub async fn install(app: &AppHandle) -> Result<(), String> {
-        let pending = lock(&app.state::<Shell>().update).take();
-        let Some(update) = pending else {
-            return Err("No update to install".into());
-        };
-        let failed = |e| plain(e, "Could not install the update");
-        // The server keeps running through the download.
-        let bytes = update.download(|_, _| {}, || {}).await.map_err(failed)?;
-        let prepare = app.clone();
-        let ran = tauri::async_runtime::spawn_blocking(move || before_install(&prepare))
-            .await
-            .map_err(|e| plain(e, "Could not install the update"))??;
-        if let Err(e) = update.install(bytes) {
-            after_failed_install(app, ran);
-            return Err(failed(e));
-        }
-        app.restart()
-    }
-
-    // Opt-in check at startup; the page hears about a found update through the `update` event.
-    pub fn check_later(app: &AppHandle) {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Ok(Some(found)) = check(&app).await {
-                let _ = app.emit_to(MAIN, "update", found.version);
-            }
-        });
     }
 }
 
@@ -815,7 +733,13 @@ pub fn run() {
     let builder = {
         use tauri_plugin_window_state::StateFlags;
         let flags = StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED;
+        // The updater and restart use the managed environment. Never feed the installer
+        // deep links, SSO responses, paths or login flags from the original invocation.
+        let mut restart = tauri::utils::Env::default();
+        restart.args_os.truncate(1);
+        restart.args_os.push(rchat_desktop_core::launch::AFTER_UPDATE.into());
         builder
+            .manage(restart)
             .plugin(tauri_plugin_single_instance::init(|app, _, _| {
                 show_main(app)
             }))
@@ -875,9 +799,9 @@ pub fn run() {
             #[cfg(desktop)]
             desktop::set_autostart,
             #[cfg(desktop)]
-            desktop::update_check,
+            updates::update_status,
             #[cfg(desktop)]
-            desktop::update_install,
+            updates::update_action,
             #[cfg(desktop)]
             desktop::set_tray_state,
             #[cfg(desktop)]
@@ -933,6 +857,8 @@ pub fn run() {
             let loaded = settings::load(&dir);
             #[cfg(desktop)]
             let auto_update = loaded.auto_update;
+            #[cfg(desktop)]
+            updates::init(&handle, loaded.channel);
             app.manage(Shell::new(dir, loaded));
             #[cfg(all(desktop, feature = "server"))]
             server::init(&handle)?;
@@ -969,7 +895,7 @@ pub fn run() {
             }
             #[cfg(desktop)]
             if auto_update {
-                desktop::check_later(&handle);
+                updates::on_start(&handle);
             }
             Ok(())
         })

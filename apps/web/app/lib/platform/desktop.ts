@@ -1,6 +1,7 @@
 // The Tauri shell (desktop and mobile). It defines `window.__RCHAT_DESKTOP__` before the page
 // loads; the web build never has it. Calls go through `invoke` so tests can pass a fake.
 
+import { updateStatus, type UpdateAction, type UpdateStatus } from '../desktop_updates'
 import {
   captureSelection,
   runningChoices,
@@ -126,9 +127,10 @@ export interface ShellSettings {
   resume_window: boolean
 }
 
-export interface FoundUpdate {
-  version: string
-  notes: string | null
+const readUpdate = (value: unknown): UpdateStatus => {
+  const result = updateStatus.parse(value)
+  if (!result.ok) throw new Error('Could not read update status')
+  return result.value
 }
 
 export interface Shell {
@@ -138,8 +140,8 @@ export interface Shell {
   setSettings: (next: ShellSettings) => Promise<void>
   autostart: () => Promise<boolean>
   setAutostart: (on: boolean) => Promise<void>
-  checkUpdate: () => Promise<FoundUpdate | null>
-  installUpdate: () => Promise<void>
+  updateStatus: () => Promise<UpdateStatus>
+  update: (token: number, action: UpdateAction) => Promise<UpdateStatus>
   takeLinks: (batch?: number) => Promise<string[]>
   openExternal: (url: string) => Promise<void>
   captureRunning: () => Promise<boolean>
@@ -153,8 +155,8 @@ export const shellOf = (call: Invoke): Shell => ({
   setSettings: settings => call('set_desktop_settings', { settings }),
   autostart: () => call('autostart'),
   setAutostart: on => call('set_autostart', { on }),
-  checkUpdate: () => call('update_check'),
-  installUpdate: () => call('update_install'),
+  updateStatus: async () => readUpdate(await call('update_status')),
+  update: async (token, action) => readUpdate(await call('update_action', { token, action })),
   takeLinks: batch => call('take_deep_links', batch === undefined ? undefined : { batch }),
   openExternal: url => call('open_external', { url }),
   captureRunning: async () => {
@@ -176,6 +178,36 @@ export const shellOf = (call: Invoke): Shell => ({
 })
 
 export const shell = shellOf(invoke)
+
+// Subscribe first, then hydrate. A fast startup check can finish before listeners attach.
+// Both IPC results and events carry a monotonic revision, including progress reports.
+export function watchUpdates(
+  receive: (state: UpdateStatus) => void,
+  failed: (error: unknown) => void,
+  register = listen,
+  read = shell.updateStatus
+) {
+  let live = true
+  let seen = -1
+  const accept = (state: UpdateStatus) => {
+    if (!live || state.revision <= seen) return
+    seen = state.revision
+    receive(state)
+  }
+  const off = register('update-state', value => {
+    const next = updateStatus.parse(value)
+    if (next.ok) accept(next.value)
+  })
+  void off.then(async () => {
+    if (live) accept(await read())
+  }).catch(e => {
+    if (live) failed(e)
+  })
+  return () => {
+    live = false
+    void off.then(stop => stop(), () => {})
+  }
+}
 
 // Errors from the shell are plain strings.
 export const shellError = (e: unknown) =>

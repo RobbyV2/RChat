@@ -7,7 +7,7 @@ import type { AccountSession } from '../lib/client/session'
 import { readIntent, deliverReturn } from '../lib/sso'
 import { deepLinkTarget, confirmGate, openDeepLink, type LinkEnv } from '../lib/deep_links'
 import { inShell, mobileOs } from '../lib/platform'
-import { listen, shell } from '../lib/platform/desktop'
+import { desktopInfo, listen, shell, watchUpdates } from '../lib/platform/desktop'
 import { Button } from './controls'
 import { Row, Stack } from './layout'
 import { Dialog } from './ui'
@@ -123,9 +123,14 @@ export default function DesktopBridge() {
       setAsk(pending)
     })
     const offLink = listenForLinks(confirmSwitch, () => live)
-    const offUpdate = listen('update', () =>
-      client.shown().store.getState().showToast('An update is ready. Install it in Settings.')
-    )
+    let announced: string | undefined
+    const offUpdate = desktopInfo() && watchUpdates(state => {
+      if (state.phase !== 'available' || state.error || announced === state.offer.version) return
+      announced = state.offer.version
+      const page = client.shown().store.getState()
+      if (page.activeDialog?.kind !== 'settings')
+        page.showToast(`Version ${announced} is available. Download it in Settings.`)
+    }, () => {})
     return () => {
       live = false
       pending?.answer(false)
@@ -133,10 +138,7 @@ export default function DesktopBridge() {
         f => f(),
         () => {}
       )
-      void offUpdate.then(
-        f => f(),
-        () => {}
-      )
+      offUpdate?.()
     }
   }, [])
   if (!ask) return null
