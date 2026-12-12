@@ -5,6 +5,7 @@ import { MessagePane } from '../../../components/message_pane'
 import ThreadPanel from '../../../components/thread_panel'
 import { ContextMenu } from '../../../components/context_menu'
 import { PaletteHost } from '../../../components/palette'
+import { useAppKeys } from '../../../components/app_keys'
 import { legacyMask } from '../../channel_perms'
 import { loadPermissionRules } from '../../perms_load'
 import { client } from '../../client/client'
@@ -259,6 +260,7 @@ declare global {
 window.accountControls = controls
 
 function Fixture() {
+  useAppKeys()
   const live = useLiveSessions()
   return (
     <AccountProvider session={shown}>
