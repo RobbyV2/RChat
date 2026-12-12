@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { visibleControl } from '../lib/layer_focus'
 import { choiceEntry, choiceIndex, type ChoiceAxis, type ChoiceOption } from '../lib/choice_keys'
 
 // Only buttons participating in the nearest group take part. Native radio inputs, editing
@@ -20,9 +21,7 @@ function move(e: KeyboardEvent<HTMLElement>, role: 'radio' | 'tab') {
     : group.getAttribute('aria-orientation') === 'vertical' ? 'vertical' : 'horizontal'
   const available = [...group.querySelectorAll<HTMLButtonElement>(choice)].filter(
     item => item.closest(container) === group &&
-      !item.matches(':disabled, [aria-disabled="true"]') &&
-      !item.closest('[hidden], [inert], [aria-hidden="true"]') &&
-      item.getClientRects().length > 0 && getComputedStyle(item).visibility === 'visible'
+      !item.matches('[aria-disabled="true"]') && visibleControl(item)
   )
   const from = available.findIndex(item => item === button)
   const to = choiceIndex(e.key, from, available.length, axis, getComputedStyle(group).direction === 'rtl')

@@ -27,6 +27,7 @@ import {
 } from '../lib/settings_page'
 import { settingsResults, type SearchHit, type SearchRow } from '../lib/settings_search'
 import { useMedia } from '../lib/use_media'
+import { layerAbove, visibleControl as shows } from '../lib/layer_focus'
 import type { EscapeLayer } from '../lib/escape_layers'
 import { playsOn } from '../lib/motion/play'
 import { useSlotPlays } from '../lib/motion/use_motion'
@@ -50,17 +51,8 @@ export interface PageSection {
   render: () => ReactNode
 }
 
-const shows = (el: Element | null): el is HTMLElement =>
-  el instanceof HTMLElement && el.offsetParent !== null
-
 // The dialog that holds `el`.
 const modalOf = (el: HTMLElement | null) => el?.closest<HTMLElement>('[aria-modal="true"]') ?? null
-
-// Whether `modal` is the top one of the open modals.
-const onTop = (modal: HTMLElement) => {
-  const modals = document.querySelectorAll('[aria-modal="true"]')
-  return modals[modals.length - 1] === modal
-}
 
 const WIDE = '(min-width: 768px)'
 
@@ -370,7 +362,7 @@ export function SettingsPage({
   useEffect(() => {
     const el = root.current
     const modal = modalOf(el)
-    if (!el || !modal || !onTop(modal)) return
+    if (!el || !modal || layerAbove(modal)) return
     const at = document.activeElement
     if (at !== modal && modal.contains(at) && shows(at)) return
     const entry = (id: string | null) =>
@@ -391,7 +383,7 @@ export function SettingsPage({
       const on = e.target instanceof HTMLElement ? e.target : document.body
       if (!focusesSearch(e, { tag: on.tagName, editable: on.isContentEditable })) return
       const modal = modalOf(root.current)
-      if (!modal || !onTop(modal)) return
+      if (!modal || layerAbove(modal)) return
       e.preventDefault()
       if (field.current) field.current.focus()
       else setSearching(true)

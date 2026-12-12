@@ -22,16 +22,6 @@ export const navKey = (key: string, index: number, count: number): number | null
   }
 }
 
-// Where Tab moves from `index` among `count` controls when it leaves the ends of a page: around
-// to the other end, or in from outside it (`index` -1). Null leaves Tab to the browser.
-export const tabWrap = (index: number, count: number, back: boolean): number | null => {
-  if (count <= 0) return null
-  if (index < 0) return back ? count - 1 : 0
-  if (back && index === 0) return count - 1
-  if (!back && index === count - 1) return 0
-  return null
-}
-
 // What Esc does on a page: clears a search with text in it, otherwise closes the page.
 export const pageEscape = (query: string): 'clear' | 'close' => (query === '' ? 'close' : 'clear')
 

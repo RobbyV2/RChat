@@ -10,7 +10,6 @@ import { openActionMenu } from '../../lib/actions/menu'
 import { longPress } from '../context_menu'
 import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
 import { useConfirmation } from './use_confirmation'
-import { tabWrap } from '../../lib/settings_page'
 import { Button } from '../controls'
 import { Refreshed, useAccountSource } from '../loaded'
 import { Row, Stack, Surface } from '../layout'
@@ -213,21 +212,6 @@ function ProviderDialog({
           window.removeEventListener('rchat-sso-return', focusInside)
           window.removeEventListener('focus', focusInside)
           el.removeEventListener('focusout', onBlur)
-        }
-      }}
-      onKeyDown={e => {
-        if (e.key !== 'Tab' || e.defaultPrevented) return
-        const controls = [
-          ...e.currentTarget.querySelectorAll<HTMLElement>('button:enabled, input:enabled'),
-        ].filter(el => el.tabIndex >= 0 && el.getClientRects().length)
-        const to = tabWrap(
-          controls.indexOf(document.activeElement as HTMLElement),
-          controls.length,
-          e.shiftKey
-        )
-        if (to !== null) {
-          e.preventDefault()
-          controls[to].focus()
         }
       }}
     >

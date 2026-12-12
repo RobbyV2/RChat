@@ -7,7 +7,8 @@ import WebhooksDialog from '../../../components/webhooks_dialog'
 import AuditLogDialog from '../../../components/audit_log'
 import { MotionHost } from '../../../components/motion_host'
 import { P2pDialogs } from '../../../components/p2p/p2p_home'
-import { Dialog } from '../../../components/ui'
+import { Dialog, Sheet } from '../../../components/ui'
+import { Button, RadioRow } from '../../../components/controls'
 import { client } from '../../client/client'
 import { AccountProvider } from '../../client/react'
 import type { ServerView } from '../../p2p/server'
@@ -236,14 +237,28 @@ if (scene === 'p2p') openP2p()
 Object.assign(window, { fixture: { shown, identity, openP2p } })
 
 function Nested() {
+  const [closed, setClosed] = useState(false)
   const [inner, setInner] = useState(false)
+  const [sheet, setSheet] = useState(false)
+  if (closed) return null
   return (
-    <Dialog title="Outer" size="settings" onClose={() => {}}>
-      <button onClick={() => setInner(true)}>Open inner</button>
+    <Dialog title="Outer" size="settings" onClose={() => setClosed(true)}>
+      <Button onClick={() => setInner(true)}>Open inner</Button>
+      <Button onClick={() => setSheet(true)}>Open sheet</Button>
       {inner && (
-        <Dialog title="Inner" compact layer="confirm" onClose={() => setInner(false)}>
-          <p>Inner body</p>
+        <Dialog title="Inner" compact onClose={() => setInner(false)}>
+          <RadioRow name="nested" checked label="Current" onChange={() => {}} />
+          <RadioRow name="nested" checked={false} label="Other" onChange={() => {}} />
+          <fieldset disabled><Button>Disabled</Button></fieldset>
+          <div inert><Button>Inert</Button></div>
+          <Button tabIndex={-1}>Skipped</Button>
         </Dialog>
+      )}
+      {sheet && (
+        <Sheet aria-label="Options" onClose={() => setSheet(false)}>
+          <Button>First</Button>
+          <Button>Last</Button>
+        </Sheet>
       )}
     </Dialog>
   )
@@ -251,12 +266,12 @@ function Nested() {
 
 function Opener() {
   return (
-    <button
+    <Button
       data-opener
       onClick={() => shown.store.getState().openDialog({ kind: 'settings', focus: 'bio' })}
     >
       Open settings at the bio
-    </button>
+    </Button>
   )
 }
 

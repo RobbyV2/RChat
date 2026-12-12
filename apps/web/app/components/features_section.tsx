@@ -19,7 +19,7 @@ import { Stack, Surface } from './layout'
 import { ChannelPostingPanel } from './channel_intake'
 import { PageGroups, PageRow } from './settings_page'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { Dialog, FieldError, PanelHeader, Sheet, useEscape } from './ui'
+import { Dialog, FieldError, PanelHeader, Sheet } from './ui'
 import { featureRowId } from '../lib/server_settings_sections'
 
 function Line({ children }: { children: string }) {
@@ -89,7 +89,6 @@ export function FeaturesSection({ place }: { place: Place }) {
 }
 
 function ChannelSheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
-  useEscape(onClose)
   return (
     <Sheet onClose={onClose} aria-label="Channel features" height="list" scroll>
       <PanelHeader

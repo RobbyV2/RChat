@@ -1,4 +1,6 @@
 'use client'
+
+import { keepTabInside } from '../lib/layer_focus'
 import { OverflowTip } from './tooltip'
 
 import { StillFrame, useGifPlays } from './media_motion'
@@ -316,27 +318,6 @@ const useBox = (ref: RefObject<HTMLElement | null>) => {
   return box
 }
 
-const FOCUSABLE = 'button, a[href], [tabindex]:not([tabindex="-1"])'
-
-// Tab and Shift+Tab go round the viewer's controls.
-const trapTab = (e: ReactKeyboardEvent, root: HTMLElement | null) => {
-  if (!root) return
-  const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-    el => el.getClientRects().length > 0
-  )
-  if (!all.length) return
-  const first = all[0]
-  const last = all[all.length - 1]
-  const at = document.activeElement
-  if (e.shiftKey && (at === first || at === root || !root.contains(at))) {
-    e.preventDefault()
-    last.focus()
-  } else if (!e.shiftKey && (at === last || !root.contains(at))) {
-    e.preventDefault()
-    first.focus()
-  }
-}
-
 // An icon button of the bar. One that is off stays focusable, so pressing it to its limit (Zoom
 // in up to 400%) keeps focus, and keys, in the viewer.
 function BarButton<const L extends string, const T extends string = never>({
@@ -626,7 +607,7 @@ export function LightboxView({
   }
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Tab') return trapTab(e, rootRef.current)
+    if (e.key === 'Tab') return keepTabInside(e.currentTarget, e)
     if (e.ctrlKey || e.metaKey || e.altKey) return
     switch (e.key) {
       case 'ArrowLeft':

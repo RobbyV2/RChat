@@ -43,6 +43,7 @@ test('a sheet is a labelled modal panel over a dim backdrop, on its layer', () =
   expect(html).toContain('bg-scrim/40')
   const panel = panelOf(html)
   expect(panel).toContain('aria-modal="true"')
+  expect(panel).toContain('tabindex="-1"')
   expect(panel).toContain('aria-label="Inbox"')
   expect(panel).toContain('data-inbox=""')
   expect(panel).toContain('rounded-t-3xl')
@@ -68,7 +69,7 @@ test('a floating panel sits at its named place and keeps the floating look', () 
     </Sheet>
   )
   const panel = panelOf(html)
-  expect(panel).toContain('absolute top-13 right-3 h-popover w-104 rounded-2xl')
+  expect(panel).toContain('absolute top-13 right-3 h-popover w-104 max-w-screen-inset rounded-2xl')
   expect(panel).not.toContain('rounded-t-3xl')
   expect(html).not.toContain('pt-3 pb-2')
 })
@@ -99,13 +100,13 @@ test('only a grip with drag handlers keeps touches from scrolling', () => {
   expect(handle).toContain('touch-none')
 })
 
-test('a list sheet is at least 16rem high, so it does not jump while it loads', () => {
+test('a list sheet reserves 16rem while loading, capped to the visible area', () => {
   const html = renderToStaticMarkup(
     <Sheet aria-label="Pins" height="list" onClose={() => {}}>
       body
     </Sheet>
   )
-  expect(panelOf(html)).toContain('min-h-64 max-h-[85%]')
+  expect(panelOf(html)).toContain('min-h-[min(16rem,85%)] max-h-[85%]')
 })
 
 test('a floating panel with no backdrop is not modal and leaves the app pressable', () => {
@@ -122,6 +123,7 @@ test('a floating panel with no backdrop is not modal and leaves the app pressabl
   expect(html).not.toContain('data-backdrop')
   expect(/^<div class="pointer-events-none [^"]*\*:pointer-events-auto/.test(html)).toBe(true)
   expect(panelOf(html)).not.toContain('aria-modal')
+  expect(panelOf(html)).not.toContain('tabindex="-1"')
 })
 
 test('a sheet menu is not a modal dialog and keeps a long press from selecting', () => {

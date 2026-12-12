@@ -3,7 +3,7 @@
 import { Name } from './name'
 import { handleName, personCalled, personName, notAName } from '../lib/names'
 import { nameWithUsername } from '../lib/display_name'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SmilePlus } from 'lucide-react'
 import { useMask, useStore } from '../lib/store'
@@ -241,29 +241,9 @@ function ReactorsSheet({ m, start, onClose }: { m: Message; start: string; onClo
   const current = list.find(r => r.emoji === picked) ?? list[0]
   const users = useReactors(m.id, current?.emoji ?? '', current?.count ?? 0, current !== undefined)
   const titleId = useId()
-  const closeRef = useRef(onClose)
   useEffect(() => {
-    closeRef.current = onClose
-  })
-  const gone = current === undefined
-  useEffect(() => {
-    if (gone) closeRef.current()
-  }, [gone])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
-      e.preventDefault()
-      e.stopPropagation()
-      closeRef.current()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
-  useLayoutEffect(() => {
-    if (!coarse) return
-    const active = document.activeElement
-    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) active.blur()
-  }, [coarse])
+    if (!current) onClose()
+  }, [current, onClose])
   if (!current) return null
   const more = users ? current.count - users.length : 0
 

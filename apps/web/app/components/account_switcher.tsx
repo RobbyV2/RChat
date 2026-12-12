@@ -45,7 +45,7 @@ import { longPress, useMedia } from './context_menu'
 import { RailInstance } from './instance_badge'
 import { Button, IconButton, ListRow, CardButton } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
-import { Sheet, useEscape, smallFieldCls } from './ui'
+import { Sheet, smallFieldCls } from './ui'
 import { obj, opt, parseJson, str, type Schema } from '../lib/schema'
 
 function useRows() {
@@ -589,7 +589,6 @@ export function SwitcherDialog({ initialManage }: { initialManage: boolean }) {
   const actor = group?.rows.find(r => r.active)
   const close = owner.store.getState().closeDialog
   const narrow = useMedia(NARROW)
-  useEscape(close)
   return (
     <Sheet
       sheet={narrow}

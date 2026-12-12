@@ -91,7 +91,8 @@ export const dialogBlurs = (
   motionPlays: boolean
 ) => motionPlays && (asked ?? largeDialog(size))
 
-const STICKY = 'sticky -top-6 z-raised -mx-6 -mt-6 mb-4 bg-surface-container-high px-6 py-4'
+const HEADER = 'flex min-w-0 items-center justify-between gap-3 mb-4'
+const STICKY = `${HEADER} sticky -top-6 z-raised -mx-6 -mt-6 bg-surface-container-high px-6 py-4`
 const FILL_PAD = 'pb-[max(1.5rem,env(safe-area-inset-bottom))]'
 
 export const dialogLayout = ({
@@ -110,20 +111,20 @@ export const dialogLayout = ({
     blur ? { blur: `pointer-events-none fixed inset-x-0 top-app ${z} h-app ${at}` } : {}
   const skin = bare
     ? 'flex w-full flex-col overflow-hidden bg-surface text-on-surface shadow-elevation-3 outline-none'
-    : 'w-full overflow-y-auto bg-surface-container-high p-6 shadow-elevation-3 outline-none'
+    : 'w-full min-w-0 overflow-y-auto overscroll-contain bg-surface-container-high p-6 text-on-surface shadow-elevation-3 outline-none'
   if (isCard(asked) && !full)
     return {
       backdrop: `${base} safe-x-4 py-4`,
       ...veil('backdrop-blur-[6px]'),
       panel: `${skin} ${CARDS[asked][0]}`,
-      header: 'flex items-center justify-between mb-4',
+      header: HEADER,
     }
   if (isCard(asked))
     return {
       backdrop: `${base} safe-x sm:safe-x-4 sm:py-4`,
       ...veil('sm:backdrop-blur-[6px]'),
       panel: `${skin} h-full max-h-none ${bare ? 'sm:h-auto' : `${FILL_PAD} sm:h-auto sm:pb-6`} ${CARDS[asked][1]}`,
-      header: `flex items-center justify-between ${STICKY}`,
+      header: STICKY,
     }
   const box = typeof asked === 'object' ? asked : null
   return {
@@ -132,7 +133,7 @@ export const dialogLayout = ({
     panel: `${skin} h-full max-h-none ${bare ? 'safe-x md:px-0' : `${FILL_PAD} md:pb-6`} md:rounded-2xl md:border md:border-outline-variant/60 ${
       box ? LARGE.box : LARGE[asked as 'settings' | 'full']
     }`,
-    header: `flex items-center justify-between ${STICKY} border-b border-outline-variant`,
+    header: `${STICKY} border-b border-outline-variant`,
     ...(bare ? {} : { body: 'mx-auto w-full max-w-3xl' }),
     ...(box ? { style: boxVars(box) } : {}),
   }

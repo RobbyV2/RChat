@@ -44,11 +44,6 @@ function SlotSheet({ slot, anim, onChange, onClose }: SlotProps & { onClose: () 
       aria-label={slot.label}
       data-slot-sheet={slot.id}
       onClose={onClose}
-      onKeyDown={e => {
-        if (e.key !== 'Escape') return
-        e.stopPropagation()
-        onClose()
-      }}
     >
       <Surface pad="lg" inset="bar" tone="plain" radius="none" border="bottom">
         <h2 className="truncate text-base font-medium text-on-surface">{slot.label}</h2>
@@ -83,13 +78,11 @@ function SlotSheet({ slot, anim, onChange, onClose }: SlotProps & { onClose: () 
 // One slot of the Custom style on a phone: a row that says its choice and opens the sheet.
 function SlotRow({ slot, anim, onChange }: SlotProps) {
   const [open, setOpen] = useState(false)
-  const row = useRef<HTMLButtonElement>(null)
   const value = anim.custom[slot.id] ?? OWN
   const label = choiceOptions(slot.id).find(o => o.value === value)?.label
   return (
     <>
       <ListRow
-        ref={row}
         data-slot-choice={slot.id}
         aria-haspopup="dialog"
         title={notAName(slot.where)}
@@ -103,10 +96,7 @@ function SlotRow({ slot, anim, onChange }: SlotProps) {
           slot={slot}
           anim={anim}
           onChange={onChange}
-          onClose={() => {
-            setOpen(false)
-            row.current?.focus({ preventScroll: true })
-          }}
+          onClose={() => setOpen(false)}
         />
       )}
     </>

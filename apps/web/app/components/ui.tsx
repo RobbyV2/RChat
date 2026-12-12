@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -42,6 +43,8 @@ import { Chip, IconButton } from './controls'
 import { Row, Stack } from './layout'
 import type { ChoiceProps } from '../lib/choice_keys'
 import { useRadioKeys } from './choice_keys'
+import { keepTabInside, layerAbove, markLayer, restoreLayerFocus } from '../lib/layer_focus'
+import { useLayerFocus } from './layer_focus'
 import { createPortal } from 'react-dom'
 import { placePopover, type Align, type Side } from '../lib/autocomplete'
 import { placeCard, SHEET_QUERY, type Point } from '../lib/profile'
@@ -157,7 +160,8 @@ export function useEscape(onEscape: (e: KeyboardEvent) => void, layer: EscapeLay
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing && !covered(layer, e, account)) ref.current(e)
+      if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented && !covered(layer, e, account))
+        ref.current(e)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -165,15 +169,42 @@ export function useEscape(onEscape: (e: KeyboardEvent) => void, layer: EscapeLay
 }
 
 export function useBackdrop(onClose: () => void) {
-  const pressed = useRef(false)
+  const press = useRef<{ id: number; x: number; y: number; released: boolean } | null>(null)
+  const outside = (e: React.MouseEvent) => {
+    if (e.target !== e.currentTarget || e.button !== 0 || e.defaultPrevented) return false
+    // Native dialog backdrops retarget pointer events to the dialog itself.
+    if (!(e.currentTarget instanceof HTMLDialogElement)) return true
+    const box = e.currentTarget.getBoundingClientRect()
+    return e.clientX < box.left || e.clientX >= box.right || e.clientY < box.top || e.clientY >= box.bottom
+  }
+  const cancel = () => {
+    press.current = null
+  }
   return {
-    onMouseDown: (e: React.MouseEvent) => {
-      pressed.current = e.target === e.currentTarget
+    onPointerDown: (e: React.PointerEvent) => {
+      press.current = e.isPrimary && outside(e)
+        ? { id: e.pointerId, x: e.clientX, y: e.clientY, released: false }
+        : null
     },
+    onPointerMove: (e: React.PointerEvent) => {
+      const start = press.current
+      if (start && !start.released && start.id === e.pointerId &&
+        Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel()
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const start = press.current
+      if (!start || start.id !== e.pointerId || !outside(e) ||
+        Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) return cancel()
+      start.released = true
+    },
+    onPointerCancel: cancel,
     onClick: (e: React.MouseEvent) => {
-      const hit = pressed.current && e.target === e.currentTarget
-      pressed.current = false
-      if (hit) onClose()
+      const hit = press.current?.released && outside(e)
+      cancel()
+      if (hit) {
+        e.stopPropagation()
+        onClose()
+      }
     },
   }
 }
@@ -223,8 +254,8 @@ const OVERLAY_Z: Record<OverlayLayer, string> = {
 
 const SHEET_HEIGHT: Record<SheetHeight, string> = {
   fit: 'max-h-[85%]',
-  list: 'min-h-64 max-h-[85%]',
-  half: 'h-[60%] min-h-80',
+  list: 'min-h-[min(16rem,85%)] max-h-[85%]',
+  half: 'h-[60%] min-h-[min(20rem,85%)]',
   tall: 'h-[85%]',
 }
 
@@ -238,20 +269,12 @@ type DivAttrs = Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'role'> & {
   [data: `data-${string}`]: string | number | undefined
 }
 
-// Every layer open over the app (an overlay, a dialog, a top dialog), oldest first.
-const layers: Element[] = []
-
 // Marks the element it is rendered in as an open layer.
 function LayerMark() {
   const ref = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     const el = ref.current?.parentElement
-    if (!el) return
-    layers.push(el)
-    return () => {
-      const i = layers.indexOf(el)
-      if (i !== -1) layers.splice(i, 1)
-    }
+    if (el) return markLayer(el)
   }, [])
   return <span ref={ref} hidden />
 }
@@ -263,12 +286,6 @@ const panels = new Set<() => void>()
 // them (a move by keyboard).
 export const closePanels = () => {
   for (const close of [...panels]) close()
-}
-
-// Whether a layer opened after the one that holds `el`.
-const layerAbove = (el: Element) => {
-  const i = layers.findIndex(layer => layer.contains(el))
-  return i !== -1 && i < layers.length - 1
 }
 
 // A layer over the app's area (under the title bar and status bar, above the on-screen keyboard) on
@@ -291,6 +308,7 @@ export function Overlay({
   ref?: Ref<HTMLDivElement>
   children: ReactNode
 }) {
+  const dismiss = useBackdrop(onClose)
   return (
     <div
       {...rest}
@@ -303,7 +321,7 @@ export function Overlay({
           ref={backdrop === 'dim' ? playsBehind(slot) : undefined}
           data-backdrop
           aria-hidden
-          onClick={onClose}
+          {...dismiss}
           className={`absolute inset-0${backdrop === 'dim' ? ' bg-scrim/40' : ''}`}
         />
       )}
@@ -326,8 +344,8 @@ const FLOAT_PLACE: Record<FloatPlace, string> = {
   'center-wide': 'inset-0 m-auto h-fit max-h-float-sheet w-dialog-wide',
   palette: 'top-palette left-1/2 max-h-palette w-palette -translate-x-1/2',
   'palette-full': 'top-palette left-1/2 h-palette w-palette -translate-x-1/2',
-  'header-end': 'top-13 right-3 h-popover w-104',
-  'rail-top': 'top-2 left-20 max-h-pane w-104',
+  'header-end': 'top-13 right-3 h-popover w-104 max-w-screen-inset',
+  'rail-top': 'top-2 left-20 max-h-pane w-104 max-w-[calc(100%-6rem)]',
 }
 
 export type AnchoredSize = 'card' | 'list' | 'text' | 'picker'
@@ -431,18 +449,42 @@ function Panel({
 export function Sheet({
   sheet = true,
   float,
+  ref,
+  onKeyDown,
   ...panel
 }: Omit<PanelProps, 'sheet' | 'floating'> & {
   sheet?: boolean
   float?: { place: FloatPlace; backdrop?: Backdrop }
 }) {
+  const root = useRef<HTMLDivElement>(null)
+  useImperativeHandle(ref, () => root.current!, [])
+  const backdrop = float?.backdrop ?? 'dim'
+  const modal = panel.role !== 'menu' && (sheet || backdrop !== 'none')
+  useLayerFocus(root, { active: modal, avoidEditor: sheet })
+  // A disabled action can leave focus on the document instead of inside the panel.
+  useEscape(e => {
+    if (modal && root.current && !layerAbove(root.current)) {
+      e.preventDefault()
+      panel.onClose()
+    }
+  })
   return (
     <Panel
+      tabIndex={modal ? -1 : undefined}
       {...panel}
+      ref={root}
       sheet={sheet}
-      floating={{
-        look: `absolute ${FLOAT_PLACE[float?.place ?? 'center']}`,
-        backdrop: float?.backdrop ?? 'dim',
+      floating={{ look: `absolute ${FLOAT_PLACE[float?.place ?? 'center']}`, backdrop }}
+      onKeyDown={event => {
+        onKeyDown?.(event)
+        if (!modal || event.defaultPrevented || event.isPropagationStopped() ||
+          event.nativeEvent.isComposing || layerAbove(event.currentTarget)) return
+        if (event.key === 'Tab' && panel.overlay?.onKeyDown) keepTabInside(event.currentTarget, event)
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          panel.onClose()
+        }
       }}
     />
   )
@@ -532,37 +574,6 @@ function usePlaced(root: RefObject<HTMLElement | null>, anchor: Anchor, on: bool
   return on ? at : null
 }
 
-const TABBABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-
-function keepTabInside(
-  panel: HTMLElement,
-  e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'preventDefault'>
-) {
-  if (e.key !== 'Tab') return
-  const stops = Array.from(panel.querySelectorAll<HTMLElement>(TABBABLE)).filter(
-    el =>
-      el.tabIndex >= 0 &&
-      el.getClientRects().length &&
-      !el.closest('[inert]') &&
-      getComputedStyle(el).visibility === 'visible'
-  )
-  const first = stops.at(0)
-  const last = stops.at(-1)
-  const now = document.activeElement
-  if (
-    !first ||
-    !last ||
-    now === panel ||
-    !panel.contains(now) ||
-    (e.shiftKey ? now === first : now === last)
-  ) {
-    e.preventDefault()
-    const next = (e.shiftKey ? last : first) ?? panel
-    next.focus({ preventScroll: true })
-  }
-}
-
 export function Drawer({
   side,
   label,
@@ -581,26 +592,7 @@ export function Drawer({
   children: ReactNode
 }) {
   const root = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const panel = root.current
-    if (!panel || !active) return
-    const before = opener ?? document.activeElement
-    panel.focus({ preventScroll: true })
-    const tab = (e: KeyboardEvent) => {
-      if (e.key === 'Tab' && !e.defaultPrevented && !layerAbove(panel)) keepTabInside(panel, e)
-    }
-    window.addEventListener('keydown', tab)
-    return () => {
-      window.removeEventListener('keydown', tab)
-      const now = document.activeElement
-      if (
-        before instanceof HTMLElement &&
-        before.isConnected &&
-        (panel.contains(now) || now === document.body)
-      )
-        before.focus({ preventScroll: true })
-    }
-  }, [opener, active])
+  useLayerFocus(root, { active, opener })
   useEscape(e => {
     if (active && root.current && !layerAbove(root.current) && !e.defaultPrevented) {
       e.preventDefault()
@@ -780,28 +772,12 @@ export function Anchored({
     }
   }, [])
 
-  // Focus goes back, as the panel closes, to what had it before (or to the anchor), unless the
-  // user moved it elsewhere. A sheet takes the keyboard down, and does not bring it back up.
-  useLayoutEffect(() => {
-    const panel = root.current
-    const before = document.activeElement
-    const typing = before instanceof HTMLInputElement || before instanceof HTMLTextAreaElement
-    if (live.current.sheet && typing) before.blur()
-    const opener = before instanceof HTMLElement && before !== document.body ? before : null
-    const back = live.current.sheet && typing ? null : opener
-    return () => {
-      const target = back?.isConnected ? back : anchorElement(live.current.anchor)
-      const now = document.activeElement
-      if (target?.isConnected && (!now || now === document.body || panel?.contains(now)))
-        target.focus({ preventScroll: true })
-    }
-  }, [])
-
-  useEffect(() => {
-    const panel = root.current
-    if (shown && panel && !panel.contains(document.activeElement))
-      panel.focus({ preventScroll: true })
-  }, [shown])
+  useLayerFocus(root, {
+    takeFocus: shown,
+    trap: sheet && !isolated,
+    avoidEditor: sheet,
+    fallback: () => anchorElement(live.current.anchor),
+  })
 
   const handle: DivAttrs | undefined = dragToClose
     ? {
@@ -857,7 +833,7 @@ export function Anchored({
       tabIndex={-1}
       aria-label={label}
       aria-labelledby={labelledBy}
-      onKeyDown={sheet ? e => keepTabInside(e.currentTarget, e) : undefined}
+      onKeyDown={sheet && isolated ? e => keepTabInside(e.currentTarget, e) : undefined}
       style={
         !sheet || !dragToClose
           ? undefined
@@ -947,39 +923,13 @@ export function Dialog({
   const backdrop = useBackdrop(onClose)
   const blurs = useSlotBlurs('dialog')
   const panelRef = useRef<HTMLDivElement>(null)
-  // Focus moves into the dialog as it opens, unless something in it took focus already. A bare
-  // dialog's content places focus itself.
-  useEffect(() => {
-    const panel = panelRef.current
-    if (chrome === 'default' && panel && !panel.contains(document.activeElement))
-      panel.focus({ preventScroll: true })
-  }, [chrome])
-  // What had the focus as the dialog opened, read before anything in the dialog takes it.
-  const [before] = useState(() => (typeof document === 'undefined' ? null : document.activeElement))
-  const giveBack = useRef<(() => void) | null>(null)
-  // Tab stays inside the dialog while it is the top layer. Once the dialog is gone, focus goes
-  // back to what had it before, unless the user moved it elsewhere; a dialog whose effects run
-  // again keeps the focus where it is.
-  useLayoutEffect(() => {
-    giveBack.current = null
-    const tab = (e: KeyboardEvent) => {
-      const panel = panelRef.current
-      if (e.key === 'Tab' && !e.defaultPrevented && panel && !layerAbove(panel))
-        keepTabInside(panel, e)
-    }
-    window.addEventListener('keydown', tab)
-    return () => {
-      window.removeEventListener('keydown', tab)
-      giveBack.current = () => {
-        const now = document.activeElement
-        const lost = !now || now === document.body
-        if (before instanceof HTMLElement && before !== document.body && before.isConnected && lost)
-          before.focus({ preventScroll: true })
-      }
-      queueMicrotask(() => giveBack.current?.())
-    }
-  }, [before])
-  useEscape(onEscape ?? onClose, layer)
+  useLayerFocus(panelRef, { takeFocus: chrome === 'default' })
+  const escape = onEscape ?? onClose
+  useEscape(e => {
+    if (!panelRef.current || layerAbove(panelRef.current)) return
+    e.preventDefault()
+    escape()
+  }, layer)
   const fit = dialogLayout({
     size,
     full,
@@ -1012,7 +962,7 @@ export function Dialog({
         style={fit.style}
       >
         <div className={fit.header}>
-          <h2 id={titleId} className="text-lg font-medium text-on-surface">
+          <h2 id={titleId} className="line-clamp-2 min-w-0 flex-1 text-lg font-medium wrap-anywhere text-on-surface">
             {title}
           </h2>
           {actor}
@@ -1076,7 +1026,7 @@ export function TopDialog({
     return () => {
       undo?.()
       el.close()
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+      queueMicrotask(() => restoreLayerFocus(opener))
     }
   }, [])
   return (
@@ -1093,6 +1043,7 @@ export function TopDialog({
       onKeyDown={e => {
         e.stopPropagation()
         onKeyDown?.(e)
+        if (!e.nativeEvent.isComposing) keepTabInside(e.currentTarget, e)
       }}
       className={`fixed inset-visible-viewport m-auto max-h-dvh-85 max-w-full flex-col overflow-hidden rounded-3xl bg-surface-container-high text-on-surface shadow-elevation-3 open:flex backdrop:bg-scrim/60 ${
         wide ? 'w-[min(32rem,calc(100%-2rem))]' : 'w-[min(24rem,calc(100%-2rem))]'

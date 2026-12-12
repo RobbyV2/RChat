@@ -14,7 +14,6 @@ import {
   pageEscape,
   rowAnchor,
   shownSection,
-  tabWrap,
 } from '../settings_page'
 import type { RChatState } from '../store_types'
 
@@ -39,16 +38,6 @@ test('a slash focuses search, except while typing or with a modifier', () => {
   expect(focusesSearch(key, { tag: 'DIV', editable: true })).toBe(false)
   expect(focusesSearch({ ...key, ctrlKey: true }, { tag: 'BODY', editable: false })).toBe(false)
   expect(focusesSearch({ ...key, key: 'a' }, { tag: 'BODY', editable: false })).toBe(false)
-})
-
-test('Tab wraps at the ends of the page and brings focus in from outside it', () => {
-  expect(tabWrap(-1, 4, false)).toBe(0)
-  expect(tabWrap(-1, 4, true)).toBe(3)
-  expect(tabWrap(3, 4, false)).toBe(0)
-  expect(tabWrap(0, 4, true)).toBe(3)
-  expect(tabWrap(1, 4, false)).toBeNull()
-  expect(tabWrap(2, 4, true)).toBeNull()
-  expect(tabWrap(-1, 0, false)).toBeNull()
 })
 
 test('Esc clears a search first and closes the page once the search is empty', () => {

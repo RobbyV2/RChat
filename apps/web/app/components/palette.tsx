@@ -58,6 +58,7 @@ import dynamic from 'next/dynamic'
 import { Button, Chip, IconButton } from './controls'
 import { Inset, Row, Surface } from './layout'
 import { Masked, MaskedText, Sheet } from './ui'
+import { layerAbove } from '../lib/layer_focus'
 
 const SHEET = '(max-width: 767px)'
 const PaletteLinks = dynamic(() => import('./palette_links').then(module => module.PaletteLinks))
@@ -696,41 +697,11 @@ function Palette() {
   const sheet = useMedia(SHEET)
   const box = useRef<HTMLDivElement>(null)
 
-  // Return focus to the opener unless another control has taken it.
-  useEffect(() => {
-    return () => {
-      if (
-        document.activeElement === document.body &&
-        opener instanceof HTMLElement &&
-        opener.isConnected
-      )
-        opener.focus({ preventScroll: true })
-    }
-  }, [opener])
-
-  // Escape belongs to the palette while it is open, wherever focus is. Tab stays inside it.
+  // An Escape can back out of a palette view without dismissing the palette.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Tab') {
-        const el = box.current
-        if (!el) return
-        const all = [
-          ...el.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
-          ),
-        ].filter(x => x.offsetParent !== null || x === document.activeElement)
-        if (!all.length) return
-        const first = all[0]
-        const last = all[all.length - 1]
-        const at = document.activeElement
-        const inside = at instanceof Node && el.contains(at)
-        if (!inside || (e.shiftKey && at === first) || (!e.shiftKey && at === last)) {
-          e.preventDefault()
-          ;(e.shiftKey ? last : first).focus()
-        }
-        return
-      }
-      if (e.key !== 'Escape' || e.isComposing) return
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented ||
+        !box.current || layerAbove(box.current)) return
       e.preventDefault()
       e.stopImmediatePropagation()
       if (takeEscape()) return
