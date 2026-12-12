@@ -720,6 +720,13 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
+    // GTK reads the program name before creating the event loop. Use the same ID for
+    // Wayland, the X11 fallback and every window, even when launched from an AppImage.
+    #[cfg(target_os = "linux")]
+    {
+        gtk::glib::set_prgname(Some(context.config().identifier.as_str()));
+        gtk::glib::set_application_name("RChat");
+    }
     #[cfg(desktop)]
     if std::env::args().any(|a| a == tray_smoke::FLAG) {
         return tray_smoke::run(context);
@@ -853,6 +860,12 @@ pub fn run() {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            #[cfg(target_os = "linux")]
+            {
+                let id = app.config().identifier.as_str();
+                gtk::gdk::set_program_class(id);
+                gtk::Window::set_default_icon_name(id);
+            }
             let dir = app.path().app_config_dir()?;
             let loaded = settings::load(&dir);
             #[cfg(desktop)]

@@ -1,14 +1,8 @@
 [Desktop Entry]
-Categories={{categories}}
-{{#if comment}}
-Comment={{comment}}
-{{/if}}
-Exec={{exec}}
-StartupWMClass={{exec}}
-Icon={{icon}}
-Name=RChat
-Terminal=false
+# Keep old pinned launchers working. The application-ID entry owns the menu and associations.
 Type=Application
-{{#if mime_type}}
-MimeType={{mime_type}}
-{{/if}}
+Name=RChat
+NoDisplay=true
+Exec=rchat %u
+Icon=rchat
+Terminal=false

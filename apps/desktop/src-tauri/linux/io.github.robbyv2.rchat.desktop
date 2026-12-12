@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=RChat
+Comment=Chat, make calls and share files
+Categories=Network;InstantMessaging;Chat;
+Keywords=chat;messages;voice;video;
+TryExec=rchat
+Exec=rchat %u
+Icon=io.github.robbyv2.rchat
+StartupWMClass=io.github.robbyv2.rchat
+StartupNotify=true
+Terminal=false
+MimeType=x-scheme-handler/rchat;application/x-rchat;

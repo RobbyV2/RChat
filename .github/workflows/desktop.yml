@@ -74,7 +74,7 @@ jobs:
           key: desktop-${{ matrix.os }}${{ env.MACOS_TEST_BUILD == 'true' && '-thin-lto' || '' }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - if: matrix.os == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice desktop-file-utils shared-mime-info cpio
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/next-cache
         with:
@@ -210,8 +210,10 @@ jobs:
         run: |
           sudo apt-get install -y xvfb dbus python3-dbus python3-gi rpm
           apps/desktop/scripts/tray-smoke.sh target/release/rchat
+          bash apps/desktop/scripts/linux-package.sh target/release/bundle/deb/*.deb
           if dpkg-deb -f target/release/bundle/deb/*.deb Depends | grep -i indicator; then exit 1; fi
           if [[ "$BUNDLES" == *rpm* ]]; then
+            bash apps/desktop/scripts/linux-package.sh target/release/bundle/rpm/*.rpm
             rpm -qp --requires target/release/bundle/rpm/*.rpm > "$RUNNER_TEMP/rpm-requires.txt"
             [ -s "$RUNNER_TEMP/rpm-requires.txt" ]
             if grep -i indicator "$RUNNER_TEMP/rpm-requires.txt"; then exit 1; fi
