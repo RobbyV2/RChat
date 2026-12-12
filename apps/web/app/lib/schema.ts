@@ -237,12 +237,14 @@ export type TaggedOf<K extends string, V extends Variants> = {
 // An object whose `key` field names its shape. A name outside `variants` is `unknown`.
 export const tagged = <K extends string, V extends Variants>(
   key: K,
-  variants: V
+  variants: V,
+  { max }: { max?: number } = {}
 ): Schema<TaggedOf<K, V>> =>
   new Schema(made, x => {
     if (!isObject(x)) return bad('an object')
     const tag = x[key]
     if (typeof tag !== 'string') return bad('a string', key)
+    if (max !== undefined && tag.length > max) return bad(`at most ${max} characters`, key)
     if (!has(variants, tag)) return NEWER
     const r = variants[tag][run](x)
     return r.ok ? good({ ...r.value, [key]: tag } as TaggedOf<K, V>) : r
@@ -292,6 +294,13 @@ export const jsonObject: Schema<Record<string, unknown>> = new Schema(made, x =>
 // A shape whose check is a type guard the code already has: `expected` names it in issues.
 export const guarded = <T>(is: (x: unknown) => x is T, expected: string): Schema<T> =>
   new Schema(made, x => (is(x) ? good(x) : bad(expected)))
+
+// Check and normalize once when an existing reader returns a value or null.
+export const decoded = <T>(read: (x: unknown) => T | null, expected: string): Schema<T> =>
+  new Schema<T>(made, x => {
+    const value = read(x)
+    return value === null ? bad(expected) : good(value)
+  })
 
 // The one place JSON text becomes a value: read against `schema`. `revive` changes values as
 // they are read (JSON.parse's reviver).

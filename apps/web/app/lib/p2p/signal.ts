@@ -6,7 +6,7 @@ import { bytesOf } from './canonical'
 import { isCallId } from './content'
 import { isKeyId } from './keys'
 import { readWith, type Read } from './strike'
-import { bool, guarded, lit, obj, tagged } from '../schema'
+import { bool, decoded, guarded, lit, obj, tagged } from '../schema'
 
 // Call signaling over the encrypted session with a contact: the media SDP and
 // candidates never pass the instance, so the DTLS fingerprints they carry are authenticated by
@@ -45,10 +45,7 @@ export const isRoomId = (x: unknown): x is string =>
   typeof x === 'string' && bytesOf(x, 32) !== null
 
 // A negotiation payload as a frame field.
-export const rtcPayload = guarded(
-  (x: unknown): x is unknown => readPayload(x) !== null,
-  'a negotiation payload'
-).map(x => readPayload(x) ?? {})
+export const rtcPayload = decoded(readPayload, 'a negotiation payload')
 
 const rtcFrame = obj({
   t: lit('rtc'),
@@ -61,10 +58,7 @@ const rtcFrame = obj({
 export const readRtcFrame = (x: unknown): Read<RtcFrame> => readWith(rtcFrame, x, 'rtc')
 
 // The relay hosts a frame declares, as a frame field: none for null.
-export const callRelays = guarded(
-  (x: unknown): x is unknown => declaredHosts(x) !== null,
-  'relay hosts'
-).map(x => declaredHosts(x) ?? [])
+export const callRelays = decoded(declaredHosts, 'relay hosts')
 
 const callFields = {
   t: lit('call'),
@@ -74,14 +68,18 @@ const callFields = {
 const plainCall = obj(callFields)
 
 // Relays are read only where this version uses them.
-const callFrame = tagged('op', {
-  ring: obj({ ...callFields, video: bool, relays: callRelays.optional() }),
-  accept: obj({ ...callFields, relays: callRelays.optional() }),
-  decline: plainCall,
-  end: plainCall,
-  busy: plainCall,
-  taken: plainCall,
-} satisfies Record<CallOp, unknown>)
+const callFrame = tagged(
+  'op',
+  {
+    ring: obj({ ...callFields, video: bool, relays: callRelays.optional() }),
+    accept: obj({ ...callFields, relays: callRelays.optional() }),
+    decline: plainCall,
+    end: plainCall,
+    busy: plainCall,
+    taken: plainCall,
+  } satisfies Record<CallOp, unknown>,
+  { max: 32 }
+)
 
 // A `call` frame, `unknown` for a well-formed one whose op is newer than this version (dropped
 // without a strike), or the strike of its malformed field.
