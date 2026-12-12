@@ -21,6 +21,8 @@ use std::time::Duration;
 #[cfg(doc)]
 pub mod contracts;
 pub mod dto;
+#[cfg(any(feature = "lock", test))]
+pub mod lock;
 pub mod points;
 pub mod seal;
 

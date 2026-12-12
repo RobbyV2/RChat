@@ -39,6 +39,8 @@ docs/generated
 # Model vectors, kept byte for byte
 crates/identity/tests/vectors.json
 crates/access-policy/tests/vectors.json
+crates/server-api/vectors
+crates/server-plugin-host/vectors
 
 # Generated from the server's code, kept byte for byte
 assets/openapi.json

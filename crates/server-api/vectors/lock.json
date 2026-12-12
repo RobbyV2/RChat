@@ -1,0 +1,893 @@
+{
+ "about": "Hook changes with the same meaning for client and server plugins.",
+ "groups": [
+  {
+   "base": {
+    "kinds": [
+     "before",
+     "after"
+    ],
+    "lane": "sync",
+    "perms": [
+     "hook:render"
+    ],
+    "input": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "channel",
+        "dm"
+       ]
+      }
+     },
+     "required": [
+      "id",
+      "text"
+     ]
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string"
+      },
+      "mark": {
+       "type": "string",
+       "enum": [
+        "changed",
+        "hidden"
+       ]
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   "cases": [
+    {
+     "name": "same",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "same"
+    },
+    {
+     "name": "new optional input field",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        },
+        "edited": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "additive"
+    },
+    {
+     "name": "new required input field",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        },
+        "edited": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "id",
+        "text",
+        "edited"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "additive"
+    },
+    {
+     "name": "new enum value in input",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm",
+          "forum"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "additive"
+    },
+    {
+     "name": "input field removed",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "breaking"
+    },
+    {
+     "name": "input type changed",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "breaking"
+    },
+    {
+     "name": "input required became optional",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        }
+       },
+       "required": [
+        "id"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "breaking"
+    },
+    {
+     "name": "new optional output field",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        },
+        "note": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "additive"
+    },
+    {
+     "name": "new enum value in output",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden",
+          "spoiler"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "additive"
+    },
+    {
+     "name": "output enum value removed",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "breaking"
+    },
+    {
+     "name": "kind added",
+     "next": {
+      "kinds": [
+       "before",
+       "after",
+       "around"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "additive"
+    },
+    {
+     "name": "kind removed",
+     "next": {
+      "kinds": [
+       "before"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "breaking"
+    },
+    {
+     "name": "lane (phase) changed",
+     "next": {
+      "kinds": [
+       "before",
+       "after"
+      ],
+      "lane": "async",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "channel",
+          "dm"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        },
+        "mark": {
+         "type": "string",
+         "enum": [
+          "changed",
+          "hidden"
+         ]
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "breaking"
+    }
+   ]
+  },
+  {
+   "base": {
+    "kinds": [
+     "before"
+    ],
+    "lane": "sync",
+    "perms": [
+     "hook:render"
+    ],
+    "input": {
+     "type": "object",
+     "properties": {
+      "edited_at": {
+       "type": "number"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "reactions": {
+       "type": "map",
+       "values": {
+        "type": "number"
+       }
+      }
+     },
+     "required": [
+      "kind"
+     ]
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   },
+   "cases": [
+    {
+     "name": "input field becomes nullable",
+     "next": {
+      "kinds": [
+       "before"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "edited_at": {
+         "type": "number",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string"
+        },
+        "reactions": {
+         "type": "map",
+         "values": {
+          "type": "number"
+         }
+        }
+       },
+       "required": [
+        "kind"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "breaking"
+    },
+    {
+     "name": "map value type changes",
+     "next": {
+      "kinds": [
+       "before"
+      ],
+      "lane": "sync",
+      "perms": [
+       "hook:render"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "edited_at": {
+         "type": "number"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "reactions": {
+         "type": "map",
+         "values": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "kind"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     },
+     "want": "breaking"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1756 @@
+{
+ "about": "Server plugin getter and setter compatibility, including notifications for checks on new input fields and call paths.",
+ "point": "message.create@1",
+ "groups": [
+  {
+   "base": {
+    "kinds": [
+     "before",
+     "around",
+     "event"
+    ],
+    "phase": "after_gate",
+    "changes": [
+     "text"
+    ],
+    "paths": [
+     "rest",
+     "webhook",
+     "forward"
+    ],
+    "input": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "nullable": true
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "user",
+        "webhook",
+        "bot"
+       ]
+      },
+      "label": {
+       "type": "string"
+      },
+      "place": {
+       "type": "object",
+       "properties": {
+        "server": {
+         "type": "string"
+        },
+        "channel": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "server"
+       ]
+      }
+     },
+     "required": [
+      "kind",
+      "label",
+      "place"
+     ]
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "number"
+      },
+      "text": {
+       "type": "string"
+      },
+      "by": {
+       "type": "string",
+       "enum": [
+        "author",
+        "moderator",
+        "automation"
+       ]
+      },
+      "edited_at": {
+       "type": "number"
+      },
+      "topic": {
+       "type": "string",
+       "nullable": true
+      }
+     },
+     "required": [
+      "id",
+      "text"
+     ]
+    }
+   },
+   "cases": [
+    {
+     "name": "same",
+     "want": "same",
+     "ts": "same",
+     "why": "",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     },
+     "notices": []
+    },
+    {
+     "name": "new required output field",
+     "want": "additive",
+     "ts": "breaking",
+     "why": "plugins read outputs through getters and never build one, so a new getter breaks nobody",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "pinned": {
+         "type": "boolean"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text",
+        "pinned"
+       ]
+      }
+     },
+     "notices": []
+    },
+    {
+     "name": "a setter added (changes grew)",
+     "want": "additive",
+     "ts": "breaking",
+     "why": "a new setter is a new method",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text",
+       "label"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     },
+     "notices": []
+    },
+    {
+     "name": "a setter removed (changes shrank)",
+     "want": "breaking",
+     "ts": "additive",
+     "why": "a plugin calling set_text stops building (E0599)",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     }
+    },
+    {
+     "name": "output field becomes nullable",
+     "want": "breaking",
+     "ts": "additive",
+     "why": "text() now returns an Option (E0624 / type errors in probe lock-additive-breaks)",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     }
+    },
+    {
+     "name": "output field stops being nullable",
+     "want": "breaking",
+     "ts": "breaking",
+     "why": "topic() changes from Option<&str> to &str",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": false
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     }
+    },
+    {
+     "name": "input enum closes (text becomes an enum)",
+     "want": "breaking",
+     "ts": "additive",
+     "why": "label() changes from &str to an enum",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string",
+         "enum": [
+          "a",
+          "b"
+         ]
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     }
+    },
+    {
+     "name": "input enum value removed",
+     "want": "breaking",
+     "ts": "additive",
+     "why": "a plugin naming Kind::Bot stops building",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     }
+    },
+    {
+     "name": "input field stops being nullable",
+     "want": "breaking",
+     "ts": "additive",
+     "why": "text() changes from Option<&str> to &str",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": false
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     }
+    },
+    {
+     "name": "output optional field becomes required",
+     "want": "breaking",
+     "ts": "breaking",
+     "why": "edited_at() loses its Option",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text",
+        "edited_at"
+       ]
+      }
+     }
+    },
+    {
+     "name": "input optional field becomes required",
+     "want": "breaking",
+     "ts": "additive",
+     "why": "text() loses its Option",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place",
+        "text"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     }
+    },
+    {
+     "name": "new output enum value",
+     "want": "additive",
+     "ts": "additive",
+     "why": "DTO enums are #[non_exhaustive]: every match already has a wildcard arm (E0004 can't happen)",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation",
+          "plugin"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     },
+     "notices": []
+    },
+    {
+     "name": "a call path added",
+     "want": "additive",
+     "ts": null,
+     "why": "a check now covers a new kind of message; update says so",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward",
+       "scheduled"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     },
+     "notices": [
+      "message.create@1 now also runs for scheduled: a check on this point now sees it"
+     ]
+    },
+    {
+     "name": "a call path removed",
+     "want": "breaking",
+     "ts": null,
+     "why": "a check that covered webhook posts would silently stop covering them",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     }
+    },
+    {
+     "name": "new input field on a point that takes before",
+     "want": "additive",
+     "ts": "additive",
+     "why": "a forum title is new content a link check doesn't see yet",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        },
+        "title": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     },
+     "notices": [
+      "message.create@1 gained input field `title`: a check on this point may need to cover it"
+     ]
+    },
+    {
+     "name": "new nested input field",
+     "want": "additive",
+     "ts": "additive",
+     "why": "",
+     "next": {
+      "kinds": [
+       "before",
+       "around",
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          },
+          "thread": {
+           "type": "number",
+           "nullable": true
+          }
+         },
+         "required": [
+          "server"
+         ]
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        },
+        "topic": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     },
+     "notices": [
+      "message.create@1 gained input field `place.thread`: a check on this point may need to cover it"
+     ]
+    }
+   ]
+  },
+  {
+   "point": "message.deleted@1",
+   "base": {
+    "kinds": [
+     "event"
+    ],
+    "phase": "after_gate",
+    "changes": [
+     "text"
+    ],
+    "paths": [
+     "rest",
+     "webhook",
+     "forward"
+    ],
+    "input": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "nullable": true
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "user",
+        "webhook",
+        "bot"
+       ]
+      },
+      "label": {
+       "type": "string"
+      },
+      "place": {
+       "type": "object",
+       "properties": {
+        "server": {
+         "type": "string"
+        },
+        "channel": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "server"
+       ]
+      }
+     },
+     "required": [
+      "kind",
+      "label",
+      "place"
+     ]
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "number"
+      },
+      "text": {
+       "type": "string"
+      },
+      "by": {
+       "type": "string",
+       "enum": [
+        "author",
+        "moderator",
+        "automation"
+       ]
+      },
+      "edited_at": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "id",
+      "text"
+     ]
+    }
+   },
+   "cases": [
+    {
+     "name": "new input field on an event-only point gives no notice",
+     "want": "additive",
+     "ts": "additive",
+     "why": "no check runs there",
+     "next": {
+      "kinds": [
+       "event"
+      ],
+      "phase": "after_gate",
+      "changes": [
+       "text"
+      ],
+      "paths": [
+       "rest",
+       "webhook",
+       "forward"
+      ],
+      "input": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "nullable": true
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "user",
+          "webhook",
+          "bot"
+         ]
+        },
+        "label": {
+         "type": "string"
+        },
+        "place": {
+         "type": "object",
+         "properties": {
+          "server": {
+           "type": "string"
+          },
+          "channel": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "server"
+         ]
+        },
+        "title": {
+         "type": "string",
+         "nullable": true
+        }
+       },
+       "required": [
+        "kind",
+        "label",
+        "place"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "number"
+        },
+        "text": {
+         "type": "string"
+        },
+        "by": {
+         "type": "string",
+         "enum": [
+          "author",
+          "moderator",
+          "automation"
+         ]
+        },
+        "edited_at": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "id",
+        "text"
+       ]
+      }
+     },
+     "notices": []
+    }
+   ]
+  }
+ ]
+}
