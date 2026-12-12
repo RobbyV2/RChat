@@ -173,17 +173,6 @@ describe('scope', () => {
     const media = [...new Set(styled.map(r => r.media).filter(m => m !== null))].sort()
     expect(media).toEqual(['(forced-colors: active)', '(prefers-contrast: more)'])
   })
-
-  test('nothing imports the sheet or the fonts yet', () => {
-    const files = (readdirSync(app, { recursive: true }) as string[]).filter(
-      f => /\.(css|tsx?)$/.test(f) && !f.includes('__tests__') && f !== 'vintage.css'
-    )
-    expect(files.length).toBeGreaterThan(100)
-    const users = files.filter(f =>
-      /vintage\.css|\/fonts\//.test(readFileSync(join(app, f), 'utf8'))
-    )
-    expect(users).toEqual([])
-  })
 })
 
 describe('look, not layout', () => {

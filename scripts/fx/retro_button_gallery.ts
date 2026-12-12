@@ -7,8 +7,8 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { buttonHtml } from '../../apps/web/app/lib/__tests__/fx_gallery'
 import {
-  VGA,
   profileRetroButtons,
   retroButtonLabel,
   serverRetroButtons,
@@ -23,77 +23,7 @@ const FONTS = ['pixelify-sans.woff2', 'silkscreen-400.woff2', 'silkscreen-700.wo
 export const STYLES: readonly ButtonStyle[] = ['bevel', 'flat', 'split']
 
 // The button's own look, the same in every app style. Its face comes from `vintage.css`.
-export const RETRO_BUTTON_CSS = `.retro-button {
-  display: inline-flex;
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5em;
-  min-width: 88px;
-  min-height: 31px;
-  padding: 0.25em 0.5em;
-  background: var(--rb-bg);
-  color: var(--rb-fg);
-  font-size: 0.5rem;
-  line-height: 1.25;
-  text-align: center;
-  white-space: nowrap;
-  vertical-align: top;
-  user-select: none;
-}
-.retro-text {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.retro-emblem {
-  font-family: var(--font-emoji);
-  font-size: 1.5em;
-  line-height: 1;
-}
-.retro-bevel {
-  box-shadow:
-    inset 1px 1px rgb(255 255 255 / 0.6),
-    inset -1px -1px rgb(0 0 0 / 0.6);
-}
-.retro-flat {
-  outline: 1px solid var(--rb-fg);
-  outline-offset: -1px;
-}
-.retro-split {
-  outline: 1px solid #000000;
-  outline-offset: -1px;
-}
-.retro-split {
-  align-items: stretch;
-  gap: 0;
-  padding: 0;
-}
-.retro-split .retro-emblem {
-  display: flex;
-  align-items: center;
-  padding: 0.167em 0.25em;
-  background: var(--rb-fg);
-  color: var(--rb-bg);
-}
-.retro-split .retro-text {
-  flex: 1;
-  justify-content: center;
-  padding: 0.25em 0.5em;
-}
-@media (forced-colors: active) {
-  .retro-button,
-  .retro-split .retro-emblem {
-    background: Canvas;
-    color: CanvasText;
-  }
-  .retro-button {
-    box-shadow: none;
-    outline: 1px solid ButtonBorder;
-    outline-offset: -1px;
-  }
-}
-`
+export const RETRO_BUTTON_CSS = readFileSync(join(WEB, 'app/retro_button.css'), 'utf8')
 
 const PAGE_CSS = `:root {
   --font-sans: Roboto, 'Segoe UI', system-ui, -apple-system, sans-serif;
@@ -125,18 +55,7 @@ th { color: var(--color-on-surface-variant); }
 const escape = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-// One web button: real text that zooms with the page, read as one image by its words.
-export function buttonHtml(b: RetroButton, style: ButtonStyle = b.style): string {
-  const lines = [b.line1, b.line2].filter((l): l is string => l !== null)
-  const emblem = b.emblem
-    ? `<span class="retro-emblem" aria-hidden="true">${escape(b.emblem)}</span>`
-    : ''
-  return (
-    `<span class="retro-button retro-${style}" role="img" aria-label="${escape(retroButtonLabel(b))}"` +
-    ` style="--rb-bg:${VGA[b.bg]};--rb-fg:${VGA[b.fg]}">${emblem}` +
-    `<span class="retro-text" aria-hidden="true">${lines.map(l => `<span>${escape(l)}</span>`).join('')}</span></span>`
-  )
-}
+export { buttonHtml }
 
 // The wall: its own section, last on a card.
 export const wallHtml = (buttons: RetroButton[]) =>

@@ -1,0 +1,69 @@
+.retro-button {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-width: 88px;
+  min-height: 31px;
+  padding: 0.25em 0.5em;
+  background: var(--rb-bg);
+  color: var(--rb-fg);
+  font-family: 'Silkscreen', var(--font-sans);
+  font-size: 0.5rem;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  vertical-align: top;
+  user-select: none;
+}
+.retro-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.retro-emblem {
+  font-family: var(--font-emoji);
+  font-size: 1.5em;
+  line-height: 1;
+}
+.retro-bevel {
+  box-shadow:
+    inset 1px 1px rgb(255 255 255 / 0.6),
+    inset -1px -1px rgb(0 0 0 / 0.6);
+}
+.retro-flat {
+  outline: 1px solid var(--rb-fg);
+  outline-offset: -1px;
+}
+.retro-split {
+  outline: 1px solid #000000;
+  outline-offset: -1px;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+}
+.retro-split .retro-emblem {
+  display: flex;
+  align-items: center;
+  padding: 0.167em 0.25em;
+  background: var(--rb-fg);
+  color: var(--rb-bg);
+}
+.retro-split .retro-text {
+  flex: 1;
+  justify-content: center;
+  padding: 0.25em 0.5em;
+}
+@media (forced-colors: active) {
+  .retro-button,
+  .retro-split .retro-emblem {
+    background: Canvas;
+    color: CanvasText;
+  }
+  .retro-button {
+    box-shadow: none;
+    outline: 1px solid ButtonBorder;
+    outline-offset: -1px;
+  }
+}

@@ -64,12 +64,17 @@ export interface ServerFacts {
 }
 
 // Dates are compared in the viewer's local calendar (the app passes local offsets; tests UTC).
-const ymd = (s: number, offsetMin: number) => {
-  const d = new Date((s + offsetMin * 60) * 1000)
+type Offset = number | ((seconds: number) => number)
+
+export const viewerOffset = (seconds: number) => -new Date(seconds * 1000).getTimezoneOffset()
+
+const ymd = (s: number, offset: Offset) => {
+  const minutes = typeof offset === 'function' ? offset(s) : offset
+  const d = new Date((s + minutes * 60) * 1000)
   return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }
 }
 // The yearly day of `from` (29 February counts on 28 February in other years).
-const anniversary = (from: number, now: number, off: number) => {
+const anniversary = (from: number, now: number, off: Offset) => {
   const a = ymd(from, off)
   const b = ymd(now, off)
   if (b.y <= a.y) return 0
@@ -80,7 +85,7 @@ const anniversary = (from: number, now: number, off: number) => {
 const count = (n: number) => (n >= 10_000 ? `${Math.floor(n / 1000)}K` : n.toLocaleString('en-US'))
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 
-export function profileRetroButtons(f: ProfileFacts, offsetMin = 0): RetroButton[] {
+export function profileRetroButtons(f: ProfileFacts, offsetMin: Offset = 0): RetroButton[] {
   const out: RetroButton[] = [
     {
       id: 'since',
@@ -136,7 +141,7 @@ export function profileRetroButtons(f: ProfileFacts, offsetMin = 0): RetroButton
   return out
 }
 
-export function serverRetroButtons(f: ServerFacts, offsetMin = 0): RetroButton[] {
+export function serverRetroButtons(f: ServerFacts, offsetMin: Offset = 0): RetroButton[] {
   const out: RetroButton[] = [
     {
       id: 'est',
@@ -167,17 +172,19 @@ export function serverRetroButtons(f: ServerFacts, offsetMin = 0): RetroButton[]
       fg: 0,
       style: 'bevel',
     })
-  out.push({
-    id: 'any',
-    line1: 'BEST VIEWED',
-    line2: 'ANYWHERE',
-    emblem: null,
-    bg: 7,
-    fg: 0,
-    style: 'bevel',
-  })
+  out.push(anywhere())
   return out
 }
+
+export const anywhere = (): RetroButton => ({
+  id: 'any',
+  line1: 'BEST VIEWED',
+  line2: 'ANYWHERE',
+  emblem: null,
+  bg: 7,
+  fg: 0,
+  style: 'bevel',
+})
 
 // The accessible name: the button's text as words.
 export const retroButtonLabel = (b: Pick<RetroButton, 'line1' | 'line2'>) =>
