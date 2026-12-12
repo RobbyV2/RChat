@@ -38,7 +38,9 @@ export function editorSlots(limit = 4) {
           const evict = oldest.evict
           oldest.evict = null
           evict()
-          if (active.size === limit) continue
+          // A synchronous eviction can close a field, change accounts or
+          // replace the request while the scheduler is already running.
+          if (active.size === limit || queue.get(field) !== waiting) continue
         }
         queue.delete(field)
         const occupant: Occupant = { evict: waiting.evict }

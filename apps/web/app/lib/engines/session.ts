@@ -32,7 +32,7 @@ const message = exactObject(
 export const UNSAVED = "Some of your typing wasn't saved."
 const CLOSED = "This document couldn't be opened here."
 const GRACE = 2000
-const FLUSH = 10_000
+const WAIT = 10_000
 type Reason = 'opening' | 'local_only' | 'unused' | 'gap' | 'grabbed' | 'invalid' | 'read_only'
 type Packet = Infer<typeof message>
 type Point = { x: number; y: number }
@@ -78,7 +78,11 @@ export interface EditorHost {
   history(direction: 'undo' | 'redo'): void
 }
 
-interface Opening {
+interface Waiting {
+  remaining: number
+  since: number | null
+}
+interface Opening extends Waiting {
   kind: 'opening'
   remote: Uint8Array[]
   bytes: number
@@ -89,11 +93,9 @@ interface Ready {
   stopped: number
   request?: string
 }
-interface Draining {
+interface Draining extends Waiting {
   kind: 'draining'
   id: string
-  remaining: number
-  since: number | null
   moved: boolean
 }
 interface Generation {
@@ -151,25 +153,48 @@ export function editorSession(host: EditorHost) {
   }
 
   function abandon(g: Generation) {
-    if (g.couldHaveTyped) lost()
+    if (g.phase.kind === 'removed') return
+    const warn = g.couldHaveTyped
     remove(g)
+    if (warn) lost()
   }
 
+  function send(g: Generation, packet: ToEditor) {
+    if (frame !== g || ended.aborted || !host.state().readable) return false
+    const phase = g.phase
+    try {
+      g.view.send(packet)
+      return frame === g && g.phase === phase
+    } catch {
+      wanted = false
+      abandon(g)
+      if (!g.couldHaveTyped) host.line(CLOSED)
+      return false
+    }
+  }
+
+  // A background tab can be suspended without its frame making progress.
+  // Both waits use the same visible-time budget and release the occupied slot.
   function deadline(g: Generation, visible: boolean) {
     const p = g.phase
-    if (p.kind !== 'draining') return
+    if (p.kind !== 'draining' && p.kind !== 'opening') return
+    const expired = () => {
+      if (frame !== g || g.phase !== p) return
+      if (p.kind === 'draining') return abandon(g)
+      wanted = false
+      remove(g)
+      host.line('Reload the page to open this document.')
+    }
     const now = clock.elapsed()
     if (p.since !== null) {
       p.remaining -= Math.max(0, now - p.since)
       p.since = visible ? now : null
-      if (p.remaining <= 0) return abandon(g)
+      if (p.remaining <= 0) return expired()
       if (visible) return
       g.cancel()
     } else if (visible) {
       p.since = now
-      g.cancel = clock.after(p.remaining, () => {
-        if (g.phase === p) abandon(g)
-      })
+      g.cancel = clock.after(p.remaining, expired)
     }
   }
 
@@ -178,14 +203,16 @@ export function editorSession(host: EditorHost) {
     const phase: Draining = {
       kind: 'draining',
       id: randomHex(16),
-      remaining: FLUSH,
+      remaining: WAIT,
       since: null,
       moved: false,
     }
+    g.cancel()
     g.phase = phase
     g.slot.draining()
     g.view.input('draining')
     if (g.view.focused()) g.view.focusOutside()
+    if (frame !== g || g.phase !== phase) return
     phase.moved = !g.view.focused()
     const state = host.state()
     if (!g.couldHaveTyped) return remove(g)
@@ -193,7 +220,7 @@ export function editorSession(host: EditorHost) {
     counts.flushes++
     deadline(g, state.pageVisible)
     try {
-      g.view.send({ op: 'flush', id: phase.id, vector: host.vector().slice() })
+      send(g, { op: 'flush', id: phase.id, vector: host.vector().slice() })
     } catch {
       abandon(g)
     }
@@ -253,11 +280,14 @@ export function editorSession(host: EditorHost) {
       refuse(g, 'grabbed')
       return false
     }
-    if (phase.kind === 'opening') return true
+    if (phase.kind === 'opening') {
+      deadline(g, state.pageVisible)
+      return frame === g && g.phase === phase
+    }
     if (state.writable !== g.writable) {
       g.writable = state.writable
       phase.request = undefined
-      g.view.send({ op: 'read_only', value: !g.writable })
+      if (!send(g, { op: 'read_only', value: !g.writable })) return false
       if (!g.writable && g.couldHaveTyped) {
         retire(g, true)
         return false
@@ -274,7 +304,7 @@ export function editorSession(host: EditorHost) {
       if (live) g.slot.used()
       else g.view.focusOutside()
     }
-    return true
+    return frame === g && g.phase === phase
   }
 
   function apply(data: Uint8Array) {
@@ -330,9 +360,13 @@ export function editorSession(host: EditorHost) {
     const packet = parsed.value
     if (phase.kind === 'draining') return drain(g, phase, packet)
     if (packet.op === 'ready' && phase.kind === 'opening') {
-      g.phase = { kind: 'ready', live: false, stopped: -Infinity }
+      g.cancel()
+      const ready: Ready = { kind: 'ready', live: false, stopped: -Infinity }
+      g.phase = ready
       g.view.input('inert')
-      for (const bytes of phase.remote) g.view.send({ op: 'update', bytes })
+      for (const bytes of phase.remote) {
+        if (g.phase !== ready || !send(g, { op: 'update', bytes })) return
+      }
       refresh(g)
       return
     }
@@ -382,11 +416,12 @@ export function editorSession(host: EditorHost) {
             slot,
             couldHaveTyped: false,
             writable: host.state().writable,
-            phase: { kind: 'opening', remote: [], bytes: 0 },
+            phase: { kind: 'opening', remote: [], bytes: 0, remaining: WAIT, since: null },
             cancel: () => {},
           }
           frame = generation
           view.input('opening')
+          if (frame !== generation || !refresh(generation)) return
           poll = clock.every(50, changed)
         } catch {
           wanted = false
@@ -430,19 +465,20 @@ export function editorSession(host: EditorHost) {
     activate(point?: Point) {
       const g = frame
       if (!g || g.phase.kind !== 'ready' || !refresh(g)) return false
+      const phase = g.phase
       const state = host.state()
       if (!state.pageVisible || !state.inView || state.sensitive) return false
       if (point && (!Number.isFinite(point.x) || !Number.isFinite(point.y))) return false
       g.slot.used()
       g.view.input('live')
+      if (frame !== g || g.phase !== phase || ended.aborted) return false
       g.view.focus()
-      if (!refresh(g)) return false
-      if (!g.phase.live) {
+      if (!refresh(g) || g.phase !== phase) return false
+      if (!phase.live) {
         g.view.input('inert')
         return false
       }
-      g.view.send(point ? { op: 'focus', point: { x: point.x, y: point.y } } : { op: 'focus' })
-      return true
+      return send(g, point ? { op: 'focus', point: { x: point.x, y: point.y } } : { op: 'focus' })
     },
     importFile(file: Blob) {
       const g = frame
@@ -457,8 +493,7 @@ export function editorSession(host: EditorHost) {
         return false
       const id = randomHex(16)
       g.phase.request = id
-      g.view.send({ op: 'import', id, file: file.slice(0, file.size, file.type) })
-      return true
+      return send(g, { op: 'import', id, file: file.slice(0, file.size, file.type) })
     },
     remote(bytes: Uint8Array) {
       const g = frame
@@ -473,8 +508,7 @@ export function editorSession(host: EditorHost) {
         return true
       }
       if (g.phase.kind !== 'ready') return false
-      g.view.send({ op: 'update', bytes: bytes.slice() })
-      return true
+      return send(g, { op: 'update', bytes: bytes.slice() })
     },
   }
 }

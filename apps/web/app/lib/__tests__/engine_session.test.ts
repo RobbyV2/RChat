@@ -202,3 +202,37 @@ test('read-only sessions, extra fields and opening writes never change a documen
   expect(lines[2]).toBe("This document couldn't be opened here.")
   expect(writes).toHaveLength(0)
 })
+
+test('a missing ready message releases the slot after ten visible seconds', () => {
+  const { session, frames, state, lines, clock, slots } = field()
+  clock.advance(2500)
+  state.pageVisible = false
+  session.changed()
+  clock.advance(20_000)
+  expect(session.state).toBe('opening')
+  state.pageVisible = true
+  session.changed()
+  clock.advance(7499)
+  expect(slots.occupied).toBe(1)
+  clock.advance(1)
+  expect(session.state).toBe('closed')
+  expect(slots.occupied).toBe(0)
+  expect(clock.pending).toBe(0)
+  expect(lines).toEqual(['Reload the page to open this document.'])
+  frames[0].receive({ op: 'ready' })
+  expect(session.live).toBe(false)
+  session.open()
+  frames[1].receive({ op: 'ready' })
+  clock.advance(15_000)
+  expect(session.live).toBe(true)
+})
+
+test('ending an opening editor removes its deadline and releases the field', () => {
+  const { session, lines, clock, slots, end } = field()
+  end.abort()
+  clock.advance(30_000)
+  expect(slots.occupied).toBe(0)
+  expect(session.state).toBe('closed')
+  expect(lines).toHaveLength(0)
+  expect(clock.pending).toBe(0)
+})
