@@ -1398,7 +1398,11 @@ test('each message row runs its action', async () => {
     ['Remove Timeout', [['removeTimeout', 's', 'bob']]],
   ])
   state({ siteAdmin: true, view: 'd9', blocked: ['bob'] })
-  expect(await effects(items(at(dmBob)).slice(7, 10))).toEqual([
+  expect(
+    await effects(
+      ['Unblock', 'Remove backup phrase', 'Ban site-wide'].map(label => row(at(dmBob), label)!)
+    )
+  ).toEqual([
     ['Unblock', [['unblockUser', 'bob', 'Bobby']]],
     ['Remove backup phrase', [['openDialog', { kind: 'remove_phrase_confirm', username: 'bob' }]]],
     ['Ban site-wide', [['openDialog', { kind: 'ban_confirm', username: 'bob' }]]],
