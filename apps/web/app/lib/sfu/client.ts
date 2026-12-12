@@ -5,6 +5,7 @@ import { RelaySender, type SenderTune } from './sender'
 import { isRecord } from '../bytes'
 import type { Cancel } from '../clock'
 import { time } from '../platform/time'
+import { VOICE_USER_LIMIT_MAX } from '../voice_capacity'
 import { jsonObject, jsonOr } from '../schema'
 
 // What a call through the media server belongs to, as the server's `join` frame names it.
@@ -42,6 +43,10 @@ export type VideoSource = 'camera' | 'screen'
 export type { SenderTune } from './sender'
 
 export const JOIN_TIMEOUT_MS = 15_000
+export const DISCONNECT_TIMEOUT_MS = 5_000
+// The server allows at most 4 MiB per signaling frame. Offers normally wait for an answer.
+const FRAME_MAX = 4 * 1024 * 1024
+const STEPS_MAX = 8
 
 const RANK: Record<Quality, number> = { off: 0, l: 1, m: 2, h: 3 }
 
@@ -58,11 +63,13 @@ export const readStream = (
   kind: string,
   stream: string
 ): { sid: string; source: FrameSource } | null => {
-  const [sid, role, ...more] = stream.split('-')
-  if (!/^\d+$/.test(sid) || more.length > 0) return null
+  if (kind !== 'audio' && kind !== 'video') return null
+  const match = /^([1-9][0-9]{0,15})(-screen)?$/.exec(stream)
+  if (!match || !Number.isSafeInteger(Number(match[1]))) return null
+  const [, sid, role] = match
   const audio = kind === 'audio'
   if (role === undefined) return { sid, source: audio ? 'audio' : 'camera' }
-  return role === 'screen' ? { sid, source: audio ? 'screen_audio' : 'screen' } : null
+  return { sid, source: audio ? 'screen_audio' : 'screen' }
 }
 
 // What a call shows of the others' video: each camera at most at a quality, and the screens it
@@ -104,11 +111,15 @@ export type SfuFrame =
   | { type: 'error'; message: string; capacity: boolean }
   | { type: 'left' }
 
-const int = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x)
-const text = (x: unknown): x is string => typeof x === 'string'
+const int = (x: unknown): x is number =>
+  typeof x === 'number' && Number.isSafeInteger(x) && x > 0
+const text = (x: unknown, max = FRAME_MAX): x is string =>
+  typeof x === 'string' && x.length > 0 && x.length <= max
 
 export const readSfuFrame = (raw: unknown): SfuFrame | null => {
-  const v = typeof raw === 'string' ? jsonOr(raw, jsonObject, null) : null
+  if (!text(raw)) return null
+  if (raw.length * 3 > FRAME_MAX && new TextEncoder().encode(raw).length > FRAME_MAX) return null
+  const v = jsonOr(raw, jsonObject, null)
   if (!v) return null
   switch (v.type) {
     case 'joined':
@@ -117,13 +128,13 @@ export const readSfuFrame = (raw: unknown): SfuFrame | null => {
     case 'answer':
       return text(v.sdp) ? { type: v.type, sdp: v.sdp } : null
     case 'peer':
-      return int(v.sid) && (v.user === null || text(v.user))
+      return int(v.sid) && (v.user === null || text(v.user, 256))
         ? { type: 'peer', sid: v.sid, user: v.user }
         : null
     case 'gone':
       return int(v.sid) ? { type: 'gone', sid: v.sid } : null
     case 'error':
-      return text(v.message)
+      return text(v.message, 2048)
         ? {
             type: 'error',
             message: v.message,
@@ -145,6 +156,10 @@ export class SfuClient {
   private pc: RTCPeerConnection | null = null
   private keys: SfuKeys | undefined
   private steps: Promise<void> = Promise.resolve()
+  private pending = 0
+  private stepDeadline: Cancel | null = null
+  private answered = false
+  private disconnected: Cancel | null = null
   private senders: Record<'audio' | VideoSource, RelaySender> | null = null
   private deadline: Cancel | null = null
   private guards: Cancel[] = []
@@ -221,16 +236,16 @@ export class SfuClient {
       if (keys) protectReceiver(e.receiver, (from && keys.from?.(from.sid)) || keys)
       if (from) for (const cb of this.trackCbs) cb(from.sid, e.track, from.source)
     }
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') this.end({ why: 'closed' })
-    }
+    pc.onconnectionstatechange = () => this.connection()
     const ws = this.deps.socket()
     this.ws = ws
     this.deadline = time().after(JOIN_TIMEOUT_MS, failed)
     const joined = new Promise<void>((done, fail) => (this.joined = { done, fail }))
     ws.onopen = () => {
       this.step(async () => {
-        await pc.setLocalDescription(await pc.createOffer())
+        const offer = await pc.createOffer()
+        if (this.ended) return
+        await pc.setLocalDescription(offer)
         const sdp = pc.localDescription?.sdp
         if (this.ended) return
         if (!sdp) throw new Error('No offer')
@@ -292,10 +307,42 @@ export class SfuClient {
     this.end({ why: 'left' })
   }
 
+  // The answer and the connected event can arrive in either order. Until both arrive,
+  // the existing mesh still carries the call, even if the first ontrack has fired.
+  private connection() {
+    const state = this.pc?.connectionState
+    if (state === 'failed' || state === 'closed') return this.end({ why: 'closed' })
+    if (state === 'connected') {
+      this.disconnected?.()
+      this.disconnected = null
+      if (this.answered && this.joined) {
+        this.deadline?.()
+        this.deadline = null
+        this.joined.done()
+        this.joined = null
+      }
+    } else if (!this.joined && !this.ended && !this.disconnected) {
+      this.disconnected = time().after(DISCONNECT_TIMEOUT_MS, () => this.end({ why: 'closed' }))
+    }
+  }
+
   private step(fn: () => Promise<void>) {
-    this.steps = this.steps
-      .then(() => (this.ended ? undefined : fn()))
-      .catch(() => this.end({ why: 'closed' }))
+    if (this.ended) return
+    if (this.pending >= STEPS_MAX) return this.end({ why: 'closed' })
+    this.pending += 1
+    this.steps = this.steps.then(async () => {
+      if (this.ended) return
+      this.stepDeadline = time().after(JOIN_TIMEOUT_MS, () => this.end({ why: 'closed' }))
+      try {
+        await fn()
+      } catch {
+        this.end({ why: 'closed' })
+      } finally {
+        this.pending -= 1
+        this.stepDeadline?.()
+        this.stepDeadline = null
+      }
+    })
   }
 
   private frame(f: SfuFrame) {
@@ -307,16 +354,17 @@ export class SfuClient {
         this.sid = String(f.sid)
         this.step(async () => {
           await pc.setRemoteDescription({ type: 'answer', sdp: f.sdp })
-          this.deadline?.()
-          this.deadline = null
-          this.joined?.done()
-          this.joined = null
+          this.answered = true
+          this.connection()
         })
         return
       case 'offer':
         this.step(async () => {
           await pc.setRemoteDescription({ type: 'offer', sdp: f.sdp })
-          await pc.setLocalDescription(await pc.createAnswer())
+          if (this.ended) return
+          const answer = await pc.createAnswer()
+          if (this.ended) return
+          await pc.setLocalDescription(answer)
           const sdp = pc.localDescription?.sdp
           if (sdp && !this.ended) ws.send(JSON.stringify({ type: 'answer', sdp }))
         })
@@ -347,6 +395,10 @@ export class SfuClient {
     if (joined) joined.fail(new Error(end.why === 'refused' ? end.message : 'The call ended'))
     this.deadline?.()
     this.deadline = null
+    this.stepDeadline?.()
+    this.stepDeadline = null
+    this.disconnected?.()
+    this.disconnected = null
     if (this.senders) for (const sender of Object.values(this.senders)) sender.close()
     this.senders = null
     for (const stop of this.guards.splice(0)) stop()
@@ -425,6 +477,12 @@ export function sfuLink(
   const users = new Map<string, string>()
   const waiting = new Map<string, [MediaStreamTrack, FrameSource][]>()
   const seen = new Set<string>()
+  const observe = (sid: string) => {
+    if (seen.has(sid)) return true
+    if (seen.size >= VOICE_USER_LIMIT_MAX) return false
+    seen.add(sid)
+    return true
+  }
   // A peer call names its publishers only through signed device announcements.
   // A server-provided name must never override a missing or conflicting claim.
   const named = (sid: string) =>
@@ -450,7 +508,7 @@ export function sfuLink(
   // Tells the server the wishes in its own ids, when they changed, at most every so often.
   const tell = () => {
     if (!wishes || !up || due) return
-    const wait = sentAt + LAYERS_EVERY_MS - time().now()
+    const wait = sentAt + LAYERS_EVERY_MS - time().elapsed()
     if (wait > 0) {
       due = time().after(wait, () => {
         due = null
@@ -464,13 +522,15 @@ export function sfuLink(
       if (user === null) continue
       const q = wishes.cameras.get(user)
       if (q !== undefined && q !== 'off') want.push({ sid: Number(sid), q })
+      if (want.length === LAYERS_MAX) break
       if (wishes.screens.has(user)) want.push({ sid: Number(sid), q: 'h', screen: true })
+      if (want.length === LAYERS_MAX) break
     }
-    const frame: Layers = { rest: 'off', want: want.slice(0, LAYERS_MAX) }
+    const frame: Layers = { rest: 'off', want }
     const key = JSON.stringify(frame)
     if (key === sent) return
     sent = key
-    sentAt = time().now()
+    sentAt = time().elapsed()
     client.layers(frame)
   }
   const flush = (sid: string) => {
@@ -478,10 +538,11 @@ export function sfuLink(
     const held = waiting.get(sid)
     if (!user || !held) return
     waiting.delete(sid)
-    for (const [t, source] of held) events.track(user, t, source)
+    for (const [t, source] of held)
+      if (t.readyState !== 'ended') events.track(user, t, source)
   }
   client.onPeer((sid, user) => {
-    seen.add(sid)
+    if (!observe(sid)) return
     if (user !== null) {
       users.set(sid, user)
       flush(sid)
@@ -489,10 +550,16 @@ export function sfuLink(
     tell()
   })
   client.onTrack((sid, t, source) => {
-    seen.add(sid)
+    if (!observe(sid)) return
     const user = named(sid)
     if (user) events.track(user, t, source)
-    else waiting.set(sid, [...(waiting.get(sid) ?? []), [t, source]])
+    else {
+      // At most one pending track per source. An older one may already be retired
+      // by the time a signed device announcement or hosted name arrives.
+      const held = (waiting.get(sid) ?? []).filter(([, kind]) => kind !== source)
+      held.push([t, source])
+      waiting.set(sid, held)
+    }
     tell()
   })
   client.onGone(sid => {
@@ -501,10 +568,15 @@ export function sfuLink(
     const user = named(sid)
     users.delete(sid)
     if (user) events.gone(user)
+    tell()
   })
   client.onEnd(end => {
     ended = true
     up = false
+    waiting.clear()
+    users.clear()
+    seen.clear()
+    wishes = null
     for (const release of rotations) release()
     rotations.clear()
     due?.()

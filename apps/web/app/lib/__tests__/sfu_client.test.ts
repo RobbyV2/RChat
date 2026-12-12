@@ -96,6 +96,7 @@ class FakePeer {
 const setup = () => {
   const socket = new FakeSocket()
   const peer = new FakePeer()
+  peer.connectionState = 'connected'
   const client = new SfuClient({
     socket: () => socket,
     peer: () => peer as unknown as RTCPeerConnection,

@@ -1568,6 +1568,18 @@ describe('the media server', () => {
     expect(servers[0].links).toHaveLength(2)
   })
 
+  test('a quiet room retries a failed relay without a roster change', async () => {
+    const { alice, servers } = await call(2)
+    servers[0].links[0].events.ended()
+    await settle(RETRY_MS / 2)
+    expect(servers[0].links).toHaveLength(1)
+    await settle(RETRY_MS)
+    expect(servers[0].links).toHaveLength(2)
+    alice.leave()
+    await settle(RETRY_MS)
+    expect(servers[0].links).toHaveLength(2)
+  })
+
   test('losing the relay feature bypasses the head-count hold-down', async () => {
     let offered = true
     const { alice, servers } = await call(2, { offered: () => offered })

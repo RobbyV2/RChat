@@ -610,7 +610,7 @@ export class RtcManager {
         e2ee: encryption,
         e2eeOk: supported,
       }) !== 'mesh'
-    const now = time().now()
+    const now = time().elapsed()
     const use = this.hold.decide(want, now)
     if (use && this.server && this.server.session !== (plan.session?.(target) ?? '')) {
       this.dropServer()
@@ -620,7 +620,7 @@ export class RtcManager {
     this.server?.link.refresh()
     this.wish()
     const wake = this.hold.wakeAt(want, now)
-    if (wake !== null) this.holdWake = time().after(wake - now, () => this.route())
+    if (wake !== null && !this.holdWake) this.holdWake = time().after(wake - now, () => this.route())
   }
 
   private openServer(plan: SfuPlan, target: RtcTarget) {
@@ -634,18 +634,16 @@ export class RtcManager {
         if (source === 'audio') server.tracks.set(user, t)
         else if (source === 'screen_audio') return
         else server.video.set(user, { ...server.video.get(user), [source]: t })
-        this.reroute(user)
+        if (server.up) this.reroute(user)
       },
       gone: user => {
         if (!live() || !server) return
         const had = server.video.delete(user)
         if (!server.tracks.delete(user) && !had) return
-        this.reroute(user)
+        if (server.up) this.reroute(user)
       },
       ended: () => {
-        if (!live()) return
-        this.hold.failed(time().now())
-        this.dropServer()
+        if (live()) this.serverFailed()
       },
     }
     let link: SfuLink
@@ -653,7 +651,7 @@ export class RtcManager {
       link = plan.open(target, events, this.sealsOwn() ? (this.auto ?? undefined) : undefined)
     } catch {
       this.inputs?.releaseRelay()
-      this.hold.failed(time().now())
+      this.hold.failed(time().elapsed())
       return
     }
     server = {
@@ -672,7 +670,7 @@ export class RtcManager {
         if (this.server !== opened) return
         opened.up = true
         if (opened.mic !== mic) this.publishMic(opened)
-        for (const user of opened.tracks.keys()) this.reroute(user)
+        for (const user of new Set([...opened.tracks.keys(), ...opened.video.keys()])) this.reroute(user)
         void this.sendVideo('camera')
         void this.sendVideo('screen')
         this.wish()
@@ -694,11 +692,17 @@ export class RtcManager {
     const mic = server.mic
     const failed = () => {
       if (server !== this.server || mic !== server.mic) return
-      this.hold.failed(time().now())
-      this.dropServer()
+      this.serverFailed()
     }
     if (server.link.microphone) void server.link.microphone(mic).catch(failed)
     else failed()
+  }
+
+  private serverFailed() {
+    this.hold.failed(time().elapsed())
+    this.dropServer()
+    // A quiet room may not get another roster update to schedule the retry.
+    this.route()
   }
 
   // Leaves the media server; every peer gets and sends its microphone over the mesh again.
@@ -709,7 +713,7 @@ export class RtcManager {
     server.link.leave()
     this.inputs?.releaseRelay()
     if (!resume) return
-    for (const user of server.tracks.keys()) this.reroute(user)
+    for (const user of new Set([...server.tracks.keys(), ...server.video.keys()])) this.reroute(user)
     this.onChange()
   }
 
@@ -721,6 +725,7 @@ export class RtcManager {
     const mic = peer.slots.mic
     void peer.steps
       .run(async () => {
+        if (!this.current(user, peer)) return
         if (mic) await setOutputTrack(peer.pc, mic.sender, this.trackFor('mic', peer))
         await this.placeVideo(peer)
         await this.placeScreen(peer)
@@ -1405,7 +1410,7 @@ export class RtcManager {
         slot === 'mic' || peer.watch.viewing(slot === 'cam' ? 'camera' : 'screen')
       )
     }
-    const mic = this.server?.tracks.get(user) ?? pick('mic')
+    const mic = (this.server?.up && this.server.tracks.get(user)) || pick('mic')
     const relayed = this.server?.up ? this.server.video.get(user) : undefined
     const via = (slot: 'cam' | 'screen', t: MediaStreamTrack | undefined) =>
       t
