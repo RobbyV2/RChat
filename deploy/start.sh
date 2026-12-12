@@ -1,6 +1,32 @@
 #!/bin/sh
 set -e
 
+if [ "${1:-}" = heroku ]; then
+    case "${DATABASE_URL:-}" in
+        postgres://* | postgresql://*) ;;
+        *)
+            echo "Attach Heroku Postgres as DATABASE_URL. Files on the dyno are temporary." >&2
+            exit 1
+            ;;
+    esac
+    case "${PORT:-}" in
+        '' | 0* | *[!0-9]* | ??????*) echo "Expected a numeric web port in PORT." >&2; exit 1 ;;
+    esac
+    if [ "$PORT" -gt 65535 ]; then
+        echo "PORT must be between 1 and 65535." >&2
+        exit 1
+    fi
+
+    export SERVER_PORT="$PORT" HOST=0.0.0.0 FRONTEND_HOST=127.0.0.1
+    if [ "$SERVER_PORT" = 3001 ]; then export PORT=3002; else export PORT=3001; fi
+    if [ -z "${PUBLIC_URL:-}" ] && [ -n "${HEROKU_APP_DEFAULT_DOMAIN_NAME:-}" ]; then
+        export PUBLIC_URL="https://$HEROKU_APP_DEFAULT_DOMAIN_NAME"
+    fi
+    export AUTH_REGISTRATION="${AUTH_REGISTRATION:-closed}"
+    export PGSSLMODE="${PGSSLMODE:-require}"
+    shift
+fi
+
 export HOSTNAME="${FRONTEND_HOST:-127.0.0.1}"
 
 case "${DATABASE_URL:-}" in

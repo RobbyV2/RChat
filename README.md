@@ -67,6 +67,7 @@ Every instance serves the docs at http://localhost:3000/docs/ (`/docs`), built b
 
 ## Deployment
 
+- [Deploy to Heroku](https://www.heroku.com/deploy?template=https://github.com/RobbyV2/RChat) with [app.json](app.json). The web dyno and Postgres cost money. Open the [setup guide](docs/src/content/docs/run/heroku.md) to create the first account.
 - From source: `just src prod` builds and serves it on http://localhost:3000 (`SERVER_PORT`).
 - Docker: `docker run -p 3000:3000 -v rchat-data:/data ghcr.io/robbyv2/rchat:latest` serves it on http://localhost:3000 (`weekly` for the newest weekly build).
 - Many copies with nginx, Postgres and Valkey: `docker compose -f deploy/compose.scale.yml up -d` serves it on http://localhost:8080. Its first lines say what to set.

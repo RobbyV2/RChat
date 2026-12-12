@@ -41,6 +41,7 @@ sqlx = { version = "0.9", features = [
   "sqlite",
   "postgres",
   "runtime-tokio",
+  "tls-rustls-aws-lc-rs",
 ] }
 rchat-automation = { path = "../../crates/automation", features = ["schema"] }
 rchat-content = { path = "../../crates/content", features = ["schema"] }
