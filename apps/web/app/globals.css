@@ -409,7 +409,7 @@ select:focus-visible {
     min-block-size: max(44px, 3.25rem);
   }
 
-  :is(input, textarea):is(.app-field, .edge-outline, .edge-error),
+  :is(input, textarea):is(.app-field, .edge-outline, .edge-error, [role='combobox'], .app-target),
   select {
     font-size: max(16px, 1rem);
   }
@@ -450,6 +450,7 @@ select:focus-visible {
     opacity: 1;
   }
 
+  [role='option'][aria-selected='true']:not(:focus-visible),
   .app-control:is([aria-pressed='true'], [aria-current='page'], [aria-current='true'],
       [aria-selected='true'], [role='radio'][aria-checked='true']):not(:focus-visible) {
     outline: 1px solid Highlight;

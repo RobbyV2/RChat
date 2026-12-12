@@ -6,16 +6,17 @@ import { choiceEntry, choiceIndex, type ChoiceAxis, type ChoiceOption } from '..
 
 // Only buttons participating in the nearest group take part. Native radio inputs, editing
 // shortcuts, the IME, disabled choices and nested groups keep their own behavior.
-function move(e: KeyboardEvent<HTMLElement>, role: 'radio' | 'tab') {
+function move(e: KeyboardEvent<HTMLElement>, role: 'radio' | 'tab' | 'toolbar') {
   if (
     e.defaultPrevented || e.nativeEvent.isComposing || e.shiftKey || e.altKey || e.ctrlKey ||
     e.metaKey || (!e.key.startsWith('Arrow') && e.key !== 'Home' && e.key !== 'End')
   ) return null
-  const choice = `button[role="${role}"]`
-  const container = role === 'tab' ? '[role="tablist"]' : '[role="radiogroup"]'
+  const choice = role === 'toolbar' ? 'button[aria-pressed]' : `button[role="${role}"]`
+  const container = role === 'tab' ? '[role="tablist"]'
+    : role === 'toolbar' ? '[role="toolbar"]' : '[role="radiogroup"]'
   const button = e.target instanceof Element ? e.target.closest(choice) : null
   const group = button?.closest(container)
-  if (!group || !button || (role === 'radio' && group !== e.currentTarget)) return null
+  if (!group || !button || (role !== 'tab' && group !== e.currentTarget)) return null
   const axis: ChoiceAxis = role === 'radio'
     ? 'both'
     : group.getAttribute('aria-orientation') === 'vertical' ? 'vertical' : 'horizontal'
@@ -49,12 +50,30 @@ export function useRadioKeys<T extends string | number | null>(
   selected: T | undefined,
   automatic = false
 ) {
+  return useChoiceKeys('radio', options, selected, automatic)
+}
+
+// A toolbar of independent toggles can also have no active choice.
+export function useToggleKeys<T extends string | number | null>(
+  options: readonly ChoiceOption<T>[],
+  selected: T | undefined
+) {
+  const { group, item } = useChoiceKeys('toolbar', options, selected, false)
+  return { group: { ...group, role: 'toolbar' as const }, item }
+}
+
+function useChoiceKeys<T extends string | number | null>(
+  role: 'radio' | 'toolbar',
+  options: readonly ChoiceOption<T>[],
+  selected: T | undefined,
+  automatic: boolean
+) {
   const [exploring, setExploring] = useState<T>()
   const entry = choiceEntry(options, selected, automatic ? undefined : exploring)
   return {
     group: {
       onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
-        const next = move(e, 'radio')
+        const next = move(e, role)
         if (automatic) next?.click()
       },
       onBlur: (e: FocusEvent<HTMLElement>) => {

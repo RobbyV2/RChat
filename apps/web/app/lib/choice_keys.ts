@@ -26,6 +26,16 @@ export function choiceIndex(
   return (from + step + count) % count
 }
 
+// A combobox retains its input caret shortcuts, including Home and End. Page
+// keys stop at the edge while single steps can wrap around the results.
+export function resultIndex(key: string, from: number, count: number, page = 8) {
+  if (count <= 0) return null
+  if (key === 'PageUp') return Math.max(0, from - page)
+  if (key === 'PageDown') return Math.min(count - 1, from + page)
+  if (key === 'ArrowUp' || key === 'ArrowDown') return choiceIndex(key, from, count, 'vertical')
+  return null
+}
+
 export type ChoiceOption<T> = { value: T; disabled?: boolean }
 
 export interface ChoiceProps<T extends string | number | null> {

@@ -59,6 +59,8 @@ import { Button, Chip, IconButton } from './controls'
 import { Inset, Row, Surface } from './layout'
 import { Masked, MaskedText, Sheet } from './ui'
 import { layerAbove } from '../lib/layer_focus'
+import { resultIndex } from '../lib/choice_keys'
+import { useToggleKeys } from './choice_keys'
 
 const SHEET = '(max-width: 767px)'
 const PaletteLinks = dynamic(() => import('./palette_links').then(module => module.PaletteLinks))
@@ -179,6 +181,9 @@ function Title({ item, hits }: { item: PaletteItem; hits: number[] }) {
   )
 }
 
+const optionLook = (active: boolean) =>
+  `app-target min-h-11 ${active ? 'bg-secondary-container text-on-secondary-container' : ''}` as const
+
 function ResultRow({
   id,
   item,
@@ -209,7 +214,7 @@ function ResultRow({
       gap="md"
       tone="plain"
       radius="lg"
-      look={`min-h-11 cursor-pointer ${active ? 'bg-secondary-container text-on-secondary-container' : ''}`}
+      look={optionLook(active)}
     >
       <Icon
         size={16}
@@ -253,20 +258,73 @@ function ResultRow({
   )
 }
 
+// Both levels retain focus in the editor. Let native text selection, modifiers
+// and composition run before interpreting navigation or submitting a command.
+function usePaletteInput(
+  text: string,
+  count: number | null,
+  current: number,
+  select: (index: number) => void,
+  run: () => void,
+  reveal?: (row: HTMLElement | null) => void
+) {
+  const ref = useRef<HTMLInputElement>(null)
+  const listId = useId()
+  const optionId = count ? `${listId}-${current}` : undefined
+  useEffect(() => ref.current?.focus(), [])
+  useEffect(() => {
+    if (optionId) document.getElementById(optionId)?.scrollIntoView({
+      block: 'nearest', inline: 'nearest', behavior: 'instant',
+    })
+  }, [optionId, text])
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.shiftKey)
+      return
+    if (e.altKey) {
+      if (e.key === 'Enter' && reveal && optionId) {
+        e.preventDefault()
+        reveal(document.getElementById(optionId))
+      }
+      return
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      run()
+      return
+    }
+    const next = resultIndex(e.key, current, count ?? 0)
+    if (next !== null) {
+      e.preventDefault()
+      select(next)
+    }
+  }
+  const combo = count === null ? {} : {
+    role: 'combobox',
+    'aria-autocomplete': 'list' as const,
+    'aria-expanded': true,
+    'aria-controls': listId,
+    'aria-activedescendant': optionId,
+  }
+  return {
+    listId,
+    field: {
+      ...combo, ref, value: text, onKeyDown, autoComplete: 'off', autoCorrect: 'off',
+      spellCheck: false, enterKeyHint: 'go' as const,
+    },
+  }
+}
+
 function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
   const acct = useAccount()
   const arg = item.arg!
   const [text, setText] = useState('')
   const [active, setActive] = useState(0)
   const [error, setError] = useState<string | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const listId = useId()
+  const errorId = useId()
   const choices = arg.choices ?? null
-  const shown = choices
-    ? choices.filter(c => !text || c.label.toLowerCase().includes(text.trim().toLowerCase()))
-    : []
-
-  useEffect(() => inputRef.current?.focus(), [])
+  const query = text.trim().toLowerCase()
+  const shown = choices?.filter(c => !query || c.label.toLowerCase().includes(query)) ?? []
 
   const finish = (value: string) => {
     if (item.available?.() === false) return onBack()
@@ -289,63 +347,57 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
     finish(text.trim())
   }
 
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-      e.preventDefault()
-      submit()
-    } else if (choices && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-      e.preventDefault()
-      const n = shown.length
-      if (n) setActive(a => (a + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
-    }
-  }
+  const { field, listId } = usePaletteInput(text, choices ? shown.length : null, active, setActive, submit)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Surface pad="md" inset="bar" tone="plain" radius="none" border="bottom" place="shrink-0">
         <Row gap="sm">
           <IconButton icon={ArrowLeft} label="Back" size="lg" onClick={onBack} />
-          <span className="min-w-0 truncate text-sm font-medium">{item.title}</span>
+          <span className="min-w-0 truncate font-medium">
+            <Title item={item} hits={[]} />
+          </span>
         </Row>
       </Surface>
       <Surface pad="lg" inset="bar" gap="md" tone="plain" radius="none">
         <Row gap="sm">
           <input
-            ref={inputRef}
-            value={text}
+            {...field}
             onChange={e => {
               setText(e.target.value)
               setError(null)
               setActive(0)
             }}
-            onKeyDown={onKey}
             placeholder={arg.placeholder}
             aria-label={arg.placeholder}
             aria-invalid={error !== null}
-            role={choices ? 'combobox' : undefined}
-            aria-expanded={choices ? true : undefined}
-            aria-controls={choices ? listId : undefined}
-            aria-activedescendant={choices && shown.length ? `${listId}-${active}` : undefined}
-            autoComplete="off"
-            spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant md:text-sm"
+            aria-describedby={error ? errorId : undefined}
+            className="app-target min-h-9 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant md:text-sm"
           />
           {!choices && <IconButton icon={CornerDownLeft} label="Run" size="lg" onClick={submit} />}
         </Row>
         {error && (
-          <p role="alert" className="text-xs text-error">
+          <p id={errorId} role="alert" className="text-xs text-error">
             {error}
           </p>
         )}
       </Surface>
+      {choices && !shown.length && (
+        <Inset pad="lg">
+          <p role="status" className="text-center text-sm text-on-surface-variant">
+            {query ? 'No matching choices.' : 'No choices available.'}
+          </p>
+        </Inset>
+      )}
       {choices && (
         <Surface
           id={listId}
           role="listbox"
+          aria-label={arg.placeholder}
           pad="sm"
           tone="plain"
           radius="none"
-          place="min-h-0 flex-1 overflow-y-auto"
+          place="min-h-0 flex-1 overflow-y-auto overscroll-contain"
         >
           {shown.map((c, i) => (
             <Surface
@@ -353,15 +405,16 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === active}
+              place="shrink-0"
               onClick={() => finish(c.value)}
-              onMouseMove={() => setActive(i)}
+              onMouseMove={() => i !== active && setActive(i)}
               pad="md"
               inset="sides"
               row
               tone="plain"
               radius="lg"
               text="sm"
-              look={`min-h-11 cursor-pointer ${i === active ? 'bg-secondary-container text-on-secondary-container' : ''}`}
+              look={optionLook(i === active)}
             >
               {c.label}
             </Surface>
@@ -444,11 +497,10 @@ function ListView({ focused }: { focused: HereFocus | null }) {
   const mask = useMask()
   const say = useNameLabels()
   const [selection, select] = useState<{ text: string; key: string } | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const listId = useId()
   const { mode, q } = parseQuery(text)
   const noConsole = useStore(noApi)
   const prefixes = prefixesFor(noConsole)
+  const filters = useToggleKeys(prefixes.map(p => ({ value: p.mode })), mode)
   const apiMode = mode === 'api' && !noConsole
 
   useEffect(() => {
@@ -460,12 +512,6 @@ function ListView({ focused }: { focused: HereFocus | null }) {
     selection?.text === text ? options.findIndex(o => o.key === selection.key) : 0
   )
   const setActive = (i: number) => select({ text, key: options[i].key })
-
-  useEffect(() => inputRef.current?.focus(), [])
-
-  useEffect(() => {
-    document.getElementById(`${listId}-${current}`)?.scrollIntoView({ block: 'nearest' })
-  }, [current, listId])
 
   const ownerOf = (item: PaletteItem) =>
     sections.find(s => s.items.some(row => row.item === item))?.owner?.account ?? acct
@@ -481,29 +527,18 @@ function ListView({ focused }: { focused: HereFocus | null }) {
     void item.run()
   }
 
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    const n = options.length
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      if (n) setActive((current + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
-    } else if (e.key === 'PageDown' || e.key === 'PageUp') {
-      e.preventDefault()
-      if (n) setActive(Math.max(0, Math.min(n - 1, current + (e.key === 'PageDown' ? 8 : -8))))
-    } else if (e.key === 'Enter' && e.altKey && !e.nativeEvent.isComposing) {
-      e.preventDefault()
+  const { field, listId } = usePaletteInput(
+    text, options.length, current, setActive,
+    () => pick(options[current]?.item),
+    row => {
       const item = options[current]?.item
-      if (item && item.available?.() !== false)
-        revealMasked(document.getElementById(`${listId}-${current}`), ownerOf(item))
-    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-      e.preventDefault()
-      pick(options[current]?.item)
+      if (item && item.available?.() !== false) revealMasked(row, ownerOf(item))
     }
-  }
+  )
 
   const setMode = (prefix: string) => {
-    const rest = q
-    setPaletteText(prefix ? `${prefix}${rest}` : rest)
-    inputRef.current?.focus()
+    setPaletteText(prefix + q)
+    field.ref.current?.focus()
   }
 
   let n = 0
@@ -511,42 +546,32 @@ function ListView({ focused }: { focused: HereFocus | null }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <Inset pad="lg" inset="sides" border="bottom" place="shrink-0">
         <Row gap="md">
-          <Search size={18} className="shrink-0 text-on-surface-variant" />
+          <Search size={18} aria-hidden className="shrink-0 text-on-surface-variant" />
           <input
-            ref={inputRef}
-            value={text}
+            {...field}
             onChange={e => setPaletteText(e.target.value)}
-            onKeyDown={onKey}
-            role="combobox"
-            aria-expanded="true"
-            aria-controls={listId}
-            aria-activedescendant={options.length ? `${listId}-${current}` : undefined}
             aria-label="Search or run a command"
             placeholder="Search, or type > for commands"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
             data-palette-input
             className="h-14 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant"
           />
         </Row>
       </Inset>
-      <Surface
-        role="toolbar"
+      <Inset
+        {...filters.group}
         aria-label="Narrow the search"
         pad="md"
         inset="bar"
-        tone="plain"
-        radius="none"
         border="bottom"
-        place="shrink-0"
+        place="shrink-0 overflow-x-auto overscroll-contain"
       >
-        <Row gap="xs" wrap>
-          {prefixes.map(p => {
+        <Row gap="xs">
+          {prefixes.map((p, index) => {
             const on = mode === p.mode
             return (
               <Chip
                 key={p.prefix}
+                {...filters.item(index)}
                 on={on}
                 title={notAName(`${p.label} (${p.prefix})`)}
                 onClick={() => setMode(on ? '' : p.prefix)}
@@ -557,73 +582,67 @@ function ListView({ focused }: { focused: HereFocus | null }) {
             )
           })}
         </Row>
-      </Surface>
-      <Surface
-        id={listId}
-        role="listbox"
-        aria-label="Results"
-        pad="sm"
-        tone="plain"
-        radius="none"
-        place="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-      >
-        {sections.map((sec, ix) => (
-          <div
-            key={JSON.stringify([
-              sec.owner?.account.renderKey,
-              sec.owner?.local,
-              sec.group,
-              sec.label,
-            ])}
-            role="group"
-            aria-label={
-              sec.owner ? say(accountLabel(sec.owner.label)) + ' · ' + sec.label : sec.label
-            }
-            data-palette-owner={sec.owner?.account.renderKey}
-            data-palette-identity={sec.owner?.local}
-          >
-            <Surface pad="md" inset="bar" gap="sm" tone="plain" radius="none">
-              {sec.owner &&
-                (sections[ix - 1]?.owner?.account !== sec.owner.account ||
-                  sections[ix - 1]?.owner?.local !== sec.owner.local) && (
-                  <Name as="h3" of={accountLabel(sec.owner.label)} look="text-sm font-semibold" />
-                )}
-              <p className="text-2xs font-medium tracking-wide text-on-surface-variant uppercase">
-                {sec.label}
-              </p>
-            </Surface>
-            {sec.items.map(({ item, hits }) => {
-              const i = n++
-              return (
-                <ResultRow
-                  key={`${sec.group}:${sec.label}:${item.id}`}
-                  id={`${listId}-${i}`}
-                  item={item}
-                  hits={hits}
-                  active={i === current}
-                  onPick={() => pick(item)}
-                  onHover={() => i !== current && setActive(i)}
-                />
-              )
-            })}
-          </div>
-        ))}
+      </Inset>
+      <Inset pad="sm" place="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div id={listId} role="listbox" aria-label="Results" aria-busy={apiMode && apiLoading}>
+          {sections.map((sec, ix) => (
+            <div
+              key={JSON.stringify([
+                sec.owner?.account.renderKey,
+                sec.owner?.local,
+                sec.group,
+                sec.label,
+              ])}
+              role="group"
+              aria-label={
+                sec.owner ? say(accountLabel(sec.owner.label)) + ' · ' + sec.label : sec.label
+              }
+              data-palette-owner={sec.owner?.account.renderKey}
+              data-palette-identity={sec.owner?.local}
+            >
+              <Surface pad="md" inset="bar" gap="sm" tone="plain" radius="none">
+                {sec.owner &&
+                  (sections[ix - 1]?.owner?.account !== sec.owner.account ||
+                    sections[ix - 1]?.owner?.local !== sec.owner.local) && (
+                    <Name as="h3" of={accountLabel(sec.owner.label)} look="text-sm font-semibold" />
+                  )}
+                <p className="text-2xs font-medium tracking-wide text-on-surface-variant uppercase">
+                  {sec.label}
+                </p>
+              </Surface>
+              {sec.items.map(({ item, hits }) => {
+                const i = n++
+                return (
+                  <ResultRow
+                    key={`${sec.group}:${sec.label}:${item.id}`}
+                    id={`${listId}-${i}`}
+                    item={item}
+                    hits={hits}
+                    active={i === current}
+                    onPick={() => pick(item)}
+                    onHover={() => i !== current && setActive(i)}
+                  />
+                )
+              })}
+            </div>
+          ))}
+        </div>
         {apiMode && apiLoading && (
           <Surface pad="lg" tone="plain" radius="none">
-            <p className="text-sm text-on-surface-variant">Loading the API…</p>
+            <p role="status" className="text-sm text-on-surface-variant">Loading the API…</p>
           </Surface>
         )}
         {apiMode && apiError && (
           <Surface pad="lg" tone="plain" radius="none">
             <Row gap="sm">
-              <span className="text-sm text-on-surface-variant">{apiError}</span>
+              <span role="alert" className="text-sm text-on-surface-variant">{apiError}</span>
               <Button onClick={() => void acct.apiDoc.loadApiDoc(true)}>Try again</Button>
             </Row>
           </Surface>
         )}
         {!options.length && !(apiMode && (apiLoading || apiError)) && (
           <Surface pad="xl" tone="plain" radius="none">
-            <p className="text-center text-sm text-on-surface-variant">
+            <p role="status" className="text-center text-sm text-on-surface-variant">
               {q ? 'Nothing matches.' : 'Nothing here yet.'}
             </p>
           </Surface>
@@ -635,7 +654,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
             </p>
           </Surface>
         )}
-      </Surface>
+      </Inset>
       <Surface
         pad="lg"
         inset="bar"
@@ -645,7 +664,7 @@ function ListView({ focused }: { focused: HereFocus | null }) {
         place="hidden shrink-0 md:flex"
       >
         <p className="text-2xs text-on-surface-variant">
-          <Row as="span" gap="lg">
+          <Row as="span" gap="lg" wrap>
             <span>↑↓ Move</span>
             <span>Enter Run</span>
             <span>Esc Close</span>

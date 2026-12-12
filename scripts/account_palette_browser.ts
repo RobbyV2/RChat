@@ -196,6 +196,31 @@ try {
     await page.getByRole('option', { name: 'Switch to Reader on ' + host }).waitFor()
     await page.getByRole('option', { name: 'Switch to Field on ' + host }).waitFor()
   }
+  const activeId = () => input.getAttribute('aria-activedescendant')
+  const start = await activeId()
+  assert(start)
+  for (const key of ['ArrowDown', 'PageDown', 'Enter', 'Escape']) {
+    const handled = await input.evaluate((el, key) => !el.dispatchEvent(new KeyboardEvent('keydown', {
+      key, bubbles: true, isComposing: true, cancelable: true,
+    })), key)
+    assert.equal(handled, false)
+    assert.equal(await activeId(), start)
+  }
+  await input.press('ArrowDown')
+  assert.notEqual(await activeId(), start)
+  await input.press('ArrowUp')
+  assert.equal(await activeId(), start)
+  const filters = page.getByRole('toolbar', { name: 'Narrow the search' })
+  assert.equal(await filters.locator('button[tabindex="0"]').count(), 1)
+  await input.press('Tab')
+  assert(await filters.getByRole('button', { name: /Commands/ }).evaluate(el => el === document.activeElement))
+  await page.keyboard.press('ArrowLeft')
+  assert(await filters.getByRole('button', { name: /People/ }).evaluate(el => el === document.activeElement))
+  assert.equal(await input.inputValue(), '>Switch to')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Enter')
+  assert.equal(await input.inputValue(), '#Switch to')
+  assert(await input.evaluate(el => el === document.activeElement))
   await input.fill('#Hidden notebook')
   const thread = page.locator('[data-palette-item="thread_14"]')
   await thread.waitFor()

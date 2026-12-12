@@ -1,7 +1,19 @@
 import { describe, expect, test } from 'bun:test'
-import { choiceEntry, choiceIndex } from '../choice_keys'
+import { choiceEntry, choiceIndex, resultIndex } from '../choice_keys'
 
 describe('group keyboard navigation', () => {
+  test('editable results leave caret shortcuts alone and stop paging at the ends', () => {
+    expect(resultIndex('Home', 3, 4)).toBeNull()
+    expect(resultIndex('End', 0, 4)).toBeNull()
+    expect(resultIndex('ArrowLeft', 0, 4)).toBeNull()
+    expect(resultIndex('ArrowDown', 3, 4)).toBe(0)
+    expect(resultIndex('ArrowUp', 0, 4)).toBe(3)
+    expect(resultIndex('PageDown', 0, 4)).toBe(3)
+    expect(resultIndex('PageUp', 3, 4)).toBe(0)
+    expect(resultIndex('PageDown', 2, 20, 5)).toBe(7)
+    expect(resultIndex('PageDown', 0, 0)).toBeNull()
+  })
+
   test('wraps in visual order without taking over page scrolling', () => {
     expect(choiceIndex('ArrowLeft', 0, 3, 'horizontal')).toBe(2)
     expect(choiceIndex('ArrowRight', 2, 3, 'horizontal')).toBe(0)
