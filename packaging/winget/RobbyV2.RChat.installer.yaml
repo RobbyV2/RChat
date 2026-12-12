@@ -2,6 +2,8 @@
 PackageIdentifier: RobbyV2.RChat
 PackageVersion: {{VERSION}}
 MinimumOSVersion: 10.0.17763.0
+FileExtensions:
+  - rchat
 Protocols:
   - rchat
 Installers:

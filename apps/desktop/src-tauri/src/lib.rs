@@ -1,4 +1,6 @@
 #[cfg(desktop)]
+mod activation;
+#[cfg(desktop)]
 mod capture;
 mod files;
 mod links;
@@ -57,6 +59,7 @@ use tauri::ipc::{InvokeBody, Request};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
+#[cfg(mobile)]
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_notification::{NotificationExt, PermissionState};
@@ -70,6 +73,8 @@ struct Shell {
     settings: Mutex<Settings>,
     links: Mutex<links::PendingLinks>,
     saves: files::Saves,
+    #[cfg(desktop)]
+    documents: Mutex<activation::Documents>,
     #[cfg(desktop)]
     voice: Mutex<voice_shortcuts::CallShortcuts>,
     #[cfg(desktop)]
@@ -95,6 +100,8 @@ impl Shell {
             settings: Mutex::new(settings),
             links: Mutex::default(),
             saves: files::Saves::default(),
+            #[cfg(desktop)]
+            documents: Mutex::default(),
             #[cfg(desktop)]
             voice: Mutex::default(),
             #[cfg(desktop)]
@@ -701,6 +708,7 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 webview.state::<Shell>().saves.clear();
                 #[cfg(desktop)]
                 {
+                    lock(&webview.state::<Shell>().documents).reload();
                     lock(&webview.state::<Shell>().voice).reset();
                     lock(&webview.state::<Shell>().streaming).reset();
                     share_audio::reset(&webview.state::<Shell>());
@@ -728,11 +736,11 @@ pub fn run() {
         gtk::glib::set_application_name("RChat");
     }
     #[cfg(desktop)]
-    if std::env::args().any(|a| a == tray_smoke::FLAG) {
+    if std::env::args_os().any(|a| a == tray_smoke::FLAG) {
         return tray_smoke::run(context);
     }
     #[cfg(all(desktop, feature = "server"))]
-    if std::env::args().any(|a| a == rchat_desktop_core::server::smoke::FLAG) {
+    if std::env::args_os().any(|a| a == rchat_desktop_core::server::smoke::FLAG) {
         std::process::exit(rchat_desktop_core::server::smoke::run());
     }
     let builder = tauri::Builder::default();
@@ -747,8 +755,9 @@ pub fn run() {
         restart.args_os.push(rchat_desktop_core::launch::AFTER_UPDATE.into());
         builder
             .manage(restart)
-            .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-                show_main(app)
+            .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || activation::arguments(&handle, &args, true));
             }))
             .plugin(
                 tauri_plugin_window_state::Builder::new()
@@ -764,10 +773,9 @@ pub fn run() {
     #[cfg(mobile)]
     let builder = builder
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_rchat_share::init());
-    let builder = builder
-        .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_rchat_share::init())
+        .plugin(tauri_plugin_deep_link::init());
+    let builder = builder.plugin(tauri_plugin_notification::init());
     // The mobile delegate forwards local alerts to the notification plugin.
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_rchat_push::init());
@@ -793,6 +801,14 @@ pub fn run() {
             take_incoming_share,
             screen_start,
             screen_stop,
+            #[cfg(desktop)]
+            activation::config_pending,
+            #[cfg(desktop)]
+            activation::config_preview,
+            #[cfg(desktop)]
+            activation::config_chunk,
+            #[cfg(desktop)]
+            activation::config_dismiss,
             #[cfg(desktop)]
             capture::capture_running,
             #[cfg(desktop)]
@@ -877,10 +893,6 @@ pub fn run() {
             server::init(&handle)?;
             #[cfg(all(desktop, feature = "server", feature = "smoke"))]
             smoke::own_server(&handle);
-            #[cfg(any(windows, target_os = "linux"))]
-            if cfg!(dev) || std::env::var_os("APPIMAGE").is_some() {
-                let _ = app.deep_link().register_all();
-            }
             #[cfg(desktop)]
             let (show, with_server) = {
                 let tray = desktop::tray_now_or_later(&handle);
@@ -899,12 +911,24 @@ pub fn run() {
             if with_server {
                 server::start_later(&handle);
             }
-            let link_app = handle.clone();
-            app.deep_link().on_open_url(move |event| {
-                push_links(&link_app, event.urls().iter().map(Url::to_string));
-            });
-            if let Ok(Some(urls)) = app.deep_link().get_current() {
-                push_links(&handle, urls.iter().map(Url::to_string));
+            #[cfg(desktop)]
+            {
+                // Unlike a generic deep-link event, a file activation never sends a path
+                // or a file URL to the page. macOS also delivers Finder opens in RunEvent.
+                let args: Vec<_> = std::env::args_os().take(3)
+                    .map(|arg| arg.into_string().unwrap_or_default())
+                    .collect();
+                activation::arguments(&handle, &args, false);
+            }
+            #[cfg(mobile)]
+            {
+                let link_app = handle.clone();
+                app.deep_link().on_open_url(move |event| {
+                    push_links(&link_app, event.urls().iter().map(Url::to_string));
+                });
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    push_links(&handle, urls.iter().map(Url::to_string));
+                }
             }
             #[cfg(desktop)]
             if auto_update {
@@ -941,6 +965,12 @@ pub fn run() {
                         capture.stop();
                     }
                     server::stop_now(app);
+                }
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Opened { urls } => {
+                    for url in urls.iter().take(20) {
+                        activation::open(app, url.as_str());
+                    }
                 }
                 #[cfg(target_os = "macos")]
                 tauri::RunEvent::Reopen { .. } => show_main(app),

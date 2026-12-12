@@ -8,6 +8,7 @@ import { readIntent, deliverReturn } from '../lib/sso'
 import { deepLinkTarget, confirmGate, openDeepLink, type LinkEnv } from '../lib/deep_links'
 import { inShell, mobileOs } from '../lib/platform'
 import { desktopInfo, listen, shell, watchUpdates } from '../lib/platform/desktop'
+import { watchConfigFile } from '../lib/platform/desktop_files'
 import { Button } from './controls'
 import { Row, Stack } from './layout'
 import { Dialog } from './ui'
@@ -123,6 +124,14 @@ export default function DesktopBridge() {
       setAsk(pending)
     })
     const offLink = listenForLinks(confirmSwitch, () => live)
+    const offFile = watchConfigFile(() => {
+      const page = client.shown().store.getState()
+      if (page.activeDialog || pending || page.streamer) {
+        page.showToast('Review the settings file in Settings → Sync config.')
+      } else {
+        page.openDialog({ kind: 'settings', section: 'sync' })
+      }
+    })
     let announced: string | undefined
     const offUpdate = desktopInfo() && watchUpdates(state => {
       if (state.phase !== 'available' || state.error || announced === state.offer.version) return
@@ -139,6 +148,7 @@ export default function DesktopBridge() {
         () => {}
       )
       offUpdate?.()
+      offFile?.()
     }
   }, [])
   if (!ask) return null

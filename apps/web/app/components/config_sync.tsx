@@ -19,6 +19,8 @@ import { useAccount } from '../lib/client/react'
 import { errorText, useStore } from '../lib/store'
 import { accountPrompt } from '../lib/features'
 import { sharing } from '../lib/platform'
+import { dismissConfigFile, previewConfigFile, watchConfigFile } from '../lib/platform/desktop_files'
+import { shellError } from '../lib/platform/desktop'
 import { untilText } from '../lib/notify'
 import type { ConfigShare } from '../lib/api'
 import {
@@ -668,6 +670,24 @@ function ImportBlock() {
     mark: object
   } | null>(null)
   const latest = useRef(0)
+  const [incoming, setIncoming] = useState<number | null>(null)
+  const [reading, setReading] = useState(false)
+  const previewButton = useRef<HTMLButtonElement>(null)
+  const streamer = useStore(s => s.streamer)
+  useEffect(() => {
+    const stop = watchConfigFile(id => {
+      ++latest.current
+      setIncoming(id)
+      setReading(false)
+    })
+    return () => {
+      ++latest.current
+      stop?.()
+    }
+  }, [])
+  useEffect(() => {
+    if (incoming !== null && !streamer) previewButton.current?.focus()
+  }, [incoming, streamer])
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const current = (request: number) => request === latest.current && mark === lifetime.sessionMark()
@@ -675,7 +695,8 @@ function ImportBlock() {
     raw: string,
     request: number,
     file = false,
-    files: FilesPart | null = null
+    files: FilesPart | null = null,
+    valid = () => current(request)
   ) => {
     setError(null)
     setDone(null)
@@ -690,42 +711,87 @@ function ImportBlock() {
       try {
         input = (await sendTo(account, ask.configShare(id))).blob
       } catch {
-        if (current(request)) setError('This link has expired or was revoked')
+        if (valid()) setError('This link has expired or was revoked')
         return
       }
     }
     const decoded = await (id
       ? decodeLink(input)
       : decodeConfig(input, time().now(), file ? FILE_LIMITS : undefined))
-    if (!current(request)) return
+    if (!valid()) return
     if (!decoded.ok) setError(decoded.error)
     else setResult({ identity, files, request, mark, doc: decoded.doc })
   }
 
-  // Only the first line is read now; P2P files after it are streamed when they are imported.
-  const openFile = async () => {
+  // The system file and the picker both use the existing limited decoder and preview.
+  // Only the picker can stream attachments from an export larger than the IPC limit.
+  const openFile = async (id?: number) => {
     const request = ++latest.current
+    const shown = client.shownVersion()
+    const active = () => current(request) && (id === undefined || (
+      client.shown() === account && client.shownVersion() === shown && !account.store.getState().streamer
+    ))
     setError(null)
-    const file = await sharing().openBlob(`${FILE_EXT},.txt,text/plain,application/octet-stream`)
-    if (file === null) return
-    const split = await splitFile(file).catch(() => null)
-    if (!current(request)) return
-    if (!split) return setError(`Choose a file under ${fmtSize(FILE_MAX)}`)
-    const content = split.text.trim()
-    const head = await filesHead(split.rest, p2p?.limits().transfer).catch(() => null)
-    if (!current(request)) return
-    // Large files stay out of the text box; it would only slow the page down.
-    setText(content.length > TEXT_MAX || head ? '' : content)
-    await preview(content, request, true, head ? { blob: split.rest, head } : null)
+    setReading(true)
+    setResult(null)
+    setDone(null)
+    try {
+      const file = id === undefined
+        ? await sharing().openBlob(`${FILE_EXT},.txt,text/plain,application/octet-stream`)
+        : await previewConfigFile(id, active)
+      if (file === null || !active()) return
+      const split = await splitFile(file).catch(() => null)
+      if (!active()) return
+      if (!split) return setError(`Choose a file under ${fmtSize(FILE_MAX)}`)
+      const content = split.text.trim()
+      const head = await filesHead(split.rest, p2p?.limits().transfer).catch(() => null)
+      if (!active()) return
+      // Keep a system-opened export out of the clipboard and the editable text field.
+      setText(id !== undefined || content.length > TEXT_MAX || head ? '' : content)
+      await preview(content, request, true, head ? { blob: split.rest, head } : null, active)
+    } catch (e) {
+      if (active()) setError(shellError(e))
+    } finally {
+      if (id !== undefined) setIncoming(pending => pending === id ? null : pending)
+      if (current(request)) setReading(false)
+    }
   }
 
   return (
     <Stack gap="sm">
+      {incoming !== null && (
+        <Stack gap="sm">
+          <p className="text-sm text-on-surface">
+            {streamer ? 'Turn off streamer mode to preview this file.' : 'Review the settings file you opened.'}
+          </p>
+          <Row gap="sm" wrap>
+            <Button
+              ref={previewButton}
+              variant="tonal"
+              size="md"
+              busy={reading}
+              disabled={streamer}
+              onClick={() => void openFile(incoming)}
+            >
+              Preview file
+            </Button>
+            <Button onClick={() => {
+              ++latest.current
+              void dismissConfigFile(incoming)
+              setIncoming(null)
+              setReading(false)
+            }}>
+              {reading ? 'Cancel' : 'Dismiss'}
+            </Button>
+          </Row>
+        </Stack>
+      )}
       <textarea
         rows={3}
         value={text}
         placeholder="Paste a config string or link"
         aria-label="Config string to import"
+        disabled={reading}
         onChange={e => {
           setText(e.target.value)
           ++latest.current
@@ -738,12 +804,12 @@ function ImportBlock() {
         <Button
           variant="filled"
           size="md"
-          disabled={!text.trim()}
+          disabled={reading || !text.trim()}
           onClick={() => void preview(text, ++latest.current)}
         >
           Preview
         </Button>
-        <Button size="md" onClick={() => void openFile()}>
+        <Button size="md" disabled={reading} onClick={() => void openFile()}>
           Import file
         </Button>
       </Row>
@@ -914,7 +980,7 @@ export function ConfigSyncSection() {
       <IdentityExport key={slot.current.key} doc={doc} />
       <section>
         <p className={sectionCls}>Import</p>
-        <ImportBlock />
+        <ImportBlock key={slot.current.key} />
       </section>
     </Stack>
   )

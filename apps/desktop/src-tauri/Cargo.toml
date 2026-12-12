@@ -30,7 +30,7 @@ serde_json = "1"
 url = "2"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
-tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
+tauri-plugin-single-instance = "2.5"
 tauri-plugin-window-state = "2.5"
 tauri-plugin-updater = "2.14.1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
@@ -39,6 +39,9 @@ base64 = "0.23"
 minisign-verify = "0.3"
 semver = "1"
 tauri-plugin-autostart = "2.7"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libc = "0.2"
 
 # Tauri's tray as a StatusNotifierItem over D-Bus (left click opens, no libayatana-appindicator).
 # Tauri turns on tray-icon's appindicator backend, and tray-icon prefers ksni when both are on.

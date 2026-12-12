@@ -37,3 +37,29 @@ describe('Linux desktop identity', () => {
     )
   })
 })
+
+describe('desktop export activation', () => {
+  test('only the desktop has access to one-use file previews', () => {
+    const permissions = JSON.parse(read('capabilities/desktop.json')).permissions
+    const mobile = JSON.parse(read('capabilities/mobile.json')).permissions
+    for (const action of ['pending', 'preview', 'chunk', 'dismiss']) {
+      const grant = `allow-config-${action}`
+      expect(permissions).toContain(grant)
+      expect(mobile).not.toContain(grant)
+      expect(read('build.rs')).toContain(`"config_${action}"`)
+      expect(read('src/lib.rs')).toContain(`activation::config_${action}`)
+    }
+    expect(read('src/lib.rs')).not.toContain('register_all()')
+  })
+
+  test('Windows and macOS installers register the same export type as Linux', () => {
+    expect(base.bundle.fileAssociations).toBeUndefined()
+    for (const platform of ['windows', 'macos']) {
+      const bundle = JSON.parse(read(`tauri.${platform}.conf.json`)).bundle
+      expect(bundle.fileAssociations).toMatchObject([
+        { ext: ['rchat'], mimeType: 'application/x-rchat', role: 'Viewer' },
+      ])
+    }
+    expect(base.plugins['deep-link'].desktop.schemes).toEqual(['rchat'])
+  })
+})

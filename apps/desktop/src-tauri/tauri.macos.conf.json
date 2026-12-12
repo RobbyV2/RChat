@@ -1,5 +1,18 @@
 {
   "bundle": {
+    "fileAssociations": [
+      {
+        "ext": ["rchat"],
+        "name": "RChat settings export",
+        "role": "Viewer",
+        "rank": "Owner",
+        "mimeType": "application/x-rchat",
+        "exportedType": {
+          "identifier": "io.github.robbyv2.rchat.export",
+          "conformsTo": ["public.data"]
+        }
+      }
+    ],
     "macOS": { "entitlements": "Entitlements.plist" }
   },
   "app": {
