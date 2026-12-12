@@ -6,20 +6,14 @@ import {
 } from 'react'
 import type { FxAccount } from '../../lib/fx/account'
 import { canRain, emptyArea, type Area, type EmptyArea } from '../../lib/fx/program'
-import type { FxHandle } from '../../lib/fx/runtime'
-import type { FxOwner, FxTab } from '../../lib/fx/tab'
+import type { FxHost, FxOwner, FxTab } from '../../lib/fx/tab'
 import type { Place } from '../../lib/place/place'
 import { isHosted } from '../../lib/place/place'
 import { sameEmoji } from '../../lib/reactions'
 import { Stack } from '../layout'
 
 const Tab = createContext<FxTab | null>(null)
-interface HostState {
-  handle: FxHandle
-  rain: boolean
-  root: HTMLElement
-}
-const Host = createContext<HostState | null>(null)
+const Host = createContext<FxHost | null>(null)
 const idle = () => () => {}
 const zero = () => 0
 
@@ -57,7 +51,7 @@ interface Binding {
   area: Area
   empty: boolean
   layer: HTMLElement
-  ready(host: HostState | null): void
+  ready(host: FxHost | null): void
 }
 
 // The layer is a sibling of the content. The surrounding viewport alone receives input.
@@ -154,6 +148,9 @@ export function FxLayer(props: Scope & { children: ReactNode }) {
       layer: layer.current, ready,
     })
   }, [tab, profile, area, place, empty, draftKey])
+  useLayoutEffect(() => {
+    if (tab && host) return tab.show(host)
+  }, [tab, host])
   useLayoutEffect(() => {
     if (!tab || !place || !draftKey || !host || host.handle.area !== 'list') return
     return tab.arrivals.register({

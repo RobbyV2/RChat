@@ -2,7 +2,7 @@
 
 // Palette eggs (`Action.egg`): unlisted, run only by their exact phrase. Party mode, Make it rain
 // and Let it snow are listed commands, not eggs.
-export const EGG_PHRASES: Readonly<Record<string, readonly string[]>> = {
+export const EGG_PHRASES = {
   barrel_roll: ['do a barrel roll'],
   tilt: ['askew', 'tilt'],
   flip: ['flip'],
@@ -11,7 +11,10 @@ export const EGG_PHRASES: Readonly<Record<string, readonly string[]>> = {
   credits: ['credits'],
   y1999: ['1999'],
   konami: ['up up down down left right left right b a'],
-}
+} as const
+
+export type Egg = keyof typeof EGG_PHRASES
+export const EGGS = Object.keys(EGG_PHRASES) as Egg[]
 
 export const normalizePhrase = (q: string) =>
   q
@@ -26,11 +29,15 @@ export type PaletteMode = 'commands' | 'other'
 
 // The egg Enter runs, or null: only in command mode, only on an exact phrase, and never when a
 // listed action's title equals the query too (that action wins).
-export function eggFor(query: string, mode: PaletteMode, listedTitles: readonly string[]) {
-  if (mode !== 'commands') return null
+export function eggFor(
+  query: string,
+  mode: PaletteMode,
+  listedTitles: readonly string[]
+): Egg | null {
+  if (mode !== 'commands' || query.length > 256) return null
   const q = normalizePhrase(query)
   if (!q || listedTitles.some(t => normalizePhrase(t) === q)) return null
-  for (const [id, phrases] of Object.entries(EGG_PHRASES)) if (phrases.includes(q)) return id
+  for (const id of EGGS) if (EGG_PHRASES[id].some(phrase => phrase === q)) return id
   return null
 }
 

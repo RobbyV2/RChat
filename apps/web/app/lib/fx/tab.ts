@@ -29,6 +29,12 @@ export interface FxPlatform {
   device: DeviceStore
 }
 
+export interface FxHost {
+  handle: FxHandle
+  root: HTMLElement
+  rain: boolean
+}
+
 const visible = () => document.visibilityState === 'visible'
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -50,11 +56,13 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
   })
   const listeners = new Set<() => void>()
   const interrupts = new Set<() => void>()
+  const hosts = new Set<FxHost>()
   const stops: Cancel[] = []
   let owner: (FxOwner & { profile: FxAccount; off(): void }) | null = null
   let revision = 0
   let closed = false
   let cached: Today | null = null
+  let greeting1999 = false
   const notify = () => {
     revision++
     for (const fn of listeners) fn()
@@ -118,10 +126,37 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
     const was = owner
     if (!was) return
     owner = null
+    hosts.clear()
+    greeting1999 = false
     arrivals.dispose()
     was.off()
     was.profile.dispose()
     refresh()
+  }
+
+  // Only visible viewports register. The last viewport the person used wins when
+  // both a conversation and a thread are visible behind the palette.
+  const show = (host: FxHost) => {
+    const { root, handle } = host
+    if (closed || !active() || handle.area === 'preview' || handle.area === 'dialog')
+      return () => {}
+    const select = () => {
+      if (hosts.delete(host)) hosts.add(host)
+    }
+    hosts.add(host)
+    root.addEventListener('focusin', select)
+    root.addEventListener('pointerdown', select, true)
+    return () => {
+      root.removeEventListener('focusin', select)
+      root.removeEventListener('pointerdown', select, true)
+      hosts.delete(host)
+    }
+  }
+  const host = () => {
+    if (!active()) return null
+    let selected: FxHost | null = null
+    for (const entry of hosts) if (entry.root.isConnected) selected = entry
+    return selected
   }
   const attach = (next: FxOwner) => {
     detach()
@@ -159,7 +194,7 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
       const next = placeOn()
       if (enabled === next) return
       enabled = next
-      if (!enabled) handle.stop()
+      if (!enabled) interrupt()
       notify()
     })
     return { ...handle, release() { off?.(); handle.release() } }
@@ -198,7 +233,13 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
   }
 
   return {
-    attach, mount, today, runtime, clock, arrivals, style,
+    attach, mount, show, host, today, runtime, clock, arrivals, style,
+    celebrate1999() {
+      if (!active() || runtime.mode('eggs') === 'off') return
+      greeting1999 = true
+      notify()
+    },
+    partyGreeting: () => greeting1999 && runtime.mode('eggs') !== 'off',
     revision: () => revision,
     subscribe: subscribe(listeners),
     onInterrupt: subscribe(interrupts),

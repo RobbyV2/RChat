@@ -4,7 +4,14 @@ import type { EffectId } from './cues'
 import { CONFETTI_COLORS, effectSpec, type EffectSpec } from './particles'
 import { rainPlan, SEASONS, type ActiveSeason, type Hemisphere, type SeasonId } from './seasons'
 
-export const EMPTY_AREAS = ['channel_empty', 'no_view', 'home', 'caught_up', 'search_empty', 'p2p_empty'] as const
+export const EMPTY_AREAS = [
+  'channel_empty',
+  'no_view',
+  'home',
+  'caught_up',
+  'search_empty',
+  'p2p_empty',
+] as const
 export type EmptyArea = (typeof EMPTY_AREAS)[number]
 export type Area = EmptyArea | 'list' | 'dialog' | 'preview'
 export type Box = Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'>
@@ -22,7 +29,11 @@ export type FxPlay =
   | { kind: 'seasons'; effect: 'midnight' }
   | { kind: 'messages'; effect: EffectId; target: Target }
   | { kind: 'reactions'; emoji: string; target: Target }
-  | { kind: 'moments'; effect: 'confetti' | 'balloons' | 'fireworks' | 'hearts' | 'sparkles'; target?: Target }
+  | {
+      kind: 'moments'
+      effect: 'confetti' | 'balloons' | 'fireworks' | 'hearts' | 'sparkles'
+      target?: Target
+    }
   | { kind: 'eggs'; effect: 'digital' | 'fireworks' }
   | { kind: 'manual'; effect: 'rain' | 'snow' | 'party' | 'preview' }
 
@@ -68,7 +79,9 @@ function messageSpec(id: EffectId, today: Today, origin: { x: number; y: number 
 
 export function program(area: Area, box: Box, request: FxRequest, today: Today): EffectSpec | null {
   if (area === 'preview')
-    return request.kind === 'manual' && request.effect === 'preview' ? seasonSpec(today, true) : null
+    return request.kind === 'manual' && request.effect === 'preview'
+      ? seasonSpec(today, true)
+      : null
   if (area === 'dialog' && request.kind !== 'moments') return null
   if (area === 'no_view' || area === 'search_empty') {
     if (request.kind !== 'seasons' && request.kind !== 'manual') return null
@@ -99,7 +112,13 @@ export function program(area: Area, box: Box, request: FxRequest, today: Today):
     }
     case 'eggs':
       return request.effect === 'digital'
-        ? { shape: 'rain', motion: 'fall', glyphs: [...'ネコシツユイロハ0179'], size: 16 }
+        ? {
+            shape: 'rain',
+            motion: 'fall',
+            glyphs: [...'ネコシツユイロハ0179'],
+            ink: 'digital',
+            size: 16,
+          }
         : effectSpec('fireworks', {})
     case 'manual':
       if (request.effect === 'preview') return null

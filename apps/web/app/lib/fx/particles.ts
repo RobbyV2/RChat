@@ -177,6 +177,7 @@ export interface EffectSpec {
   shape: EffectShape
   motion: Motion
   glyphs: string[]
+  ink?: 'digital'
   // Plain colored pieces (confetti paper, Holi powder).
   dots?: string[]
   // Rain and walk: how long new particles keep coming (s). Bursts are instant.
@@ -354,7 +355,9 @@ export class FxWorld {
     for (const p of this.parts) {
       if (p.dot === null) painter.glyph(p.effect, p.glyph, p.x, p.y, p.size, p.rot, p.alpha)
       else {
-        const flip = this.effects.get(p.effect)?.spec.still ? 1 : Math.cos(p.phase + p.age * FLIP_RAD_S)
+        const flip = this.effects.get(p.effect)?.spec.still
+          ? 1
+          : Math.cos(p.phase + p.age * FLIP_RAD_S)
         painter.dot(p.dot, p.x, p.y, p.size, p.rot, flip, p.alpha)
       }
     }

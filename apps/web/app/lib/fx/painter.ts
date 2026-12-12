@@ -91,9 +91,9 @@ export class SpriteAtlas {
   }
 
   // The sprite for a glyph at a particle size; the one unused the longest makes room.
-  sprite(glyph: string, size: number): CanvasLike {
+  sprite(glyph: string, size: number, ink?: EffectSpec['ink']): CanvasLike {
     const bucket = spriteBucket(size)
-    const key = `${bucket} ${glyph}`
+    const key = `${bucket} ${ink ?? ''} ${glyph}`
     const hit = this.sprites.get(key)
     if (hit) {
       this.sprites.delete(key)
@@ -110,7 +110,8 @@ export class SpriteAtlas {
     canvas.width = side
     canvas.height = side
     const ctx = canvas.getContext('2d')
-    if (ctx) this.draw(ctx, glyph, bucket * this.scale, side, this.ink)
+    if (ctx)
+      this.draw(ctx, glyph, bucket * this.scale, side, ink === 'digital' ? '#16b864' : this.ink)
     this.sprites.set(key, canvas)
     return canvas
   }
@@ -148,7 +149,7 @@ export class SpriteAtlas {
     const last = spriteBucket(walk ? 32 : size * 1.3)
     for (const glyph of new Set(spec.glyphs))
       for (const bucket of SPRITE_BUCKETS)
-        if (bucket >= first && bucket <= last) this.sprite(glyph, bucket)
+        if (bucket >= first && bucket <= last) this.sprite(glyph, bucket, spec.ink)
   }
 
   private draw(ctx: Ctx2d, glyph: string, px: number, side: number, fill: string) {
@@ -191,7 +192,7 @@ export function fitSpec(spec: EffectSpec, atlas: SpriteAtlas): EffectSpec {
 }
 
 export class CanvasPainter implements Painter {
-  private glyphs = new Map<number, readonly string[]>()
+  private glyphs = new Map<number, { list: readonly string[]; ink?: EffectSpec['ink'] }>()
 
   constructor(
     private ctx: Ctx2d,
@@ -200,8 +201,8 @@ export class CanvasPainter implements Painter {
   ) {}
 
   // The glyph list of a started effect (`FxWorld.start`'s id and its spec's glyphs).
-  bind(effect: number, glyphs: readonly string[]) {
-    this.glyphs.set(effect, glyphs)
+  bind(effect: number, list: readonly string[], ink?: EffectSpec['ink']) {
+    this.glyphs.set(effect, { list, ink })
   }
 
   unbind(effect: number) {
@@ -222,10 +223,11 @@ export class CanvasPainter implements Painter {
     rot: number,
     alpha: number
   ) {
-    const text = this.glyphs.get(effect)?.[glyph]
+    const source = this.glyphs.get(effect)
+    const text = source?.list[glyph]
     if (text === undefined || alpha <= 0) return
     const { ctx } = this
-    const sprite = this.atlas.sprite(text, size)
+    const sprite = this.atlas.sprite(text, size, source?.ink)
     const d = size * SPRITE_PAD
     ctx.globalAlpha = alpha
     if (rot === 0) {

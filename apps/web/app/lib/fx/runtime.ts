@@ -1,11 +1,37 @@
 import type { Cancel, Time } from '../clock'
+import { effectPlayers } from '../motion/effects'
 import { jsonObject, jsonOr } from '../schema'
 import type { StorageLike } from '../settings'
 import { fxAllowed, type FxInput } from './gate'
-import { CanvasPainter, fitSpec, releaseCanvas, sizeCanvas, SpriteAtlas, type CanvasFactory, type CanvasLike } from './painter'
-import { COMPACT, DESKTOP, FxThrottle, FxWorld, PREROLL_FRAMES, RAIN_S, type EffectSpec } from './particles'
+import {
+  CanvasPainter,
+  fitSpec,
+  releaseCanvas,
+  sizeCanvas,
+  SpriteAtlas,
+  type CanvasFactory,
+  type CanvasLike,
+} from './painter'
+import {
+  COMPACT,
+  DESKTOP,
+  FxThrottle,
+  FxWorld,
+  PREROLL_FRAMES,
+  RAIN_S,
+  type EffectSpec,
+} from './particles'
 import type { FxKind } from './prefs'
-import { EMPTY_AREAS, canRain, program, type Area, type Box, type FxPlay, type FxRequest, type Today } from './program'
+import {
+  EMPTY_AREAS,
+  canRain,
+  program,
+  type Area,
+  type Box,
+  type FxPlay,
+  type FxRequest,
+  type Today,
+} from './program'
 
 export const RAIN_COOLDOWN = 20 * 60_000
 const COOLDOWN = 'fx_cooldown'
@@ -34,16 +60,20 @@ export interface FxSurface {
 export interface FxHandle {
   readonly area: Area
   enabled(kind: FxSwitch, wholeUi?: boolean): boolean
-  play(request: FxPlay, started?: () => void): boolean
+  play(request: FxPlay, started?: OnStart): boolean
   maybeRain(replay?: boolean): boolean
   stop(): void
   release(): void
 }
 
+// A companion animation belongs to the canvas that started it. It ends when that
+// canvas stops, even on interruption before the nominal end of the animation.
+type OnStart = (durationMs: number, party: typeof effectPlayers.party) => void | Cancel
+
 interface Pending {
   request: FxRequest
   automatic: boolean
-  started?: () => void
+  started?: OnStart
 }
 
 interface Playing {
@@ -55,6 +85,7 @@ interface Playing {
   reserved: number
   until: number
   first: boolean
+  cancel?: Cancel
 }
 
 const saved = (store: StorageLike, key: string) => {
@@ -77,6 +108,7 @@ export class FxRuntime {
   private last: number | null = null
   private gaps: number[] = []
   private atlas: SpriteAtlas | null = null
+  private motion: (() => void) | null = null
   private closed = false
 
   constructor(private readonly env: FxEnvironment) {
@@ -93,7 +125,9 @@ export class FxRuntime {
   input(kind: FxSwitch, placeOn = true, wholeUi = false): FxInput {
     const values = this.env.input(kind)
     return {
-      ...values, placeOn, wholeUi,
+      ...values,
+      placeOn,
+      wholeUi,
       lowPower: this.throttle.capped || values.lowPower,
       paused: this.closed || this.throttle.off,
     }
@@ -114,6 +148,24 @@ export class FxRuntime {
     this.saveThrottle()
   }
 
+  // A transform or cursor trail may be the first moving thing requested in this
+  // tab. Share the empty frames with the canvas driver and reserve only one slot.
+  whenMoving<K extends 'eggs' | 'moments' | 'trail'>(
+    kind: K,
+    start: (play: (typeof effectPlayers)[K]) => void
+  ) {
+    const allowed = () => this.mode(kind, true, true) === 'motion'
+    if (this.motion || !allowed()) return false
+    if (this.throttle.calibrated) start(effectPlayers[kind])
+    else {
+      this.motion = () => {
+        if (allowed()) start(effectPlayers[kind])
+      }
+      this.schedule()
+    }
+    return true
+  }
+
   mount(surface: FxSurface): FxHandle {
     let released = false
     const stop = () => {
@@ -123,9 +175,9 @@ export class FxRuntime {
     }
     return {
       area: surface.area,
-      enabled: (kind, whole) =>
-        !released && this.mode(kind, surface.placeOn(), whole) !== 'off',
-      play: (request, started) => !released && this.accept(surface, { request, automatic: false, started }),
+      enabled: (kind, whole) => !released && this.mode(kind, surface.placeOn(), whole) !== 'off',
+      play: (request, started) =>
+        !released && this.accept(surface, { request, automatic: false, started }),
       maybeRain: (replay = false) => {
         if (released) return false
         return this.accept(surface, {
@@ -143,6 +195,7 @@ export class FxRuntime {
   }
 
   stopAll() {
+    this.motion = null
     this.pending.clear()
     for (const surface of this.playing.keys()) this.remove(surface)
     this.schedule()
@@ -164,6 +217,7 @@ export class FxRuntime {
     const playing = this.playing.get(surface)
     if (!playing) return
     this.playing.delete(surface)
+    playing.cancel?.()
     playing.world.clear()
     releaseCanvas(playing.canvas)
     playing.canvas.remove()
@@ -207,13 +261,18 @@ export class FxRuntime {
     const { box, spec } = ready
     const half = surface.area === 'caught_up'
     const caps = {
-      ...budget, effects: 1,
+      ...budget,
+      effects: 1,
       rain: half ? budget.rain / 2 : budget.rain,
       burst: half ? budget.burst / 2 : budget.burst,
     }
     let free = budget.live
     for (const { reserved } of this.playing.values()) free -= reserved
-    const reserved = Math.min(free, isRain(spec) ? caps.rain : caps.burst, spec.still ? 12 : Infinity)
+    const reserved = Math.min(
+      free,
+      isRain(spec) ? caps.rain : caps.burst,
+      spec.still ? 12 : Infinity
+    )
     if (reserved <= 0) return false
 
     const { width, height } = box
@@ -226,14 +285,25 @@ export class FxRuntime {
       const atlas = (this.atlas ??= new SpriteAtlas(this.env.sprite, compact ? 1.5 : 2, ink))
       const fitted = fitSpec(spec, atlas)
       atlas.prepare(fitted)
-      const world = new FxWorld(width, height, { ...caps, live: reserved }, Math.random, this.throttle)
+      const world = new FxWorld(
+        width,
+        height,
+        { ...caps, live: reserved },
+        Math.random,
+        this.throttle
+      )
       const id = world.start(fitted)
       if (id === null) return false
       const painter = new CanvasPainter(ctx, atlas, scale)
-      painter.bind(id, fitted.glyphs)
+      painter.bind(id, fitted.glyphs, fitted.ink)
       this.playing.set(surface, {
-        kind: item.request.kind, still: spec.still,
-        world, painter, canvas, reserved, first: true,
+        kind: item.request.kind,
+        still: spec.still,
+        world,
+        painter,
+        canvas,
+        reserved,
+        first: true,
         until: this.env.time.elapsed() + spec.duration * 1000,
       })
     } catch {
@@ -250,12 +320,19 @@ export class FxRuntime {
       this.env.tab.setItem(COOLDOWN, JSON.stringify(Object.fromEntries(this.cooldown)))
     }
     this.schedule()
-    item.started?.()
+    if (item.started && !spec.still) {
+      const live = this.playing.get(surface)!
+      const cancel = item.started(spec.duration * 1000, effectPlayers.party)
+      if (cancel) {
+        if (this.playing.get(surface) === live) live.cancel = cancel
+        else cancel()
+      }
+    }
     return true
   }
 
   private schedule() {
-    if (!this.pending.size && !this.playing.size) {
+    if (!this.motion && !this.pending.size && !this.playing.size) {
       this.frame?.()
       this.frame = null
       this.gaps = []
@@ -282,6 +359,9 @@ export class FxRuntime {
         }
         this.saveThrottle()
         this.gaps = []
+        const motion = this.motion
+        this.motion = null
+        motion?.()
         for (const [surface, item] of this.pending) {
           this.pending.delete(surface)
           this.start(surface, item)

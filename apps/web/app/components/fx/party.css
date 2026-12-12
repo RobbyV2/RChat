@@ -1,0 +1,6 @@
+/* The angle is animated only for the life of the associated confetti layer. */
+@property --fx-party-hue {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}

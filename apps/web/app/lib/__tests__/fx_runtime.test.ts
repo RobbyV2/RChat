@@ -8,7 +8,12 @@ import { activeSeasons } from '../fx/seasons'
 import { device } from './fx_canvas'
 
 const day = dayNum(2026, 10, 31)
-const today: Today = { day, hemisphere: 'north', active: activeSeasons(day, 'north'), excluded: new Set() }
+const today: Today = {
+  day,
+  hemisphere: 'north',
+  active: activeSeasons(day, 'north'),
+  excluded: new Set(),
+}
 const preroll = PREROLL_FRAMES * 16
 const box = { left: 100, top: 200, width: 360, height: 400, visible: 1, empty: true }
 const burst = { kind: 'moments', effect: 'confetti' } as const
@@ -19,16 +24,25 @@ function rig(compact = false, data = new Map<string, string>(), interval = 16, s
   const sprites = device(['🎃', '🎉', '👻', '⭐', '✨'])
   const surfaces = device([])
   const policy = {
-    instanceOn: true, prefsOn: true, kindOn: true,
-    pageVisible: true, sharingScreen: false, reducedMotion: false,
-    lowPower: false, motion: 'device' as const,
+    instanceOn: true,
+    prefsOn: true,
+    kindOn: true,
+    pageVisible: true,
+    sharingScreen: false,
+    reducedMotion: false,
+    lowPower: false,
+    motion: 'device' as const,
   }
   const env: FxEnvironment = {
     time,
     tab: {
       getItem: key => data.get(key) ?? null,
-      setItem: (key, value) => { data.set(key, value) },
-      removeItem: key => { data.delete(key) },
+      setItem: (key, value) => {
+        data.set(key, value)
+      },
+      removeItem: key => {
+        data.delete(key)
+      },
     },
     sprite: sprites.factory,
     screen: () => ({ compact, dpr: 3, ink: '#000' }),
@@ -43,7 +57,12 @@ function rig(compact = false, data = new Map<string, string>(), interval = 16, s
       area,
       placeOn: () => bounds.placeOn,
       bounds: () => bounds,
-      attach: () => Object.assign(surfaces.factory(), { remove() { bounds.removed++ } }),
+      attach: () =>
+        Object.assign(surfaces.factory(), {
+          remove() {
+            bounds.removed++
+          },
+        }),
     })
     return { handle, bounds }
   }
@@ -51,6 +70,74 @@ function rig(compact = false, data = new Map<string, string>(), interval = 16, s
 }
 
 describe('one runtime for a tab', () => {
+  test('an initial transform calibrates before moving, sharing the canvas frame and cancellation', () => {
+    let starts = 0
+    for (const interval of [34, 16]) {
+      const { runtime, time, surfaces, mount } = rig(false, new Map(), interval)
+      const play = () =>
+        runtime.whenMoving('eggs', () => {
+          starts++
+        })
+      expect(play()).toBe(true)
+      expect(play()).toBe(false)
+      runtime.stopAll()
+      expect(time.pending).toBe(0)
+      expect(play()).toBe(true)
+      mount().handle.play(burst)
+      expect(time.pending).toBe(1)
+      time.advance(interval * PREROLL_FRAMES - 1)
+      expect(surfaces.made).toHaveLength(0)
+      expect(starts).toBe(0)
+      time.advance(1)
+      expect(starts).toBe(interval === 16 ? 1 : 0)
+      runtime.dispose()
+      expect(time.pending).toBe(0)
+    }
+  })
+
+  test('a static canvas cannot start its moving companion', () => {
+    const { time, policy, mount, surfaces } = rig()
+    policy.lowPower = true
+    let moved = false
+    const { handle } = mount()
+    expect(
+      handle.play(burst, () => {
+        moved = true
+      })
+    ).toBe(true)
+    time.advance(preroll)
+    expect(surfaces.made).toHaveLength(1)
+    expect(moved).toBe(false)
+    handle.release()
+  })
+
+  test('party drift lasts exactly as long as its host, even after an early stop', () => {
+    const { time, mount } = rig()
+    const { handle } = mount()
+    const events: (number | string)[] = []
+    handle.play({ kind: 'manual', effect: 'party' }, duration => {
+      events.push(duration)
+      return () => {
+        events.push('stop')
+      }
+    })
+    expect(events).toEqual([])
+    time.advance(preroll + 130)
+    handle.stop()
+    handle.release()
+    expect(events).toEqual([5000, 'stop'])
+  })
+
+  test('only the digital rain uses the green text ink', () => {
+    const { time, sprites, mount } = rig()
+    const { handle } = mount()
+    handle.play({ kind: 'eggs', effect: 'digital' })
+    time.advance(preroll)
+    const ink = sprites.made.flatMap(c => c.ops.filter(op => op[0] === 'fillText').map(op => op[3]))
+    expect(ink.length).toBeGreaterThan(0)
+    expect(ink.every(color => color === '#16b864')).toBe(true)
+  })
+
   test('no canvas or work until asked, no pixels during pre-roll, released on idle', () => {
     const { time, mount, surfaces, sprites, runtime } = rig()
     const { handle, bounds } = mount()
@@ -116,7 +203,13 @@ describe('one runtime for a tab', () => {
   })
 
   test('recheck size, visibility, availability and an empty area after calibration', () => {
-    for (const change of [{ width: 319 }, { height: 199 }, { visible: 0.59 }, { empty: false }, { placeOn: false }]) {
+    for (const change of [
+      { width: 319 },
+      { height: 199 },
+      { visible: 0.59 },
+      { empty: false },
+      { placeOn: false },
+    ]) {
       const { time, mount, surfaces, data } = rig()
       const { handle, bounds } = mount()
       expect(handle.maybeRain()).toBe(true)
@@ -143,7 +236,10 @@ describe('one runtime for a tab', () => {
   })
 
   test('untrusted and unavailable tab data never prevent a fresh pre-roll', () => {
-    const data = new Map([['fx_throttle', '{'], ['fx_cooldown', 'x'.repeat(2048)]])
+    const data = new Map([
+      ['fx_throttle', '{'],
+      ['fx_cooldown', 'x'.repeat(2048)],
+    ])
     const { time, mount, surfaces } = rig(false, data)
     expect(mount().handle.maybeRain()).toBe(true)
     expect(surfaces.made).toHaveLength(0)
@@ -182,7 +278,9 @@ describe('one runtime for a tab', () => {
       time.advance(preroll + 16)
       expect(time.pending).toBe(1)
       expect(surfaces.made).toHaveLength(caps.effects)
-      const drawn = surfaces.made.flatMap(c => c.ops.filter(([op]) => op === 'fillRect' || op === 'drawImage'))
+      const drawn = surfaces.made.flatMap(c =>
+        c.ops.filter(([op]) => op === 'fillRect' || op === 'drawImage')
+      )
       expect(drawn).toHaveLength(Math.min(caps.effects * caps.burst, caps.live))
       for (const handle of handles) handle.release()
       expect(time.pending).toBe(0)
@@ -200,8 +298,12 @@ describe('one runtime for a tab', () => {
     time.advance(preroll)
     expect(time.pending).toBe(0)
     const failed = runtime.mount({
-      area: 'home', bounds: () => box, placeOn: () => true,
-      attach: () => { throw new Error('out of memory') },
+      area: 'home',
+      bounds: () => box,
+      placeOn: () => true,
+      attach: () => {
+        throw new Error('out of memory')
+      },
     })
     expect(failed.play(burst)).toBe(false)
     expect(time.pending).toBe(0)
@@ -211,11 +313,13 @@ describe('one runtime for a tab', () => {
   })
 })
 
-test('a reaction targets the part of its chip still inside the viewport', () => {
+test('a reaction targets the visible part of its chip', () => {
   expect(burstAt(box, { ...box, top: 190, height: 20, width: 24 })).toEqual({ x: 12, y: 5 })
   expect(burstAt(box, { ...box, top: 600 })).toBeNull()
   expect(burstAt(box, { ...box, left: -300 })).toBeNull()
-  expect(program('list', box, { kind: 'reactions', emoji: 'plain text', target: () => box }, today)).toBeNull()
+  expect(
+    program('list', box, { kind: 'reactions', emoji: 'plain text', target: () => box }, today)
+  ).toBeNull()
   expect(program('preview', box, burst, today)).toBeNull()
   const request = { kind: 'messages', effect: 'season:halloween', target: () => box } as const
   expect(program('list', box, request, { ...today, excluded: new Set(['halloween']) })).toBeNull()
