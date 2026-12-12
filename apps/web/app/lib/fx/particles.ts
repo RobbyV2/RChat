@@ -457,7 +457,7 @@ export class FxWorld {
         if (e.spec.still) {
           p.x = at.x + (this.rng() - 0.5) * 120
           p.y = at.y + (this.rng() - 0.5) * 80
-          p.life = 1.6
+          p.life = 3
           p.vr = 0
         } else {
           const confetti = e.spec.shape === 'confetti'

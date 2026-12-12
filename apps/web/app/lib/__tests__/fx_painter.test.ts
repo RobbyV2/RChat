@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { device, opsOf, texts } from './fx_canvas'
 import {
   CanvasPainter,
   SPRITE_BUCKETS,
@@ -27,65 +28,6 @@ import {
 // The real canvas and its context fit the shapes the painter asks for.
 const real: HTMLCanvasElement extends CanvasLike ? true : false = true
 const realCtx: CanvasRenderingContext2D extends Ctx2d ? true : false = true
-
-type Op = [string, ...unknown[]]
-
-// A device's canvases: `color` glyphs draw colored pixels, `mono` ones draw in the fill color,
-// anything else draws nothing.
-const device = (
-  color: string[],
-  mono: string[] = [],
-  opts: { blocked?: boolean; faint?: string[] } = {}
-) => {
-  const made: (CanvasLike & { ops: Op[] })[] = []
-  let reads = 0
-  const factory = () => {
-    const ops: Op[] = []
-    let drawn = ''
-    const ctx: Ctx2d = {
-      globalAlpha: 1,
-      fillStyle: '',
-      font: '',
-      textAlign: '',
-      textBaseline: '',
-      setTransform: (...a) => void ops.push(['setTransform', ...a]),
-      clearRect: (...a) => void ops.push(['clearRect', ...a]),
-      save: () => void ops.push(['save']),
-      restore: () => void ops.push(['restore']),
-      translate: (...a) => void ops.push(['translate', ...a]),
-      rotate: (...a) => void ops.push(['rotate', ...a]),
-      scale: (...a) => void ops.push(['scale', ...a]),
-      drawImage: (...a) => void ops.push(['drawImage', ctx.globalAlpha, ...a]),
-      fillRect: (...a) => void ops.push(['fillRect', ctx.fillStyle, ctx.globalAlpha, ...a]),
-      fillText: (text, x, y) => {
-        drawn = text
-        ops.push(['fillText', text, ctx.font, ctx.fillStyle, x, y])
-      },
-      getImageData: () => {
-        reads += 1
-        if (opts.blocked) throw new Error('blocked')
-        const data = new Uint8ClampedArray(16)
-        if (color.includes(drawn)) data.set([0, 0, 0, 255, 250, 120, 0, 255])
-        else if (mono.includes(drawn)) data.set([0, 0, 0, 255, 0, 0, 0, 90])
-        else if (opts.faint?.includes(drawn)) data.set([0, 0, 0, 255, 200, 40, 40, 20])
-        return { data }
-      },
-    }
-    const canvas: CanvasLike & { ops: Op[] } = {
-      width: 300,
-      height: 150,
-      getContext: () => ctx,
-      ops,
-    }
-    made.push(canvas)
-    return canvas
-  }
-  return { factory, made, reads: () => reads }
-}
-
-const opsOf = (canvas: CanvasLike) => (canvas as CanvasLike & { ops: Op[] }).ops
-const texts = (d: ReturnType<typeof device>) =>
-  d.made.flatMap(c => c.ops.filter(op => op[0] === 'fillText').map(op => op[1]))
 
 describe('sprites', () => {
   test('the real canvas types fit', () => {
@@ -238,7 +180,12 @@ describe('the color emoji check', () => {
 describe('canvas sizing', () => {
   test('oversize surfaces fit the budget even below half scale', () => {
     const canvas = device([]).factory()
-    for (const [w, h] of [[9000, 6000], [40000, 90], [NaN, 100], [Infinity, 25]]) {
+    for (const [w, h] of [
+      [9000, 6000],
+      [40000, 90],
+      [NaN, 100],
+      [Infinity, 25],
+    ]) {
       sizeCanvas(canvas, w, h, 3, true)
       expect(canvas.width).toBeLessThanOrEqual(8192)
       expect(4 * canvas.width * canvas.height).toBeLessThanOrEqual(CANVAS.compact.bytes)
