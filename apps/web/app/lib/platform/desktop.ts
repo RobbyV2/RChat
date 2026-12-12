@@ -1,6 +1,7 @@
 // The Tauri shell (desktop and mobile). It defines `window.__RCHAT_DESKTOP__` before the page
 // loads; the web build never has it. Calls go through `invoke` so tests can pass a fake.
 
+import { bool, obj, type Infer } from '../schema'
 import { updateStatus, type UpdateAction, type UpdateStatus } from '../desktop_updates'
 import {
   captureSelection,
@@ -134,10 +135,8 @@ const readUpdate = (value: unknown): UpdateStatus => {
   return result.value
 }
 
-export interface TrayPreferences {
-  available: boolean
-  muted: boolean
-}
+const trayState = obj({ available: bool, muted: bool })
+export type TrayPreferences = Infer<typeof trayState>
 
 export interface Shell {
   settings: () => Promise<ShellSettings>
@@ -146,7 +145,6 @@ export interface Shell {
   appMenu: (at: Pick<DOMRect, 'left' | 'bottom'>) => Promise<void>
   installation: () => Promise<Installation>
   locateInstallation: () => Promise<void>
-  trayPreferences: () => Promise<TrayPreferences>
   muteNotifications: (on: boolean) => Promise<void>
   autostart: () => Promise<boolean>
   setAutostart: (on: boolean, choices?: BootSettings) => Promise<boolean | null>
@@ -170,7 +168,6 @@ export const shellOf = (call: Invoke): Shell => ({
   }),
   installation: () => call('installation'),
   locateInstallation: () => call('locate_installation'),
-  trayPreferences: () => call('tray_preferences'),
   muteNotifications: on => call('set_mute_notifications', { on }),
   autostart: () => call('autostart'),
   setAutostart: (on, choices) => call('set_autostart', choices ? { on, choices } : { on }),
@@ -199,34 +196,75 @@ export const shellOf = (call: Invoke): Shell => ({
 
 export const shell = shellOf(invoke)
 
+// Install the listener before reading the startup snapshot. Both async registration
+// and the first read may outlive their owner. Ignore late events even before unlisten
+// finishes. A signal only invalidates native state, its payload has no authority.
+type DesktopSource = {
+  event: 'config-file' | 'update-state' | 'menu-section' | 'shell-settings'
+  accept: (value: unknown) => void
+  read: () => Promise<unknown>
+}
+
+export function observeDesktop(
+  { event, read, accept }: DesktopSource,
+  register = listen,
+  failed: (error: unknown) => void = () => {}
+) {
+  let live = true
+  let reading = false
+  let dirty = false
+  const report = (error: unknown) => {
+    if (live) failed(error)
+  }
+  const refresh = async () => {
+    if (!live) return
+    if (reading) {
+      dirty = true
+      return
+    }
+    reading = true
+    do {
+      dirty = false
+      try {
+        const value = await read()
+        // A pending tray change supersedes a snapshot. A menu read consumes a choice.
+        if (live && !(dirty && event === 'shell-settings')) accept(value)
+      } catch (e) {
+        report(e)
+      }
+    } while (live && dirty)
+    reading = false
+  }
+  const off = register(event, value => {
+    if (!live) return
+    if (event === 'menu-section' || event === 'shell-settings') void refresh()
+    else accept(value)
+  })
+  void off.then(refresh, report)
+  return () => {
+    if (!live) return
+    live = false
+    void off.then(stop => stop()).catch(() => {})
+  }
+}
+
 type MenuSection = 'desktop' | 'sync' | 'information' | 'updates'
 
-// Drain the native choice after subscribing. No menu event payload can open a dialog.
 export function watchMenuSections(
   open: (section: MenuSection) => void,
   register = listen,
   call = invoke
 ) {
-  let live = true
-  let pending = Promise.resolve()
-  const read = () => {
-    pending = pending.then(async () => {
-      if (!live) return
-      const section = await call('take_menu_section')
-      if (!live) return
+  return observeDesktop({
+    event: 'menu-section',
+    read: () => call('take_menu_section'),
+    accept: section => {
       if (section === 'desktop' || section === 'sync' || section === 'information' || section === 'updates')
         open(section)
-    }).catch(() => {})
-  }
-  const off = register('menu-section', read)
-  void off.then(read, () => {})
-  return () => {
-    live = false
-    void off.then(stop => stop(), () => {})
-  }
+    },
+  }, register)
 }
 
-// Subscribe first, then hydrate. A fast startup check can finish before listeners attach.
 // Both IPC results and events carry a monotonic revision, including progress reports.
 export function watchUpdates(
   receive: (state: UpdateStatus) => void,
@@ -234,26 +272,36 @@ export function watchUpdates(
   register = listen,
   read = shell.updateStatus
 ) {
-  let live = true
   let seen = -1
-  const accept = (state: UpdateStatus) => {
-    if (!live || state.revision <= seen) return
-    seen = state.revision
-    receive(state)
-  }
-  const off = register('update-state', value => {
-    const next = updateStatus.parse(value)
-    if (next.ok) accept(next.value)
+  return observeDesktop({
+    event: 'update-state',
+    read,
+    accept: value => {
+      const next = updateStatus.parse(value)
+      if (!next.ok || next.value.revision <= seen) return
+      seen = next.value.revision
+      receive(next.value)
+    },
+  }, register, e => {
+    if (seen < 0) failed(e)
   })
-  void off.then(async () => {
-    if (live) accept(await read())
-  }).catch(e => {
-    if (live) failed(e)
-  })
-  return () => {
-    live = false
-    void off.then(stop => stop(), () => {})
-  }
+}
+
+export function watchTray(
+  receive: (tray: TrayPreferences) => void,
+  failed: (error: unknown) => void,
+  register = listen,
+  read = () => invoke('tray_preferences')
+) {
+  return observeDesktop({
+    event: 'shell-settings',
+    read,
+    accept: value => {
+      const next = trayState.parse(value)
+      if (next.ok) receive(next.value)
+      else failed(new Error('Could not read tray settings'))
+    },
+  }, register, failed)
 }
 
 // Errors from the shell are plain strings.

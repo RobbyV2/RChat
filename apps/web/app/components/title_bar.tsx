@@ -61,7 +61,7 @@ function AppMenu({ linux }: { linux: boolean }) {
     })
   }
   return (
-    <Inset row pad="none" place={linux ? 'absolute inset-y-0 left-0' : 'h-full shrink-0'}>
+    <Inset row pad="none" gap="none" place={linux ? 'absolute inset-y-0 left-0' : 'h-full shrink-0'}>
       <WindowButton
         kind="bar"
         label="App menu"

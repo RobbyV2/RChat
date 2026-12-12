@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { loginChoice, removalFor } from '../lib/desktop_choices'
 import { notAName } from '../lib/label'
-import { desktopInfo, inShell, listen, shell, shellError, type ShellSettings } from '../lib/platform/desktop'
+import {
+  desktopInfo, inShell, shell, shellError, watchTray, type ShellSettings, type TrayPreferences,
+} from '../lib/platform/desktop'
 import { CapturePrograms } from './capture_programs'
 import { Button, CheckRow } from './controls'
 import { DesktopUpdates } from './desktop_updates'
@@ -23,15 +25,14 @@ const systemChoice = async (read: () => Promise<boolean | null>) => {
 }
 
 const preferences = async () => {
-  const [saved, login, menu, tray, installation] = await Promise.all([
+  const [saved, login, menu, installation] = await Promise.all([
     shell.settings(),
     systemChoice(shell.autostart),
     systemChoice(() => desktopInfo()?.os === 'linux' ? shell.appImageMenu() : Promise.resolve(null)),
-    shell.trayPreferences(),
     shell.installation(),
   ])
   const settings = { ...saved, boot: { ...saved.boot, on: login.on === true } }
-  return { settings, login, menu, tray, installation }
+  return { settings, login, menu, installation }
 }
 
 type Area = 'window' | 'login' | 'updates' | 'remove'
@@ -39,28 +40,16 @@ type Area = 'window' | 'login' | 'updates' | 'remove'
 function Preferences({ initial }: { initial: Awaited<ReturnType<typeof preferences>> }) {
   const [settings, setSettings] = useState(initial.settings)
   const [menu, setMenu] = useState(initial.menu.on)
-  const [tray, setTray] = useState(initial.tray)
+  const [status, setStatus] = useState<TrayPreferences | { error: string } | null>(null)
+  const tray = status && 'available' in status ? status : null
+  const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState<{ area: Area; message: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const writing = useRef(false)
   const mac = desktopInfo()?.os === 'macos'
   const removal = removalFor(initial.installation)
 
-  useEffect(() => {
-    let live = true
-    let revision = 0
-    const refresh = async () => {
-      const id = ++revision
-      const next = await shell.trayPreferences()
-      if (live && revision === id) setTray(next)
-    }
-    const off = listen('shell-settings', () => void refresh().catch(() => {}))
-    void off.then(refresh).catch(() => {})
-    return () => {
-      live = false
-      void off.then(stop => stop(), () => {})
-    }
-  }, [])
+  useEffect(() => watchTray(setStatus, e => setStatus({ error: shellError(e) })), [attempt])
 
   // Commit one change at a time. On refusal the controls still show the saved values.
   const change = (area: Area, write: () => Promise<void>) => {
@@ -92,23 +81,31 @@ function Preferences({ initial }: { initial: Awaited<ReturnType<typeof preferenc
         <p className={sectionCls}>Window and notifications</p>
         <SettingSwitch
           label={mac ? 'Keep running in the menu bar' : 'Close to tray'}
-          hint={tray.available
+          hint={!tray ? undefined : tray.available
             ? 'Keep the app running when you close the window.'
             : 'No tray was found. Closing the window quits the app.'}
-          disabled={saving || !tray.available}
-          value={tray.available && settings.minimize_to_tray}
+          disabled={saving || !tray?.available}
+          value={!!tray?.available && settings.minimize_to_tray}
           onChange={minimize_to_tray => save('window', { ...settings, minimize_to_tray })}
         />
         <SettingSwitch
           label="Mute notifications"
           hint="Pause desktop notifications for all accounts on this computer."
-          disabled={saving}
-          value={tray.muted}
-          onChange={on => change('window', async () => {
-            await shell.muteNotifications(on)
-            setTray(await shell.trayPreferences())
-          })}
+          disabled={saving || !tray}
+          value={tray?.muted ?? settings.mute_notifications}
+          onChange={on => change('window', () => shell.muteNotifications(on))}
         />
+        {status && 'error' in status && (
+          <SettingNotes>
+            <FieldError message={status.error} />
+            <Button place="self-start" onClick={() => {
+              setStatus(null)
+              setAttempt(n => n + 1)
+            }}>
+              Try again
+            </Button>
+          </SettingNotes>
+        )}
         {menu !== null && (
           <SettingSwitch
             label="Show in the application menu"

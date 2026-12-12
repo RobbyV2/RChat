@@ -1,6 +1,6 @@
 // An activation is a number, never a URL or a path. Native confirmation precedes the
 // first read. Pass only complete files to the same preview used by the normal picker.
-import { desktopInfo, inShell, invoke, listen, type Invoke } from './desktop'
+import { desktopInfo, inShell, invoke, listen, observeDesktop, type Invoke } from './desktop'
 
 const MAX = 256 * 1024 * 1024
 const CHUNK = 1024 * 1024
@@ -11,21 +11,16 @@ export const watchConfigFile = (
   call = invoke
 ) => {
   if (!desktopInfo() || !inShell()) return
-  let live = true
   let newest = 0
-  const offer = (id?: unknown) => {
-    if (!live || typeof id !== 'number' || !Number.isSafeInteger(id) || id <= newest) return
-    newest = id
-    available(id)
-  }
-  const off = register('config-file', offer)
-  void off.then(async () => {
-    if (live) offer(await call('config_pending'))
-  }).catch(() => {})
-  return () => {
-    live = false
-    void off.then(stop => stop(), () => {})
-  }
+  return observeDesktop({
+    event: 'config-file',
+    read: () => call('config_pending'),
+    accept: id => {
+      if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= newest) return
+      newest = id
+      available(id)
+    },
+  }, register)
 }
 
 export const dismissConfigFile = (id: number, call = invoke) =>
