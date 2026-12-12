@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'bun:test'
-import { HOPS_MAX, Presence, PRESENCE_MAX, type Entry } from '../p2p/presence'
+import {
+  HOPS_MAX,
+  Presence,
+  PRESENCE_MAX,
+  PRESENCE_TAG,
+  presenceBody,
+  type Entry,
+  type Signed,
+} from '../p2p/presence'
+import { verifyTagged } from '../p2p/keys'
 import type { Message } from '../p2p/frames'
 import { LOCAL } from '../p2p/limits'
 import type { Session } from '../p2p/session'
@@ -105,7 +114,7 @@ const pair = async (older: boolean) => {
     const send = (s: Session) => {
       const out = s.send.bind(s)
       s.send = (x: Message) => {
-        if (x.t === 'gpd') return Promise.resolve()
+        if (x.t === 'gps' || x.t === 'gpd') return Promise.resolve()
         if (x.t === 'grlink' || x.t === 'grlink_ok') {
           const { caps: _c, ...rest } = x
           return out(rest as Message)
@@ -127,7 +136,7 @@ const framesTo = (m: Member, room: string) => {
     const s = link.session as unknown as { send: (x: Message) => Promise<void> }
     const send = s.send.bind(s)
     s.send = (x: Message) => {
-      if (x.t === 'gpd' || x.t === 'gpresence') got.push(x)
+      if (x.t === 'gps' || x.t === 'gpd' || x.t === 'gpresence') got.push(x)
       return send(x)
     }
   }
@@ -139,8 +148,10 @@ describe('presence frames between members', () => {
     const { a, b, room } = await pair(false)
     const fromA = framesTo(a, room)
     gossipOf(a).sendPresence()
-    expect(fromA.map(f => f.t)).toEqual(['gpd'])
-    expect((fromA[0].on as Entry[])[0][0]).toBe(a.node.ik)
+    expect(fromA.map(f => f.t)).toEqual(['gps'])
+    const [ik, age, hops, n, dk, sig] = (fromA[0].on as Signed[])[0]
+    expect([ik, age, hops]).toEqual([a.node.ik, 0, 0])
+    expect(verifyTagged(dk, PRESENCE_TAG, presenceBody(room, ik, n), sig)).toBe(true)
     expect(b.servers.view(room)?.members.every(m => m.online)).toBe(true)
   }, 60_000)
 
@@ -180,6 +191,16 @@ describe('signed presence claims', () => {
     expect(p.online(1200).has('a')).toBe(false)
     expect(p.proven('a', 1200, 1, proof(6))).toBe(true)
     expect(p.online(2100).has('a')).toBe(true)
+  })
+
+  test('a relay cannot revive a pruned proof or pin a distant future clock', () => {
+    const p = new Presence('me', 1000, PRESENCE_MAX)
+    const entry: Signed = ['a', 0, 1, 100, 'device', 'sig']
+    expect(p.takeSigned([entry], 100, () => true)).toBe(true)
+    expect(p.prune(1101)).toBe(true)
+    expect(p.takeSigned([entry], 1102, () => true)).toBe(false)
+    expect(p.takeSigned([['a', 0, 1, 3000, 'device', 'future']], 1102, () => true)).toBe(false)
+    expect(p.takeSigned([['a', 0, 1, 1102, 'device', 'new']], 1102, () => true)).toBe(true)
   })
 
   test('a claim whose proof does not hold is not heard', () => {

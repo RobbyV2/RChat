@@ -186,9 +186,13 @@ export class Presence {
     let fresh = false
     for (const entry of entries) {
       const [ik, age, hops, n, dk, sig] = entry
-      if (hops > HOPS_MAX || age > this.ttl + hops * this.step || !ok(entry)) continue
+      // A relay can lower the reported age. Limit it by the signed time even
+      // after pruning the last proof, and reject clocks too far in the future.
+      const at = Math.min(n, now - age)
+      if (hops > HOPS_MAX || n > now + this.ttl || now - at > this.ttl + hops * this.step) continue
+      if (!this.newer(ik, n) || !ok(entry)) continue
       const before = this.heard.has(ik)
-      if (this.proven(ik, now - age, hops, { n, dk, sig }) && !before) fresh = true
+      if (this.proven(ik, at, hops, { n, dk, sig }) && !before) fresh = true
     }
     return fresh
   }

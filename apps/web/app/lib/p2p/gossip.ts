@@ -192,8 +192,7 @@ export interface GossipDeps {
   limits?: Partial<GossipLimits>
 }
 
-const isRoomId = (x: unknown): x is string =>
-  typeof x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(x)
+const isRoomId = (x: unknown): x is string => typeof x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(x)
 
 const roomIds = (max: number) => arr(guarded(isRoomId, 'a room id'), { max })
 
@@ -762,7 +761,7 @@ export class Gossip {
     const held = this.presenceOf(room)
     const seen = { forged: false }
     const fresh = held.takeSigned(entries, this.deps.clock.now(), ([ik, , , n, dk, sig]) => {
-      if (!members.has(ik) || this.hidden(room, ik) || !held.newer(ik, n)) return false
+      if (!members.has(ik) || this.hidden(room, ik)) return false
       if (this.deps.device && !this.deps.device(room, ik, dk)) return false
       if (verifyTagged(dk, PRESENCE_TAG, presenceBody(room, ik, n), sig)) return true
       seen.forged = true
