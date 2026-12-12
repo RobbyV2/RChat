@@ -30,6 +30,7 @@ import { limitsOf } from '../lib/instance_limits'
 import { LIMITS as P2P_LIMITS } from '../lib/p2p/content'
 import { previewText } from '../lib/invite'
 import {
+  BLOCKED,
   chipText,
   chipTitle,
   type ComposerDraft,
@@ -86,9 +87,8 @@ export const useSendLater = (
   const acct = useAccount()
   // A menu can outlive the field it opened on. Never let it read a new destination's draft.
   const current = useRef<{ scope: object; read: typeof read } | null>(null)
-  const scope = useMemo(() => {
-    return { compose, key, session: acct.lifetime.sessionMark() }
-  }, [acct, compose, key])
+  const session = acct.lifetime.sessionMark()
+  const scope = useMemo(() => ({ compose, key, session }), [compose, key, session])
   useLayoutEffect(() => {
     current.current = { scope, read }
     return () => {
@@ -492,11 +492,16 @@ export function SendLaterDialog({
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const submit = async () => {
     if (at === null || problem || busy) return
+    const currentProblem = pickProblem(at, clock.now())
+    if (currentProblem) {
+      setRefused(currentProblem)
+      return
+    }
     setBusy(true)
     try {
       setRefused(await onPick(at))
     } catch {
-      setRefused('Could not schedule this message. Try again.')
+      setRefused(BLOCKED.failed)
     } finally {
       setBusy(false)
     }

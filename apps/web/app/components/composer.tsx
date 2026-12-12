@@ -16,6 +16,7 @@ import { DmLock } from './e2ee/dm_lock'
 import { DmTimerButton } from './disappearing'
 import { isHosted } from '../lib/place/place'
 import { useCountdown } from '../lib/countdown'
+import { BLOCKED } from '../lib/scheduled'
 import { Dialog, fieldCls } from './ui'
 import { SITE_FILTER_NOTE } from '../lib/home'
 import { useHome } from '../lib/home_store'
@@ -179,8 +180,10 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   const suffix = useActorSuffix(usePlaceActor())
   const [expiryOpen, setExpiryOpen] = useState(false)
   const [pollOpen, setPollOpen] = useState<CreatePollTarget | null>(null)
-  const [laterOpen, setLaterOpen] = useState<{ compose: Compose; key: string } | null>(null)
-  const picking = laterOpen?.compose === compose && laterOpen.key === key && later.enabled && !shut
+  const session = account.lifetime.sessionMark()
+  const [laterOpen, setLaterOpen] = useState<{ compose: Compose; key: string; session: AbortSignal } | null>(null)
+  const picking = laterOpen?.compose === compose && laterOpen.key === key &&
+    laterOpen.session === session && !session.aborted && later.enabled && !shut
   useEffect(() => {
     if (laterOpen && !picking) setLaterOpen(null)
   }, [laterOpen, picking])
@@ -204,7 +207,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   if (shut) return <ComposerGate compose={compose} list={list} />
   if (key === null) return null
   const draft = () =>
-    compose.laterDraft({ pick: () => setLaterOpen({ compose, key }), busy: pollOpen !== null })
+    compose.laterDraft({ pick: () => setLaterOpen({ compose, key, session }), busy: pollOpen !== null })
 
   const hidden = say.hiding && to.hidden !== null
   const insertLink = (href: string) =>
@@ -238,7 +241,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
           onClose={() => setLaterOpen(null)}
           onPick={async at => {
             const now = draft()
-            if (!now || now.place !== key) return 'This conversation has changed.'
+            if (session.aborted || !now || now.place !== key) return BLOCKED.changed
             if (now.blocked) return now.blocked
             const e = await compose.scheduleAt(at)
             if (!e) setLaterOpen(open => open === laterOpen ? null : open)

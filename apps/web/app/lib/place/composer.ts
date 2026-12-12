@@ -59,6 +59,7 @@ import { identityScopeKey } from '../p2p/app/host'
 import { defineFeature } from './feature'
 import { dmLockOf, dmSendOf } from '../slices/e2ee'
 import { built, type Live } from './live'
+import { gateOpen, sendLater } from './send_later'
 import { looksAt } from './looks'
 import { P2pDm, P2pRoom } from './place'
 import { shownOf } from './shown'
@@ -81,7 +82,6 @@ import { pollAtTime, pollSnapshot, forwardedPoll } from '../p2p/polls'
 import { RULES_POLLS } from '../p2p/acl/rules'
 import {
   BLOCKED,
-  laterBlocked,
   type ComposerDraft,
   type ScheduledItem,
   type ScheduledOps,
@@ -420,8 +420,7 @@ export interface GateState {
 
 const OPEN: GateState = { first: null, until: null, then: null }
 
-export const gateOpen = ({ first, then, until }: GateState, now: number) =>
-  !first && !then && (until === null || until <= now)
+export { gateOpen } from './send_later'
 
 // A hosted draft's answer as its bar shows it: nothing to choose on your own message.
 const hostedReplying = (
@@ -907,9 +906,7 @@ const hosted = (account: AccountSession): Composer => {
             s.settings.scheduled_messages ||
               !!(s.scheduled.counts?.waiting || s.scheduled.counts?.failed),
             key,
-            hostedSwitches(s, s.view?.kind === 'channel' ? s.view.server : null).part(
-              'scheduled_messages'
-            ) !== null,
+            draftSwitches(s, key).part('scheduled_messages') !== null,
           ] as const
         },
         ([items, max, fetched, key, enabled]): LaterState => ({
@@ -931,35 +928,46 @@ const hosted = (account: AccountSession): Composer => {
         })
       )
     const getLater = later(false)
-    const scheduleAt = async (at: number): Promise<string | null> => {
-      const off = threadOff()
-      if (off !== null) return off
-      const st = store.getState()
-      const { key, text } = get()
-      if (key === null) return null
-      const links = (t: string) => outgoing(store.getState().linkPrefs, t)
-      const cards = held.get(key)
-      if (cards.length && !getEmbeds().can) return BLOCKED.cards
-      const schedule = async () => {
-        const error = await st.scheduleDraft(key, at, links, cards)
-        if (error === null && cards.length && held.get(key) === cards) held.set(key, [])
-        return error
-      }
-      const go = () =>
-        void schedule().then(e => {
-          if (e) store.getState().showToast(e)
+    const scheduled = sendLater({
+      account,
+      state: get,
+      gate: getGate,
+      later: getLater,
+      files: getFiles,
+      embeds: getEmbeds,
+      oversize: never,
+      reply: key => {
+        const reply = store.getState().replying[key]
+        return reply ? { id: String(reply.message.id), mention: reply.mention } : null
+      },
+      report: error => store.getState().showToast(error),
+      write: async ({ key, text, at, cards, current }) => {
+        const st = store.getState()
+        const links = (t: string) => outgoing(store.getState().linkPrefs, t)
+        const schedule = async () => {
+          const latest = store.getState()
+          if (!current() || get().text !== text || latest.pending[key] !== st.pending[key] ||
+            latest.replying[key] !== st.replying[key] || held.get(key) !== cards)
+            return BLOCKED.changed
+          const error = await latest.scheduleDraft(key, at, links, cards)
+          if (error === null && cards.length && held.get(key) === cards) held.set(key, [])
+          return error
+        }
+        if (!hasInviteCode(text)) return schedule()
+        const report = account.lifetime.inSession((error: string | null) => {
+          if (error) store.getState().showToast(error)
         })
-      if (hasInviteCode(text)) {
         st.askConfirm({
           title: 'Post Invite Code',
           body: INVITE_POST_TEXT,
           confirm: 'Schedule',
-          action: account.lifetime.inSession(go),
+          action: account.lifetime.inSession(() => {
+            void schedule().then(report, () => report(BLOCKED.failed))
+          }),
         })
         return null
-      }
-      return schedule()
-    }
+      },
+    })
     const forwardTo = (initial: boolean) =>
       built(
         () => {
@@ -1143,36 +1151,7 @@ const hosted = (account: AccountSession): Composer => {
         const { key } = get()
         if (key !== null) void store.getState().loadScheduled(key)
       },
-      scheduleAt,
-      laterDraft: ui => {
-        const st = store.getState()
-        const { key, text, max } = get()
-        if (key === null) return null
-        const reply = st.replying[key]
-        return {
-          side: 'hosted',
-          place: key,
-          text,
-          reply: reply ? { id: String(reply.message.id), mention: reply.mention } : null,
-          blocked: laterBlocked({
-            text,
-            rich:
-              activeForward(st.forwardClip) !== null || ui.busy || st.pending[key]?.mode === 'p2p',
-            cards: held.get(key).length > 0,
-            canEmbed: getEmbeds().can,
-            files: !!st.pending[key],
-            tooLong: charCount(text) > max,
-            on: getLater().enabled,
-            cap: limitsOf(st.instance).scheduled_per_account,
-            waiting: st.scheduled.counts?.waiting ?? 0,
-          }),
-          schedule: async at => {
-            const error = await scheduleAt(at)
-            if (error) store.getState().showToast(error)
-          },
-          pick: ui.pick,
-        }
-      },
+      ...scheduled,
       getText: () => get().text,
       setText: text => {
         const { key } = get()
@@ -1688,32 +1667,42 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         })
       )
     const getLater = later(false)
-    const scheduleAt = async (at: number) => {
-      const off = threadOff()
-      if (off !== null) return off
-      const st = useP2p.getState()
-      const { key, text } = get()
-      if (key === null) return null
-      const answer = st.replying?.room === key ? st.replying : undefined
-      const body = outgoing(place.account.store.getState().linkPrefs, text)
-      // The files being attached stay on this device until the message is sent.
-      const cards = cardsHeld.get(key)
-      if (cards.length && !getEmbeds().can) return BLOCKED.cards
-      const att = await app.p2pFiles.stage(key, body)
-      if (att === null) return null
-      const error = await app.p2pScheduled.add(key, {
-        body,
-        reply: answer?.id,
-        quiet: answer?.mention === false,
-        at,
-        draft: text,
-        att,
-        ...(cards.length ? { emb: [...cards] } : {}),
-      })
-      if (!error && cards.length && cardsHeld.get(key) === cards) cardsHeld.set(key, [])
-      if (!error && att.length) app.p2pFiles.clear(key)
-      return error
-    }
+    const scheduled = sendLater({
+      account: place.account,
+      state: get,
+      gate: getGate,
+      later: getLater,
+      files: getFiles,
+      embeds: getEmbeds,
+      oversize: bodyTooLong,
+      reply: key => {
+        const reply = useP2p.getState().replying
+        return reply?.room === key ? { id: reply.id, mention: reply.mention } : null
+      },
+      report: error => app.p2pHost.toast(error),
+      write: async ({ key, at, text, reply, cards, current }) => {
+        const body = outgoing(place.account.store.getState().linkPrefs, text)
+        const files = useP2p.getState().attaching[key]
+        const att = await app.p2pFiles.stage(key, body)
+        if (att === null) return BLOCKED.files
+        if (!current() || !app.isCurrent() || useP2p.getState().attaching[key] !== files)
+          return BLOCKED.changed
+        const error = await app.p2pScheduled.add(key, {
+          body,
+          reply: reply?.id,
+          quiet: reply?.mention === false,
+          at,
+          draft: text,
+          att,
+          ...(cards.length ? { emb: [...cards] } : {}),
+        })
+        if (!error && app.isCurrent()) {
+          if (cards.length && cardsHeld.get(key) === cards) cardsHeld.set(key, [])
+          if (att.length && useP2p.getState().attaching[key] === files) app.p2pFiles.clear(key)
+        }
+        return error
+      },
+    })
     // When each key last said it is typing; the place wants to hear it again only so often.
     const said = new Map<string, number>()
     const typers = (initial: boolean) =>
@@ -2019,38 +2008,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         subscribe: both(useP2p.subscribe, app.owner.store.subscribe),
       },
       fetchLater: () => {},
-      scheduleAt,
-      laterDraft: ui => {
-        const st = useP2p.getState()
-        const { key, text, max } = get()
-        if (key === null) return null
-        const reply = st.replying?.room === key ? st.replying : null
-        return {
-          side: 'device',
-          place: key,
-          text,
-          reply: reply ? { id: reply.id, mention: reply.mention } : null,
-          blocked: laterBlocked({
-            text,
-            rich:
-              activeForward(place.account.store.getState().forwardClip) !== null ||
-              ui.busy ||
-              getFiles().stuck,
-            cards: cardsHeld.get(key).length > 0,
-            canEmbed: getEmbeds().can,
-            files: (st.attaching[key]?.length ?? 0) > 0,
-            tooLong: charCount(text) > max || bodyTooLong(text),
-            on: getLater().enabled,
-            cap: 0,
-            waiting: 0,
-          }),
-          schedule: async at => {
-            const e = await scheduleAt(at)
-            if (e) app.p2pHost.toast(e)
-          },
-          pick: ui.pick,
-        }
-      },
+      ...scheduled,
       getText: () => get().text,
       setText: text => {
         const { key } = get()

@@ -174,18 +174,19 @@ export const scheduledSlice = (d: ScheduledDeps) => {
       const pending = s.pending[key]
       if (!place || pending?.mode === 'p2p') return 'Not available here'
       try {
-        const row = await live(
-          (async () =>
-            api.createScheduled({
-              ...place,
-              content,
-              ...(pending ? await uploaded(pending) : {}),
-              ...(embeds.length ? { embeds: embeds.map(wireEmbed) } : {}),
-              reply_to: reply?.message.id,
-              mention_reply: reply ? reply.mention : undefined,
-              at: Math.ceil(at / 1000),
-            }))()
-        )
+        const session = sessionMark()
+        const media = pending ? await live(uploaded(pending)) : {}
+        if (session !== sessionMark()) return 'This account has changed.'
+        const row = await live(api.createScheduled({
+          ...place,
+          content,
+          ...media,
+          ...(embeds.length ? { embeds: embeds.map(wireEmbed) } : {}),
+          reply_to: reply?.message.id,
+          mention_reply: reply ? reply.mention : undefined,
+          at: Math.ceil(at / 1000),
+        }))
+        if (session !== sessionMark()) return 'This account has changed.'
         patch(h => ({ ...h, items: { ...h.items, [hostedKey(row.id)]: fromHosted(row) } }))
         if (pending && get().pending[key] === pending)
           set(st => {

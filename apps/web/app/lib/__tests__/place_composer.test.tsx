@@ -22,6 +22,7 @@ import { ReplyBar } from '../../components/replies'
 import { useFileDrop } from '../../components/file_drop'
 import { openGifLibrary } from '../gif_library'
 import { memoryRecords } from '../platform/memory_records'
+import { BLOCKED } from '../scheduled'
 import { ComposerGate } from '../../components/composer_gate'
 import { Composer } from '../../components/composer'
 import { ComposerStatus } from '../../components/typing_indicator'
@@ -816,9 +817,49 @@ placeContract(composer, (kind, world) => {
     if (kind === 'p2pDm') expect(html).toContain('placeholder="Message Bob')
   })
 
+  const canSchedule = () => {
+    const main = gated(() => {})
+    const { account, app } = world().ann
+    account.store.setState(s => ({ settings: { ...s.settings, scheduled_messages: true } }))
+    if (app) Object.assign(app.p2pScheduled, { here: () => true })
+    return main
+  }
+
+  test('saved menu actions cannot jump to a replacement destination', async () => {
+    const main = canSchedule()
+    const { account, app } = world().ann
+    const chosen: string[] = []
+    const draft = main.laterDraft({ pick: () => chosen.push('pick'), busy: false })
+    expect(draft?.blocked).toBeNull()
+    if (app) {
+      Object.assign(app.p2pScheduled, { add: async () => { chosen.push('add') } })
+      app.useP2p.setState({ chat: null })
+    } else {
+      account.store.setState({
+        view: { kind: 'dm', dmId: 999 },
+        scheduleDraft: async () => { chosen.push('schedule') },
+        showToast: () => {},
+      } as never)
+    }
+    draft?.pick()
+    await draft?.schedule(9000)
+    expect(chosen).toEqual([])
+  })
+
+  test('closing the switch stops new schedules even through a retained menu', async () => {
+    const main = canSchedule()
+    const { account, app } = world().ann
+    const draft = main.laterDraft({ pick: () => {}, busy: false })
+    expect(draft?.blocked).toBeNull()
+    if (app) Object.assign(app.p2pScheduled, { here: () => false })
+    else account.store.setState(s => ({ settings: { ...s.settings, scheduled_messages: false } }))
+    expect(await main.scheduleAt(9000)).toBe(BLOCKED.off)
+    expect(main.getText()).toBe('see you at noon')
+  })
+
   test('a draft is scheduled where the place keeps its scheduled messages', async () => {
     const calls: unknown[][] = []
-    const main = seat(world(), calls)
+    const main = canSchedule()
     const { ann } = world()
     const key = mainKey()
     if (hosted)
@@ -896,7 +937,7 @@ placeContract(composer, (kind, world) => {
   })
 
   test('scheduling saves just the selected cards and preserves changes made while it waits', async () => {
-    const here = seat(world(), [])
+    const here = canSchedule()
     const { ann } = world()
     const replies: Array<(value: string | null) => void> = []
     const requests: unknown[] = []
@@ -917,6 +958,7 @@ placeContract(composer, (kind, world) => {
     here.setEmbeds(first)
     const wait = here.scheduleAt(9_000)
     here.setEmbeds(next)
+    expect(await here.scheduleAt(9_000)).toBe(BLOCKED.saving)
     await Promise.resolve()
     expect(requests).toEqual([first])
     replies.shift()!(null)
@@ -935,6 +977,33 @@ placeContract(composer, (kind, world) => {
     expect(await saved).toBeNull()
     expect(here.embeds.get().held).toEqual([])
     expect(requests).toEqual([first, next, next])
+  })
+
+  if (!hosted) test('a peer save never clears a newer selection of files', async () => {
+    const here = canSchedule()
+    const app = world().ann.app!
+    const key = mainKey()
+    let clear = 0
+    let saved = 0
+    const replace = () => app.useP2p.setState({ attaching: { [key]: [] } })
+    Object.assign(app.p2pFiles, {
+      stage: async () => [{}],
+      clear: () => { clear++ },
+    })
+    Object.assign(app.p2pScheduled, {
+      add: async () => {
+        saved++
+        replace()
+        return null
+      },
+    })
+    const request = here.scheduleAt(9000)
+    replace()
+    expect(await request).toBe(BLOCKED.changed)
+    expect(saved).toBe(0)
+    expect(await here.scheduleAt(9000)).toBeNull()
+    expect(saved).toBe(1)
+    expect(clear).toBe(0)
   })
 
   test('turning off threads keeps the conversation open and explains the read-only thread', async () => {

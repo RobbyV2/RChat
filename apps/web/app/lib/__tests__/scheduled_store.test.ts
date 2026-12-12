@@ -97,10 +97,11 @@ const rig = () => {
       return { id: 'f00d' }
     },
   }
+  let session = 1
   const acct = {
     api,
     conn: { scoped: (key: string) => `test:${key}` },
-    lifetime: { live: <T>(p: Promise<T>) => p, sessionMark: () => 1 },
+    lifetime: { live: <T>(p: Promise<T>) => p, sessionMark: () => session },
     time: new ManualTime(1_000_000),
   } as unknown as AccountSession
   const slice = scheduledSlice({
@@ -115,6 +116,7 @@ const rig = () => {
   })
   return {
     slice,
+    signOut: () => { session++ },
     calls,
     toasts,
     pages,
@@ -171,6 +173,18 @@ describe('hosted scheduled messages', () => {
     })
     expect(r.get().pending).toEqual({})
     expect(r.get().scheduled.items['h:9'].files).toEqual(['cat.png'])
+  })
+
+  test('signing out during an upload cannot create a schedule with new credentials', async () => {
+    const r = rig()
+    const file = new File(['x'], 'animation.gif', { type: 'image/gif' })
+    r.set({ pending: { c3: { file, spoiler: false, mode: 'server', scope: 'c3' } } })
+    const request = r.slice.actions.scheduleDraft('c3', 2_000_000)
+    r.signOut()
+    expect(await request).not.toBeNull()
+    expect(r.calls.uploaded).toHaveLength(1)
+    expect(r.calls.created).toHaveLength(0)
+    expect(r.get().pending.c3?.file).toBe(file)
   })
 
   test('a file this device would serve is not scheduled', async () => {

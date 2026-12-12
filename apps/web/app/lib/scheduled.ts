@@ -312,11 +312,16 @@ export interface ScheduledOps {
 
 // What Send later says it can't take from a draft right now.
 export const BLOCKED = {
+  changed: 'The draft or conversation changed. Open Send later again.',
+  closed: "You can't send messages here right now.",
+  files: 'Check the attached files and try again.',
+  saving: 'This message is being scheduled.',
+  failed: 'Could not schedule this message. Try again.',
   cards: "You can't send embeds here",
   text: "Send later can't take a forward or a file shared from this device",
   empty: 'Type a message first',
   long: 'Message is too long',
-  off: 'Turned off on this site',
+  off: 'Send later is turned off here',
   full: (n: number) => `You have ${n} waiting`,
 } as const
 
