@@ -7078,6 +7078,7 @@ dependencies = [
 name = "rchat-server-api"
 version = "1.0.0"
 dependencies = [
+ "rchat-perms",
  "serde",
  "serde_json",
 ]

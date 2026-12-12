@@ -358,6 +358,7 @@ impl OpBody {
 /// (`my_perms.bits`). The values never change; a new permission takes the next free bit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[repr(i64)]
 pub enum Perm {
     ManageChannels = 1,
     DeleteMessages = 2,
@@ -369,10 +370,22 @@ pub enum Perm {
     TimeoutMembers = 128,
     ManageWebhooks = 256,
     ManageReports = 512,
+    MoveMembers = 1 << 10,
+    ManageAutomations = 2048,
+    ManageServer = 4096,
+    ManageInvites = 8192,
+    ManageRoles = 16384,
+    AssignRoles = 32768,
+    ManageProfiles = 65536,
+    PinMessages = 1 << 29,
+    BypassSlowmode = 1 << 30,
+    BanMembers = 1 << 33,
+    CreateInvites = 1 << 34,
 }
 
-/// Every bit of `Perm`.
-pub const ALL_PERMS: i64 = 1023;
+/// Server management bits as assigned by the shared role registry. A role
+/// may hold other rights too, including rights everyone starts with.
+pub const ALL_PERMS: i64 = 10_200_678_399;
 
 impl Perm {
     pub fn bit(self) -> i64 {
@@ -383,7 +396,7 @@ impl Perm {
 /// A capability perms.effective@1 may add in a server. Each is a right core checks on its own,
 /// so adding one relaxes that one check and nothing else:
 ///
-/// - `Pin`: pin and unpin without Delete messages, still only where the member may send.
+/// - `Pin`: add Pin messages before channel overrides and the send and timeout checks.
 ///
 /// Nothing here lets anyone see more, send where they can't, delete others' messages,
 /// moderate, ban, manage roles or administer: those rights have no `SafeBit`.

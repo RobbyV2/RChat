@@ -51,3 +51,36 @@ fn even_identical_authors_and_channels_cannot_exchange_drafts() {
     encrypted.set_text("no");
     assert_eq!(encrypted.text(), None);
 }
+
+#[test]
+fn member_role_bits_match_the_host_even_above_32_bits() {
+    use rchat_perms::{masks, registry};
+    use rchat_server_api::{ALL_PERMS, Perm};
+
+    assert_eq!(ALL_PERMS as u64, masks::MGMT);
+    for perm in [
+        Perm::ManageChannels,
+        Perm::DeleteMessages,
+        Perm::Kick,
+        Perm::DeleteServer,
+        Perm::ManageAdmins,
+        Perm::MentionEveryone,
+        Perm::ViewAuditLog,
+        Perm::TimeoutMembers,
+        Perm::ManageWebhooks,
+        Perm::ManageReports,
+        Perm::MoveMembers,
+        Perm::ManageAutomations,
+        Perm::ManageServer,
+        Perm::ManageInvites,
+        Perm::ManageRoles,
+        Perm::AssignRoles,
+        Perm::ManageProfiles,
+        Perm::PinMessages,
+        Perm::BypassSlowmode,
+        Perm::BanMembers,
+        Perm::CreateInvites,
+    ] {
+        assert_eq!(perm.bit() as u64, registry::value(&format!("{perm:?}")));
+    }
+}
