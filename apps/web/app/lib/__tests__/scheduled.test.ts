@@ -9,6 +9,7 @@ import {
   DEFER_MAX_MS,
   fromHosted,
   fromLocalInput,
+  initialPickTime,
   isLate,
   laterBlocked,
   localInput,
@@ -124,6 +125,15 @@ describe('time checks', () => {
   })
 
   const now = 1_000_000_000_000
+  test('rescheduling starts on the original minute when still available', () => {
+    inZone('America/Chicago')
+    const second = Date.UTC(2026, 10, 1, 7, 15)
+    const before = second - 7_200_000
+    expect(initialPickTime(before, second)).toBe(second)
+    expect(initialPickTime(before, second + 1)).toBe(second + 60_000)
+    expect(initialPickTime(before, before - 1)).toBe(initialPickTime(before))
+    expect(initialPickTime(before, before + SCHEDULE_MAX_MS + 1)).toBe(initialPickTime(before))
+  })
   test('scheduling needs a minute ahead and at most a year', () => {
     expect(scheduleProblem(now + 59_999, now)).toBe('Pick a time at least 1 minute ahead')
     expect(scheduleProblem(now + 60_000, now)).toBeNull()

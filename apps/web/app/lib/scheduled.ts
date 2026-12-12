@@ -47,6 +47,16 @@ export const scheduleProblem = (at: number, now: number) =>
 export const pickProblem = (at: number, now: number) =>
   range(at, now, PICK_MIN_MS, 'Pick a time at least 2 minutes ahead')
 
+// Keep the selected instant (including its offset in a repeated hour) when
+// moving a future message. The input can represent whole minutes.
+export const initialPickTime = (now: number, previous?: number) => {
+  if (previous !== undefined) {
+    const minute = Math.ceil(previous / MINUTE) * MINUTE
+    if (pickProblem(minute, now) === null) return minute
+  }
+  return presetTime('hour', new Date(now))
+}
+
 // Calendar days from `now` to `at` in the local zone.
 const dayDiff = (at: number, now: number) => {
   const day = (ms: number) => {

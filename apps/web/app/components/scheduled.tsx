@@ -36,13 +36,13 @@ import {
   chipTitle,
   type ComposerDraft,
   countsFor,
+  initialPickTime,
   isUnsent,
   localInput,
   localTimes,
   NOWHERE,
   PICK_MIN_MS,
   pickProblem,
-  presetTime,
   SCHEDULE_MAX_MS,
   type ScheduledItem,
   type ScheduledLabel,
@@ -325,7 +325,7 @@ function ScheduledRowView({
   showPlace: boolean
   editing: boolean
   onEdit: (key: string | null) => void
-  onPick: (key: string) => void
+  onPick: () => void
 }) {
   const acct = useAccount()
   const [error, setError] = useState<string | null>(null)
@@ -343,10 +343,19 @@ function ScheduledRowView({
     sendNow: async () => setError(await ops.sendNow(item.key)),
     resume: async () => setError(await ops.resume(item.key)),
     reschedule: async at => setError(await ops.reschedule(item.key, at)),
-    pick: () => onPick(item.key),
+    pick: onPick,
     remove: async () => setError(await ops.remove(item.key)),
   }
-  const target: Target = { kind: 'scheduled', now: () => row }
+  const session = acct.lifetime.sessionMark()
+  const current = useRef<ScheduledRow | null>(null)
+  useLayoutEffect(() => {
+    current.current = row
+    return () => { current.current = null }
+  })
+  const target: Target = {
+    kind: 'scheduled',
+    now: () => !session.aborted && current.current?.item.key === item.key ? current.current : null,
+  }
   const press = longPress((x, y) => {
     registerAppActions()
     openActionMenu(x, y, target, {}, acct)
@@ -461,8 +470,19 @@ export function ScheduledList({
   focus?: string
 }) {
   const [editing, setEditing] = useState<string | null>(focus ?? null)
-  const [picking, setPicking] = useState<string | null>(null)
+  const session = useAccount().lifetime.sessionMark()
+  const [picking, setPicking] = useState<{
+    key: string
+    at: number
+    session: AbortSignal
+  } | null>(null)
   const sorted = useMemo(() => sortItems(items), [items])
+  const selected = picking && !session.aborted && picking.session === session && items.find(i =>
+    i.key === picking.key && i.side === ops.side && i.at === picking.at && i.state !== 'sending'
+  )
+  useEffect(() => {
+    if (picking && !selected) setPicking(null)
+  }, [picking, selected])
   if (!sorted.length)
     return (
       <Surface pad="lg" gap="2xs" tone="plain" align="center" data-scheduled-empty>
@@ -484,17 +504,19 @@ export function ScheduledList({
             showPlace={showPlace}
             editing={editing === item.key}
             onEdit={setEditing}
-            onPick={setPicking}
+            onPick={() => setPicking({ key: item.key, at: item.at, session })}
           />
         ))}
       </Stack>
-      {picking && (
+      {selected && (
         <SendLaterDialog
           side={ops.side}
+          previous={selected.at}
           onClose={() => setPicking(null)}
           onPick={async at => {
-            const e = await ops.reschedule(picking, at)
-            if (!e) setPicking(null)
+            if (session.aborted) return BLOCKED.changed
+            const e = await ops.reschedule(selected.key, at)
+            if (!e) setPicking(open => open === picking ? null : open)
             return e
           }}
         />
@@ -506,17 +528,19 @@ export function ScheduledList({
 // The date and time picker of Send later and Reschedule.
 export function SendLaterDialog({
   side,
+  previous,
   onPick,
   onClose,
 }: {
   side: ScheduledSide
+  previous?: number
   onPick: (at: number) => Promise<string | null>
   onClose: () => void
 }) {
   const clock = useClock()
   const [now, setNow] = useState(() => clock.now())
   const [{ value, choice }, select] = useState<{ value: string; choice: number | null }>(() => {
-    const at = presetTime('hour', new Date(now))
+    const at = initialPickTime(now, previous)
     return { value: localInput(at), choice: at }
   })
   const [refused, setRefused] = useState<string | null>(null)
@@ -546,7 +570,7 @@ export function SendLaterDialog({
     }
   }
   return (
-    <Dialog title="Send later" onClose={onClose} layer="confirm">
+    <Dialog title={previous === undefined ? 'Send later' : 'Reschedule'} onClose={onClose} layer="confirm">
       <Stack
         as="form"
         gap="md"
@@ -603,7 +627,7 @@ export function SendLaterDialog({
         <Row gap="sm" justify="end">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="filled" size="md" disabled={!!problem} busy={busy}>
-            Schedule
+            {previous === undefined ? 'Schedule' : 'Reschedule'}
           </Button>
         </Row>
       </Stack>
