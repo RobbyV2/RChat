@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod admission;
+pub mod rtc;
 mod settings;
 
 use std::num::NonZeroU16;
