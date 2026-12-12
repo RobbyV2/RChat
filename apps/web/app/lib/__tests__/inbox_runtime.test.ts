@@ -151,12 +151,27 @@ describe('Account inbox automation', () => {
     expect(queue.get().grants).toHaveLength(0)
   })
 
-  test('a read row or missing original cannot trigger a delivery', async () => {
-    for (const changed of ['read', 'missing', 'replaced', 'edited']) {
+  test('a disappearing notification cannot leave a queued task or a delivery grant', async () => {
+    const { account, clock, sent, queue, mailbox, replace } = hosted()
+    armed(account, 'queue Read')
+    replace({ expiresAtMs: account.time.now() + 60_000 })
+    mailbox.hosted('ping', 1)
+    await clock.pass(1000)
+    expect(queue.get().pending).toEqual([])
+    expect(queue.get().grants).toEqual([])
+    expect(sent).toEqual([])
+  })
+
+  test('read, changed or disappearing originals cannot trigger a delivery', async () => {
+    for (const changed of ['read', 'missing', 'replaced', 'edited', 'timed']) {
       const { account, clock, sent, queue, mailbox, replace } = hosted()
       mailbox.hosted('ping', 1)
       await clock.pass(1000)
       if (changed === 'read') replace({ unread: false })
+      else if (changed === 'timed')
+        account.api.channelMessages = async () => [
+          msg(42, { channel_id: 7, expires_at: 4_000_000_000 }),
+        ]
       else if (changed === 'edited') replace({ edit: 'new-edit' })
       else if (changed === 'replaced') replace({ message: 'another' })
       else account.api.channelMessages = async () => []

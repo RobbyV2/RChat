@@ -115,7 +115,7 @@ export function hostedOrigin(acct: AccountSession, entry: InboxEntry): InboxOrig
         !m.follow &&
         !m.unreadable &&
         m.kind === 'user' &&
-        (m.expires_at === null || m.expires_at * 1000 > acct.time.now()) &&
+        m.expires_at == null &&
         m.author.username === (entry.kind === 'reaction' ? owner.identity : item.actor.username) &&
         m.thread_root_id === root &&
         (view.kind === 'dm' ? m.dm_id === view.dmId : m.channel_id === view.channelId)

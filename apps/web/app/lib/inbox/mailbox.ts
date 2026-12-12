@@ -187,7 +187,7 @@ export function classify(
         manual: !!mark?.folder,
         reason,
         applied,
-        effects: quarantined || folder === 'spam' ? [] : effects,
+        effects: quarantined || folder === 'spam' || entry.expiresAtMs !== undefined ? [] : effects,
       }
     })
     .reverse()
