@@ -184,6 +184,20 @@ export function createQueue(time: Time, io: QueueIO) {
   const canGrant = (job: Job) => repeatable(job) &&
     (snapshot.grants.length < LIMITS.grants || !!findGrant(job))
 
+  // The review button and the final admission decision use the same monotonic deadlines.
+  // A local task has no effect outside this queue and needs no delivery slot.
+  const retryAt = (job: Job, automatic = false) => {
+    if (job.action.kind === 'queue') return null
+    const target = destination(job)
+    const now = time.elapsed()
+    let until = recent.length >= LIMITS.minute ? recent[0].at + 60_000 : 0
+    for (const attempt of recent) {
+      if (attempt.destination === target)
+        until = Math.max(until, attempt.at + (automatic ? 60_000 : 5000))
+    }
+    return until > now ? until : null
+  }
+
   async function run(job: Job, approval: Approval, granted?: Grant) {
     if (active || !snapshot.pending.includes(job) || job.action.kind === 'queue') return
     if (!valid(job)) return note(job, 'expired')
@@ -192,20 +206,18 @@ export function createQueue(time: Time, io: QueueIO) {
     const origin = url ? io.origin(url) : null
     if (job.action.kind === 'webhook' ? !origin : !!url) return
     if (granted && (granted.origin !== origin || findGrant(job) !== granted)) return
+    // Never replay a storm later. Keep deliberate reviews pending for a fresh click.
+    if (retryAt(job, !!granted) !== null) {
+      if (granted) note(job, 'limited')
+      return
+    }
     // An explicit review replaces a previous permission for the same rule and destination.
     // In particular, a one-off webhook must not leave a different secret URL armed.
     const previous = granted ? undefined : findGrant(job)
     if (previous) revoke(previous.job.id)
     const at = time.elapsed()
     while (recent.length && at - recent[0].at >= 60_000) recent.shift()
-    const target = destination(job)
-    // Never defer a storm to be replayed later. Count failed attempts too.
-    if (recent.length >= LIMITS.minute ||
-        recent.some(r => r.destination === target && at - r.at < (granted ? 60_000 : 5_000))) {
-      note(job, 'limited')
-      return
-    }
-    recent.push({ at, destination: target })
+    recent.push({ at, destination: destination(job) })
     const controller = new AbortController()
     const { signal } = controller
     const current = { controller, grant: granted?.job.id }
@@ -287,6 +299,7 @@ export function createQueue(time: Time, io: QueueIO) {
     valid,
     remaining,
     canGrant,
+    retryAt: (job: Job) => retryAt(job),
     offer,
     missed,
     expire,

@@ -84,7 +84,11 @@ function ActionReview({ job, jump }: { job: Job; jump(): void }) {
   const kind = job.action.kind
   const active = running === job.id
   const canRepeat = queue.canGrant(job)
+  const retryAt = queue.retryAt(job)
+  const now = useElapsed(retryAt, true)
+  const seconds = retryAt === null ? 0 : Math.max(1, Math.ceil((retryAt - now) / 1000))
   const approve = () => {
+    if (queue.retryAt(job) !== null) return
     const url = kind === 'webhook' ? Secret.from(hook.current?.value) : null
     if (kind === 'webhook' && (!url || !origin || queue.hookOrigin(url) !== origin)) return
     if (hook.current) hook.current.value = ''
@@ -134,7 +138,7 @@ function ActionReview({ job, jump }: { job: Job; jump(): void }) {
       {canRepeat && (
         <CheckRow checked={repeat} onChange={setRepeat} disabled={active}
           label="Allow the next five matches for 30 minutes"
-          line="Only this action, rule, sender, conversation and notification type on this device. You can revoke permission here." />
+          line="Only this action, rule, sender, conversation and notification type on this device. At most once per minute. You can revoke permission here." />
       )}
       {gone && <p role="alert" className="text-sm text-error">This notification is no longer available for review.</p>}
       <Row gap="xs" wrap>
@@ -146,8 +150,8 @@ function ActionReview({ job, jump }: { job: Job; jump(): void }) {
         }}>Open</Button>
         <Button place="ml-auto" onClick={() => queue.dismiss(job.id)}>{active ? 'Stop' : 'Dismiss'}</Button>
         <Button variant="filled" busy={active} icon={icons[kind]} onClick={approve}
-          disabled={running !== null || opening || (kind === 'webhook' && !origin)}>
-          {button[kind]}
+          disabled={running !== null || seconds > 0 || opening || (kind === 'webhook' && !origin)}>
+          {button[kind]}{!active && seconds > 0 && " (" + seconds + "s)"}
         </Button>
       </Row>
     </Surface>

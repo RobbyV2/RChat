@@ -107,6 +107,43 @@ describe('Review queue', () => {
     expect(q.get().pending.map(j => j.key)).toEqual(['later'])
   })
 
+  test('a manual review waits for a fresh click without consuming a permission', async () => {
+    const { q, clock, sent } = fixture()
+    q.offer(offer('first'))
+    q.offer(offer('second'))
+    await q.approve(1, { repeat: true })
+    const review = q.get().pending[0]
+    expect(q.retryAt(review)).toBe(clock.elapsed() + 5000)
+    await q.approve(review.id, { repeat: false })
+    expect(q.get().grants).toHaveLength(1)
+    clock.advance(5000)
+    expect(q.retryAt(review)).toBeNull()
+    expect(q.get().pending).toEqual([review])
+    expect(sent).toEqual(['first'])
+    await q.approve(review.id, { repeat: false })
+    expect(q.get().grants).toHaveLength(0)
+    expect(sent).toEqual(['first', 'second'])
+  })
+
+  test('the global limit also applies across places and leaves local tasks available', async () => {
+    const { q, clock, sent } = fixture()
+    for (let i = 0; i < LIMITS.minute; i++) {
+      q.offer(offer(String(i), { conversation: 'd' + i }))
+      await q.approve(i + 1, { repeat: false })
+    }
+    q.offer(offer('another', { conversation: 'different' }))
+    q.offer(offer('local', { action: { kind: 'queue', value: 'Review' } }))
+    const [post, local] = q.get().pending
+    expect(q.retryAt(local)).toBeNull()
+    expect(q.retryAt(post)).toBe(clock.elapsed() + 60_000)
+    await q.approve(local.id, { repeat: false })
+    await q.approve(post.id, { repeat: false })
+    expect(q.get().pending).toEqual([post])
+    expect(sent).toHaveLength(LIMITS.minute)
+    clock.advance(60_000)
+    expect(q.retryAt(post)).toBeNull()
+  })
+
   test('a repeating grant expires and automatic replies cannot form a rapid loop', async () => {
     const { q, clock, sent } = fixture()
     q.offer(offer())

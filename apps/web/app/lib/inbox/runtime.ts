@@ -324,6 +324,7 @@ export function createMailbox(account: AccountSession) {
       subscribe: queue.subscribe,
       approve: queue.approve,
       canGrant: queue.canGrant,
+      retryAt: queue.retryAt,
       remaining: queue.remaining,
       dismiss: queue.dismiss,
       revoke: queue.revoke,
