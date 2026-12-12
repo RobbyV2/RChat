@@ -56,6 +56,7 @@ interface Node {
   sessions: Map<string, FakeSession>
   // Members this node may not show in a channel (lost view).
   hidden: Set<string>
+  admission?: () => Promise<boolean>
   consent: ((hosts: string[]) => Promise<string | null>) | null
   // What this node says about its own mic and sound.
   audio: { muted: boolean; deafened: boolean }
@@ -143,7 +144,8 @@ class Net {
       device: (_room, x, dk) => this.nodes.some(n => n.ik === x && n.dk === dk),
       signer: () => ({ dk: node.dk, sk: node.dkKey.sk }),
       audio: () => node.audio,
-      allowed: (_room, _ch, x) => !node.hidden.has(x),
+      allowed: (_room, _ch, x) =>
+        x === node.ik && node.admission ? node.admission() : !node.hidden.has(x),
       userLimit: (_room, ch) => (ch === CH ? this.userLimit : 0),
       bypassLimit: (_room, _ch, x) => this.movers.has(x),
       onFull: () => this.crowded.push(node.ik),
@@ -817,6 +819,50 @@ describe('voice participant sets', () => {
     expect(names(net, quiet.media.users)).toEqual(['B', 'Q'])
   })
 
+  test('a late relay plan cannot undo leaving or replace a newer join', async () => {
+    for (const again of [true, false]) {
+      const net = new Net()
+      const a = net.add('A')
+      let release: (() => void) | undefined
+      let ended = false
+      const first = a.voice.join(ROOM, CH, {
+        muted: false,
+        leaveOthers: () => { ended = true },
+        plan: () => new Promise(resolve => { release = () => resolve(plan) }),
+      })
+      await until(() => release !== undefined)
+      if (again) await a.voice.join(ROOM, CH2, { plan, muted: false })
+      else a.voice.leave()
+      release!()
+      await first
+      expect(ended).toBe(false)
+      expect(a.voice.current()).toEqual(again ? { room: ROOM, ch: CH2 } : null)
+      expect(a.media.joined).toBe(again)
+    }
+  })
+
+  test('permission revoked during capture never announces a seat or hands out keys', async () => {
+    const net = new Net()
+    const a = net.add('A')
+    const b = net.add('B')
+    a.sfu = b.sfu = 'media.example.org'
+    let release!: () => void
+    a.media.hold = new Promise(resolve => { release = resolve })
+    const joining = a.voice.join(ROOM, CH, { plan, muted: false })
+    await until(() => a.voice.current() !== null)
+    net.connect(a, b)
+    await b.voice.join(ROOM, CH, { plan, muted: false })
+    await net.flush()
+    a.hidden.add(a.ik)
+    release()
+    expect(await joining.catch((e: Error) => e.message)).toBe(NO_VOICE)
+    await net.flush()
+    const sent = a.sessions.get(b.dk)!.sent
+    expect(sent.some(m => m.t === 'gvoice' || m.t === 'gvkey')).toBe(false)
+    expect(a.voice.current()).toBeNull()
+    expect(a.media.joined).toBe(false)
+  })
+
   test('a join that may not go ahead ends nothing else', async () => {
     const net = new Net()
     const a = net.add('A')
@@ -1361,6 +1407,47 @@ test('a voice channel joins only after its identity acquires the call and releas
   expect(guard.current()).toBeNull()
 })
 
+test('losing the call while access is pending cannot start capture or end another call', async () => {
+  const guard = new CallGuard()
+  const account = testAccount('test')
+  const a = new Net().add('A')
+  let release: (() => void) | undefined
+  let ended = false
+  a.voice.claim = async (_room, leave, valid) => {
+    const claim = await guard.request(callSource(account, 'p2p-voice', a.ik), leave, valid)
+    a.admission = () => new Promise(resolve => { release = () => resolve(true) })
+    return claim
+  }
+  const first = a.voice.join(ROOM, CH, { plan, muted: false, leaveOthers: () => { ended = true } })
+  await until(() => release !== undefined)
+  guard.end(account)
+  const next = await guard.request(callSource(account, 'dm'), () => {})
+  release!()
+  await first
+  expect(a.media.joined).toBe(false)
+  expect(ended).toBe(false)
+  expect(guard.current()).toBe(next)
+  next?.release()
+})
+
+test('the same identity can confirm a move and the prior claim releases only its own seat', async () => {
+  const guard = new CallGuard()
+  const account = testAccount('test')
+  const a = new Net().add('A')
+  a.voice.claim = (_room, leave, valid) =>
+    guard.request(callSource(account, 'p2p-voice', a.ik), leave, valid)
+  await a.voice.join(ROOM, CH, { plan, muted: false })
+  const next = a.voice.join(ROOM, CH2, { plan, muted: false })
+  await until(() => account.store.getState().confirm !== null)
+  account.store.getState().confirm!.action('')
+  await next
+  expect(a.voice.current()).toEqual({ room: ROOM, ch: CH2 })
+  expect(guard.current()?.current()).toBe(true)
+  guard.end(account)
+  expect(a.voice.current()).toBeNull()
+  expect(a.media.joined).toBe(false)
+})
+
 describe('what participants say they show', () => {
   // A frame about `who` with what it says it shows, signed by its device.
   const withVideo = (
@@ -1724,6 +1811,21 @@ describe('P2P voice through the media server', () => {
     b.voice.sfuJoined(b.voice.sfuRid()!, null)
     await net.flush()
     expect(a.voice.sfuUser('42')).toBeNull()
+  })
+
+  test('disabling the site relay withdraws its signed id and keeps mesh audio', async () => {
+    const { net, nodes: [a, b] } = await call(['A', 'B'])
+    a.voice.sfuJoined(a.voice.sfuRid()!, 42)
+    await net.flush()
+    expect(b.voice.sfuUser('42')).toBe(a.ik)
+    a.sfu = null
+    a.voice.refreshMedia()
+    expect(a.voice.sfuKeys()).toBeNull()
+    expect(a.voice.sfuRid()).toBeNull()
+    expect(a.media.users).toContain(b.ik)
+    await net.flush()
+    expect(b.voice.sfuUser('42')).toBeNull()
+    expect(b.voice.sfuPeer(a.ik)).toBe(false)
   })
 
   test('a fresh session on the same device gets the current key again', async () => {

@@ -578,6 +578,11 @@ export class RtcManager {
     return [...this.peers.keys()].every(u => server.tracks.has(u)) ? 'sfu' : 'hybrid'
   }
 
+  // A site change can remove the media server without changing the roster.
+  refreshTransport() {
+    if (this.target) this.route()
+  }
+
   // Moves the call to or from the media server when the number of people crossed its threshold,
   // at most once per hold-down.
   private route() {

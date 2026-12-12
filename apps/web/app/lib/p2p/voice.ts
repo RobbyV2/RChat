@@ -660,6 +660,7 @@ export class Voice implements Signaler {
   // A participant left out because their relay wasn't allowed.
   denied: (ik: string) => void = () => {}
   private mine: Mine | null = null
+  private joining = 0
   // We said goodbye (the page may be going away) and haven't been used since.
   private away = false
   private n = 0
@@ -738,6 +739,9 @@ export class Voice implements Signaler {
     const m = this.mine
     if (m && (room === undefined || m.room === room)) {
       this.media?.setMediaChoices(this.mediaChoices(m.room, m.ch))
+      // A call only advertises the instance it joined with. Removing that
+      // capability retires its keys, even in an otherwise quiet channel.
+      if (m.sfu && m.sfu.host !== this.deps.sfu?.()) this.withdraw(m, m.sfu)
     }
   }
 
@@ -769,9 +773,10 @@ export class Voice implements Signaler {
     if (ik) this.deps.clock.set(() => this.confirm(s, ik), this.limits.confirmMs)
     if (ik && this.lost.has(ik) && this.isVoiceDevice(s)) this.clearLost(ik)
     const m = this.mine
-    if (!m || !ik || !this.deps.member(m.room, ik)) return
+    if (!m || m.timer === null || !ik || !this.deps.member(m.room, ik)) return
     void (async () => {
       if (!(await this.deps.allowed(m.room, m.ch, ik)) || this.mine !== m) return
+      if (s.state !== 'ready' || !this.deps.member(m.room, ik)) return
       this.sendTo(s, this.own(m))
       this.tell(s, m.room, m.ch, ik)
       this.refuseOn(s, m, ik)
@@ -1051,33 +1056,53 @@ export class Voice implements Signaler {
     }
   ) {
     const media = this.media
+    const acquire = this.claim
+    const me = this.deps.me()
+    const attempt = ++this.joining
+    const current = () =>
+      attempt === this.joining && this.media === media && this.claim === acquire && this.deps.me() === me
     if (!media || !this.deps.isVoice(room, ch)) throw new Error(NO_VOICE)
-    if (!(await this.deps.allowed(room, ch, this.deps.me()))) throw new Error(NO_VOICE)
+    const admission = async () => {
+      const allowed = await this.deps.allowed(room, ch, me)
+      if (!current()) return false
+      if (!allowed || !this.deps.isVoice(room, ch)) throw new Error(NO_VOICE)
+      if (this.full(room, ch)) throw voiceChannelFull()
+      return true
+    }
+    if (!(await admission())) return
     if (this.mine?.room === room && this.mine.ch === ch) return
-    if (this.full(room, ch)) throw voiceChannelFull()
     const plan = typeof o.plan === 'function' ? await o.plan() : o.plan
-    if (this.full(room, ch)) throw voiceChannelFull()
-    const claim = this.claim
-      ? await this.claim(
+    if (!current()) return
+    if (typeof o.plan === 'function' && !(await admission())) return
+    // A confirmed switch can release our own previous seat while this request is
+    // waiting. Its leave callback only owns that seat, never the replacement.
+    let owned: Mine | null = null
+    const claim = acquire
+      ? await acquire(
           room,
-          () => this.leave(),
-          () => this.media === media && !this.full(room, ch)
+          () => { if (owned && this.mine === owned) this.endCurrent() },
+          () => current() && this.deps.isVoice(room, ch) && !this.full(room, ch)
         )
       : null
-    if (this.claim && !claim?.current()) {
-      if (this.full(room, ch)) throw voiceChannelFull()
+    const valid = () => current() && (!acquire || claim?.current() === true)
+    if (!valid()) {
+      claim?.release()
+      if (current() && this.full(room, ch)) throw voiceChannelFull()
       return
     }
+    let muted: boolean
     try {
-      if (!(await this.deps.allowed(room, ch, this.deps.me()))) throw new Error(NO_VOICE)
-      if (this.full(room, ch)) throw voiceChannelFull()
+      if (!(await admission()) || !valid()) {
+        claim?.release()
+        return
+      }
+      o.leaveOthers?.()
+      muted = typeof o.muted === 'function' ? o.muted() : o.muted
     } catch (e) {
       claim?.release()
       throw e
     }
-    o.leaveOthers?.()
-    const muted = typeof o.muted === 'function' ? o.muted() : o.muted
-    this.leave()
+    this.endCurrent()
     this.away = false
     const incumbents = this.present(room, ch)
     // A later join sorts after every occupant it already saw, also across clock skew.
@@ -1117,26 +1142,24 @@ export class Voice implements Signaler {
           }
         : null,
     }
+    owned = m
     this.mine = m
     this.refreshMedia(room)
     this.changed()
     try {
-      await media.join(this.deps.me(), { p2pRoom: room, ch }, muted)
+      await media.join(me, { p2pRoom: room, ch }, muted)
+      if (this.mine !== m) return
+      // Microphone permission can stay pending through an access change.
+      const allowed = await this.deps.allowed(room, ch, me)
+      if (this.mine !== m) return
+      if (claim && !claim.current()) return this.endCurrent()
+      if (!allowed || !this.deps.isVoice(room, ch)) throw new Error(NO_VOICE)
     } catch (e) {
-      if (this.mine === m) {
-        m.claim?.release()
-        m.sfu?.keys.dispose()
-        this.mine = null
-        this.synced.clear()
-        this.changed()
-      }
+      if (this.mine === m) this.endCurrent()
       throw e
     }
-    if (this.mine === m) this.resync()
-    if (m.crowded) {
-      if (!this.mine) media.leave()
-      throw voiceChannelFull()
-    }
+    this.resync(m)
+    if (m.crowded) throw voiceChannelFull()
     if (this.mine !== m) return
     this.tellAll(m)
     this.arm(m)
@@ -1153,13 +1176,20 @@ export class Voice implements Signaler {
   }
 
   leave() {
+    this.joining += 1
+    this.endCurrent()
+  }
+
+  private endCurrent() {
     const m = this.mine
     if (!m) return
-    m.claim?.release()
     this.mine = null
-    if (m.timer !== null) this.deps.clock.clear(m.timer)
+    m.claim?.release()
+    if (m.timer !== null) {
+      this.deps.clock.clear(m.timer)
+      this.broadcast(this.own(m, false))
+    }
     if (m.audioTimer !== null) this.deps.clock.clear(m.audioTimer)
-    this.broadcast(this.own(m, false))
     m.sfu?.keys.dispose()
     this.ok.clear()
     this.no.clear()
@@ -1176,7 +1206,7 @@ export class Voice implements Signaler {
   // in, refreshes included, so a slow navigation or reload never brings us back as a ghost.
   goodbye() {
     const m = this.mine
-    if (!m || this.away) return
+    if (!m || m.timer === null || this.away) return
     this.broadcast(this.own(m, false))
     this.away = true
   }
@@ -1195,6 +1225,7 @@ export class Voice implements Signaler {
     m.video = camera || screen
     m.camera = camera
     m.screen = screen
+    if (m.timer === null) return
     this.tellAll(m)
     this.deps.onChange(m.room)
   }
@@ -1372,10 +1403,10 @@ export class Voice implements Signaler {
 
   // Media with every participant we have a session with (or had media with), once their relays
   // are allowed.
-  private resync() {
+  private resync(initial?: Mine) {
     const m = this.mine
     const media = this.media
-    if (!m || !media) return
+    if (!m || !media || (m.timer === null && m !== initial)) return
     const me = this.deps.me()
     const now = this.deps.clock.now()
     m.seated = this.seats(m)
@@ -1479,6 +1510,14 @@ export class Voice implements Signaler {
     return best?.[0] ?? b64u(randomBytes(32))
   }
 
+  private withdraw(m: Mine, s: SfuCall) {
+    if (this.mine !== m || m.sfu !== s) return
+    m.sfu = null
+    s.keys.dispose()
+    this.resync()
+    if (m.timer !== null && this.mine === m) this.tellAll(m)
+  }
+
   private rotateKeys(m: Mine, s: SfuCall) {
     if (s.rotating) {
       s.again = true
@@ -1488,18 +1527,14 @@ export class Voice implements Signaler {
     s.keys.rotate().then(
       () => {
         s.rotating = false
-        if (this.mine !== m) return
+        if (this.mine !== m || m.sfu !== s) return
         if (!s.again) return this.sendKeys(m, s)
         s.again = false
         this.rotateKeys(m, s)
       },
       () => {
         // Never give a newcomer the secret that a former device still holds.
-        if (this.mine !== m || m.sfu !== s) return
-        m.sfu = null
-        s.keys.dispose()
-        this.resync()
-        if (m.timer !== null && this.mine === m) this.tellAll(m)
+        this.withdraw(m, s)
       }
     )
   }
@@ -1578,8 +1613,8 @@ export class Voice implements Signaler {
     this.asking.add(ik)
     void this.consent(hosts, ik).then(
       denied => {
-        this.asking.delete(ik)
         if (this.mine !== m) return
+        this.asking.delete(ik)
         if (denied === null) this.ok.set(ik, key)
         else {
           this.no.set(ik, key)
@@ -1589,7 +1624,7 @@ export class Voice implements Signaler {
         }
         this.resync()
       },
-      () => this.asking.delete(ik)
+      () => { if (this.mine === m) this.asking.delete(ik) }
     )
   }
 
@@ -1684,7 +1719,7 @@ export class Voice implements Signaler {
     ) {
       this.told.set(tk, now)
       const m = this.mine
-      if (m && m.room === room && m.ch === ch) this.sendTo(s, this.own(m))
+      if (m && m.timer !== null && m.room === room && m.ch === ch) this.sendTo(s, this.own(m))
       this.tell(s, room, ch, ik)
     }
     this.deps.onChange(room)

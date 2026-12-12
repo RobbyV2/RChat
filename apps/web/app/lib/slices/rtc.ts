@@ -527,6 +527,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   // roles or your membership): the mic, camera and share follow it.
   const followVoiceRights = (s: RChatState, prev: RChatState) => {
     const v = s.voice
+    if (s.settings.sfu !== prev.settings.sfu || s.instance?.sfu !== prev.instance?.sfu)
+      rtc.refreshTransport()
     if (
       s.settings !== prev.settings ||
       v !== prev.voice ||

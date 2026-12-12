@@ -709,7 +709,10 @@ export function createAccountPart(
             void followSite(s)
           if (
             now.settings.video !== was.settings.video ||
-            now.settings.screen_share !== was.settings.screen_share
+            now.settings.screen_share !== was.settings.screen_share ||
+            now.settings.sfu !== was.settings.sfu ||
+            now.instance?.sfu !== was.instance?.sfu ||
+            now.instance?.host !== was.instance?.host
           )
             parts.calls.refreshMedia()
           if (now.me?.appear_offline !== was.me?.appear_offline) state.servers?.statusChanged()

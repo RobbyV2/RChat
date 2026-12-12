@@ -1611,7 +1611,7 @@ describe('the media server', () => {
     link.events.track('bob', new FakeTrack('audio') as unknown as MediaStreamTrack, 'audio')
     await settle()
     offered = false
-    alice.sync(['alice', 'bob', 'carol'])
+    alice.refreshTransport()
     expect(link.left).toBe(true)
     expect((link.mic as unknown as FakeTrack).stopped).toBe(true)
     await settle()
