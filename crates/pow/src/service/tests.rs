@@ -423,3 +423,22 @@ fn viewing_bursts_deplete_even_on_unmetered_sockets() {
     assert!(socket.viewing(ms + 500));
     assert!(!socket.viewing(ms + 250));
 }
+
+#[test]
+fn an_anonymous_gateway_pays_the_write_cost() {
+    let mut t = service();
+    let req = guest(A);
+    assert!(matches!(
+        t.gate(&req, None, Action::Write, 0, T),
+        Ok(Decision::NotNeeded)
+    ));
+    assert_eq!(
+        t.gate(&req, None, Action::GatewayWrite, 0, T).err(),
+        Some(Error::Required(Purpose::General, None))
+    );
+    let issued = issue(&mut t, &req, T);
+    let upload = t
+        .gate(&req, Some(&issued.token), Action::GatewayWrite, 0, T)
+        .unwrap();
+    assert_eq!(paid(upload).status().remaining, 8);
+}

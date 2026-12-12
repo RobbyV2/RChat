@@ -452,3 +452,82 @@ fn traffic_uses_both_adjacent_minutes_and_held_allowance_is_shared() {
     assert_eq!(send(1, 70, MINUTE + 12, MINUTE + 100), Uplink::Later);
     assert_eq!(send(1, 70, MINUTE + 12, MINUTE + 160), Uplink::Accepted);
 }
+
+#[test]
+fn only_a_committed_copy_from_the_paired_node_updates_downlink_routes() {
+    use rchat_mesh::gateway::{Directory, Gateway, Ingress, Record, Refused as BatchError};
+
+    let (app, server) = exchange();
+    let mut roster = Roster::new(scope(), route());
+    let pairing = roster.pair(1, 10, server, |_, _, _| Some(true)).unwrap();
+    let wrapped = roster.refresh(10, DAY, 0, |_, _, _| Some(true)).unwrap();
+    let root = wrapped[0].open(&app, &scope(), &pairing).unwrap();
+    let reader = root.reader(route(), &scope(), &pairing, DAY).unwrap();
+    let make = |n| packet(&reader, Some(&app), n, MINUTE, message("hello"));
+    let mut instance = Instance::new(&roster, Limits::default());
+    let index = Index::hosted(&roster);
+    let mut routes = Directory::default();
+    routes.bind(10, 42);
+    let now = EPOCH_UNIX + u64::from(MINUTE) * 60;
+    let gateways = [Gateway([1; 16]), Gateway([2; 16]), Gateway([3; 16])];
+    let [a, b, c] = gateways;
+    let first = make(1);
+    let record = Record {
+        node: 42,
+        received_at: now,
+        frame: &first,
+    };
+    assert!(matches!(
+        Ingress::default().admit(a, &[record], now),
+        Err(BatchError::Disabled)
+    ));
+    let mut ingress = Ingress::enabled(8).unwrap();
+    assert!(matches!(
+        ingress.admit(a, &[record; 17], now),
+        Err(BatchError::Size)
+    ));
+    assert!(matches!(
+        ingress.admit(a, &[record; 9], now),
+        Err(BatchError::Limited)
+    ));
+    let failed = ingress.admit(a, &[record], now).unwrap().deliver(
+        &mut instance,
+        &index,
+        &mut routes,
+        |_| Err(WriteError::Retry),
+    );
+    assert_eq!(failed, [Uplink::Later]);
+    assert!(routes.targets(10, now, 6, |_| true).is_empty());
+    for (gateway, node, n, delay, expected) in [
+        (a, 42, 1, 0, Uplink::Accepted),
+        (b, 42, 1, 1, Uplink::Duplicate),
+        (c, 43, 2, 2, Uplink::Accepted),
+        (b, 42, 3, 3, Uplink::Accepted),
+        (a, 42, 4, 4, Uplink::Accepted),
+        (c, 42, 5, 5, Uplink::Accepted),
+    ] {
+        let frame = make(n);
+        let row = Record {
+            node,
+            received_at: u64::MAX,
+            frame: &frame,
+        };
+        let results = ingress
+            .admit(gateway, &[row], now + delay)
+            .unwrap()
+            .deliver(&mut instance, &index, &mut routes, |_| Ok(()));
+        assert_eq!(results, [expected]);
+        if delay <= 2 {
+            assert!(routes.targets(10, now + delay, 6, |_| true) == vec![a]);
+        }
+    }
+    assert!(routes.targets(10, now + 5, 6, |_| true) == vec![c, a]);
+    assert!(routes.targets(10, now + 5, 6, |gateway| gateway != c) == vec![a]);
+    assert!(
+        routes
+            .targets(10, now + 5 + 6 * 3600, 6, |_| true)
+            .is_empty()
+    );
+    routes.revoke(10);
+    assert!(routes.targets(10, now + 6, 6, |_| true).is_empty());
+}

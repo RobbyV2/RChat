@@ -6,6 +6,8 @@ use super::{Cost, Error, Id, Issued, Purpose, Request, Session, Token, Trust, id
 pub enum Action<'a> {
     Read,
     Write,
+    /// A gateway can upload authenticated frames without an account.
+    GatewayWrite,
     Create,
     Search,
     Upload,
@@ -101,7 +103,7 @@ impl Rates {
             Action::Write | Action::Create | Action::Upload if !account => return None,
             Action::Media if account => return None,
             Action::Read => self.read,
-            Action::Write => self.write,
+            Action::Write | Action::GatewayWrite => self.write,
             Action::Create => self.create,
             Action::Search => self.search,
             Action::Upload => self.upload,

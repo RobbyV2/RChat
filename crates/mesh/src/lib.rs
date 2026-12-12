@@ -9,6 +9,7 @@ pub mod budget;
 mod codec;
 pub mod forward;
 pub mod frame;
+pub mod gateway;
 pub mod generation;
 pub mod ids;
 pub mod instance;
