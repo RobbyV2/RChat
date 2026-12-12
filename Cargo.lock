@@ -7012,6 +7012,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-stores"
+version = "0.1.0"
+dependencies = [
+ "rchat-crypto",
+ "rchat-placement",
+ "zeroize",
+]
+
+[[package]]
 name = "rchat-wasm"
 version = "0.4.0"
 dependencies = [

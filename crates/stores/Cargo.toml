@@ -1,0 +1,11 @@
+[package]
+name = "rchat-stores"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+rchat-placement = { path = "../placement" }
+rchat-crypto = { path = "../crypto" }
+zeroize = "1.8"
