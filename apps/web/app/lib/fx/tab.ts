@@ -1,0 +1,209 @@
+import { client } from '../client/client'
+import type { AccountSession } from '../client/session'
+import type { Cancel } from '../clock'
+import { reducedMotionNow, watchReducedMotion } from '../motion/use_motion'
+import type { Live } from '../place/live'
+import type { Place } from '../place/place'
+import type { DeviceStore } from '../platform/device_store'
+import type { Power } from '../platform/power'
+import { time } from '../platform/time'
+import { webDeviceStore } from '../platform/web_device_store'
+import { webPower } from '../platform/web_power'
+import { sessionStore } from '../settings'
+import { placeEffects, type FxPolicy } from './access'
+import { openFxAccount, type FxAccount } from './account'
+import { createClock } from './clock'
+import { fxKindOn, hemisphereFor, seasonsOff } from './prefs'
+import { FxRuntime, type FxHandle, type FxSurface, type FxSwitch } from './runtime'
+import type { Today } from './program'
+
+export interface FxOwner {
+  readonly account: AccountSession
+  readonly policy: Live<FxPolicy>
+}
+
+export interface FxPlatform {
+  power: Power
+  device: DeviceStore
+}
+
+const visible = () => document.visibilityState === 'visible'
+const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+// Constructed by the tab owner. No timers, canvas probes or browser listeners at import.
+export function createFxTab(platform: FxPlatform = { power: webPower(), device: webDeviceStore }) {
+  const clock = time()
+  const compact = window.matchMedia('(pointer: coarse), (max-width: 599px)')
+  const watchVisible = (cb: () => void) => {
+    const change = () => { if (visible()) cb() }
+    document.addEventListener('visibilitychange', change)
+    return () => document.removeEventListener('visibilitychange', change)
+  }
+  const calendar = createClock({
+    now: () => new Date(clock.now()),
+    setTimer: (cb, ms) => clock.after(ms, cb),
+    clearTimer: cancel => (cancel as Cancel)(),
+    onVisible: watchVisible,
+  })
+  const listeners = new Set<() => void>()
+  const interrupts = new Set<() => void>()
+  const stops: Cancel[] = []
+  let owner: (FxOwner & { profile: FxAccount; off(): void }) | null = null
+  let revision = 0
+  let closed = false
+  let cached: Today | null = null
+  const notify = () => {
+    revision++
+    for (const fn of listeners) fn()
+  }
+  const active = () => owner && owner.profile.current() && client.shown() === owner.account ? owner : null
+  const today = (): Today => {
+    if (cached) return cached
+    const current = active()
+    const day = calendar.today()
+    if (!current) return { day, hemisphere: 'north', active: [], excluded: new Set() }
+    const prefs = current.profile.prefs()
+    const hemisphere = hemisphereFor(prefs, zone())
+    const excluded = seasonsOff(prefs, current.policy.get().allow)
+    return (cached = { day, hemisphere, excluded, active: calendar.seasons(hemisphere, excluded) })
+  }
+
+  const runtime = new FxRuntime({
+    time: clock,
+    tab: sessionStore,
+    sprite: () => document.createElement('canvas'),
+    screen: () => ({
+      compact: compact.matches,
+      dpr: window.devicePixelRatio || 1,
+      ink: getComputedStyle(document.documentElement).getPropertyValue('--color-on-surface').trim(),
+    }),
+    input(kind) {
+      const current = active()
+      const prefs = current?.profile.prefs()
+      const state = current?.account.store.getState()
+      return {
+        instanceOn: current?.policy.get().instanceOn === true,
+        prefsOn: prefs?.on === true,
+        kindOn: !!prefs && (kind === 'manual' || fxKindOn(prefs, kind)),
+        reducedMotion: reducedMotionNow(),
+        motion: state?.anim.motion ?? 'device',
+        lowPower: platform.power.lowPower(),
+        sharingScreen: client.calls.sharingScreen(),
+        pageVisible: visible() && !!state && state.adminPage === null,
+      }
+    },
+    today,
+    changed: notify,
+  })
+
+  const interrupt = () => {
+    runtime.stopAll()
+    for (const stop of [...interrupts]) stop()
+  }
+  const refresh = () => {
+    cached = null
+    interrupt()
+    notify()
+  }
+  const detach = () => {
+    const was = owner
+    if (!was) return
+    owner = null
+    was.off()
+    was.profile.dispose()
+    refresh()
+  }
+  const attach = (next: FxOwner) => {
+    detach()
+    const { account, policy } = next
+    if (closed || account !== client.shown()) return () => {}
+    const profile = openFxAccount(account, platform.device, refresh, notify)
+    const unwatch = policy.subscribe(refresh)
+    const offState = account.store.subscribe((s, before) => {
+      if (!profile.current()) detach()
+      else if (s.anim.motion !== before.anim.motion || s.adminPage !== before.adminPage ||
+        s.theme !== before.theme || s.streamer !== before.streamer) refresh()
+    })
+    profile.session.addEventListener('abort', detach)
+    owner = {
+      account, profile, policy,
+      off() {
+        unwatch()
+        offState()
+        profile.session.removeEventListener('abort', detach)
+      },
+    }
+    refresh()
+    return () => { if (owner?.profile === profile) detach() }
+  }
+
+  // Check on emission as well as on receipt. Old references held by a menu or an
+  // observer cannot act on a replacement session, including a return to the same account.
+  const mount = (profile: FxAccount, place: Place | null, surface: Omit<FxSurface, 'placeOn'>): FxHandle => {
+    const local = place ? placeEffects(place) : null
+    const placeOn = () => active()?.profile === profile &&
+      (!place || place.account === profile.account) && (local?.get() ?? true)
+    const handle = runtime.mount({ ...surface, placeOn })
+    let enabled = placeOn()
+    const off = local?.subscribe(() => {
+      const next = placeOn()
+      if (enabled === next) return
+      enabled = next
+      if (!enabled) handle.stop()
+      notify()
+    })
+    return { ...handle, release() { off?.(); handle.release() } }
+  }
+
+  const onFocus = (e: FocusEvent) => {
+    if (e.target instanceof Element && e.target.closest('[data-composer]')) interrupt()
+  }
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') interrupt() }
+  const page = () => {
+    if (!visible()) refresh()
+    else notify()
+  }
+  document.addEventListener('focusin', onFocus, true)
+  document.addEventListener('keydown', onKey, true)
+  document.addEventListener('visibilitychange', page)
+  window.addEventListener('pagehide', refresh)
+  compact.addEventListener('change', refresh)
+  stops.push(
+    () => document.removeEventListener('focusin', onFocus, true),
+    () => document.removeEventListener('keydown', onKey, true),
+    () => document.removeEventListener('visibilitychange', page),
+    () => window.removeEventListener('pagehide', refresh),
+    () => compact.removeEventListener('change', refresh),
+    calendar.onDayChange(refresh),
+    watchReducedMotion(refresh),
+    platform.power.subscribe(refresh),
+    client.calls.watchSharing(refresh),
+    client.subscribe(() => { if (owner && !active()) detach() }),
+  )
+  const subscribe = (set: Set<() => void>) => (fn: () => void) => {
+    set.add(fn)
+    return () => { set.delete(fn) }
+  }
+
+  return {
+    attach, mount, today, runtime, clock,
+    revision: () => revision,
+    subscribe: subscribe(listeners),
+    onInterrupt: subscribe(interrupts),
+    interrupt,
+    scope: active,
+    enabled: (kind: FxSwitch, whole = false) => runtime.mode(kind, true, whole) !== 'off',
+    dispose() {
+      if (closed) return
+      closed = true
+      for (const stop of stops) stop()
+      calendar.stop()
+      detach()
+      runtime.dispose()
+      interrupts.clear()
+      listeners.clear()
+    },
+  }
+}
+
+export type FxTab = ReturnType<typeof createFxTab>

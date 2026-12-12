@@ -16,7 +16,7 @@ export const FX_STREAKS_KEY = 'fx_streaks'
 
 export const dayOf = (at: Date) => localToday(at).today
 
-const whole = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x)
+const whole = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x)
 
 const json = (raw: string | null): unknown => {
   try {
@@ -87,8 +87,9 @@ const capped = (dms: Record<string, Streak>): Record<string, Streak> => {
 export const parseStreaks = (raw: string | null): Streaks => {
   const o = record(json(raw))
   const saved = o?.v === 1 ? record(o.dms) : null
-  const dms: Record<string, Streak> = {}
+  const dms: Record<string, Streak> = Object.create(null)
   for (const [id, value] of Object.entries(saved ?? {})) {
+    if (!id || id.length > 256) continue
     const s = record(value)
     if (!s) continue
     const { me, them, last, run } = s
@@ -102,7 +103,9 @@ export const streaksValue = (streaks: Streaks) => JSON.stringify(streaks)
 
 // A live message in a DM, on local day `day`. Returns `streaks` itself when nothing changed.
 export function noteDm(streaks: Streaks, dm: string, who: 'me' | 'them', day: number): Streaks {
-  const was = streaks.dms[dm] ?? { me: -1, them: -1, last: -1, run: 0 }
+  const was = Object.hasOwn(streaks.dms, dm)
+    ? streaks.dms[dm]
+    : { me: -1, them: -1, last: -1, run: 0 }
   if (day <= was[who]) return streaks
   const now = { ...was, [who]: day }
   if (now.me === day && now.them === day) {
@@ -115,7 +118,7 @@ export function noteDm(streaks: Streaks, dm: string, who: 'me' | 'them', day: nu
 // The streak to show today: it holds through the day after its last day, and counts from
 // three days.
 export function streakDays(streaks: Streaks, dm: string, today: number): number {
-  const s = streaks.dms[dm]
+  const s = Object.hasOwn(streaks.dms, dm) ? streaks.dms[dm] : undefined
   return s && today - s.last <= 1 && today >= s.last && s.run >= STREAK_MIN ? s.run : 0
 }
 
@@ -176,7 +179,10 @@ export function createOnce(saved?: unknown) {
   const o = record(saved)
   const held = whole(o?.day) && Array.isArray(o.keys) ? { day: o.day, keys: o.keys } : null
   let day = held?.day ?? -1
-  let keys = new Set<string>(held?.keys.filter((k): k is string => typeof k === 'string'))
+  const limit = 500
+  let keys = new Set<string>(
+    held?.keys.slice(-limit).filter((k): k is string => typeof k === 'string' && k.length <= 256)
+  )
   return {
     first(key: string, today: number): boolean {
       if (today !== day) {
@@ -184,6 +190,7 @@ export function createOnce(saved?: unknown) {
         keys = new Set()
       }
       if (keys.has(key)) return false
+      if (keys.size >= limit) keys.delete(keys.values().next().value!)
       keys.add(key)
       return true
     },

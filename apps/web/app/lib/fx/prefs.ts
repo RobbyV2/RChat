@@ -50,7 +50,7 @@ const birthday = (x: unknown, fallback: string | null) => {
 }
 
 const seasonOff = (x: unknown, fallback: SeasonId[]) =>
-  Array.isArray(x) ? SEASON_IDS.filter(id => x.includes(id)) : fallback
+  Array.isArray(x) && x.length <= 128 ? SEASON_IDS.filter(id => x.includes(id)) : fallback
 
 const read = (data: unknown, base: FxPrefs): FxPrefs => {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return base
