@@ -1,31 +1,40 @@
 use gtk::{
     ButtonsType, DialogFlags, MessageDialog, MessageType, ResponseType,
-    prelude::{Cast, DialogExt, DialogExtManual, GtkWindowExt, ObjectExt, WidgetExt},
+    prelude::{Cast, DialogExt, DialogExtManual, GtkWindowExt, WidgetExt},
 };
 use std::{cell::Cell, rc::Rc};
 use url::Url;
 use webkit2gtk::{
     LoadEvent, PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
+    glib::translate::ToGlibPtr,
     UserMediaPermissionRequestExt, WebView, WebViewExt,
 };
 
 fn trusted(uri: &str, dev: Option<&Url>) -> bool {
-    let Ok(url) = Url::parse(uri) else {
-        return false;
-    };
-    url.username().is_empty()
-        && url.password().is_none()
-        && ((url.scheme() == "tauri" && url.host_str() == Some("localhost") && url.port().is_none())
-            || dev.is_some_and(|origin| origin.origin() == url.origin()))
+    Url::parse(uri).is_ok_and(|url| crate::links::is_app_url(&url, dev))
 }
 
-fn question(display: bool, audio: bool, video: bool) -> &'static str {
+// The generated Rust wrapper exposes only the microphone and camera properties.
+// WebKitGTK has a separate display query since 2.34, including on releases where
+// there is no corresponding GObject property.
+fn is_display(request: &UserMediaPermissionRequest) -> bool {
+    // SAFETY: the signal supplies a live request of this exact type on the GTK thread.
+    // WebKit only borrows it for this synchronous query.
+    unsafe {
+        webkit2gtk::ffi::webkit_user_media_permission_is_for_display_device(
+            request.to_glib_none().0,
+        ) != 0
+    }
+}
+
+fn question(display: bool, audio: bool, video: bool) -> Option<&'static str> {
     match (display, audio, video) {
-        (true, true, _) => "Allow screen sharing with audio?",
-        (true, false, _) | (false, false, false) => "Allow screen sharing?",
-        (false, true, true) => "Allow access to your microphone and camera?",
-        (false, true, false) => "Allow access to your microphone?",
-        (false, false, true) => "Allow access to your camera?",
+        (true, true, _) => Some("Allow screen sharing with audio?"),
+        (true, false, _) => Some("Allow screen sharing?"),
+        (false, true, true) => Some("Allow access to your microphone and camera?"),
+        (false, true, false) => Some("Allow access to your microphone?"),
+        (false, false, true) => Some("Allow access to your camera?"),
+        (false, false, false) => None,
     }
 }
 
@@ -53,21 +62,23 @@ pub fn configure(view: &WebView, dev: Option<Url>) {
             request.deny();
             return true;
         };
-        if !parent.is_visible()
+        let Some(prompt) = question(is_display(media), media.is_for_audio_device(), media.is_for_video_device()) else {
+            request.deny();
+            return true;
+        };
+        if !parent.is_visible() || !parent.is_active() || !view.is_mapped()
             || !view.uri().is_some_and(|uri| trusted(&uri, dev.as_ref()))
             || asking.replace(true)
         {
             request.deny();
             return true;
         }
-        let display = media.find_property("is-for-display-device").is_some()
-            && media.property::<bool>("is-for-display-device");
         let dialog = MessageDialog::new(
             Some(&parent),
             DialogFlags::MODAL | DialogFlags::DESTROY_WITH_PARENT,
             MessageType::Question,
             ButtonsType::None,
-            question(display, media.is_for_audio_device(), media.is_for_video_device()),
+            prompt,
         );
         dialog.add_button("Cancel", ResponseType::Cancel);
         dialog.add_button("Allow", ResponseType::Accept);
@@ -77,7 +88,7 @@ pub fn configure(view: &WebView, dev: Option<Url>) {
         let request = request.clone();
         webkit2gtk::glib::MainContext::default().spawn_local(async move {
             let answer = dialog.run_future().await;
-            if answer == ResponseType::Accept && page == document.get() && parent.is_visible() {
+            if answer == ResponseType::Accept && page == document.get() && parent.is_visible() && parent.is_mapped() {
                 request.allow();
             } else {
                 request.deny();
@@ -111,10 +122,11 @@ mod tests {
 
     #[test]
     fn permission_prompts_identify_the_requested_devices() {
-        assert!(question(false, true, true).contains("microphone and camera"));
-        assert!(question(false, true, false).contains("microphone"));
-        assert!(question(false, false, true).contains("camera"));
-        assert!(question(true, true, true).contains("screen sharing with audio"));
-        assert!(question(false, false, false).contains("screen sharing"));
+        assert!(question(false, true, true).unwrap().contains("microphone and camera"));
+        assert!(question(false, true, false).unwrap().contains("microphone"));
+        assert!(question(false, false, true).unwrap().contains("camera"));
+        assert!(question(true, true, true).unwrap().contains("screen sharing with audio"));
+        assert!(question(true, false, true).unwrap().contains("screen sharing"));
+        assert_eq!(question(false, false, false), None);
     }
 }

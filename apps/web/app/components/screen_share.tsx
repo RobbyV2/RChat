@@ -37,7 +37,8 @@ export const NO_SHARE_AUDIO = "Share audio isn't available in this browser"
 const NO_SHARE_AUDIO_DEVICE = "Share audio isn't available on this device"
 const DEVICE_AUDIO = 'A capture device shares its picture only.'
 const AUDIO_LEFT_OUT_WHY =
-  "This browser can't keep the call's own sound out of system audio, so it isn't sent, or everyone would hear an echo. Share a tab to include its audio."
+  'Sharing system sound could send people’s voices back to them. Share a tab to include its audio.'
+const AUDIO_LEFT_OUT_APP = 'Sharing system sound could send people’s voices back to them.'
 
 // This device's share setting, read from its storage once shown.
 function useOptions() {
@@ -172,8 +173,8 @@ export function CallShareSetup() {
               : native
                 ? "Shares your computer's sound, without this app's."
                 : audio
-                  ? 'Your browser lets you choose whether to include audio when you pick what to share.'
-                  : mobileOs()
+                  ? 'Choose whether to include audio when you pick what to share.'
+                  : inShell()
                     ? NO_SHARE_AUDIO_DEVICE
                     : NO_SHARE_AUDIO
           }
@@ -247,7 +248,7 @@ function ShareMenu({
             </Row>
           ) : (
             state.audioNote && (
-              <Row gap="xs" data-share-audio-note title={AUDIO_LEFT_OUT_WHY}>
+              <Row gap="xs" data-share-audio-note title={inShell() ? AUDIO_LEFT_OUT_APP : AUDIO_LEFT_OUT_WHY}>
                 <VolumeOff size={14} aria-hidden className="shrink-0 text-on-surface-variant" />
                 <span className="text-xs text-on-surface-variant">{AUDIO_LEFT_OUT}</span>
               </Row>

@@ -12,10 +12,10 @@ desktop: deps build-wasm-dev
 desktop-build *args: deps
   #!/usr/bin/env bash
   set -euo pipefail
-  if [ "$(uname -s)" = Linux ] && ! pkg-config --exists webkit2gtk-4.1 libsoup-3.0; then
-    echo "Missing webkit2gtk-4.1 or libsoup-3.0 development files."
-    echo "  Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev"
-    echo "  Arch: sudo pacman -S webkit2gtk-4.1 libsoup3 librsvg"
+  if [ "$(uname -s)" = Linux ] && ! pkg-config --exists 'webkit2gtk-4.1 >= 2.38' libsoup-3.0; then
+    echo "Desktop builds need WebKitGTK 4.1 (2.38 or later) and libsoup 3 development files."
+    echo "  Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice"
+    echo "  Arch: sudo pacman -S webkit2gtk-4.1 libsoup3 librsvg gst-plugins-good gst-plugins-bad libnice"
     exit 1
   fi
   cd "{{DESKTOP}}" && bun run tauri build {{args}}

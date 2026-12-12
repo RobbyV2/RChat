@@ -23,10 +23,20 @@ pub fn deep_link(raw: &str) -> Option<String> {
 
 // Pages the webview may show itself: the bundled app, or the dev server while developing.
 pub fn is_app_url(url: &Url, dev: Option<&Url>) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    if dev.is_some_and(|dev| dev.origin() == url.origin()) {
+        return true;
+    }
+    if url.port().is_some() {
+        return false;
+    }
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) => true,
-        ("http" | "https", Some("tauri.localhost")) => true,
-        _ => dev.is_some_and(|dev| dev.origin() == url.origin()),
+        // Only these webviews translate the bundled protocol to a loopback HTTP origin.
+        ("http" | "https", Some("tauri.localhost")) => cfg!(any(windows, target_os = "android")),
+        _ => false,
     }
 }
 
@@ -125,8 +135,15 @@ mod tests {
     fn app_urls() {
         let dev = url("http://127.0.0.1:1430");
         assert!(is_app_url(&url("tauri://localhost/s/main/1/"), None));
-        assert!(is_app_url(&url("http://tauri.localhost/login/"), None));
-        assert!(is_app_url(&url("https://tauri.localhost/"), None));
+        let http = cfg!(any(windows, target_os = "android"));
+        assert_eq!(is_app_url(&url("http://tauri.localhost/login/"), None), http);
+        assert_eq!(is_app_url(&url("https://tauri.localhost/"), None), http);
+        for foreign in [
+            "tauri://user@localhost/", "tauri://localhost:81/", "https://tauri.localhost:1443/",
+            "http://user@127.0.0.1:1430/", "http://tauri.localhost.example.org/",
+        ] {
+            assert!(!is_app_url(&url(foreign), Some(&dev)));
+        }
         assert!(is_app_url(&url("http://127.0.0.1:1430/login/"), Some(&dev)));
         assert!(!is_app_url(&url("http://127.0.0.1:1431/"), Some(&dev)));
         assert!(!is_app_url(&url("http://127.0.0.1:1430/"), None));

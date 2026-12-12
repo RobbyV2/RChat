@@ -108,7 +108,7 @@ export interface ShareAudioFacts {
 }
 
 // What the sharer is told when the system's audio was left out of a share.
-export const AUDIO_LEFT_OUT = "System audio isn't shared on this browser"
+export const AUDIO_LEFT_OUT = 'System audio was left out to prevent an echo'
 
 // Tells if the share audio is sent, and if the sharer gets a note that system audio is not
 // sent. Any capture other than a tab can carry all system output, our playback of the call

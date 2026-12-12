@@ -1292,14 +1292,13 @@ function InformationSection() {
           message stays and shows a removal notice. Uploaded blobs live in the server database.
         </p>
         <p>
-          P2P attachments never touch the server. The file is stored in the sender&apos;s browser
-          and transferred directly to viewers, so it is only available while the sender is online
-          and still holding it. The sender picks an expiry (or indefinite) when sending.
+          P2P attachments transfer directly from the sender’s device. They’re available while the
+          sender is online and keeps the file. The sender can set an expiry when sending.
         </p>
       </Info>
       <Info id="user_info_voice" title="Voice and video">
         <p>
-          Voice channels and calls are WebRTC connections directly between browsers. By default
+          Voice channels and calls use WebRTC to connect devices directly. By default
           there is no relay and no external service, so media never passes through the server. If
           the instance offers connection helpers (public STUN servers or its own relay), they help
           peers on different networks find each other, and a relay may forward the encrypted media.

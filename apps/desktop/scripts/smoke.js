@@ -85,9 +85,23 @@
       throw new Error('own server: settings without the secret flags')
   }
 
-  const run = async () => {
+  // Some webviews expose the constructor even when the media backend is missing.
+  // Create a local offer without gathering addresses, connecting or opening a device.
+  const webRtc = async () => {
     if (typeof window.RTCPeerConnection !== 'function') throw new Error('WebRTC is unavailable')
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Media capture is unavailable')
+    const peer = new RTCPeerConnection({ iceServers: [] })
+    try {
+      peer.createDataChannel('smoke')
+      const offer = await peer.createOffer()
+      if (!offer.sdp?.includes('m=application')) throw new Error('WebRTC data channels are unavailable')
+    } finally {
+      peer.close()
+    }
+  }
+
+  const run = async () => {
+    await webRtc()
     if (!sessionStorage.getItem(PHASE)) {
       await confirmLink()
       const dialog = await wait('instance link preview', () =>
