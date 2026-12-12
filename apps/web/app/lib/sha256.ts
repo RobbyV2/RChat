@@ -95,6 +95,8 @@ export class Sha256 {
   }
 }
 
+export const digestHex = (bytes: Uint8Array) => new Sha256().update(bytes).hex()
+
 const READ_BYTES = 4 * 1024 * 1024
 
 // Hashes a file or blob in slices, yielding between them so a large file doesn't block the page.

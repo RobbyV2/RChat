@@ -2,6 +2,7 @@ import { VIEW_LIMITS } from './ui/catalog'
 import type { Node, On } from './ui/types'
 import { validatePages } from './ui/validate'
 import { anything, parseJson, str } from '../schema'
+import { safeKey } from '../packages/value'
 
 type Step = Extract<On, { op: 'open' | 'close' }>
 export interface PreviewAction {
@@ -25,23 +26,59 @@ const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
 const text = (v: unknown): v is string =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= 4096
-const identifier = (v: unknown): v is string =>
-  typeof v === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(v)
+export const previewIdentifier = (v: unknown): v is string =>
+  typeof v === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(v) && safeKey(v)
+const identifier = previewIdentifier
 const fail = (why: string): never => {
   throw new Error(why)
 }
 const step = (v: unknown): v is Step =>
-  object(v) && (v.op === 'close' || (v.op === 'open' && identifier(v.dialog)))
+  object(v) &&
+  ((v.op === 'close' && Object.keys(v).length === 1) ||
+    (v.op === 'open' && identifier(v.dialog) && Object.keys(v).length === 2))
 
 // Local action arguments are string literals or references to the current form and invocation.
 export function argumentValue(expression: string, values: Record<string, string>): string {
   const ref = /^(?:field|form|args)\.([a-z][a-z0-9_-]{0,39})$/.exec(expression)
-  if (ref) return Object.hasOwn(values, ref[1]) ? values[ref[1]] : ''
+  if (ref && identifier(ref[1])) return Object.hasOwn(values, ref[1]) ? values[ref[1]] : ''
   if (typeof expression === 'string' && expression.startsWith('"') && expression.length <= 4096) {
     const literal = parseJson(expression, str())
     if (literal.ok) return literal.value
   }
   return fail('Use a quoted string or a field, form or argument reference.')
+}
+
+// An action resolves once to a dialog operation. A dialog operation never dispatches
+// another action, even when both names are present on an untrusted object.
+function resolveStep(actions: PreviewAction[], on: On, values: Record<string, string>) {
+  if (step(on)) return { operation: on, values }
+  if (
+    !object(on) ||
+    !('action' in on) ||
+    Object.keys(on).some(key => key !== 'action' && key !== 'args') ||
+    (on.args !== undefined && !object(on.args))
+  )
+    return null
+  const named = actions.find(a => a.name === on.action)
+  if (!named) return null
+  const bound = { ...values }
+  for (const [name, expr] of Object.entries(on.args ?? {})) {
+    if (!named.args.some(f => f.name === name) || typeof expr !== 'string') return null
+    bound[name] = argumentValue(expr, values)
+  }
+  return { operation: named.on, values: bound }
+}
+
+export function previewTransition(
+  definition: PreviewDefinition,
+  on: On,
+  values: Record<string, string>
+) {
+  const resolved = resolveStep(definition.actions, on, values)
+  if (!resolved) return null
+  const { operation } = resolved
+  if (operation.op === 'open' && !definition.dialogs.has(operation.dialog)) return null
+  return { dialog: operation.op === 'open' ? operation.dialog : null, values: resolved.values }
 }
 
 export function readPreview(source: string): PreviewDefinition {
@@ -85,7 +122,7 @@ export function readPreview(source: string): PreviewDefinition {
       a.scope !== 'app' ||
       a.authority !== 'invoker' ||
       a.rule !== 'true' ||
-      a.code ||
+      a.code !== undefined ||
       a.confirm ||
       a.danger ||
       a.calls ||
@@ -125,17 +162,9 @@ export function readPreview(source: string): PreviewDefinition {
   const dialogs: PreviewDefinition['dialogs'] = new Map()
   const operations: Step[] = []
   const localStep = (on: On) => {
-    if (step(on)) {
-      operations.push(on)
-      return true
-    }
-    if (!object(on) || !('action' in on)) return false
-    const named = actions.find(a => a.name === on.action)
-    if (!named || (on.args !== undefined && !object(on.args))) return false
-    for (const [name, expr] of Object.entries(on.args ?? {})) {
-      if (!named.args.some(f => f.name === name) || typeof expr !== 'string') return false
-      argumentValue(expr, {})
-    }
+    const resolved = resolveStep(actions, on, {})
+    if (!resolved) return false
+    operations.push(resolved.operation)
     return true
   }
   const visit = (n: Node) => {

@@ -5,7 +5,7 @@ import { classical, keyOk, verify } from '../crypto/sig'
 import { bytesOf, concat, utf8 } from '../p2p/canonical'
 import { invalidLine, Refused, unavailable } from '../refusal'
 import { lit, obj, str } from '../schema'
-import { Sha256 } from '../sha256'
+import { digestHex } from '../sha256'
 import { readCanonical } from './value'
 
 const signature = obj({
@@ -19,7 +19,7 @@ export interface PackageSigner {
   readonly fingerprint: string
 }
 
-export const digestHex = (bytes: Uint8Array) => new Sha256().update(bytes).hex()
+export { digestHex }
 
 export function checkFiles(
   files: ReadonlyMap<string, Uint8Array>,

@@ -2,14 +2,13 @@ import { create } from 'zustand'
 import { ctxFor } from '../actions/ctx'
 import { allActions, defineAction, runAction } from '../actions/registry'
 import { appAsset } from '../api/public'
-import { Sha256 } from '../sha256'
 import { client } from '../client/client'
 import type { AccountSession } from '../client/session'
 import { defaultViewing, viewingKey, type ViewingTarget } from '../viewing'
 import type { RChatState } from '../store_types'
 import { VIEW_LIMITS } from './ui/catalog'
 import type { On } from './ui/types'
-import { argumentValue, readPreview, type PreviewDefinition } from './preview_definition'
+import { previewTransition, readPreview, type PreviewDefinition } from './preview_definition'
 
 import {
   fileDigest,
@@ -40,7 +39,7 @@ export const exampleSource: PreviewSource = {
     const response = await appAsset('fieldNotes').send()
     if (!response.ok) throw new Error('The example could not be loaded.')
     const bytes = new Uint8Array(await response.arrayBuffer())
-    if (new Sha256().update(bytes).hex() !== digest)
+    if (fileDigest(bytes) !== digest)
       throw new Error('The example changed. Reload to open the current version.')
     return new TextDecoder().decode(bytes)
   },
@@ -191,20 +190,8 @@ function createPreview(owner: AccountSession) {
     )
   function applyStep(app: LoadedPreview, step: On, values: Record<string, string>) {
     if (!current(app) || !canView(app.target)) return
-    if ('action' in step) {
-      const named = app.definition.actions.find(a => a.name === step.action)
-      if (named) {
-        const args = Object.fromEntries(
-          Object.entries(step.args ?? {}).map(([key, expr]) => [key, argumentValue(expr, values)])
-        )
-        applyStep(app, named.on, { ...values, ...args })
-      }
-    } else if (
-      step.op === 'close' ||
-      (step.op === 'open' && app.definition.dialogs.has(step.dialog))
-    ) {
-      usePreview.setState({ dialog: step.op === 'open' ? step.dialog : null, values })
-    }
+    const next = previewTransition(app.definition, step, values)
+    if (next) usePreview.setState(next)
   }
   function previewStep(app: LoadedPreview, step: On) {
     applyStep(app, step, usePreview.getState().values)
@@ -277,6 +264,7 @@ function createPreview(owner: AccountSession) {
     }
     try {
       const file = source.file
+      if (file && file.size > VIEW_LIMITS.chars) throw new Error('This definition is too large.')
       let bytes: Uint8Array | undefined
       // A previously saved candidate can be identified locally before decoding any authored content.
       const known =
@@ -305,7 +293,6 @@ function createPreview(owner: AccountSession) {
       if (!valid() || !canView(target)) return
       let body: string
       if (file) {
-        if (file.size > VIEW_LIMITS.chars) throw new Error('This definition is too large.')
         bytes ??= new Uint8Array(await file.arrayBuffer())
         if (!valid() || !canView(target)) return
         body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)

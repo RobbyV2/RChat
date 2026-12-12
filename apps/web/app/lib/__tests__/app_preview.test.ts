@@ -289,3 +289,31 @@ test('two remembered apps with one alias leave the choice to the viewer', async 
   expect(usePreview.getState().loaded).toBeNull()
   expect(usePreview.getState().error).toBe('Choose the app for /fieldnote.')
 })
+
+test('a local operation cannot also dispatch an action or navigate outside its dialogs', () => {
+  for (const on of [
+    { op: 'close', action: 'observe' },
+    { op: 'open', dialog: 'summary', action: 'review' },
+    { op: 'close', target: 'host' },
+  ]) {
+    const doc = structuredClone(example)
+    Object.assign(doc.actions[0], { on })
+    expect(() => readPreview(JSON.stringify(doc))).toThrow()
+  }
+  for (const name of ['constructor', 'prototype'])
+    expect(() => readPreview(JSON.stringify(example).replaceAll('subject', name))).toThrow()
+})
+
+test('a file above the definition limit is rejected before any read', async () => {
+  openLauncher()
+  let reads = 0
+  const file = new File(['x'.repeat(100001)], 'large.json')
+  file.arrayBuffer = async () => {
+    reads++
+    return new ArrayBuffer(0)
+  }
+  await launchPreview('garden', fileSource(file))
+  expect(usePreview.getState().error).toBe('This definition is too large.')
+  expect(reads).toBe(0)
+  expect(useViewing.getState().prompt).toBeNull()
+})

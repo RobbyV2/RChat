@@ -1,8 +1,9 @@
 import { localKeys, readLocal, writeLocal } from '../instances'
-import { Sha256 } from '../sha256'
+import { digestHex as fileDigest, validSha256 } from '../sha256'
 import { viewingKey } from '../viewing'
 import { VIEW_LIMITS } from './ui/catalog'
-import { anything, int, jsonOr, obj, str } from '../schema'
+import { arr, bool, int, jsonOr, obj, str } from '../schema'
+import { previewIdentifier } from './preview_definition'
 
 // An alias a remembered app answers, so its invocation stays local before the app loads.
 export type SavedAlias = { slash: string; argument: boolean }
@@ -13,34 +14,21 @@ const prefix = (account: string, server: string, conn?: Connection) =>
 const keyFor = (account: string, server: string, revision: string, conn?: Connection) =>
   prefix(account, server, conn) + revision
 const maxFiles = 16
-export const fileDigest = (bytes: Uint8Array) => new Sha256().update(bytes).hex()
+export { fileDigest }
 
-const aliasList = (value: unknown): SavedAlias[] =>
-  Array.isArray(value)
-    ? value
-        .flatMap(a =>
-          a &&
-          typeof a.slash === 'string' &&
-          /^[a-z][a-z0-9_-]*$/.test(a.slash) &&
-          typeof a.argument === 'boolean'
-            ? [{ slash: a.slash, argument: a.argument }]
-            : []
-        )
-        .slice(0, 64)
-    : []
-
+const ALIAS = obj({ slash: str().refine(previewIdentifier, 'a local alias'), argument: bool })
 const STORED_FILE = obj({
-  name: str(),
+  name: str({ max: 1024 }),
   raw: str({ max: VIEW_LIMITS.chars }),
-  size: int().refine(n => n >= 0 && n <= VIEW_LIMITS.chars, 'a size within the limit'),
-  aliases: anything.optional(),
+  size: int({ min: 0, max: VIEW_LIMITS.chars }),
+  aliases: arr(ALIAS, { max: 100 }).optional(),
 })
 
-const storedFile = (
-  key: string
-): { name: string; raw: string; size: number; aliases?: unknown } | null => {
+const storedFile = (key: string) => {
   try {
-    return jsonOr(readLocal(key), STORED_FILE, null)
+    const text = readLocal(key)
+    if (!text || text.length > VIEW_LIMITS.chars * 6 + 16384) return null
+    return jsonOr(text, STORED_FILE, null)
   } catch {
     /* Discard unreadable local definitions. */
   }
@@ -53,14 +41,16 @@ export const savedPreviews = (
   conn?: Connection
 ): SavedPreview[] => {
   const group = prefix(account, server, conn)
-  return localKeys(group).flatMap(key => {
-    const revision = key.slice(group.length)
-    if (!/^[0-9a-f]{64}$/.test(revision)) return []
-    const entry = storedFile(key)
-    return entry
-      ? [{ name: entry.name, revision, size: entry.size, aliases: aliasList(entry.aliases) }]
-      : []
-  })
+  return localKeys(group)
+    .slice(0, maxFiles)
+    .flatMap(key => {
+      const revision = key.slice(group.length)
+      if (!validSha256(revision)) return []
+      const entry = storedFile(key)
+      return entry
+        ? [{ name: entry.name, revision, size: entry.size, aliases: entry.aliases ?? [] }]
+        : []
+    })
 }
 
 export const readSavedPreview = (
@@ -70,7 +60,9 @@ export const readSavedPreview = (
   conn?: Connection
 ) => {
   const entry = storedFile(keyFor(account, server, revision, conn))
-  if (!entry || fileDigest(new TextEncoder().encode(entry.raw)) !== revision)
+  if (!entry || !validSha256(revision)) throw new Error('Choose this app definition again.')
+  const bytes = new TextEncoder().encode(entry.raw)
+  if (bytes.length !== entry.size || fileDigest(bytes) !== revision)
     throw new Error('Choose this app definition again.')
   return entry.raw
 }
@@ -85,10 +77,12 @@ export const storePreview = (
 ) => {
   const key = keyFor(account, server, file.revision, conn)
   if (!readLocal(key) && localKeys(prefix(account, server, conn)).length >= maxFiles) return false
-  return (
-    writeLocal(key, JSON.stringify({ name: file.name, size: file.size, raw, aliases })) &&
-    readLocal(key) !== null
-  )
+  const checked = STORED_FILE.parse({ name: file.name, size: file.size, raw, aliases })
+  if (!checked.ok) return false
+  const bytes = new TextEncoder().encode(raw)
+  if (bytes.length !== file.size || fileDigest(bytes) !== file.revision) return false
+  const encoded = JSON.stringify(checked.value)
+  return writeLocal(key, encoded) && readLocal(key) === encoded
 }
 
 export const removePreviewFile = (
