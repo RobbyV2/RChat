@@ -79,6 +79,8 @@ interface OpenPicker {
   key: string
   compose: Compose
   session: AbortSignal
+  text: string
+  instant: boolean
   library: FilesState['library']
   online: boolean
   tab: PickerTab
@@ -158,11 +160,13 @@ export function ComposerField({
   const gifs = !!library || cards.gifs
   const forwarding = useStore(s => !!s.forwardClip)
   const writing = !!(text.trim() || files.held.length || cards.held.length || forwarding)
+  const canSendGif = !writing && !replying && !blocked && slowLeft <= 0
   const shortcut = pickerTab(choice, gifs, writing)
   const pickerOpen =
     picker !== null &&
     shortcut !== null &&
     picker.key === key &&
+    picker.text === text &&
     picker.compose === compose &&
     picker.session === session &&
     !session.aborted &&
@@ -171,7 +175,8 @@ export function ComposerField({
   const tab = pickerOpen ? picker.tab : shortcut
   useEffect(() => {
     if (picker && !pickerOpen) setPicker(null)
-  }, [picker, pickerOpen])
+    else if (picker?.instant && !canSendGif) setPicker({ ...picker, instant: false })
+  }, [picker, pickerOpen, canSendGif])
   const setInput = (el: HTMLTextAreaElement | null) => {
     ownRef.current = el
     if (typeof givenRef === 'function') givenRef(el)
@@ -212,26 +217,38 @@ export function ComposerField({
     const el = ownRef.current
     if (el) sel.current = { start: el.selectionStart, end: el.selectionEnd }
     pickedText.current = false
-    setPicker({ key, tab: next, compose, session, library, online: cards.gifs, anchor })
+    setPicker({
+      key, tab: next, compose, session, library, online: cards.gifs, anchor,
+      text, instant: canSendGif,
+    })
   }
   const insertPicked = (picked: string) => {
-    if (session.aborted || compose.state.get().key !== key) return
-    const cur = compose.getText()
+    const current = compose.state.get()
+    if (!picker || session.aborted || current.key !== key || current.text !== picker.text)
+      return false
+    const cur = current.text
     const start = Math.min(sel.current.start, cur.length)
     const end = Math.min(Math.max(sel.current.end, start), cur.length)
     const at = start + picked.length
     sel.current = { start: at, end: at }
     pickedText.current = true
-    compose.setText(spliceText(cur, start, end, picked))
+    const next = spliceText(cur, start, end, picked)
+    setPicker({ ...picker, text: next, instant: false })
+    compose.setText(next)
+    return true
   }
-  const instant = !writing && !blocked && slowLeft <= 0
+  // An open picker can lose immediate delivery, but removing a file or a reply
+  // must never turn a link insertion into an unexpected send.
+  const instant = canSendGif && picker?.instant === true
   const pickOnline = (url: GifLink) => {
     const current = compose.state.get()
     const embeds = compose.embeds.get()
-    if (session.aborted || current.key !== key || !embeds.gifs) return false
+    if (!picker || session.aborted || current.key !== key || current.text !== picker.text || !embeds.gifs)
+      return false
     if (!gateOpen(compose.gate.get(), account.time.now())) return false
     if (
       instant &&
+      !current.replying &&
       !current.text.trim() &&
       !embeds.held.length &&
       !compose.files.get().held.length &&
@@ -239,8 +256,9 @@ export function ComposerField({
     ) {
       compose.setText(url)
       onSend()
-    } else insertPicked(current.text.trim() ? ` ${url} ` : url)
-    return true
+      return true
+    }
+    return insertPicked(current.text.trim() ? ` ${url} ` : url)
   }
   const closePicker = (picked = false) => {
     setPicker(null)
@@ -338,7 +356,10 @@ export function ComposerField({
                   local: library && {
                     library,
                     attach: hasAttachmentSlot(files)
-                      ? (id, live) => attachDraftGif(compose, picker.key, library, id, live)
+                      ? (id, live) => attachDraftGif(
+                          compose, picker.key, library, id,
+                          () => live() && compose.getText() === picker.text
+                        )
                       : null,
                   },
                   online: cards.gifs ? { instant, pick: pickOnline } : null,
