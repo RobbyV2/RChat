@@ -253,3 +253,28 @@ fn a_signed_head_carries_the_stamp_it_was_given() {
     let head = CallHead::decode(call.head.as_slice()).unwrap();
     assert!(stamp_ok(&head, WORK, K));
 }
+
+#[test]
+fn malformed_or_unbounded_puzzles_never_buy_a_fetch() {
+    let head = CallHead {
+        jti: vec![1; 16],
+        ..CallHead::default()
+    };
+    for (k, work) in [(0, 1), (16, 0), (65, 100), (usize::MAX, 1), (16, u64::MAX)] {
+        assert!(!stamp_ok(&head, work, k));
+        assert!(stamp_for("a", "b", &head.jti, 0, work, k).is_empty());
+    }
+}
+
+#[test]
+fn pressure_never_forgets_a_live_stamp() {
+    let mut seen = StampSeen::default();
+    for i in 0..rchat_fed::limits::stamp::SEEN_MAX {
+        assert!(seen.once(&i.to_string(), i64::MIN));
+    }
+    assert!(!seen.once("more", i64::MIN + 30));
+    assert!(!seen.once("0", i64::MIN + 89));
+    assert!(seen.once("0", i64::MIN + 90));
+    assert!(seen.once("max", i64::MAX));
+    assert!(!seen.once("max", i64::MAX));
+}

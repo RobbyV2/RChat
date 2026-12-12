@@ -80,6 +80,8 @@ pub mod abuse {
 pub mod stamp {
     pub const PUZZLES: usize = 16;
     pub const WORK: u64 = 2_000_000;
+    pub const WORK_MAX: u64 = 1_000_000_000;
+    pub const SEEN_MAX: usize = 4 * super::key_fetch::PER_MINUTE;
     pub const SEEN_FOR: i64 = 90;
 }
 

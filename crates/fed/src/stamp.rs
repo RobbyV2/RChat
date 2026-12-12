@@ -1,12 +1,13 @@
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashSet};
 
 use sha2::{Digest, Sha256};
 
-use crate::limits::stamp::SEEN_FOR;
+use crate::limits::call::JTI_BYTES;
+use crate::limits::stamp::{SEEN_FOR, SEEN_MAX, WORK_MAX};
 use crate::pb::CallHead;
 
 pub const STAMP_TAG: &[u8] = b"rchat-fed-stamp1\0";
-const PUZZLE_TAG: &[u8] = b"rchat-pow1";
 
 pub fn stamp_seed(aud: &str, iss: &str, jti: &[u8], iat: i64) -> [u8; 32] {
     let mut hash = Sha256::new();
@@ -21,64 +22,70 @@ pub fn stamp_seed(aud: &str, iss: &str, jti: &[u8], iat: i64) -> [u8; 32] {
 }
 
 pub fn target(k: usize, work: u64) -> u64 {
-    let k = k as u128;
-    let scaled = (k << 64) / u128::from(work).max(k).max(1);
-    u64::try_from(scaled).unwrap_or(u64::MAX).max(1)
+    rchat_pow::target_for(u32::try_from(k).unwrap_or(u32::MAX), work)
 }
 
-fn wins(seed: &[u8; 32], puzzle: usize, nonce: u64, target: u64) -> bool {
-    let mut hash = Sha256::new();
-    hash.update(PUZZLE_TAG);
-    hash.update(seed);
-    hash.update([puzzle as u8]);
-    hash.update(nonce.to_le_bytes());
-    let digest = hash.finalize();
-    let mut first = [0u8; 8];
-    first.copy_from_slice(&digest[..8]);
-    u64::from_be_bytes(first) < target
+fn parameters(k: usize, work: u64) -> Option<(u32, u64)> {
+    let count = u32::try_from(k).ok()?;
+    ((1..=rchat_pow::K_MAX).contains(&count) && (u64::from(count)..=WORK_MAX).contains(&work))
+        .then(|| (count, target(k, work)))
 }
 
 pub fn solve(seed: &[u8; 32], k: usize, work: u64) -> Vec<u8> {
-    let target = target(k, work);
-    (0..k)
-        .flat_map(|puzzle| {
-            let nonce = (0u64..)
-                .find(|nonce| wins(seed, puzzle, *nonce, target))
-                .unwrap_or(u64::MAX);
-            nonce.to_le_bytes()
-        })
-        .collect()
+    let Some((count, target)) = parameters(k, work) else {
+        return Vec::new();
+    };
+    let (nonces, _) = rchat_pow::solve(seed, count, target);
+    nonces.into_iter().flat_map(u64::to_le_bytes).collect()
 }
 
 pub fn stamp_for(aud: &str, iss: &str, jti: &[u8], iat: i64, work: u64, k: usize) -> Vec<u8> {
+    if jti.len() != JTI_BYTES {
+        return Vec::new();
+    }
     solve(&stamp_seed(aud, iss, jti, iat), k, work)
 }
 
 pub fn stamp_ok(head: &CallHead, work: u64, k: usize) -> bool {
-    if k > 255 || head.stamp.len() != 8 * k {
+    let Some((count, target)) = parameters(k, work) else {
+        return false;
+    };
+    if head.jti.len() != JTI_BYTES || head.stamp.len() != 8 * k {
         return false;
     }
     let seed = stamp_seed(&head.aud, &head.iss, &head.jti, head.iat);
-    let target = target(k, work);
-    let (nonces, _) = head.stamp.as_chunks::<8>();
-    nonces
-        .iter()
-        .enumerate()
-        .all(|(puzzle, nonce)| wins(&seed, puzzle, u64::from_le_bytes(*nonce), target))
+    let (chunks, _) = head.stamp.as_chunks::<8>();
+    let mut nonces = [0; rchat_pow::K_MAX as usize];
+    for (out, chunk) in nonces.iter_mut().zip(chunks) {
+        *out = u64::from_le_bytes(*chunk);
+    }
+    rchat_pow::verify(&seed, count, target, &nonces[..k])
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct StampSeen {
-    rows: HashMap<String, i64>,
+    live: HashSet<String>,
+    by_time: BinaryHeap<Reverse<(i64, String)>>,
 }
 
 impl StampSeen {
     pub fn once(&mut self, jti: &str, now: i64) -> bool {
-        self.rows.retain(|_, at| *at > now - SEEN_FOR);
-        if self.rows.contains_key(jti) {
+        if jti.is_empty() || jti.len() > 22 {
             return false;
         }
-        self.rows.insert(jti.to_string(), now);
+        while self
+            .by_time
+            .peek()
+            .is_some_and(|Reverse((at, _))| now.saturating_sub(*at) >= SEEN_FOR)
+        {
+            if let Some(Reverse((_, old))) = self.by_time.pop() {
+                self.live.remove(&old);
+            }
+        }
+        if self.live.len() >= SEEN_MAX || !self.live.insert(jti.to_owned()) {
+            return false;
+        }
+        self.by_time.push(Reverse((now, jti.to_owned())));
         true
     }
 }

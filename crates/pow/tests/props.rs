@@ -217,10 +217,18 @@ fn nonces_on_the_wire() {
             assert_eq!(encode_nonces(nonces), text);
         }
         let seed = seed_of(&text);
-        let verified = got
-            .as_ref()
-            .is_some_and(|n| verify(&seed, k, g.number(), n));
-        seen.add((k, &text, &got, verified));
+        // The wire vectors cover the mathematical predicate over every decoded
+        // list, including the empty list. A challenge also requires a winner.
+        let all_win = got.as_ref().is_some_and(|nonces| {
+            let target = g.number();
+            let all = nonces
+                .iter()
+                .enumerate()
+                .all(|(i, n)| wins(&seed, i as u8, *n, target));
+            assert_eq!(verify(&seed, k, target, nonces), !nonces.is_empty() && all);
+            all
+        });
+        seen.add((k, &text, &got, all_win));
     }
     assert_eq!(
         seen.digest(),

@@ -24,6 +24,7 @@ pub const MAC_DOMAIN: &[u8] = b"rchat-trust1\0";
 pub const MAC_LEN: usize = 16;
 /// Most sub-puzzles in one challenge.
 pub const K_MAX: u32 = 64;
+pub const TRIES_MAX: u64 = 1 << 32;
 /// Most bytes of a sealed string.
 pub const SEALED_MAX: usize = 4096;
 
@@ -50,26 +51,29 @@ pub fn work_of(k: u32, target: u64) -> f64 {
 
 /// A solution is one winning nonce per sub-puzzle, in order.
 pub fn verify(seed: &[u8; 32], k: u32, target: u64, nonces: &[u64]) -> bool {
-    nonces.len() == k as usize
-        && k <= K_MAX
+    (1..=K_MAX).contains(&k)
+        && target != 0
+        && nonces.len() == k as usize
         && nonces
             .iter()
             .enumerate()
             .all(|(i, n)| wins(seed, i as u8, *n, target))
 }
 
-/// Solves on one thread, counting nonces up from 0: the smallest winners and the tries made.
+/// Solves on one thread from zero. An invalid or exhausted puzzle has no winners.
 pub fn solve(seed: &[u8; 32], k: u32, target: u64) -> (Vec<u64>, u64) {
+    if !(1..=K_MAX).contains(&k) || target < u64::from(k) << 32 {
+        return (Vec::new(), 0);
+    }
     let mut tries = 0u64;
-    let nonces = (0..k)
-        .map(|i| {
-            let n = (0u64..)
-                .find(|n| wins(seed, i as u8, *n, target))
-                .expect("a winner exists");
-            tries += n + 1;
-            n
-        })
-        .collect();
+    let mut nonces = Vec::with_capacity(k as usize);
+    for i in 0..k {
+        let Some(n) = solve_chunk(seed, i as u8, target, 0, TRIES_MAX - tries) else {
+            return (Vec::new(), TRIES_MAX);
+        };
+        tries += n + 1;
+        nonces.push(n);
+    }
     (nonces, tries)
 }
 
@@ -152,9 +156,12 @@ pub fn seal(key: &[u8], kind: &str, kid: &str, payload: &[u8]) -> String {
 
 /// The key id of a sealed string of `kind`, read before any MAC work.
 pub fn kid_of<'a>(kind: &str, sealed: &'a str) -> Option<&'a str> {
+    if sealed.len() > SEALED_MAX {
+        return None;
+    }
     let mut parts = sealed.splitn(3, '.');
     match (parts.next(), parts.next()) {
-        (Some(k), Some(kid)) if k == kind && kid_ok(kid) && sealed.len() <= SEALED_MAX => Some(kid),
+        (Some(k), Some(kid)) if k == kind && kid_ok(kid) => Some(kid),
         _ => None,
     }
 }
@@ -162,6 +169,18 @@ pub fn kid_of<'a>(kind: &str, sealed: &'a str) -> Option<&'a str> {
 /// The payload of a sealed string of `kind` whose MAC matches the key `key_of(kid)` gives,
 /// compared in constant time. `None` for another kind, an unknown kid, a bad shape or tag.
 pub fn open(key_of: impl Fn(&str) -> Option<Vec<u8>>, kind: &str, sealed: &str) -> Option<Vec<u8>> {
+    open_with(key_of, kind, sealed)
+}
+
+/// Allow a key ring to lend a key for verification without copying it into a Vec.
+pub fn open_with<K: AsRef<[u8]>>(
+    key_of: impl Fn(&str) -> Option<K>,
+    kind: &str,
+    sealed: &str,
+) -> Option<Vec<u8>> {
+    if sealed.len() > SEALED_MAX {
+        return None;
+    }
     let mut parts = sealed.split('.');
     let (Some(k), Some(kid), Some(body), Some(tag), None) = (
         parts.next(),
@@ -172,12 +191,12 @@ pub fn open(key_of: impl Fn(&str) -> Option<Vec<u8>>, kind: &str, sealed: &str) 
     ) else {
         return None;
     };
-    if k != kind || !kid_ok(kid) || sealed.len() > SEALED_MAX {
+    if k != kind || !kid_ok(kid) || tag.len() != 22 {
         return None;
     }
     let key = key_of(kid)?;
     let tag = URL_SAFE_NO_PAD.decode(tag).ok()?;
-    match same(&tag, &mac(&key, kind, kid, body)) {
+    match same(&tag, &mac(key.as_ref(), kind, kid, body)) {
         true => URL_SAFE_NO_PAD.decode(body).ok(),
         false => None,
     }

@@ -127,10 +127,11 @@ fn a_cancelled_solve_does_no_work() {
 #[test]
 fn sub_puzzle_counts_outside_the_range() {
     let cancel = AtomicBool::new(false);
-    assert_eq!(
-        solve_parallel(&seed(), 0, 1, 2, |_| {}, &cancel),
-        Some(vec![])
-    );
+    assert_eq!(solve_parallel(&seed(), 0, 1, 2, |_| {}, &cancel), None);
+    assert_eq!(solve_parallel(&seed(), 1, 0, 2, |_| {}, &cancel), None);
+    assert_eq!(solve(&seed(), 1, 0), (vec![], 0));
+    assert_eq!(solve(&seed(), u32::MAX, u64::MAX), (vec![], 0));
+    assert!(!verify(&seed(), 0, u64::MAX, &[]));
     assert_eq!(
         solve_parallel(&seed(), K_MAX + 1, u64::MAX, 2, |_| {}, &cancel),
         None

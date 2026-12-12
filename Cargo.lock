@@ -6807,6 +6807,7 @@ dependencies = [
  "prost-build",
  "protox",
  "rchat-crypto",
+ "rchat-pow",
  "serde_json",
  "sha2 0.11.1",
  "tokio",
