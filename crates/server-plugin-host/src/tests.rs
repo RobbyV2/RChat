@@ -490,6 +490,119 @@ async fn message_draft_reenters_validation_before_a_single_commit() {
     assert_eq!(answer.ext("notes"), Some(r#"{"ok":true}"#));
 }
 
+#[test]
+fn operation_body_vectors() {
+    use crate::ops;
+    use serde_json::Value;
+    let doc: Value = serde_json::from_str(include_str!("../vectors/ops.json")).unwrap();
+    let apidoc = &doc["apidoc"];
+    let with = |c: &Value| match c.get("doc").and_then(Value::as_bool) {
+        Some(true) => apidoc.clone(),
+        _ => Value::Null,
+    };
+    for c in doc["project"].as_array().unwrap() {
+        assert_eq!(
+            ops::project_in(&c["value"], &c["schema"], &with(c)),
+            c["want"],
+            "{}",
+            c["name"]
+        );
+    }
+    for c in doc["undocumented"].as_array().unwrap() {
+        let allowed: Vec<&str> = c["allowed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        let mut got = ops::undocumented_in(&c["value"], &c["schema"], &with(c), &allowed);
+        got.sort();
+        let want: Vec<String> = c["want"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(got, want, "{}", c["name"]);
+    }
+    for c in doc["merge"].as_array().unwrap() {
+        let changed = ops::project_in(&c["changed"], &c["schema"], &with(c));
+        assert_eq!(
+            ops::merge_in(&c["core"], &changed, &c["schema"], &with(c)),
+            c["want"],
+            "{}",
+            c["name"]
+        );
+    }
+    for c in doc["stricter"].as_array().unwrap() {
+        assert_eq!(
+            ops::same_or_stricter(&c["stock"], &c["plugged"]).is_ok(),
+            c["ok"].as_bool().unwrap(),
+            "{}",
+            c["name"]
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_account_hook_can_infer_a_hidden_bit_or_move_it_between_rows() {
+    use crate::ops::AccountResponse;
+    use rchat_server_api::points::http;
+    use serde_json::{Value, json};
+    static PLUGIN: Hooks = Hooks(|r| {
+        r.after::<http::Me1, _, _>(|_, mut body| async move {
+            let mut v: Value = serde_json::from_str(body.json()).unwrap();
+            assert!(v.get("is_site_admin").is_none());
+            assert!(v["servers"][0].get("owner").is_none());
+            v["servers"].as_array_mut().unwrap().reverse();
+            v["display_name"] = json!("Shown");
+            body.set_json(v.to_string());
+            body
+        })
+        .priority(10);
+        r.after::<http::Me1, _, _>(|_, mut body| async move {
+            body.set_json(r#"{"username":"kim","servers":[{"name":"other"}]}"#);
+            body
+        });
+    });
+    let live = start(&PLUGIN);
+    let doc = json!({"components":{"schemas":{"Me":{
+        "type":"object", "required":["username","servers"],
+        "properties":{
+            "username":{"type":"string"},
+            "display_name":{"type":"string"},
+            "servers":{"type":"array","items":{
+                "type":"object","required":["name"],"properties":{"name":{"type":"string"}}
+            }}
+        }
+    }}}});
+    let projection = AccountResponse::from_document(&doc).unwrap();
+    let core = json!({
+        "username":"kim", "display_name":"Kim", "is_site_admin":true,
+        "servers":[{"name":"a","owner":true},{"name":"b","owner":false}]
+    });
+    let result = projection.after(&live, &core).await;
+    assert_eq!(result["display_name"], "Shown");
+    assert_eq!(result["is_site_admin"], true);
+    assert_eq!(result["servers"][0], json!({"name":"b","owner":false}));
+    assert_eq!(result["servers"][1], json!({"name":"a","owner":true}));
+    assert_eq!(live.strikes("notes"), 1);
+}
+
+#[test]
+fn account_hooks_reject_cyclic_schemas_and_an_explicit_admin_flag() {
+    use crate::ops::AccountResponse;
+    use serde_json::json;
+    for schema in [
+        json!({"allOf":[{"$ref":"#/components/schemas/Me"}]}),
+        json!({"properties":{"username":{"type":"string"},"is_site_admin":{"type":"boolean"}}}),
+        json!({"$ref":"https://example.org/components/schemas/Me"}),
+    ] {
+        let doc = json!({"components":{"schemas":{"Me":schema}}});
+        assert!(AccountResponse::from_document(&doc).is_none());
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn scheduler_wait_is_late_without_a_busy_strike() {
     static PLUGIN: Hooks = Hooks(|r| {

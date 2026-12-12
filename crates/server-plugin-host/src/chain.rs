@@ -334,7 +334,15 @@ where
         }
     }
 
-    let shared = Arc::new(out.clone());
+    dispatch::<P>(live, out.clone());
+    Ok(out)
+}
+
+pub(crate) fn dispatch<P: Point>(live: &Arc<Live>, out: P::Output)
+where
+    P::Output: Sync,
+{
+    let shared = Arc::new(out);
     for h in live.handlers::<P, EventFn<P>>(Kind::Event) {
         let (weak, shared) = (Arc::downgrade(live), shared.clone());
         live.events[h.plugin].enqueue(Box::pin(async move {
@@ -355,7 +363,6 @@ where
             .await;
         }));
     }
-    Ok(out)
 }
 
 /// The most subjects in one narrow call. The deadline is the point's per 50 subjects.

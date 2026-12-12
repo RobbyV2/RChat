@@ -1,0 +1,1671 @@
+{
+ "about": "Documented fields, identity-preserving merges and restricted operation answers.",
+ "project": [
+  {
+   "name": "GET /me: the admin flag is serialized but undocumented",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "username": {
+      "type": "string"
+     },
+     "display_name": {
+      "type": "string"
+     },
+     "servers": {
+      "type": "object",
+      "properties": {
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "unread": {
+           "type": "number"
+          }
+         }
+        }
+       },
+       "next": {
+        "type": "string",
+        "nullable": true
+       }
+      }
+     }
+    }
+   },
+   "value": {
+    "username": "root",
+    "display_name": "Root",
+    "is_site_admin": true,
+    "servers": {
+     "items": [
+      {
+       "name": "s1",
+       "unread": 2,
+       "owner_email": "x@example.org"
+      }
+     ],
+     "next": null
+    },
+    "p2p_backup": "c2VjcmV0"
+   },
+   "want": {
+    "username": "root",
+    "display_name": "Root",
+    "servers": {
+     "items": [
+      {
+       "name": "s1",
+       "unread": 2
+      }
+     ],
+     "next": null
+    }
+   }
+  },
+  {
+   "name": "a container where the schema has a string gives nothing",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    }
+   },
+   "value": {
+    "name": {
+     "secret": 1
+    }
+   },
+   "want": {
+    "name": null
+   }
+  },
+  {
+   "name": "a map keeps its keys and projects its values",
+   "schema": {
+    "type": "map",
+    "values": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "value": {
+    "a": {
+     "n": 1,
+     "token": "t"
+    },
+    "b": {
+     "n": 2
+    }
+   },
+   "want": {
+    "a": {
+     "n": 1
+    },
+    "b": {
+     "n": 2
+    }
+   }
+  },
+  {
+   "name": "the real Me: $ref items, type arrays and an enum by $ref; the admin flag, a P2P backup and nested undocumented fields go",
+   "doc": true,
+   "schema": {
+    "$ref": "#/components/schemas/Me"
+   },
+   "value": {
+    "username": "root",
+    "display_name": "Root",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "is_site_admin": true,
+    "servers": [
+     {
+      "name": "s1",
+      "display_name": "S1",
+      "is_admin": true,
+      "creator": "root",
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null,
+      "owner_email": "x@example.org"
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null,
+       "last_ip": "10.0.0.1"
+      },
+      "is_self": false,
+      "closed": false
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null,
+    "p2p_backup": "c2VjcmV0"
+   },
+   "want": {
+    "username": "root",
+    "display_name": "Root",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "servers": [
+     {
+      "name": "s1",
+      "display_name": "S1",
+      "is_admin": true,
+      "creator": "root",
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null
+      },
+      "is_self": false,
+      "closed": false
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null
+   }
+  },
+  {
+   "name": "the real Member: allOf of a $ref and an object, and oneOf [$ref, null] for nullable refs",
+   "doc": true,
+   "schema": {
+    "$ref": "#/components/schemas/Member"
+   },
+   "value": {
+    "username": "bob",
+    "display_name": "Bob",
+    "avatar_kind": "identicon",
+    "avatar_color": null,
+    "is_admin": false,
+    "is_creator": false,
+    "online": true,
+    "perms": 0,
+    "role_ids": [
+     3
+    ],
+    "joined_via": null,
+    "timeout": null,
+    "email": "bob@example.org"
+   },
+   "want": {
+    "username": "bob",
+    "display_name": "Bob",
+    "avatar_kind": "identicon",
+    "avatar_color": null,
+    "is_admin": false,
+    "is_creator": false,
+    "online": true,
+    "perms": 0,
+    "role_ids": [
+     3
+    ],
+    "joined_via": null,
+    "timeout": null
+   }
+  },
+  {
+   "name": "the real MeUpdated: allOf with a $ref branch",
+   "doc": true,
+   "schema": {
+    "$ref": "#/components/schemas/MeUpdated"
+   },
+   "value": {
+    "username": "bob",
+    "display_name": "Bob",
+    "avatar_kind": "color",
+    "avatar_color": "#112233",
+    "appear_offline": true,
+    "bio": "hi",
+    "banner_color": null,
+    "is_site_admin": false
+   },
+   "want": {
+    "username": "bob",
+    "display_name": "Bob",
+    "avatar_kind": "color",
+    "avatar_color": "#112233",
+    "appear_offline": true,
+    "bio": "hi",
+    "banner_color": null
+   }
+  },
+  {
+   "name": "a $ref the document doesn't hold gives nothing",
+   "doc": true,
+   "schema": {
+    "type": "object",
+    "properties": {
+     "x": {
+      "$ref": "#/components/schemas/Missing"
+     }
+    }
+   },
+   "value": {
+    "x": {
+     "a": 1
+    }
+   },
+   "want": {
+    "x": null
+   }
+  },
+  {
+   "name": "oneOf keeps the branch the value validates against",
+   "schema": {
+    "oneOf": [
+     {
+      "type": "object",
+      "required": [
+       "kind",
+       "text"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "note"
+        ]
+       },
+       "text": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "required": [
+       "kind",
+       "url"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "link"
+        ]
+       },
+       "url": {
+        "type": "string"
+       }
+      }
+     }
+    ]
+   },
+   "value": {
+    "kind": "link",
+    "url": "https://example.org",
+    "secret": "s"
+   },
+   "want": {
+    "kind": "link",
+    "url": "https://example.org"
+   }
+  },
+  {
+   "name": "anyOf with no branch that validates gives nothing",
+   "schema": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ]
+   },
+   "value": {
+    "a": 1
+   },
+   "want": null
+  },
+  {
+   "name": "a type array on an object is its non-null type",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "server": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "name": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   },
+   "value": {
+    "server": {
+     "name": "a",
+     "display_name": "A"
+    }
+   },
+   "want": {
+    "server": {
+     "name": "a"
+    }
+   }
+  },
+  {
+   "name": "additionalProperties with a schema projects every other key's value",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "total": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": {
+     "type": "object",
+     "properties": {
+      "unread": {
+       "type": "integer"
+      }
+     }
+    }
+   },
+   "value": {
+    "total": 3,
+    "s1": {
+     "unread": 2,
+     "owner": "x"
+    },
+    "s2": {
+     "unread": 1
+    }
+   },
+   "want": {
+    "total": 3,
+    "s1": {
+     "unread": 2
+    },
+    "s2": {
+     "unread": 1
+    }
+   }
+  },
+  {
+   "name": "additionalProperties true keeps no other key",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "total": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": true
+   },
+   "value": {
+    "total": 3,
+    "is_site_admin": true
+   },
+   "want": {
+    "total": 3
+   }
+  },
+  {
+   "name": "an empty schema (a free-form value) keeps no container",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "meta": {}
+    }
+   },
+   "value": {
+    "meta": {
+     "is_site_admin": true
+    }
+   },
+   "want": {
+    "meta": null
+   }
+  },
+  {
+   "name": "a tagged oneOf (serde tag = \"kind\") keeps the branch its tag names: the link's url stays and the file branch's name goes",
+   "schema": {
+    "oneOf": [
+     {
+      "type": "object",
+      "required": [
+       "kind",
+       "id"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "file"
+        ]
+       },
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "required": [
+       "kind",
+       "id"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "link"
+        ]
+       },
+       "id": {
+        "type": "integer"
+       },
+       "url": {
+        "type": "string"
+       }
+      }
+     }
+    ]
+   },
+   "value": {
+    "kind": "link",
+    "id": 7,
+    "url": "https://example.test/",
+    "name": "serialized, not documented for links"
+   },
+   "want": {
+    "kind": "link",
+    "id": 7,
+    "url": "https://example.test/"
+   }
+  },
+  {
+   "name": "a const tag picks its branch too",
+   "schema": {
+    "anyOf": [
+     {
+      "type": "object",
+      "required": [
+       "t"
+      ],
+      "properties": {
+       "t": {
+        "const": "a"
+       },
+       "x": {
+        "type": "integer"
+       }
+      }
+     },
+     {
+      "type": "object",
+      "required": [
+       "t"
+      ],
+      "properties": {
+       "t": {
+        "const": "b"
+       },
+       "y": {
+        "type": "integer"
+       }
+      }
+     }
+    ]
+   },
+   "value": {
+    "t": "b",
+    "x": 1,
+    "y": 2
+   },
+   "want": {
+    "t": "b",
+    "y": 2
+   }
+  }
+ ],
+ "undocumented": [
+  {
+   "name": "GET /me with nothing allowed",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "username": {
+      "type": "string"
+     },
+     "display_name": {
+      "type": "string"
+     },
+     "servers": {
+      "type": "object",
+      "properties": {
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "unread": {
+           "type": "number"
+          }
+         }
+        }
+       },
+       "next": {
+        "type": "string",
+        "nullable": true
+       }
+      }
+     }
+    }
+   },
+   "value": {
+    "username": "root",
+    "display_name": "Root",
+    "is_site_admin": true,
+    "servers": {
+     "items": [
+      {
+       "name": "s1",
+       "unread": 2,
+       "owner_email": "x@example.org"
+      }
+     ],
+     "next": null
+    },
+    "p2p_backup": "c2VjcmV0"
+   },
+   "want": [
+    "is_site_admin",
+    "p2p_backup",
+    "servers.items[].owner_email"
+   ],
+   "allowed": []
+  },
+  {
+   "name": "GET /me with the admin flag allowed (it never reaches a plugin, by projection)",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "username": {
+      "type": "string"
+     },
+     "display_name": {
+      "type": "string"
+     },
+     "servers": {
+      "type": "object",
+      "properties": {
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "unread": {
+           "type": "number"
+          }
+         }
+        }
+       },
+       "next": {
+        "type": "string",
+        "nullable": true
+       }
+      }
+     }
+    }
+   },
+   "value": {
+    "username": "root",
+    "display_name": "Root",
+    "is_site_admin": true,
+    "servers": {
+     "items": [
+      {
+       "name": "s1",
+       "unread": 2,
+       "owner_email": "x@example.org"
+      }
+     ],
+     "next": null
+    },
+    "p2p_backup": "c2VjcmV0"
+   },
+   "want": [
+    "p2p_backup",
+    "servers.items[].owner_email"
+   ],
+   "allowed": [
+    "is_site_admin"
+   ]
+  },
+  {
+   "name": "the real Me: what a hookable answer serializes that its schema doesn't list",
+   "doc": true,
+   "schema": {
+    "$ref": "#/components/schemas/Me"
+   },
+   "value": {
+    "username": "root",
+    "display_name": "Root",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "is_site_admin": true,
+    "servers": [
+     {
+      "name": "s1",
+      "display_name": "S1",
+      "is_admin": true,
+      "creator": "root",
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null,
+      "owner_email": "x@example.org"
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null,
+       "last_ip": "10.0.0.1"
+      },
+      "is_self": false,
+      "closed": false
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null,
+    "p2p_backup": "c2VjcmV0"
+   },
+   "want": [
+    "dms[].other.last_ip",
+    "p2p_backup",
+    "servers[].owner_email"
+   ],
+   "allowed": [
+    "is_site_admin"
+   ]
+  }
+ ],
+ "stricter": [
+  {
+   "name": "a plugin that drops an item",
+   "stock": {
+    "items": [
+     {
+      "id": 1
+     },
+     {
+      "id": 2
+     }
+    ]
+   },
+   "plugged": {
+    "items": [
+     {
+      "id": 1
+     }
+    ]
+   },
+   "ok": true
+  },
+  {
+   "name": "a plugin that adds a label",
+   "stock": {
+    "id": 1,
+    "name": "general"
+   },
+   "plugged": {
+    "id": 1,
+    "name": "general",
+    "label": "new"
+   },
+   "ok": true
+  },
+  {
+   "name": "a plugin that adds a channel the stock answer didn't name",
+   "stock": {
+    "items": [
+     {
+      "id": 1
+     }
+    ]
+   },
+   "plugged": {
+    "items": [
+     {
+      "id": 1
+     },
+     {
+      "id": 2
+     }
+    ]
+   },
+   "ok": false
+  },
+  {
+   "name": "a plugin that names another account",
+   "stock": {
+    "author": "bob"
+   },
+   "plugged": {
+    "author": "bob",
+    "note": {
+     "username": "alice"
+    }
+   },
+   "ok": false
+  }
+ ],
+ "apidoc": {
+  "components": {
+   "schemas": {
+    "AvatarKind": {
+     "type": "string",
+     "enum": [
+      "identicon",
+      "color"
+     ]
+    },
+    "DmSummary": {
+     "type": "object",
+     "required": [
+      "id",
+      "other",
+      "is_self",
+      "closed"
+     ],
+     "properties": {
+      "closed": {
+       "type": "boolean"
+      },
+      "id": {
+       "type": "integer",
+       "format": "int64"
+      },
+      "is_self": {
+       "type": "boolean"
+      },
+      "other": {
+       "$ref": "#/components/schemas/UserRef"
+      }
+     }
+    },
+    "JoinedVia": {
+     "type": "object",
+     "required": [
+      "id"
+     ],
+     "properties": {
+      "id": {
+       "type": "integer",
+       "format": "int64"
+      },
+      "label": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     }
+    },
+    "Me": {
+     "type": "object",
+     "required": [
+      "username",
+      "display_name",
+      "avatar_kind",
+      "appear_offline",
+      "password_kind",
+      "servers",
+      "servers_more",
+      "dms",
+      "dms_more",
+      "can_create_servers"
+     ],
+     "properties": {
+      "appear_offline": {
+       "type": "boolean"
+      },
+      "avatar_color": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "avatar_kind": {
+       "$ref": "#/components/schemas/AvatarKind"
+      },
+      "banner_color": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "bio": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "can_create_servers": {
+       "type": "boolean"
+      },
+      "display_name": {
+       "type": "string"
+      },
+      "dms": {
+       "type": "array",
+       "items": {
+        "$ref": "#/components/schemas/DmSummary"
+       }
+      },
+      "dms_cursor": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "dms_more": {
+       "type": "boolean"
+      },
+      "password_kind": {
+       "type": "string",
+       "enum": [
+        "text",
+        "words"
+       ]
+      },
+      "servers": {
+       "type": "array",
+       "items": {
+        "$ref": "#/components/schemas/ServerSummary"
+       }
+      },
+      "servers_cursor": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "servers_more": {
+       "type": "boolean"
+      },
+      "username": {
+       "type": "string"
+      }
+     }
+    },
+    "MeUpdated": {
+     "allOf": [
+      {
+       "$ref": "#/components/schemas/UserRef"
+      },
+      {
+       "type": "object",
+       "required": [
+        "appear_offline"
+       ],
+       "properties": {
+        "appear_offline": {
+         "type": "boolean"
+        },
+        "banner_color": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "bio": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       }
+      }
+     ]
+    },
+    "Member": {
+     "allOf": [
+      {
+       "$ref": "#/components/schemas/UserRef"
+      },
+      {
+       "type": "object",
+       "required": [
+        "is_admin",
+        "is_creator",
+        "online",
+        "perms",
+        "role_ids"
+       ],
+       "properties": {
+        "is_admin": {
+         "type": "boolean"
+        },
+        "is_creator": {
+         "type": "boolean"
+        },
+        "joined_via": {
+         "oneOf": [
+          {
+           "$ref": "#/components/schemas/JoinedVia"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "online": {
+         "type": "boolean"
+        },
+        "perms": {
+         "type": "integer",
+         "format": "int64"
+        },
+        "role_ids": {
+         "type": "array",
+         "items": {
+          "type": "integer",
+          "format": "int64"
+         }
+        },
+        "timeout": {
+         "oneOf": [
+          {
+           "$ref": "#/components/schemas/MemberTimeout"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    },
+    "MemberTimeout": {
+     "type": "object",
+     "required": [
+      "until",
+      "remaining"
+     ],
+     "properties": {
+      "reason": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "remaining": {
+       "type": "integer",
+       "format": "int64"
+      },
+      "until": {
+       "type": "integer",
+       "format": "int64"
+      }
+     }
+    },
+    "ServerSummary": {
+     "type": "object",
+     "required": [
+      "name",
+      "display_name",
+      "is_admin"
+     ],
+     "properties": {
+      "banner_color": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "creator": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "display_name": {
+       "type": "string"
+      },
+      "is_admin": {
+       "type": "boolean"
+      },
+      "name": {
+       "type": "string"
+      },
+      "name_color": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "timed_out_remaining": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "format": "int64"
+      },
+      "timed_out_until": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "format": "int64"
+      }
+     }
+    },
+    "UserRef": {
+     "type": "object",
+     "required": [
+      "username",
+      "display_name",
+      "avatar_kind"
+     ],
+     "properties": {
+      "avatar_color": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "avatar_kind": {
+       "$ref": "#/components/schemas/AvatarKind"
+      },
+      "display_name": {
+       "type": "string"
+      },
+      "username": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ },
+ "merge": [
+  {
+   "name": "an after handler changes a documented leaf; core's undocumented fields stay",
+   "doc": true,
+   "schema": {
+    "$ref": "#/components/schemas/Me"
+   },
+   "core": {
+    "username": "root",
+    "display_name": "Root",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "is_site_admin": true,
+    "servers": [
+     {
+      "name": "s1",
+      "display_name": "S1",
+      "is_admin": true,
+      "creator": "root",
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null,
+      "owner_email": "x@example.org"
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null,
+       "last_ip": "10.0.0.1"
+      },
+      "is_self": false,
+      "closed": false
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null,
+    "p2p_backup": "c2VjcmV0"
+   },
+   "changed": {
+    "username": "root",
+    "display_name": "Root!",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "servers": [
+     {
+      "name": "s1",
+      "display_name": "S1",
+      "is_admin": true,
+      "creator": "root",
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null
+      },
+      "is_self": false,
+      "closed": false
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null
+   },
+   "want": {
+    "username": "root",
+    "display_name": "Root!",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "is_site_admin": true,
+    "servers": [
+     {
+      "name": "s1",
+      "display_name": "S1",
+      "is_admin": true,
+      "creator": "root",
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null,
+      "owner_email": "x@example.org"
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null,
+       "last_ip": "10.0.0.1"
+      },
+      "is_self": false,
+      "closed": false
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null,
+    "p2p_backup": "c2VjcmV0"
+   }
+  },
+  {
+   "name": "a plugin that touches a list keeps the undocumented fields of the items it keeps, matched by name",
+   "doc": true,
+   "schema": {
+    "$ref": "#/components/schemas/Me"
+   },
+   "core": {
+    "username": "root",
+    "display_name": "Root",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "is_site_admin": true,
+    "servers": [
+     {
+      "name": "s1",
+      "display_name": "S1",
+      "is_admin": true,
+      "creator": "root",
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null,
+      "owner_email": "x@example.org"
+     },
+     {
+      "name": "s2",
+      "display_name": "S2",
+      "is_admin": false,
+      "creator": null,
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null,
+      "owner_email": "y@example.org"
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null,
+       "last_ip": "10.0.0.1"
+      },
+      "is_self": false,
+      "closed": false
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null,
+    "p2p_backup": "c2VjcmV0"
+   },
+   "changed": {
+    "username": "root",
+    "display_name": "Root",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "servers": [
+     {
+      "name": "s2",
+      "display_name": "S2 (muted)",
+      "is_admin": false,
+      "creator": null,
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null
+      },
+      "is_self": false,
+      "closed": false
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null
+   },
+   "want": {
+    "username": "root",
+    "display_name": "Root",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "is_site_admin": true,
+    "servers": [
+     {
+      "name": "s2",
+      "display_name": "S2 (muted)",
+      "is_admin": false,
+      "creator": null,
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null,
+      "owner_email": "y@example.org"
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null,
+       "last_ip": "10.0.0.1"
+      },
+      "is_self": false,
+      "closed": false
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null,
+    "p2p_backup": "c2VjcmV0"
+   }
+  },
+  {
+   "name": "DM items are matched by id",
+   "doc": true,
+   "schema": {
+    "$ref": "#/components/schemas/Me"
+   },
+   "core": {
+    "username": "root",
+    "display_name": "Root",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "is_site_admin": true,
+    "servers": [
+     {
+      "name": "s1",
+      "display_name": "S1",
+      "is_admin": true,
+      "creator": "root",
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null,
+      "owner_email": "x@example.org"
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null,
+       "last_ip": "10.0.0.1"
+      },
+      "is_self": false,
+      "closed": false
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null,
+    "p2p_backup": "c2VjcmV0"
+   },
+   "changed": {
+    "username": "root",
+    "display_name": "Root",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "servers": [
+     {
+      "name": "s1",
+      "display_name": "S1",
+      "is_admin": true,
+      "creator": "root",
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null
+      },
+      "is_self": false,
+      "closed": true
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null
+   },
+   "want": {
+    "username": "root",
+    "display_name": "Root",
+    "avatar_kind": "color",
+    "avatar_color": "#3366ff",
+    "appear_offline": false,
+    "password_kind": "text",
+    "can_create_servers": true,
+    "bio": null,
+    "banner_color": null,
+    "is_site_admin": true,
+    "servers": [
+     {
+      "name": "s1",
+      "display_name": "S1",
+      "is_admin": true,
+      "creator": "root",
+      "banner_color": null,
+      "name_color": null,
+      "timed_out_until": null,
+      "timed_out_remaining": null,
+      "owner_email": "x@example.org"
+     }
+    ],
+    "servers_more": false,
+    "servers_cursor": null,
+    "dms": [
+     {
+      "id": 7,
+      "other": {
+       "username": "bob",
+       "display_name": "Bob",
+       "avatar_kind": "identicon",
+       "avatar_color": null,
+       "last_ip": "10.0.0.1"
+      },
+      "is_self": false,
+      "closed": true
+     }
+    ],
+    "dms_more": false,
+    "dms_cursor": null,
+    "p2p_backup": "c2VjcmV0"
+   }
+  },
+  {
+   "name": "a documented optional field a plugin left out goes",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "bio": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "username": {
+      "type": "string"
+     }
+    }
+   },
+   "core": {
+    "username": "bob",
+    "bio": "hi",
+    "is_site_admin": false
+   },
+   "changed": {
+    "username": "bob"
+   },
+   "want": {
+    "username": "bob",
+    "is_site_admin": false
+   }
+  },
+  {
+   "name": "member rows are matched by username: a plugin that drops alice keeps bob's own undocumented fields, never alice's",
+   "doc": true,
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/Member"
+    }
+   },
+   "core": [
+    {
+     "username": "alice",
+     "display_name": "Alice",
+     "avatar_kind": "identicon",
+     "avatar_color": null,
+     "is_admin": false,
+     "is_creator": false,
+     "online": true,
+     "perms": 0,
+     "role_ids": [],
+     "joined_via": null,
+     "timeout": null,
+     "last_ip": "10.0.0.1"
+    },
+    {
+     "username": "bob",
+     "display_name": "Bob",
+     "avatar_kind": "identicon",
+     "avatar_color": null,
+     "is_admin": false,
+     "is_creator": false,
+     "online": true,
+     "perms": 0,
+     "role_ids": [],
+     "joined_via": null,
+     "timeout": null,
+     "last_ip": "10.0.0.2"
+    }
+   ],
+   "changed": [
+    {
+     "username": "bob",
+     "display_name": "Bob",
+     "avatar_kind": "identicon",
+     "avatar_color": null,
+     "is_admin": false,
+     "is_creator": false,
+     "online": false,
+     "perms": 0,
+     "role_ids": [],
+     "joined_via": null,
+     "timeout": null
+    }
+   ],
+   "want": [
+    {
+     "username": "bob",
+     "display_name": "Bob",
+     "avatar_kind": "identicon",
+     "avatar_color": null,
+     "is_admin": false,
+     "is_creator": false,
+     "online": false,
+     "perms": 0,
+     "role_ids": [],
+     "joined_via": null,
+     "timeout": null,
+     "last_ip": "10.0.0.2"
+    }
+   ]
+  }
+ ]
+}

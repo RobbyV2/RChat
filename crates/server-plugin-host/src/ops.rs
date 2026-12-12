@@ -19,7 +19,7 @@
 //!   answer leaf by documented leaf, so core's undocumented fields stay (the admin's own
 //!   client still gets `is_site_admin`); array elements are matched by `id`, else `name`, else
 //!   `username`, else position.
-//! - `undocumented`: the release test that fails when a hookable operation serializes a
+//! - `undocumented`: reports when a hookable operation serializes a
 //!   field its schema doesn't list and that isn't on the allowed list.
 //! - `same_or_stricter`: conformance's `widening` rule for 2xx bodies a plugin changes on
 //!   purpose: the plugged answer may name no place, message or account the stock answer
@@ -50,7 +50,12 @@ fn resolve<'a>(mut s: &'a Value, doc: &'a Value) -> &'a Value {
     for _ in 0..32 {
         match s.get("$ref").and_then(Value::as_str) {
             Some(r) => {
-                let name = r.rsplit('/').next().unwrap_or("");
+                let Some(name) = r
+                    .strip_prefix("#/components/schemas/")
+                    .filter(|key| !key.contains('/'))
+                else {
+                    return &NULL;
+                };
                 s = doc
                     .get("components")
                     .and_then(|c| c.get("schemas"))
@@ -190,6 +195,9 @@ pub fn project(value: &Value, schema: &Value) -> Value {
 
 /// A body through a schema of `doc` (an OpenAPI document, for `$ref`).
 pub fn project_in(value: &Value, schema: &Value, doc: &Value) -> Value {
+    if resolve(schema, doc).is_null() {
+        return Value::Null;
+    }
     match (value, shape(schema, doc)) {
         (Value::Null, _) => Value::Null,
         (Value::Object(m), Shape::Object { props, extra, .. }) => {
@@ -386,5 +394,202 @@ pub fn same_or_stricter(stock: &Value, plugged: &Value) -> Result<(), Vec<String
     match extra.is_empty() {
         true => Ok(()),
         false => Err(extra),
+    }
+}
+
+use crate::{Clock, Live, chain};
+use rchat_server_api::{AfterHook, Kind, OpBody, Point, points::http::Me1};
+use std::sync::Arc;
+
+/// The compiled server's own documented GET /me answer. No caller may supply
+/// another schema for this point or decide what a handler sees ad hoc.
+pub struct AccountResponse<'a> {
+    schema: &'a Value,
+    doc: &'a Value,
+}
+
+const BODY_BYTES: usize = 1024 * 1024;
+
+// Check all references once before traversing the document for any caller.
+// This rejects cycles, exponential allOf expansion, external references and
+// a schema accidentally documenting a field kept for the host.
+fn inspect(schema: &Value, doc: &Value, depth: usize, remaining: &mut usize) -> bool {
+    if depth > 32 || *remaining == 0 {
+        return false;
+    }
+    *remaining -= 1;
+    let schema = resolve(schema, doc);
+    if !schema.is_object() {
+        return false;
+    }
+    if let Some(props) = schema.get("properties").and_then(Value::as_object) {
+        for (key, value) in props {
+            if private(key) || !inspect(value, doc, depth + 1, remaining) {
+                return false;
+            }
+        }
+    }
+    for field in ["items", "values", "additionalProperties"] {
+        if let Some(inner) = schema.get(field).filter(|v| v.is_object())
+            && !inspect(inner, doc, depth + 1, remaining)
+        {
+            return false;
+        }
+    }
+    for field in ["allOf", "oneOf", "anyOf"] {
+        if let Some(branches) = schema.get(field).and_then(Value::as_array)
+            && !branches
+                .iter()
+                .all(|s| inspect(s, doc, depth + 1, remaining))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn private(name: &str) -> bool {
+    matches!(
+        name,
+        "is_site_admin" | "password_hash" | "last_ip" | "session_token" | "access_token"
+    )
+}
+
+fn fits(value: &Value, schema: &Value, doc: &Value, depth: usize) -> bool {
+    if depth > 32 || !validates(value, schema, doc) || !pinned(value, schema, doc) {
+        return false;
+    }
+    if value.is_null() {
+        return true;
+    }
+    let child = |v: &Value, s: &Value| fits(v, s, doc, depth + 1);
+    match (value, shape(schema, doc)) {
+        (Value::Object(m), Shape::Object { props, extra, .. }) => m.iter().all(|(k, v)| {
+            let prop = props
+                .iter()
+                .find_map(|(name, s)| (*name == k).then_some(*s));
+            !private(k) && prop.or(extra).is_some_and(|s| child(v, s))
+        }),
+        (Value::Object(m), Shape::Map(inner)) => {
+            m.iter().all(|(name, v)| !private(name) && child(v, inner))
+        }
+        (Value::Array(items), Shape::Array(inner)) => items.iter().all(|v| child(v, inner)),
+        (v, Shape::Choice(options)) => options.into_iter().any(|s| child(v, s)),
+        (v, Shape::Scalar(_, _)) => !v.is_object() && !v.is_array(),
+        _ => false,
+    }
+}
+
+// After hooks may narrow a page, but cannot introduce another identity,
+// transfer a hidden field to another row or invent a permission or cursor.
+fn compatible(core: &Value, candidate: &Value) -> bool {
+    match (core, candidate) {
+        (Value::Array(rows), Value::Array(next)) => {
+            if next.len() > rows.len() || next.len() > 1024 {
+                return false;
+            }
+            let mut matched = BTreeSet::new();
+            next.iter().enumerate().all(|(index, value)| {
+                let at = match key_of(value) {
+                    Some((key, id)) => rows.iter().position(|v| v.get(key) == Some(id)),
+                    None => Some(index),
+                };
+                at.is_some_and(|i| matched.insert(i) && compatible(&rows[i], value))
+            })
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            let protected = |name: &str| {
+                ID_KEYS.contains(&name)
+                    || matches!(
+                        name,
+                        "name"
+                            | "my_perms"
+                            | "is_admin"
+                            | "role_ids"
+                            | "roles"
+                            | "permissions"
+                            | "perms"
+                            | "caps"
+                            | "bits"
+                            | "can_create_servers"
+                            | "has_password"
+                            | "password_kind"
+                    )
+                    || name.ends_with("_cursor")
+                    || name.ends_with("_more")
+            };
+            a.keys().chain(b.keys()).all(|k| {
+                if protected(k) {
+                    return a.get(k) == b.get(k);
+                }
+                match (a.get(k), b.get(k)) {
+                    (Some(previous), Some(next)) => compatible(previous, next),
+                    (None, Some(next)) => !next.is_object() && !next.is_array(),
+                    _ => true,
+                }
+            })
+        }
+        (Value::Array(_) | Value::Object(_), _) => candidate.is_null(),
+        (_, Value::Array(_) | Value::Object(_)) => false,
+        _ => true,
+    }
+}
+
+impl<'a> AccountResponse<'a> {
+    pub fn from_document(doc: &'a Value) -> Option<Self> {
+        let schema = doc.pointer("/components/schemas/Me")?;
+        let mut budget = 4096;
+        if !inspect(schema, doc, 0, &mut budget) {
+            return None;
+        }
+        let Shape::Object { props, .. } = shape(schema, doc) else {
+            return None;
+        };
+        if !props.iter().any(|(key, _)| *key == "username") {
+            return None;
+        }
+        Some(Self { schema, doc })
+    }
+
+    /// Only a successful core answer enters this path. Each handler receives
+    /// the last accepted projection, never the underlying serialization.
+    pub async fn after(&self, live: &Arc<Live>, core: &Value) -> Value {
+        let mut current = project_in(core, self.schema, self.doc);
+        if !fits(&current, self.schema, self.doc, 0) {
+            return core.clone();
+        }
+        let call = live.next_call();
+        let text = current.to_string();
+        if text.len() > BODY_BYTES {
+            return core.clone();
+        }
+        let mut body = OpBody::issue(live.seal, call, text);
+        for h in live.handlers::<Me1, AfterHook<Me1>>(Kind::After) {
+            let clock = Clock::new(Me1::DEADLINE);
+            let got = live
+                .call(
+                    call,
+                    h.plugin,
+                    Me1::ID,
+                    Kind::After,
+                    &clock,
+                    (h.f.f)(h.ctx, body.clone()),
+                )
+                .await;
+            let Some(answer) = got else { continue };
+            let accepted = (h.f.same_identity)(&body, &answer) && answer.json().len() <= BODY_BYTES;
+            let candidate = accepted
+                .then(|| serde_json::from_str::<Value>(answer.json()).ok())
+                .flatten()
+                .filter(|v| fits(v, self.schema, self.doc, 0) && compatible(&current, v));
+            let Some(next) = candidate else {
+                live.strike(h.plugin, Me1::ID);
+                continue;
+            };
+            current = project_in(&next, self.schema, self.doc);
+            body = OpBody::issue(live.seal, call, current.to_string());
+        }
+        chain::dispatch::<Me1>(live, body);
+        merge_in(core, &current, self.schema, self.doc)
     }
 }
