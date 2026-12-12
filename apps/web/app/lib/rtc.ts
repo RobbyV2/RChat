@@ -400,7 +400,11 @@ export class RtcManager {
       stream: local,
       choices: this.choices,
       camera: () => this.videoTrack,
-      useCamera: track => this.setVideo(track),
+      // Installing the new capture is synchronous. A stalled remote sender cannot
+      // hold the device selection or the next local preview open.
+      useCamera: track => {
+        void this.setVideo(track).catch(error => logError('rtc camera', cause(error)))
+      },
       useMic: () => {
         this.detector.watch(me, local)
         this.replaceServerMic()

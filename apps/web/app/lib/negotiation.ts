@@ -153,13 +153,14 @@ export class MediaChoices {
 
   pickCamera(
     open: () => Promise<MediaStreamTrack>,
-    use: (track: MediaStreamTrack) => void | Promise<void>
+    use: (track: MediaStreamTrack) => void | Promise<void>,
+    switching = false
   ) {
     return this.camera.pick(
       open,
       async (track, signal) => {
         if (
-          (await this.preview.confirm(track, signal)) &&
+          (await this.preview.confirm(track, signal, switching)) &&
           !signal.aborted &&
           track.readyState !== 'ended'
         ) {

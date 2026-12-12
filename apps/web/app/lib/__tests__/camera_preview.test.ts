@@ -88,3 +88,26 @@ test('leaving after confirming but before the capture is installed releases it',
   expect(track.readyState).toBe('ended')
   expect(sent).toEqual([])
 })
+
+test('switching a live camera asks again and cancel keeps the current capture', async () => {
+  const media = new MediaChoices()
+  const sent: MediaStreamTrack[] = []
+  const select = (track: MediaStreamTrack, switching = false) =>
+    media.pickCamera(async () => track, t => void sent.push(t), switching)
+  const first = capture()
+  const initial = select(first)
+  await Promise.resolve()
+  expect(media.preview.prompt.getState()?.switching).toBe(false)
+  media.preview.prompt.getState()?.finish(true)
+  await initial
+
+  const other = capture()
+  const switchTo = select(other, true)
+  await Promise.resolve()
+  expect(media.preview.prompt.getState()?.switching).toBe(true)
+  media.preview.prompt.getState()?.finish(false)
+  await switchTo
+  expect(sent).toEqual([first])
+  expect(first.readyState).toBe('live')
+  expect(other.readyState).toBe('ended')
+})

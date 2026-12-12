@@ -1478,6 +1478,30 @@ describe('changing call devices', () => {
     expect(next.stopped).toBe(true)
   })
 
+  test('a stalled mesh sender cannot keep a live camera switch pending', async () => {
+    const devices = new VoiceDevices(null)
+    const alice = manager('alice', { mic: { ...RAW_MIC, devices: () => devices } })
+    const bob = manager('bob')
+    await alice.join('alice', { channelId: 5 })
+    await bob.join('bob', { channelId: 5 })
+    for (const m of [alice, bob]) m.sync(['alice', 'bob'])
+    await settle()
+    await alice.camera(true)
+    await settle()
+    bob.watchControl('alice', 'camera')?.set(true)
+    await settle()
+    const sender = (pcOf(alice, 'bob') as FakePC).transceivers[2].sender
+    let release!: () => void
+    sender.replaceTrack = () => new Promise<void>(resolve => { release = resolve })
+    const old = alice.videoTrack as unknown as FakeTrack
+    const switched = devices.choose('videoinput', 'usb')
+    await drain()
+    expect(devices.current('videoinput')).toBe('usb')
+    expect(old.stopped).toBe(true)
+    release()
+    expect(await switched).toBe(true)
+  })
+
   test('leaving while a replacement is pending closes the late capture', async () => {
     const devices = new VoiceDevices(null)
     const m = manager('alice', { mic: { ...RAW_MIC, devices: () => devices } })

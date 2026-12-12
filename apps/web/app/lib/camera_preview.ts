@@ -2,6 +2,7 @@ import { createStore } from 'zustand/vanilla'
 
 interface CameraPrompt {
   track: MediaStreamTrack
+  switching: boolean
   finish: (useCamera: boolean) => void
 }
 
@@ -15,13 +16,14 @@ export class CameraPreview {
     this.approved = false
   }
 
-  async confirm(track: MediaStreamTrack, signal: AbortSignal): Promise<boolean> {
+  async confirm(track: MediaStreamTrack, signal: AbortSignal, switching = false): Promise<boolean> {
     if (signal.aborted || track.readyState === 'ended') return false
-    if (this.approved) return true
+    if (this.approved && !switching) return true
     return new Promise(resolve => {
       const cancel = () => prompt.finish(false)
       const prompt: CameraPrompt = {
         track,
+        switching,
         finish: useCamera => {
           if (this.prompt.getState() !== prompt) return
           track.removeEventListener('ended', cancel)

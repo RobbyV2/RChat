@@ -10,26 +10,32 @@ interface LiveCall {
   stream: MediaStream
   choices: MediaChoices
   camera: () => MediaStreamTrack | null
-  useCamera: (track: MediaStreamTrack) => void | Promise<void>
+  useCamera: (track: MediaStreamTrack) => void
   useMic: (track: MediaStreamTrack) => void
 }
 
 export async function pickCamera(
   choices: MediaChoices,
   devices: VoiceDevices | undefined,
-  use: (track: MediaStreamTrack) => void | Promise<void>,
-  id = devices?.current('videoinput') ?? ''
+  use: (track: MediaStreamTrack) => void | false | Promise<void>,
+  replacement?: string
 ) {
   devices?.survey.refresh()
+  const id = replacement ?? devices?.current('videoinput') ?? ''
   let installed = false
   try {
     await choices.pickCamera(
       () => captureCamera(id ? { deviceId: { exact: id } } : { facingMode: 'user' }),
       async track => {
+        if ((await use(track)) === false) {
+          track.stop()
+          return
+        }
+        if (track.readyState === 'ended') return
         installed = true
         devices?.problem('videoinput', undefined)
-        await use(track)
-      }
+      },
+      replacement !== undefined
     )
     return installed
   } finally {
@@ -141,11 +147,8 @@ export class CallInputs implements ActiveInputs {
       signal.addEventListener('abort', cancel, { once: true })
       try {
         return await pickCamera(choices, this.devices, track => {
-          if (call.camera() !== previous || signal.aborted || this.active !== call) {
-            track.stop()
-            return
-          }
-          return call.useCamera(track)
+          if (call.camera() !== previous || signal.aborted || this.active !== call) return false
+          call.useCamera(track)
         }, id)
       } finally {
         signal.removeEventListener('abort', cancel)
