@@ -40,6 +40,10 @@ export function sizeCanvas(
   compact: boolean
 ): number {
   const scale = canvasScale(w, h, dpr, compact)
+  if (!scale) {
+    releaseCanvas(canvas)
+    return 0
+  }
   canvas.width = Math.floor(w * scale)
   canvas.height = Math.floor(h * scale)
   return scale
@@ -67,6 +71,7 @@ export class SpriteAtlas {
   private sprites = new Map<string, CanvasLike>()
   private color = new Map<string, boolean>()
   private probe: Ctx2d | null = null
+  private probeCanvas: CanvasLike | null = null
 
   // `scale` is the backing-store scale sprites are drawn at; `ink` colors glyphs that are text.
   constructor(
@@ -117,6 +122,7 @@ export class SpriteAtlas {
     const known = this.color.get(glyph)
     if (known !== undefined) return known
     const found = this.check(glyph)
+    if (this.color.size >= SPRITE_MAX) this.color.delete(this.color.keys().next().value!)
     this.color.set(glyph, found)
     return found
   }
@@ -128,6 +134,21 @@ export class SpriteAtlas {
   clear() {
     for (const canvas of this.sprites.values()) releaseCanvas(canvas)
     this.sprites.clear()
+    this.color.clear()
+    if (this.probeCanvas) releaseCanvas(this.probeCanvas)
+    this.probeCanvas = null
+    this.probe = null
+  }
+
+  // Warm only the buckets the particle size range can reach, outside the animation loop.
+  prepare(spec: EffectSpec) {
+    const size = spec.size ?? 22
+    const walk = spec.shape === 'walk' && !spec.still
+    const first = spriteBucket(walk ? 32 : size * 0.8)
+    const last = spriteBucket(walk ? 32 : size * 1.3)
+    for (const glyph of new Set(spec.glyphs))
+      for (const bucket of SPRITE_BUCKETS)
+        if (bucket >= first && bucket <= last) this.sprite(glyph, bucket)
   }
 
   private draw(ctx: Ctx2d, glyph: string, px: number, side: number, fill: string) {
@@ -140,8 +161,9 @@ export class SpriteAtlas {
 
   private check(glyph: string): boolean {
     try {
-      if (!this.probe) {
+      if (!this.probeCanvas) {
         const canvas = this.factory()
+        this.probeCanvas = canvas
         canvas.width = CHECK_PX
         canvas.height = CHECK_PX
         this.probe = canvas.getContext('2d', { willReadFrequently: true })

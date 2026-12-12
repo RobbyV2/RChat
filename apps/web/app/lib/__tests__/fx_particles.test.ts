@@ -221,11 +221,25 @@ describe('budget', () => {
 })
 
 describe('accessibility limits', () => {
-  test('every rain is gone within 5 s plus the fade', () => {
+  test('the fade fits inside the 5 s rain', () => {
     const w = new FxWorld(800, 1600, DESKTOP, mulberry32(21))
     w.start({ ...rain, duration: undefined })
-    frames(w, RAIN_S + 0.35)
+    frames(w, RAIN_S + 1 / 60)
     expect(w.idle).toBe(true)
+  })
+  test('static pictures keep confetti from rotating', () => {
+    const world = new FxWorld(390, 720, DESKTOP, mulberry32(42))
+    world.start({ shape: 'confetti', motion: 'burst', glyphs: [], dots: ['red'], still: true })
+    const flips = new Set<number>()
+    const paint = recorder()
+    paint.dot = (_color, _x, _y, _size, _rot, flip) => {
+      flips.add(flip)
+    }
+    for (let frame = 0; frame < 60; frame++) {
+      world.step(1 / 60)
+      world.paint(paint)
+    }
+    expect([...flips]).toEqual([1])
   })
   test('paper confetti turns at most 3 times a second', () => {
     expect(FLIP_RAD_S / Math.PI).toBeLessThanOrEqual(3)

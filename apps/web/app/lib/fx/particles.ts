@@ -323,8 +323,9 @@ export class FxWorld {
       if (e.fade !== null) e.fade += dt
       if (e.spec.shape === 'rain' || e.spec.shape === 'walk') {
         this.spawnRain(e, dt)
-        // Every rain is over by its duration: what is still falling fades out then.
-        if (e.fade === null && e.age >= (e.spec.duration ?? RAIN_S)) e.fade = 0
+        // Include the fade in the duration, including when a long frame crosses its start.
+        const tail = e.age - (e.spec.duration ?? RAIN_S) + FADE_S
+        if (tail >= 0) e.fade = Math.max(e.fade ?? 0, tail)
       }
     }
     const keep: Particle[] = []
@@ -351,9 +352,11 @@ export class FxWorld {
   paint(painter: Painter) {
     painter.begin(this.w, this.h)
     for (const p of this.parts) {
-      const flip = Math.cos(p.phase + p.age * FLIP_RAD_S)
-      if (p.dot !== null) painter.dot(p.dot, p.x, p.y, p.size, p.rot, flip, p.alpha)
-      else painter.glyph(p.effect, p.glyph, p.x, p.y, p.size, p.rot, p.alpha)
+      if (p.dot === null) painter.glyph(p.effect, p.glyph, p.x, p.y, p.size, p.rot, p.alpha)
+      else {
+        const flip = this.effects.get(p.effect)?.spec.still ? 1 : Math.cos(p.phase + p.age * FLIP_RAD_S)
+        painter.dot(p.dot, p.x, p.y, p.size, p.rot, flip, p.alpha)
+      }
     }
     painter.end()
   }
@@ -425,8 +428,8 @@ export class FxWorld {
     if (motion === 'walk' || e.spec.shape === 'walk') {
       const p = this.base(e, -30, this.h - 24)
       p.size = 32
-      p.vx = (this.w + 60) / RAIN_S
-      p.life = RAIN_S
+      p.life = Math.min(duration, RAIN_S)
+      p.vx = (this.w + 60) / p.life
       p.rot = 0
       p.vr = 0
       return p
@@ -599,9 +602,10 @@ export const CANVAS = {
 
 export function canvasScale(w: number, h: number, dpr: number, compact: boolean) {
   const c = compact ? CANVAS.compact : CANVAS.desktop
-  if (w < 1 || h < 1) return 0
+  if (w < 1 || h < 1 || !Number.isFinite(w * h) || !Number.isFinite(dpr) || dpr <= 0) return 0
   const fit = Math.sqrt(c.bytes / (4 * w * h))
-  return Math.max(0.5, Math.min(dpr, c.dprMax, fit))
+  const scale = Math.min(dpr, c.dprMax, fit, 8192 / Math.max(w, h))
+  return Math.min(w, h) * scale >= 1 ? scale : 0
 }
 
 // The canvas is sized with floor, so it never exceeds the budget the scale was fitted to.

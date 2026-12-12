@@ -160,6 +160,19 @@ describe('sprites', () => {
     expect([atlas.size, atlas.bytes, sprite.width]).toEqual([0, 0, 0])
     expect(atlas.sprite('🎃', 20)).not.toBe(sprite)
   })
+
+  test('prepare paints the reachable sizes once, clear also releases the probe', () => {
+    const d = device(['🎃'])
+    const atlas = new SpriteAtlas(d.factory, 1, '#fff')
+    const spec = fitSpec({ shape: 'rain', motion: 'fall', glyphs: ['🎃', '🎃'] }, atlas)
+    atlas.prepare(spec)
+    expect(atlas.size).toBe(3)
+    expect(d.made).toHaveLength(4)
+    for (const size of [18, 22, 24, 27, 28.5]) atlas.sprite('🎃', size)
+    expect(d.made).toHaveLength(4)
+    atlas.clear()
+    expect(d.made.every(c => !c.width && !c.height)).toBe(true)
+  })
 })
 
 describe('the color emoji check', () => {
@@ -223,6 +236,14 @@ describe('the color emoji check', () => {
 })
 
 describe('canvas sizing', () => {
+  test('oversize surfaces fit the budget even below half scale', () => {
+    const canvas = device([]).factory()
+    for (const [w, h] of [[9000, 6000], [40000, 90], [NaN, 100], [Infinity, 25]]) {
+      sizeCanvas(canvas, w, h, 3, true)
+      expect(canvas.width).toBeLessThanOrEqual(8192)
+      expect(4 * canvas.width * canvas.height).toBeLessThanOrEqual(CANVAS.compact.bytes)
+    }
+  })
   test('the backing store is the layer times the fitted scale, floored', () => {
     const { factory } = device([])
     const canvas = factory()
