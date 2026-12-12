@@ -38,10 +38,7 @@ export interface LocalGifs {
   attach: ((id: string, live: () => boolean) => Promise<boolean>) | null
 }
 
-type TileAction =
-  | { kind: 'manage' }
-  | { kind: 'full' }
-  | { kind: 'attach'; pick(id: string): void }
+type TileAction = { kind: 'manage' } | { kind: 'full' } | { kind: 'attach'; pick(id: string): void }
 
 const FILTERS = [
   { value: 'all', label: 'All' },
@@ -76,13 +73,15 @@ function Preview({
   useEffect(() => {
     const request = new AbortController()
     let still: string | undefined
-    void picture(request.signal).then(result => {
-      if (request.signal.aborted) return
-      still = URL.createObjectURL(result.still)
-      setPreview({ still, animation: result.frames > 1 ? result.animation : null })
-    }).catch(() => {
-      if (!request.signal.aborted) setFailed(true)
-    })
+    void picture(request.signal)
+      .then(result => {
+        if (request.signal.aborted) return
+        still = URL.createObjectURL(result.still)
+        setPreview({ still, animation: result.frames > 1 ? result.animation : null })
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setFailed(true)
+      })
     return () => {
       request.abort()
       if (still) URL.revokeObjectURL(still)
@@ -102,15 +101,23 @@ function Preview({
 
   const name = notAName(gif.label)
   const editing = action.kind === 'manage'
-  const pick = editing ? manage
-    : action.kind === 'attach' && loaded && !failed ? () => action.pick(gif.id) : undefined
+  const pick = editing
+    ? manage
+    : action.kind === 'attach' && loaded && !failed
+      ? () => action.pick(gif.id)
+      : undefined
   return (
     <Stack gap="none" place="min-w-0">
       <MediaButton
         {...(!editing && longPress(manage))}
         {...motion.point}
-        label={editing ? labelWith`Manage ${name}`
-          : failed ? labelWith`Preview unavailable for ${name}` : labelWith`Attach ${name}`}
+        label={
+          editing
+            ? labelWith`Manage ${name}`
+            : failed
+              ? labelWith`Preview unavailable for ${name}`
+              : labelWith`Attach ${name}`
+        }
         aria-disabled={busy || !pick}
         aria-busy={!failed && !loaded}
         title={name}
@@ -127,21 +134,25 @@ function Preview({
         >
           {failed ? (
             <ImageOff size={20} aria-hidden className="text-on-surface-variant" />
-          ) : preview && (
-            <img
-              ref={image}
-              src={preview.still}
-              alt=""
-              draggable={false}
-              onLoad={() => setLoaded(true)}
-              onError={() => setFailed(true)}
-              className="size-full object-contain"
-            />
+          ) : (
+            preview && (
+              <img
+                ref={image}
+                src={preview.still}
+                alt=""
+                draggable={false}
+                onLoad={() => setLoaded(true)}
+                onError={() => setFailed(true)}
+                className="size-full object-contain"
+              />
+            )
           )}
         </Surface>
       </MediaButton>
       <Row gap="3xs">
-        {gif.favorite && <Star size={14} aria-label="Favorite" className="shrink-0 fill-current text-primary" />}
+        {gif.favorite && (
+          <Star size={14} aria-label="Favorite" className="shrink-0 fill-current text-primary" />
+        )}
         <bdi className="min-w-0 flex-1 truncate text-xs text-on-surface">{gif.label}</bdi>
         {!editing && (
           <IconButton
@@ -201,18 +212,24 @@ function Manage({
       {removing || !gif ? (
         <>
           <p className="text-sm break-words">
-            {gif
-              ? <>Remove <bdi>{gif.label}</bdi> from My GIFs on this device?</>
-              : 'Remove all GIFs, favorites and recent picks for this profile on this device?'}{' '}
+            {gif ? (
+              <>
+                Remove <bdi>{gif.label}</bdi> from My GIFs on this device?
+              </>
+            ) : (
+              'Remove all GIFs, favorites and recent picks for this profile on this device?'
+            )}{' '}
             Sent messages and original files stay where they are.
           </p>
           <FieldError message={problem} />
           <Row gap="sm" justify="end" wrap>
-            <Button onClick={leave} disabled={busy}>Cancel</Button>
+            <Button onClick={leave} disabled={busy}>
+              Cancel
+            </Button>
             <Button
               variant="filled-danger"
               busy={busy}
-              onClick={() => save(() => gif ? library.remove(gif.id) : library.clear())}
+              onClick={() => save(() => (gif ? library.remove(gif.id) : library.clear()))}
             >
               {gif ? 'Remove GIF' : 'Clear My GIFs'}
             </Button>
@@ -225,10 +242,12 @@ function Manage({
           onSubmit={e => {
             e.preventDefault()
             if (!label.trim() || busy) return
-            save(() => library.update(gif.id, {
-              ...(gif.label === label ? {} : { label }),
-              ...(gif.favorite === favorite ? {} : { favorite }),
-            }))
+            save(() =>
+              library.update(gif.id, {
+                ...(gif.label === label ? {} : { label }),
+                ...(gif.favorite === favorite ? {} : { favorite }),
+              })
+            )
           }}
         >
           <Stack as="label" gap="2xs" text="sm">
@@ -255,7 +274,12 @@ function Manage({
           />
           <FieldError message={problem} />
           <Row gap="xs" justify="between" wrap>
-            <Button variant="danger" icon={Trash2} disabled={busy} onClick={() => setRemoving(true)}>
+            <Button
+              variant="danger"
+              icon={Trash2}
+              disabled={busy}
+              onClick={() => setRemoving(true)}
+            >
               Remove
             </Button>
             <Button variant="filled" type="submit" busy={busy} disabled={!label.trim()}>
@@ -313,13 +337,14 @@ function Gallery({
           <FilePlus2 size={28} aria-hidden className="text-on-surface-variant" />
           <h3 className="text-base font-medium">Keep your GIFs on this device</h3>
           <p className="text-sm text-on-surface-variant">
-            Import up to {GIF_LIBRARY.batch} GIFs at once, {fmtSize(GIF_LIBRARY.file)} each.
-            {' '}{action.kind === 'manage'
+            Import up to {GIF_LIBRARY.batch} GIFs at once, {fmtSize(GIF_LIBRARY.file)} each.{' '}
+            {action.kind === 'manage'
               ? 'Choose a GIF to rename it or mark it as a favorite.'
               : 'Choose one here to attach it to a draft.'}
           </p>
           <p className="text-xs text-on-surface-variant">
-            Names and searches stay here. {durable
+            Names and searches stay here.{' '}
+            {durable
               ? 'GIFs stay in this browser after you sign out.'
               : 'Only GIFs you send are shared.'}
           </p>
@@ -381,7 +406,8 @@ function Gallery({
           )}
           <Row gap="xs" justify="between" wrap>
             <span className="text-xs text-on-surface-variant">
-              {items.length} of {GIF_LIBRARY.count} GIFs · {fmtSize(bytes)} of {fmtSize(GIF_LIBRARY.bytes)}
+              {items.length} of {GIF_LIBRARY.count} GIFs · {fmtSize(bytes)} of{' '}
+              {fmtSize(GIF_LIBRARY.bytes)}
             </span>
             <Button disabled={busy} onClick={() => manage({ kind: 'clear' })}>
               Clear My GIFs
@@ -396,8 +422,7 @@ function Gallery({
 type Job = 'import' | 'attach' | 'edit'
 
 type PanelProps =
-  | { local: LocalGifs; focus: boolean; onPicked: () => void }
-  | { library: GifLibrary }
+  { local: LocalGifs; focus: boolean; onPicked: () => void } | { library: GifLibrary }
 
 export function LibraryPanel(props: PanelProps) {
   const library = 'local' in props ? props.local.library : props.library
@@ -415,13 +440,18 @@ export function LibraryPanel(props: PanelProps) {
   const search = useRef<HTMLInputElement>(null)
   const before = useRef<HTMLElement | null>(null)
   const ticket = useRef<object | null>(null)
-  useLayoutEffect(() => () => {
-    ticket.current = null
-  }, [library])
+  useLayoutEffect(
+    () => () => {
+      ticket.current = null
+    },
+    [library]
+  )
   useLayoutEffect(() => {
     if (action || job || !before.current) return
-    const target = before.current.isConnected && before.current !== document.body
-      ? before.current : importButton.current
+    const target =
+      before.current.isConnected && before.current !== document.body
+        ? before.current
+        : importButton.current
     before.current = null
     target?.focus({ preventScroll: true })
   }, [action, job])
@@ -431,7 +461,8 @@ export function LibraryPanel(props: PanelProps) {
   }
   const manage = (next: Action | null) => {
     if (ticket.current) return
-    if (next && document.activeElement instanceof HTMLElement) before.current = document.activeElement
+    if (next && document.activeElement instanceof HTMLElement)
+      before.current = document.activeElement
     setStatus('')
     setProblem(null)
     setAction(next)
@@ -463,25 +494,31 @@ export function LibraryPanel(props: PanelProps) {
     if (!attach) return { kind: 'full' }
     return {
       kind: 'attach',
-      pick: id => void run('attach', async live => {
-        const added = await attach(id, live)
-        if (!live()) return
-        if (added) props.onPicked()
-        else setProblem('Could not attach that GIF. Check this draft and try again.')
-      }),
+      pick: id =>
+        void run('attach', async live => {
+          const added = await attach(id, live)
+          if (!live()) return
+          if (added) props.onPicked()
+          else setProblem('Could not attach that GIF. Check this draft and try again.')
+        }),
     }
   }
-  const add = (files: FileList) => void run('import', async live => {
-    const { added, known, skipped, reason } = await importGifs(library, files, live)
-    if (!live()) return
-    if (added > 0) reset()
-    setStatus([
-      added && `Imported ${plural(added, 'GIF')}.`,
-      known && `${known} already in My GIFs.`,
-      skipped && `Skipped ${skipped}.`,
-    ].filter(Boolean).join(' '))
-    setProblem(reason)
-  })
+  const add = (files: FileList) =>
+    void run('import', async live => {
+      const { added, known, skipped, reason } = await importGifs(library, files, live)
+      if (!live()) return
+      if (added > 0) reset()
+      setStatus(
+        [
+          added && `Imported ${plural(added, 'GIF')}.`,
+          known && `${known} already in My GIFs.`,
+          skipped && `Skipped ${skipped}.`,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      )
+      setProblem(reason)
+    })
   return (
     <>
       {action && (
@@ -491,15 +528,17 @@ export function LibraryPanel(props: PanelProps) {
           busy={!!job}
           problem={problem}
           close={() => manage(null)}
-          save={work => void run('edit', async live => {
-            await work()
-            if (!live()) return
-            // A renamed or unfavorited GIF may disappear from this filtered page.
-            // The Import button survives clearing the library without raising a phone keyboard.
-            before.current = focus ? search.current : importButton.current
-            if (action.kind === 'clear') reset()
-            setAction(null)
-          })}
+          save={work =>
+            void run('edit', async live => {
+              await work()
+              if (!live()) return
+              // A renamed or unfavorited GIF may disappear from this filtered page.
+              // The Import button survives clearing the library without raising a phone keyboard.
+              before.current = focus ? search.current : importButton.current
+              if (action.kind === 'clear') reset()
+              setAction(null)
+            })
+          }
         />
       )}
       <Stack gap="xs" place={action ? 'hidden' : undefined}>
@@ -542,10 +581,16 @@ export function LibraryPanel(props: PanelProps) {
           </Button>
         </Row>
         <Chips label="My GIFs" options={FILTERS} value={filter} onChange={setFilter} />
-        {status && <p role="status" className="text-xs text-on-surface-variant">{status}</p>}
-        {job && <p role="status" className="text-xs text-on-surface-variant">
-          {job === 'attach' ? 'Attaching GIF…' : 'Importing GIFs…'}
-        </p>}
+        {status && (
+          <p role="status" className="text-xs text-on-surface-variant">
+            {status}
+          </p>
+        )}
+        {job && (
+          <p role="status" className="text-xs text-on-surface-variant">
+            {job === 'attach' ? 'Attaching GIF…' : 'Importing GIFs…'}
+          </p>
+        )}
         <FieldError message={problem} />
         <Loaded load={load} what="your GIFs">
           {collection => (
@@ -571,15 +616,15 @@ export function LibraryPanel(props: PanelProps) {
 export function ManageMyGifs() {
   const account = useAccount()
   const session = account.lifetime.sessionMark()
-  const who = useStore(s => s.guest ? null : s.me?.username ?? null)
+  const who = useStore(s => (s.guest ? null : (s.me?.username ?? null)))
   const peer = useP2pApp()
   const ik = useP2p(s => s.me)
   const hosted = useMemo(
-    () => who && !session.aborted ? openGifLibrary(account, null) : null,
+    () => (who && !session.aborted ? openGifLibrary(account, null) : null),
     [account, session, who]
   )
   const device = useMemo(
-    () => peer && ik && who && !session.aborted ? openGifLibrary(account, peer) : null,
+    () => (peer && ik && who && !session.aborted ? openGifLibrary(account, peer) : null),
     [account, session, who, peer, ik]
   )
   const [selection, setSelection] = useState<GifLibrary | null>(null)

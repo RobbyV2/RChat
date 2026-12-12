@@ -47,7 +47,12 @@ export function gifLabel(name: string): string {
 }
 
 const folded = (text: string) =>
-  text.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[_.\s-]+/g, ' ').trim()
+  text
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/\p{M}/gu, '')
+    .replace(/[_.\s-]+/g, ' ')
+    .trim()
 
 export type GifFilter = 'all' | 'favorites' | 'recent'
 
@@ -173,7 +178,10 @@ export async function importGifs(library: GifLibrary, files: ArrayLike<File>, li
   let reason = skipped ? `Choose up to ${GIF_LIBRARY.batch} files at a time.` : null
   // The picker clears its input as soon as we return a promise. Keep only a bounded
   // snapshot, even when the desktop file chooser gave us a whole folder.
-  const batch = Array.from({ length: Math.min(files.length, GIF_LIBRARY.batch) }, (_, i) => files[i])
+  const batch = Array.from(
+    { length: Math.min(files.length, GIF_LIBRARY.batch) },
+    (_, i) => files[i]
+  )
   for (const file of batch) {
     if (!live()) break
     try {
@@ -249,7 +257,10 @@ export function openGifLibrary(
       signal?.throwIfAborted()
       return result
     })
-    previews = pending.then(() => {}, () => {})
+    previews = pending.then(
+      () => {},
+      () => {}
+    )
     return pending
   }
   return {
@@ -278,7 +289,11 @@ export function openGifLibrary(
         active()
         const { items, bytes, unreadable } = parse(raw)
         if (items.some(g => g.id === id)) return null
-        if (unreadable || items.length >= GIF_LIBRARY.count || bytes + blob.size > GIF_LIBRARY.bytes)
+        if (
+          unreadable ||
+          items.length >= GIF_LIBRARY.count ||
+          bytes + blob.size > GIF_LIBRARY.bytes
+        )
           throw new LibraryProblem(FULL)
         added = true
         return { v: 1, id, at: account.time.now(), blob, label, used: null, favorite: false }
@@ -286,7 +301,8 @@ export function openGifLibrary(
       return added ? 'added' : 'known'
     },
     update(id, { label, favorite }) {
-      if (label !== undefined && !label.trim()) return Promise.reject(new LibraryProblem(INVALID_NAME))
+      if (label !== undefined && !label.trim())
+        return Promise.reject(new LibraryProblem(INVALID_NAME))
       return edit(id, g => ({
         ...g,
         label: label === undefined ? g.label : gifLabel(label),

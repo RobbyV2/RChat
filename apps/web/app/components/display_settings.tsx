@@ -357,9 +357,11 @@ function GifChoice() {
         value={mode}
         options={GIF_MODE_CHOICES}
         onChange={gifs => change({ gifs })}
-        note={full
-          ? 'Motion is not reduced now. Change Motion under Animations or in your device settings.'
-          : 'GIFs in messages and the GIF picker. An opened GIF always plays.'}
+        note={
+          full
+            ? 'Motion is not reduced now. Change Motion under Animations or in your device settings.'
+            : 'GIFs in messages and the GIF picker. An opened GIF always plays.'
+        }
       />
     </Stack>
   )

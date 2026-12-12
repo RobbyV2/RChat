@@ -104,9 +104,14 @@ describe('send later rows', () => {
     expect(choices.map(c => c.value)).toEqual(['hour', 'tomorrow', 'monday', 'pick'])
     for (const c of choices) {
       const row = action(`send_later_${c.value}`)
-      expect([row.label?.(here), row.subtitle?.(here), row.icon]).toEqual([c.label, c.subtitle, c.icon])
+      expect([row.label?.(here), row.subtitle?.(here), row.icon]).toEqual([
+        c.label,
+        c.subtitle,
+        c.icon,
+      ])
     }
-    for (const when of ['', 'today', 'constructor', 'pick ']) action('send_later').run(here, { when })
+    for (const when of ['', 'today', 'constructor', 'pick '])
+      action('send_later').run(here, { when })
     blocked = BLOCKED.changed
     for (const c of options('send_later')) {
       expect(c.disabled).toBe(true)

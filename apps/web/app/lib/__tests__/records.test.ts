@@ -32,7 +32,11 @@ for (const [kind, make] of stores) {
       await Promise.all([table.revise(1, increment), other.revise(1, increment)])
       expect(await table.list()).toEqual([row('a', 2)])
       await expect(table.revise(1, () => row('b', 3))).rejects.toThrow('Collection full')
-      await expect(other.revise(1, () => { throw new Error('cancel') })).rejects.toThrow('cancel')
+      await expect(
+        other.revise(1, () => {
+          throw new Error('cancel')
+        })
+      ).rejects.toThrow('cancel')
       await table.revise(1, () => null)
       expect(await table.list()).toEqual([row('a', 2)])
       await store.remove(id)

@@ -65,9 +65,10 @@ import { Row, Stack, Surface } from './layout'
 import { Chips, Dialog, FieldError, fieldCls, Masked } from './ui'
 import { ViewActorTag } from './view_actor'
 
-const deliveryNote = (side: ScheduledSide) => side === 'device'
-  ? 'Sends from this device. Keep the app open then.'
-  : "Sends even if you're offline."
+const deliveryNote = (side: ScheduledSide) =>
+  side === 'device'
+    ? 'Sends from this device. Keep the app open then.'
+    : "Sends even if you're offline."
 
 // The Send later menu at the Send button.
 export const openLaterMenu = (
@@ -79,16 +80,25 @@ export const openLaterMenu = (
   const draft = now()
   if (!draft) return
   registerAppActions()
-  const point = anchor && 'getBoundingClientRect' in anchor ? anchor.getBoundingClientRect() : anchor
-  openActionMenu(point?.x ?? 0, point?.y ?? 0, { kind: 'composer', now }, {
-    owner,
-    header: (
-      <Stack gap="2xs">
-        <span className="text-sm font-medium">Send later</span>
-        {!draft.blocked && <span className="text-xs text-on-surface-variant">{deliveryNote(draft.side)}</span>}
-      </Stack>
-    ),
-  }, acct)
+  const point =
+    anchor && 'getBoundingClientRect' in anchor ? anchor.getBoundingClientRect() : anchor
+  openActionMenu(
+    point?.x ?? 0,
+    point?.y ?? 0,
+    { kind: 'composer', now },
+    {
+      owner,
+      header: (
+        <Stack gap="2xs">
+          <span className="text-sm font-medium">Send later</span>
+          {!draft.blocked && (
+            <span className="text-xs text-on-surface-variant">{deliveryNote(draft.side)}</span>
+          )}
+        </Stack>
+      ),
+    },
+    acct
+  )
 }
 
 // Send later at a composer: the draft its menu and the palette read, the Send button the menu
@@ -196,7 +206,9 @@ export function SendButton<const L extends string>({
         ref={buttonRef}
         icon={SendHorizontal}
         label="Send"
-        tooltip={fine && showLater ? labelWith`${unnamed(title)} (right-click to send later)` : title}
+        tooltip={
+          fine && showLater ? labelWith`${unnamed(title)} (right-click to send later)` : title
+        }
         tone="filled"
         aria-haspopup="menu"
         data-send-button
@@ -350,11 +362,14 @@ function ScheduledRowView({
   const current = useRef<ScheduledRow | null>(null)
   useLayoutEffect(() => {
     current.current = row
-    return () => { current.current = null }
+    return () => {
+      current.current = null
+    }
   })
   const target: Target = {
     kind: 'scheduled',
-    now: () => !session.aborted && current.current?.item.key === item.key ? current.current : null,
+    now: () =>
+      !session.aborted && current.current?.item.key === item.key ? current.current : null,
   }
   const press = longPress((x, y) => {
     registerAppActions()
@@ -477,9 +492,14 @@ export function ScheduledList({
     session: AbortSignal
   } | null>(null)
   const sorted = useMemo(() => sortItems(items), [items])
-  const selected = picking && !session.aborted && picking.session === session && items.find(i =>
-    i.key === picking.key && i.side === ops.side && i.at === picking.at && i.state !== 'sending'
-  )
+  const selected =
+    picking &&
+    !session.aborted &&
+    picking.session === session &&
+    items.find(
+      i =>
+        i.key === picking.key && i.side === ops.side && i.at === picking.at && i.state !== 'sending'
+    )
   useEffect(() => {
     if (picking && !selected) setPicking(null)
   }, [picking, selected])
@@ -516,7 +536,7 @@ export function ScheduledList({
           onPick={async at => {
             if (session.aborted) return BLOCKED.changed
             const e = await ops.reschedule(selected.key, at)
-            if (!e) setPicking(open => open === picking ? null : open)
+            if (!e) setPicking(open => (open === picking ? null : open))
             return e
           }}
         />
@@ -548,10 +568,13 @@ export function SendLaterDialog({
   useEffect(() => clock.every(30_000, () => setNow(clock.now())), [clock])
   const times = localTimes(value)
   const repeated = times.length > 1
-  const at = choice !== null && times.includes(choice) ? choice : times[0] ?? null
-  const problem = at === null
-    ? value ? 'That time does not exist here. Choose another time.' : 'Pick a date and time'
-    : pickProblem(at, now)
+  const at = choice !== null && times.includes(choice) ? choice : (times[0] ?? null)
+  const problem =
+    at === null
+      ? value
+        ? 'That time does not exist here. Choose another time.'
+        : 'Pick a date and time'
+      : pickProblem(at, now)
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const submit = async () => {
     if (at === null || problem || busy) return
@@ -570,7 +593,11 @@ export function SendLaterDialog({
     }
   }
   return (
-    <Dialog title={previous === undefined ? 'Send later' : 'Reschedule'} onClose={onClose} layer="confirm">
+    <Dialog
+      title={previous === undefined ? 'Send later' : 'Reschedule'}
+      onClose={onClose}
+      layer="confirm"
+    >
       <Stack
         as="form"
         gap="md"
@@ -606,7 +633,9 @@ export function SendLaterDialog({
               options={times.map((time, i) => ({
                 value: time,
                 label: `${i ? 'Second' : 'First'} · ${new Intl.DateTimeFormat(undefined, {
-                  hour: 'numeric', minute: '2-digit', timeZoneName: 'shortOffset',
+                  hour: 'numeric',
+                  minute: '2-digit',
+                  timeZoneName: 'shortOffset',
                 }).format(time)}`,
               }))}
               onChange={time => {
@@ -620,9 +649,7 @@ export function SendLaterDialog({
           {at !== null && !problem ? `Sends ${whenText(at, now)}` : 'Pick when it sends'}
           {` · ${zone}`}
         </p>
-        <p className="text-xs text-on-surface-variant">
-          {deliveryNote(side)}
-        </p>
+        <p className="text-xs text-on-surface-variant">{deliveryNote(side)}</p>
         <FieldError message={refused ?? (value ? problem : null)} />
         <Row gap="sm" justify="end">
           <Button onClick={onClose}>Cancel</Button>

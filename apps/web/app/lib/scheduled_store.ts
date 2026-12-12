@@ -177,15 +177,17 @@ export const scheduledSlice = (d: ScheduledDeps) => {
         const refusal = hostedSchedule(get(), key).stop
         if (refusal) return refusal
         if (current && !current()) return BLOCKED.changed
-        const row = await live(api.createScheduled({
-          ...place,
-          content,
-          ...media,
-          ...(embeds.length ? { embeds: embeds.map(wireEmbed) } : {}),
-          reply_to: reply?.message.id,
-          mention_reply: reply ? reply.mention : undefined,
-          at: Math.ceil(at / 1000),
-        }))
+        const row = await live(
+          api.createScheduled({
+            ...place,
+            content,
+            ...media,
+            ...(embeds.length ? { embeds: embeds.map(wireEmbed) } : {}),
+            reply_to: reply?.message.id,
+            mention_reply: reply ? reply.mention : undefined,
+            at: Math.ceil(at / 1000),
+          })
+        )
         if (session !== sessionMark()) return 'This account has changed.'
         patch(h => ({ ...h, items: { ...h.items, [hostedKey(row.id)]: fromHosted(row) } }))
         if (pending && get().pending[key] === pending)

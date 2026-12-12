@@ -67,7 +67,7 @@ function OnlinePanel({
   const [problem, setProblem] = useState<string | null>(null)
   const q = text.trim()
   const [load] = useAccountPages<Gif>(
-    cursor => q ? ask.searchGifs(q, cursor) : ask.trendingGifs(cursor),
+    cursor => (q ? ask.searchGifs(q, cursor) : ask.trendingGifs(cursor)),
     gif => gif.id,
     [q],
     { delayMs: q ? 300 : 0 }
@@ -102,7 +102,9 @@ function OnlinePanel({
         {pages => (
           <>
             <Grid cols={{ base: 2, sm: 3 }} gap="xs" data-gif-results>
-              {pages.items.map(gif => <Tile key={gif.id} gif={gif} onPick={pick} />)}
+              {pages.items.map(gif => (
+                <Tile key={gif.id} gif={gif} onPick={pick} />
+              ))}
             </Grid>
             <More pages={pages} />
           </>
@@ -131,14 +133,18 @@ export function GifPanel({
       <Stack gap="xs">
         {local && online && (
           <Row gap="2xs" role="group" aria-label="GIF source">
-            <Chip on={!remote} onClick={() => setRemote(false)}>My GIFs</Chip>
-            <Chip on={remote} onClick={() => setRemote(true)}>Online</Chip>
+            <Chip on={!remote} onClick={() => setRemote(false)}>
+              My GIFs
+            </Chip>
+            <Chip on={remote} onClick={() => setRemote(true)}>
+              Online
+            </Chip>
           </Row>
         )}
         {local && (!online || !remote) ? (
           <LibraryPanel local={local} focus={focus} onPicked={onPicked} />
-        ) : online && (
-          <OnlinePanel online={online} focus={focus} onPicked={onPicked} />
+        ) : (
+          online && <OnlinePanel online={online} focus={focus} onPicked={onPicked} />
         )}
       </Stack>
     </Inset>

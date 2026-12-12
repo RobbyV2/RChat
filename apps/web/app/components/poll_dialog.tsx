@@ -16,7 +16,13 @@ import {
   writtenKind,
   type PollDraft,
 } from '../lib/polls'
-import { dmPollSealed, pollDraftKey, pollStop, pollTargetSwitches, type PollTarget } from '../lib/polls_store'
+import {
+  dmPollSealed,
+  pollDraftKey,
+  pollStop,
+  pollTargetSwitches,
+  type PollTarget,
+} from '../lib/polls_store'
 import { hostedSchedule } from '../lib/hosted_schedule'
 import { SEALED_POLL_PRIVACY } from '../lib/e2ee/polls'
 import { useAccount } from '../lib/client/react'

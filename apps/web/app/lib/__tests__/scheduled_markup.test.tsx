@@ -57,13 +57,7 @@ describe('scheduled markup', () => {
 
   test('Send later has its own menu button even while Send is waiting', () => {
     const html = renderToStaticMarkup(
-      <SendButton
-        title="Slow mode"
-        disabled
-        showLater
-        onSend={() => {}}
-        draft={() => null}
-      />
+      <SendButton title="Slow mode" disabled showLater onSend={() => {}} draft={() => null} />
     )
     expect(labelled(html, 'Send later')).toBe(true)
     expect(html).toContain('aria-expanded="false"')

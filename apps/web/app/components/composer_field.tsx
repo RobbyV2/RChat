@@ -218,8 +218,15 @@ export function ComposerField({
     if (el) sel.current = { start: el.selectionStart, end: el.selectionEnd }
     pickedText.current = false
     setPicker({
-      key, tab: next, compose, session, library, online: cards.gifs, anchor,
-      text, instant: canSendGif,
+      key,
+      tab: next,
+      compose,
+      session,
+      library,
+      online: cards.gifs,
+      anchor,
+      text,
+      instant: canSendGif,
     })
   }
   const insertPicked = (picked: string) => {
@@ -243,7 +250,13 @@ export function ComposerField({
   const pickOnline = (url: GifLink) => {
     const current = compose.state.get()
     const embeds = compose.embeds.get()
-    if (!picker || session.aborted || current.key !== key || current.text !== picker.text || !embeds.gifs)
+    if (
+      !picker ||
+      session.aborted ||
+      current.key !== key ||
+      current.text !== picker.text ||
+      !embeds.gifs
+    )
       return false
     if (!gateOpen(compose.gate.get(), account.time.now())) return false
     if (
@@ -269,7 +282,8 @@ export function ComposerField({
       const active = document.activeElement
       if (!field || field !== ownRef.current || session.aborted || compose.state.get().key !== key)
         return
-      if (active && active !== document.body && active !== field && active !== picker?.anchor) return
+      if (active && active !== document.body && active !== field && active !== picker?.anchor)
+        return
       if (!sheet && picked) field.focus({ preventScroll: true })
       field.setSelectionRange(selection.start, selection.end)
       if (field === document.activeElement) trackCaret(field)
@@ -356,10 +370,14 @@ export function ComposerField({
                   local: library && {
                     library,
                     attach: hasAttachmentSlot(files)
-                      ? (id, live) => attachDraftGif(
-                          compose, picker.key, library, id,
-                          () => live() && compose.getText() === picker.text
-                        )
+                      ? (id, live) =>
+                          attachDraftGif(
+                            compose,
+                            picker.key,
+                            library,
+                            id,
+                            () => live() && compose.getText() === picker.text
+                          )
                       : null,
                   },
                   online: cards.gifs ? { instant, pick: pickOnline } : null,
@@ -495,9 +513,11 @@ export function ComposerField({
               <IconButton
                 ref={pickerButton}
                 glyph={
-                  tab === 'gifs'
-                    ? <span className="text-xs font-semibold">GIF</span>
-                    : <Smile size={18} />
+                  tab === 'gifs' ? (
+                    <span className="text-xs font-semibold">GIF</span>
+                  ) : (
+                    <Smile size={18} />
+                  )
                 }
                 label={tab === 'gifs' ? 'GIFs' : 'Emoji'}
                 tooltip={gifs ? (tab === 'gifs' ? 'GIFs and emoji' : 'Emoji and GIFs') : 'Emoji'}
@@ -506,7 +526,8 @@ export function ComposerField({
                 aria-haspopup="dialog"
                 aria-expanded={pickerOpen}
                 onPointerEnter={() => {
-                  if (tab === 'emoji') void loadEmojiData().catch(background('loading emoji failed'))
+                  if (tab === 'emoji')
+                    void loadEmojiData().catch(background('loading emoji failed'))
                 }}
                 onClick={() => openPicker(false)}
                 {...longPress(() => openPicker(true))}
@@ -518,7 +539,11 @@ export function ComposerField({
                 buttonRef={sendLater.button}
                 menuOwner={sendLater.menuOwner}
                 title={
-                  tooLong ? 'Message is too long' : waiting ? `Slow mode: ${clock(slowLeft)}` : 'Send'
+                  tooLong
+                    ? 'Message is too long'
+                    : waiting
+                      ? `Slow mode: ${clock(slowLeft)}`
+                      : 'Send'
                 }
                 disabled={tooLong || waiting || blocked}
                 onSend={onSend}

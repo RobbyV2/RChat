@@ -58,7 +58,11 @@ type PickerChoice = (typeof PICKER_CHOICES)[number]['value']
 export type PickerTab = Extract<PickerChoice, 'emoji' | 'gifs'>
 
 // A draft in progress usually needs an inline emoji. The choice is made once per opening.
-export const pickerTab = (choice: PickerChoice, gifs: boolean, writing: boolean): PickerTab | null => {
+export const pickerTab = (
+  choice: PickerChoice,
+  gifs: boolean,
+  writing: boolean
+): PickerTab | null => {
   if (choice === 'hidden') return null
   if (!gifs || choice === 'emoji' || (choice === 'auto' && writing)) return 'emoji'
   return 'gifs'

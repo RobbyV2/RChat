@@ -16,12 +16,16 @@ const draw = (which: 'emoji' | 'gifs' | 'reaction', provider = false) => {
         anchor={null}
         onClose={() => {}}
         onPick={() => {}}
-        tabs={which === 'reaction' ? undefined : {
-          selected: which,
-          select: () => {},
-          local: { library, attach: async () => false },
-          online: provider ? { instant: true, pick: () => true } : null,
-        }}
+        tabs={
+          which === 'reaction'
+            ? undefined
+            : {
+                selected: which,
+                select: () => {},
+                local: { library, attach: async () => false },
+                online: provider ? { instant: true, pick: () => true } : null,
+              }
+        }
       />
     </AccountProvider>
   )
@@ -30,9 +34,12 @@ const draw = (which: 'emoji' | 'gifs' | 'reaction', provider = false) => {
 describe('shared expression picker', () => {
   test('library settings reveal no names, file chooser or search until requested', () => {
     const account = testAccount('ann')
-    const drawSettings = () => renderToStaticMarkup(
-      <AccountProvider session={account}><ManageMyGifs /></AccountProvider>
-    )
+    const drawSettings = () =>
+      renderToStaticMarkup(
+        <AccountProvider session={account}>
+          <ManageMyGifs />
+        </AccountProvider>
+      )
     expect(drawSettings()).toContain('Manage My GIFs')
     expect(drawSettings()).not.toContain('Search my GIFs')
     expect(drawSettings()).not.toContain('type="file"')

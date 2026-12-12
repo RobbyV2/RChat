@@ -14,8 +14,35 @@ if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build GIF pic
 const js = await bundle.outputs[0].text()
 const gif = Buffer.from([
   ...new TextEncoder().encode('GIF89a'),
-  1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255,
-  0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3b,
+  1,
+  0,
+  1,
+  0,
+  0x80,
+  0,
+  0,
+  0,
+  0,
+  0,
+  255,
+  255,
+  255,
+  0x2c,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
+  1,
+  0,
+  0,
+  2,
+  2,
+  0x44,
+  1,
+  0,
+  0x3b,
 ])
 const browser = await chromium.launch()
 try {
@@ -49,7 +76,9 @@ try {
       if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname))
         return route.fulfill({
           path: fileURLToPath(new URL('../apps/web/public' + url.pathname, import.meta.url)),
-          contentType: url.pathname.endsWith('.wasm') ? 'application/wasm' : 'application/javascript',
+          contentType: url.pathname.endsWith('.wasm')
+            ? 'application/wasm'
+            : 'application/javascript',
         })
       requests.push(url.href)
       return route.abort()
@@ -191,10 +220,15 @@ try {
     const online = page.getByRole('button', { name: 'A cat' })
     await online.locator('img').first().waitFor({ state: 'attached' })
     await online.scrollIntoViewIfNeeded()
-    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('[data-gif] img')?.naturalWidth)
+    await page.waitForFunction(
+      () => document.querySelector<HTMLImageElement>('[data-gif] img')?.naturalWidth
+    )
     assert.deepEqual(previews, ['https://media.example.org/preview.gif'])
     await online.click()
-    assert.equal(await page.locator('body').getAttribute('data-sent'), 'https://media.example.org/cat.gif')
+    assert.equal(
+      await page.locator('body').getAttribute('data-sent'),
+      'https://media.example.org/cat.gif'
+    )
     assert.equal(await file.count(), 0)
     await field.fill('Look')
     await secondary(picker, search)

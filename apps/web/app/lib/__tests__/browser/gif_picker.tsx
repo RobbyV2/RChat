@@ -19,23 +19,40 @@ await loadPermissionRules()
 const account = client.shown()
 const other = { ...reader, username: 'bob', display_name: 'Bob' }
 const dm: DmSummary = {
-  id: 2, other, is_self: false, friend: true, closed: false,
-  last_message_at: null, last_message_id: null,
+  id: 2,
+  other,
+  is_self: false,
+  friend: true,
+  closed: false,
+  last_message_at: null,
+  last_message_id: null,
   seal: { on: false, forced: false, own: false, server_forced: false },
 }
 const place = HostedDm.open(account, dm.id)
 const asked: string[] = []
 const evidence = document.body.dataset
-const preview = '/api/v1/gifs/file?' + new URLSearchParams({
-  u: 'https://media.example.org/preview.gif', s: 'a'.repeat(64),
-})
+const preview =
+  '/api/v1/gifs/file?' +
+  new URLSearchParams({
+    u: 'https://media.example.org/preview.gif',
+    s: 'a'.repeat(64),
+  })
 const page = async (q: string) => {
   asked.push(q)
   evidence.queries = JSON.stringify(asked)
-  const items = q === 'cats' ? [{
-    id: 'one', title: 'A cat', width: 100, height: 100, preview,
-    url: 'https://media.example.org/cat.gif',
-  }] : []
+  const items =
+    q === 'cats'
+      ? [
+          {
+            id: 'one',
+            title: 'A cat',
+            width: 100,
+            height: 100,
+            preview,
+            url: 'https://media.example.org/cat.gif',
+          },
+        ]
+      : []
   return { items, next: null }
 }
 Object.assign(account.api, {
@@ -48,10 +65,22 @@ Object.assign(account.api, {
   createScheduled: async (req: ScheduleReq): Promise<ScheduledMessage> => {
     evidence.scheduled = JSON.stringify(req)
     return {
-      id: 3, scope: 'd2', channel_id: null, dm_id: dm.id, thread_root_id: null,
-      reply_to: null, mention_reply: true, content: req.content, poll: null,
-      at: req.at, next_at: req.at, status: 'waiting', error: null, place: null,
-      created_at: 1, updated_at: 1,
+      id: 3,
+      scope: 'd2',
+      channel_id: null,
+      dm_id: dm.id,
+      thread_root_id: null,
+      reply_to: null,
+      mention_reply: true,
+      content: req.content,
+      poll: null,
+      at: req.at,
+      next_at: req.at,
+      status: 'waiting',
+      error: null,
+      place: null,
+      created_at: 1,
+      updated_at: 1,
       media: req.media_id
         ? { id: req.media_id, filename: 'animation.gif', spoiler: !!req.media_spoiler, alt: null }
         : null,
@@ -59,30 +88,43 @@ Object.assign(account.api, {
   },
 })
 account.store.setState(s => ({
-  guest: false, me: reader, dms: [dm], view: { kind: 'dm', dmId: dm.id },
+  guest: false,
+  me: reader,
+  dms: [dm],
+  view: { kind: 'dm', dmId: dm.id },
   settings: {
-    ...s.settings, asset_uploads: true, p2p_attachments: false, scheduled_messages: true,
+    ...s.settings,
+    asset_uploads: true,
+    p2p_attachments: false,
+    scheduled_messages: true,
     gifs: new URLSearchParams(location.search).has('online'),
   },
   noteTyping: () => {},
   loadScheduled: async () => {},
-  sendMessage: (text: string) => { evidence.sent = text },
+  sendMessage: (text: string) => {
+    evidence.sent = text
+  },
 }))
 
 const controls = {
   replace: (text: string) => account.store.getState().setDraft('d2', text),
-  noFiles: () => account.store.setState(s => ({
-    settings: { ...s.settings, asset_uploads: false, p2p_attachments: false },
-  })),
-  scheduling: (on: boolean) => account.store.setState(s => ({
-    settings: { ...s.settings, scheduled_messages: on },
-  })),
-  encrypt: () => account.store.setState(s => ({
-    e2ee: { ...s.e2ee, modes: withLocal(s.e2ee.modes, dm.id, { encrypt: true, ever: true }) },
-  })),
+  noFiles: () =>
+    account.store.setState(s => ({
+      settings: { ...s.settings, asset_uploads: false, p2p_attachments: false },
+    })),
+  scheduling: (on: boolean) =>
+    account.store.setState(s => ({
+      settings: { ...s.settings, scheduled_messages: on },
+    })),
+  encrypt: () =>
+    account.store.setState(s => ({
+      e2ee: { ...s.e2ee, modes: withLocal(s.e2ee.modes, dm.id, { encrypt: true, ever: true }) },
+    })),
 }
 declare global {
-  interface Window { composerFixture: typeof controls }
+  interface Window {
+    composerFixture: typeof controls
+  }
 }
 window.composerFixture = controls
 

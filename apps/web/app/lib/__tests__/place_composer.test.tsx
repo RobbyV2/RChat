@@ -613,8 +613,35 @@ placeContract(composer, (kind, world) => {
     Object.assign(mine, openGifLibrary(account, app, memoryRecords()))
     const gif = new Uint8Array([
       ...new TextEncoder().encode('GIF89a'),
-      1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255,
-      0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3b,
+      1,
+      0,
+      1,
+      0,
+      0x80,
+      0,
+      0,
+      0,
+      0,
+      0,
+      255,
+      255,
+      255,
+      0x2c,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      1,
+      0,
+      0,
+      2,
+      2,
+      0x44,
+      1,
+      0,
+      0x3b,
     ])
     await mine.add(new File([gif], 'private-filename.gif'))
     const [picked] = (await mine.list()).items
@@ -625,16 +652,18 @@ placeContract(composer, (kind, world) => {
           received.push(at)
           app.useP2p.setState({
             attaching: {
-              [at]: [{
-                id: 1,
-                file,
-                sent: null,
-                spoiler: false,
-                progress: 0,
-                hashed: null,
-                preview: null,
-                error: null,
-              }],
+              [at]: [
+                {
+                  id: 1,
+                  file,
+                  sent: null,
+                  spoiler: false,
+                  progress: 0,
+                  hashed: null,
+                  preview: null,
+                  error: null,
+                },
+              ],
             },
           })
         },
@@ -666,7 +695,9 @@ placeContract(composer, (kind, world) => {
     }
     account.store.setState({ settings: { ...settings, gifs: true } })
     expect(main.embeds.get().gifs).toBe(true)
-    account.store.setState({ settings: { ...settings, asset_uploads: false, p2p_attachments: false } })
+    account.store.setState({
+      settings: { ...settings, asset_uploads: false, p2p_attachments: false },
+    })
     expect(main.files.get().library).toBeNull()
     expect(await attachDraftGif(main, key, mine, picked.id, () => true)).toBe(false)
     expect(received).toEqual([key])
@@ -683,9 +714,16 @@ placeContract(composer, (kind, world) => {
     const file = new File(['gif'], 'animation.gif', { type: 'image/gif' })
     Object.assign(mine, {
       attachment: async () => file,
-      used: async () => { used++ },
+      used: async () => {
+        used++
+      },
     })
-    const compose = { ...main, attach: () => { attachments++ } }
+    const compose = {
+      ...main,
+      attach: () => {
+        attachments++
+      },
+    }
     let live = true
     const pick = () => attachDraftGif(compose, mainKey(), mine, 'id', () => live)
     const closing = pick()
@@ -746,7 +784,7 @@ placeContract(composer, (kind, world) => {
     expect(dropped).toEqual(['cat.png'])
   })
 
-  const pollSeat = () => {
+  const writableSeat = () => {
     if (kind !== 'p2pRoom') return gated(() => {})
     const room = world().room
     return gated(() => {}, {
@@ -773,7 +811,7 @@ placeContract(composer, (kind, world) => {
   }
 
   test('poll creation follows the destination’s site switch', () => {
-    const main = pollSeat()
+    const main = writableSeat()
     const store = world().ann.account.store
     const settings = store.getState().settings
     const before = main.state.get().poll
@@ -785,7 +823,7 @@ placeContract(composer, (kind, world) => {
 
   test('the field says what it writes to, and one composer draws either side', () => {
     const thread = seat(world(), [], 'thread')
-    const main = pollSeat()
+    const main = writableSeat()
     const { to, peer, listKey, poll } = main.state.get()
     expect(main.state.get().to).toBe(to)
     expect(peer).toBe(!hosted)
@@ -860,12 +898,18 @@ placeContract(composer, (kind, world) => {
     const draft = main.laterDraft({ pick: () => chosen.push('pick'), busy: false })
     expect(draft?.blocked).toBeNull()
     if (app) {
-      Object.assign(app.p2pScheduled, { add: async () => { chosen.push('add') } })
+      Object.assign(app.p2pScheduled, {
+        add: async () => {
+          chosen.push('add')
+        },
+      })
       app.useP2p.setState({ chat: null })
     } else {
       account.store.setState({
         view: { kind: 'dm', dmId: 999 },
-        scheduleDraft: async () => { chosen.push('schedule') },
+        scheduleDraft: async () => {
+          chosen.push('schedule')
+        },
         showToast: () => {},
       } as never)
     }
@@ -879,7 +923,12 @@ placeContract(composer, (kind, world) => {
     const { account, app } = world().ann
     let opened = false
     const save = openCalendar(main)
-    const draft = main.laterDraft({ pick: () => { opened = true }, busy: false })
+    const draft = main.laterDraft({
+      pick: () => {
+        opened = true
+      },
+      busy: false,
+    })
     expect(draft?.blocked).toBeNull()
     if (app) Object.assign(app.p2pScheduled, { here: () => false })
     else account.store.setState(s => ({ settings: { ...s.settings, scheduled_messages: false } }))
@@ -889,42 +938,46 @@ placeContract(composer, (kind, world) => {
     expect(main.getText()).toBe('see you at noon')
   })
 
-  if (hosted) test('invite consent authorizes exactly one unchanged schedule', async () => {
-    const main = canSchedule()
-    const { store } = world().ann.account
-    const key = mainKey()
-    const invite = 'rci1.abcdefghijklmnopqrstuvw'
-    const write = (text: string) => store.setState(s => ({ drafts: { ...s.drafts, [key]: text } }))
-    const writes: number[] = []
-    const warnings: string[] = []
-    const saving = Promise.withResolvers<string | null>()
-    store.setState({
-      showToast: text => { warnings.push(text) },
-      scheduleDraft: async (_key, at) => {
-        writes.push(at)
-        return saving.promise
-      },
+  if (hosted)
+    test('invite consent authorizes exactly one unchanged schedule', async () => {
+      const main = canSchedule()
+      const { store } = world().ann.account
+      const key = mainKey()
+      const invite = 'rci1.abcdefghijklmnopqrstuvw'
+      const write = (text: string) =>
+        store.setState(s => ({ drafts: { ...s.drafts, [key]: text } }))
+      const writes: number[] = []
+      const warnings: string[] = []
+      const saving = Promise.withResolvers<string | null>()
+      store.setState({
+        showToast: text => {
+          warnings.push(text)
+        },
+        scheduleDraft: async (_key, at) => {
+          writes.push(at)
+          return saving.promise
+        },
+      })
+      write(invite)
+      await openCalendar(main)(9000)
+      const stale = store.getState().confirm!
+      write(invite + ' updated')
+      stale.action('')
+      await Promise.resolve()
+      expect(warnings).toContain(BLOCKED.changed)
+      expect(writes).toHaveLength(0)
+      await openCalendar(main)(10000)
+      const replaced = store.getState().confirm!
+      await openCalendar(main)(11000)
+      const latest = store.getState().confirm!
+      replaced.action('')
+      latest.action('')
+      latest.action('')
+      expect(await openCalendar(main)(11000)).toBe(BLOCKED.saving)
+      expect(writes).toEqual([11000])
+      saving.resolve(null)
+      await saving.promise
     })
-    write(invite)
-    await openCalendar(main)(9000)
-    const stale = store.getState().confirm!
-    write(invite + ' updated')
-    stale.action('')
-    await Promise.resolve()
-    expect(warnings).toContain(BLOCKED.changed)
-    expect(writes).toHaveLength(0)
-    await openCalendar(main)(10000)
-    const replaced = store.getState().confirm!
-    await openCalendar(main)(11000)
-    const latest = store.getState().confirm!
-    replaced.action('')
-    latest.action('')
-    latest.action('')
-    expect(await openCalendar(main)(11000)).toBe(BLOCKED.saving)
-    expect(writes).toEqual([11000])
-    saving.resolve(null)
-    await saving.promise
-  })
 
   test('a draft is scheduled where the place keeps its scheduled messages', async () => {
     const calls: unknown[][] = []
@@ -1005,17 +1058,18 @@ placeContract(composer, (kind, world) => {
     expect(show(false)).not.toContain('data-send-later')
   })
 
-  if (kind === 'hostedDm') test('a held DM cannot be scheduled by an open picker', async () => {
-    const main = canSchedule()
-    const { ann, dmId } = world()
-    const save = openCalendar(main)
-    ann.account.store.setState(s => ({
-      e2ee: { ...s.e2ee, modes: withLocal(s.e2ee.modes, dmId, { encrypt: true, ever: true }) },
-    }))
-    expect(main.later.get().stop).toBe(BLOCKED.encrypted)
-    expect(await save(9_000)).toBe(BLOCKED.encrypted)
-    expect(main.getText()).toBe('see you at noon')
-  })
+  if (kind === 'hostedDm')
+    test('a held DM cannot be scheduled by an open picker', async () => {
+      const main = canSchedule()
+      const { ann, dmId } = world()
+      const save = openCalendar(main)
+      ann.account.store.setState(s => ({
+        e2ee: { ...s.e2ee, modes: withLocal(s.e2ee.modes, dmId, { encrypt: true, ever: true }) },
+      }))
+      expect(main.later.get().stop).toBe(BLOCKED.encrypted)
+      expect(await save(9_000)).toBe(BLOCKED.encrypted)
+      expect(main.getText()).toBe('see you at noon')
+    })
 
   test('scheduling saves just the selected cards and preserves changes made while it waits', async () => {
     const here = canSchedule()
@@ -1060,35 +1114,38 @@ placeContract(composer, (kind, world) => {
     expect(requests).toEqual([first, next, next])
   })
 
-  if (!hosted) test('a peer save never clears a newer selection of files', async () => {
-    const here = canSchedule()
-    const app = world().ann.app!
-    const key = mainKey()
-    let clear = 0
-    let saved = 0
-    const replace = () => app.useP2p.setState({ attaching: { [key]: [] } })
-    Object.assign(app.p2pFiles, {
-      stage: async () => [{}],
-      clear: () => { clear++ },
+  if (!hosted)
+    test('a peer save never clears a newer selection of files', async () => {
+      const here = canSchedule()
+      const app = world().ann.app!
+      const key = mainKey()
+      let clear = 0
+      let saved = 0
+      const replace = () => app.useP2p.setState({ attaching: { [key]: [] } })
+      Object.assign(app.p2pFiles, {
+        stage: async () => [{}],
+        clear: () => {
+          clear++
+        },
+      })
+      Object.assign(app.p2pScheduled, {
+        add: async () => {
+          saved++
+          replace()
+          return null
+        },
+      })
+      const request = openCalendar(here)(9000)
+      replace()
+      expect(await request).toBe(BLOCKED.changed)
+      expect(saved).toBe(0)
+      expect(await openCalendar(here)(9000)).toBeNull()
+      expect(saved).toBe(1)
+      expect(clear).toBe(0)
     })
-    Object.assign(app.p2pScheduled, {
-      add: async () => {
-        saved++
-        replace()
-        return null
-      },
-    })
-    const request = openCalendar(here)(9000)
-    replace()
-    expect(await request).toBe(BLOCKED.changed)
-    expect(saved).toBe(0)
-    expect(await openCalendar(here)(9000)).toBeNull()
-    expect(saved).toBe(1)
-    expect(clear).toBe(0)
-  })
 
   test('turning off threads keeps the conversation open and explains the read-only thread', async () => {
-    const main = gated(() => {})
+    const main = writableSeat()
     const { ann, room } = world()
     const here = featureAt(composer, ann.place)
     if (isUnsupported(here)) throw new Error('missing composer')
@@ -1097,9 +1154,6 @@ placeContract(composer, (kind, world) => {
     const key = dm ? 'dm_threads' : 'threads'
     if (kind === 'p2pRoom')
       ann.app?.useP2p.setState({
-        servers: {
-          [room]: { id: room, me: 'join', members: [], channels: [{ id: 'c1', send: true }] },
-        },
         thread: { room, ch: 'c1', root: 'r1', loading: false, head: null, messages: [] },
       } as never)
     const settings = ann.account.store.getState().settings

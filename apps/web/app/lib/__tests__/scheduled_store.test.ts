@@ -120,7 +120,9 @@ const rig = () => {
   })
   return {
     slice,
-    signOut: () => { session++ },
+    signOut: () => {
+      session++
+    },
     calls,
     toasts,
     pages,
@@ -137,7 +139,8 @@ describe('hosted scheduled messages', () => {
     expect(hostedTarget('d4')).toEqual({ dm_id: 4 })
     expect(hostedTarget('t5')).toEqual({ thread_root_id: 5 })
     expect(hostedTarget('room/ch')).toBeNull()
-    for (const key of ['c0', 'd01', 'd-2', 't9007199254740993']) expect(hostedTarget(key)).toBeNull()
+    for (const key of ['c0', 'd01', 'd-2', 't9007199254740993'])
+      expect(hostedTarget(key)).toBeNull()
   })
 
   test('no hosted plaintext or file can bypass a held DM, including a thread or poll', async () => {
@@ -155,8 +158,12 @@ describe('hosted scheduled messages', () => {
     })
     const a = r.slice.actions
     const poll = { question: 'Lunch?', options: [{ text: 'Yes' }, { text: 'No' }] } as PollReq
-    for (const key of ['d4', 't7']) expect(await a.scheduleDraft(key, 2_000_000)).toBe(BLOCKED.encrypted)
-    for (const target of [{ kind: 'dm', id: 4 }, { kind: 'thread', id: 7 }] as const)
+    for (const key of ['d4', 't7'])
+      expect(await a.scheduleDraft(key, 2_000_000)).toBe(BLOCKED.encrypted)
+    for (const target of [
+      { kind: 'dm', id: 4 },
+      { kind: 'thread', id: 7 },
+    ] as const)
       expect(await a.schedulePoll(target, poll, 2_000_000)).toBe(BLOCKED.encrypted)
     expect(r.calls.uploaded).toEqual([])
     expect(r.calls.created).toEqual([])

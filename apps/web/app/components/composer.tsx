@@ -26,7 +26,13 @@ import { ForwardBar, LinkClipBar, useForwardClip } from './forwards'
 import { ComposerField } from './composer_field'
 import { AttachButton, ComposerFiles, pastedFiles } from './composer_files'
 import { useCompose } from '../lib/place/use_composer'
-import type { Compose, ComposerList, CreatePollTarget, ScheduleSelection, WriteTo } from '../lib/place/composer'
+import type {
+  Compose,
+  ComposerList,
+  CreatePollTarget,
+  ScheduleSelection,
+  WriteTo,
+} from '../lib/place/composer'
 import { CreatePollDialog } from './poll_dialog'
 import { RelayPicker } from './relay_settings'
 import type { RelayChoice } from '../lib/relays'
@@ -186,8 +192,13 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
     session: AbortSignal
     save: ScheduleSelection
   } | null>(null)
-  const picking = laterOpen?.compose === compose && laterOpen.key === key &&
-    laterOpen.session === session && !session.aborted && later.stop === null && !shut
+  const picking =
+    laterOpen?.compose === compose &&
+    laterOpen.key === key &&
+    laterOpen.session === session &&
+    !session.aborted &&
+    later.stop === null &&
+    !shut
   useEffect(() => {
     if (laterOpen && !picking) setLaterOpen(null)
   }, [laterOpen, picking])
@@ -248,7 +259,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
           onClose={() => setLaterOpen(null)}
           onPick={async at => {
             const e = await laterOpen.save(at)
-            if (!e) setLaterOpen(open => open === laterOpen ? null : open)
+            if (!e) setLaterOpen(open => (open === laterOpen ? null : open))
             return e
           }}
         />

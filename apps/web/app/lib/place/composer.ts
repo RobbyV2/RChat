@@ -1740,10 +1740,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       embeds: {
         get: getEmbeds,
         initial: embeds(true),
-        subscribe: both(
-          both(useP2p.subscribe, place.account.store.subscribe),
-          cardsHeld.subscribe
-        ),
+        subscribe: both(both(useP2p.subscribe, place.account.store.subscribe), cardsHeld.subscribe),
       },
       setEmbeds: cards => {
         const { key } = get()

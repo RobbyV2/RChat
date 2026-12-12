@@ -34,7 +34,10 @@ const WHEN = [...PRESET_KINDS, PICK] as const
 type When = (typeof WHEN)[number]
 const ICONS = { hour: Clock, tomorrow: Sunrise, monday: CalendarDays, pick: CalendarClock }
 const TITLES = {
-  hour: 'In 1 hour', tomorrow: 'Tomorrow morning', monday: 'Next Monday', pick: 'Pick a date and time',
+  hour: 'In 1 hour',
+  tomorrow: 'Tomorrow morning',
+  monday: 'Next Monday',
+  pick: 'Pick a date and time',
 } as const
 
 // Keep the active thread and underlying conversation in focus order. Closing the
@@ -70,15 +73,18 @@ const at = (kind: PresetKind, now: number) => presetTime(kind, new Date(now))
 
 // The button menu, keyboard, palette and Reschedule sheet share one order,
 // label and time calculation. Only the destination decides which write to do.
-const label = (when: When, now: number) => when === PICK
-  ? unnamed(TITLES.pick) : notAName(presetLabel(when, new Date(now)))
+const label = (when: When, now: number) =>
+  when === PICK ? unnamed(TITLES.pick) : notAName(presetLabel(when, new Date(now)))
 
 const subtitle = (when: When, blocked: string | null, now: number) =>
   blocked ?? (when === PICK ? undefined : whenText(at(when, now), now))
 
 const choices = (blocked: string | null, now: number): ArgChoice[] =>
   WHEN.map(value => ({
-    value, icon: ICONS[value], label: label(value, now), subtitle: subtitle(value, blocked, now),
+    value,
+    icon: ICONS[value],
+    label: label(value, now),
+    subtitle: subtitle(value, blocked, now),
     disabled: blocked !== null,
   }))
 

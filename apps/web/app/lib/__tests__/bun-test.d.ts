@@ -11,6 +11,11 @@ declare module 'bun:test' {
     toBeGreaterThanOrEqual(n: number): void
     toBeLessThan(n: number): void
     toBeLessThanOrEqual(n: number): void
+    toMatch(pattern: string | RegExp): void
+    toHaveProperty(key: string): void
+    readonly rejects: T extends PromiseLike<unknown>
+      ? { toThrow(expected?: string | RegExp): Promise<void> }
+      : never
     toMatchObject(expected: unknown): void
     toThrow(expected?: string | RegExp): void
     not: Matchers<T>

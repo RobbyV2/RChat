@@ -7,7 +7,15 @@ import { hasInviteCode, INVITE_POST_TEXT } from '../p2p/flows'
 import { charCount } from '../rules'
 import { BLOCKED, laterBlocked, type ComposerDraft } from '../scheduled'
 import type { RichEmbed } from '../types'
-import type { Compose, ComposeState, EmbedsState, FilesState, GateState, LaterState, LaterUi } from './composer'
+import type {
+  Compose,
+  ComposeState,
+  EmbedsState,
+  FilesState,
+  GateState,
+  LaterState,
+  LaterUi,
+} from './composer'
 
 interface Submission {
   key: string
@@ -47,37 +55,56 @@ export function sendLater(d: Destination): Pick<Compose, 'laterDraft'> {
     const { held: cards, can } = d.embeds()
     const files = d.files()
     const hosted = side === 'hosted'
-    const blocked = saving.get(key) === account.lifetime.sessionMark() ? BLOCKED.saving
-      : gate.then?.kind === 'threadsOff' ? gate.then.line
-      : !gateOpen(gate, account.time.now()) ? BLOCKED.closed
-      : laterBlocked({
-          text,
-          rich: busy || activeForward(st.forwardClip) !== null || files.stuck ||
-            (files.held.length > 0 && !files.add) ||
-            (hosted && (st.pending[key]?.mode === 'p2p' || (!!st.pending[key] && !files.add))),
-          cards: cards.length > 0,
-          canEmbed: can,
-          files: files.held.length > 0,
-          tooLong: charCount(text) > max || d.oversize(text),
-          stop,
-          cap: hosted ? limitsOf(st.instance).scheduled_per_account : 0,
-          waiting: hosted ? st.scheduled.counts?.waiting ?? 0 : 0,
-        })
+    const blocked =
+      saving.get(key) === account.lifetime.sessionMark()
+        ? BLOCKED.saving
+        : gate.then?.kind === 'threadsOff'
+          ? gate.then.line
+          : !gateOpen(gate, account.time.now())
+            ? BLOCKED.closed
+            : laterBlocked({
+                text,
+                rich:
+                  busy ||
+                  activeForward(st.forwardClip) !== null ||
+                  files.stuck ||
+                  (files.held.length > 0 && !files.add) ||
+                  (hosted &&
+                    (st.pending[key]?.mode === 'p2p' || (!!st.pending[key] && !files.add))),
+                cards: cards.length > 0,
+                canEmbed: can,
+                files: files.held.length > 0,
+                tooLong: charCount(text) > max || d.oversize(text),
+                stop,
+                cap: hosted ? limitsOf(st.instance).scheduled_per_account : 0,
+                waiting: hosted ? (st.scheduled.counts?.waiting ?? 0) : 0,
+              })
     return { side, key, text, reply: d.reply(key), blocked, cards, attachments: files.held }
   }
   type Draft = NonNullable<ReturnType<typeof read>>
   // A peer may finish hashing while the calendar is open. Progress and thumbnails
   // are presentation details. File identity, order and what goes with each file aren't.
   const sameFiles = (a: Draft['attachments'], b: Draft['attachments']) =>
-    a === b || (a.length === b.length && a.every((f, i) => {
-      const other = b[i]
-      return f.id === other.id && f.file === other.file && f.spoiler === other.spoiler &&
-        f.alt === other.alt && f.mode?.now === other.mode?.now
-    }))
+    a === b ||
+    (a.length === b.length &&
+      a.every((f, i) => {
+        const other = b[i]
+        return (
+          f.id === other.id &&
+          f.file === other.file &&
+          f.spoiler === other.spoiler &&
+          f.alt === other.alt &&
+          f.mode?.now === other.mode?.now
+        )
+      }))
   const unchanged = (draft: Draft, expected: Draft) =>
-    draft.key === expected.key && draft.text === expected.text && draft.side === expected.side &&
-    draft.cards === expected.cards && sameFiles(draft.attachments, expected.attachments) &&
-    draft.reply?.id === expected.reply?.id && draft.reply?.mention === expected.reply?.mention
+    draft.key === expected.key &&
+    draft.text === expected.text &&
+    draft.side === expected.side &&
+    draft.cards === expected.cards &&
+    sameFiles(draft.attachments, expected.attachments) &&
+    draft.reply?.id === expected.reply?.id &&
+    draft.reply?.mention === expected.reply?.mention
 
   const submit = async (at: number, expected: Draft, approved = false): Promise<string | null> => {
     const draft = read(false)
@@ -91,7 +118,9 @@ export function sendLater(d: Destination): Pick<Compose, 'laterDraft'> {
       const ticket = {}
       confirmation = ticket
       account.store.getState().askConfirm({
-        title: 'Post Invite Code', body: INVITE_POST_TEXT, confirm: 'Schedule',
+        title: 'Post Invite Code',
+        body: INVITE_POST_TEXT,
+        confirm: 'Schedule',
         action: () => {
           if (session.aborted || confirmation !== ticket) return
           confirmation = null
@@ -103,8 +132,11 @@ export function sendLater(d: Destination): Pick<Compose, 'laterDraft'> {
       })
       return null
     }
-    const current = () => !session.aborted && d.state().key === draft.key &&
-      gateOpen(d.gate(), account.time.now()) && d.later().stop === null &&
+    const current = () =>
+      !session.aborted &&
+      d.state().key === draft.key &&
+      gateOpen(d.gate(), account.time.now()) &&
+      d.later().stop === null &&
       (!draft.attachments.length || (d.files().add !== null && !d.files().stuck)) &&
       (!draft.cards.length || d.embeds().can)
     saving.set(draft.key, session)
@@ -127,7 +159,11 @@ export function sendLater(d: Destination): Pick<Compose, 'laterDraft'> {
         return blocked ?? submit(at, draft)
       }
       return {
-        side, place: key, text, reply, blocked,
+        side,
+        place: key,
+        text,
+        reply,
+        blocked,
         schedule: async at => {
           const error = await save(at)
           if (error && !session.aborted) d.report(error)

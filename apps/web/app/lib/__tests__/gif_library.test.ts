@@ -20,8 +20,19 @@ const frame = [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0]
 const gif = (red = 0, frames = 2, extra: number[] = []) =>
   new Uint8Array([
     ...new TextEncoder().encode('GIF89a'),
-    1, 0, 1, 0, 0x80, 0, 0,
-    red, 0, 0, 255, 255, 255,
+    1,
+    0,
+    1,
+    0,
+    0x80,
+    0,
+    0,
+    red,
+    0,
+    0,
+    255,
+    255,
+    255,
     ...extra,
     ...Array.from({ length: frames }, () => frame).flat(),
     0x3b,
@@ -68,7 +79,9 @@ describe('local GIF files', () => {
     expect(await mine.add(file())).toBe('known')
     const list = await mine.list()
     expect(list.items.map(g => g.label)).toEqual(['First'])
-    expect(new Uint8Array(await (await mine.attachment(list.items[0].id)).arrayBuffer())).toEqual(gif())
+    expect(new Uint8Array(await (await mine.attachment(list.items[0].id)).arrayBuffer())).toEqual(
+      gif()
+    )
   })
 
   test('the byte limit is checked before a read and extension and MIME are not proof', async () => {
@@ -166,7 +179,7 @@ describe('local GIF files', () => {
 
   test('labels cannot keep path separators or controls and errors never echo local data', () => {
     const label = gifLabel(' x/\u202ersecret\\folder\u0000.gif ')
-    expect(label).not.toMatch(/[\\/\u202e\u0000]/)
+    expect(label).not.toMatch(/[\\/\u202e\p{Cc}]/u)
     expect(gifLabel('🎈'.repeat(160))).toBe('🎈'.repeat(GIF_LIBRARY.label))
     for (const name of ['name.gif.gif', '----.gif', '❤️.gif', '../.gif', '....', '...Two names...'])
       expect(gifLabel(gifLabel(name))).toBe(gifLabel(name))
