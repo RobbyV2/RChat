@@ -1,5 +1,5 @@
-use crate::{Shell, confirm_in_main, lock, main_window};
-use std::sync::{Arc, Mutex, atomic::Ordering};
+use crate::{Prompt, Shell, lock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use rchat_desktop_core::capture::{self, Choices, Programs, Selection};
 use tauri::{AppHandle, Manager, State};
@@ -48,10 +48,10 @@ pub fn capture_programs(shell: State<'_, Shell>) -> Selection {
 // A webview cannot use repeated writes and polls as a way to query arbitrary program names.
 #[tauri::command]
 pub async fn set_capture_programs(app: AppHandle, programs: Programs) -> Result<bool, String> {
+    let prompt = Prompt::page(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         let _picker = shell.detection.picker.try_lock().map_err(|_| "Picker already open")?;
-        let document = shell.document.load(Ordering::SeqCst);
         let current = lock(&shell.settings).capture_programs.clone();
         if current == programs {
             return Ok(true);
@@ -67,16 +67,13 @@ pub async fn set_capture_programs(app: AppHandle, programs: Programs) -> Result<
             let question = format!(
                 "Allow streamer mode to check these programs when automatic detection is on?{step}\n\n{names}"
             );
-            if document != shell.document.load(Ordering::SeqCst)
-                || !confirm_in_main(&app, &question, if index + 1 == count { "Save selection" } else { "Continue" })
-            {
+            let accept = if index + 1 == count { "Save selection" } else { "Continue" };
+            if !prompt.ask(&app, &question, accept, "Cancel") {
                 return Ok(false);
             }
         }
         let mut sample = shell.detection.poll.blocking_lock();
-        if document != shell.document.load(Ordering::SeqCst)
-            || !main_window(&app).is_some_and(|window| window.is_visible().unwrap_or(false))
-        {
+        if !prompt.current(&app) {
             return Ok(false);
         }
         shell.change(|current| {
@@ -92,21 +89,20 @@ pub async fn set_capture_programs(app: AppHandle, programs: Programs) -> Result<
 
 #[tauri::command]
 pub async fn running_programs(app: AppHandle) -> Result<Option<Choices>, &'static str> {
+    let prompt = Prompt::page(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         let _picker = shell.detection.picker.try_lock().map_err(|_| "Picker already open")?;
-        let document = shell.document.load(Ordering::SeqCst);
-        if !confirm_in_main(
+        if !prompt.ask(
             &app,
             "Show the names of your running programs? Anyone watching your screen can see them.",
             "Show programs",
+            "Cancel",
         ) {
             return Ok(None);
         }
         let names = capture::running_programs().ok_or("Could not list programs")?;
-        if document != shell.document.load(Ordering::SeqCst)
-            || !main_window(&app).is_some_and(|window| window.is_visible().unwrap_or(false))
-        {
+        if !prompt.current(&app) {
             return Ok(None);
         }
         Ok(Some(names))

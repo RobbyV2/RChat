@@ -1,6 +1,6 @@
 // Only the OS can supply a path. The page gets an expiring number and can ask the user
 // for a preview of that one file. Nothing in a URL can select a local file.
-use crate::{MAIN, Shell, confirm_in_main, lock, push_links, show_main};
+use crate::{MAIN, Prompt, Shell, lock, push_links, show_main};
 use rchat_desktop_core::launch::Launch;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek};
@@ -61,8 +61,9 @@ impl Documents {
         }
     }
 
-    // A queued OS activation may predate the first page load. A read grant never crosses it.
-    pub fn reload(&mut self) {
+    // A queued activation can predate the first page load. A read grant cannot cross
+    // a page change or a return to the tray.
+    pub fn revoke_read(&mut self) {
         if !matches!(self.current.as_ref().map(|doc| &doc.stage), Some(Stage::Waiting(_))) {
             self.current = None;
         }
@@ -175,6 +176,7 @@ pub fn config_dismiss(shell: State<'_, Shell>, id: u64) {
 
 #[tauri::command]
 pub async fn config_preview(app: AppHandle, id: u64) -> Result<Option<u64>, &'static str> {
+    let prompt = Prompt::page(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         let path = {
@@ -189,7 +191,7 @@ pub async fn config_preview(app: AppHandle, id: u64) -> Result<Option<u64>, &'st
             .filter(|name| name.len() <= 96 && name.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c)))
             .unwrap_or("this .rchat file");
         let question = format!("Read {name} to preview its settings? You’ll choose what to apply.");
-        if !confirm_in_main(&app, &question, "Preview") {
+        if !prompt.ask(&app, &question, "Preview", "Cancel") {
             lock(&shell.documents).discard(id);
             return Ok(None);
         }
@@ -276,15 +278,15 @@ mod tests {
     }
 
     #[test]
-    fn stale_tokens_and_reloads_cannot_authorize_file_reads() {
+    fn stale_tokens_and_revoked_prompts_cannot_authorize_file_reads() {
         let mut docs = Documents::default();
         let old = docs.queue("old.rchat".into());
         let new = docs.queue("new.rchat".into());
         docs.discard(old);
-        docs.reload();
+        docs.revoke_read();
         assert!(docs.stage(old).is_err());
         *docs.stage(new).unwrap() = Stage::Busy;
-        docs.reload();
+        docs.revoke_read();
         assert!(docs.stage(new).is_err());
     }
 }

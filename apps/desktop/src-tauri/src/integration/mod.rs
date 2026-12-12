@@ -17,7 +17,7 @@ use macos::login;
 #[cfg(windows)]
 use windows::login;
 
-use crate::{Shell, confirm_in_main};
+use crate::{Prompt, Shell};
 use rchat_desktop_core::settings::Boot;
 use tauri::{AppHandle, Manager};
 
@@ -56,6 +56,7 @@ pub fn autostart(app: AppHandle) -> Result<bool, &'static str> {
 
 #[tauri::command]
 pub async fn set_autostart(app: AppHandle, on: bool, choices: Option<Boot>) -> Result<Option<bool>, String> {
+    let prompt = Prompt::page(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         let _guard = shell.integration.try_lock().map_err(|_| "A desktop change is already open.")?;
@@ -73,9 +74,12 @@ pub async fn set_autostart(app: AppHandle, on: bool, choices: Option<Boot>) -> R
                 (false, true) => "Start your server in the background when you sign in to this computer?",
                 _ => "Start the app when you sign in to this computer?",
             };
-            if !confirm_in_main(&app, message, "Start on login") {
+            if !prompt.ask(&app, message, "Start on login", "Cancel") {
                 return Ok(None);
             }
+        }
+        if !prompt.current(&app) {
+            return Ok(None);
         }
         let changed = entry.registered != on;
         if changed {
@@ -100,6 +104,7 @@ pub async fn set_autostart(app: AppHandle, on: bool, choices: Option<Boot>) -> R
 #[cfg(target_os = "linux")]
 #[tauri::command]
 pub async fn appimage_menu(app: AppHandle, on: Option<bool>) -> Result<Option<bool>, &'static str> {
+    let prompt = Prompt::page(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         let _guard = shell.integration.try_lock().map_err(|_| "A desktop change is already open.")?;
@@ -110,7 +115,7 @@ pub async fn appimage_menu(app: AppHandle, on: Option<bool>) -> Result<Option<bo
             } else {
                 ("Remove this AppImage from the application menu and the file and link choices? Your data and AppImage stay on this computer.", "Remove from menu")
             };
-            if requested != registered && confirm_in_main(&app, message, accept) {
+            if requested != registered && prompt.ask(&app, message, accept, "Cancel") {
                 return linux::integration(&app, Some(requested));
             }
         }

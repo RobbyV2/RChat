@@ -144,9 +144,14 @@ impl Shell {
     }
 
     #[cfg(desktop)]
-    fn reset_document(&self) {
+    fn revoke_prompts(&self) {
         self.document.fetch_add(1, Ordering::SeqCst);
-        lock(&self.documents).reload();
+        lock(&self.documents).revoke_read();
+    }
+
+    #[cfg(desktop)]
+    fn reset_document(&self) {
+        self.revoke_prompts();
         lock(&self.voice).reset();
         lock(&self.streaming).reset();
         share_audio::reset(self);
@@ -196,22 +201,45 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(MAIN)
 }
 
+// A tray action has no page and can work in a server-only session. The page has no
+// way to request that authority. Its approval belongs to one visible document.
 #[cfg(desktop)]
-fn confirm_in_main(app: &AppHandle, question: &str, accept: &str) -> bool {
-    use tauri_plugin_dialog::MessageDialogButtons;
-    let shell = app.state::<Shell>();
-    let Ok(_prompt) = shell.prompt.try_lock() else { return false };
-    let document = shell.document.load(Ordering::SeqCst);
-    let Some(window) = main_window(app) else { return false };
-    window.is_visible().unwrap_or(false)
-        && window.is_focused().unwrap_or(false)
-        && app.dialog()
-            .message(question)
-            .parent(&window)
-            .buttons(MessageDialogButtons::OkCancelCustom(accept.into(), "Cancel".into()))
-            .blocking_show()
-        && shell.document.load(Ordering::SeqCst) == document
-        && window.is_visible().unwrap_or(false)
+#[derive(Clone, Copy)]
+enum Prompt {
+    Page(u64),
+    Tray,
+}
+
+#[cfg(desktop)]
+impl Prompt {
+    fn page(app: &AppHandle) -> Self {
+        Self::Page(app.state::<Shell>().document.load(Ordering::SeqCst))
+    }
+
+    fn current(self, app: &AppHandle) -> bool {
+        match self {
+            Self::Tray => true,
+            Self::Page(id) => app.state::<Shell>().document.load(Ordering::SeqCst) == id
+                && main_window(app).is_some_and(|w| w.is_visible().unwrap_or(false)),
+        }
+    }
+
+    // Blocking worker only. Never stack a second approval over an existing one.
+    fn ask(self, app: &AppHandle, question: &str, accept: &str, cancel: &str) -> bool {
+        use tauri_plugin_dialog::MessageDialogButtons;
+        let shell = app.state::<Shell>();
+        let Ok(_prompt) = shell.prompt.try_lock() else { return false };
+        let dialog = app.dialog().message(question)
+            .buttons(MessageDialogButtons::OkCancelCustom(accept.into(), cancel.into()));
+        match self {
+            Self::Tray => dialog.blocking_show(),
+            Self::Page(_) => {
+                let Some(window) = main_window(app) else { return false };
+                self.current(app) && window.is_focused().unwrap_or(false)
+                    && dialog.parent(&window).blocking_show() && self.current(app)
+            }
+        }
+    }
 }
 
 fn present(w: &WebviewWindow) {
@@ -691,7 +719,7 @@ mod desktop {
                     api.prevent_close();
                     // Hiding revokes page prompts even if the same window is immediately
                     // reopened. Calls, streaming and notification state continue in the tray.
-                    app.state::<Shell>().document.fetch_add(1, Ordering::SeqCst);
+                    app.state::<Shell>().revoke_prompts();
                     let _ = app.emit_to(MAIN, "window-hiding", ());
                     let _ = window.hide();
                 }

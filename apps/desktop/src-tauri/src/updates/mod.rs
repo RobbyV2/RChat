@@ -2,7 +2,7 @@
 // the installation decision. Settings, the app menu and the tray observe the same work.
 mod release;
 
-use crate::{MAIN, Shell, lock, main_window, server};
+use crate::{MAIN, Prompt, Shell, lock, main_window, server};
 use rchat_desktop_core::settings::{self, Channel, Settings};
 use release::{Installer, Offer, Verified};
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 
 type Problem = &'static str;
@@ -202,7 +202,7 @@ fn progress(app: &AppHandle, token: u64, bytes: u64, length: Option<u64>) {
     }
 }
 
-async fn run(app: &AppHandle, token: u64, action: Action) -> Result<(), Problem> {
+async fn run(app: &AppHandle, token: u64, action: Action, prompt: Prompt) -> Result<(), Problem> {
     let (token, work, snapshot) = {
         let state = app.state::<State>();
         let mut updates = lock(&state);
@@ -246,7 +246,7 @@ async fn run(app: &AppHandle, token: u64, action: Action) -> Result<(), Problem>
                 "Install version {} and restart? Calls will end. Anyone using a server on this computer will disconnect until it restarts.",
                 offer.version(),
             );
-            let yes = confirm(app, message, "Install and restart").await;
+            let yes = confirm(app, prompt, message, "Install and restart").await;
             if !yes {
                 finish(app, token, Phase::Ready { offer, error: None })?;
                 return Ok(());
@@ -290,12 +290,11 @@ fn install(app: &AppHandle, verified: &Verified) -> Result<(), Problem> {
 pub async fn update_action(app: AppHandle, token: u64, action: Action) -> Result<Value, Problem> {
     // A hidden webview cannot initiate network work or a restart. Checks requested by
     // the user from the tray and the explicit startup preference use native paths.
-    if matches!(action, Action::Check | Action::Download | Action::Install)
-        && !main_window(&app).is_some_and(|window| window.is_visible().unwrap_or(false))
-    {
+    let prompt = Prompt::page(&app);
+    if matches!(action, Action::Check | Action::Download | Action::Install) && !prompt.current(&app) {
         return Err("Open the app window to manage updates.");
     }
-    run(&app, token, action).await?;
+    run(&app, token, action, prompt).await?;
     Ok(update_status(app))
 }
 
@@ -309,16 +308,14 @@ pub fn check_if_idle(app: &AppHandle) {
     let Some(token) = check_token(app) else { return };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = run(&app, token, Action::Check).await;
+        let _ = run(&app, token, Action::Check, Prompt::Tray).await;
     });
 }
 
-async fn confirm(app: &AppHandle, message: String, accept: &'static str) -> bool {
-    let (sender, answer) = oneshot::channel();
-    app.dialog().message(message)
-        .buttons(MessageDialogButtons::OkCancelCustom(accept.into(), "Later".into()))
-        .show(move |yes| { let _ = sender.send(yes); });
-    answer.await.unwrap_or(false)
+async fn confirm(app: &AppHandle, prompt: Prompt, message: String, accept: &'static str) -> bool {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || prompt.ask(&app, &message, accept, "Later"))
+        .await.unwrap_or(false)
 }
 
 // A menu request can finish while the main window is hidden. Each action runs at most once.
@@ -335,7 +332,7 @@ pub fn from_menu(app: &AppHandle) {
 async fn menu_steps(app: &AppHandle) -> Result<(), Problem> {
     let state = app.state::<State>();
     if let Some(token) = check_token(app) {
-        run(app, token, Action::Check).await?;
+        run(app, token, Action::Check, Prompt::Tray).await?;
     }
     let available = {
         let updates = lock(&state);
@@ -354,10 +351,10 @@ async fn menu_steps(app: &AppHandle) -> Result<(), Problem> {
     };
     if let Some((token, version)) = available {
         let message = format!("Version {version} is available. Download it from GitHub?");
-        if !confirm(app, message, "Download").await {
+        if !confirm(app, Prompt::Tray, message, "Download").await {
             return Ok(());
         }
-        run(app, token, Action::Download).await?;
+        run(app, token, Action::Download, Prompt::Tray).await?;
     }
     let token = {
         let updates = lock(&state);
@@ -368,7 +365,7 @@ async fn menu_steps(app: &AppHandle) -> Result<(), Problem> {
             _ => return Ok(()),
         }
     };
-    run(app, token, Action::Install).await?;
+    run(app, token, Action::Install, Prompt::Tray).await?;
     if let Phase::Ready { error: Some(error), .. } = &lock(&state).phase {
         return Err(error);
     }
