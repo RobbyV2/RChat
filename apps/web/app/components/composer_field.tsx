@@ -18,6 +18,7 @@ import { pickerTab, type PickerTab } from '../lib/display'
 import { useDisplay } from '../lib/display_store'
 import { loadEmojiData } from '../lib/emoji'
 import { composing, sendKey } from '../lib/keys'
+import type { GifLink } from '../lib/online_gif'
 import type { ComposerDraft } from '../lib/scheduled'
 import {
   attachDraftGif,
@@ -224,11 +225,11 @@ export function ComposerField({
     compose.setText(spliceText(cur, start, end, picked))
   }
   const instant = !writing && !blocked && slowLeft <= 0
-  const pickOnline = (url: string) => {
+  const pickOnline = (url: GifLink) => {
     const current = compose.state.get()
     const embeds = compose.embeds.get()
-    if (session.aborted || current.key !== key || !embeds.gifs) return
-    if (!gateOpen(compose.gate.get(), account.time.now())) return
+    if (session.aborted || current.key !== key || !embeds.gifs) return false
+    if (!gateOpen(compose.gate.get(), account.time.now())) return false
     if (
       instant &&
       !current.text.trim() &&
@@ -239,6 +240,7 @@ export function ComposerField({
       compose.setText(url)
       onSend()
     } else insertPicked(current.text.trim() ? ` ${url} ` : url)
+    return true
   }
   const closePicker = (picked = false) => {
     setPicker(null)

@@ -45,6 +45,7 @@ try {
     const queries = () => page.locator('body').getAttribute('data-queries')
     await click('Open GIFs')
     const search = page.getByRole('searchbox', { name: 'Search my GIFs' })
+    const afterSave = hasTouch ? page.getByRole('button', { name: 'Import GIFs' }) : search
     await search.waitFor()
     if (hasTouch) assert.equal(await search.evaluate(el => el === document.activeElement), false)
     await page.locator('input[type=file]').setInputFiles([
@@ -60,6 +61,7 @@ try {
     await page.getByLabel('Search name').fill('Hello')
     await click('Save')
     await page.getByText('No GIFs match this search.').waitFor()
+    assert.equal(await afterSave.evaluate(el => el === document.activeElement), true)
     await click('Show all GIFs')
     await page.getByRole('radio', { name: 'Favorites' }).click()
     await click('Attach Hello')
@@ -84,6 +86,7 @@ try {
     await page.getByText('Clear My GIFs?', { exact: true }).waitFor()
     await click('Clear My GIFs')
     await page.getByText('Keep your GIFs on this device').waitFor()
+    assert.equal(await afterSave.evaluate(el => el === document.activeElement), true)
     assert.deepEqual(requests, [])
     assert.deepEqual(errors, [])
     await page.close()

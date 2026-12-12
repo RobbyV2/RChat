@@ -30,6 +30,18 @@ const file = (red = 0, name = 'Happy-dance.gif') => new File([gif(red)], name)
 const library = () => openGifLibrary(testAccount('one'), null, memoryRecords(), photoWasm)!
 
 describe('local GIF files', () => {
+  test('a discarded preview cannot stall the next page', async () => {
+    const mine = library()
+    await mine.add(file())
+    const [entry] = (await mine.list()).items
+    const abort = new AbortController()
+    const abandoned = entry.picture(abort.signal)
+    abort.abort()
+    const next = entry.picture()
+    await expect(abandoned).rejects.toThrow()
+    expect((await next).frames).toBe(2)
+  })
+
   test('attachment names, search labels and still previews are independent', async () => {
     const mine = library()
     expect(await mine.add(file())).toBe('added')
@@ -156,6 +168,8 @@ describe('local GIF files', () => {
     const label = gifLabel(' x/\u202ersecret\\folder\u0000.gif ')
     expect(label).not.toMatch(/[\\/\u202e\u0000]/)
     expect(gifLabel('🎈'.repeat(160))).toBe('🎈'.repeat(GIF_LIBRARY.label))
+    for (const name of ['name.gif.gif', '----.gif', '❤️.gif', '../.gif', '....', '...Two names...'])
+      expect(gifLabel(gifLabel(name))).toBe(gifLabel(name))
     expect(gifProblem(new Error('/home/test/private.gif'))).not.toContain('private.gif')
   })
 

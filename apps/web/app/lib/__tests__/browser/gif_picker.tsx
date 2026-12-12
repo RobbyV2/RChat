@@ -45,7 +45,7 @@ function Fixture() {
                 return true
               },
             },
-            online: { instant: false, pick: setFile },
+            online: { instant: false, pick: url => { setFile(url); return true } },
           }}
           onClose={() => setTab(null)}
           onPick={() => {}}

@@ -4,11 +4,12 @@ import { useRef, useState } from 'react'
 import { ask, previewUrlOf } from '../lib/asks'
 import { useAccount } from '../lib/client/react'
 import { notAName } from '../lib/names'
+import { onlineGif, type GifLink } from '../lib/online_gif'
 import type { Gif } from '../lib/types'
 import { Chip, MediaButton } from './controls'
 import { Grid, Inset, Row, Stack } from './layout'
 import { Loaded, More, useAccountPages } from './loaded'
-import { fieldCls } from './ui'
+import { FieldError, fieldCls } from './ui'
 import { StillFrame, useGifPlays } from './media_motion'
 import { LibraryPanel, type LocalGifs } from './gif_library'
 
@@ -16,26 +17,25 @@ export type { LocalGifs }
 
 export interface OnlineGifs {
   instant: boolean
-  pick: (url: string) => void
+  pick: (url: GifLink) => boolean
 }
 
-function Tile({ gif, onPick }: { gif: Gif; onPick: (url: string) => void }) {
+function Tile({ gif, onPick }: { gif: Gif; onPick: (url: GifLink) => void }) {
   const account = useAccount()
-  const label = gif.title.trim() || 'GIF'
+  const media = onlineGif(gif)
   const picture = useRef<HTMLImageElement>(null)
   const motion = useGifPlays(true)
   const [failed, setFailed] = useState(false)
-  // Only a signed preview path from this site's GIF endpoint is a picture here.
-  const path = gif.preview.replace(/^\/api\/v1(?=\/)/, '')
-  if (!path.startsWith('/gifs/file?') || !/^https?:\/\/\S+$/i.test(gif.url)) return null
-  if (failed) return <span className="text-xs text-on-surface-variant">Preview unavailable</span>
+  if (failed || !media)
+    return <span className="text-xs text-on-surface-variant">Preview unavailable</span>
+  const { label, path, link } = media
   return (
     <MediaButton
       {...motion.point}
       data-gif={gif.id}
       title={notAName(label)}
       label={notAName(label)}
-      onClick={() => onPick(gif.url)}
+      onClick={() => onPick(link)}
     >
       <img
         ref={picture}
@@ -64,6 +64,7 @@ function OnlinePanel({
   onPicked: () => void
 }) {
   const [text, setText] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
   const q = text.trim()
   const [load] = useAccountPages<Gif>(
     cursor => q ? ask.searchGifs(q, cursor) : ask.trendingGifs(cursor),
@@ -71,9 +72,9 @@ function OnlinePanel({
     [q],
     { delayMs: q ? 300 : 0 }
   )
-  const pick = (url: string) => {
-    online.pick(url)
-    onPicked()
+  const pick = (url: GifLink) => {
+    if (online.pick(url)) onPicked()
+    else setProblem('Could not add that GIF. Check this draft and try again.')
   }
   return (
     <Stack gap="xs" data-online-gifs>
@@ -84,7 +85,10 @@ function OnlinePanel({
         autoComplete="off"
         value={text}
         maxLength={100}
-        onChange={e => setText(e.target.value)}
+        onChange={e => {
+          setProblem(null)
+          setText(e.target.value)
+        }}
         placeholder="Search online GIFs"
         aria-label="Search online GIFs"
         className={fieldCls}
@@ -93,6 +97,7 @@ function OnlinePanel({
         Searches go through this site to its GIF provider.{' '}
         {online.instant ? 'Choose a GIF to send it.' : 'Choose a GIF to add its link.'}
       </p>
+      <FieldError message={problem} />
       <Loaded load={load} empty="No GIFs match that." what="online GIFs">
         {pages => (
           <>

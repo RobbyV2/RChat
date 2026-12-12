@@ -19,7 +19,7 @@ const draw = (which: 'emoji' | 'gifs' | 'reaction', provider = false) => {
           selected: which,
           select: () => {},
           local: { library, canAttach: true, attach: async () => false },
-          online: provider ? { instant: true, pick: () => {} } : null,
+          online: provider ? { instant: true, pick: () => true } : null,
         }}
       />
     </AccountProvider>

@@ -58,7 +58,7 @@ export interface LibraryGif {
   readonly used: number | null
   readonly bytes: number
   // Both pictures come from the same bounded, checked bytes.
-  picture(): Promise<{ still: Blob; animation: Blob; frames: number }>
+  picture(signal?: AbortSignal): Promise<{ still: Blob; animation: Blob; frames: number }>
 }
 
 export interface GifCollection {
@@ -135,7 +135,9 @@ const picture = async (g: SavedGif) => {
   const bytes = new Uint8Array(await g.blob.arrayBuffer())
   const info = checked(bytes)
   if (info.details || toHex(await digest(bytes)) !== g.id) throw new LibraryProblem(MISSING)
-  const animation = new Blob([bytes], { type: TYPE })
+  // Keep a nameless view of the original immutable bytes. The digest buffer can
+  // be reclaimed even if the tile stays visible for the life of the picker.
+  const animation = g.blob.slice(0, g.blob.size, TYPE)
   const still = new Blob([animation.slice(0, info.first), new Uint8Array([0x3b])], { type: TYPE })
   return { still, animation, frames: info.frames }
 }
@@ -235,6 +237,21 @@ export function openGifLibrary(
       if (!found) throw new LibraryProblem(MISSING)
       return change(found)
     })
+  // Hash one preview at a time. Paging and typing can replace the entire grid
+  // while a read is in flight. Skip abandoned tiles before reading another Blob.
+  let previews = Promise.resolve()
+  const preview = (gif: SavedGif, signal?: AbortSignal) => {
+    const pending = previews.then(async () => {
+      active()
+      signal?.throwIfAborted()
+      const result = await picture(gif)
+      active()
+      signal?.throwIfAborted()
+      return result
+    })
+    previews = pending.then(() => {}, () => {})
+    return pending
+  }
   return {
     async list() {
       const durable = await table.durable()
@@ -248,12 +265,7 @@ export function openGifLibrary(
           favorite: g.favorite,
           used: g.used,
           bytes: g.blob.size,
-          picture: async () => {
-            active()
-            const result = await picture(g)
-            active()
-            return result
-          },
+          picture: signal => preview(g, signal),
         })),
       }
     },

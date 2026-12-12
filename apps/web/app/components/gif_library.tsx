@@ -51,40 +51,49 @@ function Preview({
   onPick,
   manage,
   busy,
+  hidden,
   canAttach,
 }: {
   gif: LibraryGif
   onPick: () => void
   manage: () => void
   busy: boolean
+  hidden: boolean
   canAttach: boolean
 }) {
   const motion = useGifPlays(true, true)
-  const [urls, setUrls] = useState<{ still: string; animation: string } | null>(null)
+  const [preview, setPreview] = useState<{ still: string; animation: Blob | null } | null>(null)
+  const image = useRef<HTMLImageElement>(null)
   const [failed, setFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
   // The tile is keyed by the digest. Editing a label or favorite keeps its preview.
   const [picture] = useState(() => gif.picture)
   useEffect(() => {
-    let live = true
-    const made: string[] = []
-    const url = (blob: Blob) => {
-      const value = URL.createObjectURL(blob)
-      made.push(value)
-      return value
-    }
-    void picture().then(result => {
-      if (!live) return
-      const still = url(result.still)
-      setUrls({ still, animation: result.frames > 1 ? url(result.animation) : still })
+    const request = new AbortController()
+    let still: string | undefined
+    void picture(request.signal).then(result => {
+      if (request.signal.aborted) return
+      still = URL.createObjectURL(result.still)
+      setPreview({ still, animation: result.frames > 1 ? result.animation : null })
     }).catch(() => {
-      if (live) setFailed(true)
+      if (!request.signal.aborted) setFailed(true)
     })
     return () => {
-      live = false
-      for (const value of made) URL.revokeObjectURL(value)
+      request.abort()
+      if (still) URL.revokeObjectURL(still)
     }
   }, [picture])
+  const animation = !hidden && !failed && loaded && motion.plays ? preview?.animation : null
+  useEffect(() => {
+    const element = image.current
+    if (!animation || !preview || !element) return
+    const url = URL.createObjectURL(animation)
+    element.src = url
+    return () => {
+      if (element.isConnected) element.src = preview.still
+      URL.revokeObjectURL(url)
+    }
+  }, [animation, preview])
 
   const name = notAName(gif.label)
   const ready = loaded && !failed && !busy && canAttach
@@ -110,9 +119,10 @@ function Preview({
         >
           {failed ? (
             <ImageOff size={20} aria-hidden className="text-on-surface-variant" />
-          ) : urls && (
+          ) : preview && (
             <img
-              src={motion.plays ? urls.animation : urls.still}
+              ref={image}
+              src={preview.still}
               alt=""
               draggable={false}
               onLoad={() => setLoaded(true)}
@@ -253,6 +263,7 @@ function Gallery({
   query,
   filter,
   busy,
+  hidden,
   canAttach,
   attach,
   manage,
@@ -262,6 +273,7 @@ function Gallery({
   query: string
   filter: GifFilter
   busy: boolean
+  hidden: boolean
   canAttach: boolean
   attach: (id: string) => void
   manage: (action: Action) => void
@@ -297,9 +309,9 @@ function Gallery({
             Choose one here to attach it to a draft.
           </p>
           <p className="text-xs text-on-surface-variant">
-              Names and searches stay here. {durable
-                ? 'GIFs stay in this browser after you sign out.'
-                : 'Only GIFs you send are shared.'}
+            Names and searches stay here. {durable
+              ? 'GIFs stay in this browser after you sign out.'
+              : 'Only GIFs you send are shared.'}
           </p>
         </Surface>
       ) : (
@@ -330,6 +342,7 @@ function Gallery({
                     key={gif.id}
                     gif={gif}
                     busy={busy}
+                    hidden={hidden}
                     canAttach={canAttach}
                     manage={() => manage({ kind: 'edit', gif })}
                     onPick={() => attach(gif.id)}
@@ -392,6 +405,7 @@ export function LibraryPanel({
   const [status, setStatus] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const importButton = useRef<HTMLButtonElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const before = useRef<HTMLElement | null>(null)
   const ticket = useRef<object | null>(null)
@@ -399,11 +413,12 @@ export function LibraryPanel({
     ticket.current = null
   }, [library])
   useLayoutEffect(() => {
-    if (action || !before.current) return
-    const target = before.current.isConnected ? before.current : search.current
+    if (action || job || !before.current) return
+    const target = before.current.isConnected && before.current !== document.body
+      ? before.current : importButton.current
     before.current = null
     target?.focus({ preventScroll: true })
-  }, [action])
+  }, [action, job])
   const reset = () => {
     setQuery('')
     setFilter('all')
@@ -465,6 +480,9 @@ export function LibraryPanel({
           save={work => void run('edit', async live => {
             await work()
             if (!live()) return
+            // A renamed or unfavorited GIF may disappear from this filtered page.
+            // The Import button survives clearing the library without raising a phone keyboard.
+            before.current = focus ? search.current : importButton.current
             if (action.kind === 'clear') reset()
             setAction(null)
           })}
@@ -498,6 +516,7 @@ export function LibraryPanel({
             }}
           />
           <Button
+            ref={importButton}
             icon={FilePlus2}
             variant="tonal"
             busy={job === 'import'}
@@ -521,6 +540,7 @@ export function LibraryPanel({
               canAttach={local.canAttach}
               query={query}
               filter={filter}
+              hidden={action !== null}
               busy={!!job}
               attach={attach}
               manage={manage}
