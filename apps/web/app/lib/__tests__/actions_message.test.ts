@@ -1610,8 +1610,7 @@ test('message actions are message scope; each joins its own target kind', () => 
   expect(byId.member_block.targets).toEqual(['member', 'dm', 'message', 'p2p_contact'])
   for (const id of ['friend_message', 'request_accept'])
     expect(byId[id].targets).toEqual(['member', 'p2p_contact'])
-  for (const id of ['friend_remove', 'request_cancel'])
-    expect(byId[id].targets).toEqual(['member'])
+  for (const id of ['friend_remove', 'request_cancel']) expect(byId[id].targets).toEqual(['member'])
   expect(byId.admin_ban_site_wide.targets).toEqual(['member', 'message'])
 })
 
