@@ -1,3 +1,4 @@
+import { hasInviteCode } from '../p2p/flows'
 import { parseJson, str } from '../schema'
 import type { InboxKind } from '../types'
 
@@ -103,6 +104,7 @@ export const pluginAction = (text: string) =>
 function actionIssue(kind: ActionName, value: string) {
   if (kind === 'send') {
     if (!plain(value, LIMITS.message)) return 'Enter up to 500 characters on one line.'
+    if (hasInviteCode(value)) return 'Remove the invitation code.'
     const text = fold(value)
     if (/[@]|:\/\/|^\/|\bwww\.|\$\{|\{\{/u.test(text))
       return 'Use plain text without mentions, commands, links or variables.'

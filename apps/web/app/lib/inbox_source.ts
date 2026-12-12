@@ -1,3 +1,4 @@
+import { hostedOrigin } from './inbox/origin'
 import { ask, sendTo } from './asks'
 import type { InboxQuery } from './api'
 import { client } from './client/client'
@@ -62,9 +63,23 @@ export function createInboxSources(acct: AccountSession) {
   // The instance's notifications: pings, group mentions and friend pings.
   const instanceInbox: InboxAdapter = {
     id: INSTANCE_INBOX,
+    origin: e => !disposed && e.adapter === INSTANCE_INBOX ? hostedOrigin(acct, e) : null,
+    prepare: async entries => {
+      if (disposed) throw new Ended()
+      const s = store.getState()
+      const items = entries.map(e => e.raw as InboxItem)
+      const servers = new Set(items.map(item => item.server).filter((v): v is string => !!v))
+      const dms = items.flatMap(item => item.scope?.startsWith('d') ? [Number(item.scope.slice(1))] : [])
+      await Promise.all([
+        ...[...servers].map(server => s.discoverChannels(server)),
+        ...(dms.length ? [s.ensureDms(dms)] : []),
+      ])
+    },
     canPreview: entry => {
       const item = entry.raw as InboxItem
-      if (!item.server || !item.scope?.startsWith('c')) return true
+      if (disposed || entry.adapter !== INSTANCE_INBOX || store.getState().blocked[item.actor.username]) return false
+      if (!item.scope?.startsWith('c')) return item.source === 'friend' || !!item.scope?.startsWith('d')
+      if (!item.server) return false
       const t = instanceTarget(store.getState(), item.server, Number(item.scope.slice(1)))
       return !!t && !!canView(t)
     },
@@ -73,15 +88,15 @@ export function createInboxSources(acct: AccountSession) {
       if (!item.server || !item.scope?.startsWith('c')) return null
       return instanceTarget(store.getState(), item.server, Number(item.scope.slice(1)))
     },
-    load: async (view, cursor) => {
+    load: async (view, cursor, purpose) => {
       if (disposed) throw new Ended()
       const mark = sessionMark()
       let at = cursor
       for (let i = 0; ; i++) {
         const page = await live(sendTo(acct, ask.inbox(queryOf(view), at)))
         if (disposed || sessionMark() !== mark) throw new Ended()
-        if (page.until) shownUntil().set(viewKey(view), page.until)
-        for (const server of new Set(page.items.map(item => item.server))) {
+        if (page.until && !purpose) shownUntil().set(viewKey(view), page.until)
+        if (!purpose) for (const server of new Set(page.items.map(item => item.server))) {
           if (server)
             void store
               .getState()
@@ -90,7 +105,7 @@ export function createInboxSources(acct: AccountSession) {
         }
         const prefs = store.getState().notifyPrefs
         const items = view.unread ? page.items.filter(it => itemNotifies(prefs, it)) : page.items
-        if (items.length || page.next === null || i + 1 >= EMPTY_PAGES_MAX)
+        if (purpose || items.length || page.next === null || i + 1 >= EMPTY_PAGES_MAX)
           return { entries: items.map(it => entryOf(INSTANCE_INBOX, it)), next: page.next }
         at = page.next
       }

@@ -44,7 +44,7 @@ export function factsOf(e: InboxEntry) {
   return {
     kind: e.kind,
     source: isPeer(e) ? 'peer' : 'hosted',
-    place: channel ? (channel.thread ? 'thread' : 'channel') : direct(e) ? 'dm' : 'friends',
+    place: e.inThread || channel?.thread ? 'thread' : channel ? 'channel' : direct(e) ? 'dm' : 'friends',
     status: e.unread ? 'unread' : 'read',
     sender, username, server, channel: name, text, links,
     has: [links && 'link', file && 'file', e.role && 'role', e.emoji && 'emoji'].filter(Boolean),

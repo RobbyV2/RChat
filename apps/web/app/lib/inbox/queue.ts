@@ -12,6 +12,8 @@ export interface Proposal {
   adapter: string
   conversation: string
   identity: string
+  label: string
+  inThread: boolean
   actor: InboxEntry['actor']
   where: InboxEntry['where']
   kind: InboxEntry['kind']
@@ -60,14 +62,15 @@ export function proposal(
   effect: Effect,
   identity: string,
   protection: string | null,
-  plugin: PluginReceipt | null
+  plugin: PluginReceipt | null,
+  label = identity
 ): Proposal | null {
   if (!identity || !e.unread || e.actor.username === identity || !e.conversation || e.automated) return null
   const { action, rule } = effect
   if (action.kind === 'send' && (!protection || e.where.kind === 'friends')) return null
   if (action.kind === 'plugin' && plugin?.id !== action.value) return null
   return {
-    key: e.key, adapter: e.adapter, conversation: e.conversation, identity,
+    key: e.key, adapter: e.adapter, conversation: e.conversation, identity, label, inThread: !!e.inThread,
     actor: e.actor, where: e.where, kind: e.kind, rule: rule.id, name: rule.name,
     action: { ...action }, plugin, protection: action.kind === 'send' ? protection : null,
   }
@@ -76,7 +79,7 @@ export function proposal(
 // Compare names as well as immutable IDs. A rename should ask again. Changes to rule text,
 // ordering or enablement revoke the queue synchronously at the account boundary.
 export const sameScope = (a: Proposal, b: Proposal) =>
-  a.rule === b.rule && a.adapter === b.adapter && a.identity === b.identity &&
+  a.rule === b.rule && a.adapter === b.adapter && a.identity === b.identity && a.label === b.label && a.inThread === b.inThread &&
   a.conversation === b.conversation && a.actor.username === b.actor.username &&
   a.actor.display_name === b.actor.display_name && a.kind === b.kind && a.plugin === b.plugin &&
   a.protection === b.protection && a.action.kind === b.action.kind && a.action.value === b.action.value &&

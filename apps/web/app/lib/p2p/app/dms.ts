@@ -1,3 +1,4 @@
+import { p2pTimerKey, timerFor } from '../../disappearing'
 import type { PurgeReq } from '../purge'
 import type { PollReq } from '../../api/gen'
 import type { PollAction } from '../polls'
@@ -813,17 +814,20 @@ export function createDmsPart(
     async post(
       key: string,
       body: string,
-      opts: { reply?: string; quiet?: boolean; att?: Attachment[]; emb?: RichEmbed[] } = {}
+      opts: { reply?: string; quiet?: boolean; att?: Attachment[]; emb?: RichEmbed[]; signal?: AbortSignal } = {}
     ) {
       const t = targetOf(key)
       const msg = messageFor(t, body, opts)
       if (t.kind === 'dm') {
         const d = state.dms
         if (!d) throw new DmError(parts.calls.ELSEWHERE_TEXT)
-        return d.send(await d.room(t.room), msg)
+        const room = await d.room(t.room)
+        if (opts.signal?.aborted || state.dms !== d) throw new DmError(parts.calls.ELSEWHERE_TEXT)
+        const exp = timerFor(scope.owner.store.getState().dmTimers, p2pTimerKey(t.room))
+        return d.send(room, exp ? { ...msg, exp } : msg)
       }
       const sv = state.servers
-      if (!sv) throw new ServerError(parts.calls.ELSEWHERE_TEXT)
+      if (!sv || opts.signal?.aborted) throw new ServerError(parts.calls.ELSEWHERE_TEXT)
       const id = await sv.send(t.room, { ch: t.ch, ...msg })
       await parts.servers.readSlow(t.room, t.ch)
       return id

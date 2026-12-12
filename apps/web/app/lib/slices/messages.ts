@@ -1,3 +1,4 @@
+import { textPost } from '../place/text_post'
 import { allowsAlert } from '../notify'
 import { hostedTimerKey, messageExpiry, timerFor } from '../disappearing'
 import { FORWARD_FILES_UNSUPPORTED, FORWARD_NO_TEXT } from '../forward'
@@ -2074,6 +2075,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       if (refusal) throw refusal
       if (s.outbox[key]?.some(o => o.status === 'failed'))
         throw new Error('Retry the failed message in this conversation first.')
+      const mode = textPost(s, view, root)
+      if (!mode) throw new Error('Open the conversation to confirm sending.')
       const reply = target ? { message: target, mention: mentionsBy(target, s.me.username) } : null
       const id = nextTempId()
       const delivered = sentAs(id, true)
@@ -2087,7 +2090,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         null,
         reply,
         [],
-        id
+        id,
+        undefined,
+        true,
+        mode.encrypted,
+        mode.timer
       )
       const sent = await delivered
       if (!sent) throw new Error('The message was not sent')

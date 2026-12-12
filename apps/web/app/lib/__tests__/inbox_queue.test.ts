@@ -9,7 +9,7 @@ import { user } from './fixtures'
 import { testAccount } from './test_account'
 
 const offer = (key = 'a', over: Partial<Proposal> = {}): Proposal => ({
-  key, adapter: 'instance', identity: 'lee', actor: user('kay'), where: { kind: 'dm' },
+  key, adapter: 'instance', identity: 'lee', label: 'Lee', inThread: false, actor: user('kay'), where: { kind: 'dm' },
   kind: 'mention', conversation: 'd1', rule: '1', name: 'My rule',
   action: { kind: 'send', value: 'Received.' }, plugin: null, protection: 'Encrypted', ...over,
 })

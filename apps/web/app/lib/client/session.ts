@@ -1,3 +1,4 @@
+import { createMailbox } from '../inbox/runtime'
 import { createAccountCounts } from './account_counts'
 import { createStore } from 'zustand/vanilla'
 import type { AdminConfig } from '../types'
@@ -70,6 +71,7 @@ export class AccountSession {
   private readonly stopPushRules: () => void
   readonly indexer: ReturnType<typeof createPaletteIndexer>
   readonly inbox: ReturnType<typeof createInboxSources>
+  readonly mailbox: ReturnType<typeof createMailbox>
   readonly apiDoc: ReturnType<typeof createApiDoc>
   readonly ice: ReturnType<typeof createIceCache>
   readonly relays: ReturnType<typeof createRelayBook>
@@ -162,6 +164,7 @@ export class AccountSession {
     this.palettePrefs = createPalettePrefs(this)
     this.indexer = createPaletteIndexer(this)
     this.inbox = createInboxSources(this)
+    this.mailbox = createMailbox(this)
     this.apiDoc = createApiDoc(this)
     this.store.bindMedia()
     client.attach(this)
@@ -174,6 +177,7 @@ export class AccountSession {
   disposeSideStores() {
     this.roomVoice.dispose()
     this.stopPushRules()
+    this.mailbox.dispose()
     this.deliveryLock.stop()
     this.tabLock.stop()
     this.identities.dispose()

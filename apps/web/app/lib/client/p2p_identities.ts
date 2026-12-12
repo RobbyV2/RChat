@@ -230,6 +230,7 @@ export class P2pIdentities {
   }
 
   dataRemoved(username: string, localId: string) {
+    this.account.mailbox.removeIdentity(username, localId)
     const app = this.get(localId)
     if (app) this.account.indexer.dropIndexWhere(d => d.source === p2pSourceId(app))
     if (markWakeRemoval(this.account, username, localId).size)

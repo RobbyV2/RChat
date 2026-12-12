@@ -24,6 +24,7 @@ export interface InboxEntry {
   // Stable within this adapter, including the thread. Never used as a display name.
   conversation?: string
   automated?: boolean
+  inThread?: boolean
   id: number
   created_at: number
   unread: boolean
@@ -53,9 +54,26 @@ export interface SourcePage {
 
 // An inbox source: the instance's notifications, and later others (P2P) that list their own.
 // `load` returns entries newest first; the panel merges the sources by time.
+export interface InboxPost {
+  protection: string
+  send(text: string, signal: AbortSignal): Promise<void>
+}
+
+// Only a freshly loaded row can provide a post to its own place. A consumer cannot supply
+// a channel, recipient, local identity or thread separately.
+export interface InboxOrigin {
+  identity: string
+  label: string
+  post: InboxPost | null
+  verify?: () => Promise<boolean>
+}
+
 export interface InboxAdapter {
   id: string
-  load: (view: InboxView, cursor: string | null) => Promise<SourcePage>
+  load: (view: InboxView, cursor: string | null, purpose?: 'automation') => Promise<SourcePage>
+  origin?: (entry: InboxEntry) => InboxOrigin | null
+  prepare?: (entries: InboxEntry[]) => Promise<void>
+  identityLabel?: () => string
   canPreview?: (entry: InboxEntry) => boolean
   // How an entry names who it is from, where that isn't an account (a P2P key's name).
   actorName?: (entry: InboxEntry) => P2pName
@@ -245,11 +263,15 @@ export const KIND_FILTERS: { value: InboxFilter | null; label: string }[] = [
 const SOURCE_RANK: Record<InboxItem['source'], number> = { ping: 0, group: 1, friend: 2 }
 const RANK_STEP = 2 ** 50
 
+export const hostedEntryKey = (adapter: string, source: InboxItem['source'], id: number) =>
+  `${adapter}:${source}:${id}`
+
 // The instance's own notifications (`GET /api/inbox`) as an entry.
 export const entryOf = (adapter: string, item: InboxItem): InboxEntry => ({
-  key: `${adapter}:${item.source}:${item.id}`,
+  key: hostedEntryKey(adapter, item.source, item.id),
   adapter,
   conversation: JSON.stringify([item.server, item.scope, item.thread_root_id]),
+  inThread: item.thread_root_id !== null,
   id: item.id,
   created_at: item.created_at,
   unread: item.unread,

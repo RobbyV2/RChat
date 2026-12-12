@@ -57,6 +57,8 @@ export const PING_LOG = 'inbox'
 // limits.ts `inbox`: pings kept and for how long, the page, and how soon counts and writes follow.
 export type InboxLimits = Local['inbox']
 export const P2P_INBOX = 'p2p'
+export const peerInboxId = (local: string) => `${P2P_INBOX}:${encodeURIComponent(local)}`
+export const peerEntryKey = (adapter: string, id: string) => `${adapter}:${id}`
 export const P2P_DM_LABEL = 'P2P direct message'
 
 const KINDS: readonly P2pPingKind[] = ['mention', 'reply', 'reaction', 'everyone', 'here', 'role']
@@ -205,7 +207,7 @@ export const pingVisible = (p: PingRec, w: PingWorld) => {
   if (w.blocked.has(p.actor)) return false
   if (p.ch === null) {
     const peer = w.dms.get(p.room)
-    return peer !== undefined && w.contacts.has(peer) && !w.blocked.has(peer)
+    return peer === p.actor && w.contacts.has(peer) && !w.blocked.has(peer)
   }
   const v = w.servers[p.room]
   return !!v && v.me === 'join' && v.channels.some(c => c.id === p.ch)
@@ -300,11 +302,13 @@ export const pingEntry = (
   p: PingRec,
   w: PingWorld,
   actorName: string,
-  shown: PingText
+  shown: PingText,
+  adapter = P2P_INBOX
 ): InboxEntry => ({
-  key: `${P2P_INBOX}:${p.id}`,
-  adapter: P2P_INBOX,
+  key: peerEntryKey(adapter, p.id),
+  adapter,
   conversation: JSON.stringify([p.room, p.ch, p.thread ?? null]),
+  inThread: !!p.thread,
   id: p.seq,
   created_at: Math.floor(p.at / 1000),
   unread: pingUnread(p, w.readSeq),

@@ -261,6 +261,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
     }))
     const shown = groupKindsShown(s.notifyPrefs, server, kinds)
     if (!shown.length) return false
+    acct.mailbox.hosted('group', m.id)
     const target = scopeOfKey(scope, server)
     const alert = pingAlert(
       { scope, thread_root_id: null },
@@ -477,6 +478,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
       if (!me || me.username !== ev.username) return
       const { ping } = ev
       if (ping.scope === FRIENDS_SCOPE) {
+        acct.mailbox.hosted('friend', ping.id)
         friendsHub.onPing(
           ping,
           (go, action, actor) =>
@@ -509,8 +511,10 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
         },
         target ? scopeRule(s, target) : undefined
       )
-      if (alert.badge) set(st => ({ pings: addPing(st.pings, ping) }))
-      else {
+      if (alert.badge) {
+        set(st => ({ pings: addPing(st.pings, ping) }))
+        acct.mailbox.hosted('ping', ping.id)
+      } else {
         const key = pingKey(ping)
         noteSeen(key, ping.id)
         const lastRead = key[0] === 't' ? 0 : (get().reads[key]?.lastRead ?? 0)

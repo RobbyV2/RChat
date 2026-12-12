@@ -778,7 +778,10 @@ export function createAccountPart(
       })
       sv.onArrive(a => {
         if (state.servers !== sv) return
-        if (a.ping || a.groups) parts.inbox.pingLogged()
+        if (a.ping || a.groups) {
+          parts.inbox.pingLogged()
+          if (a.ping) owner.mailbox.peer(scope.localId, a.rec.id)
+        }
         parts.servers.serverArrived(a)
       })
       sv.onAimed(targets => parts.inbox.heldTouched(targets))
@@ -812,7 +815,10 @@ export function createAccountPart(
       })
       d.onArrive(a => {
         if (state.dms !== d) return
-        if (a.ping) parts.inbox.pingLogged()
+        if (a.ping) {
+          parts.inbox.pingLogged()
+          owner.mailbox.peer(scope.localId, a.rec.id)
+        }
         parts.dms.arrived(a)
       })
       d.onAimed(targets => parts.inbox.heldTouched(targets))

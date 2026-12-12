@@ -1,3 +1,4 @@
+import { peerOrigin } from '../inbox/origin'
 import { p2pName } from '../names'
 import { create } from 'zustand'
 import type { InboxAdapter, InboxEntry, InboxView } from '../inbox'
@@ -12,7 +13,7 @@ import {
   counterKey,
   markAllTargets,
   newerFirst,
-  P2P_INBOX,
+  peerInboxId,
   pagePings,
   pingEntry,
   pingGroups,
@@ -262,16 +263,25 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
   const account = app.owner
   const { useP2p, p2pPings, p2p } = app
   const listed = listedStore(app)
-  const id = `${P2P_INBOX}:${encodeURIComponent(app.localId)}`
+  const id = peerInboxId(app.localId)
   const active = () => account.identities.get(app.localId) === app && app.isCurrent()
   const owns = (entry: InboxEntry) => entry.adapter === id
+  const preview = (entry: InboxEntry) => {
+    if (!active() || !owns(entry)) return false
+    const st = useP2p.getState()
+    const p = entry.raw as PingRec
+    if (!st.enabled || st.contacts.some(c => c.ik === p.actor && c.state === 'blocked')) return false
+    if (p.ch === null) return st.rooms[p.room]?.peer === p.actor && st.contacts.some(c => c.ik === p.actor)
+    const room = st.servers[p.room]
+    return room?.me === 'join' && !room.awaitingAcl &&
+      room.channels.some(c => c.id === p.ch && !c.gone) && app.peerVisible(st, p.room, p.ch)
+  }
   return {
     id,
+    identityLabel: () => useP2p.getState().name || 'P2P identity',
+    origin: entry => preview(entry) ? peerOrigin(app, entry) : null,
     actorName: entry => p2pName(entry.actor.display_name),
-    canPreview: entry => {
-      const p = entry.raw as PingRec
-      return active() && owns(entry) && (!p.ch || app.peerVisible(useP2p.getState(), p.room, p.ch))
-    },
+    canPreview: preview,
     previewTarget: entry => {
       const p = entry.raw as PingRec
       return active() && owns(entry) && p.ch
@@ -289,11 +299,16 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
       const list = snap.list.filter(listedIn(view, w, prefs)).sort(newerFirst)
       const { page, next } = pagePings(list, cursor, p2p.limits().inbox.pageSize)
       const texts = await Promise.all(page.map(p => p2pPings.text(p)))
-      if (!active() || mark !== account.lifetime.sessionMark()) return { entries: [], next: null }
+      const latest = useP2p.getState()
+      if (!active() || mark !== account.lifetime.sessionMark() || !latest.enabled || latest.me !== st.me)
+        return { entries: [], next: null }
+      const current = worldOf(latest, snap.readSeq)
+      const allowed = listedIn(view, current, account.store.getState().notifyPrefs)
       const entries = page.flatMap((p, i) => {
         const t = texts[i]
-        if (!t) return []
-        return [{ ...pingEntry(p, w, actorName(st, p, app), t), adapter: id, key: `${id}:${p.id}` }]
+        if (!t || !allowed(p)) return []
+        const entry = pingEntry(p, current, actorName(latest, p, app), t, id)
+        return preview(entry) ? [entry] : []
       })
       return { entries, next }
     },
