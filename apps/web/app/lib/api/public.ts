@@ -1,3 +1,5 @@
+import { parse } from 'tldts'
+import { Secret, TO_REQUEST } from '../secret'
 import { getBasePath } from '../basePath'
 import { time } from '../platform/time'
 
@@ -186,4 +188,61 @@ export const publicPeerWake = (
     timeoutMs: 8000,
     signal,
   })
+}
+
+// Treat the entire address as a credential, including its path. Only show the canonical origin.
+// Name checks cannot authenticate DNS. Use a CORS JSON request, so the receiver must opt in
+// before the browser can post even this fixed signal.
+function hookAddress(secret: Secret, local: readonly string[]) {
+  const raw = secret.reveal(TO_REQUEST)
+  if (raw.length > 2048 || !/^https:\/\/[a-z0-9.-]+\//i.test(raw) || /[\s\\?#\p{Cc}]/u.test(raw))
+    return null
+  try {
+    const url = new URL(raw)
+    const host = url.hostname
+    if (
+      url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash ||
+      url.pathname === '/' || host.length > 253 || host.endsWith('.') || local.includes(url.origin) ||
+      (typeof window !== 'undefined' && url.origin === window.location.origin)
+    ) return null
+    const labels = host.split('.')
+    if (labels.some(s => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))) return null
+    const parsed = parse(host)
+    return parsed.domain && parsed.isIcann && !parsed.isIp ? url : null
+  } catch {
+    return null
+  }
+}
+
+export const inboxHookOrigin = (secret: Secret, local: readonly string[]) =>
+  hookAddress(secret, local)?.origin ?? null
+
+export const inboxHookBody = '{"event":"inbox.match"}'
+
+export async function deliverInboxHook(
+  secret: Secret,
+  local: readonly string[],
+  signal: AbortSignal,
+  fetcher?: Fetcher
+): Promise<boolean> {
+  const url = hookAddress(secret, local)
+  if (!url || signal.aborted) return false
+  try {
+    const request = new PublicRequest(made, {
+      url: url.href,
+      method: 'POST',
+      redirect: 'error',
+      noStore: true,
+      hideReferrer: true,
+      body: inboxHookBody,
+      timeoutMs: 8000,
+      signal,
+    })
+    const response = await request.send(fetcher)
+    void response.body?.cancel().catch(() => {})
+    return response.ok && !signal.aborted
+  } catch {
+    // Even an error description may carry the secret path.
+    return false
+  }
 }

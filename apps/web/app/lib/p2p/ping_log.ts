@@ -88,6 +88,7 @@ export const pingText = async (s: P2pStore, p: PingRec): Promise<PingText | null
       content: edit ? (edit.wire.c as EditContent).body : (c.fwd?.body ?? c.body),
       media: att[0]?.name ?? null,
       mediaSpoiler: att[0]?.spoiler === true,
+      ...(c.hook !== undefined || c.via !== undefined ? { automated: true } : {}),
     }
   } catch {
     return null

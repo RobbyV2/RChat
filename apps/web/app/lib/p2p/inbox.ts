@@ -290,6 +290,7 @@ export const pingPlace = (p: PingRec, w: PingWorld): InboxPlace => {
 }
 
 export interface PingText {
+  automated?: boolean
   content: string | null
   media: string | null
   mediaSpoiler: boolean
@@ -328,6 +329,7 @@ export const pingEntry = (
   content: shown.content,
   media: shown.media,
   mediaSpoiler: shown.mediaSpoiler,
+  ...(shown.automated ? { automated: true } : {}),
   order: p.at,
   raw: p,
 })

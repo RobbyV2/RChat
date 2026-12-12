@@ -23,6 +23,7 @@ export interface InboxEntry {
   adapter: string
   // Stable within this adapter, including the thread. Never used as a display name.
   conversation?: string
+  automated?: boolean
   id: number
   created_at: number
   unread: boolean
