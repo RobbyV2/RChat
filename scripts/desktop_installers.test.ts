@@ -99,3 +99,24 @@ describe('ownership of desktop integrations', () => {
     expect(cask).not.toMatch(/Library\/(Application Support|WebKit)\//)
   })
 })
+
+describe('packaged desktop metadata', () => {
+  test('all installer inspections run on the built files before collection', () => {
+    const workflow = read('../../../.github/workflows/desktop.yml')
+    for (const path of [
+      'macos-package.py', 'windows-package.ps1', 'linux-package.sh',
+    ]) {
+      const at = workflow.indexOf('apps/desktop/scripts/' + path)
+      expect(at).toBeGreaterThan(workflow.indexOf('- name: Build\n'))
+      expect(at).toBeLessThan(workflow.indexOf('- name: Collect\n'))
+    }
+    const mac = read('../scripts/macos-package.py')
+    expect(mac).toContain(base.identifier)
+    expect(mac).toContain('UTExportedTypeDeclarations')
+    expect(mac).toContain('"-verify_arch", "arm64", "x86_64"')
+    const windows = read('../scripts/windows-package.ps1')
+    expect(windows).toContain('$installer.OpenDatabase($msi, 0)')
+    expect(windows).toContain('Get-AuthenticodeSignature')
+    expect(windows).not.toMatch(/InstallProduct|msiexec|Start-Process/i)
+  })
+})

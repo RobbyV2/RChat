@@ -74,7 +74,7 @@ jobs:
           key: desktop-${{ matrix.os }}${{ env.MACOS_TEST_BUILD == 'true' && '-thin-lto' || '' }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - if: matrix.os == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice desktop-file-utils shared-mime-info cpio
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice desktop-file-utils shared-mime-info cpio rpm2cpio
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/next-cache
         with:
@@ -175,6 +175,16 @@ jobs:
           path: client-dist/*.tar.gz
           if-no-files-found: error
           retention-days: ${{ inputs.retention-days }}
+
+      - name: Inspect macOS application metadata
+        if: matrix.os == 'macos'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: python3 apps/desktop/scripts/macos-package.py "target/$TARGET/release/bundle/macos/RChat.app"
+      - name: Inspect Windows installer metadata
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: ./apps/desktop/scripts/windows-package.ps1 -Bundle target/release/bundle
 
       # The built app puts up its tray, changes it once and exits (`--tray-smoke`).
       - name: Tray smoke
