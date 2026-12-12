@@ -1,0 +1,267 @@
+//! Point markers: one type per point and major. A kind a point doesn't take is a compile
+//! error; a removed point stays as a tombstone that implements no `Point`, with its
+//! deprecation note naming the replacement.
+
+use std::time::Duration;
+
+use crate::{After, Around, Before, Event, Narrow, NarrowAsk, Narrowing, Point};
+
+pub mod message {
+    use super::*;
+    use crate::{Deleted, MessageDraft, MessageDto};
+
+    /// message.create@1: a message about to be stored, after the gate and core validation.
+    pub struct Create1;
+
+    impl Point for Create1 {
+        const ID: &'static str = "message.create";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(1000);
+        type Input = MessageDraft;
+        type Output = MessageDto;
+
+        /// Each plugin's extension data at most 2 KiB, a message's in all at most 16 KiB.
+        fn input_ok(draft: &MessageDraft) -> bool {
+            let ext = draft.__ext_all();
+            ext.iter()
+                .all(|(_, v)| v.len() <= crate::dto::EXT_MAX_BYTES)
+                && ext.iter().map(|(_, v)| v.len()).sum::<usize>() <= crate::dto::EXT_MAX_TOTAL
+        }
+
+        fn permits_input(before: &MessageDraft, after: &MessageDraft, plugin: &str) -> bool {
+            before.changed_by(plugin, after) && Self::input_ok(after)
+        }
+    }
+    impl Before for Create1 {}
+    impl Around for Create1 {}
+    impl Event for Create1 {}
+
+    /// message.deleted@1: after a member's or an automation's delete commits. A site admin
+    /// acting through instance powers runs no point.
+    pub struct Deleted1;
+
+    impl Point for Deleted1 {
+        const ID: &'static str = "message.deleted";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(1000);
+        type Input = Deleted;
+        type Output = Deleted;
+    }
+    impl Event for Deleted1 {}
+
+    /// The removed message.send@1 marker implements no `Point`.
+    #[deprecated(
+        since = "1.0.0",
+        note = "message.send@1 was removed in API 1.0. Use message.create@1: body() is now text()"
+    )]
+    pub struct Send1;
+}
+
+pub mod gate {
+    use super::*;
+    use crate::{PlaceRef, Seal};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum SendAction {
+        Send,
+        Edit,
+        React,
+        Pin,
+        Thread,
+        Poll,
+        Upload,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub struct SendSubject {
+        place: PlaceRef,
+        action: SendAction,
+    }
+
+    impl SendSubject {
+        #[doc(hidden)]
+        pub fn issue(_seal: &'static Seal, place: PlaceRef, action: SendAction) -> Self {
+            Self { place, action }
+        }
+
+        pub fn place(&self) -> &PlaceRef {
+            &self.place
+        }
+
+        pub fn action(&self) -> SendAction {
+            self.action
+        }
+    }
+
+    pub struct Send1;
+
+    impl Point for Send1 {
+        const ID: &'static str = "gate.send";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(50);
+        type Input = NarrowAsk<SendSubject>;
+        type Output = Vec<Narrowing>;
+    }
+    impl Narrow for Send1 {
+        type Subject = SendSubject;
+    }
+
+    pub struct Join1;
+
+    impl Point for Join1 {
+        const ID: &'static str = "gate.join";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(50);
+        type Input = NarrowAsk<PlaceRef>;
+        type Output = Vec<Narrowing>;
+    }
+    impl Narrow for Join1 {
+        type Subject = PlaceRef;
+    }
+
+    /// gate.view@1: may a viewer see a server or channel the core gate allowed? Narrow only.
+    /// The deadline is per 50 subjects of a batch.
+    pub struct View1;
+
+    impl Point for View1 {
+        const ID: &'static str = "gate.view";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(50);
+        type Input = NarrowAsk<PlaceRef>;
+        type Output = Vec<Narrowing>;
+    }
+    impl Narrow for View1 {
+        type Subject = PlaceRef;
+    }
+}
+
+pub mod reaction {
+    use super::*;
+    use crate::MessageDto;
+
+    /// reaction.add@1 accepts after and event handlers.
+    pub struct Add1;
+
+    impl Point for Add1 {
+        const ID: &'static str = "reaction.add";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(500);
+        type Input = MessageDto;
+        type Output = MessageDto;
+    }
+    impl Event for Add1 {}
+    impl After for Add1 {
+        fn same_identity(before: &MessageDto, after: &MessageDto) -> bool {
+            before.id() == after.id()
+                && before.place() == after.place()
+                && before.author() == after.author()
+        }
+    }
+}
+
+pub mod http {
+    use super::*;
+    use crate::OpBody;
+
+    /// http.op@1 on the ungated operation `me` (GET /api/v1/me): after (2xx) and event. The
+    /// body is projected through the operation's documented schema before any handler.
+    pub struct Me1;
+
+    impl Point for Me1 {
+        const ID: &'static str = "http.op.me";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(500);
+        type Input = OpBody;
+        type Output = OpBody;
+    }
+    impl After for Me1 {
+        fn same_identity(before: &OpBody, after: &OpBody) -> bool {
+            before.__call() == after.__call()
+        }
+    }
+    impl Event for Me1 {}
+}
+
+pub mod perms {
+    use super::*;
+    use crate::EffectivePerms;
+
+    /// perms.effective@1: after the gate computed a member's rights in a server they can see,
+    /// a handler may add capabilities from the safe list. Runs once per member and server, only
+    /// for members (never guests, outsiders, banned members, or a site admin's instance powers),
+    /// and only in servers whose owner turned the plugin on there.
+    pub struct Effective1;
+
+    impl Point for Effective1 {
+        const ID: &'static str = "perms.effective";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(50);
+        type Input = EffectivePerms;
+        type Output = EffectivePerms;
+    }
+    impl After for Effective1 {
+        fn same_identity(before: &EffectivePerms, after: &EffectivePerms) -> bool {
+            before.viewer() == after.viewer()
+                && before.place() == after.place()
+                && after.bits() == before.bits()
+                && before.caps().iter().all(|c| after.caps().contains(c))
+        }
+    }
+}
+
+pub mod routes {
+    use super::*;
+    use crate::{Gated, PlaceRef, Replace};
+
+    /// routes@1: a plugin route under `/api/v1/servers/{server}/x/<id>/...`
+    /// that takes a channel. The host resolves it through the gate and the narrow chain and
+    /// hands the handler a `Gated` bound to this request; the handler answers the body.
+    pub struct Place1;
+
+    impl Point for Place1 {
+        const ID: &'static str = "routes.place";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(200);
+        type Input = Gated<PlaceRef>;
+        type Output = String;
+    }
+    impl Replace for Place1 {}
+}
+
+pub mod apps {
+    use super::*;
+
+    /// apps.engine@1: an Apps engine's manifest (its `engine.json`).
+    /// Provide only, through `Registrar::provide_engine`.
+    pub struct Engine1;
+
+    impl Point for Engine1 {
+        const ID: &'static str = "apps.engine";
+        const MAJOR: u32 = 1;
+        const DEADLINE: Duration = Duration::from_millis(1000);
+        type Input = ();
+        type Output = ();
+    }
+}
+
+/// The unstable tier (`@0`), only with the `unstable` feature. A plugin that uses it without
+/// declaring the feature builds in a set where another plugin turned it on, and fails when
+/// `check` builds it alone.
+#[cfg(feature = "unstable")]
+pub mod raw {
+    use super::*;
+
+    /// http.op@0: before on any non-blocked operation, raw.
+    pub struct HttpOp0;
+
+    impl Point for HttpOp0 {
+        const ID: &'static str = "http.op";
+        const MAJOR: u32 = 0;
+        const DEADLINE: Duration = Duration::from_millis(2000);
+        type Input = String;
+        type Output = String;
+    }
+    impl Before for HttpOp0 {}
+}

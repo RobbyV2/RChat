@@ -35,6 +35,7 @@ members = [
   "crates/profanity",
   "crates/reports",
   "crates/route",
+  "crates/server-api",
   "crates/settings",
   "crates/stores",
   "crates/wasm",

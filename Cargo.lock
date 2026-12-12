@@ -7075,6 +7075,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-server-api"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rchat-settings"
 version = "0.4.0"
 dependencies = [
