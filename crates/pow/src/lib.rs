@@ -11,6 +11,8 @@ pub mod cli;
 #[cfg(feature = "policy")]
 pub mod policy;
 pub mod puzzle;
+#[cfg(feature = "service")]
+pub mod service;
 #[cfg(feature = "threads")]
 mod solve;
 

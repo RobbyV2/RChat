@@ -1,0 +1,304 @@
+use serde::Serialize;
+
+use super::{Cost, Error, Id, Issued, Purpose, Request, Session, Token, Trust, identifier, live};
+
+#[derive(Clone, Copy)]
+pub enum Action<'a> {
+    Read,
+    Write,
+    Create,
+    Search,
+    Upload,
+    Media,
+    Realtime,
+    Signin(Option<&'a str>),
+    Register(&'a str),
+    Bulk(crate::BulkAsk),
+}
+
+impl Action<'_> {
+    fn purpose(self) -> Purpose {
+        match self {
+            Self::Signin(_) | Self::Register(_) => Purpose::Signin,
+            _ => Purpose::General,
+        }
+    }
+
+    fn name(&self) -> Option<&str> {
+        match self {
+            Self::Signin(username) => *username,
+            Self::Register(username) => Some(username),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Rate {
+    pub accounts: bool,
+    pub guests: bool,
+    pub cost: u32,
+}
+
+impl Rate {
+    fn both(cost: u32) -> Self {
+        Self {
+            accounts: true,
+            guests: true,
+            cost,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Rates {
+    pub read: Rate,
+    pub write: Rate,
+    pub create: Rate,
+    pub search: Rate,
+    pub upload: Rate,
+    pub media: Rate,
+    pub realtime: Rate,
+    pub signin: Rate,
+    pub bulk: Rate,
+}
+
+impl Default for Rates {
+    fn default() -> Self {
+        Self {
+            read: Rate::both(1),
+            write: Rate::both(2),
+            create: Rate::both(20),
+            search: Rate::both(5),
+            upload: Rate::both(10),
+            media: Rate::both(2),
+            realtime: Rate::both(5),
+            signin: Rate::both(1),
+            bulk: Rate::both(1),
+        }
+    }
+}
+
+impl Rates {
+    pub(super) fn valid(&self) -> bool {
+        [
+            self.read,
+            self.write,
+            self.create,
+            self.search,
+            self.upload,
+            self.media,
+            self.realtime,
+            self.signin,
+            self.bulk,
+        ]
+        .iter()
+        .all(|rate| rate.cost <= 10_000)
+    }
+
+    fn charge(self, action: Action<'_>, account: bool) -> Option<Cost> {
+        let rate = match action {
+            Action::Write | Action::Create | Action::Upload if !account => return None,
+            Action::Media if account => return None,
+            Action::Read => self.read,
+            Action::Write => self.write,
+            Action::Create => self.create,
+            Action::Search => self.search,
+            Action::Upload => self.upload,
+            Action::Media => self.media,
+            Action::Realtime => self.realtime,
+            Action::Signin(_) | Action::Register(_) => self.signin,
+            Action::Bulk(_) => self.bulk,
+        };
+        if (account && !rate.accounts) || (!account && !rate.guests) {
+            return None;
+        }
+        Some(match action {
+            Action::Register(_) => Cost::All,
+            Action::Bulk(ask) => Cost::Units(rate.cost.saturating_mul(ask.cost().max(1))),
+            _ => Cost::Units(rate.cost),
+        })
+    }
+}
+
+#[derive(Serialize)]
+pub struct Status {
+    pub kind: Purpose,
+    pub expires_at: u64,
+    pub remaining: u32,
+    pub level: u64,
+}
+
+pub struct Payment {
+    status: Status,
+    renew: bool,
+    owner: Id,
+    kid: String,
+}
+
+impl Payment {
+    pub fn status(&self) -> &Status {
+        &self.status
+    }
+
+    pub fn renew(&self) -> bool {
+        self.renew
+    }
+}
+
+/// A successful trust payment gives no authority over a server or an account.
+pub enum Decision {
+    NotNeeded,
+    Paid(Payment),
+}
+
+impl Decision {
+    pub fn require_level(&self, minimum: u64) -> Result<(), Error> {
+        match self {
+            Self::NotNeeded => Err(Error::NoToken),
+            Self::Paid(p) if p.status.kind != Purpose::General => Err(Error::NoToken),
+            Self::Paid(p) if p.status.level < minimum => {
+                Err(Error::Required(Purpose::General, Some(minimum)))
+            }
+            Self::Paid(_) => Ok(()),
+        }
+    }
+}
+
+impl Trust {
+    fn authenticate(
+        &self,
+        req: &Request<'_>,
+        wire: &str,
+        purpose: Purpose,
+        username: Option<&str>,
+        now: u64,
+    ) -> Option<(Token, Id)> {
+        let (key, token) = self.keys.open::<Token>("t1", wire)?;
+        if token.v != 1
+            || token.cls != purpose
+            || purpose == Purpose::Page
+            || username.is_some_and(|u| u.len() > 16_384)
+            || !live(token.iat, token.exp, now)
+            || token.bud == 0
+            || token.sub != req.subject(key.bytes(), purpose, username, false)
+        {
+            return None;
+        }
+        let id = identifier(&token.id)?;
+        Some((token, id))
+    }
+
+    pub fn status(
+        &mut self,
+        req: &Request<'_>,
+        wire: &str,
+        action: Action<'_>,
+        now: u64,
+    ) -> Result<Option<Status>, Error> {
+        self.bootstrap(super::Bootstrap::Status, req, now)?;
+        let Some((token, id)) = self.authenticate(req, wire, action.purpose(), action.name(), now)
+        else {
+            return Ok(None);
+        };
+        let remaining = self.meter.remaining(&id, token.bud, now);
+        Ok(Some(Status {
+            kind: token.cls,
+            expires_at: token.exp,
+            remaining,
+            level: token.lvl,
+        }))
+    }
+
+    pub(super) fn owner(&self, req: &Request<'_>) -> Id {
+        let subject = req.subject(&self.secret[..], Purpose::General, None, false);
+        let hash = crate::hmac_of(&self.secret[..], &[b"trust-owner\0", subject.as_bytes()]);
+        hash[..16].try_into().expect("fixed digest prefix")
+    }
+
+    pub(super) fn pay(
+        &mut self,
+        req: &Request<'_>,
+        wire: &str,
+        action: Action<'_>,
+        cost: Cost,
+        minimum: u64,
+        now: u64,
+    ) -> Result<Payment, Error> {
+        let purpose = action.purpose();
+        let required = Error::Required(purpose, None);
+        let (token, id) = self
+            .authenticate(req, wire, purpose, action.name(), now)
+            .ok_or(required)?;
+        if token.lvl < minimum {
+            return Err(Error::Required(purpose, Some(minimum)));
+        }
+        let remaining = self
+            .meter
+            .charge(id, token.bud, token.exp, cost, now)
+            .map_err(|e| match e {
+                Error::Unavailable => e,
+                _ => required,
+            })?;
+        let renew = u64::from(remaining) * 5 <= u64::from(token.bud)
+            || u128::from(now.saturating_sub(token.iat))
+                >= u128::from(token.exp - token.iat) * 4 / 5;
+        Ok(Payment {
+            status: Status {
+                kind: purpose,
+                expires_at: token.exp,
+                remaining,
+                level: token.lvl,
+            },
+            renew,
+            owner: self.owner(req),
+            kid: crate::kid_of("t1", wire).ok_or(required)?.to_owned(),
+        })
+    }
+
+    /// Invoke after ordinary route selection and policy, before the handler.
+    pub fn gate(
+        &mut self,
+        req: &Request<'_>,
+        wire: Option<&str>,
+        action: Action<'_>,
+        minimum: u64,
+        now: u64,
+    ) -> Result<Decision, Error> {
+        let account = req.session.is_some();
+        if !self.settings.needed(action.purpose(), account) {
+            return Ok(Decision::NotNeeded);
+        }
+        let Some(cost) = self.settings.rates.charge(action, account) else {
+            return Ok(Decision::NotNeeded);
+        };
+        self.advance(now)?;
+        let token = wire.ok_or(Error::Required(action.purpose(), None))?;
+        self.pay(req, token, action, cost, minimum, now)
+            .map(Decision::Paid)
+    }
+
+    /// Consume a paid sign-in only after the login handler created its new session.
+    pub fn after_signin(
+        &mut self,
+        original: &Request<'_>,
+        payment: Payment,
+        session: Session<'_>,
+        now: u64,
+    ) -> Result<Issued, Error> {
+        if !self.settings.enabled {
+            return Err(Error::Disabled);
+        }
+        self.advance(now)?;
+        if payment.status.kind != Purpose::Signin
+            || payment.owner != self.owner(original)
+            || payment.status.expires_at.saturating_add(super::SKEW) <= now
+            || !self.keys.contains(&payment.kid)
+        {
+            return Err(Error::Invalid);
+        }
+        let key = self.keys.sealing(now).ok_or(Error::Unavailable)?;
+        let subject = crate::binding(key.bytes(), crate::Caller::Session(session.stored));
+        self.issue(Purpose::General, true, subject, payment.status.level, now)
+    }
+}

@@ -243,8 +243,8 @@ fn token(
     allow_long: bool,
 ) -> Result<Zeroizing<String>, String> {
     let mut ask = json!({"class": class.name(), "algs": ["s256"]});
-    if let Some(name) = username {
-        ask["username"] = Value::String(name);
+    if let Some(name) = &username {
+        ask["username"] = json!(name);
     }
     let Challenge {
         challenge,
@@ -269,7 +269,10 @@ fn token(
     let started = Instant::now();
     let nonces = solved(&challenge, k, target_for(k, work), asked)?;
     let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let redeem = json!({"challenge": challenge, "nonces": nonces, "elapsed_ms": elapsed});
+    let mut redeem = json!({"challenge": challenge, "nonces": nonces, "elapsed_ms": elapsed});
+    if let Some(name) = username {
+        redeem["username"] = Value::String(name);
+    }
     let Issued { token, kind, level } = instance.post("token", redeem)?;
     let token = Zeroizing::new(token);
     if kind != class.name() || level != work || !envelope("t1", &token) {

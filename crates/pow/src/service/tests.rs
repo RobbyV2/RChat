@@ -1,0 +1,373 @@
+use super::*;
+
+const T: u64 = 1_800_000_000;
+const A: &str = "AAECAwQFBgcICQoLDA0ODw";
+const B: &str = "EBESExQVFhcYGRobHB0eHw";
+const FIRST: &str = "h:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const OTHER: &str = "h:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+fn active() -> Settings {
+    Settings {
+        enabled: true,
+        pages: true,
+        page_bind_address: true,
+        work_general: 1024,
+        work_signin: 1024,
+        work_max: 8192,
+        k: 4,
+        guest: Terms {
+            life: 300,
+            budget: 10,
+        },
+        ..Settings::default()
+    }
+}
+
+fn service() -> Trust {
+    Trust::new(active(), Keys::first(T).unwrap()).unwrap()
+}
+
+fn guest(client: &str) -> Request<'_> {
+    Request::new([192, 0, 2, 1].into(), Some(client), "Browser", None).unwrap()
+}
+
+fn user(address: u8, stored: &str) -> Request<'_> {
+    Request::new(
+        [192, 0, 2, address].into(),
+        None,
+        "Browser",
+        Some(Session::resolved(stored, T - 8 * DAY, false).unwrap()),
+    )
+    .unwrap()
+}
+
+struct Finished {
+    c: Challenge,
+    wire: String,
+}
+
+impl Finished {
+    fn solve(
+        t: &mut Trust,
+        req: &Request<'_>,
+        purpose: Purpose,
+        name: Option<&str>,
+        now: u64,
+    ) -> Self {
+        let ask = Ask {
+            purpose,
+            username: name,
+            ..Ask::default()
+        };
+        let c = t.challenge(req, ask, Signals::default(), now).unwrap();
+        let (hits, _) = crate::solve(
+            &crate::seed_of(&c.challenge),
+            c.k,
+            c.target.parse().unwrap(),
+        );
+        Self {
+            c,
+            wire: crate::encode_nonces(&hits),
+        }
+    }
+
+    fn send(&self) -> Solution<'_> {
+        Solution {
+            challenge: &self.c.challenge,
+            nonces: &self.wire,
+            username: None,
+        }
+    }
+}
+
+fn issue(t: &mut Trust, req: &Request<'_>, now: u64) -> Issued {
+    let finished = Finished::solve(t, req, Purpose::General, None, now);
+    t.token(req, finished.send(), now).unwrap()
+}
+
+fn paid(decision: Decision) -> Payment {
+    match decision {
+        Decision::Paid(p) => p,
+        Decision::NotNeeded => panic!("missing payment"),
+    }
+}
+
+#[test]
+fn the_gate_and_endpoints_are_independent_of_public_startup() {
+    let mut t = Trust::new(Settings::default(), Keys::first(T).unwrap()).unwrap();
+    let req = guest(A);
+    assert!(matches!(
+        t.gate(&req, None, Action::Read, 0, T),
+        Ok(Decision::NotNeeded)
+    ));
+    assert_eq!(
+        t.challenge(&req, Ask::default(), Signals::default(), T)
+            .err(),
+        Some(Error::Disabled)
+    );
+    assert_eq!(
+        t.configure(Settings { k: 0, ..active() }),
+        Err(Error::Settings)
+    );
+    t.configure(active()).unwrap();
+    let err = t.gate(&req, None, Action::Read, 0, T).err().unwrap();
+    assert_eq!(err.status(), 429);
+    assert_eq!(err.retry_after(), Some(300));
+    assert_eq!(err.required().as_deref(), Some("general"));
+    assert_eq!(
+        err.message(),
+        "This instance needs a newer version of the app"
+    );
+    let bad = Ask {
+        algorithms: &["unknown"],
+        ..Ask::default()
+    };
+    assert_eq!(
+        t.challenge(&req, bad, Signals::default(), T).err(),
+        Some(Error::Algorithm)
+    );
+    assert!(Session::resolved("abcdef", 1000, false).is_none());
+}
+
+#[test]
+fn no_bad_solution_spends_and_the_first_valid_redeemer_wins() {
+    let mut t = service();
+    let a = guest(A);
+    let proof = Finished::solve(&mut t, &a, Purpose::General, None, T);
+    assert_eq!(proof.c.expires_at, T + 301);
+    for other in [guest(B), guest("bad client"), user(1, FIRST)] {
+        assert_eq!(t.token(&other, proof.send(), T).err(), Some(Error::Invalid));
+    }
+    assert_eq!(t.pass(&a, proof.send(), T).err(), Some(Error::Invalid));
+    assert_eq!(
+        t.redeem(&a, proof.send(), 4096, T).err(),
+        Some(Error::Invalid)
+    );
+    let bad = Solution {
+        nonces: "not hex",
+        ..proof.send()
+    };
+    assert_eq!(t.token(&a, bad, T).err(), Some(Error::Invalid));
+    let proof_id = t.redeem(&a, proof.send(), 2048, T).unwrap();
+    assert_eq!(proof_id.level(), 2048);
+    assert!(client_id_ok(proof_id.nonce()));
+    assert_eq!(t.token(&a, proof.send(), T).err(), Some(Error::Invalid));
+    assert_eq!(t.redeem(&a, proof.send(), 0, T).err(), Some(Error::Invalid));
+    let next = Finished::solve(&mut t, &a, Purpose::General, None, T);
+    let token = t.token(&a, next.send(), T).unwrap();
+    assert_eq!(t.redeem(&a, next.send(), 0, T).err(), Some(Error::Invalid));
+    let wrong = t
+        .gate(&guest(B), Some(&token.token), Action::Read, 0, T)
+        .err();
+    assert_eq!(wrong, Some(Error::Required(Purpose::General, None)));
+    let stale = Finished::solve(&mut t, &a, Purpose::General, None, T);
+    assert_eq!(
+        t.token(&a, stale.send(), T + 331).err(),
+        Some(Error::Invalid)
+    );
+}
+
+#[test]
+fn sessions_move_between_networks_but_not_between_devices() {
+    let mut t = service();
+    let a = user(1, FIRST);
+    let issued = issue(&mut t, &a, T);
+    assert_eq!(issued.level, 1024);
+    let token = Some(issued.token.as_str());
+    assert!(matches!(
+        t.gate(&a, None, Action::Media, 0, T),
+        Ok(Decision::NotNeeded)
+    ));
+    for other in [guest(A), user(1, OTHER)] {
+        assert_eq!(
+            t.gate(&other, token, Action::Read, 0, T).err(),
+            Some(Error::Required(Purpose::General, None))
+        );
+    }
+    let moved = user(123, FIRST);
+    let charge = paid(t.gate(&moved, token, Action::Create, 0, T).unwrap());
+    assert_eq!(charge.status().remaining, 29_980);
+    let low = t.gate(&a, token, Action::Read, 1025, T).err().unwrap();
+    assert_eq!(low.required().as_deref(), Some("general; level=1025"));
+    let status = t
+        .status(&a, &issued.token, Action::Read, T)
+        .unwrap()
+        .unwrap();
+    assert_eq!(status.remaining, 29_980);
+    let near = paid(t.gate(&a, token, Action::Read, 0, issued.renew_at).unwrap());
+    assert!(near.renew());
+    assert!(
+        t.gate(&a, token, Action::Read, 0, issued.expires_at + 29)
+            .is_ok()
+    );
+    assert!(
+        t.gate(&a, token, Action::Read, 0, issued.expires_at + 30)
+            .is_err()
+    );
+}
+
+#[test]
+fn charges_are_atomic_and_exhaustion_survives_a_settings_change() {
+    let mut t = service();
+    let a = guest(A);
+    let issued = issue(&mut t, &a, T);
+    let token = Some(issued.token.as_str());
+    let paid_bulk = paid(
+        t.gate(&a, token, Action::Bulk(crate::BulkAsk::MediaBatch), 0, T)
+            .unwrap(),
+    );
+    assert_eq!(paid_bulk.status().remaining, 2);
+    assert!(paid_bulk.renew());
+    assert!(t.gate(&a, token, Action::Search, 0, T).is_err());
+    assert_eq!(
+        paid(t.gate(&a, token, Action::Media, 0, T).unwrap())
+            .status()
+            .remaining,
+        0
+    );
+    t.configure(Settings {
+        enabled: false,
+        ..active()
+    })
+    .unwrap();
+    t.configure(active()).unwrap();
+    assert!(t.gate(&a, token, Action::Read, 0, T).is_err());
+}
+
+#[test]
+fn signin_is_bound_to_the_exact_lowercased_username_and_the_client() {
+    let mut t = service();
+    let a = guest(A);
+    let proof = Finished::solve(&mut t, &a, Purpose::Signin, Some("Alice"), T);
+    assert_eq!(t.redeem(&a, proof.send(), 0, T).err(), Some(Error::Invalid));
+    assert_eq!(
+        t.token(&guest(B), proof.send(), T).err(),
+        Some(Error::Invalid)
+    );
+    let issued = t.token(&a, proof.send(), T).unwrap();
+    let token = Some(issued.token.as_str());
+    for name in [None, Some("bob"), Some("alice ")] {
+        assert_eq!(
+            t.gate(&a, token, Action::Signin(name), 0, T).err(),
+            Some(Error::Required(Purpose::Signin, None))
+        );
+    }
+    let first = paid(
+        t.gate(&a, token, Action::Signin(Some("alice")), 0, T)
+            .unwrap(),
+    );
+    assert_eq!(first.status().remaining, 9);
+    let all = paid(t.gate(&a, token, Action::Register("ALICE"), 0, T).unwrap());
+    assert_eq!(all.status().remaining, 0);
+    assert!(t.gate(&a, token, Action::Register("alice"), 0, T).is_err());
+    let new = user(9, FIRST);
+    let general = t.after_signin(&a, all, new.session.unwrap(), T).unwrap();
+    assert!(
+        t.gate(&new, Some(&general.token), Action::Write, 0, T)
+            .is_ok()
+    );
+    let unnamed = Finished::solve(&mut t, &a, Purpose::Signin, None, T);
+    let issued = t.token(&a, unnamed.send(), T).unwrap();
+    assert!(
+        t.gate(&a, Some(&issued.token), Action::Register("alice"), 0, T)
+            .is_err()
+    );
+}
+
+#[test]
+fn page_passes_are_address_and_agent_bound_and_never_pay_for_api_calls() {
+    let mut t = service();
+    let a = guest(A);
+    let proof = Finished::solve(&mut t, &a, Purpose::Page, None, T);
+    assert!(t.token(&a, proof.send(), T).is_err());
+    let pass = t.pass(&a, proof.send(), T).unwrap();
+    assert!(t.pass(&a, proof.send(), T).is_err());
+    assert!(t.page_ok(&a, &pass.cookie, T));
+    assert!(!t.page_ok(&user(2, FIRST), &pass.cookie, T));
+    let other = Request::new([192, 0, 2, 1].into(), Some(A), "Other", None).unwrap();
+    assert!(!t.page_ok(&other, &pass.cookie, T));
+    assert!(t.gate(&a, Some(&pass.cookie), Action::Read, 0, T).is_err());
+    let ask = Ask {
+        page_cookie: Some(&pass.cookie),
+        ..Ask::default()
+    };
+    assert!(t.challenge(&a, ask, Signals::default(), T).unwrap().work < 2048);
+}
+
+#[test]
+fn a_change_of_sealing_key_rebinds_the_name_and_an_emergency_rotation_ends_all() {
+    let mut t = service();
+    let a = guest(A);
+    let now = T + DAY;
+    assert!(t.keys.rotate(now, 1, false).unwrap());
+    let proof = Finished::solve(&mut t, &a, Purpose::Signin, Some("alice"), now + 119);
+    assert_eq!(crate::kid_of("c1", &proof.c.challenge), Some("1"));
+    assert!(t.token(&a, proof.send(), now + 120).is_err());
+    let named = Solution {
+        username: Some("Alice"),
+        ..proof.send()
+    };
+    let issued = t.token(&a, named, now + 120).unwrap();
+    assert_eq!(crate::kid_of("t1", &issued.token), Some("2"));
+    let rows = t.keys.storage_rows().collect::<Vec<_>>();
+    let restored = Keys::from_rows(
+        rows.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+        now + 120,
+    )
+    .unwrap();
+    t.reload(restored);
+    let signin = Action::Signin(Some("alice"));
+    assert!(
+        t.gate(&a, Some(&issued.token), signin, 0, now + 121)
+            .is_ok()
+    );
+    assert!(t.keys.rotate(now + 122, 1, true).unwrap());
+    assert!(
+        t.gate(&a, Some(&issued.token), signin, 0, now + 122)
+            .is_err()
+    );
+    assert_eq!(
+        t.keys.metadata(now + 122).collect::<Vec<_>>(),
+        vec![("3", now + 2, true)]
+    );
+}
+
+#[test]
+fn load_alone_does_not_block_and_waits_are_private_to_each_requester() {
+    let mut t = service();
+    let high = Signals {
+        in_flight: u32::MAX,
+        policy_weight: 16,
+        ..Signals::default()
+    };
+    assert_eq!(
+        t.challenge(&guest(A), Ask::default(), high, T)
+            .unwrap()
+            .work,
+        8192
+    );
+    let excess = Signals {
+        policy_weight: 24,
+        ..high
+    };
+    assert_eq!(
+        t.challenge(&guest(A), Ask::default(), excess, T).err(),
+        Some(Error::Wait(60))
+    );
+    assert_eq!(
+        t.challenge(&guest(A), Ask::default(), excess, T + 60).err(),
+        Some(Error::Wait(120))
+    );
+    assert_eq!(
+        t.challenge(&guest(B), Ask::default(), excess, T + 60).err(),
+        Some(Error::Wait(60))
+    );
+    for _ in 0..29 {
+        assert!(t.challenge(&guest(A), Ask::default(), high, T + 60).is_ok());
+    }
+    assert_eq!(
+        t.challenge(&guest(A), Ask::default(), high, T + 60).err(),
+        Some(Error::Wait(60))
+    );
+    assert!(t.challenge(&guest(B), Ask::default(), high, T + 60).is_ok());
+}
