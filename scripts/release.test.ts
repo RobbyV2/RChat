@@ -24,6 +24,7 @@ import {
   releaseMeta,
   tauriConfig,
   templatesFor,
+  updateTargets,
   updaterManifest,
 } from './release'
 
@@ -230,6 +231,8 @@ describe('tauri config', () => {
       createUpdaterArtifacts: true,
     })
     expect(tauriConfig({ channel: 'weekly' }).bundle.createUpdaterArtifacts).toBe(false)
+    expect(() => tauriConfig({ channel: 'weekly', pubkey: 'PUB' })).toThrow('both updater keys')
+    expect(() => tauriConfig({ channel: 'weekly', hasKey: true })).toThrow('both updater keys')
   })
 
   test('the desktop builds pass their channel, and a stable re-run keeps the release', () => {
@@ -238,7 +241,10 @@ describe('tauri config', () => {
     expect(desktop).toContain('CHANNEL: ${{ inputs.channel }}')
     const stable = read('.github/workflows/release.yml').split('- name: Stable release')[1]
     const step = stable.split('- name:')[0]
-    expect(step).toContain('gh release upload "$TAG" dist/* --clobber')
+    const assets = step.indexOf('gh release upload "$TAG" "${assets[@]}" --clobber')
+    expect(assets).toBeGreaterThan(0)
+    expect(step.indexOf('gh release upload "$TAG" dist/latest.json --clobber')).toBeGreaterThan(assets)
+    expect(step).toContain('if [ "$file" != dist/latest.json ]')
     expect(step).not.toContain('gh release delete')
   })
 
@@ -310,24 +316,34 @@ describe('updater manifest', () => {
     expect(platforms['darwin-x86_64']).toEqual(platforms['darwin-aarch64'])
   })
 
-  test('without an AppImage, Linux has no default', () => {
-    const { platforms } = updaterManifest(
-      files.filter(f => !f.name.endsWith('.AppImage')),
-      opts
-    )
-    expect(platforms['linux-x86_64']).toBeUndefined()
-    expect(platforms['linux-x86_64-appimage']).toBeUndefined()
-    expect(platforms['linux-x86_64-deb'].url).toContain('.deb')
+  test('incomplete sets, duplicate targets and mismatched versions cannot publish', () => {
+    for (const file of files) {
+      expect(() => updaterManifest(files.filter(f => f !== file), opts)).toThrow(file.name)
+      expect(() => updaterManifest([...files, file], opts)).toThrow('Duplicate')
+      expect(() => updaterManifest([{ ...file, signature: ' ' }, ...files], opts)).toThrow('unsigned')
+    }
+    for (const name of ['../rchat_0.3.0_amd64.AppImage', 'RChat_0.3.1_x64-setup.exe', 'client.zip'])
+      expect(() => updaterManifest([...files, { name, signature: 's' }], opts)).toThrow('Unexpected')
   })
 
-  test('names are URL encoded', () => {
-    const { platforms } = updaterManifest(
-      [{ name: 'RChat_0.3.0-weekly.1_x64-setup.exe', signature: 's' }],
-      opts
-    )
+  test('only full releases require rpm and weekly URLs point at dated packages', () => {
+    const version = '0.3.1-weekly.20261116'
+    const weekly = Object.keys(updateTargets(version)).map(name => ({ name, signature: 's' }))
+    const { platforms } = updaterManifest(weekly, {
+      ...opts, version, base: 'https://x/d/weekly-2026-11-16/',
+    })
+    expect(platforms['linux-x86_64-rpm']).toBeUndefined()
     expect(platforms['windows-x86_64'].url).toBe(
-      'https://x/d/0.3.0/RChat_0.3.0-weekly.1_x64-setup.exe'
+      'https://x/d/weekly-2026-11-16/RChat_0.3.1-weekly.20261116_x64-setup.exe'
     )
+  })
+
+  test('the publish job verifies each signed package before uploading', () => {
+    const workflow = readFileSync(join(import.meta.dir, '..', '.github/workflows/release.yml'), 'utf8')
+    const verify = workflow.indexOf('node scripts/verify_updates.mjs dist')
+    expect(verify).toBeGreaterThan(workflow.indexOf('bun scripts/release.ts updater dist'))
+    expect(verify).toBeLessThan(workflow.indexOf('- name: Stable release'))
+    expect(workflow).toContain('UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}')
   })
 })
 

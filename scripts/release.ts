@@ -106,7 +106,10 @@ export const tauriConfig = ({
   channel,
   platform,
 }: ConfigInput) => {
+  pubkey = pubkey?.trim()
   const sign = Boolean(pubkey && hasKey)
+  if (channel === 'weekly' && Boolean(pubkey) !== Boolean(hasKey))
+    throw new Error('a weekly release needs both updater keys or neither')
   if (channel === 'stable' && !sign)
     throw new Error('a stable release needs TAURI_SIGNING_PRIVATE_KEY and TAURI_UPDATER_PUBKEY')
   const windows: Record<string, unknown> = {}
@@ -129,50 +132,38 @@ export const tauriConfig = ({
 
 type Platform = { signature: string; url: string }
 
-const archOf = (name: string): string[] => {
-  if (/universal/i.test(name)) return ['aarch64', 'x86_64']
-  if (/aarch64|arm64/i.test(name)) return ['aarch64']
-  return ['x86_64']
-}
-
-const kindOf = (name: string): [string, string] | null => {
-  if (name.endsWith('.app.tar.gz')) return ['darwin', 'app']
-  if (name.endsWith('-setup.exe')) return ['windows', 'nsis']
-  if (name.endsWith('.msi')) return ['windows', 'msi']
-  if (name.endsWith('.AppImage')) return ['linux', 'appimage']
-  if (name.endsWith('.deb')) return ['linux', 'deb']
-  if (name.endsWith('.rpm')) return ['linux', 'rpm']
-  return null
-}
-
-// The default per OS is what `{os}-{arch}` points at when the installer type is unknown. Linux
-// only defaults to the AppImage: the updater can't replace a package-managed .deb or .rpm.
-const DEFAULTS: Record<string, string[]> = {
-  darwin: ['app'],
-  windows: ['nsis', 'msi'],
-  linux: ['appimage'],
-}
+// An installer has one canonical name and a closed set of targets. Older clients may
+// request an OS default. Never silently substitute a different Windows installer or a
+// package-managed Linux binary for a missing artifact.
+export const updateTargets = (v: string): Record<string, string[]> => ({
+  [`RChat_${v}_universal.app.tar.gz`]: [
+    'darwin-aarch64', 'darwin-aarch64-app', 'darwin-x86_64', 'darwin-x86_64-app',
+  ],
+  [`RChat_${v}_x64-setup.exe`]: ['windows-x86_64', 'windows-x86_64-nsis'],
+  [`RChat_${v}_x64_en-US.msi`]: ['windows-x86_64-msi'],
+  [`rchat_${v}_amd64.AppImage`]: ['linux-x86_64', 'linux-x86_64-appimage'],
+  [`rchat_${v}_amd64.deb`]: ['linux-x86_64-deb'],
+  ...(!v.includes('-') ? { [`rchat-${v}-1.x86_64.rpm`]: ['linux-x86_64-rpm'] } : {}),
+})
 
 export const updaterManifest = (
   files: { name: string; signature: string }[],
   { version, base, notes, date }: { version: string; base: string; notes: string; date: string }
 ) => {
+  if (!SEMVER.test(version)) throw new Error('Invalid updater version')
+  const targets = updateTargets(version)
   const platforms: Record<string, Platform> = {}
-  const found: Record<string, Record<string, Platform>> = {}
-  for (const { name, signature } of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
-    const kind = kindOf(name)
-    if (!kind) continue
-    const [os, installer] = kind
+  for (const { name, signature } of files) {
+    if (!Object.hasOwn(targets, name) || !signature.trim())
+      throw new Error(`Unexpected or unsigned updater package: ${name}`)
     const entry = { signature: signature.trim(), url: `${base}${encodeURIComponent(name)}` }
-    for (const arch of archOf(name)) {
-      platforms[`${os}-${arch}-${installer}`] = entry
-      found[`${os}-${arch}`] = { ...found[`${os}-${arch}`], [installer]: entry }
+    for (const key of targets[name]) {
+      if (platforms[key]) throw new Error(`Duplicate update for ${key}`)
+      platforms[key] = entry
     }
   }
-  for (const [key, kinds] of Object.entries(found)) {
-    const os = key.split('-')[0]
-    const pick = DEFAULTS[os].find(kind => kinds[kind])
-    if (pick) platforms[key] = kinds[pick]
+  for (const [name, keys] of Object.entries(targets)) {
+    if (!platforms[keys[0]]) throw new Error(`Missing signed updater package: ${name}`)
   }
   const sorted = Object.fromEntries(
     Object.entries(platforms).sort(([a], [b]) => a.localeCompare(b))
@@ -396,10 +387,16 @@ const main = (args: string[]) => {
       throw tar.error ?? new Error('Could not archive static export')
   } else if (command === 'updater') {
     const dist = rest[0]
+    if (existsSync(join(dist, 'latest.json'))) throw new Error('Unexpected updater manifest in artifacts')
     const files = readdirSync(dist)
-      .filter(name => existsSync(join(dist, `${name}.sig`)))
-      .map(name => ({ name, signature: readFileSync(join(dist, `${name}.sig`), 'utf8') }))
-    if (!files.length) {
+      .filter(name => name.endsWith('.sig'))
+      .map(file => {
+        const name = file.slice(0, -4)
+        if (!statSync(join(dist, name)).isFile() || statSync(join(dist, file)).size > 8192)
+          throw new Error(`Invalid signed artifact: ${name}`)
+        return { name, signature: readFileSync(join(dist, file), 'utf8') }
+      })
+    if (!files.length && env('CHANNEL') === 'weekly' && !process.env.UPDATER_PUBKEY) {
       console.log('No .sig files, so no latest.json (updater signing is off).')
       return
     }

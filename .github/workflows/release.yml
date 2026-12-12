@@ -197,7 +197,11 @@ jobs:
           pattern: '{client,desktop,mobile,server}-*'
           merge-multiple: true
       - name: Updater manifest
-        run: bun scripts/release.ts updater dist
+        env:
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          bun scripts/release.ts updater dist
+          if [ -f dist/latest.json ]; then node scripts/verify_updates.mjs dist; fi
       # For AltStore and SideStore, which read it to offer the sideload IPA and its updates.
       - name: AltStore source
         env:
@@ -219,9 +223,14 @@ jobs:
         if: needs.meta.outputs.channel == 'stable'
         run: |
           if [ "$PRERELEASE" = true ]; then flags=(--prerelease --latest=false); else flags=(--latest); fi
-          # A re-run updates the release in place, so latest.json never disappears.
+          # Existing clients must not see the new manifest before all its packages are available.
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            assets=()
+            for file in dist/*; do
+              if [ "$file" != dist/latest.json ]; then assets+=("$file"); fi
+            done
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release upload "$TAG" dist/latest.json --clobber
             gh release edit "$TAG" --title "$TITLE" "${flags[@]}"
           else
             gh release create "$TAG" dist/* --verify-tag --title "$TITLE" --generate-notes "${flags[@]}"

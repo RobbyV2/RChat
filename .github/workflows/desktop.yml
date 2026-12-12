@@ -217,10 +217,10 @@ jobs:
             if grep -i indicator "$RUNNER_TEMP/rpm-requires.txt"; then exit 1; fi
           fi
 
-      # AppImage is best effort: linuxdeploy depends on the runner's libraries.
+      # Every signed release needs an AppImage. Allow runner-specific linuxdeploy failures in dev.
       - name: Build AppImage
         if: matrix.os == 'linux'
-        continue-on-error: true
+        continue-on-error: ${{ inputs.channel == 'dev' }}
         working-directory: apps/desktop/src-tauri
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
