@@ -288,14 +288,28 @@ fn install(app: &AppHandle, verified: &Verified) -> Result<(), Problem> {
 
 #[tauri::command]
 pub async fn update_action(app: AppHandle, token: u64, action: Action) -> Result<Value, Problem> {
+    // A hidden webview cannot initiate network work or a restart. Checks requested by
+    // the user from the tray and the explicit startup preference use native paths.
+    if matches!(action, Action::Check | Action::Download | Action::Install)
+        && !main_window(&app).is_some_and(|window| window.is_visible().unwrap_or(false))
+    {
+        return Err("Open the app window to manage updates.");
+    }
     run(&app, token, action).await?;
     Ok(update_status(app))
 }
 
-pub fn on_start(app: &AppHandle) {
+fn check_token(app: &AppHandle) -> Option<u64> {
+    let state = app.state::<State>();
+    let updates = lock(&state);
+    matches!(updates.phase, Phase::Idle { .. } | Phase::Current).then_some(updates.token)
+}
+
+pub fn check_if_idle(app: &AppHandle) {
+    let Some(token) = check_token(app) else { return };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = run(&app, 0, Action::Check).await;
+        let _ = run(&app, token, Action::Check).await;
     });
 }
 
@@ -320,11 +334,7 @@ pub fn from_menu(app: &AppHandle) {
 
 async fn menu_steps(app: &AppHandle) -> Result<(), Problem> {
     let state = app.state::<State>();
-    let check = {
-        let updates = lock(&state);
-        matches!(updates.phase, Phase::Idle { .. } | Phase::Current).then_some(updates.token)
-    };
-    if let Some(token) = check {
+    if let Some(token) = check_token(app) {
         run(app, token, Action::Check).await?;
     }
     let available = {

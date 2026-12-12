@@ -1,5 +1,6 @@
 // The release service can announce a version and signature. The build decides the channel
 // endpoints, installer, asset path, signing key and destination.
+use crate::integration::installation::{Installation, installation};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rchat_desktop_core::settings::Channel;
 use semver::Version;
@@ -7,7 +8,6 @@ use serde::Serialize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
-use crate::integration::installation::{Installation, installation};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
@@ -31,6 +31,9 @@ impl Installer {
         let package = installation(app.clone());
         if matches!(package, Installation::Package | Installation::Scoop) {
             return Err("Use your package manager to update this installation.");
+        }
+        if package == Installation::Other {
+            return Err("Run the installed app to check for updates.");
         }
         let key = app.config().plugins.0.get("updater")
             .and_then(|u| u.get("pubkey"))
@@ -90,8 +93,10 @@ fn release_tag(channel: Channel, version: &Version) -> Option<String> {
                 return None;
             }
             let (year, month, day) = (&date[..4], &date[4..6], &date[6..]);
-            (("01"..="12").contains(&month) && ("01"..="31").contains(&day))
-                .then(|| format!("weekly-{year}-{month}-{day}"))
+            let y = year.parse().ok()?;
+            let m = time::Month::try_from(month.parse::<u8>().ok()?).ok()?;
+            time::Date::from_calendar_date(y, m, day.parse().ok()?).ok()?;
+            (y > 0).then(|| format!("weekly-{year}-{month}-{day}"))
         }
     }
 }
@@ -204,6 +209,17 @@ pub(super) struct Verified {
     bytes: Arc<Vec<u8>>,
 }
 
+// Called only after the plugin verifies both Minisign signatures. Match the CLI’s
+// complete field layout so a duplicate filename or version cannot change its meaning.
+fn signed_for(comment: &str, file: &str, version: &str) -> bool {
+    let mut fields = comment.split('\t');
+    let timestamp = fields.next().and_then(|s| s.strip_prefix("timestamp:"));
+    timestamp.is_some_and(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
+        && fields.next().and_then(|s| s.strip_prefix("file:")) == Some(file)
+        && fields.next().and_then(|s| s.strip_prefix("version:")) == Some(version)
+        && fields.next().is_none()
+}
+
 impl Offer {
     pub async fn download(&self, progress: impl FnMut(u64, Option<u64>)) -> Result<Vec<u8>, &'static str> {
         fetch(self.package.download_url.as_str(), PACKAGE_LIMIT, Duration::from_secs(1200), progress).await
@@ -216,8 +232,11 @@ impl Offer {
         let raw = STANDARD.decode(&self.package.signature).map_err(|_| UNVERIFIED)?;
         let signature = minisign_verify::Signature::decode(std::str::from_utf8(&raw).map_err(|_| UNVERIFIED)?)
             .map_err(|_| UNVERIFIED)?;
-        let file = signature.trusted_comment().split('\t').find_map(|s| s.strip_prefix("file:"));
-        if file != Some(self.installer.signed_file(&self.version).as_str()) {
+        if !signed_for(
+            signature.trusted_comment(),
+            &self.installer.signed_file(&self.version),
+            &self.version,
+        ) {
             return Err(UNVERIFIED);
         }
         Ok(Verified { offer: self, bytes: Arc::new(bytes) })
@@ -242,12 +261,27 @@ mod tests {
             ("1.2.4-weekly.20261212", None, Some("weekly-2026-12-12")),
             ("1.2.4-weekly.1", None, None),
             ("1.2.4-weekly.20261312", None, None),
+            ("1.2.4-weekly.20260229", None, None),
+            ("1.2.4-weekly.20240229", None, Some("weekly-2024-02-29")),
+            ("1.2.4-weekly.20260431", None, None),
             ("1.2.4-rc.1", None, None),
             ("1.2.4+local", None, None),
         ] {
             let version = Version::parse(version).unwrap();
             assert_eq!(release_tag(Channel::Stable, &version).as_deref(), stable);
             assert_eq!(release_tag(Channel::Weekly, &version).as_deref(), weekly);
+        }
+    }
+
+    #[test]
+    fn trusted_comment_has_one_exact_filename_and_version() {
+        let file = Installer::Mac.signed_file("1.2.3");
+        let valid = format!("timestamp:42\tfile:{file}\tversion:1.2.3");
+        assert!(signed_for(&valid, &file, "1.2.3"));
+        assert!(!signed_for(&valid, &file, "1.2.4"));
+        assert!(!signed_for(&valid, &Installer::Nsis.signed_file("1.2.3"), "1.2.3"));
+        for extra in ["\tfile:other", "\tversion:2.0.0", "\n"] {
+            assert!(!signed_for(&format!("{valid}{extra}"), &file, "1.2.3"));
         }
     }
 

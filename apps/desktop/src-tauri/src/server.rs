@@ -74,10 +74,17 @@ pub fn status(app: &AppHandle) -> Status {
     app.state::<Host>().supervisor.status(&saved(app))
 }
 
-// Runs `work` on the saved settings, one step at a time.
-fn step<T>(app: &AppHandle, work: impl FnOnce(&Supervisor, &ServerSettings) -> T) -> T {
+// Take the lock before consulting the update phase. A request queued behind a
+// successful install must not start a second server while the app is restarting.
+fn step<T>(
+    app: &AppHandle,
+    work: impl FnOnce(&Supervisor, &ServerSettings) -> Result<T, String>,
+) -> Result<T, String> {
     let host = app.state::<Host>();
     let _step = lock(&host.steps);
+    if crate::updates::installing(app) {
+        return Err("Wait for the app update to finish.".into());
+    }
     work(&host.supervisor, &saved(app))
 }
 
@@ -89,21 +96,23 @@ pub fn during_update(
     prepare: impl FnOnce(bool) -> Result<(), &'static str>,
     install: impl FnOnce() -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
-    step(app, |supervisor, saved| {
-        let running = supervisor.running();
-        prepare(running)?;
-        if running {
-            supervisor.stop(saved);
+    let host = app.state::<Host>();
+    let _step = lock(&host.steps);
+    let supervisor = &host.supervisor;
+    let saved = saved(app);
+    let running = supervisor.running();
+    prepare(running)?;
+    if running {
+        supervisor.stop(&saved);
+    }
+    let result = install();
+    if result.is_err() && running {
+        supervisor.start(&saved);
+        if !supervisor.running() {
+            return Err("The install failed and the server couldn’t restart. Check its logs.");
         }
-        let result = install();
-        if result.is_err() && running {
-            supervisor.start(saved);
-            if !supervisor.running() {
-                return Err("The install failed and the server couldn’t restart. Check its logs.");
-            }
-        }
-        result
-    })
+    }
+    result
 }
 
 // False as well in a run that never brought the supervisor up.
@@ -132,21 +141,25 @@ pub fn announce(app: &AppHandle) {
 }
 
 // These wait for the server, so they stay off the main thread.
-pub fn start(app: &AppHandle) -> Status {
-    step(app, Supervisor::start)
+pub fn start(app: &AppHandle) -> Result<Status, String> {
+    step(app, |host, saved| Ok(host.start(saved)))
 }
 
-pub fn stop(app: &AppHandle) -> Status {
-    step(app, Supervisor::stop)
+pub fn stop(app: &AppHandle) -> Result<Status, String> {
+    step(app, |host, saved| Ok(host.stop(saved)))
 }
 
-pub fn restart(app: &AppHandle) -> Status {
-    step(app, Supervisor::restart)
+pub fn restart(app: &AppHandle) -> Result<Status, String> {
+    step(app, |host, saved| Ok(host.restart(saved)))
 }
 
-fn later(app: &AppHandle, work: fn(&AppHandle) -> Status) {
+fn later(app: &AppHandle, work: fn(&AppHandle) -> Result<Status, String>) {
     let app = app.clone();
-    std::thread::spawn(move || work(&app));
+    std::thread::spawn(move || {
+        if let Err(error) = work(&app) {
+            eprintln!("{error}");
+        }
+    });
 }
 
 pub fn start_later(app: &AppHandle) {
@@ -156,7 +169,7 @@ pub fn start_later(app: &AppHandle) {
 // Waits for the server to end. Nothing to do when none runs.
 pub fn stop_now(app: &AppHandle) {
     if running(app) {
-        stop(app);
+        let _ = stop(app);
     }
 }
 
@@ -197,29 +210,33 @@ pub fn server_status(app: AppHandle) -> Status {
 
 // Checks and saves the form. A running server keeps what it started with until it restarts.
 #[tauri::command]
-pub fn server_save(app: AppHandle, settings: Form) -> Result<Status, String> {
-    let built_in = app.state::<Host>().built_in.clone();
-    app.state::<Shell>().change(|current| {
-        current.server = settings.apply(&current.server, &built_in)?;
-        Ok(())
-    })?;
-    announce(&app);
-    Ok(status(&app))
+pub async fn server_save(app: AppHandle, settings: Form) -> Result<Status, String> {
+    off_main(app, move |app| {
+        let built_in = app.state::<Host>().built_in.clone();
+        step(app, |_, _| {
+            app.state::<Shell>().change(|current| {
+                current.server = settings.apply(&current.server, &built_in)?;
+                Ok(())
+            })
+        })?;
+        announce(app);
+        Ok(status(app))
+    }).await
 }
 
 #[tauri::command]
 pub async fn server_start(app: AppHandle) -> Result<Status, String> {
-    off_main(app, |app| Ok(start(app))).await
+    off_main(app, start).await
 }
 
 #[tauri::command]
 pub async fn server_stop(app: AppHandle) -> Result<Status, String> {
-    off_main(app, |app| Ok(stop(app))).await
+    off_main(app, stop).await
 }
 
 #[tauri::command]
 pub async fn server_restart(app: AppHandle) -> Result<Status, String> {
-    off_main(app, |app| Ok(restart(app))).await
+    off_main(app, restart).await
 }
 
 #[tauri::command]

@@ -6551,6 +6551,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "tempfile",
+ "time",
  "tokio",
  "tray-icon",
  "url",

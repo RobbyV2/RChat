@@ -49,7 +49,7 @@ pub fn own_server(app: &AppHandle) {
         data_dir: dir.display().to_string(),
         ..ServerSettings::default()
     };
-    let status = crate::server::start(app);
+    let status = crate::server::start(app).expect("start smoke server");
     println!(
         "SMOKE SERVER {:?} {}",
         status.state,

@@ -985,7 +985,7 @@ pub fn run() {
             }
             #[cfg(desktop)]
             if auto_update {
-                updates::on_start(&handle);
+                updates::check_if_idle(&handle);
             }
             Ok(())
         })
