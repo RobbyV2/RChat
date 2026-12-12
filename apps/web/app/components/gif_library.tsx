@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ChevronLeft,
@@ -12,11 +12,14 @@ import {
   Trash2,
 } from 'lucide-react'
 import { fmtSize, plural } from '../lib/bytes'
+import { useAccount, useStore } from '../lib/client/react'
+import { useP2p, useP2pApp } from '../lib/client/p2p_react'
 import {
   findGifs,
   GIF_LIBRARY,
   gifProblem,
   importGifs,
+  openGifLibrary,
   type GifCollection,
   type GifFilter,
   type GifLibrary,
@@ -28,13 +31,17 @@ import { Button, IconButton, MediaButton, SwitchRow } from './controls'
 import { Grid, Row, Stack, Surface } from './layout'
 import { Loaded, useRefreshOn, useSource } from './loaded'
 import { useGifPlays } from './media_motion'
-import { Chips, FieldError, fieldCls, useEscapeInside } from './ui'
+import { Chips, Dialog, FieldError, fieldCls, useEscapeInside } from './ui'
 
 export interface LocalGifs {
   library: GifLibrary
-  canAttach: boolean
-  attach: (id: string, live: () => boolean) => Promise<boolean>
+  attach: ((id: string, live: () => boolean) => Promise<boolean>) | null
 }
+
+type TileAction =
+  | { kind: 'manage' }
+  | { kind: 'full' }
+  | { kind: 'attach'; pick(id: string): void }
 
 const FILTERS = [
   { value: 'all', label: 'All' },
@@ -48,18 +55,16 @@ const PAGE = 6
 
 function Preview({
   gif,
-  onPick,
+  action,
   manage,
   busy,
   hidden,
-  canAttach,
 }: {
   gif: LibraryGif
-  onPick: () => void
+  action: TileAction
   manage: () => void
   busy: boolean
   hidden: boolean
-  canAttach: boolean
 }) {
   const motion = useGifPlays(true, true)
   const [preview, setPreview] = useState<{ still: string; animation: Blob | null } | null>(null)
@@ -96,17 +101,20 @@ function Preview({
   }, [animation, preview])
 
   const name = notAName(gif.label)
-  const ready = loaded && !failed && !busy && canAttach
+  const editing = action.kind === 'manage'
+  const pick = editing ? manage
+    : action.kind === 'attach' && loaded && !failed ? () => action.pick(gif.id) : undefined
   return (
     <Stack gap="none" place="min-w-0">
       <MediaButton
-        {...longPress(manage)}
+        {...(!editing && longPress(manage))}
         {...motion.point}
-        label={failed ? labelWith`Preview unavailable for ${name}` : labelWith`Attach ${name}`}
-        aria-disabled={!ready}
+        label={editing ? labelWith`Manage ${name}`
+          : failed ? labelWith`Preview unavailable for ${name}` : labelWith`Attach ${name}`}
+        aria-disabled={busy || !pick}
         aria-busy={!failed && !loaded}
         title={name}
-        onClick={ready ? onPick : undefined}
+        onClick={busy ? undefined : pick}
         place="w-full"
       >
         <Surface
@@ -135,13 +143,15 @@ function Preview({
       <Row gap="3xs">
         {gif.favorite && <Star size={14} aria-label="Favorite" className="shrink-0 fill-current text-primary" />}
         <bdi className="min-w-0 flex-1 truncate text-xs text-on-surface">{gif.label}</bdi>
-        <IconButton
-          icon={Ellipsis}
-          size="sm"
-          label={labelWith`Manage ${name}`}
-          disabled={busy}
-          onClick={manage}
-        />
+        {!editing && (
+          <IconButton
+            icon={Ellipsis}
+            size="sm"
+            label={labelWith`Manage ${name}`}
+            disabled={busy}
+            onClick={manage}
+          />
+        )}
       </Row>
     </Stack>
   )
@@ -264,8 +274,7 @@ function Gallery({
   filter,
   busy,
   hidden,
-  canAttach,
-  attach,
+  action,
   manage,
   reset,
 }: {
@@ -274,8 +283,7 @@ function Gallery({
   filter: GifFilter
   busy: boolean
   hidden: boolean
-  canAttach: boolean
-  attach: (id: string) => void
+  action: TileAction
   manage: (action: Action) => void
   reset: () => void
 }) {
@@ -306,7 +314,9 @@ function Gallery({
           <h3 className="text-base font-medium">Keep your GIFs on this device</h3>
           <p className="text-sm text-on-surface-variant">
             Import up to {GIF_LIBRARY.batch} GIFs at once, {fmtSize(GIF_LIBRARY.file)} each.
-            Choose one here to attach it to a draft.
+            {' '}{action.kind === 'manage'
+              ? 'Choose a GIF to rename it or mark it as a favorite.'
+              : 'Choose one here to attach it to a draft.'}
           </p>
           <p className="text-xs text-on-surface-variant">
             Names and searches stay here. {durable
@@ -316,7 +326,7 @@ function Gallery({
         </Surface>
       ) : (
         <>
-          {!canAttach && (
+          {action.kind === 'full' && (
             <p role="status" className="text-sm text-on-surface-variant">
               Remove a file from the draft to attach a GIF.
             </p>
@@ -327,7 +337,7 @@ function Gallery({
                 {query.trim()
                   ? 'No GIFs match this search.'
                   : filter === 'favorites'
-                    ? 'Use the menu beside a GIF to mark it as a favorite.'
+                    ? 'Manage a GIF to mark it as a favorite.'
                     : filter === 'recent'
                       ? 'GIFs you attach will appear here.'
                       : 'No GIFs to show.'}
@@ -343,9 +353,8 @@ function Gallery({
                     gif={gif}
                     busy={busy}
                     hidden={hidden}
-                    canAttach={canAttach}
+                    action={action}
                     manage={() => manage({ kind: 'edit', gif })}
-                    onPick={() => attach(gif.id)}
                   />
                 ))}
               </Grid>
@@ -386,16 +395,13 @@ function Gallery({
 
 type Job = 'import' | 'attach' | 'edit'
 
-export function LibraryPanel({
-  local,
-  focus,
-  onPicked,
-}: {
-  local: LocalGifs
-  focus: boolean
-  onPicked: () => void
-}) {
-  const { library } = local
+type PanelProps =
+  | { local: LocalGifs; focus: boolean; onPicked: () => void }
+  | { library: GifLibrary }
+
+export function LibraryPanel(props: PanelProps) {
+  const library = 'local' in props ? props.local.library : props.library
+  const focus = 'local' in props && props.focus
   const [load, source] = useSource(() => library.list(), [library])
   useRefreshOn(source, { front: true })
   const [query, setQuery] = useState('')
@@ -451,12 +457,20 @@ export function LibraryPanel({
       }
     }
   }
-  const attach = (id: string) => void run('attach', async live => {
-    const added = await local.attach(id, live)
-    if (!live()) return
-    if (added) onPicked()
-    else setProblem('Could not attach that GIF. Check this draft and try again.')
-  })
+  const tileAction = (): TileAction => {
+    if (!('local' in props)) return { kind: 'manage' }
+    const { attach } = props.local
+    if (!attach) return { kind: 'full' }
+    return {
+      kind: 'attach',
+      pick: id => void run('attach', async live => {
+        const added = await attach(id, live)
+        if (!live()) return
+        if (added) props.onPicked()
+        else setProblem('Could not attach that GIF. Check this draft and try again.')
+      }),
+    }
+  }
   const add = (files: FileList) => void run('import', async live => {
     const { added, known, skipped, reason } = await importGifs(library, files, live)
     if (!live()) return
@@ -537,12 +551,11 @@ export function LibraryPanel({
           {collection => (
             <Gallery
               collection={collection}
-              canAttach={local.canAttach}
+              action={tileAction()}
               query={query}
               filter={filter}
               hidden={action !== null}
               busy={!!job}
-              attach={attach}
               manage={manage}
               reset={reset}
             />
@@ -550,5 +563,57 @@ export function LibraryPanel({
         </Loaded>
       </Stack>
     </>
+  )
+}
+
+// Settings can manage device files even if every conversation is read-only or
+// the picker shortcut is hidden. Opening settings alone loads no pictures.
+export function ManageMyGifs() {
+  const account = useAccount()
+  const session = account.lifetime.sessionMark()
+  const who = useStore(s => s.guest ? null : s.me?.username ?? null)
+  const peer = useP2pApp()
+  const ik = useP2p(s => s.me)
+  const hosted = useMemo(
+    () => who && !session.aborted ? openGifLibrary(account, null) : null,
+    [account, session, who]
+  )
+  const device = useMemo(
+    () => peer && ik && who && !session.aborted ? openGifLibrary(account, peer) : null,
+    [account, session, who, peer, ik]
+  )
+  const [selection, setSelection] = useState<GifLibrary | null>(null)
+  const current = selection && !session.aborted && (selection === hosted || selection === device)
+  useEffect(() => {
+    if (selection && !current) setSelection(null)
+  }, [selection, current])
+  if (!hosted) return null
+  return (
+    <Row gap="xs" wrap>
+      <Button variant="tonal" aria-haspopup="dialog" onClick={() => setSelection(hosted)}>
+        Manage My GIFs
+      </Button>
+      {device && (
+        <Button aria-haspopup="dialog" onClick={() => setSelection(device)}>
+          Manage P2P GIFs
+        </Button>
+      )}
+      {selection && current && (
+        <Dialog
+          title={selection === hosted ? 'My GIFs' : 'My P2P GIFs'}
+          layer="confirm"
+          onClose={() => setSelection(null)}
+        >
+          <Stack gap="sm">
+            <p className="text-sm text-on-surface-variant">
+              {selection === hosted
+                ? 'For this account on this device. P2P identities have separate libraries.'
+                : 'For the current P2P identity on this device.'}
+            </p>
+            <LibraryPanel library={selection} />
+          </Stack>
+        </Dialog>
+      )}
+    </Row>
   )
 }

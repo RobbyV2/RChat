@@ -337,8 +337,9 @@ export function ComposerField({
                   select: tab => setPicker({ ...picker, tab }),
                   local: library && {
                     library,
-                    canAttach: hasAttachmentSlot(files),
-                    attach: (id, live) => attachDraftGif(compose, picker.key, library, id, live),
+                    attach: hasAttachmentSlot(files)
+                      ? (id, live) => attachDraftGif(compose, picker.key, library, id, live)
+                      : null,
                   },
                   online: cards.gifs ? { instant, pick: pickOnline } : null,
                 }

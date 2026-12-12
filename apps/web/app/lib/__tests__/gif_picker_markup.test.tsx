@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { EmojiPicker, switchedTab } from '../../components/emoji_picker'
+import { ManageMyGifs } from '../../components/gif_library'
 import { AccountProvider } from '../client/react'
 import { openGifLibrary } from '../gif_library'
 import { memoryRecords } from '../platform/memory_records'
@@ -18,7 +19,7 @@ const draw = (which: 'emoji' | 'gifs' | 'reaction', provider = false) => {
         tabs={which === 'reaction' ? undefined : {
           selected: which,
           select: () => {},
-          local: { library, canAttach: true, attach: async () => false },
+          local: { library, attach: async () => false },
           online: provider ? { instant: true, pick: () => true } : null,
         }}
       />
@@ -27,6 +28,18 @@ const draw = (which: 'emoji' | 'gifs' | 'reaction', provider = false) => {
 }
 
 describe('shared expression picker', () => {
+  test('library settings reveal no names, file chooser or search until requested', () => {
+    const account = testAccount('ann')
+    const drawSettings = () => renderToStaticMarkup(
+      <AccountProvider session={account}><ManageMyGifs /></AccountProvider>
+    )
+    expect(drawSettings()).toContain('Manage My GIFs')
+    expect(drawSettings()).not.toContain('Search my GIFs')
+    expect(drawSettings()).not.toContain('type="file"')
+    Object.assign(account.store.getInitialState(), { guest: true })
+    expect(drawSettings()).toBe('')
+  })
+
   test('the GIF tab starts with a personal search and an explicit file picker', () => {
     const html = draw('gifs')
     expect(html.match(/role="dialog"/g)).toHaveLength(1)

@@ -23,6 +23,7 @@ import { Name } from './name'
 import { PageGroups, PageRow } from './settings_page'
 import { Choice, SettingNotes } from './settings_fields'
 import { useMotionAllowed } from '../lib/motion/use_motion'
+import { ManageMyGifs } from './gif_library'
 
 interface Sample {
   who: string
@@ -287,6 +288,7 @@ export function DisplaySection() {
                     <p className="text-sm text-on-surface-variant">
                       Auto opens GIFs in an empty message and emoji while you write.
                     </p>
+                    <ManageMyGifs />
                   </SettingNotes>
                   <SwitchRow
                     label="Show Send button"

@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { Composer } from '../../../components/composer'
 import { ContextMenu } from '../../../components/context_menu'
+import { ManageMyGifs } from '../../../components/gif_library'
 import type { ScheduleReq } from '../../api'
 import { client } from '../../client/client'
 import { P2pProvider } from '../../client/p2p_react'
@@ -63,6 +64,9 @@ account.store.setState(s => ({
 
 const controls = {
   replace: (text: string) => account.store.getState().setDraft('d2', text),
+  noFiles: () => account.store.setState(s => ({
+    settings: { ...s.settings, asset_uploads: false, p2p_attachments: false },
+  })),
   scheduling: (on: boolean) => account.store.setState(s => ({
     settings: { ...s.settings, scheduled_messages: on },
   })),
@@ -80,6 +84,7 @@ createRoot(document.body.appendChild(document.createElement('main'))).render(
     <P2pProvider identity={null}>
       <PlaceProvider place={place}>
         <Composer />
+        <ManageMyGifs />
         <ContextMenu />
       </PlaceProvider>
     </P2pProvider>
