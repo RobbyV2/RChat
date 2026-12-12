@@ -303,6 +303,7 @@ export const pingEntry = (
 ): InboxEntry => ({
   key: `${P2P_INBOX}:${p.id}`,
   adapter: P2P_INBOX,
+  conversation: JSON.stringify([p.room, p.ch, p.thread ?? null]),
   id: p.seq,
   created_at: Math.floor(p.at / 1000),
   unread: pingUnread(p, w.readSeq),

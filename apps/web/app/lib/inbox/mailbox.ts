@@ -1,0 +1,175 @@
+import { compareEntries, type InboxEntry } from '../inbox'
+import { previewParts } from '../invite'
+import type { InboxFilter } from '../types'
+import type { Folder, Order, Preferences, Rule } from './prefs'
+import { fold, isJob, parseRule, type Condition, type JobAction, type Program } from './program'
+
+export type Compiled = Rule & { program: Program }
+export type Effect = { rule: Compiled; action: JobAction }
+export type Box = Folder | 'starred' | 'all'
+export interface Filter {
+  search: string
+  kind: InboxFilter | null
+  source: 'hosted' | 'peer' | null
+  // Never sent as a query. Includes the identity, so matching room names do not mix.
+  place: string | null
+}
+export const clearFilter = (): Filter => ({ search: '', kind: null, source: null, place: null })
+
+export const compile = (rules: Rule[]): Compiled[] => rules.flatMap(rule => {
+  const parsed = parseRule(rule.code)
+  if (!parsed.ok) throw new Error('Invalid inbox rule')
+  return rule.enabled ? [{ ...rule, program: parsed.program }] : []
+})
+
+export const isPeer = (e: InboxEntry) => e.adapter === 'p2p' || e.adapter.startsWith('p2p:')
+export const direct = (e: InboxEntry) => e.where.kind === 'dm' || (isPeer(e) && e.where.kind === 'other')
+export const placeKey = (e: InboxEntry) =>
+  e.where.kind === 'channel' ? JSON.stringify([e.adapter, e.where.server]) : direct(e) ? 'dm' : 'friends'
+
+const hasUrl = /\b(?:https?:\/\/|www\.)\S+/giu
+
+// Reduce to plain visible fields once, before running any user conditions. In particular, peer
+// usernames are keys, and neither sealed records nor the underlying source objects are searchable.
+export function factsOf(e: InboxEntry) {
+  const channel = e.where.kind === 'channel' ? e.where : null
+  const text = fold(previewParts(e.content?.slice(0, 2048) ?? '', true)
+    .map(p => p.spoiler ? ' ' : p.text).join(''))
+  const links = text.match(hasUrl)?.length ?? 0
+  const file = !e.mediaSpoiler && e.media ? fold(e.media.slice(0, 256)) : ''
+  const sender = fold(e.actor.display_name ?? '')
+  const username = isPeer(e) ? '' : fold(e.actor.username)
+  const server = channel ? fold(channel.serverName) : ''
+  const name = channel ? fold(channel.channel) : ''
+  return {
+    kind: e.kind,
+    source: isPeer(e) ? 'peer' : 'hosted',
+    place: channel ? (channel.thread ? 'thread' : 'channel') : direct(e) ? 'dm' : 'friends',
+    status: e.unread ? 'unread' : 'read',
+    sender, username, server, channel: name, text, links,
+    has: [links && 'link', file && 'file', e.role && 'role', e.emoji && 'emoji'].filter(Boolean),
+    search: [sender, username, server, name, text, file, e.kind, e.emoji, e.role].join(' '),
+  }
+}
+export type Facts = ReturnType<typeof factsOf>
+
+function satisfiesCondition(facts: Facts, c: Condition) {
+  const found = c.values.some(value => {
+    const v = fold(value)
+    if (c.field === 'text') return facts.text.includes(v)
+    if (c.field === 'starts') return facts.text.startsWith(v)
+    if (c.field === 'has') return facts.has.includes(v)
+    return facts[c.field] === v
+  })
+  return c.not ? !found : found
+}
+
+export const matches = (facts: Facts, program: Program) =>
+  program.match === 'all'
+    ? program.conditions.every(c => satisfiesCondition(facts, c))
+    : program.conditions.some(c => satisfiesCondition(facts, c))
+
+export interface Letter {
+  entry: InboxEntry
+  facts: Facts | null
+  folder: Folder
+  star: boolean
+  manual: boolean
+  reason: string | null
+  effects: Effect[]
+}
+
+// A short burst from one sender in one conversation. Work from oldest to newest regardless of
+// the selected sort. Keep the first two and quarantine only subsequent copies in the window.
+function suspicious(e: InboxEntry, facts: Facts, repeats: Map<string, number[]>) {
+  if (e.kind === 'reaction' || !facts.text) return null
+  if (facts.links >= 5) return 'Many links'
+  if (facts.text.length < 12 && !facts.links) return null
+  const key = JSON.stringify([e.adapter, e.actor.username, e.conversation, facts.text])
+  const last = repeats.get(key) ?? []
+  repeats.set(key, [...last.slice(-1), e.created_at])
+  return last.length === 2 && e.created_at - last[0] <= 60 ? 'Repeated messages' : null
+}
+
+export function classify(
+  entries: readonly InboxEntry[],
+  prefs: Preferences,
+  visible: (entry: InboxEntry) => boolean,
+  rules = compile(prefs.rules)
+): Letter[] {
+  const marks = new Map(prefs.marks.map(m => [m.key, m]))
+  const repeats = new Map<string, number[]>()
+  return [...entries].sort((a, b) => compareEntries(b, a)).map(entry => {
+    const facts = visible(entry) ? factsOf(entry) : null
+    const spam = facts && prefs.antispam ? suspicious(entry, facts, repeats) : null
+    let folder: Folder = spam ? 'spam' : 'inbox'
+    let reason = spam
+    let star = false
+    const effects: Effect[] = []
+    if (facts) {
+      apply: for (const rule of rules) {
+        if (!matches(facts, rule.program)) continue
+        for (const action of rule.program.actions) {
+          if (action.kind === 'stop') break apply
+          if (action.kind === 'star') star = true
+          else if (isJob(action)) effects.push({ rule, action })
+          else if (action.kind === 'keep' || !spam) {
+            reason = rule.name
+            folder = action.kind === 'file' ? `folder:${action.value}` :
+              action.kind === 'keep' ? 'inbox' : action.kind === 'spam' ? 'spam' : 'archive'
+          }
+        }
+      }
+    }
+    const mark = marks.get(entry.key)
+    if (mark?.folder) {
+      folder = mark.folder
+      reason = null
+    }
+    return {
+      entry, facts, folder, star: mark?.star ?? star, manual: !!mark, reason,
+      effects: spam || folder === 'spam' ? [] : effects,
+    }
+  }).reverse()
+}
+
+export function foldersOf(prefs: Preferences) {
+  const folders = new Set<Folder>()
+  for (const rule of prefs.rules) {
+    const parsed = parseRule(rule.code)
+    if (parsed.ok) for (const action of parsed.program.actions)
+      if (action.kind === 'file') folders.add(`folder:${action.value}`)
+  }
+  for (const mark of prefs.marks) if (mark.folder?.startsWith('folder:')) folders.add(mark.folder)
+  return [...folders].sort()
+}
+
+export function inBox(letter: Letter, box: Box) {
+  if (box === 'all') return true
+  if (box === 'starred') return letter.star && letter.folder !== 'spam'
+  return letter.folder === box
+}
+
+function kindOf(e: InboxEntry): InboxFilter {
+  if (e.kind === 'friend_request' || e.kind === 'friend_accept') return 'friends'
+  if (e.kind === 'reaction') return 'reactions'
+  if (e.kind === 'reply') return 'replies'
+  return 'mentions'
+}
+
+export function select(letters: Letter[], box: Box, filter: Filter, order: Order) {
+  const words = fold(filter.search.slice(0, 256)).split(' ').filter(Boolean)
+  return letters.filter(letter => {
+    const { entry: e, facts } = letter
+    return inBox(letter, box) && (!filter.kind || filter.kind === kindOf(e)) &&
+      (!filter.source || filter.source === (isPeer(e) ? 'peer' : 'hosted')) &&
+      (!filter.place || filter.place === placeKey(e)) &&
+      words.every(w => facts?.search.includes(w))
+  }).sort((a, b) => {
+    const when = compareEntries(a.entry, b.entry)
+    if (order === 'oldest') return -when
+    if (order === 'sender') return (a.facts?.sender ?? '').localeCompare(b.facts?.sender ?? '') || when
+    if (order === 'priority') return Number(b.star) - Number(a.star) || when
+    return when
+  })
+}

@@ -1,0 +1,97 @@
+import { arr, bool, choice, lit, obj, parseJson, str } from '../schema'
+import { defineSetting } from '../settings'
+import { LIMITS, parseRule, validFolder, validName } from './program'
+
+export const ORDERS = {
+  recent: 'Newest first',
+  oldest: 'Oldest first',
+  priority: 'Starred first',
+  sender: 'Sender',
+}
+export type Order = keyof typeof ORDERS
+
+export interface Rule {
+  id: string
+  name: string
+  enabled: boolean
+  code: string
+}
+
+export type Folder = 'inbox' | 'archive' | 'spam' | `folder:${string}`
+
+export interface Mark {
+  key: string
+  folder: Folder | null
+  star: boolean | null
+}
+
+export interface Preferences {
+  order: Order
+  antispam: boolean
+  rules: Rule[]
+  marks: Mark[]
+}
+
+export const defaults = (): Preferences => ({
+  order: 'recent',
+  antispam: false,
+  rules: [],
+  marks: [],
+})
+
+export const folderName = (id: Folder) =>
+  id === 'inbox' ? 'Inbox' : id === 'archive' ? 'Archive' : id === 'spam' ? 'Spam' : id.slice(7)
+
+export const validDestination = (id: string): id is Folder =>
+  id === 'inbox' || id === 'archive' || id === 'spam' ||
+  (id.startsWith('folder:') && validFolder(id.slice(7)))
+
+const rule = obj({
+  id: str({ min: 1, max: 64 }).refine(s => /^[A-Za-z0-9_-]+$/.test(s), 'a rule ID'),
+  name: str({ max: LIMITS.name }).refine(validName, 'a rule name'),
+  enabled: bool,
+  code: str({ max: LIMITS.script }).refine(s => parseRule(s).ok, 'a valid rule'),
+})
+const mark = obj({
+  key: str({ min: 1, max: 512 }),
+  folder: str({ max: LIMITS.folder + 7 }).refine(validDestination, 'a folder').nullable(),
+  star: bool.nullable(),
+})
+const saved = obj({
+  v: lit(1),
+  order: choice('recent', 'oldest', 'priority', 'sender'),
+  antispam: bool,
+  rules: arr(rule, { max: LIMITS.rules }),
+  marks: arr(mark, { max: LIMITS.marks }),
+}).refine(p =>
+  new Set(p.rules.map(r => r.id)).size === p.rules.length &&
+  new Set(p.marks.map(m => m.key)).size === p.marks.length, 'unique rules and marks')
+
+// Local preferences have no fields for destinations outside the app, approvals or live jobs.
+// Reparse the entire list. Skipping a malformed stop or spam rule could enable a later action.
+export const inboxPreferences = defineSetting<Preferences, [string, string]>({
+  scope: 'account',
+  key: (origin, user) => 'rchat_inbox:' + JSON.stringify([origin, user]),
+  decode: raw => {
+    if (!raw || raw.length > LIMITS.settings) return defaults()
+    const parsed = parseJson(raw, saved)
+    if (!parsed.ok) return defaults()
+    const { order, antispam, rules, marks } = parsed.value
+    return { order, antispam, rules, marks: marks as Mark[] }
+  },
+  encode: p => {
+    const parsed = saved.parse({ ...p, v: 1 })
+    if (!parsed.ok) throw new Error('Invalid inbox preferences')
+    const raw = JSON.stringify(parsed.value)
+    if (raw.length > LIMITS.settings) throw new Error('Inbox preferences are full')
+    return raw
+  },
+})
+
+export function withMark(p: Preferences, key: string, update: Partial<Omit<Mark, 'key'>>): Preferences {
+  const previous = p.marks.find(m => m.key === key)
+  const next = { folder: null, star: null, ...previous, ...update, key }
+  const marks = p.marks.filter(m => m.key !== key)
+  if (next.folder !== null || next.star !== null) marks.push(next)
+  return { ...p, marks: marks.slice(-LIMITS.marks) }
+}

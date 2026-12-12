@@ -21,6 +21,8 @@ export const DEFAULT_VIEW: InboxView = { unread: true, kind: null, place: null }
 export interface InboxEntry {
   key: string
   adapter: string
+  // Stable within this adapter, including the thread. Never used as a display name.
+  conversation?: string
   id: number
   created_at: number
   unread: boolean
@@ -246,6 +248,7 @@ const RANK_STEP = 2 ** 50
 export const entryOf = (adapter: string, item: InboxItem): InboxEntry => ({
   key: `${adapter}:${item.source}:${item.id}`,
   adapter,
+  conversation: JSON.stringify([item.server, item.scope, item.thread_root_id]),
   id: item.id,
   created_at: item.created_at,
   unread: item.unread,
