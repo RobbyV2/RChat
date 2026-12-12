@@ -245,7 +245,7 @@ describe('Profile', () => {
     expect(html).toContain('Typing indicators')
     expect(html).toContain('Light theme')
     expect(html).toContain('role="switch" aria-checked="true" aria-label="Animations"')
-    expect(html).toContain('title="Animations"')
+    expect(html).not.toContain('title="Animations"')
     expect(html).toContain('aria-label="Motion"')
     expect(html).toContain('Play motion anyway')
     expect(html).not.toContain('so things change without moving')

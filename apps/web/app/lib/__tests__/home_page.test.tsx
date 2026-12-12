@@ -334,7 +334,7 @@ describe('home markup', () => {
     expect(html).toContain('Welcome back')
     expect(html.includes('Alice A')).toBe(false)
     expect(
-      /data-pinned-dm="2"[^>]*title="Direct message"|title="Direct message"[^>]*data-pinned-dm="2"/.test(
+      /data-pinned-dm="2"[^>]*data-tooltip="Direct message"|data-tooltip="Direct message"[^>]*data-pinned-dm="2"/.test(
         html
       )
     ).toBe(true)
@@ -342,7 +342,7 @@ describe('home markup', () => {
 
   test('pinned DM rows name the person outside streamer mode', () => {
     const html = render()
-    expect(html.includes('title="Direct message"')).toBe(false)
+    expect(html.includes('data-tooltip="Direct message"')).toBe(false)
   })
 
   test('a new account gets the get started card', () => {

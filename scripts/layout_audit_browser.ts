@@ -411,6 +411,18 @@ const SCENES: Record<string, Scene> = {
       const source = await described.boundingBox()
       if (!card || !source || card.x < source.x + source.width)
         throw new Error('The description covers other channel rows')
+      const id = await tip.getAttribute('id')
+      if (!id || !(await described.getAttribute('aria-describedby'))?.split(/\s+/).includes(id))
+        throw new Error('The channel topic is missing from its accessible description')
+      const inside = await tip.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        return box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth
+      })
+      if (!inside) throw new Error('The channel description extends outside the window')
+      await page.keyboard.press('Escape')
+      await tip.waitFor({ state: 'detached' })
+      if ((await described.getAttribute('aria-describedby'))?.split(/\s+/).includes(id))
+        throw new Error('A closed channel tooltip left a stale description')
     }
     await described.click()
     const preview = page
@@ -450,9 +462,12 @@ const SCENES: Record<string, Scene> = {
       return
     }
     const add = row('Create category')
+    const before = await add.getAttribute('aria-describedby')
     await add.hover()
     await tip.filter({ hasText: /^Create category$/ }).waitFor()
     if (await add.getAttribute('title')) throw new Error('The control also has a native tooltip')
+    if ((await add.getAttribute('aria-describedby')) !== before)
+      throw new Error('A tooltip repeated the accessible name of its control')
     await row(short).hover()
     await settle(page, 500)
     if (await tip.count()) throw new Error('A category that fits still shows a tooltip')

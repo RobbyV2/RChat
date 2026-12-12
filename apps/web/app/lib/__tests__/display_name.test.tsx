@@ -95,7 +95,7 @@ const USERNAME_AFTER = (display: string, username: string) =>
   `<span class="min-w-0 flex-nowrap gap-(--space-2xs) items-baseline justify-start inline-flex max-w-full"><span class="min-w-0 truncate">${display}</span><span class="max-w-full shrink-0 truncate text-on-surface-variant">(${username})</span></span>`
 
 // In a narrow row: the display name truncates first, and a username with no room left wraps
-// out of sight (it stays in the title and for screen readers).
+// out of sight (it stays in the tooltip and for screen readers).
 const FITTED = (display: string, username: string) =>
   `<span class="flex min-w-0 flex-wrap gap-(--space-2xs) items-baseline justify-start h-lh text-ellipsis min-w-0 overflow-hidden"><span dir="auto" class="max-w-max min-w-0 shrink grow basis-16 truncate">${display}</span><span class="shrink-0 text-on-surface-variant">(${username})</span></span>`
 
@@ -104,7 +104,7 @@ const FITTED = (display: string, username: string) =>
 const FITTED_LINE = (display: string, username: string) =>
   `<span class="flex min-w-0 flex-nowrap gap-(--space-2xs) items-baseline justify-start min-w-0 overflow-hidden"><span dir="auto" class="min-w-8 shrink truncate">${display}</span><span class="min-w-0 shrink-3 truncate text-on-surface-variant">(${username})</span></span>`
 
-test('a member list name fits its row, with the whole name in its title', async () => {
+test('a member list name fits its row, with the whole name in its tooltip', async () => {
   const row = (u: ReturnType<typeof user>, color?: string, icon?: Look['icon']) =>
     renderToStaticMarkup(<MemberName user={shownUser(u, null)} color={color} icon={icon} />)
   const cls = 'class="streamer min-w-0 truncate text-sm"'
@@ -115,16 +115,16 @@ test('a member list name fits its row, with the whole name in its title', async 
       </Row>
     ).replace('@', inner)
   expect(row(user('bob', { display_name: 'Robert' }))).toBe(
-    box(`<span title="Robert (bob)" ${cls}>${FITTED('Robert', 'bob')}</span>`)
+    box(`<span data-tooltip="Robert (bob)" data-tip-name="" data-tip-overflow="" ${cls}>${FITTED('Robert', 'bob')}</span>`)
   )
   expect(row(user('alice', { display_name: 'Alice' }), '#ff0000')).toBe(
-    box(`<span title="Alice" style="color:#ff0000" ${cls}>Alice</span>`)
+    box(`<span data-tooltip="Alice" data-tip-name="" data-tip-overflow="" style="color:#ff0000" ${cls}>Alice</span>`)
   )
   expect(
     row(user('alice', { display_name: 'Alice' }), undefined, { emoji: 'x', role: 'Mods' })
   ).toContain('<span role="img" title="Mods" aria-label="Mods" data-role-icon="true"')
   Object.assign(initial, { streamer: true })
-  expect(row(user('bob', { display_name: 'Robert' })).includes('title=')).toBe(false)
+  expect(row(user('bob', { display_name: 'Robert' })).includes('data-tooltip=')).toBe(false)
   Object.assign(initial, {
     streamer: false,
     profanityOn: true,
@@ -133,17 +133,17 @@ test('a member list name fits its row, with the whole name in its title', async 
   })
   await setMasking(true, () => Promise.resolve(t => t.replace(/shit/g, '****')))
   try {
-    expect(row(user('shit', { display_name: 'Robert' }))).toContain('title="Robert (****)"')
-    expect(row(user('alice', { display_name: 'shit' }))).toContain('title="shit (alice)"')
+    expect(row(user('shit', { display_name: 'Robert' }))).toContain('data-tooltip="Robert (****)"')
+    expect(row(user('alice', { display_name: 'shit' }))).toContain('data-tooltip="shit (alice)"')
     const revealed = (username: string) =>
       renderToStaticMarkup(
         <MaskedWords open={[nameRevealKey(username)]}>
           <MemberName user={shownUser(user('shit', { display_name: 'shit head' }), null)} />
         </MaskedWords>
       )
-    expect(revealed('shit')).toContain('title="shit head (shit)"')
+    expect(revealed('shit')).toContain('data-tooltip="shit head (shit)"')
     expect(revealed('shit').includes('data-masked-word')).toBe(false)
-    expect(revealed('fuck')).toContain('title="**** head (****)"')
+    expect(revealed('fuck')).toContain('data-tooltip="**** head (****)"')
   } finally {
     resetMasking()
   }
@@ -186,11 +186,11 @@ function FaceRow() {
 
 test('message headers show the username next to a display name, fitted to the row', () => {
   const html = render(<FaceRow />)
-  expect(/<button type="button"[^>]*><span[^>]*title="alice \(bob\)"/.test(html)).toBe(true)
+  expect(/<button type="button"[^>]*><span[^>]*data-tooltip="alice \(bob\)"/.test(html)).toBe(true)
   expect(html).toContain(FITTED('alice', 'bob'))
   Object.assign(initial, { streamer: true })
   const streamer = render(<FaceRow />)
-  expect(streamer.includes('title="alice (bob)"')).toBe(false)
+  expect(streamer.includes('data-tooltip="alice (bob)"')).toBe(false)
 })
 
 test('join and leave lines show the username next to a display name', () => {
@@ -426,15 +426,15 @@ const quoteOf = (author: UserRef, over: Partial<ReplyRef> = {}): ReplyRef => ({
 })
 
 const P2P_NAME = (title: string | null, text: string) =>
-  `<span${title === null ? '' : ` title="${title}"`} class="streamer min-w-0 truncate font-medium text-on-surface">${text}</span>`
+  `<span${title === null ? '' : ` data-tooltip="${title}" data-tip-name=""`} class="streamer min-w-0 truncate font-medium text-on-surface">${text}</span>`
 
-test('a P2P reply quote shows the P2P name, with the key only in its title', () => {
+test('a P2P reply quote shows the P2P name, with the key only in its tooltip', () => {
   const alice = user(KEY, { display_name: 'Alice' })
   const quote = (q: ReplyRef) =>
     render(<ReplyPreview quote={q} avatar={36} local onJump={() => {}} />)
   const html = quote(quoteOf(alice))
   expect(html).toContain(P2P_NAME(KEY, 'Alice'))
-  expect(html.replace(`title="${KEY}"`, '').includes(KEY)).toBe(false)
+  expect(html.replace(`data-tooltip="${KEY}"`, '').includes(KEY)).toBe(false)
   expect(quote(quoteOf(alice, { mention: true }))).toContain(P2P_NAME(KEY, '@Alice'))
   Object.assign(initial, { streamer: true })
   const streamer = quote(quoteOf(alice))
@@ -500,5 +500,5 @@ test('a P2P message quotes the sender it answers by P2P name', () => {
   )
   const quote = html.slice(html.indexOf('data-reply-to'), html.indexOf('sounds good'))
   expect(quote).toContain(P2P_NAME(KEY, 'Alice'))
-  expect(quote.replace(`title="${KEY}"`, '').includes(KEY)).toBe(false)
+  expect(quote.replace(`data-tooltip="${KEY}"`, '').includes(KEY)).toBe(false)
 })

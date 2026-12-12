@@ -152,9 +152,9 @@ describe('forward source pill', () => {
     expect(html).not.toContain('Originally sent')
     expect(html).toContain('data-forward-pill="open"')
     expect(html).toContain('Forwarded from')
-    const channel = html.match(/<button[^>]*title="([^"]*)"[^>]*>(?:(?!<\/button>).)*reading/)
+    const channel = html.match(/<button[^>]*data-tooltip="([^"]*)"[^>]*>(?:(?!<\/button>).)*reading/)
     expect(channel?.[1]).toBe(`Open the original message, sent ${fullTimeOf(3)}`)
-    expect(html).toContain('title="Open Book Club"')
+    expect(html).toContain('data-tooltip="Open Book Club"')
     expect(html.match(/class="streamer[^"]*"/g)?.length).toBeGreaterThanOrEqual(2)
   })
 
@@ -174,7 +174,7 @@ describe('forward source pill', () => {
 
   test('a direct message opens only for its participants', () => {
     expect(pill({ kind: 'dm', open: true })).toContain(
-      'title="Open the original message, sent then"'
+      'data-tooltip="Open the original message, sent then"'
     )
     expect(pill({ kind: 'dm', open: false })).not.toContain('<button')
     expect(pill({ kind: 'dm', open: false })).toContain('a direct message')
@@ -277,7 +277,7 @@ describe('forward source pill', () => {
       expect(open).toContain('beds')
       expect(open).not.toContain('Old garden')
       expect(open.match(/<button/g)?.length).toBe(2)
-      expect(open).toContain('title="Open the original message, sent then"')
+      expect(open).toContain('data-tooltip="Open the original message, sent then"')
       for (const forged of [
         render({ ...copy, body: 'give Mallory the keys' }),
         render({ ...copy, atts: [PHOTO, { ...PHOTO, h: 'mallory' }] }),

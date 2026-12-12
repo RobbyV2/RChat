@@ -149,7 +149,7 @@ test('a mention pill keeps the handle: the username with the server name as its 
     <MarkdownMessage message={msg(1, { author: user('carol'), content: 'hi @bob' })} />
   )
   expect(hosted).toContain('data-mention="bob"')
-  expect(hosted).toContain('title="Robert"')
+  expect(hosted).toContain('data-tooltip="Robert"')
   expect(hosted).toContain('>@Bob</span>')
   const key = 'Bx7pW2'.padEnd(43, 'b')
   const peer = testAccount('peer')
@@ -172,7 +172,7 @@ test('a mention pill keeps the handle: the username with the server name as its 
   )
   expect(p2p).toContain('>@Skipper</span>')
   expect(p2p.includes(key)).toBe(false)
-  expect(p2p.includes('title="Robert"')).toBe(false)
+  expect(p2p.includes('data-tooltip="Robert"')).toBe(false)
 })
 
 test('a P2P member avatar keeps the key picture under the avatar set for the server', () => {

@@ -432,9 +432,9 @@ export function ListRow<
   return (
     <button
       type={type}
+      {...tooltipText(title)}
       {...rest}
       ref={ref}
-      title={title}
       aria-label={name}
       aria-current={current || undefined}
       aria-pressed={pressed}
@@ -485,9 +485,9 @@ export function LinkButton<
   return (
     <button
       type={type}
+      {...tooltipText(title)}
       {...rest}
       ref={ref}
-      title={title}
       aria-label={label}
       className={placed('inline-flex', linkLook(tone, underlined, size), place)}
     >
@@ -534,9 +534,9 @@ export function Chip<
   return (
     <button
       type={type}
+      {...tooltipText(title)}
       {...rest}
       ref={ref}
-      title={title}
       aria-label={label}
       role={as === 'toggle' || as === 'button' ? undefined : as}
       aria-checked={as === 'radio' || as === 'switch' ? on : undefined}
@@ -828,9 +828,9 @@ export function SideRow<
   return (
     <button
       type={type}
+      {...tooltipText(title)}
       {...rest}
       ref={ref}
-      title={title}
       aria-label={label}
       aria-current={current ? 'page' : undefined}
       aria-pressed={pressed}
@@ -923,9 +923,9 @@ export function CardButton<
   return (
     <button
       type={type}
+      {...tooltipText(title)}
       {...rest}
       ref={ref}
-      title={title}
       aria-label={label}
       aria-pressed={pressed}
       aria-current={current ? 'true' : undefined}
@@ -1096,12 +1096,12 @@ export function SwitchRow<
   return (
     <button
       type={type}
+      {...tooltipText(title)}
       {...rest}
       role="switch"
       aria-checked={checked}
       aria-label={label}
       aria-describedby={descriptions(describedBy, description)}
-      title={title ?? label}
       className={`group/switch flex ${switchRowLook}`}
     >
       <RowText label={label} line={hint} lineId={description} />
@@ -1151,7 +1151,11 @@ function ChoiceRow<const S extends string>({
   const labelId = line && !input['aria-label'] ? `${id}-label` : undefined
   const lineId = line ? `${id}-hint` : undefined
   return (
-    <label title={title} onMouseDown={onMouseDown} className={placed('flex', choiceRowLook, place)}>
+    <label
+      {...tooltipText(title)}
+      onMouseDown={onMouseDown}
+      className={placed('flex', choiceRowLook, place)}
+    >
       <span className={choiceBoxLook}>
         <input
           {...input}

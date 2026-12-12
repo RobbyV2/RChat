@@ -159,4 +159,24 @@ describe('tooltip placement', () => {
     })
     expect(placeTooltip({ ...middle, left: 8, right: 28 }, card, view, 'left').side).toBe('right')
   })
+
+  test('measures against the visible part of a zoomed page', () => {
+    const moved = { left: 220, right: 260, top: 145, bottom: 165 }
+    expect(placeTooltip(moved, card, { ...view, left: 100, top: 50 }, 'top')).toEqual({
+      left: 190,
+      top: 101,
+      side: 'top',
+      arrow: 50,
+    })
+  })
+
+  test('a wide label that cannot fit on either side leaves its row visible', () => {
+    const size = { width: 280, height: 36 }
+    for (const side of ['right', 'left'] as const) {
+      const box = placeTooltip(middle, size, view, side)
+      expect(box.side).toBe('top')
+      expect(box.top + size.height).toBeLessThan(middle.top)
+      expect(box.left + box.arrow).toBe(140)
+    }
+  })
 })

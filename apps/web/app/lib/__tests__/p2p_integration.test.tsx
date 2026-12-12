@@ -619,19 +619,19 @@ describe('the P2P DM header', () => {
   const contactButton = (header: string) =>
     header.match(/<button([^>]*)><span class="relative shrink-0"><img /)?.[1] ?? ''
 
-  test('the avatar keeps its size and the name truncates, with the full name as its title', () => {
+  test('the avatar keeps its size and the name truncates, with the full name as its tooltip', () => {
     Object.assign(initial, { me: me('bob'), streamer: false })
     const { long, header } = longChat()
     const avatar = header.match(/<span class="([^"]*)"><img [^>]*width="28" height="28"/)
     expect(avatar?.[1].split(' ')).toContain('shrink-0')
-    const name = header.match(/<span id="[^"]*" title="([^"]*)" class="([^"]*)">([^<]*)</)
+    const name = header.match(/<span id="[^"]*" data-tooltip="([^"]*)" data-tip-name="" class="([^"]*)">([^<]*)</)
     expect(name?.[1]).toBe(long)
     expect(name?.[3]).toBe(long)
     const classes = name?.[2].split(' ') ?? []
     for (const c of ['streamer', 'min-w-0', 'truncate']) expect(classes).toContain(c)
   })
 
-  test('below 360 px the contact shows only its avatar and shield, named by its title and label', () => {
+  test('below 360 px the contact shows only its avatar and shield, named by its tooltip and label', () => {
     Object.assign(initial, { me: me('bob'), streamer: false })
     for (const [over, kind, label] of [
       [{}, 'unverified', 'Not verified'],
@@ -640,7 +640,7 @@ describe('the P2P DM header', () => {
     ] as const) {
       const { long, header } = longChat(over)
       const button = contactButton(header)
-      expect(button).toContain(`title="${long}"`)
+      expect(button).toContain(`data-tooltip="${long}"`)
       const ids = button.match(/aria-labelledby="([^"]*)"/)?.[1].split(' ') ?? []
       expect(ids).toHaveLength(3)
       const element = (id: string) =>
@@ -665,11 +665,11 @@ describe('the P2P DM header', () => {
     }
   })
 
-  test('in streamer mode the contact button and name have no title with the name', () => {
+  test('in streamer mode the contact button and name keep the name out of tooltips', () => {
     Object.assign(initial, { me: me('bob'), streamer: true })
     const { long, header } = longChat()
-    expect(header).not.toContain(`title="${long}"`)
-    expect(contactButton(header)).toContain('title="Contact"')
+    expect(header).not.toContain(`data-tooltip="${long}"`)
+    expect(contactButton(header)).toContain('data-tooltip="Contact"')
   })
 })
 

@@ -34,16 +34,25 @@ const rich = new Map<string, Present>()
 function Card({ anchor, side, content, heading }: Target & Pick<TipProps, 'content' | 'heading'>) {
   const id = useId()
   const ref = useRef<HTMLDivElement>(null)
+  const named = anchor.hasAttribute('data-tip-name')
+  const describes = !anchor.hasAttribute('data-tip-overflow') &&
+    (!!heading || typeof content !== 'string' || content !== anchor.getAttribute('aria-label'))
   useLayoutEffect(() => {
-    const card = ref.current!
+    const card = ref.current
+    if (!card || !card.isConnected || !anchor.isConnected) return
     const doc = anchor.ownerDocument
     const win = doc.defaultView!
-    card.showPopover?.()
+    const viewport = win.visualViewport
+    if (typeof card.showPopover === 'function' && !card.matches(':popover-open')) card.showPopover()
     const place = () => {
+      const width = Math.min(viewport?.width ?? win.innerWidth, doc.documentElement.clientWidth)
+      const height = viewport?.height ?? win.innerHeight
+      card.style.setProperty('--app-tooltip-width', width + 'px')
+      card.style.setProperty('--app-tooltip-height', height + 'px')
       const pos = placeTooltip(
         anchor.getBoundingClientRect(),
-        card.getBoundingClientRect(),
-        { width: doc.documentElement.clientWidth, height: win.innerHeight },
+        { width: card.offsetWidth, height: card.offsetHeight },
+        { width, height, left: viewport?.offsetLeft, top: viewport?.offsetTop },
         side
       )
       card.style.left = pos.left + 'px'
@@ -56,16 +65,26 @@ function Card({ anchor, side, content, heading }: Target & Pick<TipProps, 'conte
     resize.observe(card)
     resize.observe(anchor)
     win.addEventListener('resize', place)
-    const ids = () => (anchor.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
-    anchor.setAttribute('aria-describedby', [...new Set([...ids(), id])].join(' '))
+    viewport?.addEventListener('resize', place)
     return () => {
       resize.disconnect()
       win.removeEventListener('resize', place)
-      const remaining = ids().filter(x => x !== id)
-      if (remaining.length) anchor.setAttribute('aria-describedby', remaining.join(' '))
-      else anchor.removeAttribute('aria-describedby')
+      viewport?.removeEventListener('resize', place)
     }
-  }, [anchor, side, id])
+  }, [anchor, side])
+  useLayoutEffect(() => {
+    if (!describes) return
+    const focus = anchor.ownerDocument.activeElement
+    const control = focus && (anchor.contains(focus) || (named && focus.contains(anchor) &&
+      focus.matches('button, a, [role="button"], [role="link"]'))) ? focus : anchor
+    const ids = () => (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
+    control.setAttribute('aria-describedby', [...new Set([...ids(), id])].join(' '))
+    return () => {
+      const remaining = ids().filter(x => x !== id)
+      if (remaining.length) control.setAttribute('aria-describedby', remaining.join(' '))
+      else control.removeAttribute('aria-describedby')
+    }
+  }, [anchor, describes, id, named])
   const doc = anchor.ownerDocument
   return createPortal(
     <div
@@ -74,10 +93,13 @@ function Card({ anchor, side, content, heading }: Target & Pick<TipProps, 'conte
       id={id}
       popover="manual"
       data-tooltip-card=""
+      data-no-copy=""
       className="app-tooltip"
     >
-      {heading && <strong>{heading}</strong>}
-      {content}
+      <div className={named ? 'app-tooltip-body streamer' : 'app-tooltip-body'} dir="auto">
+        {heading && <strong>{heading}</strong>}
+        {content}
+      </div>
     </div>,
     anchor.closest('dialog[open]') ?? doc.fullscreenElement ?? doc.body
   )
@@ -100,9 +122,9 @@ export function TooltipHost() {
         setPlain(null)
         previous = display
         display({ anchor, side })
-      } else {
-        setPlain({ anchor, side, content: anchor.dataset.tooltip ?? '' })
-      }
+      } else if (anchor.dataset.tooltip) {
+        setPlain({ anchor, side, content: anchor.dataset.tooltip })
+      } else setPlain(null)
     })
   }, [])
   return plain && <Card {...plain} />

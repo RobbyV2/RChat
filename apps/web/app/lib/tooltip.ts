@@ -3,7 +3,31 @@ import { time } from './platform/time'
 
 export type TipSide = 'top' | 'bottom' | 'left' | 'right'
 
-export function placeTooltip(anchor: Rect, size: Size, view: Size, preferred: TipSide) {
+interface View extends Size {
+  left?: number
+  top?: number
+}
+
+export function placeTooltip(anchor: Rect, size: Size, view: View, preferred: TipSide) {
+  const { left = 0, top = 0 } = view
+  const rect = {
+    left: anchor.left - left, right: anchor.right - left,
+    top: anchor.top - top, bottom: anchor.bottom - top,
+  }
+  const position = fitTooltip(rect, size, view, preferred)
+  const overlaps = position.left < rect.right && position.left + size.width > rect.left &&
+    position.top < rect.bottom && position.top + size.height > rect.top
+  if (overlaps) {
+    // A wide rail label often cannot fit on either horizontal side at high zoom.
+    const other = fitTooltip(rect, size, view, preferred === 'left' || preferred === 'right' ? 'top' : 'right')
+    if (other.left >= rect.right || other.left + size.width <= rect.left ||
+      other.top >= rect.bottom || other.top + size.height <= rect.top)
+      return { ...other, left: other.left + left, top: other.top + top }
+  }
+  return { ...position, left: position.left + left, top: position.top + top }
+}
+
+function fitTooltip(anchor: Rect, size: Size, view: Size, preferred: TipSide) {
   const across = preferred === 'left' || preferred === 'right'
   const bounds = across
     ? { top: anchor.left, bottom: anchor.right, left: anchor.top, right: anchor.bottom }
@@ -31,13 +55,21 @@ function clippedText(el: HTMLElement) {
   return el.querySelector<HTMLElement>('[data-tip-text]') ?? el
 }
 
-function eligible(el: HTMLElement) {
-  if (!el.isConnected || el.getClientRects().length === 0) return false
-  if (!el.hasAttribute('data-tip-overflow')) return true
-  const text = clippedText(el)
+function clipped(text: HTMLElement) {
   if (text.scrollWidth > text.clientWidth) return true
   // A single line can have a pixel of font descent below its box without being ellipsized.
   return getComputedStyle(text).whiteSpace !== 'nowrap' && text.scrollHeight > text.clientHeight + 1
+}
+
+function eligible(el: HTMLElement) {
+  if (!el.isConnected || !el.hasAttribute('data-tooltip') ||
+    el.closest('[hidden], [inert], [data-spoiler="hidden"]') ||
+    el.getClientRects().length === 0 || getComputedStyle(el).visibility !== 'visible') return false
+  if (!el.hasAttribute('data-tip-overflow')) return true
+  if (clipped(clippedText(el))) return true
+  // A fitted display name and its handle shrink independently, or wrap inside a one-line box.
+  return el.hasAttribute('data-tip-name') &&
+    [...el.querySelectorAll<HTMLElement>('.truncate, .overflow-hidden')].some(clipped)
 }
 
 // One set of listeners covers all controls in this document, including disabled buttons and
@@ -51,7 +83,7 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
   let focused = false
   let pointerFocus = false
   let hoverDismissed = false
-  let dismissedAnchor: HTMLElement | null = null
+  let dismissedAnchor: WeakSet<HTMLElement> | null = null
   let warmUntil = -Infinity
   let cancelWait: (() => void) | undefined
   let cancelLeave: (() => void) | undefined
@@ -81,6 +113,7 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
       close()
       current = anchor
     } else if (shown || (!keyboard && cancelWait)) {
+      focused ||= keyboard
       return
     }
     focused = keyboard
@@ -94,14 +127,31 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
       })
       resize.observe(anchor)
       if (anchor.hasAttribute('data-tip-overflow')) resize.observe(clippedText(anchor))
-      change = new MutationObserver(() => {
-        if (eligible(anchor) && anchor.hasAttribute('data-tooltip')) present(anchor)
-        else close()
+      change = new MutationObserver(records => {
+        if (!eligible(anchor)) return close()
+        if (records.some(record => record.target === anchor &&
+          (record.attributeName?.startsWith('data-tip') || record.attributeName === 'data-tooltip' ||
+            record.attributeName === 'aria-label')))
+          present(anchor)
       })
       change.observe(anchor, {
         attributes: true,
-        attributeFilter: ['data-tooltip', 'data-tip-side', 'data-tip-overflow', 'data-tip-id'],
+        attributeFilter: [
+          'data-tooltip', 'data-tip-side', 'data-tip-overflow', 'data-tip-id', 'data-tip-name',
+          'aria-label', 'hidden', 'inert', 'class',
+        ],
+        childList: true,
+        characterData: true,
+        subtree: true,
       })
+      // Inline anchors don't reliably resize on removal. Watch only the direct path
+      // to the document while one card is open, never the entire message subtree.
+      for (let parent = anchor.parentElement; parent; parent = parent.parentElement)
+        change.observe(parent, {
+          childList: true,
+          attributes: true,
+          attributeFilter: ['hidden', 'inert', 'data-spoiler'],
+        })
     }
     cancelWait?.()
     if (keyboard || clock.elapsed() < warmUntil) show()
@@ -111,6 +161,13 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
   const element = (target: EventTarget | null) => (target instanceof Element ? target : null)
   const trigger = (target: EventTarget | null) =>
     element(target)?.closest<HTMLElement>('[data-tooltip]')
+  function keyboardTrigger(target: Element) {
+    const own = trigger(target)
+    if (own || !target.matches('button, a, [role="button"], [role="link"]')) return own
+    // Don't make a truncated person's name a second Tab stop in a list row.
+    const names = target.querySelectorAll<HTMLElement>('[data-tip-name]')
+    return names.length === 1 ? names[0] : undefined
+  }
   function leave() {
     if (focused) return
     if (!shown) return close()
@@ -118,20 +175,23 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
     cancelLeave = clock.after(CROSS_GAP_MS, close)
   }
   function over(event: PointerEvent) {
-    if (event.pointerType === 'touch') return close()
+    if (event.pointerType === 'touch' || event.buttons) return close()
     if (hoverDismissed) return
     if (element(event.target)?.closest('[data-tooltip-card]')) {
       cancelLeave?.()
       return
     }
     const el = trigger(event.target)
-    if (el && el !== trigger(event.relatedTarget)) request(el, false)
-    else if (!el) leave()
+    if (!el) return leave()
+    if (el === trigger(event.relatedTarget)) return
+    // An uncut name inside a row should leave the row's own hint available.
+    const outer = el.hasAttribute('data-tip-name') && !eligible(el) && trigger(el.parentElement)
+    request(outer || el, false)
   }
   function move(event: PointerEvent) {
-    if (!hoverDismissed || event.pointerType === 'touch') return
+    if (!hoverDismissed || event.pointerType === 'touch' || event.buttons) return
     const el = trigger(event.target)
-    if (el && el === dismissedAnchor) return
+    if (el && dismissedAnchor?.has(el)) return
     hoverDismissed = false
     dismissedAnchor = null
     if (el) request(el, false)
@@ -140,17 +200,19 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
     if (!event.relatedTarget) leave()
   }
   function focus(event: FocusEvent) {
-    const el = trigger(event.target)
-    if (el && !pointerFocus && element(event.target)?.matches(':focus-visible')) request(el, true)
+    const target = element(event.target)
+    if (pointerFocus || !target?.matches(':focus-visible')) return
+    const el = keyboardTrigger(target)
+    if (el) request(el, true)
   }
   function blur(event: FocusEvent) {
-    if (current && current === trigger(event.target) && current !== trigger(event.relatedTarget))
+    if (current && (focused || current === trigger(event.target)) && current !== trigger(event.relatedTarget))
       close()
   }
   function dismiss() {
     // Removing a popover can send a new pointerover to the trigger beneath a stationary cursor.
     hoverDismissed = true
-    if (current) dismissedAnchor = current
+    if (current) dismissedAnchor = new WeakSet([current])
     close()
   }
   function down() {
@@ -159,7 +221,10 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
   }
   function key(event: KeyboardEvent) {
     pointerFocus = false
-    if (event.key === 'Escape') dismiss()
+    if (event.key === 'Escape' && !event.isComposing) dismiss()
+  }
+  function scroll(event: Event) {
+    if (!element(event.target)?.closest('[data-tooltip-card]')) dismiss()
   }
   const events = new AbortController()
   const options = { capture: true, passive: true, signal: events.signal }
@@ -170,8 +235,11 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
   doc.addEventListener('focusin', focus, options)
   doc.addEventListener('focusout', blur, options)
   doc.addEventListener('keydown', key, options)
-  doc.addEventListener('scroll', dismiss, options)
-  doc.addEventListener('wheel', dismiss, options)
+  doc.addEventListener('scroll', scroll, options)
+  doc.addEventListener('wheel', scroll, options)
+  doc.addEventListener('visibilitychange', dismiss, options)
+  doc.addEventListener('fullscreenchange', dismiss, options)
+  win.visualViewport?.addEventListener('scroll', dismiss, options)
   win.addEventListener('blur', dismiss, options)
   fine.addEventListener('change', close, options)
   return () => {

@@ -238,10 +238,10 @@ try {
         for (const bg of [false, true]) {
           await page.goto('https://shown.test/?dock=' + kind + (bg ? '&background' : ''))
           const voice = kind === 'voice'
-          await page
-            .getByTitle(voice ? 'Go to voice channel' : 'Go to call')
-            .first()
-            .click()
+          const go = page.locator(
+            voice ? '[data-tooltip="Go to voice channel"]' : '[data-tooltip="Go to call"]'
+          ).first()
+          await go.click()
           if (bg) {
             const dialog = page.getByRole('dialog', {
               name: voice ? 'Voice channel' : 'Call',
@@ -258,7 +258,6 @@ try {
             await dialog.locator('.stage').waitFor()
             await page.keyboard.press('Escape')
             await dialog.waitFor({ state: 'detached' })
-            const go = page.getByTitle(voice ? 'Go to voice channel' : 'Go to call').first()
             await go.click()
             await dialog.getByRole('button', { name: 'Close', exact: true }).click()
             await dialog.waitFor({ state: 'detached' })

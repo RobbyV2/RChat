@@ -1865,7 +1865,7 @@ body {
   z-index: var(--z-index-chrome);
   margin: 0;
   width: max-content;
-  max-width: min(17.5rem, calc(100vw - 1rem));
+  max-width: min(17.5rem, calc(var(--app-tooltip-width, 100vw) - 1rem));
   overflow: visible;
   padding: var(--space-xs) var(--space-md);
   border: 1px solid color-mix(in srgb, var(--app-tooltip-ink) 15%, transparent);
@@ -1880,8 +1880,24 @@ body {
   text-align: center;
 }
 
+.app-tooltip-body {
+  max-height: calc(var(--app-tooltip-height, 100dvh) - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .app-tooltip strong {
   display: block;
+  font-weight: 600;
+}
+
+@media (forced-colors: active) {
+  .app-tooltip {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
 }
 
 .app-tooltip::after {

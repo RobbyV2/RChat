@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
-import type { LayoutPlace, Look } from '../lib/controls'
+import { tooltipText, type LayoutPlace, type Look } from '../lib/controls'
 import {
   masksName,
   nameLabel,
@@ -135,8 +135,8 @@ type NameProps<S extends string, L extends string> = Omit<
   // For a row the name fills: the display name is cut short first, then the username. `line`:
   // for a box as wide as its content, both stay on one line and shorten, the username sooner.
   fit?: Fit
-  // The whole name as the element's tooltip (always with `fit`), or the text given. None in
-  // streamer mode.
+  // Show a clipped name in full with `fit`. An explicit tooltip also appears when it fits.
+  // Streamer mode suppresses both.
   titled?: boolean | NameLabel
   // The name opens something (a profile): it looks pressable.
   link?: boolean
@@ -155,7 +155,7 @@ function Drawn<const S extends string, const L extends string>({
   of,
   withUsername = false,
   fit = false,
-  titled = fit !== false,
+  titled,
   link = false,
   as = 'span',
   place,
@@ -167,18 +167,21 @@ function Drawn<const S extends string, const L extends string>({
 }: NameProps<S, L>) {
   const revealed = useRevealed(revealKeyOf(of))
   const view = useNameView(of, revealed)
+  // The string passes through the same viewer-specific filter as the visible name.
+  // A fitted label needs a card only when the name or its handle was cut short.
+  const tip =
+    view.streamer || !(titled ?? fit)
+      ? undefined
+      : typeof titled === 'string'
+        ? titled
+        : nameTitle(of, view, withUsername)
   return createElement(
     as,
     {
       id: rest.id,
-      title:
-        typeof titled === 'string'
-          ? view.streamer
-            ? undefined
-            : titled
-          : titled
-            ? nameTitle(of, view, withUsername)
-            : undefined,
+      ...tooltipText(tip),
+      'data-tip-name': tip ? '' : undefined,
+      'data-tip-overflow': tip && fit && titled === undefined ? '' : undefined,
       ...rest,
       style: color === undefined ? undefined : { color },
       className: ['streamer', place, look, link ? nameTriggerCls : ''].filter(Boolean).join(' '),

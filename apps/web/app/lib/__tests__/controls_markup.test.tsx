@@ -7,6 +7,7 @@ import {
   Badge,
   Button,
   ButtonLink,
+  CardButton,
   CallButton,
   CheckRow,
   Chip,
@@ -32,6 +33,7 @@ import {
 } from '../../components/controls'
 import { Chips, CloseButton, PanelHeader, sectionCls } from '../../components/ui'
 import { Choice } from '../../components/settings_fields'
+import { Tooltip } from '../../components/tooltip'
 import {
   buttonLook,
   chipLook,
@@ -42,6 +44,29 @@ import {
 } from '../controls'
 
 const attr = (html: string, name: string) => new RegExp(`${name}="([^"]*)"`).exec(html)?.[1]
+
+test('row hints use the shared tooltip and a wrapping tooltip takes precedence', () => {
+  for (const row of [
+    <ListRow key="list" title="Details" label="Read" />,
+    <SideRow key="side" title="Details">Read</SideRow>,
+    <LinkButton key="link" title="Details">Read</LinkButton>,
+    <CardButton key="card" title="Details">Read</CardButton>,
+    <Chip key="chip" as="button" title="Details">Read</Chip>,
+    <SwitchRow key="switch" title="Details" checked label="Read" />,
+    <CheckRow key="check" title="Details" checked label="Read" onChange={() => {}} />,
+  ]) {
+    const html = renderToStaticMarkup(row)
+    expect(attr(html, 'data-tooltip')).toBe('Details')
+    expect(html).not.toContain(' title=')
+  }
+  const wrapped = renderToStaticMarkup(
+    <Tooltip content="Topic">
+      <SideRow title="Details">Read</SideRow>
+    </Tooltip>
+  )
+  expect(attr(wrapped, 'data-tooltip')).toBe('Topic')
+  expect(wrapped).not.toContain('Details')
+})
 
 describe('Button', () => {
   test('is a plain button unless asked to submit', () => {

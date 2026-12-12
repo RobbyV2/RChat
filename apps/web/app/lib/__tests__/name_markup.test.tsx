@@ -76,14 +76,18 @@ describe('variants', () => {
     expect(pair.split('streamer').length).toBe(2)
   })
 
-  test('fitted to a row, with the whole name in its title', () => {
+  test('fitted names use overflow tooltips, suppressed entirely in streamer mode', () => {
     const fit = html(<Name of={ally} withUsername fit />)
-    expect(fit.startsWith('<span title="Ally (alice)" class="streamer">')).toBe(true)
+    expect(fit).toContain('data-tooltip="Ally (alice)"')
+    expect(fit).toContain('data-tip-overflow=""')
+    expect(fit).not.toContain(' title=')
     expect(fit).toContain(
       '<span dir="auto" class="max-w-max min-w-0 shrink grow basis-16 truncate">'
     )
     Object.assign(initial, { streamer: true })
-    expect(html(<Name of={ally} withUsername fit />).includes('title=')).toBe(false)
+    const hidden = html(<Name of={ally} withUsername fit />)
+    expect(hidden).not.toContain('title=')
+    expect(hidden).not.toContain('data-tooltip=')
   })
 })
 
@@ -93,7 +97,8 @@ describe('the viewer filter', () => {
     const rude = personName(shown('darn', { display_name: 'oh darn' }))
     const drawn = html(<Name of={rude} withUsername titled />)
     expect(words(drawn)).toBe(2)
-    expect(drawn).toContain('title="oh **** (****)"')
+    expect(drawn).toContain('data-tooltip="oh **** (****)"')
+    expect(drawn).not.toContain('data-tip-overflow')
     const mine = personName(shown('alice', { display_name: 'darn alice' }))
     expect(words(html(<Name of={mine} withUsername />))).toBe(0)
     expect(words(html(<Name of={p2pName('darn', true)} />))).toBe(0)
@@ -129,7 +134,7 @@ describe('the viewer filter', () => {
     expect(words(html(<Name of={serverName({ name: 'pit', display_name: 'darn pit' })} />))).toBe(1)
   })
 
-  test('a reveal of the pair shows the title unmasked', async () => {
+  test('a reveal of the pair shows the tooltip unmasked', async () => {
     await masking()
     const rude = personName(shown('darn', { display_name: 'oh darn' }))
     const open = html(
@@ -137,7 +142,7 @@ describe('the viewer filter', () => {
         <Name of={rude} withUsername fit />
       </MaskedWords>
     )
-    expect(open).toContain('title="oh darn (darn)"')
+    expect(open).toContain('data-tooltip="oh darn (darn)"')
     expect(words(open)).toBe(0)
   })
 })
