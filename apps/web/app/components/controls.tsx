@@ -138,6 +138,8 @@ function ButtonContent({
 }
 
 // A labelled button. `busy` replaces its icon or overlays its label, keeping its width and name.
+// A repeatable action like "Show more" can keep keyboard focus during the request. Submit
+// and reset buttons always use native disabled behavior while busy.
 // `title` is for a longer description than the label, and `label` names it
 // when its words are not always shown. `align="start"` starts a wide one's label at its edge;
 // `raised` lifts one that floats over the page.
@@ -165,7 +167,7 @@ export function Button<
     variant?: ButtonVariant
     size?: ButtonSize
     icon?: LucideIcon
-    busy?: boolean
+    busy?: boolean | 'keep-focus'
     align?: 'center' | 'start'
     raised?: boolean
     title?: Said<T>
@@ -173,6 +175,7 @@ export function Button<
     ref?: Ref<HTMLButtonElement>
     children: ReactNode
   }) {
+  const keeping = busy === 'keep-focus' && type === 'button' && !disabled
   return (
     <button
       type={type}
@@ -180,8 +183,13 @@ export function Button<
       ref={ref}
       title={title}
       aria-label={label}
-      disabled={disabled || busy}
-      aria-busy={busy || undefined}
+      disabled={disabled || (!!busy && !keeping)}
+      aria-busy={!!busy || undefined}
+      aria-disabled={keeping || rest['aria-disabled']}
+      onClick={keeping ? event => {
+        event.preventDefault()
+        event.stopPropagation()
+      } : rest.onClick}
       {...look('press')}
       className={placed(
         'inline-flex',
@@ -189,7 +197,7 @@ export function Button<
         place
       )}
     >
-      <ButtonContent busy={busy} icon={Icon} size={size}>
+      <ButtonContent busy={!!busy} icon={Icon} size={size}>
         {children}
       </ButtonContent>
     </button>

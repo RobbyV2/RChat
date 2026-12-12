@@ -114,6 +114,14 @@ describe('Button', () => {
     expect(html).not.toContain('animate-spin')
     expect(html).not.toContain('disabled=""')
   })
+
+  test('preserving focus never enables native submission or reset while busy', () => {
+    for (const type of ['submit', 'reset'] as const) {
+      const html = renderToStaticMarkup(<Button type={type} busy="keep-focus">Save</Button>)
+      expect(html).toContain(' disabled=""')
+      expect(html).toContain('aria-busy="true"')
+    }
+  })
 })
 
 describe('IconButton', () => {

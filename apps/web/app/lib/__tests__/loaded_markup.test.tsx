@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Loaded, Refreshed } from '../../components/loaded'
+import { Loaded, More, Refreshed } from '../../components/loaded'
 import { ApiError } from '../api'
 import { ManualTime } from './helpers/test_clock'
 import { LOAD_DEADLINE_MS, fromStore, type Load, type LoadMaker } from '../load'
 import { setTime } from '../platform/time'
+import { pagesOf } from './helpers/loads'
 
 afterEach(() => setTime())
 
@@ -77,7 +78,7 @@ describe('a load on screen', () => {
         { empty: 'No pins yet.' }
       )
     ).toContain(
-      '<p data-load-empty="true" class="text-sm text-on-surface-variant">No pins yet.</p>'
+      '<p data-load-empty="true" role="status" class="text-sm wrap-anywhere text-on-surface-variant">No pins yet.</p>'
     )
   })
 
@@ -141,6 +142,17 @@ describe('a load on screen', () => {
 })
 
 describe('a load over what the screen already knows', () => {
+  test('a null result still replaces the known value', () => {
+    const time = clock()
+    const loaded = load<number | null>(time, make => make.ready(null))
+    const html = renderToStaticMarkup(
+      <Refreshed load={loaded} known={7}>
+        {value => <b>{String(value)}</b>}
+      </Refreshed>
+    )
+    expect(html).toBe('<b>null</b>')
+  })
+
   const over = (l: Load<number>) =>
     renderToStaticMarkup(
       <Refreshed load={l} known={1} what="the count">
@@ -183,5 +195,23 @@ describe('a load over what the screen already knows', () => {
     )
     time.advance(LOAD_DEADLINE_MS)
     expect(over(l)).toContain('Still loading the count.')
+  })
+})
+
+describe('the next page', () => {
+  test('a pending request keeps the reader on a named but inactive control', () => {
+    const pending = { ...pagesOf([1]), loadingMore: true }
+    const html = renderToStaticMarkup(<More pages={pending} label="Show more sessions" />)
+    expect(html).toContain('Show more sessions')
+    expect(html).toContain('aria-busy="true"')
+    expect(html).toContain('aria-disabled="true"')
+    expect(html).not.toContain(' disabled=""')
+    expect(renderToStaticMarkup(<More pages={pending} auto />)).toContain('role="status"')
+  })
+
+  test('auto falls back to a button after a page without progress', () => {
+    const pages = { ...pagesOf([1], () => {}), manual: true }
+    expect(renderToStaticMarkup(<More pages={pages} auto />)).toContain('Show more')
+    expect(renderToStaticMarkup(<More pages={pagesOf([1])} />)).toBe('')
   })
 })

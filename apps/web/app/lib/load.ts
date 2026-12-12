@@ -19,7 +19,7 @@ export const LOAD_DEADLINE_MS = 10_000
 
 type State<T> =
   | { status: 'loading'; overdueAt: number }
-  | { status: 'ready'; value: T; stale: Refusal | null }
+  | { status: 'ready'; value: T; stale: Refusal | null; retryAt?: number | null }
   | { status: 'empty' }
   | { status: 'failed'; refusal: Refusal; retryAt: number | null }
   | { status: 'waiting'; why: Waiting }
@@ -47,7 +47,7 @@ export class Load<T> {
   map<U>(to: (value: T) => U): Load<U> {
     const s = read(this)
     return s.status === 'ready'
-      ? new Load<U>(minted, { status: 'ready', value: to(s.value), stale: s.stale }, this.retry)
+      ? new Load<U>(minted, { ...s, value: to(s.value) }, this.retry)
       : new Load<U>(minted, s, this.retry)
   }
 }
@@ -97,6 +97,22 @@ export interface RequestOptions<T> {
   everyMs?: number
 }
 
+const retryDeadline = (time: Time, refusal: Refusal) =>
+  refusal.retryAfter === null
+    ? null
+    : Math.min(Number.MAX_SAFE_INTEGER, time.elapsed() + refusal.retryAfter * 1000)
+
+const MAX_TIMEOUT = 2 ** 31 - 1
+
+// A caller that fails before returning its promise still takes the normal refusal path.
+function request<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return work()
+  } catch (error) {
+    return Promise.reject(error)
+  }
+}
+
 // A value that one request fetches. The request starts when the load is first watched and is
 // stopped when nobody watches it; a value that arrived is kept. `retry` asks again, after the
 // wait a refusal asked for when it gave one.
@@ -108,6 +124,7 @@ export function fromRequest<T>(
   const listeners = new Set<() => void>()
   let abort: AbortController | null = null
   let wake: Cancel | null = null
+  let notBefore: number | null = null
   let poll: Cancel | null = null
   let turn = 0
   let running = false
@@ -134,8 +151,9 @@ export function fromRequest<T>(
   }
   const ask = (keep: boolean) => {
     const id = turn
+    notBefore = null
     const mine = (abort = new AbortController())
-    run(mine.signal).then(
+    request(() => run(mine.signal)).then(
       value => {
         if (id !== turn) return
         running = false
@@ -145,13 +163,11 @@ export function fromRequest<T>(
         if (id !== turn) return
         running = false
         const refusal = refusalOf(error)
+        const retryAt = retryDeadline(time, refusal)
+        notBefore = retryAt
         if (keep && held && !empty?.(held.value))
-          return set({ status: 'ready', value: held.value, stale: refusal })
-        set({
-          status: 'failed',
-          refusal,
-          retryAt: refusal.retryAfter === null ? null : time.elapsed() + refusal.retryAfter * 1000,
-        })
+          return set({ status: 'ready', value: held.value, stale: refusal, retryAt })
+        set({ status: 'failed', refusal, retryAt })
       }
     )
   }
@@ -161,29 +177,44 @@ export function fromRequest<T>(
     running = true
     if (quiet) current = new Load<T>(minted, loading(), retry)
     else set(loading())
+    if (id !== turn) return
     if (delayMs <= 0) return ask(false)
     wake = time.after(delayMs, () => {
       wake = null
       if (id === turn) ask(false)
     })
   }
-  function retry() {
-    const s = read(current)
-    const wait = s.status === 'failed' && s.retryAt !== null ? s.retryAt - time.elapsed() : 0
-    if (wait <= 0) return start()
-    wake?.()
-    wake = time.after(wait, () => start())
+  // Retrying, polling, returning to a tab and subscribing again share a single wake-up.
+  // A long server wait cannot overflow the browser's signed 32-bit timer.
+  function waiting() {
+    if (notBefore === null || notBefore <= time.elapsed()) return false
+    wake ??= time.after(Math.min(notBefore - time.elapsed(), MAX_TIMEOUT), () => {
+      wake = null
+      retry()
+    })
+    return true
   }
-  const refresh = () => {
+  function retry(): void {
+    if (!listeners.size || waiting()) return
+    const s = read(current)
+    if (s.status === 'ready' && s.stale) return refresh()
+    start()
+  }
+  const refresh = (): void => {
     const settled = current.status === 'ready' || current.status === 'empty'
     if (listeners.size === 0) {
       if (settled) current = new Load<T>(minted, loading(), retry)
       return
     }
+    if (waiting()) return
     if (!settled || !held) return start()
     halt()
+    const id = turn
     running = true
-    ask(true)
+    const s = read(current)
+    if (s.status === 'ready' && s.stale)
+      set({ status: 'ready', value: s.value, stale: null })
+    if (id === turn) ask(true)
   }
   let current = new Load<T>(minted, loading(), retry)
   return {
@@ -192,8 +223,11 @@ export function fromRequest<T>(
       listeners.add(changed)
       const settled = current.status === 'ready' || current.status === 'empty'
       if (listeners.size === 1) {
-        if (!running && !settled) start(true)
-        if (everyMs !== undefined) poll = time.every(everyMs, refresh)
+        if (!running && !settled && !waiting()) start(true)
+        if (everyMs !== undefined && everyMs > 0)
+          poll = time.every(everyMs, () => {
+            if (!running) refresh()
+          })
       }
       return () => {
         listeners.delete(changed)
@@ -225,6 +259,9 @@ export interface Pages<T> {
   loadingMore: boolean
   // Why the next page did not come; `more` asks for it again.
   refusal: Refusal | null
+  retryAt?: number | null
+  // An empty or duplicate page should not cause a visible sentinel to fetch forever.
+  manual?: boolean
 }
 
 export interface PagesOptions {
@@ -249,24 +286,58 @@ export function fromPages<T>(
   keyOf: (item: T) => Key,
   { showEmpty = true, ...options }: PagesOptions = {}
 ): PagesSource<T> {
-  let stop: AbortController | null = null
-  const view = (
+  let readers = 0
+  let replacing: AbortSignal | null = null
+  let pending: { controller: AbortController; cursor: string } | null = null
+
+  // Each callback belongs to exactly one page. A repeated click or a late intersection
+  // from the previous page cannot start a second request or append to a new search.
+  function view(
     items: T[],
     next: string | null,
-    loadingMore: boolean,
-    refusal: Refusal | null
-  ): Pages<T> => ({
-    items,
-    more: next === null || loadingMore ? null : () => more(next),
-    loadingMore,
-    refusal,
-  })
+    { loadingMore = false, refusal = null, manual = false }: {
+      loadingMore?: boolean
+      refusal?: Refusal | null
+      manual?: boolean
+    } = {}
+  ): Pages<T> {
+    const retryAt = refusal && retryDeadline(time, refusal)
+    const more = () => {
+      if (next === null || !readers || pending || (replacing && !replacing.aborted)) return
+      const current = read(first.get())
+      if (current.status !== 'ready' || current.value.more !== more) return
+      if (retryAt !== null && retryAt > time.elapsed()) return
+      askMore(next)
+    }
+    return {
+      items,
+      more: next === null || loadingMore ? null : more,
+      loadingMore,
+      refusal,
+      retryAt,
+      manual,
+    }
+  }
+
+  const stopMore = () => {
+    if (!pending) return
+    const { controller, cursor } = pending
+    pending = null
+    controller.abort()
+    // A kept result can be watched again. Restore its cursor before anyone reuses it.
+    first.change(v => view(v.items, cursor))
+  }
   const first = fromRequest<Pages<T>>(
     time,
-    signal => {
-      stop?.abort()
-      stop = null
-      return run(null, signal).then(page => view(page.items, page.next, false, null))
+    async signal => {
+      replacing = signal
+      stopMore()
+      try {
+        const page = await run(null, signal)
+        return view(page.items, page.next, { manual: page.items.length === 0 })
+      } finally {
+        if (replacing === signal) replacing = null
+      }
     },
     {
       ...options,
@@ -274,23 +345,42 @@ export function fromPages<T>(
         showEmpty && pages.items.length === 0 && pages.more === null && !pages.loadingMore,
     }
   )
-  const more = (cursor: string) => {
-    const mine = (stop = new AbortController())
-    first.change(v => view(v.items, cursor, true, null))
-    run(cursor, mine.signal).then(
+  function askMore(cursor: string) {
+    const controller = new AbortController()
+    pending = { controller, cursor }
+    first.change(v => view(v.items, cursor, { loadingMore: true, manual: v.manual }))
+    if (controller.signal.aborted) return
+    request(() => run(cursor, controller.signal)).then(
       page => {
-        if (mine.signal.aborted) return
-        first.change(v => view(appendUnique(v.items, page.items, keyOf), page.next, false, null))
+        if (controller.signal.aborted) return
+        pending = null
+        first.change(v => {
+          const items = appendUnique(v.items, page.items, keyOf)
+          return view(items, page.next === cursor ? null : page.next, {
+            manual: items.length === v.items.length,
+          })
+        })
       },
       (error: unknown) => {
-        if (mine.signal.aborted) return
-        first.change(v => view(v.items, cursor, false, refusalOf(error)))
+        if (controller.signal.aborted) return
+        pending = null
+        first.change(v => view(v.items, cursor, { refusal: refusalOf(error) }))
       }
     )
   }
   return {
     get: first.get,
-    subscribe: first.subscribe,
+    subscribe: changed => {
+      readers++
+      let watching = true
+      const stop = first.subscribe(() => changed())
+      return () => {
+        if (!watching) return
+        watching = false
+        stop()
+        if (--readers === 0) stopMore()
+      }
+    },
     retry: first.retry,
     refresh: first.refresh,
     change: to => first.change(v => ({ ...v, items: to(v.items) })),
@@ -383,3 +473,20 @@ export const overdueIn = (overdueAt: number, elapsed: number): number =>
 // Seconds left before a refused load may be asked again.
 export const retryIn = (retryAt: number | null, elapsed: number): number =>
   retryAt === null ? 0 : Math.max(0, Math.ceil((retryAt - elapsed) / 1000))
+
+// Read the deadline on mount, then only when the displayed second changes or the
+// deadline passes. A suspended tab catches up in one step. An expired clock stays idle.
+export function watchLoadTime(time: Time, at: number, ticking: boolean, show: (now: number) => void) {
+  let cancel: Cancel | undefined
+  const tick = () => {
+    const now = time.elapsed()
+    const left = at - now
+    if (left > 0) {
+      const next = ticking ? (left % 1000 || 1000) : left
+      cancel = time.after(Math.min(MAX_TIMEOUT, Math.ceil(next)), tick)
+    }
+    show(now)
+  }
+  tick()
+  return () => cancel?.()
+}

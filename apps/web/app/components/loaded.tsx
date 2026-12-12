@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { ChevronDown } from 'lucide-react'
 import {
   claimLoadReader,
   fromPages,
@@ -38,8 +39,7 @@ export function useRequest<T>(
   deps: readonly unknown[],
   options?: RequestOptions<T>
 ): Load<T> {
-  const source = useMemo(() => fromRequest(time(), run, options), deps)
-  return useLive(source)
+  return useSource(run, deps, options)[0]
 }
 
 // The same with its source, for a screen that asks again (`refresh`) or changes what it holds
@@ -96,8 +96,7 @@ export function useAccountRequest<T>(
   deps: readonly unknown[],
   options?: RequestOptions<T>
 ): Load<T> {
-  const [guarded, account, mark] = useAsked(name)
-  return useRequest(guarded, [account, mark, ...deps], options)
+  return useAccountSource(name, deps, options)[0]
 }
 
 export function useAccountSource<T>(
@@ -199,28 +198,103 @@ export function More<T>({
   label?: string
 }) {
   if (pages.refusal)
-    return <ErrorNotice refusal={pages.refusal} lead="Could not load more." retry={pages.more} />
-  if (pages.loadingMore)
     return (
-      <Button disabled place="self-start">
-        Loading
-      </Button>
+      <ErrorNotice
+        refusal={pages.refusal}
+        lead="Could not load more."
+        retry={pages.more}
+        retryAt={pages.retryAt}
+      />
     )
-  if (!pages.more) return null
-  return auto ? (
-    <Sentinel key={pages.items.length} onVisible={pages.more} />
-  ) : (
-    <Button onClick={pages.more} place="self-start">
+  if (!pages.more && !pages.loadingMore) return null
+  if (auto && !pages.manual) {
+    if (pages.loadingMore)
+      return <p role="status" className="text-sm text-on-surface-variant">Loading more…</p>
+    if (pages.more) return <Sentinel key={pages.items.length} onVisible={pages.more} />
+  }
+  return (
+    <Button
+      icon={ChevronDown}
+      busy={pages.loadingMore ? 'keep-focus' : false}
+      onClick={pages.more ?? undefined}
+      place="max-w-full self-start"
+    >
       {label}
     </Button>
   )
 }
 
-// Draws what a load holds: `children` with the value once it is here, and every other state
-// itself. While loading it shows `skeleton` (rows by default, nothing for null), and past the
-// deadline a line with a way to ask again. The skeleton appears after a moment, or at once with
-// `hold` false, for a thing whose room on screen is already taken. `empty` is the line for
-// nothing to show; `what` names the thing in the lines ("pins", "the member list").
+type LoadDisplay = {
+  what: string
+  empty: ReactNode
+  skeleton: ReactNode
+  hold: boolean
+}
+
+type Presented<T> =
+  | { ready: true; value: T; notice: ReactNode }
+  | { ready: false; notice: ReactNode }
+
+// Both a fresh screen and one that already knows the value get the same waiting,
+// failure and retry rules. Only a ready load supplies a replacement value.
+function presentLoad<T>(load: Load<T>, { what, empty, skeleton, hold }: LoadDisplay): Presented<T> {
+  const view = read(load)
+  const retry = load.retry
+  switch (view.status) {
+    case 'ready':
+      return {
+        ready: true,
+        value: view.value,
+        notice: view.stale && (
+          <ErrorNotice
+            refusal={view.stale}
+            lead={`Could not refresh ${what}.`}
+            retry={retry}
+            retryAt={view.retryAt}
+          />
+        ),
+      }
+    case 'loading':
+      return {
+        ready: false,
+        notice: (
+          <Loading
+            overdueAt={view.overdueAt}
+            retry={retry}
+            skeleton={skeleton}
+            hold={hold}
+            what={what}
+          />
+        ),
+      }
+    case 'empty':
+      return {
+        ready: false,
+        notice: typeof empty === 'string' ? (
+          <p data-load-empty role="status" className="text-sm wrap-anywhere text-on-surface-variant">
+            {empty}
+          </p>
+        ) : empty,
+      }
+    case 'failed':
+      return {
+        ready: false,
+        notice: (
+          <ErrorNotice
+            refusal={view.refusal}
+            lead={`Could not load ${what}.`}
+            retry={retry}
+            retryAt={view.retryAt}
+          />
+        ),
+      }
+    case 'waiting':
+      return { ready: false, notice: <ConnectionNotice why={view.why} retry={retry} /> }
+  }
+}
+
+// Show a delayed skeleton during a new load. A screen that has reserved its height
+// can set hold to false. A null skeleton draws nothing until the deadline.
 export function Loaded<T>({
   load,
   skeleton,
@@ -228,79 +302,21 @@ export function Loaded<T>({
   empty = 'Nothing here yet.',
   what = 'this',
   children,
-}: {
+}: Partial<LoadDisplay> & {
   load: Load<T>
-  skeleton?: ReactNode
-  hold?: boolean
-  empty?: ReactNode
-  what?: string
   children: (value: T) => ReactNode
 }) {
-  const view = read(load)
-  switch (view.status) {
-    case 'ready':
-      return (
-        <>
-          {view.stale && (
-            <ErrorNotice
-              refusal={view.stale}
-              lead={`Could not refresh ${what}.`}
-              retry={load.retry}
-            />
-          )}
-          {children(view.value)}
-        </>
-      )
-    case 'loading':
-      return (
-        <Loading
-          overdueAt={view.overdueAt}
-          retry={load.retry}
-          skeleton={skeleton}
-          hold={hold}
-          what={what}
-        />
-      )
-    case 'empty':
-      return typeof empty === 'string' ? (
-        <p data-load-empty className="text-sm text-on-surface-variant">
-          {empty}
-        </p>
-      ) : (
-        <>{empty}</>
-      )
-    case 'failed':
-      return (
-        <ErrorNotice
-          refusal={view.refusal}
-          lead={`Could not load ${what}.`}
-          retry={load.retry}
-          retryAt={view.retryAt}
-        />
-      )
-    case 'waiting':
-      return <ConnectionNotice why={view.why} retry={load.retry} />
-  }
+  const screen = presentLoad(load, { what, empty, skeleton, hold })
+  return (
+    <>
+      {screen.notice}
+      {screen.ready && children(screen.value)}
+    </>
+  )
 }
 
-function Overdue({
-  overdueAt,
-  retry,
-  what,
-}: {
-  overdueAt: number
-  retry: (() => void) | null
-  what: string
-}) {
-  const now = useElapsed(overdueAt)
-  if (overdueIn(overdueAt, now) > 0) return null
-  return <Notice line={`Still loading ${what}.`} icon="none" retry={retry} />
-}
-
-// For a screen that already knows something of the value (a kept copy, a row of a list): draws
-// `children` at once with `known`, then with the value. `notice` is the line for every other
-// state of the load (refused, waiting, overdue), which the screen places where the person looks;
-// it draws nothing while there is nothing to say.
+// Keep the known value on screen while loading and let the caller place the notice
+// beside it. A ready value may itself be null or undefined.
 export function Refreshed<T>({
   load,
   known,
@@ -312,46 +328,6 @@ export function Refreshed<T>({
   what?: string
   children: (value: T, notice: ReactNode) => ReactNode
 }) {
-  const view = read(load)
-  switch (view.status) {
-    case 'ready':
-      return (
-        <>
-          {children(
-            view.value,
-            view.stale && (
-              <ErrorNotice
-                refusal={view.stale}
-                lead={`Could not refresh ${what}.`}
-                retry={load.retry}
-              />
-            )
-          )}
-        </>
-      )
-    case 'loading':
-      return (
-        <>
-          {children(known, <Overdue overdueAt={view.overdueAt} retry={load.retry} what={what} />)}
-        </>
-      )
-    case 'empty':
-      return <>{children(known, null)}</>
-    case 'failed':
-      return (
-        <>
-          {children(
-            known,
-            <ErrorNotice
-              refusal={view.refusal}
-              lead={`Could not load ${what}.`}
-              retry={load.retry}
-              retryAt={view.retryAt}
-            />
-          )}
-        </>
-      )
-    case 'waiting':
-      return <>{children(known, <ConnectionNotice why={view.why} retry={load.retry} />)}</>
-  }
+  const screen = presentLoad(load, { what, empty: null, skeleton: null, hold: false })
+  return <>{children(screen.ready ? screen.value : known, screen.notice)}</>
 }

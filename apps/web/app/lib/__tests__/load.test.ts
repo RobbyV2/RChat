@@ -9,6 +9,7 @@ import {
   fromStore,
   overdueIn,
   retryIn,
+  watchLoadTime,
   type Load,
 } from '../load'
 
@@ -25,6 +26,22 @@ const gate = <T>() => {
 }
 
 describe('a request', () => {
+  test('a synchronous refusal takes the same path and can be retried', async () => {
+    const clock = new ManualTime()
+    let attempt = 0
+    const source = fromRequest(clock, () => {
+      if (!attempt++) throw new ApiError('Unavailable', 503)
+      return Promise.resolve(4)
+    })
+    const stop = source.subscribe(() => {})
+    await settle()
+    expect(source.get().status).toBe('failed')
+    source.retry()
+    await settle()
+    expect(source.get().status).toBe('ready')
+    stop()
+  })
+
   test('starts when first watched and holds the value it got', async () => {
     const clock = new ManualTime()
     let asked = 0
@@ -124,6 +141,56 @@ describe('a request', () => {
 })
 
 describe('a request that is asked again', () => {
+  test('a server wait covers polling, focus refresh and retry, keeping a stale value throughout', async () => {
+    const clock = new ManualTime()
+    let asked = 0
+    const next = gate<number>()
+    const source = fromRequest(clock, () => {
+      asked++
+      if (asked === 1) return Promise.resolve(7)
+      if (asked === 2) return Promise.reject(new ApiError('Busy', 503, undefined, 10))
+      return next.promise
+    }, { everyMs: 2000 })
+    const stop = source.subscribe(() => {})
+    await settle()
+    source.refresh()
+    await settle()
+    source.retry()
+    source.refresh()
+    clock.advance(9999)
+    expect(asked).toBe(2)
+    clock.advance(1)
+    expect(asked).toBe(3)
+    clock.advance(20_000)
+    expect(asked).toBe(3)
+    const kept: number[] = []
+    source.get().map(value => kept.push(value))
+    next.pass(8)
+    await settle()
+    source.get().map(value => kept.push(value))
+    expect(kept).toEqual([7, 8])
+    stop()
+  })
+
+  test('dropping and reacquiring a failed request does not skip the server wait', async () => {
+    const clock = new ManualTime()
+    let asked = 0
+    const source = fromRequest(clock, () => {
+      asked++
+      return Promise.reject(new ApiError('Busy', 503, undefined, 20))
+    })
+    const off = source.subscribe(() => {})
+    await settle()
+    source.retry()
+    off()
+    clock.advance(10_000)
+    const stop = source.subscribe(() => {})
+    expect(asked).toBe(1)
+    clock.advance(10_000)
+    expect(asked).toBe(2)
+    stop()
+  })
+
   test('waits before it asks, for a name that is being typed', async () => {
     const clock = new ManualTime()
     let asked = 0
@@ -237,9 +304,99 @@ describe('a list that comes in pages', () => {
       items: number[]
       more: (() => void) | null
       loadingMore: boolean
+      manual?: boolean
+      retryAt?: number | null
       refusal: { status: number | null } | null
     }
   }
+
+  test('only the visible cursor can load, and the last reader cancels its request', async () => {
+    const clock = new ManualTime()
+    const late = gate<{ items: number[]; next: null }>()
+    const calls: AbortSignal[] = []
+    const source = fromPages<number>(clock, (cursor, signal) => {
+      if (cursor === null) return Promise.resolve({ items: [1], next: 'next' })
+      calls.push(signal)
+      return calls.length === 1 ? late.promise : Promise.resolve({ items: [2], next: null })
+    }, n => n)
+    const stop = source.subscribe(() => {})
+    const other = source.subscribe(() => {})
+    await settle()
+    const first = pagesOf(source).more!
+    first()
+    first()
+    expect(calls).toHaveLength(1)
+    stop()
+    stop()
+    expect(calls[0].aborted).toBe(false)
+    other()
+    expect(calls[0].aborted).toBe(true)
+    expect(pagesOf(source).loadingMore).toBe(false)
+    const leave = source.subscribe(() => {})
+    first()
+    expect(calls).toHaveLength(1)
+    pagesOf(source).more?.()
+    late.pass({ items: [99], next: null })
+    await settle()
+    expect(pagesOf(source).items).toEqual([1, 2])
+    leave()
+  })
+
+  test('a refresh supersedes the next page even when that page ignores cancellation', async () => {
+    const clock = new ManualTime()
+    const next = gate<{ items: number[]; next: null }>()
+    let revision = 0
+    const source = fromPages<number>(clock, cursor => cursor === null
+      ? Promise.resolve({ items: [++revision], next: 'b' })
+      : next.promise, n => n)
+    const stop = source.subscribe(() => {})
+    await settle()
+    pagesOf(source).more?.()
+    source.refresh()
+    await settle()
+    next.pass({ items: [99], next: null })
+    await settle()
+    expect(pagesOf(source).items).toEqual([2])
+    expect(pagesOf(source).loadingMore).toBe(false)
+    stop()
+  })
+
+  test('an unchanged page waits for the reader, and a repeated cursor ends the list', async () => {
+    const clock = new ManualTime()
+    const source = fromPages<number>(clock, cursor =>
+      Promise.resolve({ items: [1], next: cursor === null ? 'a' : 'b' }), n => n)
+    const stop = source.subscribe(() => {})
+    await settle()
+    pagesOf(source).more?.()
+    await settle()
+    expect(pagesOf(source).manual).toBe(true)
+    pagesOf(source).more?.()
+    await settle()
+    expect(pagesOf(source).more).toBeNull()
+    stop()
+  })
+
+  test('the next page also observes its retry deadline', async () => {
+    const clock = new ManualTime()
+    let calls = 0
+    const source = fromPages<number>(clock, cursor => {
+      if (cursor === null) return Promise.resolve({ items: [1], next: 'b' })
+      if (++calls === 1) throw new ApiError('Wait', 429, undefined, 3)
+      return Promise.resolve({ items: [2], next: null })
+    }, n => n)
+    const stop = source.subscribe(() => {})
+    await settle()
+    pagesOf(source).more?.()
+    await settle()
+    expect(pagesOf(source).retryAt).toBe(3000)
+    pagesOf(source).more?.()
+    expect(calls).toBe(1)
+    clock.advance(3000)
+    pagesOf(source).more?.()
+    await settle()
+    expect(pagesOf(source).items).toEqual([1, 2])
+    stop()
+  })
 
   test('later pages join the rows, without repeats', async () => {
     const clock = new ManualTime()
@@ -400,6 +557,19 @@ describe('deadlines', () => {
     expect(overdueIn(LOAD_DEADLINE_MS, 0)).toBe(LOAD_DEADLINE_MS)
     expect(overdueIn(LOAD_DEADLINE_MS, LOAD_DEADLINE_MS)).toBe(0)
     expect(overdueIn(LOAD_DEADLINE_MS, LOAD_DEADLINE_MS + 5)).toBe(0)
+  })
+
+  test('a fractional wait ticks only on displayed boundaries, then stops', () => {
+    const clock = new ManualTime()
+    const updates: number[] = []
+    const stop = watchLoadTime(clock, 2350, true, now => updates.push(now))
+    clock.advance(5000)
+    expect(updates).toEqual([0, 350, 1350, 2350])
+    stop()
+    const other = watchLoadTime(clock, 6000, false, now => updates.push(now))
+    other()
+    clock.advance(10_000)
+    expect(updates).toEqual([0, 350, 1350, 2350, 5000])
   })
 
   test('the wait before a retry counts down in whole seconds', () => {

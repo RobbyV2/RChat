@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { CircleAlert, CloudOff, LogIn, RefreshCw } from 'lucide-react'
 import { fieldLine, refusalOf, refusalView, type Refusal } from '../lib/api_errors'
-import { retryIn, type Waiting } from '../lib/load'
+import { retryIn, watchLoadTime, type Waiting } from '../lib/load'
 import { time } from '../lib/platform/time'
 import { Button } from './controls'
 import { FirstLine, Row, Stack, Surface } from './layout'
@@ -12,18 +12,12 @@ import { FieldError } from './ui'
 // Milliseconds on the app's clock, read again when `at` passes, and each second until then when
 // `ticking`.
 export function useElapsed(at: number | null, ticking = false) {
-  const [now, setNow] = useState(() => time().elapsed())
+  const [sample, setSample] = useState(() => ({ at, now: time().elapsed() }))
   useEffect(() => {
     if (at === null) return
-    const clock = time()
-    const left = at - clock.elapsed()
-    if (left <= 0) {
-      setNow(clock.elapsed())
-      return
-    }
-    return clock.after(ticking ? Math.min(1000, left) : left, () => setNow(clock.elapsed()))
-  }, [at, ticking, now])
-  return now
+    return watchLoadTime(time(), at, ticking, now => setSample({ at, now }))
+  }, [at, ticking])
+  return sample.at === at ? sample.now : time().elapsed()
 }
 
 // A line in place of something that is not here, with a way to ask again. `wait` seconds count
@@ -46,11 +40,11 @@ export function Notice({
 }) {
   const now = useElapsed(retry ? retryAt : null, true)
   const wait = retryIn(retryAt, now)
+  const id = useId()
   const Icon = icon === 'connection' ? CloudOff : icon === 'sign_in' ? LogIn : CircleAlert
   return (
     <Surface
       data-notice={tone}
-      role={tone === 'error' ? 'alert' : 'status'}
       pad="md"
       gap="sm"
       tone="plain"
@@ -64,11 +58,25 @@ export function Notice({
             <Icon size={16} aria-hidden />
           </FirstLine>
         )}
-        <p className="min-w-0 break-words">{line}</p>
+        <p
+          id={id}
+          role={tone === 'error' ? 'alert' : 'status'}
+          aria-atomic="true"
+          className="min-w-0 wrap-anywhere"
+        >
+          {line}
+        </p>
       </Row>
       {children}
       {retry && (
-        <Button variant="text" icon={RefreshCw} disabled={wait > 0} onClick={retry}>
+        <Button
+          variant="text"
+          icon={RefreshCw}
+          disabled={wait > 0}
+          onClick={retry}
+          aria-describedby={id}
+          place="max-w-full"
+        >
           {wait > 0 ? `Try again in ${wait} s` : 'Try again'}
         </Button>
       )}
