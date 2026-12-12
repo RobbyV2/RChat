@@ -52,6 +52,43 @@ export class CallGuard {
   private pending: { account: AccountSession; cancel(): void } | null = null
 
   current = (): CallClaim | null => this.active
+
+  // Only the claim's own outgoing screen counts. The call can belong to a
+  // different session from the one whose page is on screen.
+  sharingScreen = () => {
+    const call = this.active
+    return call !== null && (claimApp(call)?.callRtc ?? call.account.rtc).sharing
+  }
+
+  watchSharing = (changed: () => void) => {
+    let sharing = this.sharingScreen()
+    let owner: AccountSession | undefined
+    let unwatch: (() => void) | undefined
+    const notify = () => {
+      const next = this.sharingScreen()
+      if (sharing === next) return
+      sharing = next
+      changed()
+    }
+    const follow = () => {
+      const account = this.active?.account
+      if (account !== owner) {
+        unwatch?.()
+        owner = account
+        unwatch = owner?.store.subscribe((now, before) => {
+          if (now.rtcTick !== before.rtcTick) notify()
+        })
+      }
+      notify()
+    }
+    const off = this.subscribe(follow)
+    follow()
+    return () => {
+      off()
+      unwatch?.()
+    }
+  }
+
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
     return () => void this.listeners.delete(listener)

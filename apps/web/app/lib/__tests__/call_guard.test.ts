@@ -6,7 +6,8 @@ import { CallBanner, VoiceDock } from '../../components/voice_grid'
 import { expect, test } from 'bun:test'
 
 import { client } from '../client/client'
-import type { CallSource } from '../client/calls'
+import { CallGuard, type CallSource } from '../client/calls'
+import { createPeerFixture } from './peer_fixture'
 import type { AccountSession } from '../client/session'
 import { until, user, textChannel, serverDetail } from './fixtures'
 import { testAccount } from './test_account'
@@ -16,6 +17,41 @@ function accept(account: AccountSession) {
   account.store.getState().closeConfirm()
   confirm.action('')
 }
+
+test('screen sharing follows the owner across hosted and peer calls without watching remote video', async () => {
+  const calls = new CallGuard()
+  const account = testAccount('ann')
+  const other = testAccount('bob')
+  const identity = createPeerFixture(other, 'bob')
+  let hosted = false
+  let peer = false
+  Object.defineProperty(account.rtc, 'sharing', { get: () => hosted, configurable: true })
+  Object.defineProperty(identity.callRtc, 'sharing', { get: () => peer, configurable: true })
+  const tick = (acct: AccountSession) => acct.store.setState(s => ({ rtcTick: s.rtcTick + 1 }))
+  const observed: boolean[] = []
+  const off = calls.watchSharing(() => observed.push(calls.sharingScreen()))
+  const voice = await calls.request(callSource(account, 'voice'), () => {})
+  hosted = true
+  tick(other)
+  expect(observed).toEqual([])
+  tick(account)
+  tick(account)
+  expect(observed).toEqual([true])
+  voice?.release()
+  const dm = await calls.request(callSource(other, 'p2p-call'), () => {})
+  peer = true
+  tick(account)
+  expect(observed).toEqual([true, false])
+  tick(other)
+  peer = false
+  tick(other)
+  expect(observed).toEqual([true, false, true, false])
+  off()
+  peer = true
+  tick(other)
+  dm?.release()
+  expect(observed).toHaveLength(4)
+})
 
 test('a replacement leaves only the prior account and identity across all call kinds', async () => {
   const alice = testAccount('alice')
