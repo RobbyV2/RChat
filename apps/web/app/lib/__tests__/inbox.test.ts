@@ -1,6 +1,6 @@
 import { createPeerFixture } from './peer_fixture'
 import { testAccount } from './test_account'
-import { serverDetail } from './fixtures'
+import { serverDetail, summary, textChannel } from './fixtures'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { allPings, useStore } from '../store'
 import {
@@ -24,7 +24,7 @@ import { instanceInbox, itemNotifies, untilFor } from '../inbox_source'
 import { inboxParams } from '../api'
 import { seenGroupMessages } from '../group_pings'
 import { EMPTY_NOTIFY, setLevel, setSuppress } from '../notify'
-import type { InboxItem, WsEvent } from '../types'
+import { ChannelPermBit, type InboxItem, type WsEvent } from '../types'
 import { me, user } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
@@ -329,6 +329,35 @@ describe('the instance source', () => {
   const realFetch = globalThis.fetch
   afterEach(() => {
     globalThis.fetch = realFetch
+  })
+
+  test('fresh post-join mentions still show without history, but a permission loss invalidates old rows', async () => {
+    const account = testAccount('reader')
+    const { instanceInbox: adapter } = account.inbox
+    const rights = (bits: bigint) => account.store.setState({
+      servers: { s: serverDetail('s', { channels: [{ ...textChannel(1), my_perms: bits }] }) },
+    })
+    account.store.setState({
+      me: me('reader', { servers: [summary('s')] }), discoverChannels: async () => {},
+    })
+    rights(ChannelPermBit.ViewChannels | ChannelPermBit.ReadHistory)
+    globalThis.fetch = (async () => new Response(writeJson({
+      items: [item('ping', 1, 1)], next: null, until: { pings: 1, groups: 0, friends: 0 },
+    }))) as unknown as typeof fetch
+    const view = { unread: true, kind: null, place: null }
+    const [old] = (await adapter.load(view, null)).entries
+    expect(adapter.canList!(old)).toBe(true)
+    let revoked = 0
+    const stop = adapter.subscribeAccess!(() => { revoked++ })
+    rights(ChannelPermBit.ViewChannels)
+    expect(revoked).toBe(1)
+    expect(adapter.canList!(old)).toBe(false)
+    await expect(adapter.markAll(view, [old])).rejects.toThrow()
+    const [fresh] = (await adapter.load(view, null)).entries
+    expect(adapter.canList!(fresh)).toBe(true)
+    rights(0n)
+    expect(adapter.canList!(fresh)).toBe(false)
+    stop()
   })
 
   test('a newer Home or automation read cannot advance the full panel’s mark boundary', async () => {

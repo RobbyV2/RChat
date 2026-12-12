@@ -240,10 +240,14 @@ export const inboxLoads = (
     start: () => {
       running = true
       markedUntil = 0
-      const offs = adapters.map(a => a.subscribeRows?.((reload = true) => {
+      const offs = adapters.map(a => a.subscribeRows?.((mode = 'refresh') => {
         if (!live()) return
-        put(sources)
-        if (reload) refresh(a.id)
+        if (mode === 'invalidate') {
+          requests.delete(a.id)
+          again.delete(a.id)
+          change(a.id, () => ({ ...freshSource(), loading: true }))
+        } else put(sources)
+        if (mode !== 'project') refresh(a.id)
       }))
       reload()
       return () => {

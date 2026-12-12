@@ -207,7 +207,7 @@ describe('the inbox list', () => {
     const one = entry('a', 1, 10)
     let visible = true
     let requests = 0
-    let change!: (reload?: boolean) => void
+    let change!: (mode?: 'project' | 'refresh' | 'invalidate') => void
     let stopped = false
     const a = source('a', async () => {
       requests++
@@ -223,12 +223,12 @@ describe('the inbox list', () => {
     await settle()
     expect(loads.entries.get()).toEqual([one])
     visible = false
-    change(false)
+    change('project')
     expect(loads.entries.get()).toEqual([])
     loads.read(one)
     expect(a.marked).toEqual([])
     visible = true
-    change(false)
+    change('project')
     expect(loads.entries.get()).toEqual([one])
     expect(requests).toBe(1)
     stop()

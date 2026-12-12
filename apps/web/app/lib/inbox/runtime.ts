@@ -188,9 +188,7 @@ export function createMailbox(account: AccountSession) {
     if (!enabled) return
     if (s.streamer !== prev.streamer || s.settings.p2p !== prev.settings.p2p ||
         s.blocked !== prev.blocked || s.dmTimers !== prev.dmTimers ||
-        s.notifyPrefs !== prev.notifyPrefs ||
-        (s.me?.servers !== prev.me?.servers &&
-          prev.me?.servers.some(v => !s.me?.servers.some(next => next.name === v.name)))) reset()
+        s.notifyPrefs !== prev.notifyPrefs) reset()
   })
   const offAdapters = inbox.subscribeAdapters(() => {
     reset()

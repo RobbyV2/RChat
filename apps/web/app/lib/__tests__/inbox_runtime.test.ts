@@ -5,6 +5,7 @@ import { textPost } from '../place/text_post'
 import { me, msg, serverDetail, summary, textChannel, user } from './fixtures'
 import { testClock } from './helpers/test_clock'
 import { createPeerFixture } from './peer_fixture'
+import { registerInboxAction } from '../plugins/inbox'
 import { testAccount } from './test_account'
 import type { AccountSession } from '../client/session'
 import type { DmSummary } from '../types'
@@ -68,6 +69,40 @@ describe('Account inbox automation', () => {
     expect(sent).toEqual([])
     await queue.approve(queue.get().pending[0].id, { repeat: false })
     expect(sent).toEqual([[{ kind: 'channel', server: 'team', channelId: 7 }, null, 'I will review this.', null]])
+  })
+
+  test('an approved plugin receives only the match, and a replacement cannot inherit a review', async () => {
+    const { account, mailbox, queue, clock } = hosted()
+    const calls: string[] = []
+    const install = () => registerInboxAction(account, {
+      plugin: 'calendar', action: 'remind', label: 'Remind me', allowed: () => true,
+      notify: async event => { calls.push(event) },
+    })
+    const remove = install()
+    armed(account, 'plugin calendar.remind')
+    mailbox.hosted('ping', 1)
+    await clock.pass(1000)
+    expect(calls).toEqual([])
+    expect(queue.get().pending).toHaveLength(1)
+    remove()
+    const stop = install()
+    await queue.approve(1, { repeat: false })
+    expect(calls).toEqual([])
+    expect(queue.get().recent[0].result).toBe('skipped')
+    stop()
+  })
+
+  test('losing send permission cancels an open review without waiting for the panel', async () => {
+    const { account, clock, queue, mailbox, sent } = hosted()
+    mailbox.hosted('ping', 1)
+    await clock.pass(1000)
+    expect(queue.get().pending).toHaveLength(1)
+    account.store.setState({
+      servers: { team: serverDetail('team', { channels: [{ ...textChannel(7), my_perms: 0n }] }) },
+    })
+    expect(queue.get().pending).toEqual([])
+    await queue.approve(1, { repeat: true })
+    expect(sent).toEqual([])
   })
 
   test('a read row or missing original cannot trigger a delivery', async () => {

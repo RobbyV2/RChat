@@ -98,8 +98,8 @@ export interface InboxAdapter {
   subscribe?: (onChange: () => void) => () => void
   // A loss of access invalidates even a closed panel's queued permissions.
   subscribeAccess?: (onChange: () => void) => () => void
-  // Re-evaluate visibility immediately. Pass false when only the local access state changed.
-  subscribeRows?: (onChange: (reload?: boolean) => void) => () => void
+  // Project local changes immediately. Invalidate also drops cursors and older cached pages.
+  subscribeRows?: (onChange: (mode?: 'project' | 'refresh' | 'invalidate') => void) => () => void
 }
 
 // Paging state of one source.
