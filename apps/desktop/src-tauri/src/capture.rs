@@ -1,7 +1,7 @@
 use crate::{Prompt, Shell, lock};
+use rchat_desktop_core::capture::{self, Choices, Programs, Selection};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use rchat_desktop_core::capture::{self, Choices, Programs, Selection};
 use tauri::{AppHandle, Manager, State};
 
 const FAILED: &str = "Could not check running programs";
@@ -28,7 +28,12 @@ impl Sample {
 #[tauri::command]
 pub async fn capture_running(shell: State<'_, Shell>) -> Result<bool, &'static str> {
     // Acquire before dispatching work. Concurrent callers cannot queue another scan.
-    let mut sample = shell.detection.poll.clone().try_lock_owned().map_err(|_| FAILED)?;
+    let mut sample = shell
+        .detection
+        .poll
+        .clone()
+        .try_lock_owned()
+        .map_err(|_| FAILED)?;
     if let Some(result) = sample.recent(Instant::now()) {
         return result;
     }
@@ -37,7 +42,9 @@ pub async fn capture_running(shell: State<'_, Shell>) -> Result<bool, &'static s
         let result = capture::running(&programs);
         sample.0 = Some((Instant::now(), result));
         result.ok_or(FAILED)
-    }).await.map_err(|_| FAILED)?
+    })
+    .await
+    .map_err(|_| FAILED)?
 }
 
 #[tauri::command]
@@ -92,7 +99,11 @@ pub async fn running_programs(app: AppHandle) -> Result<Option<Choices>, &'stati
     let prompt = Prompt::page(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
-        let _picker = shell.detection.picker.try_lock().map_err(|_| "Picker already open")?;
+        let _picker = shell
+            .detection
+            .picker
+            .try_lock()
+            .map_err(|_| "Picker already open")?;
         if !prompt.ask(
             &app,
             "Show the names of your running programs? Anyone watching your screen can see them.",

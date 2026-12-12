@@ -32,16 +32,24 @@ describe('program selection', () => {
     expect(addPrograms(initial, initial.selected, [' recorder.exe '])).toHaveProperty('error')
     const chosen = addPrograms(initial, [], [' Xsplit.EXE '])
     if ('error' in chosen) throw new Error(chosen.error)
-    expect(chosen.selected).toEqual(['XSplit'])
-    expect(programOptions(initial, chosen.selected)).toEqual(['OBS Studio', 'XSplit', 'Recorder.exe'])
-    expect(addPrograms(initial, chosen.selected, ['录屏'])).toEqual({ selected: ['XSplit', '录屏'] })
-    expect(addPrograms(initial, Array(MAX_PROGRAMS).fill(initial.selected[0]), ['Other'])).toHaveProperty('error')
+    expect<readonly string[]>(chosen.selected).toEqual(['XSplit'])
+    expect<readonly string[]>(programOptions(initial, chosen.selected)).toEqual([
+      'OBS Studio',
+      'XSplit',
+      'Recorder.exe',
+    ])
+    expect(addPrograms(initial, chosen.selected, ['录屏'])).toMatchObject({
+      selected: ['XSplit', '录屏'],
+    })
+    expect(
+      addPrograms(initial, Array(MAX_PROGRAMS).fill(initial.selected[0]), ['Other'])
+    ).toHaveProperty('error')
   })
 
   test('multi-select can span pages and cannot partly apply a conflicting group', () => {
     const initial = selection()
     const before = [...initial.selected]
-    expect(addPrograms(initial, initial.selected, ['one.exe', 'two.exe'])).toEqual({
+    expect(addPrograms(initial, initial.selected, ['one.exe', 'two.exe'])).toMatchObject({
       selected: [...before, 'one.exe', 'two.exe'],
     })
     for (const bad of [
@@ -57,9 +65,14 @@ describe('program selection', () => {
   })
 
   test('the picker filters locally and omits selected names', () => {
-    const apps = runningChoices.parse({ limited: false, names: ['recorder.exe', 'Music', 'Screen Recorder'] })
+    const apps = runningChoices.parse({
+      limited: false,
+      names: ['recorder.exe', 'Music', 'Screen Recorder'],
+    })
     if (!apps.ok || !apps.value) throw new Error('Could not list apps')
-    expect(programRows(apps.value.names, selection().selected, 'REC')).toEqual(['Screen Recorder'])
+    expect<readonly string[]>(programRows(apps.value.names, selection().selected, 'REC')).toEqual([
+      'Screen Recorder',
+    ])
     expect(programRows(apps.value.names, [], '   missing ')).toEqual([])
     expect(runningChoices.parse(null)).toEqual({ ok: true, value: null })
   })
@@ -71,7 +84,10 @@ describe('program selection', () => {
     }
     for (const selected of [[], ['a', 'A'], Array.from({ length: 33 }, (_, i) => 'x' + i)])
       expect(captureSelection.parse({ ...saved, selected }).ok).toBe(false)
-    expect(runningChoices.parse({ names: Array.from({ length: 257 }, (_, i) => 'x' + i), limited: true }).ok).toBe(false)
+    expect(
+      runningChoices.parse({ names: Array.from({ length: 257 }, (_, i) => 'x' + i), limited: true })
+        .ok
+    ).toBe(false)
   })
 
   test('background checks request no names and reject malformed responses', async () => {
@@ -82,7 +98,7 @@ describe('program selection', () => {
       return (cmd === 'capture_programs' ? saved : ['private']) as T
     }
     const shell = shellOf(call)
-    expect(await shell.capturePrograms()).toEqual(saved)
+    expect(await shell.capturePrograms()).toEqual(selection())
     await expect(shell.captureRunning()).rejects.toThrow()
     expect(calls).toEqual(['capture_programs', 'capture_running'])
   })
@@ -103,11 +119,16 @@ describe('program watch', () => {
     const time = new ManualTime()
     const failure: boolean[] = []
     const scans = [true, null, false]
-    const watch = pollPrograms(time, async () => {
-      const next = scans.shift()
-      if (next == null) throw new Error('scan')
-      return next
-    }, state, failed => failure.push(failed))
+    const watch = pollPrograms(
+      time,
+      async () => {
+        const next = scans.shift()
+        if (next == null) throw new Error('scan')
+        return next
+      },
+      state,
+      failed => failure.push(failed)
+    )
     await time.pass(0)
     expect(state.streamer).toBe(true)
     await time.pass(CAPTURE_POLL_MS)
@@ -125,7 +146,12 @@ describe('program watch', () => {
     const state = device()
     const time = new ManualTime()
     const scans: ((answer: boolean) => void)[] = []
-    const watch = pollPrograms(time, () => new Promise(resolve => scans.push(resolve)), state, () => {})
+    const watch = pollPrograms(
+      time,
+      () => new Promise(resolve => scans.push(resolve)),
+      state,
+      () => {}
+    )
     watch.refresh()
     watch.refresh()
     expect(scans.length).toBe(1)

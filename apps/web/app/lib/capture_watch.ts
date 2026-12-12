@@ -59,7 +59,11 @@ export const afterLook = (
 export function pollPrograms(
   clock: Pick<Scheduler, 'after'>,
   scan: () => Promise<boolean>,
-  streamer: { readonly streamer: boolean; readonly streamerRevision: number; setStreamer: (value: boolean) => void },
+  streamer: {
+    readonly streamer: boolean
+    readonly streamerRevision: number
+    setStreamer: (value: boolean) => void
+  },
   failed: (broken: boolean) => void
 ) {
   let state = NOT_WATCHING

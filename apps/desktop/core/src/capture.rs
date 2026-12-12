@@ -17,7 +17,14 @@ struct Family {
 static FAMILIES: &[Family] = &[
     Family {
         name: "OBS Studio",
-        aliases: &["obs", "obs.exe", "obs32.exe", "obs64.exe", "obs-studio", "obs-studio.exe"],
+        aliases: &[
+            "obs",
+            "obs.exe",
+            "obs32.exe",
+            "obs64.exe",
+            "obs-studio",
+            "obs-studio.exe",
+        ],
     },
     Family {
         name: "XSplit",
@@ -26,17 +33,25 @@ static FAMILIES: &[Family] = &[
 ];
 
 fn family(name: &str) -> Option<&'static str> {
-    FAMILIES.iter().find(|family| {
-        family.name.eq_ignore_ascii_case(name)
-            || family.aliases.iter().any(|alias| alias.eq_ignore_ascii_case(name))
-    }).map(|family| family.name)
+    FAMILIES
+        .iter()
+        .find(|family| {
+            family.name.eq_ignore_ascii_case(name)
+                || family
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(name))
+        })
+        .map(|family| family.name)
 }
 
 fn program(name: &str) -> Option<String> {
     let name = name.trim();
     if matches!(name, "" | "." | "..")
         || name.encode_utf16().count() > MAX_NAME
-        || !name.chars().all(|c| c.is_alphanumeric() || " ._+-()[]".contains(c))
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " ._+-()[]".contains(c))
     {
         return None;
     }
@@ -50,13 +65,20 @@ pub struct Programs(Vec<String>);
 
 impl fmt::Debug for Programs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Programs").field("count", &self.0.len()).finish()
+        f.debug_struct("Programs")
+            .field("count", &self.0.len())
+            .finish()
     }
 }
 
 impl Default for Programs {
     fn default() -> Self {
-        Self(FAMILIES.iter().map(|family| family.name.to_owned()).collect())
+        Self(
+            FAMILIES
+                .iter()
+                .map(|family| family.name.to_owned())
+                .collect(),
+        )
     }
 }
 
@@ -82,8 +104,12 @@ impl<'de> Deserialize<'de> for Programs {
                     if names.len() >= MAX_PROGRAMS {
                         return Err(de::Error::custom("Too many programs"));
                     }
-                    let name = program(&raw).ok_or_else(|| de::Error::custom("Invalid program name"))?;
-                    if names.iter().any(|n| n.to_lowercase() == name.to_lowercase()) {
+                    let name =
+                        program(&raw).ok_or_else(|| de::Error::custom("Invalid program name"))?;
+                    if names
+                        .iter()
+                        .any(|n| n.to_lowercase() == name.to_lowercase())
+                    {
                         return Err(de::Error::custom("Duplicate program"));
                     }
                     names.push(name);
@@ -100,13 +126,18 @@ impl<'de> Deserialize<'de> for Programs {
 
 impl Programs {
     pub fn selection(&self) -> Selection {
-        Selection { selected: self.clone(), families: FAMILIES }
+        Selection {
+            selected: self.clone(),
+            families: FAMILIES,
+        }
     }
 
     // Only new, custom names need approval. The two built-in families are already
     // part of the desktop detection preference.
     pub fn additions(&self, old: &Self) -> Vec<&str> {
-        self.0.iter().map(String::as_str)
+        self.0
+            .iter()
+            .map(String::as_str)
             .filter(|name| family(name).is_none() && !old.matches(name))
             .collect()
     }
@@ -133,7 +164,10 @@ fn choices(names: impl IntoIterator<Item = String>) -> Choices {
             limited = true;
         }
     }
-    Choices { names: listed.into_values().collect(), limited }
+    Choices {
+        names: listed.into_values().collect(),
+        limited,
+    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -145,31 +179,43 @@ mod desktop {
     // A missing owner or a failed scan is not evidence that a stream ended.
     fn inspect<T>(read: impl FnOnce(&mut dyn Iterator<Item = String>) -> T) -> Option<T> {
         let mut system = System::new();
-        let owners = ProcessRefreshKind::nothing().without_tasks().with_user(UpdateKind::Always);
+        let owners = ProcessRefreshKind::nothing()
+            .without_tasks()
+            .with_user(UpdateKind::Always);
         system.refresh_processes_specifics(ProcessesToUpdate::All, true, owners);
         let pid = sysinfo::get_current_pid().ok()?;
         let owner = system.process(pid)?.user_id()?.clone();
-        let ours: Vec<_> = system.processes().values()
+        let ours: Vec<_> = system
+            .processes()
+            .values()
             .filter(|process| process.pid() != pid && process.user_id() == Some(&owner))
             .map(sysinfo::Process::pid)
             .collect();
         // Only request executable information for our user. Recheck ownership after
         // refreshing because a process can exit and its PID can be reused.
-        if !ours.is_empty() && system.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&ours),
-            true,
-            owners.with_exe(UpdateKind::OnlyIfNotSet),
-        ) == 0 {
+        if !ours.is_empty()
+            && system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&ours),
+                true,
+                owners.with_exe(UpdateKind::OnlyIfNotSet),
+            ) == 0
+        {
             return None;
         }
         let mut names = ours.into_iter().filter_map(|pid| {
             let process = system.process(pid)?;
             if process.user_id() != Some(&owner)
-                || matches!(process.status(), ProcessStatus::Zombie | ProcessStatus::Dead)
+                || matches!(
+                    process.status(),
+                    ProcessStatus::Zombie | ProcessStatus::Dead
+                )
             {
                 return None;
             }
-            let name = process.exe().and_then(|path| path.file_name()).unwrap_or(process.name());
+            let name = process
+                .exe()
+                .and_then(|path| path.file_name())
+                .unwrap_or(process.name());
             program(name.to_str()?)
         });
         Some(read(&mut names))
@@ -178,7 +224,8 @@ mod desktop {
     pub fn running(selected: &Programs) -> Option<bool> {
         // inspect has already normalized executable aliases. Fold each choice once per
         // scan, independent of how many processes the current user has.
-        let keys: std::collections::HashSet<_> = selected.0.iter().map(|s| s.to_lowercase()).collect();
+        let keys: std::collections::HashSet<_> =
+            selected.0.iter().map(|s| s.to_lowercase()).collect();
         inspect(|names| {
             for name in names {
                 if keys.contains(&name.to_lowercase()) {
@@ -204,18 +251,35 @@ mod tests {
     #[test]
     fn defaults_match_the_capture_families_only() {
         let programs = Programs::default();
-        for name in ["obs", "OBS64.EXE", "obs-studio", "XSplit.Core.exe", "xsplit.broadcaster.exe"] {
+        for name in [
+            "obs",
+            "OBS64.EXE",
+            "obs-studio",
+            "XSplit.Core.exe",
+            "xsplit.broadcaster.exe",
+        ] {
             assert!(programs.matches(name), "{name}");
         }
-        for name in ["obsidian", "bash", "obs-browser-page", "", "notxsplit", "obs.exe.bak"] {
+        for name in [
+            "obsidian",
+            "bash",
+            "obs-browser-page",
+            "",
+            "notxsplit",
+            "obs.exe.bak",
+        ] {
             assert!(!programs.matches(name), "{name}");
         }
     }
 
     #[test]
     fn custom_programs_replace_the_defaults_and_match_whole_names() {
-        let selected: Programs = serde_json::from_str(r#"[" My Recorder.exe ", "录屏", "obs64.exe"]"#).unwrap();
-        assert_eq!(selected.additions(&Programs::default()), ["My Recorder.exe", "录屏"]);
+        let selected: Programs =
+            serde_json::from_str(r#"[" My Recorder.exe ", "录屏", "obs64.exe"]"#).unwrap();
+        assert_eq!(
+            selected.additions(&Programs::default()),
+            ["My Recorder.exe", "录屏"]
+        );
         assert!(selected.additions(&selected).is_empty());
         assert!(Programs::default().additions(&selected).is_empty());
         let prior = serde_json::from_str(r#"["my recorder.exe"]"#).unwrap();
@@ -225,16 +289,35 @@ mod tests {
         assert!(selected.matches("OBS"));
         assert!(!selected.matches("XSplit"));
         assert!(!selected.matches("my recorder.exe helper"));
-        assert_eq!(serde_json::to_value(&selected).unwrap(), serde_json::json!(["My Recorder.exe", "录屏", "OBS Studio"]));
+        assert_eq!(
+            serde_json::to_value(&selected).unwrap(),
+            serde_json::json!(["My Recorder.exe", "录屏", "OBS Studio"])
+        );
         assert!(!format!("{selected:?}").contains("Recorder"));
     }
 
     #[test]
     fn invalid_choices_are_refused_at_the_boundary() {
-        for bad in ["", ".", "..", "../x", "C:\\a.exe", "a\nb", "a\u{202e}exe", "*.exe", "x?y", "a@b.com"] {
+        for bad in [
+            "",
+            ".",
+            "..",
+            "../x",
+            "C:\\a.exe",
+            "a\nb",
+            "a\u{202e}exe",
+            "*.exe",
+            "x?y",
+            "a@b.com",
+        ] {
             assert!(program(bad).is_none());
         }
-        for invalid in [r#"[]"#, r#"["obs", "obs64.exe"]"#, r#"["a", "A"]"#, r#"["x", 1]"#] {
+        for invalid in [
+            r#"[]"#,
+            r#"["obs", "obs64.exe"]"#,
+            r#"["a", "A"]"#,
+            r#"["x", 1]"#,
+        ] {
             assert!(serde_json::from_str::<Programs>(invalid).is_err());
         }
         assert!(program(&"x".repeat(MAX_NAME + 1)).is_none());

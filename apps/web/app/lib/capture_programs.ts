@@ -16,10 +16,9 @@ const name = str({ min: 1, max: MAX_PROGRAM_NAME })
 export type ProgramName = Infer<typeof name>
 
 const names = (max: number) =>
-  name.array({ max }).refine(
-    all => new Set(all.map(n => n.toLowerCase())).size === all.length,
-    'different programs'
-  )
+  name
+    .array({ max })
+    .refine(all => new Set(all.map(n => n.toLowerCase())).size === all.length, 'different programs')
 
 export const captureSelection = obj({
   selected: names(MAX_PROGRAMS).refine(all => all.length > 0, 'one or more programs'),
@@ -65,8 +64,7 @@ export function addPrograms(
     if (!program) return { error: 'Enter the executable name without its folder.' }
     const key = program.toLowerCase()
     if (keys.has(key)) return { error: 'That program is already selected.' }
-    if (next.length >= MAX_PROGRAMS)
-      return { error: 'Clear a selection to add another program.' }
+    if (next.length >= MAX_PROGRAMS) return { error: 'Clear a selection to add another program.' }
     keys.add(key)
     next.push(program)
   }
@@ -74,9 +72,7 @@ export function addPrograms(
 }
 
 export function programOptions(initial: CaptureSelection, selected: readonly ProgramName[]) {
-  return Array.from(new Set([
-    ...initial.families.map(family => family.name),
-    ...initial.selected,
-    ...selected,
-  ]))
+  return Array.from(
+    new Set([...initial.families.map(family => family.name), ...initial.selected, ...selected])
+  )
 }

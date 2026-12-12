@@ -58,7 +58,7 @@ const KEYWORDS: Partial<Record<SettingsSection, string[]>> = {
   profile: ['account', 'avatar', 'password', 'instance'],
   p2p: ['peer-to-peer', 'contacts'],
   sessions: ['devices', 'sign out', 'logged in', 'IP address'],
-  desktop: ['updates', 'start on login', 'tray', 'streamer mode programs', 'AppImage'],
+  desktop: ['updates', 'start on login', 'tray', 'Streamer mode programs', 'AppImage'],
   information: ['keyboard shortcuts', 'help'],
 }
 

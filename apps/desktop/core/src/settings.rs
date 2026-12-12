@@ -406,7 +406,8 @@ mod tests {
 
     // Exercise the actual decoder with the complete snapshot a stale page can send.
     fn from_page(current: &Settings, sent: Settings) -> Settings {
-        let page: PageSettings = serde_json::from_value(serde_json::to_value(sent).unwrap()).unwrap();
+        let page: PageSettings =
+            serde_json::from_value(serde_json::to_value(sent).unwrap()).unwrap();
         let mut saved = current.clone();
         page.apply(&mut saved);
         saved
@@ -424,11 +425,18 @@ mod tests {
             "server": "ignored",
             "boot": false,
             "resume_window": false,
-        })).unwrap();
+        }))
+        .unwrap();
         page.apply(&mut saved);
-        assert_eq!(saved, Settings {
-            minimize_to_tray: true, auto_update: false, channel: Channel::Stable, ..before
-        });
+        assert_eq!(
+            saved,
+            Settings {
+                minimize_to_tray: true,
+                auto_update: false,
+                channel: Channel::Stable,
+                ..before
+            }
+        );
         assert!(serde_json::from_str::<PageSettings>(r#"{"channel":"stable"}"#).is_err());
     }
 
@@ -798,7 +806,10 @@ mod tests {
         assert_eq!(parse(&saved("capture", &chosen)), chosen);
         assert!(for_page(&chosen).get("capture_programs").is_none());
         assert_eq!(from_page(&chosen, Settings::default()), chosen);
-        assert_eq!(parse(r#"{"version":2,"capture_programs":["/bin/x"]}"#), Settings::default());
+        assert_eq!(
+            parse(r#"{"version":2,"capture_programs":["/bin/x"]}"#),
+            Settings::default()
+        );
     }
 
     #[test]

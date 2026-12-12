@@ -72,15 +72,15 @@ function Running({
             label={<bdi className="break-all">{name}</bdi>}
             checked={picked.includes(name)}
             disabled={picked.length >= room && !picked.includes(name)}
-            onChange={on => setPicked(current => on
-              ? [...current, name]
-              : current.filter(n => n !== name)
-            )}
+            onChange={on =>
+              setPicked(current => (on ? [...current, name] : current.filter(n => n !== name)))
+            }
           />
         ))}
         {rows.length === 0 && (
           <p role="status" className={note}>
-            {query.trim() ? 'No matching programs.' : 'No other programs found.'} Go back to add a name.
+            {query.trim() ? 'No matching programs.' : 'No other programs found.'} Go back to add a
+            name.
           </p>
         )}
       </Stack>
@@ -97,18 +97,17 @@ function Running({
           </Button>
         </Row>
       )}
-      {choices.limited && <p className={note}>Showing the first 256 names. You can also type a name.</p>}
+      {choices.limited && (
+        <p className={note}>Showing the first 256 names. You can also type a name.</p>
+      )}
       <p role="status" className="text-xs text-on-surface-variant tabular-nums">
         {picked.length} of {room} available slots selected
       </p>
       <Row gap="sm" wrap justify="end">
-        <Button size="md" onClick={back}>Back to selection</Button>
-        <Button
-          size="md"
-          variant="filled"
-          disabled={!picked.length}
-          onClick={() => add(...picked)}
-        >
+        <Button size="md" onClick={back}>
+          Back to selection
+        </Button>
+        <Button size="md" variant="filled" disabled={!picked.length} onClick={() => add(...picked)}>
           Add selected
         </Button>
       </Row>
@@ -259,7 +258,9 @@ function Selection({ initial, close }: { initial: CaptureSelection; close: () =>
         >
           Use defaults
         </Button>
-        <Button size="md" disabled={busy} onClick={close}>Cancel</Button>
+        <Button size="md" disabled={busy} onClick={close}>
+          Cancel
+        </Button>
         <Button
           variant="filled"
           size="md"
@@ -291,7 +292,10 @@ function ProgramDialog({ close }: { close: () => void }) {
     return () => {
       document.removeEventListener('visibilitychange', hide)
       window.removeEventListener('pagehide', close)
-      void off.then(stop => stop(), () => {})
+      void off.then(
+        stop => stop(),
+        () => {}
+      )
     }
   }, [close])
   return (
@@ -341,7 +345,13 @@ export function CapturePrograms() {
       />
       {(error || (on && failed)) && (
         <SettingNotes>
-          <FieldError message={error ? 'Couldn’t save the setting.' : 'Can’t check programs. Turn on streamer mode manually to hide names.'} />
+          <FieldError
+            message={
+              error
+                ? 'Couldn’t save the setting.'
+                : 'Can’t check programs. Turn on streamer mode manually to hide names.'
+            }
+          />
         </SettingNotes>
       )}
       <Programs key={streamer ? 'hidden' : 'shown'} privateMode={streamer} />
