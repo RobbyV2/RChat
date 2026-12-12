@@ -11,7 +11,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { restoreLayerFocus, visibleControl } from '../lib/layer_focus'
+import { restoreLayerFocus } from '../lib/layer_focus'
+import { visibleControl } from '../lib/focusable'
 import { plays } from '../lib/motion/play'
 import { Stack } from './layout'
 

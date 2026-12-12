@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type FocusEvent, type KeyboardEvent } from 'react'
-import { visibleControl } from '../lib/layer_focus'
+import { visibleControl } from '../lib/focusable'
 import { choiceEntry, choiceIndex, type ChoiceAxis, type ChoiceOption } from '../lib/choice_keys'
 
 // Only buttons participating in the nearest group take part. Native radio inputs, editing
