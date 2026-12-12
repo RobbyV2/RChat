@@ -319,14 +319,20 @@ fn parse_over(raw: &str, base: Settings) -> Settings {
     }
 }
 
-// Only these preferences belong to the ordinary page save. In particular a stale copy
-// cannot change login behavior or restore programs, server secrets or one-shot flags.
-pub fn from_page(current: &Settings, sent: Settings) -> Settings {
-    Settings {
-        minimize_to_tray: sent.minimize_to_tray,
-        auto_update: sent.auto_update,
-        channel: sent.channel,
-        ..current.clone()
+// The ordinary page cannot send a replacement Settings. Older clients may still echo
+// their full snapshot. Ignore those fields without decoding paths, programs or secrets.
+#[derive(Deserialize)]
+pub struct PageSettings {
+    minimize_to_tray: bool,
+    auto_update: bool,
+    pub channel: Channel,
+}
+
+impl PageSettings {
+    pub fn apply(self, current: &mut Settings) {
+        current.minimize_to_tray = self.minimize_to_tray;
+        current.auto_update = self.auto_update;
+        current.channel = self.channel;
     }
 }
 
@@ -397,6 +403,34 @@ pub fn save(dir: &Path, settings: &Settings) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Exercise the actual decoder with the complete snapshot a stale page can send.
+    fn from_page(current: &Settings, sent: Settings) -> Settings {
+        let page: PageSettings = serde_json::from_value(serde_json::to_value(sent).unwrap()).unwrap();
+        let mut saved = current.clone();
+        page.apply(&mut saved);
+        saved
+    }
+
+    #[test]
+    fn a_page_save_requires_the_three_preferences_and_ignores_unrelated_input() {
+        let mut saved = custom();
+        let before = saved.clone();
+        let page: PageSettings = serde_json::from_value(serde_json::json!({
+            "minimize_to_tray": true,
+            "auto_update": false,
+            "channel": "stable",
+            "capture_programs": ["../ignored"],
+            "server": "ignored",
+            "boot": false,
+            "resume_window": false,
+        })).unwrap();
+        page.apply(&mut saved);
+        assert_eq!(saved, Settings {
+            minimize_to_tray: true, auto_update: false, channel: Channel::Stable, ..before
+        });
+        assert!(serde_json::from_str::<PageSettings>(r#"{"channel":"stable"}"#).is_err());
+    }
 
     fn custom() -> Settings {
         Settings {

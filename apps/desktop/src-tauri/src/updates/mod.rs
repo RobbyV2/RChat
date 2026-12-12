@@ -3,7 +3,7 @@
 mod release;
 
 use crate::{MAIN, Prompt, Shell, lock, main_window, server};
-use rchat_desktop_core::settings::{self, Channel, Settings};
+use rchat_desktop_core::settings::{Channel, PageSettings};
 use release::{Installer, Offer, Verified};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -140,7 +140,7 @@ fn publish(app: &AppHandle, snapshot: &Value) {
 
 // Serialize a channel change with the check it selects. Failed saves leave the offer intact.
 // Downloaded bytes are only discarded by an explicit action.
-pub fn save(app: &AppHandle, sent: Settings) -> Result<(), String> {
+pub fn save(app: &AppHandle, sent: PageSettings) -> Result<(), String> {
     let state = app.state::<State>();
     let mut updates = lock(&state);
     let channel = sent.channel;
@@ -149,7 +149,7 @@ pub fn save(app: &AppHandle, sent: Settings) -> Result<(), String> {
         return Err("Finish or discard the update before changing releases.".into());
     }
     app.state::<Shell>().change(|current| {
-        *current = settings::from_page(current, sent);
+        sent.apply(current);
         Ok(())
     })?;
     if changed {

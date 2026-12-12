@@ -304,14 +304,14 @@ fn desktop_settings(shell: State<'_, Shell>) -> serde_json::Value {
 }
 
 #[tauri::command]
-fn set_desktop_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
+fn set_desktop_settings(app: AppHandle, settings: settings::PageSettings) -> Result<(), String> {
     #[cfg(desktop)]
     {
         updates::save(&app, settings)
     }
     #[cfg(mobile)]
     app.state::<Shell>().change(|current| {
-        *current = settings::from_page(current, settings);
+        settings.apply(current);
         Ok(())
     })
 }

@@ -118,11 +118,14 @@ export interface ServerSettings {
   extra_set: boolean
 }
 
-export interface ShellSettings {
+export interface PageSettings {
   minimize_to_tray: boolean
-  mute_notifications: boolean
   auto_update: boolean
   channel: Channel
+}
+
+export interface ShellSettings extends PageSettings {
+  mute_notifications: boolean
   boot: BootSettings
   server: ServerSettings
   resume_server: boolean
@@ -141,7 +144,7 @@ export type TrayPreferences = Infer<typeof trayState>
 export interface Shell {
   settings: () => Promise<ShellSettings>
   // Only close behavior and update preferences belong to this command.
-  setSettings: (next: ShellSettings) => Promise<void>
+  setSettings: (next: PageSettings) => Promise<void>
   appMenu: (at: Pick<DOMRect, 'left' | 'bottom'>) => Promise<void>
   installation: () => Promise<Installation>
   locateInstallation: () => Promise<void>
@@ -161,7 +164,9 @@ export interface Shell {
 
 export const shellOf = (call: Invoke): Shell => ({
   settings: () => call('desktop_settings'),
-  setSettings: settings => call('set_desktop_settings', { settings }),
+  setSettings: ({ minimize_to_tray, auto_update, channel }) => call('set_desktop_settings', {
+    settings: { minimize_to_tray, auto_update, channel },
+  }),
   appMenu: ({ left, bottom }) => call('app_menu', {
     x: Math.max(0, Math.round(left)),
     y: Math.max(0, Math.round(bottom)),

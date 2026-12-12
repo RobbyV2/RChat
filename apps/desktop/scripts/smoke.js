@@ -149,9 +149,11 @@
     const prefs = await invoke('desktop_settings')
     if (typeof prefs.minimize_to_tray !== 'boolean' || typeof prefs.server?.port !== 'number')
       throw new Error('settings command failed')
+    if ('capture_programs' in prefs) throw new Error('program names in ordinary settings')
     await invoke('set_desktop_settings', {
       settings: {
         ...prefs,
+        capture_programs: ['../invalid'],
         auto_update: !prefs.auto_update,
         resume_server: !prefs.resume_server,
         boot: { ...prefs.boot, client: !prefs.boot.client, server: !prefs.boot.server },
