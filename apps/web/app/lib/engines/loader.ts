@@ -3,7 +3,7 @@ import { readStart } from '../api/read_start'
 import type { Time } from '../clock'
 import { readCanonical } from '../packages/value'
 import type { BlobStore } from '../platform/blobs'
-import { arr, choice, int, lit, obj, record, str } from '../schema'
+import { arr, choice, exactObject, int, lit, obj, record, str } from '../schema'
 import { digestHex, hashBlob } from '../sha256'
 import { enginePath } from './address'
 import {
@@ -46,7 +46,9 @@ const indexSchema = obj({
   entry: script,
   workers: arr(script, { max: ENGINE_LIMITS.files }),
   polyfills: arr(lit('secure-context'), { max: 1 }),
-  files: record(file),
+  // Unknown enum values can be skipped in an ordinary server record. A
+  // signed file list must keep every path, including non-entry assets.
+  files: exactObject(record(file, { max: ENGINE_LIMITS.files })),
 })
 
 const delays = [1000, 2000, 4000, 8000]
@@ -72,13 +74,18 @@ function parseIndex(bytes: Uint8Array, editor: ListedEngine) {
   )
     throw mismatch
   const files = Object.entries(index.files)
-  if (files.length > ENGINE_LIMITS.files) throw oversize
   let size = 0
   for (const [name, entry] of files) {
     if (name === 'package.json' || !enginePath(name)) throw mismatch
     size += entry.bytes
     if (entry.bytes > ENGINE_LIMITS.file || size > ENGINE_LIMITS.total) throw oversize
   }
+  if (
+    !size ||
+    (editor.files !== undefined && files.length !== editor.files) ||
+    (editor.bytes !== undefined && size !== editor.bytes)
+  )
+    throw mismatch
   return index
 }
 

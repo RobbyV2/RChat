@@ -85,6 +85,8 @@ export interface ListedEngine {
   readonly version: string
   readonly on: boolean
   readonly hash: string
+  readonly files?: number
+  readonly bytes?: number
   readonly needs: Readonly<EngineNeeds>
   readonly shapes: readonly string[]
 }
@@ -133,9 +135,7 @@ export function instanceEditors(value: unknown): readonly ListedEngine[] {
     const { id, version, on, needs, package: pkg } = parsed.value
     const shapes = shapesOf(id, parsed.value.provides)
     if (!shapes || result.some(item => item.id === id)) return []
-    result.push(
-      Object.freeze({ id, version, on, hash: pkg.hash, needs: Object.freeze(needs), shapes })
-    )
+    result.push(Object.freeze({ id, version, on, ...pkg, needs: Object.freeze(needs), shapes }))
   }
   return Object.freeze(result)
 }
@@ -188,11 +188,20 @@ export function sealedEditors(
   if (!release || !releaseLists.has(release)) return []
   const result: ListedEngine[] = []
   for (const build of release.builds) {
-    const editor = upstream.find(e => e.id === build.id && e.version === build.version)
+    const editor = upstream.find(
+      e => e.id === build.id && e.version === build.version && e.hash === build.hash
+    )
     if (!editor) continue
     const shapes = Object.freeze(build.shapes.filter(s => editor.shapes.includes(s)))
     result.push(
-      Object.freeze({ ...build, shapes, needs: Object.freeze({ ...editor.needs }), on: true })
+      Object.freeze({
+        ...build,
+        shapes,
+        bytes: editor.bytes,
+        files: editor.files,
+        needs: Object.freeze({ ...editor.needs }),
+        on: true,
+      })
     )
   }
   return Object.freeze(result)

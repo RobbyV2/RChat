@@ -125,6 +125,9 @@ test('an index is bounded and checked before any file request', async () => {
     { workers: ['start.js'] },
     { polyfills: ['fetch'] },
     { files: { 'start.js': { ...file, type: 'image/png' } } },
+    { files: { 'start.js': file, 'unknown.bin': { ...file, type: 'application/unknown' } } },
+    { files: { 'start.js': file, 'unlisted.js': file } },
+    { files: { 'start.js': { ...file, bytes: file.bytes + 1 } } },
     { files: { 'start.js': file, '../../a': file } },
     { files: { 'start.js': { ...file, bytes: ENGINE_LIMITS.file + 1 } } },
     { files: { 'start.js': file, 'package.json': file } },
@@ -204,6 +207,7 @@ test('a sealed field uses only a release-signed exact hash and shape, including 
   expect(await releaseEditors(raw, '0.9.6', key)).toBeNull()
   expect(await releaseEditors(raw, release, new Uint8Array(32))).toBeNull()
   expect(sealedEditors({ builds }, upstream)).toHaveLength(0)
+  expect(sealedEditors(list, [{ ...upstream[0], hash: 'b'.repeat(64) }])).toHaveLength(0)
   expect(sealedEditors(list, upstream)[0].shapes).toEqual([shape])
   const place = { kind: 'p2p' as const, release: list, upstream, sites: [] }
   expect((await loadEditor({ ...loader, place }, shape, field.signal)).state).toBe('loaded')
