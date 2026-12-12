@@ -120,7 +120,7 @@ function ShowCode({ view, onNew }: { view: MoveView; onNew: () => void }) {
       <p className="text-sm text-on-surface-variant">
         On your old device, open Move to another device and scan this code or type it.
       </p>
-      <Covered what="secret" as="div" place="w-full">
+      <Covered what="secret" as="div" place="w-full max-w-56">
         <QrCode text={view.qr} label="Move code" size="md" />
       </Covered>
       <Row gap="sm" align="center">
@@ -264,7 +264,15 @@ function Choose({ run }: { run: MoveRun }) {
       live = false
     }
   }, [all])
-  const filesTotal = [...sizes.values()].reduce((n, x) => n + x, 0)
+  const filesTotal = chosen.reduce(
+    (sum, c) =>
+      sum +
+      c.identities.reduce(
+        (n, local) => n + (sizes.get(`${c.origin}\n${c.username}\n${local}`) ?? 0),
+        0
+      ),
+    0
+  )
   return (
     <Stack gap="lg">
       <p className="text-sm text-on-surface-variant">Choose what to move.</p>
@@ -309,14 +317,16 @@ function Choose({ run }: { run: MoveRun }) {
           line="Without them, files load again from contacts when they are online."
         />
       ) : null}
-      <p className="text-sm text-on-surface-variant">
-        P2P on this device pauses after the move, as it does after exporting a file.
-      </p>
+      {chosen.some(c => c.identities.length > 0) && (
+        <p className="text-sm text-on-surface-variant">
+          The P2P identities you move will pause on this device.
+        </p>
+      )}
       <Row gap="sm" justify="end">
         <Button
           variant="filled"
           disabled={chosen.length === 0}
-          onClick={() => run.move(chosen, withFiles ? sizes : null)}
+          onClick={() => run.move(chosen, withFiles && filesTotal > 0 ? sizes : null)}
         >
           Move
         </Button>
