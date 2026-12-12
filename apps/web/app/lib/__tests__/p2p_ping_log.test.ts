@@ -3,12 +3,11 @@ import { Hub, ManualClock, waitFor } from './p2p_net'
 import { eventually, general, joinWithCode, makeMember, pump } from './p2p_server_net'
 import type { Member } from './p2p_server_net'
 import type { EventRecord } from '../p2p/db'
+import { countWithPings } from '../p2p/ping_records'
+import { LOCAL } from '../p2p/limits'
 import { dmRoomId } from '../p2p/dm'
 import { PING_LOG, type PingRec } from '../p2p/inbox'
 import { PingLog, pingAlive, pingOf, pingText } from '../p2p/ping_log'
-import { LOCAL } from '../p2p/limits'
-
-const later = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 const friends = async (a: Member, b: Member) => {
   await a.node.addContact(await b.node.myCard())
@@ -22,21 +21,19 @@ const friends = async (a: Member, b: Member) => {
 }
 
 const logOf = (m: Member, clock: ManualClock) => {
-  let writes = 0
   const log = new PingLog({
     store: m.store,
     dms: m.dms,
     servers: m.servers,
     now: () => clock.now(),
-    onWrite: () => (writes += 1),
   })
-  return { log, writes: () => writes }
+  return { log }
 }
 
 const stored = async (m: Member) => (await m.store.meta<{ list: PingRec[] }>(PING_LOG))?.list ?? []
 
 describe('the P2P ping log against real conversations', () => {
-  test('pings are noted in one batch, at their arrival time, and marked with their counter', async () => {
+  test('direct mentions persist with their counters before any arrival callback writes', async () => {
     const clock = new ManualClock()
     const hub = new Hub()
     const a = await makeMember(hub, 'Alice', clock)
@@ -49,13 +46,8 @@ describe('the P2P ping log against real conversations', () => {
     await eventually(async () => (await b.store.room(room))?.pings === 3, 'pinged')
     await eventually(() => arrived.length === 3, 'arrivals')
 
-    // Noted together, written once after the batch delay.
-    const { log, writes } = logOf(b, clock)
-    for (const rec of arrived) log.note(room, null, 'mention', rec)
-    expect(await stored(b)).toEqual([])
-    await later(LOCAL.inbox.pingBatchMs * 3)
-    expect(writes()).toBe(1)
     const list = await stored(b)
+    const { log } = logOf(b, clock)
     expect(list.map(p => p.id).sort()).toEqual(arrived.map(r => r.id).sort())
     for (const p of list) {
       const rec = arrived.find(r => r.id === p.id)!
@@ -104,8 +96,7 @@ describe('the P2P ping log against real conversations', () => {
     // Sent while we were offline: an hour old by the sender's clock, arriving now.
     const late = { ...arrived[0], effTs: arrived[0].receivedAt - 3_600_000 }
     expect(pingOf(room, null, 'mention', late).at).toBe(arrived[0].receivedAt)
-    log.note(room, null, 'mention', late)
-    // Read right away (before the batch delay): the noted ping is there.
+    // A fresh reader has no arrival callbacks and no delayed writes.
     const { list } = await log.read()
     expect(list.map(p => [p.id, p.at])).toEqual([[late.id, late.receivedAt]])
     expect(await pingAlive(b.store, list[0])).toBe(true)
@@ -114,6 +105,29 @@ describe('the P2P ping log against real conversations', () => {
     await a.dms.redact(await a.dms.room(room), late.id)
     await eventually(async () => !(await pingAlive(b.store, list[0])), 'deleted here')
     expect(await pingText(b.store, list[0])).toBe(null)
+  })
+
+  test('a failed inbox seal leaves the room counter unchanged', async () => {
+    const clock = new ManualClock()
+    const b = await makeMember(new Hub(), 'Bob', clock)
+    const room = await b.servers.create('Pings')
+    const before = await b.store.room(room)
+    await b.store.sealing.setRoom(room, true)
+    const box = b.store.sealing.box
+    b.store.sealing.box = async () => { throw new Error('failed seal') }
+    try {
+      const ping: PingRec = {
+        id: 'event', room, ch: general(b, room), kind: 'mention', actor: 'sender',
+        at: clock.now(), seq: 1, emoji: null, target: null, seen: false,
+      }
+      await expect(countWithPings(
+        b.store, room, r => ({ ...r, pings: r.pings + 1 }), [ping], clock.now(), LOCAL.inbox
+      )).rejects.toThrow('failed seal')
+      expect(await b.store.room(room)).toEqual(before)
+      expect(await stored(b)).toEqual([])
+    } finally {
+      b.store.sealing.box = box
+    }
   })
 
   test('server channel pings come off the channel counter', async () => {
@@ -125,7 +139,6 @@ describe('the P2P ping log against real conversations', () => {
     const ch = general(a, room)
     await joinWithCode(clock, a, room, b)
     const { log } = logOf(b, clock)
-    b.servers.onArrive(x => x.ping && log.note(x.room, x.ch, x.ping, x.rec))
     await a.servers.send(room, { ch, body: 'hey @Bob' })
     await a.servers.send(room, { ch, body: 'again @Bob' })
     await pump(clock, () => b.servers.view(room)?.chans[ch]?.pings === 2, 'b pinged')

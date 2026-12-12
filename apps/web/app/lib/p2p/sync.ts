@@ -133,6 +133,7 @@ export interface SyncDeps {
   limits?: Partial<SyncLimits>
   // The room store's limits now (DMs: the budgets their events are stored within; both: walks).
   dag: () => DagLimits
+  inbox?: Local['inbox']
   // The browser refused to store more (quota): true when it happens, false once a write works.
   onQuota?: (full: boolean) => void
   quotaFull?: () => boolean
@@ -1002,11 +1003,14 @@ export class Sync {
   }
 
   private insertDm(link: Link, id: string, wire: CheckedWire, now: number) {
-    return insertEvent(this.deps.store.db, id, wire, now, {
-      me: this.deps.me(),
-      peer: link.ik,
-      lim: this.deps.dag(),
-    })
+    return insertEvent(
+      this.deps.store.db,
+      id,
+      wire,
+      now,
+      { me: this.deps.me(), peer: link.ik, lim: this.deps.dag() },
+      this.deps.inbox
+    )
   }
 
   // Validates and stores events from a peer. Every invalid one is a strike. The ack says what

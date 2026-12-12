@@ -554,6 +554,7 @@ export interface Redeemer {
 }
 
 export interface ServerDeps {
+  listPing?: (room: string, channel: string) => boolean
   onOwnMessage?: (room: string, channel: string) => void
   // What happened in a room whose outgoing webhooks we keep, for our own instance to send.
   roomEvents?: (room: string, events: OutEvent[]) => void

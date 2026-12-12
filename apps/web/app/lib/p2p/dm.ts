@@ -1010,6 +1010,7 @@ export class Dms {
       onState: room => this.changed(room),
       limits: { ...this.local.sync, ...deps.limits },
       dag: () => this.dag,
+      inbox: this.local.inbox,
       onQuota: full => this.quota(full),
       quotaFull: () => this.storageFull && this.clock.now() - this.quotaAt < 60_000,
       pace: deps.pace,

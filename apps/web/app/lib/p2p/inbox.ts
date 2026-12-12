@@ -3,11 +3,10 @@ import type { GroupKind, InboxFilter } from '../types'
 import { addressedGroups, readGroups, type PeerGroups } from './group_mentions'
 import type { RoomRecord } from './db'
 import type { Membership } from './state'
-import { LOCAL, type Local } from './limits'
+import { LOCAL, RANGES, type Local } from './limits'
 
-// P2P pings for the inbox. The P2P core keeps only counters per conversation and
-// channel, so the tab that runs P2P also notes each ping as it arrives in a bounded list in the
-// database's meta store. A ping is read once it is marked here (`seen`) or once its conversation
+// P2P keeps each ping beside its counter in a bounded list in the database's meta store.
+// A ping is read once it is marked here (`seen`) or once its conversation
 // or channel was read past it (`seq` at or below the read position): the counters stay the truth
 // for badges, marking one ping takes one off them and never moves a read position.
 
@@ -100,7 +99,8 @@ const recOf = (x: unknown): PingRow | null => {
     seen: o.seen === true,
     thread: typeof o.thread === 'string' ? text(o.thread) : null,
   }
-  if (ArrayBuffer.isView(o.box)) return { ...base, box: o.box as Uint8Array }
+  if (o.box !== undefined)
+    return o.box instanceof Uint8Array && o.box.byteLength <= 8192 ? { ...base, box: o.box } : null
   const what = whatOf(o)
   return what && { ...base, ...what }
 }
@@ -110,7 +110,7 @@ const recOf = (x: unknown): PingRow | null => {
 export const parseLog = (x: unknown): PingRow[] => {
   if (typeof x !== 'object' || x === null) return []
   const { v, list } = x as Record<string, unknown>
-  if (v !== 1 || !Array.isArray(list)) return []
+  if (v !== 1 || !Array.isArray(list) || list.length > RANGES['inbox.pingsKept'][1]) return []
   const seen = new Set<string>()
   const out: PingRow[] = []
   for (const item of list) {

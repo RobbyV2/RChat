@@ -1,3 +1,5 @@
+import type { PingRec } from '../inbox'
+import { countWithPings } from '../ping_records'
 import { resumeSeal, stopSeals } from './seals'
 import { claimedId2 } from '../event_v2'
 import type { PollReq } from '../../api/gen'
@@ -749,8 +751,19 @@ export class Servers {
     return gone
   }
 
-  private async updateRoom(id: string, fn: (cur: RoomRecord) => RoomRecord | null) {
-    const next = await this.deps.store.updateRoom(id, cur => (cur ? fn(cur) : null))
+  private async updateRoom(
+    id: string,
+    fn: (cur: RoomRecord) => RoomRecord | null,
+    pings: PingRec[] = []
+  ) {
+    const next = await countWithPings(
+      this.deps.store,
+      id,
+      fn,
+      pings,
+      this.clock.now(),
+      this.local.inbox
+    )
     if (next) this.rooms.set(id, next)
     return next
   }

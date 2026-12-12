@@ -1,3 +1,4 @@
+import { pingOf } from '../ping_records'
 import { noteStored } from './out_hooks'
 import { sealsStored } from './seals'
 import { notePresses } from './press_runs'
@@ -833,7 +834,12 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
         chans[ch] = next
       }
       return { ...cur, chans }
-    })
+    }, arrivals.flatMap(a => {
+      if ((!a.ping && !a.groups) || cx.deps.listPing?.(room, a.ch) === false) return []
+      return [pingOf(
+        room, a.ch, a.ping ?? 'role', a.rec, a.thread, a.groups, !countedInRoom(a.groups)
+      )]
+    }))
   for (const a of arrivals) for (const fn of cx.arriveFns) fn(a)
   cx.changed(room)
 }

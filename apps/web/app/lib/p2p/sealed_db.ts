@@ -465,7 +465,7 @@ const call = (target: Thing, prop: string, args: unknown[]) =>
 
 // Waits for `work`, which is no database request, inside a transaction: requests on `store` keep
 // the transaction open until it settles.
-async function during<T>(store: Thing, work: Promise<T>): Promise<T> {
+export async function during<T>(store: object, work: Promise<T>): Promise<T> {
   let done: { value: T } | { error: unknown } | null = null as
     { value: T } | { error: unknown } | null
   work.then(
@@ -476,7 +476,7 @@ async function during<T>(store: Thing, work: Promise<T>): Promise<T> {
       done = { error }
     }
   )
-  while (done === null) await call(store, 'count', [''])
+  while (done === null) await call(store as Thing, 'count', [''])
   if ('error' in done) throw done.error
   return done.value
 }

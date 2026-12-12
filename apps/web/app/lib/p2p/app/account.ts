@@ -76,6 +76,7 @@ export function createAccountPart(
     | 'dms'
     | 'servers'
     | 'inbox'
+    | 'viewing'
     | 'attachments'
     | 'rail'
     | 'scheduled'
@@ -538,6 +539,8 @@ export function createAccountPart(
       node: n,
       store: s,
       dms: d,
+      listPing: (room, ch) =>
+        state.store === s && parts.viewing.peerVisible(useP2p.getState(), room, ch),
       onOwnMessage: (room, channel) => {
         void wakes.notifyRoom(advertised => sv.wakePeers(room, channel, advertised)).catch(() => {})
       },
@@ -773,7 +776,11 @@ export function createAccountPart(
         if (useP2p.getState().onlyYou[room] !== shown)
           useP2p.setState(s => ({ onlyYou: { ...s.onlyYou, [room]: shown } }))
       })
-      sv.onArrive(a => parts.servers.serverArrived(a))
+      sv.onArrive(a => {
+        if (state.servers !== sv) return
+        if (a.ping || a.groups) parts.inbox.pingLogged()
+        parts.servers.serverArrived(a)
+      })
       sv.onAimed(targets => parts.inbox.heldTouched(targets))
       sv.onTyping(room => parts.servers.scheduleServer(room))
       put.calls(c)
@@ -803,7 +810,11 @@ export function createAccountPart(
         state.data?.postMessage({ room })
         parts.calls.scheduleRefresh(room)
       })
-      d.onArrive(a => parts.dms.arrived(a))
+      d.onArrive(a => {
+        if (state.dms !== d) return
+        if (a.ping) parts.inbox.pingLogged()
+        parts.dms.arrived(a)
+      })
       d.onAimed(targets => parts.inbox.heldTouched(targets))
       void d.recheckOutbox().catch(() => {})
       void d.expireDue().catch(() => {})

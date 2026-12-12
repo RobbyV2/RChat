@@ -23,56 +23,8 @@ import { LOCAL } from './limits'
 import { time } from '../platform/time'
 import type { Cancel } from '../clock'
 import type { Sealing } from './sealed_db'
-
-// The ping a counted arrival leaves in the log.
-export const pingOf = (
-  room: string,
-  ch: string | null,
-  kind: P2pPingKind,
-  rec: EventRecord,
-  thread: string | null = null,
-  groups?: PeerGroups,
-  uncounted = false
-): PingRec => {
-  const c = rec.wire.c as { key?: unknown } | null
-  return {
-    id: rec.id,
-    room,
-    ch,
-    kind,
-    ...(groups ? { groups, ...(uncounted ? { uncounted: true as const } : {}) } : {}),
-    actor: rec.sender,
-    at: rec.receivedAt,
-    seq: rec.seq,
-    emoji: kind === 'reaction' && typeof c?.key === 'string' ? c.key : null,
-    target: kind === 'reaction' ? (rec.target ?? null) : null,
-    seen: false,
-    thread,
-  }
-}
-
-// The store of the device records of ping rows (sealed_db.ts).
-export const PING_STORE = 'inbox'
-
-// The rows of `add` as they are stored: a ping of a room or DM that stores its events sealed
-// keeps its kind and emoji in a box.
-export const sealPings = async (
-  sealing: Sealing | undefined,
-  add: PingRec[]
-): Promise<PingRow[]> => {
-  if (!sealing) return add
-  const out: PingRow[] = []
-  for (const p of add) {
-    const { kind, emoji, groups, uncounted, ...base } = p
-    const box = await sealing.box(PING_STORE, p.id, p.room, {
-      kind,
-      emoji,
-      ...(groups ? { groups, uncounted: uncounted === true } : {}),
-    })
-    out.push(box ? { ...base, box } : p)
-  }
-  return out
-}
+import { pingOf, sealPings, PING_STORE } from './ping_records'
+export { pingOf, sealPings, PING_STORE } from './ping_records'
 
 // The stored rows as the inbox reads them; a sealed row that doesn't open is left out.
 export const openPings = async (sealing: Sealing | undefined, rows: PingRow[]) => {
@@ -105,7 +57,11 @@ export const readPings = async (s: P2pStore) => {
 const shownMessage = async (s: P2pStore, p: PingRec) => {
   const id = p.kind === 'reaction' ? p.target : p.id
   const rec = id ? await s.event(id) : undefined
-  if (!rec || rec.room !== p.room || rec.type !== 'msg' || rec.redacted) return null
+  if (
+    !rec || rec.room !== p.room || (rec.chan ?? null) !== p.ch ||
+    rec.type !== 'msg' || rec.redacted || rec.unreadable ||
+    (p.kind !== 'reaction' && rec.sender !== p.actor)
+  ) return null
   const c = rec.wire.c as MsgContent | null
   return c && !rec.purged ? { rec, c } : null
 }

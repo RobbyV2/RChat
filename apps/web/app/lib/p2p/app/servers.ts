@@ -26,7 +26,6 @@ import type { P2pStore, RoomRecord } from '../db'
 import { loadDmThread, loadDmThreadAround, loadDmThreads, type P2pMessage } from '../dm'
 import { metaOf, readCache } from '../dag'
 import { knownRules, rulesOf, type AdminFact } from '../acl/rules'
-import { countedInRoom } from '../group_mentions'
 import { countedView } from '../group_counts'
 import { cachedSummary } from '../server/load'
 import { categoryViews, channelViews, roleViews, separatorViews } from '../server/views'
@@ -703,16 +702,6 @@ export function createServersPart(
   // level (Only @mentions by default), like an instance server.
   const serverArrived = (a: ServerArrival) => {
     if (!parts.viewing.peerVisible(useP2p.getState(), a.room, a.ch)) return
-    if (a.ping || a.groups)
-      state.pingLog?.note(
-        a.room,
-        a.ch,
-        a.ping ?? 'role',
-        a.rec,
-        a.thread,
-        a.groups,
-        !countedInRoom(a.groups)
-      )
     const st = useP2p.getState()
     const visible = typeof document === 'undefined' || document.visibilityState === 'visible'
     const t = st.thread

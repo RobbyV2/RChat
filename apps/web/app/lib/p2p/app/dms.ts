@@ -272,7 +272,6 @@ export function createDmsPart(
   // A new event from the other side: toasts and desktop notifications follow the conversation's
   // notification level, like an instance DM. Reading the conversation at the bottom marks it read.
   const arrived = (a: Arrival) => {
-    if (a.ping) state.pingLog?.note(a.room, null, a.ping, a.rec, a.thread)
     const st = useP2p.getState()
     const visible = typeof document === 'undefined' || document.visibilityState === 'visible'
     const t = st.thread

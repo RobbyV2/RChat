@@ -45,7 +45,8 @@ import {
   type RoomRecord,
   type ServerCache,
 } from './db'
-import { PLAIN_FORM, searchForm, type SearchForm } from './sealed_db'
+import { appendPings, pingOf } from './ping_records'
+import { PLAIN_FORM, searchForm, sealingOf, type SearchForm } from './sealed_db'
 
 // The room DAG on disk: heads (events without known children), the children index, parents we
 // still miss, and bounded walks over prev links. Inserting an event is one transaction, so the
@@ -241,22 +242,36 @@ export const insertEvent = async (
   id: string,
   wire: CheckedWire,
   receivedAt: number,
-  ctx: InsertCtx
+  ctx: InsertCtx,
+  inbox = LOCAL.inbox
 ): Promise<Inserted> => {
   const tx = db.transaction(['rooms', 'events', 'children', 'meta'], 'readwrite')
   tx.done.catch(() => {})
-  let res = await insertInto(tx, id, wire, receivedAt, ctx)
-  if (
-    res.status === 'full' &&
-    res.why === 'bytes' &&
-    wire.ev.type === 'msg' &&
-    wire.c !== null &&
-    (await makeRoomForDmMessage(tx, wire, receivedAt, ctx))
-  )
-    res = await insertInto(tx, id, wire, receivedAt, ctx)
-  if (res.status === 'invalid') tx.abort()
-  else await tx.done
-  return res
+  try {
+    let res = await insertInto(tx, id, wire, receivedAt, ctx)
+    if (
+      res.status === 'full' &&
+      res.why === 'bytes' &&
+      wire.ev.type === 'msg' &&
+      wire.c !== null &&
+      (await makeRoomForDmMessage(tx, wire, receivedAt, ctx))
+    )
+      res = await insertInto(tx, id, wire, receivedAt, ctx)
+    if (res.status === 'new' && res.ping)
+      await appendPings(
+        tx.objectStore('meta'),
+        sealingOf(db),
+        [pingOf(res.rec.room, null, res.ping, res.rec, res.thread)],
+        receivedAt,
+        inbox
+      )
+    if (res.status === 'invalid') tx.abort()
+    else await tx.done
+    return res
+  } catch (error) {
+    await abortWrite(tx)
+    throw error
+  }
 }
 
 // Direct conversations preserve their messages. At the byte cap, received ballot bodies
@@ -822,7 +837,7 @@ export const insertServer = async (
   }
 }
 
-async function abortWrite(tx: ServerWrite) {
+async function abortWrite(tx: ServerWrite | InsertTx) {
   try {
     tx.abort()
   } catch {
