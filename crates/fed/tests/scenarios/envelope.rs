@@ -41,7 +41,7 @@ fn keys(ns: &[u8]) -> KeySet {
         .collect()
 }
 
-fn a() -> Signer {
+pub(super) fn a() -> Signer {
     Signer {
         key: key(7),
         kid: kid(7),
@@ -111,6 +111,8 @@ impl CheckContext for Ctx {
     }
     fn serves(&self, path: &str) -> bool {
         [METHOD, HELLO_METHOD, FORWARD].contains(&path)
+            || rchat_fed::levels::Service::of_method(path)
+                == Some(rchat_fed::levels::Service::Servers)
     }
     fn network(&self) -> &str {
         &self.network

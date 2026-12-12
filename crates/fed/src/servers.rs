@@ -1,0 +1,222 @@
+//! Remote accounts are qualified by the authenticated caller. No account type
+//! here carries a local session, a guest grant or site privileges.
+
+use std::collections::BTreeSet;
+
+use crate::call::Origin;
+use crate::limits::relay as max;
+use crate::pb::{self, JoinRequest, Person, join_request::How};
+use crate::policy::{Incoming, Mode};
+
+pub const JOIN: &str = "/rchat.fed.v1.ServersService/Join";
+pub const LEAVE: &str = "/rchat.fed.v1.ServersService/Leave";
+pub const PUSH: &str = "/rchat.fed.v1.ServerEventsService/Push";
+pub const NOTICE: &str = "/rchat.fed.v1.ServerEventsService/Notice";
+pub const REALTIME: &str = "/rchat.fed.v1.ServersService/Realtime";
+
+pub struct RemoteCaller {
+    host: Origin,
+    username: String,
+}
+
+impl RemoteCaller {
+    pub fn host(&self) -> &Origin {
+        &self.host
+    }
+
+    pub fn username(&self) -> &str {
+        &self.username
+    }
+
+    pub fn qualified(&self) -> String {
+        format!("{}@{}", self.username, self.host.authority())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Hidden,
+    Malformed(pb::Malformed),
+    Unrecognized,
+    Closed,
+    ListsOnly,
+    HostBanned,
+    Banned,
+    NameTaken,
+    MemberCap,
+    Encrypted,
+    Unavailable,
+}
+
+impl Refusal {
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Hidden => "not_found",
+            Self::Malformed(_) => "malformed",
+            Self::Unrecognized => "unimplemented",
+            Self::Closed => "server_closed",
+            Self::ListsOnly => "server_lists_only",
+            Self::HostBanned => "host_banned",
+            Self::Banned => "banned",
+            Self::NameTaken => "name_taken_here",
+            Self::MemberCap => "remote_member_cap",
+            Self::Encrypted => "encrypted",
+            Self::Unavailable => "busy",
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Membership {
+    pub mode: Mode,
+    pub allow: BTreeSet<Origin>,
+    pub banned: BTreeSet<Origin>,
+    pub remote_cap: Option<u32>,
+    pub end_to_end: bool,
+}
+
+/// Read under the same write lock that will insert or renew the membership.
+pub struct JoinFacts<'a> {
+    pub server: &'a str,
+    pub qualified: &'a str,
+    pub rules: &'a Membership,
+    pub site_cap: u32,
+    pub remote_members: u32,
+    pub status: Status,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    New,
+    Member,
+    MemberBanned,
+    LocalName,
+}
+
+/// The hosted access gate checks this just as for a member joining locally.
+pub enum Credential<'a> {
+    Open,
+    Code(&'a str),
+    Password(&'a [u8]),
+}
+
+pub struct Join {
+    server: String,
+    caller: RemoteCaller,
+    person: Person,
+    how: How,
+}
+
+impl Join {
+    pub fn read(incoming: Incoming<'_>) -> Result<Self, Refusal> {
+        let (host, body) = incoming.take(JOIN).ok_or(Refusal::Hidden)?;
+        let JoinRequest {
+            server,
+            username,
+            person,
+            how,
+        } = pb::decode_ranged(body, max::BODY).map_err(Refusal::Malformed)?;
+        let how = match how {
+            Some(How::Open(true)) => How::Open(true),
+            Some(How::Code(code)) if !code.is_empty() => How::Code(code),
+            Some(How::Password(password)) if !password.is_empty() => How::Password(password),
+            // A newer oneof member is not an open join.
+            None => return Err(Refusal::Unrecognized),
+            _ => return Err(Refusal::Hidden),
+        };
+        Ok(Self {
+            server,
+            caller: RemoteCaller { host, username },
+            person: person.ok_or(Refusal::Hidden)?,
+            how,
+        })
+    }
+
+    pub fn caller(&self) -> &RemoteCaller {
+        &self.caller
+    }
+
+    pub fn server(&self) -> &str {
+        &self.server
+    }
+
+    /// Return no server-specific reason until the hosted gate permits discovery.
+    /// The credential never reaches the value used for insertion.
+    pub fn admit(
+        self,
+        facts: JoinFacts<'_>,
+        gate: impl FnOnce(&RemoteCaller, &str, Credential<'_>) -> bool,
+    ) -> Result<AdmittedMember, Refusal> {
+        let credential = match &self.how {
+            How::Open(true) => Credential::Open,
+            How::Code(code) => Credential::Code(code),
+            How::Password(password) => Credential::Password(password),
+            How::Open(false) => return Err(Refusal::Hidden),
+        };
+        if self.server != facts.server
+            || self.caller.qualified() != facts.qualified
+            || !gate(&self.caller, &self.server, credential)
+        {
+            return Err(Refusal::Hidden);
+        }
+        let rules = facts.rules;
+        if rules.banned.len() > 1000 || rules.allow.len() > 200 || facts.site_cap > 10_000_000 {
+            return Err(Refusal::Unavailable);
+        }
+        if rules.end_to_end {
+            return Err(Refusal::Encrypted);
+        }
+        if rules.banned.contains(self.caller.host()) {
+            return Err(Refusal::HostBanned);
+        }
+        match rules.mode {
+            Mode::Off => return Err(Refusal::Closed),
+            Mode::Listed if !rules.allow.contains(self.caller.host()) => {
+                return Err(Refusal::ListsOnly);
+            }
+            Mode::Listed | Mode::Any => {}
+        }
+        let cap = rules
+            .remote_cap
+            .unwrap_or(facts.site_cap)
+            .min(facts.site_cap);
+        match facts.status {
+            Status::MemberBanned => return Err(Refusal::Banned),
+            Status::LocalName => return Err(Refusal::NameTaken),
+            Status::New if facts.remote_members >= cap => return Err(Refusal::MemberCap),
+            Status::New | Status::Member => {}
+        }
+        Ok(AdmittedMember {
+            server: self.server,
+            caller: self.caller,
+            person: self.person,
+        })
+    }
+}
+
+pub struct AdmittedMember {
+    server: String,
+    caller: RemoteCaller,
+    person: Person,
+}
+
+impl AdmittedMember {
+    pub fn server(&self) -> &str {
+        &self.server
+    }
+
+    pub fn caller(&self) -> &RemoteCaller {
+        &self.caller
+    }
+
+    pub fn person(&self) -> &Person {
+        &self.person
+    }
+}
+
+/// One member adding a second socket does not increase the host's budget.
+pub fn calls_per_minute(base: u32, per_member: u32, ceiling: u32, members: usize) -> u32 {
+    let members = u32::try_from(members).unwrap_or(u32::MAX);
+    base.saturating_add(per_member.saturating_mul(members))
+        .min(ceiling)
+}
