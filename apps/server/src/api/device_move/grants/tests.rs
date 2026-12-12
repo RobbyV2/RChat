@@ -1,5 +1,4 @@
 use axum::http::StatusCode;
-use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rchat_crypto::pairing::{Join, Offer, Paired, redeem_message};
 use serde_json::json;
@@ -36,6 +35,7 @@ async fn signed_in(state: &AppState, name: &str) -> Session {
     sessions::issue(&mut conn, &token, name, AT, sessions::SignIn::Password)
         .await
         .expect("session");
+    drop(conn);
     let user = crate::db::get_user(&state.db, name)
         .await
         .expect("read")
@@ -79,7 +79,7 @@ fn gone<T>(answer: Result<T, ApiError>, why: &str) {
     assert_eq!((status, error.as_str()), GONE, "{why}");
 }
 
-async fn count(state: &AppState, sql: &str) -> i64 {
+async fn count(state: &AppState, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql)
         .fetch_one(&state.db)
         .await
@@ -88,7 +88,7 @@ async fn count(state: &AppState, sql: &str) -> i64 {
 
 #[tokio::test]
 async fn a_grant_signs_the_new_device_in_once() {
-    each_db("move_grant_once", |state| async move {
+    for (state, temp) in each_db("move_grant_once").await {
         let session = signed_in(&state, "ana").await;
         let (new, old) = paired();
         let grant = granted(&state, &session, &old).await;
@@ -136,13 +136,13 @@ async fn a_grant_signs_the_new_device_in_once() {
             redeem_at(&state, ORIGIN, &grant.grant, &sig, AT + 2).await,
             "used",
         );
-    })
-    .await;
+        temp.done(state).await;
+    }
 }
 
 #[tokio::test]
 async fn a_moved_session_keeps_the_provider_session_of_its_issuer() {
-    each_db("move_grant_sso", |state| async move {
+    for (state, temp) in each_db("move_grant_sso").await {
         crate::db::NewUser::plain("ana").add(&state.db).await;
         let token = new_token();
         let mut conn = state.db.acquire().await.expect("conn");
@@ -188,13 +188,13 @@ async fn a_moved_session_keeps_the_provider_session_of_its_issuer() {
             1,
             "a sign-out at the provider reaches the moved session too"
         );
-    })
-    .await;
+        temp.done(state).await;
+    }
 }
 
 #[tokio::test]
 async fn two_redemptions_at_once_make_one_session() {
-    each_db("move_grant_race", |state| async move {
+    for (state, temp) in each_db("move_grant_race").await {
         let session = signed_in(&state, "ana").await;
         let (new, old) = paired();
         let grant = granted(&state, &session, &old).await;
@@ -212,13 +212,13 @@ async fn two_redemptions_at_once_make_one_session() {
             .await,
             1
         );
-    })
-    .await;
+        temp.done(state).await;
+    }
 }
 
 #[tokio::test]
 async fn every_refusal_of_a_redemption_is_the_same_404() {
-    each_db("move_grant_refusals", |state| async move {
+    for (state, temp) in each_db("move_grant_refusals").await {
         let session = signed_in(&state, "ana").await;
         let (new, old) = paired();
         let (other_new, _) = paired();
@@ -275,13 +275,18 @@ async fn every_refusal_of_a_redemption_is_the_same_404() {
             .await
             .expect("restore");
         assert!(at(AT + 1).await.is_ok(), "none of the refusals used it up");
-    })
-    .await;
+        temp.done(state).await;
+    }
 }
 
 #[tokio::test]
 async fn a_grant_dies_with_the_session_that_made_it() {
-    each_db("move_grant_issuer", |state| async move {
+    for (state, temp) in each_db("move_grant_issuer").await {
+        let limits = crate::limits::Limits {
+            session_idle_secs: 86_400,
+            ..(*state.limits).clone()
+        };
+        let state = state.with_limits(std::sync::Arc::new(limits));
         let (new, old) = paired();
         let ended: [(&str, &str); 4] = [
             (
@@ -314,17 +319,14 @@ async fn a_grant_dies_with_the_session_that_made_it() {
                 end,
             );
         }
-    })
-    .await;
+        temp.done(state).await;
+    }
 }
 
 #[tokio::test]
 async fn a_revoked_grant_stays_counted_and_cannot_be_redeemed() {
-    let (state, _path) = temp_state_env(
-        "move_grant_revoke",
-        &[("DEVICE_MOVE_GRANTS_PER_DAY", "2")],
-    )
-    .await;
+    let (state, path) =
+        temp_state_env("move_grant_revoke", &[("DEVICE_MOVE_GRANTS_PER_DAY", "2")]).await;
     let limits = crate::limits::Limits::load(&|name| {
         (name == "DEVICE_MOVE_GRANTS_PER_DAY").then(|| "2".to_string())
     })
@@ -341,7 +343,10 @@ async fn a_revoked_grant_stays_counted_and_cannot_be_redeemed() {
             axum::extract::Path(id.to_string()),
         )
     };
-    gone(revoke(&other.user, &grant.id).await, "another account's grant");
+    gone(
+        revoke(&other.user, &grant.id).await,
+        "another account's grant",
+    );
     assert!(revoke(&session.user, &grant.id).await.is_ok());
     gone(revoke(&session.user, &grant.id).await, "already revoked");
     gone(
@@ -383,11 +388,12 @@ async fn a_revoked_grant_stays_counted_and_cannot_be_redeemed() {
         .is_ok(),
         "the next day starts over"
     );
+    crate::api::test_util::done(state, path).await;
 }
 
 #[tokio::test]
 async fn a_grant_needs_a_key_a_tag_and_moves_on() {
-    each_db("move_grant_inputs", |state| async move {
+    for (state, temp) in each_db("move_grant_inputs").await {
         let session = signed_in(&state, "ana").await;
         let (_, old) = paired();
         let key = b64(&old.redeem_key(ORIGIN, "ana").verifying_key().encode());
@@ -408,37 +414,37 @@ async fn a_grant_needs_a_key_a_tag_and_moves_on() {
             json!({"kind": "off_site", "control": "device_move"})
         );
         assert_eq!(count(&state, "SELECT COUNT(*) FROM move_grants").await, 0);
-    })
-    .await;
+        temp.done(state).await;
+    }
 }
 
 #[tokio::test]
 async fn the_sweep_removes_grants_a_day_after_they_end() {
-    each_db("move_grant_cleanup", |state| async move {
+    for (state, temp) in each_db("move_grant_cleanup").await {
         let session = signed_in(&state, "ana").await;
         let (_, old) = paired();
         granted(&state, &session, &old).await;
-        let swept = crate::db::sweep::sweep_stale_at(&state.db, AT + 300 + 86_399)
+        let swept = crate::db::sweep_stale_at(&state.db, &state.limits, AT + 300 + 86_399)
             .await
             .expect("sweep");
         assert_eq!(swept.move_grants, 0, "kept a day past its end");
-        let swept = crate::db::sweep::sweep_stale_at(&state.db, AT + 300 + 86_400)
+        let swept = crate::db::sweep_stale_at(&state.db, &state.limits, AT + 300 + 86_400)
             .await
             .expect("sweep");
         assert_eq!(swept.move_grants, 1);
-    })
-    .await;
+        temp.done(state).await;
+    }
 }
 
 #[tokio::test]
 async fn deleting_an_account_removes_its_grants() {
-    each_db("move_grant_purge", |state| async move {
+    for (state, temp) in each_db("move_grant_purge").await {
         let session = signed_in(&state, "ana").await;
         let keeps = signed_in(&state, "bo").await;
         let (new, old) = paired();
         let grant = granted(&state, &session, &old).await;
         granted(&state, &keeps, &old).await;
-        crate::api::admin::delete_user(
+        let _ = crate::api::admin::delete_user(
             axum::extract::State(state.clone()),
             Authed(crate::api::test_util::mem_user("root", true)),
             axum::extract::Path("ana".to_string()),
@@ -473,6 +479,6 @@ async fn deleting_an_account_removes_its_grants() {
             .await,
             "the account is gone",
         );
-    })
-    .await;
+        temp.done(state).await;
+    }
 }

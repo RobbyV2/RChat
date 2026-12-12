@@ -1395,8 +1395,14 @@ impl Limits {
                 &st::DEVICE_MOVE_ACCOUNT_MIB_PER_DAY.setting,
                 set(device_move_account_mib_per_day),
             ),
-            (&st::DEVICE_MOVE_GRANT_SECONDS.setting, set(device_move_grant_seconds)),
-            (&st::DEVICE_MOVE_GRANTS_PER_DAY.setting, set(device_move_grants_per_day)),
+            (
+                &st::DEVICE_MOVE_GRANT_SECONDS.setting,
+                set(device_move_grant_seconds),
+            ),
+            (
+                &st::DEVICE_MOVE_GRANTS_PER_DAY.setting,
+                set(device_move_grants_per_day),
+            ),
             (&st::FOLLOW_WORKERS.setting, set(follow_workers)),
             (&st::FOLLOW_ATTEMPTS.setting, set(follow_attempts)),
             (&st::WEBHOOK_ATTEMPTS.setting, set(webhook_attempts)),

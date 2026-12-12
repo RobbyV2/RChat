@@ -875,11 +875,19 @@ mod tests {
                 T,
             )
             .expect("claimed");
-        assert_eq!(new.standing(T + 1), Standing::Alone, "claimed, not connected yet");
+        assert_eq!(
+            new.standing(T + 1),
+            Standing::Alone,
+            "claimed, not connected yet"
+        );
         let old = r.sit(&made.slot, &claimed.seat, T).expect("old");
         assert_eq!(new.standing(T + 1), Standing::Met);
         assert_eq!(old.standing(T + 7199), Standing::Met);
-        assert_eq!(old.standing(T + 7200), Standing::Over, "the move's time is up");
+        assert_eq!(
+            old.standing(T + 7200),
+            Standing::Over,
+            "the move's time is up"
+        );
         drop(old);
         assert_eq!(new.standing(T + 1), Standing::Alone);
     }

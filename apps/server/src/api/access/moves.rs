@@ -5,7 +5,7 @@
 use rchat_crypto::pairing;
 use rchat_crypto::sig::{Signature, VerifyingKey};
 use rchat_settings::features::DeviceMove;
-use sqlx::{AnyConnection, Row};
+use sqlx::{Any, Row, Transaction};
 
 use super::not_found;
 use super::switches::Switches;
@@ -90,25 +90,26 @@ fn dummy_key() -> VerifyingKey {
         .clone()
 }
 
-/// Checks a redemption and marks its grant used by session `session`, in `conn`'s transaction.
+/// Checks a redemption and returns the transaction that must issue session `session`.
+/// Read settings before taking a connection, even with a cold cache on a one-connection pool.
 /// Every refusal (an unknown or used grant, a wrong signature, an expired or revoked grant, a
 /// grant whose session ended, a suspended or deleted account, moves off) is the same 404.
 pub async fn redeem(
-    conn: &mut AnyConnection,
     state: &AppState,
     origin: &str,
     grant: &str,
     sig: &str,
     session: &str,
     t: i64,
-) -> Result<Redeemed, ApiError> {
+) -> Result<(Transaction<'static, Any>, Redeemed), ApiError> {
     let on = Switches::site(&Settings::cached(&state.db).await)
         .on::<DeviceMove>()
         .is_ok();
-    let row = sqlx::query("SELECT id, username, redeem_key, pairing FROM move_grants WHERE secret = $1")
-        .bind(secret_key(grant))
-        .fetch_optional(&mut *conn)
-        .await?;
+    let row =
+        sqlx::query("SELECT id, username, redeem_key, pairing FROM move_grants WHERE secret = $1")
+            .bind(secret_key(grant))
+            .fetch_optional(&state.db)
+            .await?;
     let (id, username, key, tag) = match &row {
         Some(r) => (
             r.try_get::<String, _>("id")?,
@@ -132,15 +133,17 @@ pub async fn redeem(
         return Err(not_found());
     }
     let (born_after, used_after) = state.limits.session_cutoffs(t);
+    let mut tx = state.db.begin().await?;
     let used = sqlx::query(
-        "UPDATE move_grants SET used_at = $1, used_by = $2 WHERE id = $3 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $1 AND EXISTS (SELECT 1 FROM tokens t WHERE t.session_id = move_grants.issuer AND t.username = move_grants.username AND t.created_at >= $4 AND (t.last_used_at >= $5 OR t.created_at >= $5))",
+        "UPDATE move_grants SET used_at = $1, used_by = $2 WHERE id = $3 AND secret = $6 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > $1 AND EXISTS (SELECT 1 FROM tokens t WHERE t.session_id = move_grants.issuer AND t.username = move_grants.username AND t.created_at >= $4 AND (t.last_used_at >= $5 OR t.created_at >= $5))",
     )
     .bind(t)
     .bind(session)
     .bind(&id)
     .bind(born_after)
     .bind(used_after)
-    .execute(&mut *conn)
+    .bind(secret_key(grant))
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     let held = sqlx::query(
@@ -148,7 +151,7 @@ pub async fn redeem(
     )
     .bind(&username)
     .bind(crate::db::PURGING_HASH)
-    .execute(&mut *conn)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if (used, held) != (1, 1) {
@@ -158,14 +161,17 @@ pub async fn redeem(
         "SELECT t.sso_provider, t.sso_sid FROM tokens t JOIN move_grants g ON g.issuer = t.session_id AND g.username = t.username WHERE g.id = $1",
     )
     .bind(&id)
-    .fetch_optional(&mut *conn)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(not_found)?;
     let provider: Option<String> = issuer.try_get("sso_provider")?;
     let sid: Option<String> = issuer.try_get("sso_sid")?;
-    Ok(Redeemed {
-        username,
-        grant: id,
-        sso: provider.map(|p| (p, sid)),
-    })
+    Ok((
+        tx,
+        Redeemed {
+            username,
+            grant: id,
+            sso: provider.map(|p| (p, sid)),
+        },
+    ))
 }

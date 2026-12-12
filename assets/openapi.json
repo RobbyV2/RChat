@@ -5380,6 +5380,92 @@
         ]
       }
     },
+    "/api/v1/auth/move": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign in with a move grant",
+        "description": "The new device redeems a grant from `POST /api/v1/move/grants` with its signature and gets a\nnew session of the account, like a login (the method `device_move` in the account's\nsessions). The other sessions get the new sign-in notice. Every refusal (unknown, used,\nexpired or revoked grant, a wrong signature, a grant whose session ended, a suspended or\ndeleted account, moves off) answers the same 404. No authentication. Strict and general\nrate-limit buckets.",
+        "operationId": "redeem_move_grant",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveRedeem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A new session token and the user's profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the grant can't be redeemed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict or general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
     "/api/v1/auth/oidc/client-consent": {
       "post": {
         "tags": [
@@ -25926,13 +26012,208 @@
         ]
       }
     },
+    "/api/v1/move/grants": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Make a sign-in grant for a move",
+        "description": "The old device asks for a one-time grant that signs the new device in to this account. The\ngrant works once, for `DEVICE_MOVE_GRANT_SECONDS`, only with a signature by `redeem_key`, and\nonly while the session that made it is signed in. An account makes at most\n`DEVICE_MOVE_GRANTS_PER_DAY` grants each UTC day, revoked ones included. Grants are rare\nrequests: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a\nday per account by default. Requires a bearer token.",
+        "operationId": "create_move_grant",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMoveGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveGrant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A `redeem_key` or `pairing` that is not one (reason `invalid`), or the day's grants used up (reason `limit`, control `device_move_grants_per_day`); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Moves are off on this site (reason `off_site`, control `device_move`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`You've done this too often. Try again later.` (with `Retry-After`): past the rare requests of this kind, or too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/move/grants/{id}": {
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Revoke a sign-in grant",
+        "description": "Stops an unused grant of this account, as when the move was cancelled. A revoked grant still\ncounts toward the day's grants. Requires a bearer token.",
+        "operationId": "revoke_move_grant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Grant id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No unused grant of this account with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/move/relay": {
       "get": {
         "tags": [
           "Realtime"
         ],
         "summary": "Open the move relay",
-        "description": "A WebSocket that carries the frames of one move between its two devices. Each device opens it\nwith its seat; the relay passes binary frames from one to the other as they are once both are\nconnected, and drops frames sent while the other is away. Text frames from the relay:\n`{\"type\":\"joined\",\"slot\":...}` each time both devices are connected, `{\"type\":\"left\"}` when\nthe other device's socket closed. A seat opened again takes over: the older socket closes\nwith code 4004. The seat stays good until the move ends, so a device that lost its connection\nopens it again.\n\nFrames are at most 64 KiB. A socket may send 1000 frames at once and then 200 a second; one\nthat passes that, whose other side reads too slowly (256 frames queued), or that carries\nnothing for 2 minutes is closed. Past the move's byte limit or the account's for the day,\nboth sockets close with code 4008 and reason `{\"type\":\"closed\",\"reason\":\"limit\"}`. When the\nmove's time is up they close with code 4004 and reason `expired`. Answers 404 for an unknown\nslot or seat and while moves are off.",
+        "description": "A WebSocket that carries the frames of one move between its two devices. Each device opens it\nwith its seat; the relay passes binary frames from one to the other as they are once both are\nconnected, and drops frames sent while the other is away. Text frames from the relay:\n`{\"type\":\"joined\",\"slot\":...}` each time both devices are connected, `{\"type\":\"left\"}` when\nthe other device's socket closed. A seat opened again takes over: the older socket closes\nwith code 4004. The seat stays good until the move ends, so a device that lost its connection\nopens it again.\n\nFrames are at most 64 KiB. A socket may send 1000 frames at once and then 200 a second; one\nthat passes that, whose other side reads too slowly (256 frames queued), or that carries\nnothing for 2 minutes while both devices are connected is closed. A device that waits alone\nstays connected until the code or the move expires. Past the move's byte limit or the account's for the day,\nboth sockets close with code 4008 and reason `{\"type\":\"closed\",\"reason\":\"limit\"}`. When the\nmove's time is up they close with code 4004 and reason `expired`. Answers 404 for an unknown\nslot or seat and while moves are off.",
         "operationId": "relay_socket",
         "parameters": [
           {
@@ -58925,6 +59206,48 @@
           }
         }
       },
+      "MoveGrant": {
+        "type": "object",
+        "description": "A sign-in grant for the new device.",
+        "required": [
+          "id",
+          "grant",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when it stops working."
+          },
+          "grant": {
+            "type": "string",
+            "description": "The grant itself. Shown once."
+          },
+          "id": {
+            "type": "string",
+            "description": "The grant's id, signed over when it is redeemed."
+          }
+        }
+      },
+      "MoveRedeem": {
+        "type": "object",
+        "description": "A grant and the new device's signature over it.",
+        "required": [
+          "grant",
+          "sig"
+        ],
+        "properties": {
+          "grant": {
+            "type": "string",
+            "description": "The grant from `POST /api/v1/move/grants`."
+          },
+          "sig": {
+            "type": "string",
+            "description": "base64url of the `h1` signature by the grant's redeem key over `\"rchat move redeem1\"`,\nthen the site's origin, the grant's id and the pairing tag, each with a 4-byte big-endian\nlength first."
+          }
+        }
+      },
       "MoveSlot": {
         "type": "object",
         "description": "A move code the new device shows.",
@@ -59123,6 +59446,24 @@
             "type": "integer",
             "format": "int64",
             "description": "Id of a text channel in another server managed by the caller."
+          }
+        }
+      },
+      "NewMoveGrant": {
+        "type": "object",
+        "description": "What the old device binds a grant to.",
+        "required": [
+          "redeem_key",
+          "pairing"
+        ],
+        "properties": {
+          "pairing": {
+            "type": "string",
+            "description": "The pairing tag for this account: base64url of 32 bytes."
+          },
+          "redeem_key": {
+            "type": "string",
+            "description": "The verifying key that redeems the grant: base64url of an `h1` key with its suite id."
           }
         }
       },
@@ -67586,6 +67927,7 @@
           "password",
           "sso",
           "backup_phrase",
+          "device_move",
           "unknown"
         ]
       },

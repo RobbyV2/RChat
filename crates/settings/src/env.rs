@@ -1177,7 +1177,9 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&DEVICE_MOVE_ACCOUNT_MIB_PER_DAY.setting, "2048"),
         n("# Hosting limit: seconds a sign-in grant of a move works, from 30 to 1800."),
         shown(&DEVICE_MOVE_GRANT_SECONDS.setting, "300"),
-        n("# Hosting limit: sign-in grants one account's moves can make each UTC day, from 1 to 1000."),
+        n(
+            "# Hosting limit: sign-in grants one account's moves can make each UTC day, from 1 to 1000.",
+        ),
         shown(&DEVICE_MOVE_GRANTS_PER_DAY.setting, "20"),
     ],
     &[

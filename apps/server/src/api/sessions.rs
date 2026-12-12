@@ -1,8 +1,8 @@
 use crate::db::session_records as records;
 pub use records::AddressPolicy;
 pub(crate) use records::{
-    RequestClient, SessionAddress, SignIn, apply_address_policy, assign_handles, issue,
-    issue_with, record_use, reserve_id, with_client,
+    RequestClient, SessionAddress, SignIn, apply_address_policy, assign_handles, issue, issue_with,
+    record_use, reserve_id, with_client,
 };
 
 use axum::{

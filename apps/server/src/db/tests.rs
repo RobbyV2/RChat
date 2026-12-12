@@ -11568,7 +11568,8 @@ async fn move_grants_are_added_to_an_old_database_and_keep_its_sessions() {
     on_each_database("move_grants_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         crate::db::NewUser::plain("alice").add(&db).await;
-        sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at, session_id, sign_in_method) VALUES('k1', 'alice', 5, 5, 's1', 'password')")
+        sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at, session_id, sign_in_method) VALUES($1, 'alice', 5, 5, 's1', 'password')")
+            .bind(crate::db::secret_key("k1"))
             .execute(&db)
             .await
             .expect("token");
@@ -11589,11 +11590,11 @@ async fn move_grants_are_added_to_an_old_database_and_keep_its_sessions() {
             let db = open_started(Some(&url)).await.expect("upgrade");
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
             assert_eq!(
-                count(
-                    &db,
-                    "SELECT COUNT(*) FROM tokens WHERE token = 'k1' AND session_id = 's1' AND sign_in_method = 'password'"
-                )
-                .await,
+                sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM tokens WHERE token = $1 AND username = 'alice' AND session_id = 's1' AND sign_in_method = 'password'")
+                    .bind(crate::db::secret_key("k1"))
+                    .fetch_one(&db)
+                    .await
+                    .expect("read existing session"),
                 1,
                 "{round}: the session keeps its row and method"
             );

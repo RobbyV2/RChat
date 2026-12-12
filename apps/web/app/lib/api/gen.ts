@@ -2062,6 +2062,17 @@ export interface MoveClaimReq {
   slot?: string | null
 }
 
+export interface MoveGrant {
+  expires_at: number
+  grant: string
+  id: string
+}
+
+export interface MoveRedeem {
+  grant: string
+  sig: string
+}
+
 export interface MoveSlot {
   code: string
   expires_at: number
@@ -2102,6 +2113,11 @@ export interface NewConfigShare {
 
 export interface NewFollow {
   channel_id: number
+}
+
+export interface NewMoveGrant {
+  pairing: string
+  redeem_key: string
 }
 
 export interface NewOutgoing {
@@ -3790,7 +3806,7 @@ export interface Session {
   ticket: string
 }
 
-export type SessionMethod = 'password' | 'sso' | 'backup_phrase' | 'unknown'
+export type SessionMethod = 'password' | 'sso' | 'backup_phrase' | 'device_move' | 'unknown'
 
 export interface SessionNotice {
   client: string
@@ -5265,6 +5281,8 @@ export interface Decoded {
   Mode: Mode
   MoveClaim: MoveClaim
   MoveClaimReq: MoveClaimReq
+  MoveGrant: MoveGrant
+  MoveRedeem: MoveRedeem
   MoveSlot: MoveSlot
   MutedReporter: MutedReporter
   MyOnboarding: MyOnboarding
@@ -5272,6 +5290,7 @@ export interface Decoded {
   NewAutomation: NewAutomation
   NewConfigShare: NewConfigShare
   NewFollow: NewFollow
+  NewMoveGrant: NewMoveGrant
   NewOutgoing: NewOutgoing
   NewP2pHook: NewP2pHook
   NewP2pOut: NewP2pOut
@@ -5902,6 +5921,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Mode: ref((): Schema<Mode> => choice('public_read', 'public_chat', 'members', 'read_link', 'voice') as Schema<Mode>),
   MoveClaim: ref((): Schema<MoveClaim> => obj({ expires_at: int(), limit_bytes: int(), seat: str(), slot: str() }) as Schema<MoveClaim>),
   MoveClaimReq: ref((): Schema<MoveClaimReq> => obj({ code: opt(nullable(str())), slot: opt(nullable(str())) }) as Schema<MoveClaimReq>),
+  MoveGrant: ref((): Schema<MoveGrant> => obj({ expires_at: int(), grant: str(), id: str() }) as Schema<MoveGrant>),
+  MoveRedeem: ref((): Schema<MoveRedeem> => obj({ grant: str(), sig: str() }) as Schema<MoveRedeem>),
   MoveSlot: ref((): Schema<MoveSlot> => obj({ code: str(), expires_at: int(), seat: str(), slot: str() }) as Schema<MoveSlot>),
   MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: ref(() => decode.UserRef) }) as Schema<MutedReporter>),
   MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_due: orNull(int()), rules_version: orNull(int()), state: ref(() => decode.GateState) }) as Schema<MyOnboarding>),
@@ -5909,6 +5930,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewAutomation: ref((): Schema<NewAutomation> => obj({ body: jsonObject }) as Schema<NewAutomation>),
   NewConfigShare: ref((): Schema<NewConfigShare> => obj({ blob: str(), expires_in: int() }) as Schema<NewConfigShare>),
   NewFollow: ref((): Schema<NewFollow> => obj({ channel_id: int() }) as Schema<NewFollow>),
+  NewMoveGrant: ref((): Schema<NewMoveGrant> => obj({ pairing: str(), redeem_key: str() }) as Schema<NewMoveGrant>),
   NewOutgoing: ref((): Schema<NewOutgoing> => obj({ events: arr(str()), name: str(), url: str() }) as Schema<NewOutgoing>),
   NewP2pHook: ref((): Schema<NewP2pHook> => obj({ hook: str(), ik: str(), room: str() }) as Schema<NewP2pHook>),
   NewP2pOut: ref((): Schema<NewP2pOut> => obj({ events: arr(str()), hook: str(), ik: str(), room: str(), url: str() }) as Schema<NewP2pOut>),
@@ -6154,7 +6176,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerSummaryLite: ref((): Schema<ServerSummaryLite> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: orNull(str()), display_name: str(), features: opt(arr(ref(() => decode.FeatureChoice))), guest_chat: opt(bool), guest_voice: opt(bool), has_password: bool, hide_members: opt(bool), icon_image: orNull(str()), icon_kind: opt(ref(() => decode.IconKind)), join_mode: opt(ref(() => decode.JoinMode)), joins_paused: opt(ref(() => decode.JoinPause)), listed: opt(bool), members_visible: opt(bool), name: str(), name_color: orNull(str()), profiles_mode: opt(ref(() => decode.ProfilesMode)), public_read: orNull(bool), seal: ref(() => decode.SealView) }) as Schema<ServerSummaryLite>),
   ServerUpdated: ref((): Schema<ServerUpdated> => merged(ref(() => decode.ServerSummaryLite), obj({ kept: int(), removed: int() })) as Schema<ServerUpdated>),
   Session: ref((): Schema<Session> => obj({ mode: ref(() => decode.Mode), ticket: str() }) as Schema<Session>),
-  SessionMethod: ref((): Schema<SessionMethod> => choice('password', 'sso', 'backup_phrase', 'unknown') as Schema<SessionMethod>),
+  SessionMethod: ref((): Schema<SessionMethod> => choice('password', 'sso', 'backup_phrase', 'device_move', 'unknown') as Schema<SessionMethod>),
   SessionNotice: ref((): Schema<SessionNotice> => obj({ client: str(), created_at: int(), id: str() }) as Schema<SessionNotice>),
   SessionPage: ref((): Schema<SessionPage> => obj({ next_cursor: orNull(str()), notice: orNull(ref(() => decode.SessionNotice)), sessions: arr(ref(() => decode.AccountSession)) }) as Schema<SessionPage>),
   Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), asset_previews: bool, asset_uploads: bool, automations: opt(bool), backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), custom_embeds: opt(bool), device_move: opt(bool), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), dm_threads: opt(bool), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), edits: opt(bool), follow_deliveries_per_minute: opt(int()), follow_publishes_per_minute: opt(int()), follow_queue_max: opt(int()), followers_per_channel: opt(int()), following: opt(bool), follows_per_channel: opt(int()), follows_per_server: opt(int()), forwarding: opt(bool), friend_requests: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), mention_everyone: opt(bool), message_search: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), pins: opt(bool), polls: opt(bool), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), public_reading: opt(bool), push: opt(bool), push_peer_wakes: opt(bool), reactions: opt(bool), registration: opt(ref(() => decode.Registration)), reminders: opt(bool), replies: opt(bool), scheduled_messages: opt(bool), screen_share: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_onboarding: opt(bool), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), session_addresses: opt(ref(() => decode.AddressPolicy)), sfu: opt(bool), temp_password_hours: opt(int()), threads: opt(bool), typing: opt(bool), upload_expiry_max_days: opt(int()), vanity_links: opt(bool), video: opt(bool), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
@@ -6435,6 +6457,7 @@ export const ops = {
   create_channel: op<{ name: string }, never, CreateChannelReq, Channel, false>({ method: 'POST', path: '/servers/{name}/channels', ok: ref(() => decode.Channel), paged: false }),
   create_follow: op<{ id: number }, never, NewFollow, Follow, false>({ method: 'POST', path: '/channels/{id}/follow', ok: ref(() => decode.Follow), paged: false }),
   create_hook: op<never, never, NewP2pHook, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks', ok: ref(() => decode.P2pHookSecret), paged: false }),
+  create_move_grant: op<never, never, NewMoveGrant, MoveGrant, false>({ method: 'POST', path: '/move/grants', ok: ref(() => decode.MoveGrant), paged: false }),
   create_move_slot: op<never, never, never, MoveSlot, false>({ method: 'POST', path: '/move/slots', ok: ref(() => decode.MoveSlot), paged: false }),
   create_out_hook: op<never, never, NewP2pOut, P2pOutSecret, false>({ method: 'POST', path: '/p2p/out_hooks', ok: ref(() => decode.P2pOutSecret), paged: false }),
   create_outgoing: op<{ name: string }, never, NewOutgoing, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingSecret), paged: false }),
@@ -6670,6 +6693,7 @@ export const ops = {
   ready: op<never, never, never, Readiness, false>({ method: 'GET', path: '/ready', ok: ref(() => decode.Readiness), paged: false }),
   recover: op<never, never, RecoverReq, AuthResp, false>({ method: 'POST', path: '/auth/recovery', ok: ref(() => decode.AuthResp), paged: false }),
   recovery_status: op<never, never, never, RecoveryStatus, false>({ method: 'GET', path: '/me/recovery', ok: ref(() => decode.RecoveryStatus), paged: false }),
+  redeem_move_grant: op<never, never, MoveRedeem, AuthResp, false>({ method: 'POST', path: '/auth/move', ok: ref(() => decode.AuthResp), paged: false }),
   register: op<never, never, RegisterReq, AuthResp, false>({ method: 'POST', path: '/auth/register', ok: ref(() => decode.AuthResp), paged: false }),
   register_mobile_push: op<never, never, RegisterMobile, PushDevice, false>({ method: 'POST', path: '/me/push/mobile', ok: ref(() => decode.PushDevice), paged: false }),
   register_push_subscription: op<never, never, RegisterDevice, PushDevice, false>({ method: 'POST', path: '/me/push/subscriptions', ok: ref(() => decode.PushDevice), paged: false }),
@@ -6698,6 +6722,7 @@ export const ops = {
   retract_vote: op<{ id: number }, never, never, Poll, false>({ method: 'DELETE', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
   revoke_admin: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/admins/{username}', ok: ref(() => decode.OkResp), paged: false }),
   revoke_links_of: op<{ name: string }, never, RevokeLinks, RevokedLinks, false>({ method: 'POST', path: '/servers/{name}/passwords/revoke', ok: ref(() => decode.RevokedLinks), paged: false }),
+  revoke_move_grant: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/move/grants/{id}', ok: ref(() => decode.OkResp), paged: false }),
   revoke_password: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/passwords/{id}', ok: ref(() => decode.OkResp), paged: false }),
   revoke_session: op<{ id: string }, never, RevokeSession, OkResp, false>({ method: 'DELETE', path: '/me/sessions/{id}', ok: ref(() => decode.OkResp), paged: false }),
   room_guest_post: op<{ publication: string; channel: string }, never, RoomGuestText, RoomPosted, false>({ method: 'POST', path: '/rooms/{publication}/channels/{channel}/guest-messages', ok: ref(() => decode.RoomPosted), paged: false }),

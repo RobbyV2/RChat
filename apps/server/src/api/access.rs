@@ -30,9 +30,9 @@ pub mod joining;
 mod joining_tests;
 pub mod keys;
 pub mod members;
-pub mod moves;
 #[cfg(test)]
 mod members_tests;
+pub mod moves;
 pub mod overwrite_sql;
 #[cfg(test)]
 mod overwrite_tests;

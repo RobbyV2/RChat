@@ -276,10 +276,11 @@ enum Route {
     P2pIdentity,
     P2pBinding,
     Assertion,
+    DeviceMove,
 }
 
 impl Route {
-    const ALL: [Route; 30] = [
+    const ALL: [Route; 31] = [
         Route::DisplayName,
         Route::ServerName,
         Route::SignUp,
@@ -310,6 +311,7 @@ impl Route {
         Route::P2pIdentity,
         Route::P2pBinding,
         Route::Assertion,
+        Route::DeviceMove,
     ];
 
     /// The kind it counts as, and its method and path in the API document.
@@ -368,6 +370,7 @@ impl Route {
             Route::P2pBackup => (Rare::P2pBackup, "put", "/api/v1/me/p2p_backup/{ik}"),
             Route::P2pIdentity => (Rare::P2pIdentity, "put", "/api/v1/me/p2p_identity/{ik}"),
             Route::P2pBinding => (Rare::P2pBinding, "post", "/api/v1/identity/p2p_binding"),
+            Route::DeviceMove => (Rare::DeviceMove, "post", "/api/v1/move/grants"),
             Route::Assertion => (Rare::Assertion, "post", "/api/v1/identity/assertion"),
         }
     }
@@ -599,6 +602,21 @@ impl Route {
                 )
                 .await,
             ),
+            Route::DeviceMove => {
+                let session = w.session(&who, n).await;
+                let key = rchat_crypto::sig::SigningKey::from_seed(
+                    rchat_crypto::pairing::SUITE,
+                    &[n as u8; 32],
+                );
+                answer(crate::api::device_move::grants::create_grant(
+                    state(),
+                    session,
+                    body(json!({
+                        "redeem_key": URL_SAFE_NO_PAD.encode(key.verifying_key().encode()),
+                        "pairing": URL_SAFE_NO_PAD.encode([n as u8; rchat_crypto::pairing::TAG_LEN]),
+                    })),
+                ).await)
+            }
             Route::Assertion => answer(
                 assertion(
                     state(),
@@ -649,12 +667,15 @@ impl World {
 }
 
 async fn signed_in(db: &Db, who: &str, token: &str) {
-    sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, $2, 0)")
-        .bind(secret_key(token))
-        .bind(who)
-        .execute(db)
-        .await
-        .expect("token");
+    sqlx::query(
+        "INSERT INTO tokens(token, username, created_at, session_id) VALUES($1, $2, 0, $3)",
+    )
+    .bind(secret_key(token))
+    .bind(who)
+    .bind(crate::identity::random_id())
+    .execute(db)
+    .await
+    .expect("token");
 }
 
 /// An account `u{i}` with the password `pw` and a password-protected server `s{i}` and two

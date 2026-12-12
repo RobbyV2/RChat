@@ -233,9 +233,8 @@ pub(crate) async fn redeem_at(
     t: i64,
 ) -> Result<AuthResp, ApiError> {
     let token = new_token();
-    let mut tx = state.db.begin().await?;
     let session = sessions::reserve_id();
-    let redeemed = moves::redeem(&mut tx, state, origin, grant, sig, &session, t).await?;
+    let (mut tx, redeemed) = moves::redeem(state, origin, grant, sig, &session, t).await?;
     sessions::issue_with(
         &mut tx,
         &token,

@@ -6,10 +6,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "password_login",
-      "keywords": [
-        "login",
-        "log in"
-      ],
+      "keywords": ["login", "log in"],
       "label": "Password sign-in",
       "line": "Lets people sign in and sign up with a password.",
       "off": "No new passwords. Existing ones still work.",
@@ -148,9 +145,7 @@
       "dms": false,
       "group": "Accounts",
       "key": "backup_phrase",
-      "keywords": [
-        "recovery"
-      ],
+      "keywords": ["recovery"],
       "label": "Backup phrase",
       "line": "Lets people set or reset a backup phrase.",
       "off": "Existing phrases still work.",
@@ -188,10 +183,7 @@
       "dms": false,
       "group": "Servers",
       "key": "server_search",
-      "keywords": [
-        "discovery",
-        "browse"
-      ],
+      "keywords": ["discovery", "browse"],
       "label": "Server search",
       "line": "Lets people find servers by name.",
       "off": "Browsing and join suggestions are hidden. Servers stay reachable by name or invite.",
@@ -229,9 +221,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "asset_uploads",
-      "keywords": [
-        "attachments"
-      ],
+      "keywords": ["attachments"],
       "label": "File uploads",
       "line": "Lets people upload files to this site.",
       "off": "Files already uploaded stay.",
@@ -270,17 +260,12 @@
       "dms": false,
       "group": "Messages and files",
       "key": "attachments",
-      "keywords": [
-        "attachments",
-        "uploads"
-      ],
+      "keywords": ["attachments", "uploads"],
       "label": "Files",
       "line": "Attach files to messages.",
       "off": "Nobody can attach files here. Files already posted stay until they expire.",
       "p2p": {
-        "parts": [
-          "att"
-        ]
+        "parts": ["att"]
       },
       "p2p_site": false,
       "place": "files",
@@ -300,9 +285,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "asset_previews",
-      "keywords": [
-        "embeds"
-      ],
+      "keywords": ["embeds"],
       "label": "Link previews",
       "line": "Shows a preview of links in messages.",
       "off": "No previews are made for new messages. Existing ones stay.",
@@ -366,9 +349,7 @@
       "dms": false,
       "group": "Calls",
       "key": "calls",
-      "keywords": [
-        "voice"
-      ],
+      "keywords": ["voice"],
       "label": "Calls",
       "line": "Voice channels and calls through this site.",
       "off": "Running calls end and nobody can start one. Voice channels stay. P2P calls follow Peer-to-peer.",
@@ -390,9 +371,7 @@
       "dms": false,
       "group": "Calls",
       "key": "sfu",
-      "keywords": [
-        "sfu"
-      ],
+      "keywords": ["sfu"],
       "label": "Media server",
       "line": "Sends calls through the media server when it runs.",
       "p2p": "no",
@@ -429,10 +408,7 @@
       "dms": false,
       "group": "P2P",
       "key": "p2p_listings",
-      "keywords": [
-        "listing",
-        "discovery"
-      ],
+      "keywords": ["listing", "discovery"],
       "label": "P2P servers in search",
       "line": "Lets members list P2P servers in server search. Their names and descriptions are not checked or filtered here.",
       "p2p": "no",
@@ -577,9 +553,7 @@
       "dms": false,
       "group": "Encryption",
       "key": "e2ee",
-      "keywords": [
-        "e2ee"
-      ],
+      "keywords": ["e2ee"],
       "label": "Encryption",
       "line": "Lets servers and DMs turn on end-to-end encryption.",
       "p2p": "no",
@@ -774,11 +748,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "gifs",
-      "keywords": [
-        "gif",
-        "giphy",
-        "klipy"
-      ],
+      "keywords": ["gif", "giphy", "klipy"],
       "label": "GIF picker",
       "line": "Lets people search for GIFs to send. Needs GIF_API_KEY; searches and files go through this server.",
       "off": "The picker is hidden here. New GIF links stay as links.",
@@ -802,17 +772,12 @@
       "dms": false,
       "group": "Messages and files",
       "key": "custom_embeds",
-      "keywords": [
-        "cards",
-        "webhooks"
-      ],
+      "keywords": ["cards", "webhooks"],
       "label": "Custom embeds",
       "line": "Attach cards with text and links to messages.",
       "off": "Members and webhooks cannot post new cards. Existing cards stay.",
       "p2p": {
-        "parts": [
-          "emb"
-        ]
+        "parts": ["emb"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -833,17 +798,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "threads",
-      "keywords": [
-        "discussion",
-        "replies"
-      ],
+      "keywords": ["discussion", "replies"],
       "label": "Threads",
       "line": "Start discussions alongside a message.",
       "off": "Existing threads can be read. Nobody can start one or add replies.",
       "p2p": {
-        "parts": [
-          "thread"
-        ]
+        "parts": ["thread"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -862,10 +822,7 @@
       "dms": true,
       "group": "Messages and files",
       "key": "dm_threads",
-      "keywords": [
-        "discussion",
-        "replies"
-      ],
+      "keywords": ["discussion", "replies"],
       "label": "Threads in DMs",
       "line": "Start threads and add replies in direct messages.",
       "off": "Existing threads in direct messages can be read.",
@@ -887,16 +844,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "replies",
-      "keywords": [
-        "quotes"
-      ],
+      "keywords": ["quotes"],
       "label": "Replies",
       "line": "Quote another message when replying.",
       "off": "Existing quotes stay visible. New messages cannot quote another message.",
       "p2p": {
-        "parts": [
-          "reply"
-        ]
+        "parts": ["reply"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -917,16 +870,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "forwarding",
-      "keywords": [
-        "copies"
-      ],
+      "keywords": ["copies"],
       "label": "Forwarding",
       "line": "Copy messages to another channel or direct message.",
       "off": "Existing copies stay visible. Messages cannot be forwarded from or into this place.",
       "p2p": {
-        "parts": [
-          "fwd"
-        ]
+        "parts": ["fwd"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -947,16 +896,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "reactions",
-      "keywords": [
-        "emoji"
-      ],
+      "keywords": ["emoji"],
       "label": "Reactions",
       "line": "Add emoji reactions to messages.",
       "off": "Existing reactions stay visible. People can remove their own reactions.",
       "p2p": {
-        "parts": [
-          "react_on"
-        ]
+        "parts": ["react_on"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -977,16 +922,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "pins",
-      "keywords": [
-        "pinned messages"
-      ],
+      "keywords": ["pinned messages"],
       "label": "Pins",
       "line": "Pin messages to a channel or direct message.",
       "off": "Existing pins stay in the pinned list. People with permission can still unpin them.",
       "p2p": {
-        "parts": [
-          "pin_on"
-        ]
+        "parts": ["pin_on"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1007,17 +948,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "polls",
-      "keywords": [
-        "votes",
-        "surveys"
-      ],
+      "keywords": ["votes", "surveys"],
       "label": "Polls",
       "line": "Create polls and vote in them.",
       "off": "Existing results stay visible. People can close an open poll.",
       "p2p": {
-        "parts": [
-          "poll"
-        ]
+        "parts": ["poll"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1038,19 +974,12 @@
       "dms": false,
       "group": "Messages and files",
       "key": "mention_everyone",
-      "keywords": [
-        "mentions",
-        "pings",
-        "everyone",
-        "here"
-      ],
+      "keywords": ["mentions", "pings", "everyone", "here"],
       "label": "Mentions of everyone and here",
       "line": "Notify a channel with @everyone or @here.",
       "off": "Messages keep the text without notifying the channel. Individual and role mentions still work.",
       "p2p": {
-        "parts": [
-          "everyone"
-        ]
+        "parts": ["everyone"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1071,17 +1000,12 @@
       "dms": true,
       "group": "Messages and files",
       "key": "edits",
-      "keywords": [
-        "editing",
-        "corrections"
-      ],
+      "keywords": ["editing", "corrections"],
       "label": "Message edits",
       "line": "Edit the text of a sent message.",
       "off": "Existing edits stay visible. Image descriptions can be changed.",
       "p2p": {
-        "parts": [
-          "edit_body"
-        ]
+        "parts": ["edit_body"]
       },
       "p2p_site": true,
       "place": "messages",
@@ -1102,10 +1026,7 @@
       "dms": true,
       "group": "Messages and files",
       "key": "typing",
-      "keywords": [
-        "typing",
-        "indicators"
-      ],
+      "keywords": ["typing", "indicators"],
       "label": "Typing indicators",
       "line": "Shows who is typing.",
       "off": "Nobody sees who is typing.",
@@ -1129,10 +1050,7 @@
       "dms": true,
       "group": "Calls",
       "key": "video",
-      "keywords": [
-        "camera",
-        "video"
-      ],
+      "keywords": ["camera", "video"],
       "label": "Video",
       "line": "Share your camera in calls and voice channels.",
       "off": "Cameras turn off. Everyone can still use voice.",
@@ -1156,11 +1074,7 @@
       "dms": true,
       "group": "Calls",
       "key": "screen_share",
-      "keywords": [
-        "screen",
-        "share",
-        "presentation"
-      ],
+      "keywords": ["screen", "share", "presentation"],
       "label": "Screen share",
       "line": "Share your screen and its audio in calls and voice channels.",
       "off": "Running screen shares stop. Everyone can still use voice.",
@@ -1184,11 +1098,7 @@
       "dms": true,
       "group": "Messages and files",
       "key": "message_search",
-      "keywords": [
-        "search",
-        "find",
-        "history"
-      ],
+      "keywords": ["search", "find", "history"],
       "label": "Message search",
       "line": "Find messages by text, author, channel or date.",
       "off": "Messages can still be read by scrolling.",
@@ -1229,10 +1139,7 @@
       "dms": false,
       "group": "Servers",
       "key": "following",
-      "keywords": [
-        "announcement",
-        "publish"
-      ],
+      "keywords": ["announcement", "publish"],
       "label": "Channel following",
       "line": "Announcement channels and follows between servers.",
       "off": "No new follows. Existing follows pause and resume when it is on again.",
@@ -1251,13 +1158,7 @@
       "dms": false,
       "group": "Servers",
       "key": "server_onboarding",
-      "keywords": [
-        "rules",
-        "questions",
-        "waiting room",
-        "welcome",
-        "join"
-      ],
+      "keywords": ["rules", "questions", "waiting room", "welcome", "join"],
       "label": "Server onboarding",
       "line": "Lets servers ask people who join to agree to rules, answer questions or wait for a moderator.",
       "off": "Every setup is kept. Waiting members are let in until it is on again. Members a moderator holds stay held.",
@@ -1276,13 +1177,7 @@
       "dms": false,
       "group": "Servers",
       "key": "automations",
-      "keywords": [
-        "bots",
-        "auto moderation",
-        "role panels",
-        "tickets",
-        "commands"
-      ],
+      "keywords": ["bots", "auto moderation", "role panels", "tickets", "commands"],
       "label": "Automations",
       "line": "Lets servers set up rules that welcome, moderate, give roles and post for them.",
       "off": "Every automation is kept and none starts. Roles, locks and bans set for a time still end.",
@@ -1301,9 +1196,7 @@
       "dms": false,
       "group": "Messages and files",
       "key": "reminders",
-      "keywords": [
-        "remind me"
-      ],
+      "keywords": ["remind me"],
       "label": "Reminders",
       "line": "Lets people ask this site to remind them of a message or a note later.",
       "off": "Nobody can set new reminders. Waiting ones still arrive.",
@@ -1385,12 +1278,7 @@
       "dms": false,
       "group": "Servers",
       "key": "appear_offline",
-      "keywords": [
-        "status",
-        "presence",
-        "online",
-        "invisible"
-      ],
+      "keywords": ["status", "presence", "online", "invisible"],
       "label": "Members can appear offline",
       "line": "Lets members hide that they are online here.",
       "off": "Everyone connected shows as online here, whatever their own status setting.",
@@ -4478,6 +4366,24 @@
         "name": "DEVICE_MOVE_ACCOUNT_MIB_PER_DAY",
         "set": false,
         "value": "2048"
+      },
+      {
+        "note": "# Hosting limit: seconds a sign-in grant of a move works, from 30 to 1800."
+      },
+      {
+        "env": "DEVICE_MOVE_GRANT_SECONDS",
+        "name": "DEVICE_MOVE_GRANT_SECONDS",
+        "set": false,
+        "value": "300"
+      },
+      {
+        "note": "# Hosting limit: sign-in grants one account's moves can make each UTC day, from 1 to 1000."
+      },
+      {
+        "env": "DEVICE_MOVE_GRANTS_PER_DAY",
+        "name": "DEVICE_MOVE_GRANTS_PER_DAY",
+        "set": false,
+        "value": "20"
       }
     ],
     [
@@ -5386,10 +5292,7 @@
       "env": "APP_MODE",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "full",
-        "api-only"
-      ]
+      "words": ["full", "api-only"]
     },
     {
       "default": "127.0.0.1",
@@ -5612,10 +5515,7 @@
       "env": "DATABASE_LIGHT_COMMITS",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "async",
-        "sync"
-      ]
+      "words": ["async", "sync"]
     },
     {
       "default": 256,
@@ -5680,30 +5580,21 @@
       "env": "ENCRYPTION_ALLOW_LOST",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "off",
-        "on"
-      ]
+      "words": ["off", "on"]
     },
     {
       "default": "off",
       "env": "ENCRYPTION_REQUIRED",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "off",
-        "on"
-      ]
+      "words": ["off", "on"]
     },
     {
       "default": "keyed",
       "env": "SEARCH_SEALED",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "keyed",
-        "scan"
-      ]
+      "words": ["keyed", "scan"]
     },
     {
       "env": "BACKUP_RECIPIENTS",
@@ -6415,10 +6306,7 @@
       "env": "OIDC_ID_TOKEN_AUTH",
       "kind": "choice",
       "scope": "provider",
-      "words": [
-        "basic",
-        "post"
-      ]
+      "words": ["basic", "post"]
     },
     {
       "env": "SCIM_TOKEN",
@@ -6430,10 +6318,7 @@
       "env": "SCIM_DELETE",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "deactivate",
-        "delete"
-      ]
+      "words": ["deactivate", "delete"]
     },
     {
       "env": "SCIM_PROVIDER",
@@ -6468,11 +6353,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "everyone",
-        "nobody",
-        "some"
-      ]
+      "words": ["everyone", "nobody", "some"]
     },
     {
       "default": "",
@@ -6505,11 +6386,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "everyone",
-        "invites",
-        "nobody"
-      ]
+      "words": ["everyone", "invites", "nobody"]
     },
     {
       "default": "on",
@@ -6630,11 +6507,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "everyone",
-        "friends",
-        "nobody"
-      ]
+      "words": ["everyone", "friends", "nobody"]
     },
     {
       "default": "on",
@@ -6667,11 +6540,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "everyone",
-        "public_servers",
-        "shared"
-      ]
+      "words": ["everyone", "public_servers", "shared"]
     },
     {
       "default": "any",
@@ -6680,11 +6549,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "any",
-        "narrower",
-        "site"
-      ]
+      "words": ["any", "narrower", "site"]
     },
     {
       "default": "open",
@@ -6693,11 +6558,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "open",
-        "sso",
-        "closed"
-      ]
+      "words": ["open", "sso", "closed"]
     },
     {
       "default": "on",
@@ -6714,10 +6575,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "required",
-        "encouraged"
-      ]
+      "words": ["required", "encouraged"]
     },
     {
       "default": 72,
@@ -6744,11 +6602,7 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": [
-        "full",
-        "truncated",
-        "off"
-      ]
+      "words": ["full", "truncated", "off"]
     },
     {
       "env": "SESSION_GEOIP_FILE",
@@ -7062,10 +6916,7 @@
       "env": "GIF_PROVIDER",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "klipy",
-        "giphy"
-      ]
+      "words": ["klipy", "giphy"]
     },
     {
       "env": "GIF_API_KEY",
@@ -7077,12 +6928,7 @@
       "env": "GIF_RATING",
       "kind": "choice",
       "scope": "start",
-      "words": [
-        "g",
-        "pg",
-        "pg-13",
-        "r"
-      ]
+      "words": ["g", "pg", "pg-13", "r"]
     },
     {
       "default": "on",
@@ -7641,6 +7487,22 @@
       "env": "DEVICE_MOVE_RELAY_ANON_MIB",
       "kind": "number",
       "max": 1048576,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 300,
+      "env": "DEVICE_MOVE_GRANT_SECONDS",
+      "kind": "number",
+      "max": 1800,
+      "min": 30,
+      "scope": "start"
+    },
+    {
+      "default": 20,
+      "env": "DEVICE_MOVE_GRANTS_PER_DAY",
+      "kind": "number",
+      "max": 1000,
       "min": 1,
       "scope": "start"
     },
