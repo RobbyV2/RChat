@@ -3060,6 +3060,8 @@ impl<'a> VoteRight<'a> {
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct ReactionLine {
     pub(crate) created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) expires_at: Option<i64>,
     kind: ReactionKind,
 }
 
@@ -3075,6 +3077,7 @@ impl ReactionLine {
     pub(crate) fn posted(created_at: i64) -> Self {
         Self {
             created_at,
+            expires_at: None,
             kind: ReactionKind::Post,
         }
     }
@@ -3650,7 +3653,8 @@ impl ResolvedMessage {
             message,
             viewer,
             line: ReactionLine {
-                created_at: self.created_at,
+                created_at: self.created_at(),
+                expires_at: self.scope.expires_at(),
                 kind,
             },
         })

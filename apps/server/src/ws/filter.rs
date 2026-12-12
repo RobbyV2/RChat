@@ -37,6 +37,22 @@ pub(super) async fn on_event(
     if !access.past_deadlines(state, conn).await {
         return None;
     }
+    // A message can expire between acceptance and delivery, including on the bus.
+    // Deletions must still reach clients that have an older copy.
+    let expires_at = match ev {
+        WsEvent::Message { message, .. }
+        | WsEvent::MessageUpdated {
+            update: Updated::Full { message },
+            ..
+        } => message.expires_at,
+        WsEvent::ReactionAdded { line, .. } | WsEvent::ReactionRemoved { line, .. } => {
+            line.and_then(|line| line.expires_at)
+        }
+        _ => None,
+    };
+    if expires_at.is_some_and(|end| end <= state.clock.unix()) {
+        return Some(false);
+    }
     if let (Some(server), Some(user)) = (self_grant(ev, access.user.as_deref()), &access.user) {
         let started = Instant::now();
         match ws_is_member(&crate::ws::LAYER, &state.read(), server, user).await {

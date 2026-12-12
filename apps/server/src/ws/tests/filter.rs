@@ -135,6 +135,25 @@ async fn replayed_messages_respect_the_read_history_floor() {
         on_event(&state, conn, &mut erin, &ev(now())).await,
         Some(true)
     );
+    let mut expired = ev(now());
+    let WsEvent::Message { message, .. } = &mut expired else {
+        unreachable!()
+    };
+    message.expires_at = Some(state.clock.unix());
+    let update = WsEvent::MessageUpdated {
+        server: Some(s("rchat")),
+        channel_id: Some(cid),
+        update: Updated::Full {
+            message: message.clone(),
+        },
+        dm_users: Vec::new(),
+    };
+    for delayed in [expired, update] {
+        assert_eq!(
+            on_event(&state, conn, &mut bob, &delayed).await,
+            Some(false)
+        );
+    }
     crate::api::test_util::done(state, path).await;
 }
 
@@ -1526,6 +1545,23 @@ async fn reactions_reach_only_those_who_can_see_the_channel() {
         );
         assert_eq!(wire["emoji"], "👍");
         assert_eq!(wire["username"], "bob");
+        assert!(wire.get("line").is_none());
+        let mut expired = seen;
+        match &mut expired {
+            WsEvent::ReactionAdded {
+                line: Some(line), ..
+            }
+            | WsEvent::ReactionRemoved {
+                line: Some(line), ..
+            } => line.expires_at = Some(state.clock.unix()),
+            _ => panic!("missing reaction line"),
+        }
+        let bus = to_bus_json(&expired).unwrap();
+        let delayed: WsEvent = serde_json::from_str(&bus).unwrap();
+        assert_eq!(
+            on_event(&state, conn, &mut alice, &delayed).await,
+            Some(false)
+        );
     }
     crate::api::test_util::done(state, path).await;
 }

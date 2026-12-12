@@ -118,6 +118,7 @@ async fn reaction_event(
     let line = target.line();
     let count = store::emoji_count(conn, target.message().key(), emoji).await?;
     if line.post()
+        && line.expires_at.is_none()
         && let Some(channel) = scope.channel_id()
     {
         Box::pin(crate::automations::produce::reaction(
@@ -395,7 +396,7 @@ pub(crate) async fn reaction_state(
 ) -> sqlx::Result<(bool, i64)> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(r.message_id), MAX(CASE WHEN r.username = $3 THEN 1 ELSE 0 END) FROM messages m LEFT JOIN reactions r ON r.message_id = m.id AND r.emoji = $2 WHERE m.id = $1 AND {} GROUP BY m.id",
-        crate::db::LIVE_AUTHOR
+        crate::db::LIVE_MESSAGE
     )))
     .bind(message_id)
     .bind(emoji)
@@ -971,6 +972,25 @@ mod tests {
             .unwrap();
         let switches = resolved.switches(&crate::api::Settings::cached(db).await);
         let right = resolved.react_right(db, &switches).await.unwrap();
+        // A write decision can wait behind the target lock until after expiry.
+        exec(
+            db,
+            &format!("UPDATE messages SET expires_at = 1 WHERE id = {id}"),
+        )
+        .await;
+        let mut tx = db.begin().await.unwrap();
+        assert_eq!(
+            store::react(db, &mut tx, &right, "👍", now_ms(), REACTIONS_MAX)
+                .await
+                .unwrap(),
+            None,
+            "expired after resolution"
+        );
+        tx.commit().await.unwrap();
+        assert!(matches!(
+            reaction_state(db, id, "bob", "👍").await,
+            Err(sqlx::Error::RowNotFound)
+        ));
         exec(db, &format!("DELETE FROM messages WHERE id = {id}")).await;
         let mut tx = db.begin().await.unwrap();
         assert_eq!(
