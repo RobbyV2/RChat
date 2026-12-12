@@ -11,7 +11,7 @@ import type { Secret } from '../secret'
 import type { InboxItem } from '../types'
 import { classify, compile, type Letter } from './mailbox'
 import {
-  defaults, inboxPreferences, policy, putRule, withMark,
+  defaults, inboxPreferences, policy, putRule, sameRule, withMark,
   type Mark, type Order, type Preferences, type Rule,
 } from './prefs'
 import { isJob, LIMITS } from './program'
@@ -98,7 +98,7 @@ export function createMailbox(account: AccountSession) {
     origin: hookOrigin,
     async deliver(job, url, signal, authorized) {
       const found = await resolve(job, signal)
-      if (!found?.source || !authorized() || !live(found.at, found.adapter)) return 'skipped'
+      if (!found?.source || !latest() || !authorized() || !live(found.at, found.adapter)) return 'skipped'
       const { action, plugin } = job
       if (action.kind === 'send' && found.source.post) {
         await found.source.post.send(action.value, signal, () =>
@@ -167,11 +167,23 @@ export function createMailbox(account: AccountSession) {
   }
   mark.addEventListener('abort', invalidate, { once: true })
   read()
-  const save = (update: (prefs: Preferences) => Preferences) => {
+  // Storage events can arrive after an approval or a save. Never send or overwrite a
+  // policy that has since changed in another tab. Refresh the local snapshot instead.
+  function latest(showError = false): boolean {
     if (!current() || !settings.owner || store.getState().streamer) return false
+    const saved = inboxPreferences.read(conn, origin, settings.owner)
+    if (JSON.stringify(saved) === JSON.stringify(settings.prefs)) return true
+    install({ owner: settings.owner, prefs: saved, error: showError })
+    return false
+  }
+  const save = (update: ((prefs: Preferences) => Preferences) | null) => {
+    if (!latest(true) || !settings.owner) return false
     try {
-      const next = update(settings.prefs)
-      if (inboxPreferences.write(conn, next, origin, settings.owner)) {
+      const next = update ? update(settings.prefs) : defaults()
+      const written = !update ? inboxPreferences.clear(conn, origin, settings.owner)
+        : inboxPreferences.write(conn, next, origin, settings.owner)
+      if (written) {
+        if (!update) reset()
         install({ owner: settings.owner, prefs: next, error: false })
         return true
       }
@@ -278,7 +290,7 @@ export function createMailbox(account: AccountSession) {
       const active = username === settings.owner && current()
       if (active) reset()
       const prefix = peerInboxId(local) + ':'
-      const prefs = active ? settings.prefs : inboxPreferences.read(conn, conn.origin, username)
+      const prefs = inboxPreferences.read(conn, conn.origin, username)
       const marks = prefs.marks.filter(m => !m.key.startsWith(prefix))
       if (marks.length === prefs.marks.length) return
       const next = { ...prefs, marks }
@@ -290,12 +302,16 @@ export function createMailbox(account: AccountSession) {
       }
       if (active) install({ owner: username, prefs: next, error: !written })
     },
+    clearLocal: () => save(null),
     setOrder: (order: Order) => save(p => ({ ...p, order })),
     setAntispam: (antispam: boolean) => save(p => ({ ...p, antispam })),
     setRules: (rules: Rule[]) => save(p => ({ ...p, rules })),
-    saveRule: (rule: Rule) => save(p => ({
-      ...p, rules: putRule(p.rules, { ...rule, id: rule.id || randomHex(16) }),
-    })),
+    saveRule: (rule: Rule, initial: Rule) => save(p => {
+      const old = p.rules.find(r => r.id === initial.id)
+      if (rule.id !== initial.id || (initial.id && !sameRule(old, initial)))
+        throw new Error('This inbox rule changed')
+      return { ...p, rules: putRule(p.rules, { ...rule, id: rule.id || randomHex(16) }) }
+    }),
     mark(target: InboxEntry | InboxEntry[], change: Partial<Omit<Mark, 'key'>>) {
       const entries = Array.isArray(target) ? target : [target]
       if (!entries.length || entries.length > LIMITS.selection ||

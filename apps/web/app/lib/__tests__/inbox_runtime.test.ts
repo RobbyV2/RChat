@@ -137,6 +137,44 @@ describe('Account inbox automation', () => {
     expect(mailbox.get().prefs).toEqual(defaults())
   })
 
+  test('a delayed storage event cannot authorize an old rule or erase another edit', async () => {
+    const { account, clock, queue, mailbox, sent } = hosted()
+    const { conn } = account
+    const [rule] = mailbox.get().prefs.rules
+    mailbox.hosted('ping', 1)
+    await clock.pass(1000)
+    expect(queue.get().pending).toHaveLength(1)
+    const other = { ...defaults(), rules: [{ ...rule, enabled: false }] }
+    expect(inboxPreferences.write(conn, other, conn.origin, 'lee')).toBe(true)
+    await queue.approve(1, { repeat: true })
+    expect(sent).toEqual([])
+    expect(queue.get().grants).toEqual([])
+    expect(mailbox.get().prefs).toEqual(other)
+    expect(mailbox.saveRule({ ...rule, name: 'Changed' }, rule)).toBe(false)
+    expect(inboxPreferences.read(conn, conn.origin, 'lee')).toEqual(other)
+  })
+
+  test('local reset cancels queued actions and clears only this owner’s settings', async () => {
+    const { account, mailbox, clock, queue, sent } = hosted()
+    const { conn } = account
+    const second = { ...defaults(), antispam: true }
+    inboxPreferences.write(conn, second, conn.origin, 'other')
+    try {
+      mailbox.hosted('ping', 1)
+      await clock.pass(1000)
+      expect(queue.get().pending).toHaveLength(1)
+      expect(mailbox.clearLocal()).toBe(true)
+      await queue.approve(1, { repeat: true })
+      expect(sent).toEqual([])
+      expect(queue.get().pending).toEqual([])
+      expect(mailbox.get().prefs).toEqual(defaults())
+      expect(inboxPreferences.read(conn, conn.origin, 'lee')).toEqual(defaults())
+      expect(inboxPreferences.read(conn, conn.origin, 'other')).toEqual(second)
+    } finally {
+      inboxPreferences.clear(conn, conn.origin, 'other')
+    }
+  })
+
   test('a batch with one inaccessible row leaves the entire local selection alone', async () => {
     const { mailbox, adapter } = hosted()
     const [entry] = (await adapter.load(DEFAULT_VIEW, null)).entries

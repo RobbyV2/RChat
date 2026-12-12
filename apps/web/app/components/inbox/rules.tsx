@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useAccount } from '../../lib/client/react'
 import { classify, isPeer, type Letter } from '../../lib/inbox/mailbox'
-import { folderName, putRule, type Preferences, type Rule } from '../../lib/inbox/prefs'
+import { folderName, putRule, sameRule, type Preferences, type Rule } from '../../lib/inbox/prefs'
 import { ACTIONS, LIMITS, newRule, parseRule, validName, writeRule } from '../../lib/inbox/program'
 import { Button, CheckRow, IconButton, ListRow, SwitchRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
@@ -94,11 +94,13 @@ function RuleEditor({ initial, letters, back }: {
   const result = useMemo(() => parseRule(code), [code])
   const rule = useMemo(() => ({ id: initial.id, name: name.trim(), enabled, code }),
     [initial.id, name, enabled, code])
+  const stale = !!initial.id && !sameRule(prefs.rules.find(r => r.id === initial.id), initial)
+  const full = !initial.id && prefs.rules.length >= LIMITS.rules
   const dirty = name !== initial.name || code !== initial.code || enabled !== initial.enabled
   const close = () => dirty ? setConfirm(true) : back()
   const save = () => {
-    if (!validName(rule.name) || !result.ok) return
-    if (mailbox.saveRule(rule)) back()
+    if (stale || full || !validName(rule.name) || !result.ok) return
+    if (mailbox.saveRule(rule, initial)) back()
   }
   return (
     <InboxDialog title={initial.id ? 'Edit rule' : 'New rule'} close={close} wide>
@@ -139,10 +141,13 @@ function RuleEditor({ initial, letters, back }: {
           )}
           <CheckRow label="Enable rule" checked={enabled} onChange={setEnabled} />
           <Hint>Your rule, including fixed replies, is saved on this device. Leave out passwords, tokens and private links.</Hint>
-          {error && <SaveError />}
+          {full && <Hint>Remove a rule before adding another. You can save up to {LIMITS.rules}.</Hint>}
+          {stale ? (
+            <p className="text-sm text-error" role="alert">This rule changed elsewhere. Reopen it before saving.</p>
+          ) : error && <SaveError />}
           <Row gap="sm" justify="end">
             <Button onClick={close}>Cancel</Button>
-            <Button variant="filled" disabled={!validName(rule.name) || !result.ok} onClick={save}>Save rule</Button>
+            <Button variant="filled" disabled={full || stale || !validName(rule.name) || !result.ok} onClick={save}>Save rule</Button>
           </Row>
         </>
       )}
@@ -159,7 +164,8 @@ export function Rules({ letters, from, close }: {
   const { prefs, error } = useLive(mailbox)
   const { rules, antispam } = prefs
   const [editing, setEditing] = useState<Rule | null>(() => from ? freshRule(from) : null)
-  const [removing, setRemoving] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<Rule | null>(null)
+  const [clearing, setClearing] = useState(false)
   const { setRules } = mailbox
   if (editing) return <RuleEditor initial={editing} letters={letters}
     back={() => from ? close() : setEditing(null)} />
@@ -189,14 +195,32 @@ export function Rules({ letters, from, close }: {
               <IconButton icon={ArrowUp} label="Move rule up" disabled={!i} onClick={() => setRules(move(rules, i, -1))} />
               <IconButton icon={ArrowDown} label="Move rule down" disabled={i === rules.length - 1}
                 onClick={() => setRules(move(rules, i, 1))} />
-              <IconButton icon={Trash2} label="Remove rule" onClick={() => setRemoving(rule.id)} />
+              <IconButton icon={Trash2} label="Remove rule" onClick={() => { setClearing(false); setRemoving(rule) }} />
             </Row>
-            {removing === rule.id && <Question cancel={() => setRemoving(null)} confirm={() => {
+            {removing && sameRule(removing, rule) && <Question cancel={() => setRemoving(null)} confirm={() => {
               if (setRules(rules.filter(r => r.id !== rule.id))) setRemoving(null)
             }}>Discard this rule?</Question>}
           </Surface>
         )
       })}
+      <details>
+        <summary className="cursor-pointer text-sm font-medium text-primary">Storage on this device</summary>
+        <Stack gap="sm">
+          <Hint>
+            Rules, saved replies and up to {LIMITS.marks.toLocaleString()} filing choices stay in this browser for this account.
+            Older choices drop off when the list fills. Signing out clears the queue and permissions.
+          </Hint>
+          {clearing ? (
+            <Question cancel={() => setClearing(false)} confirm={() => {
+              if (mailbox.clearLocal()) setClearing(false)
+            }}>Discard all inbox rules, stars, folders, sorting, queued actions and permissions for this account on this device? Messages and read status stay as they are.</Question>
+          ) : (
+            <Button variant="danger" place="self-start" onClick={() => { setRemoving(null); setClearing(true) }}>
+              Reset local inbox
+            </Button>
+          )}
+        </Stack>
+      </details>
       {error && <SaveError />}
     </InboxDialog>
   )

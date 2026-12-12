@@ -40,7 +40,7 @@ export function Hint({ children }: { children: ReactNode }) {
 }
 
 export function SaveError() {
-  return <p role="alert" className="text-sm text-error">Couldn’t save inbox changes. Check device storage or shorten your rules.</p>
+  return <p role="alert" className="text-sm text-error">Couldn’t save inbox changes. Review recent edits and check device storage.</p>
 }
 
 export function LocalText({ children }: { children: ReactNode }) {

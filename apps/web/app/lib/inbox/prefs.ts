@@ -98,6 +98,9 @@ export function policy(p: Preferences): Preferences {
   return Object.freeze({ order: p.order, antispam: p.antispam, rules, marks })
 }
 
+export const sameRule = (a: Rule | undefined, b: Rule) =>
+  !!a && a.id === b.id && a.name === b.name && a.code === b.code && a.enabled === b.enabled
+
 export const putRule = (list: Rule[], rule: Rule) =>
   list.some(r => r.id === rule.id) ? list.map(r => r.id === rule.id ? rule : r) : [...list, rule]
 

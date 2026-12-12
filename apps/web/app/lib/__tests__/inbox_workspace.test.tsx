@@ -151,7 +151,7 @@ describe('Inbox controls', () => {
         <ReviewQueue close={noChange} jump={noChange} />
       </AccountProvider>
     )
-    for (const text of ['Filter suspected spam', 'New rule', 'Match all', 'Exclude matches', 'Rule code',
+    for (const text of ['Filter suspected spam', 'Reset local inbox', 'New rule', 'Match all', 'Exclude matches', 'Rule code',
       'Add condition', 'Add action', 'Language and example', 'Nothing waiting for review'])
       expect(html).toContain(text)
     const list = ['a', 'b', 'c']
