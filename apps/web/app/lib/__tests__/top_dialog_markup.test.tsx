@@ -17,7 +17,11 @@ test('a top dialog is a labelled modal dialog with the shared look and a scrolli
   const cls = attr(html, 'class')?.split(' ') ?? []
   expect(cls).toContain('backdrop:bg-scrim/60')
   expect(cls).toContain('w-[min(24rem,calc(100%-2rem))]')
-  expect(html).toContain('<div class="min-h-0 flex-1 overflow-y-auto p-6"><h2 id="t">')
+  const body = /<div class="([^"]+)"><h2 id="t">/.exec(html)?.[1].split(' ')
+  expect(body).toEqual(
+    expect.arrayContaining(['min-h-0', 'flex-1', 'overflow-y-auto', 'overscroll-contain', 'p-6'])
+  )
+  expect(html).not.toContain('<footer')
 })
 
 test('a wide top dialog is 32rem at most', () => {
@@ -27,7 +31,20 @@ test('a wide top dialog is 32rem at most', () => {
     </TopDialog>
   )
   expect(attr(html, 'class')?.split(' ')).toContain('w-[min(32rem,calc(100%-2rem))]')
-  expect(html).toContain('overflow-y-auto p-6 flex flex-col')
+  const body = /<div class="([^"]+)">x<\/div>/.exec(html)?.[1].split(' ')
+  expect(body).toEqual(expect.arrayContaining(['overflow-y-auto', 'p-6', 'flex', 'flex-col']))
+})
+
+test('top dialog actions stay outside the scrolling body and can scroll on short screens', () => {
+  const html = renderToStaticMarkup(
+    <TopDialog label="Rule" actions={<button>Save rule</button>} onCancel={() => {}}>
+      Rules
+    </TopDialog>
+  )
+  const footer = /Rules<\/div><footer class="([^"]+)"><button>Save rule<\/button><\/footer>/
+    .exec(html)?.[1]
+    .split(' ')
+  expect(footer).toEqual(expect.arrayContaining(['shrink-0', 'max-h-dvh-35', 'overflow-y-auto']))
 })
 
 const panelOf = (html: string) => /<div ([^>]*role="(?:dialog|menu)"[^>]*)>/.exec(html)?.[1] ?? ''
