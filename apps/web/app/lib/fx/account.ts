@@ -36,7 +36,7 @@ export function openFxAccount(
   let durable = true
   const write = (value: FxPrefs) => {
     if (!current()) return false
-    prefs = parseFxPrefs(fxValue(value))
+    prefs = parseFxPrefs(fxValue(owner === null ? { ...value, birthday: null } : value))
     durable = store.write(prefsKey, fxValue(prefs))
     changed()
     return durable
