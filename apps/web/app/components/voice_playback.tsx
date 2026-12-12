@@ -53,7 +53,7 @@ function RemoteAudio({
       try {
         applied = output.adjust(track, initial)
       } catch {
-        setError?.("Couldn’t adjust call audio. Using system volume.")
+        setError?.('Couldn’t adjust call audio. Using system volume.')
       }
     }
     route.current = applied
@@ -69,8 +69,7 @@ function RemoteAudio({
       detached: clear,
       replace: () => replacePlayer(n => n + 1),
       failed: error => {
-        if (error instanceof DOMException && error.name === 'NotAllowedError')
-          onAutoplay(el, true)
+        if (error instanceof DOMException && error.name === 'NotAllowedError') onAutoplay(el, true)
       },
     })
     let closed = false

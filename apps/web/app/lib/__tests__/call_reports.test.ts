@@ -16,7 +16,9 @@ test('one stalled peer never holds back a room or accumulates pending reads', as
   let answer!: (report: unknown[]) => void
   const stalled = source('jo', () => {
     reads++
-    return new Promise<unknown[]>(resolve => { answer = resolve })
+    return new Promise<unknown[]>(resolve => {
+      answer = resolve
+    })
   })
   const room = [stalled, source('lee', async () => ['ok'])]
   const first = reports.sample(room)

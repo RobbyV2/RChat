@@ -9,11 +9,17 @@ import { VoiceDevices } from '../voice_devices'
 import { controlHasTip } from './helpers/control_markup'
 
 const controls = (speakers: boolean) =>
-  new VoiceDevices(null, new DeviceSurvey({
-    ...mediaHardware,
-    canRoute: () => speakers,
-    canChooseOutput: () => speakers,
-  }, new ManualTime()))
+  new VoiceDevices(
+    null,
+    new DeviceSurvey(
+      {
+        ...mediaHardware,
+        canRoute: () => speakers,
+        canChooseOutput: () => speakers,
+      },
+      new ManualTime()
+    )
+  )
 
 test('settings expose independent labelled groups and a single default choice per group', () => {
   const html = renderToStaticMarkup(<DeviceLists devices={controls(true)} />)

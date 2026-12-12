@@ -827,8 +827,13 @@ describe('voice participant sets', () => {
       let ended = false
       const first = a.voice.join(ROOM, CH, {
         muted: false,
-        leaveOthers: () => { ended = true },
-        plan: () => new Promise(resolve => { release = () => resolve(plan) }),
+        leaveOthers: () => {
+          ended = true
+        },
+        plan: () =>
+          new Promise(resolve => {
+            release = () => resolve(plan)
+          }),
       })
       await until(() => release !== undefined)
       if (again) await a.voice.join(ROOM, CH2, { plan, muted: false })
@@ -847,7 +852,9 @@ describe('voice participant sets', () => {
     const b = net.add('B')
     a.sfu = b.sfu = 'media.example.org'
     let release!: () => void
-    a.media.hold = new Promise(resolve => { release = resolve })
+    a.media.hold = new Promise(resolve => {
+      release = resolve
+    })
     const joining = a.voice.join(ROOM, CH, { plan, muted: false })
     await until(() => a.voice.current() !== null)
     net.connect(a, b)
@@ -1415,10 +1422,19 @@ test('losing the call while access is pending cannot start capture or end anothe
   let ended = false
   a.voice.claim = async (_room, leave, valid) => {
     const claim = await guard.request(callSource(account, 'p2p-voice', a.ik), leave, valid)
-    a.admission = () => new Promise(resolve => { release = () => resolve(true) })
+    a.admission = () =>
+      new Promise(resolve => {
+        release = () => resolve(true)
+      })
     return claim
   }
-  const first = a.voice.join(ROOM, CH, { plan, muted: false, leaveOthers: () => { ended = true } })
+  const first = a.voice.join(ROOM, CH, {
+    plan,
+    muted: false,
+    leaveOthers: () => {
+      ended = true
+    },
+  })
   await until(() => release !== undefined)
   guard.end(account)
   const next = await guard.request(callSource(account, 'dm'), () => {})
@@ -1814,7 +1830,10 @@ describe('P2P voice through the media server', () => {
   })
 
   test('disabling the site relay withdraws its signed id and keeps mesh audio', async () => {
-    const { net, nodes: [a, b] } = await call(['A', 'B'])
+    const {
+      net,
+      nodes: [a, b],
+    } = await call(['A', 'B'])
     a.voice.sfuJoined(a.voice.sfuRid()!, 42)
     await net.flush()
     expect(b.voice.sfuUser('42')).toBe(a.ik)
@@ -1829,7 +1848,10 @@ describe('P2P voice through the media server', () => {
   })
 
   test('a fresh session on the same device gets the current key again', async () => {
-    const { net, nodes: [a, b] } = await call(['A', 'B'])
+    const {
+      net,
+      nodes: [a, b],
+    } = await call(['A', 'B'])
     const id = a.voice.sfuKeys()!.own().id
     net.cut(a, b)
     net.connect(a, b)
@@ -1840,7 +1862,10 @@ describe('P2P voice through the media server', () => {
   })
 
   test('moving one identity to another device replaces the media link and rotates keys', async () => {
-    const { net, nodes: [a, laptop] } = await call(['A', 'B'])
+    const {
+      net,
+      nodes: [a, laptop],
+    } = await call(['A', 'B'])
     const desk = net.add('B desk', laptop)
     desk.sfu = MEDIA
     const old = a.voice.sfuKeys()!.own().id
@@ -1854,13 +1879,21 @@ describe('P2P voice through the media server', () => {
     expect(next).not.toBe(old)
     expect(a.media.replaced).toContain(laptop.ik)
     expect(oldSession.sent.filter(m => m.t === 'gvkey')).toHaveLength(before)
-    expect(a.sessions.get(desk.dk)!.sent.filter(m => m.t === 'gvkey').at(-1)).toMatchObject({
+    expect(
+      a.sessions
+        .get(desk.dk)!
+        .sent.filter(m => m.t === 'gvkey')
+        .at(-1)
+    ).toMatchObject({
       id: next,
     })
   })
 
   test('conflicting signed relay ids are never attributed to either person', async () => {
-    const { net, nodes: [a, b, c] } = await call(['A', 'B', 'C'])
+    const {
+      net,
+      nodes: [a, b, c],
+    } = await call(['A', 'B', 'C'])
     b.voice.sfuJoined(b.voice.sfuRid()!, 42)
     c.voice.sfuJoined(c.voice.sfuRid()!, 42)
     await net.flush()
@@ -1874,10 +1907,15 @@ describe('P2P voice through the media server', () => {
   })
 
   test('a failed rotation withdraws the relay and never hands a newcomer the prior key', async () => {
-    const { net, nodes: [a, b] } = await call(['A', 'B'])
+    const {
+      net,
+      nodes: [a, b],
+    } = await call(['A', 'B'])
     const c = net.add('C')
     c.sfu = MEDIA
-    a.voice.sfuKeys()!.rotate = async () => { throw new Error('no keys') }
+    a.voice.sfuKeys()!.rotate = async () => {
+      throw new Error('no keys')
+    }
     net.connect(a, c)
     await c.voice.join(ROOM, CH, { plan, muted: false })
     await net.flush()

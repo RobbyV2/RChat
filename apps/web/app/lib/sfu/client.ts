@@ -111,8 +111,7 @@ export type SfuFrame =
   | { type: 'error'; message: string; capacity: boolean }
   | { type: 'left' }
 
-const int = (x: unknown): x is number =>
-  typeof x === 'number' && Number.isSafeInteger(x) && x > 0
+const int = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x > 0
 const text = (x: unknown, max = FRAME_MAX): x is string =>
   typeof x === 'string' && x.length > 0 && x.length <= max
 
@@ -479,10 +478,13 @@ export function sfuLink(
   const users = new Map<string, string>()
   // Keep one current track per source even after delivery. A signed publisher
   // can disappear or move to another device without a server 'gone' frame.
-  const publishers = new Map<string, {
-    user: string | null
-    tracks: Map<FrameSource, MediaStreamTrack>
-  }>()
+  const publishers = new Map<
+    string,
+    {
+      user: string | null
+      tracks: Map<FrameSource, MediaStreamTrack>
+    }
+  >()
   const owner = new Map<string, string>()
   const observe = (sid: string) => {
     let p = publishers.get(sid)
@@ -509,7 +511,11 @@ export function sfuLink(
       forSender: source => pool.shift() ?? seal.forSender(source),
       get: (id, instance) => seal.get(id, instance),
       onRotate: cb => seal.onRotate(cb),
-      from: sid => receiverKeys(seal.of(() => named(sid)), rotations),
+      from: sid =>
+        receiverKeys(
+          seal.of(() => named(sid)),
+          rotations
+        ),
     })
   let wishes: VideoWishes | null = null
   let up = false

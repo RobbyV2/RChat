@@ -8,7 +8,9 @@ const before = {
   AudioContext: globals.AudioContext,
   MediaStream: globals.MediaStream,
 }
-afterEach(() => { Object.assign(globals, before) })
+afterEach(() => {
+  Object.assign(globals, before)
+})
 
 function meter() {
   const clock = testClock()
@@ -19,7 +21,9 @@ function meter() {
   let sample = 0.04
   globals.MediaStream = class {
     constructor(private tracks: unknown[]) {}
-    getAudioTracks() { return this.tracks }
+    getAudioTracks() {
+      return this.tracks
+    }
   }
   globals.AudioContext = class {
     state = 'running'
@@ -33,7 +37,12 @@ function meter() {
     }
     createMediaStreamSource() {
       counts.captures++
-      return { connect() {}, disconnect() { counts.released++ } }
+      return {
+        connect() {},
+        disconnect() {
+          counts.released++
+        },
+      }
     }
     async close() {
       counts.closed++
@@ -49,7 +58,16 @@ function meter() {
     detector.watch(id, stream)
     return { track, stream }
   }
-  return { detector, clock, changes, counts, watch, silence: () => { sample = 0 } }
+  return {
+    detector,
+    clock,
+    changes,
+    counts,
+    watch,
+    silence: () => {
+      sample = 0
+    },
+  }
 }
 
 describe('speaking indicators', () => {
@@ -97,7 +115,9 @@ describe('speaking indicators', () => {
     globals.AudioContext = undefined
     watch('jo')
     globals.AudioContext = class {
-      constructor() { throw new Error('not available') }
+      constructor() {
+        throw new Error('not available')
+      }
     }
     watch('jo')
     expect(clock.pending).toBe(0)

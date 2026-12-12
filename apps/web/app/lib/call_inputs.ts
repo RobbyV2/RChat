@@ -146,10 +146,15 @@ export class CallInputs implements ActiveInputs {
       if (!previous) return true
       signal.addEventListener('abort', cancel, { once: true })
       try {
-        return await pickCamera(choices, this.devices, track => {
-          if (call.camera() !== previous || signal.aborted || this.active !== call) return false
-          call.useCamera(track)
-        }, id)
+        return await pickCamera(
+          choices,
+          this.devices,
+          track => {
+            if (call.camera() !== previous || signal.aborted || this.active !== call) return false
+            call.useCamera(track)
+          },
+          id
+        )
       } finally {
         signal.removeEventListener('abort', cancel)
       }

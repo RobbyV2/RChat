@@ -423,8 +423,18 @@ describe('p2p call setup', () => {
     expect(x.placeholder).toBeNull()
     expect(x.local?.getAudioTracks()).toHaveLength(1)
     expect(x.silence?.enabled).toBe(false)
-    expect(await m.toggleCamera().then(() => true, () => false)).toBe(false)
-    expect(await m.toggleShare().then(() => true, () => false)).toBe(false)
+    expect(
+      await m.toggleCamera().then(
+        () => true,
+        () => false
+      )
+    ).toBe(false)
+    expect(
+      await m.toggleShare().then(
+        () => true,
+        () => false
+      )
+    ).toBe(false)
     m.endMedia()
   })
 
@@ -441,8 +451,15 @@ describe('p2p call setup', () => {
     const m = createFileManager()
     const x = m as unknown as Internals
     x.detector = { ...quiet }
-    x.ensurePeer = () => { throw new Error('no peer') }
-    expect(await m.startMedia().then(() => true, () => false)).toBe(false)
+    x.ensurePeer = () => {
+      throw new Error('no peer')
+    }
+    expect(
+      await m.startMedia().then(
+        () => true,
+        () => false
+      )
+    ).toBe(false)
     expect(track.stopped && video.stopped).toBe(true)
     expect(x.local).toBeNull()
     expect(x.silence).toBeNull()
@@ -452,14 +469,19 @@ describe('p2p call setup', () => {
     const devices = new VoiceDevices(null)
     await devices.choose('audioinput', 'missing')
     let asked = 0
-    g.navigator = { mediaDevices: {
-      getUserMedia: async () => {
-        asked++
-        throw new DOMException('Not connected', 'OverconstrainedError')
+    g.navigator = {
+      mediaDevices: {
+        getUserMedia: async () => {
+          asked++
+          throw new DOMException('Not connected', 'OverconstrainedError')
+        },
       },
-    } }
+    }
     const m = createFileManager({ ...RAW_MIC, devices: () => devices })
-    const error = await m.startMedia().then(() => '', (e: Error) => e.message)
+    const error = await m.startMedia().then(
+      () => '',
+      (e: Error) => e.message
+    )
     expect(error).toContain('choose another in Settings')
     expect(asked).toBe(1)
     expect(devices.current('audioinput')).toBe('missing')

@@ -30,7 +30,11 @@ export interface MicSource {
 export const micConstraints = (noise: NoiseChoice): true | MediaTrackConstraints =>
   noise === 'browser' ? true : { noiseSuppression: false }
 
-const capture = async (noise: NoiseChoice = 'browser', id = '', signal?: AbortSignal): Promise<Mic> => {
+const capture = async (
+  noise: NoiseChoice = 'browser',
+  id = '',
+  signal?: AbortSignal
+): Promise<Mic> => {
   signal?.throwIfAborted()
   const audio = micConstraints(noise)
   const stream = await mediaHardware.capture({

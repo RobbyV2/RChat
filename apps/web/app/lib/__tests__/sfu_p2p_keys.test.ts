@@ -140,7 +140,12 @@ describe('P2P frame keys', () => {
     const keys = new P2pFrameKeys(clock, 3)
     const [early, released, last] = await keys.take(3)
     const prior = early.current().id
-    expect(await keys.take(1).then(() => true, () => false)).toBe(false)
+    expect(
+      await keys.take(1).then(
+        () => true,
+        () => false
+      )
+    ).toBe(false)
     released.release?.()
     const [next] = await keys.take(1)
     const rotated = await keys.rotate()
@@ -167,9 +172,14 @@ describe('P2P frame keys', () => {
   test('receiver notifications follow one publisher and stop when its transport closes', () => {
     const keys = new P2pFrameKeys(new ManualClock())
     const guards = new Set<() => void>()
-    const receiver = receiverKeys(keys.of(() => 'jo'), guards)
+    const receiver = receiverKeys(
+      keys.of(() => 'jo'),
+      guards
+    )
     let updates = 0
-    const off = receiver.onRotate(() => { updates++ })
+    const off = receiver.onRotate(() => {
+      updates++
+    })
     keys.add('lee', 1, new Uint8Array(32))
     expect(updates).toBe(0)
     keys.add('jo', 2, new Uint8Array(32))

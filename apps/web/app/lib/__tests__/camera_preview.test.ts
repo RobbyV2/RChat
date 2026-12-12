@@ -93,7 +93,11 @@ test('switching a live camera asks again and cancel keeps the current capture', 
   const media = new MediaChoices()
   const sent: MediaStreamTrack[] = []
   const select = (track: MediaStreamTrack, switching = false) =>
-    media.pickCamera(async () => track, t => void sent.push(t), switching)
+    media.pickCamera(
+      async () => track,
+      t => void sent.push(t),
+      switching
+    )
   const first = capture()
   const initial = select(first)
   await Promise.resolve()

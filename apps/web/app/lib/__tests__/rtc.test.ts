@@ -2030,7 +2030,7 @@ describe('calls that seal with their own keys', () => {
     expect(errors).toEqual([])
   })
 
-  test('a delayed reply still receives the new secret and negotiates once', async () => {
+  test('a delayed reply receives the new secret and negotiates once', async () => {
     const [alice, bob] = await call(['alice', 'bob'], undefined, { sync: false })
     bob.sync(['alice', 'bob'])
     await settle()

@@ -36,7 +36,7 @@ const ms = (seconds: unknown): number | null => {
 type Counters = Pick<LinkReading, 'lost' | 'received'>
 type Tracks = Map<unknown, Counters>
 
-const add = (a: number | null, b: number | null) => b === null ? a : (a ?? 0) + b
+const add = (a: number | null, b: number | null) => (b === null ? a : (a ?? 0) + b)
 
 function connection(report: Iterable<unknown>, before?: Tracks) {
   const byId = new Map<unknown, Stat>()
@@ -53,8 +53,11 @@ function connection(report: Iterable<unknown>, before?: Tracks) {
     if (typeof entry !== 'object' || !entry) continue
     const stat = entry as Stat
     if (stat.type === 'transport') selected ??= stat.selectedCandidatePairId
-    if (stat.type === 'candidate-pair' || stat.type === 'local-candidate' ||
-        stat.type === 'remote-candidate') {
+    if (
+      stat.type === 'candidate-pair' ||
+      stat.type === 'local-candidate' ||
+      stat.type === 'remote-candidate'
+    ) {
       if (stat.id !== undefined) byId.set(stat.id, stat)
       if (stat.type === 'candidate-pair' && stat.nominated === true && stat.state === 'succeeded')
         nominated ??= stat

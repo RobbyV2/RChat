@@ -11,14 +11,17 @@ afterEach(() => memoryStorage.clear())
 
 function controls(over: Partial<MediaHardware> = {}) {
   const clock = new ManualTime()
-  const survey = new DeviceSurvey({
-    ...mediaHardware,
-    watch: () => () => {},
-    canRoute: () => true,
-    verifyOutput: async () => {},
-    enumerate: async () => [],
-    ...over,
-  }, clock)
+  const survey = new DeviceSurvey(
+    {
+      ...mediaHardware,
+      watch: () => () => {},
+      canRoute: () => true,
+      verifyOutput: async () => {},
+      enumerate: async () => [],
+      ...over,
+    },
+    clock
+  )
   const devices = new VoiceDevices(null, survey)
   return { devices, clock, survey }
 }
@@ -91,7 +94,9 @@ describe('call audio routing', () => {
         if (id === 'denied' && !allow) throw new Error()
         if (id === 'stuck') await new Promise<void>(() => {})
       },
-      async route(_, id) { moves.push(id) },
+      async route(_, id) {
+        moves.push(id)
+      },
     })
     await devices.choose('audiooutput', 'private')
     const ready: boolean[] = []
@@ -118,7 +123,7 @@ describe('call audio routing', () => {
     const output: FoundDevice = { kind: 'audiooutput', deviceId: 'private', label: 'Headphones' }
     let present = true
     const { devices, survey, clock } = controls({
-      enumerate: async () => present ? [output] : [],
+      enumerate: async () => (present ? [output] : []),
       route: async () => {},
     })
     await devices.choose('audiooutput', 'private')
@@ -131,10 +136,16 @@ describe('call audio routing', () => {
       pause() {},
       play() {
         played++
-        return new Promise<void>((_, reject) => { fail = reject })
+        return new Promise<void>((_, reject) => {
+          fail = reject
+        })
       },
     } as unknown as HTMLAudioElement
-    const close = playVoice(devices, player, stream, { failed: () => { failed = true } })
+    const close = playVoice(devices, player, stream, {
+      failed: () => {
+        failed = true
+      },
+    })
     expect(player.srcObject).toBeNull()
     await drain()
     expect(player.srcObject).toBe(stream)
@@ -187,14 +198,22 @@ describe('call audio routing', () => {
   test('unsupported outputs use the system route, refusals never leak to it', async () => {
     const { devices } = controls({
       canRoute: () => false,
-      route: async () => { throw new Error() },
+      route: async () => {
+        throw new Error()
+      },
     })
     expect(await devices.choose('audiooutput', 'private')).toBe(false)
     expect(devices.current('audiooutput')).toBe('')
-    const other = controls({ route: async () => { throw new Error() } })
+    const other = controls({
+      route: async () => {
+        throw new Error()
+      },
+    })
     await other.devices.choose('audiooutput', 'private')
     let playing = false
-    const close = other.devices.connect({} as HTMLAudioElement, ready => { playing = ready })
+    const close = other.devices.connect({} as HTMLAudioElement, ready => {
+      playing = ready
+    })
     await drain()
     expect(playing).toBe(false)
     expect(other.devices.state.getState().errors.audiooutput).toContain('Audio paused')
@@ -207,7 +226,7 @@ describe('call audio routing', () => {
     const output: FoundDevice = { kind: 'audiooutput', deviceId: 'private', label: 'Headphones' }
     let present = true
     const { devices, survey } = controls({
-      enumerate: async () => present ? [output] : [],
+      enumerate: async () => (present ? [output] : []),
       route: async () => {},
     })
     const leave = devices.attach({ change: async () => true })
@@ -215,7 +234,9 @@ describe('call audio routing', () => {
     await devices.choose('audiooutput', 'private')
     const playing = [false, false]
     const cleanups = playing.map((_, i) =>
-      devices.connect({} as HTMLAudioElement, ready => { playing[i] = ready })
+      devices.connect({} as HTMLAudioElement, ready => {
+        playing[i] = ready
+      })
     )
     await drain()
     expect(playing).toEqual([true, true])
@@ -240,7 +261,10 @@ test('a timed out sink stays silent and retry replaces only that element', async
   let release!: () => void
   const { devices, clock } = controls({
     route: async player => {
-      if (player === stuck) await new Promise<void>(resolve => { release = resolve })
+      if (player === stuck)
+        await new Promise<void>(resolve => {
+          release = resolve
+        })
     },
   })
   await devices.choose('audiooutput', 'headset')
@@ -248,13 +272,21 @@ test('a timed out sink stays silent and retry replaces only that element', async
   let failures = 0
   let replacements = 0
   const connect = (player: HTMLAudioElement) =>
-    devices.connect(player, ready => {
-      if (ready) audible.add(player)
-      else audible.delete(player)
-    }, {
-      failed: () => { failures++ },
-      replace: () => { replacements++ },
-    })
+    devices.connect(
+      player,
+      ready => {
+        if (ready) audible.add(player)
+        else audible.delete(player)
+      },
+      {
+        failed: () => {
+          failures++
+        },
+        replace: () => {
+          replacements++
+        },
+      }
+    )
   const closeStuck = connect(stuck)
   const closeHealthy = connect(healthy)
   await drain()

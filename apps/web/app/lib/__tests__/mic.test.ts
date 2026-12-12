@@ -178,7 +178,10 @@ describe('microphone startup', () => {
     const clock = testClock()
     const { made, source, closed } = suspended()
     const controller = new AbortController()
-    const opening = source.capture('desk', controller.signal).then(() => true, () => false)
+    const opening = source.capture('desk', controller.signal).then(
+      () => true,
+      () => false
+    )
     await flush()
     controller.abort()
     expect(await opening).toBe(false)

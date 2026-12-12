@@ -483,9 +483,11 @@ export const mediaError = (
       return new Error(`Allow ${device} access to ${purpose}`)
     case 'NotFoundError':
     case 'OverconstrainedError':
-      return new Error(selected
-        ? `Your selected ${device} is unavailable. Reconnect it or choose another in Settings.`
-        : `No ${device} found`)
+      return new Error(
+        selected
+          ? `Your selected ${device} is unavailable. Reconnect it or choose another in Settings.`
+          : `No ${device} found`
+      )
     case 'NotReadableError':
       return new Error(`Your ${device} is busy in another app`)
     default:

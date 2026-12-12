@@ -278,7 +278,9 @@ export class P2pFrameKeys implements FrameKeys {
         derived.set(tag, key)
         this.changed(who)
       },
-      () => { derived.delete(tag) }
+      () => {
+        derived.delete(tag)
+      }
     )
     return null
   }
@@ -300,9 +302,10 @@ export class P2pFrameKeys implements FrameKeys {
         const w = who()
         return w === null ? null : this.keyOf(w, id, instance)
       },
-      onRotate: cb => this.onRotate(changed => {
-        if (changed === undefined || changed === who()) cb()
-      }),
+      onRotate: cb =>
+        this.onRotate(changed => {
+          if (changed === undefined || changed === who()) cb()
+        }),
     }
   }
 
@@ -320,8 +323,7 @@ export class P2pFrameKeys implements FrameKeys {
     this.ended = true
     this.clock.clear(this.switchTimer)
     this.switchTimer = null
-    for (const ids of this.peers.values())
-      for (const id of ids.keys()) this.forget(ids, id)
+    for (const ids of this.peers.values()) for (const id of ids.keys()) this.forget(ids, id)
     this.peers.clear()
     this.spares = []
     this.senders.clear()

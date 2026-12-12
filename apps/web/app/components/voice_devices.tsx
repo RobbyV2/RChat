@@ -59,9 +59,11 @@ function DeviceGroup({
       }
     } catch (e) {
       if (!attempt.signal.aborted && !(e instanceof DOMException && e.name === 'AbortError'))
-        setAccessError(output
-          ? 'Couldn’t choose speakers. Check your sound settings and try again.'
-          : `Allow ${deviceTitle[kind].toLowerCase()} access to see device names.`)
+        setAccessError(
+          output
+            ? 'Couldn’t choose speakers. Check your sound settings and try again.'
+            : `Allow ${deviceTitle[kind].toLowerCase()} access to see device names.`
+        )
     } finally {
       if (!attempt.signal.aborted) setAsking(false)
     }
@@ -76,7 +78,9 @@ function DeviceGroup({
   return (
     <Stack gap="2xs" place="min-w-0">
       <SettingNotes>
-        <h3 id={name} className="text-sm font-medium text-on-surface">{heading[kind]}</h3>
+        <h3 id={name} className="text-sm font-medium text-on-surface">
+          {heading[kind]}
+        </h3>
       </SettingNotes>
       <Stack
         gap="none"
@@ -97,7 +101,11 @@ function DeviceGroup({
             key={option.id}
             name={name}
             checked={shown === option.id}
-            label={<Covered what="value"><bdi>{option.label}</bdi></Covered>}
+            label={
+              <Covered what="value">
+                <bdi>{option.label}</bdi>
+              </Covered>
+            }
             onChange={() => choose(option.id)}
           />
         ))}
@@ -112,14 +120,22 @@ function DeviceGroup({
           />
         )}
       </Stack>
-      {(error || accessError || showAccess || asking || pending !== undefined ||
+      {(error ||
+        accessError ||
+        showAccess ||
+        asking ||
+        pending !== undefined ||
         (output && supported && options.length === 0 && list.status === 'ready')) && (
         <SettingNotes gap="2xs">
-          {output && supported && options.length === 0 && list.status === 'ready' && !showAccess && (
-            <p className="text-xs text-on-surface-variant">
-              No other speakers listed. Microphone access may reveal more devices.
-            </p>
-          )}
+          {output &&
+            supported &&
+            options.length === 0 &&
+            list.status === 'ready' &&
+            !showAccess && (
+              <p className="text-xs text-on-surface-variant">
+                No other speakers listed. Microphone access may reveal more devices.
+              </p>
+            )}
           {showAccess && (
             <Button
               variant="text"
@@ -127,7 +143,11 @@ function DeviceGroup({
               disabled={asking}
               onClick={() => void access()}
             >
-              {output ? 'Choose other speakers' : kind === 'audioinput' ? 'Allow microphone access' : 'Allow camera access'}
+              {output
+                ? 'Choose other speakers'
+                : kind === 'audioinput'
+                  ? 'Allow microphone access'
+                  : 'Allow camera access'}
             </Button>
           )}
           {(asking || pending !== undefined) && (
@@ -136,10 +156,16 @@ function DeviceGroup({
             </p>
           )}
           {(error || accessError) && (
-            <p role="alert" className="text-xs text-error">{error ?? accessError}</p>
+            <p role="alert" className="text-xs text-error">
+              {error ?? accessError}
+            </p>
           )}
           {error && supported && (
-            <Button variant="text" place="self-start" onClick={() => choose(devices.retryChoice(kind))}>
+            <Button
+              variant="text"
+              place="self-start"
+              onClick={() => choose(devices.retryChoice(kind))}
+            >
               Retry
             </Button>
           )}
@@ -164,7 +190,9 @@ export function DeviceLists({
   const { survey } = devices
   const list = useSyncExternalStore(survey.subscribe, survey.get, noDeviceList)
   const unsaved = useStore(devices.state, s => s.unsaved)
-  const order = [...(camera ? all : audio)].sort((a, b) => Number(b === first) - Number(a === first))
+  const order = [...(camera ? all : audio)].sort(
+    (a, b) => Number(b === first) - Number(a === first)
+  )
   return (
     <Stack gap="lg" place="min-w-0" data-call-devices>
       {order.map(kind => (
@@ -173,11 +201,17 @@ export function DeviceLists({
       {list.status !== 'ready' && (
         <SettingNotes>
           {list.status === 'loading' ? (
-            <p role="status" className="text-xs text-on-surface-variant">Looking for devices…</p>
+            <p role="status" className="text-xs text-on-surface-variant">
+              Looking for devices…
+            </p>
           ) : (
             <Row gap="sm" wrap>
-              <p role="alert" className="text-xs text-error">Couldn’t refresh devices.</p>
-              <Button variant="text" onClick={survey.refresh}>Retry</Button>
+              <p role="alert" className="text-xs text-error">
+                Couldn’t refresh devices.
+              </p>
+              <Button variant="text" onClick={survey.refresh}>
+                Retry
+              </Button>
             </Row>
           )}
         </SettingNotes>
@@ -204,7 +238,8 @@ export function useDeviceMenu(devices: VoiceDevices, camera: boolean) {
   const errors = useStore(devices.state, s => s.errors)
   const label = camera ? 'Microphone, speakers and camera' : 'Microphone and speakers'
   const close = () => setMenu(null)
-  const show = () => setMenu({ anchor: { el: button, side: 'top', align: 'center' }, first: 'audioinput' })
+  const show = () =>
+    setMenu({ anchor: { el: button, side: 'top', align: 'center' }, first: 'audioinput' })
   const secondary = (first: DeviceKind) =>
     longPress((x, y) => setMenu({ anchor: { point: { x, y }, from: button.current }, first }))
   const problem = errors.audioinput ?? errors.audiooutput ?? (camera ? errors.videoinput : null)
@@ -239,15 +274,22 @@ export function useDeviceMenu(devices: VoiceDevices, camera: boolean) {
       >
         <Surface pad="md" gap="md" tone="plain" place="shrink-0">
           <DeviceLists devices={devices} camera={camera} first={menu.first} />
-          <Button variant="tonal" place="self-end" onClick={close}>Done</Button>
+          <Button variant="tonal" place="self-end" onClick={close}>
+            Done
+          </Button>
         </Surface>
       </Anchored>
     ),
-    notice: !menu && problem ? (
-      <Row gap="xs" wrap>
-        <p role="status" className="text-xs text-on-surface">{problem}</p>
-        <Button variant="tonal" onClick={show}>Choose devices</Button>
-      </Row>
-    ) : null,
+    notice:
+      !menu && problem ? (
+        <Row gap="xs" wrap>
+          <p role="status" className="text-xs text-on-surface">
+            {problem}
+          </p>
+          <Button variant="tonal" onClick={show}>
+            Choose devices
+          </Button>
+        </Row>
+      ) : null,
   }
 }

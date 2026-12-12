@@ -106,13 +106,18 @@ describe('negotiation backlog', () => {
     const gate = new Promise<void>(r => (release = r))
     const seen: string[] = []
     const first = steps.run(() => gate)
-    const mark = (word: string) => async () => { seen.push(word) }
+    const mark = (word: string) => async () => {
+      seen.push(word)
+    }
     const candidates = Array.from({ length: CANDIDATES_MAX + 5 }, () =>
       steps.receive('candidate', mark('ice'))
     )
     const offers = Array.from({ length: 20 }, () => steps.receive('description', mark('offer')))
     let consent = 'start'
-    const watch = () => steps.applyWatch(async () => { seen.push(consent) })
+    const watch = () =>
+      steps.applyWatch(async () => {
+        seen.push(consent)
+      })
     const queued = watch()
     consent = 'stop'
     const changed = watch()
@@ -124,7 +129,7 @@ describe('negotiation backlog', () => {
     expect(seen.at(-1)).toBe('ice')
   })
 
-  test('consent can change while a sender is still switching', async () => {
+  test('consent can change while a sender is switching', async () => {
     const steps = new NegotiationSteps()
     let release = () => {}
     const gate = new Promise<void>(r => (release = r))
@@ -134,7 +139,9 @@ describe('negotiation backlog', () => {
       sent = true
     })
     await Promise.resolve()
-    const second = steps.applyWatch(async () => { sent = false })
+    const second = steps.applyWatch(async () => {
+      sent = false
+    })
     release()
     await Promise.all([first, second])
     expect(sent).toBe(false)

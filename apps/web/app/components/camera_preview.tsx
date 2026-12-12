@@ -28,9 +28,17 @@ function Preview({ camera }: { camera: CameraPreview }) {
   if (!prompt) return null
   const dismiss = () => prompt.finish(false)
   return (
-    <TopDialog labelledBy={title} describedBy={note} initialFocus={cancel} backdrop onCancel={dismiss}>
+    <TopDialog
+      labelledBy={title}
+      describedBy={note}
+      initialFocus={cancel}
+      backdrop
+      onCancel={dismiss}
+    >
       <Stack gap="md">
-        <h2 id={title} className="text-lg font-medium">Camera preview</h2>
+        <h2 id={title} className="text-lg font-medium">
+          Camera preview
+        </h2>
         <video
           ref={video}
           autoPlay

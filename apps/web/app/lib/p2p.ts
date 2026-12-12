@@ -1655,12 +1655,14 @@ export class P2pManager {
   async callStats(): Promise<Iterable<unknown> | null> {
     const pc = this.media?.peerConnection
     if (pc?.connectionState !== 'connected') return null
-    const [result] = await this.reports.sample([{
-      name: '',
-      connection: pc,
-      read: async () => (await pc.getStats()).values(),
-      current: () => this.media?.peerConnection === pc && pc.connectionState === 'connected',
-    }])
+    const [result] = await this.reports.sample([
+      {
+        name: '',
+        connection: pc,
+        read: async () => (await pc.getStats()).values(),
+        current: () => this.media?.peerConnection === pc && pc.connectionState === 'connected',
+      },
+    ])
     return result?.[1] ?? null
   }
 
@@ -1895,7 +1897,10 @@ export class P2pManager {
       track.onended = () => {
         if (this.cameraTrack !== track) return
         this.choices.camera.cancel()
-        this.inputs?.devices?.problem('videoinput', 'Camera disconnected. Choose a camera to try again.')
+        this.inputs?.devices?.problem(
+          'videoinput',
+          'Camera disconnected. Choose a camera to try again.'
+        )
         this.setCamera(null)
       }
     this.place('cam')

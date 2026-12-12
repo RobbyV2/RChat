@@ -20,12 +20,15 @@ function relay() {
   const sent: (MediaStreamTrack | null)[] = []
   const finished: { ok(): void; fail(): void }[] = []
   let failures = 0
-  const sender = new RelaySender({
-    replaceTrack: (track: MediaStreamTrack | null) => {
-      sent.push(track)
-      return new Promise<void>((ok, fail) => finished.push({ ok, fail }))
-    },
-  } as RTCRtpSender, () => failures++)
+  const sender = new RelaySender(
+    {
+      replaceTrack: (track: MediaStreamTrack | null) => {
+        sent.push(track)
+        return new Promise<void>((ok, fail) => finished.push({ ok, fail }))
+      },
+    } as RTCRtpSender,
+    () => failures++
+  )
   return { sender, sent, finished, failures: () => failures }
 }
 
@@ -36,11 +39,15 @@ describe('media server senders', () => {
     const b = capture()
     const c = capture()
     const tuned: MediaStreamTrack[] = []
-    const first = sender.replace(a, async () => { tuned.push(a) })
+    const first = sender.replace(a, async () => {
+      tuned.push(a)
+    })
     await drain()
     const second = sender.replace(b)
     expect(a.stopped).toBe(true)
-    const last = sender.replace(c, async () => { tuned.push(c) })
+    const last = sender.replace(c, async () => {
+      tuned.push(c)
+    })
     expect(b.stopped).toBe(true)
     expect(sent).toEqual([a])
     finished[0].ok()
@@ -76,7 +83,10 @@ describe('media server senders', () => {
   test('a rejected switch ends the new copy and reports the failed relay', async () => {
     const { sender, finished, failures } = relay()
     const track = capture()
-    const result = sender.replace(track).then(() => true, () => false)
+    const result = sender.replace(track).then(
+      () => true,
+      () => false
+    )
     await drain()
     finished[0].fail()
     expect(await result).toBe(false)
@@ -114,11 +124,12 @@ function connection() {
     onclose: null,
   }
   const client = new SfuClient({
-    peer: () => ({
-      addTransceiver: () => ({ sender: {} }),
-      getReceivers: () => [],
-      close: () => closed.push('peer'),
-    }) as unknown as RTCPeerConnection,
+    peer: () =>
+      ({
+        addTransceiver: () => ({ sender: {} }),
+        getReceivers: () => [],
+        close: () => closed.push('peer'),
+      }) as unknown as RTCPeerConnection,
     socket: () => socket,
   })
   const events = { track: () => {}, gone: () => {}, ended: () => closed.push('link') }
@@ -129,7 +140,12 @@ test('a relay that never answers releases the connection and the microphone', as
   const clock = testClock()
   const { client, closed, socket, events } = connection()
   const mic = capture('audio')
-  const result = sfuLink(client, target, events).join(mic).then(() => true, () => false)
+  const result = sfuLink(client, target, events)
+    .join(mic)
+    .then(
+      () => true,
+      () => false
+    )
   clock.advance(JOIN_TIMEOUT_MS)
   expect(await result).toBe(false)
   expect(closed).toEqual(['peer', 'socket', 'link'])
@@ -142,11 +158,17 @@ test('a late set of P2P keys cannot reopen a relay after leave', async () => {
   const { client, closed, socket, events } = connection()
   let release!: () => void
   const seal = {
-    take: () => new Promise<[]>(resolve => { release = () => resolve([]) }),
+    take: () =>
+      new Promise<[]>(resolve => {
+        release = () => resolve([])
+      }),
   } as unknown as P2pFrameKeys
   const link = sfuLink(client, { kind: 'p2p', rid: 'room' }, events, { seal })
   const mic = capture('audio')
-  const result = link.join(mic).then(() => true, () => false)
+  const result = link.join(mic).then(
+    () => true,
+    () => false
+  )
   link.leave()
   release()
   expect(await result).toBe(false)

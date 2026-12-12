@@ -34,7 +34,9 @@ function relay() {
     localDescription: { sdp: 'local' },
     setLocalDescription: async () => {},
     setRemoteDescription: async () => {},
-    close: () => { peer.connectionState = 'closed' },
+    close: () => {
+      peer.connectionState = 'closed'
+    },
   }
   const client = new SfuClient({
     socket: () => socket,
@@ -58,7 +60,9 @@ describe('media server transport', () => {
   test('the SDP answer alone never moves the call off the mesh', async () => {
     const { client, state, clock, answer, peer } = relay()
     let ready = false
-    const joined = client.join(target).then(() => { ready = true })
+    const joined = client.join(target).then(() => {
+      ready = true
+    })
     await answer()
     expect(ready).toBe(false)
     state('connected')
@@ -77,7 +81,10 @@ describe('media server transport', () => {
 
   test('a signaled connection without a working media path times out', async () => {
     const { client, answer, clock, peer } = relay()
-    const result = client.join(target).then(() => true, () => false)
+    const result = client.join(target).then(
+      () => true,
+      () => false
+    )
     await answer()
     clock.advance(JOIN_TIMEOUT_MS)
     expect(await result).toBe(false)
@@ -131,16 +138,27 @@ describe('media server transport', () => {
     let peer!: Parameters<SfuClient['onPeer']>[0]
     let gone!: Parameters<SfuClient['onGone']>[0]
     const client = {
-      onTrack: (cb: typeof track) => { track = cb },
-      onPeer: (cb: typeof peer) => { peer = cb },
-      onGone: (cb: typeof gone) => { gone = cb },
+      onTrack: (cb: typeof track) => {
+        track = cb
+      },
+      onPeer: (cb: typeof peer) => {
+        peer = cb
+      },
+      onGone: (cb: typeof gone) => {
+        gone = cb
+      },
       onEnd: () => {},
     } as unknown as SfuClient
-    const link = sfuLink(client, { kind: 'p2p', rid: 'room' }, {
-      track: (name, t) => log.push(name + ' ' + t.id),
-      gone: name => log.push('gone ' + name),
-      ended: () => {},
-    }, { userOf: sid => names.get(sid) ?? null, keys: {} as SfuKeys })
+    const link = sfuLink(
+      client,
+      { kind: 'p2p', rid: 'room' },
+      {
+        track: (name, t) => log.push(name + ' ' + t.id),
+        gone: name => log.push('gone ' + name),
+        ended: () => {},
+      },
+      { userOf: sid => names.get(sid) ?? null, keys: {} as SfuKeys }
+    )
     peer('1', 'wrong')
     track('1', { id: 'mic' } as MediaStreamTrack, 'audio')
     track('1', { id: 'cam' } as MediaStreamTrack, 'camera')

@@ -141,8 +141,12 @@ export class TalkSounds {
       this.pending = { opening, at: time().elapsed() }
       if (context.state === 'suspended')
         void context.resume().then(
-          () => { if (this.context === context) this.sound() },
-          () => { if (this.context === context) this.close() }
+          () => {
+            if (this.context === context) this.sound()
+          },
+          () => {
+            if (this.context === context) this.close()
+          }
         )
       if (!this.destination) {
         this.destination = context.createMediaStreamDestination()
@@ -151,7 +155,9 @@ export class TalkSounds {
             this.playing = true
             this.sound()
           },
-          detached: () => { this.playing = false },
+          detached: () => {
+            this.playing = false
+          },
           failed: () => this.close(),
         })
       }

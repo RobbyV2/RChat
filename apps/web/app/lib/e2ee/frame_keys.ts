@@ -198,7 +198,12 @@ export function mlsCallKeys(
     })
     if (todo.length) {
       const job = env.mls
-        .callKeys(gid, call.scope, call.callId, todo.map(s => s.ask))
+        .callKeys(
+          gid,
+          call.scope,
+          call.callId,
+          todo.map(s => s.ask)
+        )
         .then(out => {
           if (!disposed) todo.forEach((slot, i) => (slot.key = out[i] ?? null))
         })
@@ -242,8 +247,12 @@ export function mlsCallKeys(
       if (old && old.ask.modeSeq === seq) return old
       return (s.slot = {
         ask: {
-          epoch: at.epoch, modeSeq: seq, leaf: at.leaf, source: s.source,
-          instance: s.instance, use: 'encrypt',
+          epoch: at.epoch,
+          modeSeq: seq,
+          leaf: at.leaf,
+          source: s.source,
+          instance: s.instance,
+          use: 'encrypt',
         },
       })
     })
@@ -294,10 +303,11 @@ export function mlsCallKeys(
       own = null
       pauseSending()
     }
-    held.sort((a, b) =>
-      Number(a.until !== null) - Number(b.until !== null) ||
-      groups.indexOf(a.gid) - groups.indexOf(b.gid) ||
-      b.epoch - a.epoch
+    held.sort(
+      (a, b) =>
+        Number(a.until !== null) - Number(b.until !== null) ||
+        groups.indexOf(a.gid) - groups.indexOf(b.gid) ||
+        b.epoch - a.epoch
     )
     held.splice(MAX_HELD_EPOCHS)
     const accepted = modes()
@@ -334,7 +344,12 @@ export function mlsCallKeys(
     if (old) return old
     const slot: Slot = {
       ask: {
-        epoch: h.epoch, modeSeq: seq, leaf, source: r.source, instance: r.instance, use: 'decrypt',
+        epoch: h.epoch,
+        modeSeq: seq,
+        leaf,
+        source: r.source,
+        instance: r.instance,
+        use: 'decrypt',
       },
     }
     slots.set(seq, slot)
@@ -468,13 +483,17 @@ export function mlsCallKeys(
     const m = modes().find(x => x % 2 === parity)
     if (m === undefined) return null
     const t = now()
-    const candidates = held.filter(h =>
-      h.epoch % 256 === low && (h.until === null || h.until > t) &&
-      (leaving.get(h.gid) ?? Infinity) > t && h.leaves.has(leaf)
+    const candidates = held.filter(
+      h =>
+        h.epoch % 256 === low &&
+        (h.until === null || h.until > t) &&
+        (leaving.get(h.gid) ?? Infinity) > t &&
+        h.leaves.has(leaf)
     )
     // The header has only the low epoch byte. During a group move a lookup
     // without a track owner primes both groups, each under its own leaf map.
-    const matches = username === null ? candidates : candidates.filter(h => h.leaves.get(leaf) === username)
+    const matches =
+      username === null ? candidates : candidates.filter(h => h.leaves.get(leaf) === username)
     if (!matches.length) {
       if (candidates.length && !notifying) env.onUnverified?.(leaf)
       return null
@@ -486,9 +505,11 @@ export function mlsCallKeys(
       const slot = receiveSlot(r, h, leaf, m)
       if (h === matches[0]) key = slot.key ?? null
       if (slot.key !== undefined || slot.pending) continue
-      void derive(h.gid, [slot]).then(() => {
-        if (slot.key && r.slots.get(h)?.get(m) === slot) rotated()
-      }).catch(() => {})
+      void derive(h.gid, [slot])
+        .then(() => {
+          if (slot.key && r.slots.get(h)?.get(m) === slot) rotated()
+        })
+        .catch(() => {})
     }
     return key
   }
@@ -584,13 +605,15 @@ export async function callLock(deviceId: string): Promise<{ release(): void } | 
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
   if (!locks) return { release: () => {} }
   return new Promise((resolve, reject) => {
-    void locks.request(`rchat-call-${deviceId}`, { ifAvailable: true }, lock => {
-      if (!lock) {
-        resolve(null)
-        return
-      }
-      return new Promise<void>(release => resolve({ release }))
-    }).catch(reject)
+    void locks
+      .request(`rchat-call-${deviceId}`, { ifAvailable: true }, lock => {
+        if (!lock) {
+          resolve(null)
+          return
+        }
+        return new Promise<void>(release => resolve({ release }))
+      })
+      .catch(reject)
   })
 }
 

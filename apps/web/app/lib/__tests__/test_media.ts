@@ -13,6 +13,7 @@ export function createTestMedia(conn = createHomeConnection()) {
     conn,
     ice,
     relays,
-    createFileManager: (mic: MicSource = RAW_MIC) => new P2pManager(conn, ice, relays, OPEN_GATE, mic, PLAIN_SHARE),
+    createFileManager: (mic: MicSource = RAW_MIC) =>
+      new P2pManager(conn, ice, relays, OPEN_GATE, mic, PLAIN_SHARE),
   }
 }

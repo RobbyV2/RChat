@@ -464,7 +464,10 @@ describe('DM calls', () => {
       const p = pair(undefined, {
         group: () => new Promise(resolve => (finish = resolve)),
       })
-      const old = p.alice.place(7, 'bob', 'encrypted').then(() => true, () => false)
+      const old = p.alice.place(7, 'bob', 'encrypted').then(
+        () => true,
+        () => false
+      )
       await settle()
       const next = await p.alice.place(8, 'bob', 'plain')
       finish(result)
@@ -485,7 +488,12 @@ describe('DM calls', () => {
         },
       })
       const started = p.alice.place(7, 'bob', 'encrypted')
-      expect(await started.then(() => true, () => false)).toBe(false)
+      expect(
+        await started.then(
+          () => true,
+          () => false
+        )
+      ).toBe(false)
       expect(p.shown.alice).toBeNull()
       expect(p.time.pending).toBe(0)
       fail = false
@@ -500,7 +508,10 @@ describe('DM calls', () => {
     const p = pair(undefined, {
       beforeKeys: () => new Promise<void>(resolve => (resume = resolve)),
     })
-    const attempt = p.alice.place(7, 'bob', 'encrypted').then(() => true, () => false)
+    const attempt = p.alice.place(7, 'bob', 'encrypted').then(
+      () => true,
+      () => false
+    )
     await settle()
     expect(p.shown.alice?.waiting).toBe(true)
     p.alice.end()

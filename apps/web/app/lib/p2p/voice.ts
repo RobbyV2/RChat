@@ -1060,7 +1060,10 @@ export class Voice implements Signaler {
     const me = this.deps.me()
     const attempt = ++this.joining
     const current = () =>
-      attempt === this.joining && this.media === media && this.claim === acquire && this.deps.me() === me
+      attempt === this.joining &&
+      this.media === media &&
+      this.claim === acquire &&
+      this.deps.me() === me
     if (!media || !this.deps.isVoice(room, ch)) throw new Error(NO_VOICE)
     const admission = async () => {
       const allowed = await this.deps.allowed(room, ch, me)
@@ -1080,7 +1083,9 @@ export class Voice implements Signaler {
     const claim = acquire
       ? await acquire(
           room,
-          () => { if (owned && this.mine === owned) this.endCurrent() },
+          () => {
+            if (owned && this.mine === owned) this.endCurrent()
+          },
           () => current() && this.deps.isVoice(room, ch) && !this.full(room, ch)
         )
       : null
@@ -1457,7 +1462,11 @@ export class Voice implements Signaler {
     const peers = new Map<string, string>()
     for (const ik of users) {
       const state = this.roster.state(m.room, ik, now)
-      if (state?.ch === m.ch && state.sfu?.host === s.host && this.deps.device(m.room, ik, state.dk))
+      if (
+        state?.ch === m.ch &&
+        state.sfu?.host === s.host &&
+        this.deps.device(m.room, ik, state.dk)
+      )
         peers.set(ik, state.dk)
     }
     const rid = this.pickRid(m, s, now)
@@ -1484,7 +1493,8 @@ export class Voice implements Signaler {
       // Conflicting signed claims are ambiguous, even if one came first.
       publishers.set(sid, publishers.has(sid) ? null : ik)
     }
-    const renamed = publishers.size !== s.publishers.size ||
+    const renamed =
+      publishers.size !== s.publishers.size ||
       [...publishers].some(([sid, ik]) => s.publishers.get(sid) !== ik)
     s.peers = peers
     s.publishers = publishers
@@ -1575,8 +1585,13 @@ export class Voice implements Signaler {
     const s = m?.sfu
     if (!m || !s) return false
     const st = this.roster.state(m.room, ik, this.deps.clock.now())
-    return st?.ch === m.ch && st.sfu?.host === s.host && s.peers.get(ik) === st.dk &&
-      this.deps.member(m.room, ik) && this.deps.device(m.room, ik, st.dk)
+    return (
+      st?.ch === m.ch &&
+      st.sfu?.host === s.host &&
+      s.peers.get(ik) === st.dk &&
+      this.deps.member(m.room, ik) &&
+      this.deps.device(m.room, ik, st.dk)
+    )
   }
 
   // The participant behind a server id in our call there.
@@ -1624,7 +1639,9 @@ export class Voice implements Signaler {
         }
         this.resync()
       },
-      () => { if (this.mine === m) this.asking.delete(ik) }
+      () => {
+        if (this.mine === m) this.asking.delete(ik)
+      }
     )
   }
 

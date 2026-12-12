@@ -40,7 +40,9 @@ export class RelaySender {
         this.finish = finish
         // A timeout retires the whole relay. A late replacement must never
         // overwrite a later one on a sender with unknown state.
-        const cancel = time().after(SEND_TIMEOUT_MS, () => finish(new Error('Relay sender stalled')))
+        const cancel = time().after(SEND_TIMEOUT_MS, () =>
+          finish(new Error('Relay sender stalled'))
+        )
         void apply().then(
           () => finish(),
           () => finish(this.current === next ? new Error('Relay sender unavailable') : undefined)

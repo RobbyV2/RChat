@@ -28,7 +28,16 @@ function setup() {
   const waiting: (() => void)[] = []
   const routed: string[] = []
   let stopped = false
-  const stream = { getTracks: () => [{ kind: 'audio', stop: () => { stopped = true } }] }
+  const stream = {
+    getTracks: () => [
+      {
+        kind: 'audio',
+        stop: () => {
+          stopped = true
+        },
+      },
+    ],
+  }
   const destination = { stream }
   globals.Audio = class {
     srcObject = null
@@ -39,7 +48,9 @@ function setup() {
     state = 'running'
     currentTime = 0
     async close() {}
-    createMediaStreamDestination() { return destination }
+    createMediaStreamDestination() {
+      return destination
+    }
     createOscillator() {
       const frequency = { value: 0 }
       return {
@@ -58,19 +69,27 @@ function setup() {
   }
   globals.AudioWorkletNode = undefined
   globals.navigator = { mediaDevices: { getUserMedia: async () => stream } }
-  const survey = new DeviceSurvey({
-    ...mediaHardware,
-    canRoute: () => true,
-    watch: () => () => {},
-    verifyOutput: async () => {},
-    enumerate: async () => [],
-    route: (_, id) => {
-      routed.push(id)
-      return new Promise<void>(resolve => waiting.push(resolve))
+  const survey = new DeviceSurvey(
+    {
+      ...mediaHardware,
+      canRoute: () => true,
+      watch: () => () => {},
+      verifyOutput: async () => {},
+      enumerate: async () => [],
+      route: (_, id) => {
+        routed.push(id)
+        return new Promise<void>(resolve => waiting.push(resolve))
+      },
     },
-  }, clock)
+    clock
+  )
   return {
-    clock, tones, waiting, routed, destinations, destination,
+    clock,
+    tones,
+    waiting,
+    routed,
+    destinations,
+    destination,
     devices: new VoiceDevices(null, survey),
     stopped: () => stopped,
   }

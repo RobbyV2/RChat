@@ -39,19 +39,26 @@ describe('call hardware', () => {
     let updates = 0
     let listening = 0
     let hotPlug = () => {}
-    const survey = new DeviceSurvey({
-      ...mediaHardware,
-      watch(fn) {
-        listening++
-        hotPlug = fn
-        return () => { listening-- }
+    const survey = new DeviceSurvey(
+      {
+        ...mediaHardware,
+        watch(fn) {
+          listening++
+          hotPlug = fn
+          return () => {
+            listening--
+          }
+        },
+        async enumerate() {
+          calls++
+          return calls > 2 ? [mic, headset] : [mic]
+        },
       },
-      async enumerate() {
-        calls++
-        return calls > 2 ? [mic, headset] : [mic]
-      },
-    }, clock)
-    const close = survey.subscribe(() => { updates++ })
+      clock
+    )
+    const close = survey.subscribe(() => {
+      updates++
+    })
     await drain()
     const closeMenu = survey.subscribe(() => {})
     await drain()
@@ -73,11 +80,14 @@ describe('call hardware', () => {
   test('changes during a read coalesce and stale requests cannot replace newer devices', async () => {
     const clock = new ManualTime()
     const reads: ((raw: FoundDevice[]) => void)[] = []
-    const survey = new DeviceSurvey({
-      ...mediaHardware,
-      watch: () => () => {},
-      enumerate: () => new Promise<FoundDevice[]>(done => reads.push(done)),
-    }, clock)
+    const survey = new DeviceSurvey(
+      {
+        ...mediaHardware,
+        watch: () => () => {},
+        enumerate: () => new Promise<FoundDevice[]>(done => reads.push(done)),
+      },
+      clock
+    )
     const close = survey.subscribe(() => {})
     survey.refresh()
     survey.refresh()
@@ -101,16 +111,26 @@ describe('call hardware', () => {
     const requests: unknown[] = []
     let stops = 0
     let reads = 0
-    const track = { stop() { stops++ } }
-    const survey = new DeviceSurvey({
-      ...mediaHardware,
-      watch: () => () => {},
-      enumerate: async () => { reads++; return [] },
-      capture: async request => {
-        requests.push(request)
-        return { getTracks: () => [track, track] } as unknown as MediaStream
+    const track = {
+      stop() {
+        stops++
       },
-    }, new ManualTime())
+    }
+    const survey = new DeviceSurvey(
+      {
+        ...mediaHardware,
+        watch: () => () => {},
+        enumerate: async () => {
+          reads++
+          return []
+        },
+        capture: async request => {
+          requests.push(request)
+          return { getTracks: () => [track, track] } as unknown as MediaStream
+        },
+      },
+      new ManualTime()
+    )
     const close = survey.subscribe(() => {})
     await drain()
     expect(requests).toEqual([])
