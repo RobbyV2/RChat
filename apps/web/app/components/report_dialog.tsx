@@ -6,9 +6,9 @@ import { reports as reportsFeature, type ReportPlace, type Reports } from '../li
 import { REPORT_NOTE_MAX, formFor, reasonsOf, type ReportAbout } from '../lib/reports'
 import { useStore } from '../lib/store'
 import { useSource, Loaded } from './loaded'
-import { Button, Chip, CheckRow } from './controls'
+import { Button, CheckRow } from './controls'
 import { Row, Stack } from './layout'
-import { Dialog, FieldError, fieldCls } from './ui'
+import { Chips, Dialog, FieldError, fieldCls } from './ui'
 
 const heading = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
 
@@ -107,13 +107,13 @@ function ReportForm({
             <Stack gap="lg" data-report-form={form.id}>
               <Stack gap="sm">
                 <p className={heading}>What&apos;s wrong</p>
-                <Row role="radiogroup" aria-label="What's wrong" gap="sm" wrap>
-                  {reasons.map(r => (
-                    <Chip key={r.id} radio on={reason === r.id} onClick={() => setReason(r.id)}>
-                      {r.label}
-                    </Chip>
-                  ))}
-                </Row>
+                <Chips
+                  automatic
+                  label="What's wrong"
+                  value={reason ?? undefined}
+                  options={reasons.map(r => ({ value: r.id, label: r.label }))}
+                  onChange={setReason}
+                />
               </Stack>
               <Stack as="label" gap="xs">
                 <span className={heading}>Note</span>

@@ -88,6 +88,7 @@ import type { Label, Said } from '../lib/label'
 import { FUNCTIONAL } from '../lib/motion/functional'
 import { look, plays } from '../lib/motion/play'
 import { RowText } from './layout'
+import { tabKeys } from './choice_keys'
 
 type NativeButton = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -541,6 +542,7 @@ export function Chip<
       aria-checked={as === 'radio' || as === 'switch' ? on : undefined}
       aria-selected={as === 'tab' ? on : undefined}
       aria-pressed={as === 'toggle' ? on : undefined}
+      {...(as === 'tab' ? tabKeys(on, rest.tabIndex !== undefined || !!rest.onKeyDown) : {})}
       {...look('press')}
       className={placed('inline-flex', chipLook(on, variant), place)}
     >
@@ -589,6 +591,7 @@ export function Tab<const S extends string = never>({
       ref={ref}
       role="tab"
       aria-selected={selected}
+      {...tabKeys(selected, rest.tabIndex !== undefined || !!rest.onKeyDown)}
       {...look('nav.indicator')}
       className={placed('inline-flex', tabLook, place)}
     >

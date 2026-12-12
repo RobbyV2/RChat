@@ -18,9 +18,9 @@ import { moderationOf } from '../lib/place/moderation'
 import { useLive, useWatch } from '../lib/place/react'
 import type { ModerationTarget } from '../lib/store_types'
 import { UserAvatar } from './user_avatar'
-import { Button, Chip } from './controls'
+import { Button } from './controls'
 import { Row, Stack } from './layout'
-import { Dialog, fieldCls } from './ui'
+import { Chips, Dialog, fieldCls } from './ui'
 
 // Shows the ban dialog for the member of a hosted server or a P2P room.
 export default function BanDialogHost() {
@@ -38,31 +38,6 @@ export default function BanDialogHost() {
 }
 
 const heading = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
-
-function Chips<T>({
-  label,
-  options,
-  value,
-  onPick,
-}: {
-  label: string
-  options: { label: string; value: T }[]
-  value: T
-  onPick: (value: T) => void
-}) {
-  return (
-    <Stack gap="sm">
-      <p className={heading}>{label}</p>
-      <Row role="radiogroup" aria-label={label} gap="sm" wrap>
-        {options.map(o => (
-          <Chip key={o.label} radio on={value === o.value} onClick={() => onPick(o.value)}>
-            {o.label}
-          </Chip>
-        ))}
-      </Row>
-    </Stack>
-  )
-}
 
 // The ban dialog of hosted servers and P2P rooms: how long, why, and how far back the member's
 // messages go. The place says what its side supports and bans.
@@ -115,15 +90,17 @@ export function BanDialog({
           <p className="text-sm text-on-surface-variant">{note}</p>
         </Stack>
         {support.timed && (
-          <Chips label="Duration" options={BAN_DURATIONS} value={seconds} onPick={setSeconds} />
+          <Chips heading automatic label="Duration" options={BAN_DURATIONS} value={seconds} onChange={setSeconds} />
         )}
         {windows.length > 0 && (
           <Stack gap="sm">
             <Chips
+              heading
+              automatic
               label={purgeLabel(support.purge)}
               options={windows}
               value={purge}
-              onPick={setPurge}
+              onChange={setPurge}
             />
             {support.purge === 'all' && purge !== 0 && (
               <p className="text-xs text-on-surface-variant">{PURGE_ALL_NOTE}</p>

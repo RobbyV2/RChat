@@ -211,7 +211,7 @@ function AddServerDialog({
       <Stack gap="lg">
         {picker}
         {!guest && (
-          <Surface role="tablist" pad="2xs" row tone="base" radius="full" align="stretch">
+          <Surface role="tablist" aria-label="Server action" pad="2xs" row tone="base" radius="full" align="stretch">
             {(['create', 'join'] as const).map(t => (
               <Tab
                 key={t}

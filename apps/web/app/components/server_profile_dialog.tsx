@@ -44,9 +44,9 @@ import { PictureField, type PictureSource } from './avatar_upload'
 import { BannerPicker } from './settings_menu'
 import { useLook } from './shown_user'
 import { useNow } from './timeout_dialog'
-import { Button, Chip, CheckRow } from './controls'
+import { Button, CheckRow } from './controls'
 import { Grid, Row, Stack, Surface, Inset, Lift } from './layout'
-import { Dialog, FieldError, Masked, fieldCls } from './ui'
+import { Chips, Dialog, FieldError, Masked, fieldCls } from './ui'
 import { fieldEdge, fieldShapeLook } from '../lib/controls'
 import { UserAvatar } from './user_avatar'
 
@@ -587,18 +587,13 @@ export function ProfileReset({
             Lock their server profile
           </p>
           <Stack gap="xs">
-            <Row role="radiogroup" aria-label="Lock" gap="sm" wrap>
-              {LOCK_CHOICES.map(c => (
-                <Chip
-                  key={String(c.secs)}
-                  radio
-                  on={secs === c.secs}
-                  onClick={() => setSecs(c.secs)}
-                >
-                  {c.label}
-                </Chip>
-              ))}
-            </Row>
+            <Chips
+              automatic
+              label="Lock"
+              value={secs}
+              options={LOCK_CHOICES.map(c => ({ value: c.secs, label: c.label }))}
+              onChange={setSecs}
+            />
             <p className="text-xs text-on-surface-variant">
               While it is locked they can&apos;t change their server profile.
             </p>
@@ -723,13 +718,13 @@ export function ProfilesModeField({
   }
   return (
     <Stack data-profiles-mode gap="sm">
-      <Row role="radiogroup" aria-label="Server profiles" gap="sm" wrap>
-        {PROFILE_FIELDS.modes.map(m => (
-          <Chip key={m} radio on={mode === m} disabled={disabled || busy} onClick={() => pick(m)}>
-            {MODE_LABELS[m]}
-          </Chip>
-        ))}
-      </Row>
+      <Chips
+        label="Server profiles"
+        value={mode}
+        options={PROFILE_FIELDS.modes.map(value => ({ value, label: MODE_LABELS[value] }))}
+        disabled={disabled || busy}
+        onChange={pick}
+      />
       <p className="text-xs text-on-surface-variant">
         Members can set a name, avatar, banner and description that only this server shows. Turning
         it off hides what they set; it comes back when you turn it on again.

@@ -30,7 +30,7 @@ import {
   TriButton,
   WindowButton,
 } from '../../components/controls'
-import { CloseButton, PanelHeader, sectionCls } from '../../components/ui'
+import { Chips, CloseButton, PanelHeader, sectionCls } from '../../components/ui'
 import {
   buttonLook,
   chipLook,
@@ -246,6 +246,46 @@ describe('Chip', () => {
     expect(tab).toContain('aria-label="2 reactions"')
     expect(tab).toContain('<span>2</span></button>')
     expect(attr(tab, 'class')).toBe(`inline-flex ${chipLook(false, 'reaction')}`)
+  })
+})
+
+describe('keyboard entry into choices', () => {
+  test('one enabled chip is tabbable even before a choice or with a disabled selection', () => {
+    for (const value of [undefined, 0, null]) {
+      const html = renderToStaticMarkup(
+        <Chips
+          label="Duration"
+          value={value}
+          options={[
+            { value: 0, label: 'None', disabled: true },
+            { value: 60, label: 'One minute' },
+            { value: null, label: 'Custom' },
+          ]}
+          onChange={() => {}}
+        />
+      )
+      const buttons = html.match(/<button[^>]*>/g) ?? []
+      expect(buttons.map(b => attr(b, 'tabindex'))).toEqual(
+        value === null ? ['-1', '-1', '0'] : ['-1', '0', '-1']
+      )
+      expect(buttons.map(b => attr(b, 'aria-checked'))).toEqual([
+        String(value === 0), 'false', String(value === null),
+      ])
+    }
+  })
+
+  test('tabs expose a single entry point unless their owner supplies one', () => {
+    const html = renderToStaticMarkup(
+      <>
+        <Tab selected={false}>One</Tab>
+        <Tab selected>Two</Tab>
+        <Chip as="tab" on={false}>Three</Chip>
+        <Tab selected tabIndex={-1}>Managed</Tab>
+      </>
+    )
+    expect((html.match(/<button[^>]*>/g) ?? []).map(b => attr(b, 'tabindex'))).toEqual([
+      '-1', '0', '-1', '-1',
+    ])
   })
 })
 

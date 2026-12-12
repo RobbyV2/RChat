@@ -45,6 +45,7 @@ import { useStore } from '../lib/store'
 import type { Message, Poll, PollVoter } from '../lib/types'
 import { EmojiPicker } from './emoji_picker'
 import { Button, IconButton, LinkButton, Tab, Chip, PollChoice } from './controls'
+import { useRadioKeys } from './choice_keys'
 import { Dialog, fieldCls, FieldError, Masked, Sentinel } from './ui'
 import { ShownAvatar, ShownName, useViewServer } from './shown_user'
 import { MessageTime } from './timestamp'
@@ -324,15 +325,23 @@ function Rating({
   const scale = poll.scale ?? 5
   const r = poll.results
   const top = Math.max(1, ...(r?.distribution ?? [0]))
-  const scores = Array.from({ length: scale }, (_, i) => i + 1)
+  const scores = Array.from({ length: scale }, (_, i) => ({ value: i + 1 }))
+  const keys = useRadioKeys(scores, picked[0])
   return (
     <Stack gap="md">
       {onPick && (
-        <Row role="radiogroup" aria-label="Score" gap="xs" align="stretch" wrap>
-          {scores.map(v => {
+        <Row role="radiogroup" aria-label="Score" gap="xs" align="stretch" wrap {...keys.group}>
+          {scores.map(({ value: v }, index) => {
             const on = picked[0] === v
             return (
-              <Chip key={v} data-poll-score={v} onClick={() => onPick(v)} radio on={on}>
+              <Chip
+                key={v}
+                {...keys.item(index)}
+                data-poll-score={v}
+                onClick={() => onPick(v)}
+                as="radio"
+                on={on}
+              >
                 {v}
               </Chip>
             )

@@ -100,7 +100,7 @@ function Webhooks({ server }: { server: string }) {
       <Stack gap="lg">
         <div className="rounded-full bg-surface-container">
           <Surface pad="2xs" tone="plain">
-            <Row role="tablist" gap="2xs">
+            <Row role="tablist" aria-label="Webhook direction" gap="2xs" wrap>
               <Tab selected={tab === 'incoming'} onClick={() => setTab('incoming')} place="flex-1">
                 Incoming
               </Tab>

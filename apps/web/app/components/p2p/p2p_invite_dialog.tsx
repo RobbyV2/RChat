@@ -171,7 +171,7 @@ function ServerNewDialogBody({
         </Stack>
       ) : (
         <Stack gap="lg">
-          <Row role="tablist" gap="2xs" align="stretch">
+          <Row role="tablist" aria-label="Server action" gap="2xs" align="stretch" wrap>
             {(
               [
                 ['create', 'Create'],

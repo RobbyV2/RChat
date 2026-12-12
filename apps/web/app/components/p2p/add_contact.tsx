@@ -149,7 +149,7 @@ function AddContactDialogBody({
   return (
     <Dialog title="Add a P2P contact" onClose={close} full>
       <Stack gap="lg">
-        <Row role="tablist" gap="2xs" align="stretch">
+        <Row role="tablist" aria-label="Contact method" gap="2xs" align="stretch" wrap>
           {tabs.map(([key, label]) => (
             <Tab key={key} selected={tab === key} onClick={() => setTab(key)}>
               {label}

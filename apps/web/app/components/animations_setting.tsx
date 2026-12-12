@@ -14,6 +14,7 @@ import {
 } from '../lib/motion/setting'
 import { SLOTS, type Slot } from '../lib/motion/slots'
 import { useMotionDevice } from '../lib/motion/use_motion'
+import { useRadioKeys } from './choice_keys'
 import { useMedia } from './context_menu'
 import { ListRow } from './controls'
 import { Choice } from './friends'
@@ -34,6 +35,8 @@ interface SlotProps {
 // A slot's choices on a phone: a sheet with a row for each, the chosen one ticked.
 function SlotSheet({ slot, anim, onChange, onClose }: SlotProps & { onClose: () => void }) {
   const value = anim.custom[slot.id] ?? OWN
+  const options = choiceOptions(slot.id)
+  const keys = useRadioKeys(options, value)
   const chosen = useRef<HTMLButtonElement>(null)
   useEffect(() => chosen.current?.focus({ preventScroll: true }), [])
   return (
@@ -52,9 +55,10 @@ function SlotSheet({ slot, anim, onChange, onClose }: SlotProps & { onClose: () 
         <h2 className="truncate text-base font-medium text-on-surface">{slot.label}</h2>
       </Surface>
       <Inset pad="sm" inset="bar">
-        <Stack gap="none" role="radiogroup" aria-label={slot.label}>
-          {choiceOptions(slot.id).map(o => (
+        <Stack gap="none" role="radiogroup" aria-label={slot.label} {...keys.group}>
+          {options.map((o, index) => (
             <ListRow
+              {...keys.item(index)}
               key={o.value}
               ref={o.value === value ? chosen : undefined}
               role="radio"

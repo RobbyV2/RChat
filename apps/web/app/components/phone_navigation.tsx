@@ -1,6 +1,6 @@
 'use client'
 
-import { useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react'
+import { useSyncExternalStore, type MouseEvent } from 'react'
 import { Bell, House, Phone, Settings, UserRound, UsersRound } from 'lucide-react'
 import { accountHistoryState } from '../lib/client/account_paths'
 import { client } from '../lib/client/client'
@@ -108,18 +108,6 @@ export function PhoneNavigation({
     client.calls.current,
     client.calls.current
   )
-  const keys = (event: KeyboardEvent<HTMLElement>) => {
-    const active = pages.findIndex(([key]) => key === page)
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
-    let index = (active + step + pages.length) % pages.length
-    if (event.key === 'Home') index = 0
-    else if (event.key === 'End') index = pages.length - 1
-    else if (!step) return
-    event.preventDefault()
-    const key = pages[index][0]
-    show(key)
-    document.getElementById(`${id}-${key}`)?.focus()
-  }
   return (
     <Surface
       as="nav"
@@ -134,14 +122,13 @@ export function PhoneNavigation({
       gap="xs"
       place="order-last shrink-0 keyboard:hidden"
     >
-      <Row role="tablist" aria-label="Phone pages" gap="xs" place="min-w-0 flex-1" onKeyDown={keys}>
+      <Row role="tablist" aria-label="Phone pages" gap="xs" place="min-w-0 flex-1">
         {pages.map(([key, label, Icon]) => (
           <Tab
             key={key}
             id={`${id}-${key}`}
             aria-controls={`${id}-panel-${key}`}
             selected={page === key}
-            tabIndex={page === key ? 0 : -1}
             place="min-w-0 flex-1"
             onClick={() => show(key)}
           >

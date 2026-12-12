@@ -23,10 +23,10 @@ import {
   type Timeout,
 } from '../lib/timeouts'
 import { UserAvatar } from './user_avatar'
-import { Button, Chip, Pill } from './controls'
+import { Button, Pill } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { ClosedComposer } from './composer_frame'
-import { Dialog, fieldCls } from './ui'
+import { Chips, Dialog, fieldCls } from './ui'
 import { time } from '../lib/platform/time'
 
 // The current time, ticking every `ms` while `on`.
@@ -197,26 +197,16 @@ export function TimeoutDialog({
             </Surface>
           )}
         </Stack>
-        <Stack gap="sm">
-          <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
-            Duration
-          </p>
-          <Row role="radiogroup" aria-label="Duration" gap="sm" wrap>
-            {TIMEOUT_PRESETS.map(p => (
-              <Chip
-                key={p.seconds}
-                radio
-                on={preset === p.seconds}
-                onClick={() => setPreset(p.seconds)}
-              >
-                {p.label}
-              </Chip>
-            ))}
-            <Chip radio on={preset === null} onClick={() => setPreset(null)}>
-              Custom
-            </Chip>
-          </Row>
-        </Stack>
+        <Chips
+          heading
+          label="Duration"
+          value={preset}
+          options={[
+            ...TIMEOUT_PRESETS.map(({ seconds, label }) => ({ value: seconds, label })),
+            { value: null, label: 'Custom' },
+          ]}
+          onChange={setPreset}
+        />
         {preset === null && (
           <Stack gap="xs">
             <Row gap="sm">

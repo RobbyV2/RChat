@@ -61,7 +61,7 @@ export function VerifyPanels({
   const covered = hidden && !shown && (mode === 'number' || mode === 'show')
   return (
     <>
-      <Row role="tablist" gap="2xs" align="stretch" wrap>
+      <Row role="tablist" aria-label="Verification method" gap="2xs" align="stretch" wrap>
         {modes.map(key => (
           <Tab key={key} selected={mode === key} onClick={() => onMode(key)}>
             {LABEL[key]}

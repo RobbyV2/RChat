@@ -12,10 +12,10 @@ import { useLive } from '../lib/place/react'
 import { REPORT_STATUSES, STATUS_LABEL, type ReportStatus } from '../lib/reports'
 import { useStore } from '../lib/store'
 import { Loaded, useRefreshWhen, useSource } from './loaded'
-import { Button, Chip } from './controls'
+import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
-import { Dialog } from './ui'
+import { Chips, Dialog } from './ui'
 
 const ABOUT: Record<ShownReport['about'], string> = {
   message: 'Message',
@@ -216,12 +216,12 @@ export function ReportStatuses({
   onPick: (s: ReportStatus) => void
 }) {
   return (
-    <Row role="radiogroup" aria-label="Status" gap="xs" wrap>
-      {REPORT_STATUSES.map(s => (
-        <Chip key={s} radio on={status === s} onClick={() => onPick(s)}>
-          {STATUS_LABEL[s]}
-        </Chip>
-      ))}
-    </Row>
+    <Chips
+      compact
+      label="Status"
+      value={status}
+      options={REPORT_STATUSES.map(value => ({ value, label: STATUS_LABEL[value] }))}
+      onChange={onPick}
+    />
   )
 }

@@ -39,7 +39,9 @@ import { useLive } from '../lib/place/react'
 import { REVEAL_EVENT } from '../lib/masked_reveal'
 import { ThemeToggle } from './status_clock'
 import { Chip, IconButton } from './controls'
-import { Row } from './layout'
+import { Row, Stack } from './layout'
+import type { ChoiceOption } from '../lib/choice_keys'
+import { useRadioKeys } from './choice_keys'
 import { createPortal } from 'react-dom'
 import { placePopover, type Align, type Side } from '../lib/autocomplete'
 import { placeCard, SHEET_QUERY, type Point } from '../lib/profile'
@@ -66,28 +68,37 @@ export const inlineChipCls =
   'rounded box-decoration-clone bg-surface-container-high px-1 py-0.5 text-on-surface'
 export const sectionCls = sectionHeadingLook
 
-// One choice of a few, as chips.
-export function Chips<T extends string | number>({
+// One choice of a few, as chips. Arrow keys move focus without committing a change until
+// Enter or Space, unless selecting an option is a local preview (`automatic`).
+export function Chips<T extends string | number | null>({
   label,
   value,
   options,
   onChange,
-  disabled,
+  disabled = false,
+  automatic = false,
+  heading = false,
+  compact = false,
 }: {
   label: string
   value: T | undefined
-  options: readonly { value: T; label: string }[]
+  options: readonly (ChoiceOption<T> & { label: string })[]
   onChange: (v: T) => void
   disabled?: boolean
+  automatic?: boolean
+  heading?: boolean
+  compact?: boolean
 }) {
-  return (
-    <Row role="radiogroup" aria-label={label} gap="sm" wrap>
-      {options.map(o => (
+  const keys = useRadioKeys(options, value, automatic)
+  const group = (
+    <Row role="radiogroup" aria-label={label} gap={compact ? 'xs' : 'sm'} wrap {...keys.group}>
+      {options.map((o, i) => (
         <Chip
-          key={String(o.value)}
-          radio
+          key={`${typeof o.value}:${o.value}`}
+          as="radio"
           on={value === o.value}
-          disabled={disabled}
+          disabled={disabled || o.disabled}
+          {...keys.item(i)}
           onClick={() => onChange(o.value)}
         >
           {o.label}
@@ -95,6 +106,12 @@ export function Chips<T extends string | number>({
       ))}
     </Row>
   )
+  return heading ? (
+    <Stack gap="sm">
+      <p className="text-sm font-medium text-on-surface">{label}</p>
+      {group}
+    </Stack>
+  ) : group
 }
 
 export function FieldError({ message, id }: { message: string | null; id?: string }) {
