@@ -548,7 +548,11 @@ select:focus-visible {
   padding: var(--space-md);
 }
 
-[data-row-focus][data-flash] {
+:root:not([data-motion-slots]) [data-row-focus][data-flash] {
+  background: color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+
+:root[data-motion-slots] [data-row-focus][data-flash] {
   animation: message-flash 2.2s ease-out;
 }
 
@@ -560,11 +564,11 @@ select:focus-visible {
   color: var(--color-on-error-container);
 }
 
-:root[data-motion] [data-unsaved-bar][data-held='a'] {
+:root[data-motion-slots] [data-unsaved-bar][data-held='a'] {
   animation: unsaved-shake-a 360ms var(--motion-standard);
 }
 
-:root[data-motion] [data-unsaved-bar][data-held='b'] {
+:root[data-motion-slots] [data-unsaved-bar][data-held='b'] {
   animation: unsaved-shake-b 360ms var(--motion-standard);
 }
 
@@ -847,9 +851,25 @@ select:focus-visible {
   }
 }
 
-/* A sheet rises by the engine while animations play, and by its own keyframes otherwise. */
-:root[data-motion] [data-sheet] {
+/* The engine owns the whole sheet transition, including the choice to open instantly. */
+:root[data-motion-policy] [data-sheet],
+:root[data-motion-policy]:not([data-motion-policy='full']) .motion-indicator {
   animation: none;
+}
+
+/* A frozen full progress bar would promise time that may have already elapsed. */
+:root[data-motion-policy]:not([data-motion-policy='full']) .motion-countdown {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion-policy='full']) .motion-indicator {
+    animation: none;
+  }
+
+  :root:not([data-motion-policy='full']) .motion-countdown {
+    visibility: hidden;
+  }
 }
 
 @media (pointer: coarse) {
@@ -1527,14 +1547,10 @@ body {
 [data-lifted] {
   position: relative;
   z-index: 1;
-  scale: 1.04;
   box-shadow:
     var(--shadow-elevation-3),
     inset 0 0 0 2px var(--color-primary),
     inset 0 0 0 100vmax color-mix(in srgb, var(--color-on-surface) 10%, transparent);
-  transition:
-    scale 120ms ease-out,
-    box-shadow 120ms ease-out;
 }
 
 [data-drag-source] {
@@ -1560,19 +1576,17 @@ body {
   box-shadow:
     var(--shadow-elevation-3),
     0 0 0 1px color-mix(in srgb, var(--color-primary) 45%, transparent);
-  scale: 1.04;
   will-change: transform;
-  transition: opacity 120ms;
 }
 
 .drag-ghost[data-off] {
   opacity: 0.45;
 }
 
-.drag-ghost > :first-child {
+:root[data-motion-slots~='drag'] .drag-ghost > :first-child {
   transition:
-    scale 120ms ease-out,
-    translate 120ms ease-out;
+    scale var(--motion-short) var(--motion-standard),
+    translate var(--motion-short) var(--motion-standard);
 }
 
 .drag-ghost[data-merge] {
@@ -1592,10 +1606,10 @@ body {
   white-space: nowrap;
 }
 
-[data-dragging] [data-drag-scope] :is([data-drop-onto], [data-drag-box]) {
+:root[data-motion-slots~='drag'][data-dragging] [data-drag-scope] :is([data-drop-onto], [data-drag-box]) {
   transition-property: color, background-color, scale, box-shadow;
-  transition-duration: 120ms;
-  transition-timing-function: ease-out;
+  transition-duration: var(--motion-short);
+  transition-timing-function: var(--motion-standard);
 }
 
 [data-drop-target] {

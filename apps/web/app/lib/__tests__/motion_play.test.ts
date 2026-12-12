@@ -44,7 +44,7 @@ afterEach(stopMotion)
 describe('the engine is there only while animations are on', () => {
   test('off loads nothing and leaves no player', async () => {
     const l = loader()
-    await applyMotion(ANIM_DEFAULT, false, l.load)
+    await applyMotion({ ...ANIM_DEFAULT, on: false }, false, l.load)
     await applyMotion({ ...ON, motion: 'device' }, true, l.load)
     expect(l.loads()).toBe(0)
     expect(playerNow()).toBeNull()
@@ -77,9 +77,29 @@ describe('the engine is there only while animations are on', () => {
   test('a setting that changed while the engine loaded wins', async () => {
     const l = loader()
     const first = applyMotion(ON, false, l.load)
-    const second = applyMotion(ANIM_DEFAULT, false, l.load)
+    const second = applyMotion({ ...ANIM_DEFAULT, on: false }, false, l.load)
     await Promise.all([first, second])
     expect(l.started).toEqual([])
+    expect(playerNow()).toBeNull()
+  })
+
+  test('saving power invalidates a pending load and suspends a running player', async () => {
+    const l = loader()
+    await applyMotion(ANIM_DEFAULT, { reduced: false, power: 'checking' }, l.load)
+    expect(l.loads()).toBe(0)
+    const first = applyMotion(ANIM_DEFAULT, { reduced: false, power: 'normal' }, l.load)
+    await applyMotion(ANIM_DEFAULT, { reduced: false, power: 'saving' }, l.load)
+    await first
+    expect(l.started).toEqual([])
+    await applyMotion(ON, { reduced: false, power: 'saving' }, l.load)
+    expect(playerNow()).toBe(l.rec.player)
+    await applyMotion(ON, { reduced: false, power: 'hidden' }, l.load)
+    expect(l.rec.calls).toEqual([['stop']])
+    expect(playerNow()).toBeNull()
+  })
+
+  test('an unavailable optional engine leaves the interface still', async () => {
+    await applyMotion(ANIM_DEFAULT, false, () => Promise.reject(new Error('offline')))
     expect(playerNow()).toBeNull()
   })
 

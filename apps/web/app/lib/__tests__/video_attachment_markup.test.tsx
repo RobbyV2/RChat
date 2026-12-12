@@ -482,7 +482,7 @@ describe('a video while it loads', () => {
   test('says so while its bytes load, and holds the size it last had in pixels', () => {
     const html = renderToStaticMarkup(<VideoPlaceholder {...props} />)
     expect(html).toContain('role="status" aria-label="Loading clip.mp4"')
-    expect(html).toContain('motion-safe:animate-pulse')
+    expect(html).toContain('motion-indicator animate-pulse')
     expect(html).toContain('aspect-video w-80')
     const sized = renderToStaticMarkup(<VideoPlaceholder {...props} box={{ w: 1280, h: 720 }} />)
     expect(sized).toContain('style="width:569px;aspect-ratio:1280 / 720"')

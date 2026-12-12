@@ -124,7 +124,8 @@ for (const account of [shown, owner]) {
 const params = new URLSearchParams(location.search)
 const motion = params.get('motion')
 if (motion === 'subtle' || motion === 'lively')
-  shown.store.setState(s => ({ anim: { ...s.anim, on: true, style: motion } }))
+  shown.store.setState(s => ({ anim: { ...s.anim, on: true, style: motion, motion: 'always' } }))
+else if (motion === 'off') shown.store.setState(s => ({ anim: { ...s.anim, on: false } }))
 const results = params.has('results')
 if (results) {
   const channel = {

@@ -31,7 +31,7 @@ import { originAt } from '../lib/motion/origin'
 import { plays, playsBehind, still } from '../lib/motion/play'
 import type { DrawerSide } from '../lib/drawer_drag'
 import type { PlaySlot } from '../lib/motion/slots'
-import { useSlotBlurs } from '../lib/motion/use_motion'
+import { useSlotBlurs, useSlotPlays } from '../lib/motion/use_motion'
 import { maskOutsideCode, maskRuns } from '../lib/profanity'
 import { useMask, useStore } from '../lib/store'
 import { useChat } from '../lib/place/use_chat'
@@ -683,6 +683,7 @@ export function Anchored({
   const narrow = useMedia(SHEET_QUERY)
   const coarse = useMedia(COARSE_QUERY)
   const sheet = narrow || (sheetOn === 'touch' && coarse)
+  const settles = useSlotPlays('sheet')
   const root = useRef<HTMLDivElement>(null)
   const at = usePlaced(root, anchor, !sheet)
   const shown = sheet || at !== null
@@ -840,7 +841,9 @@ export function Anchored({
           ? undefined
           : dragY
             ? { transform: `translateY(${dragY}px)`, transition: 'none' }
-            : { transition: 'transform 160ms ease-out' }
+            : settles
+              ? { transition: 'transform var(--motion-short) var(--motion-standard)' }
+              : undefined
       }
     >
       <EscapeInside.Provider value={inside}>

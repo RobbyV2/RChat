@@ -1,13 +1,16 @@
-// Motion that shows a state (busy, ringing, speaking, time running out, a sheet opening) and plays
-// whatever the Animations setting says. These are the only keyframe classes a screen uses.
+// Keep the indicator itself when motion stops. A sheet uses the fallback only outside
+// MotionHost, where there is no account policy or player.
+const spin = 'motion-indicator animate-spin'
+const pulse = 'motion-indicator animate-pulse'
+
 export const FUNCTIONAL = {
-  spin: 'animate-spin',
-  spinSafe: 'motion-safe:animate-spin',
-  pulse: 'animate-pulse',
-  pulseSafe: 'motion-safe:animate-pulse',
-  ring: 'motion-safe:animate-ring',
-  ringLate: 'animation-delay-700 motion-safe:animate-ring',
-  speak: 'motion-safe:animate-speak',
-  countdown: 'animate-notice-time motion-reduce:animate-none',
-  sheetUp: 'animate-sheet-up',
+  spin,
+  spinSafe: spin,
+  pulse,
+  pulseSafe: pulse,
+  ring: 'motion-indicator animate-ring',
+  ringLate: 'motion-indicator animation-delay-700 animate-ring',
+  speak: 'motion-indicator animate-speak',
+  countdown: 'motion-indicator motion-countdown animate-notice-time',
+  sheetUp: 'motion-safe:animate-sheet-up',
 } as const

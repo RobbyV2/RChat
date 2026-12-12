@@ -9,7 +9,7 @@ import { useMotionAllowed } from '../lib/motion/use_motion'
 // Whether an animated picture plays here now, with the handlers that tell it the pointer is
 // over it.
 export function useGifPlays(animated: boolean) {
-  const motion = useMotionAllowed()
+  const motion = useMotionAllowed(animated)
   const mode = useDisplay(s => s.display.gifs)
   const autoplay = useStore(s => s.anim.autoplayGifs !== false)
   const [pointed, setPointed] = useState(false)

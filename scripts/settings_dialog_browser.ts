@@ -26,12 +26,13 @@ const DESKTOP = { width: 1280, height: 800 }
 const open = async (
   browser: Browser,
   hash: string,
-  { viewport = DESKTOP, scheme = 'dark' as Scheme, anim = false } = {}
+  { viewport = DESKTOP, scheme = 'dark' as Scheme, anim = false, device = false } = {}
 ) => {
   const page = await browser.newPage({
     viewport,
     colorScheme: scheme,
     hasTouch: viewport.width < 500,
+    reducedMotion: device ? 'reduce' : 'no-preference',
   })
   const errors: Error[] = []
   page.on('pageerror', error => errors.push(error))
@@ -52,7 +53,7 @@ const open = async (
       body: `<html data-theme="${scheme}"><meta name="viewport" content="width=device-width"><style>${css}</style><body><script type="module" src="/bundle.js"></script></body></html>`,
     })
   })
-  await page.goto(`https://settings.test/${anim ? '?anim' : ''}#${hash}`)
+  await page.goto(`https://settings.test/${device ? '?device' : anim ? '?anim' : ''}#${hash}`)
   await page.locator('main > *').first().waitFor({ state: 'attached' })
   if (anim) await page.locator(':root[data-motion="subtle"]').waitFor({ state: 'attached' })
   return { page, errors }
@@ -77,6 +78,27 @@ const flashes = (page: Page, row: string) =>
 
 const browser = await chromium.launch()
 try {
+  {
+    // A fresh account follows live device changes until a manual override.
+    const { page, errors } = await open(browser, 'settings/general', { device: true })
+    const stopped = page.locator(':root[data-motion-policy="off"]:not([data-motion])')
+    await stopped.waitFor({ state: 'attached' })
+    const toggle = page.getByRole('switch', { name: 'Animations', exact: true })
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.locator(':root[data-motion="subtle"]').waitFor({ state: 'attached' })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await stopped.waitFor({ state: 'attached' })
+    await page.getByText('Play motion anyway', { exact: true }).click()
+    await page.locator(':root[data-motion="subtle"]').waitFor({ state: 'attached' })
+    await toggle.click()
+    await stopped.waitFor({ state: 'attached' })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+
   // Every dialog fits both screens in both themes.
   for (const viewport of [DESKTOP, PHONE])
     for (const scheme of ['dark', 'light'] as const)

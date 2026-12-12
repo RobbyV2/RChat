@@ -13,7 +13,7 @@ import {
   type AnimPrefs,
 } from '../lib/motion/setting'
 import { SLOTS, type Slot } from '../lib/motion/slots'
-import { useReducedMotion } from '../lib/motion/use_motion'
+import { useMotionDevice } from '../lib/motion/use_motion'
 import { useMedia } from './context_menu'
 import { ListRow } from './controls'
 import { Choice } from './friends'
@@ -144,17 +144,19 @@ export function AnimationsSetting() {
   const anim = useStore(s => s.anim)
   const setAnim = useStore(s => s.setAnim)
   const shown = useStore(s => s.me !== null || s.guest)
-  const reduced = useReducedMotion(anim.on && anim.motion === 'device')
+  const { reduced, power } = useMotionDevice(anim.motion, anim.on && shown)
   const phone = useMedia(PHONE)
   if (!shown) return null
-  const held = animHeldBack(anim, reduced)
+  const held = animHeldBack(anim, reduced, power)
   return (
     <PageRow id="user_animations">
-      <SettingSwitch label="Animations" value={anim.on} onChange={on => setAnim({ ...anim, on })} />
+      <SettingSwitch
+        label="Animations"
+        hint="Animate menus, messages and other controls."
+        value={anim.on}
+        onChange={on => setAnim({ ...anim, on })}
+      />
       <SettingNotes gap="lg">
-        <p className="text-xs text-on-surface-variant">
-          Things fade and move when they open, arrive or change.
-        </p>
         {anim.on && (
           <Choice
             label="Style"
@@ -190,7 +192,10 @@ export function AnimationsSetting() {
             options={MOTION_CHOICES}
             onChange={motion => setAnim({ ...anim, motion })}
           />
-          <p className="text-xs text-on-surface-variant">Also used by fun effects.</p>
+          <p className="text-xs text-on-surface-variant">
+            This also controls animated pictures. Follow my device respects reduced motion,
+            battery saver and data saver.
+          </p>
           {held && (
             <p role="status" className="text-xs text-on-surface">
               {held}

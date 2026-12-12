@@ -33,8 +33,8 @@ test('the account keeps its GIF autoplay choice across a restart', () => {
 })
 
 describe('the Animations setting', () => {
-  test('off by default, following the device, saved per account', () => {
-    expect(ANIM_DEFAULT).toEqual({ on: false, motion: 'device', style: 'subtle', custom: {} })
+  test('on by default, following the device, saved per account', () => {
+    expect(ANIM_DEFAULT).toEqual({ on: true, motion: 'device', style: 'subtle', custom: {} })
     expect(animKey('alice')).toBe('rchat_anim:alice')
     expect(animKey(null)).toBe('rchat_anim:guest')
   })
@@ -59,7 +59,7 @@ describe('the Animations setting', () => {
     const saved = { v: 1, on: true, motion: 'always' }
     for (const on of [1, 'true', null])
       expect(parseAnim(JSON.stringify({ ...saved, on }))).toEqual({
-        on: false,
+        on: true,
         motion: 'always',
         style: 'subtle',
         custom: {},
@@ -106,6 +106,19 @@ describe('whether motion plays', () => {
     expect(motionPlays({ on: true, motion: 'always', style: 'subtle', custom: {} }, false)).toBe(
       true
     )
+  })
+
+  test('automatic motion waits for the device and respects saving modes', () => {
+    for (const power of ['checking', 'saving'] as const) {
+      expect(motionMode(ANIM_DEFAULT, false, power)).toBe('off')
+      expect(motionAllowed('device', false, power)).toBe('off')
+      expect(motionAllowed('always', true, power)).toBe('full')
+      expect(motionAllowed('still', false, power)).toBe('reduced')
+      expect(motionMode({ ...ANIM_DEFAULT, motion: 'always', on: false }, false, power)).toBe('off')
+    }
+    for (const motion of MOTIONS) expect(motionAllowed(motion, false, 'hidden')).toBe('off')
+    expect(animHeldBack(ANIM_DEFAULT, false, 'saving')).toContain('save power or data')
+    expect(animHeldBack(ANIM_DEFAULT, false, 'checking')).toBeNull()
   })
 
   test('settings say why nothing moves while the switch is on', () => {
@@ -199,7 +212,7 @@ describe('the style and the Custom choices', () => {
   })
 
   test('how much moves: nothing, fades only, or everything', () => {
-    expect(motionMode(ANIM_DEFAULT, false)).toBe('off')
+    expect(motionMode(ANIM_DEFAULT, false)).toBe('full')
     expect(motionMode({ ...ON, motion: 'device' }, true)).toBe('off')
     expect(motionMode({ ...ON, motion: 'device' }, false)).toBe('full')
     expect(motionMode({ ...ON, motion: 'still' }, false)).toBe('reduced')
@@ -246,10 +259,14 @@ describe('the device query', () => {
       expect(reducedMotionNow()).toBe(false)
       let changes = 0
       const stop = watchReducedMotion(() => (changes += 1))
+      const other = watchReducedMotion(() => {})
+      expect(listeners.size).toBe(1)
       matches = true
       for (const l of listeners) l()
       expect([reducedMotionNow(), changes]).toEqual([true, 1])
       stop()
+      expect(listeners.size).toBe(1)
+      other()
       expect(listeners.size).toBe(0)
       expect(asked).toEqual(['(prefers-reduced-motion: reduce)'])
     } finally {

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { useStore } from '../client/react'
-import { motionAllowed, type MotionMode } from './setting'
+import { motionPower, type MotionPower } from '../platform/motion_power'
+import { motionAllowed, type AnimPrefs, type MotionMode } from './setting'
 import type { SlotId } from './slots'
 import { blurringNow, liveNow, watchLive } from './wire'
 
@@ -16,11 +17,33 @@ const reducedQuery = (): MediaQueryList | null => {
   return cached.list
 }
 
-export const watchReducedMotion = (changed: () => void) => {
-  const mq = reducedQuery()
-  mq?.addEventListener('change', changed)
-  return () => mq?.removeEventListener('change', changed)
+// A long member list should still attach just one listener to each browser signal.
+function sharedWatch(attach: (tell: () => void) => () => void) {
+  const listeners = new Set<() => void>()
+  let stop: (() => void) | undefined
+  return (changed: () => void) => {
+    listeners.add(changed)
+    stop ??= attach(() => {
+      for (const listener of [...listeners]) listener()
+    })
+    return () => {
+      listeners.delete(changed)
+      if (listeners.size) return
+      stop?.()
+      stop = undefined
+    }
+  }
 }
+
+export const watchReducedMotion = sharedWatch(changed => {
+  const mq = reducedQuery()
+  if (mq?.addEventListener) {
+    mq.addEventListener('change', changed)
+    return () => mq.removeEventListener('change', changed)
+  }
+  mq?.addListener?.(changed)
+  return () => mq?.removeListener?.(changed)
+})
 export const reducedMotionNow = () => reducedQuery()?.matches ?? false
 
 const watchNothing = () => () => {}
@@ -35,10 +58,34 @@ export function useReducedMotion(asked = true) {
   )
 }
 
+const normal = (): MotionPower => 'normal'
+const checking = (): MotionPower => 'checking'
+const visibility = (): MotionPower =>
+  typeof document !== 'undefined' && document.visibilityState === 'hidden' ? 'hidden' : 'normal'
+const watchVisibility = sharedWatch(changed => {
+  document.addEventListener('visibilitychange', changed)
+  return () => document.removeEventListener('visibilitychange', changed)
+})
+
+// Start still during hydration. All animated pictures, dialogs and settings share one sample.
+export function useMotionDevice(motion: AnimPrefs['motion'], active = true) {
+  const follow = motion === 'device'
+  const reduced = useReducedMotion(active && follow)
+  const sample = active && follow && !reduced
+  const manual = active && !follow
+  const power = useSyncExternalStore(
+    sample ? motionPower.subscribe : manual ? watchVisibility : watchNothing,
+    sample ? motionPower.snapshot : manual ? visibility : normal,
+    sample ? checking : normal
+  )
+  return { reduced, power }
+}
+
 // How much may move for the shown account on this device (see `motionAllowed`).
-export function useMotionAllowed(): MotionMode {
+export function useMotionAllowed(active = true): MotionMode {
   const motion = useStore(s => s.anim.motion)
-  return motionAllowed(motion, useReducedMotion(motion === 'device'))
+  const { reduced, power } = useMotionDevice(motion, active)
+  return active ? motionAllowed(motion, reduced, power) : 'off'
 }
 
 // Whether `slot` moves now: a screen picks its moving or still look with it.

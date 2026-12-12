@@ -264,11 +264,11 @@ describe('start-up with working storage', () => {
       await st().login({ username: 'bob', password: 'x' } as never)
       expect(st().anim).toEqual({ on: true, motion: 'always', style: 'subtle', custom: {} })
       st().logout()
-      expect(st().anim).toEqual({ on: false, motion: 'device', style: 'subtle', custom: {} })
+      expect(st().anim).toEqual({ on: true, motion: 'device', style: 'subtle', custom: {} })
       await st().enterGuest()
       expect(st().anim).toEqual({ on: true, motion: 'still', style: 'subtle', custom: {} })
       st().logout()
-      expect(st().anim).toEqual({ on: false, motion: 'device', style: 'subtle', custom: {} })
+      expect(st().anim).toEqual({ on: true, motion: 'device', style: 'subtle', custom: {} })
     } finally {
       memoryStorage.removeItem('rchat_anim:bob')
       memoryStorage.removeItem('rchat_anim:guest')

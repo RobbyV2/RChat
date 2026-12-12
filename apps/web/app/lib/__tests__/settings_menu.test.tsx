@@ -206,9 +206,10 @@ describe('Profile', () => {
 
   test('the style and the choice per slot show only while animations are on', () => {
     const general = { kind: 'settings', section: 'general' } as const
+    Object.assign(initial, { anim: { ...saved.anim, on: false } })
     const off = signedIn(general)
     expect(off).not.toContain('aria-label="Style"')
-    expect(off).toContain('Also used by fun effects.')
+    expect(off).toContain('animated pictures')
     Object.assign(initial, { anim: { on: true, motion: 'always', style: 'lively', custom: {} } })
     const lively = signedIn(general)
     expect(lively).toContain('aria-label="Style"')
@@ -243,7 +244,7 @@ describe('Profile', () => {
     const html = signedIn({ kind: 'settings', section: 'general' })
     expect(html).toContain('Typing indicators')
     expect(html).toContain('Light theme')
-    expect(html).toContain('role="switch" aria-checked="false" aria-label="Animations"')
+    expect(html).toContain('role="switch" aria-checked="true" aria-label="Animations"')
     expect(html).toContain('title="Animations"')
     expect(html).toContain('aria-label="Motion"')
     expect(html).toContain('Play motion anyway')

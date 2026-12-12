@@ -1,8 +1,9 @@
 // The account's Animations setting on this device (`rchat_anim:{username|guest}` through
-// `writeLocal`): the switch, off by default, the style, the Custom style's choice per slot, and
+// `writeLocal`): the switch, the style, the Custom style's choice per slot, and
 // the Motion choice, which fun effects read too (their gate's `motion`). Versioned and parsed
 // field by field. Pure.
 import type { MotionChoice } from '../fx/gate'
+import type { MotionPower } from '../platform/motion_power'
 import { BUILTIN_LABELS, BUILTIN_NAMES, isBuiltin, type BuiltinName } from './names'
 import { SLOT_IDS, isLook, type SlotId } from './slots'
 import { defineSetting } from '../settings'
@@ -28,7 +29,7 @@ export interface AnimPrefs {
 const NO_CHOICES: CustomChoices = Object.freeze({})
 
 export const ANIM_DEFAULT: AnimPrefs = {
-  on: false,
+  on: true,
   motion: 'device',
   style: 'subtle',
   custom: NO_CHOICES,
@@ -99,21 +100,30 @@ export const animSetting = defineSetting<AnimPrefs, [string | null]>({
 
 export const sameAnim = (a: AnimPrefs, b: AnimPrefs) => animValue(a) === animValue(b)
 
-// How much may move on this device: the Motion choice with what the device asks for. Nothing
-// while Motion follows a device that asks for reduced motion, fades and still pictures with
-// Motion at Reduced, everything otherwise. Animated pictures and video that plays by itself read
-// this, whatever the Animations switch says.
+// A manual motion choice takes precedence over the device. Pictures and autoplay also
+// follow this choice, independently of the switch for interface animations.
 export type MotionMode = 'off' | 'reduced' | 'full'
-export const motionAllowed = (motion: MotionChoice, reducedMotion: boolean): MotionMode =>
-  motion === 'device' && reducedMotion ? 'off' : motion === 'still' ? 'reduced' : 'full'
+export const motionAllowed = (
+  motion: MotionChoice,
+  reducedMotion: boolean,
+  power: MotionPower = 'normal'
+): MotionMode => {
+  if (power === 'hidden') return 'off'
+  if (motion === 'still') return 'reduced'
+  if (motion === 'always') return 'full'
+  return reducedMotion || power !== 'normal' ? 'off' : 'full'
+}
 
 // How much the Animations setting moves: nothing with the switch off, else what Motion allows.
-export const motionMode = ({ on, motion }: AnimPrefs, reducedMotion: boolean): MotionMode =>
-  on ? motionAllowed(motion, reducedMotion) : 'off'
+export const motionMode = (
+  { on, motion }: AnimPrefs,
+  reducedMotion: boolean,
+  power?: MotionPower
+): MotionMode => on ? motionAllowed(motion, reducedMotion, power) : 'off'
 
 // Whether things move.
-export const motionPlays = (p: AnimPrefs, reducedMotion: boolean) =>
-  motionMode(p, reducedMotion) === 'full'
+export const motionPlays = (p: AnimPrefs, reducedMotion: boolean, power?: MotionPower) =>
+  motionMode(p, reducedMotion, power) === 'full'
 
 export const MOTION_CHOICES: readonly { value: MotionChoice; label: string }[] = [
   { value: 'device', label: 'Follow my device' },
@@ -146,10 +156,12 @@ export const withChoice = (p: AnimPrefs, slot: SlotId, choice: string): AnimPref
 }
 
 // What Settings says under the Motion choice while the switch is on and nothing moves, or null.
-export const animHeldBack = (p: AnimPrefs, reducedMotion: boolean): string | null => {
+export const animHeldBack = (p: AnimPrefs, reducedMotion: boolean, power?: MotionPower): string | null => {
   if (!p.on) return null
   if (p.motion === 'still') return 'Motion is set to Reduced, so things change without moving.'
   if (p.motion === 'device' && reducedMotion)
     return 'Your device asks for less motion, so things change without moving.'
+  if (p.motion === 'device' && power === 'saving')
+    return 'Animations are paused to save power or data.'
   return null
 }

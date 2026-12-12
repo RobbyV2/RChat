@@ -53,7 +53,7 @@ const watchNothing = () => () => {}
 // places among the pictures playing at once is free.
 export function usePlays(box: RefObject<Element | null>, has: boolean, animate = false): boolean {
   const mode = useStore(s => s.animateMode)
-  const moves = useMotionAllowed() === 'full'
+  const moves = useMotionAllowed(has && mode !== 'never') === 'full'
   const watching = has && moves && mode === 'hover' && !animate
   const pointed = useSyncExternalStore(
     watching ? watchPointed : watchNothing,

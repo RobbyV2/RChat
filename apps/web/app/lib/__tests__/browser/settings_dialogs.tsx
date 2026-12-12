@@ -20,7 +20,8 @@ import { Secret } from '../../secret'
 // The settings dialogs of one signed-in account over a stand-in app. The hash picks what opens:
 // `settings[/section]`, `focus` (a button that opens Settings at the bio), `server` (as the owner),
 // `server/member` (as a member whose permissions open no section), `p2p[/tab]` or `nested`.
-// `?anim` turns animations on. The app sits below a 32px band, as in the desktop app.
+// `?anim` forces animations on, `?device` uses the account default.
+// The app sits below a 32px band, as in the desktop app.
 
 await loadPermissionRules()
 const shown = client.shown()
@@ -87,12 +88,9 @@ shown.store.setState(s => ({
   guest: false,
   settings: { ...s.settings, p2p: true },
   instanceHost: 'chat.a.test',
-  anim: {
-    on: location.search.includes('anim'),
-    motion: 'always',
-    style: 'subtle',
-    custom: {},
-  },
+  anim: location.search.includes('device')
+    ? s.anim
+    : { ...s.anim, on: location.search.includes('anim'), motion: 'always' },
   servers: {
     garden: {
       name: 'garden',
