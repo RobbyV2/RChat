@@ -147,13 +147,16 @@ export const GIF_MAX = 32 * 1024 * 1024
 // A GIF's frames: how many, and the largest extent any of them (or the screen) reaches, since the
 // browser grows the canvas to fit a frame. Walks the block structure without decoding; stops at
 // the trailer or where the file is cut. Null when the structure is broken.
-export const gifFrames = (b: Uint8Array): { frames: number; w: number; h: number } | null => {
+const walkGif = (b: Uint8Array, complete: boolean) => {
   if (b.length < 13 || (ascii(b, 0, 6) !== 'GIF87a' && ascii(b, 0, 6) !== 'GIF89a')) return null
   let w = u16le(b, 6)
   let h = u16le(b, 8)
   let at = 13
   if (b[10] & 0x80) at += 3 * (1 << ((b[10] & 7) + 1))
   let frames = 0
+  let first = 0
+  let details = false
+  if (complete && (!w || !h)) return null
   const blocks = () => {
     while (at < b.length) {
       const n = b[at]
@@ -164,26 +167,56 @@ export const gifFrames = (b: Uint8Array): { frames: number; w: number; h: number
   }
   while (at < b.length) {
     const tag = b[at]
-    if (tag === 0x3b) break
+    if (tag === 0x3b)
+      return complete && (!first || at + 1 !== b.length) ? null : { frames, w, h, first, details }
     if (tag === 0x21) {
+      const start = at
       at += 2
       if (!blocks()) break
+      if (complete) {
+        const label = b[start + 1]
+        if (label === 0xf9) {
+          if (b[start + 2] !== 4 || at - start !== 8) return null
+        } else if (label === 0x01) {
+          // Plain text is not an image frame and can carry unrelated text.
+          return null
+        } else if (
+          label === 0xff &&
+          b[start + 2] === 11 &&
+          ['NETSCAPE2.0', 'ANIMEXTS1.0'].includes(ascii(b, start + 3, 11))
+        ) {
+          if (at - start !== 19 || b[start + 14] !== 3 || b[start + 15] !== 1) return null
+        } else details = true
+      }
       continue
     }
     if (tag !== 0x2c) return null
     if (at + 10 > b.length) break
     frames += 1
-    if (frames > GIF_FRAMES) return { frames, w, h }
+    if (frames > GIF_FRAMES) return complete ? null : { frames, w, h, first, details }
+    if (complete && (!u16le(b, at + 5) || !u16le(b, at + 7))) return null
     w = Math.max(w, u16le(b, at + 1) + u16le(b, at + 5))
     h = Math.max(h, u16le(b, at + 3) + u16le(b, at + 7))
     const flags = b[at + 9]
     at += 10
     if (flags & 0x80) at += 3 * (1 << ((flags & 7) + 1))
+    if (complete && (!(flags & 0x80 || b[10] & 0x80) || b[at] < 2 || b[at] > 8 || !b[at + 1]))
+      return null
     at += 1
     if (!blocks()) break
+    if (frames === 1) first = at
   }
-  return { frames, w, h }
+  return complete ? null : { frames, w, h, first, details }
 }
+
+export const gifFrames = (b: Uint8Array): { frames: number; w: number; h: number } | null => {
+  const info = walkGif(b, false)
+  return info && { frames: info.frames, w: info.w, h: info.h }
+}
+
+// A reusable GIF must end at its trailer and contain complete frames. `first` is the byte after
+// the first image, where a still preview can put its own trailer without decoding an animation.
+export const completeGif = (b: Uint8Array) => walkGif(b, true)
 
 // Whether an image may be decoded inline, from its header (and, for a GIF, all of its frame
 // descriptors): a known size of at most IMAGE_PIXELS, and at most GIF_FRAMES frames.
