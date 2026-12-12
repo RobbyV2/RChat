@@ -1583,6 +1583,29 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     startWs()
   }
 
+  const enterIssued = async (res: AuthResponse, current: () => boolean, endSession = false) => {
+    const mark = sessionMark()
+    const previousToken = get().token
+    const pending = () =>
+      current() && mark === sessionMark() && sameSecret(get().token, previousToken)
+    const revoke = issuedTokenCleanup()
+    try {
+      const pin = acct.credentialTarget ?? get().me?.username
+      if (pin && pin !== res.user.username)
+        throw new Error('Sign in with the saved username for this link.')
+      // Both external sign-in and a move can reach a session that never opened the login page.
+      if (pending()) await get().loadInstance(pending)
+      if (pending()) await get().loadSettings(false, pending)
+      if (!pending()) throw new Error('That sign-in expired. Try again.')
+    } catch (error) {
+      revoke(Secret.of(res.token))
+      throw error
+    }
+    await enter(res, pending, endSession)
+    if (!get().token?.same(Secret.of(res.token)))
+      throw new Error(get().error || 'That sign-in expired. Try again.')
+  }
+
   const authenticate = async (path: string, body: LoginRequest | RegisterRequest) => {
     const mark = sessionMark()
     if (
@@ -2257,28 +2280,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         return signupFailure(e)
       }
     },
-    enterSsoSession: async (res, current) => {
-      const mark = sessionMark()
-      const previousToken = get().token
-      const pending = () =>
-        current() && mark === sessionMark() && sameSecret(get().token, previousToken)
-      const revoke = issuedTokenCleanup()
-      try {
-        const pin = acct.credentialTarget ?? get().me?.username
-        if (pin && pin !== res.user.username)
-          throw new Error('Sign in with the saved username for this link.')
-        // A callback can target a cold account that never ran the login page's bootstrap.
-        if (pending()) await get().loadInstance(pending)
-        if (pending()) await get().loadSettings(false, pending)
-        if (!pending()) throw new Error('That sign-in expired. Try again.')
-      } catch (error) {
-        revoke(Secret.of(res.token))
-        throw error
-      }
-      await enter(res, pending, res.end_session)
-      if (!get().token?.same(Secret.of(res.token)))
-        throw new Error(get().error || 'That sign-in expired. Try again.')
-    },
+    enterSsoSession: (res, current) => enterIssued(res, current, res.end_session),
     ssoExchange: async (body, current) => {
       const mark = sessionMark()
       const signedOut = body.confirm_as ? confirmationLoginGuard(acct, body.confirm_as) : undefined
@@ -2344,7 +2346,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         revoke(Secret.of(response.token))
         throw new Error('That grant is for another account')
       }
-      await enter(response, current)
+      await enterIssued(response, current)
     },
 
     logout: async () => {

@@ -48,7 +48,7 @@ export interface ReceiverDeps {
   ): Promise<Applied>
   // The text this device's approval code would show for the account, once its encryption
   // device waits for approval; null when encryption is off, ready already, or nothing came.
-  approval(origin: string, username: string): Promise<string | null>
+  approval(origin: string, username: string, signal: AbortSignal): Promise<string | null>
   // Reads an identity's files as they arrive. `progress` gets the bytes stored so far.
   applyFiles(
     origin: string,
@@ -308,7 +308,9 @@ export class Receiver {
     const applied = await this.deps.signIn(origin, username, f.id, f.grant, this.abort.signal)
     if (this.stopped) return
     const ask =
-      applied.state === 'done' ? await this.deps.approval(origin, username).catch(() => null) : null
+      applied.state === 'done'
+        ? await this.deps.approval(origin, username, this.abort.signal).catch(() => null)
+        : null
     if (ask) this.asked.add(f.part)
     await this.finish(f.part, applied, ask ?? undefined)
   }

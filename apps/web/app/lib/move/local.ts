@@ -11,7 +11,6 @@ import { allowsAccountOrigin } from '../client/hosted_policy'
 import { createSavedSession } from '../client/saved_session'
 import type { AccountSession } from '../client/session'
 import { switcherSession } from '../client/switch_actor'
-import { sleep } from '../clock'
 import { SECTIONS, buildConfig, decodeConfig, encodeConfig } from '../config_transfer'
 import { parseApproveQr } from '../e2ee/devices'
 import { configSourceOf } from '../selectors'
@@ -95,7 +94,6 @@ export const senderDeps = (paired: Paired, raw: (label: string) => Uint8Array): 
 
 // How long the new device waits for its encryption device to ask for approval.
 const APPROVAL_WAIT_MS = 10_000
-const APPROVAL_STEP_MS = 250
 
 export const held = (): Held => ({
   allows: origin => allowsAccountOrigin(origin),
@@ -129,16 +127,36 @@ export const receiverDeps = (
   paired: Paired,
   landed: Landed = new Map<string, string>()
 ): ReceiverDeps => ({
-  async approval(origin, username) {
+  async approval(origin, username, signal) {
     const account = sessionOf(origin, username)
-    for (let waited = 0; waited <= APPROVAL_WAIT_MS; waited += APPROVAL_STEP_MS) {
-      if (!signedIn(account, username)) return null
-      const e2ee = account.store.getState().e2ee
-      if (e2ee.device?.state === 'active') return null
-      if (e2ee.device?.state === 'pending' && e2ee.ask) return e2ee.ask
-      await sleep(account.time, APPROVAL_STEP_MS)
-    }
-    return null
+    const mark = account.lifetime.sessionMark()
+    return new Promise<string | null>(resolve => {
+      const finish = (ask: string | null) => {
+        off()
+        stop()
+        signal.removeEventListener('abort', cancel)
+        resolve(ask)
+      }
+      const cancel = () => finish(null)
+      const check = () => {
+        const { settings, e2ee } = account.store.getState()
+        if (
+          signal.aborted ||
+          !signedIn(account, username) ||
+          account.lifetime.sessionMark() !== mark ||
+          settings.e2ee !== true ||
+          e2ee.device?.state === 'active' ||
+          e2ee.setup === 'needs_key' ||
+          !allowsAccountOrigin(origin)
+        )
+          return cancel()
+        if (e2ee.device?.state === 'pending' && e2ee.ask) finish(e2ee.ask)
+      }
+      const off = account.store.subscribe(check)
+      const stop = account.time.after(APPROVAL_WAIT_MS, cancel)
+      signal.addEventListener('abort', cancel, { once: true })
+      check()
+    })
   },
   async applyFiles(origin, username, local, head, stream, progress) {
     const account = sessionOf(origin, username)
