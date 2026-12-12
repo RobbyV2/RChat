@@ -814,7 +814,14 @@ export function createDmsPart(
     async post(
       key: string,
       body: string,
-      opts: { reply?: string; quiet?: boolean; att?: Attachment[]; emb?: RichEmbed[]; signal?: AbortSignal } = {}
+      opts: {
+        reply?: string
+        quiet?: boolean
+        att?: Attachment[]
+        emb?: RichEmbed[]
+        signal?: AbortSignal
+        current?: () => boolean
+      } = {}
     ) {
       const t = targetOf(key)
       const msg = messageFor(t, body, opts)
@@ -822,12 +829,14 @@ export function createDmsPart(
         const d = state.dms
         if (!d) throw new DmError(parts.calls.ELSEWHERE_TEXT)
         const room = await d.room(t.room)
-        if (opts.signal?.aborted || state.dms !== d) throw new DmError(parts.calls.ELSEWHERE_TEXT)
+        if (opts.signal?.aborted || state.dms !== d || opts.current?.() === false)
+          throw new DmError(parts.calls.ELSEWHERE_TEXT)
         const exp = timerFor(scope.owner.store.getState().dmTimers, p2pTimerKey(t.room))
         return d.send(room, exp ? { ...msg, exp } : msg)
       }
       const sv = state.servers
-      if (!sv || opts.signal?.aborted) throw new ServerError(parts.calls.ELSEWHERE_TEXT)
+      if (!sv || opts.signal?.aborted || opts.current?.() === false)
+        throw new ServerError(parts.calls.ELSEWHERE_TEXT)
       const id = await sv.send(t.room, { ch: t.ch, ...msg })
       await parts.servers.readSlow(t.room, t.ch)
       return id

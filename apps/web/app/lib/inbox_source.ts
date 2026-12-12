@@ -9,7 +9,9 @@ import { groupKindsShown, pingShown, type NotifyPrefs } from './notify'
 import { holderSources } from './place/holder'
 import { inboxSource } from './place/inbox_source'
 import { Ended } from './slices/ctx'
-import type { GroupKind, InboxItem, InboxUntil } from './types'
+import { hasBit } from './perms'
+import { channelMask } from './selectors'
+import { ChannelPermBit, type GroupKind, type InboxItem, type InboxUntil } from './types'
 
 export const INSTANCE_INBOX = 'instance'
 
@@ -60,8 +62,20 @@ export function createInboxSources(acct: AccountSession) {
     return bounds.views
   }
 
-  const canList = (entry: InboxEntry) =>
-    !disposed && entry.adapter === INSTANCE_INBOX && !store.getState().blocked[entry.actor.username]
+  const canList = (entry: InboxEntry) => {
+    const s = store.getState()
+    if (disposed || entry.adapter !== INSTANCE_INBOX || s.blocked[entry.actor.username]) return false
+    const item = entry.raw as InboxItem
+    if (item.scope?.startsWith('d')) {
+      const dm = s.dms.find(d => d.id === Number(item.scope?.slice(1)))
+      return !dm || (!dm.closed && !s.blocked[dm.other.username])
+    }
+    if (!item.scope?.startsWith('c')) return item.source === 'friend'
+    if (!item.server || !s.me?.servers.some(v => v.name === item.server)) return false
+    const id = Number(item.scope.slice(1))
+    const mask = channelMask(s, item.server, id)
+    return hasBit(mask, ChannelPermBit.ViewChannels) && hasBit(mask, ChannelPermBit.ReadHistory)
+  }
 
   // The instance's notifications: pings, group mentions and friend pings.
   const instanceInbox: InboxAdapter = {

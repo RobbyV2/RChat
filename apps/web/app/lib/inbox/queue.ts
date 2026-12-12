@@ -11,6 +11,7 @@ export interface Proposal {
   key: string
   adapter: string
   conversation: string
+  message?: string
   identity: string
   label: string
   inThread: boolean
@@ -23,14 +24,23 @@ export interface Proposal {
   plugin: PluginReceipt | null
   protection: string | null
 }
+// Issued when an event is observed, before a read, lock acquisition or queue review.
+export interface ArrivalStamp {
+  sequence: number
+  elapsed: number
+  wall: number
+}
 export interface Job extends Proposal {
   id: number
   expires: number
+  wallExpiry: number
 }
 export interface Grant {
   job: Job
   origin: string | null
   expires: number
+  wallExpiry: number
+  through: number
   remaining: number
 }
 export type Result = 'sent' | 'done' | 'skipped' | 'expired' | 'failed' | 'limited' | 'cancelled'
@@ -54,7 +64,7 @@ export interface Approval {
 
 export interface QueueIO {
   origin(url: Secret): string | null
-  deliver(job: Job, url: Secret | undefined, signal: AbortSignal): Promise<'sent' | 'failed' | 'skipped'>
+  deliver(job: Job, url: Secret | undefined, signal: AbortSignal, current: () => boolean): Promise<'sent' | 'failed' | 'skipped'>
 }
 
 export function proposal(
@@ -71,7 +81,12 @@ export function proposal(
   if (action.kind === 'plugin' && plugin?.id !== action.value) return null
   return {
     key: e.key, adapter: e.adapter, conversation: e.conversation, identity, label, inThread: !!e.inThread,
-    actor: e.actor, where: e.where, kind: e.kind, rule: rule.id, name: rule.name,
+    message: e.message,
+    actor: {
+      username: e.actor.username, display_name: e.actor.display_name,
+      avatar_kind: 'identicon', avatar_color: null, avatar_image: null,
+    },
+    where: e.where, kind: e.kind, rule: rule.id, name: rule.name,
     action: { ...action }, plugin, protection: action.kind === 'send' ? protection : null,
   }
 }
@@ -98,12 +113,28 @@ const destination = (job: Proposal) => job.action.kind === 'send'
   : job.action.kind + '/' + job.action.value
 
 const MAX_SEEN = 1024
-const MAX_GRANTS = 8
 const DELIVERY_MS = 15_000
 
+// Queue snapshots are shared between components. Grants and the facts an approval covers
+// cannot be changed by a caller keeping a reference to a proposal or an older snapshot.
+function immutable(state: QueueState) {
+  for (const list of [state.pending, state.grants, state.recent]) {
+    list.forEach(item => Object.freeze(item))
+    Object.freeze(list)
+  }
+  return Object.freeze(state)
+}
+
 export function createQueue(time: Time, io: QueueIO) {
-  let snapshot = empty()
+  let snapshot = immutable(empty())
   let serial = 0
+  let sequence = 0
+  const stamp = (): ArrivalStamp => ({ sequence: ++sequence, elapsed: time.elapsed(), wall: time.now() })
+  // The monotonic clock may pause during sleep. Neither sleep nor setting the device clock
+  // back extends a review or a permission.
+  const remaining = (item: Pick<Job, 'expires' | 'wallExpiry'>) =>
+    Math.min(item.expires - time.elapsed(), item.wallExpiry - time.now())
+  const valid = (item: Pick<Job, 'expires' | 'wallExpiry'>) => remaining(item) > 0
   let wake: Cancel | undefined
   let active: { controller: AbortController; grant?: number } | null = null
   const urls = new Map<number, Secret>()
@@ -111,7 +142,7 @@ export function createQueue(time: Time, io: QueueIO) {
   const recent: { at: number; destination: string }[] = []
   const listeners = new Set<() => void>()
   const publish = (update: Partial<QueueState>) => {
-    snapshot = { ...snapshot, ...update }
+    snapshot = immutable({ ...snapshot, ...update })
     for (const changed of [...listeners]) changed()
   }
   const note = (job: Job, result: Result) => {
@@ -130,9 +161,9 @@ export function createQueue(time: Time, io: QueueIO) {
   const expire = () => {
     const now = time.elapsed()
     for (const [key, until] of seen) if (until <= now) seen.delete(key)
-    for (const g of snapshot.grants) if (g.expires <= now) revoke(g.job.id)
+    for (const g of snapshot.grants) if (!valid(g)) revoke(g.job.id)
     for (const job of snapshot.pending) {
-      if (job.expires > now) continue
+      if (valid(job)) continue
       if (job.id === snapshot.running) active?.controller.abort()
       else note(job, 'expired')
     }
@@ -140,21 +171,24 @@ export function createQueue(time: Time, io: QueueIO) {
   const schedule = () => {
     wake?.()
     const times = [
-      ...snapshot.pending.filter(p => p.id !== snapshot.running).map(p => p.expires),
-      ...snapshot.grants.map(g => g.expires),
+      ...snapshot.pending.filter(p => p.id !== snapshot.running).map(remaining),
+      ...snapshot.grants.map(remaining),
     ]
-    wake = times.length ? time.after(Math.max(1, Math.min(...times) - time.elapsed()), () => {
+    wake = times.length ? time.after(Math.max(1, Math.min(...times)), () => {
       expire()
       schedule()
     }) : undefined
   }
   const findGrant = (job: Job) => snapshot.grants.find(g =>
-    g.remaining > 0 && g.expires > time.elapsed() && sameScope(g.job, job))
+    g.remaining > 0 && valid(g) && sameScope(g.job, job))
+  const canGrant = (job: Job) => repeatable(job) &&
+    (snapshot.grants.length < LIMITS.grants || !!findGrant(job))
 
   async function run(job: Job, approval: Approval, granted?: Grant) {
     if (active || !snapshot.pending.includes(job) || job.action.kind === 'queue') return
-    if (job.expires <= time.elapsed()) return note(job, 'expired')
-    const { url } = approval
+    if (!valid(job)) return note(job, 'expired')
+    const { url, repeat } = approval
+    if (repeat && !canGrant(job)) return
     const origin = url ? io.origin(url) : null
     if (job.action.kind === 'webhook' ? !origin : !!url) return
     if (granted && (granted.origin !== origin || findGrant(job) !== granted)) return
@@ -172,7 +206,11 @@ export function createQueue(time: Time, io: QueueIO) {
     const { signal } = controller
     const current = { controller, grant: granted?.job.id }
     active = current
-    const stop = time.after(Math.min(DELIVERY_MS, job.expires - at), () => controller.abort())
+    const deadline = time.now() + DELIVERY_MS
+    const authorized = () => active === current && !signal.aborted && valid(job) &&
+      time.now() < deadline && time.elapsed() - at < DELIVERY_MS &&
+      (!granted || findGrant(job) === granted)
+    const stop = time.after(Math.min(DELIVERY_MS, remaining(job)), () => controller.abort())
     publish({ running: job.id })
     let result: Result = 'failed'
     try {
@@ -182,24 +220,25 @@ export function createQueue(time: Time, io: QueueIO) {
         if (signal.aborted) resolve('cancelled')
         else signal.addEventListener('abort', () => resolve('cancelled'), { once: true })
       })
-      if (signal.aborted) result = 'cancelled'
-      else result = await Promise.race([io.deliver(job, url, signal), cancelled])
+      if (!authorized()) result = 'cancelled'
+      else result = await Promise.race([io.deliver(job, url, signal, authorized), cancelled])
     } catch {
       result = 'failed'
     } finally {
       stop()
       if (active === current) {
+        if (!authorized()) result = 'cancelled'
         active = null
-        if (signal.aborted) result = 'cancelled'
         if (granted) {
           if (result !== 'sent' || granted.remaining <= 1) revoke(granted.job.id)
           else publish({ grants: snapshot.grants.map(g => g === granted ? { ...g, remaining: g.remaining - 1 } : g) })
-        } else if (result === 'sent' && approval.repeat && repeatable(job) && snapshot.grants.length < MAX_GRANTS) {
+        } else if (result === 'sent' && repeat && canGrant(job)) {
           const prior = findGrant(job)
           if (prior) revoke(prior.job.id)
           if (url) urls.set(job.id, url)
           publish({ grants: [...snapshot.grants, {
-            job, origin, expires: time.elapsed() + LIMITS.grantMs, remaining: LIMITS.grantUses,
+            job, origin, expires: time.elapsed() + LIMITS.grantMs, wallExpiry: time.now() + LIMITS.grantMs,
+            through: sequence, remaining: LIMITS.grantUses,
           }] })
         }
         note(job, result)
@@ -209,7 +248,7 @@ export function createQueue(time: Time, io: QueueIO) {
     }
   }
 
-  const offer = (p: Proposal) => {
+  const offer = (p: Proposal, noticed = stamp()) => {
     expire()
     const key = effectKey(p)
     if (seen.has(key)) return
@@ -218,12 +257,21 @@ export function createQueue(time: Time, io: QueueIO) {
     if (p.action.kind === 'queue' && snapshot.pending.some(j =>
       j.action.kind === 'queue' && fold(j.action.value) === fold(p.action.value))) return
     if (snapshot.pending.length >= LIMITS.pending) return missed()
-    const job = { ...p, id: ++serial, expires: time.elapsed() + LIMITS.reviewMs }
+    const job = Object.freeze({
+      ...p, id: ++serial,
+      actor: Object.freeze({ ...p.actor }),
+      where: Object.freeze({ ...p.where }),
+      action: Object.freeze({ ...p.action }),
+      expires: noticed.elapsed + LIMITS.reviewMs,
+      wallExpiry: noticed.wall + LIMITS.reviewMs,
+    })
+    if (!valid(job)) return note(job, 'expired')
     publish({ pending: [...snapshot.pending, job] })
     schedule()
     const grant = findGrant(job)
     // A grant only covers future arrivals. Concurrent or already pending jobs stay for review.
-    if (grant && !active) void run(job, { repeat: false, url: urls.get(grant.job.id) }, grant)
+    if (grant && !active && noticed.sequence > grant.through)
+      void run(job, { repeat: false, url: urls.get(grant.job.id) }, grant)
   }
 
   return {
@@ -232,8 +280,12 @@ export function createQueue(time: Time, io: QueueIO) {
       listeners.add(changed)
       return () => { listeners.delete(changed) }
     },
+    stamp,
+    valid,
+    canGrant,
     offer,
     missed,
+    expire,
     approve(id: number, approval: Approval) {
       expire()
       const job = snapshot.pending.find(j => j.id === id)

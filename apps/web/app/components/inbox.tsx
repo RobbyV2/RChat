@@ -94,8 +94,10 @@ function useLetters(inbox: InboxLoads) {
   const revision = acct.viewing.useViewing(s => s.revision)
   const servers = useStore(s => s.servers)
   const blocked = useStore(s => s.blocked)
+  const dms = useStore(s => s.dms)
+  const membership = useStore(s => s.me?.servers)
   const entries = useMemo(() => rows.filter(e => inbox.adapterOf(e.adapter)?.canList?.(e) !== false),
-    [rows, inbox, blocked, servers, revision])
+    [rows, inbox, blocked, dms, membership, servers, revision])
   const letters = useMemo(() =>
     classify(entries, streamer ? privatePrefs : prefs,
       e => !streamer && inbox.adapterOf(e.adapter)?.canPreview?.(e) !== false),
@@ -269,7 +271,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
       {canEdit && tool === 'filter' && <FilterPicker filter={filter} sort={prefs.order} entries={entries}
         close={closeTool} apply={(next, order) => {
           setFilter(next)
-          if (order !== prefs.order) mailbox.save(p => ({ ...p, order }))
+          if (order !== prefs.order) mailbox.setOrder(order)
         }} />}
       {canEdit && tool === 'rules' && <Rules letters={letters} close={closeTool} />}
       {canEdit && tool === 'queue' && <ReviewQueue close={closeTool} jump={jump} />}

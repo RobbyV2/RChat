@@ -11,9 +11,7 @@ import type { DmSummary } from '../types'
 
 const armed = (account: AccountSession, action = 'send "I will review this."') => {
   const code = 'all\nkind mention reply\nthen\n' + action
-  expect(account.mailbox.save(() => ({
-    ...defaults(), rules: [{ enabled: true, id: 'r1', name: 'Review', code }],
-  }))).toBe(true)
+  expect(account.mailbox.setRules([{ enabled: true, id: 'r1', name: 'Review', code }])).toBe(true)
 }
 const accounts: AccountSession[] = []
 afterEach(() => {
@@ -73,11 +71,12 @@ describe('Account inbox automation', () => {
   })
 
   test('a read row or missing original cannot trigger a delivery', async () => {
-    for (const changed of ['read', 'missing']) {
+    for (const changed of ['read', 'missing', 'replaced']) {
       const { account, clock, sent, queue, mailbox, replace } = hosted()
       mailbox.hosted('ping', 1)
       await clock.pass(1000)
       if (changed === 'read') replace({ unread: false })
+      else if (changed === 'replaced') replace({ message: 'another' })
       else account.api.channelMessages = async () => []
       await queue.approve(1, { repeat: true })
       expect(queue.get().recent[0]?.result).toBe('skipped')
@@ -101,6 +100,31 @@ describe('Account inbox automation', () => {
     expect(queue.get().pending).toEqual([])
     account.lifetime.endSession()
     expect(mailbox.get().prefs).toEqual(defaults())
+  })
+
+  test('manual spam revokes permissions while stars and sort changes leave reviews alone', async () => {
+    const { mailbox, clock, queue, adapter } = hosted()
+    mailbox.hosted('ping', 1)
+    await clock.pass(1000)
+    const [entry] = (await adapter.load(DEFAULT_VIEW, null)).entries
+    expect(mailbox.mark(entry, { star: true })).toBe(true)
+    expect(mailbox.setOrder('sender')).toBe(true)
+    expect(queue.get().pending).toHaveLength(1)
+    await queue.approve(1, { repeat: true })
+    expect(queue.get().grants).toHaveLength(1)
+    expect(mailbox.mark(entry, { folder: 'spam' })).toBe(true)
+    expect(queue.get().grants).toHaveLength(0)
+    expect(mailbox.get().prefs.marks[0]).toMatchObject({ star: true, folder: 'spam' })
+  })
+
+  test('saved policies detach from an editor and invalid replacements preserve the previous policy', () => {
+    const { mailbox } = hosted()
+    const draft = { enabled: true, id: 'first', name: 'First', code: 'all\nkind reply\nthen\nstar' }
+    expect(mailbox.setRules([draft])).toBe(true)
+    draft.code = 'invalid'
+    expect(mailbox.setRules([draft])).toBe(false)
+    expect(mailbox.get().prefs.rules[0].code).toContain('star')
+    expect(Object.isFrozen(mailbox.get().prefs.rules[0])).toBe(true)
   })
 
   test('DM timers cannot silently disappear in a hosted thread', () => {
@@ -157,6 +181,7 @@ describe('Account inbox automation', () => {
     account.mailbox.peer('second', id)
     await clock.pass(1000)
     app.useP2p.setState(s => ({ contacts: s.contacts.map(c => ({ ...c, state: 'blocked' as const })) }))
+    expect(queue.get().pending).toEqual([])
     await queue.approve(2, { repeat: false })
     expect(posted).toHaveLength(1)
   })

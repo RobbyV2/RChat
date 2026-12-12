@@ -9,13 +9,16 @@ import { inboxActionOf, invokeInboxAction } from '../plugins/inbox'
 import type { Secret } from '../secret'
 import type { InboxItem } from '../types'
 import { classify, compile, type Letter } from './mailbox'
-import { defaults, inboxPreferences, withMark, type Mark, type Preferences } from './prefs'
+import {
+  defaults, inboxPreferences, policy, putRule, withMark,
+  type Mark, type Order, type Preferences, type Rule,
+} from './prefs'
 import { isJob, LIMITS } from './program'
-import { createQueue, proposal, sameScope, type Job } from './queue'
+import { createQueue, proposal, sameScope, type ArrivalStamp, type Job } from './queue'
 
 interface Arrival {
   adapter: InboxAdapter
-  keys: Set<string>
+  keys: Map<string, ArrivalStamp>
 }
 
 type Settings = { owner: string | null; prefs: Preferences; error: boolean }
@@ -81,7 +84,8 @@ export function createMailbox(account: AccountSession) {
     if (!a || signal.aborted) return null
     const [letter] = await page(a, new Set([job.key]), at)
     if (!letter || signal.aborted || !live(at, a)) return null
-    const match = () => proposals(a, letter).find(p => sameScope(job, p.job))?.source
+    const match = () => proposals(a, letter).find(p =>
+      job.key === p.job.key && job.message === p.job.message && sameScope(job, p.job))?.source
     const source = match()
     if (!source || (source.verify && !await source.verify())) return null
     if (signal.aborted || !live(at, a)) return null
@@ -91,12 +95,13 @@ export function createMailbox(account: AccountSession) {
   const hookOrigin = (url: Secret) => inboxHookOrigin(url, localOrigins(conn))
   const queue = createQueue(time, {
     origin: hookOrigin,
-    async deliver(job, url, signal) {
+    async deliver(job, url, signal, authorized) {
       const found = await resolve(job, signal)
-      if (!found?.source || signal.aborted || !live(found.at, found.adapter)) return 'skipped'
+      if (!found?.source || !authorized() || !live(found.at, found.adapter)) return 'skipped'
       const { action, plugin } = job
       if (action.kind === 'send' && found.source.post) {
-        await found.source.post.send(action.value, signal)
+        await found.source.post.send(action.value, signal, () =>
+          authorized() && live(found.at, found.adapter) && !!found.adapter.canPreview?.(found.entry))
         return 'sent'
       }
       if (action.kind === 'webhook' && url)
@@ -118,13 +123,27 @@ export function createMailbox(account: AccountSession) {
     if (sessionEnded) pages.length = 0
     queue.reset(sessionEnded)
   }
+  let access: (() => void)[] = []
+  const observeAccess = () => {
+    for (const off of access) off()
+    access = enabled && !disposed
+      ? inbox.inboxAdapters().flatMap(a => a.subscribeAccess ? [a.subscribeAccess(() => reset())] : [])
+      : []
+  }
   const install = (next: Settings) => {
     const previous = settings.prefs
-    if (previous.antispam !== next.prefs.antispam ||
-        JSON.stringify(previous.rules) !== JSON.stringify(next.prefs.rules)) reset()
-    settings = next
-    compiled = compile(next.prefs.rules)
-    enabled = compiled.some(r => r.program.actions.some(isJob))
+    const rulesChanged = JSON.stringify(previous.rules) !== JSON.stringify(next.prefs.rules)
+    // A spam decision must immediately stop a pending or already authorized action, including
+    // an approval in another tab. Stars and ordinary filing leave reviews alone.
+    const quarantined = new Set(previous.marks.filter(m => m.folder === 'spam').map(m => m.key))
+    if (rulesChanged || previous.antispam !== next.prefs.antispam ||
+        next.prefs.marks.some(m => m.folder === 'spam' && !quarantined.has(m.key))) reset()
+    settings = Object.freeze({ ...next, prefs: policy(next.prefs) })
+    if (rulesChanged) {
+      compiled = compile(settings.prefs.rules)
+      enabled = compiled.some(r => r.program.actions.some(isJob))
+      observeAccess()
+    }
     changed()
   }
   const read = () => {
@@ -136,7 +155,7 @@ export function createMailbox(account: AccountSession) {
     install(initial())
   }
   const sync = () => {
-    if (disposed) return
+    if (disposed || lifetime.sessionMark().aborted) return
     if (settings.owner === username() && mark === lifetime.sessionMark() && origin === conn.origin) return
     mark.removeEventListener('abort', invalidate)
     reset(true)
@@ -158,17 +177,24 @@ export function createMailbox(account: AccountSession) {
     } catch {
       // Keep the last usable settings, including when storage is full.
     }
-    settings = { ...settings, error: true }
+    settings = Object.freeze({ ...settings, error: true })
     changed()
     return false
   }
 
   const offOwner = store.subscribe((s, prev) => {
     sync()
+    if (!enabled) return
     if (s.streamer !== prev.streamer || s.settings.p2p !== prev.settings.p2p ||
-        s.blocked !== prev.blocked) reset()
+        s.blocked !== prev.blocked || s.dmTimers !== prev.dmTimers ||
+        s.notifyPrefs !== prev.notifyPrefs ||
+        (s.me?.servers !== prev.me?.servers &&
+          prev.me?.servers.some(v => !s.me?.servers.some(next => next.name === v.name)))) reset()
   })
-  const offAdapters = inbox.subscribeAdapters(() => reset())
+  const offAdapters = inbox.subscribeAdapters(() => {
+    reset()
+    observeAccess()
+  })
   const offLock = account.deliveryLock.subscribe(() => {
     if (!account.deliveryLock.holds(conn.origin, username())) reset()
   })
@@ -182,6 +208,8 @@ export function createMailbox(account: AccountSession) {
   const browser = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
     ? window : null
   browser?.addEventListener('storage', onStorage)
+  browser?.addEventListener('pageshow', queue.expire)
+  browser?.addEventListener('focus', queue.expire)
 
   async function process({ adapter, keys }: Arrival, at: number) {
     if (!live(at, adapter)) return
@@ -190,10 +218,14 @@ export function createMailbox(account: AccountSession) {
     if (pages.length >= PAGES_PER_MINUTE) return queue.missed()
     pages.push(now)
     try {
-      const letters = await page(adapter, keys, at)
+      const letters = await page(adapter, new Set(keys.keys()), at)
       if (!live(at, adapter)) return
       for (const letter of letters) {
-        for (const { job } of proposals(adapter, letter)) queue.offer(job)
+        const stamp = keys.get(letter.entry.key)
+        if (!stamp || !live(at, adapter)) continue
+        const actions = proposals(adapter, letter)
+        if (actions.length < letter.effects.length) queue.missed()
+        for (const { job } of actions) queue.offer(job, stamp)
       }
     } catch {
       if (live(at, adapter)) queue.missed()
@@ -206,11 +238,13 @@ export function createMailbox(account: AccountSession) {
     const adapter = inbox.adapterOf(id)
     if (!adapter?.origin) return
     const at = revision
+    const stamp = queue.stamp()
     const collect = () => {
       if (!live(at, adapter)) return
-      const pending = arrivals.get(adapter) ?? { adapter, keys: new Set<string>() }
+      const pending = arrivals.get(adapter) ?? { adapter, keys: new Map<string, ArrivalStamp>() }
+      if (pending.keys.has(key)) return
       if (pending.keys.size >= LIMITS.pending) return queue.missed()
-      pending.keys.add(key)
+      pending.keys.set(key, stamp)
       arrivals.set(adapter, pending)
       timer ??= time.after(BATCH_MS, () => {
         timer = null
@@ -241,23 +275,36 @@ export function createMailbox(account: AccountSession) {
       arrive(adapter, peerEntryKey(adapter, id))
     },
     removeIdentity(username: string, local: string) {
+      // Data removal is independent of editing privileges, including in streamer mode.
+      const active = username === settings.owner && current()
+      if (active) reset()
       const prefix = peerInboxId(local) + ':'
-      const clear = (p: Preferences) => ({ ...p, marks: p.marks.filter(m => !m.key.startsWith(prefix)) })
-      if (username === settings.owner) {
-        reset()
-        save(clear)
-      } else {
-        const p = inboxPreferences.read(conn, conn.origin, username)
-        inboxPreferences.write(conn, clear(p), conn.origin, username)
+      const prefs = active ? settings.prefs : inboxPreferences.read(conn, conn.origin, username)
+      const marks = prefs.marks.filter(m => !m.key.startsWith(prefix))
+      if (marks.length === prefs.marks.length) return
+      const next = { ...prefs, marks }
+      let written = false
+      try {
+        written = inboxPreferences.write(conn, next, conn.origin, username)
+      } catch {
+        // Storage failures cannot interrupt removal of the identity or its search index.
       }
+      if (active) install({ owner: username, prefs: next, error: !written })
     },
-    save,
+    setOrder: (order: Order) => save(p => ({ ...p, order })),
+    setAntispam: (antispam: boolean) => save(p => ({ ...p, antispam })),
+    setRules: (rules: Rule[]) => save(p => ({ ...p, rules })),
+    saveRule: (rule: Rule) => save(p => ({
+      ...p, rules: putRule(p.rules, { ...rule, id: rule.id || crypto.randomUUID() }),
+    })),
     mark: (entry: InboxEntry, change: Partial<Omit<Mark, 'key'>>) =>
-      save(p => withMark(p, entry.key, change)),
+      inbox.adapterOf(entry.adapter)?.canPreview?.(entry) === true &&
+        save(p => withMark(p, entry.key, change)),
     queue: {
       get: queue.get,
       subscribe: queue.subscribe,
       approve: queue.approve,
+      canGrant: queue.canGrant,
       dismiss: queue.dismiss,
       revoke: queue.revoke,
       clearActivity: queue.clearActivity,
@@ -265,10 +312,10 @@ export function createMailbox(account: AccountSession) {
       hookOrigin,
       async open(id: number) {
         const job = queue.get().pending.find(j => j.id === id)
-        if (!job || job.expires <= time.elapsed()) return false
+        if (!job || !queue.valid(job)) return false
         try {
           const found = await resolve(job, mark)
-          if (!found?.source || !queue.get().pending.includes(job) || !live(found.at, found.adapter))
+          if (!found?.source || !queue.valid(job) || !queue.get().pending.includes(job) || !live(found.at, found.adapter))
             return false
           await found.adapter.open(found.entry)
           return true
@@ -282,8 +329,11 @@ export function createMailbox(account: AccountSession) {
       offOwner()
       offLock()
       offAdapters()
+      observeAccess()
       offViewing()
       browser?.removeEventListener('storage', onStorage)
+      browser?.removeEventListener('pageshow', queue.expire)
+      browser?.removeEventListener('focus', queue.expire)
       mark.removeEventListener('abort', invalidate)
       reset(true)
       settingsListeners.clear()

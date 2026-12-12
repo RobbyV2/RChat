@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useAccount } from '../../lib/client/react'
 import { classify, isPeer, type Letter } from '../../lib/inbox/mailbox'
-import { folderName, type Preferences, type Rule } from '../../lib/inbox/prefs'
+import { folderName, putRule, type Preferences, type Rule } from '../../lib/inbox/prefs'
 import { ACTIONS, LIMITS, newRule, parseRule, validName, writeRule } from '../../lib/inbox/program'
 import { Button, CheckRow, IconButton, ListRow, SwitchRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
@@ -25,9 +25,6 @@ const fresh = (from?: Letter): Rule => {
   }
   return { id: '', name: '', enabled: true, code: writeRule(program) }
 }
-
-const putRule = (list: Rule[], rule: Rule) =>
-  list.some(r => r.id === rule.id) ? list.map(r => r.id === rule.id ? rule : r) : [...list, rule]
 
 function Preview({ letters, prefs, rule }: {
   letters: Letter[]
@@ -102,8 +99,7 @@ function RuleEditor({ initial, letters, back }: {
   const close = () => dirty ? setConfirm(true) : back()
   const save = () => {
     if (!validName(rule.name) || !result.ok) return
-    const next = { ...rule, id: rule.id || crypto.randomUUID() }
-    if (mailbox.save(p => ({ ...p, rules: putRule(p.rules, next) }))) back()
+    if (mailbox.saveRule(rule)) back()
   }
   return (
     <InboxDialog title={initial.id ? 'Edit rule' : 'New rule'} close={close} wide>
@@ -165,14 +161,14 @@ export function Rules({ letters, from, close }: {
   const { rules, antispam } = prefs
   const [editing, setEditing] = useState<Rule | null>(() => from ? fresh(from) : null)
   const [removing, setRemoving] = useState<string | null>(null)
-  const setRules = (next: Rule[]) => mailbox.save(p => ({ ...p, rules: next }))
+  const { setRules } = mailbox
   if (editing) return <RuleEditor initial={editing} letters={letters}
     back={() => from ? close() : setEditing(null)} />
   return (
     <InboxDialog title="Inbox rules" close={close} wide>
       <SwitchRow label="Filter suspected spam" checked={antispam}
         hint="Move repeated messages and previews with many links to Spam. This only affects your local inbox."
-        onClick={() => mailbox.save(p => ({ ...p, antispam: !p.antispam }))} />
+        onClick={() => mailbox.setAntispam(!antispam)} />
       <Row gap="sm" justify="between" wrap>
         <h3 className="font-medium">Rules on this device</h3>
         <Button icon={Plus} variant="filled" disabled={rules.length >= LIMITS.rules}

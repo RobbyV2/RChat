@@ -23,6 +23,7 @@ export interface InboxEntry {
   adapter: string
   // Stable within this adapter, including the thread. Never used as a display name.
   conversation?: string
+  message?: string
   automated?: boolean
   inThread?: boolean
   id: number
@@ -54,7 +55,7 @@ export interface SourcePage {
 
 export interface InboxPost {
   protection: string
-  send(text: string, signal: AbortSignal): Promise<void>
+  send(text: string, signal: AbortSignal, current: () => boolean): Promise<void>
 }
 
 // Only a freshly loaded row can provide a post to its own place. A consumer cannot supply
@@ -92,6 +93,8 @@ export interface InboxAdapter {
   countReady?: () => boolean
   count?: () => number
   subscribe?: (onChange: () => void) => () => void
+  // A loss of access invalidates even a closed panel's queued permissions.
+  subscribeAccess?: (onChange: () => void) => () => void
   subscribeRows?: (onChange: () => void) => () => void
 }
 
@@ -278,6 +281,7 @@ export const entryOf = (adapter: string, item: InboxItem): InboxEntry => ({
   key: hostedEntryKey(adapter, item.source, item.id),
   adapter,
   conversation: JSON.stringify([item.server, item.scope, item.thread_root_id]),
+  ...(item.message_id !== null ? { message: String(item.message_id) } : {}),
   inThread: item.thread_root_id !== null,
   id: item.id,
   created_at: item.created_at,

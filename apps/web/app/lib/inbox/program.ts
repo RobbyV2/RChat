@@ -20,6 +20,7 @@ export const LIMITS = {
   reviewMs: 15 * 60_000,
   grantMs: 30 * 60_000,
   grantUses: 5,
+  grants: 8,
   minute: 6,
 } as const
 

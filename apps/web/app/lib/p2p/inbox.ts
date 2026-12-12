@@ -348,6 +348,7 @@ export const pingEntry = (
   key: peerEntryKey(adapter, p.id),
   adapter,
   conversation: JSON.stringify([p.room, p.ch, p.thread ?? null]),
+  message: p.target ?? p.id,
   inThread: !!p.thread,
   id: p.seq,
   created_at: Math.floor(p.at / 1000),

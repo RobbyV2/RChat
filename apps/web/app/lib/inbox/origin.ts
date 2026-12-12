@@ -46,8 +46,8 @@ function hostedPost(acct: AccountSession, item: InboxItem, view: View): InboxPos
   if (!mode) return null
   return {
     protection: mode.label,
-    async send(text, signal) {
-      if (signal.aborted || [...text].length > limitsOf(s.instance).message_chars) throw unavailable()
+    async send(text, signal, current) {
+      if (!current() || signal.aborted || [...text].length > limitsOf(s.instance).message_chars) throw unavailable()
       await s.postText(view, root, outgoing(s.linkPrefs, text), null)
     },
   }
@@ -61,7 +61,11 @@ export function hostedOrigin(acct: AccountSession, entry: InboxEntry): InboxOrig
   const owner = { identity: s.me.username, label: s.me.display_name || s.me.username }
   if (item.source === 'friend') return { ...owner, post: null }
   const view = hostedPlace(item)
-  if (!view || !item.message_id) return null
+  if (!view || !item.message_id || !Number.isSafeInteger(item.message_id) || item.message_id < 1) return null
+  if (view.kind === 'channel') {
+    if (!s.me.servers.some(server => server.name === view.server)) return null
+  } else if (!s.dms.some(d => d.id === view.dmId && !d.closed && !d.is_self &&
+      d.other.username === item.actor.username)) return null
   const root = item.thread_root_id
   if (root !== null && (!Number.isSafeInteger(root) || root <= 0)) return null
   const id = item.message_id
@@ -79,7 +83,7 @@ export function hostedOrigin(acct: AccountSession, entry: InboxEntry): InboxOrig
       const m = list.find(message => message.id === id)
       return !!m && !isWebhookMessage(m) && !m.follow && !m.unreadable && m.kind === 'user' &&
         (m.expires_at === null || m.expires_at * 1000 > acct.time.now()) &&
-        (entry.kind === 'reaction' || m.author.username === item.actor.username) &&
+        (m.author.username === (entry.kind === 'reaction' ? owner.identity : item.actor.username)) &&
         m.thread_root_id === root &&
         (view.kind === 'dm' ? m.dm_id === view.dmId : m.channel_id === view.channelId)
     },
@@ -101,7 +105,7 @@ function peerPost(app: P2pApp, p: PingRec): InboxPost | null {
     const channel = v?.channels.find(c => c.id === ch && !c.gone)
     if (!v || v.me !== 'join' || v.awaitingAcl || v.readOnly || v.upgraded || v.full ||
         (v.timedOutUntil ?? 0) > now || !channel || channel.kind !== 'text' ||
-        channel.send === false || channel.memberPosts === false ||
+        !channel.send || channel.memberPosts === false ||
         (s.slowUntil[chatKey({ room, ch })] ?? 0) > now) return null
   }
   if (root && offHere(roomSwitches(v, owner.settings, ch), ch ? 'threads' : 'dm_threads')) return null
@@ -109,9 +113,13 @@ function peerPost(app: P2pApp, p: PingRec): InboxPost | null {
   const timer = ch === null ? timerFor(owner.dmTimers, p2pTimerKey(room)) : 0
   return {
     protection: postLabel(ch === null ? 'P2P direct message' : 'P2P channel', timer),
-    async send(text, signal) {
-      if (signal.aborted) throw unavailable()
-      await app.p2pDm.post(key, outgoing(owner.linkPrefs, text), { signal })
+    async send(text, signal, current) {
+      if (!current() || signal.aborted) throw unavailable()
+      await app.p2pDm.post(key, outgoing(owner.linkPrefs, text), {
+        signal,
+        current: () => current() && app.useP2p.getState().me === s.me &&
+          (ch !== null || timerFor(app.owner.store.getState().dmTimers, p2pTimerKey(room)) === timer),
+      })
     },
   }
 }

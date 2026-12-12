@@ -88,6 +88,19 @@ export const inboxPreferences = defineSetting<Preferences, [string, string]>({
   },
 })
 
+// Only schema-owned fields enter a live policy. Freezing prevents a retained editor draft or
+// a consumer of the published settings from changing a rule behind an existing permission.
+export function policy(p: Preferences): Preferences {
+  const rules = p.rules.map(({ id, name, enabled, code }) => Object.freeze({ id, name, enabled, code }))
+  const marks = p.marks.map(({ key, folder, star }) => Object.freeze({ key, folder, star }))
+  Object.freeze(rules)
+  Object.freeze(marks)
+  return Object.freeze({ order: p.order, antispam: p.antispam, rules, marks })
+}
+
+export const putRule = (list: Rule[], rule: Rule) =>
+  list.some(r => r.id === rule.id) ? list.map(r => r.id === rule.id ? rule : r) : [...list, rule]
+
 export function withMark(p: Preferences, key: string, update: Partial<Omit<Mark, 'key'>>): Preferences {
   const previous = p.marks.find(m => m.key === key)
   const next = { folder: null, star: null, ...previous, ...update, key }

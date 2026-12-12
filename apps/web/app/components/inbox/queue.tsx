@@ -73,11 +73,12 @@ function ActionReview({ job, jump }: { job: Job; jump(): void }) {
   const hook = useRef<HTMLInputElement>(null)
   const kind = job.action.kind
   const active = running === job.id
+  const canRepeat = queue.canGrant(job)
   const approve = () => {
     const url = kind === 'webhook' ? Secret.from(hook.current?.value) : null
     if (kind === 'webhook' && (!url || !origin || queue.hookOrigin(url) !== origin)) return
     if (hook.current) hook.current.value = ''
-    void queue.approve(job.id, { repeat, ...(url ? { url } : {}) })
+    void queue.approve(job.id, { repeat: canRepeat && repeat, ...(url ? { url } : {}) })
   }
   return (
     <Surface pad="md" gap="md" tone="base" radius="lg">
@@ -116,7 +117,8 @@ function ActionReview({ job, jump }: { job: Job; jump(): void }) {
       {kind === 'plugin' && job.plugin && (
         <Hint><LocalText>{job.plugin.label}</LocalText> receives a match signal. Its existing permissions still apply.</Hint>
       )}
-      {repeatable(job) && (
+      {repeatable(job) && !canRepeat && <Hint>Revoke a temporary permission to allow more repeats.</Hint>}
+      {canRepeat && (
         <CheckRow checked={repeat} onChange={setRepeat} disabled={active}
           label="Allow the next five matches for 30 minutes"
           line="Only this action, rule, sender, conversation and notification type on this device. You can revoke permission here." />

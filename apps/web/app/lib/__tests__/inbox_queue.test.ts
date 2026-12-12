@@ -89,6 +89,69 @@ describe('Review queue', () => {
     expect(q.get().recent[0].result).toBe('expired')
   })
 
+  test('a review and a grant both end across sleep even when elapsed time paused', async () => {
+    const { q, clock, sent } = fixture()
+    q.offer(offer('first'))
+    clock.set(clock.now() + LIMITS.reviewMs)
+    await q.approve(1, { repeat: true })
+    expect(sent).toEqual([])
+    expect(q.get().recent[0].result).toBe('expired')
+    q.offer(offer('second'))
+    await q.approve(2, { repeat: true })
+    clock.set(clock.now() + LIMITS.grantMs)
+    q.offer(offer('third'))
+    expect(q.get().grants).toEqual([])
+    expect(q.get().pending[0].key).toBe('third')
+    expect(sent).toEqual(['second'])
+  })
+
+  test('an older arrival waiting on a page cannot use a newer permission', async () => {
+    const { q, clock, sent } = fixture()
+    const earlier = q.stamp()
+    q.offer(offer('first'))
+    await q.approve(1, { repeat: true })
+    clock.advance(60_001)
+    q.offer(offer('earlier'), earlier)
+    expect(q.get().pending.map(p => p.key)).toEqual(['earlier'])
+    expect(sent).toEqual(['first'])
+    q.offer(offer('later'))
+    await clock.flush()
+    expect(sent).toEqual(['first', 'later'])
+  })
+
+  test('the queue owns frozen copies of reviewed fields and the approval cannot change while pending', async () => {
+    const { q } = fixture()
+    const offered = offer('first')
+    q.offer(offered)
+    offered.action.value = 'changed'
+    offered.actor.username = 'other'
+    const job = q.get().pending[0]
+    expect(job.action.value).toBe('Received.')
+    expect(job.actor.username).toBe('kay')
+    for (const obj of [job, job.actor, job.action, job.where, q.get(), q.get().pending])
+      expect(Object.isFrozen(obj)).toBe(true)
+    const approval = { repeat: false }
+    const pending = q.approve(1, approval)
+    approval.repeat = true
+    await pending
+    expect(q.get().grants).toEqual([])
+  })
+
+  test('a clock jump between resolving and sending invalidates an in-flight approval', async () => {
+    let sent = false
+    const { q, clock } = fixture(async (_job, _url, _signal, current) => {
+      await Promise.resolve()
+      if (current()) sent = true
+      return sent ? 'sent' : 'skipped'
+    })
+    q.offer(offer())
+    const pending = q.approve(1, { repeat: true })
+    clock.set(clock.now() + 60_000)
+    await pending
+    expect(sent).toBe(false)
+    expect(q.get().grants).toEqual([])
+  })
+
   test('bounded queue and history, no silent overflow', () => {
     const { q, clock } = fixture()
     for (let n = 0; n < LIMITS.pending + 3; n++) q.offer(offer(String(n)))
