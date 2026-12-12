@@ -17,6 +17,7 @@ pub enum Section {
     Desktop,
     Sync,
     Information,
+    Updates,
 }
 
 fn section(id: &str) -> Option<Section> {
@@ -24,6 +25,7 @@ fn section(id: &str) -> Option<Section> {
         SETTINGS => Some(Section::Desktop),
         TRANSFER => Some(Section::Sync),
         HELP => Some(Section::Information),
+        UPDATES => Some(Section::Updates),
         _ => None,
     }
 }
@@ -40,10 +42,12 @@ fn pick(app: &AppHandle, id: &str) {
         *lock(&app.state::<Shell>().menu_section) = Some(destination);
         show_main(app);
         let _ = app.emit_to(MAIN, "menu-section", ());
+        if matches!(destination, Section::Updates) {
+            updates::check_if_idle(app);
+        }
         return;
     }
     match id {
-        UPDATES => updates::from_menu(app),
         SHOW => show_main(app),
         QUIT => crate::desktop::request_quit(app),
         _ => {}
@@ -115,7 +119,8 @@ mod tests {
         assert!(matches!(section(SETTINGS), Some(Section::Desktop)));
         assert!(matches!(section(TRANSFER), Some(Section::Sync)));
         assert!(matches!(section(HELP), Some(Section::Information)));
-        for id in [UPDATES, QUIT, SHOW, "tray-open", "https://example.com", ""] {
+        assert!(matches!(section(UPDATES), Some(Section::Updates)));
+        for id in [QUIT, SHOW, "tray-open", "https://example.com", ""] {
             assert!(section(id).is_none());
         }
     }

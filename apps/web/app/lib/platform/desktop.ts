@@ -199,7 +199,7 @@ export const shellOf = (call: Invoke): Shell => ({
 
 export const shell = shellOf(invoke)
 
-type MenuSection = 'desktop' | 'sync' | 'information'
+type MenuSection = 'desktop' | 'sync' | 'information' | 'updates'
 
 // Drain the native choice after subscribing. No menu event payload can open a dialog.
 export function watchMenuSections(
@@ -213,7 +213,8 @@ export function watchMenuSections(
     pending = pending.then(async () => {
       if (!live) return
       const section = await call('take_menu_section')
-      if (live && (section === 'desktop' || section === 'sync' || section === 'information'))
+      if (!live) return
+      if (section === 'desktop' || section === 'sync' || section === 'information' || section === 'updates')
         open(section)
     }).catch(() => {})
   }

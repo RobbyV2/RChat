@@ -1,22 +1,25 @@
 'use client'
 
-import { ExternalLink } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ArrowDownToLine, CircleAlert, ExternalLink, RefreshCw, ShieldCheck } from 'lucide-react'
+import { useState, useSyncExternalStore } from 'react'
 import {
   downloadProgress,
-  latestUpdate,
   releaseNotes,
+  titleBarUpdate,
   updateChoice,
   type UpdateAction,
   type UpdateStatus,
 } from '../lib/desktop_updates'
-import { desktopInfo, shell, shellError, watchUpdates, type ShellSettings } from '../lib/platform/desktop'
-import { Button } from './controls'
+import { notAName } from '../lib/label'
+import { desktopInfo, shell, shellError, type ShellSettings } from '../lib/platform/desktop'
+import { updates, type UpdateView } from '../lib/platform/update_feed'
+import { Button, WindowButton } from './controls'
 import { Row, Stack } from './layout'
 import { SettingNotes, SettingRow, SettingSwitch } from './settings_fields'
-import { sectionCls } from './ui'
+import { Dialog, FieldError, sectionCls } from './ui'
 
 const note = 'text-xs text-on-surface-variant'
+const useUpdates = () => useSyncExternalStore(updates.subscribe, updates.read, updates.server)
 
 function Progress({ state }: { state: Extract<UpdateStatus, { phase: 'downloading' }> }) {
   const { text, percent } = downloadProgress(state)
@@ -36,90 +39,150 @@ function Progress({ state }: { state: Extract<UpdateStatus, { phase: 'downloadin
   )
 }
 
-export function DesktopUpdates({
-  initial,
-  settings,
-  saving,
-  save,
-}: {
-  initial: UpdateStatus
-  settings: ShellSettings
-  saving: boolean
-  save: (next: ShellSettings) => void
-}) {
-  const [state, setState] = useState(initial)
-  const [problem, setProblem] = useState<string | null>(null)
-  const [pending, setPending] = useState<number | null>(null)
-  const accept = (next: UpdateStatus) => setState(current => latestUpdate(current, next))
-  const failed = (e: unknown) => setProblem(shellError(e))
-  useEffect(() => watchUpdates(accept, failed), [])
-  const run = (action: UpdateAction) => {
-    setProblem(null)
-    setPending(state.token)
-    void shell.update(state.token, action).then(accept, e => {
-      failed(e)
-      void shell.updateStatus().then(accept, failed)
-    }).finally(() => setPending(t => t === state.token ? null : t))
+const icons = {
+  download: ArrowDownToLine,
+  progress: ArrowDownToLine,
+  verify: ShieldCheck,
+  restart: RefreshCw,
+  retry: CircleAlert,
+}
+
+// The button keeps its width as a download progresses. It only opens details, so a
+// click or key press can never turn into an install if verification finishes meanwhile.
+export function UpdateButton() {
+  const { state, open } = useUpdates()
+  if (!state) return null
+  const kind = titleBarUpdate(state)
+  if (!kind) return null
+  const Icon = icons[kind]
+  const percent = state.phase === 'downloading' ? downloadProgress(state).percent : null
+  const title = updateChoice(state).title
+  return (
+    <WindowButton
+      kind="bar"
+      label={notAName(percent === null ? `Updates. ${title}` : `Update download at ${percent}%`)}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={updates.show}
+    >
+      {percent === null
+        ? <Icon size={16} aria-hidden className="pointer-events-none text-primary" />
+        : <span className="pointer-events-none text-xs text-primary tabular-nums">{percent}%</span>}
+    </WindowButton>
+  )
+}
+
+function Details({ view, saving = false }: { view: UpdateView; saving?: boolean }) {
+  const { state, pending, problem } = view
+  const [linkError, setLinkError] = useState<string | null>(null)
+  if (!state) {
+    return (
+      <SettingRow
+        title={problem ? 'Couldn’t read update status' : 'Reading update status…'}
+        control={problem && (
+          <Stack gap="sm">
+            <FieldError message={problem} />
+            <Button place="self-start" onClick={() => void updates.refresh()}>Try again</Button>
+          </Stack>
+        )}
+      />
+    )
   }
   const { title, label, action } = updateChoice(state)
   const disabled = pending === state.token || saving
   const offer = 'offer' in state ? state.offer : null
-  const error = problem ?? ('error' in state ? state.error : null)
-  const canChange = ['idle', 'current', 'available'].includes(state.phase)
-  const checked = state.checkedAt && new Date(state.checkedAt * 1000)
+  const error = problem ?? ('error' in state ? state.error : null) ?? linkError
+  const checked = state.checkedAt === null ? null : new Date(state.checkedAt * 1000)
+  const run = (action: UpdateAction) => {
+    setLinkError(null)
+    void updates.run(state.token, action)
+  }
+  return (
+    <SettingRow
+      title={<span role="status" className="break-words">{title}</span>}
+      line={
+        <>
+          Version {desktopInfo()?.version} · {state.channel === 'weekly' ? 'Weekly' : 'Stable'}
+          {checked && (
+            <> · Last checked <time dateTime={checked.toISOString()}>{checked.toLocaleString()}</time></>
+          )}
+        </>
+      }
+      control={
+        <Stack gap="sm">
+          {state.phase === 'unavailable' && <p className={note}>{state.reason}</p>}
+          {state.phase === 'downloading' && <Progress state={state} />}
+          {state.phase === 'available' && (
+            <p className={note}>You can keep using the app while it downloads from GitHub.</p>
+          )}
+          {state.phase === 'ready' && (
+            <p className={note}>
+              Restarting ends calls and briefly disconnects anyone using a server on this computer.
+              The download stays here until you quit.
+            </p>
+          )}
+          {error && <FieldError message={error} />}
+          {action && (
+            <Row gap="sm" wrap>
+              <Button
+                variant={action === 'install' || action === 'download' ? 'filled' : 'tonal'}
+                size="md"
+                disabled={disabled}
+                onClick={() => run(action)}
+              >
+                {label}
+              </Button>
+              {offer && (
+                <Button
+                  icon={ExternalLink}
+                  onClick={() => {
+                    setLinkError(null)
+                    void shell.openExternal(releaseNotes(offer)).catch(e => setLinkError(shellError(e)))
+                  }}
+                >
+                  Release notes
+                </Button>
+              )}
+              {(state.phase === 'ready' || state.phase === 'available') && (
+                <Button disabled={disabled} onClick={() => run('discard')}>
+                  {state.phase === 'ready' ? 'Discard download' : 'Dismiss'}
+                </Button>
+              )}
+            </Row>
+          )}
+        </Stack>
+      }
+    />
+  )
+}
+
+export function UpdateDialog() {
+  const view = useUpdates()
+  if (!view.open) return null
+  return (
+    <Dialog title="Updates" onClose={updates.close} layer="confirm" compact>
+      <Details view={view} />
+    </Dialog>
+  )
+}
+
+export function DesktopUpdates({
+  settings,
+  saving,
+  save,
+}: {
+  settings: ShellSettings
+  saving: boolean
+  save: (next: ShellSettings) => void
+}) {
+  const view = useUpdates()
+  const { state } = view
+  const canChange = state && ['idle', 'current', 'available'].includes(state.phase)
   return (
     <section>
       <p className={sectionCls}>Updates</p>
-      <SettingRow
-        title={<span role="status" className="break-words">{title}</span>}
-        line={
-          <>
-            Version {desktopInfo()?.version} · {state.channel === 'weekly' ? 'Weekly' : 'Stable'}
-            {checked ? (
-              <> · Last checked <time dateTime={checked.toISOString()}>{checked.toLocaleString()}</time></>
-            ) : null}
-          </>
-        }
-        control={
-          <Stack gap="sm">
-            {state.phase === 'unavailable' && <p className={note}>{state.reason}</p>}
-            {state.phase === 'downloading' && <Progress state={state} />}
-            {state.phase === 'available' && (
-              <p className={note}>You can keep using the app while it downloads from GitHub.</p>
-            )}
-            {state.phase === 'ready' && (
-              <p className={note}>
-                Restarting ends calls and briefly disconnects anyone using a server on this computer.
-                The download stays here until you quit.
-              </p>
-            )}
-            {error && <p role="alert" className="text-xs text-error">{error}</p>}
-            {action && (
-              <Row gap="sm" wrap>
-                <Button
-                  variant={action === 'install' || action === 'download' ? 'filled' : 'tonal'}
-                  size="md"
-                  disabled={disabled}
-                  onClick={() => run(action)}
-                >
-                  {label}
-                </Button>
-                {offer && (
-                  <Button icon={ExternalLink} onClick={() => void shell.openExternal(releaseNotes(offer)).catch(failed)}>
-                    Release notes
-                  </Button>
-                )}
-                {(state.phase === 'ready' || state.phase === 'available') && (
-                  <Button disabled={disabled} onClick={() => run('discard')}>
-                    {state.phase === 'ready' ? 'Discard download' : 'Dismiss'}
-                  </Button>
-                )}
-              </Row>
-            )}
-          </Stack>
-        }
-      />
-      {state.phase !== 'unavailable' && (
+      <Details view={view} saving={saving} />
+      {state && state.phase !== 'unavailable' && (
         <>
           <SettingSwitch
             label="Check for updates on start"

@@ -7,6 +7,7 @@ import { shell, shellError } from '../lib/platform/desktop'
 import { desktopInfo, inShell, type DesktopOs } from '../lib/platform'
 import { Inset } from './layout'
 import { WindowButton } from './controls'
+import { UpdateButton, UpdateDialog } from './desktop_updates'
 
 type Win = Awaited<ReturnType<typeof loadWindow>>
 
@@ -74,6 +75,7 @@ function AppMenu({ linux }: { linux: boolean }) {
       >
         <Menu aria-hidden size={16} className="pointer-events-none" />
       </WindowButton>
+      <UpdateButton />
     </Inset>
   )
 }
@@ -146,25 +148,32 @@ export default function TitleBar() {
   if (!os) return null
   const mac = os === 'macos'
   return (
-    <div
-      data-tauri-drag-region
-      className="fixed inset-x-0 top-0 z-chrome flex h-titlebar items-center bg-surface-container-lowest text-xs text-on-surface-variant select-none"
-    >
-      {!mac && win && <AppMenu linux={os === 'linux'} />}
-      {os === 'windows' ? (
-        <Inset data-tauri-drag-region row pad="md" inset="sides" gap="sm" place="min-w-0 flex-1">
-          <img src="/rchat_r.png" alt="" className="pointer-events-none size-4" />
-          <span className="pointer-events-none truncate">{title}</span>
-        </Inset>
-      ) : (
-        <div
-          data-tauri-drag-region
-          className={`flex min-w-0 flex-1 items-center justify-center ${mac ? 'titlebar-clear-mac' : 'titlebar-clear'}`}
-        >
-          <span className="pointer-events-none truncate font-medium">{title}</span>
-        </div>
-      )}
-      {!mac && <Controls os={os} win={win} />}
-    </div>
+    <>
+      <div
+        data-tauri-drag-region
+        className="fixed inset-x-0 top-0 z-chrome flex h-titlebar items-center bg-surface-container-lowest text-xs text-on-surface-variant select-none"
+      >
+        {win && (mac ? (
+          <Inset row pad="none" place="absolute inset-y-0 right-0">
+            <UpdateButton />
+          </Inset>
+        ) : <AppMenu linux={os === 'linux'} />)}
+        {os === 'windows' ? (
+          <Inset data-tauri-drag-region row pad="md" inset="sides" gap="sm" place="min-w-0 flex-1">
+            <img src="/rchat_r.png" alt="" className="pointer-events-none size-4" />
+            <span className="pointer-events-none truncate">{title}</span>
+          </Inset>
+        ) : (
+          <div
+            data-tauri-drag-region
+            className={`flex min-w-0 flex-1 items-center justify-center ${mac ? 'titlebar-clear-mac' : 'titlebar-clear'}`}
+          >
+            <span className="pointer-events-none truncate font-medium">{title}</span>
+          </div>
+        )}
+        {!mac && <Controls os={os} win={win} />}
+      </div>
+      {win && <UpdateDialog />}
+    </>
   )
 }

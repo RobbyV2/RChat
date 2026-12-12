@@ -23,16 +23,15 @@ const systemChoice = async (read: () => Promise<boolean | null>) => {
 }
 
 const preferences = async () => {
-  const [saved, login, menu, tray, update, installation] = await Promise.all([
+  const [saved, login, menu, tray, installation] = await Promise.all([
     shell.settings(),
     systemChoice(shell.autostart),
     systemChoice(() => desktopInfo()?.os === 'linux' ? shell.appImageMenu() : Promise.resolve(null)),
     shell.trayPreferences(),
-    shell.updateStatus(),
     shell.installation(),
   ])
   const settings = { ...saved, boot: { ...saved.boot, on: login.on === true } }
-  return { settings, login, menu, tray, update, installation }
+  return { settings, login, menu, tray, installation }
 }
 
 type Area = 'window' | 'login' | 'updates' | 'remove'
@@ -167,7 +166,6 @@ function Preferences({ initial }: { initial: Awaited<ReturnType<typeof preferenc
       </PageRow>
       <PageRow id="user_updates">
         <DesktopUpdates
-          initial={initial.update}
           settings={settings}
           saving={saving}
           save={next => save('updates', next)}

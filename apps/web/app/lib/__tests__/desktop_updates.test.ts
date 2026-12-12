@@ -3,11 +3,13 @@ import {
   downloadProgress,
   latestUpdate,
   releaseNotes,
+  titleBarUpdate,
   updateChoice,
   updateStatus,
   type UpdateStatus,
 } from '../desktop_updates'
 import { shellOf, watchUpdates, type Invoke } from '../platform/desktop'
+import { createUpdateFeed } from '../platform/update_feed'
 
 const base = { token: 3, revision: 5, checkedAt: 42, channel: 'stable' } as const
 const offer = { version: '1.2.3', tag: '1.2.3' }
@@ -75,5 +77,68 @@ describe('desktop update actions', () => {
     await Promise.resolve()
     expect(removed).toBe(true)
     expect(seen).toEqual([ready])
+  })
+})
+
+describe('the shared desktop update view', () => {
+  test('one listener serves the title bar, dialog and settings', () => {
+    let opened = 0
+    let stopped = 0
+    const feed = createUpdateFeed({
+      update: async () => ready,
+      updateStatus: async () => found,
+    }, receive => {
+      opened++
+      receive(found)
+      return () => { stopped++ }
+    })
+    const a = feed.subscribe(() => {})
+    const b = feed.subscribe(() => {})
+    feed.show()
+    expect(feed.read().open).toBe(true)
+    expect(feed.read().state).toEqual(found)
+    feed.close()
+    expect(feed.read().state).toEqual(found)
+    expect(opened).toBe(1)
+    a()
+    expect(stopped).toBe(0)
+    b()
+    expect(stopped).toBe(1)
+  })
+
+  test('an earlier request cannot hide cancellation or overwrite its result', async () => {
+    const bytes = Promise.withResolvers<UpdateStatus>()
+    const cancelled = { ...found, token: 5, revision: 7 }
+    const calls: unknown[] = []
+    let send: (state: UpdateStatus) => void = () => {}
+    const feed = createUpdateFeed({
+      updateStatus: async () => found,
+      update: async (token, action) => {
+        calls.push([token, action])
+        return action === 'download' ? bytes.promise : cancelled
+      },
+    }, receive => {
+      send = receive
+      return () => {}
+    })
+    const stop = feed.subscribe(() => {})
+    send(found)
+    const pending = feed.run(3, 'download')
+    await feed.run(3, 'download')
+    send({ ...download, token: 4, revision: 6 })
+    await feed.run(4, 'cancel')
+    bytes.reject(new Error('cancelled'))
+    await pending
+    expect(calls).toEqual([[3, 'download'], [4, 'cancel']])
+    expect(feed.read()).toMatchObject({ state: cancelled, pending: null, problem: null })
+    stop()
+  })
+
+  test('the button reflects status and cannot trigger an installation', () => {
+    expect(titleBarUpdate(found)).toBe('download')
+    expect(titleBarUpdate(download)).toBe('progress')
+    expect(titleBarUpdate(ready)).toBe('restart')
+    expect(titleBarUpdate({ ...ready, error: 'Try again' })).toBe('retry')
+    expect(titleBarUpdate({ ...base, phase: 'current' })).toBeNull()
   })
 })

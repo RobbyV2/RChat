@@ -55,7 +55,25 @@ export function downloadProgress({ received, total }: Extract<UpdateStatus, { ph
   return { percent, text: `${fmtSize(received)} of ${fmtSize(total)} (${percent}%)` }
 }
 
-type Choice = { title: string; action?: UpdateAction; label?: string }
+type Choice =
+  | { title: string; action: UpdateAction; label: string }
+  | { title: string; action?: never; label?: never }
+
+export function titleBarUpdate(state: UpdateStatus) {
+  switch (state.phase) {
+    case 'available':
+      return state.error ? 'retry' : 'download'
+    case 'downloading':
+      return 'progress'
+    case 'verifying':
+      return 'verify'
+    case 'ready':
+      return state.error ? 'retry' : 'restart'
+    default:
+      return null
+  }
+}
+
 export function updateChoice(state: UpdateStatus): Choice {
   switch (state.phase) {
     case 'unavailable':
@@ -87,7 +105,7 @@ export function updateChoice(state: UpdateStatus): Choice {
         action: 'install',
       }
     case 'confirming':
-      return { title: 'Confirm the restart in the app window' }
+      return { title: 'Confirm the restart to install the update' }
     case 'installing':
       return { title: `Installing ${state.offer.version}…` }
   }
