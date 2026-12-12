@@ -25034,7 +25034,7 @@
           "Messages"
         ],
         "summary": "Add a reaction",
-        "description": "Reacts to a message with one emoji (percent-encoded in the path). All emoji of the Unicode\nemoji list are accepted (skin tones, ZWJ sequences, keycaps, flags). The server stores the\nfully qualified form, so U+2764 and U+2764 U+FE0F (red heart) are one reaction. Requires a bearer token.\nGuests cannot react. Needs read access and Reactions enabled in the place. In server channels, also needs membership and the\nchannel's Add reactions permission. In DMs, needs to be a participant. Only normal messages take reactions (not\ncall logs). A message has at most 20 different emojis. A repeated reaction changes nothing. A\nnew reaction emits `reaction_added` (`{server, channel_id, dm_id, dm_users, message_id,\nthread_root_id, emoji, username, count}`, `count` = reactors of that emoji after the change)\nto clients that can see the message. If the message is from someone else and the author can\nstill see it, the author gets one `ping` (kind `reaction`) per reactor and emoji. Removing and\nadding the reaction again does not ping again. General rate-limit bucket.",
+        "description": "Reacts to a message with one emoji (percent-encoded in the path). All emoji of the Unicode\nemoji list are accepted (skin tones, ZWJ sequences, keycaps, flags). The server stores the\nfully qualified form, so U+2764 and U+2764 U+FE0F (red heart) are one reaction. Requires a bearer token.\nGuests cannot react. Needs read access and Reactions enabled in the place. In server channels, also needs membership and the\nchannel's Add reactions permission. In DMs, needs to be a participant. Join, leave, pin,\nstorage and call lines take reactions without pinging anyone. A message has at most 20\ndifferent emojis. A repeated reaction changes nothing. A\nnew reaction emits `reaction_added` (`{server, channel_id, dm_id, dm_users, message_id,\nthread_root_id, emoji, username, count}`, `count` = reactors of that emoji after the change)\nto clients that can see the message. For a post or poll from someone else, if the author can\nstill see it, the author gets one `ping` (kind `reaction`) per reactor and emoji. Removing and\nadding the reaction again does not ping again. General rate-limit bucket.",
         "operationId": "add_reaction",
         "parameters": [
           {
@@ -25078,7 +25078,7 @@
             }
           },
           "400": {
-            "description": "`Not an emoji`, `Cannot react to this message` (a call log), or `Too many reactions` (the message already has 20 other emojis). A non-numeric id gives a plain-text 400; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "`Not an emoji`, `Cannot react to this message` (unsupported message kind), or `Too many reactions` (the message already has 20 other emojis). A non-numeric id gives a plain-text 400; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -25098,7 +25098,7 @@
             }
           },
           "403": {
-            "description": "Not a member of the channel's server, or no permission to send in the channel, or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)",
+            "description": "Not a member of the channel's server, or no permission to react in the channel, or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)",
             "content": {
               "application/json": {
                 "schema": {
