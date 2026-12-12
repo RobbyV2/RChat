@@ -29,6 +29,24 @@ pub struct ForwardChoice {
     pub reference: Vec<u8>,
 }
 
+pub(crate) fn letter_forward<'a>(
+    subject: &str,
+    reason: ReportReason,
+    ids: impl Iterator<Item = &'a str>,
+    note: Option<&str>,
+    reference: &[u8],
+) -> ForwardRequest {
+    ForwardRequest {
+        kind: ReportKind::Letter as i32,
+        subject: subject.to_owned(),
+        reason: reason as i32,
+        note: note.unwrap_or_default().chars().take(NOTE_MAX).collect(),
+        message_ids: ids.take(REPORT_IDS_MAX).map(str::to_owned).collect(),
+        r#ref: reference.to_owned(),
+        ..ForwardRequest::default()
+    }
+}
+
 pub fn forward_body(c: &ForwardChoice, held: &[HeldMessage]) -> Vec<u8> {
     let ForwardChoice {
         subject,
@@ -57,19 +75,14 @@ pub fn forward_body(c: &ForwardChoice, held: &[HeldMessage]) -> Vec<u8> {
             }
         }
     }
-    let note = match include_note {
-        true => note.as_deref().unwrap_or_default(),
-        false => "",
-    };
-    ForwardRequest {
-        kind: ReportKind::Letter as i32,
-        subject: subject.clone(),
-        reason: *reason as i32,
-        note: note.chars().take(NOTE_MAX).collect(),
-        message_ids: ids.into_iter().take(REPORT_IDS_MAX).cloned().collect(),
-        r#ref: reference.clone(),
-        ..ForwardRequest::default()
-    }
+    let note = if *include_note { note.as_deref() } else { None };
+    letter_forward(
+        subject,
+        *reason,
+        ids.into_iter().map(String::as_str),
+        note,
+        reference,
+    )
     .encode_to_vec()
 }
 

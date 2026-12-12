@@ -67,9 +67,11 @@ pub fn outcome(svc: Service, a: &Answer) -> Outcome {
         now,
         their_now,
     } = *a;
-    let wait = retry_after.map(|secs| secs.min(HOLD_MAX));
+    let wait = retry_after
+        .filter(|secs| *secs > 0)
+        .map(|secs| secs.min(HOLD_MAX));
     let held = wait.unwrap_or(DEFAULT_WAIT);
-    let hold_until = now.unwrap_or(0) + held;
+    let hold_until = now.unwrap_or(0).saturating_add(held);
     let done = |job, wait, event| Outcome { job, wait, event };
     let fail = |unauthenticated| Event::OutFail {
         svc,

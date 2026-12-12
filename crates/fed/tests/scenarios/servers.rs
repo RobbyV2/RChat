@@ -26,7 +26,9 @@ fn open() -> Policy {
 fn known() -> Fleet {
     let mut fleet = Fleet::new(ours());
     let kid = a().kid;
-    fleet.step("a.example", &said(signed(&kid, &[&kid], &[&kid]), T0), T0);
+    let mut hello = signed(&kid, &[&kid], &[&kid]);
+    hello.budgets.insert(Service::Servers, 1200);
+    fleet.step("a.example", &said(hello, T0), T0);
     fleet
 }
 
@@ -210,6 +212,8 @@ fn per_member_budgets_saturate_at_the_ceiling() {
     assert_eq!(calls_per_minute(1200, 30, 120_000, usize::MAX), 120_000);
 }
 
+use rchat_fed::levels::Service;
+use rchat_fed::outbox::{Outbound, Pacer};
 use rchat_fed::outcomes::{Answer, Code, Job, Refusal as Reply};
 use rchat_fed::pb::{Frame, Item, PushRequest, PushResponse, RealtimeRequest};
 use rchat_fed::servers::REALTIME;
@@ -224,9 +228,12 @@ fn stream() -> Stream {
     Stream::new(origin("a.example"), [5; 16], 7, Limits::default()).unwrap()
 }
 
-fn begin(s: &mut Stream, fleet: &mut Fleet, ms: i64) -> Option<Batch> {
-    s.begin(START + ms, fleet, &open(), &Ports::Any, |_, _, _| true)
-        .unwrap()
+fn begin(
+    s: &mut Stream,
+    fleet: &mut Outbound<'_, rchat_fed::registry::MemoryWarmth>,
+    ms: i64,
+) -> Option<Batch> {
+    s.begin(START + ms, fleet, |_, _, _| true).unwrap()
 }
 
 async fn frame(
@@ -254,7 +261,7 @@ async fn frame(
         .map(|f| f.action)
 }
 
-fn start_stream(s: &mut Stream, fleet: &mut Fleet) {
+fn start_stream(s: &mut Stream, fleet: &mut Outbound<'_, rchat_fed::registry::MemoryWarmth>) {
     let reset = begin(s, fleet, 0).unwrap();
     assert!(PushRequest::decode(reset.body()).unwrap().resync);
     assert_eq!(s.finish(START, fleet, reset, Ok(&[])), Ok(Job::Done));
@@ -262,7 +269,12 @@ fn start_stream(s: &mut Stream, fleet: &mut Fleet) {
 
 #[tokio::test]
 async fn filters_coalesce_only_live_authorized_sockets() {
-    let mut fleet = known();
+    let mut fleet = Outbound {
+        fleet: &mut known(),
+        policy: &open(),
+        ports: &Ports::Any,
+        pacer: &mut Pacer::default(),
+    };
     let mut stream = stream();
     start_stream(&mut stream, &mut fleet);
     assert_eq!(
@@ -311,7 +323,12 @@ async fn filters_coalesce_only_live_authorized_sockets() {
 #[tokio::test]
 async fn reconnect_cannot_collect_a_previous_accounts_event() {
     let mut s = stream();
-    let mut fleet = known();
+    let mut fleet = Outbound {
+        fleet: &mut known(),
+        policy: &open(),
+        ports: &Ports::Any,
+        pacer: &mut Pacer::default(),
+    };
     start_stream(&mut s, &mut fleet);
     frame(&mut s, "ana", 1, FrameAction::Subscribe)
         .await
@@ -330,7 +347,12 @@ async fn reconnect_cannot_collect_a_previous_accounts_event() {
 #[tokio::test]
 async fn retries_cannot_ack_later_events_or_cross_a_busy_hold() {
     let mut s = stream();
-    let mut fleet = known();
+    let mut fleet = Outbound {
+        fleet: &mut known(),
+        policy: &open(),
+        ports: &Ports::Any,
+        pacer: &mut Pacer::default(),
+    };
     start_stream(&mut s, &mut fleet);
     frame(&mut s, "ana", 1, FrameAction::Subscribe)
         .await
@@ -361,14 +383,8 @@ async fn retries_cannot_ack_later_events_or_cross_a_busy_hold() {
         Ok(Job::Retry)
     );
     assert!(matches!(
-        s.begin(
-            START + 34_999,
-            &mut fleet,
-            &open(),
-            &Ports::Any,
-            |_, _, _| true
-        ),
-        Err(Error::Gate(_))
+        s.begin(START + 34_999, &mut fleet, |_, _, _| true),
+        Err(Error::Wait(_))
     ));
     let retry = begin(&mut s, &mut fleet, 35_000).unwrap();
     s.publish(MSG, START + 35_001, |_, _, _| true).unwrap();

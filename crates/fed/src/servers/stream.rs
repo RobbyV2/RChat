@@ -6,14 +6,15 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use prost::{Message, encoding::encoded_len_varint};
 
 use super::{PUSH, REALTIME, Refusal, RemoteCaller};
-use crate::call::{Origin, Ports};
-use crate::health::{Event, Gate};
+use crate::call::Origin;
+use crate::health::Event;
 use crate::levels::Service;
 use crate::limits::relay as max;
+use crate::outbox::{Outbound, Wait};
 use crate::outcomes::{Answer, Code, Job, outcome};
 use crate::pb::{self, Item, PushRequest, PushResponse, RealtimeRequest};
-use crate::policy::{Incoming, Policy};
-use crate::registry::{Fleet, WarmthStore};
+use crate::policy::Incoming;
+use crate::registry::WarmthStore;
 
 const FLUSH_MS: i64 = 25;
 const VCONN_MS: i64 = 60_000;
@@ -104,13 +105,13 @@ pub enum Error {
     Exhausted,
     Stale,
     Malformed,
-    Gate(Gate),
+    Wait(Wait),
     WrongHost,
     Unavailable,
 }
 
 struct Attempt {
-    number: u64,
+    token: [u8; 16],
     until: i64,
 }
 
@@ -120,7 +121,7 @@ pub struct Batch {
     host: Origin,
     stream: StreamId,
     epoch: u64,
-    number: u64,
+    token: [u8; 16],
     count: usize,
     last: u64,
     wire: Vec<u8>,
@@ -149,7 +150,6 @@ pub struct Stream {
     wire: usize,
     seq: u64,
     resync: bool,
-    attempts: u64,
     flight: Option<Attempt>,
 }
 
@@ -187,7 +187,6 @@ impl Stream {
             wire: 0,
             seq: 0,
             resync: true,
-            attempts: 0,
             flight: None,
         })
     }
@@ -405,9 +404,7 @@ impl Stream {
     pub fn begin<W: WarmthStore>(
         &mut self,
         now: i64,
-        fleet: &mut Fleet<W>,
-        policy: &Policy,
-        ports: &Ports,
+        out: &mut Outbound<'_, W>,
         mut wants: impl FnMut(&RemoteCaller, Conn, &[u8]) -> bool,
     ) -> Result<Option<Batch>, Error> {
         if self.old(now) {
@@ -428,10 +425,9 @@ impl Stream {
                 return Ok(None);
             }
         }
-        let gate = policy.outbound(fleet, ports, &self.host, PUSH, now.div_euclid(1000));
-        if !gate.go() {
-            return Err(Error::Gate(gate));
-        }
+        let token = rchat_crypto::random::array().map_err(|_| Error::Unavailable)?;
+        out.start(&self.host, PUSH, now.div_euclid(1000), token)
+            .map_err(Error::Wait)?;
         self.expire(now);
         let mut request = PushRequest {
             stream: self.id.to_vec(),
@@ -471,16 +467,15 @@ impl Stream {
                 request.resync = true;
             }
         }
-        self.attempts = self.attempts.checked_add(1).ok_or(Error::Exhausted)?;
         self.flight = Some(Attempt {
-            number: self.attempts,
+            token,
             until: now.saturating_add(IN_FLIGHT_MS),
         });
         Ok(Some(Batch {
             host: self.host.clone(),
             stream: self.id,
             epoch: self.epoch,
-            number: self.attempts,
+            token,
             count: request.items.len(),
             last: request.items.last().map_or(0, |i| i.seq),
             wire: request.encode_to_vec(),
@@ -493,7 +488,7 @@ impl Stream {
     pub fn finish<W: WarmthStore>(
         &mut self,
         now: i64,
-        fleet: &mut Fleet<W>,
+        out: &mut Outbound<'_, W>,
         batch: Batch,
         response: Result<&[u8], Answer>,
     ) -> Result<Job, Error> {
@@ -503,11 +498,13 @@ impl Stream {
             || self
                 .flight
                 .as_ref()
-                .is_none_or(|f| f.number != batch.number || now >= f.until)
+                .is_none_or(|f| f.token != batch.token || now >= f.until)
         {
             return Err(Error::Stale);
         }
         self.flight = None;
+        out.release(batch.token);
+        let fleet = &mut *out.fleet;
         let host = self.host.authority();
         let now = now.div_euclid(1000);
         let reply = match response {
