@@ -44,8 +44,12 @@
     "media:remote": { "risk": "C", "reads": true },
     "signals": { "risk": "M", "egress": true },
     "storage:sync": { "risk": "L", "egress": true },
-    "clipboard:write": { "risk": "L" },
+    "clipboard:write": { "risk": "M" },
     "clipboard:read": { "risk": "H", "reads": true },
+    "clipboard:watch": { "risk": "C", "reads": true },
+    "clipboard:files": { "risk": "C", "reads": true },
+    "clipboard:secrets": { "risk": "C", "reads": true },
+    "clipboard:history": { "risk": "C", "reads": true },
     "files:save": { "risk": "L" },
     "files:open": { "risk": "L", "reads": true }
   },

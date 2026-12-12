@@ -31,10 +31,10 @@ const shared = publicSuffixes(suffixes.rules)
 type Flags = { risk: string; reads?: boolean; egress?: boolean }
 
 describe('the permission catalog', () => {
-  test('48 permissions with the risk, read and pass-on flags of the model', () => {
+  test('permissions with the risk, read and pass-on flags of the model', () => {
     const want = catalog.catalog as Record<string, Flags>
     expect(Object.keys(PERMS)).toEqual(Object.keys(want))
-    expect(Object.keys(PERMS)).toHaveLength(48)
+    expect(Object.keys(PERMS)).toHaveLength(52)
     for (const [p, w] of Object.entries(want)) {
       const got: PermText = PERMS[p]
       if (got.risk !== w.risk || !!got.reads !== !!w.reads || !!got.egress !== !!w.egress)
