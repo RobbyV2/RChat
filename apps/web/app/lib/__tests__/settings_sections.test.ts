@@ -117,8 +117,18 @@ describe('nav groups', () => {
   })
 })
 
+test('desktop preferences are available to guests and accounts only in the desktop shell', () => {
+  for (const user of [GUEST, SIGNED_IN]) {
+    const desktop = settingsSections({ ...user, desktop: true })
+    expect(desktop[desktop.indexOf('notifications') + 1]).toBe('desktop')
+    expect(sectionFor('desktop', undefined, desktop)).toBe('desktop')
+    expect(settingsSections(user)).not.toContain('desktop')
+    expect(sectionFor('desktop', undefined, settingsSections(user))).not.toBe('desktop')
+  }
+})
+
 describe('settingsRows', () => {
-  const ALL: SettingsSection[] = settingsSections(SIGNED_IN)
+  const ALL: SettingsSection[] = settingsSections({ ...SIGNED_IN, desktop: true })
   const everywhere = { signedIn: true, desktop: true }
 
   test('every row belongs to its section and has an id unique across the settings', () => {
@@ -140,7 +150,10 @@ describe('settingsRows', () => {
     expect(ids('profile', { signedIn: true, desktop: false })).toContain('user_profile')
     expect(ids('general', { signedIn: false, desktop: false })).not.toContain('user_status')
     expect(ids('general', { signedIn: true, desktop: false })).not.toContain('user_desktop')
-    expect(ids('general', { signedIn: true, desktop: true })).toContain('user_desktop')
+    expect(ids('desktop', { signedIn: true, desktop: false })).toEqual([])
+    expect(ids('desktop', { signedIn: false, desktop: true })).toEqual([
+      'user_desktop', 'user_login', 'user_capture', 'user_updates',
+    ])
     for (const row of settingsRows('general', everywhere)) {
       expect('account' in row).toBe(false)
       expect('desktop' in row).toBe(false)

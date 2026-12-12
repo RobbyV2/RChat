@@ -1,14 +1,17 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { loginChoice } from '../lib/desktop_choices'
-import { desktopInfo, inShell, shell, shellError, type ShellSettings } from '../lib/platform/desktop'
+import { notAName } from '../lib/label'
+import { desktopInfo, inShell, listen, shell, shellError, type ShellSettings } from '../lib/platform/desktop'
 import { CapturePrograms } from './capture_programs'
 import { CheckRow } from './controls'
 import { DesktopUpdates } from './desktop_updates'
+import { Stack } from './layout'
 import { Loaded, useRequest } from './loaded'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { sectionCls } from './ui'
+import { PageRow } from './settings_page'
+import { FieldError, sectionCls } from './ui'
 
 // A managed or unavailable system entry should never block other desktop preferences.
 const systemChoice = async (read: () => Promise<boolean | null>) => {
@@ -20,61 +23,98 @@ const systemChoice = async (read: () => Promise<boolean | null>) => {
 }
 
 const preferences = async () => {
-  const [settings, login, menu, update] = await Promise.all([
+  const [saved, login, menu, tray, update] = await Promise.all([
     shell.settings(),
     systemChoice(shell.autostart),
     systemChoice(() => desktopInfo()?.os === 'linux' ? shell.appImageMenu() : Promise.resolve(null)),
+    shell.trayPreferences(),
     shell.updateStatus(),
   ])
-  settings.boot = { ...settings.boot, on: login.on === true }
-  return { settings, login, menu, update }
+  const settings = { ...saved, boot: { ...saved.boot, on: login.on === true } }
+  return { settings, login, menu, tray, update }
 }
+
+type Area = 'window' | 'login' | 'updates'
 
 function Preferences({ initial }: { initial: Awaited<ReturnType<typeof preferences>> }) {
   const [settings, setSettings] = useState(initial.settings)
   const [menu, setMenu] = useState(initial.menu.on)
-  const [error, setError] = useState<string | null>(null)
+  const [tray, setTray] = useState(initial.tray)
+  const [error, setError] = useState<{ area: Area; message: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const writing = useRef(false)
+  const mac = desktopInfo()?.os === 'macos'
+
+  useEffect(() => {
+    let live = true
+    let revision = 0
+    const refresh = async () => {
+      const id = ++revision
+      const next = await shell.trayPreferences()
+      if (live && revision === id) setTray(next)
+    }
+    const off = listen('shell-settings', () => void refresh().catch(() => {}))
+    void off.then(refresh).catch(() => {})
+    return () => {
+      live = false
+      void off.then(stop => stop(), () => {})
+    }
+  }, [])
+
   // Commit one change at a time. On refusal the controls still show the saved values.
-  const change = (write: () => Promise<void>) => {
+  const change = (area: Area, write: () => Promise<void>) => {
     if (writing.current) return
     writing.current = true
     setSaving(true)
     setError(null)
-    void write().catch(e => setError(shellError(e))).finally(() => {
+    void write().catch(e => setError({ area, message: shellError(e) })).finally(() => {
       writing.current = false
       setSaving(false)
     })
   }
-  const save = (next: ShellSettings) => change(async () => {
+  const save = (area: Area, next: ShellSettings) => change(area, async () => {
     await shell.setSettings(next)
     setSettings(next)
   })
   const { boot } = settings
-  const start = (key: keyof typeof boot, on: boolean) => change(async () => {
+  const start = (key: keyof typeof boot, on: boolean) => change('login', async () => {
     const next = loginChoice(boot, settings.server.set_up, key, on)
     const registered = await shell.setAutostart(next.on, next)
     if (registered === next.on) setSettings({ ...settings, boot: next })
   })
+  const problem = (area: Area) =>
+    error?.area === area ? <FieldError message={error.message} /> : null
+
   return (
-    <>
-      <section>
-        <p className={sectionCls}>Desktop app</p>
+    <Stack as="section" gap="lg">
+      <PageRow id="user_desktop">
+        <p className={sectionCls}>Window and notifications</p>
         <SettingSwitch
-          label="Close to tray"
-          hint="Keep the app running when you close the window."
+          label={mac ? 'Keep running in the menu bar' : 'Close to tray'}
+          hint={tray.available
+            ? 'Keep the app running when you close the window.'
+            : 'No tray was found. Closing the window quits the app.'}
+          disabled={saving || !tray.available}
+          value={tray.available && settings.minimize_to_tray}
+          onChange={minimize_to_tray => save('window', { ...settings, minimize_to_tray })}
+        />
+        <SettingSwitch
+          label="Mute notifications"
+          hint="Pause desktop notifications for all accounts on this computer."
           disabled={saving}
-          value={settings.minimize_to_tray}
-          onChange={minimize_to_tray => save({ ...settings, minimize_to_tray })}
+          value={tray.muted}
+          onChange={on => change('window', async () => {
+            await shell.muteNotifications(on)
+            setTray(await shell.trayPreferences())
+          })}
         />
         {menu !== null && (
           <SettingSwitch
             label="Show in the application menu"
-            hint="Use this AppImage for the launcher and offer it for links and .rchat files. Keep the file in this folder."
+            hint="Offer this AppImage for links and .rchat files. Keep the file in this folder."
             value={menu}
             disabled={saving}
-            onChange={on => change(async () => setMenu(await shell.appImageMenu(on)))}
+            onChange={on => change('window', async () => setMenu(await shell.appImageMenu(on)))}
           />
         )}
         {initial.menu.error && (
@@ -82,18 +122,17 @@ function Preferences({ initial }: { initial: Awaited<ReturnType<typeof preferenc
             <p className="text-xs text-on-surface-variant">{initial.menu.error}</p>
           </SettingNotes>
         )}
+        {problem('window')}
+      </PageRow>
+      <PageRow id="user_login">
+        <p className={sectionCls}>Startup</p>
         <SettingSwitch
           label="Start on login"
-          hint="Choose what starts when you sign in to this computer."
+          hint={initial.login.error ? notAName(initial.login.error) : 'Choose what starts when you sign in to this computer.'}
           disabled={saving || initial.login.on === null}
           value={boot.on}
           onChange={on => start('on', on)}
         />
-        {initial.login.error && (
-          <SettingNotes>
-            <p className="text-xs text-on-surface-variant">{initial.login.error}</p>
-          </SettingNotes>
-        )}
         {boot.on && (
           <SettingNotes>
             <CheckRow
@@ -104,7 +143,7 @@ function Preferences({ initial }: { initial: Awaited<ReturnType<typeof preferenc
             />
             <CheckRow
               label="Start hidden"
-              line="The window opens if there’s no tray."
+              line={mac ? 'Open the window from the menu bar.' : 'The window opens if there’s no tray.'}
               checked={boot.hidden && boot.client}
               disabled={saving || !boot.client}
               onChange={on => start('hidden', on)}
@@ -118,15 +157,22 @@ function Preferences({ initial }: { initial: Awaited<ReturnType<typeof preferenc
             />
           </SettingNotes>
         )}
+        {problem('login')}
+      </PageRow>
+      <PageRow id="user_capture">
+        <p className={sectionCls}>Streamer mode</p>
         <CapturePrograms />
-        {error && (
-          <SettingNotes>
-            <p role="alert" className="text-xs text-error">{error}</p>
-          </SettingNotes>
-        )}
-      </section>
-      <DesktopUpdates initial={initial.update} settings={settings} saving={saving} save={save} />
-    </>
+      </PageRow>
+      <PageRow id="user_updates">
+        <DesktopUpdates
+          initial={initial.update}
+          settings={settings}
+          saving={saving}
+          save={next => save('updates', next)}
+        />
+        {problem('updates')}
+      </PageRow>
+    </Stack>
   )
 }
 

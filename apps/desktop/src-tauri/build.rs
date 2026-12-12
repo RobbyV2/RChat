@@ -31,6 +31,8 @@ fn main() {
         "update_status",
         "update_action",
         "set_tray_state",
+        "tray_preferences",
+        "set_mute_notifications",
         "voice_shortcut_page",
         "voice_shortcut_status",
         "voice_shortcuts",

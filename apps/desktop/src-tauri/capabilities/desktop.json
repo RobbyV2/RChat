@@ -42,6 +42,8 @@
     "allow-update-status",
     "allow-update-action",
     "allow-set-tray-state",
+    "allow-tray-preferences",
+    "allow-set-mute-notifications",
     "allow-voice-shortcut-page",
     "allow-voice-shortcut-status",
     "allow-voice-shortcuts",

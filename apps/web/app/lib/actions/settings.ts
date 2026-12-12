@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Keyboard,
+  MonitorCog,
   MonitorSmartphone,
   Moon,
   Settings,
@@ -24,7 +25,7 @@ import { UNAVAILABLE } from '../capabilities'
 import { DOCS_PATH, docsFor } from '../docs_link'
 import { instanceLabel } from '../instance_label'
 import { MOTION_CHOICES, motionLabel } from '../motion/setting'
-import { capabilities, docsViewer } from '../platform'
+import { capabilities, desktopInfo, docsViewer, inShell } from '../platform'
 import { filterSwitch } from '../profanity'
 import type { RChatState } from '../store_types'
 import { canEditDisplayName } from '../display_name'
@@ -47,6 +48,7 @@ const filterNow = (s: RChatState) =>
 export const shownSections = (s: RChatState, acct: AccountSession, identity?: P2pApp | null) =>
   settingsSections({
     signedIn: signedIn(s),
+    desktop: desktopInfo() !== null && inShell(),
     p2p:
       (s.settings.p2p && !!identity?.useP2p.getState().account) ||
       acct.identities.offlineData().length > 0,
@@ -56,6 +58,7 @@ const KEYWORDS: Partial<Record<SettingsSection, string[]>> = {
   profile: ['account', 'avatar', 'password', 'instance'],
   p2p: ['peer-to-peer', 'contacts'],
   sessions: ['devices', 'sign out', 'logged in', 'IP address'],
+  desktop: ['updates', 'start on login', 'tray', 'streamer mode programs', 'AppImage'],
   information: ['keyboard shortcuts', 'help'],
 }
 
@@ -308,6 +311,7 @@ export const settingsActions: Action[] = [
   section('sessions', 'Settings: Sessions', MonitorSmartphone),
   section('general', 'Settings: General', SlidersHorizontal),
   section('notifications', 'Settings: Notifications', Bell),
+  section('desktop', 'Settings: Desktop app', MonitorCog),
   section('privacy', 'Settings: Privacy', ShieldOff),
   section('p2p', 'Settings: P2P', Waypoints),
   section('sync', 'Settings: Sync config', Copy),

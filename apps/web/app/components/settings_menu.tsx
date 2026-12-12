@@ -41,6 +41,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Monitor,
+  MonitorCog,
   SlidersHorizontal,
   UserRound,
   type LucideIcon,
@@ -1080,7 +1081,6 @@ function ProfileSection() {
 
 function GeneralSection() {
   const relays = useStore(s => s.me !== null)
-  const desktop = desktopInfo() !== null && inShell()
   const theme = useStore(s => s.theme)
   const setTheme = useStore(s => s.setTheme)
   const streamer = useStore(s => s.streamer)
@@ -1125,11 +1125,6 @@ function GeneralSection() {
           hint="Blurs server names, usernames, and DM names until hovered."
         />
       </PageRow>
-      {desktop && (
-        <PageRow id="user_desktop" className="empty:hidden">
-          <DesktopSection />
-        </PageRow>
-      )}
     </Stack>
   )
 }
@@ -1358,6 +1353,7 @@ const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   general: SlidersHorizontal,
   display: Monitor,
   notifications: Bell,
+  desktop: MonitorCog,
   palette: Command,
   sync: RefreshCw,
   p2p: Network,
@@ -1378,6 +1374,8 @@ function SectionBody({ section }: { section: SettingsSection }) {
           <NotificationsSection />
         </PageRow>
       )
+    case 'desktop':
+      return <DesktopSection />
     case 'sessions':
       return (
         <PageRow id="user_sessions">
@@ -1431,7 +1429,8 @@ function Menu() {
   const signedIn = useStore(s => s.me !== null && !s.guest)
   const p2pOn = useP2p(s => s.account !== null)
   const kept = useStore(s => !s.settings.p2p && account.identities.offlineData().length > 0)
-  const shown = settingsSections({ signedIn, p2p: p2pOn || kept })
+  const desktop = desktopInfo() !== null && inShell()
+  const shown = settingsSections({ signedIn, p2p: p2pOn || kept, desktop })
   const asked = useStore(s =>
     s.activeDialog?.kind === 'settings' ? (s.activeDialog.section ?? null) : null
   )
@@ -1452,7 +1451,6 @@ function Menu() {
     }
   }
   const section = picked !== null && shown.includes(picked) ? picked : shown[0]
-  const desktop = desktopInfo() !== null && inShell()
   const sections: PageSection[] = shown.map(id => ({
     id,
     label: SECTION_LABELS[id],

@@ -138,11 +138,14 @@
         ...prefs,
         auto_update: !prefs.auto_update,
         resume_server: !prefs.resume_server,
+        boot: { ...prefs.boot, client: !prefs.boot.client, server: !prefs.boot.server },
         server: { ...prefs.server, set_up: !prefs.server.set_up },
       },
     })
     const kept = await invoke('desktop_settings')
     if (kept.auto_update === prefs.auto_update) throw new Error('settings were not saved')
+    if (kept.boot.client !== prefs.boot.client || kept.boot.server !== prefs.boot.server)
+      throw new Error('a generic settings save changed startup')
     if (kept.resume_server !== prefs.resume_server || kept.server.set_up !== prefs.server.set_up)
       throw new Error('the page changed settings that belong to the shell')
     await invoke('set_desktop_settings', { settings: prefs })
@@ -158,8 +161,8 @@
 
     settings.click()
     await wait('desktop settings', () => {
-      document.querySelector('[data-settings-section="general"]')?.click()
-      return find('p', 'Desktop app')
+      document.querySelector('[data-settings-section="desktop"]')?.click()
+      return find('p', 'Window and notifications')
     })
     const update = await invoke('update_status')
     if (update.phase === 'unavailable') {

@@ -624,6 +624,7 @@ mod desktop {
         match tray::start(app, snapshot, unread) {
             Ok(Some(tray)) => {
                 *lock(&shell.tray) = Some(tray);
+                let _ = app.emit_to(MAIN, "shell-settings", ());
                 true
             }
             Ok(None) => false,
@@ -862,6 +863,10 @@ pub fn run() {
             updates::update_action,
             #[cfg(desktop)]
             desktop::set_tray_state,
+            #[cfg(desktop)]
+            tray::tray_preferences,
+            #[cfg(desktop)]
+            tray::set_mute_notifications,
             #[cfg(desktop)]
             voice_shortcuts::voice_shortcut_page,
             #[cfg(desktop)]

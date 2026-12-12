@@ -133,10 +133,17 @@ const readUpdate = (value: unknown): UpdateStatus => {
   return result.value
 }
 
+export interface TrayPreferences {
+  available: boolean
+  muted: boolean
+}
+
 export interface Shell {
   settings: () => Promise<ShellSettings>
   // Only close behavior and update preferences belong to this command.
   setSettings: (next: ShellSettings) => Promise<void>
+  trayPreferences: () => Promise<TrayPreferences>
+  muteNotifications: (on: boolean) => Promise<void>
   autostart: () => Promise<boolean>
   setAutostart: (on: boolean, choices?: BootSettings) => Promise<boolean | null>
   appImageMenu: (on?: boolean) => Promise<boolean | null>
@@ -153,6 +160,8 @@ export interface Shell {
 export const shellOf = (call: Invoke): Shell => ({
   settings: () => call('desktop_settings'),
   setSettings: settings => call('set_desktop_settings', { settings }),
+  trayPreferences: () => call('tray_preferences'),
+  muteNotifications: on => call('set_mute_notifications', { on }),
   autostart: () => call('autostart'),
   setAutostart: (on, choices) => call('set_autostart', choices ? { on, choices } : { on }),
   appImageMenu: on => call('appimage_menu', { on: on ?? null }),

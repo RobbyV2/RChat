@@ -378,7 +378,11 @@ fn pick(app: &AppHandle, action: Action) {
             }
             let _ = app.emit_to(crate::MAIN, "tray-action", action);
         }
-        Some(Effect::Mute(on)) => mute(app, on),
+        Some(Effect::Mute(on)) => {
+            if let Err(error) = set_mute_notifications(app.clone(), on) {
+                eprintln!("{error}");
+            }
+        }
         Some(
             effect @ (Effect::StartServer
             | Effect::StopServer
@@ -391,17 +395,29 @@ fn pick(app: &AppHandle, action: Action) {
     }
 }
 
-// The menu shows the change before the file is written, which can take a moment on a slow disk.
-fn mute(app: &AppHandle, on: bool) {
-    if let Err(e) = update(app, |s| s.muted = on) {
-        eprintln!("tray menu: {e}");
-    }
-    let saved = app.state::<Shell>().change(|current| {
+#[derive(serde::Serialize)]
+pub struct Preferences {
+    available: bool,
+    muted: bool,
+}
+
+#[tauri::command]
+pub fn tray_preferences(shell: tauri::State<'_, Shell>) -> Preferences {
+    let available = lock(&shell.tray).is_some();
+    let muted = lock(&shell.settings).mute_notifications;
+    Preferences { available, muted }
+}
+
+// Tray clicks and the settings page share a single write. A failed save keeps the old check.
+#[tauri::command]
+pub fn set_mute_notifications(app: AppHandle, on: bool) -> Result<(), String> {
+    app.state::<Shell>().change(|current| {
         current.mute_notifications = on;
         Ok(())
-    });
-    if let Err(e) = saved {
-        eprintln!("{e}");
+    })?;
+    if let Err(e) = update(&app, |s| s.muted = on) {
+        eprintln!("tray menu: {e}");
     }
     let _ = app.emit_to(crate::MAIN, "shell-settings", ());
+    Ok(())
 }

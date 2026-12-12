@@ -422,27 +422,50 @@ export function SettingsPage({
 
   useEffect(() => {
     if (!row) return
-    // A settings dialog can itself have opened another settings dialog with the same ids.
+    // A nested settings dialog can have the same row ids. Search only this section.
     const pane = content.current
     const body = pane?.querySelector<HTMLElement>('[data-section-body]:not([hidden])')
     if (!pane || !body || !shows(body)) return
-    const el = body.querySelector<HTMLElement>(`#${CSS.escape(rowAnchor(row))}`)
-    // A match can open an entire server section, with no individual row to flash.
-    const target = shows(el) ? el : body
-    if (focusJump.current === row) {
-      focusJump.current = null
-      target.focus({ preventScroll: true })
+    const selector = `#${CSS.escape(rowAnchor(row))}`
+    const focus = focusJump.current === row
+    if (focus) focusJump.current = null
+    let waiting: MutationObserver | undefined
+    let clear: (() => void) | undefined
+    const reveal = (target: HTMLElement) => {
+      if (focus && (!waiting || document.activeElement === body)) {
+        target.focus({ preventScroll: true })
+      }
+      target.scrollIntoView({
+        block: target === body || target.clientHeight > pane.clientHeight ? 'start' : 'center',
+        behavior: root.current?.hasAttribute('data-route-motion') ? 'smooth' : 'instant',
+      })
+      if (target === body) return
+      target.setAttribute('data-flash', '')
+      const cancel = time().after(1600, () => target.removeAttribute('data-flash'))
+      clear = () => {
+        cancel()
+        target.removeAttribute('data-flash')
+      }
     }
-    target.scrollIntoView({
-      block: target === body || target.clientHeight > pane.clientHeight ? 'start' : 'center',
-      behavior: root.current?.hasAttribute('data-route-motion') ? 'smooth' : 'instant',
-    })
-    if (target === body || !el) return
-    el.setAttribute('data-flash', '')
-    const id = time().after(1600, () => el.removeAttribute('data-flash'))
+    // Whole-section results have no individual row. Native rows can arrive after IPC.
+    const el = body.querySelector(selector)
+    if (shows(el)) reveal(el)
+    else {
+      reveal(body)
+      if (shown === 'desktop' && typeof MutationObserver !== 'undefined') {
+        waiting = new MutationObserver(() => {
+          const target = body.querySelector(selector)
+          if (!shows(target)) return
+          waiting?.disconnect()
+          const modal = modalOf(pane)
+          if (modal && !layerAbove(modal)) reveal(target)
+        })
+        waiting.observe(body, { childList: true, subtree: true })
+      }
+    }
     return () => {
-      id()
-      el.removeAttribute('data-flash')
+      waiting?.disconnect()
+      clear?.()
     }
   }, [row, shown, jumps])
 

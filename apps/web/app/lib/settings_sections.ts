@@ -14,6 +14,7 @@ export type SettingsSection =
   | 'general'
   | 'display'
   | 'notifications'
+  | 'desktop'
   | 'privacy'
   | 'p2p'
   | 'sync'
@@ -31,6 +32,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
   general: 'General',
   display: 'Display',
   notifications: 'Notifications',
+  desktop: 'Desktop app',
   privacy: 'Privacy',
   p2p: 'P2P',
   sync: 'Sync config',
@@ -46,6 +48,7 @@ export const SECTION_GROUPS: Record<SettingsSection, string> = {
   general: 'App settings',
   display: 'App settings',
   notifications: 'App settings',
+  desktop: 'App settings',
   palette: 'App settings',
   sync: 'App settings',
   p2p: 'Peer-to-peer',
@@ -56,15 +59,18 @@ export const SECTION_GROUPS: Record<SettingsSection, string> = {
 export const settingsSections = ({
   signedIn,
   p2p,
+  desktop = false,
 }: {
   signedIn: boolean
   p2p: boolean
+  desktop?: boolean
 }): SettingsSection[] => [
   'profile',
   ...(signedIn ? (['sessions', 'privacy'] as const) : []),
   'general',
   'display',
   'notifications',
+  ...(desktop ? (['desktop'] as const) : []),
   'palette',
   'sync',
   ...(signedIn && p2p ? (['p2p'] as const) : []),
@@ -74,8 +80,6 @@ export const settingsSections = ({
 interface SettingsRow extends Omit<SearchRow, 'section'> {
   // Shown only to a signed-in account.
   account?: boolean
-  // Shown only in the desktop app.
-  desktop?: boolean
   // What the row is for a guest, who sees less of it.
   guest?: Pick<SearchRow, 'label' | 'line' | 'keywords'>
 }
@@ -291,21 +295,27 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       line: 'Blurs server names, usernames, and DM names until hovered.',
       keywords: ['blur', 'hide names'],
     },
+  ],
+  desktop: [
     {
       id: 'user_desktop',
-      label: 'Desktop app',
-      keywords: [
-        'close to tray',
-        'start on login',
-        'updates',
-        'weekly builds',
-        'obs',
-        'xsplit',
-        'screen capture',
-        'streamer mode',
-        'running programs',
-      ],
-      desktop: true,
+      label: 'Window and notifications',
+      keywords: ['close to tray', 'menu bar', 'mute notifications', 'AppImage', 'launcher'],
+    },
+    {
+      id: 'user_login',
+      label: 'Start on login',
+      keywords: ['autostart', 'startup', 'start hidden', 'start my server'],
+    },
+    {
+      id: 'user_capture',
+      label: 'Streamer mode programs',
+      keywords: ['OBS', 'XSplit', 'screen capture', 'running programs', 'automatic detection'],
+    },
+    {
+      id: 'user_updates',
+      label: 'Updates',
+      keywords: ['update', 'version', 'release notes', 'weekly builds', 'stable', 'download'],
     },
   ],
   display: [
@@ -454,9 +464,9 @@ export const settingsRows = (
   section: SettingsSection,
   { signedIn, desktop }: { signedIn: boolean; desktop: boolean }
 ): SearchRow[] =>
-  ROWS[section]
-    .filter(r => (signedIn || !r.account) && (desktop || !r.desktop))
-    .map(({ account: _account, desktop: _desktop, guest, ...row }) => ({
+  (section === 'desktop' && !desktop ? [] : ROWS[section])
+    .filter(r => signedIn || !r.account)
+    .map(({ account: _account, guest, ...row }) => ({
       section,
       ...row,
       ...(signedIn ? {} : guest),
