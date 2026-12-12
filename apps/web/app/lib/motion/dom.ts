@@ -12,15 +12,32 @@ const LOOKS = 'data-motion-slots'
 const REST_MS = 250
 // An exit must never restart a load, reopen a form or keep a secret on screen.
 const MAX_COPIED = 1500
+const MAX_TEXT = 64 * 1024
+const HTML = 'http://www.w3.org/1999/xhtml'
+const SVG = 'http://www.w3.org/2000/svg'
+const SHAPES = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'polygon', 'polyline', 'rect', 'line'])
+const INLINE = new Set([
+  'b', 'bdi', 'br', 'code', 'em', 'i', 'kbd', 'mark', 's', 'small', 'span', 'strong',
+  'sub', 'sup', 'time', 'u', 'wbr',
+])
+const BLOCK = new Set([
+  'article', 'aside', 'blockquote', 'div', 'dl', 'dt', 'dd', 'figure', 'figcaption', 'footer',
+  'h1', 'h2', 'h3', 'h4', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'ul',
+])
+const STYLE_PROPS = new Set([
+  'background-color', 'color', 'width', 'height', 'min-width', 'min-height', 'max-width',
+  'max-height', 'top', 'left', 'right', 'bottom', 'transform', 'transform-origin', 'opacity',
+  'font-size', 'line-height', 'text-align', 'flex-basis', 'grid-template-columns',
+])
 const UNCOPIED = [
   'audio', 'video', 'canvas', 'iframe', 'img', 'picture', 'image', 'use', 'object', 'embed',
-  'script', 'style', 'link', 'dialog', 'form', 'textarea', 'select', '[contenteditable]',
+  'script', 'style', 'link', 'dialog', 'form', 'textarea', 'select', '[contenteditable]', '[is]',
   'input:not([role="combobox"])', '[type="password"]', '[type="file"]',
   '[src]', '[srcset]', '[style*="url(" i]', '[data-no-copy]', '[data-safety-number]',
   '.streamer-secret',
 ].join(',')
 const PAINT = new Set([
-  'class', 'dir', 'style', 'hidden', 'disabled', 'width', 'height', 'viewBox', 'fill',
+  'class', 'dir', 'hidden', 'width', 'height', 'viewBox', 'fill',
   'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'd', 'points', 'x', 'y',
   'x1', 'x2', 'y1', 'y2', 'r', 'rx', 'ry', 'cx', 'cy', 'transform', 'opacity',
 ])
@@ -48,20 +65,60 @@ const canCopy = (el: Element) =>
   !el.matches(UNCOPIED) &&
   !el.querySelector(UNCOPIED)
 
-// Keep layout and SVG geometry, never field state, element identities, commands or live regions.
-// The copy must not be picked up by a later search, keyboard shortcut or focus trap.
+// Construct only inert boxes and simple glyphs. No input, link, custom element or
+// resource-bearing node is even temporarily cloned, including in detached trees.
+function boxOf(source: Element, doc: Document) {
+  const tag = source.localName
+  let target: HTMLElement | SVGElement
+  if (source.namespaceURI === SVG && SHAPES.has(tag)) {
+    target = doc.createElementNS(SVG, tag)
+  } else if (source.namespaceURI === HTML) {
+    if (tag === 'input' || tag === 'button' || tag === 'a' || tag === 'label')
+      target = doc.createElement('span')
+    else if (BLOCK.has(tag) || INLINE.has(tag)) target = doc.createElement(tag)
+    else return null
+  } else return null
+  for (const attr of source.attributes) {
+    if (!PAINT.has(attr.name)) continue
+    if ((attr.name === 'fill' || attr.name === 'stroke') &&
+      !/^(?:none|currentcolor|transparent|#[0-9a-f]{3,8})$/i.test(attr.value)) continue
+    target.setAttribute(attr.name, attr.value)
+  }
+  if (source.hasAttribute('style') && tag !== 'input') {
+    const style = (source as HTMLElement | SVGElement).style
+    for (let i = 0; i < style.length; i++) {
+      const prop = style.item(i)
+      if (STYLE_PROPS.has(prop)) target.style.setProperty(prop, style.getPropertyValue(prop))
+    }
+  }
+  return target
+}
+
 const presentation = (el: Element, doc: Document) => {
   // Children can have changed since the measurement in the previous render.
   if (!canCopy(el)) return null
-  const copy = el.cloneNode(true) as HTMLElement
-  if (!copy.style) return null
-  for (const field of copy.querySelectorAll('input')) {
-    const blank = doc.createElement('span')
-    blank.className = field.className
-    field.replaceWith(blank)
-  }
-  for (const node of [copy, ...copy.querySelectorAll('*')]) {
-    for (const attr of node.getAttributeNames()) if (!PAINT.has(attr)) node.removeAttribute(attr)
+  const copy = boxOf(el, doc)
+  if (!copy) return null
+  const remaining: [Element, Element][] = [[el, copy]]
+  let length = 0
+  let nodes = 0
+  while (remaining.length) {
+    const [from, to] = remaining.pop()!
+    for (const child of from.childNodes) {
+      if (++nodes > 2 * MAX_COPIED) return null
+      if (child.nodeType === Node.TEXT_NODE) {
+        const value = child.nodeValue ?? ''
+        length += value.length
+        if (length > MAX_TEXT) return null
+        to.appendChild(doc.createTextNode(value))
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        const source = child as Element
+        const box = boxOf(source, doc)
+        if (!box) return null
+        to.appendChild(box)
+        if (source.localName !== 'input') remaining.push([source, box])
+      }
+    }
   }
   copy.setAttribute('aria-hidden', 'true')
   copy.setAttribute('inert', '')

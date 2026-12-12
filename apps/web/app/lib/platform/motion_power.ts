@@ -95,10 +95,15 @@ export function motionPowerSource(source: () => PowerSignals, clock: Pick<Schedu
         report('checking')
       } else report(capped ? 'saving' : 'normal')
     }
-    const listen = (signal: Source | undefined, type: string) => {
+    const reconsider = () => {
+      // Plugging in can release an OS frame cap without hiding the app.
+      capped = undefined
+      update()
+    }
+    const listen = (signal: Source | undefined, type: string, changed = update) => {
       if (!signal?.addEventListener) return
-      signal.addEventListener(type, update)
-      cleanups.push(() => signal.removeEventListener(type, update))
+      signal.addEventListener(type, changed)
+      cleanups.push(() => signal.removeEventListener(type, changed))
     }
 
     listen(page, 'visibilitychange')
@@ -112,7 +117,7 @@ export function motionPowerSource(source: () => PowerSignals, clock: Pick<Schedu
           if (!manager || closed) return
           plugged = manager
           listen(manager, 'levelchange')
-          listen(manager, 'chargingchange')
+          listen(manager, 'chargingchange', reconsider)
           update()
         })
         .catch(() => {

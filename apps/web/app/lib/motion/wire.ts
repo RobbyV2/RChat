@@ -46,6 +46,7 @@ const lists = new Map<Element, { items: string; off: (() => void) | null }>()
 
 // `scope` is such a list from now until the call this returns.
 export const addList = (scope: Element, items: string) => {
+  lists.get(scope)?.off?.()
   const list = { items, off: player?.list(scope, items) ?? null }
   lists.set(scope, list)
   return () => {

@@ -87,6 +87,26 @@ describe('live device policy', () => {
     stop()
   })
 
+  test('connecting power can lift a frame cap without leaving the page', async () => {
+    const { page, battery, clock } = device()
+    let gap = 34
+    const power = motionPowerSource(() => ({ page, battery: async () => battery }), {
+      frame: fn => clock.after(gap, () => fn(clock.elapsed())),
+    })
+    const stop = power.subscribe(() => {})
+    await clock.flush()
+    clock.advance(500)
+    expect(power.snapshot()).toBe('saving')
+    gap = 16
+    battery.charging = true
+    battery.dispatchEvent(new Event('chargingchange'))
+    expect(power.snapshot()).toBe('checking')
+    clock.advance(200)
+    expect(power.snapshot()).toBe('normal')
+    expect(clock.pending).toBe(0)
+    stop()
+  })
+
   test('a blocked or late battery response cannot hold or restart the view', async () => {
     const { clock, battery } = device()
     battery.level = 0.05

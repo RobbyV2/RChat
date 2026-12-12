@@ -30,6 +30,8 @@ export const applyMotion = async (
     setPlayer(null)
     return
   }
+  // Do not leave a full-motion player running during an asynchronous switch to fades.
+  if (mode === 'reduced') setPlayer(null)
   try {
     const { start } = await from()
     if (turn !== asked) return

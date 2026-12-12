@@ -7,9 +7,16 @@ import { setLive, type Player } from './wire'
 
 export const start = (config: Config): Player => {
   const on = page(document, time())
-  const engine = new Engine(config, on, time(), tabThrottle(), {
-    set: (plays, blurs) => setLive(plays, blurs),
-  })
+  let engine: Engine
+  try {
+    engine = new Engine(config, on, time(), tabThrottle(), {
+      set: (plays, blurs) => setLive(plays, blurs),
+    })
+  } catch (error) {
+    on.close()
+    on.mark(null, [])
+    throw error
+  }
   return {
     enter: (el, slot, behind) => engine.enter(el, slot, behind),
     leave: (el, slot, behind) => engine.leave(el, slot, behind),

@@ -40,14 +40,20 @@ async function checkClose(page: Page, width: number, theme: string, motion: stri
       return box.left + box.width / 2
     }
     const open = center(panel)
+    const field = panel.querySelector('input')
+    if (field) field.value = 'Private palette query'
     let exit: number | null = null
     let interactive = false
     const observer = new MutationObserver(() => {
       const copy = document.querySelector('[data-motion-exit="panel"][inert]')
       if (!copy) return
       exit = center(copy)
-      const live = '[id], [role], [tabindex], [data-palette], [href], [autofocus], input, [aria-modal]'
-      interactive ||= copy.matches(live) || !!copy.querySelector(live)
+      const live = [
+        '[id]', '[role]', '[tabindex]', '[data-palette]', '[href]', '[autofocus]', 'input',
+        '[aria-modal]', 'button', 'label', 'a', '[value]', '[data-tooltip]', '[contenteditable]',
+      ].join(',')
+      interactive ||= copy.matches(live) || !!copy.querySelector(live) ||
+        copy.outerHTML.includes('Private palette query')
     })
     observer.observe(document.body, { childList: true })
     return () => {

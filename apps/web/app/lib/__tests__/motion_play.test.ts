@@ -63,6 +63,17 @@ describe('the engine is there only while animations are on', () => {
     expect(l.started).toEqual([{ style: 'subtle', custom: {}, reduced: true }])
   })
 
+  test('switching to reduced motion stops movement before the import completes', async () => {
+    const full = loader()
+    await applyMotion(ON, false, full.load)
+    const next = loader()
+    const pending = applyMotion({ ...ON, motion: 'still' }, false, next.load)
+    expect(full.rec.calls).toEqual([['stop']])
+    expect(playerNow()).toBeNull()
+    await pending
+    expect(playerNow()).toBe(next.rec.player)
+  })
+
   test('turning it off stops the player and clears what plays', async () => {
     const l = loader()
     await applyMotion(ON, false, l.load)
@@ -189,6 +200,22 @@ describe('plugin extension points', () => {
 })
 
 describe('a list whose items glide', () => {
+  test('changing the row selector replaces the old observer exactly once', async () => {
+    const l = loader()
+    await applyMotion(ON, false, l.load)
+    const scope = node()
+    const old = reorders(scope, '[data-old]')
+    const current = reorders(scope, '[data-new]')
+    old()
+    current()
+    expect(l.rec.calls).toEqual([
+      ['list', scope, '[data-old]'],
+      ['unlist', scope],
+      ['list', scope, '[data-new]'],
+      ['unlist', scope],
+    ])
+  })
+
   test('is given to the player that runs, and taken back as it goes', async () => {
     const l = loader()
     await applyMotion(ON, false, l.load)
