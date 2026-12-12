@@ -44,13 +44,18 @@ pub fn configure(view: &WebView, dev: Option<Url>) {
         settings.set_enable_webrtc(true);
     }
 
-    // The main view only loads bundled pages and disallows frames. Permission belongs to the
-    // requesting document, even if a reload returns to the same URL while the dialog is open.
+    // Only the foreground document can ask. Reopening the same page or returning
+    // from the tray must not revive a prompt that was pending when the view left.
     let document = Rc::new(Cell::new(0u64));
-    let loading = document.clone();
+    let invalidate = {
+        let epoch = document.clone();
+        move || epoch.set(epoch.get().wrapping_add(1))
+    };
+    let hidden = invalidate.clone();
+    view.connect_unmap(move |_| hidden());
     view.connect_load_changed(move |_, event| {
         if event == LoadEvent::Started {
-            loading.set(loading.get().wrapping_add(1));
+            invalidate();
         }
     });
     let asking = Rc::new(Cell::new(false));
@@ -87,8 +92,15 @@ pub fn configure(view: &WebView, dev: Option<Url>) {
         let page = document.get();
         let request = request.clone();
         webkit2gtk::glib::MainContext::default().spawn_local(async move {
-            let answer = dialog.run_future().await;
-            if answer == ResponseType::Accept && page == document.get() && parent.is_visible() && parent.is_mapped() {
+            // GTK can deliver an unmap between requesting access and this idle turn.
+            let answer = if page == document.get() && parent.is_mapped() {
+                dialog.run_future().await
+            } else {
+                ResponseType::Cancel
+            };
+            if answer == ResponseType::Accept && page == document.get()
+                && parent.is_visible() && parent.is_mapped()
+            {
                 request.allow();
             } else {
                 request.deny();
