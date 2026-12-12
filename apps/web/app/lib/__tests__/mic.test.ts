@@ -10,7 +10,7 @@ import {
   type MicSettings,
 } from '../mic'
 import { meterAt } from '../mic_test'
-import { flush, testClock } from './helpers/test_clock'
+import { testClock } from './helpers/test_clock'
 import { DEFAULT_VOICE_INPUT, type Sensitivity, type VoiceInput } from '../voice_input'
 
 const withSensitivity = (sensitivity: Sensitivity, mode: VoiceInput['mode'] = 'activity') => ({
@@ -144,25 +144,33 @@ describe('microphone startup', () => {
   function suspended() {
     const { made, nav } = fakeMic()
     let closed = 0
+    let resuming!: () => void
+    const started = new Promise<void>(resolve => {
+      resuming = resolve
+    })
     g.navigator = nav
     g.AudioWorkletNode = class {}
     g.AudioContext = class {
       state = 'suspended'
       audioWorklet = { addModule: async () => {} }
-      resume = () => new Promise<void>(() => {})
+      resume() {
+        resuming()
+        return new Promise<void>(() => {})
+      }
       async close() {
         closed++
       }
     }
     const source = deviceMic(settings(withSensitivity({ mode: 'auto', level: 50 })))
-    return { made, source, closed: () => closed }
+    return { made, source, started, closed: () => closed }
   }
 
   test('a suspended context falls back to the requested microphone and releases its timer', async () => {
     const clock = testClock()
-    const { made, source, closed } = suspended()
+    const { made, source, started, closed } = suspended()
     const opening = source.capture('desk')
-    await flush()
+    await started
+    expect(clock.pending).toBe(1)
     clock.advance(MIC_START_MS)
     const mic = await opening
     expect(made).toHaveLength(1)
@@ -176,13 +184,14 @@ describe('microphone startup', () => {
 
   test('leaving during startup closes the context and never retries the capture', async () => {
     const clock = testClock()
-    const { made, source, closed } = suspended()
+    const { made, source, started, closed } = suspended()
     const controller = new AbortController()
     const opening = source.capture('desk', controller.signal).then(
       () => true,
       () => false
     )
-    await flush()
+    await started
+    expect(clock.pending).toBe(1)
     controller.abort()
     expect(await opening).toBe(false)
     expect(closed()).toBe(1)
