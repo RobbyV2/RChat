@@ -6550,6 +6550,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-access-policy"
+version = "0.9.0"
+dependencies = [
+ "rchat-identity",
+ "rchat-settings",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rchat-app-docs"
 version = "0.4.0"
 dependencies = [

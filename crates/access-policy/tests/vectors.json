@@ -1,0 +1,943 @@
+{
+  "join": [
+    {
+      "server": "b-lobby",
+      "how": "name",
+      "banned": false,
+      "expect": "no_joining"
+    },
+    {
+      "server": "b-lobby",
+      "how": "invite",
+      "banned": false,
+      "expect": "no_joining"
+    },
+    {
+      "server": "b-lobby",
+      "how": "password",
+      "banned": false,
+      "expect": "no_joining"
+    },
+    {
+      "server": "b-lobby",
+      "how": "code",
+      "banned": false,
+      "expect": "no_joining"
+    },
+    {
+      "server": "b-lobby",
+      "how": "widget",
+      "banned": false,
+      "expect": "no_joining"
+    },
+    {
+      "server": "b-lobby",
+      "how": "default",
+      "banned": false,
+      "expect": null
+    },
+    {
+      "server": "b-lobby",
+      "how": "profile",
+      "banned": false,
+      "expect": null
+    },
+    {
+      "server": "b-lobby",
+      "how": "registration",
+      "banned": false,
+      "expect": null
+    },
+    {
+      "server": "b-lobby",
+      "how": "sso",
+      "banned": false,
+      "expect": null
+    },
+    {
+      "server": "b-lobby",
+      "how": "admin",
+      "banned": false,
+      "expect": null
+    },
+    {
+      "server": "b-lobby",
+      "how": "owner",
+      "banned": false,
+      "expect": null
+    },
+    {
+      "server": "b-lobby",
+      "how": "name",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "b-lobby",
+      "how": "invite",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "b-lobby",
+      "how": "password",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "b-lobby",
+      "how": "code",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "b-lobby",
+      "how": "widget",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "b-lobby",
+      "how": "default",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "b-lobby",
+      "how": "profile",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "b-lobby",
+      "how": "registration",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "b-lobby",
+      "how": "sso",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "b-lobby",
+      "how": "admin",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "b-lobby",
+      "how": "owner",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "name",
+      "banned": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "rchat",
+      "how": "invite",
+      "banned": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "rchat",
+      "how": "password",
+      "banned": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "rchat",
+      "how": "code",
+      "banned": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "rchat",
+      "how": "widget",
+      "banned": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "rchat",
+      "how": "default",
+      "banned": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "rchat",
+      "how": "profile",
+      "banned": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "rchat",
+      "how": "registration",
+      "banned": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "rchat",
+      "how": "sso",
+      "banned": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "rchat",
+      "how": "admin",
+      "banned": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "rchat",
+      "how": "owner",
+      "banned": false,
+      "expect": null
+    },
+    {
+      "server": "rchat",
+      "how": "name",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "invite",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "password",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "code",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "widget",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "default",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "profile",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "registration",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "sso",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "admin",
+      "banned": true,
+      "expect": "banned"
+    },
+    {
+      "server": "rchat",
+      "how": "owner",
+      "banned": true,
+      "expect": "banned"
+    }
+  ],
+  "read": [
+    {
+      "server": "rchat",
+      "member": false,
+      "expect": "hidden"
+    },
+    {
+      "server": "b-class",
+      "member": false,
+      "expect": null
+    }
+  ],
+  "create": [
+    {
+      "values": "default",
+      "expect": null
+    },
+    {
+      "values": "group-b",
+      "expect": "no_creating"
+    }
+  ],
+  "dm": [
+    {
+      "open": "you",
+      "write": "you"
+    },
+    {
+      "open": "them",
+      "write": "them"
+    }
+  ],
+  "apply": {
+    "join": [
+      "b-class"
+    ],
+    "leave": [
+      "rchat"
+    ],
+    "held": false
+  },
+  "firstAdmin": [
+    {
+      "mode": "open",
+      "path": "register",
+      "before": 0,
+      "expect": true
+    },
+    {
+      "mode": "open",
+      "path": "register",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "open",
+      "path": "register_code",
+      "before": 0,
+      "expect": true
+    },
+    {
+      "mode": "open",
+      "path": "register_code",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "open",
+      "path": "jit",
+      "before": 0,
+      "expect": true
+    },
+    {
+      "mode": "open",
+      "path": "jit",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "open",
+      "path": "scim",
+      "before": 0,
+      "expect": true
+    },
+    {
+      "mode": "open",
+      "path": "scim",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "open",
+      "path": "admin_create",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "open",
+      "path": "admin_create",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "open",
+      "path": "cli_create",
+      "before": 0,
+      "expect": true
+    },
+    {
+      "mode": "open",
+      "path": "cli_create",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "open",
+      "path": "console_admin_code",
+      "before": 0,
+      "expect": true
+    },
+    {
+      "mode": "open",
+      "path": "console_admin_code",
+      "before": 1,
+      "expect": true
+    },
+    {
+      "mode": "codes",
+      "path": "register",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "register",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "register_code",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "register_code",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "jit",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "jit",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "scim",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "scim",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "admin_create",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "admin_create",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "cli_create",
+      "before": 0,
+      "expect": true
+    },
+    {
+      "mode": "codes",
+      "path": "cli_create",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "codes",
+      "path": "console_admin_code",
+      "before": 0,
+      "expect": true
+    },
+    {
+      "mode": "codes",
+      "path": "console_admin_code",
+      "before": 1,
+      "expect": true
+    },
+    {
+      "mode": "sso",
+      "path": "register",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "register",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "register_code",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "register_code",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "jit",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "jit",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "scim",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "scim",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "admin_create",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "admin_create",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "cli_create",
+      "before": 0,
+      "expect": true
+    },
+    {
+      "mode": "sso",
+      "path": "cli_create",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "console_admin_code",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "sso",
+      "path": "console_admin_code",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "register",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "register",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "register_code",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "register_code",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "jit",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "jit",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "scim",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "scim",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "admin_create",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "admin_create",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "cli_create",
+      "before": 0,
+      "expect": true
+    },
+    {
+      "mode": "closed",
+      "path": "cli_create",
+      "before": 1,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "console_admin_code",
+      "before": 0,
+      "expect": false
+    },
+    {
+      "mode": "closed",
+      "path": "console_admin_code",
+      "before": 1,
+      "expect": false
+    }
+  ],
+  "instance": {
+    "settings": {
+      "server_creation": "everyone",
+      "server_joining": "everyone",
+      "server_search": true,
+      "default_servers": [
+        "rchat"
+      ],
+      "dm_creation": "everyone",
+      "friend_requests": true,
+      "display_names": true,
+      "asset_uploads": true,
+      "asset_previews": true,
+      "profanity_filter": false,
+      "server_reports": true,
+      "instance_reports": true,
+      "reminders": true,
+      "password_login": true,
+      "backup_phrase": true,
+      "pow_who": "both",
+      "onboarding": true,
+      "client_other_instances": true,
+      "fun_effects": true,
+      "plugins": true,
+      "plugin_repos": true,
+      "plugin_full_access": true,
+      "plugin_signals": true,
+      "plugin_sync": true,
+      "bulk": true,
+      "letters": true,
+      "p2p": true,
+      "p2p_attachments": true,
+      "p2p_backup": true,
+      "calls": true,
+      "incoming_webhooks": true,
+      "outgoing_webhooks": true,
+      "e2ee": true,
+      "widgets": true,
+      "letters_remote": "open",
+      "letters_files": true,
+      "fed_directory": true,
+      "profile_visibility": "shared",
+      "password_change": "required",
+      "protection_totp": "off",
+      "protection_backup_phrase": "off"
+    },
+    "limits": {
+      "SERVERS_PER_ACCOUNT": 1000,
+      "UPLOAD_MAX_MIB": 25,
+      "UPLOAD_BUDGET_MIB": 2048,
+      "MESSAGE_MAX_CHARS": 4000,
+      "SESSION_MAX_AGE_SECS": 0,
+      "SESSION_IDLE_SECS": 0
+    }
+  },
+  "baseline": {
+    "server_creation": "everyone",
+    "server_joining": "everyone",
+    "server_search": true,
+    "servers_auto_join": [
+      "rchat"
+    ],
+    "dm_creation": "everyone",
+    "friend_requests": true,
+    "display_names": true,
+    "asset_uploads": true,
+    "asset_previews": true,
+    "profanity_filter": false,
+    "server_reports": true,
+    "instance_reports": true,
+    "reminders": true,
+    "password_login": true,
+    "backup_phrase": true,
+    "onboarding": true,
+    "client_other_instances": true,
+    "fun_effects": true,
+    "plugins": true,
+    "plugin_repos": true,
+    "plugin_full_access": true,
+    "plugin_signals": true,
+    "plugin_sync": true,
+    "bulk": true,
+    "letters": true,
+    "p2p": true,
+    "p2p_attachments": true,
+    "p2p_backup": true,
+    "calls": true,
+    "incoming_webhooks": true,
+    "outgoing_webhooks": true,
+    "e2ee": true,
+    "widget_create": true,
+    "letters_remote": "open",
+    "letters_files": true,
+    "fed_directory": true,
+    "profile_visibility": "shared",
+    "require_new_password": true,
+    "require_totp": false,
+    "require_backup_phrase": false,
+    "pow_required": true,
+    "servers_scope": "any",
+    "servers_listed": [],
+    "server_leave": true,
+    "dm_writes": true,
+    "profile_edits": true,
+    "servers_per_account": 1000,
+    "upload_mib": 25,
+    "upload_budget_mib": 2048,
+    "message_chars": 4000,
+    "relay_kib_per_sec": 10485760,
+    "sfu_kib_per_sec": 1048576,
+    "p2p_backup_mib": 512,
+    "session_max_age_secs": 0,
+    "session_idle_secs": 0,
+    "report_targets_per_day": 1000,
+    "report_max_per_week": 1000,
+    "report_feedback_per_week": 1000,
+    "lookup_list_per_minute": 10000,
+    "lookup_typeahead_per_minute": 10000,
+    "lookup_search_per_minute": 1000,
+    "lookup_profile_per_minute": 10000,
+    "plugin_sync_kib": 1048576,
+    "letter_storage_mib": 0
+  },
+  "policies": [
+    {
+      "name": "default",
+      "profile": null,
+      "exceptions": null,
+      "changed": {},
+      "sources": {},
+      "capped": [
+        "profile_visibility",
+        "require_new_password"
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "group-b",
+      "profile": {
+        "server_joining": "nobody",
+        "server_creation": "nobody",
+        "dm_creation": "nobody",
+        "dm_writes": false,
+        "letters": false,
+        "p2p": false,
+        "servers_scope": "listed",
+        "servers_listed": [
+          "b-class",
+          "b-lobby"
+        ],
+        "servers_auto_join": [
+          "b-class",
+          "b-lobby"
+        ]
+      },
+      "exceptions": null,
+      "changed": {
+        "server_creation": "nobody",
+        "server_joining": "nobody",
+        "servers_auto_join": [
+          "b-class",
+          "b-lobby"
+        ],
+        "dm_creation": "nobody",
+        "letters": false,
+        "p2p": false,
+        "servers_scope": "listed",
+        "servers_listed": [
+          "b-class",
+          "b-lobby"
+        ],
+        "dm_writes": false
+      },
+      "sources": {
+        "server_creation": "profile",
+        "server_joining": "profile",
+        "servers_auto_join": "profile",
+        "dm_creation": "profile",
+        "letters": "profile",
+        "p2p": "profile",
+        "servers_scope": "profile",
+        "servers_listed": "profile",
+        "dm_writes": "profile"
+      },
+      "capped": [
+        "profile_visibility",
+        "require_new_password"
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "group-b with an exception",
+      "profile": {
+        "server_joining": "nobody",
+        "server_creation": "nobody",
+        "dm_creation": "nobody",
+        "dm_writes": false,
+        "letters": false,
+        "p2p": false,
+        "servers_scope": "listed",
+        "servers_listed": [
+          "b-class",
+          "b-lobby"
+        ],
+        "servers_auto_join": [
+          "b-class",
+          "b-lobby"
+        ]
+      },
+      "exceptions": {
+        "dm_creation": "servers",
+        "servers_auto_join": [
+          "extra"
+        ]
+      },
+      "changed": {
+        "server_creation": "nobody",
+        "server_joining": "nobody",
+        "servers_auto_join": [
+          "b-class",
+          "b-lobby",
+          "extra"
+        ],
+        "dm_creation": "servers",
+        "letters": false,
+        "p2p": false,
+        "servers_scope": "listed",
+        "servers_listed": [
+          "b-class",
+          "b-lobby"
+        ],
+        "dm_writes": false
+      },
+      "sources": {
+        "server_creation": "profile",
+        "server_joining": "profile",
+        "servers_auto_join": "exception",
+        "dm_creation": "exception",
+        "letters": "profile",
+        "p2p": "profile",
+        "servers_scope": "profile",
+        "servers_listed": "profile",
+        "dm_writes": "profile"
+      },
+      "capped": [
+        "profile_visibility",
+        "require_new_password"
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "looser and higher",
+      "profile": {
+        "upload_mib": 100,
+        "server_creation": "everyone",
+        "e2ee": true
+      },
+      "exceptions": null,
+      "changed": {},
+      "sources": {
+        "server_creation": "profile",
+        "e2ee": "profile",
+        "upload_mib": "profile"
+      },
+      "capped": [
+        "profile_visibility",
+        "require_new_password",
+        "upload_mib"
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "garbage",
+      "profile": {
+        "dm_creation": "maybe",
+        "server_joining": true,
+        "upload_mib": -1
+      },
+      "exceptions": null,
+      "changed": {
+        "server_joining": "nobody",
+        "dm_creation": "nobody",
+        "upload_mib": 1
+      },
+      "sources": {
+        "server_joining": "profile",
+        "dm_creation": "profile",
+        "upload_mib": "profile"
+      },
+      "capped": [
+        "profile_visibility",
+        "require_new_password"
+      ],
+      "warnings": 3
+    }
+  ]
+}
