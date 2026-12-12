@@ -10,6 +10,8 @@ export const shareText = ({ text, url }: ShareData) =>
 // share sheet. The shell answers false when the user closed the sheet without sharing.
 export const mobileSharing = (call: Invoke, report: (message: string) => void): Sharing => ({
   ...desktopSharing(call, report),
+  // Mobile document providers write directly. Offer only a completed file to them.
+  saveStream: undefined,
   canShare: () => true,
   canPrint: () => false,
   print: async () => false,

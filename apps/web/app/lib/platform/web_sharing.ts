@@ -1,3 +1,4 @@
+import { bufferedFile } from './save_stream'
 import type { ShareData, ShareResult, Sharing } from './sharing'
 import { time } from './time'
 
@@ -228,7 +229,29 @@ const print = (html: string) =>
     document.body.appendChild(frame)
   })
 
+interface SavePicker {
+  showSaveFilePicker?(options: { suggestedName: string }): Promise<{
+    createWritable(): Promise<FileSystemWritableFileStream>
+  }>
+}
+
 export const webSharing: Sharing = {
+  async saveStream(name, mime) {
+    const picker = typeof window === 'undefined' ? null : (window as SavePicker)
+    if (!picker?.showSaveFilePicker) return bufferedFile(saveBlob, name, mime)
+    try {
+      const file = await picker.showSaveFilePicker({ suggestedName: name })
+      const stream = await file.createWritable()
+      return {
+        write: bytes => stream.write(bytes.slice()),
+        close: () => stream.close(),
+        abort: () => stream.abort(),
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return null
+      throw error
+    }
+  },
   copyText,
   copyImage,
   canCopyImage,

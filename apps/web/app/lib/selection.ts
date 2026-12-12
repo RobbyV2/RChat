@@ -264,6 +264,9 @@ export const plainText = (list: Message[], stamp: (ts: number) => string, handle
     })
     .join('\n\n')
 
+export const lastingMessage = (m: Message) =>
+  !m.unreadable && m.expires_at == null && !m.e2ee?.timer && m.e2ee?.expires_at == null
+
 export const EXPORT_VERSION = 1
 
 // One exported message.

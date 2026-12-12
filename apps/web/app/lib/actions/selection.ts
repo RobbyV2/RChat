@@ -3,6 +3,7 @@ import {
   Copy,
   Download,
   FileJson,
+  FileArchive,
   Forward,
   Link,
   Pin,
@@ -13,6 +14,8 @@ import {
   UserCheck,
   X,
 } from 'lucide-react'
+import { READABLE_EXPORT_ENABLED } from '../offline/availability'
+import { askArchive } from '../offline/export_request'
 import { canForward } from '../forward'
 import { draftSwitches } from '../place/features'
 import { canPin, isPinned } from '../pins'
@@ -176,9 +179,19 @@ export const selectionActions: Action[] = [
     'export_json',
     'Export as JSON',
     FileJson,
+  FileArchive,
     p => !p.empty,
     ({ s }) => void s.exportSelection('json')
   ),
+  ...(READABLE_EXPORT_ENABLED
+    ? [on(
+        'export_archive',
+        'Export readable ZIP…',
+        FileArchive,
+        (p, { s }) => !p.empty && !s.streamer && !s.guest && !s.selectionBusy,
+        ({ acct, s }) => askArchive(acct, s.selection)
+      )]
+    : []),
   on(
     'select_author',
     'Select all from this author',

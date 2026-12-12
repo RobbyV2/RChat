@@ -10,7 +10,15 @@ export interface ShareData {
 
 export type ShareResult = 'shared' | 'cancelled' | 'failed'
 
+export interface FileSink {
+  write(chunk: Uint8Array): Promise<void>
+  close(): Promise<void>
+  abort(): Promise<void>
+}
+
 export interface Sharing {
+  // Null when the destination picker was cancelled.
+  saveStream?: (name: string, mime: string) => Promise<FileSink | null>
   // Resolves false when the platform refused (no permission, insecure context).
   copyText: (text: string) => Promise<boolean>
   // A standard PNG for every receiver. For a profile picture also supply the original bytes

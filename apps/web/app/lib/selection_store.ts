@@ -45,6 +45,8 @@ import type { BulkJob, Message, WsEvent } from './types'
 import { time } from './platform/time'
 import { sleep } from './clock'
 import { ops } from './api/gen'
+import { EXPORT_PAGE, EXPORT_MAX, exportBackoff } from './selection_pages'
+export { EXPORT_PAGE, EXPORT_MAX, exportBackoff }
 
 type SetState = (partial: Partial<RChatState> | ((s: RChatState) => Partial<RChatState>)) => void
 
@@ -62,10 +64,6 @@ export interface SelectionDeps {
 export const PIN_MAX = 25
 export const IDS_MAX = 200
 export const EXCEPT_MAX = 1000
-// Messages fetched per page when exporting everything.
-export const EXPORT_PAGE = 100
-// Exports stop after this many messages.
-export const EXPORT_MAX = 100_000
 
 export const selectionInitial = () => ({
   selection: null as Selection | null,
@@ -233,9 +231,6 @@ const stamp = (ts: number) => new Date(ts * 1000).toLocaleString()
 const day = () => new Date(time().now()).toISOString().slice(0, 10)
 
 const fileName = (scope: string, ext: string) => `messages-${scope}-${day()}.${ext}`
-
-// Waits before trying a page again after a 429.
-export const exportBackoff = { ms: 1000 }
 
 const plural = (n: number, word: string) =>
   `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`

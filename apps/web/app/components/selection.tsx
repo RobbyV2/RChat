@@ -2,6 +2,8 @@
 import { useEscape } from './ui'
 import { escapeMarksRead } from '../lib/follow'
 import type { MarkAllExtra } from '../lib/store_types'
+import { READABLE_EXPORT_ENABLED } from '../lib/offline/availability'
+import { SelectionArchive } from './selection_archive'
 import { OwnLoadNotice } from './own_load'
 import { IconButton, Button, Chip, Tick } from './controls'
 import { useAccount } from '../lib/client/react'
@@ -295,6 +297,7 @@ export function SelectionBar({
   )
   const actions = useSelectionActions(anchorAuthor)
   if (!selection || !scope || !source) return null
+  const archive = READABLE_EXPORT_ENABLED && <SelectionArchive scope={scope} />
   const label = selectionLabel(selection, rows, source.me() ?? undefined)
   const primary = actions.filter(a => a.primary)
   const more = actions.filter(a => !a.primary && a.id !== 'exit')
@@ -366,6 +369,7 @@ export function SelectionBar({
         look="rounded-t-2xl"
         place="shrink-0"
       >
+        {archive}
         <Row gap="sm">
           {exit}
           {status}
@@ -403,6 +407,7 @@ export function SelectionBar({
       border="bottom"
       place="z-raised shrink-0"
     >
+      {archive}
       {exit}
       {status}
       {buttons}
