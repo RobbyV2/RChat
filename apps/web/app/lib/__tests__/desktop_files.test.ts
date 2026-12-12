@@ -46,3 +46,22 @@ test('oversized announcements and truncated chunks are never decoded', async () 
     expect(calls.at(-1)).toEqual(['config_dismiss', { id: 1 }])
   }
 })
+
+test('leaving the visible settings section revokes only its own open export', async () => {
+  const requested: unknown[] = []
+  const answer = Promise.withResolvers<number>()
+  let visible = true
+  const call: Invoke = async <T>(command: string, args?: unknown) => {
+    requested.push([command, args])
+    if (command === 'config_preview') return await answer.promise as T
+    return undefined as T
+  }
+  const opening = previewConfigFile(7, () => visible, call)
+  visible = false
+  answer.resolve(1024)
+  expect(await opening).toBeNull()
+  expect(requested).toEqual([
+    ['config_preview', { id: 7 }],
+    ['config_dismiss', { id: 7 }],
+  ])
+})

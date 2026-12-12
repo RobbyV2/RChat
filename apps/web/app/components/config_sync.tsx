@@ -10,7 +10,7 @@ import { accountPath } from '../lib/view'
 import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
 import type { P2pApp } from '../lib/p2p/app/runtime'
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useShallow } from 'zustand/react/shallow'
 import { QrCode as QrIcon, Share2, Trash2 } from 'lucide-react'
@@ -21,6 +21,7 @@ import { accountPrompt } from '../lib/features'
 import { sharing } from '../lib/platform'
 import { dismissConfigFile, previewConfigFile, watchConfigFile } from '../lib/platform/desktop_files'
 import { shellError } from '../lib/platform/desktop'
+import { SettingsSectionVisible } from './settings_section_visible'
 import { untilText } from '../lib/notify'
 import type { ConfigShare } from '../lib/api'
 import {
@@ -671,23 +672,40 @@ function ImportBlock() {
   } | null>(null)
   const latest = useRef(0)
   const [incoming, setIncoming] = useState<number | null>(null)
-  const [reading, setReading] = useState(false)
+  const [readingFrom, setReadingFrom] = useState<'picker' | number | null>(null)
+  const reading = readingFrom !== null
   const previewButton = useRef<HTMLButtonElement>(null)
   const streamer = useStore(s => s.streamer)
+  const visible = useContext(SettingsSectionVisible)
+
+  // A system activation is an offer. It may supersede another open file but must
+  // never interrupt a paste, a manual picker or a preview the user is reviewing.
   useEffect(() => {
-    const stop = watchConfigFile(id => {
-      ++latest.current
-      setIncoming(id)
-      setReading(false)
-    })
+    const stop = watchConfigFile(setIncoming)
     return () => {
       ++latest.current
       stop?.()
     }
   }, [])
+  useLayoutEffect(() => {
+    if (typeof readingFrom !== 'number') return
+    if (visible && !streamer && readingFrom === incoming) return
+    ++latest.current
+    void dismissConfigFile(readingFrom)
+    setIncoming(pending => pending === readingFrom ? null : pending)
+    setReadingFrom(null)
+  }, [visible, streamer, incoming, readingFrom])
+  const offered = useRef<number | null>(null)
   useEffect(() => {
-    if (incoming !== null && !streamer) previewButton.current?.focus()
-  }, [incoming, streamer])
+    if (!visible || streamer || incoming === null || offered.current === incoming) return
+    offered.current = incoming
+    if (text || result || reading || client.shown() !== account) return
+    const button = previewButton.current
+    const dialogs = document.querySelectorAll('[aria-modal="true"]')
+    if (!button || !dialogs[dialogs.length - 1]?.contains(button)) return
+    if (document.activeElement?.matches('input, textarea, [contenteditable="true"]')) return
+    button.focus()
+  }, [account, incoming, visible, streamer, text, result, reading])
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const current = (request: number) => request === latest.current && mark === lifetime.sessionMark()
@@ -726,13 +744,15 @@ function ImportBlock() {
   // The system file and the picker both use the existing limited decoder and preview.
   // Only the picker can stream attachments from an export larger than the IPC limit.
   const openFile = async (id?: number) => {
+    if (reading || (id !== undefined && (!visible || streamer))) return
     const request = ++latest.current
     const shown = client.shownVersion()
     const active = () => current(request) && (id === undefined || (
-      client.shown() === account && client.shownVersion() === shown && !account.store.getState().streamer
+      client.shown() === account &&
+      client.shownVersion() === shown && !account.store.getState().streamer
     ))
     setError(null)
-    setReading(true)
+    setReadingFrom(id ?? 'picker')
     setResult(null)
     setDone(null)
     try {
@@ -747,13 +767,13 @@ function ImportBlock() {
       const head = await filesHead(split.rest, p2p?.limits().transfer).catch(() => null)
       if (!active()) return
       // Keep a system-opened export out of the clipboard and the editable text field.
-      setText(id !== undefined || content.length > TEXT_MAX || head ? '' : content)
+      if (id === undefined) setText(content.length > TEXT_MAX || head ? '' : content)
       await preview(content, request, true, head ? { blob: split.rest, head } : null, active)
     } catch (e) {
       if (active()) setError(shellError(e))
     } finally {
       if (id !== undefined) setIncoming(pending => pending === id ? null : pending)
-      if (current(request)) setReading(false)
+      if (current(request)) setReadingFrom(null)
     }
   }
 
@@ -769,19 +789,17 @@ function ImportBlock() {
               ref={previewButton}
               variant="tonal"
               size="md"
-              busy={reading}
-              disabled={streamer}
+              busy={readingFrom === incoming}
+              disabled={streamer || reading}
               onClick={() => void openFile(incoming)}
             >
               Preview file
             </Button>
             <Button onClick={() => {
-              ++latest.current
-              void dismissConfigFile(incoming)
+              if (readingFrom !== incoming) void dismissConfigFile(incoming)
               setIncoming(null)
-              setReading(false)
             }}>
-              {reading ? 'Cancel' : 'Dismiss'}
+              {readingFrom === incoming ? 'Cancel' : 'Dismiss'}
             </Button>
           </Row>
         </Stack>

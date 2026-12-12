@@ -421,7 +421,7 @@ export function SettingsPage({
   }, [shown, row])
 
   useEffect(() => {
-    if (!row) return
+    if (!row || !shown || !currentEntry(shown, { shown, active, wide })) return
     // A nested settings dialog can have the same row ids. Search only this section.
     const pane = content.current
     const body = pane?.querySelector<HTMLElement>('[data-section-body]:not([hidden])')
@@ -467,7 +467,7 @@ export function SettingsPage({
       waiting?.disconnect()
       clear?.()
     }
-  }, [row, shown, jumps])
+  }, [row, shown, active, wide, jumps])
 
   const searchField = fieldOpen && (
     <SettingsSearch
