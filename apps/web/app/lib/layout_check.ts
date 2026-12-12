@@ -16,6 +16,8 @@ export interface LayoutNode {
   parent: number | null
   label: string
   box: Box
+  // These layers are positioned separately. A prompt can cover the dialog's controls.
+  layer?: 'offer' | 'modal'
   // Laid out by its parent (not absolute or fixed).
   flow: boolean
   // display: inline: its box spans lines and its height follows the font, not the line.
@@ -144,16 +146,17 @@ export function layoutIssues(nodes: LayoutNode[], frame: Frame, tolerance = 1): 
     if (n.scrollY && n.endRoom !== undefined && seen.bottom > inner.bottom)
       add({ kind: 'unsafe', node: n.label, by: seen.bottom - n.endRoom - inner.bottom })
   }
+  const overlap = (a: LayoutNode, b: LayoutNode) => {
+    const o = intersect(a.box, b.box)
+    const by = Math.min(o.right - o.left, o.bottom - o.top)
+    if (by > tolerance) add({ kind: 'overlap', node: a.label, other: b.label, by })
+  }
+  for (const offer of nodes.filter(n => n.layer === 'offer'))
+    for (const modal of nodes) if (modal.layer === 'modal') overlap(offer, modal)
   for (const list of kids.values()) {
     const flat = list.filter(n => n.flow && !n.inline && !pulled(n))
     for (let i = 0; i < flat.length; i++)
-      for (let j = i + 1; j < flat.length; j++) {
-        const o = intersect(flat[i].box, flat[j].box)
-        const w = o.right - o.left
-        const h = o.bottom - o.top
-        if (w > tolerance && h > tolerance)
-          add({ kind: 'overlap', node: flat[i].label, other: flat[j].label, by: Math.min(w, h) })
-      }
+      for (let j = i + 1; j < flat.length; j++) overlap(flat[i], flat[j])
   }
   return issues
 }

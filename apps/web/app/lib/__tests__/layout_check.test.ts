@@ -81,6 +81,15 @@ describe('layout issues', () => {
     ])
   })
 
+  test('an optional offer cannot overlap a modal in another layer', () => {
+    const offer = node([24, 8, 376, 56], { layer: 'offer', label: 'offer', flow: false })
+    const modal = node([16, 32, 384, 768], { layer: 'modal', label: 'modal', flow: false })
+    expect(layoutIssues([modal, offer], frame)).toEqual([
+      { kind: 'overlap', node: 'offer', other: 'modal', by: 24 },
+    ])
+    expect(layoutIssues([modal, { ...offer, layer: undefined }], frame)).toEqual([])
+  })
+
   test('positioned and inline siblings may overlap', () => {
     next = 0
     const tile = node([0, 0, 48, 48])

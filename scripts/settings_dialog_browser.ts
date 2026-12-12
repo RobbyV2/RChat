@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 import { chromium, type Browser, type Page } from 'playwright-core'
+import { apiTail } from '../apps/web/app/lib/api_version'
 import { measure } from './layout_audit_measure'
+import { layoutIssues, describeIssue } from '../apps/web/app/lib/layout_check'
 import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
 import { schemeFor } from '../apps/web/app/lib/theme/scheme'
 
@@ -40,8 +42,20 @@ const open = async (
   const errors: Error[] = []
   page.on('pageerror', error => errors.push(error))
   page.setDefaultTimeout(5000)
+  const push = hash.startsWith('push/')
+  let configRequests = 0
+  if (push)
+    await page.addInitScript(() => {
+      Object.defineProperty(Notification, 'permission', { value: 'default' })
+    })
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
+    if (push && apiTail(url.pathname) === '/push/config') {
+      configRequests++
+      return route.fulfill({
+        json: { enabled: true, mobile: null, previews_allowed: true, public_key: 'test' },
+      })
+    }
     if (url.pathname === '/bundle.js')
       return route.fulfill({ contentType: 'application/javascript; charset=utf-8', body: js })
     if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname)) {
@@ -59,8 +73,11 @@ const open = async (
   await page.goto(`https://settings.test/${device ? '?device' : anim ? '?anim' : ''}#${hash}`)
   await page.locator('main > *').first().waitFor({ state: 'attached' })
   if (anim) await page.locator(':root[data-motion="subtle"]').waitFor({ state: 'attached' })
-  return { page, errors }
+  return { page, errors, configRequests: () => configRequests }
 }
+
+const openPeerSettings = (page: Page) =>
+  page.evaluate(() => (window as never as { fixture: { openP2p: () => void } }).fixture.openP2p())
 
 const dialogs = (page: Page) => page.locator('[role="dialog"]').count()
 
@@ -81,6 +98,24 @@ const flashes = (page: Page, row: string) =>
 
 const browser = await chromium.launch()
 try {
+  // Server settings can open independently of the account's active dialog.
+  for (const viewport of [DESKTOP, PHONE]) {
+    const { page, errors, configRequests } = await open(browser, 'push/channels', { viewport })
+    const offer = page.locator('[data-push-offer]')
+    await offer.waitFor()
+    await openPeerSettings(page)
+    const dialog = page.getByRole('dialog', { name: 'Server settings' })
+    await dialog.waitFor()
+    const { layout, frame } = await measure(page)
+    assert.deepEqual(layoutIssues(layout.filter(node => node.layer), frame).map(describeIssue), [])
+    assert.equal(await offer.count(), 0)
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await offer.waitFor()
+    assert.equal(configRequests(), 1)
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+
   {
     // The first prompt in DOM order opens last. The native top layer must
     // receive Tab and Escape before the preview or its owning page.
@@ -616,9 +651,7 @@ try {
     assert.equal(await page.locator('h1').textContent(), 'Channels')
     await page.keyboard.press('Escape')
     assert.equal(await dialogs(page), 0)
-    await page.evaluate(() =>
-      (window as never as { fixture: { openP2p: () => void } }).fixture.openP2p()
-    )
+    await openPeerSettings(page)
     await page.getByRole('dialog', { name: 'Server settings' }).waitFor()
     await page.mouse.click(20, 400)
     assert.equal(await dialogs(page), 0)

@@ -1,5 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { useRef, useState } from 'react'
+import { BannerStack } from '../../../components/banner'
+import { PushBanner } from '../../../components/push_device'
 import SettingsMenu from '../../../components/settings_menu'
 import ServerSettings from '../../../components/server_settings'
 import { HostedChannelFeatures } from '../../../components/features_section'
@@ -363,6 +365,13 @@ root.render(
         ))}
       </div>
     </div>
+    {scene === 'push' && (
+      <div className="banner-stack">
+        <BannerStack>
+          <PushBanner covered={false} />
+        </BannerStack>
+      </div>
+    )}
     <SettingsMenu />
     <ServerSettings />
     <HostedChannelFeatures />

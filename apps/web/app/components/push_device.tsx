@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAccount, useStore } from '../lib/client/react'
 import { client } from '../lib/client/client'
 import { known } from '../lib/asks'
+import { anyLayerOpen, watchLayers } from '../lib/layer_focus'
 import { allowsSealedPreviews, changePushDevice, pushConfig } from '../lib/client/push'
 import {
   closeReadPush,
@@ -146,7 +147,10 @@ export function PushBanner({ covered }: { covered: boolean }) {
       if (!native) navigator.serviceWorker.removeEventListener('message', changed)
     }
   }, [account, username, streamer, native])
-  if (!offered) return null
+  // Menus and peer or admin panels can open outside this account's dialog state.
+  // Keep the request and the notification listeners alive while they cover the offer.
+  const layerOpen = useSyncExternalStore(watchLayers, anyLayerOpen, () => false)
+  if (!offered || layerOpen) return null
   const enable = () =>
     run(async () => {
       const granted = allowed === 'granted' ? allowed : await notifications().requestPermission()

@@ -103,6 +103,11 @@ export const measure = (page: Page) =>
         parent: p ? (ids.get(p) ?? null) : null,
         label,
         box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+        layer: el.hasAttribute('data-push-offer')
+          ? 'offer'
+          : el.matches('[role="dialog"][aria-modal="true"], dialog[open]')
+            ? 'modal'
+            : undefined,
         flow: cs.position !== 'absolute' && cs.position !== 'fixed',
         inline: cs.display === 'inline',
         clipX: cs.overflowX !== 'visible',

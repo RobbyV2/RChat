@@ -3,14 +3,26 @@
 const layers: Element[] = []
 const dialogs: HTMLDialogElement[] = []
 
+// A window can have account, admin and peer panels sharing the same space.
+const listeners = new Set<() => void>()
+export const anyLayerOpen = () => layers.length > 0 || dialogs.length > 0
+
+export function watchLayers(changed: () => void) {
+  listeners.add(changed)
+  return () => void listeners.delete(changed)
+}
+
 function register<T extends Element>(stack: T[], element: T) {
+  const first = !anyLayerOpen()
   stack.push(element)
+  if (first) listeners.forEach(changed => changed())
   let registered = true
   return () => {
     if (!registered) return
     registered = false
     const index = stack.lastIndexOf(element)
     if (index >= 0) stack.splice(index, 1)
+    if (!anyLayerOpen()) listeners.forEach(changed => changed())
   }
 }
 
