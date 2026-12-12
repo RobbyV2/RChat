@@ -13,19 +13,28 @@ import {
 import { Link2, Link2Off, Smile } from 'lucide-react'
 import { spliceText } from '../lib/autocomplete'
 import { background } from '../lib/api_errors'
+import { useAccount, useStore } from '../lib/client/react'
+import { pickerTab, type PickerTab } from '../lib/display'
 import { useDisplay } from '../lib/display_store'
 import { loadEmojiData } from '../lib/emoji'
 import { composing, sendKey } from '../lib/keys'
 import type { ComposerDraft } from '../lib/scheduled'
-import { attachDraftText, canAttachText, type Compose } from '../lib/place/composer'
+import {
+  attachDraftGif,
+  attachDraftText,
+  gateOpen,
+  hasAttachmentSlot,
+  type Compose,
+  type FilesState,
+} from '../lib/place/composer'
 import { useLive } from '../lib/place/react'
 import { charCount, counterFrom } from '../lib/rules'
 import { clock } from '../lib/slowmode'
 import { sedInDraft } from '../lib/sed'
-import { useMedia } from './context_menu'
+import { longPress, useMedia } from './context_menu'
 import { Button, IconButton } from './controls'
 import { SendButton, useSendLater } from './scheduled'
-import { EmojiPicker, SHEET_QUERY, type PickerTab } from './emoji_picker'
+import { EmojiPicker, SHEET_QUERY } from './emoji_picker'
 import { FormatToolbar, useFormatting } from './format_toolbar'
 import { useTextAssist } from './text_assist'
 import { Inset, Row } from './layout'
@@ -63,6 +72,16 @@ interface ConvertedText {
   draft: string
   start: number
   end: number
+}
+
+interface OpenPicker {
+  key: string
+  compose: Compose
+  session: AbortSignal
+  library: FilesState['library']
+  online: boolean
+  tab: PickerTab
+  anchor: HTMLElement
 }
 
 export function ComposerField({
@@ -106,8 +125,9 @@ export function ComposerField({
   const { key, text, max, replying, peer } = useLive(compose.state)
   const cards = useLive(compose.embeds)
   const linkCards = useLive(compose.previews)
-  const emojiButton = useDisplay(s => s.display.emojiButton)
-  const gifButton = useDisplay(s => s.display.gifButton) && cards.gifs
+  const account = useAccount()
+  const session = account.lifetime.sessionMark()
+  const choice = useDisplay(s => s.display.picker)
   const sendButton = useDisplay(s => s.display.sendButton)
   const files = useLive(compose.files)
   const [converted, setConverted] = useState<ConvertedText | null>(null)
@@ -126,15 +146,28 @@ export function ComposerField({
   }, [asked, embedsAsked, cards])
   const sheet = useMedia(SHEET_QUERY)
   const [focused, setFocused] = useState(false)
-  const [picker, setPicker] = useState<{ key: string; tab: PickerTab; anchor: HTMLElement } | null>(
-    null
-  )
+  const [picker, setPicker] = useState<OpenPicker | null>(null)
+  const pickerButton = useRef<HTMLButtonElement>(null)
+  const pickedText = useRef(false)
   const ownRef = useRef<HTMLTextAreaElement>(null)
   const sel = useRef({ start: 0, end: 0 })
   const sendLater = useSendLater(later, compose, key)
   const scheduling = useLive(compose.later).enabled
+  const library = files.library
+  const gifs = !!library || cards.gifs
+  const forwarding = useStore(s => !!s.forwardClip)
+  const writing = !!(text.trim() || files.held.length || cards.held.length || forwarding)
+  const shortcut = pickerTab(choice, gifs, writing)
   const pickerOpen =
-    picker !== null && picker.key === key && (picker.tab === 'emoji' ? emojiButton : gifButton)
+    picker !== null &&
+    shortcut !== null &&
+    picker.key === key &&
+    picker.compose === compose &&
+    picker.session === session &&
+    !session.aborted &&
+    picker.library === library &&
+    picker.online === cards.gifs
+  const tab = pickerOpen ? picker.tab : shortcut
   useEffect(() => {
     if (picker && !pickerOpen) setPicker(null)
   }, [picker, pickerOpen])
@@ -170,30 +203,56 @@ export function ComposerField({
     setText: compose.setText,
   })
 
-  const openPicker = (tab: PickerTab, anchor: HTMLElement) => {
-    if (key === null) return
+  const openPicker = (secondary: boolean) => {
+    const anchor = pickerButton.current
+    if (!anchor || key === null || tab === null || session.aborted) return
+    const next = secondary && gifs ? (tab === 'emoji' ? 'gifs' : 'emoji') : tab
+    if (pickerOpen) return setPicker(next === picker.tab ? null : { ...picker, tab: next })
     const el = ownRef.current
     if (el) sel.current = { start: el.selectionStart, end: el.selectionEnd }
-    setPicker(pickerOpen && picker.tab === tab ? null : { key, tab, anchor })
+    pickedText.current = false
+    setPicker({ key, tab: next, compose, session, library, online: cards.gifs, anchor })
   }
-  const insertEmoji = (picked: string) => {
+  const insertPicked = (picked: string) => {
+    if (session.aborted || compose.state.get().key !== key) return
     const cur = compose.getText()
     const start = Math.min(sel.current.start, cur.length)
     const end = Math.min(Math.max(sel.current.end, start), cur.length)
     const at = start + picked.length
     sel.current = { start: at, end: at }
+    pickedText.current = true
     compose.setText(spliceText(cur, start, end, picked))
   }
-  const closePicker = () => {
+  const instant = !writing && !blocked && slowLeft <= 0
+  const pickOnline = (url: string) => {
+    const current = compose.state.get()
+    const embeds = compose.embeds.get()
+    if (session.aborted || current.key !== key || !embeds.gifs) return
+    if (!gateOpen(compose.gate.get(), account.time.now())) return
+    if (
+      instant &&
+      !current.text.trim() &&
+      !embeds.held.length &&
+      !compose.files.get().held.length &&
+      !account.store.getState().forwardClip
+    ) {
+      compose.setText(url)
+      onSend()
+    } else insertPicked(current.text.trim() ? ` ${url} ` : url)
+  }
+  const closePicker = (picked = false) => {
     setPicker(null)
-    if (sheet) return
+    if (!picked && !pickedText.current) return
+    const field = ownRef.current
+    const selection = sel.current
     time().frame(() => {
-      const el = ownRef.current
       const active = document.activeElement
-      if (!el || (active && active !== document.body)) return
-      el.focus({ preventScroll: true })
-      el.setSelectionRange(sel.current.start, sel.current.end)
-      trackCaret(el)
+      if (!field || field !== ownRef.current || session.aborted || compose.state.get().key !== key)
+        return
+      if (active && active !== document.body && active !== field && active !== picker?.anchor) return
+      if (!sheet && picked) field.focus({ preventScroll: true })
+      field.setSelectionRange(selection.start, selection.end)
+      if (field === document.activeElement) trackCaret(field)
     })
   }
 
@@ -244,7 +303,7 @@ export function ComposerField({
     !!forwardButton && !text.trim() && !files.held.length && !(cards.can && cards.held.length)
   const count = charCount(text)
   const tooLong = !fits(compose, text, max)
-  const offerFile = tooLong && canAttachText(files)
+  const offerFile = tooLong && hasAttachmentSlot(files)
   const waiting =
     slowLeft > 0 && !sedInDraft(text, files.held.length > 0, cards.can && cards.held.length > 0)
   const limit = `Messages can be up to ${max} characters`
@@ -265,20 +324,23 @@ export function ComposerField({
     <>
       {pickerOpen && (
         <EmojiPicker
-          key={picker.tab}
           anchor={picker.anchor}
-          initialTab={picker.tab}
-          onPick={insertEmoji}
-          onClose={closePicker}
-          onGif={
-            !cards.gifs
-              ? undefined
-              : url => {
-                  if (compose.getText().trim() === '') {
-                    compose.setText(url)
-                    onSend()
-                  } else insertEmoji(` ${url} `)
+          onPick={insertPicked}
+          onClose={() => closePicker()}
+          onPicked={() => closePicker(true)}
+          tabs={
+            gifs
+              ? {
+                  selected: picker.tab,
+                  select: tab => setPicker({ ...picker, tab }),
+                  local: library && {
+                    library,
+                    canAttach: hasAttachmentSlot(files),
+                    attach: (id, live) => attachDraftGif(compose, picker.key, library, id, live),
+                  },
+                  online: cards.gifs ? { instant, pick: pickOnline } : null,
                 }
+              : undefined
           }
         />
       )}
@@ -405,25 +467,25 @@ export function ComposerField({
                 onClick={() => setBuilder('new')}
               />
             )}
-            {gifButton && (
+            {tab && (
               <IconButton
-                glyph={<span className="text-xs font-semibold">GIF</span>}
-                label="GIFs"
+                ref={pickerButton}
+                glyph={
+                  tab === 'gifs'
+                    ? <span className="text-xs font-semibold">GIF</span>
+                    : <Smile size={18} />
+                }
+                label={tab === 'gifs' ? 'GIFs' : 'Emoji'}
+                tooltip={gifs ? (tab === 'gifs' ? 'GIFs and emoji' : 'Emoji and GIFs') : 'Emoji'}
+                data-expression-picker={tab}
                 tight
                 aria-haspopup="dialog"
-                aria-expanded={pickerOpen && picker.tab === 'gifs'}
-                onClick={e => openPicker('gifs', e.currentTarget)}
-              />
-            )}
-            {emojiButton && (
-              <IconButton
-                icon={Smile}
-                label="Emoji"
-                tight
-                aria-haspopup="dialog"
-                aria-expanded={pickerOpen && picker.tab === 'emoji'}
-                onPointerEnter={() => void loadEmojiData().catch(background('loading emoji failed'))}
-                onClick={e => openPicker('emoji', e.currentTarget)}
+                aria-expanded={pickerOpen}
+                onPointerEnter={() => {
+                  if (tab === 'emoji') void loadEmojiData().catch(background('loading emoji failed'))
+                }}
+                onClick={() => openPicker(false)}
+                {...longPress(() => openPicker(true))}
               />
             )}
             {sendButton && !forwardOnly && (

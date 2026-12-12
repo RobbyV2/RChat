@@ -4,7 +4,7 @@ import { fmtSize, toHex } from './bytes'
 import type { AccountSession } from './client/session'
 import type { P2pApp } from './p2p/app/runtime'
 import { digest } from './p2p/hashing'
-import { cleanFile, type PhotoModule } from './photo_details'
+import { cleanFile, DetailsStay, type PhotoModule } from './photo_details'
 import type { RecordStore } from './platform/records'
 import { webRecords } from './platform/web_records'
 import { anything, bool, int, lit, obj, str, type Infer } from './schema'
@@ -34,7 +34,9 @@ const INVALID_NAME = 'Enter a name for this GIF.'
 class LibraryProblem extends Error {}
 
 export const gifProblem = (e: unknown) =>
-  e instanceof LibraryProblem ? e.message : 'Could not save your GIFs. Check device storage and try again.'
+  e instanceof LibraryProblem || e instanceof DetailsStay
+    ? e.message
+    : 'Could not open or save this GIF. Check device storage and try again.'
 
 export function gifLabel(name: string): string {
   const plain = downloadName(name.slice(0, 256))
@@ -154,8 +156,7 @@ const parse = (raw: readonly unknown[]) => {
 export interface GifLibrary {
   list(): Promise<GifCollection>
   add(file: File): Promise<'added' | 'known'>
-  rename(id: string, label: string): Promise<void>
-  favorite(id: string, on: boolean): Promise<void>
+  update(id: string, changes: { label?: string; favorite?: boolean }): Promise<void>
   used(id: string): Promise<void>
   remove(id: string): Promise<void>
   clear(): Promise<void>
@@ -168,9 +169,13 @@ export async function importGifs(library: GifLibrary, files: ArrayLike<File>, li
   let known = 0
   let skipped = Math.max(0, files.length - GIF_LIBRARY.batch)
   let reason = skipped ? `Choose up to ${GIF_LIBRARY.batch} files at a time.` : null
-  for (let i = 0; i < Math.min(files.length, GIF_LIBRARY.batch) && live(); i++) {
+  // The picker clears its input as soon as we return a promise. Keep only a bounded
+  // snapshot, even when the desktop file chooser gave us a whole folder.
+  const batch = Array.from({ length: Math.min(files.length, GIF_LIBRARY.batch) }, (_, i) => files[i])
+  for (const file of batch) {
+    if (!live()) break
     try {
-      if ((await library.add(files[i])) === 'added') added++
+      if ((await library.add(file)) === 'added') added++
       else known++
     } catch (e) {
       skipped++
@@ -192,13 +197,15 @@ export function openGifLibrary(
   const ik = app?.useP2p.getState().me ?? null
   if (guest || !me || (app && (!ik || app.owner !== account || !app.isCurrent()))) return null
   const who = me.username
+  const origin = account.conn.origin
   const mark = account.lifetime.sessionMark()
-  const key = JSON.stringify([account.conn.origin, who, app?.localId ?? null, ik])
+  const key = JSON.stringify([origin, who, app?.localId ?? null, ik])
   const table = store.open<SavedGif>(`rchat_gif_library:${key}`)
   const active = () => {
     const owner = account.store.getState()
     if (
       mark.aborted ||
+      account.conn.origin !== origin ||
       owner.guest ||
       owner.me?.username !== who ||
       (app && (!app.isCurrent() || app.useP2p.getState().me !== ik))
@@ -256,11 +263,14 @@ export function openGifLibrary(
       })
       return added ? 'added' : 'known'
     },
-    rename(id, label) {
-      if (!label.trim()) return Promise.reject(new LibraryProblem(INVALID_NAME))
-      return edit(id, g => ({ ...g, label: gifLabel(label) }))
+    update(id, { label, favorite }) {
+      if (label !== undefined && !label.trim()) return Promise.reject(new LibraryProblem(INVALID_NAME))
+      return edit(id, g => ({
+        ...g,
+        label: label === undefined ? g.label : gifLabel(label),
+        favorite: favorite ?? g.favorite,
+      }))
     },
-    favorite: (id, on) => edit(id, g => ({ ...g, favorite: on })),
     used: id => edit(id, g => ({ ...g, used: account.time.now() })),
     async remove(id) {
       active()

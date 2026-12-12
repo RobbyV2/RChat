@@ -104,8 +104,8 @@ describe('local GIF files', () => {
     await Promise.all([mine.add(file()), other.add(file(1, 'My dance.gif'))])
     const [first, second] = (await mine.list()).items
     await Promise.all([
-      mine.favorite(first.id, true),
-      other.rename(first.id, '  Café_swing.GIF'),
+      mine.update(first.id, { favorite: true }),
+      other.update(first.id, { label: '  Café_swing.GIF' }),
       mine.used(first.id),
     ])
     time.advance(40)
@@ -115,7 +115,7 @@ describe('local GIF files', () => {
     expect(findGifs(items, 'swi cafe', 'all').map(g => g.id)).toEqual([first.id])
     expect(findGifs(items, '', 'recent').map(g => g.id)).toEqual([second.id, first.id])
     await other.remove(first.id)
-    await expect(mine.favorite(first.id, false)).rejects.toThrow('unavailable')
+    await expect(mine.update(first.id, { favorite: false })).rejects.toThrow('unavailable')
     await expect(mine.attachment(first.id)).rejects.toThrow('unavailable')
     await mine.clear()
     expect((await other.list()).items).toEqual([])
@@ -136,6 +136,19 @@ describe('local GIF files', () => {
     for (let i = 0; i < GIF_LIBRARY.count; i++) await limit.add(file(i))
     await expect(limit.add(file(GIF_LIBRARY.count))).rejects.toThrow('full')
     expect(await limit.add(file(0))).toBe('known')
+  })
+
+  test('the file chooser can be cleared immediately and closing stops the next import', async () => {
+    const mine = library()
+    const files = [file(), file(1)]
+    const reading = importGifs(mine, files, () => true)
+    files.length = 0
+    expect((await reading).added).toBe(2)
+    let live = true
+    const closing = importGifs(mine, [file(2), file(3)], () => live)
+    live = false
+    expect((await closing).added).toBe(1)
+    expect((await mine.list()).items).toHaveLength(3)
   })
 
   test('labels cannot keep path separators or controls and errors never echo local data', () => {

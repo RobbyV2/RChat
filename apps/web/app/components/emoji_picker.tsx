@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react'
 import { useStore } from '../lib/store'
+import type { PickerTab } from '../lib/display'
 import {
   CATEGORIES,
   DEFAULT_TOP,
@@ -49,7 +50,7 @@ import {
 } from '../lib/emoji'
 import { type Align, type Side } from '../lib/autocomplete'
 import { IconButton, EmojiCell, Tab } from './controls'
-import { GifPanel } from './gif_picker'
+import { GifPanel, type LocalGifs, type OnlineGifs } from './gif_picker'
 import { Anchored, useEscapeInside } from './ui'
 import { Stack, Surface, Inset, Grid, Row } from './layout'
 import { time } from '../lib/platform/time'
@@ -112,8 +113,6 @@ interface PickOptions {
   keepOpen: boolean
 }
 
-export type PickerTab = 'emoji' | 'gifs'
-
 interface EmojiPickerProps {
   anchor: HTMLElement | null
   onPick: (emoji: string, opts: PickOptions) => void
@@ -121,9 +120,14 @@ interface EmojiPickerProps {
   side?: Side
   align?: Align
   label?: string
-  initialTab?: PickerTab
-  // Takes the link of a GIF picked on its tab; without it there is no GIF tab.
-  onGif?: (url: string) => void
+  // A composer owns both its button and its selected tab. Reactions only take emoji.
+  tabs?: {
+    selected: PickerTab
+    select: (tab: PickerTab) => void
+    local: LocalGifs | null
+    online: OnlineGifs | null
+  }
+  onPicked?: () => void
 }
 
 interface Group {
@@ -134,6 +138,13 @@ interface Group {
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+export const switchedTab = (tab: PickerTab, key: string): PickerTab | null => {
+  if (key === 'Home') return 'emoji'
+  if (key === 'End') return 'gifs'
+  if (key === 'ArrowLeft' || key === 'ArrowRight') return tab === 'emoji' ? 'gifs' : 'emoji'
+  return null
+}
+
 export function EmojiPicker({
   anchor,
   onPick,
@@ -141,16 +152,28 @@ export function EmojiPicker({
   side = 'top',
   align = 'end',
   label = 'Emoji picker',
-  initialTab = 'emoji',
-  onGif,
+  tabs,
+  onPicked = onClose,
 }: EmojiPickerProps) {
-  const gifsOn = useStore(s => s.settings.gifs)
-  const [tab, setTab] = useState<PickerTab>(initialTab)
-  const gifs = onGif && gifsOn ? onGif : null
-  const closeRef = useRef(onClose)
+  const id = useId()
+  const tab = tabs?.selected ?? 'emoji'
+  const [switched, setSwitched] = useState(false)
+  const select = (next: PickerTab) => {
+    setSwitched(true)
+    tabs?.select(next)
+  }
+  const tabKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.altKey || event.metaKey || event.ctrlKey) return
+    const next = switchedTab(tab, event.key)
+    if (!next) return
+    event.preventDefault()
+    select(next)
+    document.getElementById(`${id}-${next}`)?.focus({ preventScroll: true })
+  }
+  const closeRef = useRef(onPicked)
   const pickRef = useRef(onPick)
-  useEffect(() => {
-    closeRef.current = onClose
+  useLayoutEffect(() => {
+    closeRef.current = onPicked
     pickRef.current = onPick
   })
 
@@ -163,37 +186,59 @@ export function EmojiPicker({
     <Anchored
       anchor={{ el: anchor, side, align }}
       size="picker"
+      sheetOn="touch"
       raised
       height="half"
       dragToClose
       isolated
-      label={gifs && tab === 'gifs' ? 'GIF picker' : label}
+      label={tabs ? 'Emoji and GIFs' : label}
       onClose={onClose}
     >
       {sheet => (
         <Stack gap="none" place="min-h-0 flex-1">
-          {gifs && (
-            <Inset pad="xs" inset="bar">
-              <Row gap="xs" role="tablist" aria-label="Emoji or GIFs">
-                <Tab selected={tab === 'emoji'} onClick={() => setTab('emoji')}>
-                  Emoji
-                </Tab>
-                <Tab selected={tab === 'gifs'} onClick={() => setTab('gifs')} data-gif-tab>
-                  GIFs
-                </Tab>
+          {tabs && (
+            <Inset pad="xs" inset="bar" place="shrink-0">
+              <Row gap="xs" role="tablist" aria-label="Emoji or GIFs" onKeyDown={tabKey}>
+                {(['emoji', 'gifs'] as const).map(value => (
+                  <Tab
+                    key={value}
+                    id={`${id}-${value}`}
+                    aria-controls={`${id}-panel`}
+                    tabIndex={tab === value ? 0 : -1}
+                    selected={tab === value}
+                    onClick={() => select(value)}
+                    data-gif-tab={value === 'gifs' ? '' : undefined}
+                  >
+                    {value === 'gifs' ? 'GIFs' : 'Emoji'}
+                  </Tab>
+                ))}
               </Row>
             </Inset>
           )}
-          {gifs && tab === 'gifs' ? (
-            <GifPanel
-              onPick={url => {
-                gifs(url)
-                relay.close()
-              }}
-            />
-          ) : (
-            <PickerBody sheet={sheet} label={label} onPick={relay.pick} onClose={relay.close} />
-          )}
+          <Stack
+            gap="none"
+            place="min-h-0 flex-1"
+            id={`${id}-panel`}
+            role={tabs ? 'tabpanel' : undefined}
+            aria-labelledby={tabs ? `${id}-${tab}` : undefined}
+          >
+            {tabs && tab === 'gifs' ? (
+              <GifPanel
+                local={tabs.local}
+                online={tabs.online}
+                focus={!sheet && !switched}
+                onPicked={relay.close}
+              />
+            ) : (
+              <PickerBody
+                sheet={sheet}
+                focus={!sheet && !switched}
+                label={label}
+                onPick={relay.pick}
+                onClose={relay.close}
+              />
+            )}
+          </Stack>
         </Stack>
       )}
     </Anchored>
@@ -202,6 +247,7 @@ export function EmojiPicker({
 
 interface BodyProps {
   sheet: boolean
+  focus: boolean
   label: string
   onPick: (emoji: string, opts: PickOptions) => void
   onClose: () => void
@@ -245,7 +291,7 @@ const PickerBody = memo(function PickerBody(props: BodyProps) {
   )
 })
 
-function PickerGrid({ sheet, label, onPick, onClose, data }: BodyProps & { data: Emoji[] }) {
+function PickerGrid({ sheet, focus, label, onPick, onClose, data }: BodyProps & { data: Emoji[] }) {
   const store = useStoreApi()
   const uid = useId()
   const tone = useStore(s => s.emoji.tone)
@@ -271,8 +317,8 @@ function PickerGrid({ sheet, label, onPick, onClose, data }: BodyProps & { data:
   })
 
   useEffect(() => {
-    if (!sheet) searchRef.current?.focus({ preventScroll: true })
-  }, [sheet])
+    if (focus) searchRef.current?.focus({ preventScroll: true })
+  }, [focus])
 
   useEscapeInside(
     useCallback(() => {
@@ -411,7 +457,7 @@ function PickerGrid({ sheet, label, onPick, onClose, data }: BodyProps & { data:
       justify={sheet ? 'between' : 'start'}
       align={sheet ? 'stretch' : 'center'}
       look={sheet ? '' : 'w-12'}
-      place={sheet ? 'shrink-0' : 'shrink-0 overflow-y-auto'}
+      place={sheet ? 'shrink-0 overflow-x-auto overscroll-x-contain' : 'shrink-0 overflow-y-auto'}
     >
       {CATEGORIES.filter(c => groups.some(g => g.id === c.id)).map(c => {
         const Icon = ICONS[c.id]
@@ -423,7 +469,7 @@ function PickerGrid({ sheet, label, onPick, onClose, data }: BodyProps & { data:
             key={c.id}
             aria-current={on ? 'true' : undefined}
             onClick={() => jump(c.id)}
-            place={sheet ? 'flex-1' : undefined}
+            place={sheet ? 'shrink-0' : undefined}
           />
         )
       })}

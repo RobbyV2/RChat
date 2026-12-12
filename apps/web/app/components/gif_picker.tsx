@@ -1,42 +1,52 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Search } from 'lucide-react'
-import { ask, asked, previewUrlOf, sendTo } from '../lib/asks'
+import { ask, previewUrlOf } from '../lib/asks'
 import { useAccount } from '../lib/client/react'
 import { notAName } from '../lib/names'
-import type { Gif, GifPage } from '../lib/types'
-import { Button, MediaButton } from './controls'
+import type { Gif } from '../lib/types'
+import { Chip, MediaButton } from './controls'
 import { Grid, Inset, Row, Stack } from './layout'
-import { Loaded, useAccountRequest } from './loaded'
+import { Loaded, More, useAccountPages } from './loaded'
 import { fieldCls } from './ui'
 import { StillFrame, useGifPlays } from './media_motion'
+import { LibraryPanel, type LocalGifs } from './gif_library'
 
-// The address of a GIF's preview on the account's instance.
-const previewOf = (account: ReturnType<typeof useAccount>, gif: Gif) =>
-  previewUrlOf(account, gif.preview.replace(/^\/api\/v1(?=\/)/, ''))
+export type { LocalGifs }
 
-function Tile({ gif, onPick }: { gif: Gif; onPick: (gif: Gif) => void }) {
+export interface OnlineGifs {
+  instant: boolean
+  pick: (url: string) => void
+}
+
+function Tile({ gif, onPick }: { gif: Gif; onPick: (url: string) => void }) {
   const account = useAccount()
   const label = gif.title.trim() || 'GIF'
   const picture = useRef<HTMLImageElement>(null)
   const motion = useGifPlays(true)
+  const [failed, setFailed] = useState(false)
+  // Only a signed preview path from this site's GIF endpoint is a picture here.
+  const path = gif.preview.replace(/^\/api\/v1(?=\/)/, '')
+  if (!path.startsWith('/gifs/file?') || !/^https?:\/\/\S+$/i.test(gif.url)) return null
+  if (failed) return <span className="text-xs text-on-surface-variant">Preview unavailable</span>
   return (
     <MediaButton
       {...motion.point}
       data-gif={gif.id}
       title={notAName(label)}
       label={notAName(label)}
-      onClick={() => onPick(gif)}
+      onClick={() => onPick(gif.url)}
     >
       <img
         ref={picture}
-        src={previewOf(account, gif)}
+        src={previewUrlOf(account, path)}
         alt=""
         width={gif.width}
         height={gif.height}
         loading="lazy"
+        draggable={false}
         referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
         className={`h-auto w-full bg-surface-container-highest object-cover${motion.plays ? '' : ' invisible'}`}
       />
       <StillFrame img={picture} shown={!motion.plays} look="object-cover" />
@@ -44,80 +54,87 @@ function Tile({ gif, onPick }: { gif: Gif; onPick: (gif: Gif) => void }) {
   )
 }
 
-function Results({ q, onPick }: { q: string; onPick: (gif: Gif) => void }) {
-  const [pages, setPages] = useState<{ q: string; next: string | null; more: Gif[] }>({
-    q,
-    next: null,
-    more: [],
-  })
-  const held = pages.q === q ? pages : { q, next: null, more: [] }
-  const load = useAccountRequest(
-    () =>
-      asked(q === '' ? ask.trendingGifs(null) : ask.searchGifs(q, null), (page: GifPage) => page),
+function OnlinePanel({
+  focus,
+  online,
+  onPicked,
+}: {
+  focus: boolean
+  online: OnlineGifs
+  onPicked: () => void
+}) {
+  const [text, setText] = useState('')
+  const q = text.trim()
+  const [load] = useAccountPages<Gif>(
+    cursor => q ? ask.searchGifs(q, cursor) : ask.trendingGifs(cursor),
+    gif => gif.id,
     [q],
-    { delayMs: q === '' ? 0 : 300, empty: page => page.items.length === 0 }
+    { delayMs: q ? 300 : 0 }
   )
-  const account = useAccount()
-  const [busy, setBusy] = useState(false)
-  const more = async (next: string) => {
-    setBusy(true)
-    try {
-      const page = await sendTo(
-        account,
-        q === '' ? ask.trendingGifs(next) : ask.searchGifs(q, next)
-      )
-      setPages({ q, next: page.next ?? null, more: [...held.more, ...page.items] })
-    } finally {
-      setBusy(false)
-    }
+  const pick = (url: string) => {
+    online.pick(url)
+    onPicked()
   }
   return (
-    <Loaded load={load} empty="No GIFs match that." what="the GIFs">
-      {first => {
-        const items = [...first.items, ...held.more]
-        const next = held.more.length ? held.next : (first.next ?? null)
-        return (
-          <Stack gap="sm">
+    <Stack gap="xs" data-online-gifs>
+      <input
+        type="search"
+        autoFocus={focus}
+        spellCheck={false}
+        autoComplete="off"
+        value={text}
+        maxLength={100}
+        onChange={e => setText(e.target.value)}
+        placeholder="Search online GIFs"
+        aria-label="Search online GIFs"
+        className={fieldCls}
+      />
+      <p className="text-xs text-on-surface-variant">
+        Searches go through this site to its GIF provider.{' '}
+        {online.instant ? 'Choose a GIF to send it.' : 'Choose a GIF to add its link.'}
+      </p>
+      <Loaded load={load} empty="No GIFs match that." what="online GIFs">
+        {pages => (
+          <>
             <Grid cols={{ base: 2, sm: 3 }} gap="xs" data-gif-results>
-              {items.map(gif => (
-                <Tile key={gif.id} gif={gif} onPick={onPick} />
-              ))}
+              {pages.items.map(gif => <Tile key={gif.id} gif={gif} onPick={pick} />)}
             </Grid>
-            {next && (
-              <Button busy={busy} onClick={() => void more(next)} place="self-center">
-                More
-              </Button>
-            )}
-          </Stack>
-        )
-      }}
-    </Loaded>
+            <More pages={pages} />
+          </>
+        )}
+      </Loaded>
+    </Stack>
   )
 }
 
-// GIF search on the account's instance, which asks its provider: what trends while nothing is
-// typed. `onPick` takes the GIF's link.
-export function GifPanel({ onPick }: { onPick: (url: string) => void }) {
-  const [text, setText] = useState('')
+// The two searches never share text, results or file actions. Visiting My GIFs never
+// starts an online request, even when the site offers a provider.
+export function GifPanel({
+  local,
+  online,
+  focus,
+  onPicked,
+}: {
+  local: LocalGifs | null
+  online: OnlineGifs | null
+  focus: boolean
+  onPicked: () => void
+}) {
+  const [remote, setRemote] = useState(false)
   return (
-    <Inset pad="md">
-      <Stack gap="sm">
-        <Row gap="xs">
-          <Search size={16} aria-hidden className="shrink-0 text-on-surface-variant" />
-          <input
-            autoFocus
-            value={text}
-            maxLength={100}
-            onChange={e => setText(e.target.value)}
-            placeholder="Search GIFs"
-            aria-label="Search GIFs"
-            className={fieldCls}
-          />
-        </Row>
-        <Results q={text.trim()} onPick={gif => onPick(gif.url)} />
-        <p className="text-xs text-on-surface-variant">
-          {notAName('GIFs come through this site.')}
-        </p>
+    <Inset pad="sm" place="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <Stack gap="xs">
+        {local && online && (
+          <Row gap="2xs" role="group" aria-label="GIF source">
+            <Chip on={!remote} onClick={() => setRemote(false)}>My GIFs</Chip>
+            <Chip on={remote} onClick={() => setRemote(true)}>Online</Chip>
+          </Row>
+        )}
+        {local && (!online || !remote) ? (
+          <LibraryPanel local={local} focus={focus} onPicked={onPicked} />
+        ) : online && (
+          <OnlinePanel online={online} focus={focus} onPicked={onPicked} />
+        )}
       </Stack>
     </Inset>
   )

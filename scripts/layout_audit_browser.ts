@@ -1067,7 +1067,10 @@ const SCENES: Record<string, Scene> = {
   },
   emoji: async (page, s, f) => {
     await channel(page, s, f)
-    await page.locator('[aria-label="Emoji"]:visible').first().click()
+    const picker = page.locator('[data-expression-picker]:visible').first()
+    await picker.click()
+    if ((await picker.getAttribute('data-expression-picker')) === 'gifs')
+      await page.getByRole('tab', { name: 'Emoji', exact: true }).click()
     await settle(page, 1000)
   },
   topic: async (page, s, f) => {

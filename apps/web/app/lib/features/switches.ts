@@ -68,14 +68,21 @@ export const offRefusal = (off: Off): Refusal => {
 export class Switches {
   static readonly #pending = new Switches(null)
   readonly #states: ReturnType<typeof featureStates> | null
-  private constructor(states: ReturnType<typeof featureStates> | null) {
-    this.#states = states
+  // A local GIF is an attachment. The site's GIF provider may be absent, while a
+  // server or channel can still hide the GIF tab for everyone there.
+  readonly localGifs: boolean
+  private constructor(levels: FeatureLevels | null) {
+    this.#states = levels && featureStates(levels)
+    this.localGifs =
+      this.#states?.attachments.on === true &&
+      levels?.server?.gifs !== false &&
+      levels?.channel?.gifs !== false
   }
 
   // The switches of a place with these levels. Before the shared rules are loaded (a server
   // render) every feature reads as off at the site, so no entry point shows before it is decided.
   static of(levels: FeatureLevels): Switches {
-    return loaded() ? new Switches(featureStates(levels)) : Switches.#pending
+    return loaded() ? new Switches(levels) : Switches.#pending
   }
 
   on<K extends FeatureKey>(key: K): On<K> | Off {

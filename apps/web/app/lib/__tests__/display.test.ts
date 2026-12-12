@@ -13,6 +13,7 @@ import {
   displayVars,
   messageLook,
   parseDisplay,
+  pickerTab,
   percent,
   saturated,
   zoomKey,
@@ -67,8 +68,7 @@ describe('the stored record', () => {
       compact: true,
       compactAvatars: true,
       underline: false,
-      gifButton: true,
-      emojiButton: false,
+      picker: 'gifs' as const,
       sendButton: false,
       showOwnCamera: false,
       mirrorOwnCamera: false,
@@ -83,6 +83,27 @@ describe('the stored record', () => {
       gifs: 'still' as const,
     }
     expect(parseDisplay(displayValue(d))).toEqual(d)
+  })
+
+  test('one picker preserves the old hidden and GIF shortcuts and learns the new choice', () => {
+    const legacy = (emojiButton: boolean, gifButton: boolean) =>
+      parseDisplay(JSON.stringify({ v: 1, emojiButton, gifButton })).picker
+    expect(legacy(true, false)).toBe('auto')
+    expect(legacy(true, true)).toBe('auto')
+    expect(legacy(false, true)).toBe('gifs')
+    expect(legacy(false, false)).toBe('hidden')
+    expect(parseDisplay('{"v":1,"picker":"emoji","emojiButton":false}').picker).toBe('emoji')
+    expect(parseDisplay('{"v":1,"picker":"bogus"}').picker).toBe('auto')
+  })
+
+  test('the shortcut follows the draft only when automatic and GIFs are available', () => {
+    expect(pickerTab('auto', true, false)).toBe('gifs')
+    expect(pickerTab('auto', true, true)).toBe('emoji')
+    expect(pickerTab('auto', false, false)).toBe('emoji')
+    expect(pickerTab('emoji', true, false)).toBe('emoji')
+    expect(pickerTab('gifs', true, true)).toBe('gifs')
+    expect(pickerTab('gifs', false, false)).toBe('emoji')
+    expect(pickerTab('hidden', true, true)).toBeNull()
   })
 
   test('each field is read on its own: values out of range clamp, a bad field takes its default', () => {

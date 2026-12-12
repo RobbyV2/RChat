@@ -48,6 +48,22 @@ export const GIF_MODE_CHOICES: readonly { value: GifMode; label: string }[] = [
   { value: 'still', label: 'Never' },
 ]
 
+export const PICKER_CHOICES = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'emoji', label: 'Emoji' },
+  { value: 'gifs', label: 'GIFs' },
+  { value: 'hidden', label: 'Hidden' },
+] as const
+type PickerChoice = (typeof PICKER_CHOICES)[number]['value']
+export type PickerTab = Extract<PickerChoice, 'emoji' | 'gifs'>
+
+// A draft in progress usually needs an inline emoji. The choice is made once per opening.
+export const pickerTab = (choice: PickerChoice, gifs: boolean, writing: boolean): PickerTab | null => {
+  if (choice === 'hidden') return null
+  if (!gifs || choice === 'emoji' || (choice === 'auto' && writing)) return 'emoji'
+  return 'gifs'
+}
+
 export interface Display {
   zoom: number
   // Message text in px at 100% zoom.
@@ -56,8 +72,7 @@ export interface Display {
   compact: boolean
   compactAvatars: boolean
   underline: boolean
-  gifButton: boolean
-  emojiButton: boolean
+  picker: PickerChoice
   sendButton: boolean
   showOwnCamera: boolean
   mirrorOwnCamera: boolean
@@ -83,8 +98,7 @@ export const DISPLAY_DEFAULT: Display = {
   compact: false,
   compactAvatars: false,
   underline: true,
-  gifButton: false,
-  emojiButton: true,
+  picker: 'auto',
   sendButton: true,
   showOwnCamera: true,
   mirrorOwnCamera: true,
@@ -127,8 +141,11 @@ export const parseDisplay = (raw: string | null): Display => {
     compact: flag(data.compact, DISPLAY_DEFAULT.compact),
     compactAvatars: flag(data.compactAvatars, DISPLAY_DEFAULT.compactAvatars),
     underline: flag(data.underline, DISPLAY_DEFAULT.underline),
-    gifButton: flag(data.gifButton, DISPLAY_DEFAULT.gifButton),
-    emojiButton: flag(data.emojiButton, DISPLAY_DEFAULT.emojiButton),
+    // The old default and two-button layouts become automatic. Keep a hidden button or
+    // an explicit GIF shortcut on devices where the emoji button was switched off.
+    picker:
+      PICKER_CHOICES.find(choice => choice.value === data.picker)?.value ??
+      (data.emojiButton === false ? (data.gifButton === true ? 'gifs' : 'hidden') : 'auto'),
     sendButton: flag(data.sendButton, DISPLAY_DEFAULT.sendButton),
     showOwnCamera: flag(data.showOwnCamera, DISPLAY_DEFAULT.showOwnCamera),
     mirrorOwnCamera: flag(data.mirrorOwnCamera, DISPLAY_DEFAULT.mirrorOwnCamera),

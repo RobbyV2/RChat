@@ -5,6 +5,7 @@ import {
   GAPS,
   GAP_PX,
   GIF_MODE_CHOICES,
+  PICKER_CHOICES,
   SATURATION,
   TEXT,
   ZOOM,
@@ -276,19 +277,20 @@ export function DisplaySection() {
               label: 'Message box buttons',
               body: (
                 <>
-                  <SwitchRow
-                    label="Show GIF button"
-                    checked={d.gifButton}
-                    onClick={() => change({ gifButton: !d.gifButton })}
-                  />
-                  <SwitchRow
-                    label="Show emoji button"
-                    checked={d.emojiButton}
-                    onClick={() => change({ emojiButton: !d.emojiButton })}
-                  />
+                  <SettingNotes>
+                    <Choice
+                      label="Emoji and GIF button"
+                      value={d.picker}
+                      options={PICKER_CHOICES}
+                      onChange={picker => change({ picker })}
+                    />
+                    <p className="text-sm text-on-surface-variant">
+                      Auto opens GIFs in an empty message and emoji while you write.
+                    </p>
+                  </SettingNotes>
                   <SwitchRow
                     label="Show Send button"
-                    hint="Press Enter to send when the button is hidden."
+                    hint="Press Enter to send. Use the calendar beside Send to schedule a message where available."
                     checked={d.sendButton}
                     onClick={() => change({ sendButton: !d.sendButton })}
                   />

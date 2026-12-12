@@ -4,7 +4,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { ComposerField, fits } from '../../components/composer_field'
 import { AccountProvider } from '../client/react'
 import { P2pProvider } from '../client/p2p_react'
-import { attachDraftText, canAttachText, composer, type ComposerList } from '../place/composer'
+import {
+  attachDraftGif,
+  attachDraftText,
+  hasAttachmentSlot,
+  composer,
+  type ComposerList,
+} from '../place/composer'
 import { featureAt, isUnsupported } from '../place/feature'
 import { PlaceProvider } from '../place/react'
 import type { RChatState } from '../store_types'
@@ -14,6 +20,8 @@ import { NO_THREADS_TEXT } from '../channel_perms'
 import { ChannelPermBit } from '../types'
 import { ReplyBar } from '../../components/replies'
 import { useFileDrop } from '../../components/file_drop'
+import { openGifLibrary } from '../gif_library'
+import { memoryRecords } from '../platform/memory_records'
 import { ComposerGate } from '../../components/composer_gate'
 import { Composer } from '../../components/composer'
 import { ComposerStatus } from '../../components/typing_indicator'
@@ -357,6 +365,7 @@ placeContract(composer, (kind, world) => {
     )
     expect(html).toContain('see you at noon')
     expect(html).toContain('aria-label="Emoji"')
+    expect(html.match(/data-expression-picker=/g)).toHaveLength(1)
     expect(html).toContain('aria-label="Send"')
   })
 
@@ -497,7 +506,7 @@ placeContract(composer, (kind, world) => {
     const files = main.files.get()
     expect(main.files.get()).toBe(files)
     expect(files.add).toBe(hosted ? 'one' : 'many')
-    expect(canAttachText(files)).toBe(!hosted)
+    expect(hasAttachmentSlot(files)).toBe(!hosted)
     if (hosted) {
       expect(attachDraftText(main, 'the complete paste')).toBeNull()
       expect(main.files.get().held[0].file).toBe(file)
@@ -543,7 +552,7 @@ placeContract(composer, (kind, world) => {
       settings: { ...settings, asset_uploads: false, p2p_attachments: false },
     })
     expect(main.files.get().add).toBeNull()
-    expect(canAttachText(main.files.get())).toBe(false)
+    expect(hasAttachmentSlot(main.files.get())).toBe(false)
     expect(attachDraftText(main, 'the complete paste')).toBeNull()
     expect(main.files.get().held[0].file).toBe(file)
     expect(main.paste([file])).toBe(false)
@@ -586,6 +595,109 @@ placeContract(composer, (kind, world) => {
       </AccountProvider>
     )
   }
+
+  test('a private GIF adds one ordinary file without a provider or an implicit send', async () => {
+    const main = gated(() => {})
+    const { account, app } = world().ann
+    const key = mainKey()
+    const settings = { ...account.store.getState().settings, gifs: false, asset_uploads: true }
+    account.store.setState({ settings })
+    const mine = main.files.get().library
+    if (!mine) throw new Error('Missing GIF library')
+    expect(main.embeds.get().gifs).toBe(false)
+    // Keep the real profile-bound handle of the composer with isolated storage for the test.
+    Object.assign(mine, openGifLibrary(account, app, memoryRecords()))
+    const gif = new Uint8Array([
+      ...new TextEncoder().encode('GIF89a'),
+      1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255,
+      0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3b,
+    ])
+    await mine.add(new File([gif], 'private-filename.gif'))
+    const [picked] = (await mine.list()).items
+    const received: string[] = []
+    if (app) {
+      Object.assign(app.p2pFiles, {
+        add: (at: string, [file]: File[]) => {
+          received.push(at)
+          app.useP2p.setState({
+            attaching: {
+              [at]: [{
+                id: 1,
+                file,
+                sent: null,
+                spoiler: false,
+                progress: 0,
+                hashed: null,
+                preview: null,
+                error: null,
+              }],
+            },
+          })
+        },
+      })
+    } else {
+      account.store.setState({
+        uploadFile: (at: string, file: File) => {
+          received.push(at)
+          account.store.setState({
+            pending: { [at]: { file, spoiler: false, mode: 'server', scope: at } },
+          })
+        },
+      } as never)
+    }
+    expect(await attachDraftGif(main, threadKey(), mine, picked.id, () => true)).toBe(false)
+    expect(received).toEqual([])
+    expect(await attachDraftGif(main, key, mine, picked.id, () => true)).toBe(true)
+    expect(received).toEqual([key])
+    expect(main.getText()).toBe('see you at noon')
+    expect(main.files.get().library).toBe(mine)
+    const [row] = main.files.get().held
+    expect(row.file.name).toBe('animation.gif')
+    expect(new Uint8Array(await row.file.arrayBuffer())).toEqual(gif)
+    expect((await mine.list()).items[0].used).not.toBeNull()
+    if (hosted) {
+      expect(await attachDraftGif(main, key, mine, picked.id, () => true)).toBe(false)
+      expect(received).toEqual([key])
+      expect(main.files.get().held[0].file).toBe(row.file)
+    }
+    account.store.setState({ settings: { ...settings, gifs: true } })
+    expect(main.embeds.get().gifs).toBe(true)
+    account.store.setState({ settings: { ...settings, asset_uploads: false, p2p_attachments: false } })
+    expect(main.files.get().library).toBeNull()
+    expect(await attachDraftGif(main, key, mine, picked.id, () => true)).toBe(false)
+    expect(received).toEqual([key])
+  })
+
+  test('closing, changing the draft, losing access or rejecting an attachment leaves no recent', async () => {
+    const main = gated(() => {})
+    const { account, app } = world().ann
+    account.store.setState(s => ({ settings: { ...s.settings, asset_uploads: true } }))
+    const mine = main.files.get().library
+    if (!mine) throw new Error('Missing GIF library')
+    let used = 0
+    let attachments = 0
+    const file = new File(['gif'], 'animation.gif', { type: 'image/gif' })
+    Object.assign(mine, {
+      attachment: async () => file,
+      used: async () => { used++ },
+    })
+    const compose = { ...main, attach: () => { attachments++ } }
+    let live = true
+    const pick = () => attachDraftGif(compose, mainKey(), mine, 'id', () => live)
+    const closing = pick()
+    live = false
+    expect(await closing).toBe(false)
+    expect(attachments).toBe(0)
+    live = true
+    expect(await pick()).toBe(false)
+    expect(attachments).toBe(1)
+    const losing = pick()
+    if (app) app.useP2p.setState({ elsewhere: true })
+    else account.store.setState({ guest: true } as never)
+    expect(await losing).toBe(false)
+    expect(attachments).toBe(1)
+    expect(used).toBe(0)
+  })
 
   test('files dropped on a conversation go to its draft, and nowhere while its composer is shut', () => {
     gated(() => {})

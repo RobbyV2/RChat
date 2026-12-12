@@ -5,6 +5,9 @@ import { activeForward } from '../forward'
 import type { RChatState } from '../store_types'
 import { draftSwitches, hostedSwitches, roomSwitches, offHere } from './features'
 import type { AccountSession } from '../client/session'
+import { openGifLibrary, type GifLibrary } from '../gif_library'
+import type { P2pApp } from '../p2p/app/runtime'
+import { time } from '../platform/time'
 import { limitsOf } from '../instance_limits'
 import { chatKey, chatScope, threadKey, threadScope } from '../p2p/app/store'
 import { LIMITS as P2P_LIMITS } from '../p2p/content'
@@ -270,7 +273,7 @@ export interface EmbedsState {
   held: readonly RichEmbed[]
   // Whether embeds can be added here.
   can: boolean
-  // Whether a GIF can be picked here.
+  // Whether a link from the site's GIF provider can be picked here.
   gifs: boolean
 }
 
@@ -319,18 +322,64 @@ export interface FilesState {
   stuck: boolean
   // Every file goes peer-to-peer.
   peer: boolean
+  // Only the local library of this composer owner, where it may supply files.
+  library: GifLibrary | null
 }
 
-// A text conversion must have its own slot. Picking another file can replace a hosted
-// attachment, but a long paste should never discard the one already in the draft.
-export const canAttachText = ({ add, held, stuck }: FilesState) =>
+// The handle is stable across file progress, including while the picker is open. Making
+// one does not open storage or read any of the pictures.
+const gifLibraryOf = (account: AccountSession, app: P2pApp | null) =>
+  built(
+    () => {
+      const { me, guest } = account.store.getState()
+      return [
+        account.lifetime.sessionMark(),
+        account.conn.origin,
+        me?.username,
+        guest,
+        app?.isCurrent(),
+        app?.useP2p.getState().me,
+      ] as const
+    },
+    () => openGifLibrary(account, app)
+  )
+
+// Neither a long paste nor a library pick should replace a file already in the draft.
+export const hasAttachmentSlot = ({ add, held, stuck }: FilesState) =>
   !stuck && add !== null && held.length < (add === 'one' ? 1 : P2P_LIMITS.att)
 
-export function attachDraftText(compose: Compose, text: string): File | null {
-  if (!canAttachText(compose.files.get())) return null
-  const file = new File([text], 'message.txt', { type: 'text/plain' })
+const addToDraft = (compose: Compose, make: () => File) => {
+  if (!hasAttachmentSlot(compose.files.get())) return null
+  const file = make()
   compose.attach([file])
   return compose.files.get().held.some(held => held.file === file) ? file : null
+}
+
+export function attachDraftText(compose: Compose, text: string): File | null {
+  return addToDraft(compose, () => new File([text], 'message.txt', { type: 'text/plain' }))
+}
+
+// Re-read both the destination and access after the file is read and authenticated.
+// No name, address or other library metadata crosses the attachment boundary.
+export async function attachDraftGif(
+  compose: Compose,
+  key: string,
+  library: GifLibrary,
+  id: string,
+  live: () => boolean
+): Promise<boolean> {
+  const available = () => {
+    if (!live() || compose.state.get().key !== key) return false
+    if (!gateOpen(compose.gate.get(), time().now())) return false
+    const files = compose.files.get()
+    return files.library === library && hasAttachmentSlot(files)
+  }
+  if (!available()) return false
+  const file = await library.attachment(id)
+  if (!available() || !addToDraft(compose, () => file)) return false
+  // Losing a recent entry cannot undo an accepted attachment.
+  void library.used(id).catch(() => {})
+  return true
 }
 
 const NO_FILES: DraftFile[] = []
@@ -370,6 +419,9 @@ export interface GateState {
 }
 
 const OPEN: GateState = { first: null, until: null, then: null }
+
+export const gateOpen = ({ first, then, until }: GateState, now: number) =>
+  !first && !then && (until === null || until <= now)
 
 // A hosted draft's answer as its bar shows it: nothing to choose on your own message.
 const hostedReplying = (
@@ -472,6 +524,7 @@ const never = () => false
 const hosted = (account: AccountSession): Composer => {
   const drafts = draftPreviews()
   const held = heldEmbeds()
+  const library = gifLibraryOf(account, null)
   return perList(list => {
     const { store } = account
     const keyOf = (initial: boolean) => {
@@ -716,26 +769,27 @@ const hosted = (account: AccountSession): Composer => {
           const key = keyOf(initial)
           const v = s.view
           const server = v?.kind === 'channel' ? v.server : null
-          const channel =
-            list === 'thread'
-              ? s.panel?.kind === 'thread'
-                ? s.panel.root.channel_id
-                : null
-              : v?.kind === 'channel'
-                ? v.channelId
-                : null
+          const channel = channelOf(s)
+          const switches = hostedSwitches(s, server, channel)
+          const textOnly = textOnlyDestination(s, key)
+          const canAdd =
+            !textOnly &&
+            (s.settings.asset_uploads || s.settings.p2p_attachments) &&
+            (server === null || channelCan(s, server, channel).attach) &&
+            switches.part('attachments') !== null
           return [
             key === null ? undefined : s.pending[key],
-            textOnlyDestination(s, key),
+            textOnly,
             s.settings.asset_uploads,
             s.settings.p2p_attachments,
             limitsOf(s.instance).upload_bytes,
-            server === null || channelCan(s, server, channel).attach,
-            hostedSwitches(s, server, channel).part('attachments') !== null,
+            canAdd,
+            canAdd && switches.localGifs ? library() : null,
           ] as const
         },
-        ([pending, textOnly, uploads, p2p, max, may, files]): FilesState => ({
-          add: !textOnly && (uploads || p2p) && may && files ? 'one' : null,
+        ([pending, textOnly, uploads, p2p, max, canAdd, library]): FilesState => ({
+          add: canAdd ? 'one' : null,
+          library,
           held:
             pending && !textOnly
               ? [
@@ -770,7 +824,7 @@ const hosted = (account: AccountSession): Composer => {
             !textOnlyDestination(s, key) &&
               (server === null || channelCan(s, server, channelOf(s)).embed),
             switches.part('custom_embeds') !== null,
-            switches.part('gifs') !== null,
+            s.settings.gifs && switches.part('gifs') !== null,
           ] as const
         },
         ([list, allowed, custom, gifs]): EmbedsState => ({
@@ -1174,6 +1228,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
   perList(list => {
     const { app, room } = place
     const { useP2p, p2pDm } = app
+    const library = gifLibraryOf(place.account, app)
     let held = peerHeld.get(app)
     if (!held) {
       held = heldEmbeds()
@@ -1437,9 +1492,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
     const mayPoll = (initial: boolean, ch: string | null) => {
       const s = initial ? useP2p.getInitialState() : useP2p.getState()
       const site = initial ? place.account.store.getInitialState() : place.account.store.getState()
-      const g = (initial ? initialGate : getGate)()
-      if (g.first || g.then || (g.until !== null && g.until > place.account.time.now()))
-        return false
+      if (!gateOpen((initial ? initialGate : getGate)(), place.account.time.now())) return false
       const view = place.kind === 'p2pRoom' ? s.servers[room] : null
       if (place.kind === 'p2pRoom') {
         const channel = view?.channels.find(c => c.id === ch)
@@ -1468,16 +1521,24 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           const ch = (list === 'thread' ? s.thread?.ch : s.chat?.ch) ?? null
           const v = place.kind === 'p2pRoom' ? s.servers[room] : undefined
           const mask = v && ch !== null ? p2pMask(v, ch) : null
+          const switches = roomSwitches(place.kind === 'p2pRoom' ? v : null, site, ch)
+          const noFiles =
+            (v && ch !== null && v.channels.find(c => c.id === ch)?.text_only === true) ||
+            !(mask === null || canOf(mask).attach)
+          const canAdd =
+            !noFiles &&
+            (site.asset_uploads || site.p2p_attachments) &&
+            switches.part('attachments') !== null
           return [
             key === null ? undefined : s.attaching[key],
-            (v && ch !== null && v.channels.find(c => c.id === ch)?.text_only === true) ||
-              !(mask === null || canOf(mask).attach),
-            !site.asset_uploads && !site.p2p_attachments,
-            place.kind === 'p2pRoom' && roomSwitches(v, site, ch).part('attachments') === null,
+            noFiles,
+            canAdd,
+            canAdd && switches.localGifs ? library() : null,
           ] as const
         },
-        ([attaching, noFiles, siteTextOnly, filesOff]): FilesState => ({
-          add: noFiles || siteTextOnly || filesOff ? null : 'many',
+        ([attaching, noFiles, canAdd, library]): FilesState => ({
+          add: canAdd ? 'many' : null,
+          library,
           held: attaching?.length
             ? attaching.map(p => ({
                 id: String(p.id),
@@ -1505,17 +1566,15 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           const ch = (list === 'thread' ? s.thread?.ch : s.chat?.ch) ?? null
           const v = place.kind === 'p2pRoom' ? s.servers[room] : undefined
           const mask = v && ch !== null ? p2pMask(v, ch) : null
-          const switches = roomSwitches(
-            place.kind === 'p2pRoom' ? v : null,
-            place.account.store.getState().settings,
-            ch
-          )
+          const { store } = place.account
+          const site = (initial ? store.getInitialState() : store.getState()).settings
+          const switches = roomSwitches(place.kind === 'p2pRoom' ? v : null, site, ch)
           return [
             cardsHeld.get(key),
             !(v && ch !== null && v.channels.find(c => c.id === ch)?.text_only === true) &&
               (mask === null || canOf(mask).embed),
             switches.part('custom_embeds') !== null,
-            switches.part('gifs') !== null,
+            site.gifs && switches.part('gifs') !== null,
           ] as const
         },
         ([cards, allowed, custom, gifs]): EmbedsState => ({
@@ -1710,7 +1769,10 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       embeds: {
         get: getEmbeds,
         initial: embeds(true),
-        subscribe: both(changed => useP2p.subscribe(changed), cardsHeld.subscribe),
+        subscribe: both(
+          both(useP2p.subscribe, place.account.store.subscribe),
+          cardsHeld.subscribe
+        ),
       },
       setEmbeds: cards => {
         const { key } = get()

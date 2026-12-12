@@ -25,6 +25,7 @@ describe('feature switches', () => {
     try {
       pending = at(levels)
       expect(pending.part('attachments')).toBeNull()
+      expect(pending.localGifs).toBe(false)
       expect(at(levels)).toBe(pending)
     } finally {
       await loadPerms()
@@ -38,6 +39,19 @@ describe('feature switches', () => {
     expect(at({}).on('attachments') instanceof On).toBe(true)
     expect(() => new On(Symbol('mine') as never, 'attachments')).toThrow()
     expect(at({ attachments: false }).part('attachments')).toBeNull()
+  })
+
+  test('a local GIF picker needs file access and follows explicit place restrictions', () => {
+    const site = { gifs: false }
+    for (const server of [null, {}]) {
+      expect(at(server, site).part('gifs')).toBeNull()
+      expect(at(server, site).localGifs).toBe(true)
+    }
+    expect(at({ attachments: false }, { gifs: true }).localGifs).toBe(false)
+    expect(at({ gifs: false }, site).localGifs).toBe(false)
+    const levels = { site, server: {}, channel: {}, textOnly: false }
+    expect(Switches.of({ ...levels, channel: { gifs: false } }).localGifs).toBe(false)
+    expect(Switches.of({ ...levels, textOnly: true }).localGifs).toBe(false)
   })
 
   test('an off feature says where, and refuses as the server does', () => {
