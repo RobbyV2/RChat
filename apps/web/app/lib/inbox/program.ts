@@ -29,6 +29,7 @@ export const FIELDS = {
   source: 'Source',
   place: 'Conversation type',
   sender: 'Sender name',
+  peer: 'Specific P2P sender',
   username: 'Hosted username',
   server: 'Server name',
   channel: 'Channel name',
@@ -180,6 +181,8 @@ export function parseRule(script: string): ParsedRule {
       if (!field || !Object.hasOwn(FIELDS, field)) return fail(n, 'Choose a condition or write then.')
       const f = field as Field
       const choices = choicesOf(f)
+      if (f === 'peer' && values.some(v => !/^[a-f0-9]{64}$/.test(v)))
+        return fail(n, 'Choose a P2P sender in the list editor.')
       if (values.some(sensitive)) return fail(n, 'Use a plain phrase or domain without credentials or an address.')
       if (!values.length || values.length > LIMITS.values || values.some(v => !plain(v, LIMITS.value)))
         return fail(n, 'Enter 1 to 12 values of up to 100 characters each.')

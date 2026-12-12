@@ -1,3 +1,7 @@
+import { toHex } from '../bytes'
+import { loaded } from '../crypto/load'
+import { sha256 } from '../crypto/hash'
+import { utf8 } from './canonical'
 import { peerOrigin } from '../inbox/origin'
 import { p2pName } from '../names'
 import { create } from 'zustand'
@@ -252,6 +256,11 @@ export const startP2pPings = (account: AccountSession, app: P2pApp, delay?: numb
   }
 }
 
+// Saved sender conditions never contain public keys. Including our own key also keeps a
+// replacement identity in the same local slot from inheriting another identity's matches.
+export const peerSender = (adapter: string, own: string, actor: string) =>
+  toHex(sha256(utf8(JSON.stringify(['inbox.sender.v1', adapter, own, actor]))))
+
 const actorName = (st: P2pState, p: PingRec, app: P2pApp) => {
   if (p.ch !== null) return app.memberName(p.room, p.actor)
   const c = st.contacts.find(x => x.ik === p.actor)
@@ -304,11 +313,18 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
         return { entries: [], next: null }
       const current = worldOf(latest, snap.readSeq)
       const allowed = listedIn(view, current, account.store.getState().notifyPrefs)
+      const senders = new Map<string, string>()
       const entries = page.flatMap((p, i) => {
         const t = texts[i]
         if (!t || !allowed(p)) return []
         const entry = pingEntry(p, current, actorName(latest, p, app), t, id)
-        return preview(entry) ? [entry] : []
+        if (!preview(entry)) return []
+        if (latest.me && loaded()) {
+          const token = senders.get(p.actor) ?? peerSender(id, latest.me, p.actor)
+          senders.set(p.actor, token)
+          entry.peerSender = token
+        }
+        return [entry]
       })
       return { entries, next }
     },
@@ -384,7 +400,9 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
       }
     }),
     subscribeRows: onChange => useP2p.subscribe((st, prev) => {
-      if (pingInputsChanged(st, prev)) onChange()
+      if (pingInputsChanged(st, prev) || st.name !== prev.name ||
+          (st.contacts !== prev.contacts && st.contacts.some((c, i) =>
+            !prev.contacts[i] || displayName(c) !== displayName(prev.contacts[i])))) onChange()
     }),
     subscribe: onChange => {
       const offP2p = useP2p.subscribe((st, prev) => {

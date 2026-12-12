@@ -764,6 +764,16 @@ export const embedActions: Action[] = [
     run: ({ target }) => { if (target.kind === 'inbox') target.organize?.quarantine() },
   },
   {
+    id: 'inbox_sender',
+    title: 'Filter by sender',
+    icon: AtSign,
+    scope: 'message',
+    targets: ['inbox'],
+    order: 155,
+    available: ({ target }) => target.kind === 'inbox' && !!target.organize?.from,
+    run: ({ target }) => { if (target.kind === 'inbox') target.organize?.from?.() },
+  },
+  {
     id: 'inbox_rule',
     title: 'Create rule for sender',
     icon: ListFilter,

@@ -7,12 +7,12 @@ import { openActionMenu } from '../../lib/actions/menu'
 import { inboxAction, inboxPreview, type InboxAdapter, type InboxEntry } from '../../lib/inbox'
 import type { InboxLoads } from '../../lib/inbox_list'
 import { INSTANCE_INBOX } from '../../lib/inbox_source'
-import { foldersOf, type Letter } from '../../lib/inbox/mailbox'
+import { foldersOf, isPeer, type Letter } from '../../lib/inbox/mailbox'
 import { folderName } from '../../lib/inbox/prefs'
 import { useStable } from '../../lib/stable_key'
 import { Covered } from '../covered'
 import { Masked } from '../ui'
-import { personName } from '../../lib/names'
+import { p2pName, personName } from '../../lib/names'
 import { useLive } from '../../lib/place/react'
 import { useStore } from '../../lib/store'
 import { isAutomationAuthor, isKeyedAuthor, isWebhookAuthor } from '../../lib/webhooks'
@@ -20,16 +20,16 @@ import { longPress } from '../context_menu'
 import { IconButton, ListRow } from '../controls'
 import { Inset, Row, Stack } from '../layout'
 import { Name } from '../name'
-import { KeyAvatar } from '../p2p/key_avatar'
 import { PreviewFilename, PreviewRow, RevealChannelPreview } from '../preview_reveal'
 import { SpoilerLine } from '../replies'
-import { useShown } from '../shown_user'
+import { useShownOrNull } from '../shown_user'
+import { asAccount } from '../../lib/people'
 import { MessageTime } from '../timestamp'
 import { UserAvatar } from '../user_avatar'
 import { AutomationBadge, WebhookBadge } from '../webhooks'
 import { MovePicker } from './filters'
 import { Rules } from './rules'
-import { Identity, LocalText, Place } from './shared'
+import { Identity, LocalText, PeerMark, Place } from './shared'
 
 // The words after the actor's name; a role name is blurred in streamer mode like other names.
 export function InboxAction({ entry }: { entry: Pick<InboxEntry, 'kind' | 'emoji' | 'role'> }) {
@@ -68,23 +68,25 @@ function EntryLooks({ entries }: { entries: readonly InboxEntry[] }) {
   return null
 }
 
-
-
 interface RowActions {
   onOpen(entry: InboxEntry): void
   onRead(entry: InboxEntry): void
+  from?(entry: InboxEntry): void
   edit?(letter: Letter, mode: 'move' | 'rule'): void
 }
 
-function EntryRow({ letter, adapter, onOpen, onRead, edit }: RowActions & {
+function EntryRow({ letter, adapter, onOpen, onRead, edit, from }: RowActions & {
   letter: Letter
   adapter: InboxAdapter
 }) {
   const acct = useAccount()
   const streamer = useStore(s => s.streamer)
   const { entry, star, folder, reason } = letter
-  const actor = useShown(entry.actor, entryServer(entry))
-  if (adapter.canPreview?.(entry) === false) {
+  const visible = adapter.canPreview?.(entry) !== false
+  const name = adapter.actorName?.(entry) ?? (isPeer(entry) ? p2pName(entry.actor.display_name) : null)
+  const shown = useShownOrNull(visible && !name ? entry.actor : null, entryServer(entry))
+  if (adapter.canList?.(entry) === false) return null
+  if (!visible) {
     const target = adapter.previewTarget?.(entry)
     if (!target) return null
     return (
@@ -106,11 +108,13 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit }: RowActions & {
     archive: () => { acct.mailbox.mark(entry, { folder: archived ? 'inbox' : 'archive' }) },
     quarantine: () => { acct.mailbox.mark(entry, { folder: spam ? 'inbox' : 'spam' }) },
     file: () => edit(letter, 'move'),
-    rule: isKeyedAuthor(entry.actor.username) ? undefined : () => edit(letter, 'rule'),
+    from: from ? () => from(entry) : undefined,
+    rule: isKeyedAuthor(entry.actor.username) || (name && !entry.peerSender)
+      ? undefined : () => edit(letter, 'rule'),
   }
   const show = (x: number, y: number) =>
     openActionMenu(x, y, { kind: 'inbox', entry, open, read: () => onRead(entry), organize }, {}, acct)
-  const name = adapter.actorName?.(entry)
+  const actor = shown ?? asAccount(entry.actor, 'notice')
   return (
     <Row as="li" gap="none" align="start" place="min-w-0">
       <PreviewRow
@@ -128,7 +132,7 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit }: RowActions & {
       >
         <Inset row pad="md" gap="sm" align="start">
           <span aria-hidden className="shrink-0">
-            {name ? <KeyAvatar person={entry.actor} size={32} covered /> : <UserAvatar person={actor} size={32} covered />}
+            {name ? <PeerMark actor={entry.actor} size={32} /> : <UserAvatar person={actor} size={32} covered />}
           </span>
           <Stack as="span" gap="2xs" place="min-w-0 flex-1">
             <Row as="span" gap="xs" align="baseline" justify="between">
@@ -175,11 +179,12 @@ function EntryRow({ letter, adapter, onOpen, onRead, edit }: RowActions & {
   )
 }
 
-export function InboxRows({ inbox, letters, shown, onOpen, label, empty }: {
+export function InboxRows({ inbox, letters, shown, onOpen, label, empty, from }: {
   inbox: InboxLoads
   letters: Letter[]
   shown: Letter[]
   onOpen(entry: InboxEntry): void
+  from?(entry: InboxEntry): void
   label: string
   empty: ReactNode
 }) {
@@ -199,7 +204,7 @@ export function InboxRows({ inbox, letters, shown, onOpen, label, empty }: {
             const adapter = inbox.adapterOf(letter.entry.adapter)
             return adapter && (
               <EntryRow key={letter.entry.key} letter={letter} adapter={adapter}
-                onRead={inbox.read} onOpen={onOpen}
+                onRead={inbox.read} onOpen={onOpen} from={from}
                 edit={editable ? (l, mode) => setEditing({ key: l.entry.key, mode }) : undefined} />
             )
           })}

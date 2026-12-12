@@ -129,6 +129,7 @@ export type Target =
         file(): void
         archive(): void
         quarantine(): void
+        from?(): void
         rule?(): void
       }
     }

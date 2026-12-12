@@ -1,6 +1,8 @@
 'use client'
 
 import { useId, useState, type ReactNode } from 'react'
+import type { InboxEntry } from '../../lib/inbox'
+import type { Letter } from '../../lib/inbox/mailbox'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, X } from 'lucide-react'
 import {
   ACTIONS, FIELDS, LIMITS, choicesOf, exampleRule, isJob, parseRule, withValue,
@@ -9,7 +11,7 @@ import {
 import { Button, CheckRow, Chip, IconButton, ListRow } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { Chips, fieldCls } from '../ui'
-import { Hint } from './shared'
+import { Hint, SenderOption } from './shared'
 
 const replace = <T,>(list: T[], i: number, value: T) => list.map((v, at) => i === at ? value : v)
 const without = <T,>(list: T[], i: number) => list.filter((_, at) => at !== i)
@@ -56,11 +58,40 @@ const help: Partial<Record<Field, string>> = {
   channel: 'Use the channel name without #.',
 }
 
-function Values({ condition, change }: {
+function PeerValues({ letters, values, change }: {
+  letters: Letter[]
+  values: string[]
+  change(values: string[]): void
+}) {
+  const options = new Map<string, InboxEntry>()
+  for (const l of letters)
+    if (l.facts && l.entry.peerSender) options.set(l.entry.peerSender, l.entry)
+  const selected = values.filter(Boolean)
+  const ids = new Set([...selected, ...options.keys()])
+  return (
+    <Stack gap="xs">
+      <Hint>Select senders from loaded notifications. Each choice applies to the P2P identity that received it, even if a name changes.</Hint>
+      {[...ids].map(id => {
+        const entry = options.get(id)
+        const on = selected.includes(id)
+        return (
+          <CheckRow key={id} label={entry ? <SenderOption entry={entry} /> : 'Saved sender outside this list'}
+            checked={on} disabled={!on && selected.length >= LIMITS.values}
+            onChange={checked => change(checked ? [...selected, id] : selected.filter(v => v !== id))} />
+        )
+      })}
+      {!ids.size && <Hint>No P2P senders are loaded on this tab.</Hint>}
+    </Stack>
+  )
+}
+
+function Values({ condition, change, letters }: {
+  letters: Letter[]
   condition: Condition
   change(values: string[]): void
 }) {
   const { field, values } = condition
+  if (field === 'peer') return <PeerValues letters={letters} values={values} change={change} />
   const choices = choicesOf(field)
   if (choices) return (
     <Row gap="xs" wrap role="group" aria-label={FIELDS[field]}>
@@ -143,7 +174,8 @@ function Part({ children, remove, controls }: {
   )
 }
 
-export function ListEditor({ program, change }: {
+export function ListEditor({ program, change, letters = [] }: {
+  letters?: Letter[]
   program: Program
   change(program: Program): void
 }) {
@@ -165,7 +197,7 @@ export function ListEditor({ program, change }: {
                 if (field !== c.field) update({ ...c, field, values: [choicesOf(field)?.[0] ?? ''] })
               }} />
             }>
-            <Values condition={c} change={values => update({ ...c, values })} />
+            <Values condition={c} letters={letters} change={values => update({ ...c, values })} />
             <CheckRow label="Exclude matches" checked={c.not} onChange={not => update({ ...c, not })} />
           </Part>
         )
@@ -222,6 +254,7 @@ export function CodeEditor({ code, change }: { code: string; change(code: string
           {(Object.keys(FIELDS) as Field[]).map(field => (
             <Hint key={field}><code>{field}</code> · {choicesOf(field)?.join(', ') ?? FIELDS[field]}</Hint>
           ))}
+          <Hint>Use Lists to choose specific P2P senders. In code, <code>peer</code> uses an opaque local identifier for each choice.</Hint>
           <Hint>Write then followed by one action per line. Actions run from top to bottom.</Hint>
           {(Object.keys(ACTIONS) as ActionName[]).map(kind => (
             <Hint key={kind}>

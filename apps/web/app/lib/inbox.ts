@@ -24,6 +24,8 @@ export interface InboxEntry {
   // Stable within this adapter, including the thread. Never used as a display name.
   conversation?: string
   message?: string
+  // A local opaque reference to a sender on one specific peer identity.
+  peerSender?: string
   automated?: boolean
   inThread?: boolean
   id: number

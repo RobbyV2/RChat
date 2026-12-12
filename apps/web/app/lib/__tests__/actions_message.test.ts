@@ -1274,15 +1274,16 @@ test('inbox filing actions share the keyboard and long-press target', async () =
       starred: true, archived: true, spam: false,
       star: () => void done.push('star'), archive: () => void done.push('archive'),
       file: () => void done.push('file'), quarantine: () => void done.push('spam'),
-      rule: () => void done.push('rule'),
+      from: () => void done.push('from'), rule: () => void done.push('rule'),
     },
   }
   expect(labels(target)).toEqual([
-    'Jump to message', 'Remove star', 'Return to inbox', 'Move to folder', 'Move to spam', 'Create rule for sender',
+    'Jump to message', 'Remove star', 'Return to inbox', 'Move to folder', 'Move to spam',
+    'Filter by sender', 'Create rule for sender',
   ])
   for (const i of items(target)) i.action?.()
   await drain()
-  expect(done).toEqual(['star', 'archive', 'file', 'spam', 'rule'])
+  expect(done).toEqual(['star', 'archive', 'file', 'spam', 'from', 'rule'])
 })
 
 test('icons of the message rows', () => {

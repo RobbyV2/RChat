@@ -3,15 +3,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { AccountProvider } from '../client/react'
 import { InboxPanel } from '../../components/inbox'
 import { CodeEditor, ListEditor, move } from '../../components/inbox/editor'
-import { FilterPicker, FolderPicker } from '../../components/inbox/filters'
+import { FilterPicker, FilterSummary, FolderPicker } from '../../components/inbox/filters'
 import { InboxRows } from '../../components/inbox/rows'
-import { Rules } from '../../components/inbox/rules'
+import { freshRule, Rules } from '../../components/inbox/rules'
 import { ReviewQueue } from '../../components/inbox/queue'
 import { DEFAULT_VIEW, type InboxAdapter, type InboxEntry } from '../inbox'
 import { inboxLoads } from '../inbox_list'
-import { classify, clearFilter } from '../inbox/mailbox'
+import { classify, clearFilter, select, senderKey } from '../inbox/mailbox'
 import { defaults } from '../inbox/prefs'
-import { exampleRule, newRule } from '../inbox/program'
+import { exampleRule, newRule, parseRule } from '../inbox/program'
 import { p2pName } from '../names'
 import { user } from './fixtures'
 import { testAccount } from './test_account'
@@ -34,6 +34,7 @@ describe('Inbox controls', () => {
     expect(html).toContain('aria-label="Action queue"')
     expect(html).toContain('aria-label="Inbox rules"')
     expect(html).not.toContain('<select')
+    Object.assign(account.store.getInitialState(), { streamer: true })
     account.store.setState({ streamer: true })
     const hidden = renderToStaticMarkup(<AccountProvider session={account}><InboxPanel /></AccountProvider>)
     expect(hidden).not.toContain('type="search"')
@@ -80,6 +81,39 @@ describe('Inbox controls', () => {
     expect(html).not.toContain(key)
     expect(draw(true)).not.toContain('https://example.com')
     expect(draw(true)).toContain('Many links')
+  })
+
+  test('picking a peer distinguishes identical names, including across identities', () => {
+    const account = testAccount('mail-peers')
+    const peer = { ...entry, peerSender: 'a'.repeat(64) }
+    const other = {
+      ...entry, key: 'other', actor: user('another-key', { display_name: 'Chris' }), peerSender: 'b'.repeat(64),
+    }
+    const elsewhere = { ...entry, key: 'home', adapter: 'p2p:home', peerSender: 'c'.repeat(64) }
+    const entries = [other, peer, elsewhere]
+    const letters = classify(entries, defaults(), () => true)
+    const filter = { ...clearFilter(), sender: senderKey(peer) }
+    const picked = select(letters, 'all', filter, 'sender')
+    expect(picked.map(l => l.entry)).toEqual([peer])
+    const rule = freshRule(picked[0])
+    expect(rule.code).not.toContain('Chris')
+    expect(rule.code).not.toContain(key)
+    const parsed = parseRule(rule.code)
+    if (!parsed.ok) throw new Error(parsed.message)
+    const html = renderToStaticMarkup(
+      <AccountProvider session={account}>
+        <ListEditor program={parsed.program} letters={letters} change={noChange} />
+        <FilterSummary filter={filter} entries={entries} />
+        <FilterPicker filter={filter} sort="recent" entries={entries} apply={noChange} close={noChange} />
+      </AccountProvider>
+    )
+    expect(html).toContain('Chris')
+    expect(html).not.toContain(key)
+    expect(html).not.toContain(peer.peerSender)
+    expect(html).not.toContain('another-key')
+    const renamed = { ...peer, actor: user(key, { display_name: 'Mina' }) }
+    const applied = classify([other, renamed, elsewhere], { ...defaults(), rules: [rule] }, () => true)
+    expect(applied.filter(l => l.star).map(l => l.entry)).toEqual([renamed])
   })
 
   test('both editors expose the same language and list order is immutable', () => {

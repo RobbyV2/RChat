@@ -3,6 +3,7 @@ import { Hub, ManualClock, waitFor } from './p2p_net'
 import { eventually, general, joinWithCode, makeMember, pump } from './p2p_server_net'
 import type { Member } from './p2p_server_net'
 import type { EventRecord } from '../p2p/db'
+import { peerSender } from '../p2p/inbox_source'
 import { countWithPings } from '../p2p/ping_records'
 import { LOCAL } from '../p2p/limits'
 import { dmRoomId } from '../p2p/dm'
@@ -38,6 +39,11 @@ describe('the P2P ping log against real conversations', () => {
     const a = await makeMember(hub, 'Alice', clock)
     const b = await makeMember(hub, 'Bob', clock)
     const room = await friends(a, b)
+    const ref = peerSender('p2p:work', b.node.ik, a.node.ik)
+    expect(ref).toMatch(/^[0-9a-f]{64}$/)
+    expect(ref).not.toBe(a.node.ik)
+    expect(peerSender('p2p:home', b.node.ik, a.node.ik)).not.toBe(ref)
+    expect(peerSender('p2p:work', a.node.ik, a.node.ik)).not.toBe(ref)
     const arrived: EventRecord[] = []
     b.dms.onArrive(x => x.ping && arrived.push(x.rec))
     for (const body of ['hey @Bob', 'and @Bob again', 'one more @Bob'])

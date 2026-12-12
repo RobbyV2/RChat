@@ -10,14 +10,14 @@ import { totalInboxCount } from '../lib/client/account_counts'
 import { useAccount, useStoreApi, useLiveSessions } from '../lib/client/react'
 import { INSTANCE_INBOX } from '../lib/inbox_source'
 import { DEFAULT_VIEW, refreshOnCount, type InboxView } from '../lib/inbox'
-import { classify, clearFilter, foldersOf, select, type Box } from '../lib/inbox/mailbox'
+import { classify, clearFilter, foldersOf, select, senderKey, type Box } from '../lib/inbox/mailbox'
 import { defaults, ORDERS } from '../lib/inbox/prefs'
 import { inboxLoads, type InboxLoads } from '../lib/inbox_list'
 import { labelWith } from '../lib/names'
 import { useLive } from '../lib/place/react'
 import { allPings } from '../lib/selectors'
 import { useStore } from '../lib/store'
-import { FilterPicker, FolderPicker, boxIcon, boxTitle, hasFilters } from './inbox/filters'
+import { FilterPicker, FilterSummary, FolderPicker, boxIcon, boxTitle, hasFilters } from './inbox/filters'
 import { QueueButton, ReviewQueue } from './inbox/queue'
 import { InboxRows } from './inbox/rows'
 import { Rules } from './inbox/rules'
@@ -145,8 +145,9 @@ function Panel({ onClose, afterJump }: PanelProps) {
   const list = useLoad(inbox.list)
   const marking = useLive(inbox.marking)
   const markFailed = useLive(inbox.markFailed)
-  const { letters, entries, prefs, canEdit, error } = useLetters(inbox)
+  const { letters, prefs, canEdit, error } = useLetters(inbox)
   const custom = useMemo(() => foldersOf(prefs), [prefs])
+  const visible = useMemo(() => letters.filter(l => l.facts).map(l => l.entry), [letters])
   const selected = box.startsWith('folder:') && !custom.some(f => f === box) ? 'inbox' : box
   const shown = useMemo(() => select(letters, selected, filter, prefs.order), [letters, selected, filter, prefs.order])
   const filtered = hasFilters(filter) || !!filter.search.trim()
@@ -230,10 +231,11 @@ function Panel({ onClose, afterJump }: PanelProps) {
               onClick={() => setTool('folders')}>
               <span className="truncate"><LocalText>{boxTitle(selected)}</LocalText></span>
             </Button>
-            <span className="text-xs text-on-surface-variant" role="status">{shown.length}</span>
+            <span className="text-xs text-on-surface-variant" role="status">{shown.length}<span className="sr-only"> notifications shown</span></span>
             <Button icon={ArrowDownWideNarrow} place="shrink-0" aria-haspopup="dialog"
               onClick={() => setTool('filter')}>{ORDERS[prefs.order]}</Button>
           </Row>
+          {hasFilters(filter) && <FilterSummary filter={filter} entries={visible} />}
           {error && <SaveError />}
         </Surface>
       )}
@@ -245,6 +247,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
             {found => (
               <>
                 <InboxRows inbox={inbox} letters={letters} shown={shown}
+                  from={entry => setFilter({ ...clearFilter(), sender: senderKey(entry) })}
                   label={unread ? 'Unread notifications' : 'All notifications'}
                   onOpen={entry => {
                     const opened = inbox.open(entry, onClose)
@@ -268,7 +271,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
       </Surface>
       {canEdit && tool === 'folders' && <FolderPicker custom={custom} letters={letters}
         selected={selected} pick={setBox} close={closeTool} />}
-      {canEdit && tool === 'filter' && <FilterPicker filter={filter} sort={prefs.order} entries={entries}
+      {canEdit && tool === 'filter' && <FilterPicker filter={filter} sort={prefs.order} entries={visible}
         close={closeTool} apply={(next, order) => {
           setFilter(next)
           if (order !== prefs.order) mailbox.setOrder(order)

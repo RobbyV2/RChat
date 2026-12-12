@@ -13,14 +13,14 @@ import { Chips, fieldCls } from '../ui'
 import { CodeEditor, ListEditor, move, needsReview } from './editor'
 import { Hint, InboxDialog, LocalText, Place, SaveError, Sender } from './shared'
 
-const fresh = (from?: Letter): Rule => {
+export const freshRule = (from?: Letter): Rule => {
   const program = newRule()
   if (from) {
     const peer = isPeer(from.entry)
-    const value = peer ? from.entry.actor.display_name : from.entry.actor.username
+    const value = peer ? from.entry.peerSender ?? '' : from.entry.actor.username
     program.conditions = [
       { field: 'source', not: false, values: [peer ? 'peer' : 'hosted'] },
-      { field: peer ? 'sender' : 'username', not: false, values: [value] },
+      { field: peer ? 'peer' : 'username', not: false, values: [value] },
     ]
   }
   return { id: '', name: '', enabled: true, code: writeRule(program) }
@@ -84,13 +84,11 @@ function RuleEditor({ initial, letters, back }: {
   const { prefs, error } = useLive(mailbox)
   const [name, setName] = useState(initial.name)
   const [enabled, setEnabled] = useState(initial.enabled)
-  const [mode, setMode] = useState<'list' | 'code'>('list')
+  const initialRule = useMemo(() => parseRule(initial.code), [initial.code])
+  const [mode, setMode] = useState<'list' | 'code'>(initialRule.ok ? 'list' : 'code')
   const [confirm, setConfirm] = useState(false)
   const [draft, setDraft] = useState(initial.code)
-  const [program, setProgram] = useState(() => {
-    const parsed = parseRule(initial.code)
-    return parsed.ok ? parsed.program : newRule()
-  })
+  const [program, setProgram] = useState(() => initialRule.ok ? initialRule.program : newRule())
   const code = mode === 'code' ? draft : writeRule(program)
   const result = useMemo(() => parseRule(code), [code])
   const rule = useMemo(() => ({ id: initial.id, name: name.trim(), enabled, code }),
@@ -122,7 +120,7 @@ function RuleEditor({ initial, letters, back }: {
               setMode(next)
             }} />
           {mode === 'code' ? <CodeEditor code={draft} change={setDraft} /> :
-            <ListEditor program={program} change={setProgram} />}
+            <ListEditor program={program} change={setProgram} letters={letters} />}
           {result.ok ? (
             <>
               {needsReview(result.program) && (
@@ -135,7 +133,7 @@ function RuleEditor({ initial, letters, back }: {
               <p role="alert" className="text-sm text-error">
                 {mode === 'code' && 'Line ' + result.line + '. '}{result.message}
               </p>
-              {mode === 'code' && <Button onClick={() => setMode('list')}>Discard code changes</Button>}
+              {mode === 'code' && initialRule.ok && <Button onClick={() => setMode('list')}>Discard code changes</Button>}
             </Stack>
           )}
           <CheckRow label="Enable rule" checked={enabled} onChange={setEnabled} />
@@ -159,7 +157,7 @@ export function Rules({ letters, from, close }: {
   const { mailbox } = useAccount()
   const { prefs, error } = useLive(mailbox)
   const { rules, antispam } = prefs
-  const [editing, setEditing] = useState<Rule | null>(() => from ? fresh(from) : null)
+  const [editing, setEditing] = useState<Rule | null>(() => from ? freshRule(from) : null)
   const [removing, setRemoving] = useState<string | null>(null)
   const { setRules } = mailbox
   if (editing) return <RuleEditor initial={editing} letters={letters}
@@ -172,7 +170,7 @@ export function Rules({ letters, from, close }: {
       <Row gap="sm" justify="between" wrap>
         <h3 className="font-medium">Rules on this device</h3>
         <Button icon={Plus} variant="filled" disabled={rules.length >= LIMITS.rules}
-          onClick={() => setEditing(fresh())}>New rule</Button>
+          onClick={() => setEditing(freshRule())}>New rule</Button>
       </Row>
       <Hint>
         Rules run in order. Manual moves take priority. Only Keep in inbox or a manual move overrides Spam. Suspected spam can’t trigger actions. Changing rules or marking spam clears pending actions and permissions.

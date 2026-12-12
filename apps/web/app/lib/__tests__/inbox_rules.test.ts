@@ -53,6 +53,7 @@ stop`
     ]) expect(parseRule('all\nsource hosted\nthen\n' + action).ok).toBe(false)
     for (const condition of [
       'text "https://example.com/hook"', 'sender "secret=private"', 'text "unclosed', 'not kind update', 'source peer unknown', 'kind', 'x hello',
+      'peer Chris', 'peer ' + 'a'.repeat(63), 'peer ' + 'X'.repeat(64),
       'text ' + Array(13).fill('hi').join(' '), 'text "hi"x', '__proto__ here',
     ]) {
       const parsed = parseRule('all\n' + condition + '\nthen\nstar')

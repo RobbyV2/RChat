@@ -3,6 +3,9 @@
 import { useId, useRef, type ReactNode } from 'react'
 import { Hash, MessageSquare, UserPlus, X } from 'lucide-react'
 import type { InboxEntry } from '../../lib/inbox'
+import { asAccount } from '../../lib/people'
+import { useAccount } from '../../lib/client/react'
+import { KeyAvatar } from '../p2p/key_avatar'
 import { isPeer } from '../../lib/inbox/mailbox'
 import { accountLabel, p2pName, personName, roomName, serverCalled } from '../../lib/names'
 import { IconButton } from '../controls'
@@ -44,10 +47,35 @@ export function LocalText({ children }: { children: ReactNode }) {
   return <Covered what="value" look="break-words">{children}</Covered>
 }
 
+// Parked identities can have different pictures, contact names and picture permissions.
+// Draw an identicon without consulting the foreground identity for a contact picture.
+export function PeerMark({ actor, size = 24 }: { actor: InboxEntry['actor']; size?: number }) {
+  return <KeyAvatar person={asAccount({ ...actor, avatar_pic: null }, 'notice')} size={size} covered />
+}
+
 export function Sender({ entry }: { entry: Pick<InboxEntry, 'adapter' | 'actor'> }) {
   return isPeer(entry)
-    ? <Name of={p2pName(entry.actor.display_name)} look="truncate" />
-    : <Name of={personName(entry.actor)} withUsername look="truncate" />
+    ? (
+      <Row as="span" gap="xs" place="min-w-0">
+        <PeerMark actor={entry.actor} />
+        <Name of={p2pName(entry.actor.display_name)} fit look="truncate" />
+      </Row>
+    )
+    : <Name of={personName(asAccount(entry.actor, 'notice'))} withUsername fit="line" look="truncate" />
+}
+
+export function SenderOption({ entry }: { entry: InboxEntry }) {
+  const identity = useAccount().inbox.adapterOf(entry.adapter)?.identityLabel?.()
+  return (
+    <Row as="span" gap="xs" wrap>
+      <Sender entry={entry} />
+      {identity && (
+        <span className="text-xs text-on-surface-variant">
+          P2P · <Identity peer label={identity} />
+        </span>
+      )}
+    </Row>
+  )
 }
 
 export function Identity({ peer, label }: { peer: boolean; label: string }) {

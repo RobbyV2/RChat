@@ -13,8 +13,9 @@ export interface Filter {
   source: 'hosted' | 'peer' | null
   // Never sent as a query. Includes the identity, so matching room names do not mix.
   place: string | null
+  sender: string | null
 }
-export const clearFilter = (): Filter => ({ search: '', kind: null, source: null, place: null })
+export const clearFilter = (): Filter => ({ search: '', kind: null, source: null, place: null, sender: null })
 
 const prepare = (program: Program): Program => ({
   ...program,
@@ -29,6 +30,8 @@ export const compile = (rules: Rule[]): Compiled[] => rules.flatMap(rule => {
 
 export const isPeer = (e: Pick<InboxEntry, 'adapter'>) => e.adapter === 'p2p' || e.adapter.startsWith('p2p:')
 export const direct = (e: InboxEntry) => e.where.kind === 'dm' || (isPeer(e) && e.where.kind === 'other')
+// An in-memory filter compares account identifiers, never display names.
+export const senderKey = (e: InboxEntry) => JSON.stringify([e.adapter, e.peerSender ?? e.actor.username])
 export const placeKey = (e: InboxEntry) =>
   e.where.kind === 'channel' ? JSON.stringify([e.adapter, e.where.server]) : direct(e) ? 'dm' : 'friends'
 
@@ -51,7 +54,7 @@ export function factsOf(e: InboxEntry) {
     source: isPeer(e) ? 'peer' : 'hosted',
     place: e.inThread || channel?.thread ? 'thread' : channel ? 'channel' : direct(e) ? 'dm' : 'friends',
     status: e.unread ? 'unread' : 'read',
-    sender, username, server, channel: name, text, links,
+    sender, username, peer: e.peerSender ?? '', server, channel: name, text, links,
     has: [links ? 'link' : '', file ? 'file' : '', e.role ? 'role' : '', e.emoji ? 'emoji' : ''].filter(Boolean),
     search: [sender, username, server, name, text, file, e.kind, e.emoji, fold(e.role ?? '')].join(' '),
   }
@@ -177,6 +180,7 @@ export function select(letters: Letter[], box: Box, filter: Filter, order: Order
       (!filter.kind || filter.kind === kindOf(e)) &&
       (!filter.source || filter.source === (isPeer(e) ? 'peer' : 'hosted')) &&
       (!filter.place || filter.place === placeKey(e)) &&
+      (!filter.sender || filter.sender === senderKey(e)) &&
       words.every(w => facts?.search.includes(w))
   }).sort((a, b) => {
     const when = compareEntries(a.entry, b.entry)
