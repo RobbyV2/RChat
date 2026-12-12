@@ -7,6 +7,7 @@ import { inflateBounded, readArchive, type ArchiveLimits } from '../packages/arc
 import { askHost, type HostChoice } from '../packages/decision'
 import { checkFiles } from '../packages/signature'
 import { readDocument } from '../packages/value'
+import { packageVersion } from '../packages/version'
 import { conflict, invalidLine, Refused } from '../refusal'
 import { arr, choice, exactObject, int, lit, obj, record, str } from '../schema'
 import { digestHex, validSha256 } from '../sha256'
@@ -62,8 +63,8 @@ const name = str({ min: 1, max: 80 }).refine(
 const header = obj({
   id: str().refine(id => /^[a-z][a-z0-9-]{1,39}$/.test(id), 'an app ID'),
   version: str({ max: 64 }).refine(
-    v => /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v),
-    'a version'
+    v => !v.includes('+') && packageVersion(v)?.pre.length === 0,
+    'a release version'
   ),
   name,
   author: obj({ name, key: str({ max: 4096 }).optional() }),

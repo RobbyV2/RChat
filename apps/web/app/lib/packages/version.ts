@@ -5,9 +5,10 @@ interface Version {
   pre: string[]
 }
 
-const version = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\w.-]+))?(?:\+([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*))?$/
+const version =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\w.-]+))?(?:\+([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*))?$/
 
-export function pluginVersion(text: string): Version | null {
+export function packageVersion(text: string): Version | null {
   if (text.length > 128) return null
   const match = version.exec(text)
   if (!match) return null
@@ -39,13 +40,13 @@ export function compareVersion(a: Version, b: Version): number {
 }
 
 export function satisfiesVersion(text: string, range: string): boolean {
-  const v = pluginVersion(text)
+  const v = packageVersion(text)
   if (!v || range.length > 256) return false
   let admits = !v.pre.length
   for (const part of range.split(',')) {
     const bound = /^(\^|~|>=|<=|>|<|=)?\s*(\S+)$/.exec(part.trim())
     if (!bound) return false
-    const base = pluginVersion(bound[2])
+    const base = packageVersion(bound[2])
     if (!base) return false
     if (base.pre.length && !release(v, base)) admits = true
     const order = compareVersion(v, base)
@@ -77,3 +78,17 @@ export function satisfiesVersion(text: string, range: string): boolean {
   return admits
 }
 
+// An app can name a stable major or minor line. Keep these app-only
+// shorthands out of plugin dependency ranges.
+export function matchesAppRequirement(text: string, range: string) {
+  if (range.length > 256) return false
+  const family = /^(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?\.x$/.exec(range.trim())
+  if (!family) return satisfiesVersion(text, range)
+  const version = packageVersion(text)
+  return (
+    !!version &&
+    !version.pre.length &&
+    String(version.major) === family[1] &&
+    (family[2] === undefined || String(version.minor) === family[2])
+  )
+}

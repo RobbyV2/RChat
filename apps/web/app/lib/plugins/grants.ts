@@ -6,7 +6,7 @@ import { isInspected, type ServicePackage } from './package'
 import { egress, lines, type PermLine } from './perm_text'
 import { covers, needsMirror, permissionIssues } from './permissions'
 import { summaryLine } from './summary'
-import { satisfiesVersion } from './version'
+import { satisfiesVersion } from '../packages/version'
 
 export interface ServiceScope {
   readonly kind: 'hosted' | 'p2p'

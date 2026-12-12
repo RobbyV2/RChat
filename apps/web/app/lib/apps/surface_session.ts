@@ -3,7 +3,7 @@ import { readCanonical, safeKey } from '../packages/value'
 import { granted, type PluginGrants, type ServiceScope } from '../plugins/grants'
 import type { ServicePackage } from '../plugins/package'
 import { egress } from '../plugins/perm_text'
-import { satisfiesVersion } from '../plugins/version'
+import { matchesAppRequirement } from '../packages/version'
 import { exactObject, int, obj, record, str, tagged, type Infer } from '../schema'
 import type { createViewing, ViewingTarget } from '../viewing'
 import { invalidLine, notFound, offAccount, rate, type Refusal } from './reasons'
@@ -145,7 +145,7 @@ export async function openPluginSurface(
     grants.scope !== app.scope ||
     app.closed.aborted ||
     plugin.id !== app.requires.id ||
-    !satisfiesVersion(plugin.version, app.requires.version) ||
+    !matchesAppRequirement(plugin.version, app.requires.version) ||
     target.kind !== 'app' ||
     !app.viewing.canView(target)
   )

@@ -6,7 +6,7 @@ import { arr, lit, obj, record, str } from '../schema'
 import { validSha256 } from '../sha256'
 import { FULL, RESERVED_REFUSAL } from './perm_text'
 import { permissionIssues, type PermissionLists, type SharedHost } from './permissions'
-import { compareVersion, pluginVersion } from './version'
+import { compareVersion, packageVersion } from '../packages/version'
 
 const MIB = 1024 * 1024
 const KIB = 1024
@@ -39,7 +39,7 @@ const title = (max: number) =>
     s => s.trim() === s && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(s),
     'a plain label'
   )
-const version = str({ max: 128 }).refine(v => !!pluginVersion(v), 'a version')
+const version = str({ max: 128 }).refine(v => !!packageVersion(v), 'a version')
 const pluginId = (s: string) => safeKey(s) && /^[a-z][a-z0-9-]{1,39}$/.test(s)
 const serviceName = str({ max: 64 }).refine(
   s => safeKey(s) && /^[a-z][a-z0-9_.-]*$/.test(s),
@@ -121,8 +121,8 @@ export async function inspectServices(
     throw new Refused(conflict('The author key has changed. Review this plugin separately.'))
 
   const { id, name, version, license, permissions, depends = {} } = info
-  const app = pluginVersion(policy.appVersion)
-  if (!app || compareVersion(app, pluginVersion(info.min_app)!) < 0)
+  const app = packageVersion(policy.appVersion)
+  if (!app || compareVersion(app, packageVersion(info.min_app)!) < 0)
     throw new Refused(unavailable('plugin.api', `This plugin needs version ${info.min_app}.`))
   if (info.hooks?.use.some(hook => !policy.hooks.has(hook)))
     return invalid('This plugin uses an unknown hook.')

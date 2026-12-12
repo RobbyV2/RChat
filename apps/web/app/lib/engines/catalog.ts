@@ -2,6 +2,7 @@ import { ready } from '../crypto/load'
 import { classical, keyOk, verify } from '../crypto/sig'
 import { concat, utf8 } from '../p2p/canonical'
 import { canonicalData, readCanonical } from '../packages/value'
+import { packageVersion } from '../packages/version'
 import { anything, arr, base64, bool, int, obj, str, type Infer } from '../schema'
 import { validSha256 } from '../sha256'
 import { engineId } from './address'
@@ -42,7 +43,7 @@ const known = obj({
 export const editorId = str().refine(engineId, 'an editor ID')
 export const packageHash = str().refine(validSha256, 'a package hash')
 export const editorVersion = str({ max: 96 }).refine(
-  value => /^\d+\.\d+\.\d+(?:-[0-9a-zA-Z.-]+)?$/.test(value),
+  value => !value.includes('+') && !!packageVersion(value),
   'an editor version'
 )
 const needs = obj({ wasm: bool, workers: bool, offscreen_canvas: bool })

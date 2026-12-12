@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { publicSuffixes, risk } from '../plugins/perm_text'
 import { covers, needsMirror, permissionIssues, updatePermissions } from '../plugins/permissions'
 import { summaryLine } from '../plugins/summary'
-import { pluginVersion, satisfiesVersion } from '../plugins/version'
+import { matchesAppRequirement, packageVersion, satisfiesVersion } from '../packages/version'
 import vectors from './fixtures/plugins_vectors.json'
 
 const shared = publicSuffixes(['com', 'co.uk'])
@@ -59,11 +59,17 @@ describe('plugin permissions', () => {
 })
 
 test('dependency versions and prerelease bounds', () => {
+  expect(matchesAppRequirement('1.2.3', '1.x')).toBe(true)
+  expect(matchesAppRequirement('1.2.3', '1.2.x')).toBe(true)
+  expect(matchesAppRequirement('1.2.3', '1.3.x')).toBe(false)
+  expect(matchesAppRequirement('1.2.3-alpha', '1.x')).toBe(false)
+  expect(matchesAppRequirement('1.2.3', '01.x')).toBe(false)
+  expect(satisfiesVersion('1.2.3', '1.x')).toBe(false)
   for (const c of vectors.ranges) expect(satisfiesVersion(c.v, c.r)).toBe(c.want)
   expect(
     satisfiesVersion('1.2.3-beta.99999999999999999999', '>1.2.3-beta.99999999999999999998')
   ).toBe(true)
   expect(satisfiesVersion('1.2.3+linux', '=1.2.3')).toBe(true)
   for (const v of ['0.1', '01.0.1', '0.1.1-01', '0.1.1-..', '0.1.1-_', '0.1.1+'])
-    expect(pluginVersion(v)).toBeNull()
+    expect(packageVersion(v)).toBeNull()
 })
