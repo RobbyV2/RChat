@@ -142,3 +142,32 @@ describe('the shared desktop update view', () => {
     expect(titleBarUpdate({ ...base, phase: 'current' })).toBeNull()
   })
 })
+
+test('retry after a listener failure restores progress and cancellation', () => {
+  let opened = 0
+  let closed = 0
+  let push: (next: UpdateStatus) => void = () => {}
+  const feed = createUpdateFeed({
+    updateStatus: async () => found,
+    update: async () => ready,
+  }, (receive, failed) => {
+    opened++
+    if (opened === 1) failed('Could not listen')
+    else {
+      push = receive
+      receive(found)
+    }
+    return () => { closed++ }
+  })
+  const stop = feed.subscribe(() => {})
+  expect(feed.read()).toMatchObject({ state: null, problem: 'Could not listen' })
+  feed.retry()
+  feed.retry()
+  expect(opened).toBe(2)
+  expect(closed).toBe(1)
+  push({ ...download, token: 4, revision: 6 })
+  expect(feed.read().problem).toBeNull()
+  expect(updateChoice(feed.read().state!).action).toBe('cancel')
+  stop()
+  expect(closed).toBe(2)
+})

@@ -28,18 +28,18 @@ export function createUpdateFeed(
     if (state !== view.state) publish({ state, problem: null })
   }
   const failed = (e: unknown) => publish({ problem: shellError(e) })
-  const refresh = async () => {
-    try {
-      const next = await source.updateStatus()
-      if (!view.state || next.revision >= view.state.revision)
-        publish({ state: next, problem: null })
-    } catch (e) {
-      failed(e)
-    }
+  // If the listener failed to attach, a one-off state read would leave a working
+  // Download button with no progress or cancellation. Retry the entire subscription.
+  const connect = () => watch(accept, e => publish({ state: null, problem: shellError(e) }))
+  const retry = () => {
+    if (!listeners.size || !view.problem || view.state) return
+    stop?.()
+    publish({ problem: null })
+    stop = connect()
   }
   const subscribe = (receive: () => void) => {
     listeners.add(receive)
-    if (!stop) stop = watch(accept, failed)
+    if (!stop) stop = connect()
     return () => {
       listeners.delete(receive)
       if (listeners.size === 0) {
@@ -56,7 +56,8 @@ export function createUpdateFeed(
     } catch (e) {
       // A cancelled request can reject after its successor completed.
       if (view.state?.token !== token) return
-      await refresh()
+      const current = await source.updateStatus().catch(() => null)
+      if (current && view.state?.token === token) accept(current)
       if (view.state?.token === token) failed(e)
     } finally {
       if (view.pending === token) publish({ pending: null })
@@ -68,7 +69,7 @@ export function createUpdateFeed(
     server: () => empty,
     show: () => publish({ open: true }),
     close: () => publish({ open: false }),
-    refresh,
+    retry,
     run,
   }
 }

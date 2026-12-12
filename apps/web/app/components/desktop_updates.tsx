@@ -82,7 +82,7 @@ function Details({ view, saving = false }: { view: UpdateView; saving?: boolean 
         control={problem && (
           <Stack gap="sm">
             <FieldError message={problem} />
-            <Button place="self-start" onClick={() => void updates.refresh()}>Try again</Button>
+            <Button place="self-start" onClick={updates.retry}>Try again</Button>
           </Stack>
         )}
       />
