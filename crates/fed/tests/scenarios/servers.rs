@@ -209,3 +209,244 @@ fn per_member_budgets_saturate_at_the_ceiling() {
     assert_eq!(calls_per_minute(1200, 30, 120_000, 15), 1650);
     assert_eq!(calls_per_minute(1200, 30, 120_000, usize::MAX), 120_000);
 }
+
+use rchat_fed::outcomes::{Answer, Code, Job, Refusal as Reply};
+use rchat_fed::pb::{Frame, Item, PushRequest, PushResponse, RealtimeRequest};
+use rchat_fed::servers::REALTIME;
+use rchat_fed::servers::stream::{
+    Batch, Delivery, Error, FrameAction, FrameError, Inbox, Limits, Stream,
+};
+
+const START: i64 = T0 * 1000;
+const MSG: &[u8] = br#"{"type":"message","id":42}"#;
+
+fn stream() -> Stream {
+    Stream::new(origin("a.example"), [5; 16], 7, Limits::default()).unwrap()
+}
+
+fn begin(s: &mut Stream, fleet: &mut Fleet, ms: i64) -> Option<Batch> {
+    s.begin(START + ms, fleet, &open(), &Ports::Any, |_, _, _| true)
+        .unwrap()
+}
+
+async fn frame(
+    stream: &mut Stream,
+    who: &str,
+    id: u8,
+    action: FrameAction,
+) -> Result<FrameAction, FrameError> {
+    let wire = RealtimeRequest {
+        frames: vec![Frame {
+            conn: vec![id; 8],
+            username: who.into(),
+            msg: br#"{"type":"subscribe"}"#.to_vec(),
+        }],
+    }
+    .encode_to_vec();
+    let incoming = incoming(&mut known(), &open(), REALTIME, &wire)
+        .await
+        .unwrap();
+    stream
+        .realtime(incoming, START, |_, _, _, _| action)
+        .unwrap()
+        .pop()
+        .unwrap()
+        .map(|f| f.action)
+}
+
+fn start_stream(s: &mut Stream, fleet: &mut Fleet) {
+    let reset = begin(s, fleet, 0).unwrap();
+    assert!(PushRequest::decode(reset.body()).unwrap().resync);
+    assert_eq!(s.finish(START, fleet, reset, Ok(&[])), Ok(Job::Done));
+}
+
+#[tokio::test]
+async fn filters_coalesce_only_live_authorized_sockets() {
+    let mut fleet = known();
+    let mut stream = stream();
+    start_stream(&mut stream, &mut fleet);
+    assert_eq!(
+        frame(&mut stream, "ana", 1, FrameAction::Keep).await,
+        Err(FrameError::UnknownConn)
+    );
+    for id in 1..=5 {
+        frame(&mut stream, "ana", id, FrameAction::Subscribe)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        frame(&mut stream, "ana", 6, FrameAction::Subscribe).await,
+        Err(FrameError::Full)
+    );
+    assert_eq!(
+        frame(&mut stream, "bob", 1, FrameAction::Subscribe).await,
+        Err(FrameError::UnknownConn)
+    );
+    frame(&mut stream, "bob", 6, FrameAction::Subscribe)
+        .await
+        .unwrap();
+    assert_eq!(stream.members(START), 2);
+    stream
+        .publish(MSG, START, |caller, _, _| caller.username() == "ana")
+        .unwrap();
+    assert!(begin(&mut stream, &mut fleet, 24).is_none());
+    let batch = begin(&mut stream, &mut fleet, 25).unwrap();
+    assert!(begin(&mut stream, &mut fleet, 26).is_none());
+    let request = PushRequest::decode(batch.body()).unwrap();
+    assert_eq!(request.items.len(), 1);
+    assert_eq!(request.items[0].to.len(), 5);
+    assert!(!request.items[0].to.contains(&vec![6; 8]));
+    let ack = PushResponse {
+        acked: 1,
+        unknown_epoch: false,
+    }
+    .encode_to_vec();
+    stream
+        .finish(START + 26, &mut fleet, batch, Ok(&ack))
+        .unwrap();
+    assert_eq!(stream.pending(), 0);
+    assert_eq!(stream.members(START + 60_000), 0);
+}
+
+#[tokio::test]
+async fn reconnect_cannot_collect_a_previous_accounts_event() {
+    let mut s = stream();
+    let mut fleet = known();
+    start_stream(&mut s, &mut fleet);
+    frame(&mut s, "ana", 1, FrameAction::Subscribe)
+        .await
+        .unwrap();
+    s.publish(MSG, START, |_, _, _| true).unwrap();
+    frame(&mut s, "ana", 1, FrameAction::Close).await.unwrap();
+    frame(&mut s, "bob", 1, FrameAction::Subscribe)
+        .await
+        .unwrap();
+    let batch = begin(&mut s, &mut fleet, 25).unwrap();
+    let request = PushRequest::decode(batch.body()).unwrap();
+    assert!(request.resync && request.items.is_empty());
+    assert_eq!(request.epoch, 8);
+}
+
+#[tokio::test]
+async fn retries_cannot_ack_later_events_or_cross_a_busy_hold() {
+    let mut s = stream();
+    let mut fleet = known();
+    start_stream(&mut s, &mut fleet);
+    frame(&mut s, "ana", 1, FrameAction::Subscribe)
+        .await
+        .unwrap();
+    s.publish(MSG, START, |_, _, _| true).unwrap();
+    let first = begin(&mut s, &mut fleet, 25).unwrap();
+    let retry = begin(&mut s, &mut fleet, 30_025).unwrap();
+    assert_eq!(first.body(), retry.body());
+    let late = PushResponse {
+        acked: 1,
+        unknown_epoch: false,
+    }
+    .encode_to_vec();
+    assert_eq!(
+        s.finish(START + 30_026, &mut fleet, first, Ok(&late)),
+        Err(Error::Stale)
+    );
+    let busy = Answer {
+        code: Code::Unavailable,
+        refusal: Some(Reply::Busy),
+        retry_after: Some(5),
+        until: None,
+        now: Some(0),
+        their_now: None,
+    };
+    assert_eq!(
+        s.finish(START + 30_026, &mut fleet, retry, Err(busy)),
+        Ok(Job::Retry)
+    );
+    assert!(matches!(
+        s.begin(
+            START + 34_999,
+            &mut fleet,
+            &open(),
+            &Ports::Any,
+            |_, _, _| true
+        ),
+        Err(Error::Gate(_))
+    ));
+    let retry = begin(&mut s, &mut fleet, 35_000).unwrap();
+    s.publish(MSG, START + 35_001, |_, _, _| true).unwrap();
+    let forged = PushResponse {
+        acked: 2,
+        unknown_epoch: false,
+    }
+    .encode_to_vec();
+    assert_eq!(
+        s.finish(START + 35_002, &mut fleet, retry, Ok(&forged)),
+        Err(Error::Malformed)
+    );
+    assert_eq!(s.pending(), 2);
+    let reset = begin(&mut s, &mut fleet, 120_001).unwrap();
+    assert!(PushRequest::decode(reset.body()).unwrap().resync);
+    assert_eq!(s.pending(), 0);
+}
+
+fn push(epoch: u64, sequence: &[u64], resync: bool) -> Vec<u8> {
+    PushRequest {
+        stream: vec![1; 16],
+        epoch,
+        resync,
+        items: sequence
+            .iter()
+            .map(|seq| Item {
+                event: MSG.to_vec(),
+                seq: *seq,
+                to: vec![vec![2; 8]],
+            })
+            .collect(),
+    }
+    .encode_to_vec()
+}
+
+#[tokio::test]
+async fn receive_claims_only_after_enqueue_and_resyncs_on_a_gap() {
+    let mut inbox = Inbox::new(origin("a.example"));
+    let mut fleet = known();
+    let policy = open();
+    let mut seen = Vec::new();
+    for (epoch, ids, resync, expected) in [
+        (1, &[][..], true, Some(0)),
+        (1, &[1, 2], false, Some(2)),
+        (1, &[1, 2], false, Some(2)),
+        (1, &[2, 3], false, Some(3)),
+        (1, &[4, 6], false, None),
+        (1, &[5], false, None),
+        (2, &[1], false, None),
+        (2, &[], true, Some(0)),
+        (2, &[], true, Some(0)),
+        (1, &[], true, None),
+        (1, &[4], false, None),
+    ] {
+        let wire = push(epoch, ids, resync);
+        let input = incoming(&mut fleet, &policy, PUSH, &wire).await.unwrap();
+        let reply = inbox
+            .receive(input, |host, delivery| {
+                assert_eq!(host.authority(), "a.example");
+                match delivery {
+                    Delivery::Resync => seen.push(0),
+                    Delivery::Items(items) => seen.extend(items.iter().map(|i| i.seq)),
+                }
+                true
+            })
+            .unwrap();
+        assert_eq!((!reply.unknown_epoch).then_some(reply.acked), expected);
+    }
+    assert_eq!(seen, [0, 1, 2, 3, 0]);
+    let wire = push(2, &[1], false);
+    let input = incoming(&mut fleet, &policy, PUSH, &wire).await.unwrap();
+    assert_eq!(
+        inbox.receive(input, |_, _| false).err(),
+        Some(Error::Unavailable)
+    );
+    let input = incoming(&mut fleet, &policy, PUSH, &wire).await.unwrap();
+    let reply = inbox
+        .receive(input, |_, delivery| matches!(delivery, Delivery::Items(_)))
+        .unwrap();
+    assert_eq!(reply.acked, 1);
+}
