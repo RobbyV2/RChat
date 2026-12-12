@@ -1,0 +1,39 @@
+{
+  "ops": {
+    "login": "token",
+    "register": "token",
+    "recover": "token",
+    "create_webhook": "token",
+    "reset_token": "token",
+    "create_outgoing": "secret",
+    "reset_secret": "secret",
+    "create_password": "password",
+    "create_personal_token": "token",
+    "enroll_totp": "key",
+    "new_recovery_codes": "codes"
+  },
+  "not_once": {
+    "assertion": "Can request a fresh assertion",
+    "p2p_binding": "Can request a fresh binding",
+    "guest_access": "Can ask again with the password",
+    "create_server": "Reports the password flag",
+    "update_server": "Reports the password flag",
+    "join_server": "Reports the password flag",
+    "challenge": "Can request a fresh challenge",
+    "words": "Can display the words again",
+    "get_settings": "Can display the phrase again",
+    "ice": "Can request fresh credentials",
+    "get_invite": "Reports the password flag",
+    "get_server": "Reports the password flag",
+    "search_servers": "Reports the password flag",
+    "list_deliveries": "Returns an HTTP status code"
+  },
+  "commands": [
+    "serve user create",
+    "serve user reset-password",
+    "serve code create",
+    "p2p identity create",
+    "api login",
+    "api register"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "irreversible": {
+    "delete_message": "delete",
+    "delete_hook_message": "delete",
+    "bulk_delete": "delete",
+    "delete_channel": "delete",
+    "delete_category": "delete",
+    "delete_server": "delete",
+    "delete_role": "delete",
+    "delete_media": "delete",
+    "delete_webhook": "delete",
+    "delete_outgoing": "delete",
+    "reset_token": "reset",
+    "reset_secret": "reset",
+    "transfer_admin": "transfer"
+  },
+  "ordinary": [
+    "leave_server",
+    "logout",
+    "block_user",
+    "remove_friend",
+    "kick_member",
+    "ban_member",
+    "set_timeout",
+    "remove_timeout",
+    "revoke_admin",
+    "grant_admin",
+    "delete_embed",
+    "revoke_password",
+    "delete_share",
+    "clear_channel_perm"
+  ],
+  "none": {
+    "unblock_user": "Reverses a block",
+    "unban_member": "Lifts a ban",
+    "cancel_request": "A request can be sent again",
+    "deny_request": "A new request can be made",
+    "cancel_job": "Stops a running deletion",
+    "close_dm": "Hides the chat until the next message",
+    "close_poll": "A poll can be reopened",
+    "reopen_poll": "A poll can be closed again",
+    "remove_reaction": "A reaction can be added again",
+    "retract_vote": "A vote can be cast again",
+    "unassign_role": "A role can be assigned again",
+    "unpin_message": "A message can be pinned again",
+    "change_password": "Requires the current password"
+  }
+}

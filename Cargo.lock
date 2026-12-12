@@ -6622,6 +6622,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-cli-core"
+version = "0.9.0"
+dependencies = [
+ "base64 0.22.1",
+ "emojis",
+ "rchat-crypto",
+ "rchat-identity",
+ "rchat-netguard",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unicode-normalization",
+ "unicode-security",
+ "url",
+ "xattr",
+ "zeroize",
+]
+
+[[package]]
 name = "rchat-content"
 version = "0.4.0"
 dependencies = [

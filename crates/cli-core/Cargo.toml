@@ -1,0 +1,26 @@
+[package]
+name = "rchat-cli-core"
+version = "0.9.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+emojis = "0.9.1"
+rchat-crypto = { path = "../crypto" }
+rchat-identity = { path = "../identity" }
+rchat-netguard = { path = "../netguard" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-normalization = "0.1"
+unicode-security = "0.1"
+url = "2.5"
+zeroize = "1.8"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs", "process"] }
+xattr = "1.6"
+
+[dev-dependencies]
+tempfile = "3"

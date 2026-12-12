@@ -45,6 +45,7 @@ const WASM_IN = [
   'crates',
   'assets/*_cases.json',
   'assets/avatar_images.json',
+  'assets/cli',
   'apps/web/app/lib/__tests__/fixtures/profanity.json',
   'Cargo.toml',
   'Cargo.lock',
