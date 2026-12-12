@@ -371,3 +371,55 @@ fn load_alone_does_not_block_and_waits_are_private_to_each_requester() {
     );
     assert!(t.challenge(&guest(B), Ask::default(), high, T + 60).is_ok());
 }
+
+#[test]
+fn realtime_bills_each_period_even_when_renewed_early() {
+    let mut t = service();
+    let mut settings = active();
+    settings.guest.life = 3600;
+    t.configure(settings).unwrap();
+    let a = guest(A);
+    let first = issue(&mut t, &a, T);
+    let other = issue(&mut t, &guest(B), T);
+    let mut socket = t.connect(&a, Some(&first.token), T).unwrap();
+    assert!(socket.subscribe(&mut t, &a, 3, T));
+    assert_eq!(socket.tick(&mut t, &a, T), Advice::TrustLow);
+    assert_eq!(socket.tick(&mut t, &a, T + 1), Advice::None);
+    assert!(!socket.renew(&mut t, &a, &other.token, T + 2));
+    assert!(!socket.renew(&mut t, &a, &first.token, T + 3));
+    let fresh = issue(&mut t, &a, T + 299);
+    assert!(socket.renew(&mut t, &a, &fresh.token, T + 299));
+    assert_eq!(socket.tick(&mut t, &a, T + 600), Advice::None);
+    let status = t
+        .status(&a, &fresh.token, Action::Realtime, T + 600)
+        .unwrap()
+        .unwrap();
+    assert_eq!(status.remaining, 8);
+    assert!(socket.subscribe(&mut t, &a, 8, T + 600));
+    assert_eq!(socket.tick(&mut t, &a, T + 600), Advice::TrustLow);
+    assert!(!socket.subscribe(&mut t, &a, 1, T + 601));
+    assert_eq!(socket.tick(&mut t, &a, T + 1199), Advice::None);
+    assert!(matches!(
+        socket.tick(&mut t, &a, T + 1200),
+        Advice::Reconnect {
+            after_ms: 0..=30_000,
+            close: 4029
+        }
+    ));
+    assert!(!socket.subscribe(&mut t, &a, 0, T + 1201));
+}
+
+#[test]
+fn viewing_bursts_deplete_even_on_unmetered_sockets() {
+    let mut t = service();
+    t.configure(Settings::default()).unwrap();
+    let mut socket = t.connect(&guest(A), None, T).unwrap();
+    let ms = T * 1000;
+    for _ in 0..10 {
+        assert!(socket.viewing(ms));
+    }
+    assert!(!socket.viewing(ms));
+    assert!(!socket.viewing(ms + 499));
+    assert!(socket.viewing(ms + 500));
+    assert!(!socket.viewing(ms + 250));
+}

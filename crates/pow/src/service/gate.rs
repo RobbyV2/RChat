@@ -96,7 +96,7 @@ impl Rates {
         .all(|rate| rate.cost <= 10_000)
     }
 
-    fn charge(self, action: Action<'_>, account: bool) -> Option<Cost> {
+    pub(super) fn charge(self, action: Action<'_>, account: bool) -> Option<Cost> {
         let rate = match action {
             Action::Write | Action::Create | Action::Upload if !account => return None,
             Action::Media if account => return None,
@@ -166,7 +166,7 @@ impl Decision {
 }
 
 impl Trust {
-    fn authenticate(
+    pub(super) fn authenticate(
         &self,
         req: &Request<'_>,
         wire: &str,

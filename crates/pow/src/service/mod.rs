@@ -4,6 +4,7 @@
 mod gate;
 mod keys;
 mod settings;
+mod socket;
 mod tables;
 
 use std::net::IpAddr;
@@ -18,6 +19,7 @@ use crate::{Caller, Redeemer, binding, client_id_ok};
 pub use gate::{Action, Decision, Payment, Rate, Rates, Status};
 pub use keys::{Keys, Reload};
 pub use settings::{Settings, Signals, Terms, Who};
+pub use socket::{Advice, Socket};
 pub use tables::Bootstrap;
 use tables::{Cost, Limits, Meter, Spent};
 
