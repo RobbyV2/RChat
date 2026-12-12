@@ -331,6 +331,32 @@ describe('the instance source', () => {
     globalThis.fetch = realFetch
   })
 
+  test('a newer Home or automation read cannot advance the full panel’s mark boundary', async () => {
+    let count = 0
+    const marks: unknown[] = []
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (!String(url).includes('/inbox?')) {
+        marks.push(JSON.parse(String(init?.body)))
+        return new Response(writeJson({ ok: true }))
+      }
+      const id = ++count
+      return new Response(writeJson({
+        items: [item('friend', id, id)], next: null, until: { pings: id * 10, groups: id * 2, friends: id },
+      }))
+    }) as unknown as typeof fetch
+    const view = { unread: true, kind: null, place: null }
+    const panel = await instanceInbox.load(view, null)
+    const home = await instanceInbox.load(view, null)
+    await instanceInbox.load(view, null, 'automation')
+    await instanceInbox.markAll(view, panel.entries.map(row => ({ ...row })))
+    await instanceInbox.markAll(view, home.entries)
+    await instanceInbox.markAll(view, [])
+    expect(marks).toEqual([
+      { until: { pings: 10, groups: 2, friends: 1 } },
+      { until: { pings: 20, groups: 4, friends: 2 } },
+    ])
+  })
+
   test('loading, marking one and marking all call the API with the bounds', async () => {
     useStore.setState({ servers: { s: serverDetail('s') } })
     const calls: { url: string; body: unknown }[] = []

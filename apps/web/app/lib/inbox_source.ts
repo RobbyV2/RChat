@@ -54,13 +54,13 @@ export function createInboxSources(acct: AccountSession) {
   const { canView, instanceTarget } = acct.viewing
   const { live, sessionMark } = acct.lifetime
   let disposed = false
-  // The newest ids of the first page of each view, per session: "Mark all as read" goes up to them
-  // (or to newer entries shown since), never past what the user saw.
-  let bounds = { at: sessionMark(), views: new Map<string, InboxUntil>() }
-  const shownUntil = () => {
-    if (bounds.at !== sessionMark()) bounds = { at: sessionMark(), views: new Map() }
-    return bounds.views
-  }
+  // Home and the full panel can display the same query at different times. Carry the
+  // head's bounds with its records, even through optimistic copies of an entry.
+  const pages = new WeakMap<InboxItem, {
+    session: ReturnType<typeof sessionMark>
+    view: string
+    until?: InboxUntil
+  }>()
 
   const canList = (entry: InboxEntry) => {
     const s = store.getState()
@@ -93,6 +93,10 @@ export function createInboxSources(acct: AccountSession) {
       ])
     },
     canList,
+    subscribeRows: changed => store.subscribe((s, prev) => {
+      if (s.me?.servers !== prev.me?.servers || s.servers !== prev.servers ||
+          s.blocked !== prev.blocked || s.dms !== prev.dms) changed(false)
+    }),
     canPreview: entry => {
       const item = entry.raw as InboxItem
       if (!canList(entry)) return false
@@ -110,10 +114,11 @@ export function createInboxSources(acct: AccountSession) {
       if (disposed) throw new Ended()
       const mark = sessionMark()
       let at = cursor
+      let until: InboxUntil | undefined
       for (let i = 0; ; i++) {
         const page = await live(sendTo(acct, ask.inbox(queryOf(view), at)))
         if (disposed || sessionMark() !== mark) throw new Ended()
-        if (page.until && !purpose) shownUntil().set(viewKey(view), page.until)
+        if (cursor === null && page.until) until ??= page.until
         if (!purpose) for (const server of new Set(page.items.map(item => item.server))) {
           if (server)
             void store
@@ -123,8 +128,11 @@ export function createInboxSources(acct: AccountSession) {
         }
         const prefs = store.getState().notifyPrefs
         const items = view.unread ? page.items.filter(it => itemNotifies(prefs, it)) : page.items
-        if (purpose || items.length || page.next === null || i + 1 >= EMPTY_PAGES_MAX)
+        if (purpose || items.length || page.next === null || i + 1 >= EMPTY_PAGES_MAX) {
+          const source = { session: mark, view: viewKey(view), until }
+          if (!purpose) for (const item of items) pages.set(item, source)
           return { entries: items.map(it => entryOf(INSTANCE_INBOX, it)), next: page.next }
+        }
         at = page.next
       }
     },
@@ -135,7 +143,10 @@ export function createInboxSources(acct: AccountSession) {
     },
     markAll: async (view, shown) => {
       if (disposed) throw new Ended()
-      const until = untilFor(shownUntil().get(viewKey(view)), shown)
+      if (!shown.length) return
+      const first = pages.get(shown[0].raw as InboxItem)
+      if (!first || first.session !== sessionMark() || first.view !== viewKey(view)) throw new Ended()
+      const until = untilFor(first.until, shown)
       await live(sendTo(acct, ask.inboxReadAll(until, queryOf(view))))
     },
     open: entry => {
@@ -209,7 +220,6 @@ export function createInboxSources(acct: AccountSession) {
     subscribeCounts,
     dispose() {
       disposed = true
-      bounds.views.clear()
       offIdentities()
       notify()
       listeners.clear()

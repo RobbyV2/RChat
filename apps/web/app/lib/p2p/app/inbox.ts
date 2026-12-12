@@ -54,7 +54,7 @@ export function createInboxPart(
       if (!ids.length) return
       if (!state.pingLog) {
         if (useP2p.getState().enabled) p2pHost.toast(parts.calls.ELSEWHERE_TEXT)
-        return
+        throw new Error('P2P inbox is read-only here')
       }
       await state.pingLog.markOrThrow(ids)
     },

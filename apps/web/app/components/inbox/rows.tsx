@@ -50,17 +50,19 @@ const entryServer = (entry: InboxEntry) =>
   entry.adapter === INSTANCE_INBOX && entry.where.kind === 'channel' ? entry.where.server : null
 
 // Asks once per server for the member rows of the actors listed, so rows show server names.
-function EntryLooks({ entries }: { entries: readonly InboxEntry[] }) {
+function EntryLooks({ letters }: { letters: readonly Letter[] }) {
   const ensureMembers = useStore(s => s.ensureMembers)
   const key = useMemo(() => {
     const by = new Map<string, Set<string>>()
-    for (const e of entries) {
+    // Local searches should never determine which profiles are requested.
+    for (const { entry: e, facts, folder } of letters) {
+      if (!facts || folder === 'spam') continue
       const server = entryServer(e)
       if (server === null || isKeyedAuthor(e.actor.username)) continue
       by.set(server, (by.get(server) ?? new Set()).add(e.actor.username))
     }
     return [...by].map(([server, names]): [string, string[]] => [server, [...names].sort()])
-  }, [entries])
+  }, [letters])
   const wanted = useStable(key)
   useEffect(() => {
     for (const [server, names] of wanted) void ensureMembers(server, names)
@@ -197,7 +199,7 @@ export function InboxRows({ inbox, letters, shown, onOpen, label, empty, from }:
   const close = () => setEditing(null)
   return (
     <>
-      <EntryLooks entries={shown.filter(l => l.facts && l.folder !== 'spam').map(l => l.entry)} />
+      <EntryLooks letters={letters} />
       {shown.length ? (
         <Stack as="ul" aria-label={label} gap="none" divided>
           {shown.map(letter => {

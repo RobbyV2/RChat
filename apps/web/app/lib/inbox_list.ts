@@ -56,6 +56,7 @@ export const inboxLoads = (
   const byId = new Map(adapters.map(a => [a.id, a]))
   const requests = new Map<string, object>()
   const pending = new Map<string, Cancel>()
+  const again = new Set<string>()
   const failures = new Map<string, unknown>()
   const heard = new Set<() => void>()
   let sources: Record<string, SourceState> = Object.fromEntries(
@@ -88,12 +89,18 @@ export const inboxLoads = (
   const fetchPage = (id: string, cursor: string | null, budget = EMPTY_PAGES) => {
     const adapter = byId.get(id)
     if (!live() || !adapter) return
+    if (cursor === null) {
+      pending.get(id)?.()
+      pending.delete(id)
+      again.delete(id)
+    }
     const request = {}
     requests.set(id, request)
     change(id, prev => ({ ...prev, loading: true }))
     const finish = () => {
       if (!live() || requests.get(id) !== request) return false
       requests.delete(id)
+      if (again.delete(id)) refresh(id)
       return true
     }
     adapter.load(view, cursor).then(
@@ -130,10 +137,10 @@ export const inboxLoads = (
     for (const a of adapters) fetchPage(a.id, null)
   }
   const refresh = (id: string) => {
-    if (!live() || !byId.has(id) || pending.has(id)) return
+    if (!live() || !byId.has(id) || pending.has(id) || again.has(id)) return
     pending.set(id, time.after(REFRESH_MS, () => {
       pending.delete(id)
-      if (requests.has(id)) refresh(id)
+      if (requests.has(id)) again.add(id)
       else fetchPage(id, null)
     }))
   }
@@ -143,7 +150,10 @@ export const inboxLoads = (
       if (next) fetchPage(id, next)
     }
   }
-  const readable = (e: InboxEntry) => byId.get(e.adapter)?.canPreview?.(e) !== false
+  const readable = (e: InboxEntry) => {
+    const adapter = byId.get(e.adapter)
+    return !!adapter && adapter.canList?.(e) !== false && adapter.canPreview?.(e) !== false
+  }
   const canMarkAll = () => !failures.size &&
     Object.values(sources).every(s => s.entries.every(readable))
   const marked = () => {
@@ -220,13 +230,18 @@ export const inboxLoads = (
     start: () => {
       running = true
       markedUntil = 0
-      const offs = adapters.map(a => a.subscribeRows?.(() => refresh(a.id)))
+      const offs = adapters.map(a => a.subscribeRows?.((reload = true) => {
+        if (!live()) return
+        put(sources)
+        if (reload) refresh(a.id)
+      }))
       reload()
       return () => {
         running = false
         for (const off of offs) off?.()
         for (const stop of pending.values()) stop()
         pending.clear()
+        again.clear()
         requests.clear()
       }
     },

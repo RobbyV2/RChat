@@ -234,7 +234,7 @@ export interface PingWorld {
 
 // The recipient's current roles decide which group remains addressed. Earlier clients stored
 // single @everyone pings, which still address each joined member.
-export const pingGroups = (p: PingRec, w: PingWorld): GroupKind[] =>
+export const pingGroups = (p: PingRec, w: Pick<PingWorld, 'servers'>): GroupKind[] =>
   p.groups
     ? addressedGroups(p.groups, true, w.servers[p.room]?.myRoles ?? [])
     : p.kind === 'everyone' || p.kind === 'here' || p.kind === 'role'

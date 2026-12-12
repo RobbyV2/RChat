@@ -58,7 +58,7 @@ export function useTotalInboxCount() {
 
 // Coalesce badge changes and live arrival hints, including arrivals that leave the badge
 // unchanged. Never share the lifetime of a load with a different account or adapter.
-function useInbox(view: InboxView): InboxLoads {
+function useInbox(view: InboxView, enabled = true): InboxLoads {
   const { inbox, mailbox, time, lifetime } = useAccount()
   const adapters = useSyncExternalStore(inbox.subscribeAdapters, inbox.inboxAdapters, inbox.inboxAdapters)
   const session = lifetime.sessionMark()
@@ -67,21 +67,21 @@ function useInbox(view: InboxView): InboxLoads {
       lifetime.sessionMark() === session && inbox.inboxAdapters() === adapters),
     [inbox, time, adapters, view, lifetime, session]
   )
-  useEffect(() => loads.start(), [loads])
+  useEffect(() => enabled ? loads.start() : undefined, [enabled, loads])
   const count = useStore(allPings)
   const prefs = useStore(s => s.notifyPrefs)
   const last = useRef({ loads, count, prefs })
-  useEffect(() => mailbox.onArrival(loads.refresh), [mailbox, loads])
+  useEffect(() => enabled ? mailbox.onArrival(loads.refresh) : undefined, [enabled, mailbox, loads])
   useEffect(() => {
     const before = last.current
     last.current = { loads, count, prefs }
-    if (before.loads !== loads) return
+    if (!enabled || before.loads !== loads) return
     if (before.prefs !== prefs) {
       for (const a of adapters) loads.refresh(a.id)
     } else if (refreshOnCount(before.count, count, loads.markedUntil(), time.now())) {
       loads.refresh(INSTANCE_INBOX)
     }
-  }, [count, loads, prefs, adapters, time])
+  }, [enabled, count, loads, prefs, adapters, time])
   return loads
 }
 
@@ -92,17 +92,11 @@ function useLetters(inbox: InboxLoads) {
   const streamer = useStore(s => s.streamer)
   const rows = useLive(inbox.entries)
   const revision = acct.viewing.useViewing(s => s.revision)
-  const servers = useStore(s => s.servers)
-  const blocked = useStore(s => s.blocked)
-  const dms = useStore(s => s.dms)
-  const membership = useStore(s => s.me?.servers)
-  const entries = useMemo(() => rows.filter(e => inbox.adapterOf(e.adapter)?.canList?.(e) !== false),
-    [rows, inbox, blocked, dms, membership, servers, revision])
   const letters = useMemo(() =>
-    classify(entries, streamer ? privatePrefs : prefs,
+    classify(rows, streamer ? privatePrefs : prefs,
       e => !streamer && inbox.adapterOf(e.adapter)?.canPreview?.(e) !== false),
-    [entries, inbox, prefs, streamer, revision, servers, blocked])
-  return { letters, entries, prefs: streamer ? privatePrefs : prefs, error, canEdit: !!owner && !streamer }
+    [rows, inbox, prefs, streamer, revision])
+  return { letters, prefs: streamer ? privatePrefs : prefs, error, canEdit: !!owner && !streamer }
 }
 
 const TABS = ['Unread', 'All', 'Reminders'] as const
@@ -141,7 +135,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
   const search = useRef<HTMLInputElement>(null)
   const unread = tab === 'Unread'
   const reminders = tab === 'Reminders'
-  const inbox = useInbox(unread ? DEFAULT_VIEW : ALL_VIEW)
+  const inbox = useInbox(unread ? DEFAULT_VIEW : ALL_VIEW, !reminders)
   const list = useLoad(inbox.list)
   const marking = useLive(inbox.marking)
   const markFailed = useLive(inbox.markFailed)

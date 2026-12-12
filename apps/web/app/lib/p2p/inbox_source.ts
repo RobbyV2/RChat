@@ -173,7 +173,7 @@ const inputsOf = {
     Object.values(st.servers)
       .map(
         v =>
-          `${v.id}:${v.me}:${v.myRoles?.join('/') ?? ''}:${v.awaitingAcl}:${v.seq}:${v.channels.map(c => c.id).join('/')}:${Object.entries(
+          `${v.id}:${v.me}:${v.myRoles?.join('/') ?? ''}:${v.awaitingAcl}:${v.seq}:${v.channels.map(c => c.id + (c.gone ? '!' : '') + (c.sensitive ? '*' : '')).join('/')}:${Object.entries(
             storedView(v).chans
           )
             .map(([ch, c]) => `${ch}=${c.pings}/${c.readSeq}`)
@@ -281,7 +281,7 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
     if (p.ch === null) return st.rooms[p.room]?.peer === p.actor && st.contacts.some(c => c.ik === p.actor)
     const room = st.servers[p.room]
     return room?.me === 'join' && !room.awaitingAcl &&
-      room.channels.some(c => c.id === p.ch && !c.gone) && app.peerVisible(st, p.room, p.ch)
+      (!p.groups || pingGroups(p, st).length > 0) && room.channels.some(c => c.id === p.ch && !c.gone) && app.peerVisible(st, p.room, p.ch)
   }
   const preview = (entry: InboxEntry) => active() && owns(entry) && allowedPing(entry.raw as PingRec)
   return {
@@ -399,11 +399,20 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
         }
       }
     }),
-    subscribeRows: onChange => useP2p.subscribe((st, prev) => {
-      if (pingInputsChanged(st, prev) || st.name !== prev.name ||
-          (st.contacts !== prev.contacts && st.contacts.some((c, i) =>
-            !prev.contacts[i] || displayName(c) !== displayName(prev.contacts[i])))) onChange()
-    }),
+    subscribeRows: onChange => {
+      const offStore = useP2p.subscribe((st, prev) => {
+        if (pingInputsChanged(st, prev) || st.name !== prev.name ||
+            (st.contacts !== prev.contacts && st.contacts.some((c, i) =>
+              !prev.contacts[i] || displayName(c) !== displayName(prev.contacts[i])))) onChange()
+      })
+      const offViewing = account.viewing.useViewing.subscribe((s, prev) => {
+        if (s.revision !== prev.revision) onChange()
+      })
+      return () => {
+        offStore()
+        offViewing()
+      }
+    },
     subscribe: onChange => {
       const offP2p = useP2p.subscribe((st, prev) => {
         if (

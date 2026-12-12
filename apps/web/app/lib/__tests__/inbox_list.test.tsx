@@ -203,6 +203,64 @@ describe('the inbox list', () => {
     expect(requests).toHaveLength(3)
   })
 
+  test('access changes remove stale rows immediately and can restore them without a fetch', async () => {
+    const one = entry('a', 1, 10)
+    let visible = true
+    let requests = 0
+    let change!: (reload?: boolean) => void
+    let stopped = false
+    const a = source('a', async () => {
+      requests++
+      return { entries: [one], next: null }
+    })
+    a.adapter.canList = () => visible
+    a.adapter.subscribeRows = notify => {
+      change = notify
+      return () => { stopped = true }
+    }
+    const loads = inbox(a.adapter)
+    const stop = loads.start()
+    await settle()
+    expect(loads.entries.get()).toEqual([one])
+    visible = false
+    change(false)
+    expect(loads.entries.get()).toEqual([])
+    loads.read(one)
+    expect(a.marked).toEqual([])
+    visible = true
+    change(false)
+    expect(loads.entries.get()).toEqual([one])
+    expect(requests).toBe(1)
+    stop()
+    expect(stopped).toBe(true)
+  })
+
+  test('a slow load gets only one follow-up even when arrivals continue', async () => {
+    const clock = new ManualTime()
+    let requests = 0
+    let finish!: (p: SourcePage) => void
+    const a = source('a', () => {
+      requests++
+      return new Promise(resolve => { finish = resolve })
+    })
+    const loads = inboxLoads(clock, [a.adapter], DEFAULT_VIEW, () => true)
+    const stop = loads.start()
+    for (let i = 0; i < 4; i++) {
+      loads.refresh('a')
+      clock.advance(1000)
+    }
+    expect(requests).toBe(1)
+    finish({ entries: [], next: null })
+    await settle()
+    clock.advance(1000)
+    expect(requests).toBe(2)
+    stop()
+    finish({ entries: [], next: null })
+    await settle()
+    clock.advance(1000)
+    expect(requests).toBe(2)
+  })
+
   test('suppresses repeated cursors and bounds automatic empty pages', async () => {
     let calls = 0
     const a = source('a', async () => ({ entries: [], next: String(++calls) }))
