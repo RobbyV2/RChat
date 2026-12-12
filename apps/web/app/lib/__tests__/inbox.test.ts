@@ -154,6 +154,13 @@ describe('live refresh', () => {
     expect(out.loading).toBe(false)
   })
 
+  test('a full new head reopens paging at the gap', () => {
+    const old = state([at(2, 20), at(1, 10)], null)
+    const head = refreshHead(old, { entries: [at(8, 80), at(7, 70)], next: 'gap' })
+    expect(head.entries.map(e => e.id)).toEqual([8, 7])
+    expect([head.done, head.next]).toEqual([false, 'gap'])
+  })
+
   test('rows of one second keep the order the server pages them in', () => {
     const same = [9, 10, 11, 100].map(id => at(id, 50))
     const g = entryOf('a', item('group', 2, 50))

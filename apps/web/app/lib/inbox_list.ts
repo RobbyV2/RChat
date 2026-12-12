@@ -30,6 +30,8 @@ export interface InboxLoads {
   // none. A source that fails beside entries leaves them with `failure`.
   list: Live<Load<InboxList>>
   anyUnread: Live<boolean>
+  entries: Live<InboxEntry[]>
+  marking: Live<boolean>
   adapterOf(id: string): InboxAdapter | undefined
   // Starts loading; the answer stops it, and what arrives afterwards is dropped.
   start(): () => void
@@ -39,6 +41,7 @@ export interface InboxLoads {
   open(entry: InboxEntry, onClose?: (jumped: boolean) => void): void | Promise<void>
   read(entry: InboxEntry): void
   readAll(): void
+  readShown(entries: InboxEntry[]): void
   // Until when a lower badge count is this list's own doing.
   markedUntil(): number
 }
@@ -64,6 +67,7 @@ export const inboxLoads = (
   let generation = 0
   let running = false
   let markedUntil = 0
+  let marking = false
   const heard = new Set<() => void>()
   const live = () => running && current()
   const put = (next: Record<string, SourceState>) => {
@@ -128,6 +132,34 @@ export const inboxLoads = (
   const marked = () => {
     markedUntil = time.now() + OWN_MARK_MS
   }
+  // Local filters have no server query. Snapshot exact rows and mark them without advancing a
+  // read position over anything hidden. A stale panel never starts the next request.
+  const readShown = (entries: InboxEntry[]) => {
+    if (!live() || marking) return
+    const visible = new Set(shown.entries)
+    const selected = entries.filter(e => e.unread && visible.has(e))
+    if (!selected.length) return
+    const keys = new Set(selected.map(e => e.key))
+    marked()
+    marking = true
+    put(Object.fromEntries(Object.entries(sources).map(([id, s]) => [id, {
+      ...s,
+      entries: view.unread ? s.entries.filter(e => !keys.has(e.key)) :
+        s.entries.map(e => keys.has(e.key) ? { ...e, unread: false } : e),
+    }])))
+    void Promise.allSettled(adapters.map(async adapter => {
+      const rows = selected.filter(e => e.adapter === adapter.id)
+      if (!rows.length) return
+      if (adapter.markSome) return adapter.markSome(rows)
+      for (const row of rows) {
+        if (!live()) return
+        await adapter.markRead(row)
+      }
+    })).then(() => {
+      marking = false
+      reload()
+    })
+  }
   const state: Live<InboxList> = {
     get: () => shown,
     subscribe: changed => {
@@ -148,6 +180,8 @@ export const inboxLoads = (
       },
       reload
     ),
+    entries: { get: () => shown.entries, subscribe: state.subscribe },
+    marking: { get: () => marking, subscribe: state.subscribe },
     anyUnread: { get: () => shown.entries.some(e => e.unread), subscribe: state.subscribe },
     adapterOf,
     start: () => {
@@ -182,8 +216,10 @@ export const inboxLoads = (
         () => reload()
       )
     },
+    readShown,
     readAll: () => {
-      if (!live()) return
+      if (!live() || marking) return
+      marking = true
       const entries = shown.entries
       marked()
       put(allRead(sources, view.unread))
@@ -194,7 +230,10 @@ export const inboxLoads = (
             entries.filter(e => e.adapter === a.id)
           )
         )
-      ).then(reload)
+      ).then(() => {
+        marking = false
+        reload()
+      })
     },
     markedUntil: () => markedUntil,
   }

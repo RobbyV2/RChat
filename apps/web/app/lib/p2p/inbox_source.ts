@@ -315,6 +315,9 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
     markRead: async entry => {
       if (active() && owns(entry)) await p2pPings.mark([(entry.raw as PingRec).id])
     },
+    markSome: async rows => {
+      if (active()) await p2pPings.mark(rows.filter(owns).map(e => (e.raw as PingRec).id))
+    },
     markAll: async (view, shown) => {
       const mark = account.lifetime.sessionMark()
       const snap = active() ? await p2pPings.read() : null

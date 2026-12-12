@@ -110,12 +110,12 @@ describe('the inbox list', () => {
     expect(draw(loads)).toBe('<b>note 1</b>')
   })
 
-  test('a source that never answered holds the list back, so nothing shows out of order', async () => {
+  test('available notifications stay visible when a different source fails', async () => {
     const a = source('a', () => Promise.resolve({ entries: [entry('a', 1, 10)], next: null }))
     const loads = inbox(a.adapter, source('b', down).adapter)
     loads.start()
     await settle()
-    expect(loads.list.get().status).toBe('failed')
+    expect(draw(loads)).toBe('<b>note 1 (failed) (more)</b>')
   })
 
   test('a later page that fails leaves the entries, with the failure beside them', async () => {
@@ -157,6 +157,22 @@ describe('the inbox list', () => {
     expect(draw(loads)).toBe('<b>note 2</b>')
     expect(a.marked).toEqual([one.key])
     expect(loads.markedUntil()).toBeGreaterThan(0)
+  })
+
+  test('a filtered bulk mark uses only exact displayed entries and never a source bound', async () => {
+    const rows = [entry('a', 3, 40), entry('a', 2, 30), entry('a', 1, 10)]
+    const a = source('a', async () => ({ entries: rows, next: null }))
+    const b = source('b', async () => ({ entries: [entry('b', 1, 20)], next: null }))
+    const loads = inbox(a.adapter, b.adapter)
+    loads.start()
+    await settle()
+    loads.readShown([rows[0], rows[2], entry('b', 1, 20)])
+    expect(loads.marking.get()).toBe(true)
+    expect(loads.entries.get().map(e => e.id)).toEqual([2, 1])
+    await settle()
+    expect(a.marked).toEqual([rows[0].key, rows[2].key])
+    expect(b.marked).toEqual([])
+    expect(loads.marking.get()).toBe(false)
   })
 
   test('what arrives after it stopped is dropped', async () => {

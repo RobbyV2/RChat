@@ -52,8 +52,6 @@ export interface SourcePage {
   next: string | null
 }
 
-// An inbox source: the instance's notifications, and later others (P2P) that list their own.
-// `load` returns entries newest first; the panel merges the sources by time.
 export interface InboxPost {
   protection: string
   send(text: string, signal: AbortSignal): Promise<void>
@@ -68,6 +66,7 @@ export interface InboxOrigin {
   verify?: () => Promise<boolean>
 }
 
+// Hosted and P2P sources both load newest first. The panel merges their pages by time.
 export interface InboxAdapter {
   id: string
   load: (view: InboxView, cursor: string | null, purpose?: 'automation') => Promise<SourcePage>
@@ -80,6 +79,7 @@ export interface InboxAdapter {
   // The room whose local viewing choice reveals a closed entry's preview.
   previewTarget?: (entry: InboxEntry) => ViewingTarget | null
   markRead: (entry: InboxEntry) => Promise<void>
+  markSome?: (entries: InboxEntry[]) => Promise<void>
   // Marks what `view` lists, up to the newest entries this source has shown (`shown`, newest
   // first), so notifications that arrive meanwhile stay unread.
   markAll: (view: InboxView, shown: InboxEntry[]) => Promise<void>
@@ -131,6 +131,7 @@ export const mergeEntries = (sources: Record<string, SourceState>): InboxEntry[]
     .sort(compareEntries)
   let cut: InboxEntry | null = null
   for (const s of Object.values(sources)) {
+    if (s.failed) continue
     const e = edge(s)
     if (e === 'none') return []
     if (e && (!cut || compareEntries(e, cut) < 0)) cut = e
@@ -208,6 +209,8 @@ export const refreshHead = (prev: SourceState, page: SourcePage): SourceState =>
   const last = page.entries[page.entries.length - 1]
   if (page.next === null || !last) return fresh
   const keys = new Set(page.entries.map(e => e.key))
+  // A burst replaced the entire head. Reusing the deeper cursor would skip the gap.
+  if (!prev.entries.some(e => keys.has(e.key))) return fresh
   const older = prev.entries.filter(e => !keys.has(e.key) && compareEntries(e, last) > 0)
   if (!older.length) return fresh
   return { ...fresh, entries: [...page.entries, ...older], next: prev.next, done: prev.done }
