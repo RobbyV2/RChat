@@ -125,7 +125,7 @@ describe('time checks', () => {
   })
 
   const now = 1_000_000_000_000
-  test('rescheduling starts on the original minute when still available', () => {
+  test('rescheduling selects the original minute if it is in the future', () => {
     inZone('America/Chicago')
     const second = Date.UTC(2026, 10, 1, 7, 15)
     const before = second - 7_200_000

@@ -53,7 +53,7 @@ describe('local GIF files', () => {
     expect((await next).frames).toBe(2)
   })
 
-  test('attachment names, search labels and still previews are independent', async () => {
+  test('attachment names, search labels and first frames are independent', async () => {
     const mine = library()
     expect(await mine.add(file())).toBe('added')
     const list = await mine.list()

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import postcss from 'postcss'
+import tailwind from '@tailwindcss/postcss'
 import { chromium, type Locator } from 'playwright-core'
+import { apiTail } from '../apps/web/app/lib/api_version'
 
 const entry = fileURLToPath(
   new URL('../apps/web/app/lib/__tests__/browser/gif_picker.tsx', import.meta.url)
@@ -12,6 +15,9 @@ const bundle = await Bun.build({
 })
 if (!bundle.success) throw new AggregateError(bundle.logs, 'Cannot build GIF picker fixture')
 const js = await bundle.outputs[0].text()
+const base = fileURLToPath(new URL('../apps/web', import.meta.url))
+const from = base + '/app/globals.css'
+const { css } = await postcss([tailwind({ base })]).process(await Bun.file(from).text(), { from })
 const gif = Buffer.from([
   ...new TextEncoder().encode('GIF89a'),
   1,
@@ -47,7 +53,9 @@ const gif = Buffer.from([
 const browser = await chromium.launch()
 try {
   for (const hasTouch of [false, true]) {
+    const scheme = hasTouch ? 'dark' : 'light'
     const page = await browser.newPage({
+      colorScheme: scheme,
       hasTouch,
       viewport: hasTouch ? { width: 390, height: 844 } : { width: 1280, height: 800 },
     })
@@ -55,7 +63,10 @@ try {
     const requests: string[] = []
     const previews: string[] = []
     const errors: Error[] = []
-    page.on('pageerror', error => errors.push(error))
+    page.on('pageerror', error => {
+      console.error(error)
+      errors.push(error)
+    })
     await page.route('**/*', route => {
       const url = new URL(route.request().url())
       if (url.origin !== 'https://picker.test') {
@@ -65,11 +76,11 @@ try {
       if (url.pathname === '/')
         return route.fulfill({
           contentType: 'text/html',
-          body: '<style>.hidden {display:none}</style><body><script type="module" src="/fixture.js"></script></body>',
+          body: `<!doctype html><html data-theme="${scheme}"><meta name="viewport" content="width=device-width"><style>${css}</style><body><script type="module" src="/fixture.js"></script></body></html>`,
         })
       if (url.pathname === '/fixture.js')
         return route.fulfill({ contentType: 'application/javascript', body: js })
-      if (url.pathname === '/api/v1/gifs/file') {
+      if (apiTail(url.pathname) === '/gifs/file') {
         previews.push(url.searchParams.get('u') ?? '')
         return route.fulfill({ contentType: 'image/gif', body: gif })
       }
@@ -120,6 +131,10 @@ try {
       }
     }
     await field.waitFor()
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true
+    )
     assert.equal(await picker.count(), 1)
     assert.equal(await picker.getAttribute('data-expression-picker'), 'gifs')
     await calendar.click()

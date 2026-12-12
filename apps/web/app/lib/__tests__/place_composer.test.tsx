@@ -877,7 +877,7 @@ placeContract(composer, (kind, world) => {
     return selections[0]
   }
 
-  test('a custom date belongs to the selected draft even when still in the same list', async () => {
+  test('a custom date belongs to the selected draft within the same list', async () => {
     const main = canSchedule()
     const { account, app } = world().ann
     const save = openCalendar(main)

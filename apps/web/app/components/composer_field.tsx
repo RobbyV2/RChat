@@ -278,9 +278,20 @@ export function ComposerField({
     if (!picked && !pickedText.current) return
     const field = ownRef.current
     const selection = sel.current
+    const draft = compose.getText()
     time().frame(() => {
+      // An immediate send or a file pick can close before the next keystroke.
+      // Never move the caret back into a draft edited after this picker closed.
       const active = document.activeElement
-      if (!field || field !== ownRef.current || session.aborted || compose.state.get().key !== key)
+      if (
+        !field ||
+        field !== ownRef.current ||
+        session.aborted ||
+        compose.state.get().key !== key ||
+        compose.getText() !== draft ||
+        field.value !== draft ||
+        sel.current !== selection
+      )
         return
       if (active && active !== document.body && active !== field && active !== picker?.anchor)
         return
