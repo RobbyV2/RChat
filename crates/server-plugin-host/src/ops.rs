@@ -1,6 +1,6 @@
 //! Operation bodies and plugins.
 //!
-//! - `project`: before any handler sees an operation's body, the host keeps only what the
+//! - `project_in`: before any handler sees an operation's body, the host keeps only what the
 //!   operation's documented schema lists. A field hidden from the OpenAPI document with
 //!   `#[schema(ignore)]` (`Me.is_site_admin`) is serialized but undocumented, so it never
 //!   reaches a plugin. The schema language is the one utoipa writes:
@@ -15,11 +15,11 @@
 //!   - `additionalProperties` with a schema projects every other key's value through it;
 //!     `true`, an empty schema or none keeps no other key (a free-form object is never kept);
 //!   - a container where the schema has a scalar, or a free-form value, gives nothing.
-//! - `merge`: what an after handler hands back is projected again and goes into core's own
+//! - `merge_in`: what an after handler hands back is projected again and goes into core's own
 //!   answer leaf by documented leaf, so core's undocumented fields stay (the admin's own
 //!   client still gets `is_site_admin`); array elements are matched by `id`, else `name`, else
 //!   `username`, else position.
-//! - `undocumented`: reports when a hookable operation serializes a
+//! - `undocumented_in`: reports when a hookable operation serializes a
 //!   field its schema doesn't list and that isn't on the allowed list.
 //! - `same_or_stricter`: conformance's `widening` rule for 2xx bodies a plugin changes on
 //!   purpose: the plugged answer may name no place, message or account the stock answer
@@ -188,13 +188,8 @@ fn pinned(value: &Value, schema: &Value, doc: &Value) -> bool {
     in_enum && is_const
 }
 
-/// A body through a schema that names no components.
-pub fn project(value: &Value, schema: &Value) -> Value {
-    project_in(value, schema, &NULL)
-}
-
 /// A body through a schema of `doc` (an OpenAPI document, for `$ref`).
-pub fn project_in(value: &Value, schema: &Value, doc: &Value) -> Value {
+pub(crate) fn project_in(value: &Value, schema: &Value, doc: &Value) -> Value {
     if resolve(schema, doc).is_null() {
         return Value::Null;
     }
@@ -240,14 +235,7 @@ fn key_of(v: &Value) -> Option<(&'static str, &Value)> {
         .find_map(|k| v.get(k).map(|x| (k, x)))
 }
 
-/// What an after handler handed back (already projected), into core's answer, leaf by
-/// documented leaf: documented keys take the plugin's value (or go, when it left them out),
-/// undocumented keys of core's answer stay.
-pub fn merge(core: &Value, changed: &Value, schema: &Value) -> Value {
-    merge_in(core, changed, schema, &NULL)
-}
-
-pub fn merge_in(core: &Value, changed: &Value, schema: &Value, doc: &Value) -> Value {
+pub(crate) fn merge_in(core: &Value, changed: &Value, schema: &Value, doc: &Value) -> Value {
     match (core, changed, shape(schema, doc)) {
         (Value::Object(c), Value::Object(p), Shape::Object { props, extra, .. }) => {
             let mut out = c.clone();
@@ -296,13 +284,8 @@ pub fn merge_in(core: &Value, changed: &Value, schema: &Value, doc: &Value) -> V
     }
 }
 
-/// Paths of fields `value` carries that `schema` doesn't document (`servers[].owner`),
-/// leaving out the allowed ones.
-pub fn undocumented(value: &Value, schema: &Value, allowed: &[&str]) -> Vec<String> {
-    undocumented_in(value, schema, &NULL, allowed)
-}
-
-pub fn undocumented_in(
+#[cfg(test)]
+pub(crate) fn undocumented_in(
     value: &Value,
     schema: &Value,
     doc: &Value,
@@ -314,6 +297,7 @@ pub fn undocumented_in(
     out
 }
 
+#[cfg(test)]
 fn walk(value: &Value, schema: &Value, doc: &Value, at: &str, out: &mut Vec<String>) {
     let join = |k: &str| match at.is_empty() {
         true => k.to_string(),
@@ -349,6 +333,7 @@ fn walk(value: &Value, schema: &Value, doc: &Value, at: &str, out: &mut Vec<Stri
 }
 
 /// Keys whose values name a place, a message or an account.
+#[cfg(test)]
 const ID_KEYS: [&str; 7] = [
     "id",
     "server",
@@ -359,12 +344,14 @@ const ID_KEYS: [&str; 7] = [
     "dm",
 ];
 
-pub fn ids(value: &Value) -> BTreeSet<String> {
+#[cfg(test)]
+pub(crate) fn ids(value: &Value) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     collect(value, &mut out);
     out
 }
 
+#[cfg(test)]
 fn collect(value: &Value, out: &mut BTreeSet<String>) {
     match value {
         Value::Object(m) => {
@@ -385,7 +372,8 @@ fn collect(value: &Value, out: &mut BTreeSet<String>) {
     }
 }
 
-pub fn same_or_stricter(stock: &Value, plugged: &Value) -> Result<(), Vec<String>> {
+#[cfg(test)]
+pub(crate) fn same_or_stricter(stock: &Value, plugged: &Value) -> Result<(), Vec<String>> {
     let known = ids(stock);
     let extra: Vec<String> = ids(plugged)
         .into_iter()
@@ -467,7 +455,7 @@ fn fits(value: &Value, schema: &Value, doc: &Value, depth: usize) -> bool {
         (Value::Object(m), Shape::Object { props, extra, .. }) => m.iter().all(|(k, v)| {
             let prop = props
                 .iter()
-                .find_map(|(name, s)| (*name == k).then_some(*s));
+                .find_map(|(name, s)| (*name == k.as_str()).then_some(*s));
             !private(k) && prop.or(extra).is_some_and(|s| child(v, s))
         }),
         (Value::Object(m), Shape::Map(inner)) => {
@@ -480,59 +468,45 @@ fn fits(value: &Value, schema: &Value, doc: &Value, depth: usize) -> bool {
     }
 }
 
-// After hooks may narrow a page, but cannot introduce another identity,
-// transfer a hidden field to another row or invent a permission or cursor.
+// Only presentation fields and the order and membership of the two
+// documented lists may change. Additional fields inherit the core value,
+// including fields added by a newer server or an extension of a nested DTO.
 fn compatible(core: &Value, candidate: &Value) -> bool {
-    match (core, candidate) {
-        (Value::Array(rows), Value::Array(next)) => {
-            if next.len() > rows.len() || next.len() > 1024 {
-                return false;
-            }
-            let mut matched = BTreeSet::new();
-            next.iter().enumerate().all(|(index, value)| {
-                let at = match key_of(value) {
-                    Some((key, id)) => rows.iter().position(|v| v.get(key) == Some(id)),
-                    None => Some(index),
+    let (Some(core), Some(next)) = (core.as_object(), candidate.as_object()) else {
+        return false;
+    };
+    core.keys().chain(next.keys()).all(|key| {
+        let before = core.get(key);
+        let after = next.get(key);
+        if before == after {
+            return true;
+        }
+        match key.as_str() {
+            "display_name" | "bio" => after.is_none_or(|v| v.is_null() || v.is_string()),
+            "servers" | "dms" => {
+                let (Some(Value::Array(rows)), Some(Value::Array(changed))) = (before, after)
+                else {
+                    return false;
                 };
-                at.is_some_and(|i| matched.insert(i) && compatible(&rows[i], value))
-            })
-        }
-        (Value::Object(a), Value::Object(b)) => {
-            let protected = |name: &str| {
-                ID_KEYS.contains(&name)
-                    || matches!(
-                        name,
-                        "name"
-                            | "my_perms"
-                            | "is_admin"
-                            | "role_ids"
-                            | "roles"
-                            | "permissions"
-                            | "perms"
-                            | "caps"
-                            | "bits"
-                            | "can_create_servers"
-                            | "has_password"
-                            | "password_kind"
-                    )
-                    || name.ends_with("_cursor")
-                    || name.ends_with("_more")
-            };
-            a.keys().chain(b.keys()).all(|k| {
-                if protected(k) {
-                    return a.get(k) == b.get(k);
+                if changed.len() > rows.len() || rows.len() > 1024 {
+                    return false;
                 }
-                match (a.get(k), b.get(k)) {
-                    (Some(previous), Some(next)) => compatible(previous, next),
-                    (None, Some(next)) => !next.is_object() && !next.is_array(),
-                    _ => true,
-                }
-            })
+                let identity = if key == "servers" { "name" } else { "id" };
+                let mut matched = BTreeSet::new();
+                changed.iter().all(|row| {
+                    let Some(id) = row.get(identity) else {
+                        return false;
+                    };
+                    let Some(index) = rows.iter().position(|old| old.get(identity) == Some(id))
+                    else {
+                        return false;
+                    };
+                    matched.insert(index) && rows[index] == *row
+                })
+            }
+            _ => false,
         }
-        (Value::Array(_) | Value::Object(_), _) => candidate.is_null(),
-        (_, Value::Array(_) | Value::Object(_)) => false,
-        _ => true,
-    }
+    })
 }
 
 impl<'a> AccountResponse<'a> {
@@ -591,5 +565,37 @@ impl<'a> AccountResponse<'a> {
         }
         chain::dispatch::<Me1>(live, body);
         merge_in(core, &current, self.schema, self.doc)
+    }
+}
+
+#[cfg(test)]
+mod policy {
+    use super::compatible;
+    use serde_json::json;
+
+    #[test]
+    fn unknown_security_fields_and_nested_seal_state_are_immutable() {
+        let core = json!({
+            "display_name":"Kim",
+            "password_temporary":{"must_change":true},
+            "future_control":false,
+            "servers":[{"name":"books","creator":"kim"}],
+            "dms":[{"id":1,"seal":{"required":true}},{"id":2}]
+        });
+        let mut presentation = core.clone();
+        presentation["display_name"] = json!("Kim Lee");
+        presentation["dms"] = json!([{"id":2}]);
+        assert!(compatible(&core, &presentation));
+        for (path, replacement) in [
+            ("/password_temporary/must_change", json!(false)),
+            ("/future_control", json!(true)),
+            ("/servers/0/creator", json!("other")),
+            ("/dms/0/seal/required", json!(false)),
+            ("/dms", json!([{"id":2},{"id":2}])),
+        ] {
+            let mut tampered = core.clone();
+            *tampered.pointer_mut(path).unwrap() = replacement;
+            assert!(!compatible(&core, &tampered), "{path}");
+        }
     }
 }
