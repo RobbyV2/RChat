@@ -45,10 +45,18 @@ describe('device choices', () => {
   })
 
   test('malformed, future and oversized choices cannot reach a capture', async () => {
-    const conn = { origin: 'https://instance.test', scoped: (key: string) => key }
+    let key = ''
+    const conn = {
+      origin: 'https://instance.test',
+      scoped(name: string) {
+        key = name
+        return name
+      },
+    }
     const owner = { conn, user: 'fern' }
     await new VoiceDevices(owner).choose('audioinput', 'desk')
-    const key = memoryStorage.key(0)!
+    expect(new VoiceDevices(owner).current('audioinput')).toBe('desk')
+    expect(key).not.toBe('')
     for (const raw of [
       '{',
       '{"v":8,"audioinput":"desk","audiooutput":"","videoinput":""}',
