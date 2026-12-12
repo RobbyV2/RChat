@@ -1,5 +1,6 @@
 'use client'
 
+import { hostBlur } from '../lib/frames/focus'
 import { COARSE_QUERY, useMedia } from '../lib/use_media'
 import { createPortal } from 'react-dom'
 import type { Cancel } from '../lib/clock'
@@ -763,7 +764,8 @@ export function ContextMenu() {
   useLayoutEffect(() => {
     if (!menu || !coarse) return
     const active = document.activeElement
-    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) active.blur()
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+      hostBlur(active)
   }, [menu, coarse])
 
   if (!menu) return null
