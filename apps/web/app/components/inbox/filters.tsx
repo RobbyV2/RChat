@@ -216,7 +216,32 @@ export function FilterPicker({
     return { places: [...map], senders }
   }, [entries, inbox, draft.source, draft.place])
   return (
-    <InboxDialog title="Filter and sort" close={close} wide>
+    <InboxDialog
+      title="Filter and sort"
+      close={close}
+      wide
+      actions={
+        <Row gap="sm" justify="between">
+          <Button
+            onClick={() => {
+              setDraft({ ...clearFilter(), search: draft.search })
+              setOrder('recent')
+            }}
+          >
+            Reset
+          </Button>
+          <Button
+            variant="filled"
+            onClick={() => {
+              apply(draft, order)
+              close()
+            }}
+          >
+            Apply
+          </Button>
+        </Row>
+      }
+    >
       <Stack gap="xs">
         <h3 className="text-sm font-medium">Sort by</h3>
         <Chips<Order>
@@ -309,25 +334,6 @@ export function FilterPicker({
         </Stack>
       </details>
       <Hint>Search, filters and sorting use notifications loaded on this device.</Hint>
-      <Row gap="sm" justify="between">
-        <Button
-          onClick={() => {
-            setDraft({ ...clearFilter(), search: draft.search })
-            setOrder('recent')
-          }}
-        >
-          Reset
-        </Button>
-        <Button
-          variant="filled"
-          onClick={() => {
-            apply(draft, order)
-            close()
-          }}
-        >
-          Apply
-        </Button>
-      </Row>
     </InboxDialog>
   )
 }

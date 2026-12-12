@@ -1,5 +1,9 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { registerAppActions } from '../../actions'
+import { ContextMenu } from '../../../components/context_menu'
+import { Button } from '../../../components/controls'
+import { reader } from './reader'
 import { InboxPanel } from '../../../components/inbox'
 import { AccountProvider } from '../../client/react'
 import { client } from '../../client/client'
@@ -9,12 +13,16 @@ import { endpointsFrom, InstanceConnection } from '../../instances'
 const shown = client.shown()
 const owner = new AccountSession(new InstanceConnection(endpointsFrom('https://owner.test', null)))
 
+registerAppActions()
+for (const account of [owner, shown]) account.store.setState({ me: reader, guest: false })
+
 function Fixture() {
   const [session, setSession] = useState(owner)
   return (
     <AccountProvider session={session}>
-      <button onClick={() => setSession(shown)}>Switch account</button>
+      <Button onClick={() => setSession(shown)}>Switch account</Button>
       <InboxPanel />
+      <ContextMenu />
     </AccountProvider>
   )
 }

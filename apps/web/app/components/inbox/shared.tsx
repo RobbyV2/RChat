@@ -18,17 +18,19 @@ export function InboxDialog({
   title,
   close,
   children,
+  actions,
   wide = false,
 }: {
   title: string
   close(): void
   children: ReactNode
+  actions?: ReactNode
   wide?: boolean
 }) {
   const id = useId()
   const focus = useRef<HTMLHeadingElement>(null)
   return (
-    <TopDialog labelledBy={id} onCancel={close} initialFocus={focus} wide={wide}>
+    <TopDialog labelledBy={id} onCancel={close} initialFocus={focus} wide={wide} actions={actions}>
       <Stack gap="lg" place="min-w-0">
         <Row gap="sm" justify="between">
           <h2 id={id} ref={focus} tabIndex={-1} className="text-lg font-medium">

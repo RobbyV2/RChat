@@ -124,7 +124,25 @@ function RuleEditor({
     if (mailbox.saveRule(rule, initial)) back()
   }
   return (
-    <InboxDialog title={initial.id ? 'Edit rule' : 'New rule'} close={close} wide>
+    <InboxDialog
+      title={initial.id ? 'Edit rule' : 'New rule'}
+      close={close}
+      wide
+      actions={
+        !confirm && (
+          <Row gap="sm" justify="end">
+            <Button onClick={close}>Cancel</Button>
+            <Button
+              variant="filled"
+              disabled={full || stale || !validName(rule.name) || !result.ok}
+              onClick={save}
+            >
+              Save rule
+            </Button>
+          </Row>
+        )
+      }
+    >
       {confirm ? (
         <Question cancel={() => setConfirm(false)} confirm={back}>
           Discard your changes?
@@ -198,16 +216,6 @@ function RuleEditor({
           ) : (
             error && <SaveError />
           )}
-          <Row gap="sm" justify="end">
-            <Button onClick={close}>Cancel</Button>
-            <Button
-              variant="filled"
-              disabled={full || stale || !validName(rule.name) || !result.ok}
-              onClick={save}
-            >
-              Save rule
-            </Button>
-          </Row>
         </>
       )}
     </InboxDialog>

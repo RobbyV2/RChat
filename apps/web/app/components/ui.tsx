@@ -1004,6 +1004,7 @@ export function TopDialog({
   labelledBy,
   label,
   describedBy,
+  actions,
   wide = false,
   backdrop = false,
   onTop = false,
@@ -1014,6 +1015,7 @@ export function TopDialog({
   children,
 }: ({ labelledBy: string; label?: undefined } | { labelledBy?: undefined; label: string }) & {
   describedBy?: string
+  actions?: ReactNode
   wide?: boolean
   backdrop?: boolean
   onTop?: boolean
@@ -1064,9 +1066,16 @@ export function TopDialog({
       }`}
       {...(backdrop ? beside : {})}
     >
-      <div className={`min-h-0 flex-1 overflow-y-auto p-6${wide ? ' flex flex-col' : ''}`}>
+      <div
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain p-6${wide ? ' flex flex-col' : ''}`}
+      >
         {children}
       </div>
+      {actions && (
+        <footer className="max-h-dvh-35 shrink-0 overflow-y-auto border-t border-outline-variant px-6 py-3">
+          {actions}
+        </footer>
+      )}
     </dialog>
   )
 }
