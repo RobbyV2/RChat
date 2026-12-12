@@ -8,7 +8,10 @@ const device = () => {
   const saving = Object.assign(new EventTarget(), { matches: false })
   const battery = Object.assign(new EventTarget(), { charging: false, level: 0.2 })
   const clock = new ManualTime()
-  const power = motionPowerSource(() => ({ page, connection, saving, battery: async () => battery }), clock)
+  const power = motionPowerSource(
+    () => ({ page, connection, saving, battery: async () => battery }),
+    clock
+  )
   return { page, connection, saving, battery, clock, power }
 }
 

@@ -15,34 +15,147 @@ const MAX_COPIED = 1500
 const MAX_TEXT = 64 * 1024
 const HTML = 'http://www.w3.org/1999/xhtml'
 const SVG = 'http://www.w3.org/2000/svg'
-const SHAPES = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'polygon', 'polyline', 'rect', 'line'])
+const SHAPES = new Set([
+  'svg',
+  'g',
+  'path',
+  'circle',
+  'ellipse',
+  'polygon',
+  'polyline',
+  'rect',
+  'line',
+])
 const INLINE = new Set([
-  'b', 'bdi', 'br', 'code', 'em', 'i', 'kbd', 'mark', 's', 'small', 'span', 'strong',
-  'sub', 'sup', 'time', 'u', 'wbr',
+  'b',
+  'bdi',
+  'br',
+  'code',
+  'em',
+  'i',
+  'kbd',
+  'mark',
+  's',
+  'small',
+  'span',
+  'strong',
+  'sub',
+  'sup',
+  'time',
+  'u',
+  'wbr',
 ])
 const BLOCK = new Set([
-  'article', 'aside', 'blockquote', 'div', 'dl', 'dt', 'dd', 'figure', 'figcaption', 'footer',
-  'h1', 'h2', 'h3', 'h4', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'ul',
+  'article',
+  'aside',
+  'blockquote',
+  'div',
+  'dl',
+  'dt',
+  'dd',
+  'figure',
+  'figcaption',
+  'footer',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'header',
+  'hr',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'ul',
 ])
 const STYLE_PROPS = new Set([
-  'background-color', 'color', 'width', 'height', 'min-width', 'min-height', 'max-width',
-  'max-height', 'top', 'left', 'right', 'bottom', 'transform', 'transform-origin', 'opacity',
-  'font-size', 'line-height', 'text-align', 'flex-basis', 'grid-template-columns',
+  'background-color',
+  'color',
+  'width',
+  'height',
+  'min-width',
+  'min-height',
+  'max-width',
+  'max-height',
+  'top',
+  'left',
+  'right',
+  'bottom',
+  'transform',
+  'transform-origin',
+  'opacity',
+  'font-size',
+  'line-height',
+  'text-align',
+  'flex-basis',
+  'grid-template-columns',
 ])
 const PRIVATE = [
-  '[data-no-copy]', '[data-safety-number]', '.streamer-secret',
-  '[data-spoiler]', '[data-spoiler-link]', '[data-spoiler-media]',
+  '[data-no-copy]',
+  '[data-safety-number]',
+  '.streamer-secret',
+  '[data-spoiler]',
+  '[data-spoiler-link]',
+  '[data-spoiler-media]',
 ].join(',')
 const UNCOPIED = [
-  'audio', 'video', 'canvas', 'iframe', 'img', 'picture', 'image', 'use', 'object', 'embed',
-  'script', 'style', 'link', 'dialog', 'form', 'textarea', 'select', '[contenteditable]', '[is]',
-  'input:not([role="combobox"])', '[type="password"]', '[type="file"]',
-  '[src]', '[srcset]', '[style*="url(" i]', PRIVATE,
+  'audio',
+  'video',
+  'canvas',
+  'iframe',
+  'img',
+  'picture',
+  'image',
+  'use',
+  'object',
+  'embed',
+  'script',
+  'style',
+  'link',
+  'dialog',
+  'form',
+  'textarea',
+  'select',
+  '[contenteditable]',
+  '[is]',
+  'input:not([role="combobox"])',
+  '[type="password"]',
+  '[type="file"]',
+  '[src]',
+  '[srcset]',
+  '[style*="url(" i]',
+  PRIVATE,
 ].join(',')
 const PAINT = new Set([
-  'class', 'dir', 'hidden', 'width', 'height', 'viewBox', 'fill',
-  'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'd', 'points', 'x', 'y',
-  'x1', 'x2', 'y1', 'y2', 'r', 'rx', 'ry', 'cx', 'cy', 'transform', 'opacity',
+  'class',
+  'dir',
+  'hidden',
+  'width',
+  'height',
+  'viewBox',
+  'fill',
+  'stroke',
+  'stroke-width',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'd',
+  'points',
+  'x',
+  'y',
+  'x1',
+  'x2',
+  'y1',
+  'y2',
+  'r',
+  'rx',
+  'ry',
+  'cx',
+  'cy',
+  'transform',
+  'opacity',
 ])
 const CARRIED = [
   'color',
@@ -83,8 +196,11 @@ function boxOf(source: Element, doc: Document) {
   } else return null
   for (const attr of source.attributes) {
     if (!PAINT.has(attr.name)) continue
-    if ((attr.name === 'fill' || attr.name === 'stroke') &&
-      !/^(?:none|currentcolor|transparent|#[0-9a-f]{3,8})$/i.test(attr.value)) continue
+    if (
+      (attr.name === 'fill' || attr.name === 'stroke') &&
+      !/^(?:none|currentcolor|transparent|#[0-9a-f]{3,8})$/i.test(attr.value)
+    )
+      continue
     target.setAttribute(attr.name, attr.value)
   }
   if (source.hasAttribute('style') && tag !== 'input') {
@@ -180,7 +296,11 @@ export const page = (doc: Document, time: Time): Page & { close(): void } => {
       return { x: box.offsetLeft ?? 0, y: box.offsetTop ?? 0 }
     },
     shoot(el): Shot | null {
-      if (el.closest(PRIVATE) || el.closest('.streamer-mode, [hidden], [inert]') || el.matches('input'))
+      if (
+        el.closest(PRIVATE) ||
+        el.closest('.streamer-mode, [hidden], [inert]') ||
+        el.matches('input')
+      )
         return null
       if (!canCopy(el)) return null
       const box = el.getBoundingClientRect()

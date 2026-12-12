@@ -31,7 +31,9 @@ function Toast({ item }: { item: ActionToast }) {
           raised
           onClick={close}
         >
-          <span dir="auto" className="min-w-0 text-start wrap-anywhere">{item.text}</span>
+          <span dir="auto" className="min-w-0 text-start wrap-anywhere">
+            {item.text}
+          </span>
           <X size={14} aria-hidden className="shrink-0" />
         </Button>
       </Tooltip>

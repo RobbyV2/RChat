@@ -127,9 +127,7 @@ function ButtonContent({
   if (!busy) return children
   return (
     <span className="grid min-w-0">
-      <span className="col-start-1 row-start-1 opacity-0">
-        {children}
-      </span>
+      <span className="col-start-1 row-start-1 opacity-0">{children}</span>
       <span className="col-start-1 row-start-1 flex items-center justify-center">
         <LoaderCircle size={BUTTON_ICON[size]} aria-hidden className={FUNCTIONAL.spin} />
       </span>
@@ -186,10 +184,14 @@ export function Button<
       disabled={disabled || (!!busy && !keeping)}
       aria-busy={!!busy || undefined}
       aria-disabled={keeping || rest['aria-disabled']}
-      onClick={keeping ? event => {
-        event.preventDefault()
-        event.stopPropagation()
-      } : rest.onClick}
+      onClick={
+        keeping
+          ? event => {
+              event.preventDefault()
+              event.stopPropagation()
+            }
+          : rest.onClick
+      }
       {...look('press')}
       className={placed(
         'inline-flex',
@@ -278,7 +280,9 @@ export function ButtonLink<const S extends string = never>({
         place
       )}
     >
-      <ButtonContent icon={Icon} size={size}>{children}</ButtonContent>
+      <ButtonContent icon={Icon} size={size}>
+        {children}
+      </ButtonContent>
     </Anchor>
   )
 }
@@ -1173,7 +1177,11 @@ function ChoiceRow<const S extends string>({
           onChange={e => onPick(e.target.checked)}
           className={choiceInputLook}
         />
-        <span aria-hidden data-choice-mark="" className={kind === 'radio' ? radioMarkLook : checkMarkLook}>
+        <span
+          aria-hidden
+          data-choice-mark=""
+          className={kind === 'radio' ? radioMarkLook : checkMarkLook}
+        >
           {kind === 'radio' ? (
             <span className={radioDotLook} />
           ) : (
@@ -1234,7 +1242,10 @@ export function Slider<const L extends string = never, const H extends string = 
           {label}
         </label>
         {shown !== undefined && (
-          <output htmlFor={id} className="ml-auto min-w-0 text-on-surface-variant tabular-nums wrap-anywhere">
+          <output
+            htmlFor={id}
+            className="ml-auto min-w-0 text-on-surface-variant tabular-nums wrap-anywhere"
+          >
             {shown}
           </output>
         )}

@@ -273,9 +273,12 @@ function usePaletteInput(
   const optionId = count ? `${listId}-${current}` : undefined
   useEffect(() => ref.current?.focus(), [])
   useEffect(() => {
-    if (optionId) document.getElementById(optionId)?.scrollIntoView({
-      block: 'nearest', inline: 'nearest', behavior: 'instant',
-    })
+    if (optionId)
+      document.getElementById(optionId)?.scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest',
+        behavior: 'instant',
+      })
   }, [optionId, text])
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -299,18 +302,27 @@ function usePaletteInput(
       select(next)
     }
   }
-  const combo = count === null ? {} : {
-    role: 'combobox',
-    'aria-autocomplete': 'list' as const,
-    'aria-expanded': true,
-    'aria-controls': listId,
-    'aria-activedescendant': optionId,
-  }
+  const combo =
+    count === null
+      ? {}
+      : {
+          role: 'combobox',
+          'aria-autocomplete': 'list' as const,
+          'aria-expanded': true,
+          'aria-controls': listId,
+          'aria-activedescendant': optionId,
+        }
   return {
     listId,
     field: {
-      ...combo, ref, value: text, onKeyDown, autoComplete: 'off', autoCorrect: 'off',
-      spellCheck: false, enterKeyHint: 'go' as const,
+      ...combo,
+      ref,
+      value: text,
+      onKeyDown,
+      autoComplete: 'off',
+      autoCorrect: 'off',
+      spellCheck: false,
+      enterKeyHint: 'go' as const,
     },
   }
 }
@@ -347,7 +359,13 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
     finish(text.trim())
   }
 
-  const { field, listId } = usePaletteInput(text, choices ? shown.length : null, active, setActive, submit)
+  const { field, listId } = usePaletteInput(
+    text,
+    choices ? shown.length : null,
+    active,
+    setActive,
+    submit
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -500,7 +518,10 @@ function ListView({ focused }: { focused: HereFocus | null }) {
   const { mode, q } = parseQuery(text)
   const noConsole = useStore(noApi)
   const prefixes = prefixesFor(noConsole)
-  const filters = useToggleKeys(prefixes.map(p => ({ value: p.mode })), mode)
+  const filters = useToggleKeys(
+    prefixes.map(p => ({ value: p.mode })),
+    mode
+  )
   const apiMode = mode === 'api' && !noConsole
 
   useEffect(() => {
@@ -528,7 +549,10 @@ function ListView({ focused }: { focused: HereFocus | null }) {
   }
 
   const { field, listId } = usePaletteInput(
-    text, options.length, current, setActive,
+    text,
+    options.length,
+    current,
+    setActive,
     () => pick(options[current]?.item),
     row => {
       const item = options[current]?.item
@@ -629,13 +653,17 @@ function ListView({ focused }: { focused: HereFocus | null }) {
         </div>
         {apiMode && apiLoading && (
           <Surface pad="lg" tone="plain" radius="none">
-            <p role="status" className="text-sm text-on-surface-variant">Loading the API…</p>
+            <p role="status" className="text-sm text-on-surface-variant">
+              Loading the API…
+            </p>
           </Surface>
         )}
         {apiMode && apiError && (
           <Surface pad="lg" tone="plain" radius="none">
             <Row gap="sm">
-              <span role="alert" className="text-sm text-on-surface-variant">{apiError}</span>
+              <span role="alert" className="text-sm text-on-surface-variant">
+                {apiError}
+              </span>
               <Button onClick={() => void acct.apiDoc.loadApiDoc(true)}>Try again</Button>
             </Row>
           </Surface>
@@ -719,8 +747,14 @@ function Palette() {
   // An Escape can back out of a palette view without dismissing the palette.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented ||
-        !box.current || layerAbove(box.current)) return
+      if (
+        e.key !== 'Escape' ||
+        e.isComposing ||
+        e.defaultPrevented ||
+        !box.current ||
+        layerAbove(box.current)
+      )
+        return
       e.preventDefault()
       e.stopImmediatePropagation()
       if (takeEscape()) return

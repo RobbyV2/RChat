@@ -106,7 +106,8 @@ test('the controls of every section are 44 px high on touch screens', () => {
   const part = {
     adminOverview: { user_count: 2, server_count: 1 } as AdminOverview,
   }
-  for (const section of ADMIN_SECTIONS) expect(smallSectionControls(page(place(section), true, part))).toEqual([])
+  for (const section of ADMIN_SECTIONS)
+    expect(smallSectionControls(page(place(section), true, part))).toEqual([])
   expect(smallSectionControls(page(place('users', 'bob'), true, part))).toEqual([])
 })
 

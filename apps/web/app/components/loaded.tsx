@@ -209,7 +209,11 @@ export function More<T>({
   if (!pages.more && !pages.loadingMore) return null
   if (auto && !pages.manual) {
     if (pages.loadingMore)
-      return <p role="status" className="text-sm text-on-surface-variant">Loading more…</p>
+      return (
+        <p role="status" className="text-sm text-on-surface-variant">
+          Loading more…
+        </p>
+      )
     if (pages.more) return <Sentinel key={pages.items.length} onVisible={pages.more} />
   }
   return (
@@ -232,8 +236,7 @@ type LoadDisplay = {
 }
 
 type Presented<T> =
-  | { ready: true; value: T; notice: ReactNode }
-  | { ready: false; notice: ReactNode }
+  { ready: true; value: T; notice: ReactNode } | { ready: false; notice: ReactNode }
 
 // Both a fresh screen and one that already knows the value get the same waiting,
 // failure and retry rules. Only a ready load supplies a replacement value.
@@ -270,11 +273,18 @@ function presentLoad<T>(load: Load<T>, { what, empty, skeleton, hold }: LoadDisp
     case 'empty':
       return {
         ready: false,
-        notice: typeof empty === 'string' ? (
-          <p data-load-empty role="status" className="text-sm wrap-anywhere text-on-surface-variant">
-            {empty}
-          </p>
-        ) : empty,
+        notice:
+          typeof empty === 'string' ? (
+            <p
+              data-load-empty
+              role="status"
+              className="text-sm wrap-anywhere text-on-surface-variant"
+            >
+              {empty}
+            </p>
+          ) : (
+            empty
+          ),
       }
     case 'failed':
       return {

@@ -142,9 +142,12 @@ function SettingsSearch({
   const listId = useId()
   const [option, setOption] = useState<Pick<SearchRow, 'section' | 'id'> | null>(null)
   const { hits, count } = useMemo(() => settingsResults(sections, query), [sections, query])
-  const active = Math.max(0, hits.findIndex(({ row }) =>
-    option !== null && row.section === option.section && row.id === option.id
-  ))
+  const active = Math.max(
+    0,
+    hits.findIndex(
+      ({ row }) => option !== null && row.section === option.section && row.id === option.id
+    )
+  )
   const open = query.trim() !== ''
   const chosen = useRef<HTMLButtonElement>(null)
   const update = (q: string) => {
@@ -181,8 +184,16 @@ function SettingsSearch({
             value={query}
             onChange={e => update(e.target.value)}
             onKeyDown={e => {
-              if (e.nativeEvent.isComposing || e.defaultPrevented || e.metaKey || e.ctrlKey ||
-                e.altKey || e.shiftKey || !hits.length) return
+              if (
+                e.nativeEvent.isComposing ||
+                e.defaultPrevented ||
+                e.metaKey ||
+                e.ctrlKey ||
+                e.altKey ||
+                e.shiftKey ||
+                !hits.length
+              )
+                return
               if (e.key === 'Enter') {
                 e.preventDefault()
                 onPick(hits[active])
@@ -212,7 +223,9 @@ function SettingsSearch({
               }}
             />
           ) : (
-            <kbd aria-hidden className="hidden text-xs text-on-surface-variant md:block">/</kbd>
+            <kbd aria-hidden className="hidden text-xs text-on-surface-variant md:block">
+              /
+            </kbd>
           )}
         </Surface>
       </Inset>
@@ -220,8 +233,13 @@ function SettingsSearch({
         {open && (
           <Inset pad="lg" inset="bar">
             <p className="text-xs text-on-surface-variant tabular-nums">
-              {count === 0 ? 'No settings found' : count === 1 ? '1 result' :
-                count > hits.length ? `First ${hits.length} of ${count} results` : `${count} results`}
+              {count === 0
+                ? 'No settings found'
+                : count === 1
+                  ? '1 result'
+                  : count > hits.length
+                    ? `First ${hits.length} of ${count} results`
+                    : `${count} results`}
             </p>
           </Inset>
         )}
@@ -344,7 +362,7 @@ export function SettingsPage({
     edits.guard(() => {
       setQuery('')
       setSearching(false)
-      focusJump.current = source === 'search' ? at ?? null : null
+      focusJump.current = source === 'search' ? (at ?? null) : null
       if (at !== undefined) {
         setJumps(n => n + 1)
         onSection(id, at)
@@ -512,9 +530,18 @@ export function SettingsPage({
                   gap="lg"
                   aria-label={title}
                   onKeyDown={e => {
-                    if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.metaKey ||
-                      e.ctrlKey || e.shiftKey) return
-                    const buttons = [...e.currentTarget.querySelectorAll('button:enabled')].filter(shows)
+                    if (
+                      e.defaultPrevented ||
+                      e.nativeEvent.isComposing ||
+                      e.altKey ||
+                      e.metaKey ||
+                      e.ctrlKey ||
+                      e.shiftKey
+                    )
+                      return
+                    const buttons = [...e.currentTarget.querySelectorAll('button:enabled')].filter(
+                      shows
+                    )
                     const to = navKey(
                       e.key,
                       buttons.indexOf(document.activeElement as HTMLButtonElement),
@@ -649,7 +676,11 @@ export function SettingsPage({
             {actor}
             {closeButton}
           </Inset>
-          <div ref={content} hidden={!inNav && resultsOpen} className="min-h-0 flex-1 overflow-y-auto">
+          <div
+            ref={content}
+            hidden={!inNav && resultsOpen}
+            className="min-h-0 flex-1 overflow-y-auto"
+          >
             <Inset pad="lg" safe>
               <Stack gap="lg" place="mx-auto w-full max-w-3xl">
                 <div ref={playsOn('route', shown ?? '')}>

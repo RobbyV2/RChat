@@ -37,7 +37,7 @@ export const topDialogOpen = () => dialogs.length > 0
 
 export function layerAbove(element: Element) {
   const native = dialogs.at(-1)
-  const top = native ? layers.findLast(layer => native.contains(layer)) ?? native : layers.at(-1)
+  const top = native ? (layers.findLast(layer => native.contains(layer)) ?? native) : layers.at(-1)
   return !!top && !top.contains(element)
 }
 
@@ -60,7 +60,9 @@ export function keepTabInside(panel: HTMLElement, e: TabEvent) {
   if (index === -1 && now && now !== panel && panel.contains(now)) {
     // A search jump or heading can hold programmatic focus with tabindex=-1. Tab should
     // continue from there, unless that would take it out of the layer.
-    const direction = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING
+    const direction = e.shiftKey
+      ? Node.DOCUMENT_POSITION_PRECEDING
+      : Node.DOCUMENT_POSITION_FOLLOWING
     if (stops.some(el => now.compareDocumentPosition(el) & direction)) return
   }
   const to = tabWrap(index, stops.length, e.shiftKey)
@@ -68,7 +70,8 @@ export function keepTabInside(panel: HTMLElement, e: TabEvent) {
   e.preventDefault()
   const next = to === null ? panel : stops[to]
   next.focus({ preventScroll: true })
-  if (next !== panel) next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  if (next !== panel)
+    next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
 }
 
 // Run after any replacement has mounted. Don't steal focus from that layer, or raise a
@@ -80,7 +83,9 @@ export function restoreLayerFocus(
 ) {
   if (document.activeElement && document.activeElement !== document.body) return
   const allowed = (el: Element | null): el is HTMLElement =>
-    el !== document.body && visibleControl(el) && !layerAbove(el) &&
+    el !== document.body &&
+    visibleControl(el) &&
+    !layerAbove(el) &&
     !(avoidEditor && (el.isContentEditable || el.matches('input, textarea, select')))
   if (allowed(before)) return before.focus({ preventScroll: true })
   const other = fallback?.() ?? null

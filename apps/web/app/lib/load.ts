@@ -212,8 +212,7 @@ export function fromRequest<T>(
     const id = turn
     running = true
     const s = read(current)
-    if (s.status === 'ready' && s.stale)
-      set({ status: 'ready', value: s.value, stale: null })
+    if (s.status === 'ready' && s.stale) set({ status: 'ready', value: s.value, stale: null })
     if (id === turn) ask(true)
   }
   let current = new Load<T>(minted, loading(), retry)
@@ -295,7 +294,11 @@ export function fromPages<T>(
   function view(
     items: T[],
     next: string | null,
-    { loadingMore = false, refusal = null, manual = false }: {
+    {
+      loadingMore = false,
+      refusal = null,
+      manual = false,
+    }: {
       loadingMore?: boolean
       refusal?: Refusal | null
       manual?: boolean
@@ -476,13 +479,18 @@ export const retryIn = (retryAt: number | null, elapsed: number): number =>
 
 // Read the deadline on mount, then only when the displayed second changes or the
 // deadline passes. A suspended tab catches up in one step. An expired clock stays idle.
-export function watchLoadTime(time: Time, at: number, ticking: boolean, show: (now: number) => void) {
+export function watchLoadTime(
+  time: Time,
+  at: number,
+  ticking: boolean,
+  show: (now: number) => void
+) {
   let cancel: Cancel | undefined
   const tick = () => {
     const now = time.elapsed()
     const left = at - now
     if (left > 0) {
-      const next = ticking ? (left % 1000 || 1000) : left
+      const next = ticking ? left % 1000 || 1000 : left
       cancel = time.after(Math.min(MAX_TIMEOUT, Math.ceil(next)), tick)
     }
     show(now)

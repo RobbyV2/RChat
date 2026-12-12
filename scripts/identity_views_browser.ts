@@ -238,9 +238,9 @@ try {
         for (const bg of [false, true]) {
           await page.goto('https://shown.test/?dock=' + kind + (bg ? '&background' : ''))
           const voice = kind === 'voice'
-          const go = page.locator(
-            voice ? '[data-tooltip="Go to voice channel"]' : '[data-tooltip="Go to call"]'
-          ).first()
+          const go = page
+            .locator(voice ? '[data-tooltip="Go to voice channel"]' : '[data-tooltip="Go to call"]')
+            .first()
           await go.click()
           if (bg) {
             const dialog = page.getByRole('dialog', {

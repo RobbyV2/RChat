@@ -127,7 +127,7 @@ describe('button looks', () => {
       "[aria-disabled='true']",
       "[aria-checked='true']",
       "[aria-expanded='true'][aria-haspopup]",
-      "(pointer: fine)",
+      '(pointer: fine)',
     ])
       expect(idle).toContain(state)
   })
@@ -229,7 +229,9 @@ describe('the other controls', () => {
     const css = readFileSync(fileURLToPath(new URL('../../globals.css', import.meta.url)), 'utf8')
     expect(css).toContain('--app-touch-size: max(44px, 2.75rem)')
     for (const axis of ['inline', 'block']) {
-      const declarations = new RegExp('\\.app-target,[^{]+\\{[^}]*min-' + axis + '-size: var\\(--app-touch-size\\)')
+      const declarations = new RegExp(
+        '\\.app-target,[^{]+\\{[^}]*min-' + axis + '-size: var\\(--app-touch-size\\)'
+      )
       expect(declarations.test(css)).toBe(true)
     }
     for (const variant of ['plain', 'card', 'menu', 'menu-touch'] as const)

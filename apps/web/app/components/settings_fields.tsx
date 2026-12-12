@@ -126,14 +126,22 @@ export function Choice<T extends string | number | null>({
   return (
     <SettingRow
       title={choice.label}
-      control={choice.options.length > 0 && (
-        <Chips
-          {...choice}
-          disabled={choice.value === undefined}
-          describedBy={described ? id : undefined}
-        />
-      )}
-      notes={described && <p id={id} className="text-xs text-on-surface-variant">{note}</p>}
+      control={
+        choice.options.length > 0 && (
+          <Chips
+            {...choice}
+            disabled={choice.value === undefined}
+            describedBy={described ? id : undefined}
+          />
+        )
+      }
+      notes={
+        described && (
+          <p id={id} className="text-xs text-on-surface-variant">
+            {note}
+          </p>
+        )
+      }
     />
   )
 }

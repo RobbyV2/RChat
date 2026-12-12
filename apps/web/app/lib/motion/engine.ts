@@ -155,7 +155,14 @@ interface Run {
 }
 
 const LAYERS = new Set<PlaySlot>([
-  'dialog', 'sheet', 'menu', 'tooltip', 'palette', 'drawer', 'panel', 'lightbox',
+  'dialog',
+  'sheet',
+  'menu',
+  'tooltip',
+  'palette',
+  'drawer',
+  'panel',
+  'lightbox',
 ])
 
 export class Engine implements Player {

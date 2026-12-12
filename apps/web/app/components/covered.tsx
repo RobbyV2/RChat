@@ -47,9 +47,13 @@ export function Covered<const S extends string = never, const L extends string =
   ref?: Ref<HTMLElement>
 }) {
   const className = [on ? 'streamer' : '', place, look].filter(Boolean).join(' ')
-  return createElement(as, {
-    ...rest,
-    'data-no-copy': what === 'secret' ? '' : undefined,
-    className: className || undefined,
-  }, children)
+  return createElement(
+    as,
+    {
+      ...rest,
+      'data-no-copy': what === 'secret' ? '' : undefined,
+      className: className || undefined,
+    },
+    children
+  )
 }

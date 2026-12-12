@@ -145,12 +145,16 @@ describe('a request that is asked again', () => {
     const clock = new ManualTime()
     let asked = 0
     const next = gate<number>()
-    const source = fromRequest(clock, () => {
-      asked++
-      if (asked === 1) return Promise.resolve(7)
-      if (asked === 2) return Promise.reject(new ApiError('Busy', 503, undefined, 10))
-      return next.promise
-    }, { everyMs: 2000 })
+    const source = fromRequest(
+      clock,
+      () => {
+        asked++
+        if (asked === 1) return Promise.resolve(7)
+        if (asked === 2) return Promise.reject(new ApiError('Busy', 503, undefined, 10))
+        return next.promise
+      },
+      { everyMs: 2000 }
+    )
     const stop = source.subscribe(() => {})
     await settle()
     source.refresh()
@@ -314,11 +318,15 @@ describe('a list that comes in pages', () => {
     const clock = new ManualTime()
     const late = gate<{ items: number[]; next: null }>()
     const calls: AbortSignal[] = []
-    const source = fromPages<number>(clock, (cursor, signal) => {
-      if (cursor === null) return Promise.resolve({ items: [1], next: 'next' })
-      calls.push(signal)
-      return calls.length === 1 ? late.promise : Promise.resolve({ items: [2], next: null })
-    }, n => n)
+    const source = fromPages<number>(
+      clock,
+      (cursor, signal) => {
+        if (cursor === null) return Promise.resolve({ items: [1], next: 'next' })
+        calls.push(signal)
+        return calls.length === 1 ? late.promise : Promise.resolve({ items: [2], next: null })
+      },
+      n => n
+    )
     const stop = source.subscribe(() => {})
     const other = source.subscribe(() => {})
     await settle()
@@ -346,9 +354,12 @@ describe('a list that comes in pages', () => {
     const clock = new ManualTime()
     const next = gate<{ items: number[]; next: null }>()
     let revision = 0
-    const source = fromPages<number>(clock, cursor => cursor === null
-      ? Promise.resolve({ items: [++revision], next: 'b' })
-      : next.promise, n => n)
+    const source = fromPages<number>(
+      clock,
+      cursor =>
+        cursor === null ? Promise.resolve({ items: [++revision], next: 'b' }) : next.promise,
+      n => n
+    )
     const stop = source.subscribe(() => {})
     await settle()
     pagesOf(source).more?.()
@@ -363,8 +374,11 @@ describe('a list that comes in pages', () => {
 
   test('an unchanged page waits for the reader, and a repeated cursor ends the list', async () => {
     const clock = new ManualTime()
-    const source = fromPages<number>(clock, cursor =>
-      Promise.resolve({ items: [1], next: cursor === null ? 'a' : 'b' }), n => n)
+    const source = fromPages<number>(
+      clock,
+      cursor => Promise.resolve({ items: [1], next: cursor === null ? 'a' : 'b' }),
+      n => n
+    )
     const stop = source.subscribe(() => {})
     await settle()
     pagesOf(source).more?.()
@@ -379,11 +393,15 @@ describe('a list that comes in pages', () => {
   test('the next page also observes its retry deadline', async () => {
     const clock = new ManualTime()
     let calls = 0
-    const source = fromPages<number>(clock, cursor => {
-      if (cursor === null) return Promise.resolve({ items: [1], next: 'b' })
-      if (++calls === 1) throw new ApiError('Wait', 429, undefined, 3)
-      return Promise.resolve({ items: [2], next: null })
-    }, n => n)
+    const source = fromPages<number>(
+      clock,
+      cursor => {
+        if (cursor === null) return Promise.resolve({ items: [1], next: 'b' })
+        if (++calls === 1) throw new ApiError('Wait', 429, undefined, 3)
+        return Promise.resolve({ items: [2], next: null })
+      },
+      n => n
+    )
     const stop = source.subscribe(() => {})
     await settle()
     pagesOf(source).more?.()

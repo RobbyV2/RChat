@@ -48,10 +48,18 @@ const attr = (html: string, name: string) => new RegExp(`${name}="([^"]*)"`).exe
 test('row hints use the shared tooltip and a wrapping tooltip takes precedence', () => {
   for (const row of [
     <ListRow key="list" title="Details" label="Read" />,
-    <SideRow key="side" title="Details">Read</SideRow>,
-    <LinkButton key="link" title="Details">Read</LinkButton>,
-    <CardButton key="card" title="Details">Read</CardButton>,
-    <Chip key="chip" as="action" title="Details">Read</Chip>,
+    <SideRow key="side" title="Details">
+      Read
+    </SideRow>,
+    <LinkButton key="link" title="Details">
+      Read
+    </LinkButton>,
+    <CardButton key="card" title="Details">
+      Read
+    </CardButton>,
+    <Chip key="chip" as="action" title="Details">
+      Read
+    </Chip>,
     <SwitchRow key="switch" title="Details" checked label="Read" />,
     <CheckRow key="check" title="Details" checked label="Read" onChange={() => {}} />,
   ]) {
@@ -87,9 +95,7 @@ describe('Button', () => {
   })
 
   test('a busy button is disabled, says so, and keeps its label for its width and name', () => {
-    const html = renderToStaticMarkup(
-      <Button busy>Delete</Button>
-    )
+    const html = renderToStaticMarkup(<Button busy>Delete</Button>)
     expect(html).toContain('disabled=""')
     expect(html).toContain('aria-busy="true"')
     expect(html).toContain('animate-spin')
@@ -100,7 +106,11 @@ describe('Button', () => {
   })
 
   test('a busy button with a leading icon keeps the label legible and the icon size steady', () => {
-    const html = renderToStaticMarkup(<Button busy icon={Trash2} size="md">Delete</Button>)
+    const html = renderToStaticMarkup(
+      <Button busy icon={Trash2} size="md">
+        Delete
+      </Button>
+    )
     expect(html).toContain('aria-busy="true"')
     expect(html).toContain('lucide-loader-circle')
     expect(html).toContain('width="18"')
@@ -117,7 +127,11 @@ describe('Button', () => {
 
   test('preserving focus never enables native submission or reset while busy', () => {
     for (const type of ['submit', 'reset'] as const) {
-      const html = renderToStaticMarkup(<Button type={type} busy="keep-focus">Save</Button>)
+      const html = renderToStaticMarkup(
+        <Button type={type} busy="keep-focus">
+          Save
+        </Button>
+      )
       expect(html).toContain(' disabled=""')
       expect(html).toContain('aria-busy="true"')
     }
@@ -287,7 +301,13 @@ describe('keyboard entry into choices', () => {
   test('an explanatory note belongs to its setting, with no empty group for locked policies', () => {
     const options = [{ label: 'Default', value: null }]
     const html = renderToStaticMarkup(
-      <Choice label="Policy" value={null} options={options} note="Follows the site" onChange={() => {}} />
+      <Choice
+        label="Policy"
+        value={null}
+        options={options}
+        note="Follows the site"
+        onChange={() => {}}
+      />
     )
     const hint = attr(html, 'aria-describedby')
     expect(!!hint).toBe(true)
@@ -325,7 +345,9 @@ describe('keyboard entry into choices', () => {
         value === null ? ['-1', '-1', '0'] : ['-1', '0', '-1']
       )
       expect(buttons.map(b => attr(b, 'aria-checked'))).toEqual([
-        String(value === 0), 'false', String(value === null),
+        String(value === 0),
+        'false',
+        String(value === null),
       ])
     }
   })
@@ -335,12 +357,19 @@ describe('keyboard entry into choices', () => {
       <>
         <Tab selected={false}>One</Tab>
         <Tab selected>Two</Tab>
-        <Chip as="tab" on={false}>Three</Chip>
-        <Tab selected tabIndex={-1}>Managed</Tab>
+        <Chip as="tab" on={false}>
+          Three
+        </Chip>
+        <Tab selected tabIndex={-1}>
+          Managed
+        </Tab>
       </>
     )
     expect((html.match(/<button[^>]*>/g) ?? []).map(b => attr(b, 'tabindex'))).toEqual([
-      '-1', '0', '-1', '-1',
+      '-1',
+      '0',
+      '-1',
+      '-1',
     ])
   })
 })
@@ -406,7 +435,9 @@ describe('controls that show no words', () => {
     expect(description).toHaveLength(2)
     expect(description?.[0]).toBe('external')
     expect(html).toContain(`<span id="${description?.[1]}"`)
-    expect(renderToStaticMarkup(<SwitchRow checked label="Sounds" />)).not.toContain('aria-describedby')
+    expect(renderToStaticMarkup(<SwitchRow checked label="Sounds" />)).not.toContain(
+      'aria-describedby'
+    )
   })
 
   test('a sidebar row marks the open one and a heading says whether it is unfolded', () => {

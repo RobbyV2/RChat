@@ -90,7 +90,14 @@ export function BanDialog({
           <p className="text-sm text-on-surface-variant">{note}</p>
         </Stack>
         {support.timed && (
-          <Chips heading automatic label="Duration" options={BAN_DURATIONS} value={seconds} onChange={setSeconds} />
+          <Chips
+            heading
+            automatic
+            label="Duration"
+            options={BAN_DURATIONS}
+            value={seconds}
+            onChange={setSeconds}
+          />
         )}
         {windows.length > 0 && (
           <Stack gap="sm">

@@ -7,8 +7,10 @@ import { addList, enterSlot, playerNow } from './wire'
 
 type Other = RefCallback<never> | { current: unknown } | null | undefined
 
-const made = (slot: PlaySlot, behind: boolean): RefCallback<Element> =>
-  el => el ? enterSlot(el, slot, behind) : undefined
+const made =
+  (slot: PlaySlot, behind: boolean): RefCallback<Element> =>
+  el =>
+    el ? enterSlot(el, slot, behind) : undefined
 
 // `ref` and `also` as one ref.
 const joined = (ref: RefCallback<Element>, also: NonNullable<Other>): RefCallback<Element> => {

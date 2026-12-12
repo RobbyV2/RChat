@@ -38,12 +38,7 @@ export type MenuPlace = Point | { beside: Area }
 
 // The app can start below a desktop title bar or end above the on-screen keyboard.
 // Inputs are client coordinates, output is relative to the available app area.
-export function placeMenu(
-  place: MenuPlace,
-  size: Size,
-  area: Area,
-  rtl = false
-) {
+export function placeMenu(place: MenuPlace, size: Size, area: Area, rtl = false) {
   const { width, height } = size
   const gutter = 8
   const minX = area.left + gutter
@@ -58,9 +53,10 @@ export function placeMenu(
     const right = row.left + row.width
     const spaceRight = area.left + area.width - gutter - right
     const spaceLeft = row.left - minX
-    const useRight = spaceLeft >= width && spaceRight >= width
-      ? !rtl
-      : spaceRight > spaceLeft || (spaceRight === spaceLeft && !rtl)
+    const useRight =
+      spaceLeft >= width && spaceRight >= width
+        ? !rtl
+        : spaceRight > spaceLeft || (spaceRight === spaceLeft && !rtl)
     x = useRight ? right : row.left - width
     y = row.top - 6
     origin = { x: useRight ? right : row.left, y: row.top + row.height / 2 }

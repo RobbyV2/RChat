@@ -17,9 +17,16 @@ interface FocusOptions {
 // or a floating dialog without losing its focus or returning to the opener in between.
 export function useLayerFocus(
   ref: RefObject<HTMLElement | null>,
-  { active = true, takeFocus = true, trap = true, opener, avoidEditor = false, fallback }: FocusOptions = {}
+  {
+    active = true,
+    takeFocus = true,
+    trap = true,
+    opener,
+    avoidEditor = false,
+    fallback,
+  }: FocusOptions = {}
 ) {
-  const [before] = useState(() => typeof document === 'undefined' ? null : document.activeElement)
+  const [before] = useState(() => (typeof document === 'undefined' ? null : document.activeElement))
   const generation = useRef(0)
   const restore = useRef({ avoidEditor, fallback })
   useLayoutEffect(() => {

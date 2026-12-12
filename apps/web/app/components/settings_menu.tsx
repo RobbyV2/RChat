@@ -832,9 +832,11 @@ function PhotoDetailsChoice() {
         label="Keep photo details (location, camera)"
         value={kept}
         onChange={keep}
-        hint={kept
-          ? 'Photos are sent as they are, with their location, camera and other details.'
-          : 'The location, camera and other details are removed from photos before they are sent. The picture stays the same.'}
+        hint={
+          kept
+            ? 'Photos are sent as they are, with their location, camera and other details.'
+            : 'The location, camera and other details are removed from photos before they are sent. The picture stays the same.'
+        }
       />
     </PageRow>
   )

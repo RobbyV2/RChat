@@ -21,7 +21,13 @@ const { css } = await postcss([tailwind({ base: web })]).process(
   }
 )
 
-async function checkClose(page: Page, width: number, theme: string, motion: string, spoiler = false) {
+async function checkClose(
+  page: Page,
+  width: number,
+  theme: string,
+  motion: string,
+  spoiler = false
+) {
   await page.setViewportSize({ width, height: width === 390 ? 844 : 800 })
   await page.goto(`https://shown.test/?results&grouped&motion=${motion}&theme=${theme}`)
   if (motion !== 'off')
@@ -58,10 +64,24 @@ async function checkClose(page: Page, width: number, theme: string, motion: stri
       if (!copy) return
       exit = center(copy)
       const live = [
-        '[id]', '[role]', '[tabindex]', '[data-palette]', '[href]', '[autofocus]', 'input',
-        '[aria-modal]', 'button', 'label', 'a', '[value]', '[data-tooltip]', '[contenteditable]',
+        '[id]',
+        '[role]',
+        '[tabindex]',
+        '[data-palette]',
+        '[href]',
+        '[autofocus]',
+        'input',
+        '[aria-modal]',
+        'button',
+        'label',
+        'a',
+        '[value]',
+        '[data-tooltip]',
+        '[contenteditable]',
       ].join(',')
-      interactive ||= copy.matches(live) || !!copy.querySelector(live) ||
+      interactive ||=
+        copy.matches(live) ||
+        !!copy.querySelector(live) ||
         copy.outerHTML.includes('Private palette query')
     })
     observer.observe(document.body, { childList: true })
@@ -209,9 +229,18 @@ try {
   const start = await activeId()
   assert(start)
   for (const key of ['ArrowDown', 'PageDown', 'Enter', 'Escape']) {
-    const handled = await input.evaluate((el, key) => !el.dispatchEvent(new KeyboardEvent('keydown', {
-      key, bubbles: true, isComposing: true, cancelable: true,
-    })), key)
+    const handled = await input.evaluate(
+      (el, key) =>
+        !el.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            bubbles: true,
+            isComposing: true,
+            cancelable: true,
+          })
+        ),
+      key
+    )
     assert.equal(handled, false)
     assert.equal(await activeId(), start)
   }
@@ -222,9 +251,17 @@ try {
   const filters = page.getByRole('toolbar', { name: 'Narrow the search' })
   assert.equal(await filters.locator('button[tabindex="0"]').count(), 1)
   await input.press('Tab')
-  assert(await filters.getByRole('button', { name: /Commands/ }).evaluate(el => el === document.activeElement))
+  assert(
+    await filters
+      .getByRole('button', { name: /Commands/ })
+      .evaluate(el => el === document.activeElement)
+  )
   await page.keyboard.press('ArrowLeft')
-  assert(await filters.getByRole('button', { name: /People/ }).evaluate(el => el === document.activeElement))
+  assert(
+    await filters
+      .getByRole('button', { name: /People/ })
+      .evaluate(el => el === document.activeElement)
+  )
   assert.equal(await input.inputValue(), '>Switch to')
   await page.keyboard.press('Home')
   await page.keyboard.press('Enter')

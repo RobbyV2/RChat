@@ -8,24 +8,45 @@ import { choiceEntry, choiceIndex, type ChoiceAxis, type ChoiceOption } from '..
 // shortcuts, the IME, disabled choices and nested groups keep their own behavior.
 function move(e: KeyboardEvent<HTMLElement>, role: 'radio' | 'tab' | 'toolbar') {
   if (
-    e.defaultPrevented || e.nativeEvent.isComposing || e.shiftKey || e.altKey || e.ctrlKey ||
-    e.metaKey || (!e.key.startsWith('Arrow') && e.key !== 'Home' && e.key !== 'End')
-  ) return null
+    e.defaultPrevented ||
+    e.nativeEvent.isComposing ||
+    e.shiftKey ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    (!e.key.startsWith('Arrow') && e.key !== 'Home' && e.key !== 'End')
+  )
+    return null
   const choice = role === 'toolbar' ? 'button[aria-pressed]' : `button[role="${role}"]`
-  const container = role === 'tab' ? '[role="tablist"]'
-    : role === 'toolbar' ? '[role="toolbar"]' : '[role="radiogroup"]'
+  const container =
+    role === 'tab'
+      ? '[role="tablist"]'
+      : role === 'toolbar'
+        ? '[role="toolbar"]'
+        : '[role="radiogroup"]'
   const button = e.target instanceof Element ? e.target.closest(choice) : null
   const group = button?.closest(container)
   if (!group || !button || (role !== 'tab' && group !== e.currentTarget)) return null
-  const axis: ChoiceAxis = role === 'radio'
-    ? 'both'
-    : group.getAttribute('aria-orientation') === 'vertical' ? 'vertical' : 'horizontal'
+  const axis: ChoiceAxis =
+    role === 'radio'
+      ? 'both'
+      : group.getAttribute('aria-orientation') === 'vertical'
+        ? 'vertical'
+        : 'horizontal'
   const available = [...group.querySelectorAll<HTMLButtonElement>(choice)].filter(
-    item => item.closest(container) === group &&
-      !item.matches('[aria-disabled="true"]') && visibleControl(item)
+    item =>
+      item.closest(container) === group &&
+      !item.matches('[aria-disabled="true"]') &&
+      visibleControl(item)
   )
   const from = available.findIndex(item => item === button)
-  const to = choiceIndex(e.key, from, available.length, axis, getComputedStyle(group).direction === 'rtl')
+  const to = choiceIndex(
+    e.key,
+    from,
+    available.length,
+    axis,
+    getComputedStyle(group).direction === 'rtl'
+  )
   if (to === null) return null
   e.preventDefault()
   e.stopPropagation()
@@ -38,10 +59,13 @@ function move(e: KeyboardEvent<HTMLElement>, role: 'radio' | 'tab' | 'toolbar') 
 }
 
 // The caller may already own the group's tab stops and keys.
-export const tabKeys = (selected: boolean, owned: boolean) => owned ? {} : {
-  tabIndex: selected ? 0 : -1,
-  onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => move(e, 'tab')?.click(),
-}
+export const tabKeys = (selected: boolean, owned: boolean) =>
+  owned
+    ? {}
+    : {
+        tabIndex: selected ? 0 : -1,
+        onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => move(e, 'tab')?.click(),
+      }
 
 // Some choices perform a server action or dismiss a sheet. Explore those with arrows,
 // commit with Space or Enter, and enter at the saved value next time.

@@ -624,7 +624,9 @@ describe('the P2P DM header', () => {
     const { long, header } = longChat()
     const avatar = header.match(/<span class="([^"]*)"><img [^>]*width="28" height="28"/)
     expect(avatar?.[1].split(' ')).toContain('shrink-0')
-    const name = header.match(/<span id="[^"]*" data-tooltip="([^"]*)" data-tip-name="" class="([^"]*)">([^<]*)</)
+    const name = header.match(
+      /<span id="[^"]*" data-tooltip="([^"]*)" data-tip-name="" class="([^"]*)">([^<]*)</
+    )
     expect(name?.[1]).toBe(long)
     expect(name?.[3]).toBe(long)
     const classes = name?.[2].split(' ') ?? []

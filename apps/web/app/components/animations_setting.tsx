@@ -39,12 +39,7 @@ function SlotSheet({ slot, anim, onChange, onClose }: SlotProps & { onClose: () 
   const chosen = useRef<HTMLButtonElement>(null)
   useEffect(() => chosen.current?.focus({ preventScroll: true }), [])
   return (
-    <Sheet
-      scroll
-      aria-label={slot.label}
-      data-slot-sheet={slot.id}
-      onClose={onClose}
-    >
+    <Sheet scroll aria-label={slot.label} data-slot-sheet={slot.id} onClose={onClose}>
       <Surface pad="lg" inset="bar" tone="plain" radius="none" border="bottom">
         <h2 className="truncate text-base font-medium text-on-surface">{slot.label}</h2>
       </Surface>
@@ -92,12 +87,7 @@ function SlotRow({ slot, anim, onChange }: SlotProps) {
         onClick={() => setOpen(true)}
       />
       {open && (
-        <SlotSheet
-          slot={slot}
-          anim={anim}
-          onChange={onChange}
-          onClose={() => setOpen(false)}
-        />
+        <SlotSheet slot={slot} anim={anim} onChange={onChange} onClose={() => setOpen(false)} />
       )}
     </>
   )

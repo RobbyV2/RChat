@@ -152,7 +152,9 @@ describe('forward source pill', () => {
     expect(html).not.toContain('Originally sent')
     expect(html).toContain('data-forward-pill="open"')
     expect(html).toContain('Forwarded from')
-    const channel = html.match(/<button[^>]*data-tooltip="([^"]*)"[^>]*>(?:(?!<\/button>).)*reading/)
+    const channel = html.match(
+      /<button[^>]*data-tooltip="([^"]*)"[^>]*>(?:(?!<\/button>).)*reading/
+    )
     expect(channel?.[1]).toBe(`Open the original message, sent ${fullTimeOf(3)}`)
     expect(html).toContain('data-tooltip="Open Book Club"')
     expect(html.match(/class="streamer[^"]*"/g)?.length).toBeGreaterThanOrEqual(2)

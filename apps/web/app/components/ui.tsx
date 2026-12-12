@@ -44,7 +44,12 @@ import { Row, Stack } from './layout'
 import type { ChoiceProps } from '../lib/choice_keys'
 import { useRadioKeys } from './choice_keys'
 import {
-  keepTabInside, layerAbove, markLayer, markTopDialog, restoreLayerFocus, topDialogOpen,
+  keepTabInside,
+  layerAbove,
+  markLayer,
+  markTopDialog,
+  restoreLayerFocus,
+  topDialogOpen,
 } from '../lib/layer_focus'
 import { useLayerFocus } from './layer_focus'
 import { createPortal } from 'react-dom'
@@ -120,7 +125,9 @@ export function Chips<T extends string | number | null>({
       <p className="text-sm font-medium text-on-surface">{label}</p>
       {group}
     </Stack>
-  ) : group
+  ) : (
+    group
+  )
 }
 
 export function FieldError({ message, id }: { message: string | null; id?: string }) {
@@ -161,8 +168,13 @@ export function useEscape(onEscape: (e: KeyboardEvent) => void, layer: EscapeLay
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented &&
-        !topDialogOpen() && !covered(layer, e, account))
+      if (
+        e.key === 'Escape' &&
+        !e.isComposing &&
+        !e.defaultPrevented &&
+        !topDialogOpen() &&
+        !covered(layer, e, account)
+      )
         ref.current(e)
     }
     window.addEventListener('keydown', onKey)
@@ -177,26 +189,42 @@ export function useBackdrop(onClose: () => void) {
     // Native dialog backdrops retarget pointer events to the dialog itself.
     if (!(e.currentTarget instanceof HTMLDialogElement)) return true
     const box = e.currentTarget.getBoundingClientRect()
-    return e.clientX < box.left || e.clientX >= box.right || e.clientY < box.top || e.clientY >= box.bottom
+    return (
+      e.clientX < box.left ||
+      e.clientX >= box.right ||
+      e.clientY < box.top ||
+      e.clientY >= box.bottom
+    )
   }
   const cancel = () => {
     press.current = null
   }
   return {
     onPointerDown: (e: React.PointerEvent) => {
-      press.current = e.isPrimary && outside(e)
-        ? { id: e.pointerId, x: e.clientX, y: e.clientY, released: false }
-        : null
+      press.current =
+        e.isPrimary && outside(e)
+          ? { id: e.pointerId, x: e.clientX, y: e.clientY, released: false }
+          : null
     },
     onPointerMove: (e: React.PointerEvent) => {
       const start = press.current
-      if (start && !start.released && start.id === e.pointerId &&
-        Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel()
+      if (
+        start &&
+        !start.released &&
+        start.id === e.pointerId &&
+        Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10
+      )
+        cancel()
     },
     onPointerUp: (e: React.PointerEvent) => {
       const start = press.current
-      if (!start || start.id !== e.pointerId || !outside(e) ||
-        Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) return cancel()
+      if (
+        !start ||
+        start.id !== e.pointerId ||
+        !outside(e) ||
+        Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10
+      )
+        return cancel()
       start.released = true
     },
     onPointerCancel: cancel,
@@ -479,9 +507,16 @@ export function Sheet({
       floating={{ look: `absolute ${FLOAT_PLACE[float?.place ?? 'center']}`, backdrop }}
       onKeyDown={event => {
         onKeyDown?.(event)
-        if (!modal || event.defaultPrevented || event.isPropagationStopped() ||
-          event.nativeEvent.isComposing || layerAbove(event.currentTarget)) return
-        if (event.key === 'Tab' && panel.overlay?.onKeyDown) keepTabInside(event.currentTarget, event)
+        if (
+          !modal ||
+          event.defaultPrevented ||
+          event.isPropagationStopped() ||
+          event.nativeEvent.isComposing ||
+          layerAbove(event.currentTarget)
+        )
+          return
+        if (event.key === 'Tab' && panel.overlay?.onKeyDown)
+          keepTabInside(event.currentTarget, event)
         if (event.key === 'Escape') {
           event.preventDefault()
           event.stopPropagation()
@@ -525,12 +560,20 @@ function usePlaced(root: RefObject<HTMLElement | null>, anchor: Anchor, on: bool
     const target = 'point' in latest.current ? null : anchorElement(latest.current)
     return watchFloating(panel, target, (size, area, rtl) => {
       const a = latest.current
-      const where = 'point' in a
-        ? { point: a.point }
-        : { rect: anchorElement(a)?.getBoundingClientRect() ?? null, side: a.side, align: a.align }
+      const where =
+        'point' in a
+          ? { point: a.point }
+          : {
+              rect: anchorElement(a)?.getBoundingClientRect() ?? null,
+              side: a.side,
+              align: a.align,
+            }
       const next = placeAnchored(where, size, area, rtl)
       setAt(cur =>
-        cur && cur.top === next.top && cur.left === next.left && cur.transformOrigin === next.transformOrigin
+        cur &&
+        cur.top === next.top &&
+        cur.left === next.left &&
+        cur.transformOrigin === next.transformOrigin
           ? cur
           : next
       )
@@ -927,7 +970,10 @@ export function Dialog({
         style={fit.style}
       >
         <div className={fit.header}>
-          <h2 id={titleId} className="line-clamp-2 min-w-0 flex-1 text-lg font-medium wrap-anywhere text-on-surface">
+          <h2
+            id={titleId}
+            className="line-clamp-2 min-w-0 flex-1 text-lg font-medium wrap-anywhere text-on-surface"
+          >
             {title}
           </h2>
           {actor}

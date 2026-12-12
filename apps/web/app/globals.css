@@ -329,7 +329,8 @@ body {
 }
 
 :is(select, input, textarea).bg-transparent:is(select, .edge-outline, .edge-error):not(
-    .bg-surface-container-high, .bg-surface-container-low
+    .bg-surface-container-high,
+    .bg-surface-container-low
   ) {
   background-color: var(--app-field-surface);
 }
@@ -422,7 +423,11 @@ select:focus-visible {
 
   .app-target,
   :is(input, textarea, select):is(select, .app-field, .edge-outline, .edge-error):not(
-      .min-w-fit, .min-w-32, .min-w-36, .min-w-40, .min-w-48
+      .min-w-fit,
+      .min-w-32,
+      .min-w-36,
+      .min-w-40,
+      .min-w-48
     ) {
     min-inline-size: var(--app-touch-size);
   }
@@ -457,8 +462,13 @@ select:focus-visible {
   }
 
   [role='option'][aria-selected='true']:not(:focus-visible),
-  .app-control:is([aria-pressed='true'], [aria-current='page'], [aria-current='true'],
-      [aria-selected='true'], [role='radio'][aria-checked='true']):not(:focus-visible) {
+  .app-control:is(
+      [aria-pressed='true'],
+      [aria-current='page'],
+      [aria-current='true'],
+      [aria-selected='true'],
+      [role='radio'][aria-checked='true']
+    ):not(:focus-visible) {
     outline: 1px solid Highlight;
     outline-offset: -3px;
   }
@@ -766,15 +776,27 @@ select:focus-visible {
 
 /* Only compact actions compress. The label and keyline of a full row stay put. Keyboard
    activation is immediate, and disabled, selected and pressed states keep their full contrast. */
-:root[data-motion-slots~='press'] [data-motion~='press']:not(
-    .w-full, .flex-1, :disabled, [aria-disabled='true'], [data-motion-none] *, [data-motion-only] *
+:root[data-motion-slots~='press']
+  [data-motion~='press']:not(
+    .w-full,
+    .flex-1,
+    :disabled,
+    [aria-disabled='true'],
+    [data-motion-none] *,
+    [data-motion-only] *
   ) {
   transition: scale var(--motion-short) var(--motion-standard);
 }
 
-:root[data-motion-slots~='press'] [data-motion~='press']:active:not(
-    .w-full, .flex-1, :focus-visible, :disabled, [aria-disabled='true'],
-    [data-motion-none] *, [data-motion-only] *
+:root[data-motion-slots~='press']
+  [data-motion~='press']:active:not(
+    .w-full,
+    .flex-1,
+    :focus-visible,
+    :disabled,
+    [aria-disabled='true'],
+    [data-motion-none] *,
+    [data-motion-only] *
   ) {
   scale: var(--motion-press);
 }
@@ -785,8 +807,13 @@ select:focus-visible {
     transition: scale var(--motion-short) var(--motion-standard);
   }
 
-  :root[data-motion-slots~='hover'] [data-motion~='hover']:hover:not(
-      :active, :disabled, [aria-disabled='true'], [data-motion-none] *, [data-motion-only] *
+  :root[data-motion-slots~='hover']
+    [data-motion~='hover']:hover:not(
+      :active,
+      :disabled,
+      [aria-disabled='true'],
+      [data-motion-none] *,
+      [data-motion-only] *
     ) {
     scale: var(--motion-hover);
   }
@@ -1799,7 +1826,9 @@ body {
   white-space: nowrap;
 }
 
-:root[data-motion-slots~='drag'][data-dragging] [data-drag-scope] :is([data-drop-onto], [data-drag-box]) {
+:root[data-motion-slots~='drag'][data-dragging]
+  [data-drag-scope]
+  :is([data-drop-onto], [data-drag-box]) {
   transition-property: color, background-color, scale, box-shadow;
   transition-duration: var(--motion-short);
   transition-timing-function: var(--motion-standard);

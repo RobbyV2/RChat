@@ -56,7 +56,10 @@ function TimeBar({ notice, paused }: { notice: Notice; paused: boolean }) {
   const clock = useClock()
   const [start] = useState(() => timeLeft(notice.timer, clock.now()))
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-on-surface/10">
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-on-surface/10"
+    >
       <div
         style={{
           animationDuration: `${start}ms`,
@@ -134,9 +137,12 @@ function AccountNotices() {
   useEffect(() => {
     owner.store.getState().pauseNotices(paused)
   }, [owner, paused])
-  useEffect(() => () => {
-    if (client.live().includes(owner)) owner.store.getState().pauseNotices(false)
-  }, [owner])
+  useEffect(
+    () => () => {
+      if (client.live().includes(owner)) owner.store.getState().pauseNotices(false)
+    },
+    [owner]
+  )
   return notices.map(n => <NoticeCard key={n.id} notice={n} paused={paused} />)
 }
 

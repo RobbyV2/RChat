@@ -312,7 +312,13 @@ const roleOf = (it: MenuItem) =>
 
 function Indicator({ it, size }: { it: MenuItem; size: number }) {
   if (it.submenu?.length)
-    return <ChevronRight size={size} aria-hidden className="shrink-0 text-on-surface-variant rtl:rotate-180" />
+    return (
+      <ChevronRight
+        size={size}
+        aria-hidden
+        className="shrink-0 text-on-surface-variant rtl:rotate-180"
+      />
+    )
   if (it.checked !== undefined && it.radio)
     return (
       <span
@@ -381,9 +387,13 @@ function MenuRow({
       aria-disabled={it.disabled || undefined}
       data-menu-item=""
       data-menu-index={index}
-      onPointerEnter={onEnter ? e => {
-        if (e.pointerType !== 'touch') onEnter(e.currentTarget)
-      } : undefined}
+      onPointerEnter={
+        onEnter
+          ? e => {
+              if (e.pointerType !== 'touch') onEnter(e.currentTarget)
+            }
+          : undefined
+      }
       onClick={e => onPick(e.detail === 0)}
       data-level={level}
       variant={coarse ? 'menu-touch' : 'menu'}
@@ -545,12 +555,19 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
       const panel = ref.current
       if (!panel || layerAbove(panel) || e.defaultPrevented || e.isComposing) return
       const key = e.key
-      if (key !== 'Escape' && key !== 'Tab' && e.target instanceof Element && e.target.closest(EDITABLE)) return
+      if (
+        key !== 'Escape' &&
+        key !== 'Tab' &&
+        e.target instanceof Element &&
+        e.target.closest(EDITABLE)
+      )
+        return
       if (e.altKey || e.metaKey || e.ctrlKey) return
       const active = document.activeElement
       const depth = stack.length
       const owner = active?.closest<HTMLElement>('[data-menu-level]')
-      const level = coarse || !owner || !panel.contains(owner) ? depth : Number(owner.dataset.menuLevel)
+      const level =
+        coarse || !owner || !panel.contains(owner) ? depth : Number(owner.dataset.menuLevel)
       const rows = itemsOf(panel, level)
       const current = rows.findIndex(row => row === active)
       const take = () => {
@@ -587,7 +604,10 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
       }
       if (!rows.length || !levels[level]) return
       const move = choiceIndex(key, current, rows.length, 'vertical')
-      const match = move === null ? menuMatch(levels[level], current, key, time().elapsed(), typing.current) : null
+      const match =
+        move === null
+          ? menuMatch(levels[level], current, key, time().elapsed(), typing.current)
+          : null
       const next = move ?? match?.index
       if (next === undefined) return
       take()
@@ -638,19 +658,23 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
         controls={`${id}-${level + 1}`}
         coarse={coarse}
         leading={leading}
-        onEnter={coarse ? undefined : el => {
-          cancelHover()
-          if (stack[level]?.from === index) return
-          const show = () => {
-            if (!el.isConnected) return
-            if (!it.disabled && it.submenu?.length) openSub(level, index, false)
-            else trim(level)
-          }
-          // Crossing a neighboring row on the way into the open flyout should not
-          // make it disappear. The first submenu and all clicks still open at once.
-          if (stack.length > level) hover.current = time().after(140, show)
-          else show()
-        }}
+        onEnter={
+          coarse
+            ? undefined
+            : el => {
+                cancelHover()
+                if (stack[level]?.from === index) return
+                const show = () => {
+                  if (!el.isConnected) return
+                  if (!it.disabled && it.submenu?.length) openSub(level, index, false)
+                  else trim(level)
+                }
+                // Crossing a neighboring row on the way into the open flyout should not
+                // make it disappear. The first submenu and all clicks still open at once.
+                if (stack.length > level) hover.current = time().after(140, show)
+                else show()
+              }
+        }
         onPick={keyboard => pick(level, index, keyboard)}
       />
     ))
@@ -686,7 +710,9 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
           <Surface pad="sm" inset="bar" tone="plain" radius="none" border="bottom">
             <Row gap="2xs">
               <IconButton icon={ChevronLeft} label="Back" size="lg" onClick={back} />
-              <span id={id} className="min-w-0 truncate text-base font-medium text-on-surface">{top.label}</span>
+              <span id={id} className="min-w-0 truncate text-base font-medium text-on-surface">
+                {top.label}
+              </span>
             </Row>
           </Surface>
         ) : (

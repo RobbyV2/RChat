@@ -1,5 +1,13 @@
 import { expect, test } from 'bun:test'
-import { anyLayerOpen, layerAbove, markLayer, markTopDialog, tabWrap, topDialogOpen, watchLayers } from '../layer_focus'
+import {
+  anyLayerOpen,
+  layerAbove,
+  markLayer,
+  markTopDialog,
+  tabWrap,
+  topDialogOpen,
+  watchLayers,
+} from '../layer_focus'
 
 test('the last native modal stays above portals that mount later', () => {
   const first = { contains: (node: Element) => node === first } as HTMLDialogElement
@@ -52,7 +60,6 @@ test('a nested panel owns its keys until it leaves, including when the outer pan
   }
   expect(layerAbove(outer)).toBe(false)
 })
-
 
 test('layer visibility follows the whole window until its last panel closes', () => {
   const seen: boolean[] = []

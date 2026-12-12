@@ -88,14 +88,14 @@ export function ToastRegion({
       }}
       gap={actions ? 'xs' : 'sm'}
       align={actions ? 'center' : 'stretch'}
-      look={actions
-        ? 'action-toasts'
-        : 'notification-toasts pointer-events-auto empty:pointer-events-none sm:fixed sm:top-below-bar sm:right-safe-4 sm:z-top sm:w-80 sm:max-w-screen-inset'}
+      look={
+        actions
+          ? 'action-toasts'
+          : 'notification-toasts pointer-events-auto empty:pointer-events-none sm:fixed sm:top-below-bar sm:right-safe-4 sm:z-top sm:w-80 sm:max-w-screen-inset'
+      }
       place={actions ? undefined : 'w-full'}
     >
-      <Region value={{ paused: hover || focus || hidden, reconcile, previous }}>
-        {children}
-      </Region>
+      <Region value={{ paused: hover || focus || hidden, reconcile, previous }}>{children}</Region>
     </Stack>
   )
 }
@@ -128,7 +128,8 @@ export function useToastCard(dismiss: () => void) {
       ref: plays('toast', card),
       'data-no-copy': '',
       onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented)
+          return
         event.preventDefault()
         event.stopPropagation()
         close()

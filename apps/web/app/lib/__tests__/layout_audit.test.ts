@@ -115,13 +115,15 @@ test('a native select needs its own opaque face in the app scheme even on a legi
 
 test('a field needs readable text on its painted background in either theme', () => {
   const field = (lightText: boolean, lightFace: boolean) =>
-    auditIssues([node({
-      label: 'select',
-      field: {
-        ink: lightText ? [230, 224, 233] : [29, 27, 32],
-        paper: lightFace ? [255, 255, 255] : [43, 41, 48],
-      },
-    })])
+    auditIssues([
+      node({
+        label: 'select',
+        field: {
+          ink: lightText ? [230, 224, 233] : [29, 27, 32],
+          paper: lightFace ? [255, 255, 255] : [43, 41, 48],
+        },
+      }),
+    ])
   expect(field(true, false)).toEqual([])
   expect(field(false, true)).toEqual([])
   for (const light of [true, false]) {
@@ -133,30 +135,35 @@ test('a field needs readable text on its painted background in either theme', ()
 
 test('a touch field has room to tap and read without zooming', () => {
   const field = (width: number, height: number, font: number) =>
-    auditIssues([node({
-      field: { ink: [0, 0, 0], paper: [255, 255, 255], touch: { width, height, font } },
-    })])
+    auditIssues([
+      node({
+        field: { ink: [0, 0, 0], paper: [255, 255, 255], touch: { width, height, font } },
+      }),
+    ])
   expect(field(44, 44, 16)).toEqual([])
   for (const issues of [field(43, 44, 16), field(44, 43, 16), field(44, 44, 15)])
     expect(issues.map(i => i.kind)).toEqual(['field-touch'])
 })
 
 test('a readable select face does not hide a white-on-white option or placeholder', () => {
-  const issues = auditIssues([node({
-    label: 'field',
-    field: {
-      ink: [240, 240, 240],
-      paper: [24, 24, 24],
-      placeholder: [65, 65, 65],
-      option: { ink: [250, 250, 250], paper: [255, 255, 255] },
-    },
-  })])
+  const issues = auditIssues([
+    node({
+      label: 'field',
+      field: {
+        ink: [240, 240, 240],
+        paper: [24, 24, 24],
+        placeholder: [65, 65, 65],
+        option: { ink: [250, 250, 250], paper: [255, 255, 255] },
+      },
+    }),
+  ])
   expect(issues.map(issue => issue.label)).toEqual(['field placeholder', 'field option'])
   expect(issues.every(issue => issue.kind === 'field-contrast')).toBe(true)
 })
 
 test('a control needs a full hit box in both dimensions even when text zoom is low', () => {
-  const target = (width: number, height: number) => auditIssues([node({ target: { width, height } })])
+  const target = (width: number, height: number) =>
+    auditIssues([node({ target: { width, height } })])
   expect(target(44, 44)).toEqual([])
   expect(target(220, 43).map(issue => issue.kind)).toEqual(['control-touch'])
   expect(target(39, 52).map(describeAudit)[0]).toContain('44px each way')

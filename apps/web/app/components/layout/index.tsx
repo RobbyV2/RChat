@@ -260,8 +260,13 @@ export function RowText({
       as={htmlFor === undefined ? 'span' : 'label'}
       htmlFor={htmlFor}
       gap="3xs"
-      place={layout === 'wrap' ? 'min-w-0 max-w-full grow basis-40' :
-        layout === 'column' ? 'min-w-0' : 'min-w-0 flex-1'}
+      place={
+        layout === 'wrap'
+          ? 'min-w-0 max-w-full grow basis-40'
+          : layout === 'column'
+            ? 'min-w-0'
+            : 'min-w-0 flex-1'
+      }
       look="wrap-anywhere"
     >
       <span id={labelId} className={truncate ? 'truncate' : undefined}>

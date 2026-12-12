@@ -30,10 +30,14 @@ describe('menu placement inside the app', () => {
 
   test('clamps both corners and keeps origins relative to the actual panel', () => {
     expect(placeMenu({ x: 0, y: 10 }, size, area)).toEqual({
-      left: 8, top: 8, transformOrigin: '0px 0px',
+      left: 8,
+      top: 8,
+      transformOrigin: '0px 0px',
     })
     expect(placeMenu({ x: 620, y: 512 }, size, area)).toEqual({
-      left: 432, top: 372, transformOrigin: '160px 100px',
+      left: 432,
+      top: 372,
+      transformOrigin: '160px 100px',
     })
     expect(placeMenu({ x: 300, y: 120 }, size, area, true).left).toBe(120)
   })
@@ -41,7 +45,9 @@ describe('menu placement inside the app', () => {
   test('flyouts follow the reading direction and flip before overlapping the parent', () => {
     const row = { left: 240, top: 100, width: 120, height: 40 }
     expect(placeMenu({ beside: row }, size, area)).toEqual({
-      left: 340, top: 62, transformOrigin: '0px 26px',
+      left: 340,
+      top: 62,
+      transformOrigin: '0px 26px',
     })
     expect(placeMenu({ beside: row }, size, area, true).left).toBe(60)
     expect(placeMenu({ beside: { ...row, left: 452 } }, size, area).left).toBe(272)

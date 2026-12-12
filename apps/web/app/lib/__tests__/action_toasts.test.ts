@@ -46,7 +46,9 @@ test('hover, keyboard focus and a hidden tab spend none of the remaining reading
 
 test('a message removed from the stack releases its scheduled dismissal', () => {
   const clock = new ManualTime()
-  const close = toastCountdown(clock, 4000, () => { throw new Error('dismissed twice') })
+  const close = toastCountdown(clock, 4000, () => {
+    throw new Error('dismissed twice')
+  })
   const stop = close()
   stop?.()
   clock.advance(4001)

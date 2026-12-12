@@ -22,9 +22,10 @@ export const applyMotion = async (
   from: Load = load
 ) => {
   const turn = ++asked
-  const mode = typeof device === 'boolean'
-    ? motionMode(prefs, device)
-    : motionMode(prefs, device.reduced, device.power)
+  const mode =
+    typeof device === 'boolean'
+      ? motionMode(prefs, device)
+      : motionMode(prefs, device.reduced, device.power)
   policy(mode)
   if (mode === 'off') {
     setPlayer(null)
@@ -35,7 +36,9 @@ export const applyMotion = async (
   try {
     const { start } = await from()
     if (turn !== asked) return
-    setPlayer(() => start({ style: prefs.style, custom: prefs.custom, reduced: mode === 'reduced' }))
+    setPlayer(() =>
+      start({ style: prefs.style, custom: prefs.custom, reduced: mode === 'reduced' })
+    )
   } catch {
     // Motion is optional even when an offline tab cannot load the engine.
     if (turn === asked) setPlayer(null)

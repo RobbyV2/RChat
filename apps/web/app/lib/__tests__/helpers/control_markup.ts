@@ -12,8 +12,11 @@ export const controlHasTip = (html: string, label: string, tip = label) =>
 export const smallSectionControls = (page: string) => {
   const start = page.indexOf('data-section-body=')
   if (start < 0) throw new Error('No settings section to measure')
-  const controls = page.slice(start).match(
-    /<button\b[^>]*>|<label\b[^>]*>\s*(?:<span[^>]*>\s*)?<input[^>]*type="(?:checkbox|radio)"/g
-  ) ?? []
+  const controls =
+    page
+      .slice(start)
+      .match(
+        /<button\b[^>]*>|<label\b[^>]*>\s*(?:<span[^>]*>\s*)?<input[^>]*type="(?:checkbox|radio)"/g
+      ) ?? []
   return controls.filter(tag => !/\b(?:app-target|h-11|size-11)\b/.test(tag))
 }

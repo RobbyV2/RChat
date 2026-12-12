@@ -13,13 +13,25 @@ export function placeTooltip(anchor: Rect, size: Size, view: View, preferred: Ti
   const { left = 0, top = 0 } = view
   const rect = localRect(anchor, left, top)
   const position = fitTooltip(rect, size, view, preferred)
-  const overlaps = position.left < rect.right && position.left + size.width > rect.left &&
-    position.top < rect.bottom && position.top + size.height > rect.top
+  const overlaps =
+    position.left < rect.right &&
+    position.left + size.width > rect.left &&
+    position.top < rect.bottom &&
+    position.top + size.height > rect.top
   if (overlaps) {
     // A wide rail label often cannot fit on either horizontal side at high zoom.
-    const other = fitTooltip(rect, size, view, preferred === 'left' || preferred === 'right' ? 'top' : 'right')
-    if (other.left >= rect.right || other.left + size.width <= rect.left ||
-      other.top >= rect.bottom || other.top + size.height <= rect.top)
+    const other = fitTooltip(
+      rect,
+      size,
+      view,
+      preferred === 'left' || preferred === 'right' ? 'top' : 'right'
+    )
+    if (
+      other.left >= rect.right ||
+      other.left + size.width <= rect.left ||
+      other.top >= rect.bottom ||
+      other.top + size.height <= rect.top
+    )
       return { ...other, left: other.left + left, top: other.top + top }
   }
   return { ...position, left: position.left + left, top: position.top + top }
@@ -60,14 +72,21 @@ function clipped(text: HTMLElement) {
 }
 
 function eligible(el: HTMLElement) {
-  if (!el.isConnected || !el.hasAttribute('data-tooltip') ||
+  if (
+    !el.isConnected ||
+    !el.hasAttribute('data-tooltip') ||
     el.closest('[hidden], [inert], [data-spoiler="hidden"]') ||
-    el.getClientRects().length === 0 || getComputedStyle(el).visibility !== 'visible') return false
+    el.getClientRects().length === 0 ||
+    getComputedStyle(el).visibility !== 'visible'
+  )
+    return false
   if (!el.hasAttribute('data-tip-overflow')) return true
   if (clipped(clippedText(el))) return true
   // A fitted display name and its handle shrink independently, or wrap inside a one-line box.
-  return el.hasAttribute('data-tip-name') &&
+  return (
+    el.hasAttribute('data-tip-name') &&
     [...el.querySelectorAll<HTMLElement>('.truncate, .overflow-hidden')].some(clipped)
+  )
 }
 
 // One set of listeners covers all controls in this document, including disabled buttons and
@@ -127,16 +146,29 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
       if (anchor.hasAttribute('data-tip-overflow')) resize.observe(clippedText(anchor))
       change = new MutationObserver(records => {
         if (!eligible(anchor)) return close()
-        if (records.some(record => record.target === anchor &&
-          (record.attributeName?.startsWith('data-tip') || record.attributeName === 'data-tooltip' ||
-            record.attributeName === 'aria-label')))
+        if (
+          records.some(
+            record =>
+              record.target === anchor &&
+              (record.attributeName?.startsWith('data-tip') ||
+                record.attributeName === 'data-tooltip' ||
+                record.attributeName === 'aria-label')
+          )
+        )
           present(anchor)
       })
       change.observe(anchor, {
         attributes: true,
         attributeFilter: [
-          'data-tooltip', 'data-tip-side', 'data-tip-overflow', 'data-tip-id', 'data-tip-name',
-          'aria-label', 'hidden', 'inert', 'class',
+          'data-tooltip',
+          'data-tip-side',
+          'data-tip-overflow',
+          'data-tip-id',
+          'data-tip-name',
+          'aria-label',
+          'hidden',
+          'inert',
+          'class',
         ],
         childList: true,
         characterData: true,
@@ -204,7 +236,11 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
     if (el) request(el, true)
   }
   function blur(event: FocusEvent) {
-    if (current && (focused || current === trigger(event.target)) && current !== trigger(event.relatedTarget))
+    if (
+      current &&
+      (focused || current === trigger(event.target)) &&
+      current !== trigger(event.relatedTarget)
+    )
       close()
   }
   function dismiss() {

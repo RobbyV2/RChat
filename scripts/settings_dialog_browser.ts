@@ -107,7 +107,13 @@ try {
     const dialog = page.getByRole('dialog', { name: 'Server settings' })
     await dialog.waitFor()
     const { layout, frame } = await measure(page)
-    assert.deepEqual(layoutIssues(layout.filter(node => node.layer), frame).map(describeIssue), [])
+    assert.deepEqual(
+      layoutIssues(
+        layout.filter(node => node.layer),
+        frame
+      ).map(describeIssue),
+      []
+    )
     assert.equal(await offer.count(), 0)
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
     await offer.waitFor()
@@ -124,13 +130,25 @@ try {
     await trigger.click()
     const prompt = page.getByRole('dialog', { name: 'Confirm' })
     await prompt.waitFor()
-    assert(await prompt.getByRole('button', { name: 'Cancel' }).evaluate(el => el === document.activeElement))
+    assert(
+      await prompt
+        .getByRole('button', { name: 'Cancel' })
+        .evaluate(el => el === document.activeElement)
+    )
     await page.keyboard.press('Shift+Tab')
-    assert(await prompt.getByRole('button', { name: 'Allow' }).evaluate(el => el === document.activeElement))
+    assert(
+      await prompt
+        .getByRole('button', { name: 'Allow' })
+        .evaluate(el => el === document.activeElement)
+    )
     await page.keyboard.press('Escape')
     await prompt.waitFor({ state: 'detached' })
     const preview = page.getByRole('dialog', { name: 'Preview' })
-    assert(await preview.getByRole('button', { name: 'Done' }).evaluate(el => el === document.activeElement))
+    assert(
+      await preview
+        .getByRole('button', { name: 'Done' })
+        .evaluate(el => el === document.activeElement)
+    )
     await page.keyboard.press('Escape')
     await preview.waitFor({ state: 'detached' })
     assert(await trigger.evaluate(el => el === document.activeElement))
@@ -163,7 +181,11 @@ try {
     assert.equal(await draft.inputValue(), 'Keep this draft')
     assert(await draft.evaluate(el => el === document.activeElement))
     await page.keyboard.press('Shift+Tab')
-    assert(await panel.getByRole('button', { name: 'Option 18' }).evaluate(el => el === document.activeElement))
+    assert(
+      await panel
+        .getByRole('button', { name: 'Option 18' })
+        .evaluate(el => el === document.activeElement)
+    )
     await page.setViewportSize(DESKTOP)
     await page.locator('.app-anchored').waitFor()
     assert.equal(await panel.getAttribute('aria-modal'), null)
@@ -183,14 +205,20 @@ try {
       const scheme = mode === 'light' ? 'light' : 'dark'
       await page.emulateMedia({ colorScheme: scheme === 'light' ? 'dark' : 'light' })
       const colors = schemeFor('#007c77', mode)
-      await page.evaluate(({ scheme, colors }) => {
-        const root = document.documentElement
-        root.dataset.theme = scheme
-        for (const [key, value] of Object.entries(colors))
-          root.style.setProperty('--color-' + key, value)
-      }, { scheme, colors })
+      await page.evaluate(
+        ({ scheme, colors }) => {
+          const root = document.documentElement
+          root.dataset.theme = scheme
+          for (const [key, value] of Object.entries(colors))
+            root.style.setProperty('--color-' + key, value)
+        },
+        { scheme, colors }
+      )
       for (const zoom of [0.8, 1, 1.4]) {
-        await page.evaluate(scale => document.documentElement.style.setProperty('--app-zoom', String(scale)), zoom)
+        await page.evaluate(
+          scale => document.documentElement.style.setProperty('--app-zoom', String(scale)),
+          zoom
+        )
         const { audit, layout } = await measure(page)
         const fields = audit.filter(node => node.field)
         assert.equal(fields.filter(node => node.field?.select).length, 3)
@@ -198,18 +226,23 @@ try {
         assert(fields.some(node => node.field?.placeholder))
         assert.deepEqual(auditIssues(fields).map(describeAudit), [])
         assert(!JSON.stringify({ audit, layout }).includes('Private'))
-        assert.equal(await page.getByLabel('Unavailable', { exact: true }).evaluate(
-          el => getComputedStyle(el).opacity
-        ), '1')
+        assert.equal(
+          await page
+            .getByLabel('Unavailable', { exact: true })
+            .evaluate(el => getComputedStyle(el).opacity),
+          '1'
+        )
       }
     }
     await page.emulateMedia({ forcedColors: 'active' })
     await page.keyboard.press('Tab')
     await select.focus()
-    assert(await select.evaluate(el => {
-      const style = getComputedStyle(el)
-      return style.forcedColorAdjust === 'auto' && parseFloat(style.outlineWidth) >= 2
-    }))
+    assert(
+      await select.evaluate(el => {
+        const style = getComputedStyle(el)
+        return style.forcedColorAdjust === 'auto' && parseFloat(style.outlineWidth) >= 2
+      })
+    )
     await page.close()
     assert.deepEqual(errors, [])
   }
@@ -261,7 +294,10 @@ try {
           const kind = page.getByRole('combobox', { name: 'New channel type' })
           await kind.selectOption('voice')
           for (const zoom of [0.8, 1, 1.4]) {
-            await page.evaluate(scale => document.documentElement.style.setProperty('--app-zoom', String(scale)), zoom)
+            await page.evaluate(
+              scale => document.documentElement.style.setProperty('--app-zoom', String(scale)),
+              zoom
+            )
             // Compare with the same native select at its intrinsic width, including
             // the platform's own arrow and padding, without reading option labels.
             const size = await kind.evaluate(el => {
@@ -302,9 +338,12 @@ try {
       })
     )
     assert(offsets.every(x => x === offsets[0] && x > 0))
-    assert.equal(offsets[0], await page.evaluate(() =>
-      parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.75
-    ))
+    assert.equal(
+      offsets[0],
+      await page.evaluate(
+        () => parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.75
+      )
+    )
     assert(await page.locator('#row-user_streamer').isVisible())
     await page.waitForFunction(
       () => !document.getElementById('row-user_streamer')?.hasAttribute('data-flash')
@@ -385,7 +424,10 @@ try {
     await page.keyboard.press('Home')
     assert.equal(await active.getAttribute('id'), first)
     await page.keyboard.press('End')
-    assert.equal(await active.getAttribute('id'), await list.getByRole('option').last().getAttribute('id'))
+    assert.equal(
+      await active.getAttribute('id'),
+      await list.getByRole('option').last().getAttribute('id')
+    )
     await field.fill('zzzzzzz')
     await page.getByText('No settings found').waitFor()
     assert.equal(await field.getAttribute('aria-activedescendant'), null)
@@ -397,7 +439,9 @@ try {
     assert.equal(await field.inputValue(), 'battery saver')
     await page.keyboard.press('Enter')
     await flashes(page, 'row-user_animations')
-    assert(await page.locator('#row-user_animations').evaluate(row => row === document.activeElement))
+    assert(
+      await page.locator('#row-user_animations').evaluate(row => row === document.activeElement)
+    )
     assert.deepEqual(errors, [])
     await page.close()
   }
@@ -434,24 +478,40 @@ try {
     const close = inner.getByRole('button', { name: 'Close', exact: true })
     await close.focus()
     await page.keyboard.press('Shift+Tab')
-    assert(await inner.getByRole('radio', { name: 'Current' }).evaluate(e => e === document.activeElement))
+    assert(
+      await inner
+        .getByRole('radio', { name: 'Current' })
+        .evaluate(e => e === document.activeElement)
+    )
     await page.keyboard.press('Tab')
     assert(await close.evaluate(e => e === document.activeElement))
     await page.keyboard.press('Escape')
     await inner.waitFor({ state: 'hidden' })
     assert.equal(await dialogs(page), 1)
-    assert(await page.getByRole('button', { name: 'Open inner' }).evaluate(e => e === document.activeElement))
+    assert(
+      await page
+        .getByRole('button', { name: 'Open inner' })
+        .evaluate(e => e === document.activeElement)
+    )
     await page.getByRole('button', { name: 'Open sheet' }).click()
     const sheet = page.getByRole('dialog', { name: 'Options' })
     await sheet.waitFor()
     await page.keyboard.press('Shift+Tab')
-    assert(await sheet.getByRole('button', { name: 'Last' }).evaluate(e => e === document.activeElement))
+    assert(
+      await sheet.getByRole('button', { name: 'Last' }).evaluate(e => e === document.activeElement)
+    )
     await page.keyboard.press('Tab')
-    assert(await sheet.getByRole('button', { name: 'First' }).evaluate(e => e === document.activeElement))
+    assert(
+      await sheet.getByRole('button', { name: 'First' }).evaluate(e => e === document.activeElement)
+    )
     await page.keyboard.press('Escape')
     await sheet.waitFor({ state: 'hidden' })
     assert.equal(await dialogs(page), 1)
-    assert(await page.getByRole('button', { name: 'Open sheet' }).evaluate(e => e === document.activeElement))
+    assert(
+      await page
+        .getByRole('button', { name: 'Open sheet' })
+        .evaluate(e => e === document.activeElement)
+    )
     // A release on the scrim after selecting text or a drag isn't a click to dismiss.
     await page.mouse.move(390, 300)
     await page.mouse.down()
@@ -658,7 +718,11 @@ try {
     assert.equal(await p2p.page.getByLabel('Server name').inputValue(), 'Draft name')
     const search = p2p.page.getByRole('combobox', { name: 'Search settings' })
     await search.fill('roles')
-    await p2p.page.getByRole('listbox', { name: 'Search results' }).getByRole('option').first().click()
+    await p2p.page
+      .getByRole('listbox', { name: 'Search results' })
+      .getByRole('option')
+      .first()
+      .click()
     assert.equal(await search.inputValue(), 'roles')
     assert.equal(await p2p.page.getByLabel('Server name').inputValue(), 'Draft name')
     assert.deepEqual(p2p.errors, [])

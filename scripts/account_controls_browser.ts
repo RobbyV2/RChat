@@ -82,8 +82,11 @@ try {
       assert(await rows.first().evaluate(el => el === document.activeElement))
       const target = replies ? 'Reply' : 'Forward'
       await page.keyboard.type(target.toLowerCase())
-      assert(await menu.getByRole('menuitem', { name: target, exact: true })
-        .evaluate(el => el === document.activeElement))
+      assert(
+        await menu
+          .getByRole('menuitem', { name: target, exact: true })
+          .evaluate(el => el === document.activeElement)
+      )
       await page.keyboard.press('Escape')
       await menu.waitFor({ state: 'hidden' })
     }

@@ -151,9 +151,10 @@ try {
         continue
       }
       await page.goto('https://shown.test/?feedback')
-      const readFor = (ms: number) => page.evaluate(duration => {
-        ;(window as Window & { readFor(ms: number): void }).readFor(duration)
-      }, ms)
+      const readFor = (ms: number) =>
+        page.evaluate(duration => {
+          ;(window as Window & { readFor(ms: number): void }).readFor(duration)
+        }, ms)
       const results = page.getByRole('region', { name: 'Action results' })
       await button('Show results').focus()
       await page.keyboard.press('Enter')

@@ -115,7 +115,8 @@ type SharedUtility =
   | `group/${string}`
   | 'peer'
 // A layout box may also have a fixed size (a rail, a media frame); a control's size is its look.
-type LayoutUtility = SharedUtility | `${Size}-${number}` | `${Size}-${number}/${number}` | `basis-${number}`
+type LayoutUtility =
+  SharedUtility | `${Size}-${number}` | `${Size}-${number}/${number}` | `basis-${number}`
 type PlaceUtility = SharedUtility
 type Breakpoint = 'sm' | 'md' | 'lg' | 'xl' | '2xl'
 type Variant =
@@ -214,7 +215,8 @@ export const placed = (base: string, look: string, place?: string) => {
 
 // The focus ring without its color, for a control that sets the ring's color itself.
 const FOCUS_BARE = 'app-control outline-offset-2 focus-visible:outline-2'
-const INSET_FOCUS = '-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary app-control'
+const INSET_FOCUS =
+  '-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary app-control'
 const FOCUS = `${FOCUS_BARE} focus-visible:outline-primary`
 const HOVER = 'hover-idle:bg-on-surface/8'
 // The state layer on a colored surface (a banner): a tint of the text color it inherits.
@@ -226,7 +228,8 @@ const ON =
 const CHECKED = 'checked:bg-secondary-container checked:text-on-secondary-container'
 // A control that stays focusable while it cannot be used (`aria-disabled`) is dimmed like a
 // disabled one.
-const OFF = 'disabled:cursor-not-allowed disabled:opacity-65 soft-off:cursor-not-allowed soft-off:opacity-65'
+const OFF =
+  'disabled:cursor-not-allowed disabled:opacity-65 soft-off:cursor-not-allowed soft-off:opacity-65'
 const LABELLED = `${FOCUS} ${OFF} app-target`
 
 const BUTTON_TONE: Record<ButtonVariant, string> = {
@@ -336,8 +339,7 @@ export const rowLook = (tone: RowTone, variant: RowVariant = 'plain') =>
   `app-target w-full min-w-0 items-center text-left ${ROW_TONE[tone]} ${ROW_VARIANT[variant]} ${INSET_FOCUS} ${ON} ${OFF}`
 
 // A row of the channel sidebar (a channel, a voice channel, a link): inset from the sidebar's sides.
-const sideRowLook =
-  'app-target mx-2 min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm'
+const sideRowLook = 'app-target mx-2 min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm'
 
 // The text field of a composer: it grows with its lines up to a height, inside the composer's
 // own frame.

@@ -260,26 +260,32 @@ if (location.pathname === '/sso/') {
   Object.assign(window, { readFor: (ms: number) => clock.advance(ms) })
   root.render(
     <AccountProvider session={shown}>
-      <Button onClick={() => {
-        client.toasts.ok('Saved')
-        client.toasts.fail('Could not save a second copy.')
-      }}>
+      <Button
+        onClick={() => {
+          client.toasts.ok('Saved')
+          client.toasts.fail('Could not save a second copy.')
+        }}
+      >
         Show results
       </Button>
       <ActionToasts />
-      <Button onClick={() => shown.store.getState().alertFrom({
-        key: 'sample',
-        actor: null,
-        action: 'mentioned you',
-        body: 'A long line of text '.repeat(32),
-        name: 'Someone'.repeat(32),
-        server: 'Garden',
-        channel: 'general',
-        dm: false,
-        message: true,
-        generic: 'Message',
-        go: () => {},
-      })}>
+      <Button
+        onClick={() =>
+          shown.store.getState().alertFrom({
+            key: 'sample',
+            actor: null,
+            action: 'mentioned you',
+            body: 'A long line of text '.repeat(32),
+            name: 'Someone'.repeat(32),
+            server: 'Garden',
+            channel: 'general',
+            dm: false,
+            message: true,
+            generic: 'Message',
+            go: () => {},
+          })
+        }
+      >
         Show notification
       </Button>
       <div className="banner-stack">

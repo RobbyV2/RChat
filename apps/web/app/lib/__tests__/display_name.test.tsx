@@ -115,10 +115,14 @@ test('a member list name fits its row, with the whole name in its tooltip', asyn
       </Row>
     ).replace('@', inner)
   expect(row(user('bob', { display_name: 'Robert' }))).toBe(
-    box(`<span data-tooltip="Robert (bob)" data-tip-name="" data-tip-overflow="" ${cls}>${FITTED('Robert', 'bob')}</span>`)
+    box(
+      `<span data-tooltip="Robert (bob)" data-tip-name="" data-tip-overflow="" ${cls}>${FITTED('Robert', 'bob')}</span>`
+    )
   )
   expect(row(user('alice', { display_name: 'Alice' }), '#ff0000')).toBe(
-    box(`<span data-tooltip="Alice" data-tip-name="" data-tip-overflow="" style="color:#ff0000" ${cls}>Alice</span>`)
+    box(
+      `<span data-tooltip="Alice" data-tip-name="" data-tip-overflow="" style="color:#ff0000" ${cls}>Alice</span>`
+    )
   )
   expect(
     row(user('alice', { display_name: 'Alice' }), undefined, { emoji: 'x', role: 'Mods' })

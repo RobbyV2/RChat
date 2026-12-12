@@ -252,10 +252,16 @@ function Fields() {
     <Dialog title="Field samples" onClose={() => {}}>
       <Stack gap="md">
         <NameSelect aria-label="Standard">{options}</NameSelect>
-        <NameSelect aria-label="Compact" className={smallFieldCls}>{options}</NameSelect>
-        <NameSelect aria-label="Unavailable" disabled>{options}</NameSelect>
+        <NameSelect aria-label="Compact" className={smallFieldCls}>
+          {options}
+        </NameSelect>
+        <NameSelect aria-label="Unavailable" disabled>
+          {options}
+        </NameSelect>
         <Surface tone="plain" pad="sm" look="stage">
-          <NameSelect aria-label="Dark stage" className="bg-transparent">{options}</NameSelect>
+          <NameSelect aria-label="Dark stage" className="bg-transparent">
+            {options}
+          </NameSelect>
         </Surface>
         <NameInput aria-label="Member" placeholder="Private placeholder" />
         <NameArea aria-label="Notes" defaultValue="Private notes" rows={3} />
@@ -270,7 +276,9 @@ function AnchorSample() {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button ref={trigger} onClick={() => setOpen(value => !value)}>Open options</Button>
+      <Button ref={trigger} onClick={() => setOpen(value => !value)}>
+        Open options
+      </Button>
       {open && (
         <Anchored anchor={{ el: trigger }} label="Options" onClose={() => setOpen(false)} scroll>
           <Surface pad="sm" tone="plain">
@@ -292,10 +300,14 @@ function Prompts() {
   const [asking, setAsking] = useState(false)
   return (
     <Dialog title="Owner" onClose={() => setOpen(false)}>
-      <Button onClick={() => {
-        setOpen(true)
-        setAsking(true)
-      }}>Open prompts</Button>
+      <Button
+        onClick={() => {
+          setOpen(true)
+          setAsking(true)
+        }}
+      >
+        Open prompts
+      </Button>
       {asking && (
         <TopDialog label="Confirm" onTop onCancel={() => setAsking(false)}>
           <Button onClick={() => setAsking(false)}>Cancel</Button>
@@ -324,8 +336,12 @@ function Nested() {
         <Dialog title="Inner" compact onClose={() => setInner(false)}>
           <RadioRow name="nested" checked label="Current" onChange={() => {}} />
           <RadioRow name="nested" checked={false} label="Other" onChange={() => {}} />
-          <fieldset disabled><Button>Disabled</Button></fieldset>
-          <div inert><Button>Inert</Button></div>
+          <fieldset disabled>
+            <Button>Disabled</Button>
+          </fieldset>
+          <div inert>
+            <Button>Inert</Button>
+          </div>
           <Button tabIndex={-1}>Skipped</Button>
         </Dialog>
       )}

@@ -36,7 +36,8 @@ function Card({ anchor, side, content, heading }: Target & Pick<TipProps, 'conte
   const id = useId()
   const ref = useRef<HTMLDivElement>(null)
   const named = anchor.hasAttribute('data-tip-name')
-  const describes = !anchor.hasAttribute('data-tip-overflow') &&
+  const describes =
+    !anchor.hasAttribute('data-tip-overflow') &&
     (!!heading || typeof content !== 'string' || content !== anchor.getAttribute('aria-label'))
   useLayoutEffect(() => {
     const card = ref.current
@@ -76,8 +77,14 @@ function Card({ anchor, side, content, heading }: Target & Pick<TipProps, 'conte
   useLayoutEffect(() => {
     if (!describes) return
     const focus = anchor.ownerDocument.activeElement
-    const control = focus && (anchor.contains(focus) || (named && focus.contains(anchor) &&
-      focus.matches('button, a, [role="button"], [role="link"]'))) ? focus : anchor
+    const control =
+      focus &&
+      (anchor.contains(focus) ||
+        (named &&
+          focus.contains(anchor) &&
+          focus.matches('button, a, [role="button"], [role="link"]')))
+        ? focus
+        : anchor
     const ids = () => (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
     control.setAttribute('aria-describedby', [...new Set([...ids(), id])].join(' '))
     return () => {

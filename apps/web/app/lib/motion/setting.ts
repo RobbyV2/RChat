@@ -119,7 +119,7 @@ export const motionMode = (
   { on, motion }: AnimPrefs,
   reducedMotion: boolean,
   power?: MotionPower
-): MotionMode => on ? motionAllowed(motion, reducedMotion, power) : 'off'
+): MotionMode => (on ? motionAllowed(motion, reducedMotion, power) : 'off')
 
 // Whether things move.
 export const motionPlays = (p: AnimPrefs, reducedMotion: boolean, power?: MotionPower) =>
@@ -156,7 +156,11 @@ export const withChoice = (p: AnimPrefs, slot: SlotId, choice: string): AnimPref
 }
 
 // What Settings says under the Motion choice while the switch is on and nothing moves, or null.
-export const animHeldBack = (p: AnimPrefs, reducedMotion: boolean, power?: MotionPower): string | null => {
+export const animHeldBack = (
+  p: AnimPrefs,
+  reducedMotion: boolean,
+  power?: MotionPower
+): string | null => {
   if (!p.on) return null
   if (p.motion === 'still') return 'Motion is set to Reduced, so things change without moving.'
   if (p.motion === 'device' && reducedMotion)
