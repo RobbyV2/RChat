@@ -7,7 +7,7 @@ import WebhooksDialog from '../../../components/webhooks_dialog'
 import AuditLogDialog from '../../../components/audit_log'
 import { MotionHost } from '../../../components/motion_host'
 import { P2pDialogs } from '../../../components/p2p/p2p_home'
-import { Anchored, Dialog, Sheet, smallFieldCls } from '../../../components/ui'
+import { Anchored, Dialog, Sheet, TopDialog, smallFieldCls } from '../../../components/ui'
 import { Button, RadioRow } from '../../../components/controls'
 import { NameArea, NameInput, NameSelect } from '../../../components/name'
 import { Stack, Surface } from '../../../components/layout'
@@ -285,6 +285,30 @@ function AnchorSample() {
   )
 }
 
+function Prompts() {
+  const [open, setOpen] = useState(false)
+  const [asking, setAsking] = useState(false)
+  return (
+    <Dialog title="Owner" onClose={() => setOpen(false)}>
+      <Button onClick={() => {
+        setOpen(true)
+        setAsking(true)
+      }}>Open prompts</Button>
+      {asking && (
+        <TopDialog label="Confirm" onTop onCancel={() => setAsking(false)}>
+          <Button onClick={() => setAsking(false)}>Cancel</Button>
+          <Button>Allow</Button>
+        </TopDialog>
+      )}
+      {open && (
+        <TopDialog label="Preview" onCancel={() => setOpen(false)}>
+          <Button onClick={() => setOpen(false)}>Done</Button>
+        </TopDialog>
+      )}
+    </Dialog>
+  )
+}
+
 function Nested() {
   const [closed, setClosed] = useState(false)
   const [inner, setInner] = useState(false)
@@ -346,6 +370,7 @@ root.render(
     <AuditLogDialog />
     <P2pDialogs />
     {scene === 'nested' && <Nested />}
+    {scene === 'prompts' && <Prompts />}
     {scene === 'fields' && <Fields />}
   </AccountProvider>
 )

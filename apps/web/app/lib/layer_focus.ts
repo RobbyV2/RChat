@@ -1,17 +1,29 @@
 // The active layer owns its keys, including when a nested dialog lives inside its parent's
 // DOM tree. Record mount order rather than inferring it from portal position in the document.
 const layers: Element[] = []
+const dialogs: HTMLDialogElement[] = []
 
-export function markLayer(element: Element) {
-  layers.push(element)
+function register<T extends Element>(stack: T[], element: T) {
+  stack.push(element)
+  let registered = true
   return () => {
-    const index = layers.lastIndexOf(element)
-    if (index >= 0) layers.splice(index, 1)
+    if (!registered) return
+    registered = false
+    const index = stack.lastIndexOf(element)
+    if (index >= 0) stack.splice(index, 1)
   }
 }
 
+export const markLayer = (element: Element) => register(layers, element)
+
+// showModal() determines native stacking order, even when an effect deliberately
+// opens a consent dialog after its siblings. Ordinary portals cannot cover it.
+export const markTopDialog = (dialog: HTMLDialogElement) => register(dialogs, dialog)
+export const topDialogOpen = () => dialogs.length > 0
+
 export function layerAbove(element: Element) {
-  const top = layers.at(-1)
+  const native = dialogs.at(-1)
+  const top = native ? layers.findLast(layer => native.contains(layer)) ?? native : layers.at(-1)
   return !!top && !top.contains(element)
 }
 

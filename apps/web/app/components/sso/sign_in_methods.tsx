@@ -7,6 +7,7 @@ import { mayManageSignIns } from '../../lib/sso_actions'
 import { errorText } from '../../lib/store'
 import type { LinkedProvider } from '../../lib/types'
 import { openActionMenu } from '../../lib/actions/menu'
+import { layerAbove } from '../../lib/layer_focus'
 import { longPress } from '../context_menu'
 import { ReAuthPrompt } from '../backup_phrase/reauth_prompt'
 import { useConfirmation } from './use_confirmation'
@@ -195,20 +196,14 @@ function ProviderDialog({
       onOpen={el => {
         // Disabling the active confirmation control can move focus to the document body.
         const focusInside = () => {
-          if (el.open && !el.contains(document.activeElement)) el.querySelector('button')?.focus()
+          if (el.open && !layerAbove(el) && !el.contains(document.activeElement))
+            el.querySelector<HTMLButtonElement>('button:enabled')?.focus()
         }
         const onBlur = () => queueMicrotask(focusInside)
         el.addEventListener('focusout', onBlur)
         window.addEventListener('focus', focusInside)
         window.addEventListener('rchat-sso-return', focusInside)
-        // Let the browser cancel the native modal even if the popup left the key targeted at body.
-        const onKey = (e: KeyboardEvent) => {
-          if (e.key === 'Escape' && !e.isComposing && !el.contains(e.target as Node))
-            e.stopPropagation()
-        }
-        document.addEventListener('keydown', onKey, true)
         return () => {
-          document.removeEventListener('keydown', onKey, true)
           window.removeEventListener('rchat-sso-return', focusInside)
           window.removeEventListener('focus', focusInside)
           el.removeEventListener('focusout', onBlur)

@@ -82,6 +82,28 @@ const flashes = (page: Page, row: string) =>
 const browser = await chromium.launch()
 try {
   {
+    // The first prompt in DOM order opens last. The native top layer must
+    // receive Tab and Escape before the preview or its owning page.
+    const { page, errors } = await open(browser, 'prompts')
+    const trigger = page.getByRole('button', { name: 'Open prompts' })
+    await trigger.click()
+    const prompt = page.getByRole('dialog', { name: 'Confirm' })
+    await prompt.waitFor()
+    assert(await prompt.getByRole('button', { name: 'Cancel' }).evaluate(el => el === document.activeElement))
+    await page.keyboard.press('Shift+Tab')
+    assert(await prompt.getByRole('button', { name: 'Allow' }).evaluate(el => el === document.activeElement))
+    await page.keyboard.press('Escape')
+    await prompt.waitFor({ state: 'detached' })
+    const preview = page.getByRole('dialog', { name: 'Preview' })
+    assert(await preview.getByRole('button', { name: 'Done' }).evaluate(el => el === document.activeElement))
+    await page.keyboard.press('Escape')
+    await preview.waitFor({ state: 'detached' })
+    assert(await trigger.evaluate(el => el === document.activeElement))
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+
+  {
     const { page, errors } = await open(browser, 'anchor')
     const trigger = page.getByRole('button', { name: 'Open options' })
     const panel = page.getByRole('dialog', { name: 'Options' })

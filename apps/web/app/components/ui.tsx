@@ -43,7 +43,9 @@ import { Chip, IconButton } from './controls'
 import { Row, Stack } from './layout'
 import type { ChoiceProps } from '../lib/choice_keys'
 import { useRadioKeys } from './choice_keys'
-import { keepTabInside, layerAbove, markLayer, restoreLayerFocus } from '../lib/layer_focus'
+import {
+  keepTabInside, layerAbove, markLayer, markTopDialog, restoreLayerFocus, topDialogOpen,
+} from '../lib/layer_focus'
 import { useLayerFocus } from './layer_focus'
 import { createPortal } from 'react-dom'
 import type { Align, Side } from '../lib/autocomplete'
@@ -159,7 +161,8 @@ export function useEscape(onEscape: (e: KeyboardEvent) => void, layer: EscapeLay
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented && !covered(layer, e, account))
+      if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented &&
+        !topDialogOpen() && !covered(layer, e, account))
         ref.current(e)
     }
     window.addEventListener('keydown', onKey)
@@ -983,10 +986,12 @@ export function TopDialog({
     const el = ref.current!
     const opener = document.activeElement
     el.showModal()
+    const leave = markTopDialog(el)
     first.current?.current?.focus()
     const undo = opened.current?.(el)
     return () => {
       undo?.()
+      leave()
       el.close()
       queueMicrotask(() => restoreLayerFocus(opener))
     }
@@ -1000,10 +1005,11 @@ export function TopDialog({
       aria-describedby={describedBy}
       onCancel={e => {
         e.preventDefault()
-        onCancel()
+        if (!layerAbove(e.currentTarget)) onCancel()
       }}
       onKeyDown={e => {
         e.stopPropagation()
+        if (layerAbove(e.currentTarget)) return
         onKeyDown?.(e)
         if (!e.nativeEvent.isComposing) keepTabInside(e.currentTarget, e)
       }}
@@ -1012,7 +1018,6 @@ export function TopDialog({
       }`}
       {...(backdrop ? beside : {})}
     >
-      <LayerMark />
       <div className={`min-h-0 flex-1 overflow-y-auto p-6${wide ? ' flex flex-col' : ''}`}>
         {children}
       </div>
