@@ -206,7 +206,7 @@ test('starting a thread delivers to its held root and reports the new reply as i
   }
   const start = hereRequests(account, '11').find(a => a.id === 'here_thread')!
   const sent = await start.run('thread reply')
-  expect(threads).toEqual([[11, 'thread reply', {}]])
+  expect(threads).toEqual([[11, 'thread reply', { no_previews: true }]])
   account.store.setState({ openMessage: async (...args) => void threads.push(args) })
   await sent.jump?.()
   expect(threads.at(-1)).toEqual([51, 'push', view, 11])

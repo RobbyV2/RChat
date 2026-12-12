@@ -21,6 +21,7 @@ const message = (id: string, content = id): RoomMessage => ({
   author: { id: 'ik-ann', name: 'Ann', hook: false },
   content,
   created_at: 5,
+  expires_at: null,
   edited_at: null,
   reply_to: null,
 })
@@ -119,6 +120,7 @@ describe('the room visits of a profile', () => {
         author: { id: 'guest:0123456789abcdef', name: 'Guest 0123', hook: false, guest: true },
         content,
         created_at: 5,
+        expires_at: null,
         edited_at: null,
         reply_to: null,
       }),

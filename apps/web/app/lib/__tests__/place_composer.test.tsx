@@ -370,7 +370,7 @@ placeContract(composer, (kind, world) => {
     else
       ann.app?.useP2p.setState({
         contacts: [{ ik: 'B', name: 'Bob', state: 'mutual' }] as never,
-        chat: { room: world().room, ch: null, peer: 'B' } as never,
+        chat: { room: world().room, ch: null, peer: 'B', messages: [] } as never,
         typing: { [key]: ['B', 'C'] },
       })
     const typers = main.typers.get()
@@ -642,7 +642,9 @@ placeContract(composer, (kind, world) => {
         movingAt: null,
         contacts: [{ ik: 'B', name: 'Bob', state: 'mutual' }],
         rooms: { [world().room]: { peer: 'B', full: false } },
-        ...(kind === 'p2pDm' ? { chat: { room: world().room, ch: null, peer: 'B' } } : {}),
+        ...(kind === 'p2pDm'
+          ? { chat: { room: world().room, ch: null, peer: 'B', messages: [] } }
+          : {}),
         ...peer,
       }
       ann.app.useP2p.setState(state as never)

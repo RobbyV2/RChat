@@ -35,6 +35,7 @@ function hosted() {
     kind: 'mention',
     actor: user('alice'),
     created_at: 12,
+    expires_at: null,
     unread: true,
     channel_name: 'general',
     scope: 'c7',

@@ -19,6 +19,7 @@ const entry = (id: number, content = 'Deploy new release', over: Partial<InboxEn
     kind: 'mention',
     id,
     created_at: id,
+    expires_at: null,
     actor: user('lee', { display_name: 'Léon' }),
     emoji: null,
     role: null,

@@ -540,9 +540,10 @@ describe('threads', () => {
     expect((await a.servers.loadThread(room, root))?.messages.map(m => m.body)).toEqual([
       'real reply',
     ])
-    // They count as channel messages: unread, and the mention is a channel ping.
+    // A missing root might arrive with a timer. Only known untimed messages
+    // contribute to durable counts, so the ghost mention leaves no ping.
     const c = a.servers.view(room)!.chans[ch]
-    expect(c).toMatchObject({ unread: 3, pings: 1 })
+    expect(c).toMatchObject({ unread: 2, pings: 0 })
     expect(c.threads).toBeUndefined()
     expect(await failure(a.servers.pin(room, main.find(m => m.body === 'nested')!.id, true))).toBe(
       'ok'
