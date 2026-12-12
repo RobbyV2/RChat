@@ -17,6 +17,7 @@ import { createClock } from './clock'
 import { fxKindOn, hemisphereFor, seasonsOff } from './prefs'
 import { FxRuntime, type FxHandle, type FxSurface, type FxSwitch } from './runtime'
 import type { Today } from './program'
+import { createStyle } from './style'
 
 export interface FxOwner {
   readonly account: AccountSession
@@ -58,6 +59,7 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
     revision++
     for (const fn of listeners) fn()
   }
+  const style = createStyle(document.documentElement.dataset, platform.device, clock, notify)
   const active = () => owner && owner.profile.current() && client.shown() === owner.account ? owner : null
   const today = (): Today => {
     if (cached) return cached
@@ -101,10 +103,14 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
   const interrupt = () => {
     arrivals.cancel()
     runtime.stopAll()
+    style.stop()
     for (const stop of [...interrupts]) stop()
   }
   const refresh = () => {
     cached = null
+    const current = active()
+    style.sync(current ? current.policy.get().instanceOn && current.profile.prefs().on &&
+      !today().excluded.has('april_fools') : null)
     interrupt()
     notify()
   }
@@ -171,12 +177,14 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
   document.addEventListener('keydown', onKey, true)
   document.addEventListener('visibilitychange', page)
   window.addEventListener('pagehide', refresh)
+  window.addEventListener('blur', interrupt)
   compact.addEventListener('change', refresh)
   stops.push(
     () => document.removeEventListener('focusin', onFocus, true),
     () => document.removeEventListener('keydown', onKey, true),
     () => document.removeEventListener('visibilitychange', page),
     () => window.removeEventListener('pagehide', refresh),
+    () => window.removeEventListener('blur', interrupt),
     () => compact.removeEventListener('change', refresh),
     calendar.onDayChange(refresh),
     watchReducedMotion(refresh),
@@ -190,7 +198,7 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
   }
 
   return {
-    attach, mount, today, runtime, clock, arrivals,
+    attach, mount, today, runtime, clock, arrivals, style,
     revision: () => revision,
     subscribe: subscribe(listeners),
     onInterrupt: subscribe(interrupts),
@@ -203,6 +211,7 @@ export function createFxTab(platform: FxPlatform = { power: webPower(), device: 
       for (const stop of stops) stop()
       calendar.stop()
       detach()
+      style.dispose()
       runtime.dispose()
       interrupts.clear()
       listeners.clear()
