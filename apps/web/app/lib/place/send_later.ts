@@ -3,6 +3,7 @@
 import type { AccountSession } from '../client/session'
 import { activeForward } from '../forward'
 import { limitsOf } from '../instance_limits'
+import { hasInviteCode, INVITE_POST_TEXT } from '../p2p/flows'
 import { charCount } from '../rules'
 import { BLOCKED, laterBlocked, type ComposerDraft } from '../scheduled'
 import type { RichEmbed } from '../types'
@@ -36,6 +37,7 @@ export const gateOpen = ({ first, then, until }: GateState, now: number) =>
 export function sendLater(d: Destination): Pick<Compose, 'scheduleAt' | 'laterDraft'> {
   const { account } = d
   const saving = new Map<string, AbortSignal>()
+  let confirmation: object | null = null
   const read = (busy: boolean) => {
     const { key, text, max } = d.state()
     if (key === null) return null
@@ -51,6 +53,7 @@ export function sendLater(d: Destination): Pick<Compose, 'scheduleAt' | 'laterDr
       : laterBlocked({
           text,
           rich: busy || activeForward(st.forwardClip) !== null || files.stuck ||
+            (files.held.length > 0 && !files.add) ||
             (hosted && (st.pending[key]?.mode === 'p2p' || (!!st.pending[key] && !files.add))),
           cards: cards.length > 0,
           canEmbed: can,
@@ -60,15 +63,41 @@ export function sendLater(d: Destination): Pick<Compose, 'scheduleAt' | 'laterDr
           cap: hosted ? limitsOf(st.instance).scheduled_per_account : 0,
           waiting: hosted ? st.scheduled.counts?.waiting ?? 0 : 0,
         })
-    return { side, key, text, reply: d.reply(key), blocked, cards }
+    return { side, key, text, reply: d.reply(key), blocked, cards, attachments: files.held }
   }
-  const submit = async (at: number, expected?: string) => {
+  type Draft = NonNullable<ReturnType<typeof read>>
+  const unchanged = (draft: Draft, expected: Draft) =>
+    draft.key === expected.key && draft.text === expected.text && draft.side === expected.side &&
+    draft.cards === expected.cards && draft.attachments === expected.attachments &&
+    draft.reply?.id === expected.reply?.id && draft.reply?.mention === expected.reply?.mention
+
+  const submit = async (at: number, expected?: Draft, approved = false): Promise<string | null> => {
     const draft = read(false)
-    if (!draft || (expected !== undefined && expected !== draft.key)) return BLOCKED.changed
+    if (!draft || (expected && !unchanged(draft, expected))) return BLOCKED.changed
     if (draft.blocked) return draft.blocked
     const session = account.lifetime.sessionMark()
+    confirmation = null
+    if (!approved && draft.side === 'hosted' && hasInviteCode(draft.text)) {
+      // Confirm exactly one snapshot. Use the same admission and in-flight lock
+      // again when accepted, including a switch change while the prompt was up.
+      const ticket = {}
+      confirmation = ticket
+      account.store.getState().askConfirm({
+        title: 'Post Invite Code', body: INVITE_POST_TEXT, confirm: 'Schedule',
+        action: () => {
+          if (session.aborted || confirmation !== ticket) return
+          confirmation = null
+          const report = (error: string | null) => {
+            if (error && !session.aborted) d.report(error)
+          }
+          void submit(at, draft, true).then(report, () => report(BLOCKED.failed))
+        },
+      })
+      return null
+    }
     const current = () => !session.aborted && d.state().key === draft.key &&
       gateOpen(d.gate(), account.time.now()) && d.later().enabled &&
+      (!draft.attachments.length || (d.files().add !== null && !d.files().stuck)) &&
       (!draft.cards.length || d.embeds().can)
     saving.set(draft.key, session)
     try {
@@ -90,11 +119,12 @@ export function sendLater(d: Destination): Pick<Compose, 'scheduleAt' | 'laterDr
         side, place: key, text, reply, blocked,
         schedule: async at => {
           if (session.aborted || blocked) return
-          const error = await submit(at, key)
+          const error = await submit(at, draft)
           if (error && !session.aborted) d.report(error)
         },
         pick: () => {
-          if (!session.aborted && !blocked && d.state().key === key) ui.pick()
+          const current = !session.aborted && !blocked && read(false)
+          if (current && !current.blocked && unchanged(current, draft)) ui.pick()
         },
       }
     },

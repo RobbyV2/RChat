@@ -187,6 +187,20 @@ describe('hosted scheduled messages', () => {
     expect(r.get().pending.c3?.file).toBe(file)
   })
 
+  test('an upload cannot finish scheduling after the destination closes', async () => {
+    const r = rig()
+    const file = new File(['x'], 'animation.gif', { type: 'image/gif' })
+    r.set({ pending: { c3: { file, spoiler: false, mode: 'server', scope: 'c3' } } })
+    let open = true
+    const request = r.slice.actions.scheduleDraft('c3', 2_000_000, undefined, [], () => open)
+    open = false
+    expect(await request).not.toBeNull()
+    expect(r.calls.uploaded).toHaveLength(1)
+    expect(r.calls.created).toHaveLength(0)
+    expect(r.get().pending.c3?.file).toBe(file)
+    expect(r.get().drafts.c3).toBe('see you')
+  })
+
   test('a file this device would serve is not scheduled', async () => {
     const r = rig()
     const file = new File(['x'], 'cat.png')

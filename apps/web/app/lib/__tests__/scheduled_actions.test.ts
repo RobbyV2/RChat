@@ -89,6 +89,27 @@ describe('send later rows', () => {
     expect(palette.available(ctx({ kind: 'none' }, 'palette'))).toBe(false)
   })
 
+  test('closing the focused thread restores the mounted conversation exactly once', () => {
+    const first: number[] = []
+    const thread: number[] = []
+    const main = () => draft(null, first, [])
+    const other = () => draft(null, thread, [])
+    const palette = action('send_later')
+    const here = ctx({ kind: 'none' }, 'palette')
+    const close = setOpenComposer(acct, main)
+    const closeThread = setOpenComposer(acct, other)
+    palette.run(here, { when: 'hour' })
+    setOpenComposer(acct, main)
+    palette.run(here, { when: 'hour' })
+    setOpenComposer(acct, other)
+    closeThread()
+    palette.run(here, { when: 'hour' })
+    close()
+    expect(thread).toHaveLength(1)
+    expect(first).toHaveLength(2)
+    expect(palette.available(here)).toBe(false)
+  })
+
   test('list rows say Retry for unsent ones and hide while sending', () => {
     const calls: string[] = []
     let state: ScheduledRow['item']['state'] = 'waiting'

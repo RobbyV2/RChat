@@ -849,12 +849,52 @@ placeContract(composer, (kind, world) => {
   test('closing the switch stops new schedules even through a retained menu', async () => {
     const main = canSchedule()
     const { account, app } = world().ann
-    const draft = main.laterDraft({ pick: () => {}, busy: false })
+    let opened = false
+    const draft = main.laterDraft({ pick: () => { opened = true }, busy: false })
     expect(draft?.blocked).toBeNull()
     if (app) Object.assign(app.p2pScheduled, { here: () => false })
     else account.store.setState(s => ({ settings: { ...s.settings, scheduled_messages: false } }))
+    draft?.pick()
+    expect(opened).toBe(false)
     expect(await main.scheduleAt(9000)).toBe(BLOCKED.off)
     expect(main.getText()).toBe('see you at noon')
+  })
+
+  if (hosted) test('invite consent authorizes exactly one unchanged schedule', async () => {
+    const main = canSchedule()
+    const { store } = world().ann.account
+    const key = mainKey()
+    const invite = 'rci1.abcdefghijklmnopqrstuvw'
+    const write = (text: string) => store.setState(s => ({ drafts: { ...s.drafts, [key]: text } }))
+    const writes: number[] = []
+    const warnings: string[] = []
+    const saving = Promise.withResolvers<string | null>()
+    store.setState({
+      showToast: text => { warnings.push(text) },
+      scheduleDraft: async (_key, at) => {
+        writes.push(at)
+        return saving.promise
+      },
+    })
+    write(invite)
+    await main.scheduleAt(9000)
+    const stale = store.getState().confirm!
+    write(invite + ' updated')
+    stale.action('')
+    await Promise.resolve()
+    expect(warnings).toContain(BLOCKED.changed)
+    expect(writes).toHaveLength(0)
+    await main.scheduleAt(10000)
+    const replaced = store.getState().confirm!
+    await main.scheduleAt(11000)
+    const latest = store.getState().confirm!
+    replaced.action('')
+    latest.action('')
+    latest.action('')
+    expect(await main.scheduleAt(11000)).toBe(BLOCKED.saving)
+    expect(writes).toEqual([11000])
+    saving.resolve(null)
+    await saving.promise
   })
 
   test('a draft is scheduled where the place keeps its scheduled messages', async () => {

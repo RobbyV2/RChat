@@ -32,21 +32,30 @@ const PICK = 'pick'
 
 const PRESET_ICONS = { hour: Clock, tomorrow: Sunrise, monday: CalendarDays } as const
 
-// The composer Send later reads from the palette: the last one shown for each account.
-const open = new WeakMap<AccountSession, () => ComposerDraft | null>()
+// Keep the active thread and underlying conversation in focus order. Closing the
+// thread restores the conversation as the palette target without a new click.
+type Reader = () => ComposerDraft | null
+const open = new WeakMap<AccountSession, Set<Reader>>()
 
 // Makes `now` the composer the palette's Send later reads; the answer takes it back, unless
 // another composer took its place.
-export const setOpenComposer = (acct: AccountSession, now: () => ComposerDraft | null) => {
-  open.set(acct, now)
+export const setOpenComposer = (acct: AccountSession, now: Reader) => {
+  const readers = open.get(acct) ?? new Set<Reader>()
+  open.set(acct, readers)
+  readers.delete(now)
+  readers.add(now)
   return () => {
-    if (open.get(acct) === now) open.delete(acct)
+    readers.delete(now)
+    if (open.get(acct) === readers && !readers.size) open.delete(acct)
   }
 }
 
 const draftOf = ({ target, acct }: ActionCtx): ComposerDraft | null => {
   if (target.kind === 'composer') return target.now()
-  if (target.kind === 'none') return open.get(acct)?.() ?? null
+  if (target.kind === 'none') {
+    const selected = Array.from(open.get(acct) ?? []).at(-1)
+    return selected?.() ?? null
+  }
   return null
 }
 

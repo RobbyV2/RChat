@@ -941,31 +941,11 @@ const hosted = (account: AccountSession): Composer => {
         return reply ? { id: String(reply.message.id), mention: reply.mention } : null
       },
       report: error => store.getState().showToast(error),
-      write: async ({ key, text, at, cards, current }) => {
-        const st = store.getState()
+      write: async ({ key, at, cards, current }) => {
         const links = (t: string) => outgoing(store.getState().linkPrefs, t)
-        const schedule = async () => {
-          const latest = store.getState()
-          if (!current() || get().text !== text || latest.pending[key] !== st.pending[key] ||
-            latest.replying[key] !== st.replying[key] || held.get(key) !== cards)
-            return BLOCKED.changed
-          const error = await latest.scheduleDraft(key, at, links, cards)
-          if (error === null && cards.length && held.get(key) === cards) held.set(key, [])
-          return error
-        }
-        if (!hasInviteCode(text)) return schedule()
-        const report = account.lifetime.inSession((error: string | null) => {
-          if (error) store.getState().showToast(error)
-        })
-        st.askConfirm({
-          title: 'Post Invite Code',
-          body: INVITE_POST_TEXT,
-          confirm: 'Schedule',
-          action: account.lifetime.inSession(() => {
-            void schedule().then(report, () => report(BLOCKED.failed))
-          }),
-        })
-        return null
+        const error = await store.getState().scheduleDraft(key, at, links, cards, current)
+        if (error === null && cards.length && held.get(key) === cards) held.set(key, [])
+        return error
       },
     })
     const forwardTo = (initial: boolean) =>
@@ -1684,7 +1664,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         const body = outgoing(place.account.store.getState().linkPrefs, text)
         const files = useP2p.getState().attaching[key]
         const att = await app.p2pFiles.stage(key, body)
-        if (att === null) return BLOCKED.files
+        if (att === null || (files?.length && !att.length)) return BLOCKED.files
         if (!current() || !app.isCurrent() || useP2p.getState().attaching[key] !== files)
           return BLOCKED.changed
         const error = await app.p2pScheduled.add(key, {

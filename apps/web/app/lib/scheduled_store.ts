@@ -14,6 +14,7 @@ import { wireEmbed } from './rich_embeds'
 import type { Cancel } from './clock'
 import {
   applyHosted,
+  BLOCKED,
   fromHosted,
   hostedKey,
   type ScheduledItem,
@@ -164,7 +165,8 @@ export const scheduledSlice = (d: ScheduledDeps) => {
       key: string,
       at: number,
       shape: (text: string) => string = t => t,
-      embeds: readonly RichEmbed[] = []
+      embeds: readonly RichEmbed[] = [],
+      current?: () => boolean
     ): Promise<string | null> => {
       const place = hostedTarget(key)
       const s = get()
@@ -177,6 +179,7 @@ export const scheduledSlice = (d: ScheduledDeps) => {
         const session = sessionMark()
         const media = pending ? await live(uploaded(pending)) : {}
         if (session !== sessionMark()) return 'This account has changed.'
+        if (current && !current()) return BLOCKED.changed
         const row = await live(api.createScheduled({
           ...place,
           content,

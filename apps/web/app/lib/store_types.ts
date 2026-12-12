@@ -708,7 +708,8 @@ export interface RChatState extends E2eeActions {
     key: string,
     at: number,
     shape?: (text: string) => string,
-    embeds?: readonly RichEmbed[]
+    embeds?: readonly RichEmbed[],
+    current?: () => boolean
   ) => Promise<string | null>
   editScheduled: (key: string, content: string) => Promise<string | null>
   removeScheduledReply: (key: string) => Promise<string | null>
