@@ -577,6 +577,18 @@ describe('first negotiation', () => {
     expect(errors).toEqual([])
   })
 
+  test('an invalid hosted signal cannot start a connection or leave a status behind', async () => {
+    const { alice } = await room()
+    const scope = { channelId: 5 }
+    await alice.onSignal('bob', { candidate: { candidate: 'x'.repeat(2049) } }, scope)
+    await alice.onSignal('bob', { description: { type: 'offer', sdp: 'x'.repeat(100_001) } }, scope)
+    await alice.onSignal('bob', { muted: true, fk: { id: 1, k: 'x'.repeat(4096) } }, scope)
+    await alice.onSignal('bob', { muted: true, sid: '1'.repeat(33) }, scope)
+    expect(FakePC.all).toHaveLength(0)
+    alice.sync(['alice', 'bob'])
+    expect(alice.peer('bob')?.muted).toBe(false)
+  })
+
   test('a signal for another channel is ignored', async () => {
     const { alice } = await room()
     await alice.onSignal('bob', { candidate: { candidate: 'x' } }, { channelId: 6 })

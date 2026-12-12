@@ -228,6 +228,9 @@ export function slotLayout(
   return out
 }
 
+// Room for multiple interfaces, transports and relays on all four transceivers.
+export const CANDIDATES_MAX = 128
+
 // ICE candidates that arrive before the remote description they belong to
 // are held until it is set; candidates for an offer we ignored are dropped.
 export class CandidateQueue<T> {
@@ -235,7 +238,7 @@ export class CandidateQueue<T> {
 
   accept(candidate: T, s: { hasRemote: boolean; ignoring: boolean }): 'add' | 'hold' | 'drop' {
     if (s.hasRemote) return 'add'
-    if (s.ignoring) return 'drop'
+    if (s.ignoring || this.held.length >= CANDIDATES_MAX) return 'drop'
     this.held.push(candidate)
     return 'hold'
   }
@@ -262,6 +265,35 @@ export class Serial {
     const next = this.tail.then(step)
     this.tail = next.catch(() => {})
     return next
+  }
+}
+
+// Remote candidates and the much larger descriptions get separate budgets. Neither can
+// crowd the other out or prevent local work such as detaching a revoked track.
+export class NegotiationSteps extends Serial {
+  private pending = { description: 0, candidate: 0 }
+  private watchQueued = false
+
+  async receive(kind: 'description' | 'candidate', step: () => Promise<void>) {
+    const limit = kind === 'description' ? 4 : CANDIDATES_MAX
+    if (this.pending[kind] >= limit) return
+    this.pending[kind] += 1
+    try {
+      await this.run(step)
+    } finally {
+      this.pending[kind] -= 1
+    }
+  }
+
+  // A watch change reads the latest consent when its turn starts. While it runs, allow
+  // exactly one more turn to catch a change during replaceTrack.
+  applyWatch(step: () => Promise<void>) {
+    if (this.watchQueued) return Promise.resolve()
+    this.watchQueued = true
+    return this.run(() => {
+      this.watchQueued = false
+      return step()
+    })
   }
 }
 

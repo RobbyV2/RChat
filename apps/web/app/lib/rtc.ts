@@ -25,7 +25,7 @@ import {
   RECOVER_GRACE_MS,
   RESTART_DEBOUNCE_MS,
   sameScope,
-  Serial,
+  NegotiationSteps,
   setOutputTrack,
   sidAction,
   SLOT_KIND,
@@ -39,11 +39,11 @@ import {
   type Slot,
 } from './negotiation'
 import type { RtcPayload, VoiceMsg } from './types'
-import { captureId, MediaWatch, readSources, type WatchSource } from './media_watch'
+import { readPayload } from './rtc_payload'
+import { captureId, MediaWatch, type WatchSource } from './media_watch'
 import {
   PreviewPicture,
   PreviewTurn,
-  previewAsked,
   previewBudget,
   type PreviewDeps,
 } from './share_preview'
@@ -61,7 +61,7 @@ import {
   protectSender,
 } from './sfu/e2ee'
 import { receiverKeys, type FrameKeys, type FrameSource, type SenderKeys } from './sfu/keys'
-import { isP2pKeyId, P2pFrameKeys, P2P_SECRET_BYTES, type OwnKey } from './sfu/p2p_keys'
+import { P2pFrameKeys, type OwnKey } from './sfu/p2p_keys'
 import { fromBase64Url, toBase64Url } from './bytes'
 import {
   bestQuality,
@@ -101,17 +101,8 @@ export const HELLO_WAIT_MS = 2000
 const AUTO_SENDERS_MAX = VOICE_USER_LIMIT_MAX * SLOTS.length + 3
 
 const keyOut = (k: OwnKey) => ({ id: k.id, k: toBase64Url(k.k) })
-const keyIn = (x: unknown): { id: number; k: Uint8Array } | null => {
-  if (typeof x !== 'object' || x === null) return null
-  const { id, k } = x as { id?: unknown; k?: unknown }
-  if (!isP2pKeyId(id) || typeof k !== 'string') return null
-  try {
-    const bytes = fromBase64Url(k)
-    return bytes.length === P2P_SECRET_BYTES ? { id, k: bytes } : null
-  } catch {
-    return null
-  }
-}
+// Keep recent session ids for delayed packets, including across a quick rejoin.
+const RETIRED_PER_PEER = 16
 
 // The call's timers as frame keys take them.
 const rtcClock = {
@@ -165,7 +156,7 @@ interface Peer {
   ignoreOffer: boolean
   negotiated: boolean
   offeredAt: number
-  steps: Serial
+  steps: NegotiationSteps
   candidates: CandidateQueue<RTCIceCandidateInit>
   // The transceivers we send each slot on.
   slots: Partial<Record<Slot, RTCRtpTransceiver>>
@@ -1133,6 +1124,10 @@ export class RtcManager {
     if (typeof peer.remoteSid === 'string') {
       const old = this.retired.get(user) ?? new Set<string>()
       old.add(peer.remoteSid)
+      if (old.size > RETIRED_PER_PEER) old.delete(old.values().next().value!)
+      this.retired.delete(user)
+      if (this.retired.size >= VOICE_USER_LIMIT_MAX)
+        this.retired.delete(this.retired.keys().next().value!)
       this.retired.set(user, old)
     }
     this.detector.unwatch(user)
@@ -1152,7 +1147,7 @@ export class RtcManager {
       ignoreOffer: false,
       negotiated: false,
       offeredAt: 0,
-      steps: new Serial(),
+      steps: new NegotiationSteps(),
       candidates: new CandidateQueue(),
       slots: {},
       send: () => {},
@@ -1484,20 +1479,24 @@ export class RtcManager {
 
   // `scope` is the channel or call of the signal. Signals for other sessions (in flight across a
   // switch) are dropped. So are signals for an earlier session of ours or of theirs.
-  async onSignal(from: string, payload: RtcPayload, scope: SignalScope) {
+  async onSignal(from: string, raw: RtcPayload, scope: SignalScope) {
     const { target } = this
     if (!target || !sameScope(target, scope) || from === this.me) return
-    const { description, candidate, restart, sid, rsid } = payload
+    const payload = readPayload(raw)
+    if (!payload) return
+    const { description, candidate, restart, sid, rsid, fk } = payload
     const status = statusOf(payload)
     if (rsid !== undefined && rsid !== this.sid) return
     const retired = sid !== undefined && (this.retired.get(from)?.has(sid) ?? false)
     const negotiating = description !== undefined || candidate !== undefined
-    // The other side's frame key: it seals with the call's own keys.
-    const fk = keyIn(payload.fk)
-    if (fk && !retired) this.auto?.add(from, fk.id, fk.k)
     let peer = this.peers.get(from)
+    const action = sidAction(peer?.remoteSid, sid, retired)
+    if (action === 'drop') return
+    if (!peer && this.peers.size >= VOICE_USER_LIMIT_MAX) return
+    if (fk && !peer && !this.keyedEarly.has(from) && this.keyedEarly.size >= VOICE_USER_LIMIT_MAX)
+      return
+    if (fk) this.auto?.add(from, fk.id, fromBase64Url(fk.k))
     if (!peer) {
-      if (retired) return
       if (fk && !negotiating) {
         this.keyedEarly.add(from)
         if (this.auto && this.sealsOwn())
@@ -1506,7 +1505,7 @@ export class RtcManager {
       // Only negotiation creates a peer; a status update from someone we
       // don't have a peer for yet is kept until we do.
       if (!negotiating) {
-        if (status) {
+        if (status && (this.early.has(from) || this.early.size < VOICE_USER_LIMIT_MAX)) {
           const next = mergeStatus(this.early.get(from) ?? {}, status)
           const legacy = sid === undefined
           this.early.set(from, {
@@ -1520,8 +1519,6 @@ export class RtcManager {
       }
       peer = this.connect(from, target)
     }
-    const action = sidAction(peer.remoteSid, sid, retired)
-    if (action === 'drop') return
     if (action === 'replace') {
       this.retire(from, peer)
       peer = this.connect(from, target)
@@ -1539,7 +1536,7 @@ export class RtcManager {
       this.hear(from, peer)
       this.onChange()
     }
-    const watch = readSources(payload.watch)
+    const watch = payload.watch
     if (
       sid !== undefined &&
       rsid === this.sid &&
@@ -1549,21 +1546,20 @@ export class RtcManager {
       const p = peer
       p.turn.reset()
       await p.steps
-        .run(async () => {
+        .applyWatch(async () => {
           if (!this.current(from, p)) return
           await Promise.all([this.placeVideo(p), this.placeScreen(p)])
         })
         .catch(this.failed(from, p, 'rtc watch'))
     }
-    const asked = previewAsked(payload.preview)
-    if (asked !== null && sid !== undefined && rsid === this.sid)
-      this.sendPreview(from, peer, asked)
+    if (payload.preview && sid !== undefined && rsid === this.sid)
+      this.sendPreview(from, peer, payload.preview)
     if (restart && !peer.polite && time().now() - peer.offeredAt > this.restartDebounceMs)
       this.restart(from, peer)
     if (!negotiating) return
     const p = peer
     await p.steps
-      .run(async () => {
+      .receive(description ? 'description' : 'candidate', async () => {
         if (!this.current(from, p)) return
         const { pc } = p
         if (description) {

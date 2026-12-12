@@ -2,6 +2,8 @@ import { captureId, MediaWatch, readSources } from '../media_watch'
 import { describe, expect, test } from 'bun:test'
 import {
   CandidateQueue,
+  CANDIDATES_MAX,
+  NegotiationSteps,
   descriptionAction,
   JoinTracker,
   mergeStatus,
@@ -80,11 +82,62 @@ describe('candidate queue', () => {
     expect(q.size).toBe(0)
   })
 
+  test('refuses excess candidates, then opens space for a new negotiation', () => {
+    const q = new CandidateQueue<number>()
+    const initial = { hasRemote: false, ignoring: false }
+    for (let i = 0; i < CANDIDATES_MAX; i++) expect(q.accept(i, initial)).toBe('hold')
+    expect(q.accept(999, initial)).toBe('drop')
+    expect(q.drain()).toEqual(Array.from({ length: CANDIDATES_MAX }, (_, i) => i))
+    expect(q.accept(1000, initial)).toBe('hold')
+  })
+
   test('drops candidates of an ignored offer', () => {
     const q = new CandidateQueue<string>()
     expect(q.accept('a', { hasRemote: false, ignoring: true })).toBe('drop')
     expect(q.size).toBe(0)
     expect(q.accept('b', { hasRemote: true, ignoring: true })).toBe('add')
+  })
+})
+
+describe('negotiation backlog', () => {
+  test('a full candidate queue leaves room for descriptions, consent and local work', async () => {
+    const steps = new NegotiationSteps()
+    let release = () => {}
+    const gate = new Promise<void>(r => (release = r))
+    const seen: string[] = []
+    const first = steps.run(() => gate)
+    const mark = (word: string) => async () => { seen.push(word) }
+    const candidates = Array.from({ length: CANDIDATES_MAX + 5 }, () =>
+      steps.receive('candidate', mark('ice'))
+    )
+    const offers = Array.from({ length: 20 }, () => steps.receive('description', mark('offer')))
+    let consent = 'start'
+    const watch = () => steps.applyWatch(async () => { seen.push(consent) })
+    const queued = watch()
+    consent = 'stop'
+    const changed = watch()
+    const local = steps.run(mark('mute'))
+    release()
+    await Promise.all([first, ...candidates, ...offers, queued, changed, local])
+    expect(seen.slice(CANDIDATES_MAX)).toEqual(['offer', 'offer', 'offer', 'offer', 'stop', 'mute'])
+    await steps.receive('candidate', mark('ice'))
+    expect(seen.at(-1)).toBe('ice')
+  })
+
+  test('consent can change while a sender is still switching', async () => {
+    const steps = new NegotiationSteps()
+    let release = () => {}
+    const gate = new Promise<void>(r => (release = r))
+    let sent = false
+    const first = steps.applyWatch(async () => {
+      await gate
+      sent = true
+    })
+    await Promise.resolve()
+    const second = steps.applyWatch(async () => { sent = false })
+    release()
+    await Promise.all([first, second])
+    expect(sent).toBe(false)
   })
 })
 
