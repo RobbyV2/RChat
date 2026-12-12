@@ -12,6 +12,8 @@ export interface FrameKey {
 export interface SenderKeys {
   current(): FrameKey
   onRotate(cb: () => void): () => void
+  // The transceiver or reservation that owns this instance has ended.
+  release?(): void
 }
 
 export interface FrameKeys {
@@ -29,4 +31,21 @@ export const instanceTag = (id: number, instance: Uint8Array) => {
   let out = `${id}:`
   for (const b of instance) out += b.toString(16).padStart(2, '0')
   return out
+}
+
+// A mesh leg or relay can close long before the call's key provider does.
+// Keep its rotation subscriptions with the connection that needs them.
+export function receiverKeys(keys: FrameKeys, guards: Set<() => void>): FrameKeys {
+  return {
+    forSender: source => keys.forSender(source),
+    get: (id, instance) => keys.get(id, instance),
+    onRotate: cb => {
+      const off = keys.onRotate(cb)
+      const release = () => {
+        if (guards.delete(release)) off()
+      }
+      guards.add(release)
+      return release
+    },
+  }
 }

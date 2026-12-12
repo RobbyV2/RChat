@@ -72,12 +72,24 @@ const attach = (target: RTCRtpSender | RTCRtpReceiver, job: FrameJob, transfer: 
 const attached = new WeakSet<SenderKeys>()
 
 // Seals every frame `s` sends under `keys`, from now on. One SenderKeys feeds one transform.
-export function protectSender(s: RTCRtpSender, keys: SenderKeys): void {
+export function protectSender(s: RTCRtpSender, keys: SenderKeys): () => void {
   if (attached.has(keys)) throw new Error('These sender keys are already attached')
   attached.add(keys)
   const { port1, port2 } = new MessageChannel()
-  attach(s, { sframe: 'send', port: port2, key: keys.current() }, [port2])
-  keys.onRotate(() => port1.postMessage({ key: keys.current() }))
+  try {
+    attach(s, { sframe: 'send', port: port2, key: keys.current() }, [port2])
+    const off = keys.onRotate(() => port1.postMessage({ key: keys.current() }))
+    return () => {
+      off()
+      keys.release?.()
+      port1.close()
+    }
+  } catch (error) {
+    keys.release?.()
+    port1.close()
+    port2.close()
+    throw error
+  }
 }
 
 const ASKED_MAX = 64

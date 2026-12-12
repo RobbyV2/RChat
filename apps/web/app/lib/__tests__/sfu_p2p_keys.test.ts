@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { ManualClock, settle } from './p2p_net'
 import { FRAME_KEY_GRACE_MS, SWITCH_DELAY_MS } from '../e2ee/frame_keys'
 import { openFrame, sealFrame } from '../sfu/e2ee'
-import type { FrameKeys, SenderKeys } from '../sfu/keys'
+import { receiverKeys, type FrameKeys, type SenderKeys } from '../sfu/keys'
 import { isP2pKeyId, P2pFrameKeys, P2P_KEY_ID_MAX } from '../sfu/p2p_keys'
 import { e2eeSupported } from '../sfu/e2ee'
 import { p2pSfu } from '../sfu/p2p'
@@ -133,6 +133,55 @@ describe('P2P frame keys', () => {
     await clock.advance(SWITCH_DELAY_MS)
     expect(late.current().id).not.toBe(first)
     expect(late.current().id).toBe(ann.own().id)
+  })
+
+  test('taking too many senders never evicts a live transform from future rotations', async () => {
+    const clock = new ManualClock()
+    const keys = new P2pFrameKeys(clock, 3)
+    const [early, released, last] = await keys.take(3)
+    const prior = early.current().id
+    expect(await keys.take(1).then(() => true, () => false)).toBe(false)
+    released.release?.()
+    const [next] = await keys.take(1)
+    const rotated = await keys.rotate()
+    await clock.advance(SWITCH_DELAY_MS)
+    expect(released.current().id).toBe(prior)
+    expect([early, last, next].map(s => s.current().id)).toEqual(Array(3).fill(rotated.id))
+    keys.dispose()
+  })
+
+  test('reconnecting repeatedly keeps the original sender keyed', async () => {
+    const clock = new ManualClock()
+    const keys = await party(clock)
+    const original = keys.forSender('audio')
+    for (let i = 0; i < 12; i++) {
+      const link = await keys.take(3)
+      for (const sender of link) sender.release?.()
+    }
+    const rotated = await keys.rotate()
+    await clock.advance(SWITCH_DELAY_MS)
+    expect(original.current().id).toBe(rotated.id)
+    keys.dispose()
+  })
+
+  test('receiver notifications follow one publisher and stop when its transport closes', () => {
+    const keys = new P2pFrameKeys(new ManualClock())
+    const guards = new Set<() => void>()
+    const receiver = receiverKeys(keys.of(() => 'jo'), guards)
+    let updates = 0
+    const off = receiver.onRotate(() => { updates++ })
+    keys.add('lee', 1, new Uint8Array(32))
+    expect(updates).toBe(0)
+    keys.add('jo', 2, new Uint8Array(32))
+    expect(updates).toBe(1)
+    keys.changed()
+    expect(updates).toBe(2)
+    for (const release of guards) release()
+    expect(guards.size).toBe(0)
+    off()
+    keys.drop('jo')
+    expect(updates).toBe(2)
+    keys.dispose()
   })
 
   test('an earlier secret opens for the grace period after a newer one arrives', async () => {

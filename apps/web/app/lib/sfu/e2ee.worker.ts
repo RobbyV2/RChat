@@ -75,6 +75,7 @@ export const sendFrames = ({ readable, writable }: Streams, port: MessagePort, f
     )
     .pipeTo(writable)
     .catch(() => {})
+    .finally(() => port.close())
   return true
 }
 
@@ -151,6 +152,7 @@ export const receiveFrames = ({ readable, writable }: Streams, port: MessagePort
     )
     .pipeTo(writable)
     .catch(() => {})
+    .finally(() => port.close())
 }
 
 export const runFrameJob = (job: FrameJob, streams: Streams) =>

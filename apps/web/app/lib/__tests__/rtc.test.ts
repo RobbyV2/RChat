@@ -1580,6 +1580,21 @@ describe('the media server', () => {
     await settle()
   })
 
+  test('a withheld participant keeps media off the relay until allowed', async () => {
+    const { alice, servers } = await call(2)
+    const [link] = servers[0].links
+    alice.relink({ keys: null, plain: [], withheld: ['bob'] })
+    expect(link.left).toBe(true)
+    await settle()
+    expect(micTo(alice, 'bob')).toBeNull()
+    expect(micTo(alice, 'carol')).toBe(local(alice))
+    alice.sync(['alice', 'bob', 'carol'])
+    expect(servers[0].links).toHaveLength(1)
+    alice.relink({ keys: null, plain: [], withheld: [] })
+    await settle()
+    expect(servers[0].links).toHaveLength(2)
+  })
+
   test('falling to the threshold leaves the server after the hold-down', async () => {
     const { alice, servers } = await call(2)
     const [link] = servers[0].links

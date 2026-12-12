@@ -68,12 +68,12 @@ export class P2pFrameKeys implements FrameKeys {
   private secret: Uint8Array
   private spares: Spare[] = []
   private filling: Promise<void> | null = null
-  private senders: Live[] = []
+  private senders = new Set<Live>()
   private rotation: Promise<OwnKey> | null = null
   private switchTimer: unknown = null
   private peers = new Map<string, Map<number, Held>>()
   private derived = new Map<string, CryptoKey | null>()
-  private cbs = new Set<() => void>()
+  private cbs = new Set<(who?: string) => void>()
   private ended = false
 
   // `sendersMax`: the sender transforms the call keeps switching to each new secret.
@@ -113,7 +113,8 @@ export class P2pFrameKeys implements FrameKeys {
       const secret = this.secret
       const instance = newInstance()
       const key = await frameKeyOf(secret, instance)
-      if (generation === this.generation) this.spares.push({ generation, instance, key })
+      if (!this.ended && generation === this.generation)
+        this.spares.push({ generation, instance, key })
     }
   }
 
@@ -122,12 +123,13 @@ export class P2pFrameKeys implements FrameKeys {
   forSender: FrameKeys['forSender'] = () => {
     const spare = this.spares.find(s => s.generation === this.generation)
     if (!spare || this.ended) throw new Error('Frame keys are not ready')
+    if (this.senders.size >= this.sendersMax) throw new Error('Too many active media senders')
     this.spares = this.spares.filter(s => s !== spare)
     const live: Live = {
       key: { id: this.id(), instance: spare.instance, key: spare.key },
       cbs: new Set(),
     }
-    this.senders = [...this.senders, live].slice(-this.sendersMax)
+    this.senders.add(live)
     void this.ready().catch(() => {})
     return {
       current: () => live.key,
@@ -135,14 +137,20 @@ export class P2pFrameKeys implements FrameKeys {
         live.cbs.add(cb)
         return () => live.cbs.delete(cb)
       },
+      release: () => {
+        this.senders.delete(live)
+        live.cbs.clear()
+      },
     }
   }
 
   // The keys of `n` sender transforms at once, taken together once they are ready.
   async take(n: number): Promise<SenderKeys[]> {
+    if (!Number.isInteger(n) || n < 0 || n > this.sendersMax) throw new Error('Bad sender count')
     for (;;) {
       await this.ready(n)
       if (this.ended) throw new Error('The call ended')
+      if (this.senders.size + n > this.sendersMax) throw new Error('Too many active media senders')
       if (this.spares.filter(s => s.generation === this.generation).length >= n)
         return Array.from({ length: n }, () => this.forSender('audio'))
     }
@@ -162,7 +170,7 @@ export class P2pFrameKeys implements FrameKeys {
       // Every running transform, also one that started while this ran, gets its key.
       const keys = new Map<Live, CryptoKey>()
       for (;;) {
-        const missing = this.senders.filter(l => !keys.has(l))
+        const missing = [...this.senders].filter(l => !keys.has(l))
         if (!missing.length) break
         const made = await Promise.all(missing.map(l => frameKeyOf(secret, l.key.instance)))
         missing.forEach((l, i) => keys.set(l, made[i]))
@@ -177,7 +185,7 @@ export class P2pFrameKeys implements FrameKeys {
       this.switchTimer = this.clock.set(() => {
         this.switchTimer = null
         for (const [l, key] of keys) {
-          if (!this.senders.includes(l)) continue
+          if (!this.senders.has(l)) continue
           l.key = { id, instance: l.key.instance, key }
           for (const cb of l.cbs) cb()
         }
@@ -203,7 +211,7 @@ export class P2pFrameKeys implements FrameKeys {
     while (ids.size > PEER_IDS_MAX) ids.delete(ids.keys().next().value as number)
     this.peers.set(who, ids)
     this.forgetDerived(`${who}|${id}:`)
-    this.changed()
+    this.changed(who)
     return true
   }
 
@@ -211,7 +219,7 @@ export class P2pFrameKeys implements FrameKeys {
   drop(who: string) {
     if (!this.peers.delete(who)) return
     this.forgetDerived(`${who}|`)
-    this.changed()
+    this.changed(who)
   }
 
   private forgetDerived(prefix: string) {
@@ -239,7 +247,9 @@ export class P2pFrameKeys implements FrameKeys {
     void frameKeyOf(held.secret, instance).then(key => {
       if (this.peers.get(who)?.get(id) !== held || !this.derived.has(tag)) return
       this.derived.set(tag, key)
-      this.changed()
+      this.changed(who)
+    }, () => {
+      if (this.peers.get(who)?.get(id) === held) this.derived.delete(tag)
     })
     return null
   }
@@ -261,18 +271,20 @@ export class P2pFrameKeys implements FrameKeys {
         const w = who()
         return w === null ? null : this.keyOf(w, id, instance)
       },
-      onRotate: cb => this.onRotate(cb),
+      onRotate: cb => this.onRotate(changed => {
+        if (changed === undefined || changed === who()) cb()
+      }),
     }
   }
 
-  onRotate(cb: () => void): () => void {
+  onRotate(cb: (who?: string) => void): () => void {
     this.cbs.add(cb)
     return () => this.cbs.delete(cb)
   }
 
   // A participant's secret arrived or was dropped, or a key was derived: receivers ask again.
-  changed() {
-    for (const cb of this.cbs) cb()
+  changed(who?: string) {
+    for (const cb of this.cbs) cb(who)
   }
 
   dispose() {
@@ -282,7 +294,7 @@ export class P2pFrameKeys implements FrameKeys {
     this.peers.clear()
     this.derived.clear()
     this.spares = []
-    this.senders = []
+    this.senders.clear()
     this.changed()
     this.cbs.clear()
   }

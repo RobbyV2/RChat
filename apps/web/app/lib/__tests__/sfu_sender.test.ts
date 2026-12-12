@@ -142,7 +142,7 @@ test('a late set of P2P keys cannot reopen a relay after leave', async () => {
   const { client, closed, socket, events } = connection()
   let release!: () => void
   const seal = {
-    take: () => new Promise<void>(resolve => { release = resolve }),
+    take: () => new Promise<[]>(resolve => { release = () => resolve([]) }),
   } as unknown as P2pFrameKeys
   const link = sfuLink(client, { kind: 'p2p', rid: 'room' }, events, { seal })
   const mic = capture('audio')

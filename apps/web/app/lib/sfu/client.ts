@@ -1,5 +1,5 @@
 import { frameConfig, protectReceiver, protectSender } from './e2ee'
-import type { FrameKeys, FrameSource, SenderKeys } from './keys'
+import { receiverKeys, type FrameKeys, type FrameSource, type SenderKeys } from './keys'
 import type { P2pFrameKeys } from './p2p_keys'
 import { RelaySender, type SenderTune } from './sender'
 import { isRecord } from '../bytes'
@@ -147,6 +147,7 @@ export class SfuClient {
   private steps: Promise<void> = Promise.resolve()
   private senders: Record<'audio' | VideoSource, RelaySender> | null = null
   private deadline: Cancel | null = null
+  private guards: Cancel[] = []
   private trackCbs: ((from: string, t: MediaStreamTrack, source: FrameSource) => void)[] = []
   private peerCbs: ((sid: string, user: string | null) => void)[] = []
   private goneCbs: ((sid: string) => void)[] = []
@@ -205,7 +206,7 @@ export class SfuClient {
         ...(source === 'camera' ? { sendEncodings: SIMULCAST } : {}),
       })
       // Chromium needs the transform before negotiation, including on replacements.
-      if (keys) protectSender(sender, keys.forSender(source))
+      if (keys) this.guards.push(protectSender(sender, keys.forSender(source)))
       return new RelaySender(sender, failed)
     }
     this.senders = {
@@ -348,6 +349,7 @@ export class SfuClient {
     this.deadline = null
     if (this.senders) for (const sender of Object.values(this.senders)) sender.close()
     this.senders = null
+    for (const stop of this.guards.splice(0)) stop()
     if (this.pc) {
       this.pc.ontrack = null
       this.pc.onconnectionstatechange = null
@@ -428,6 +430,7 @@ export function sfuLink(
   const named = (sid: string) =>
     target.kind === 'p2p' ? opts.userOf?.(sid) ?? null : users.get(sid) ?? null
   const seal = opts.seal
+  const rotations = new Set<Cancel>()
   // The sender keys a join takes at once (audio, camera and screen).
   let pool: SenderKeys[] = []
   const keys: SfuKeys | undefined =
@@ -436,7 +439,7 @@ export function sfuLink(
       forSender: source => pool.shift() ?? seal.forSender(source),
       get: (id, instance) => seal.get(id, instance),
       onRotate: cb => seal.onRotate(cb),
-      from: sid => seal.of(() => named(sid)),
+      from: sid => receiverKeys(seal.of(() => named(sid)), rotations),
     })
   let wishes: VideoWishes | null = null
   let up = false
@@ -502,6 +505,8 @@ export function sfuLink(
   client.onEnd(end => {
     ended = true
     up = false
+    for (const release of rotations) release()
+    rotations.clear()
     due?.()
     due = null
     if (end.why !== 'left') events.ended()
@@ -523,6 +528,8 @@ export function sfuLink(
         mic.stop()
         client.leave()
         throw error
+      } finally {
+        for (const spare of pool.splice(0)) spare.release?.()
       }
     },
     microphone: async mic => {

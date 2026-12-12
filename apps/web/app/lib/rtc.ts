@@ -3,6 +3,7 @@ import type { IceCache } from './ice'
 import { SpeakingDetector } from './vad'
 import { CallReports, type ReportSource } from './call_reports'
 import { linkQuality, type LinkQuality } from './voice_layout'
+import { VOICE_USER_LIMIT_MAX } from './voice_capacity'
 import {
   captureScreen,
   retuneCapture,
@@ -59,7 +60,7 @@ import {
   protectReceiver,
   protectSender,
 } from './sfu/e2ee'
-import type { FrameKeys, FrameSource, SenderKeys } from './sfu/keys'
+import { receiverKeys, type FrameKeys, type FrameSource, type SenderKeys } from './sfu/keys'
 import { isP2pKeyId, P2pFrameKeys, P2P_SECRET_BYTES, type OwnKey } from './sfu/p2p_keys'
 import { fromBase64Url, toBase64Url } from './bytes'
 import {
@@ -97,7 +98,7 @@ const SOURCE_OF: Record<Slot, FrameSource> = {
 // long the side that offers waits to hear whether the other side sends one, before it makes a
 // plain link (an older app sends none); and how many sender transforms the call keeps keyed.
 export const HELLO_WAIT_MS = 2000
-const AUTO_SENDERS_MAX = 256
+const AUTO_SENDERS_MAX = VOICE_USER_LIMIT_MAX * SLOTS.length + 3
 
 const keyOut = (k: OwnKey) => ({ id: k.id, k: toBase64Url(k.k) })
 const keyIn = (x: unknown): { id: number; k: Uint8Array } | null => {
@@ -191,6 +192,7 @@ interface Peer {
   helloSent: boolean
   // The sender keys this link's slots take, on a link sealed with the call's own keys.
   pool: SenderKeys[]
+  guards: Set<Cancel>
 }
 
 export interface PeerView {
@@ -284,6 +286,8 @@ export class RtcManager {
   // The call's own frame keys, when its links have none (`frames`) and this device seals; and the
   // people who sent one before we had a link with them.
   private auto: P2pFrameKeys | null = null
+  private rotating: P2pFrameKeys | null = null
+  private rotateAgain = false
   private autoLinks: LinkKeys | null = null
   private keyedEarly = new Set<string>()
   private plainTo = new Set<string>()
@@ -445,6 +449,8 @@ export class RtcManager {
     this.early.clear()
     this.auto?.dispose()
     this.auto = null
+    this.rotating = null
+    this.rotateAgain = false
     this.autoLinks = null
     this.keyedEarly.clear()
     this.videoTrack?.stop()
@@ -501,6 +507,7 @@ export class RtcManager {
     const keysChanged = links.keys !== this.frames
     const held = this.withheld
     this.setLinks(links)
+    if (this.withheld.size || held.size) this.route()
     if (keysChanged || [...was].some(([u, sealed]) => sealed !== this.sealed(u))) {
       this.sid = newSid()
       for (const [user, peer] of [...this.peers]) {
@@ -535,11 +542,16 @@ export class RtcManager {
   private guard(peer: Peer, slot: Slot, t: RTCRtpTransceiver) {
     const frames = this.frames ?? this.autoLinks
     if (!frames || !this.sealedTo(peer) || this.protectedLinks.has(t)) return
-    const sender = this.frames ? this.frames.forSender(SOURCE_OF[slot]) : peer.pool.shift()
-    if (!sender) return
-    this.protectedLinks.add(t)
-    protectSender(t.sender, sender)
-    protectReceiver(t.receiver, frames.from(peer.user))
+    try {
+      const sender = this.frames ? this.frames.forSender(SOURCE_OF[slot]) : peer.pool.shift()
+      if (!sender) throw new Error('Missing sender keys')
+      peer.guards.add(protectSender(t.sender, sender))
+      protectReceiver(t.receiver, receiverKeys(frames.from(peer.user), peer.guards))
+      this.protectedLinks.add(t)
+    } catch (error) {
+      this.close(peer)
+      throw error
+    }
   }
 
   sync(users: string[], replaced?: ReadonlySet<string>) {
@@ -582,7 +594,12 @@ export class RtcManager {
     // The hold-down applies to head count, never to permission or encryption changes.
     const encryption = this.sealsOwn() ? 'required' : plan.e2ee(target)
     const supported = e2eeSupported()
-    if (!plan.offered(target) || this.frames || (encryption === 'required' && !supported)) {
+    if (
+      !plan.offered(target) ||
+      this.frames ||
+      this.withheld.size ||
+      (encryption === 'required' && !supported)
+    ) {
       this.dropServer()
       this.hold.reset()
       return
@@ -1097,6 +1114,9 @@ export class RtcManager {
   private close(peer: Peer) {
     peer.hello?.()
     peer.hello = null
+    for (const stop of peer.guards) stop()
+    peer.guards.clear()
+    for (const spare of peer.pool.splice(0)) spare.release?.()
     this.stopTimers(peer)
     peer.turn.end()
     peer.picture.clear()
@@ -1153,6 +1173,7 @@ export class RtcManager {
       hello: null,
       helloSent: false,
       pool: [],
+      guards: new Set(),
     }
     peer.send = payload => {
       if (!this.current(user, peer)) return
@@ -1262,31 +1283,57 @@ export class RtcManager {
 
   // The side that offers makes a sealed link's slots once their sender keys are ready.
   private slotsWhenKeyed(peer: Peer) {
-    void this.takeKeys(peer).then(ok => {
-      if (ok && this.current(peer.user, peer) && !Object.keys(peer.slots).length)
-        this.addSlots(peer)
-    })
+    void this.takeKeys(peer)
+      .then(ok => {
+        if (ok && this.current(peer.user, peer) && !Object.keys(peer.slots).length)
+          this.addSlots(peer)
+      })
+      .catch(this.failed(peer.user, peer, 'rtc keys'))
   }
 
   // Sender keys for every slot of a link sealed with the call's own keys.
   private async takeKeys(peer: Peer): Promise<boolean> {
     const auto = this.auto
     if (!auto || !this.sealsOwn() || peer.pool.length >= SLOTS.length) return true
-    peer.pool = [...peer.pool, ...(await auto.take(SLOTS.length - peer.pool.length))]
-    return this.auto === auto
+    const pool = await auto.take(SLOTS.length - peer.pool.length)
+    if (this.auto !== auto || !this.current(peer.user, peer)) {
+      for (const spare of pool) spare.release?.()
+      return false
+    }
+    peer.pool.push(...pool)
+    return true
   }
 
   // Draws a new secret of the call's own keys and sends it to everyone whose link is sealed.
   private rekey() {
     const auto = this.auto
     if (!auto) return
-    void auto
-      .rotate()
-      .then(own => {
+    // A wave of joins needs at most one more rotation while the first runs.
+    // Never distribute the intermediate key to a changing audience.
+    if (this.rotating === auto) {
+      this.rotateAgain = true
+      return
+    }
+    this.rotating = auto
+    void auto.rotate().then(
+      own => {
         if (this.auto !== auto) return
-        for (const p of this.peers.values()) if (p.keyed) p.send({ fk: keyOut(own) })
-      })
-      .catch(() => {})
+        this.rotating = null
+        if (this.rotateAgain) {
+          this.rotateAgain = false
+          this.rekey()
+          return
+        }
+        const fk = keyOut(own)
+        for (const p of this.peers.values()) if (p.keyed) p.send({ fk })
+      },
+      () => {
+        if (this.auto !== auto) return
+        this.rotating = null
+        this.rotateAgain = false
+        this.dropServer()
+      }
+    )
   }
 
   private async offer(peer: Peer, iceRestart = false) {
