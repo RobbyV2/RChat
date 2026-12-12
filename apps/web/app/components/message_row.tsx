@@ -5,7 +5,7 @@ import { doubleClickAct, doubleClickSkips } from '../lib/double_click'
 import type { ContextMenuItem } from '../lib/store_types'
 import { tooltipText } from '../lib/controls'
 
-import { Button, LinkButton } from './controls'
+import { Button, Chip, LinkButton } from './controls'
 import { UNREADABLE_TEXT } from '../lib/sealing'
 import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
@@ -515,15 +515,16 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       <ReactionBar m={m} canReact={canReact} canRemove={props.canUnreact} />
       {chip && m.reply_count > 0 && (
         <div className="msg-part">
-          <Button
-            variant="tonal"
+          <Chip
+            as="button"
+            variant="reaction"
             icon={MessageSquareText}
-            title="Open thread"
+            {...tooltipText('Open thread')}
             data-thread-chip
             onClick={() => on.thread(m)}
           >
             {m.reply_count} {m.reply_count === 1 ? 'reply' : 'replies'}
-          </Button>
+          </Chip>
         </div>
       )}
     </>

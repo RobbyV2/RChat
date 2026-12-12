@@ -69,6 +69,7 @@ async function seed(): Promise<Seed> {
     token
   )
   await api('PUT', `/messages/${hello.id}/reactions/${encodeURIComponent('👍')}`, undefined, token)
+  await api('POST', `/messages/${hello.id}/thread`, { content: 'Audit reply' }, token)
   await api('PATCH', `/channels/${general}`, { topic: 'Audit topic line' }, token)
   const { automations } = await api('GET', `/servers/${club.name}/automations`, undefined, token)
   if (!automations.length)
@@ -258,6 +259,14 @@ const SCENES: Record<string, Scene> = {
   },
   channel: async (page, s, f) => {
     await channel(page, s, f)
+    await page.locator('[data-thread-chip]:visible').first().evaluate((thread, phone) => {
+      const reaction = document.querySelector<HTMLElement>('[data-reaction]')
+      if (!reaction || !(thread instanceof HTMLElement)) throw new Error('Missing message chip')
+      if (thread.offsetHeight !== reaction.offsetHeight)
+        throw new Error('The reply count and reaction chips differ in height')
+      if (phone && (thread.offsetHeight < 44 || thread.offsetWidth < 44))
+        throw new Error('The reply count has a small tap target')
+    }, f.phone)
     const rounded = await page
       .locator('[data-composer-box]:visible')
       .first()

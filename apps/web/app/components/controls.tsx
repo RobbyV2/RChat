@@ -474,15 +474,18 @@ export function LinkButton<
   )
 }
 
-// One of a few choices as a chip. A toggle says whether it is on; in a radio group (`radio`) it
-// says whether it is the chosen one; `as` makes it a switch or a tab of a tab list. `plain`
-// children are laid out as given (an emoji and a count) and not cut short.
+type ChipAction =
+  | { as: 'button'; on?: never; radio?: never }
+  | { as?: 'toggle' | 'radio' | 'switch' | 'tab'; on: boolean; radio?: boolean }
+
+// A choice or an action under a message. Only choices carry a selection state.
+// `plain` children are laid out as given (an emoji and a count) and not cut short.
 export function Chip<
   const S extends string = never,
   const L extends string = never,
   const T extends string = never,
 >({
-  on,
+  on = false,
   radio = false,
   as = radio ? 'radio' : 'toggle',
   variant = 'pill',
@@ -496,10 +499,8 @@ export function Chip<
   children,
   ...rest
 }: NativeButton &
+  ChipAction &
   Placed<S> & {
-    on: boolean
-    radio?: boolean
-    as?: 'toggle' | 'radio' | 'switch' | 'tab'
     variant?: ChipVariant
     icon?: LucideIcon
     plain?: boolean
@@ -515,7 +516,7 @@ export function Chip<
       ref={ref}
       title={title}
       aria-label={label}
-      role={as === 'toggle' ? undefined : as}
+      role={as === 'toggle' || as === 'button' ? undefined : as}
       aria-checked={as === 'radio' || as === 'switch' ? on : undefined}
       aria-selected={as === 'tab' ? on : undefined}
       aria-pressed={as === 'toggle' ? on : undefined}

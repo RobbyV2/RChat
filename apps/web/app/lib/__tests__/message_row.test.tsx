@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AccountProvider } from '../client/react'
+import { chipLook } from '../controls'
 import { MessageRow, RemovedRow, SlowHiddenRow, type RowProps } from '../../components/message_row'
 import { msg, user } from './fixtures'
 import { NO_HANDLERS } from './helpers/peer_row'
@@ -48,7 +49,10 @@ describe('a message row', () => {
     expect(labels(row({ thread: 'Create thread' }))).toContain('Create thread')
     expect(row().includes('data-thread-chip')).toBe(false)
     const chip = row({ chip: true })
-    expect(chip).toContain('data-thread-chip')
+    const action = chip.match(/<button[^>]*data-thread-chip[^>]*>/)?.[0] ?? ''
+    expect(action).toContain(`class="inline-flex ${chipLook(false, 'reaction')}"`)
+    expect(action).toContain('data-tooltip="Open thread"')
+    expect(action).not.toMatch(/aria-(pressed|checked|selected)=/)
     expect(chip).toContain('2 replies')
   })
 
