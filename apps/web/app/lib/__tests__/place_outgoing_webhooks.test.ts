@@ -164,7 +164,7 @@ placeContract(outgoingWebhooks, (kind, world) => {
     await here.enable(row, false)
     expect((await here.list()).rows[0].enabled).toBe(false)
     expect((await here.newSecret(row)).value).toBe('whsec_2')
-    expect(here.menu === null).toBe(hosted)
+    expect(typeof here.menu).toBe('function')
     await here.remove(row)
     expect((await here.list()).rows).toEqual([])
     expect(calls).toEqual(

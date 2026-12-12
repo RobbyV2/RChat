@@ -161,7 +161,7 @@ placeContract(webhooks, (kind, world) => {
     expect(/t2$/.test(here.url.get()?.url ?? '')).toBe(true)
     expect(here.takeOver === null).toBe(hosted)
     expect(here.test === null).toBe(hosted)
-    expect(here.menu === null).toBe(hosted)
+    expect(typeof here.menu).toBe('function')
     await here.test?.(row)
     await here.remove(row)
     expect(await here.list()).toEqual([])

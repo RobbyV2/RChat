@@ -60,7 +60,12 @@ const seat = (world: ContractWorld, calls: unknown[][], open = true) => {
       status: 'ready',
       contacts: [{ ik: 'B', name: 'Bob', state: 'mutual' }],
       rooms: { [world.room]: { peer: 'B' } },
-      chat: { room: world.room, ch: place.kind === 'p2pRoom' ? 'c1' : null, peer: 'B' },
+      chat: {
+        messages: [pinned],
+        room: world.room,
+        ch: place.kind === 'p2pRoom' ? 'c1' : null,
+        peer: 'B',
+      },
       pins: open ? { room: world.room, list: [pinned] } : null,
     }
     place.app.useP2p.setState(state as never)
