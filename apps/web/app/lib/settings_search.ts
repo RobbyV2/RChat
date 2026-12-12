@@ -30,32 +30,33 @@ export const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '
 
 const has = (text: string, words: string[]) => words.every(w => text.includes(w))
 
-// The rows that have every word of `query`, rows whose label has them first.
-export const searchRows = (sections: SearchSection[], query: string, limit = 20): SearchHit[] => {
+// Count every match before limiting the list. The label leads, then the section, group
+// or keyword, then the description or config name. Keep page order within a rank.
+export function settingsResults(sections: SearchSection[], query: string, limit = 20) {
   const words = fold(query)
     .split(/[\s_]+/)
     .filter(Boolean)
-  if (words.length === 0) return []
-  const ranked = sections.flatMap(section =>
-    (section.rows ?? []).flatMap(row => {
+  const ranked: SearchHit[][] = [[], [], []]
+  let count = 0
+  if (words.length === 0) return { hits: [], count }
+  for (const section of sections) {
+    const area = fold(section.label)
+    for (const row of section.rows ?? []) {
       const label = fold(row.label)
-      const near = [
-        label,
-        fold(section.label),
-        fold(row.group ?? ''),
-        ...(row.keywords ?? []).map(fold),
-      ]
-      const env = fold(row.env ?? '').replaceAll('_', ' ')
-      const all = [...near, fold(row.line ?? ''), env].join(' ')
-      if (!has(all, words)) return []
-      const rank = has(label, words) ? 0 : has(near.join(' '), words) ? 1 : 2
+      const near = [label, area, fold(row.group ?? ''), ...(row.keywords ?? []).map(fold)].join(' ')
+      const rank = has(label, words) ? 0 : has(near, words) ? 1 : 2
+      if (rank === 2) {
+        const env = fold(row.env ?? '').replaceAll('_', ' ')
+        if (!has([near, fold(row.line ?? ''), env].join(' '), words)) continue
+      }
+      count++
+      if (ranked[rank].length >= limit) continue
       const trail = [section.label, ...(row.group ? [row.group] : []), row.label]
-      return [{ rank, hit: { row, trail } }]
-    })
-  )
-  return ranked
-    .map((r, at) => ({ ...r, at }))
-    .sort((a, b) => a.rank - b.rank || a.at - b.at)
-    .slice(0, limit)
-    .map(r => r.hit)
+      ranked[rank].push({ row, trail })
+    }
+  }
+  return { hits: ranked.flat().slice(0, limit), count }
 }
+
+export const searchRows = (sections: SearchSection[], query: string, limit = 20): SearchHit[] =>
+  settingsResults(sections, query, limit).hits

@@ -5,10 +5,12 @@ import { Covered } from './covered'
 import {
   Fragment,
   useEffect,
+  useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
+  type RefObject,
   type ReactNode,
 } from 'react'
 import { ArrowLeft, ChevronDown, ChevronUp, Search, X, type LucideIcon } from 'lucide-react'
@@ -22,9 +24,9 @@ import {
   pageEscape,
   rowAnchor,
   shownSection,
-  tabWrap,
 } from '../lib/settings_page'
-import { searchRows, type SearchHit, type SearchRow } from '../lib/settings_search'
+import { settingsResults, type SearchHit, type SearchRow } from '../lib/settings_search'
+import { useMedia } from '../lib/use_media'
 import type { EscapeLayer } from '../lib/escape_layers'
 import { playsOn } from '../lib/motion/play'
 import { useSlotPlays } from '../lib/motion/use_motion'
@@ -48,9 +50,6 @@ export interface PageSection {
   render: () => ReactNode
 }
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
-
 const shows = (el: Element | null): el is HTMLElement =>
   el instanceof HTMLElement && el.offsetParent !== null
 
@@ -64,20 +63,6 @@ const onTop = (modal: HTMLElement) => {
 }
 
 const WIDE = '(min-width: 768px)'
-const watchWide = (changed: () => void) => {
-  const mq = window.matchMedia(WIDE)
-  mq.addEventListener('change', changed)
-  return () => mq.removeEventListener('change', changed)
-}
-const wideNow = () => window.matchMedia(WIDE).matches
-// Markup made before the screen is known marks the section a wide screen shows.
-const wideBefore = () => true
-
-// The controls of `root` that Tab reaches, in order.
-const focusables = (root: HTMLElement) =>
-  [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-    el => shows(el) || el === document.activeElement
-  )
 
 // A row of a section: search results and deep links scroll to it and flash it.
 export function PageRow({
@@ -89,12 +74,12 @@ export function PageRow({
   children: ReactNode
   className?: string
 }) {
-  const moves = useSlotPlays('route')
   return (
     <div
       id={rowAnchor(id)}
       data-setting-row
-      className={`scroll-mt-4 rounded-xl data-[flash]:bg-secondary-container/50 ${moves ? 'transition-colors duration-500' : ''} ${className}`}
+      tabIndex={-1}
+      className={`scroll-mt-4 rounded-xl data-[flash]:bg-secondary-container/50 focus-visible:outline-2 focus-visible:outline-primary ${className}`}
     >
       {children}
     </div>
@@ -113,9 +98,9 @@ function PageGroup({ label, body }: Omit<PageGroupOf, 'key'>) {
   return (
     <section aria-label={label}>
       <Stack gap="sm">
-        <h2 className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
-          {label}
-        </h2>
+        <Inset pad="md" inset="sides">
+          <h2 className="text-sm font-medium text-on-surface">{label}</h2>
+        </Inset>
         <Stack gap="2xs">{body}</Stack>
       </Stack>
     </section>
@@ -140,74 +125,135 @@ export function PageGroups({
   )
 }
 
-function SearchField({
+// Only the visible screen owns the field and the active option. Keep focus in the
+// field while moving through matches, including after clearing with the pointer.
+function SettingsSearch({
+  sections,
   query,
   setQuery,
-  onEnter,
-  fieldRef,
+  onPick,
+  field,
 }: {
+  sections: PageSection[]
   query: string
   setQuery: (q: string) => void
-  onEnter: () => void
-  fieldRef: React.Ref<HTMLInputElement>
+  onPick: (hit: SearchHit) => void
+  field: RefObject<HTMLInputElement | null>
 }) {
+  const listId = useId()
+  const [option, setOption] = useState<Pick<SearchRow, 'section' | 'id'> | null>(null)
+  const { hits, count } = useMemo(() => settingsResults(sections, query), [sections, query])
+  const active = Math.max(0, hits.findIndex(({ row }) =>
+    option !== null && row.section === option.section && row.id === option.id
+  ))
+  const open = query.trim() !== ''
+  const chosen = useRef<HTMLButtonElement>(null)
+  const update = (q: string) => {
+    setOption(null)
+    setQuery(q)
+  }
+  useLayoutEffect(() => {
+    chosen.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }, [query, active])
   return (
-    <Surface
-      pad="md"
-      inset="sides"
-      gap="sm"
-      row
-      tone="plain"
-      radius="lg"
-      look="edge-outline focus-within:edge-primary"
-    >
-      <Search size={16} className="shrink-0 text-on-surface-variant" />
-      <input
-        ref={fieldRef}
-        type="search"
-        value={query}
-        onChange={e => setQuery(e.target.value)}
-        onKeyDown={e => {
-          if (e.key === 'Enter') onEnter()
-        }}
-        placeholder="Search settings"
-        aria-label="Search settings"
-        className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant md:h-9 md:text-sm [&::-webkit-search-cancel-button]:hidden"
-      />
-      {query !== '' && (
-        <IconButton
-          icon={X}
-          label="Clear search"
-          size="sm"
-          data-icon-only
-          onClick={() => setQuery('')}
-        />
+    <Stack gap="none" place={open ? 'min-h-0 flex-1' : 'shrink-0'}>
+      <Inset pad="md" place="shrink-0">
+        <Surface
+          pad="md"
+          inset="sides"
+          gap="sm"
+          row
+          tone="plain"
+          radius="lg"
+          look="edge-outline focus-within:edge-primary"
+        >
+          <Search size={16} aria-hidden className="shrink-0 text-on-surface-variant" />
+          <input
+            ref={field}
+            type="search"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-controls={open ? listId : undefined}
+            aria-expanded={open}
+            aria-activedescendant={hits[active] ? `${listId}-${active}` : undefined}
+            aria-keyshortcuts="/"
+            autoComplete="off"
+            enterKeyHint="go"
+            value={query}
+            onChange={e => update(e.target.value)}
+            onKeyDown={e => {
+              if (e.nativeEvent.isComposing || e.defaultPrevented || e.metaKey || e.ctrlKey ||
+                e.altKey || e.shiftKey || !hits.length) return
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                onPick(hits[active])
+                return
+              }
+              // Home and End still edit the query until the user enters the list.
+              if (!option && (e.key === 'Home' || e.key === 'End')) return
+              const next = navKey(e.key, active, hits.length)
+              if (next === null) return
+              e.preventDefault()
+              const { section, id } = hits[next].row
+              setOption({ section, id })
+            }}
+            placeholder="Search settings"
+            aria-label="Search settings"
+            className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-on-surface-variant md:h-9 md:text-sm [&::-webkit-search-cancel-button]:hidden"
+          />
+          {query !== '' ? (
+            <IconButton
+              icon={X}
+              label="Clear search"
+              size="sm"
+              data-icon-only
+              onClick={() => {
+                update('')
+                field.current?.focus({ preventScroll: true })
+              }}
+            />
+          ) : (
+            <kbd aria-hidden className="hidden text-xs text-on-surface-variant md:block">/</kbd>
+          )}
+        </Surface>
+      </Inset>
+      <div role="status" aria-atomic="true" className="shrink-0">
+        {open && (
+          <Inset pad="lg" inset="bar">
+            <p className="text-xs text-on-surface-variant tabular-nums">
+              {count === 0 ? 'No settings found' : count === 1 ? '1 result' :
+                count > hits.length ? `First ${hits.length} of ${count} results` : `${count} results`}
+            </p>
+          </Inset>
+        )}
+      </div>
+      {open && (
+        <Inset
+          id={listId}
+          role="listbox"
+          aria-label="Search results"
+          gap="2xs"
+          pad="sm"
+          safe
+          place="min-h-0 flex-1 overflow-y-auto"
+        >
+          {hits.map((hit, index) => (
+            <ListRow
+              key={`${hit.row.section}/${hit.row.id}`}
+              id={`${listId}-${index}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={index === active}
+              ref={index === active ? chosen : undefined}
+              wrap
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => onPick(hit)}
+              label={hit.row.label}
+              description={hit.trail.slice(0, -1).join(' › ')}
+            />
+          ))}
+        </Inset>
       )}
-    </Surface>
-  )
-}
-
-function Results({ hits, onPick }: { hits: SearchHit[]; onPick: (hit: SearchHit) => void }) {
-  return (
-    <Stack role="region" aria-label="Search results" gap="2xs">
-      <Surface pad="md" inset="bar" tone="plain">
-        <p role="status" className="text-xs text-on-surface-variant">
-          {hits.length === 0
-            ? 'No results'
-            : hits.length === 1
-              ? '1 result'
-              : `${hits.length} results`}
-        </p>
-      </Surface>
-      {hits.map(hit => (
-        <ListRow
-          key={`${hit.row.section}/${hit.row.id}`}
-          wrap
-          onClick={() => onPick(hit)}
-          label={hit.row.label}
-          description={hit.trail.slice(0, -1).join(' › ')}
-        />
-      ))}
     </Stack>
   )
 }
@@ -263,30 +309,22 @@ export function SettingsPage({
 }) {
   const root = useRef<HTMLDivElement>(null)
   const back = useRef<HTMLButtonElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   // The edits the page's forms hold: no way out of the page or its section leaves them unsaved.
   const [edits] = useState(unsavedEdits)
   const close = () => edits.guard(onClose)
-  const toSection = (id: string | null, row?: string) =>
-    edits.guard(() => (row === undefined ? onSection(id) : onSection(id, row)))
-  const wideField = useRef<HTMLInputElement>(null)
-  const listField = useRef<HTMLInputElement>(null)
-  const sectionField = useRef<HTMLInputElement>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const focusJump = useRef<string | null>(null)
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [folded, setFolded] = useState<string | null>(null)
   // Counts jumps to a row, so asking for the row already shown scrolls to it and flashes again.
   const [jumps, setJumps] = useState(0)
-  // Where focus was as the page opened, before a field inside it took focus.
-  const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement))
   const moves = useSlotPlays('route')
-  const smooth = useRef(moves)
-  useEffect(() => {
-    smooth.current = moves
-  })
   const active = openSection(sections, asked)
   const shown = shownSection(sections, active)
   const section = sections.find(s => s.id === shown) ?? null
-  const wide = useSyncExternalStore(watchWide, wideNow, wideBefore)
+  const wide = useMedia(WIDE, true)
   const [visited, setVisited] = useState<readonly string[]>([])
   const kept = keptSections(visited, shown)
   if (kept !== visited) setVisited(kept)
@@ -296,46 +334,37 @@ export function SettingsPage({
     if (active !== null) left.current = active
   })
   const single = sections.length === 1
-  const hits = useMemo(() => searchRows(sections, query), [sections, query])
-
-  const jump = (to: string, row: string) =>
-    edits.guard(() => {
-      setJumps(n => n + 1)
-      onSection(to, row)
-    })
-  const pick = (hit: SearchHit) => {
-    setQuery('')
-    setSearching(false)
-    jump(hit.row.section, hit.row.id)
-  }
-  const enter = () => {
-    if (hits[0]) pick(hits[0])
-  }
   const screen = active === null ? 'list' : 'section'
+  const inNav = wide || screen === 'list'
+  const resultsOpen = search && query.trim() !== ''
+  const fieldOpen = search && (wide || searching || query !== '')
+
+  // Search and the section outline take the same guarded path. Keep search open if
+  // leaving is blocked, so the destination isn't lost while the user saves.
+  const go = (id: string, at?: string, source: 'nav' | 'search' = 'nav') =>
+    edits.guard(() => {
+      setQuery('')
+      setSearching(false)
+      focusJump.current = source === 'search' ? at ?? null : null
+      if (at !== undefined) {
+        setJumps(n => n + 1)
+        onSection(id, at)
+      } else onSection(id)
+    })
 
   const escape = () => {
-    if (pageEscape(query) === 'clear') setQuery('')
-    else close()
+    if (pageEscape(query) === 'clear') {
+      setQuery('')
+      field.current?.focus({ preventScroll: true })
+    } else close()
   }
-
-  // Focus goes back to where it was when the page closes, unless another dialog took its place.
-  useEffect(
-    () => () => {
-      if (!(opener instanceof HTMLElement) || !opener.isConnected) return
-      const modals = document.querySelectorAll('[aria-modal="true"]')
-      const over = modals[modals.length - 1]
-      if (over && !over.contains(opener)) return
-      opener.focus()
-    },
-    [opener]
-  )
 
   // Focus moves into the page when it opens, and to the new screen when the one it was on hides:
   // the entry of the section just left or the current one in the nav, else the back arrow.
   useEffect(() => {
     const el = root.current
     const modal = modalOf(el)
-    if (!el || !modal) return
+    if (!el || !modal || !onTop(modal)) return
     const at = document.activeElement
     if (at !== modal && modal.contains(at) && shows(at)) return
     const entry = (id: string | null) =>
@@ -347,54 +376,51 @@ export function SettingsPage({
       back.current,
     ].find(shows)
     ;(start ?? modal).focus({ preventScroll: true })
-  }, [screen, heading])
-
-  // Tab stays inside the page while it is the top one.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const modal = modalOf(root.current)
-      if (e.key !== 'Tab' || e.defaultPrevented || !modal) return
-      const at = document.activeElement
-      const inside = at !== null && modal.contains(at)
-      if (!inside && at !== null && at !== document.body) return
-      if (!onTop(modal)) return
-      const all = focusables(modal)
-      const to = tabWrap(inside ? all.indexOf(at as HTMLElement) : -1, all.length, e.shiftKey)
-      if (to === null) return
-      e.preventDefault()
-      all[to].focus()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [screen, heading, wide])
 
   useEffect(() => {
     if (!search) return
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return
       const on = e.target instanceof HTMLElement ? e.target : document.body
       if (!focusesSearch(e, { tag: on.tagName, editable: on.isContentEditable })) return
       const modal = modalOf(root.current)
       if (!modal || !onTop(modal)) return
       e.preventDefault()
-      const wide = wideField.current
-      if (wide && wide.offsetParent !== null) return wide.focus()
-      setSearching(true)
+      if (field.current) field.current.focus()
+      else setSearching(true)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [search])
 
-  useEffect(() => {
-    if (!searching) return
-    for (const field of [listField.current, sectionField.current])
-      if (field && field.offsetParent !== null) field.focus()
-  }, [searching, active])
+  useLayoutEffect(() => {
+    if (!wide && fieldOpen && !searching) setSearching(true)
+    if (searching || (fieldOpen && !wide)) field.current?.focus({ preventScroll: true })
+  }, [searching, fieldOpen, screen, wide])
+
+  useLayoutEffect(() => {
+    if (!row && content.current) content.current.scrollTop = 0
+  }, [shown, row])
 
   useEffect(() => {
     if (!row) return
-    const el = document.getElementById(rowAnchor(row))
-    if (!el) return
-    el.scrollIntoView({ block: 'center', behavior: smooth.current ? 'smooth' : 'auto' })
+    // A settings dialog can itself have opened another settings dialog with the same ids.
+    const pane = content.current
+    const body = pane?.querySelector<HTMLElement>('[data-section-body]:not([hidden])')
+    if (!pane || !body || !shows(body)) return
+    const el = body.querySelector<HTMLElement>(`#${CSS.escape(rowAnchor(row))}`)
+    // A match can open an entire server section, with no individual row to flash.
+    const target = shows(el) ? el : body
+    if (focusJump.current === row) {
+      focusJump.current = null
+      target.focus({ preventScroll: true })
+    }
+    target.scrollIntoView({
+      block: target === body || target.clientHeight > pane.clientHeight ? 'start' : 'center',
+      behavior: root.current?.hasAttribute('data-route-motion') ? 'smooth' : 'instant',
+    })
+    if (target === body || !el) return
     el.setAttribute('data-flash', '')
     const id = time().after(1600, () => el.removeAttribute('data-flash'))
     return () => {
@@ -403,23 +429,31 @@ export function SettingsPage({
     }
   }, [row, shown, jumps])
 
+  const searchField = fieldOpen && (
+    <SettingsSearch
+      sections={sections}
+      query={query}
+      setQuery={setQuery}
+      onPick={({ row }) => go(row.section, row.id, 'search')}
+      field={field}
+    />
+  )
   const searchButton = search && (
     <IconButton
       icon={Search}
       label="Search settings"
       size="lg"
       data-icon-only
-      pressed={searching}
+      pressed={!wide && fieldOpen}
       onClick={() => {
-        if (searching) setQuery('')
-        setSearching(!searching)
+        if (fieldOpen) setQuery('')
+        setSearching(!fieldOpen)
       }}
     />
   )
   const closeButton = (
     <IconButton icon={X} label={closeTitle} size="lg" data-icon-only onClick={close} />
   )
-  const results = query.trim() !== '' && <Results hits={hits} onPick={pick} />
   const named = heading !== undefined && !!headingName
 
   return (
@@ -436,6 +470,7 @@ export function SettingsPage({
         ref={root}
         data-settings-page
         data-screen={screen}
+        data-route-motion={moves || undefined}
         className="flex min-h-0 flex-1 flex-col md:flex-row"
       >
         <div
@@ -456,46 +491,31 @@ export function SettingsPage({
               {searchButton}
             </Row>
           </Surface>
-          {(header === undefined || search) && (
-            <Surface pad="lg" gap="2xs" tone="plain" place="hidden shrink-0 md:flex">
-              {header === undefined && (
-                <Surface pad="md" inset="bar" tone="plain">
-                  <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
-                    {title}
-                  </p>
-                </Surface>
-              )}
-              {search && (
-                <SearchField
-                  query={query}
-                  setQuery={setQuery}
-                  onEnter={enter}
-                  fieldRef={wideField}
-                />
-              )}
-            </Surface>
+          {header === undefined && (
+            <Inset pad="lg" inset="bar" place="hidden shrink-0 md:flex">
+              <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
+                {title}
+              </p>
+            </Inset>
           )}
-          {search && searching && (
-            <Surface pad="md" tone="plain" place="shrink-0 md:hidden">
-              <SearchField query={query} setQuery={setQuery} onEnter={enter} fieldRef={listField} />
-            </Surface>
-          )}
+          {inNav && searchField}
           {header !== undefined && (
-            <Inset pad="lg" inset="bar" place={results ? 'shrink-0 hidden md:flex' : 'shrink-0'}>
+            <Inset pad="lg" inset="bar" hidden={inNav && resultsOpen} place="shrink-0">
               {header}
             </Inset>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <Inset pad="lg" inset="bar" safe>
-              {results && <div className="md:hidden">{results}</div>}
-              <Stack gap="md" place={results ? 'hidden md:flex' : undefined}>
+          <div hidden={inNav && resultsOpen} className="min-h-0 flex-1 overflow-y-auto">
+            <Inset pad="md" inset="bar" safe>
+              <Stack gap="md">
                 {summary && <div className="md:hidden">{summary}</div>}
                 <Stack
                   as="nav"
                   gap="lg"
                   aria-label={title}
                   onKeyDown={e => {
-                    const buttons = [...e.currentTarget.querySelectorAll('button')].filter(shows)
+                    if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.metaKey ||
+                      e.ctrlKey || e.shiftKey) return
+                    const buttons = [...e.currentTarget.querySelectorAll('button:enabled')].filter(shows)
                     const to = navKey(
                       e.key,
                       buttons.indexOf(document.activeElement as HTMLButtonElement),
@@ -526,7 +546,7 @@ export function SettingsPage({
                             label={label}
                             chevron="narrow"
                             current={currentEntry(id, { shown, active, wide }) && 'page'}
-                            onClick={() => toSection(id)}
+                            onClick={() => go(id)}
                             place="flex-1"
                           />
                         )
@@ -559,8 +579,10 @@ export function SettingsPage({
                                         key={part.id}
                                         data-settings-part={part.id}
                                         tone="muted"
+                                        current={part.id === row}
+                                        wrap
                                         label={part.label}
-                                        onClick={() => jump(id, part.id)}
+                                        onClick={() => go(id, part.id)}
                                       />
                                     ))}
                                   </Surface>
@@ -607,16 +629,7 @@ export function SettingsPage({
               {closeButton}
             </Row>
           </Surface>
-          {search && searching && (
-            <Surface pad="md" tone="plain" place="shrink-0 md:hidden">
-              <SearchField
-                query={query}
-                setQuery={setQuery}
-                onEnter={enter}
-                fieldRef={sectionField}
-              />
-            </Surface>
-          )}
+          {!inNav && searchField}
           <Inset
             row
             pad="xl"
@@ -637,17 +650,23 @@ export function SettingsPage({
             {actor}
             {closeButton}
           </Inset>
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div ref={content} hidden={!inNav && resultsOpen} className="min-h-0 flex-1 overflow-y-auto">
             <Inset pad="lg" safe>
               <Stack gap="lg" place="mx-auto w-full max-w-3xl">
-                {results}
                 <div ref={playsOn('route', shown ?? '')}>
                   {lead}
                   <UnsavedProvider value={edits}>
                     {sections
                       .filter(s => kept.includes(s.id))
                       .map(s => (
-                        <Stack key={s.id} data-section-body={s.id} hidden={s.id !== shown} gap="xl">
+                        <Stack
+                          key={s.id}
+                          data-section-body={s.id}
+                          tabIndex={-1}
+                          hidden={s.id !== shown}
+                          gap="xl"
+                          look="focus-visible:outline-2 focus-visible:outline-primary"
+                        >
                           <SettingsSectionVisible
                             value={currentEntry(s.id, { shown, active, wide })}
                           >

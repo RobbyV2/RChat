@@ -262,6 +262,10 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: [
         'motion',
         'reduced motion',
+        'battery saver',
+        'data saver',
+        'power saving',
+        'follow my device',
         'appearance',
         'subtle',
         'lively',

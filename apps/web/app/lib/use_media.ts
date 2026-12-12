@@ -4,8 +4,8 @@ import { useCallback, useSyncExternalStore } from 'react'
 
 export const COARSE_QUERY = '(pointer: coarse)'
 
-// Whether the media query matches now; false on the server.
-export function useMedia(query: string) {
+// The snapshot before hydration is fixed, even when the client has a different viewport.
+export function useMedia(query: string, before = false) {
   const subscribe = useCallback(
     (cb: () => void) => {
       const mq = window.matchMedia(query)
@@ -17,6 +17,6 @@ export function useMedia(query: string) {
   return useSyncExternalStore(
     subscribe,
     () => window.matchMedia(query).matches,
-    () => false
+    () => before
   )
 }

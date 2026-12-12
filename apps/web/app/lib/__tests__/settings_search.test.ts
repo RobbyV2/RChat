@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { fold, searchRows, type SearchSection } from '../settings_search'
+import { fold, searchRows, settingsResults, type SearchSection } from '../settings_search'
 
 const sections: SearchSection[] = [
   { id: 'overview', label: 'Overview' },
@@ -96,4 +96,12 @@ test('a hit names its section, group and label', () => {
 
 test('results stop at the limit', () => {
   expect(searchRows(sections, 's', 2)).toHaveLength(2)
+})
+
+test('the count includes the whole set, even when a later exact match takes the last spot', () => {
+  const { hits, count } = settingsResults(sections, 'create', 1)
+  expect(count).toBe(2)
+  expect(hits.map(hit => hit.row.id)).toEqual(['server_creation'])
+  expect(settingsResults(sections, 'create', 0)).toEqual({ hits: [], count: 2 })
+  expect(settingsResults(sections, ' _ ')).toEqual({ hits: [], count: 0 })
 })

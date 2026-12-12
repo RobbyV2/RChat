@@ -642,8 +642,10 @@ select:focus-visible {
   font-weight: 600;
 }
 
-[data-setting-row] {
-  padding: var(--space-md);
+/* Rows own their insets. The enclosing anchor only highlights a search jump, so
+   nested controls stay on the same keyline as headings and other rows. */
+[data-route-motion] [data-setting-row] {
+  transition: background-color 180ms ease-out;
 }
 
 :root:not([data-motion-slots]) [data-row-focus][data-flash] {

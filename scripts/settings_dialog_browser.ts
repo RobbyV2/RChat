@@ -135,16 +135,19 @@ try {
     const { page, errors } = await open(browser, 'settings/general')
     await page.locator('[data-settings-part="user_streamer"]').click()
     await flashes(page, 'row-user_streamer')
-    const highlight = await page.locator('#row-user_streamer').evaluate(row => {
-      const css = getComputedStyle(row)
-      return {
-        padding: [css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft],
-        animation: css.animationName,
-      }
-    })
-    assert(parseFloat(highlight.padding[0]) > 0)
-    assert(highlight.padding.every(side => side === highlight.padding[0]))
-    assert.equal(highlight.animation, 'none')
+    const highlight = page.locator('#row-user_streamer')
+    assert.equal(await highlight.evaluate(row => getComputedStyle(row).animationName), 'none')
+    const offsets = await page.evaluate(() =>
+      ['user_theme', 'user_streamer', 'user_animations'].map(id => {
+        const row = document.getElementById(`row-${id}`)!
+        const label = row.querySelector('[role="switch"] > span')!
+        return label.getBoundingClientRect().left - row.getBoundingClientRect().left
+      })
+    )
+    assert(offsets.every(x => x === offsets[0] && x > 0))
+    assert.equal(offsets[0], await page.evaluate(() =>
+      parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.75
+    ))
     assert(await page.locator('#row-user_streamer').isVisible())
     await page.waitForFunction(
       () => !document.getElementById('row-user_streamer')?.hasAttribute('data-flash')
@@ -154,9 +157,10 @@ try {
     await flashes(page, 'row-user_streamer')
     // A search hit does the same when picked twice.
     for (let i = 0; i < 2; i++) {
-      await page.getByRole('searchbox', { name: 'Search settings' }).fill('light theme')
+      await page.getByRole('combobox', { name: 'Search settings' }).fill('light theme')
       await page.keyboard.press('Enter')
       await flashes(page, 'row-user_theme')
+      assert(await page.locator('#row-user_theme').evaluate(row => row === document.activeElement))
       await page.waitForFunction(
         () => !document.getElementById('row-user_theme')?.hasAttribute('data-flash')
       )
@@ -175,9 +179,9 @@ try {
         )
       )
     }
-    await page.getByRole('searchbox', { name: 'Search settings' }).fill('zzz')
+    await page.getByRole('combobox', { name: 'Search settings' }).fill('zzz')
     await page.keyboard.press('Escape')
-    assert.equal(await page.getByRole('searchbox', { name: 'Search settings' }).inputValue(), '')
+    assert.equal(await page.getByRole('combobox', { name: 'Search settings' }).inputValue(), '')
     await page.keyboard.press('Escape')
     assert.equal(await dialogs(page), 0)
     assert.deepEqual(errors, [])
@@ -190,7 +194,45 @@ try {
     const fades = await page
       .locator('#row-user_theme')
       .evaluate(e => getComputedStyle(e).transitionDuration)
-    assert.equal(fades, '0.5s')
+    assert.equal(fades, '0.18s')
+    await page.close()
+  }
+
+  // Only the current screen owns results. The keyboard stays in the field until commitment.
+  for (const viewport of [DESKTOP, PHONE]) {
+    const { page, errors } = await open(browser, 'settings/general', { viewport })
+    if (viewport === PHONE) await page.getByRole('button', { name: 'Search settings' }).tap()
+    else await page.keyboard.press('/')
+    const field = page.getByRole('combobox', { name: 'Search settings' })
+    const list = page.getByRole('listbox', { name: 'Search results' })
+    const active = list.getByRole('option', { selected: true })
+    await field.waitFor()
+    assert(await field.evaluate(node => node === document.activeElement))
+    await field.fill('appearance')
+    assert.equal(await page.locator('[role=listbox][aria-label="Search results"]').count(), 1)
+    assert.equal(await list.getAttribute('id'), await field.getAttribute('aria-controls'))
+    const first = await active.getAttribute('id')
+    await page.keyboard.press('ArrowDown')
+    assert.notEqual(await active.getAttribute('id'), first)
+    assert.equal(await active.getAttribute('id'), await field.getAttribute('aria-activedescendant'))
+    assert(await field.evaluate(node => node === document.activeElement))
+    await page.keyboard.press('Home')
+    assert.equal(await active.getAttribute('id'), first)
+    await page.keyboard.press('End')
+    assert.equal(await active.getAttribute('id'), await list.getByRole('option').last().getAttribute('id'))
+    await field.fill('zzzzzzz')
+    await page.getByText('No settings found').waitFor()
+    assert.equal(await field.getAttribute('aria-activedescendant'), null)
+    await page.getByRole('button', { name: 'Clear search' }).click()
+    assert(await field.evaluate(node => node === document.activeElement))
+    assert.equal(await list.count(), 0)
+    await field.fill('battery saver')
+    await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })
+    assert.equal(await field.inputValue(), 'battery saver')
+    await page.keyboard.press('Enter')
+    await flashes(page, 'row-user_animations')
+    assert(await page.locator('#row-user_animations').evaluate(row => row === document.activeElement))
+    assert.deepEqual(errors, [])
     await page.close()
   }
 
@@ -413,6 +455,11 @@ try {
       .getByRole('region', { name: 'Unsaved changes' })
       .getByText('Save or reset your changes first.')
       .waitFor()
+    assert.equal(await p2p.page.getByLabel('Server name').inputValue(), 'Draft name')
+    const search = p2p.page.getByRole('combobox', { name: 'Search settings' })
+    await search.fill('roles')
+    await p2p.page.getByRole('listbox', { name: 'Search results' }).getByRole('option').first().click()
+    assert.equal(await search.inputValue(), 'roles')
     assert.equal(await p2p.page.getByLabel('Server name').inputValue(), 'Draft name')
     assert.deepEqual(p2p.errors, [])
     await p2p.page.close()

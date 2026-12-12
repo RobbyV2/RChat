@@ -179,6 +179,16 @@ test('every icon-only control has a tooltip and an accessible name', () => {
   expect(html).toContain('aria-label="Search settings"')
 })
 
+test('settings search has one field and no inactive list for assistive tech to browse', () => {
+  const html = page('general')
+  expect(html.match(/role="combobox"/g)).toHaveLength(1)
+  expect(html).toContain('aria-autocomplete="list"')
+  expect(html).toContain('aria-keyshortcuts="/"')
+  expect(html).not.toContain('role="listbox"')
+  expect(html).not.toContain('aria-activedescendant')
+  expect(html).toMatch(/id="row-name"[^>]+tabindex="-1"/)
+})
+
 const grouped: PageSection[] = [
   {
     id: 'one',
@@ -275,7 +285,7 @@ test('the shown section lists its parts under it in the nav, with a fold button'
 test('a section with one part, or no outline, lists no parts', () => {
   expect(groupedPage('three')).not.toContain('data-settings-part')
   expect(page('general')).not.toContain('data-settings-part')
-  expect(groupedPage('three')).not.toContain('aria-expanded')
+  expect(groupedPage('three')).not.toMatch(/<button[^>]+aria-expanded=/)
 })
 
 test('the actor shows beside the section name', () => {
@@ -292,7 +302,7 @@ test('the section header and close button sit above the content, which scrolls a
   const after = html.slice(html.indexOf('<h1'))
   expect(after).toContain('aria-label="Close grouped"')
   const content =
-    /overflow-y-auto[^"]*"><div class="[^"]*"><div class="([^"]*)"><div><div data-section-body="one" class="[^"]*"><p>One body/.exec(
+    /overflow-y-auto[^"]*"><div class="[^"]*"><div class="([^"]*)"><div><div data-section-body="one"[^>]*><p>One body/.exec(
       after
     )?.[1]
   const classes = content?.split(' ')
