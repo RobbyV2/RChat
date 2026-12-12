@@ -10,7 +10,15 @@ import { accountPath } from '../lib/view'
 import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
 import type { P2pApp } from '../lib/p2p/app/runtime'
 
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useRouter } from 'next/navigation'
 import { useShallow } from 'zustand/react/shallow'
 import { QrCode as QrIcon, Share2, Trash2 } from 'lucide-react'
@@ -19,7 +27,11 @@ import { useAccount } from '../lib/client/react'
 import { errorText, useStore } from '../lib/store'
 import { accountPrompt } from '../lib/features'
 import { sharing } from '../lib/platform'
-import { dismissConfigFile, previewConfigFile, watchConfigFile } from '../lib/platform/desktop_files'
+import {
+  dismissConfigFile,
+  previewConfigFile,
+  watchConfigFile,
+} from '../lib/platform/desktop_files'
 import { shellError } from '../lib/platform/desktop'
 import { SettingsSectionVisible } from './settings_section_visible'
 import { untilText } from '../lib/notify'
@@ -692,7 +704,7 @@ function ImportBlock() {
     if (visible && !streamer && readingFrom === incoming) return
     ++latest.current
     void dismissConfigFile(readingFrom)
-    setIncoming(pending => pending === readingFrom ? null : pending)
+    setIncoming(pending => (pending === readingFrom ? null : pending))
     setReadingFrom(null)
   }, [visible, streamer, incoming, readingFrom])
   const offered = useRef<number | null>(null)
@@ -747,18 +759,21 @@ function ImportBlock() {
     if (reading || (id !== undefined && (!visible || streamer))) return
     const request = ++latest.current
     const shown = client.shownVersion()
-    const active = () => current(request) && (id === undefined || (
-      client.shown() === account &&
-      client.shownVersion() === shown && !account.store.getState().streamer
-    ))
+    const active = () =>
+      current(request) &&
+      (id === undefined ||
+        (client.shown() === account &&
+          client.shownVersion() === shown &&
+          !account.store.getState().streamer))
     setError(null)
     setReadingFrom(id ?? 'picker')
     setResult(null)
     setDone(null)
     try {
-      const file = id === undefined
-        ? await sharing().openBlob(`${FILE_EXT},.txt,text/plain,application/octet-stream`)
-        : await previewConfigFile(id, active)
+      const file =
+        id === undefined
+          ? await sharing().openBlob(`${FILE_EXT},.txt,text/plain,application/octet-stream`)
+          : await previewConfigFile(id, active)
       if (file === null || !active()) return
       const split = await splitFile(file).catch(() => null)
       if (!active()) return
@@ -772,7 +787,7 @@ function ImportBlock() {
     } catch (e) {
       if (active()) setError(shellError(e))
     } finally {
-      if (id !== undefined) setIncoming(pending => pending === id ? null : pending)
+      if (id !== undefined) setIncoming(pending => (pending === id ? null : pending))
       if (current(request)) setReadingFrom(null)
     }
   }
@@ -782,7 +797,9 @@ function ImportBlock() {
       {incoming !== null && (
         <Stack gap="sm">
           <p className="text-sm text-on-surface">
-            {streamer ? 'Turn off streamer mode to preview this file.' : 'Review the settings file you opened.'}
+            {streamer
+              ? 'Turn off streamer mode to preview this file.'
+              : 'Review the settings file you opened.'}
           </p>
           <Row gap="sm" wrap>
             <Button
@@ -795,10 +812,12 @@ function ImportBlock() {
             >
               Preview file
             </Button>
-            <Button onClick={() => {
-              if (readingFrom !== incoming) void dismissConfigFile(incoming)
-              setIncoming(null)
-            }}>
+            <Button
+              onClick={() => {
+                if (readingFrom !== incoming) void dismissConfigFile(incoming)
+                setIncoming(null)
+              }}
+            >
               {readingFrom === incoming ? 'Cancel' : 'Dismiss'}
             </Button>
           </Row>

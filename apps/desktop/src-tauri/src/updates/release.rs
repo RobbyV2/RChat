@@ -35,7 +35,11 @@ impl Installer {
         if package == Installation::Other {
             return Err("Run the installed app to check for updates.");
         }
-        let key = app.config().plugins.0.get("updater")
+        let key = app
+            .config()
+            .plugins
+            .0
+            .get("updater")
             .and_then(|u| u.get("pubkey"))
             .and_then(|k| k.as_str())
             .and_then(|k| STANDARD.decode(k).ok())
@@ -149,7 +153,9 @@ async fn fetch(
         if chunk.len() > limit - bytes.len() {
             return Err(INVALID);
         }
-        bytes.try_reserve(chunk.len()).map_err(|_| "There isn’t enough memory for the update.")?;
+        bytes
+            .try_reserve(chunk.len())
+            .map_err(|_| "There isn’t enough memory for the update.")?;
         bytes.extend_from_slice(&chunk);
         if last.elapsed() >= Duration::from_millis(200) {
             progress(bytes.len() as u64, total);
@@ -175,15 +181,28 @@ pub(super) async fn check(
     installer: Installer,
     channel: Channel,
 ) -> Result<Option<Offer>, &'static str> {
-    let bytes = fetch(channel.endpoint(), MANIFEST_LIMIT, Duration::from_secs(30), |_, _| {}).await?;
+    let bytes = fetch(
+        channel.endpoint(),
+        MANIFEST_LIMIT,
+        Duration::from_secs(30),
+        |_, _| {},
+    )
+    .await?;
     let json: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
-    let version = json["version"].as_str().filter(|v| v.len() <= 96).ok_or(INVALID)?;
+    let version = json["version"]
+        .as_str()
+        .filter(|v| v.len() <= 96)
+        .ok_or(INVALID)?;
     let parsed = Version::parse(version).map_err(|_| INVALID)?;
     let tag = release_tag(channel, &parsed).ok_or(INVALID)?;
     if !parsed.cmp_precedence(&app.package_info().version).is_gt() {
         return Ok(None);
     }
-    let target = format!("{}-{}", tauri_plugin_updater::target().ok_or(INVALID)?, installer.kind());
+    let target = format!(
+        "{}-{}",
+        tauri_plugin_updater::target().ok_or(INVALID)?,
+        installer.kind()
+    );
     let asset = format!("{DOWNLOAD}{tag}/{}", installer.asset(version));
     let platform = &json["platforms"][&target];
     if platform["url"].as_str() != Some(asset.as_str()) {
@@ -198,9 +217,20 @@ pub(super) async fn check(
         "version": version,
         "platforms": { (target.clone()): { "url": asset, "signature": signature } },
     });
-    let updater = app.updater_builder().target(target).build().map_err(|_| INVALID)?;
-    let package = updater.restore_update(metadata).map_err(|_| INVALID)?.ok_or(INVALID)?;
-    Ok(Some(Offer { version: version.into(), tag, package: Arc::new(package) }))
+    let updater = app
+        .updater_builder()
+        .target(target)
+        .build()
+        .map_err(|_| INVALID)?;
+    let package = updater
+        .restore_update(metadata)
+        .map_err(|_| INVALID)?
+        .ok_or(INVALID)?;
+    Ok(Some(Offer {
+        version: version.into(),
+        tag,
+        package: Arc::new(package),
+    }))
 }
 
 #[derive(Clone, Serialize)]
@@ -232,7 +262,9 @@ fn check_identity(encoded: &str, file: &str, version: &str) -> Result<(), &'stat
         return Err(INVALID);
     }
     let signature = minisign_verify::Signature::decode(text).map_err(|_| INVALID)?;
-    signed_for(signature.trusted_comment(), file, version).then_some(()).ok_or(INVALID)
+    signed_for(signature.trusted_comment(), file, version)
+        .then_some(())
+        .ok_or(INVALID)
 }
 
 impl Offer {
@@ -240,13 +272,25 @@ impl Offer {
         &self.version
     }
 
-    pub async fn download(&self, progress: impl FnMut(u64, Option<u64>)) -> Result<Vec<u8>, &'static str> {
-        fetch(self.package.download_url.as_str(), PACKAGE_LIMIT, Duration::from_secs(1200), progress).await
+    pub async fn download(
+        &self,
+        progress: impl FnMut(u64, Option<u64>),
+    ) -> Result<Vec<u8>, &'static str> {
+        fetch(
+            self.package.download_url.as_str(),
+            PACKAGE_LIMIT,
+            Duration::from_secs(1200),
+            progress,
+        )
+        .await
     }
 
     pub fn verify(self, bytes: Vec<u8>) -> Result<Verified, &'static str> {
         self.package.verify(&bytes).map_err(|_| UNVERIFIED)?;
-        Ok(Verified { offer: self, bytes: Arc::new(bytes) })
+        Ok(Verified {
+            offer: self,
+            bytes: Arc::new(bytes),
+        })
     }
 }
 
@@ -256,7 +300,9 @@ impl Verified {
     }
 
     pub fn install(&self) -> Result<(), &'static str> {
-        self.offer.package.install(self.bytes.as_slice())
+        self.offer
+            .package
+            .install(self.bytes.as_slice())
             .map_err(|_| "Couldn’t install the update. Check disk space and permissions.")
     }
 }
@@ -290,7 +336,11 @@ mod tests {
         let valid = format!("timestamp:42\tfile:{file}\tversion:1.2.3");
         assert!(signed_for(&valid, &file, "1.2.3"));
         assert!(!signed_for(&valid, &file, "1.2.4"));
-        assert!(!signed_for(&valid, &Installer::Nsis.signed_file("1.2.3"), "1.2.3"));
+        assert!(!signed_for(
+            &valid,
+            &Installer::Nsis.signed_file("1.2.3"),
+            "1.2.3"
+        ));
         for extra in ["\tfile:other", "\tversion:2.0.0", "\n"] {
             assert!(!signed_for(&format!("{valid}{extra}"), &file, "1.2.3"));
         }
@@ -304,13 +354,18 @@ mod tests {
         let file = Installer::Nsis.signed_file("1.2.3");
         let text = format!(
             "untrusted comment: test\n{}\ntrusted comment: timestamp:42\tfile:{file}\tversion:1.2.3\n{}\n",
-            STANDARD.encode(packet), STANDARD.encode([0u8; 64]),
+            STANDARD.encode(packet),
+            STANDARD.encode([0u8; 64]),
         );
         let metadata = STANDARD.encode(&text);
         assert!(check_identity(&metadata, &file, "1.2.3").is_ok());
         assert!(check_identity(&metadata, &Installer::Msi.signed_file("1.2.3"), "1.2.3").is_err());
         assert!(check_identity(&metadata, &file, "1.2.4").is_err());
-        for bad in [String::new(), "!".repeat(8193), STANDARD.encode(text + "extra")] {
+        for bad in [
+            String::new(),
+            "!".repeat(8193),
+            STANDARD.encode(text + "extra"),
+        ] {
             assert!(check_identity(&bad, &file, "1.2.3").is_err());
         }
     }
@@ -318,9 +373,15 @@ mod tests {
     #[test]
     fn redirects_allow_only_the_release_and_asset_hosts() {
         for (url, allowed) in [
-            ("https://github.com/RobbyV2/RChat/releases/download/1.2.3/latest.json", true),
+            (
+                "https://github.com/RobbyV2/RChat/releases/download/1.2.3/latest.json",
+                true,
+            ),
             ("https://release-assets.githubusercontent.com/1?a=b", true),
-            ("https://github.com/elsewhere/releases/download/1.2.3/latest.json", false),
+            (
+                "https://github.com/elsewhere/releases/download/1.2.3/latest.json",
+                false,
+            ),
             ("http://objects.githubusercontent.com/a", false),
             ("https://objects.githubusercontent.com:7000/x", false),
             ("https://github.com@127.0.0.1/x", false),
@@ -334,8 +395,14 @@ mod tests {
 
     #[test]
     fn installer_names_match_the_release_job() {
-        assert_eq!(Installer::Image.asset("1.2.3"), "rchat_1.2.3_amd64.AppImage");
-        assert_eq!(Installer::Mac.asset("1.2.3"), "RChat_1.2.3_universal.app.tar.gz");
+        assert_eq!(
+            Installer::Image.asset("1.2.3"),
+            "rchat_1.2.3_amd64.AppImage"
+        );
+        assert_eq!(
+            Installer::Mac.asset("1.2.3"),
+            "RChat_1.2.3_universal.app.tar.gz"
+        );
         assert_eq!(Installer::Mac.signed_file("1.2.3"), "RChat.app.tar.gz");
         assert_eq!(Installer::Nsis.asset("1.2.3"), "RChat_1.2.3_x64-setup.exe");
         assert_eq!(Installer::Msi.asset("1.2.3"), "RChat_1.2.3_x64_en-US.msi");

@@ -133,19 +133,21 @@ export default function DesktopBridge() {
         page.openDialog({ kind: 'settings', section: 'sync' })
       }
     })
-    const offMenu = desktopInfo() && watchMenuSections(section => {
-      if (section === 'updates') {
-        if (!pending) updates.show()
-        return
-      }
-      const page = client.shown().store.getState()
-      // A native menu can still be reached while a confirmation or unsaved form is open.
-      if (page.activeDialog || pending) {
-        page.showToast('Close the current dialog before opening another section.')
-        return
-      }
-      page.openDialog({ kind: 'settings', section })
-    })
+    const offMenu =
+      desktopInfo() &&
+      watchMenuSections(section => {
+        if (section === 'updates') {
+          if (!pending) updates.show()
+          return
+        }
+        const page = client.shown().store.getState()
+        // A native menu can still be reached while a confirmation or unsaved form is open.
+        if (page.activeDialog || pending) {
+          page.showToast('Close the current dialog before opening another section.')
+          return
+        }
+        page.openDialog({ kind: 'settings', section })
+      })
     let announced: string | undefined
     const announce = () => {
       const { state, open } = updates.read()
@@ -153,7 +155,9 @@ export default function DesktopBridge() {
       announced = state.offer.version
       const page = client.shown().store.getState()
       if (!open && page.activeDialog?.kind !== 'settings')
-        page.showToast(`Version ${announced} is available. Open Updates in the title bar to review it.`)
+        page.showToast(
+          `Version ${announced} is available. Open Updates in the title bar to review it.`
+        )
     }
     const offUpdate = desktopInfo() && updates.subscribe(announce)
     if (offUpdate) announce()

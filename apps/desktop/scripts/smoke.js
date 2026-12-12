@@ -89,12 +89,14 @@
   // Create a local offer without gathering addresses, connecting or opening a device.
   const webRtc = async () => {
     if (typeof window.RTCPeerConnection !== 'function') throw new Error('WebRTC is unavailable')
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Media capture is unavailable')
-    const peer = new RTCPeerConnection({ iceServers: [] })
+    if (!window.navigator.mediaDevices?.getUserMedia)
+      throw new Error('Media capture is unavailable')
+    const peer = new window.RTCPeerConnection({ iceServers: [] })
     try {
       peer.createDataChannel('smoke')
       const offer = await peer.createOffer()
-      if (!offer.sdp?.includes('m=application')) throw new Error('WebRTC data channels are unavailable')
+      if (!offer.sdp?.includes('m=application'))
+        throw new Error('WebRTC data channels are unavailable')
     } finally {
       peer.close()
     }
@@ -188,8 +190,13 @@
     } else {
       await wait('update button', () => exact('button', 'Check for updates'))
     }
-    const installed = await invoke('update_action', { action: 'install', token: update.token })
-      .then(() => true, () => false)
+    const installed = await invoke('update_action', {
+      action: 'install',
+      token: update.token,
+    }).then(
+      () => true,
+      () => false
+    )
     if (installed) throw new Error('unverified update accepted')
     await sleep(SMOKE_HOLD * 1000)
     done(true)

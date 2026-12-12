@@ -1,5 +1,7 @@
 // Release verification uses only public files. The updater checks the same two
 // Minisign signatures, over the package digest and the signature with its trusted comment.
+import { Buffer } from 'node:buffer'
+import process from 'node:process'
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { createReadStream, lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,7 +25,8 @@ const lines = (text, count) => {
 
 const fileSize = (path, limit) => {
   const file = lstatSync(path)
-  if (!file.isFile() || !file.size || file.size > limit) throw new Error(`Invalid release file: ${path}`)
+  if (!file.isFile() || !file.size || file.size > limit)
+    throw new Error(`Invalid release file: ${path}`)
   return file.size
 }
 
@@ -35,7 +38,8 @@ export async function verifyPackage(path, signature, pubkey, version, signedName
     !['Ed', 'ED'].includes(key.toString('latin1', 0, 2)) ||
     signed.toString('latin1', 0, 2) !== 'ED' ||
     !signed.subarray(2, 10).equals(key.subarray(2, 10))
-  ) throw new Error(`Unexpected updater key or algorithm for ${signedName}`)
+  )
+    throw new Error(`Unexpected updater key or algorithm for ${signedName}`)
 
   const publicKey = createPublicKey({
     key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), key.subarray(10)]),
@@ -48,9 +52,12 @@ export async function verifyPackage(path, signature, pubkey, version, signedName
   if (
     !comment.startsWith('trusted comment: ') ||
     !verify(null, Buffer.concat([sig, Buffer.from(trusted)]), publicKey, decode(seal, 64)) ||
-    !/^timestamp:\d+$/.test(timestamp) || file !== `file:${signedName}` ||
-    release !== `version:${version}` || extra.length
-  ) throw new Error(`Invalid signed filename or version for ${signedName}`)
+    !/^timestamp:\d+$/.test(timestamp) ||
+    file !== `file:${signedName}` ||
+    release !== `version:${version}` ||
+    extra.length
+  )
+    throw new Error(`Invalid signed filename or version for ${signedName}`)
 
   const size = fileSize(path, 512 * 1024 * 1024)
   let read = 0
@@ -67,16 +74,23 @@ export async function verifyPackage(path, signature, pubkey, version, signedName
 // Build paths from the release contract, never from a URL in a manifest. Older client
 // aliases have to name the same URL and signature as the exact installer target.
 export function packagesFor(manifest, { repo, tag, version, channel }) {
-  if (typeof version !== 'string' || version.length > 96 ||
-      !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version) || manifest.version !== version)
+  if (
+    typeof version !== 'string' ||
+    version.length > 96 ||
+    !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version) ||
+    manifest.version !== version
+  )
     throw new Error('Invalid updater version')
   const weekly = /^\d+\.\d+\.\d+-weekly\.(\d{4})(\d{2})(\d{2})$/.exec(version)
   if (channel === 'weekly') {
     if (!weekly || weekly[1] === '0000') throw new Error('Invalid weekly version')
     const date = `${weekly[1]}-${weekly[2]}-${weekly[3]}`
     const day = new Date(date + 'T00:00:00Z')
-    if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date ||
-        tag !== `weekly-${date}`)
+    if (
+      !Number.isFinite(day.getTime()) ||
+      day.toISOString().slice(0, 10) !== date ||
+      tag !== `weekly-${date}`
+    )
       throw new Error('Invalid weekly tag')
   } else if (channel !== 'stable' || tag !== version) {
     throw new Error('Invalid updater channel or tag')
@@ -90,9 +104,13 @@ export function packagesFor(manifest, { repo, tag, version, channel }) {
     for (const target of targets) {
       const item = manifest.platforms[target]
       if (
-        !pending.delete(target) || item?.url !== url ||
-        typeof signature !== 'string' || !signature || item.signature !== signature
-      ) throw new Error(`Invalid updater target: ${target}`)
+        !pending.delete(target) ||
+        item?.url !== url ||
+        typeof signature !== 'string' ||
+        !signature ||
+        item.signature !== signature
+      )
+        throw new Error(`Invalid updater target: ${target}`)
     }
     packages.push({ name, signature })
   }

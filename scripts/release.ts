@@ -11,7 +11,15 @@
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { updateTargets } from './update_targets.mjs'
@@ -385,7 +393,8 @@ const main = (args: string[]) => {
       throw tar.error ?? new Error('Could not archive static export')
   } else if (command === 'updater') {
     const dist = rest[0]
-    if (existsSync(join(dist, 'latest.json'))) throw new Error('Unexpected updater manifest in artifacts')
+    if (existsSync(join(dist, 'latest.json')))
+      throw new Error('Unexpected updater manifest in artifacts')
     const files = readdirSync(dist)
       .filter(name => name.endsWith('.sig'))
       .map(file => {

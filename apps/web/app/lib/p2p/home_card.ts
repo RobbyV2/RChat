@@ -124,7 +124,12 @@ export const homeCard = (s: CardInput, app = false): HomeCard => {
     requests: requests(s.contacts).length,
     invites: s.serverInvites,
     asks: s.coOwnerAsks + s.transferAsks,
-    note: state === 'unsupported' ? webRtcHelp(app) : state === 'unreachable' ? UNREACHABLE_TEXT : failure,
+    note:
+      state === 'unsupported'
+        ? webRtcHelp(app)
+        : state === 'unreachable'
+          ? UNREACHABLE_TEXT
+          : failure,
   }
 }
 

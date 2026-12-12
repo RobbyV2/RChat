@@ -33,7 +33,9 @@ test('native refusal and an account switch stop a read and release the file', as
   expect(await previewConfigFile(1, () => true, denied.call)).toBeNull()
   expect(denied.calls).toHaveLength(2)
   let live = true
-  const moving = incoming(2 * 1024 * 1024, [new ArrayBuffer(1024 * 1024)], () => { live = false })
+  const moving = incoming(2 * 1024 * 1024, [new ArrayBuffer(1024 * 1024)], () => {
+    live = false
+  })
   expect(await previewConfigFile(2, () => live, moving.call)).toBeNull()
   expect(moving.calls).toHaveLength(3)
   expect(moving.calls.at(-1)).toEqual(['config_dismiss', { id: 2 }])
@@ -53,7 +55,7 @@ test('leaving the visible settings section revokes only its own open export', as
   let visible = true
   const call: Invoke = async <T>(command: string, args?: unknown) => {
     requested.push([command, args])
-    if (command === 'config_preview') return await answer.promise as T
+    if (command === 'config_preview') return (await answer.promise) as T
     return undefined as T
   }
   const opening = previewConfigFile(7, () => visible, call)

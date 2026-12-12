@@ -31,7 +31,10 @@ struct Login {
 
 #[cfg(unix)]
 impl Login {
-    fn file(mut entry: entry::Entry, legacy: impl FnOnce(&[u8]) -> bool) -> Result<Self, &'static str> {
+    fn file(
+        mut entry: entry::Entry,
+        legacy: impl FnOnce(&[u8]) -> bool,
+    ) -> Result<Self, &'static str> {
         let existing = entry.read()?;
         let registered = existing.is_some();
         if let Some(data) = existing {
@@ -45,7 +48,11 @@ impl Login {
     }
 
     fn set(&self, on: bool) -> Result<(), &'static str> {
-        if on { self.entry.create() } else { self.entry.remove() }
+        if on {
+            self.entry.create()
+        } else {
+            self.entry.remove()
+        }
     }
 }
 
@@ -55,11 +62,18 @@ pub fn autostart(app: AppHandle) -> Result<bool, &'static str> {
 }
 
 #[tauri::command]
-pub async fn set_autostart(app: AppHandle, on: bool, choices: Option<Boot>) -> Result<Option<bool>, String> {
+pub async fn set_autostart(
+    app: AppHandle,
+    on: bool,
+    choices: Option<Boot>,
+) -> Result<Option<bool>, String> {
     let prompt = Prompt::page(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
-        let _guard = shell.integration.try_lock().map_err(|_| "A desktop change is already open.")?;
+        let _guard = shell
+            .integration
+            .try_lock()
+            .map_err(|_| "A desktop change is already open.")?;
         let entry = login(&app)?;
         let saved = shell.settings();
         let mut boot = choices.unwrap_or(saved.boot);
@@ -71,7 +85,9 @@ pub async fn set_autostart(app: AppHandle, on: bool, choices: Option<Boot>) -> R
         if on && (!entry.registered || (boot.server && !saved.boot.server)) {
             let message = match (boot.client, boot.server) {
                 (true, true) => "Start the app and your server when you sign in to this computer?",
-                (false, true) => "Start your server in the background when you sign in to this computer?",
+                (false, true) => {
+                    "Start your server in the background when you sign in to this computer?"
+                }
                 _ => "Start the app when you sign in to this computer?",
             };
             if !prompt.ask(&app, message, "Start on login", "Cancel") {
@@ -93,12 +109,16 @@ pub async fn set_autostart(app: AppHandle, on: bool, choices: Option<Boot>) -> R
             Ok(())
         }) {
             if changed {
-                entry.set(!on).map_err(|_| "Check Start on login in your system settings.")?;
+                entry
+                    .set(!on)
+                    .map_err(|_| "Check Start on login in your system settings.")?;
             }
             return Err(error);
         }
         Ok(Some(on))
-    }).await.map_err(|_| "Couldn’t change Start on login.")?
+    })
+    .await
+    .map_err(|_| "Couldn’t change Start on login.")?
 }
 
 #[cfg(target_os = "linux")]

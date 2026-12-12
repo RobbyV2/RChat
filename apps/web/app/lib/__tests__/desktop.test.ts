@@ -245,9 +245,12 @@ describe('shell commands', () => {
     await shell.openExternal('https://example.com/')
     expect(await shell.takeLinks()).toEqual(['rchat://a.example/'])
     expect(calls.map(c => [c.cmd, c.args])).toEqual([
-      ['set_desktop_settings', {
-        settings: { minimize_to_tray: true, auto_update: false, channel: 'weekly' },
-      }],
+      [
+        'set_desktop_settings',
+        {
+          settings: { minimize_to_tray: true, auto_update: false, channel: 'weekly' },
+        },
+      ],
       ['set_autostart', { on: true }],
       ['open_external', { url: 'https://example.com/' }],
       ['take_deep_links', undefined],

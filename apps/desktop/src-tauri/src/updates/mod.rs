@@ -21,11 +21,18 @@ const INSTALL_FAILED: Problem = "Couldn’t finish installing the update.";
 #[derive(Serialize)]
 #[serde(tag = "phase", rename_all = "camelCase")]
 enum Phase {
-    Unavailable { reason: Problem },
-    Idle { error: Option<Problem> },
+    Unavailable {
+        reason: Problem,
+    },
+    Idle {
+        error: Option<Problem>,
+    },
     Checking,
     Current,
-    Available { offer: Offer, error: Option<Problem> },
+    Available {
+        offer: Offer,
+        error: Option<Problem>,
+    },
     Downloading {
         offer: Offer,
         received: u64,
@@ -34,10 +41,19 @@ enum Phase {
         #[serde(skip)]
         _cancel: oneshot::Sender<()>,
     },
-    Verifying { offer: Offer },
-    Ready { offer: Verified, error: Option<Problem> },
-    Confirming { offer: Verified },
-    Installing { offer: Verified },
+    Verifying {
+        offer: Offer,
+    },
+    Ready {
+        offer: Verified,
+        error: Option<Problem>,
+    },
+    Confirming {
+        offer: Verified,
+    },
+    Installing {
+        offer: Verified,
+    },
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -77,7 +93,14 @@ impl Updates {
             Ok(_) => Phase::Idle { error: None },
             Err(reason) => Phase::Unavailable { reason },
         };
-        Self { installer, channel, phase, revision: 0, token: 0, checked_at: None }
+        Self {
+            installer,
+            channel,
+            phase,
+            revision: 0,
+            token: 0,
+            checked_at: None,
+        }
     }
 
     fn transition(&mut self, phase: Phase) {
@@ -96,21 +119,37 @@ impl Updates {
         }
         let installer = self.installer?;
         let (phase, work) = match (&self.phase, action) {
-            (Phase::Idle { .. } | Phase::Current, Action::Check) =>
-                (Phase::Checking, Work::Check(installer, self.channel)),
+            (Phase::Idle { .. } | Phase::Current, Action::Check) => {
+                (Phase::Checking, Work::Check(installer, self.channel))
+            }
             (Phase::Available { offer, .. }, Action::Download) => {
                 let (_cancel, stop) = oneshot::channel();
                 (
-                    Phase::Downloading { offer: offer.clone(), received: 0, total: None, _cancel },
+                    Phase::Downloading {
+                        offer: offer.clone(),
+                        received: 0,
+                        total: None,
+                        _cancel,
+                    },
                     Work::Download(offer.clone(), stop),
                 )
             }
-            (Phase::Downloading { offer, .. }, Action::Cancel) =>
-                (Phase::Available { offer: offer.clone(), error: None }, Work::Done),
-            (Phase::Available { .. } | Phase::Ready { .. }, Action::Discard) =>
-                (Phase::Idle { error: None }, Work::Done),
-            (Phase::Ready { offer, .. }, Action::Install) =>
-                (Phase::Confirming { offer: offer.clone() }, Work::Confirm(offer.clone())),
+            (Phase::Downloading { offer, .. }, Action::Cancel) => (
+                Phase::Available {
+                    offer: offer.clone(),
+                    error: None,
+                },
+                Work::Done,
+            ),
+            (Phase::Available { .. } | Phase::Ready { .. }, Action::Discard) => {
+                (Phase::Idle { error: None }, Work::Done)
+            }
+            (Phase::Ready { offer, .. }, Action::Install) => (
+                Phase::Confirming {
+                    offer: offer.clone(),
+                },
+                Work::Confirm(offer.clone()),
+            ),
             _ => return Err(STALE),
         };
         self.transition(phase);
@@ -118,7 +157,10 @@ impl Updates {
     }
 
     fn can_switch(&self) -> bool {
-        matches!(self.phase, Phase::Idle { .. } | Phase::Current | Phase::Available { .. })
+        matches!(
+            self.phase,
+            Phase::Idle { .. } | Phase::Current | Phase::Available { .. }
+        )
     }
 }
 
@@ -130,7 +172,10 @@ pub fn init(app: &AppHandle, channel: Channel) {
 
 pub fn installing(app: &AppHandle) -> bool {
     app.try_state::<State>().is_some_and(|state| {
-        matches!(lock(&state).phase, Phase::Confirming { .. } | Phase::Installing { .. })
+        matches!(
+            lock(&state).phase,
+            Phase::Confirming { .. } | Phase::Installing { .. }
+        )
     })
 }
 
@@ -175,8 +220,13 @@ fn finish(app: &AppHandle, token: u64, phase: Phase) -> Result<u64, Problem> {
     if updates.token != token {
         return Err(STALE);
     }
-    if matches!(updates.phase, Phase::Checking) && matches!(phase, Phase::Current | Phase::Available { .. }) {
-        updates.checked_at = SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs());
+    if matches!(updates.phase, Phase::Checking)
+        && matches!(phase, Phase::Current | Phase::Available { .. })
+    {
+        updates.checked_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_secs());
     }
     updates.transition(phase);
     let token = updates.token;
@@ -192,7 +242,10 @@ fn progress(app: &AppHandle, token: u64, bytes: u64, length: Option<u64>) {
     if updates.token != token {
         return;
     }
-    if let Phase::Downloading { received, total, .. } = &mut updates.phase {
+    if let Phase::Downloading {
+        received, total, ..
+    } = &mut updates.phase
+    {
         *received = bytes;
         *total = length;
         updates.revision += 1;
@@ -227,8 +280,15 @@ async fn run(app: &AppHandle, token: u64, action: Action, prompt: Prompt) -> Res
             };
             match result {
                 Ok(bytes) => {
-                    let token = finish(app, token, Phase::Verifying { offer: offer.clone() })?;
-                    let result = tauri::async_runtime::spawn_blocking(move || offer.verify(bytes)).await;
+                    let token = finish(
+                        app,
+                        token,
+                        Phase::Verifying {
+                            offer: offer.clone(),
+                        },
+                    )?;
+                    let result =
+                        tauri::async_runtime::spawn_blocking(move || offer.verify(bytes)).await;
                     let phase = match result.unwrap_or(Err("Couldn’t verify the download.")) {
                         Ok(offer) => Phase::Ready { offer, error: None },
                         // Recheck the release instead of retrying an invalid signature.
@@ -237,7 +297,14 @@ async fn run(app: &AppHandle, token: u64, action: Action, prompt: Prompt) -> Res
                     finish(app, token, phase)?;
                 }
                 Err(e) => {
-                    finish(app, token, Phase::Available { offer, error: Some(e) })?;
+                    finish(
+                        app,
+                        token,
+                        Phase::Available {
+                            offer,
+                            error: Some(e),
+                        },
+                    )?;
                 }
             }
         }
@@ -251,16 +318,29 @@ async fn run(app: &AppHandle, token: u64, action: Action, prompt: Prompt) -> Res
                 finish(app, token, Phase::Ready { offer, error: None })?;
                 return Ok(());
             }
-            let token = finish(app, token, Phase::Installing { offer: offer.clone() })?;
+            let token = finish(
+                app,
+                token,
+                Phase::Installing {
+                    offer: offer.clone(),
+                },
+            )?;
             let handle = app.clone();
             let verified = offer.clone();
-            let result = tauri::async_runtime::spawn_blocking(move || {
-                install(&handle, &verified)
-            }).await.unwrap_or(Err(INSTALL_FAILED));
+            let result = tauri::async_runtime::spawn_blocking(move || install(&handle, &verified))
+                .await
+                .unwrap_or(Err(INSTALL_FAILED));
             match result {
                 Ok(()) => app.request_restart(),
                 Err(error) => {
-                    finish(app, token, Phase::Ready { offer, error: Some(error) })?;
+                    finish(
+                        app,
+                        token,
+                        Phase::Ready {
+                            offer,
+                            error: Some(error),
+                        },
+                    )?;
                 }
             }
         }
@@ -271,19 +351,25 @@ async fn run(app: &AppHandle, token: u64, action: Action, prompt: Prompt) -> Res
 fn install(app: &AppHandle, verified: &Verified) -> Result<(), Problem> {
     let visible = main_window(app).is_some_and(|window| window.is_visible().unwrap_or(false));
     let resume = |server: bool, shown: bool| {
-        app.state::<Shell>().change(|current| {
-            current.resume_server = server;
-            current.resume_window = shown;
-            Ok(())
-        }).map_err(|_| "Couldn’t save the restart settings.")
+        app.state::<Shell>()
+            .change(|current| {
+                current.resume_server = server;
+                current.resume_window = shown;
+                Ok(())
+            })
+            .map_err(|_| "Couldn’t save the restart settings.")
     };
-    server::during_update(app, |running| resume(running, visible), || {
-        if let Err(problem) = verified.install() {
-            resume(false, false)?;
-            return Err(problem);
-        }
-        Ok(())
-    })
+    server::during_update(
+        app,
+        |running| resume(running, visible),
+        || {
+            if let Err(problem) = verified.install() {
+                resume(false, false)?;
+                return Err(problem);
+            }
+            Ok(())
+        },
+    )
 }
 
 #[tauri::command]
@@ -291,7 +377,8 @@ pub async fn update_action(app: AppHandle, token: u64, action: Action) -> Result
     // A hidden webview cannot initiate network work or a restart. Checks requested by
     // the user from the tray and the explicit startup preference use native paths.
     let prompt = Prompt::page(&app);
-    if matches!(action, Action::Check | Action::Download | Action::Install) && !prompt.current(&app) {
+    if matches!(action, Action::Check | Action::Download | Action::Install) && !prompt.current(&app)
+    {
         return Err("Open the app window to manage updates.");
     }
     run(&app, token, action, prompt).await?;
@@ -305,7 +392,9 @@ fn check_token(app: &AppHandle) -> Option<u64> {
 }
 
 pub fn check_if_idle(app: &AppHandle) {
-    let Some(token) = check_token(app) else { return };
+    let Some(token) = check_token(app) else {
+        return;
+    };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let _ = run(&app, token, Action::Check, Prompt::Tray).await;
@@ -315,7 +404,8 @@ pub fn check_if_idle(app: &AppHandle) {
 async fn confirm(app: &AppHandle, prompt: Prompt, message: String, accept: &'static str) -> bool {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || prompt.ask(&app, &message, accept, "Later"))
-        .await.unwrap_or(false)
+        .await
+        .unwrap_or(false)
 }
 
 // A menu request can finish while the main window is hidden. Each action runs at most once.
@@ -343,7 +433,9 @@ async fn menu_steps(app: &AppHandle) -> Result<(), Problem> {
             Phase::Idle { error } => return Err(error.unwrap_or(STALE)),
             Phase::Current => {
                 drop(updates);
-                app.dialog().message("No newer version on this channel.").show(|_| {});
+                app.dialog()
+                    .message("No newer version on this channel.")
+                    .show(|_| {});
                 return Ok(());
             }
             _ => return Err(BUSY),
@@ -360,13 +452,18 @@ async fn menu_steps(app: &AppHandle) -> Result<(), Problem> {
         let updates = lock(&state);
         match &updates.phase {
             Phase::Ready { .. } => updates.token,
-            Phase::Idle { error: Some(error) } | Phase::Available { error: Some(error), .. } =>
-                return Err(error),
+            Phase::Idle { error: Some(error) }
+            | Phase::Available {
+                error: Some(error), ..
+            } => return Err(error),
             _ => return Ok(()),
         }
     };
     run(app, token, Action::Install, Prompt::Tray).await?;
-    if let Phase::Ready { error: Some(error), .. } = &lock(&state).phase {
+    if let Phase::Ready {
+        error: Some(error), ..
+    } = &lock(&state).phase
+    {
         return Err(error);
     }
     Ok(())
@@ -388,12 +485,21 @@ mod tests {
     fn stale_or_impossible_actions_do_not_mutate_state() {
         let mut updates = Updates::new(Ok(Installer::Image), Channel::Weekly);
         assert!(updates.begin(0, Action::Install).is_err());
-        assert!(matches!(updates.begin(0, Action::Check), Ok(Work::Check(_, Channel::Weekly))));
+        assert!(matches!(
+            updates.begin(0, Action::Check),
+            Ok(Work::Check(_, Channel::Weekly))
+        ));
         assert!(!updates.can_switch());
         let snapshot = updates.snapshot();
         assert_eq!(snapshot["revision"], 1);
         assert_eq!(snapshot["channel"], "weekly");
-        for action in [Action::Check, Action::Cancel, Action::Download, Action::Discard, Action::Install] {
+        for action in [
+            Action::Check,
+            Action::Cancel,
+            Action::Download,
+            Action::Discard,
+            Action::Install,
+        ] {
             assert!(updates.begin(0, action).is_err());
             assert!(updates.begin(1, action).is_err());
             assert_eq!(updates.snapshot(), snapshot);

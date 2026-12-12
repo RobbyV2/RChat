@@ -84,7 +84,10 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(not(target_os = "macos"))]
     {
         let quit = item(QUIT, "Quit")?;
-        let menu = Menu::with_items(app, &[&settings, &transfer, &updates, &help, &separator, &quit])?;
+        let menu = Menu::with_items(
+            app,
+            &[&settings, &transfer, &updates, &help, &separator, &quit],
+        )?;
         // GTK presents the popup asynchronously. Keep it alive across invocations.
         app.manage(menu);
     }
@@ -100,14 +103,17 @@ pub fn app_menu(
     x: u32,
     y: u32,
 ) -> Result<(), &'static str> {
-    if window.label() != MAIN || !window.is_focused().unwrap_or(false)
+    if window.label() != MAIN
+        || !window.is_focused().unwrap_or(false)
         || !window.is_visible().unwrap_or(false)
     {
         return Err("Focus the main window to open the menu.");
     }
     // Anchor to the title bar even when opened with the keyboard.
     let point = tauri::LogicalPosition::new(x.min(256) as f64, y.min(128) as f64);
-    window.popup_menu_at(menu.inner(), point).map_err(|_| "Couldn’t open the app menu.")
+    window
+        .popup_menu_at(menu.inner(), point)
+        .map_err(|_| "Couldn’t open the app menu.")
 }
 
 #[cfg(test)]

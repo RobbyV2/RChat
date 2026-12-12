@@ -13,12 +13,18 @@ struct Agent {
 }
 
 pub(super) fn login(app: &AppHandle) -> Result<Login, &'static str> {
-    let path = std::env::current_exe().and_then(|p| p.canonicalize()).map_err(|_| CHOOSE)?;
+    let path = std::env::current_exe()
+        .and_then(|p| p.canonicalize())
+        .map_err(|_| CHOOSE)?;
     let exec = path.to_str().ok_or(CHOOSE)?;
     if super::installation::bundle_for(&path).is_none() {
         return Err("Move the app to Applications before enabling Start on login.");
     }
-    let target = app.path().home_dir().map_err(|_| CHOOSE)?.join("Library/LaunchAgents/RChat.plist");
+    let target = app
+        .path()
+        .home_dir()
+        .map_err(|_| CHOOSE)?
+        .join("Library/LaunchAgents/RChat.plist");
     let agent = Agent {
         label: "RChat".into(),
         associated_bundle_identifiers: vec![app.config().identifier.clone()],
@@ -27,12 +33,20 @@ pub(super) fn login(app: &AppHandle) -> Result<Login, &'static str> {
     };
     let mut content = Vec::new();
     plist::to_writer_xml(&mut content, &agent).map_err(|_| CHOOSE)?;
-    Login::file(Entry { path: target, content }, |bytes| {
-        plist::from_bytes::<Agent>(bytes).is_ok_and(|old| {
-            old.label == agent.label && old.run_at_load && old.associated_bundle_identifiers.is_empty()
-                && old.program_arguments == [exec, "--hidden"]
-        })
-    })
+    Login::file(
+        Entry {
+            path: target,
+            content,
+        },
+        |bytes| {
+            plist::from_bytes::<Agent>(bytes).is_ok_and(|old| {
+                old.label == agent.label
+                    && old.run_at_load
+                    && old.associated_bundle_identifiers.is_empty()
+                    && old.program_arguments == [exec, "--hidden"]
+            })
+        },
+    )
 }
 
 #[cfg(test)]

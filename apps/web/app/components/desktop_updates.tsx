@@ -65,9 +65,11 @@ export function UpdateButton() {
       aria-expanded={open}
       onClick={updates.show}
     >
-      {percent === null
-        ? <Icon size={16} aria-hidden className="pointer-events-none text-primary" />
-        : <span className="pointer-events-none text-xs text-primary tabular-nums">{percent}%</span>}
+      {percent === null ? (
+        <Icon size={16} aria-hidden className="pointer-events-none text-primary" />
+      ) : (
+        <span className="pointer-events-none text-xs text-primary tabular-nums">{percent}%</span>
+      )}
     </WindowButton>
   )
 }
@@ -79,12 +81,16 @@ function Details({ view, saving = false }: { view: UpdateView; saving?: boolean 
     return (
       <SettingRow
         title={problem ? 'Couldn’t read update status' : 'Reading update status…'}
-        control={problem && (
-          <Stack gap="sm">
-            <FieldError message={problem} />
-            <Button place="self-start" onClick={updates.retry}>Try again</Button>
-          </Stack>
-        )}
+        control={
+          problem && (
+            <Stack gap="sm">
+              <FieldError message={problem} />
+              <Button place="self-start" onClick={updates.retry}>
+                Try again
+              </Button>
+            </Stack>
+          )
+        }
       />
     )
   }
@@ -99,12 +105,20 @@ function Details({ view, saving = false }: { view: UpdateView; saving?: boolean 
   }
   return (
     <SettingRow
-      title={<span role="status" className="break-words">{title}</span>}
+      title={
+        <span role="status" className="break-words">
+          {title}
+        </span>
+      }
       line={
         <>
           Version {desktopInfo()?.version} · {state.channel === 'weekly' ? 'Weekly' : 'Stable'}
           {checked && (
-            <> · Last checked <time dateTime={checked.toISOString()}>{checked.toLocaleString()}</time></>
+            <>
+              {' '}
+              · Last checked{' '}
+              <time dateTime={checked.toISOString()}>{checked.toLocaleString()}</time>
+            </>
           )}
         </>
       }
@@ -137,7 +151,9 @@ function Details({ view, saving = false }: { view: UpdateView; saving?: boolean 
                   icon={ExternalLink}
                   onClick={() => {
                     setLinkError(null)
-                    void shell.openExternal(releaseNotes(offer)).catch(e => setLinkError(shellError(e)))
+                    void shell
+                      .openExternal(releaseNotes(offer))
+                      .catch(e => setLinkError(shellError(e)))
                   }}
                 >
                   Release notes

@@ -244,7 +244,9 @@ describe('tauri config', () => {
     const step = stable.split('- name:')[0]
     const assets = step.indexOf('gh release upload "$TAG" "${assets[@]}" --clobber')
     expect(assets).toBeGreaterThan(0)
-    expect(step.indexOf('gh release upload "$TAG" dist/latest.json --clobber')).toBeGreaterThan(assets)
+    expect(step.indexOf('gh release upload "$TAG" dist/latest.json --clobber')).toBeGreaterThan(
+      assets
+    )
     expect(step).toContain('if [ "$file" != dist/latest.json ]')
     expect(step).not.toContain('gh release delete')
   })
@@ -319,19 +321,30 @@ describe('updater manifest', () => {
 
   test('incomplete sets, duplicate targets and mismatched versions cannot publish', () => {
     for (const file of files) {
-      expect(() => updaterManifest(files.filter(f => f !== file), opts)).toThrow(file.name)
+      expect(() =>
+        updaterManifest(
+          files.filter(f => f !== file),
+          opts
+        )
+      ).toThrow(file.name)
       expect(() => updaterManifest([...files, file], opts)).toThrow('Duplicate')
-      expect(() => updaterManifest([{ ...file, signature: ' ' }, ...files], opts)).toThrow('unsigned')
+      expect(() => updaterManifest([{ ...file, signature: ' ' }, ...files], opts)).toThrow(
+        'unsigned'
+      )
     }
     for (const name of ['../rchat_0.3.0_amd64.AppImage', 'RChat_0.3.1_x64-setup.exe', 'client.zip'])
-      expect(() => updaterManifest([...files, { name, signature: 's' }], opts)).toThrow('Unexpected')
+      expect(() => updaterManifest([...files, { name, signature: 's' }], opts)).toThrow(
+        'Unexpected'
+      )
   })
 
   test('only full releases require rpm and weekly URLs point at dated packages', () => {
     const version = '0.3.1-weekly.20261116'
     const weekly = Object.keys(updateTargets(version)).map(name => ({ name, signature: 's' }))
     const { platforms } = updaterManifest(weekly, {
-      ...opts, version, base: 'https://x/d/weekly-2026-11-16/',
+      ...opts,
+      version,
+      base: 'https://x/d/weekly-2026-11-16/',
     })
     expect(platforms['linux-x86_64-rpm']).toBeUndefined()
     expect(platforms['windows-x86_64'].url).toBe(
@@ -340,10 +353,19 @@ describe('updater manifest', () => {
   })
 
   test('publication independently binds every exact target and default alias to this release', () => {
-    const release = { repo: 'RobbyV2/RChat', version: opts.version, tag: opts.version, channel: 'stable' } as const
+    const release = {
+      repo: 'RobbyV2/RChat',
+      version: opts.version,
+      tag: opts.version,
+      channel: 'stable',
+    } as const
     const base = `https://github.com/${release.repo}/releases/download/${release.tag}/`
     const manifest = updaterManifest(files, { ...opts, base })
-    expect(packagesFor(manifest, release).map(p => p.name).sort()).toEqual(files.map(f => f.name).sort())
+    expect(
+      packagesFor(manifest, release)
+        .map(p => p.name)
+        .sort()
+    ).toEqual(files.map(f => f.name).sort())
     const target = 'windows-x86_64'
     const original = manifest.platforms[target]
     for (const patch of [
@@ -358,7 +380,9 @@ describe('updater manifest', () => {
     }
     const extra = { ...manifest.platforms, unexpected: original }
     expect(() => packagesFor({ ...manifest, platforms: extra }, release)).toThrow('Unexpected')
-    expect(() => packagesFor({ ...manifest, platforms: {} }, release)).toThrow('Invalid updater target')
+    expect(() => packagesFor({ ...manifest, platforms: {} }, release)).toThrow(
+      'Invalid updater target'
+    )
     expect(() => packagesFor(manifest, { ...release, tag: 'weekly' })).toThrow('tag')
   })
 
@@ -368,32 +392,48 @@ describe('updater manifest', () => {
     const weekly = { channel: 'weekly', repo, version, tag: 'weekly-2024-02-29' } as const
     const packages = Object.keys(updateTargets(version)).map(name => ({ name, signature: 's' }))
     const manifest = updaterManifest(packages, {
-      ...opts, version, base: `https://github.com/${repo}/releases/download/${weekly.tag}/`,
+      ...opts,
+      version,
+      base: `https://github.com/${repo}/releases/download/${weekly.tag}/`,
     })
     expect(packagesFor(manifest, weekly)).toHaveLength(packages.length)
     expect(() => packagesFor(manifest, { ...weekly, channel: 'stable' })).toThrow('tag')
     expect(() => packagesFor(manifest, { ...weekly, tag: 'weekly' })).toThrow('tag')
     const impossible = '0.3.1-weekly.20260229'
-    expect(() => packagesFor({ ...manifest, version: impossible }, {
-      ...weekly, tag: 'weekly-2026-02-29', version: impossible,
-    })).toThrow('tag')
+    expect(() =>
+      packagesFor(
+        { ...manifest, version: impossible },
+        {
+          ...weekly,
+          tag: 'weekly-2026-02-29',
+          version: impossible,
+        }
+      )
+    ).toThrow('tag')
     // Explicit tags are published as their own pre-release, even with a weekly suffix.
     const tagged = updaterManifest(packages, {
-      ...opts, version, base: `https://github.com/${repo}/releases/download/${version}/`,
+      ...opts,
+      version,
+      base: `https://github.com/${repo}/releases/download/${version}/`,
     })
-    expect(packagesFor(tagged, { channel: 'stable', repo, tag: version, version }))
-      .toHaveLength(packages.length)
+    expect(packagesFor(tagged, { channel: 'stable', repo, tag: version, version })).toHaveLength(
+      packages.length
+    )
   })
 
   test('invalid public material fails before accessing a package', async () => {
     for (const encoded of ['', '!', 'abcd', 'A'.repeat(8193)]) {
-      await expect(verifyPackage('unused', encoded, encoded, opts.version, files[0].name))
-        .rejects.toThrow('Invalid updater')
+      await expect(
+        verifyPackage('unused', encoded, encoded, opts.version, files[0].name)
+      ).rejects.toThrow('Invalid updater')
     }
   })
 
   test('the publish job verifies each signed package before uploading', () => {
-    const workflow = readFileSync(join(import.meta.dir, '..', '.github/workflows/release.yml'), 'utf8')
+    const workflow = readFileSync(
+      join(import.meta.dir, '..', '.github/workflows/release.yml'),
+      'utf8'
+    )
     const verify = workflow.indexOf('node scripts/verify_updates.mjs dist')
     expect(verify).toBeGreaterThan(workflow.indexOf('bun scripts/release.ts updater dist'))
     expect(verify).toBeLessThan(workflow.indexOf('- name: Stable release'))

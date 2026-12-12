@@ -1298,11 +1298,11 @@ function InformationSection() {
       </Info>
       <Info id="user_info_voice" title="Voice and video">
         <p>
-          Voice channels and calls use WebRTC to connect devices directly. By default
-          there is no relay and no external service, so media never passes through the server. If
-          the instance offers connection helpers (public STUN servers or its own relay), they help
-          peers on different networks find each other, and a relay may forward the encrypted media.
-          Turn them off under Voice and P2P to connect only directly.
+          Voice channels and calls use WebRTC to connect devices directly. By default there is no
+          relay and no external service, so media never passes through the server. If the instance
+          offers connection helpers (public STUN servers or its own relay), they help peers on
+          different networks find each other, and a relay may forward the encrypted media. Turn them
+          off under Voice and P2P to connect only directly.
         </p>
         <p>
           A direct connection shows your IP address to the other person. With relay only on, they

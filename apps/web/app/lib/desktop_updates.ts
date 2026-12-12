@@ -49,7 +49,10 @@ export const latestUpdate = (current: UpdateStatus, incoming: UpdateStatus) =>
 export const releaseNotes = ({ tag }: Infer<typeof offer>) =>
   `https://github.com/RobbyV2/RChat/releases/tag/${tag}`
 
-export function downloadProgress({ received, total }: Extract<UpdateStatus, { phase: 'downloading' }>) {
+export function downloadProgress({
+  received,
+  total,
+}: Extract<UpdateStatus, { phase: 'downloading' }>) {
   if (!total) return { percent: null, text: `${fmtSize(received)} downloaded` }
   const percent = Math.floor((received * 100) / total)
   return { percent, text: `${fmtSize(received)} of ${fmtSize(total)} (${percent}%)` }

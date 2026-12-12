@@ -16,18 +16,25 @@ pub(super) struct Entry {
 
 impl Entry {
     pub fn read(&self) -> Result<Option<Vec<u8>>, &'static str> {
-        let file = match OpenOptions::new().read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&self.path)
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&self.path)
         {
             Ok(file) => file,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err(OCCUPIED),
         };
-        if !file.metadata().is_ok_and(|m| m.is_file() && m.len() <= LIMIT) {
+        if !file
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() <= LIMIT)
+        {
             return Err(OCCUPIED);
         }
         let mut data = Vec::new();
-        file.take(LIMIT + 1).read_to_end(&mut data).map_err(|_| FAILED)?;
+        file.take(LIMIT + 1)
+            .read_to_end(&mut data)
+            .map_err(|_| FAILED)?;
         Ok(Some(data))
     }
 
@@ -40,7 +47,11 @@ impl Entry {
     }
 
     pub fn create(&self) -> Result<(), &'static str> {
-        let parent = self.path.parent().filter(|p| p.is_absolute()).ok_or(FAILED)?;
+        let parent = self
+            .path
+            .parent()
+            .filter(|p| p.is_absolute())
+            .ok_or(FAILED)?;
         fs::create_dir_all(parent).map_err(|_| FAILED)?;
         if !parent.symlink_metadata().is_ok_and(|m| m.is_dir()) {
             return Err(OCCUPIED);
@@ -67,7 +78,10 @@ mod tests {
     #[test]
     fn existing_files_edits_and_links_survive() {
         let dir = tempfile::tempdir().unwrap();
-        let entry = Entry { path: dir.path().join("user.desktop"), content: b"launcher".to_vec() };
+        let entry = Entry {
+            path: dir.path().join("user.desktop"),
+            content: b"launcher".to_vec(),
+        };
         entry.create().unwrap();
         assert!(entry.present().unwrap());
         entry.remove().unwrap();
@@ -78,7 +92,10 @@ mod tests {
         assert_eq!(fs::read(&entry.path).unwrap(), b"custom");
         let link = dir.path().join("link.desktop");
         std::os::unix::fs::symlink(&entry.path, &link).unwrap();
-        let linked = Entry { path: link, content: b"custom".to_vec() };
+        let linked = Entry {
+            path: link,
+            content: b"custom".to_vec(),
+        };
         assert!(linked.remove().is_err());
         assert!(linked.path.is_symlink());
     }

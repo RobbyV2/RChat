@@ -17,9 +17,9 @@ mod share_audio;
 #[cfg(desktop)]
 mod streaming;
 #[cfg(desktop)]
-mod voice_shortcuts;
-#[cfg(desktop)]
 mod updates;
+#[cfg(desktop)]
+mod voice_shortcuts;
 // A build without the app's own server: none runs, and the tray has no server block.
 #[cfg(all(desktop, not(feature = "server")))]
 mod server {
@@ -58,9 +58,9 @@ mod tray_smoke;
 
 use rchat_desktop_core::settings::{self, Settings};
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
 #[cfg(desktop)]
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use tauri::ipc::{InvokeBody, Request};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WebviewWindowBuilder};
@@ -219,8 +219,10 @@ impl Prompt {
     fn current(self, app: &AppHandle) -> bool {
         match self {
             Self::Tray => true,
-            Self::Page(id) => app.state::<Shell>().document.load(Ordering::SeqCst) == id
-                && main_window(app).is_some_and(|w| w.is_visible().unwrap_or(false)),
+            Self::Page(id) => {
+                app.state::<Shell>().document.load(Ordering::SeqCst) == id
+                    && main_window(app).is_some_and(|w| w.is_visible().unwrap_or(false))
+            }
         }
     }
 
@@ -228,15 +230,26 @@ impl Prompt {
     fn ask(self, app: &AppHandle, question: &str, accept: &str, cancel: &str) -> bool {
         use tauri_plugin_dialog::MessageDialogButtons;
         let shell = app.state::<Shell>();
-        let Ok(_prompt) = shell.prompt.try_lock() else { return false };
-        let dialog = app.dialog().message(question)
-            .buttons(MessageDialogButtons::OkCancelCustom(accept.into(), cancel.into()));
+        let Ok(_prompt) = shell.prompt.try_lock() else {
+            return false;
+        };
+        let dialog = app
+            .dialog()
+            .message(question)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                accept.into(),
+                cancel.into(),
+            ));
         match self {
             Self::Tray => dialog.blocking_show(),
             Self::Page(_) => {
-                let Some(window) = main_window(app) else { return false };
-                self.current(app) && window.is_focused().unwrap_or(false)
-                    && dialog.parent(&window).blocking_show() && self.current(app)
+                let Some(window) = main_window(app) else {
+                    return false;
+                };
+                self.current(app)
+                    && window.is_focused().unwrap_or(false)
+                    && dialog.parent(&window).blocking_show()
+                    && self.current(app)
             }
         }
     }
@@ -261,9 +274,15 @@ fn show_main(app: &AppHandle) {
         let _opening = tauri::async_runtime::spawn_blocking(move || {
             let shell = app.state::<Shell>();
             let _guard = lock(&shell.opening);
-            match main_window(&app).map(Ok).unwrap_or_else(|| create_main(&app)) {
+            match main_window(&app)
+                .map(Ok)
+                .unwrap_or_else(|| create_main(&app))
+            {
                 Ok(window) => present(&window),
-                Err(_) => app.dialog().message("Couldn’t open the app window.").show(|_| {}),
+                Err(_) => app
+                    .dialog()
+                    .message("Couldn’t open the app window.")
+                    .show(|_| {}),
             }
         });
     }
@@ -607,7 +626,9 @@ mod desktop {
             launch::after_update(&loaded, tray)
         } else {
             let requested = Launch::from_args(args().filter_map(|a| a.into_string().ok()));
-            let launch = if requested == Launch::LegacyHidden && integration::autostart(app.clone()).unwrap_or(false) {
+            let launch = if requested == Launch::LegacyHidden
+                && integration::autostart(app.clone()).unwrap_or(false)
+            {
                 Launch::Autostart
             } else {
                 requested
@@ -846,7 +867,9 @@ pub fn run() {
         // deep links, SSO responses, paths or login flags from the original invocation.
         let mut restart = tauri::utils::Env::default();
         restart.args_os.truncate(1);
-        restart.args_os.push(rchat_desktop_core::launch::AFTER_UPDATE.into());
+        restart
+            .args_os
+            .push(rchat_desktop_core::launch::AFTER_UPDATE.into());
         builder
             .manage(restart)
             .plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -1018,7 +1041,8 @@ pub fn run() {
             {
                 // Unlike a generic deep-link event, a file activation never sends a path
                 // or a file URL to the page. macOS also delivers Finder opens in RunEvent.
-                let args: Vec<_> = std::env::args_os().take(3)
+                let args: Vec<_> = std::env::args_os()
+                    .take(3)
                     .map(|arg| arg.into_string().unwrap_or_default())
                     .collect();
                 activation::arguments(&handle, &args, false);

@@ -68,14 +68,21 @@ describe('ownership of desktop integrations', () => {
   test('native menu and AppImage permissions are scoped to their windows and platforms', () => {
     const capability = (name: string) => JSON.parse(read(`capabilities/${name}.json`))
     expect(capability('appimage')).toMatchObject({
-      windows: ['main'], platforms: ['linux'], permissions: ['allow-appimage-menu'],
+      windows: ['main'],
+      platforms: ['linux'],
+      permissions: ['allow-appimage-menu'],
     })
     expect(capability('titlebar')).toMatchObject({
-      windows: ['main'], platforms: ['linux', 'windows'], permissions: ['allow-app-menu'],
+      windows: ['main'],
+      platforms: ['linux', 'windows'],
+      permissions: ['allow-app-menu'],
     })
     for (const grant of [
-      'allow-installation', 'allow-locate-installation', 'allow-take-menu-section',
-      'allow-tray-preferences', 'allow-set-mute-notifications',
+      'allow-installation',
+      'allow-locate-installation',
+      'allow-take-menu-section',
+      'allow-tray-preferences',
+      'allow-set-mute-notifications',
     ]) {
       expect(capability('desktop').permissions).toContain(grant)
       expect(capability('mobile').permissions).not.toContain(grant)
@@ -103,9 +110,7 @@ describe('ownership of desktop integrations', () => {
 describe('packaged desktop metadata', () => {
   test('all installer inspections run on the built files before collection', () => {
     const workflow = read('../../../.github/workflows/desktop.yml')
-    for (const path of [
-      'macos-package.py', 'windows-package.ps1', 'linux-package.sh',
-    ]) {
+    for (const path of ['macos-package.py', 'windows-package.ps1', 'linux-package.sh']) {
       const at = workflow.indexOf('apps/desktop/scripts/' + path)
       expect(at).toBeGreaterThan(workflow.indexOf('- name: Build\n'))
       expect(at).toBeLessThan(workflow.indexOf('- name: Collect\n'))

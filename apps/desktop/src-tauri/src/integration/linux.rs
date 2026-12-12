@@ -29,7 +29,10 @@ pub(crate) fn appimage(app: &AppHandle) -> Option<PathBuf> {
     let env = app.env();
     let path = PathBuf::from(env.appimage?);
     let mounted = PathBuf::from(env.appdir?);
-    if !path.is_absolute() || !mounted.is_absolute() || !std::env::current_exe().ok()?.starts_with(&mounted) {
+    if !path.is_absolute()
+        || !mounted.is_absolute()
+        || !std::env::current_exe().ok()?.starts_with(&mounted)
+    {
         return None;
     }
     let meta = path.symlink_metadata().ok()?;
@@ -37,14 +40,20 @@ pub(crate) fn appimage(app: &AppHandle) -> Option<PathBuf> {
         return None;
     }
     let mut header = [0; 11];
-    std::fs::File::open(&path).ok()?.read_exact(&mut header).ok()?;
+    std::fs::File::open(&path)
+        .ok()?
+        .read_exact(&mut header)
+        .ok()?;
     (&header[..4] == b"\x7fELF" && &header[8..] == b"AI\x02").then_some(path)
 }
 
 // The desktop-entry reader unescapes the value before it splits Exec arguments. Quote for
 // both passes, including a literal percent that would otherwise introduce a field code.
 fn exec_path(path: &Path) -> Result<String, &'static str> {
-    let raw = path.to_str().filter(|p| path.is_absolute() && !p.chars().any(char::is_control)).ok_or(CHOOSE)?;
+    let raw = path
+        .to_str()
+        .filter(|p| path.is_absolute() && !p.chars().any(char::is_control))
+        .ok_or(CHOOSE)?;
     let mut quoted = String::from("\"");
     for c in raw.chars() {
         match c {
@@ -65,7 +74,11 @@ pub(super) fn login(app: &AppHandle) -> Result<Login, &'static str> {
         std::env::current_exe().map_err(|_| CHOOSE)?
     };
     let exec = exec_path(&path)?;
-    let target = app.path().config_dir().map_err(|_| CHOOSE)?.join("autostart/rchat.desktop");
+    let target = app
+        .path()
+        .config_dir()
+        .map_err(|_| CHOOSE)?
+        .join("autostart/rchat.desktop");
     let entry = Entry {
         path: target,
         content: format!(
@@ -93,18 +106,22 @@ fn receipt(assets: &[Entry]) -> String {
 
 fn files(home: &Path, image: &Path) -> Result<Vec<Entry>, &'static str> {
     let exec = exec_path(image)?;
-    let mut entries = ICONS.iter().map(|(size, data)| Entry {
-        path: home.join(format!("icons/hicolor/{size}x{size}/apps/{ID}.png")),
-        content: data.to_vec(),
-    }).collect::<Vec<_>>();
+    let mut entries = ICONS
+        .iter()
+        .map(|(size, data)| Entry {
+            path: home.join(format!("icons/hicolor/{size}x{size}/apps/{ID}.png")),
+            content: data.to_vec(),
+        })
+        .collect::<Vec<_>>();
     entries.push(Entry {
         path: home.join(format!("mime/packages/{ID}.xml")),
         content: MIME.to_vec(),
     });
     // Install the launcher last so it can never reference a missing icon or MIME type.
-    let launcher = LAUNCHER
-        .replace("TryExec=rchat\n", "")
-        .replace("Exec=rchat %u", &format!("Exec={exec} %u\nX-RChat-AppImage=true"));
+    let launcher = LAUNCHER.replace("TryExec=rchat\n", "").replace(
+        "Exec=rchat %u",
+        &format!("Exec={exec} %u\nX-RChat-AppImage=true"),
+    );
     entries.push(Entry {
         path: home.join(format!("applications/{ID}.desktop")),
         content: (launcher + &receipt(&entries)).into_bytes(),
@@ -116,7 +133,10 @@ fn installed(entries: &[Entry]) -> Result<Option<Vec<Entry>>, &'static str> {
     let mut found = Vec::new();
     for entry in entries {
         if let Some(content) = entry.read()? {
-            found.push(Entry { path: entry.path.clone(), content });
+            found.push(Entry {
+                path: entry.path.clone(),
+                content,
+            });
         }
     }
     if found.is_empty() {
@@ -127,7 +147,10 @@ fn installed(entries: &[Entry]) -> Result<Option<Vec<Entry>>, &'static str> {
     }
     let (current, assets) = entries.split_last().ok_or(OCCUPIED)?;
     let (actual, existing) = found.split_last().ok_or(OCCUPIED)?;
-    let body = current.content.strip_suffix(receipt(assets).as_bytes()).ok_or(OCCUPIED)?;
+    let body = current
+        .content
+        .strip_suffix(receipt(assets).as_bytes())
+        .ok_or(OCCUPIED)?;
     if actual.content.strip_suffix(receipt(existing).as_bytes()) != Some(body) {
         return Err(OCCUPIED);
     }
@@ -163,17 +186,25 @@ fn refresh(home: &Path) {
     for (tool, args, dir) in [
         ("/usr/bin/update-desktop-database", &[][..], "applications"),
         ("/usr/bin/update-mime-database", &[][..], "mime"),
-        ("/usr/bin/gtk-update-icon-cache", &["-f", "-t"][..], "icons/hicolor"),
+        (
+            "/usr/bin/gtk-update-icon-cache",
+            &["-f", "-t"][..],
+            "icons/hicolor",
+        ),
     ] {
-        let _ = Command::new(tool).args(args).arg(home.join(dir))
-            .env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD")
+        let _ = Command::new(tool)
+            .args(args)
+            .arg(home.join(dir))
+            .env_remove("LD_LIBRARY_PATH")
+            .env_remove("LD_PRELOAD")
             .status();
     }
 }
 
 fn packaged(app: &AppHandle) -> bool {
     let mount = app.env().appdir.map(PathBuf::from);
-    let search = std::env::var_os("XDG_DATA_DIRS").filter(|v| !v.is_empty())
+    let search = std::env::var_os("XDG_DATA_DIRS")
+        .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     std::env::split_paths(&search).any(|dir| {
         dir.is_absolute()
@@ -182,7 +213,10 @@ fn packaged(app: &AppHandle) -> bool {
     })
 }
 
-pub(super) fn integration(app: &AppHandle, change: Option<bool>) -> Result<Option<bool>, &'static str> {
+pub(super) fn integration(
+    app: &AppHandle,
+    change: Option<bool>,
+) -> Result<Option<bool>, &'static str> {
     if bundle_type() != Some(BundleType::AppImage) {
         return Ok(None);
     }

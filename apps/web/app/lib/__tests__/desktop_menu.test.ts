@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test'
-import { shellOf, watchMenuSections, watchTray, type Invoke, type TrayPreferences } from '../platform/desktop'
+import {
+  shellOf,
+  watchMenuSections,
+  watchTray,
+  type Invoke,
+  type TrayPreferences,
+} from '../platform/desktop'
 
 test('the title bar sends only a nonnegative popup anchor', async () => {
   const calls: unknown[] = []
@@ -16,16 +22,22 @@ test('cold startup and menu signals drain native choices, never event instructio
   const choices = ['desktop', 'https://example.com', 'sync', 'information']
   let signal: (data?: unknown) => void = () => {}
   let closed = false
-  const stop = watchMenuSections(section => {
-    shown.push(section)
-  }, async (event, receive) => {
-    expect(event).toBe('menu-section')
-    signal = receive
-    return () => { closed = true }
-  }, async <T>(command: string) => {
-    expect(command).toBe('take_menu_section')
-    return choices.shift() as T
-  })
+  const stop = watchMenuSections(
+    section => {
+      shown.push(section)
+    },
+    async (event, receive) => {
+      expect(event).toBe('menu-section')
+      signal = receive
+      return () => {
+        closed = true
+      }
+    },
+    async <T>(command: string) => {
+      expect(command).toBe('take_menu_section')
+      return choices.shift() as T
+    }
+  )
   await Promise.resolve()
   await Promise.resolve()
   signal({ section: 'privacy' })
@@ -54,7 +66,7 @@ test('a burst of tray changes supersedes a slow read and starts just one more', 
       signal = receive
       return () => {}
     },
-    () => ++reads === 1 ? slow.promise : Promise.resolve({ available: true, muted: true })
+    () => (++reads === 1 ? slow.promise : Promise.resolve({ available: true, muted: true }))
   )
   await Promise.resolve()
   for (let i = 0; i < 100; i++) signal({ available: false, muted: false })
@@ -81,7 +93,9 @@ test('closing before registration completes cancels the initial read and release
   )
   stop()
   stop()
-  pending.resolve(() => { released++ })
+  pending.resolve(() => {
+    released++
+  })
   await pending.promise
   expect(reads).toBe(0)
   expect(released).toBe(1)

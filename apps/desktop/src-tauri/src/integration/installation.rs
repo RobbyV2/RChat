@@ -30,13 +30,18 @@ fn image(app: &AppHandle) -> Option<PathBuf> {
 }
 
 pub(super) fn bundle_for(exe: &Path) -> Option<&Path> {
-    if !exe.is_absolute() || !exe.ends_with("Contents/MacOS/rchat")
+    if !exe.is_absolute()
+        || !exe.ends_with("Contents/MacOS/rchat")
         || exe.starts_with("/Volumes")
-        || exe.components().any(|part| part.as_os_str() == "AppTranslocation")
+        || exe
+            .components()
+            .any(|part| part.as_os_str() == "AppTranslocation")
     {
         return None;
     }
-    exe.ancestors().nth(3).filter(|bundle| bundle.extension().is_some_and(|ext| ext == "app"))
+    exe.ancestors()
+        .nth(3)
+        .filter(|bundle| bundle.extension().is_some_and(|ext| ext == "app"))
 }
 
 fn mac_bundle() -> Option<PathBuf> {
@@ -73,13 +78,17 @@ pub async fn locate_installation(app: AppHandle) -> Result<(), &'static str> {
         }
         let opener = app.opener();
         match installation(app.clone()) {
-            Installation::Nsis | Installation::Msi =>
-                opener.open_url("ms-settings:appsfeatures", None::<&str>),
+            Installation::Nsis | Installation::Msi => {
+                opener.open_url("ms-settings:appsfeatures", None::<&str>)
+            }
             Installation::Mac => opener.reveal_item_in_dir(mac_bundle().ok_or(CHOOSE)?),
             Installation::AppImage => opener.reveal_item_in_dir(image(&app).ok_or(CHOOSE)?),
             _ => return Err(CHOOSE),
-        }.map_err(|_| CHOOSE)
-    }).await.map_err(|_| CHOOSE)?
+        }
+        .map_err(|_| CHOOSE)
+    })
+    .await
+    .map_err(|_| CHOOSE)?
 }
 
 #[cfg(all(test, unix))]

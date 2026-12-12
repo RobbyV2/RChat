@@ -123,7 +123,13 @@ mod tests {
         assert_eq!(after_update(&loaded, false), SHOWN);
         loaded.resume_server = true;
         loaded.resume_window = true;
-        assert_eq!(after_update(&loaded, true), Plan { server: true, ..SHOWN });
+        assert_eq!(
+            after_update(&loaded, true),
+            Plan {
+                server: true,
+                ..SHOWN
+            }
+        );
         loaded.server.set_up = false;
         assert!(!after_update(&loaded, true).server);
     }

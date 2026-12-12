@@ -30,8 +30,12 @@ pub(super) fn login(_: &AppHandle) -> Result<Login, &'static str> {
     // A Scoop upgrade replaces the version directory. Use the stable junction only
     // after verifying that it resolves to this executable.
     let path = if super::installation::scoop(&path) {
-        let current = path.parent().and_then(|p| p.parent()).ok_or(CHOOSE)?
-            .join("current").join("rchat.exe");
+        let current = path
+            .parent()
+            .and_then(|p| p.parent())
+            .ok_or(CHOOSE)?
+            .join("current")
+            .join("rchat.exe");
         if current.canonicalize().map_err(|_| CHOOSE)? != path.canonicalize().map_err(|_| CHOOSE)? {
             return Err("Open this app through the current Scoop installation.");
         }
@@ -41,8 +45,11 @@ pub(super) fn login(_: &AppHandle) -> Result<Login, &'static str> {
     };
     let exe = path.to_str().ok_or(CHOOSE)?;
     let found = value(CURRENT_USER)?;
-    if found.is_some() && CURRENT_USER.open(APPROVAL).and_then(|key| key.get_value(NAME))
-        .is_ok_and(|bytes| matches!(bytes.first(), Some(3 | 7)))
+    if found.is_some()
+        && CURRENT_USER
+            .open(APPROVAL)
+            .and_then(|key| key.get_value(NAME))
+            .is_ok_and(|bytes| matches!(bytes.first(), Some(3 | 7)))
     {
         return Err("Start on login is disabled in Windows Startup apps.");
     }
@@ -57,10 +64,16 @@ fn login_command(exe: &str, found: Option<String>) -> Result<Login, &'static str
     if command.encode_utf16().count() > 260 {
         return Err("The installation path is too long for Windows Startup apps.");
     }
-    if found.as_ref().is_some_and(|old| old != &command && *old != format!("{exe} --hidden")) {
+    if found
+        .as_ref()
+        .is_some_and(|old| old != &command && *old != format!("{exe} --hidden"))
+    {
         return Err(OTHER);
     }
-    Ok(Login { registered: found.is_some(), command: found.unwrap_or(command) })
+    Ok(Login {
+        registered: found.is_some(),
+        command: found.unwrap_or(command),
+    })
 }
 
 impl Login {
@@ -70,10 +83,17 @@ impl Login {
             return Err(OTHER);
         }
         if on {
-            CURRENT_USER.create(RUN).and_then(|key| key.set_string(NAME, &self.command)).map_err(|_| FAILED)?;
+            CURRENT_USER
+                .create(RUN)
+                .and_then(|key| key.set_string(NAME, &self.command))
+                .map_err(|_| FAILED)?;
         } else if current.is_some() {
-            CURRENT_USER.options().write().open(RUN)
-                .and_then(|key| key.remove_value(NAME)).map_err(|_| FAILED)?;
+            CURRENT_USER
+                .options()
+                .write()
+                .open(RUN)
+                .and_then(|key| key.remove_value(NAME))
+                .map_err(|_| FAILED)?;
         }
         Ok(())
     }

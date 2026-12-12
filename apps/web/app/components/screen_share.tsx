@@ -248,7 +248,11 @@ function ShareMenu({
             </Row>
           ) : (
             state.audioNote && (
-              <Row gap="xs" data-share-audio-note title={inShell() ? AUDIO_LEFT_OUT_APP : AUDIO_LEFT_OUT_WHY}>
+              <Row
+                gap="xs"
+                data-share-audio-note
+                title={inShell() ? AUDIO_LEFT_OUT_APP : AUDIO_LEFT_OUT_WHY}
+              >
                 <VolumeOff size={14} aria-hidden className="shrink-0 text-on-surface-variant" />
                 <span className="text-xs text-on-surface-variant">{AUDIO_LEFT_OUT}</span>
               </Row>

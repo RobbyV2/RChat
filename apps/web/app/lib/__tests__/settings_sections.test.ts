@@ -152,7 +152,11 @@ describe('settingsRows', () => {
     expect(ids('general', { signedIn: true, desktop: false })).not.toContain('user_desktop')
     expect(ids('desktop', { signedIn: true, desktop: false })).toEqual([])
     expect(ids('desktop', { signedIn: false, desktop: true })).toEqual([
-      'user_desktop', 'user_login', 'user_capture', 'user_updates', 'user_uninstall',
+      'user_desktop',
+      'user_login',
+      'user_capture',
+      'user_updates',
+      'user_uninstall',
     ])
     for (const row of settingsRows('general', everywhere)) {
       expect('account' in row).toBe(false)

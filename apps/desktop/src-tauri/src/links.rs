@@ -136,11 +136,17 @@ mod tests {
         let dev = url("http://127.0.0.1:1430");
         assert!(is_app_url(&url("tauri://localhost/s/main/1/"), None));
         let http = cfg!(any(windows, target_os = "android"));
-        assert_eq!(is_app_url(&url("http://tauri.localhost/login/"), None), http);
+        assert_eq!(
+            is_app_url(&url("http://tauri.localhost/login/"), None),
+            http
+        );
         assert_eq!(is_app_url(&url("https://tauri.localhost/"), None), http);
         for foreign in [
-            "tauri://user@localhost/", "tauri://localhost:81/", "https://tauri.localhost:1443/",
-            "http://user@127.0.0.1:1430/", "http://tauri.localhost.example.org/",
+            "tauri://user@localhost/",
+            "tauri://localhost:81/",
+            "https://tauri.localhost:1443/",
+            "http://user@127.0.0.1:1430/",
+            "http://tauri.localhost.example.org/",
         ] {
             assert!(!is_app_url(&url(foreign), Some(&dev)));
         }

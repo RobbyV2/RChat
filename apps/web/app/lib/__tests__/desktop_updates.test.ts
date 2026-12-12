@@ -26,7 +26,9 @@ describe('desktop update actions', () => {
     expect(updateChoice({ ...found, error: 'Interrupted' }).label).toBe('Retry download')
     expect(updateChoice({ ...ready, error: 'Failed' }).action).toBe('install')
     expect(updateChoice({ ...base, phase: 'idle', error: 'Failed' }).action).toBe('check')
-    expect(updateChoice({ ...base, phase: 'unavailable', reason: 'Managed' }).action).toBeUndefined()
+    expect(
+      updateChoice({ ...base, phase: 'unavailable', reason: 'Managed' }).action
+    ).toBeUndefined()
     expect(latestUpdate(ready, found)).toBe(ready)
   })
 
@@ -59,10 +61,14 @@ describe('desktop update actions', () => {
     const hydrated = Promise.withResolvers<UpdateStatus>()
     const stop = watchUpdates(
       s => seen.push(s),
-      () => { throw new Error('unexpected error') },
+      () => {
+        throw new Error('unexpected error')
+      },
       async (_, receive) => {
         push = receive
-        return () => { removed = true }
+        return () => {
+          removed = true
+        }
       },
       () => hydrated.promise
     )
@@ -84,14 +90,19 @@ describe('the shared desktop update view', () => {
   test('one listener serves the title bar, dialog and settings', () => {
     let opened = 0
     let stopped = 0
-    const feed = createUpdateFeed({
-      update: async () => ready,
-      updateStatus: async () => found,
-    }, receive => {
-      opened++
-      receive(found)
-      return () => { stopped++ }
-    })
+    const feed = createUpdateFeed(
+      {
+        update: async () => ready,
+        updateStatus: async () => found,
+      },
+      receive => {
+        opened++
+        receive(found)
+        return () => {
+          stopped++
+        }
+      }
+    )
     const a = feed.subscribe(() => {})
     const b = feed.subscribe(() => {})
     feed.show()
@@ -111,16 +122,19 @@ describe('the shared desktop update view', () => {
     const cancelled = { ...found, token: 5, revision: 7 }
     const calls: unknown[] = []
     let send: (state: UpdateStatus) => void = () => {}
-    const feed = createUpdateFeed({
-      updateStatus: async () => found,
-      update: async (token, action) => {
-        calls.push([token, action])
-        return action === 'download' ? bytes.promise : cancelled
+    const feed = createUpdateFeed(
+      {
+        updateStatus: async () => found,
+        update: async (token, action) => {
+          calls.push([token, action])
+          return action === 'download' ? bytes.promise : cancelled
+        },
       },
-    }, receive => {
-      send = receive
-      return () => {}
-    })
+      receive => {
+        send = receive
+        return () => {}
+      }
+    )
     const stop = feed.subscribe(() => {})
     send(found)
     const pending = feed.run(3, 'download')
@@ -129,7 +143,10 @@ describe('the shared desktop update view', () => {
     await feed.run(4, 'cancel')
     bytes.reject(new Error('cancelled'))
     await pending
-    expect(calls).toEqual([[3, 'download'], [4, 'cancel']])
+    expect(calls).toEqual([
+      [3, 'download'],
+      [4, 'cancel'],
+    ])
     expect(feed.read()).toMatchObject({ state: cancelled, pending: null, problem: null })
     stop()
   })
@@ -147,18 +164,23 @@ test('retry after a listener failure restores progress and cancellation', () => 
   let opened = 0
   let closed = 0
   let push: (next: UpdateStatus) => void = () => {}
-  const feed = createUpdateFeed({
-    updateStatus: async () => found,
-    update: async () => ready,
-  }, (receive, failed) => {
-    opened++
-    if (opened === 1) failed('Could not listen')
-    else {
-      push = receive
-      receive(found)
+  const feed = createUpdateFeed(
+    {
+      updateStatus: async () => found,
+      update: async () => ready,
+    },
+    (receive, failed) => {
+      opened++
+      if (opened === 1) failed('Could not listen')
+      else {
+        push = receive
+        receive(found)
+      }
+      return () => {
+        closed++
+      }
     }
-    return () => { closed++ }
-  })
+  )
   const stop = feed.subscribe(() => {})
   expect(feed.read()).toMatchObject({ state: null, problem: 'Could not listen' })
   feed.retry()

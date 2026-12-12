@@ -61,7 +61,12 @@ function AppMenu({ linux }: { linux: boolean }) {
     })
   }
   return (
-    <Inset row pad="none" gap="none" place={linux ? 'absolute inset-y-0 left-0' : 'h-full shrink-0'}>
+    <Inset
+      row
+      pad="none"
+      gap="none"
+      place={linux ? 'absolute inset-y-0 left-0' : 'h-full shrink-0'}
+    >
       <WindowButton
         kind="bar"
         label="App menu"
@@ -153,11 +158,14 @@ export default function TitleBar() {
         data-tauri-drag-region
         className="fixed inset-x-0 top-0 z-chrome flex h-titlebar items-center bg-surface-container-lowest text-xs text-on-surface-variant select-none"
       >
-        {win && (mac ? (
-          <Inset row pad="none" place="absolute inset-y-0 right-0">
-            <UpdateButton />
-          </Inset>
-        ) : <AppMenu linux={os === 'linux'} />)}
+        {win &&
+          (mac ? (
+            <Inset row pad="none" place="absolute inset-y-0 right-0">
+              <UpdateButton />
+            </Inset>
+          ) : (
+            <AppMenu linux={os === 'linux'} />
+          ))}
         {os === 'windows' ? (
           <Inset data-tauri-drag-region row pad="md" inset="sides" gap="sm" place="min-w-0 flex-1">
             <img src="/rchat_r.png" alt="" className="pointer-events-none size-4" />

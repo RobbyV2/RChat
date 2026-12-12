@@ -121,7 +121,11 @@ describe('the Peer-to-peer card on Home', () => {
       return [state, status, note]
     }
     expect(shown({ status: 'unreachable' })).toEqual(['unreachable', UNREACHABLE, UNREACHABLE_TEXT])
-    expect(shown({ status: 'unsupported' })).toEqual(['unsupported', UNSUPPORTED, webRtcHelp(false)])
+    expect(shown({ status: 'unsupported' })).toEqual([
+      'unsupported',
+      UNSUPPORTED,
+      webRtcHelp(false),
+    ])
     expect(webRtcHelp(false)).not.toMatch(/Firefox|Chrome|Safari|Edge|about:config/i)
     expect(homeCard(input({ status: 'unsupported' }), true).note).toBe(webRtcHelp(true))
     expect(webRtcHelp(true)).toContain('Restart the app')

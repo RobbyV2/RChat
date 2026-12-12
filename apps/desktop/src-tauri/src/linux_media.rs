@@ -6,8 +6,7 @@ use std::{cell::Cell, rc::Rc};
 use url::Url;
 use webkit2gtk::{
     LoadEvent, PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
-    glib::translate::ToGlibPtr,
-    UserMediaPermissionRequestExt, WebView, WebViewExt,
+    UserMediaPermissionRequestExt, WebView, WebViewExt, glib::translate::ToGlibPtr,
 };
 
 fn trusted(uri: &str, dev: Option<&Url>) -> bool {
@@ -63,15 +62,24 @@ pub fn configure(view: &WebView, dev: Option<Url>) {
         let Some(media) = request.downcast_ref::<UserMediaPermissionRequest>() else {
             return false;
         };
-        let Some(parent) = view.toplevel().and_then(|widget| widget.downcast::<gtk::Window>().ok()) else {
+        let Some(parent) = view
+            .toplevel()
+            .and_then(|widget| widget.downcast::<gtk::Window>().ok())
+        else {
             request.deny();
             return true;
         };
-        let Some(prompt) = question(is_display(media), media.is_for_audio_device(), media.is_for_video_device()) else {
+        let Some(prompt) = question(
+            is_display(media),
+            media.is_for_audio_device(),
+            media.is_for_video_device(),
+        ) else {
             request.deny();
             return true;
         };
-        if !parent.is_visible() || !parent.is_active() || !view.is_mapped()
+        if !parent.is_visible()
+            || !parent.is_active()
+            || !view.is_mapped()
             || !view.uri().is_some_and(|uri| trusted(&uri, dev.as_ref()))
             || asking.replace(true)
         {
@@ -98,8 +106,10 @@ pub fn configure(view: &WebView, dev: Option<Url>) {
             } else {
                 ResponseType::Cancel
             };
-            if answer == ResponseType::Accept && page == document.get()
-                && parent.is_visible() && parent.is_mapped()
+            if answer == ResponseType::Accept
+                && page == document.get()
+                && parent.is_visible()
+                && parent.is_mapped()
             {
                 request.allow();
             } else {
@@ -125,8 +135,12 @@ mod tests {
         assert!(trusted("http://127.0.0.1:1430/chat", Some(&dev)));
         assert!(!trusted("http://127.0.0.1:1430/chat", None));
         for uri in [
-            "http://tauri.localhost", "https://localhost", "tauri://localhost:88",
-            "http://127.0.0.1:1431", "tauri://alice@localhost", "tauri://localhost.example.org",
+            "http://tauri.localhost",
+            "https://localhost",
+            "tauri://localhost:88",
+            "http://127.0.0.1:1431",
+            "tauri://alice@localhost",
+            "tauri://localhost.example.org",
         ] {
             assert!(!trusted(uri, Some(&dev)));
         }
@@ -134,11 +148,23 @@ mod tests {
 
     #[test]
     fn permission_prompts_identify_the_requested_devices() {
-        assert!(question(false, true, true).unwrap().contains("microphone and camera"));
+        assert!(
+            question(false, true, true)
+                .unwrap()
+                .contains("microphone and camera")
+        );
         assert!(question(false, true, false).unwrap().contains("microphone"));
         assert!(question(false, false, true).unwrap().contains("camera"));
-        assert!(question(true, true, true).unwrap().contains("screen sharing with audio"));
-        assert!(question(true, false, true).unwrap().contains("screen sharing"));
+        assert!(
+            question(true, true, true)
+                .unwrap()
+                .contains("screen sharing with audio")
+        );
+        assert!(
+            question(true, false, true)
+                .unwrap()
+                .contains("screen sharing")
+        );
         assert_eq!(question(false, false, false), None);
     }
 }

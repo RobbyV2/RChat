@@ -45,14 +45,21 @@ impl Documents {
     }
 
     fn active(&mut self) -> Option<&mut Document> {
-        if self.current.as_ref().is_some_and(|doc| doc.since.elapsed() > Duration::from_secs(600)) {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|doc| doc.since.elapsed() > Duration::from_secs(600))
+        {
             self.current = None;
         }
         self.current.as_mut()
     }
 
     fn stage(&mut self, id: u64) -> Result<&mut Stage, &'static str> {
-        self.active().filter(|doc| doc.id == id).map(|doc| &mut doc.stage).ok_or(EXPIRED)
+        self.active()
+            .filter(|doc| doc.id == id)
+            .map(|doc| &mut doc.stage)
+            .ok_or(EXPIRED)
     }
 
     fn discard(&mut self, id: u64) {
@@ -64,7 +71,10 @@ impl Documents {
     // A queued activation can predate the first page load. A read grant cannot cross
     // a page change or a return to the tray.
     pub fn revoke_read(&mut self) {
-        if !matches!(self.current.as_ref().map(|doc| &doc.stage), Some(Stage::Waiting(_))) {
+        if !matches!(
+            self.current.as_ref().map(|doc| &doc.stage),
+            Some(Stage::Waiting(_))
+        ) {
             self.current = None;
         }
     }
@@ -72,7 +82,10 @@ impl Documents {
 
 fn local_export(path: &Path) -> bool {
     if !path.is_absolute()
-        || !path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("rchat"))
+        || !path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("rchat"))
         || path.components().any(|p| p == Component::ParentDir)
         || path.as_os_str().len() > 4096
     {
@@ -97,8 +110,12 @@ fn export_path(arg: &str) -> Option<PathBuf> {
         PathBuf::from(arg)
     } else {
         let url = Url::parse(arg).ok()?;
-        if url.scheme() != "file" || url.host_str().is_some() || url.query().is_some()
-            || url.fragment().is_some() || !url.username().is_empty() || url.password().is_some()
+        if url.scheme() != "file"
+            || url.host_str().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
         {
             return None;
         }
@@ -121,7 +138,9 @@ pub fn open(app: &AppHandle, arg: &str) {
 }
 
 pub fn arguments(app: &AppHandle, args: &[String], again: bool) {
-    let Some((_, tail)) = args.split_first() else { return };
+    let Some((_, tail)) = args.split_first() else {
+        return;
+    };
     if let [argument] = tail {
         open(app, argument);
     }
@@ -166,7 +185,9 @@ fn open_export(path: &Path) -> Result<(File, u64), &'static str> {
 
 #[tauri::command]
 pub fn config_pending(shell: State<'_, Shell>) -> Option<u64> {
-    lock(&shell.documents).active().and_then(|doc| matches!(doc.stage, Stage::Waiting(_)).then_some(doc.id))
+    lock(&shell.documents)
+        .active()
+        .and_then(|doc| matches!(doc.stage, Stage::Waiting(_)).then_some(doc.id))
 }
 
 #[tauri::command]
@@ -182,13 +203,22 @@ pub async fn config_preview(app: AppHandle, id: u64) -> Result<Option<u64>, &'st
         let path = {
             let mut docs = lock(&shell.documents);
             let stage = docs.stage(id)?;
-            let Stage::Waiting(path) = stage else { return Err(EXPIRED) };
+            let Stage::Waiting(path) = stage else {
+                return Err(EXPIRED);
+            };
             let path = path.clone();
             *stage = Stage::Busy;
             path
         };
-        let name = path.file_name().and_then(|name| name.to_str())
-            .filter(|name| name.len() <= 96 && name.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c)))
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| {
+                name.len() <= 96
+                    && name
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || " ._-".contains(c))
+            })
             .unwrap_or("this .rchat file");
         let question = format!("Read {name} to preview its settings? You’ll choose what to apply.");
         if !prompt.ask(&app, &question, "Preview", "Cancel") {
@@ -210,7 +240,9 @@ pub async fn config_preview(app: AppHandle, id: u64) -> Result<Option<u64>, &'st
                 Err(error)
             }
         }
-    }).await.map_err(|_| FAILED)?
+    })
+    .await
+    .map_err(|_| FAILED)?
 }
 
 #[tauri::command]
@@ -223,8 +255,9 @@ pub async fn config_chunk(app: AppHandle, id: u64) -> Result<Response, &'static 
             if !matches!(stage, Stage::Reading { .. }) {
                 return Err(EXPIRED);
             }
-            let Stage::Reading { file, left } = std::mem::replace(stage, Stage::Busy)
-                else { return Err(EXPIRED) };
+            let Stage::Reading { file, left } = std::mem::replace(stage, Stage::Busy) else {
+                return Err(EXPIRED);
+            };
             (file, left)
         };
         let mut chunk = vec![0; left.min(CHUNK) as usize];
@@ -242,7 +275,9 @@ pub async fn config_chunk(app: AppHandle, id: u64) -> Result<Response, &'static 
             *stage = Stage::Reading { file, left };
         }
         Ok(Response::new(chunk))
-    }).await.map_err(|_| FAILED)?
+    })
+    .await
+    .map_err(|_| FAILED)?
 }
 
 #[cfg(test)]
@@ -252,9 +287,14 @@ mod tests {
     #[test]
     fn an_external_url_cannot_be_an_export() {
         for arg in [
-            "./local.rchat", "rchat://example.com/file.rchat", "https://example.com/u.rchat",
-            "file://elsewhere/a.rchat", "file:///a.rchat?download", "file:///a.rchat#section",
-            "file:///a.json", "--hidden",
+            "./local.rchat",
+            "rchat://example.com/file.rchat",
+            "https://example.com/u.rchat",
+            "file://elsewhere/a.rchat",
+            "file:///a.rchat?download",
+            "file:///a.rchat#section",
+            "file:///a.json",
+            "--hidden",
         ] {
             assert_eq!(export_path(arg), None);
         }
@@ -263,7 +303,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn only_local_absolute_paths_and_file_urls() {
-        assert_eq!(export_path("file:///tmp/My%20settings.rchat"), Some("/tmp/My settings.rchat".into()));
+        assert_eq!(
+            export_path("file:///tmp/My%20settings.rchat"),
+            Some("/tmp/My settings.rchat".into())
+        );
         assert!(export_path("/tmp/Export.RCHAT").is_some());
         assert!(export_path("/tmp/../x.rchat").is_none());
     }
@@ -271,7 +314,11 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn reject_device_paths_shares_and_alternate_streams() {
-        for path in [r"\\server\share\config.rchat", r"\\?\C:\t.rchat", r"C:\a.txt:file.rchat"] {
+        for path in [
+            r"\\server\share\config.rchat",
+            r"\\?\C:\t.rchat",
+            r"C:\a.txt:file.rchat",
+        ] {
             assert!(export_path(path).is_none());
         }
         assert!(export_path(r"C:\User\backup.rchat").is_some());

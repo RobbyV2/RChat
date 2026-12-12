@@ -221,7 +221,8 @@ pub async fn server_save(app: AppHandle, settings: Form) -> Result<Status, Strin
         })?;
         announce(app);
         Ok(status(app))
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]

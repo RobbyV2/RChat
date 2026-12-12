@@ -12,15 +12,18 @@ export const watchConfigFile = (
 ) => {
   if (!desktopInfo() || !inShell()) return
   let newest = 0
-  return observeDesktop({
-    event: 'config-file',
-    read: () => call('config_pending'),
-    accept: id => {
-      if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= newest) return
-      newest = id
-      available(id)
+  return observeDesktop(
+    {
+      event: 'config-file',
+      read: () => call('config_pending'),
+      accept: id => {
+        if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= newest) return
+        newest = id
+        available(id)
+      },
     },
-  }, register)
+    register
+  )
 }
 
 export const dismissConfigFile = (id: number, call = invoke) =>

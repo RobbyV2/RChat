@@ -23,15 +23,26 @@ export function removalFor(source: Installation) {
   switch (source) {
     case 'msi':
     case 'nsis':
-      return { line: 'Quit the app, then choose Uninstall in Windows Settings.', action: 'Open installed apps' }
+      return {
+        line: 'Quit the app, then choose Uninstall in Windows Settings.',
+        action: 'Open installed apps',
+      }
     case 'scoop':
       return { line: 'Quit the app, then run scoop uninstall rchat in PowerShell.' }
     case 'mac':
-      return { line: 'Quit the app, then move it to the Trash in Finder.', action: 'Show in Finder' }
+      return {
+        line: 'Quit the app, then move it to the Trash in Finder.',
+        action: 'Show in Finder',
+      }
     case 'appimage':
-      return { line: 'Quit the app, then delete the AppImage from its folder.', action: 'Show AppImage' }
+      return {
+        line: 'Quit the app, then delete the AppImage from its folder.',
+        action: 'Show AppImage',
+      }
     case 'package':
-      return { line: 'Quit the app, then remove it with the package manager you used to install it.' }
+      return {
+        line: 'Quit the app, then remove it with the package manager you used to install it.',
+      }
     default:
       return { line: 'Quit the app, then remove it using the original installer.' }
   }

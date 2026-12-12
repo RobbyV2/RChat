@@ -164,13 +164,15 @@ export interface Shell {
 
 export const shellOf = (call: Invoke): Shell => ({
   settings: () => call('desktop_settings'),
-  setSettings: ({ minimize_to_tray, auto_update, channel }) => call('set_desktop_settings', {
-    settings: { minimize_to_tray, auto_update, channel },
-  }),
-  appMenu: ({ left, bottom }) => call('app_menu', {
-    x: Math.max(0, Math.round(left)),
-    y: Math.max(0, Math.round(bottom)),
-  }),
+  setSettings: ({ minimize_to_tray, auto_update, channel }) =>
+    call('set_desktop_settings', {
+      settings: { minimize_to_tray, auto_update, channel },
+    }),
+  appMenu: ({ left, bottom }) =>
+    call('app_menu', {
+      x: Math.max(0, Math.round(left)),
+      y: Math.max(0, Math.round(bottom)),
+    }),
   installation: () => call('installation'),
   locateInstallation: () => call('locate_installation'),
   muteNotifications: on => call('set_mute_notifications', { on }),
@@ -260,14 +262,22 @@ export function watchMenuSections(
   register = listen,
   call = invoke
 ) {
-  return observeDesktop({
-    event: 'menu-section',
-    read: () => call('take_menu_section'),
-    accept: section => {
-      if (section === 'desktop' || section === 'sync' || section === 'information' || section === 'updates')
-        open(section)
+  return observeDesktop(
+    {
+      event: 'menu-section',
+      read: () => call('take_menu_section'),
+      accept: section => {
+        if (
+          section === 'desktop' ||
+          section === 'sync' ||
+          section === 'information' ||
+          section === 'updates'
+        )
+          open(section)
+      },
     },
-  }, register)
+    register
+  )
 }
 
 // Both IPC results and events carry a monotonic revision, including progress reports.
@@ -278,18 +288,22 @@ export function watchUpdates(
   read = shell.updateStatus
 ) {
   let seen = -1
-  return observeDesktop({
-    event: 'update-state',
-    read,
-    accept: value => {
-      const next = updateStatus.parse(value)
-      if (!next.ok || next.value.revision <= seen) return
-      seen = next.value.revision
-      receive(next.value)
+  return observeDesktop(
+    {
+      event: 'update-state',
+      read,
+      accept: value => {
+        const next = updateStatus.parse(value)
+        if (!next.ok || next.value.revision <= seen) return
+        seen = next.value.revision
+        receive(next.value)
+      },
     },
-  }, register, e => {
-    if (seen < 0) failed(e)
-  })
+    register,
+    e => {
+      if (seen < 0) failed(e)
+    }
+  )
 }
 
 export function watchTray(
@@ -298,15 +312,19 @@ export function watchTray(
   register = listen,
   read = () => invoke('tray_preferences')
 ) {
-  return observeDesktop({
-    event: 'shell-settings',
-    read,
-    accept: value => {
-      const next = trayState.parse(value)
-      if (next.ok) receive(next.value)
-      else failed(new Error('Could not read tray settings'))
+  return observeDesktop(
+    {
+      event: 'shell-settings',
+      read,
+      accept: value => {
+        const next = trayState.parse(value)
+        if (next.ok) receive(next.value)
+        else failed(new Error('Could not read tray settings'))
+      },
     },
-  }, register, failed)
+    register,
+    failed
+  )
 }
 
 // Errors from the shell are plain strings.
