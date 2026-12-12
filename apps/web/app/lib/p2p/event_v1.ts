@@ -86,7 +86,9 @@ export const redacted = (w: Wire): Wire => ({ ev: w.ev, c: null, sig: w.sig })
 // The event an edit, redaction, reaction or pin is about. Decided by the type, so a field named
 // `target` that a newer version adds to another type is never read as one.
 export const targetOf = (w: { ev: Pick<Core, 'type'>; c: Content | null }): string | null =>
-  w.c && TARGETED.includes(w.ev.type) && typeof (w.c as { target?: unknown }).target === 'string'
+  w.c &&
+  (w.ev.type === 'line_react' || TARGETED.includes(w.ev.type)) &&
+  typeof (w.c as { target?: unknown }).target === 'string'
     ? (w.c as { target: string }).target
     : null
 
@@ -209,7 +211,8 @@ export const claimedId = (raw: unknown): string | null => {
 }
 
 // Rules that need the target event, checked when both are known. A DM has two members and no
-// roles: edits and redactions only by the target's sender, reactions and pins on messages only.
+// roles: edits and redactions only by the target's sender. A distinct kind for reactions on
+// shared lines lets peers that only read reactions on posts keep these as opaque events.
 export const authorizeTarget = (ev: Core, target: Wire | undefined): boolean => {
   if (!target) return true
   const t = target.ev
@@ -226,6 +229,8 @@ export const authorizeTarget = (ev: Core, target: Wire | undefined): boolean => 
       )
     case 'redact':
       return t.sender === ev.sender
+    case 'line_react':
+      return t.type === 'call' || t.type === 'store' || t.type === 'pin'
     case 'react':
     case 'pin':
       return t.type === 'msg'

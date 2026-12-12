@@ -813,7 +813,13 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
       }
     } else if (rec.type === 'react' && c?.on === true && rec.target && shownReaction(c)) {
       const t = await cx.db.get('events', rec.target)
-      if (t && t.room === room && t.sender === cx.me && t.chan) {
+      if (
+        t?.type === 'msg' &&
+        t.room === room &&
+        t.sender === cx.me &&
+        t.chan &&
+        t.chan === rec.chan
+      ) {
         ch = t.chan
         if (!blocked) ping = 'reaction'
         thread = await cx.rootOf(t)

@@ -171,12 +171,17 @@ const loaded = (place: P2pRoom | P2pDm, state: () => PeerState) => {
   )
 }
 
+// A picker can outlive a page load, a system channel move, or a tie in the display
+// timestamps being renumbered. Keep the signed target and its channel with the rendered row.
+const sources = new WeakMap<Message, { id: string; ch: string | null }>()
+export const shownSource = (m: Message) => sources.get(m)
+
 const model = (place: P2pRoom | P2pDm, state: () => PeerState) => {
   const who = place.kind === 'p2pRoom' ? roomNaming(place, state) : dmNaming(place, state)
   const messages = loaded(place, state)
   return built(
-    () => [messages(), who(), state().me] as const,
-    ([list, named, me]): Shown => {
+    () => [messages(), who(), state().me, state().chat?.ch ?? null] as const,
+    ([list, named, me, ch]): Shown => {
       const num = numbering(list)
       // Quoted messages outside the list take numbers below zero.
       const quoted = new Map<string, number>()
@@ -194,7 +199,9 @@ const model = (place: P2pRoom | P2pDm, state: () => PeerState) => {
         byNum.set(n, p.id)
         byId.set(p.id, p)
         const reply = p.reply ? (num.get(p.reply.id) ?? quoted.get(p.reply.id) ?? 0) : 0
-        return { p, m: asMessage(p, n, reply, named.user, me ?? '') }
+        const m = asMessage(p, n, reply, named.user, me ?? '')
+        sources.set(m, { id: p.id, ch })
+        return { p, m }
       })
       return {
         me,

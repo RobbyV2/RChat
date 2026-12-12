@@ -8,6 +8,7 @@ import { offPart, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
 import { isOff, offText } from '../../features/switches'
 import type { RichEmbed } from '../../types'
+import { FULL_TITLE, reactionsFullFor } from '../../reactions'
 import {
   contentLack,
   canSend,
@@ -31,6 +32,7 @@ import {
   fitContent,
   fitForward,
   previewHidden,
+  shownReaction,
   LIMITS as EV,
   type Attachment,
   type Fwd,
@@ -44,6 +46,7 @@ import { DmError, mentionsIn } from '../dm'
 import { cleanName } from '../keys'
 import { shownRoomProfile } from '../../profile_reset'
 import type { ServerCtx } from './context'
+import { reactionTarget } from './views'
 import {
   ServerError,
   SlowModeError,
@@ -426,12 +429,33 @@ export async function react(
   target: string,
   key: string,
   on: boolean,
-  via?: string
+  via?: string,
+  expectedChannel?: string
 ) {
-  const r = await cx.message(room, target)
-  const c = { target, key, on, ch: r.chan, ...viaField(via) }
-  if (r.chan) requireHeld(cx, room, r.chan, 'react', c)
-  return cx.content(room, 'react', c)
+  return cx.locked(room, async () => {
+    const resolved = await reactionTarget(cx, room, target, expectedChannel)
+    if (!resolved || (resolved.row.system && via)) throw new ServerError('Message not found')
+    const { ch, row } = resolved
+    if ((cx.sumOf(room).members[cx.me]?.timeoutUntil ?? -Infinity) > cx.clock.now())
+      throw new ServerError(TIMED_OUT_TEXT)
+    const c = { target, key, on, ch, ...viaField(via) }
+    requireHeld(cx, room, ch, 'react', c)
+    if (row.system && !shownReaction(c)) throw new ServerError('Choose an emoji')
+    if (on) {
+      const off = offPart('react', c, switchesIn(cx, room, ch))
+      if (off) throw new ServerError(`${offText(off.key, off.at)}.`)
+      if (reactionsFullFor(row.reactions, key)) throw new ServerError(FULL_TITLE)
+    }
+    // Reversing a choice in the same clock tick must win over the previous signature.
+    const marks = await cx.db.getAllFromIndex('events', 'room_target', [room, target])
+    let afterMs: number | undefined
+    for (const m of marks) {
+      if (m.type !== 'react' || m.sender !== cx.me || m.chan !== ch) continue
+      const wire = serverWire(m)
+      if (wire.c?.key === key) afterMs = Math.max(afterMs ?? 0, wire.ev.ts)
+    }
+    return cx.emitNow(room, 'react', () => c, { L: 'c', afterMs })
+  })
 }
 
 // Sets the publication of a visible top-level message at the current signed room position.

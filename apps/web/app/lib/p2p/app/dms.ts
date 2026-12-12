@@ -24,6 +24,7 @@ import {
   loadMessages,
   loadStore,
   loadPins,
+  sharedReactionTarget,
   threadPingTotal,
   type Arrival,
   type DmRoom,
@@ -1022,12 +1023,12 @@ export function createDmsPart(
     react(id: string, emoji: string, on?: boolean, checked = false) {
       const key = openKey()
       const m = findMessage(id)
-      if (!key || !m) return Promise.resolve(null)
+      if (!key || !m || !sharedReactionTarget(m)) return Promise.resolve(null)
       const mine = m.reactions.find(r => r.key === emoji)?.me === true
       return onTarget(
         key,
         (d, r) => d.react(r, id, emoji, on ?? !mine),
-        (sv, r) => sv.react(r, id, emoji, on ?? !mine),
+        (sv, r, ch) => sv.react(r, id, emoji, on ?? !mine, ch),
         checked
       )
     },

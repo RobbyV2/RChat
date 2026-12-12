@@ -1287,7 +1287,9 @@ export class AclRoom {
         return {
           hidden: ok ? null : { why: 'cut', at: ix.k(i) },
           edit: null,
-          reactions: [],
+          reactions: ok
+            ? v.lineReactions(i).map(r => ({ id: r.id, a: r.a, key: String(r.c?.key) }))
+            : [],
           pin: null,
           everyone: false,
           ...(e.t === 'store' ? { store: this.r.state().facts.storeWrites.has(id) } : {}),
@@ -1363,17 +1365,21 @@ export class AclRoom {
         !fe.isVoidI(g) &&
         rem.every(r => !fe.inS(r) || !fe.isEffI(r) || ix.before(r, g))
     )
+    const aclInHistory = (i: number) =>
+      ix.ev[i].a === X || joins.some(g => g === i || ix.has(i, g))
     return ids.map(id => {
       const m = v.byIdOf(id)
       if (!m) {
         const i = ix.at.get(id)
-        if (i === undefined) return false
-        return ix.ev[i].a === X || joins.some(g => g === i || ix.has(i, g))
+        return i !== undefined && aclInHistory(i)
       }
+      const t = typeof m.c?.target === 'string' ? m.c.target : null
+      // System lines use the room's history floor, even with Read history in this channel.
+      const line = m.t === 'react' && t !== null ? ix.at.get(t) : undefined
+      if (line !== undefined && !aclInHistory(line)) return false
       if (rulesOf(F.rules) >= RULES_HISTORY && reads(m.c?.ch)) return true
       if (!v.inHistory(m, X)) return false
-      const t = typeof m.c?.target === 'string' ? (m.c.target as string) : null
-      if (t === null || m.t === 'redact') return true
+      if (t === null || m.t === 'redact' || line !== undefined) return true
       const tm = v.byIdOf(t)
       return !!tm && v.inHistory(tm, X)
     })

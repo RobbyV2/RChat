@@ -499,6 +499,68 @@ describe('P2P DMs', () => {
     expect((await view(b, a)).find(m => m.body === 'see')?.emb).toEqual([card])
   })
 
+  test('the signed call, pin and storage line have independent reactions and no alerts', async () => {
+    const { a, b, room } = await pair()
+    const alice = await a.dms.room(room)
+    const bob = await b.dms.room(room)
+    const post = await a.dms.send(alice, { body: 'See you then' })
+    const pin = await a.dms.pin(alice, post, true)
+    const call = await a.dms.logCall(alice, {
+      id: b64u(new Uint8Array(16)),
+      video: false,
+      outcome: 'ended',
+      dur: 10,
+    })
+    const storage = await a.dms.setStore(room, true)
+    const lines = [pin, call, storage]
+    await eventually(async () => {
+      const rows = await timeline(b, a)
+      return lines.every(id => rows.some(m => m.id === id))
+    }, 'shared lines arrive')
+    const arrivals: string[] = []
+    a.dms.onArrive(x => arrivals.push(x.rec.type))
+    for (const id of lines) {
+      const mark = await b.dms.react(bob, id, '✅', true)
+      expect(await b.store.event(mark)).toMatchObject({ type: 'line_react', target: id })
+    }
+    const seen = async (id: string) => (await timeline(a, b)).find(m => m.id === id)?.reactions
+    for (const id of lines) {
+      await eventually(async () => (await seen(id))?.length === 1, 'reaction at caller')
+      expect((await seen(id))?.[0]).toMatchObject({ key: '✅', me: false, by: [b.node.ik] })
+      await b.dms.react(bob, id, '✅', false)
+      await eventually(async () => (await seen(id))?.length === 0, 'reaction withdrawn')
+    }
+    expect(await seen(post)).toEqual([])
+    expect(arrivals).toEqual([])
+    expect((await a.store.room(room))?.pings).toBe(0)
+    const off = await a.dms.pin(alice, post, false)
+    const again = await a.dms.setStore(room, true, true)
+    for (const id of [off, again, 'call:only-here']) {
+      expect(await failure(a.dms.react(alice, id, '👍', true))).toBe('Message not found')
+    }
+    expect(await failure(a.dms.react(alice, call, 'hello', true))).toBe('Choose an emoji')
+  })
+
+  test('a peer upgrade indexes line reactions an older reader kept as opaque events', async () => {
+    const { a, b, room } = await pair()
+    const alice = await a.dms.room(room)
+    const call = await a.dms.logCall(alice, {
+      id: b64u(new Uint8Array(16)),
+      video: true,
+      outcome: 'missed',
+    })
+    const reaction = await a.dms.react(alice, call, '👋', true)
+    await eventually(async () => !!(await b.store.event(reaction)), 'reaction delivered')
+    const held = (await b.store.event(reaction))!
+    b.dms.stop()
+    await b.store.db.put('events', { ...held, target: undefined })
+    await b.store.db.delete('meta', 'dm_line_react_targets_v1')
+    expect((await timeline(b, a)).find(m => m.id === call)?.reactions).toEqual([])
+    await b.dms.start()
+    expect((await b.store.event(reaction))?.target).toBe(call)
+    expect((await timeline(b, a)).find(m => m.id === call)?.reactions[0]?.by).toEqual([a.node.ik])
+  })
+
   test('messages, replies, edits, reactions, pins and deletes both ways', async () => {
     const { a, b, room } = await pair()
     const m1 = await a.dms.send(await a.dms.room(room), { body: 'hi bob' })

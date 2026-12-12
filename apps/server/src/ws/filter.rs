@@ -171,47 +171,28 @@ pub(super) async fn on_event(
     }
     if deliver && let Some((server, cid)) = super::audience::of(ev).channel() {
         deliver = channel_gate(state, access, server, cid).await?;
-    }
-    if deliver
-        && let WsEvent::PollUpdated {
-            server: Some(server),
-            channel_id: Some(cid),
-            created_at,
-            ..
+        // Use the original line's time for every change. An old bus event without a time
+        // can reach only readers whose channel history has no lower bound.
+        let origin = match ev {
+            WsEvent::ReactionAdded { line, .. } | WsEvent::ReactionRemoved { line, .. } => {
+                Some(line.map(|line| line.created_at))
+            }
+            WsEvent::PollUpdated { created_at, .. }
+            | WsEvent::MessagePublished { created_at, .. }
+            | WsEvent::MessageUnpublished { created_at, .. } => Some(Some(*created_at)),
+            // A live message is newer than any floor. A replay after an outage may be older.
+            WsEvent::Message { message, .. }
+                if message.created_at < state.clock.unix() - REPLAY_AGE =>
+            {
+                Some(Some(message.created_at))
+            }
+            _ => None,
+        };
+        if deliver && let Some(at) = origin {
+            deliver = access.floor(state, server, cid).await.is_some_and(|floor| {
+                floor.is_none_or(|floor| at.is_some_and(|at| at >= floor))
+            });
         }
-        | WsEvent::MessagePublished {
-            server,
-            channel_id: cid,
-            created_at,
-            ..
-        }
-        | WsEvent::MessageUnpublished {
-            server,
-            channel_id: cid,
-            created_at,
-            ..
-        } = ev
-    {
-        deliver = access
-            .floor(state, server, *cid)
-            .await
-            .is_some_and(|floor| floor.is_none_or(|floor| *created_at >= floor));
-    }
-    // A live message is newer than any floor; an older one is a replay after a bus outage
-    // (`repost_event`), which must not reach members without read history of it.
-    if deliver
-        && let WsEvent::Message {
-            server: Some(server),
-            channel_id: Some(cid),
-            message,
-            ..
-        } = ev
-        && message.created_at < state.clock.unix() - REPLAY_AGE
-    {
-        deliver = access
-            .floor(state, server, *cid)
-            .await
-            .is_some_and(|floor| floor.is_none_or(|floor| message.created_at >= floor));
     }
     // Someone without read history of a channel reads a thread only when its root is from
     // their join on, as through the access gate.
@@ -507,6 +488,7 @@ pub(super) fn event_thread(ev: &WsEvent) -> Option<InThread> {
             dm_users: _,
             message_id: _,
             thread_root_id,
+            line: _,
             emoji: _,
             username: _,
             count: _,
@@ -518,6 +500,7 @@ pub(super) fn event_thread(ev: &WsEvent) -> Option<InThread> {
             dm_users: _,
             message_id: _,
             thread_root_id,
+            line: _,
             emoji: _,
             username: _,
             count: _,
@@ -667,6 +650,7 @@ pub(super) fn wants(
             dm_users,
             message_id: _,
             thread_root_id: _,
+            line: _,
             emoji: _,
             username: _,
             count: _,
@@ -678,6 +662,7 @@ pub(super) fn wants(
             dm_users,
             message_id: _,
             thread_root_id: _,
+            line: _,
             emoji: _,
             username: _,
             count: _,

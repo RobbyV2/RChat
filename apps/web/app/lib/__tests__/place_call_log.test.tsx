@@ -101,8 +101,9 @@ placeContract(callLog, (kind, world) => {
     )
   })
 
-  test('one row draws the call on either side', () => {
+  test('a shared call keeps its duration and its reaction controls on either side', () => {
     const { m } = open()
+    m.reactions = [{ emoji: '👍', count: 1, me: true, first_at: 1 }]
     const { ann } = world()
     const html = renderToStaticMarkup(
       <AccountProvider session={ann.account}>
@@ -121,8 +122,8 @@ placeContract(callLog, (kind, world) => {
               canForward={false}
               thread={null}
               canDelete={false}
-              canReact={false}
-              canUnreact={false}
+              canReact
+              canUnreact
               editing={false}
               on={NO_HANDLERS}
             />
@@ -135,5 +136,8 @@ placeContract(callLog, (kind, world) => {
     expect(html).toContain('Voice call')
     expect(html).toContain('aria-label="Incoming voice call"')
     expect(html).toContain('1m 00s')
+    expect(html).toContain('data-reaction="👍"')
+    expect(html).toContain('data-row-focus')
+    expect(html.match(/data-add-reaction=/g)).toHaveLength(1)
   })
 })

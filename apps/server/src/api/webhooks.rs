@@ -2920,8 +2920,9 @@ fn fact(ev: WsEvent) -> Option<Fact> {
             emoji,
             username,
             count,
+            line: Some(line),
             ..
-        } => Some(Fact::Reaction {
+        } if line.post() => Some(Fact::Reaction {
             server,
             added: true,
             message_id,
@@ -2939,8 +2940,9 @@ fn fact(ev: WsEvent) -> Option<Fact> {
             emoji,
             username,
             count,
+            line: Some(line),
             ..
-        } => Some(Fact::Reaction {
+        } if line.post() => Some(Fact::Reaction {
             server,
             added: false,
             message_id,

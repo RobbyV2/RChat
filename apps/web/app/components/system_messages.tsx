@@ -23,7 +23,7 @@ import {
 import type { Message } from '../lib/types'
 import { Button } from './controls'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { longPress } from './context_menu'
+import { LineInset, type LineReactions } from './system_line'
 import { MessageTime } from './timestamp'
 import { ProfileButton } from './profile_card'
 import { fieldCls, FieldError } from './ui'
@@ -37,36 +37,36 @@ import { automationBy } from '../lib/audit_format'
 // storage line with a lock.
 export function SystemNotice({
   m,
+  event,
+  canReact,
+  canUnreact,
   divider,
   onMenu,
-}: {
-  m: Message
+}: LineReactions & {
+  event?: string
   divider: ReactNode
   onMenu?: (m: Message, x: number, y: number) => void
 }) {
-  const face = useAuthor(m)
+  const face = useAuthor(m, event)
   const [before, after] = systemParts(m)
   const join = m.kind === 'join'
   const storage = isStorage(m)
   const Arrow = storage ? (sealsFromHere(m) ? Lock : LockOpen) : join ? ArrowRight : ArrowLeft
   const tone = storage ? 'text-on-surface-variant' : join ? 'text-status-green' : 'text-error'
   return (
-    <div data-row data-mid={m.id}>
+    <div data-row data-mid={m.id} data-event={event}>
       {divider}
-      <Inset
-        {...(onMenu ? longPress((x, y) => onMenu(m, x, y)) : {})}
+      <LineInset
+        reactions={{ m, canReact, canUnreact }}
+        onMenu={onMenu ? (x, y) => onMenu(m, x, y) : undefined}
         data-system={m.kind}
-        row
-        pad="lg"
-        inset="line"
-        gap="md"
-        align="start"
-        look={onMenu ? 'hover:bg-surface-container-low' : undefined}
+        icon={
+          <span className={`flex h-lh w-9 shrink-0 items-center justify-center ${tone}`}>
+            <Arrow size={16} aria-hidden />
+          </span>
+        }
       >
-        <span className={`flex h-lh w-9 shrink-0 items-center justify-center ${tone}`}>
-          <Arrow size={16} aria-hidden />
-        </span>
-        <p className="min-w-0 flex-1 text-sm text-on-surface-variant">
+        <p className="text-sm text-on-surface-variant">
           {before}
           {bySite(m) ? (
             <span className="font-medium text-on-surface">{SITE_NAME}</span>
@@ -79,7 +79,7 @@ export function SystemNotice({
           )}
           {after} <MessageTime ts={m.created_at} className="text-xs opacity-70" />
         </p>
-      </Inset>
+      </LineInset>
     </div>
   )
 }

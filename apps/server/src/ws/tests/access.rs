@@ -1104,6 +1104,81 @@ async fn a_server_that_stops_being_readable_drops_its_followers() {
 }
 
 #[tokio::test]
+async fn reactions_to_membership_lines_follow_the_roster_and_the_history_floor() {
+    use crate::api::Authed;
+    use crate::api::reactions::{add_reaction, remove_reaction};
+    use crate::api::test_util::{add_member, done, mem_user, temp_state};
+    use axum::extract::{Path, State};
+    let (state, path) = temp_state("ws_membership_reaction").await;
+    let db = &state.db;
+    let cid = general(db).await;
+    for name in ["alice", "bob", "erin", "carol"] {
+        add_user(db, name).await;
+    }
+    for (name, joined) in [("alice", 1), ("bob", 1), ("erin", 100)] {
+        add_member(db, "rchat", name, 0, 0, joined).await;
+    }
+    exec(db, "UPDATE servers SET public_read = 1, members_visible = 0 WHERE name = 'rchat'").await;
+    sqlx::query("INSERT INTO channel_perms(channel_id, subject, can_view, can_send, can_read_history) VALUES($1, 'u:erin', 1, 1, 0)")
+        .bind(cid)
+        .execute(db)
+        .await
+        .unwrap();
+    let mut bob = Access::new(Some(s("bob")), false, set(&["rchat"]));
+    let mut erin = Access::new(Some(s("erin")), false, set(&["rchat"]));
+    let mut carol = Access::new(Some(s("carol")), false, HashSet::new());
+    let mut guest = Access::new(None, false, HashSet::new());
+    for access in [&mut carol, &mut guest] {
+        subscribe(&state, 1, access, vec![s("rchat")], HashMap::new()).await;
+        assert_eq!(access.subs, set(&["rchat"]));
+    }
+    for (kind, at, outside) in [("join", 5, false), ("leave", 101, false), ("pin", 5, true)] {
+        let id = sqlx::query("INSERT INTO messages(channel_id, author, content, kind, created_at) VALUES($1, 'bob', '', $2, $3) RETURNING id")
+            .bind(cid)
+            .bind(kind)
+            .bind(at as i64)
+            .fetch_one(db)
+            .await
+            .unwrap()
+            .try_get::<i64, _>(0)
+            .unwrap();
+        let mut rx = state.hub.subscribe();
+        for add in [true, false] {
+            let path = Path((id, "👍".to_string()));
+            let me = Authed(mem_user("alice", false));
+            let _ = if add {
+                add_reaction(State(state.clone()), path, me).await
+            } else {
+                remove_reaction(State(state.clone()), path, me).await
+            }
+            .unwrap();
+            let ev = rx.try_recv().expect("reaction");
+            let wire = serde_json::to_value(&ev).unwrap();
+            assert!(wire.get("line").is_none());
+            assert_eq!(wire["message_id"], id);
+            let bus = to_bus_json(&ev).unwrap();
+            let replay = crate::ws::repost::current(&state, serde_json::from_str(&bus).unwrap())
+                .await
+                .expect("current reaction");
+            for (access, expected) in [
+                (&mut bob, true),
+                (&mut erin, at >= 100),
+                (&mut carol, outside),
+                (&mut guest, outside),
+            ] {
+                for event in [&ev, &replay] {
+                    assert_eq!(on_event(&state, 1, access, event).await, Some(expected), "{kind}");
+                }
+            }
+            let unknown = serde_json::from_value(wire).unwrap();
+            assert_eq!(on_event(&state, 1, &mut carol, &unknown).await, Some(false));
+            assert_eq!(on_event(&state, 1, &mut erin, &unknown).await, Some(false));
+        }
+    }
+    done(state, path).await;
+}
+
+#[tokio::test]
 async fn deleted_notices_of_a_server_that_keeps_its_members_skip_outsiders() {
     let (state, path) = crate::api::test_util::temp_state("ws_deleted_notices").await;
     deleted_notices_skip_outsiders(state.clone()).await;

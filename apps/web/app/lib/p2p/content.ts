@@ -26,7 +26,17 @@ export type PollEvent = 'ballot' | 'poll_state' | 'poll_opt'
 export const POLL_EVENTS: readonly string[] = ['ballot', 'poll_state', 'poll_opt']
 // `purge`: deletes many messages at once, the ones it lists or the ones a range covers.
 export type EvType =
-  'msg' | 'edit' | 'redact' | 'react' | 'pin' | 'move' | 'call' | 'unembed' | 'purge' | PollEvent
+  | 'msg'
+  | 'edit'
+  | 'redact'
+  | 'react'
+  | 'line_react'
+  | 'pin'
+  | 'move'
+  | 'call'
+  | 'unembed'
+  | 'purge'
+  | PollEvent
 
 // A type name a newer version may use.
 export const isTypeName = (x: unknown): x is string =>
@@ -382,6 +392,7 @@ export const checkContent = (type: string, c: unknown): c is Content => {
       )
     case 'redact':
       return isEventId(c.target)
+    case 'line_react':
     case 'react':
       return isEventId(c.target) && reactKeyOk(c.key) && typeof c.on === 'boolean'
     case 'pin':

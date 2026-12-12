@@ -9,7 +9,7 @@ import { guestPostingStatus } from '../guest_chat'
 import { outranksKnown } from '../hierarchy'
 import { mentionsUser } from '../mentions'
 import { displayName } from '../p2p/contacts'
-import { messageActs, type P2pMessage } from '../p2p/dm'
+import { messageActs, sharedReactionTarget, type P2pMessage } from '../p2p/dm'
 import { canPin, isPinned } from '../pins'
 import { canQuote, repliesToMe } from '../replies'
 import { canEdit as ownEditable } from '../sed'
@@ -200,6 +200,14 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
   // forwards.
   const sealed = !!m.e2ee
   const sealedOk = !sealed || s.e2ee.device?.state === 'active'
+  const reacts =
+    m.kind === 'user' ||
+    m.kind === 'poll' ||
+    (!thread &&
+      !sealed &&
+      (m.kind === 'pin' ||
+        m.kind === 'storage' ||
+        (w.inDm ? m.kind === 'call' && !!m.call : m.kind === 'join' || m.kind === 'leave')))
   return {
     server,
     ...(announcement && w.features.publish && m.expires_at == null && mayAct
@@ -239,8 +247,8 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     chip: !thread,
     canDelete: canDelete && !(thread && m.id === w.rootId),
     canTrim: canDelete,
-    canReact: w.features.react && acting && can.react && sealedOk,
-    canUnreact: signed && sealedOk,
+    canReact: reacts && w.features.react && acting && can.react && sealedOk,
+    canUnreact: reacts && signed && sealedOk,
     canVote: w.features.poll && canWrite,
     canPin: w.pins && !timedOut && canPin(m) && (isPinned(m) || w.features.pin),
   }
@@ -257,7 +265,7 @@ export const messageFlags = (
   const thread = list.startsWith('t')
   const inDm = list.startsWith('d') || m.dm_id !== null
   const server = inDm ? null : messageServer(s, m)
-  const dm = thread && m.dm_id !== null ? s.dms.find(d => d.id === m.dm_id) : undefined
+  const dm = m.dm_id !== null ? s.dms.find(d => d.id === m.dm_id) : undefined
   const member = server !== null && !!s.me?.servers.some(x => x.name === server)
   const can = channelCan(s, server, m.channel_id)
   return hostedFlags(
@@ -326,7 +334,8 @@ const hosted = (account: AccountSession): Rows =>
           const signed = me !== null && !guest
           const thread = list === 'thread'
           const inDm = thread ? rootDm !== null : v?.kind === 'dm'
-          const dm = thread && rootDm !== null ? dms.find(d => d.id === rootDm) : undefined
+          const dmId = thread ? rootDm : v?.kind === 'dm' ? v.dmId : null
+          const dm = dmId !== null ? dms.find(d => d.id === dmId) : undefined
           const shutDm = !!dm && !!blocked[dm.other.username]
           const channel = thread ? rootChannel : v?.kind === 'channel' ? v.channelId : null
           const s = initial ? store.getInitialState() : store.getState()
@@ -427,6 +436,15 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
   // From the old copy: read-only here.
   const act = w.acts && !p.archived
   const write = act && !at.timedOut
+  const reacts = write && sharedReactionTarget(p)
+  if (p.system || p.call)
+    return {
+      ...NOT_STORED,
+      event: p.id,
+      canReact: reacts && w.features.react && held.react,
+      canUnreact: reacts,
+      pinned: p.system?.target ?? null,
+    }
   const can = messageActs(p, write, mine)
   const groupMentioned =
     w.room &&
@@ -448,9 +466,7 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
     !p.failed &&
     !p.unavailable &&
     !p.removed &&
-    !p.slowHidden &&
-    !p.system &&
-    !p.call
+    !p.slowHidden
       ? { canPublish: mayPublish(mine, held.send && w.memberPosts !== false, held.manage) }
       : {}),
     event: p.id,
@@ -486,8 +502,8 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
     chip: !w.thread && !p.archived,
     canDelete: act && !at.root && (mine || (w.room && held.manage && !at.timedOut)),
     canTrim: act && (mine || (held.manage && !at.timedOut && w.mayModerate?.(p.sender) === true)),
-    canReact: w.features.react && write && held.react,
-    canUnreact: write,
+    canReact: reacts && w.features.react && held.react,
+    canUnreact: reacts,
     canPin:
       write &&
       !w.thread &&
@@ -502,7 +518,7 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
     lateAt: p.late ? p.sentTs : undefined,
     seal: p.seal === 'pending' || p.seal === 'unverified' ? p.seal : undefined,
     hidden: p.removed ? 'removed' : p.slowHidden ? 'slow' : undefined,
-    pinned: p.system?.target ?? null,
+    pinned: null,
   }
 }
 

@@ -136,6 +136,7 @@ function ReactionChip({
         {...longPress(() => onList(r.emoji))}
         onClick={() => {
           if (active) toggle(m, r.emoji)
+          else onList(r.emoji)
         }}
         variant="reaction"
         plain
@@ -153,7 +154,7 @@ function ReactionChip({
   )
 }
 
-function AddReactionChip({ m }: { m: Message }) {
+export function AddReactionChip({ m }: { m: Message }) {
   const { toggleReaction: toggle } = useChat()
   const ref = useRef<HTMLButtonElement>(null)
   const keyboard = useRef(false)
@@ -166,6 +167,8 @@ function AddReactionChip({ m }: { m: Message }) {
         label="Add reaction"
         tooltip={full ? FULL_TITLE : 'Add reaction'}
         ref={ref}
+        data-add-reaction=""
+        aria-haspopup="dialog"
         aria-disabled={full || undefined}
         aria-expanded={open}
         data-open={open ? '' : undefined}

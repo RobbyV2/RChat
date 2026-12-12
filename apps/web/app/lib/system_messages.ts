@@ -43,7 +43,7 @@ export const isSystem = (m: Pick<Message, 'kind'>) =>
 export const bySite = (m: Pick<Message, 'kind' | 'author'>) =>
   isStorage(m) && m.author.username === ''
 
-// A pin, join/leave or storage line: its menu offers delete, select and its id only.
+// A pin, join/leave or storage line has a narrower menu than a post.
 export const isNotice = (m: Pick<Message, 'kind'>) => m.kind === 'pin' || isSystem(m)
 
 // The same message always gets the same line, on every client.

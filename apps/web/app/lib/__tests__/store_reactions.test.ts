@@ -73,6 +73,30 @@ afterEach(() => {
 })
 
 describe('reaction events', () => {
+  test('answering and ending a call retain its reactions and accept subsequent removals', () => {
+    const call = { from: 'alice', answered_at: null, ended_at: null, outcome: null, p2p: false, video: false }
+    const row = msg(10, { dm_id: 4, channel_id: null, kind: 'call', call })
+    useStore.setState({ messages: { d4: [row] }, view: { kind: 'dm', dmId: 4 } })
+    const change = (type: 'reaction_added' | 'reaction_removed') =>
+      dispatch({ ...event(type, '👋', 'bob'), server: null, channel_id: null, dm_id: 4 } as WsEvent)
+    change('reaction_added')
+    for (const log of [
+      { ...call, answered_at: 50 },
+      { ...call, answered_at: 50, ended_at: 60, outcome: 'completed' },
+    ]) {
+      dispatch({
+        type: 'message_updated',
+        message: { ...row, call: log, reactions: [] },
+        channel_id: null,
+        server: null,
+      })
+      expect(st().messages.d4?.[0].call).toEqual(log)
+      expect(shape(st().messages.d4?.[0])).toEqual(['👋1*'])
+    }
+    change('reaction_removed')
+    expect(shape(st().messages.d4?.[0])).toEqual([])
+  })
+
   test('count, mine and chronological order', () => {
     dispatch(event('reaction_added', '😭', 'alice'))
     dispatch(event('reaction_added', '✅', 'bob'))

@@ -10,6 +10,8 @@ import { isRemoval, purgeNames, readPurge, type Purge } from '../purge'
 import { hookOf, postMark, type RoomHook } from '../hooks'
 import { isGuestId } from '../guest_mod'
 import { parseVisitors } from '../visitors'
+import { LOCAL } from '../limits'
+import { systemLine, systemOf, type SystemContent } from '../state'
 import type { ProofHeader } from './admit'
 import { SEAL } from '../event_v2'
 import { offParts, partsOf, roomSwitches } from '../../features/parts'
@@ -104,6 +106,22 @@ const later = (x: ContentEv, y: ContentEv) => x.ts > y.ts || (x.ts === y.ts && x
 // A targeting event acts only in its target's channel (admission checked its own `ch`).
 const sameCh = (t: ContentEv, r: ContentEv) => typeof t.c?.ch === 'string' && r.c?.ch === t.c.ch
 const chOf = (m: ContentEv) => (typeof m.c?.ch === 'string' ? m.c.ch : '')
+const systems = new WeakMap<Facts, SystemContent>()
+function systemAt(facts: Facts) {
+  const cached = systems.get(facts)
+  if (cached) return cached
+  const sys = systemOf(
+    {
+      settings: facts.setting ?? null,
+      rules: facts.rules ?? null,
+      channels: Object.fromEntries(facts.channels),
+    },
+    LOCAL.display
+  )
+  systems.set(facts, sys)
+  return sys
+}
+
 const switchesAt = (facts: Facts, ch: string) =>
   roomSwitches(
     resolvedChoices(facts.features),
@@ -1110,9 +1128,28 @@ export class ContentView {
 
   // The reactions on t that show: per (author, key), the latest visible one, if it is on.
   reactions(t: ContentEv): ContentEv[] {
+    return this.reactionsAt(t.id, r => sameCh(t, r) && (t.t !== 'pin' || this.after(t, r)))
+  }
+
+  // System lines move with the setting. Reactions stay in the channel in which they
+  // were signed. A member can't plant a reaction in advance of a join or a move.
+  lineReactions(i: number): ContentEv[] {
+    const id = this.ix.ids[i]
+    if (!this.aimed.has(id)) return []
+    const type = this.ix.ev[i].t
+    const now = systemAt(this.S.facts)
+    if (!now.ch || !systemLine(type, now)) return []
+    return this.reactionsAt(id, r => {
+      if (chOf(r) !== now.ch || !this.inC(r, i)) return false
+      const at = systemAt(this.stateOf(r).facts)
+      return at.ch === now.ch && !!systemLine(type, at)
+    })
+  }
+
+  private reactionsAt(id: string, accepts: (r: ContentEv) => boolean): ContentEv[] {
     const best = new Map<string, ContentEv>()
-    for (const r of this.aimed.get(t.id) ?? []) {
-      if (r.t !== 'react' || typeof r.c?.key !== 'string' || !sameCh(t, r) || !this.visible(r))
+    for (const r of this.aimed.get(id) ?? []) {
+      if (r.t !== 'react' || typeof r.c?.key !== 'string' || !accepts(r) || !this.visible(r))
         continue
       const k = `${r.a}\u0001${r.c.key}`
       const b = best.get(k)

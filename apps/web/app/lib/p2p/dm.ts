@@ -31,6 +31,7 @@ import { latestPreview, previewChoice, type PreviewChoice } from './preview_visi
 import { withAlts } from '../alt_text'
 import { removalProblem, visibleCards, type PeerEmbeds } from './embed_removal'
 import type { RichEmbed } from '../types'
+import { FULL_TITLE, REACTIONS_MAX, reactionsFullFor } from '../reactions'
 import { b64u, concat, utf8 } from './canonical'
 import {
   aimedAt,
@@ -68,6 +69,7 @@ import {
   LIMITS as EV,
   fitContent,
   fitForward,
+  checkContent,
   shownReaction,
   sizeOf,
   CALL_OUTCOMES,
@@ -239,6 +241,16 @@ export const messageActs = (p: P2pMessage, canAct: boolean, mine: boolean) => {
   }
 }
 
+// Only a line shared by the participants has a reaction target. In particular a locally
+// noted missed call and the output of a local template have no signed event to name.
+export const sharedReactionTarget = (p: P2pMessage) =>
+  !p.archived &&
+  !p.unavailable &&
+  !p.removed &&
+  !p.slowHidden &&
+  !p.call?.local &&
+  p.system?.kind !== 'automation'
+
 const newer = (a: EventRecord, b: EventRecord) =>
   a.effTs !== b.effTs ? a.effTs > b.effTs : a.id > b.id
 
@@ -253,11 +265,16 @@ export const isRedactedBy = (msg: EventRecord, related: EventRecord[]) =>
 
 // Reactions: the latest event per (sender, key) wins; chips go in order of each key's first
 // `on`. Keys that aren't an emoji are stored but inert: no chip, no ping.
-export const reactionsOf = (related: EventRecord[], me: string): P2pReaction[] => {
+export const reactionsOf = (
+  related: EventRecord[],
+  me: string,
+  type: 'react' | 'line_react' = 'react'
+): P2pReaction[] => {
   const latest = new Map<string, EventRecord>()
   const first = new Map<string, number>()
   for (const r of related) {
-    if (r.type !== 'react' || !r.wire.c || !shownReaction(r.wire.c)) continue
+    if (r.type !== type || r.redacted || !r.wire.c || !shownReaction(r.wire.c)) continue
+    if (type === 'line_react' && !checkContent(type, r.wire.c)) continue
     const c = r.wire.c as ReactContent
     const k = `${r.sender}\n${c.key}`
     const cur = latest.get(k)
@@ -268,7 +285,9 @@ export const reactionsOf = (related: EventRecord[], me: string): P2pReaction[] =
   for (const r of latest.values()) {
     const c = r.wire.c as ReactContent
     if (!c.on) continue
-    by.set(c.key, [...(by.get(c.key) ?? []), r.sender])
+    const who = by.get(c.key)
+    if (who) who.push(r.sender)
+    else by.set(c.key, [r.sender])
   }
   return [...by.entries()]
     .map(([key, who]) => ({
@@ -279,6 +298,7 @@ export const reactionsOf = (related: EventRecord[], me: string): P2pReaction[] =
       by: who,
     }))
     .sort((a, b) => a.first - b.first || (a.key < b.key ? -1 : 1))
+    .slice(0, REACTIONS_MAX)
 }
 
 // The latest pin event for a message, either member's.
@@ -344,14 +364,22 @@ export const deriveMessage = (
   peer: string,
   nowMs?: number
 ): P2pMessage | null => {
-  if (msg.type === 'call') return callRow(msg, related, me, outbox, peer)
-  if (msg.type === 'pin') return pinRow(msg, replyTo, replyRelated)
-  if (msg.type === STORE_TYPE) return storeRow(msg)
+  if (msg.redacted || isRedactedBy(msg, related)) return null
+  if (msg.type === 'call' || msg.type === 'pin' || msg.type === STORE_TYPE) {
+    const row =
+      msg.type === 'call'
+        ? callRow(msg, me, outbox, peer)
+        : msg.type === 'pin'
+          ? pinRow(msg, replyTo, replyRelated)
+          : storeRow(msg)
+    if (row) row.reactions = reactionsOf(related, me, 'line_react')
+    return row
+  }
   // A type from a newer version is stored but not shown.
   if (msg.type !== 'msg') return null
-  if (msg.unreadable) return msg.redacted || isRedactedBy(msg, related) ? null : unreadableRow(msg)
+  if (msg.unreadable) return unreadableRow(msg)
   const c = msg.wire.c as MsgContent | null
-  if (!c || msg.redacted || isRedactedBy(msg, related)) return null
+  if (!c) return null
   const poll = c.poll && !c.fwd ? peerPoll(msg, related, me, nowMs ?? time().now()) : undefined
   const edit = c.fwd || poll ? null : editOf(msg, related)
   const choices: PreviewChoice[] = []
@@ -418,7 +446,7 @@ const pinRow = (
   targetRelated: EventRecord[]
 ): P2pMessage | null => {
   const c = msg.wire.c as PinContent | null
-  if (!c?.on || msg.redacted) return null
+  if (!c?.on) return null
   const live =
     !!target &&
     target.type === 'msg' &&
@@ -435,7 +463,7 @@ const pinRow = (
 // "{name} turned on encrypted storage for new messages.": a well-formed `store` event.
 const storeRow = (msg: EventRecord): P2pMessage | null => {
   const c: unknown = msg.wire.c
-  if (msg.redacted || !isRecord(c) || typeof c.on !== 'boolean') return null
+  if (!isRecord(c) || typeof c.on !== 'boolean') return null
   return {
     ...blankRow(msg.id, msg.sender, msg.effTs, msg.sortKey, msg.seq),
     sentTs: msg.wire.ev.ts,
@@ -452,13 +480,12 @@ const unreadableRow = (msg: EventRecord): P2pMessage => ({
 
 const callRow = (
   msg: EventRecord,
-  related: EventRecord[],
   me: string,
   outbox: Map<string, OutboxRecord>,
   peer: string
 ): P2pMessage | null => {
   const c = msg.wire.c as CallContent | null
-  if (!c || msg.redacted || isRedactedBy(msg, related)) return null
+  if (!c) return null
   // An outcome from a newer version isn't shown.
   if (!CALL_OUTCOMES.includes(c.outcome)) return null
   const o = outbox.get(msg.id)
@@ -541,6 +568,30 @@ const repliesIn = async (db: P2pDatabase, room: string, root: string) =>
     r => r.type === 'msg' && !r.redacted
   )
 
+// The same projection gates an interactive target and a row read for the timeline.
+async function visibleRow(
+  db: P2pDatabase,
+  rec: EventRecord,
+  marks: EventRecord[],
+  me: string,
+  peer: string,
+  box: Map<string, OutboxRecord>,
+  walk: number
+) {
+  const reply = rec.type === 'pin' ? rec.target : (rec.wire.c as MsgContent | null)?.reply
+  const raw = reply ? await db.get('events', reply) : undefined
+  const target = raw?.room === rec.room ? raw : null
+  const replyRel = target ? await related(db, rec.room, target.id) : []
+  const row = deriveMessage(rec, marks, target, replyRel, me, box, peer)
+  // A repeated storage write that only asks for earlier messages leaves no line.
+  if (
+    row?.system?.kind === 'storage' &&
+    (await storeBefore(db, rec.room, rec.sortKey, walk)) === row.system.on
+  )
+    return null
+  return row
+}
+
 export const viewOf = async (
   db: P2pDatabase,
   room: string,
@@ -554,18 +605,8 @@ export const viewOf = async (
   const get = (id: string) => db.get('events', id)
   for (const r of recs) {
     const rel = await related(db, room, r.id)
-    const reply = r.type === 'pin' ? r.target : (r.wire.c as MsgContent | null)?.reply
-    const target = reply ? await db.get('events', reply) : undefined
-    const replyRel = target ? await related(db, room, target.id) : []
-    const m = deriveMessage(r, rel, target?.room === room ? target : null, replyRel, me, box, peer)
+    const m = await visibleRow(db, r, rel, me, peer, box, walk)
     if (!m) continue
-    // A storage line only where the switch changed: one that asks for the earlier messages
-    // again while it is on shows none.
-    if (
-      m.system?.kind === 'storage' &&
-      (await storeBefore(db, room, r.sortKey, walk)) === m.system.on
-    )
-      continue
     if (r.type !== 'msg') out.push(m)
     else if (r.thread) {
       const root = await dmRootOf(r, get)
@@ -825,7 +866,7 @@ const REMOVALS_BACKFILL = 'dm_unembed_targets_v1'
 const backfillDmIndex = async (
   db: P2pDatabase,
   mark: string,
-  kind: 'msg' | 'unembed' | PollEvent,
+  kind: 'msg' | 'unembed' | 'line_react' | PollEvent,
   field: 'thread' | 'target'
 ) => {
   if (await db.get('meta', mark)) return []
@@ -1046,7 +1087,7 @@ export class Dms {
     for (const id of await refitFull(this.db, 'dm', this.dag)) this.changed(id)
     for (const id of await backfillThreadsSafely(this.db)) this.changed(id)
     // An older peer retained this signed event as opaque, without indexing its target.
-    for (const kind of ['unembed', 'ballot', 'poll_state', 'poll_opt'] as const) {
+    for (const kind of ['unembed', 'ballot', 'poll_state', 'poll_opt', 'line_react'] as const) {
       const mark = kind === 'unembed' ? REMOVALS_BACKFILL : `dm_${kind}_targets_v1`
       const changed = await backfillDmIndex(this.db, mark, kind, 'target').catch(() => [])
       for (const id of changed) this.changed(id)
@@ -1291,7 +1332,7 @@ export class Dms {
       void this.followStore(room).catch(() => {})
     for (const a of added) {
       if (a.status !== 'new') continue
-      if (a.rec.sender === this.me) continue
+      if (a.rec.sender === this.me || a.rec.type === 'line_react') continue
       for (const fn of this.arriveFns)
         fn({ room, peer: from, rec: a.rec, ping: a.ping, unread: a.unread, thread: a.thread })
       if (a.rec.type === 'msg') this.typed(room, a.rec.sender, false, a.thread)
@@ -1760,9 +1801,20 @@ export class Dms {
 
   async react(w: DmRoom, target: string, key: string, on: boolean) {
     const room = await this.live(w)
-    await this.ownMessage(room, target)
+    const r = await this.db.get('events', target)
+    if (!r || r.room !== room || r.redacted || r.unreadable)
+      throw new DmError('Message not found')
     if (on) this.allowFeature('reactions')
-    return this.create(room, 'react', { target, key, on })
+    const marks = await related(this.db, room, target)
+    const row = await visibleRow(this.db, r, marks, this.me, '', new Map(), this.dag.walk)
+    if (!row || !sharedReactionTarget(row)) throw new DmError('Message not found')
+    const type = row.call || row.system ? 'line_react' : 'react'
+    if (type === 'line_react' && !shownReaction({ key })) throw new DmError('Choose an emoji')
+    if (on && reactionsFullFor(row.reactions, key)) throw new DmError(FULL_TITLE)
+    const last = pick(marks, m =>
+      m.sender === this.me && m.type === type && (m.wire.c as ReactContent | null)?.key === key
+    )
+    return this.create(room, type, { target, key, on }, last?.effTs)
   }
 
   async pin(w: DmRoom, target: string, on: boolean) {

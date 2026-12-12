@@ -226,7 +226,7 @@ export const historyFor = (s: Summary, ik: string, rules = rulesOf(s.rules)): Hi
   readsAllHistory(chanFactsOf(s), ik, historyOf(s) === 'joined', rules) ? 'shared' : 'joined'
 
 // Live channels of a kind this version knows, in display order.
-export const channelsOf = (s: Summary, lim: Pick<DisplayLimits, 'name' | 'topic'>) => {
+export const channelsOf = (s: Pick<Summary, 'channels' | 'rules'>, lim: DisplayNames) => {
   const out: ({ id: string } & ChannelContent)[] = []
   for (const [id, c] of Object.entries(s.channels)) {
     const name = text(c.name, lim.name)
@@ -258,16 +258,17 @@ export const canBypassVoiceLimit = (rules: unknown, mask: bigint, manager: boole
   rulesOf(rules) < RULES_NEXT ? manager : hasBit(mask, bit('MoveMembers'))
 
 type DisplayNames = Pick<DisplayLimits, 'name' | 'topic'>
+type SystemSource = Pick<Summary, 'channels' | 'rules' | 'settings'>
 
 // The text channel the server picked for its join and leave lines; null while none is picked
 // (or the picked one is gone) and they go to the first text channel.
-export const systemPick = (s: Summary, lim: DisplayNames): string | null => {
+export const systemPick = (s: SystemSource, lim: DisplayNames): string | null => {
   const sys = s.settings?.system as Partial<SystemContent> | undefined
   if (typeof sys?.ch !== 'string') return null
   return channelsOf(s, lim).some(c => c.kind === 'text' && c.id === sys.ch) ? sys.ch : null
 }
 
-export const systemOf = (s: Summary, lim: DisplayNames): SystemContent => {
+export const systemOf = (s: SystemSource, lim: DisplayNames): SystemContent => {
   const sys = s.settings?.system as Partial<SystemContent> | undefined
   const first = () => channelsOf(s, lim).find(c => c.kind === 'text')?.id ?? null
   return {
@@ -275,6 +276,14 @@ export const systemOf = (s: Summary, lim: DisplayNames): SystemContent => {
     join: typeof sys?.join === 'boolean' ? sys.join : true,
     leave: typeof sys?.leave === 'boolean' ? sys.leave : true,
   }
+}
+
+// Only these ACL events have a shared line. Local automation text has its own row.
+export const systemLine = (t: string, sys: SystemContent) => {
+  if (t === 'store') return 'storage'
+  if (sys.join && (t === 'genesis' || t === 'join')) return 'join'
+  if (sys.leave && (t === 'leave' || t === 'kick' || t === 'ban')) return 'leave'
+  return null
 }
 
 // Members who can moderate (gossip weighs them up).

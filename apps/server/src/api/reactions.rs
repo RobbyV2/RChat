@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::api::access::{DmWrite, Proof, ResolvedMessage, resolve_message};
+use crate::api::access::{Proof, ReactRight, ReactionTarget, resolve_message};
 use crate::api::messages::{Quotes, load_message};
 use crate::api::pings::{PingKind, PingScope, PingSpec, RETRACTED, announce_counts, create_pings};
 use crate::api::{
@@ -95,51 +95,49 @@ pub(crate) async fn attach_reactions(
     Ok(())
 }
 
-struct Target {
-    resolved: ResolvedMessage,
-    message: Message,
-    dm: Option<DmWrite>,
-}
-
-/// The message `user` reacts to. Reading it is enough to take a reaction back; adding one also
-/// needs its `react_right` (the Add reactions permission, live DM).
-async fn react_target(
+/// Record only a change that took effect. Counts and automation triggers share the transaction
+/// with the write. The caller broadcasts the event after commit.
+async fn reaction_event(
     state: &AppState,
-    id: i64,
-    user: &User,
-) -> Result<(ResolvedMessage, Message), ApiError> {
-    let resolved = resolve_message(&state.db, id, Some(user), &Proof::none()).await?;
-    let message = load_message(&state.db, id, Quotes::Skip)
-        .await?
-        .ok_or_else(crate::api::access::not_found)?;
-    Ok((resolved, message))
-}
-
-fn reaction_event(
-    target: &Target,
+    conn: &mut sqlx::AnyConnection,
+    target: ReactionTarget<'_>,
     emoji: &str,
     username: &str,
-    count: i64,
     added: bool,
-) -> WsEvent {
-    let scope = target.resolved.scope();
+) -> sqlx::Result<WsEvent> {
+    let scope = target.message().scope();
+    let line = target.line();
+    let count = store::emoji_count(conn, target.message().key(), emoji).await?;
+    if line.post() && let Some(channel) = scope.channel_id() {
+        Box::pin(crate::automations::produce::reaction(
+            conn,
+            state,
+            channel,
+            scope.id(),
+            username,
+            emoji,
+            added,
+        ))
+        .await?;
+    }
     let (server, channel_id, dm_id, dm_users, message_id, thread_root_id, emoji, username) = (
         scope.server().map(str::to_string),
         scope.channel_id(),
         scope.dm_id(),
         scope.dm_users().map(<[String]>::to_vec),
-        target.message.id,
+        scope.id(),
         scope.thread_root_id(),
         emoji.to_string(),
         username.to_string(),
     );
-    match added {
+    Ok(match added {
         true => WsEvent::ReactionAdded {
             server,
             channel_id,
             dm_id,
             dm_users,
             message_id,
+            line: Some(line),
             thread_root_id,
             emoji,
             username,
@@ -151,30 +149,32 @@ fn reaction_event(
             dm_id,
             dm_users,
             message_id,
+            line: Some(line),
             thread_root_id,
             emoji,
             username,
             count,
         },
-    }
+    })
 }
 
-async fn ping_author(state: &AppState, target: &Target, actor: &User, emoji: &str) {
-    let Target {
-        resolved,
-        message,
-        dm,
-    } = target;
-    let author = &message.author.username;
-    if *author == actor.username {
+async fn ping_author(state: &AppState, right: &ReactRight<'_>, actor: &User, emoji: &str) {
+    let target = right.target();
+    if !target.line().post() || target.message().scope().author() == actor.username {
         return;
     }
-    let scope = match (resolved.channel(), dm) {
+    let id = target.message().scope().id();
+    let scope = match (target.message().channel(), right.dm()) {
         (Some(channel), _) => PingScope::Channel(channel),
         (None, Some(dm)) => PingScope::Dm(dm),
         (None, None) => return,
     };
     let run = async {
+        let Some(message) = load_message(&state.db, id, Quotes::Skip).await? else {
+            return Ok(());
+        };
+        let message = &message;
+        let author = &message.author.username;
         let known = sqlx::query(
             "SELECT 1 FROM pings WHERE kind = 'reaction' AND message_id = $1 AND actor = $2 AND emoji = $3 AND username = $4",
         )
@@ -205,7 +205,7 @@ async fn ping_author(state: &AppState, target: &Target, actor: &User, emoji: &st
     };
     let res: Result<(), ApiError> = run.await;
     if let Err(e) = res {
-        tracing::warn!("reaction ping for message {} failed: {e}", message.id);
+        tracing::warn!("reaction ping for message {id} failed: {e}");
     }
 }
 
@@ -241,14 +241,15 @@ async fn unping_author(state: &AppState, message_id: i64, actor: &str, emoji: &s
 /// emoji list are accepted (skin tones, ZWJ sequences, keycaps, flags). The server stores the
 /// fully qualified form, so U+2764 and U+2764 U+FE0F (red heart) are one reaction. Requires a bearer token.
 /// Guests cannot react. Needs read access and Reactions enabled in the place. In server channels, also needs membership and the
-/// channel's Add reactions permission. In DMs, needs to be a participant. Only normal messages take reactions (not
-/// call logs). A message has at most 20 different emojis. A repeated reaction changes nothing. A
+/// channel's Add reactions permission. In DMs, needs to be a participant. Join, leave, pin,
+/// storage and call lines take reactions without pinging anyone. A message has at most 20
+/// different emojis. A repeated reaction changes nothing. A
 /// new reaction emits `reaction_added` (`{server, channel_id, dm_id, dm_users, message_id,
 /// thread_root_id, emoji, username, count}`, `count` = reactors of that emoji after the change)
-/// to clients that can see the message. If the message is from someone else and the author can
+/// to clients that can see the message. For a post or poll from someone else, if the author can
 /// still see it, the author gets one `ping` (kind `reaction`) per reactor and emoji. Removing and
 /// adding the reaction again does not ping again. General rate-limit bucket.
-#[utoipa::path(put, path = "/api/v1/messages/{id}/reactions/{emoji}", tag = "Messages", params(("id" = i64, Path, description = "Message id"), ("emoji" = String, Path, description = "The emoji, percent-encoded: one emoji of the Unicode emoji list with optional skin tone, a ZWJ sequence, a keycap or a flag, at most 64 bytes")), responses((status = 200, description = "Reacted (or already reacted); body `{\"ok\": true}`", body = OkResp), (status = 400, description = "`Not an emoji`, `Cannot react to this message` (a call log), or `Too many reactions` (the message already has 20 other emojis). A non-numeric id gives a plain-text 400", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not a member of the channel's server, or no permission to send in the channel, or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or `Too many attempts. Try again later` (JSON) after more than 30 reactions, pins and edits in 10 seconds", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(put, path = "/api/v1/messages/{id}/reactions/{emoji}", tag = "Messages", params(("id" = i64, Path, description = "Message id"), ("emoji" = String, Path, description = "The emoji, percent-encoded: one emoji of the Unicode emoji list with optional skin tone, a ZWJ sequence, a keycap or a flag, at most 64 bytes")), responses((status = 200, description = "Reacted (or already reacted); body `{\"ok\": true}`", body = OkResp), (status = 400, description = "`Not an emoji`, `Cannot react to this message` (unsupported message kind), or `Too many reactions` (the message already has 20 other emojis). A non-numeric id gives a plain-text 400", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not a member of the channel's server, or no permission to react in the channel, or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or `Too many attempts. Try again later` (JSON) after more than 30 reactions, pins and edits in 10 seconds", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn add_reaction(
     State(state): State<AppState>,
     Path((id, emoji)): Path<(i64, String)>,
@@ -277,7 +278,7 @@ pub(crate) enum Reacted {
 
 /// Adds the reaction `emoji` of `actor` to message `id`, through the access of `user`: the
 /// member themselves, or the owner of the automation that reacts as itself (`actor`).
-/// Announces it and pings the message's author.
+/// Announces it and pings the author of a post.
 pub(crate) async fn react_as(
     state: &AppState,
     user: &User,
@@ -285,11 +286,11 @@ pub(crate) async fn react_as(
     id: i64,
     emoji: &str,
 ) -> Result<Reacted, ApiError> {
-    let (resolved, message) = react_target(state, id, user).await?;
+    let resolved = resolve_message(&state.db, id, Some(user), &Proof::none()).await?;
     let switches = resolved.switches(&crate::api::Settings::cached(&state.db).await);
     let right = resolved.react_right(&state.db, &switches).await?;
-    if !matches!(message.kind.as_str(), "user" | "poll") {
-        return Err(ApiError::invalid("Cannot react to this message", "id"));
+    if actor.username != user.username && !right.target().line().post() {
+        return Err(crate::api::access::not_found());
     }
     let mut tx = state.db.begin().await?;
     store::lock(&state.db, &mut tx, resolved.key()).await?;
@@ -302,36 +303,17 @@ pub(crate) async fn react_as(
         REACTIONS_MAX,
     )
     .await?;
-    let count = store::emoji_count(&mut tx, resolved.key(), emoji).await?;
-    if added && let Some(channel) = resolved.scope().channel_id() {
-        Box::pin(crate::automations::produce::reaction(
-            &mut tx,
-            state,
-            channel,
-            id,
-            &actor.username,
-            emoji,
-            true,
-        ))
-        .await?;
-    }
-    tx.commit().await?;
-    let dm = right.into_dm();
-    let target = Target {
-        resolved,
-        message,
-        dm,
-    };
     if !added {
+        tx.commit().await?;
         return match reaction_exists(&state.db, id, &actor.username, emoji).await? {
             true => Ok(Reacted::Already),
             false => Ok(Reacted::Full),
         };
     }
-    state
-        .hub
-        .broadcast(reaction_event(&target, emoji, &actor.username, count, true));
-    ping_author(state, &target, actor, emoji).await;
+    let event = reaction_event(state, &mut tx, right.target(), emoji, &actor.username, true).await?;
+    tx.commit().await?;
+    state.hub.broadcast(event);
+    ping_author(state, &right, actor, emoji).await;
     Ok(Reacted::Added)
 }
 
@@ -351,33 +333,18 @@ pub(crate) async fn remove_reaction(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let emoji = check_emoji(&emoji)?;
-    let (resolved, message) = react_target(&state, id, &user).await?;
+    let resolved = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
+    let target = resolved.reaction_target()?;
     let mut tx = state.db.begin().await?;
     store::lock(&state.db, &mut tx, resolved.key()).await?;
-    let removed = store::unreact(&mut tx, resolved.key(), &user.username, emoji).await?;
-    let count = store::emoji_count(&mut tx, resolved.key(), emoji).await?;
-    if removed && let Some(channel) = resolved.scope().channel_id() {
-        Box::pin(crate::automations::produce::reaction(
-            &mut tx,
-            &state,
-            channel,
-            id,
-            &user.username,
-            emoji,
-            false,
-        ))
-        .await?;
+    if !store::unreact(&mut tx, target, &user.username, emoji).await? {
+        tx.commit().await?;
+        return Ok(ok());
     }
+    let event = reaction_event(&state, &mut tx, target, emoji, &user.username, false).await?;
     tx.commit().await?;
-    let target = Target {
-        resolved,
-        message,
-        dm: None,
-    };
-    if removed {
-        state
-            .hub
-            .broadcast(reaction_event(&target, emoji, &user.username, count, false));
+    state.hub.broadcast(event);
+    if target.line().post() {
         unping_author(&state, id, &user.username, emoji).await;
     }
     Ok(ok())
@@ -451,9 +418,10 @@ pub(crate) async fn reaction_state(
     username: &str,
     emoji: &str,
 ) -> sqlx::Result<(bool, i64)> {
-    let row = sqlx::query(
-        "SELECT COUNT(*), COALESCE(MAX(CASE WHEN username = $3 THEN 1 ELSE 0 END), 0) FROM reactions WHERE message_id = $1 AND emoji = $2",
-    )
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(r.message_id), MAX(CASE WHEN r.username = $3 THEN 1 ELSE 0 END) FROM messages m LEFT JOIN reactions r ON r.message_id = m.id AND r.emoji = $2 WHERE m.id = $1 AND {} GROUP BY m.id",
+        crate::db::LIVE_AUTHOR
+    )))
     .bind(message_id)
     .bind(emoji)
     .bind(username)
@@ -991,6 +959,62 @@ mod tests {
             status(react(&state, "bob", call, "👍").await),
             Some(StatusCode::BAD_REQUEST)
         );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn reactions_stay_on_the_shared_line_without_pinging_its_actor() {
+        let (state, path, cid) = world("reaction_lines").await;
+        let db = &state.db;
+        let dm = id_of(
+            db,
+            "INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob') RETURNING id",
+        )
+        .await;
+        exec(db, "UPDATE servers SET members_visible = 0 WHERE name = 'rchat'").await;
+        for (kind, actor, direct) in [
+            ("join", "alice", false),
+            ("leave", "alice", false),
+            ("storage", "", false),
+            ("storage", "alice", true),
+            ("pin", "alice", false),
+            ("pin", "alice", true),
+            ("call", "alice", true),
+        ] {
+            let id = sqlx::query("INSERT INTO messages(channel_id, dm_id, author, content, kind, created_at) VALUES($1, $2, $3, '', $4, 5) RETURNING id")
+                .bind((!direct).then_some(cid))
+                .bind(direct.then_some(dm))
+                .bind(actor)
+                .bind(kind)
+                .fetch_one(db)
+                .await
+                .unwrap()
+                .try_get::<i64, _>(0)
+                .unwrap();
+            let mut rx = state.hub.subscribe();
+            react(&state, "bob", id, "🎉").await.unwrap();
+            react(&state, "bob", id, "🎉").await.unwrap();
+            assert_eq!(events(&mut rx), vec![format!("+{id} 🎉 bob =1")], "{kind}");
+            assert_eq!(
+                summary(&state, Some("bob"), id).await,
+                vec![("🎉".to_string(), 1, true)]
+            );
+            assert_eq!(reactors(&state, Some("alice"), id, "🎉").await.unwrap(), ["bob"]);
+            if direct || matches!(kind, "join" | "leave") {
+                for answer in [
+                    react(&state, "nina", id, "🎉").await,
+                    unreact(&state, "nina", id, "🎉").await,
+                    reactors(&state, Some("nina"), id, "🎉").await.map(|_| ()),
+                ] {
+                    assert_eq!(status(answer), Some(StatusCode::NOT_FOUND), "{kind}");
+                }
+            }
+            unreact(&state, "bob", id, "🎉").await.unwrap();
+            assert_eq!(events(&mut rx), vec![format!("-{id} 🎉 bob =0")]);
+            assert!(summary(&state, Some("bob"), id).await.is_empty());
+        }
+        assert!(reaction_pings(db, "alice").await.is_empty());
+        assert_eq!(id_of(db, "SELECT COUNT(*) FROM pings").await, 0);
         done(state, path).await;
     }
 

@@ -13,7 +13,6 @@ import type { P2pMessage } from '../p2p/dm'
 import { time } from '../platform/time'
 import { isSelected } from '../selection'
 import { threadKey } from '../store'
-import { isNotice } from '../system_messages'
 import type { Message } from '../types'
 import { viewKey } from '../view'
 import type { ComposerList } from './composer'
@@ -187,7 +186,8 @@ const hosted = (account: AccountSession, flags: (list: ComposerList) => Live<Row
               undefined,
               account
             )
-          const react = !isNotice(m) && flagsNow(flags(list), m, first).canReact
+          if (m.kind === 'call') return
+          const react = flagsNow(flags(list), m, first).canReact
           openActionMenu(
             x,
             y,
@@ -341,21 +341,31 @@ const peer = (place: P2pRoom | P2pDm): RowActsOf =>
     return {
       menu: (m, x, y, quick) =>
         withStored(m, (p, draft) => {
-          if (p.system?.kind === 'pin')
-            return openActionMenu(x, y, { kind: 'p2p_pin_line', p, m }, undefined, account, app)
+          if (p.system?.kind === 'pin') {
+            const react = flagsNow(flags, m, false).canReact
+            return openActionMenu(
+              x,
+              y,
+              { kind: 'p2p_pin_line', p, m },
+              react ? { header: quick } : undefined,
+              account,
+              app
+            )
+          }
+          if (p.system || p.call) return
           const t = target(p, m, draft)
           openActionMenu(x, y, t, t.row.canReact ? { header: quick } : undefined, account, app)
         }),
       extras: m => {
         let rows: ContextMenuItem[] = []
         withStored(m, (p, draft) => {
-          if (!p.system) rows = actionRows(PEER_EXTRAS, target(p, m, draft), account, app)
+          if (!p.system && !p.call) rows = actionRows(PEER_EXTRAS, target(p, m, draft), account, app)
         })
         return rows
       },
       press: (m, what, x, y) =>
         withStored(m, (p, draft) => {
-          if (p.system) return
+          if (p.system || p.call) return
           for (const id of PEER_PRESS[what]) {
             const run = actionPress(id, target(p, m, draft), account, app)
             if (run) return run(x, y)

@@ -323,7 +323,7 @@ export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promi
       })
     } else if (r.type === 'react' && typeof c.on === 'boolean' && shownReaction(c)) {
       const t = await l.target(str(c.target) ?? '')
-      if (!shownMessage(l, t)) continue
+      if (!shownMessage(l, t) || t.chan !== r.chan) continue
       add(r.id, {
         kind: c.on ? 'reaction_added' : 'reaction_removed',
         at,

@@ -946,7 +946,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn system_rows_take_no_reactions_replies_threads_edits_pins_or_forwards() {
+    async fn system_rows_take_reactions_but_no_replies_threads_edits_pins_or_forwards() {
         let World {
             state,
             path,
@@ -965,7 +965,7 @@ mod tests {
                 alice()
             )
             .await
-            .is_err()
+            .is_ok()
         );
         assert!(
             crate::api::pins::pin_message(State(state.clone()), Path(row), alice())

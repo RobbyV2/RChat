@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::{CallKind, CallPhase};
 use crate::bounded::Bounded;
 
-use crate::api::access::ViewRules;
+use crate::api::access::{ReactionLine, ViewRules};
 use crate::api::pings::{Ping, ThreadPings};
 use crate::api::{
     Channel, ChannelLayout, Embed, Member, Message, PublicSettings, Role, ServerSummaryLite,
@@ -224,6 +224,9 @@ pub enum WsEvent {
         dm_id: Option<i64>,
         dm_users: Option<Vec<String>>,
         message_id: i64,
+        #[serde(default, skip_serializing_if = "absent_or_client")]
+        #[schema(ignore)]
+        line: Option<ReactionLine>,
         thread_root_id: Option<i64>,
         emoji: String,
         username: String,
@@ -235,6 +238,9 @@ pub enum WsEvent {
         dm_id: Option<i64>,
         dm_users: Option<Vec<String>>,
         message_id: i64,
+        #[serde(default, skip_serializing_if = "absent_or_client")]
+        #[schema(ignore)]
+        line: Option<ReactionLine>,
         thread_root_id: Option<i64>,
         emoji: String,
         username: String,

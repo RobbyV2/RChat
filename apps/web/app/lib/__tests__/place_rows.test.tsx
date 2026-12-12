@@ -11,7 +11,8 @@ import { featureAt, isUnsupported } from '../place/feature'
 import { P2pDm, P2pRoom } from '../place/place'
 import { PlaceProvider } from '../place/react'
 import { rowActs } from '../place/row_acts'
-import { rows } from '../place/rows'
+import { peerFlags, rows } from '../place/rows'
+import { CAN_ALL } from '../channel_perms'
 import { shownOf } from '../place/shown'
 import type { RChatState } from '../store_types'
 import type { Message } from '../types'
@@ -183,9 +184,79 @@ const seat = (
   return { rows: here.at(list), own, theirs }
 }
 
+test('local lines never become posts or offer public activity', () => {
+  const where = {
+    me: 'A',
+    room: true,
+    thread: false,
+    acts: true,
+    held: CAN_ALL,
+    features: { react: true, pin: true, edit: true, thread: true, reply: true, forward: true, poll: true },
+  }
+  const notice = said('event', 'A', { system: { kind: 'join', ik: 'A' } })
+  const flags = (p: P2pMessage) => peerFlags(p, where, { timedOut: false })
+  expect(flags(notice)).toMatchObject({
+    canReact: true, canUnreact: true, canEdit: false, canPin: false, canDelete: false,
+    canForward: false, canReply: false, thread: null,
+  })
+  for (const line of [
+    said('call:here', 'B', { call: { id: 'here', video: false, outcome: 'missed', local: true } }),
+    said('event:welcome', 'A', { system: { kind: 'automation', ik: 'A' } }),
+    { ...notice, archived: true },
+    { ...notice, removed: true },
+  ])
+    expect(flags(line)).toMatchObject({ canReact: false, canUnreact: false })
+  expect(peerFlags(notice, where, { timedOut: true }).canReact).toBe(false)
+  expect(peerFlags(notice, { ...where, held: { ...CAN_ALL, react: false } }, { timedOut: false }))
+    .toMatchObject({ canReact: false, canUnreact: true })
+})
+
 placeContract(rows, (kind, world) => {
   const hosted = kind === 'hostedServer' || kind === 'hostedDm'
   const free = { timedOut: false }
+
+  test('the line keeps its text, reactions and one add control, without the post toolbar', () => {
+    const { rows, own } = seat(world(), 'main')
+    const { account, app, place } = world().ann
+    const render = (kind: string, reacts: boolean, canReact: boolean) => {
+      const m = { ...own, kind, content: 'on', reactions: reacts
+        ? [{ emoji: '🎉', count: 1, me: false, first_at: 2 }]
+        : [] }
+      return renderToStaticMarkup(
+        <AccountProvider session={account}>
+          <P2pProvider identity={app}>
+            <PlaceProvider place={place}>
+              <ListedRow
+                m={m}
+                first
+                last
+                divider={false}
+                flash={false}
+                editing={false}
+                {...rows.get().of(m, free)}
+                canReact={canReact}
+                on={NO_HANDLERS}
+              />
+            </PlaceProvider>
+          </P2pProvider>
+        </AccountProvider>
+      )
+    }
+    const lines = kind === 'hostedServer' || kind === 'p2pRoom'
+      ? ['join', 'leave', 'pin', 'storage']
+      : ['pin', 'storage']
+    for (const line of lines) {
+      const full = render(line, true, true)
+      expect(full).toContain(`data-system="${line}"`)
+      expect(full).toContain('data-reaction="🎉"')
+      expect(full).not.toContain('data-toolbar')
+      expect(full.match(/data-add-reaction=/g)).toHaveLength(1)
+      expect(render(line, false, true).match(/data-add-reaction=/g)).toHaveLength(1)
+      const read = render(line, true, false)
+      expect(read).toContain('data-reaction="🎉"')
+      expect(read).not.toContain('data-add-reaction')
+    }
+  })
 
   test('your own row can be edited and deleted, someone else’s answered and reacted to', () => {
     const { rows, own, theirs } = seat(world(), 'main')

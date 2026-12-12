@@ -3,6 +3,7 @@ import { removalKey } from '../p2p/embed_removal'
 import type { AccountSession } from '../client/session'
 import { groupPillKeys } from '../group_pings'
 import { hex } from '../p2p/roles'
+import { sharedReactionTarget } from '../p2p/dm'
 import { mentionHandle } from '../display_name'
 import { emojiBase } from '../reactions'
 import { groupPills, knownMentions, userRefFor } from '../selectors'
@@ -12,7 +13,7 @@ import { hostedChannelLinks, peerChannelLinks, type FindChannels } from './chann
 import { derived, fromStore, type Live } from './live'
 import { heldPeople, hostedPeople, roomGroups, type MentionPeople } from './mention_people'
 import type { ListKind, P2pDm, P2pRoom } from './place'
-import { reactPickOf, shownOf, type Shown } from './shown'
+import { reactPickOf, shownOf, shownSource, type Shown } from './shown'
 
 // Someone a message mentions, as its pill shows them.
 export interface Mentioned {
@@ -129,9 +130,14 @@ const peer = (place: P2pRoom | P2pDm) => {
   const chat: Chat = {
     poll: (m, event) => peerPollOps(place, m, event),
     toggleReaction: (m, emoji, note = true) => {
-      const id = shown.get().idOf(m.id)
+      const list = shown.get()
+      const source = shownSource(m)
+      if (source && source.ch !== (app.useP2p.getState().chat?.ch ?? null)) return
+      const id = source?.id ?? list.idOf(m.id)
       if (!id) return
-      const adding = !m.reactions?.some(r => r.emoji === emoji && r.me)
+      const current = list.message(id)
+      if (!current || !sharedReactionTarget(current)) return
+      const adding = !current.reactions.some(r => r.key === emoji && r.me)
       if (adding && note) {
         const s = account.store.getState()
         s.noteEmoji(emojiBase(s.emoji, emoji), emoji)

@@ -2,7 +2,7 @@ import { nameWithUsername } from './display_name'
 import { shortcodeOf, type Emoji, type EmojiPrefs } from './emoji'
 import type { Message, Reaction, ServerDetail, UserRef } from './types'
 
-const REACTIONS_MAX = 20
+export const REACTIONS_MAX = 20
 const NAMES_SHOWN = 10
 
 const EMPTY: Reaction[] = []
@@ -70,6 +70,9 @@ export const canAddEmoji = (m: Message, emoji: string) => {
   const list = m.reactions ?? EMPTY
   return list.some(r => sameEmoji(r.emoji, emoji)) || list.length < REACTIONS_MAX
 }
+
+export const reactionsFullFor = (list: readonly { key: string }[], emoji: string) =>
+  list.length >= REACTIONS_MAX && !list.some(r => r.key === emoji)
 
 // A channel where the viewer may read but not send: no new reactions, own ones can go.
 export const readOnly = (detail: ServerDetail | undefined, channelId: number | null) =>

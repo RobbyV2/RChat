@@ -183,7 +183,7 @@ export async function eventsOf(
         push({ id: r.id, type: 'message.deleted', channel_id: r.chan, thread_root_id: null, ids })
     } else if (r.type === 'react' && typeof c.on === 'boolean' && shownReaction(c)) {
       const t = await target(r)
-      if (!t?.chan || typeof c.key !== 'string') continue
+      if (!t?.chan || t.chan !== r.chan || typeof c.key !== 'string') continue
       const type = c.on ? 'reaction.added' : 'reaction.removed'
       if (!want.has(type)) continue
       const [row] = await cx.rows(room, [t])

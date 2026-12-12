@@ -18,10 +18,11 @@ import { callLog, type CallLogs } from '../lib/place/call_log'
 import { isUnsupported } from '../lib/place/feature'
 import { useFeature, useLive } from '../lib/place/react'
 import type { PersonName } from '../lib/names'
-import type { CallLog, Message } from '../lib/types'
+import type { CallLog } from '../lib/types'
 import { callTone, type CallTone } from '../lib/voice_layout'
 import { CallDuration, DirectBadge } from './call_buttons'
-import { Inset, Row, Surface } from './layout'
+import { Row, Surface } from './layout'
+import { LineInset, type LineReactions } from './system_line'
 import { Name } from './name'
 import { P2pBadge } from './p2p/p2p_badge'
 import { MessageTime } from './timestamp'
@@ -56,8 +57,9 @@ export function CallRow({
   m,
   event,
   divider,
-}: {
-  m: Message
+  canReact,
+  canUnreact,
+}: LineReactions & {
   // The place's own key for the message, where it has one beside the number.
   event?: string
   divider: ReactNode
@@ -67,12 +69,21 @@ export function CallRow({
   return (
     <div data-row data-mid={m.id} data-event={event} data-call={callTone(m.call)}>
       {divider}
-      <CallLine m={m} call={m.call} logs={logs} />
+      <CallLine reactions={{ m, canReact, canUnreact }} call={m.call} logs={logs} />
     </div>
   )
 }
 
-function CallLine({ m, call, logs }: { m: Message; call: CallLog; logs: CallLogs }) {
+function CallLine({
+  reactions,
+  call,
+  logs,
+}: {
+  reactions: LineReactions
+  call: CallLog
+  logs: CallLogs
+}) {
+  const { m } = reactions
   const me = useLive(logs.self)
   const tone = callTone(call)
   const incoming = me !== null && me !== call.from
@@ -89,6 +100,7 @@ function CallLine({ m, call, logs }: { m: Message; call: CallLog; logs: CallLogs
     ) : null
   return (
     <CallLogLine
+      reactions={reactions}
       call={call}
       me={me}
       time={m.created_at}
@@ -131,6 +143,7 @@ function CallLine({ m, call, logs }: { m: Message; call: CallLog; logs: CallLogs
 // One call log line: icon by kind and direction, "Voice call"/"Video call", the connection badge,
 // the outcome (or `status` while it rings or runs), the duration and the time.
 function CallLogLine({
+  reactions,
   call,
   me,
   time,
@@ -139,6 +152,7 @@ function CallLogLine({
   live,
   children,
 }: {
+  reactions: LineReactions
   call: CallLog
   me: string | null
   time: number
@@ -159,16 +173,21 @@ function CallLogLine({
       : 'text-on-surface-variant'
   const direction = `${incoming ? 'Incoming' : 'Outgoing'} ${info.label.toLowerCase()}`
   return (
-    <Inset data-call-row row pad="lg" inset="line" gap="md" look="hover:bg-surface-container-low">
-      <span
-        role="img"
-        title={direction}
-        aria-label={direction}
-        className={`flex w-9 shrink-0 justify-center ${iconCls}`}
-      >
-        <Icon size={18} className={tone === 'ringing' ? FUNCTIONAL.pulseSafe : ''} />
-      </span>
-      <Row gap="sm" wrap lineGap="2xs" text="sm" ink="muted" place="min-w-0 flex-1">
+    <LineInset
+      data-call-row
+      reactions={reactions}
+      icon={
+        <span
+          role="img"
+          title={direction}
+          aria-label={direction}
+          className={`flex h-lh w-9 shrink-0 items-center justify-center ${iconCls}`}
+        >
+          <Icon size={18} className={tone === 'ringing' ? FUNCTIONAL.pulseSafe : ''} />
+        </span>
+      }
+    >
+      <Row gap="sm" wrap lineGap="2xs" text="sm" ink="muted" place="min-w-0">
         <span className="font-medium text-on-surface">{info.label}</span>
         {badge}
         <span aria-hidden>·</span>
@@ -187,6 +206,6 @@ function CallLogLine({
         <MessageTime ts={time} className="text-xs opacity-70" />
         {children}
       </Row>
-    </Inset>
+    </LineInset>
   )
 }

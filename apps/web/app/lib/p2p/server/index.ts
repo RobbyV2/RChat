@@ -2406,8 +2406,8 @@ export class Servers {
     return messages.pollAction(ctx(this), room, target, action)
   }
 
-  react(room: string, target: string, key: string, on: boolean) {
-    return messages.react(ctx(this), room, target, key, on)
+  react(room: string, target: string, key: string, on: boolean, expectedChannel?: string) {
+    return messages.react(ctx(this), room, target, key, on, undefined, expectedChannel)
   }
 
   publish(room: string, target: string, on: boolean) {
@@ -2540,7 +2540,7 @@ export class Servers {
     room: string,
     lo: string | undefined,
     hi: string | undefined,
-    sys: { join: boolean; leave: boolean }
+    sys: SystemContent
   ) {
     return views.systemRows(ctx(this), room, lo, hi, sys)
   }

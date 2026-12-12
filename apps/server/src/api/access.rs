@@ -3055,26 +3055,70 @@ impl<'a> VoteRight<'a> {
     }
 }
 
-/// The decision that the viewer may react to a message now, with the DM write decision for a
-/// DM message.
-pub struct ReactRight<'a> {
-    _on: switches::On<'a, rchat_settings::features::Reactions>,
+/// The audience and side effects of a reaction follow the line being reacted to.
+/// Kept on the bus so a reconnect or a delayed removal needs no message body.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub struct ReactionLine {
+    pub(crate) created_at: i64,
+    kind: ReactionKind,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+enum ReactionKind {
+    Post,
+    System,
+    Membership,
+}
+
+impl ReactionLine {
+    #[cfg(test)]
+    pub(crate) fn posted(created_at: i64) -> Self {
+        Self {
+            created_at,
+            kind: ReactionKind::Post,
+        }
+    }
+
+    pub(crate) fn post(self) -> bool {
+        matches!(self.kind, ReactionKind::Post)
+    }
+
+    pub(crate) fn membership(self) -> bool {
+        matches!(self.kind, ReactionKind::Membership)
+    }
+}
+
+/// A readable, plain message of a kind with reactions. Enough to remove one's own reaction.
+#[derive(Clone, Copy)]
+pub(crate) struct ReactionTarget<'a> {
     message: &'a ResolvedMessage,
+    line: ReactionLine,
+}
+
+impl<'a> ReactionTarget<'a> {
+    pub(crate) fn message(self) -> &'a ResolvedMessage {
+        self.message
+    }
+
+    pub(super) fn line(self) -> ReactionLine {
+        self.line
+    }
+}
+
+/// The decision that the viewer may add a reaction now, with the DM write decision for a DM.
+pub struct ReactRight<'a> {
+    target: ReactionTarget<'a>,
+    _on: switches::On<'a, rchat_settings::features::Reactions>,
     dm: Option<DmWrite>,
 }
 
 impl<'a> ReactRight<'a> {
-    pub fn message(&self) -> &'a ResolvedMessage {
-        self.message
+    pub(crate) fn target(&self) -> ReactionTarget<'a> {
+        self.target
     }
 
     pub fn dm(&self) -> Option<&DmWrite> {
         self.dm.as_ref()
-    }
-
-    /// The DM write decision, for the pings the reaction raises.
-    pub fn into_dm(self) -> Option<DmWrite> {
-        self.dm
     }
 }
 
@@ -3555,16 +3599,37 @@ impl ResolvedMessage {
         }
     }
 
+    /// Only stored conversation lines can take a reaction. A system actor isn't the
+    /// author of a post, even when the line names an account.
+    pub(super) fn reaction_target(&self) -> Result<ReactionTarget<'_>, ApiError> {
+        let message = self.plain()?;
+        let kind = match self.scope.kind() {
+            "user" | "poll" => ReactionKind::Post,
+            "pin" | "storage" => ReactionKind::System,
+            "call" if self.scope.dm_id().is_some() => ReactionKind::System,
+            k if self.channel.is_some() && is_membership_notice(k) => ReactionKind::Membership,
+            _ => return Err(ApiError::invalid("Cannot react to this message", "id")),
+        };
+        Ok(ReactionTarget {
+            message,
+            line: ReactionLine {
+                created_at: self.created_at,
+                kind,
+            },
+        })
+    }
+
     /// Reacting to this message now.
     pub async fn react_right<'a>(
         &'a self,
         db: &Db,
         switches: &'a switches::Switches,
     ) -> Result<ReactRight<'a>, ApiError> {
-        let dm = self.plain()?.react_gate(db).await?;
+        let target = self.reaction_target()?;
+        let dm = self.react_gate(db).await?;
         Ok(ReactRight {
+            target,
             _on: switches.on()?,
-            message: self,
             dm,
         })
     }

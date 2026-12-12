@@ -29,7 +29,7 @@ import type { Shown } from '../acl_room'
 import type { PingDisplay, PingRec } from '../inbox'
 import { getEvents } from '../dag'
 import { serverWire, type EventRecord, type OutboxRecord, type RoomRecord } from '../db'
-import { reactionsOf, type P2pMessage } from '../dm'
+import { reactionsOf, sharedReactionTarget, type P2pMessage } from '../dm'
 import { around, type PageOpts } from '../jump'
 import { replyPings, type MsgContent } from '../content'
 import { isLate } from '../event_v1'
@@ -55,10 +55,12 @@ import {
   roleRank,
   rolesOf,
   searchBits,
+  systemLine,
   systemOf,
   systemPick,
   topRoleOf,
   type Membership,
+  type SystemContent,
 } from '../state'
 import type { ServerCtx } from './context'
 import { verifyState } from './checkpoints'
@@ -602,16 +604,48 @@ export async function markArchive(cx: ServerCtx, room: string) {
   await cx.updateRoom(room, cur => (cur.archive ? cur : { ...cur, archive }))
 }
 
+async function inMyHistory(cx: ServerCtx, room: string, ids: string[]) {
+  return ids.length && historyFor(cx.sumOf(room), cx.me) === 'joined'
+    ? cx.host.history(room, cx.me, ids)
+    : ids.map(() => true)
+}
+
+// Only hydrate reactions that the evaluator accepted for one of these visible lines.
+// Recheck history for retained events after leaving and rejoining.
+async function withLineReactions(
+  cx: ServerCtx,
+  room: string,
+  rows: P2pMessage[],
+  events: EventRecord[],
+  shown: (Shown | null)[]
+) {
+  const visible = new Set(rows.map(row => row.id))
+  const ids = events.flatMap((r, i) =>
+    visible.has(r.id) ? (shown[i]?.reactions.map(v => v.id) ?? []) : []
+  )
+  if (!ids.length) return rows
+  const marks = await getEvents(cx.db, room, ids)
+  const mine = await inMyHistory(cx, room, marks.map(m => m.id))
+  const grouped = new Map<string, EventRecord[]>()
+  marks.forEach((mark, i) => {
+    if (!mine[i] || !mark.target || !visible.has(mark.target)) return
+    const list = grouped.get(mark.target)
+    if (list) list.push(mark)
+    else grouped.set(mark.target, [mark])
+  })
+  for (const row of rows) row.reactions = reactionsOf(grouped.get(row.id) ?? [], cx.me)
+  return rows
+}
+
 // "{name} pinned a message to this channel.": a pin that shows, by someone with Manage messages
 // where it was posted, of a top-level message (a link to it while it shows).
 export async function pinRows(cx: ServerCtx, room: string, pins: EventRecord[]) {
   const on = pins.filter(p => (serverWire(p).c as { on?: unknown } | null)?.on === true)
   if (!on.length) return []
-  const shown = await cx.host.display(
-    room,
-    on.map(p => p.id)
-  )
-  const ok = on.filter((_p, i) => shown[i] && !shown[i]?.hidden && shown[i]?.pins === true)
+  const ids = on.map(p => p.id)
+  const shown = await cx.host.display(room, ids)
+  const mine = await inMyHistory(cx, room, ids)
+  const ok = on.filter((_p, i) => mine[i] && !shown[i]?.hidden && shown[i]?.pins === true)
   const targets = await getEvents(
     cx.db,
     room,
@@ -630,7 +664,7 @@ export async function pinRows(cx: ServerCtx, room: string, pins: EventRecord[]) 
   for (const p of ok) {
     const t = p.target ? byId.get(p.target) : undefined
     if (expired(p, cx.clock.now()) || (t && expired(t, cx.clock.now()))) continue
-    if (t && (!top.has(t.id) || t.chan !== p.chan)) continue
+    if (t && (t.type !== 'msg' || !top.has(t.id) || t.chan !== p.chan)) continue
     out.push({
       ...systemRow(p, p.sender),
       ...deadlineOf(p),
@@ -641,7 +675,7 @@ export async function pinRows(cx: ServerCtx, room: string, pins: EventRecord[]) 
       },
     })
   }
-  return out
+  return withLineReactions(cx, room, out, on, shown)
 }
 
 // Top-level rows of channel `ch` with their thread's reply count and last reply time (replies
@@ -809,7 +843,7 @@ export async function systemRows(
   room: string,
   lo: string | undefined,
   hi: string | undefined,
-  sys: { join: boolean; leave: boolean }
+  sys: SystemContent
 ) {
   const kinds = [
     ...(sys.join ? ['genesis', 'join'] : []),
@@ -825,22 +859,29 @@ export async function systemRows(
         IDBKeyRange.bound([room, t, lo ?? ''], [room, t, hi ?? '￿'], !!lo, !!hi)
       ))
     )
+  return sharedLines(cx, room, recs, sys, hi)
+}
+
+async function sharedLines(
+  cx: ServerCtx,
+  room: string,
+  recs: EventRecord[],
+  sys: SystemContent,
+  hi?: string
+) {
   if (!recs.length) return []
   const ids = recs.map(r => r.id)
   const shown = await cx.host.display(room, ids)
-  // A server that shows joiners only what came after them shows no lines from before either.
-  const mine =
-    historyFor(cx.sumOf(room), cx.me) === 'joined'
-      ? await cx.host.history(room, cx.me, ids)
-      : ids.map(() => true)
+  const mine = await inMyHistory(cx, room, ids)
   const changed = recs.some(r => r.type === 'store')
     ? await storeChanges(cx, room, hi)
     : new Set<string>()
   const out: P2pMessage[] = []
   recs.forEach((rec, i) => {
-    if (!shown[i] || shown[i]?.hidden || !mine[i]) return
+    const kind = systemLine(rec.type, sys)
+    if (!kind || rec.layer !== 'a' || !shown[i] || shown[i]?.hidden || !mine[i]) return
     const c = serverWire(rec).c
-    if (rec.type === 'store') {
+    if (kind === 'storage') {
       if (shown[i]?.store && typeof c?.on === 'boolean' && changed.has(rec.id))
         out.push({
           ...systemRow(rec, rec.sender),
@@ -852,10 +893,35 @@ export async function systemRows(
     if (typeof ik !== 'string') return
     out.push({
       ...systemRow(rec, ik),
-      system: { kind: rec.type === 'join' || rec.type === 'genesis' ? 'join' : 'leave', ik },
+      system: { kind, ik },
     })
   })
-  return out
+  return withLineReactions(cx, room, out, recs, shown)
+}
+
+// Resolve a reaction through the same projection that produced its row. No other message
+// action accepts an ACL event or a pin as its target.
+export async function reactionTarget(cx: ServerCtx, room: string, id: string, expected?: string) {
+  const rec = await cx.db.get('events', id)
+  if (!rec || rec.room !== room || rec.redacted || rec.unreadable || rec.purged) return
+  const sum = cx.sumOf(room)
+  if (membershipOf(sum, cx.me) !== 'join' || sum.upgraded || cx.readOnly(room)) return
+  const sys = rec.layer === 'a' ? systemOf(sum, cx.local.display) : null
+  const ch = sys ? sys.ch : rec.chan
+  if (!ch || (expected !== undefined && ch !== expected) || !cx.canViewCh(room, ch)) return
+  if (sys) {
+    if (!systemLine(rec.type, sys)) return
+    const [line] = await sharedLines(cx, room, [rec], sys)
+    return line && { ch, row: line }
+  }
+  if (rec.layer !== 'c') return
+  if (rec.type === 'pin') {
+    const [line] = await pinRows(cx, room, [rec])
+    return line && { ch, row: line }
+  }
+  if (rec.type !== 'msg' || !(await inMyHistory(cx, room, [id]))[0]) return
+  const [row] = await cx.rows(room, [rec])
+  if (row && sharedReactionTarget(row)) return { ch, row }
 }
 
 const deadlineOf = (r: EventRecord) =>

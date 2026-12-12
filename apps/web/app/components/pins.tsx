@@ -17,7 +17,8 @@ import { PINS_TITLE } from '../lib/pins'
 import { useMask, useStore } from '../lib/store'
 import { useForwardAccess } from '../lib/forward_access'
 import type { Message, MessageMedia } from '../lib/types'
-import { longPress } from './context_menu'
+import type { longPress } from './context_menu'
+import { LineInset, type LineReactions } from './system_line'
 import { IMAGE_EXT, MarkdownMessage } from './markdown_message'
 import { ProfileButton } from './profile_card'
 import { Button, IconButton, LinkButton } from './controls'
@@ -58,6 +59,8 @@ export function PinLine({
   inner,
   divider,
   press,
+  onMenu,
+  reactions,
   name,
   place,
   ts,
@@ -66,7 +69,9 @@ export function PinLine({
   row: Record<string, string | number>
   inner?: Record<string, string>
   divider: ReactNode
-  press: ReturnType<typeof longPress>
+  press?: ReturnType<typeof longPress>
+  onMenu?: (x: number, y: number) => void
+  reactions?: LineReactions
   name: ReactNode
   place: 'conversation' | 'channel'
   ts: number
@@ -77,20 +82,18 @@ export function PinLine({
   return (
     <div {...row}>
       {divider}
-      <Inset
+      <LineInset
         {...inner}
-        {...press}
-        row
-        pad="lg"
-        inset="line"
-        gap="md"
-        align="start"
-        look="hover:bg-surface-container-low"
+        press={press}
+        onMenu={onMenu}
+        reactions={reactions}
+        icon={
+          <span className="flex h-lh w-9 shrink-0 items-center justify-center text-on-surface-variant">
+            <Pin size={16} />
+          </span>
+        }
       >
-        <span className="flex h-lh w-9 shrink-0 items-center justify-center text-on-surface-variant">
-          <Pin size={16} />
-        </span>
-        <p className="min-w-0 flex-1 text-sm text-on-surface-variant">
+        <p className="text-sm text-on-surface-variant">
           {name} pinned{' '}
           {target !== null && pins ? (
             <LinkButton onClick={() => pins.show(target)} tone="strong">
@@ -105,7 +108,7 @@ export function PinLine({
           </LinkButton>
           . <MessageTime ts={ts} className="text-xs opacity-70" />
         </p>
-      </Inset>
+      </LineInset>
     </div>
   )
 }
@@ -115,11 +118,12 @@ export function PinLine({
 export function PinNotice({
   m,
   event,
+  canReact,
+  canUnreact,
   target,
   divider,
   onMenu,
-}: {
-  m: Message
+}: LineReactions & {
   event?: string
   target: string | null
   divider: ReactNode
@@ -137,7 +141,8 @@ export function PinNotice({
       }}
       inner={{ 'data-system': 'pin' }}
       divider={divider}
-      press={longPress((x, y) => onMenu(m, x, y))}
+      onMenu={(x, y) => onMenu(m, x, y)}
+      reactions={{ m, canReact, canUnreact }}
       name={
         who.kind === 'account' ? (
           <ProfileButton user={who.person} server={who.server} inline>

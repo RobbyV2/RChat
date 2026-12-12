@@ -5,7 +5,7 @@ use sqlx::any::AnyRow;
 
 use crate::api::access::keys::{ChannelKey, DmKey, MessageKey};
 use crate::api::access::{
-    DeleteRight, EditRight, HistoryFloor, PinRight, ReactRight, UnpinRight, VoteRight,
+    DeleteRight, EditRight, HistoryFloor, PinRight, ReactRight, ReactionTarget, UnpinRight, VoteRight,
 };
 use crate::api::polls::BallotKey;
 use crate::db::{Db, LIVE_MESSAGE};
@@ -152,7 +152,7 @@ pub(crate) async fn react(
     Ok(sqlx::query(
         "INSERT INTO reactions(message_id, username, emoji, created_at) SELECT $1, $2, $3, $4 WHERE (SELECT COUNT(DISTINCT r.emoji) FROM reactions r WHERE r.message_id = $1) < $5 OR EXISTS(SELECT 1 FROM reactions r WHERE r.message_id = $1 AND r.emoji = $3) ON CONFLICT DO NOTHING",
     )
-    .bind(right.message().key())
+    .bind(right.target().message().key())
     .bind(username)
     .bind(emoji)
     .bind(at)
@@ -166,13 +166,13 @@ pub(crate) async fn react(
 /// Takes back `username`'s reaction with `emoji`. `false` when there was none.
 pub(crate) async fn unreact(
     conn: &mut sqlx::AnyConnection,
-    message: MessageKey<'_>,
+    target: ReactionTarget<'_>,
     username: &str,
     emoji: &str,
 ) -> sqlx::Result<bool> {
     Ok(
         sqlx::query("DELETE FROM reactions WHERE message_id = $1 AND username = $2 AND emoji = $3")
-            .bind(message)
+            .bind(target.message().key())
             .bind(username)
             .bind(emoji)
             .execute(&mut *conn)
