@@ -175,6 +175,66 @@ describe('the inbox list', () => {
     expect(loads.marking.get()).toBe(false)
   })
 
+  test('refreshes one source without asking the other or cancelling its page', async () => {
+    const clock = new ManualTime()
+    const requests: string[] = []
+    let send!: (page: SourcePage) => void
+    const hosted = source('hosted', () => {
+      requests.push('hosted')
+      return new Promise(resolve => { send = resolve })
+    })
+    const peer = source('peer', async () => {
+      requests.push('peer')
+      return { entries: [entry('peer', requests.length, 20)], next: null }
+    })
+    const loads = inboxLoads(clock, [hosted.adapter, peer.adapter], DEFAULT_VIEW, () => true)
+    const stop = loads.start()
+    await settle()
+    loads.refresh('peer')
+    loads.refresh('peer')
+    clock.advance(1000)
+    send({ entries: [entry('hosted', 1, 10)], next: null })
+    await settle()
+    expect(requests).toEqual(['hosted', 'peer', 'peer'])
+    expect(draw(loads)).toBe('<b>note 3|note 1</b>')
+    loads.refresh('peer')
+    stop()
+    clock.advance(1000)
+    expect(requests).toHaveLength(3)
+  })
+
+  test('suppresses repeated cursors and bounds automatic empty pages', async () => {
+    let calls = 0
+    const a = source('a', async () => ({ entries: [], next: String(++calls) }))
+    const loads = inbox(a.adapter)
+    loads.start()
+    await settle()
+    expect(calls).toBe(4)
+    expect(loads.list.get().status).toBe('ready')
+    a.adapter.load = async (_view, cursor) => ({ entries: [], next: cursor })
+    loads.loadMore()
+    await settle()
+    expect(loads.list.get().status).toBe('empty')
+  })
+
+  test('a gated entry cannot be marked directly or by a bulk action', async () => {
+    const rows = [entry('a', 1, 10), entry('a', 2, 5)]
+    const a = source('a', async () => ({ entries: rows, next: null }))
+    a.adapter.canPreview = e => e.id === 2
+    const loads = inbox(a.adapter)
+    loads.start()
+    await settle()
+    loads.read(rows[0])
+    loads.readAll()
+    await settle()
+    expect(a.marked).toEqual([rows[1].key])
+    a.adapter.markRead = down
+    loads.readShown(rows)
+    await settle()
+    expect(loads.markFailed.get()).toBe(true)
+    expect(loads.anyUnread.get()).toBe(true)
+  })
+
   test('what arrives after it stopped is dropped', async () => {
     const a = source('a', () => Promise.resolve({ entries: [entry('a', 1, 10)], next: null }))
     const loads = inbox(a.adapter)

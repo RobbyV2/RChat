@@ -28,7 +28,7 @@ const PAGES_PER_MINUTE = 20
 export function createMailbox(account: AccountSession) {
   const { conn, store, inbox, time, lifetime } = account
   const settingsListeners = new Set<() => void>()
-  const arrivalListeners = new Set<() => void>()
+  const arrivalListeners = new Set<(id: string) => void>()
   let settings = initial()
   let compiled = compile([])
   let enabled = false
@@ -201,7 +201,7 @@ export function createMailbox(account: AccountSession) {
   }
 
   const arrive = (id: string, key: string) => {
-    for (const listener of [...arrivalListeners]) listener()
+    for (const listener of [...arrivalListeners]) listener(id)
     if (!enabled || !current() || store.getState().streamer) return
     const adapter = inbox.adapterOf(id)
     if (!adapter?.origin) return
@@ -229,7 +229,7 @@ export function createMailbox(account: AccountSession) {
       settingsListeners.add(listener)
       return () => { settingsListeners.delete(listener) }
     },
-    onArrival(listener: () => void) {
+    onArrival(listener: (id: string) => void) {
       arrivalListeners.add(listener)
       return () => { arrivalListeners.delete(listener) }
     },

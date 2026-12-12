@@ -73,6 +73,8 @@ export interface InboxAdapter {
   origin?: (entry: InboxEntry) => InboxOrigin | null
   prepare?: (entries: InboxEntry[]) => Promise<void>
   identityLabel?: () => string
+  // A listed channel can still need a local viewing choice before showing its preview.
+  canList?: (entry: InboxEntry) => boolean
   canPreview?: (entry: InboxEntry) => boolean
   // How an entry names who it is from, where that isn't an account (a P2P key's name).
   actorName?: (entry: InboxEntry) => P2pName
@@ -163,17 +165,18 @@ export const sourcesToLoad = (sources: Record<string, SourceState>): string[] =>
 export const hasMore = (sources: Record<string, SourceState>) =>
   Object.values(sources).some(s => !s.done)
 
-// Marks one entry read in place; on the Unread tab it leaves the list.
+// Marks exact rows read in place. They leave the Unread tab.
 export const markedRead = (
   sources: Record<string, SourceState>,
-  key: string,
+  key: string | ReadonlySet<string>,
   unreadTab: boolean
 ): Record<string, SourceState> => {
   const out: Record<string, SourceState> = {}
+  const matches = (e: InboxEntry) => typeof key === 'string' ? e.key === key : key.has(e.key)
   for (const [id, s] of Object.entries(sources)) {
     const entries = unreadTab
-      ? s.entries.filter(e => e.key !== key)
-      : s.entries.map(e => (e.key === key && e.unread ? { ...e, unread: false } : e))
+      ? s.entries.filter(e => !matches(e))
+      : s.entries.map(e => (matches(e) && e.unread ? { ...e, unread: false } : e))
     out[id] =
       entries.length === s.entries.length && entries.every((e, i) => e === s.entries[i])
         ? s

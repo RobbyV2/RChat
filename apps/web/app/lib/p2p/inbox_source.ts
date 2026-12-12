@@ -266,18 +266,18 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
   const id = peerInboxId(app.localId)
   const active = () => account.identities.get(app.localId) === app && app.isCurrent()
   const owns = (entry: InboxEntry) => entry.adapter === id
-  const preview = (entry: InboxEntry) => {
-    if (!active() || !owns(entry)) return false
+  const allowedPing = (p: PingRec) => {
     const st = useP2p.getState()
-    const p = entry.raw as PingRec
     if (!st.enabled || st.contacts.some(c => c.ik === p.actor && c.state === 'blocked')) return false
     if (p.ch === null) return st.rooms[p.room]?.peer === p.actor && st.contacts.some(c => c.ik === p.actor)
     const room = st.servers[p.room]
     return room?.me === 'join' && !room.awaitingAcl &&
       room.channels.some(c => c.id === p.ch && !c.gone) && app.peerVisible(st, p.room, p.ch)
   }
+  const preview = (entry: InboxEntry) => active() && owns(entry) && allowedPing(entry.raw as PingRec)
   return {
     id,
+    canList: preview,
     identityLabel: () => useP2p.getState().name || 'P2P identity',
     origin: entry => preview(entry) ? peerOrigin(app, entry) : null,
     actorName: entry => p2pName(entry.actor.display_name),
@@ -313,10 +313,10 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
       return { entries, next }
     },
     markRead: async entry => {
-      if (active() && owns(entry)) await p2pPings.mark([(entry.raw as PingRec).id])
+      if (preview(entry)) await p2pPings.mark([(entry.raw as PingRec).id])
     },
     markSome: async rows => {
-      if (active()) await p2pPings.mark(rows.filter(owns).map(e => (e.raw as PingRec).id))
+      if (active()) await p2pPings.mark(rows.filter(preview).map(e => (e.raw as PingRec).id))
     },
     markAll: async (view, shown) => {
       const mark = account.lifetime.sessionMark()
@@ -324,12 +324,12 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
       if (!active() || mark !== account.lifetime.sessionMark() || !snap) return
       const w = worldOf(useP2p.getState(), snap.readSeq)
       const list = snap.list.filter(listedIn(view, w, account.store.getState().notifyPrefs))
-      const recs = shown.filter(owns).map(e => e.raw as PingRec)
-      await p2pPings.mark(markAllTargets(list, view, recs, snap.readSeq).map(p => p.id))
+      const recs = shown.filter(preview).map(e => e.raw as PingRec)
+      await p2pPings.mark(markAllTargets(list, view, recs, snap.readSeq).filter(allowedPing).map(p => p.id))
     },
     open: entry => {
       const p = entry.raw as PingRec
-      if (!active() || !owns(entry)) return
+      if (!preview(entry)) return
       account.identities.show(app)
       return app.p2pOpenAt(p.room, p.ch, p.kind === 'reaction' ? (p.target ?? p.id) : p.id)
     },
@@ -346,11 +346,7 @@ export const createP2pInbox = (app: P2pApp): InboxAdapter => {
           )
         : 0,
     subscribeRows: onChange => useP2p.subscribe((st, prev) => {
-      if (st.countsLoaded !== prev.countsLoaded || st.pingLog !== prev.pingLog ||
-          st.me !== prev.me || st.enabled !== prev.enabled ||
-          (st.contacts !== prev.contacts && inputsOf.contacts(st) !== inputsOf.contacts(prev)) ||
-          (st.servers !== prev.servers && inputsOf.servers(st) !== inputsOf.servers(prev)))
-        onChange()
+      if (pingInputsChanged(st, prev)) onChange()
     }),
     subscribe: onChange => {
       const offP2p = useP2p.subscribe((st, prev) => {

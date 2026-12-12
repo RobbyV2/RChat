@@ -60,6 +60,9 @@ export function createInboxSources(acct: AccountSession) {
     return bounds.views
   }
 
+  const canList = (entry: InboxEntry) =>
+    !disposed && entry.adapter === INSTANCE_INBOX && !store.getState().blocked[entry.actor.username]
+
   // The instance's notifications: pings, group mentions and friend pings.
   const instanceInbox: InboxAdapter = {
     id: INSTANCE_INBOX,
@@ -75,9 +78,10 @@ export function createInboxSources(acct: AccountSession) {
         ...(dms.length ? [s.ensureDms(dms)] : []),
       ])
     },
+    canList,
     canPreview: entry => {
       const item = entry.raw as InboxItem
-      if (disposed || entry.adapter !== INSTANCE_INBOX || store.getState().blocked[item.actor.username]) return false
+      if (!canList(entry)) return false
       if (!item.scope?.startsWith('c')) return item.source === 'friend' || !!item.scope?.startsWith('d')
       if (!item.server) return false
       const t = instanceTarget(store.getState(), item.server, Number(item.scope.slice(1)))
@@ -121,7 +125,7 @@ export function createInboxSources(acct: AccountSession) {
       await live(sendTo(acct, ask.inboxReadAll(until, queryOf(view))))
     },
     open: entry => {
-      if (disposed) return
+      if (!canList(entry)) return
       const item = entry.raw as InboxItem
       const s = store.getState()
       if (item.source === 'friend') {
@@ -204,6 +208,7 @@ export const instanceInbox: InboxAdapter = {
   markAll: (...args) => client.shown().inbox.instanceInbox.markAll(...args),
   markRead: (...args) => client.shown().inbox.instanceInbox.markRead(...args),
   open: (...args) => client.shown().inbox.instanceInbox.open(...args),
+  canList: entry => client.shown().inbox.instanceInbox.canList!(entry),
   canPreview: entry => client.shown().inbox.instanceInbox.canPreview!(entry),
   previewTarget: entry => client.shown().inbox.instanceInbox.previewTarget!(entry),
 }

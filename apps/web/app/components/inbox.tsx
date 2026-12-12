@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 import { totalInboxCount } from '../lib/client/account_counts'
 import { useAccount, useStoreApi, useLiveSessions } from '../lib/client/react'
-import type { Cancel } from '../lib/clock'
+import { INSTANCE_INBOX } from '../lib/inbox_source'
 import { DEFAULT_VIEW, refreshOnCount, type InboxView } from '../lib/inbox'
 import { classify, clearFilter, foldersOf, select, type Box } from '../lib/inbox/mailbox'
 import { defaults, ORDERS } from '../lib/inbox/prefs'
@@ -68,35 +68,20 @@ function useInbox(view: InboxView): InboxLoads {
     [inbox, time, adapters, view, lifetime, session]
   )
   useEffect(() => loads.start(), [loads])
-  const count = useInboxCount()
-  const lastCount = useRef({ loads, count })
-  const refresh = useMemo(() => {
-    let pending: Cancel | null = null
-    return {
-      request: () => {
-        pending ??= time.after(400, () => {
-          pending = null
-          loads.reload()
-        })
-      },
-      stop: () => { pending?.(); pending = null },
-    }
-  }, [loads, time])
+  const count = useStore(allPings)
+  const prefs = useStore(s => s.notifyPrefs)
+  const last = useRef({ loads, count, prefs })
+  useEffect(() => mailbox.onArrival(loads.refresh), [mailbox, loads])
   useEffect(() => {
-    const off = mailbox.onArrival(refresh.request)
-    const offs = adapters.map(a => a.subscribeRows?.(refresh.request))
-    return () => {
-      off()
-      offs.forEach(stop => stop?.())
-      refresh.stop()
+    const before = last.current
+    last.current = { loads, count, prefs }
+    if (before.loads !== loads) return
+    if (before.prefs !== prefs) {
+      for (const a of adapters) loads.refresh(a.id)
+    } else if (refreshOnCount(before.count, count, loads.markedUntil(), time.now())) {
+      loads.refresh(INSTANCE_INBOX)
     }
-  }, [mailbox, adapters, refresh])
-  useEffect(() => {
-    const before = lastCount.current
-    lastCount.current = { loads, count }
-    if (before.loads === loads && refreshOnCount(before.count, count, loads.markedUntil(), time.now()))
-      refresh.request()
-  }, [count, loads, time, refresh])
+  }, [count, loads, prefs, adapters, time])
   return loads
 }
 
@@ -105,10 +90,12 @@ function useLetters(inbox: InboxLoads) {
   const acct = useAccount()
   const { owner, prefs, error } = useLive(acct.mailbox)
   const streamer = useStore(s => s.streamer)
-  const entries = useLive(inbox.entries)
+  const rows = useLive(inbox.entries)
   const revision = acct.viewing.useViewing(s => s.revision)
   const servers = useStore(s => s.servers)
   const blocked = useStore(s => s.blocked)
+  const entries = useMemo(() => rows.filter(e => inbox.adapterOf(e.adapter)?.canList?.(e) !== false),
+    [rows, inbox, blocked, servers, revision])
   const letters = useMemo(() =>
     classify(entries, streamer ? privatePrefs : prefs,
       e => !streamer && inbox.adapterOf(e.adapter)?.canPreview?.(e) !== false),
@@ -155,6 +142,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
   const inbox = useInbox(unread ? DEFAULT_VIEW : ALL_VIEW)
   const list = useLoad(inbox.list)
   const marking = useLive(inbox.marking)
+  const markFailed = useLive(inbox.markFailed)
   const { letters, entries, prefs, canEdit, error } = useLetters(inbox)
   const custom = useMemo(() => foldersOf(prefs), [prefs])
   const selected = box.startsWith('folder:') && !custom.some(f => f === box) ? 'inbox' : box
@@ -162,7 +150,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
   const filtered = hasFilters(filter) || !!filter.search.trim()
   const complete = !filtered && (selected === 'all' || (selected === 'inbox' &&
     !prefs.antispam && !prefs.rules.some(r => r.enabled) && !prefs.marks.some(m => m.folder)))
-  const allRead = complete && letters.every(l => inbox.adapterOf(l.entry.adapter)?.canPreview?.(l.entry) !== false)
+  const allRead = complete && inbox.canMarkAll()
   const closeTool = () => setTool(null)
   const jump = () => { closeTool(); afterJump?.(); onClose?.(true) }
   const reset = () => setFilter(clearFilter())
@@ -210,12 +198,18 @@ function Panel({ onClose, afterJump }: PanelProps) {
           </Row>
           {!reminders && (
             <IconButton icon={CheckCheck} label={allRead ? 'Mark all as read' : 'Mark shown as read'}
-              disabled={marking || !shown.some(l => l.entry.unread)}
+              disabled={marking || !shown.some(l => l.entry.unread &&
+                inbox.adapterOf(l.entry.adapter)?.canPreview?.(l.entry) !== false)}
               onClick={() => allRead ? inbox.readAll() : inbox.readShown(shown.map(l => l.entry))} />
           )}
         </Row>
       </Surface>
       <InboxNotices onOpen={jump} />
+      {markFailed && !reminders && (
+        <Surface tone="plain" radius="none" pad="md" inset="bar">
+          <span role="alert" className="text-sm text-error">Some notifications couldn’t be marked as read.</span>
+        </Surface>
+      )}
       {!reminders && canEdit && (
         <Surface tone="plain" radius="none" border="bottom" pad="md" inset="bar" gap="xs" place="shrink-0">
           <Surface row gap="xs" tone="high" radius="lg" pad="sm" inset="bar"
@@ -260,7 +254,7 @@ function Panel({ onClose, afterJump }: PanelProps) {
                   <FailureNotice error={found.failure} lead="Could not load all notifications." retry={inbox.reload} />
                 ) : found.more && (found.loadingMore ? (
                   <RowsSkeleton rows={1} label="Loading older notifications" />
-                ) : complete && prefs.order === 'recent' ? (
+                ) : shown.length > 0 && complete && prefs.order === 'recent' ? (
                   <Sentinel key={found.entries.length} onVisible={inbox.loadMore} />
                 ) : (
                   <Button onClick={inbox.loadMore}>Load older notifications</Button>

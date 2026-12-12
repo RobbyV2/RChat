@@ -1,4 +1,4 @@
-import type { Time } from './clock'
+import type { Cancel, Time } from './clock'
 import {
   OWN_MARK_MS,
   allRead,
@@ -16,8 +16,6 @@ import {
 import { fromLive, type Load } from './load'
 import type { Live } from './place/live'
 
-// The inbox on screen: the entries of every source merged by time, whether older ones can be
-// asked for, and what the last page of a source failed with (null: nothing).
 export interface InboxList {
   entries: InboxEntry[]
   more: boolean
@@ -26,34 +24,40 @@ export interface InboxList {
 }
 
 export interface InboxLoads {
-  // Loading until a source has entries to show, refused when none came, empty when there are
-  // none. A source that fails beside entries leaves them with `failure`.
   list: Live<Load<InboxList>>
   anyUnread: Live<boolean>
   entries: Live<InboxEntry[]>
   marking: Live<boolean>
+  markFailed: Live<boolean>
   adapterOf(id: string): InboxAdapter | undefined
-  // Starts loading; the answer stops it, and what arrives afterwards is dropped.
   start(): () => void
-  // Fetches every source's first page again and merges it in front of what is loaded.
   reload(): void
+  refresh(id: string): void
   loadMore(): void
   open(entry: InboxEntry, onClose?: (jumped: boolean) => void): void | Promise<void>
   read(entry: InboxEntry): void
+  canMarkAll(): boolean
   readAll(): void
   readShown(entries: InboxEntry[]): void
-  // Until when a lower badge count is this list's own doing.
   markedUntil(): number
 }
 
-// The inbox for `view` from every source in `adapters`. `current` says whether these sources
-// are still the ones in use.
+const EMPTY_PAGES = 3
+const REFRESH_MS = 400
+
+// The list owns a separate request and refresh lifetime per adapter. A peer's activity must
+// never cause a hosted refresh, or discard an unrelated page already on its way.
 export const inboxLoads = (
   time: Time,
   adapters: InboxAdapter[],
   view: InboxView,
   current: () => boolean
 ): InboxLoads => {
+  const byId = new Map(adapters.map(a => [a.id, a]))
+  const requests = new Map<string, object>()
+  const pending = new Map<string, Cancel>()
+  const failures = new Map<string, unknown>()
+  const heard = new Set<() => void>()
   let sources: Record<string, SourceState> = Object.fromEntries(
     adapters.map(a => [a.id, freshSource()])
   )
@@ -63,36 +67,41 @@ export const inboxLoads = (
     loadingMore: false,
     failure: null,
   }
-  let failure: unknown = null
-  let generation = 0
   let running = false
   let markedUntil = 0
   let marking = false
-  const heard = new Set<() => void>()
+  let markFailed = false
   const live = () => running && current()
   const put = (next: Record<string, SourceState>) => {
     sources = next
-    const states = Object.values(sources)
-    if (!states.some(s => s.failed)) failure = null
     shown = {
-      entries: mergeEntries(sources),
+      entries: mergeEntries(sources).filter(e => byId.get(e.adapter)?.canList?.(e) !== false),
       more: hasMore(sources),
-      loadingMore: states.some(s => s.loading),
-      failure: states.some(s => s.failed) ? failure : null,
+      loadingMore: Object.values(sources).some(s => s.loading),
+      failure: failures.values().next().value ?? null,
     }
     for (const changed of [...heard]) changed()
   }
   const change = (id: string, to: (prev: SourceState) => SourceState) =>
-    put({ ...sources, [id]: to(sources[id] ?? freshSource()) })
-  const adapterOf = (id: string) => adapters.find(a => a.id === id)
+    put({ ...sources, [id]: to(sources[id]) })
 
-  const fetchPage = (id: string, cursor: string | null, at: number) => {
-    const adapter = adapterOf(id)
-    if (!adapter) return
+  const fetchPage = (id: string, cursor: string | null, budget = EMPTY_PAGES) => {
+    const adapter = byId.get(id)
+    if (!live() || !adapter) return
+    const request = {}
+    requests.set(id, request)
     change(id, prev => ({ ...prev, loading: true }))
+    const finish = () => {
+      if (!live() || requests.get(id) !== request) return false
+      requests.delete(id)
+      return true
+    }
     adapter.load(view, cursor).then(
       page => {
-        if (!live() || generation !== at) return
+        if (!finish()) return
+        failures.delete(id)
+        // A broken cursor or a page of duplicates must not start a fetch loop.
+        if (cursor !== null && cursor === page.next) page = { ...page, next: null }
         change(id, prev => {
           if (cursor === null) return refreshHead(prev, page)
           const seen = new Set(prev.entries.map(e => e.key))
@@ -104,137 +113,137 @@ export const inboxLoads = (
             failed: false,
           }
         })
-        // Pages that leave nothing to show yet are followed by the next ones.
-        if (shown.entries.length === 0 && shown.more && !shown.loadingMore) loadMore()
+        // A hidden page can block the entire merge. Follow only that source and bound the
+        // automatic work. Beyond the budget the user can ask for the next page explicitly.
+        if (budget && !sources[id].entries.length && page.next)
+          fetchPage(id, page.next, budget - 1)
       },
       (error: unknown) => {
-        if (!live() || generation !== at) return
-        failure = error
+        if (!finish()) return
+        failures.set(id, error ?? new Error('Could not load notifications'))
         change(id, prev => ({ ...prev, loading: false, failed: true }))
       }
     )
   }
 
   const reload = () => {
-    if (!live()) return
-    generation += 1
-    for (const a of adapters) fetchPage(a.id, null, generation)
+    for (const a of adapters) fetchPage(a.id, null)
   }
-
-  function loadMore() {
-    if (!live()) return
+  const refresh = (id: string) => {
+    if (!live() || !byId.has(id) || pending.has(id)) return
+    pending.set(id, time.after(REFRESH_MS, () => {
+      pending.delete(id)
+      if (requests.has(id)) refresh(id)
+      else fetchPage(id, null)
+    }))
+  }
+  const loadMore = () => {
     for (const id of sourcesToLoad(sources)) {
       const next = sources[id]?.next
-      if (next) fetchPage(id, next, generation)
+      if (next) fetchPage(id, next)
     }
   }
-
+  const readable = (e: InboxEntry) => byId.get(e.adapter)?.canPreview?.(e) !== false
+  const canMarkAll = () => !failures.size &&
+    Object.values(sources).every(s => s.entries.every(readable))
   const marked = () => {
     markedUntil = time.now() + OWN_MARK_MS
+    markFailed = false
   }
-  // Local filters have no server query. Snapshot exact rows and mark them without advancing a
-  // read position over anything hidden. A stale panel never starts the next request.
-  const readShown = (entries: InboxEntry[]) => {
+  const failed = (id: string) => {
+    if (!live()) return
+    markFailed = true
+    fetchPage(id, null)
+  }
+
+  // A local filter has no source query. Snapshot exact rows and never advance over anything
+  // hidden. If access changed since painting a row, fall back to marking only accessible rows.
+  const bulk = (entries: InboxEntry[], all: boolean) => {
     if (!live() || marking) return
     const visible = new Set(shown.entries)
-    const selected = entries.filter(e => e.unread && visible.has(e))
+    const selected = [...new Set(entries)].filter(e => e.unread && visible.has(e) && readable(e))
     if (!selected.length) return
-    const keys = new Set(selected.map(e => e.key))
+    const whole = all && canMarkAll()
     marked()
     marking = true
-    put(Object.fromEntries(Object.entries(sources).map(([id, s]) => [id, {
-      ...s,
-      entries: view.unread ? s.entries.filter(e => !keys.has(e.key)) :
-        s.entries.map(e => keys.has(e.key) ? { ...e, unread: false } : e),
-    }])))
+    const affected = new Set(selected.map(e => e.adapter))
+    const updated = whole ? allRead(sources, view.unread)
+      : markedRead(sources, new Set(selected.map(e => e.key)), view.unread)
+    for (const [id, s] of Object.entries(sources)) if (!affected.has(id)) updated[id] = s
+    put(updated)
     void Promise.allSettled(adapters.map(async adapter => {
       const rows = selected.filter(e => e.adapter === adapter.id)
-      if (!rows.length) return
+      if (!rows.length || !live()) return
+      if (whole) return adapter.markAll(view, entries.filter(e => e.adapter === adapter.id))
       if (adapter.markSome) return adapter.markSome(rows)
       for (const row of rows) {
         if (!live()) return
-        await adapter.markRead(row)
+        if (readable(row)) await adapter.markRead(row)
       }
-    })).then(() => {
+    })).then(results => {
       marking = false
-      reload()
+      if (!live()) return
+      markFailed = results.some(r => r.status === 'rejected')
+      for (const id of affected) fetchPage(id, null)
     })
   }
   const state: Live<InboxList> = {
     get: () => shown,
     subscribe: changed => {
       heard.add(changed)
-      return () => {
-        heard.delete(changed)
-      }
+      return () => { heard.delete(changed) }
     },
+  }
+  const read = (entry: InboxEntry) => {
+    const adapter = byId.get(entry.adapter)
+    if (!adapter || !live() || !entry.unread || !shown.entries.includes(entry) || !readable(entry)) return
+    marked()
+    put(markedRead(sources, entry.key, view.unread))
+    void adapter.markRead(entry).catch(() => failed(adapter.id))
   }
   return {
     list: fromLive(
       time,
       state,
       (list, make) => {
-        if (list.entries.length > 0) return make.ready(list)
-        if (list.failure !== null) return make.failed(list.failure)
+        if (list.entries.length || (running && list.more && !list.loadingMore && !failures.size)) return make.ready(list)
+        if (list.failure !== null && !list.loadingMore) return make.failed(list.failure)
         return list.loadingMore || list.more ? make.loading() : make.empty()
       },
       reload
     ),
     entries: { get: () => shown.entries, subscribe: state.subscribe },
     marking: { get: () => marking, subscribe: state.subscribe },
+    markFailed: { get: () => markFailed, subscribe: state.subscribe },
     anyUnread: { get: () => shown.entries.some(e => e.unread), subscribe: state.subscribe },
-    adapterOf,
+    adapterOf: id => byId.get(id),
     start: () => {
       running = true
       markedUntil = 0
+      const offs = adapters.map(a => a.subscribeRows?.(() => refresh(a.id)))
       reload()
       return () => {
         running = false
-        generation += 1
+        for (const off of offs) off?.()
+        for (const stop of pending.values()) stop()
+        pending.clear()
+        requests.clear()
       }
     },
     reload,
+    refresh,
     loadMore,
     open: (entry, onClose) => {
-      const adapter = adapterOf(entry.adapter)
-      if (!adapter || !live()) return
-      if (entry.unread && adapter.canPreview?.(entry) !== false) {
-        marked()
-        // The badge count follows the mark; a mark that fails leaves the entry unread.
-        void adapter.markRead(entry).catch(reload)
-      }
+      const adapter = byId.get(entry.adapter)
+      if (!adapter || !live() || !shown.entries.includes(entry) || adapter.canList?.(entry) === false) return
+      read(entry)
       onClose?.(true)
       return adapter.open(entry)
     },
-    read: entry => {
-      const adapter = adapterOf(entry.adapter)
-      if (!adapter || !live()) return
-      marked()
-      put(markedRead(sources, entry.key, view.unread))
-      void adapter.markRead(entry).then(
-        () => {},
-        () => reload()
-      )
-    },
-    readShown,
-    readAll: () => {
-      if (!live() || marking) return
-      marking = true
-      const entries = shown.entries
-      marked()
-      put(allRead(sources, view.unread))
-      void Promise.allSettled(
-        adapters.map(a =>
-          a.markAll(
-            view,
-            entries.filter(e => e.adapter === a.id)
-          )
-        )
-      ).then(() => {
-        marking = false
-        reload()
-      })
-    },
+    read,
+    readShown: entries => bulk(entries, false),
+    canMarkAll,
+    readAll: () => bulk(shown.entries, true),
     markedUntil: () => markedUntil,
   }
 }
